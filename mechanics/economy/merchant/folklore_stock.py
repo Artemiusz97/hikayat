@@ -54,6 +54,7 @@ def _build_folklore_catalog_shop_stock(
         load_folklore_villages_catalog,
     )
     from mechanics.items.envelope import serialize_item as _serialize_item
+    from mechanics.items.equipment.slots import normalize_slot_alias
     from mechanics.magic.spells.spirit_court_perks import get_spirit_court_standing_tier_boost
 
     cat = load_folklore_villages_catalog()
@@ -208,8 +209,12 @@ def _build_folklore_catalog_shop_stock(
         }
         if home_court:
             it_copy["home_court"] = home_court
-        if spec.get("slot"):
-            it_copy["slot"] = str(spec["slot"])
+        raw_slot = str(spec.get("slot") or "").strip()
+        if raw_slot:
+            if raw_slot.lower() in ("chest", "main_hand", "weapon", "top", "lingerie"):
+                it_copy["slot"] = normalize_slot_alias(raw_slot, item=spec) or raw_slot
+            else:
+                it_copy["slot"] = raw_slot
         elif is_perm:
             it_copy["slot"] = "Accessory"
         meta = dict(spec.get("metadata") or {})
@@ -220,6 +225,17 @@ def _build_folklore_catalog_shop_stock(
             meta.setdefault("home_court", home_court)
         if it_copy.get("slot"):
             meta.setdefault("slot", it_copy["slot"])
+        slot_opt_keys = (
+            "full_body",
+            "full_undergarment_set",
+            "enclosed",
+            "coverage",
+            "sealed_helmet",
+            "unique_equip",
+        )
+        for opt_key in slot_opt_keys:
+            if spec.get(opt_key) is not None:
+                meta[opt_key] = spec[opt_key]
         if spec.get("attack") is not None:
             meta.setdefault("attack", int(spec["attack"]))
         if spec.get("defense") is not None:
@@ -234,7 +250,26 @@ def _build_folklore_catalog_shop_stock(
         it_copy["metadata"] = meta
         raw_eff = str(spec.get("effect") or "")
         if raw_eff.startswith("[ITEM_JSON]") or raw_eff.startswith("[GEAR_JSON]"):
-            it_copy["effect"] = raw_eff
+            prefix = "[GEAR_JSON]" if raw_eff.startswith("[GEAR_JSON]") else "[ITEM_JSON]"
+            try:
+                eff_meta = json.loads(raw_eff[len(prefix):])
+            except (TypeError, ValueError, json.JSONDecodeError):
+                eff_meta = None
+            if isinstance(eff_meta, dict):
+                merged = dict(eff_meta)
+                missing = False
+                for opt_key in slot_opt_keys:
+                    if spec.get(opt_key) is not None and merged.get(opt_key) is None:
+                        merged[opt_key] = spec[opt_key]
+                        missing = True
+                if missing:
+                    meta.update(merged)
+                    it_copy["metadata"] = meta
+                    it_copy["effect"] = f"{prefix}{json.dumps(merged)}"
+                else:
+                    it_copy["effect"] = raw_eff
+            else:
+                it_copy["effect"] = raw_eff
         else:
             it_copy["effect"] = _serialize_item(meta)
         built.append(it_copy)

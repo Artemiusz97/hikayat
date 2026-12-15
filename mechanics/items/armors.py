@@ -10,6 +10,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Civilian / Unarmored ─────────────────────────────────────────────────
     "clothes": {
         "armor_type": "unarmored", "protection_types": ["physical"],
+        "coverage": "concealable",
         "base_dt": 0,
         "type_dt": {
             # No meaningful physical DT; minimal magic shielding
@@ -23,6 +24,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Arcane / Caster ──────────────────────────────────────────────────────
     "magic_robe": {
         "armor_type": "light", "protection_types": ["magical", "energy"],
+        "coverage": "concealable",
         "base_dt": 2,
         "type_dt": {
             # Robes are woven with wards — excellent vs spells, weak vs blades
@@ -38,6 +40,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Light Physical ───────────────────────────────────────────────────────
     "leather": {
         "armor_type": "light", "protection_types": ["physical"],
+        "coverage": "standard",
         "base_dt": 6,
         "type_dt": {
             "slashing": 8, "stabbing": 6, "ballistic": 4,
@@ -53,6 +56,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Modern Light Ballistic ───────────────────────────────────────────────
     "kevlar": {
         "armor_type": "light", "protection_types": ["ballistic"],
+        "coverage": "concealable",
         "base_dt": 10,
         "type_dt": {
             "ballistic": 22, "pistol_round": 24, "scatter_shot": 20,
@@ -67,6 +71,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Medium Physical ──────────────────────────────────────────────────────
     "chainmail": {
         "armor_type": "medium", "protection_types": ["physical"],
+        "coverage": "standard",
         "base_dt": 12,
         "type_dt": {
             "slashing": 18, "stabbing": 10, "physical": 14,
@@ -82,6 +87,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
 
     "lamellar": {
         "armor_type": "medium", "protection_types": ["physical"],
+        "coverage": "standard",
         "base_dt": 14,
         "type_dt": {
             "slashing": 20, "stabbing": 14, "blunt": 8,
@@ -98,6 +104,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Modern Medium Ballistic+Energy ───────────────────────────────────────
     "ceramic": {
         "armor_type": "medium", "protection_types": ["ballistic", "energy"],
+        "coverage": "standard",
         "base_dt": 16,
         "type_dt": {
             "ballistic": 26, "rifle_round": 26, "pistol_round": 26,
@@ -114,6 +121,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Heavy Physical ───────────────────────────────────────────────────────
     "plate": {
         "armor_type": "heavy", "protection_types": ["physical"],
+        "coverage": "standard",
         "base_dt": 22,
         "type_dt": {
             "physical": 28, "slashing": 32, "stabbing": 20, "blunt": 14,
@@ -131,6 +139,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Heavy Physical+Ballistic ─────────────────────────────────────────────
     "composite": {
         "armor_type": "heavy", "protection_types": ["physical", "ballistic", "explosive"],
+        "coverage": "standard",
         "base_dt": 24,
         "type_dt": {
             "physical": 26, "ballistic": 28, "rifle_round": 28,
@@ -148,6 +157,8 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     "power_armor": {
         "armor_type": "power_armor",
         "protection_types": ["physical", "ballistic", "energy", "explosive"],
+        "coverage": "full_suit",
+        "sealed_helmet": True,
         "base_dt": 32,
         "type_dt": {
             "physical": 36, "ballistic": 40, "rifle_round": 36,
@@ -351,7 +362,8 @@ def generate_random_equipment(scenario: str = "fantasy", slot: str = "Armor", ti
     item_tier = tier if tier in (1, 2, 3) else roll_tier()
     scen_key = normalize_armor_scenario(scenario)
     
-    archetype = archetype if archetype in ARMOR_ARCHETYPES else random.choice(list(ARMOR_ARCHETYPES.keys()))
+    combat_armor_pool = [k for k in ARMOR_ARCHETYPES.keys() if k != "clothes"]
+    archetype = archetype if archetype in ARMOR_ARCHETYPES else random.choice(combat_armor_pool)
     base_data = ARMOR_ARCHETYPES[archetype]
     
     tier_mult = 1.0 if item_tier == 3 else (1.20 if item_tier == 2 else 1.45)
@@ -384,12 +396,16 @@ def generate_random_equipment(scenario: str = "fantasy", slot: str = "Armor", ti
         "slot": slot or "Armor",
         "item_type": "Armor",
         "archetype": archetype,
+        "armor_type": base_data.get("armor_type", "light"),
+        "coverage": base_data.get("coverage", "standard"),
         "base_dt": base_dt,
         "type_dt": type_dt,
         "base_eva": base_data.get("base_eva", 0),
         "tags": copy.deepcopy(base_data["tags"]),
         "stat_modifiers": stat_mods
     }
+    if base_data.get("sealed_helmet") is not None:
+        metadata["sealed_helmet"] = bool(base_data["sealed_helmet"])
     
     return {
         "name": name,

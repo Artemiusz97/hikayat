@@ -11,9 +11,10 @@ Provides:
 """
 import json
 import re
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 import db
+from mechanics.world.calendar import is_scene_sheltered_or_indoor
 
 
 CAMPUS_SCENARIOS = {
@@ -627,6 +628,187 @@ def calculate_route_travel_time(
 
     # Fantasy / Wilderness interzone travel
     return 120
+
+
+def classify_travel_leg_exposure(
+    old_loc: str,
+    new_loc: str,
+    *,
+    origin_node_id: str = "",
+    dest_node_id: str = "",
+    nodes_by_id: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    session_id: int = 0,
+    scen_key: str = "fantasy",
+) -> Dict[str, Any]:
+    """Classify travel leg inter-zone exposure, same-building shelter, and hub-to-hub transit."""
+    from mechanics.world.locations import get_primary_location_name, get_zone_location_name
+
+    _ = str(scen_key or "fantasy")
+    sid = int(session_id or 0)
+    node_map: Mapping[str, Mapping[str, Any]]
+    if isinstance(nodes_by_id, Mapping):
+        node_map = nodes_by_id
+    elif sid:
+        raw_nodes = db.get_session_world_nodes(sid) or []
+        node_map = {
+            str(n["node_id"]): n
+            for n in raw_nodes
+            if isinstance(n, Mapping) and n.get("node_id")
+        }
+    else:
+        node_map = {}
+
+    def _resolve_in_memory_node_id(loc_text: str) -> str:
+        if not node_map or not loc_text:
+            return ""
+        segs = [
+            re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u2793\u2795-\u27BF\uFE0F\u200D]+", "", s).strip().lower()
+            for s in re.split(r"➔|->|\|", str(loc_text))
+            if s.strip()
+        ]
+        segs = [s for s in segs if s]
+        if not segs:
+            return ""
+
+        def _clean_nm(val: Any) -> str:
+            return re.sub(
+                r"[\U0001F300-\U0001FAFF\u2600-\u2793\u2795-\u27BF\uFE0F\u200D]+",
+                "",
+                str(val or ""),
+            ).strip().lower()
+
+        def _ancestor_names(nid_val: str) -> Set[str]:
+            ancs: Set[str] = set()
+            cur = str((node_map.get(nid_val) or {}).get("parent_id") or "").strip()
+            seen: Set[str] = set()
+            while cur and cur not in seen and cur in node_map:
+                seen.add(cur)
+                nm = _clean_nm(node_map[cur].get("name"))
+                if nm:
+                    ancs.add(nm)
+                cur = str(node_map[cur].get("parent_id") or "").strip()
+            return ancs
+
+        targets = [segs[-1]]
+        if len(segs) >= 3 and segs[1] != segs[-1]:
+            targets.append(segs[1])
+        for target_nm in targets:
+            candidates: List[Tuple[int, str]] = []
+            for nid_k, n_obj in node_map.items():
+                if _clean_nm(n_obj.get("name")) != target_nm:
+                    continue
+                ancs = _ancestor_names(nid_k)
+                anc_hits = sum(1 for pref in segs[:-1] if pref in ancs)
+                if len(segs) > 1 and anc_hits == 0 and segs[0] not in ancs:
+                    continue
+                ntype = str(n_obj.get("node_type") or "").strip().upper()
+                type_rank = 2 if ntype == "ROOM" else (1 if ntype == "FACILITY" else 0)
+                candidates.append((anc_hits * 10 + type_rank, nid_k))
+            if candidates:
+                candidates.sort(key=lambda item: item[0], reverse=True)
+                return candidates[0][1]
+        return ""
+
+    orig_nid = str(origin_node_id or "").strip()
+    dst_nid = str(dest_node_id or "").strip()
+    if sid and not orig_nid and old_loc:
+        try:
+            orig_nid = str(db.resolve_node_id_from_location(sid, old_loc) or "").strip()
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            orig_nid = ""
+    if not orig_nid and node_map and old_loc:
+        orig_nid = _resolve_in_memory_node_id(old_loc)
+    if sid and not dst_nid and new_loc:
+        try:
+            dst_nid = str(db.resolve_node_id_from_location(sid, new_loc) or "").strip()
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            dst_nid = ""
+    if not dst_nid and node_map and new_loc:
+        dst_nid = _resolve_in_memory_node_id(new_loc)
+
+    def _resolve_zone_and_facility(nid: str) -> Tuple[str, str]:
+        if not nid or nid not in node_map:
+            return "", ""
+        cur_id = nid
+        zone_id = ""
+        fac_id = ""
+        seen: Set[str] = set()
+        while cur_id and cur_id not in seen and cur_id in node_map:
+            seen.add(cur_id)
+            n_obj = node_map[cur_id]
+            ntype = str(n_obj.get("node_type") or "").strip().upper()
+            if ntype == "ZONE" and not zone_id:
+                zone_id = cur_id
+            elif ntype == "FACILITY" and not fac_id:
+                fac_id = cur_id
+            cur_id = str(n_obj.get("parent_id") or "").strip()
+        if not fac_id:
+            start_obj = node_map.get(nid) or {}
+            if str(start_obj.get("node_type") or "").strip().upper() == "ROOM":
+                p_id = str(start_obj.get("parent_id") or "").strip()
+                if p_id and p_id != zone_id:
+                    fac_id = p_id
+        return zone_id, fac_id
+
+    def _is_transit_hub_node(nid: str) -> bool:
+        if not nid or nid not in node_map:
+            return False
+        node_obj = node_map[nid]
+        if node_obj.get("is_transit_hub"):
+            return True
+        p_id = str(node_obj.get("parent_id") or "").strip()
+        if p_id and p_id in node_map:
+            return bool(node_map[p_id].get("is_transit_hub"))
+        return False
+
+    orig_zone_id, orig_fac_id = _resolve_zone_and_facility(orig_nid)
+    dst_zone_id, dst_fac_id = _resolve_zone_and_facility(dst_nid)
+
+    old_z = get_zone_location_name(old_loc).strip().lower() if old_loc else ""
+    new_z = get_zone_location_name(new_loc).strip().lower() if new_loc else ""
+    old_p = get_primary_location_name(old_loc).strip().lower() if old_loc else ""
+    new_p = get_primary_location_name(new_loc).strip().lower() if new_loc else ""
+
+    if orig_nid and dst_nid and orig_nid == dst_nid:
+        is_inter_zone = False
+        is_same_building = True
+    elif orig_zone_id and dst_zone_id:
+        is_inter_zone = orig_zone_id != dst_zone_id
+        is_same_building = bool(orig_fac_id and dst_fac_id and orig_fac_id == dst_fac_id)
+    elif old_z and new_z:
+        is_inter_zone = old_z != new_z
+        is_same_building = bool((not is_inter_zone) and old_p and new_p and old_p == new_p)
+    else:
+        is_inter_zone = bool(old_loc and new_loc and old_loc.strip().lower() != new_loc.strip().lower())
+        is_same_building = False
+
+    orig_node = node_map.get(orig_nid) if orig_nid else None
+    dst_node = node_map.get(dst_nid) if dst_nid else None
+    is_origin_enclosed = is_scene_sheltered_or_indoor(
+        None,
+        current_node=orig_node,
+        location=str(old_loc or (orig_node or {}).get("name") or ""),
+    )
+    is_dest_enclosed = is_scene_sheltered_or_indoor(
+        None,
+        current_node=dst_node,
+        location=str(new_loc or (dst_node or {}).get("name") or ""),
+    )
+
+    return {
+        "origin_node_id": orig_nid,
+        "dest_node_id": dst_nid,
+        "is_inter_zone": bool(is_inter_zone),
+        "is_same_building": bool(is_same_building),
+        "is_origin_enclosed": bool(is_origin_enclosed),
+        "is_dest_enclosed": bool(is_dest_enclosed),
+        "origin_is_transit_hub": _is_transit_hub_node(orig_nid),
+        "dest_is_transit_hub": _is_transit_hub_node(dst_nid),
+    }
 
 
 def format_travel_route_breadcrumb(

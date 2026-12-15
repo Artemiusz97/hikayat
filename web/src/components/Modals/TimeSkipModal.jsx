@@ -26,6 +26,8 @@ import {
   normalizeMinute,
 } from '../../utils/timeFormat';
 import {
+  buildOperationalSchedulePills,
+  computeSmartTimeSkipPresets,
   formatSeasonDate,
   formatWeatherLabel,
   formatWeatherTemp,
@@ -64,6 +66,7 @@ const TimeSkipModal = ({
   isOpen,
   onClose,
   session,
+  character = null,
   phoneHook,
   onAction,
   processing,
@@ -189,9 +192,60 @@ const TimeSkipModal = ({
     () => (isTemporalStasis ? null : resolveArrivalWeather(session, targetDayOffset, targetMinute)),
     [isTemporalStasis, session, targetDayOffset, targetMinute]
   );
+  const arrivalOperationalPills = useMemo(() => {
+    if (isTemporalStasis) return [];
+    const baseFlags =
+      targetDayOffset === 0
+        ? session?.calendar?.today_operational_flags
+        : targetDayOffset === 1
+          ? session?.calendar?.tomorrow_operational_flags
+          : null;
+    const mergedFlags = {
+      ...(baseFlags && typeof baseFlags === 'object' ? baseFlags : {}),
+    };
+    if (!mergedFlags.weather_front && arrivalWeather?.weather_front) {
+      mergedFlags.weather_front = arrivalWeather.weather_front;
+    }
+    return buildOperationalSchedulePills(mergedFlags, {
+      t,
+      clockFormat,
+      targetMinute: targetNormMinute,
+      arrivalWeather,
+      isStasis: isTemporalStasis,
+    });
+  }, [
+    isTemporalStasis,
+    targetDayOffset,
+    session?.calendar?.today_operational_flags,
+    session?.calendar?.tomorrow_operational_flags,
+    arrivalWeather,
+    t,
+    clockFormat,
+    targetNormMinute,
+  ]);
+  const smartPresets = useMemo(
+    () =>
+      isTemporalStasis
+        ? []
+        : computeSmartTimeSkipPresets(session, {
+            currentMinute,
+            currentDay,
+            timeScale,
+            canSleep,
+            isTemporalStasis,
+            clockFormat,
+            lang: uiLang,
+            t,
+            character,
+          }),
+    [isTemporalStasis, session, currentMinute, currentDay, timeScale, canSleep, clockFormat, uiLang, t, character]
+  );
   const calendarAlerts = useMemo(
-    () => (isTemporalStasis ? [] : resolveTimeSkipCalendarAlerts(session, currentDay, targetDayOffset)),
-    [isTemporalStasis, session, currentDay, targetDayOffset]
+    () =>
+      isTemporalStasis
+        ? []
+        : resolveTimeSkipCalendarAlerts(session, currentDay, targetDayOffset, { character }),
+    [isTemporalStasis, session, currentDay, targetDayOffset, character]
   );
 
   const currentTimeStr = formatClockTime(currentMinute, clockFormat);
@@ -548,7 +602,29 @@ const TimeSkipModal = ({
           );
         })()}
 
-        {/* Festival, Occult & Birthday Arrival / Cross-Over Alert */}
+        {/* Arrival-Time-Filtered Operational Schedule Pills */}
+        {!isTemporalStasis && arrivalOperationalPills.length > 0 && (
+          <div
+            data-testid="timeskip-operational-pills"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {arrivalOperationalPills.map((pill) => {
+              const PIcon = pill.Icon;
+              return (
+                <span
+                  key={pill.id}
+                  data-testid={`timeskip-op-pill-${pill.id}`}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 leading-snug ${pill.pillClass}`}
+                >
+                  <PIcon size={12} className={pill.colorClass} aria-hidden="true" />
+                  <span>{pill.label}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Festival, Occult, Birthday & Personal Pin Arrival / Cross-Over Alert */}
         {calendarAlerts.length > 0 && (
           <div
             data-testid="timeskip-calendar-alert"
@@ -557,32 +633,45 @@ const TimeSkipModal = ({
             {calendarAlerts.map((alert) => {
               const AIcon = alert.meta.Icon;
               const alertLabel =
-                alert.type === 'birthday'
-                  ? t('timeskip.calendar_birthday_label', {
-                      name: alert.name,
-                      defaultValue: `${alert.name}'s Birthday`,
-                    })
-                  : resolveLocalizedFestivalTitle(alert.event, uiLang, t) || alert.title;
+                alert.type === 'pin'
+                  ? alert.text
+                  : alert.type === 'player_birthday'
+                    ? t('timeskip.calendar_player_birthday_label', {
+                        name: alert.name,
+                        defaultValue: `${alert.name}'s Birthday`,
+                      })
+                    : alert.type === 'birthday'
+                      ? t('timeskip.calendar_birthday_label', {
+                          name: alert.name,
+                          defaultValue: `${alert.name}'s Birthday`,
+                        })
+                      : resolveLocalizedFestivalTitle(alert.event, uiLang, t) || alert.title;
+              const statusText =
+                alert.dayOffset === 0
+                  ? t('timeskip.calendar_today', 'Today')
+                  : alert.relation === 'arrival'
+                    ? t('timeskip.calendar_on_arrival', 'On arrival')
+                    : t('timeskip.calendar_crossed_way', 'Crossed along the way');
               return (
                 <div key={alert.key} className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
                     <span
                       className={`w-6 h-6 rounded-lg grid place-items-center shrink-0 ${alert.meta.badgeClass}`}
                     >
                       <AIcon size={13} className={alert.meta.colorClass} aria-hidden="true" />
                     </span>
-                    <span className="font-semibold text-gray-100 leading-snug">{alertLabel}</span>
+                    <span className="font-semibold text-gray-100 leading-snug break-words">{alertLabel}</span>
                   </div>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold leading-snug ${
-                      alert.relation === 'arrival'
-                        ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
-                        : 'bg-white/10 text-gray-200 border border-white/20'
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold leading-snug shrink-0 ${
+                      alert.type === 'pin'
+                        ? 'bg-cyan-500/20 text-cyan-100 border border-cyan-400/40'
+                        : alert.relation === 'arrival'
+                          ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+                          : 'bg-white/10 text-gray-200 border border-white/20'
                     }`}
                   >
-                    {alert.relation === 'arrival'
-                      ? t('timeskip.calendar_on_arrival', 'On arrival')
-                      : t('timeskip.calendar_crossed_way', 'Crossed along the way')}
+                    {statusText}
                   </span>
                 </div>
               );
@@ -829,6 +918,43 @@ const TimeSkipModal = ({
               );
             })}
           </div>
+
+          {/* Contextual Smart Presets Row (bounded to 15m..1440m, never auto-submits) */}
+          {!isTemporalStasis && smartPresets.length > 0 && (
+            <div
+              data-testid="timeskip-smart-presets"
+              role="group"
+              aria-label={t('timeskip.smart_presets_aria', 'Smart time targets')}
+              className="flex flex-wrap items-center gap-1.5 pt-0.5"
+            >
+              {smartPresets.map((preset) => {
+                const SIcon = preset.Icon;
+                const safeMinutes = clampSkipMinutes(preset.minutes);
+                const targetMode = preset.suggestedMode === 'rest' && canSleep ? 'rest' : 'wait';
+                const active = skipMinutes === safeMinutes && mode === targetMode;
+                return (
+                  <button
+                    key={preset.kind}
+                    type="button"
+                    data-testid={`timeskip-smart-${preset.kind}`}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setSkipMinutes(safeMinutes);
+                      setMode(targetMode);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 leading-snug transition-colors ${
+                      active
+                        ? 'bg-amber-500/20 border-amber-300/65 text-amber-100'
+                        : 'bg-amber-500/10 border-amber-400/30 text-amber-100/90 hover:bg-amber-500/20 hover:border-amber-300/55'
+                    }`}
+                  >
+                    <SIcon size={12} className="text-amber-300 shrink-0" aria-hidden="true" />
+                    <span>{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Appointment Warning */}

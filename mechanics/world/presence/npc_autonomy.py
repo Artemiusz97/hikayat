@@ -2,14 +2,35 @@ from __future__ import annotations
 
 """Deterministic off-screen NPC autonomy, D1-D14 schedule overrides, D2 romance shield, and boundary-tick deltas."""
 
+from dataclasses import replace as _dc_replace
 import hashlib
 import json
+import re
 from typing import Any, Mapping, Sequence
 
-from mechanics.world.presence.anchor_schedule import _ANCHOR_ORIGINS, resolve_anchor_schedule_nodes
-from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
-from mechanics.world.presence.schedule_blocks import get_time_block_key
+import db
+from localization import get_calendar_c2_label, get_living_world_message
+from mechanics.characters.rosters.roster_tags import npc_is_folklore_villager
 from mechanics.world.events.modifiers import is_node_locked_by_event
+from mechanics.world.events.spirit_realm_events import infer_spirit_zone_for_node
+from mechanics.world.locations.residence_fog import (
+    SHARED_ABSTRACT_RESIDENCE_NODE,
+    can_materialize_npc_residence,
+)
+from mechanics.world.presence.anchor_schedule import (
+    _ANCHOR_ORIGINS,
+    resolve_anchor_effective_node,
+)
+from mechanics.world.presence.calendar_schedule_ctx import (
+    CalendarScheduleContext,
+    build_calendar_schedule_context,
+    get_active_festival_hub_nodes,
+    is_node_indoor,
+    is_npc_birthday_today,
+    resolve_npc_calendar_redirect,
+    resolve_storm_shelter_with_ctx,
+)
+from mechanics.world.presence.schedule_blocks import get_time_block_key
 
 _EXCLUDED_AUTONOMY_VENUES: frozenset[str] = frozenset({
     SHARED_ABSTRACT_RESIDENCE_NODE,
@@ -157,6 +178,236 @@ def is_npc_romance_shielded(
     return False
 
 
+_BLOCK_REPRESENTATIVE_MINUTES: dict[str, int] = {
+    "morning": 540,
+    "lunch": 750,
+    "afternoon": 960,
+    "evening": 1140,
+    "night": 1350,
+}
+_BIRTHDAY_CLOSE_TIE_TYPES: frozenset[str] = frozenset(
+    {"friend", "best_friend", "dating", "engaged", "married"}
+)
+_RESIDENTIAL_NODE_PREFIXES: tuple[str, ...] = (
+    "fac_npc_res_",
+    "sub_npc_res_",
+    "npc_res_",
+    "loc_player_house",
+    "sub_player_bedroom",
+)
+_SNOW_WEATHER_ARCHETYPES: frozenset[str] = frozenset({"blizzard", "heavy_snow", "light_snow"})
+
+
+def _is_spirit_realm_npc(npc: Mapping[str, Any], base_node_id: str = "") -> bool:
+    basic = _parse_json_dict(npc.get("basic_info") or npc.get("basic_info_json"))
+    folklore_v = str(npc.get("folklore_village") or basic.get("folklore_village") or "").strip().lower()
+    home_nid = str(npc.get("home_node_id") or basic.get("home_node_id") or "").strip()
+    return bool(
+        npc_is_folklore_villager(dict(npc))
+        or folklore_v in ("kitsune", "bunian", "ghoul", "crossroads")
+        or (home_nid and infer_spirit_zone_for_node(home_nid))
+        or (base_node_id and infer_spirit_zone_for_node(base_node_id))
+    )
+
+
+def _is_dropby_waking_hour(eff_min: int | None, cal_active: Any) -> bool:
+    """Cap drop-by visits to 07:00-23:00 (extending to 01:00 during festival nights; never 01:00-06:59)."""
+    if eff_min is None:
+        return True
+    m = int(eff_min) % 1440
+    if 60 <= m < 420:
+        return False
+    if cal_active is not None and getattr(cal_active, "extended_hours_active_now", False):
+        raw_until = int(getattr(cal_active, "extended_hours_until_minute", 0) or 60)
+        eff_until = min(60, max(0, raw_until)) if raw_until > 0 else 60
+        return m >= 420 or m < eff_until
+    return 420 <= m < 1380
+
+
+def _is_residence_unlocked_in_memory(npc_row: Mapping[str, Any], residence_check_cb: Any = None) -> bool:
+    if residence_check_cb is not None:
+        return bool(residence_check_cb(npc_row))
+    return bool(
+        can_materialize_npc_residence(
+            None,
+            npc_row,
+            roster_row=npc_row,
+            contact_row=None,
+            contacts=[],
+            person_ties=[],
+        )
+    )
+
+
+def _is_fogged_or_private_node(
+    node_id: str,
+    npc_row: Mapping[str, Any],
+    *,
+    home_unlocked: bool,
+    cal_active: Any = None,
+) -> bool:
+    nid = str(node_id or "").strip()
+    if not nid or nid in _EXCLUDED_AUTONOMY_VENUES:
+        return True
+    low = nid.lower()
+    if low.startswith(_RESIDENTIAL_NODE_PREFIXES):
+        return not home_unlocked
+    basic = _parse_json_dict(npc_row.get("basic_info") or npc_row.get("basic_info_json"))
+    home_nid = str(npc_row.get("home_node_id") or basic.get("home_node_id") or "").strip()
+    if home_nid and home_nid != SHARED_ABSTRACT_RESIDENCE_NODE and nid == home_nid and not home_unlocked:
+        return True
+    if cal_active is not None and isinstance(getattr(cal_active, "nodes_by_id", None), Mapping):
+        n_obj = cal_active.nodes_by_id.get(nid)
+        if isinstance(n_obj, Mapping):
+            ntype = str(n_obj.get("node_type") or "").strip().upper()
+            priv = str(n_obj.get("privacy_level") or "").strip().lower()
+            if (ntype == "RESIDENCE" or priv == "private") and not home_unlocked:
+                return True
+    return False
+
+
+def _find_celebrant_tie_target(
+    npc: Mapping[str, Any],
+    nkey: str,
+    *,
+    cal_active: Any,
+    active_ties_by_person: Mapping[str, Sequence[Mapping[str, Any]]] | None,
+    roster_by_key: Mapping[str, Mapping[str, Any]] | None,
+) -> tuple[str, Mapping[str, Any]] | None:
+    if cal_active is None or not active_ties_by_person or not roster_by_key:
+        return None
+    lookup_keys = [nkey] + [k for k in sorted(_npc_aliases(npc)) if k != nkey]
+    seen_other: set[str] = set()
+    candidates: list[tuple[int, str, Mapping[str, Any]]] = []
+    for lk in lookup_keys:
+        for t in active_ties_by_person.get(lk) or ():
+            if str(t.get("status") or "active").strip().lower() != "active":
+                continue
+            ttype = _norm_key(t.get("tie_type"))
+            if ttype not in _BIRTHDAY_CLOSE_TIE_TYPES:
+                continue
+            pa = _norm_key(t.get("person_a_key"))
+            pb = _norm_key(t.get("person_b_key"))
+            other_k = pb if pa == lk else pa
+            if not other_k or other_k == nkey or other_k in seen_other or _is_player_ref(other_k):
+                continue
+            seen_other.add(other_k)
+            other_npc = roster_by_key.get(other_k)
+            if other_npc is None:
+                continue
+            other_basic = _parse_json_dict(other_npc.get("basic_info") or other_npc.get("basic_info_json"))
+            o_stat = _norm_key(other_npc.get("staff_status") or other_basic.get("staff_status") or "active")
+            if o_stat in ("dead", "arrested", "deceased", "departed", "removed"):
+                continue
+            if other_npc.get("is_deceased") or other_basic.get("is_deceased"):
+                continue
+            if other_npc.get("alive") is False or other_basic.get("alive") is False:
+                continue
+            if is_npc_birthday_today(cal_active, other_npc, debug_reveal_all=True):
+                candidates.append((-int(t.get("closeness") or 0), other_k, other_npc))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item[0], item[1]))
+    _, other_k, other_npc = candidates[0]
+    return other_k, other_npc
+
+
+def _resolve_birthday_celebrant_venue(
+    celebrant: Mapping[str, Any],
+    *,
+    cal_active: Any,
+    day: int,
+    block: str,
+    eff_min: int | None,
+    scen_key: str,
+    active_events: Sequence[Mapping[str, Any]],
+    residence_check_cb: Any = None,
+) -> str:
+    """Resolve a celebrant's effective venue for birthday gatherings while honoring residence fog."""
+    home_unlocked = _is_residence_unlocked_in_memory(celebrant, residence_check_cb)
+    celeb_basic = _parse_json_dict(celebrant.get("basic_info") or celebrant.get("basic_info_json"))
+    celeb_probe = {
+        **dict(celebrant),
+        "_roster_premerged": True,
+        "residence_unlocked": home_unlocked,
+        "basic_info": {**celeb_basic, "residence_unlocked": home_unlocked},
+    }
+    if not home_unlocked:
+        celeb_probe["home_node_id"] = SHARED_ABSTRACT_RESIDENCE_NODE
+        celeb_probe["basic_info"]["home_node_id"] = SHARED_ABSTRACT_RESIDENCE_NODE
+
+    rep_min = int(eff_min) if eff_min is not None else _BLOCK_REPRESENTATIVE_MINUTES.get(block, 960)
+    is_storm = bool(getattr(cal_active, "is_extreme_storm", False))
+    events_payload = (
+        active_events
+        if isinstance(active_events, Mapping)
+        else {"active_macro_events": [dict(e) for e in (active_events or ()) if isinstance(e, Mapping)]}
+    )
+
+    cand_nid = ""
+    a_map, _, _, _ = resolve_anchor_effective_node(
+        celeb_probe,
+        current_day=day,
+        current_minute=rep_min,
+        scen_key=scen_key,
+        session_id=None,
+        calendar_ctx=cal_active,
+        active_events=active_events,
+    )
+    if isinstance(a_map, Mapping):
+        cand_nid = str(a_map.get(block) or "").strip()
+    if not cand_nid:
+        if block in ("morning", "afternoon"):
+            raw_b = str(celeb_probe.get("workplace_node_id") or celeb_probe.get("hangout_node_id") or "").strip()
+        elif block in ("lunch", "evening"):
+            raw_b = str(celeb_probe.get("hangout_node_id") or celeb_probe.get("workplace_node_id") or "").strip()
+        else:
+            raw_b = str(celeb_probe.get("home_node_id") or celeb_probe.get("hangout_node_id") or "").strip()
+        if raw_b:
+            redir, ov_reason, _ = resolve_npc_calendar_redirect(
+                cal_active, celeb_probe, raw_b, active_events=active_events
+            )
+            cand_nid = str(redir or raw_b).strip()
+
+    def _valid_dest(nid: str) -> bool:
+        if not nid or _is_fogged_or_private_node(nid, celebrant, home_unlocked=home_unlocked, cal_active=cal_active):
+            return False
+        if active_events and is_node_locked_by_event(events_payload, nid):
+            return False
+        if is_storm and not is_node_indoor(cal_active, nid):
+            return False
+        return True
+
+    if _valid_dest(cand_nid):
+        return cand_nid
+
+    hang_nid = str(celebrant.get("hangout_node_id") or celeb_basic.get("hangout_node_id") or "").strip()
+    if _valid_dest(hang_nid):
+        return hang_nid
+
+    if getattr(cal_active, "hub_festivals", None):
+        fest_nodes = get_active_festival_hub_nodes(
+            cal_active,
+            indoor_only=is_storm,
+            is_spirit_npc=_is_spirit_realm_npc(celebrant, hang_nid or cand_nid),
+            active_events=active_events,
+        )
+        if fest_nodes:
+            return fest_nodes[0]
+
+    if is_storm:
+        sh_nid = resolve_storm_shelter_with_ctx(
+            cal_active,
+            celeb_probe,
+            hang_nid or cand_nid,
+            active_events=active_events,
+        )
+        if _valid_dest(sh_nid):
+            return sh_nid
+
+    return ""
+
+
 def _pick_friend_outing_target(
     npc_key: str,
     *,
@@ -165,7 +416,12 @@ def _pick_friend_outing_target(
     session_id: int,
     day: int,
     block: str,
-) -> tuple[str, str] | None:
+    cal_active: Any = None,
+    is_extreme_storm: bool = False,
+    active_events: Sequence[Mapping[str, Any]] = (),
+    npc_row: Mapping[str, Any] | None = None,
+    residence_check_cb: Any = None,
+) -> tuple[str, str, bool] | None:
     if not active_ties_by_person or not roster_by_key:
         return None
     ties = active_ties_by_person.get(npc_key) or ()
@@ -184,21 +440,62 @@ def _pick_friend_outing_target(
         other_npc = roster_by_key.get(other_k)
         if not other_npc:
             continue
-        node = str(
-            other_npc.get("hangout_node_id")
-            or other_npc.get("home_node_id")
-            or ""
-        ).strip()
-        if not node:
+        other_basic = _parse_json_dict(other_npc.get("basic_info") or other_npc.get("basic_info_json"))
+        hang_node = str(other_npc.get("hangout_node_id") or other_basic.get("hangout_node_id") or "").strip()
+        home_node = str(other_npc.get("home_node_id") or other_basic.get("home_node_id") or "").strip()
+        home_unlocked = _is_residence_unlocked_in_memory(other_npc, residence_check_cb)
+        if _is_fogged_or_private_node(home_node, other_npc, home_unlocked=home_unlocked, cal_active=cal_active):
+            home_node = ""
+        if is_extreme_storm:
+            if hang_node and hang_node not in _EXCLUDED_AUTONOMY_VENUES and is_node_indoor(cal_active, hang_node):
+                node = hang_node
+            elif home_node and is_node_indoor(cal_active, home_node):
+                node = home_node
+            else:
+                node = ""
+        else:
+            node = hang_node or home_node
+        if not node or node in _EXCLUDED_AUTONOMY_VENUES:
             continue
         closeness = int(t.get("closeness") or 0)
         candidates.append((-closeness, other_k, node, str(other_npc.get("name") or other_k)))
+
+    if (
+        cal_active is not None
+        and getattr(cal_active, "has_landmark_festival", False)
+        and getattr(cal_active, "hub_festivals", None)
+    ):
+        fest_cands = get_active_festival_hub_nodes(
+            cal_active,
+            indoor_only=is_extreme_storm,
+            is_spirit_npc=_is_spirit_realm_npc(npc_row or {}),
+            active_events=active_events,
+        )
+        if fest_cands:
+            friend_pool: list[tuple[int, str, str]] = []
+            for t in ties:
+                if str(t.get("status") or "active").lower() != "active":
+                    continue
+                if _norm_key(t.get("tie_type")) not in _FRIENDLY_TIE_TYPES:
+                    continue
+                pa = _norm_key(t.get("person_a_key"))
+                pb = _norm_key(t.get("person_b_key"))
+                other_k = pb if pa == npc_key else pa
+                other_npc = roster_by_key.get(other_k) if other_k and not _is_player_ref(other_k) else None
+                if other_npc is not None:
+                    friend_pool.append((-int(t.get("closeness") or 0), other_k, str(other_npc.get("name") or other_k)))
+            if friend_pool:
+                friend_pool.sort()
+                f_idx = _det_unit(f"{session_id}:{day}:{block}:{npc_key}:friend_pick") % len(friend_pool)
+                h_idx = _det_unit(f"{session_id}:{day}:{block}:{npc_key}:fest_outing") % len(fest_cands)
+                return fest_cands[h_idx], friend_pool[f_idx][2], True
+
     if not candidates:
         return None
     candidates.sort()
     idx = _det_unit(f"{session_id}:{day}:{block}:{npc_key}:friend_pick") % len(candidates)
     _, _, node_id, friend_name = candidates[idx]
-    return node_id, friend_name
+    return node_id, friend_name, False
 
 
 def _contact_openness_comfort(npc_row: Mapping[str, Any], aff_score: int) -> tuple[str, str]:
@@ -236,6 +533,10 @@ def resolve_autonomy_node_override(
     has_active_rendezvous_or_quest: bool = False,
     player_home_node_id: str = "",
     scheduled_node_id: str = "",
+    calendar_ctx: Any = None,
+    suspend_school_classes: bool = False,
+    current_minute: int | None = None,
+    residence_check_cb: Any = None,
 ) -> dict[str, Any] | None:
     """
     Computes an ephemeral current-day autonomy override without mutating baseline anchor schedules (`F4`).
@@ -243,6 +544,16 @@ def resolve_autonomy_node_override(
     """
     if has_active_rendezvous_or_quest:
         return None
+
+    is_stasis = bool(calendar_ctx is not None and getattr(calendar_ctx, "is_temporal_stasis", False))
+    cal_active = calendar_ctx if (calendar_ctx is not None and not is_stasis) else None
+    if current_minute is not None:
+        eff_min: int | None = int(current_minute) % 1440
+    elif calendar_ctx is not None and getattr(calendar_ctx, "current_minute", None) is not None:
+        eff_min = int(calendar_ctx.current_minute) % 1440
+    else:
+        eff_min = None
+    is_extreme_storm = bool(cal_active is not None and getattr(cal_active, "is_extreme_storm", False))
 
     basic = _parse_json_dict(npc.get("basic_info") or npc.get("basic_info_json"))
     nkey = _norm_key(npc.get("person_key") or npc.get("npc_id") or npc.get("name"))
@@ -309,8 +620,52 @@ def resolve_autonomy_node_override(
                 "is_crisis_redirect": True,
             }
 
+    # 2b. Safe-zone close-contact Player Birthday gift drop-by override
+    if cal_active is not None:
+        bday_drop_key = str(getattr(cal_active, "birthday_dropby_npc_key", "") or "").strip()
+        bday_drop_nid = str(getattr(cal_active, "birthday_dropby_target_node_id", "") or "").strip()
+        if bday_drop_key and bday_drop_nid:
+            npc_status_low = _norm_key(npc.get("status") or basic.get("status"))
+            is_bad_state = (
+                npc_status_low in ("deceased", "dead", "killed", "perished", "arrested", "hostile", "enemy")
+                or bool(npc.get("is_deceased"))
+                or bool(npc.get("is_hostile"))
+                or bool(npc.get("is_arrested"))
+                or npc.get("is_alive") is False
+            )
+            if not is_bad_state:
+                npc_alias_slugs = {
+                    re.sub(r"[^a-z0-9]+", "_", al.lower()).strip("_")
+                    for al in _npc_aliases(npc)
+                    if al
+                }
+                if bday_drop_key in npc_alias_slugs:
+                    disp_visitor = str(npc.get("name") or basic.get("name") or "").strip()
+                    cal_lang = str(getattr(cal_active, "lang", None) or "en").strip() or "en"
+                    return {
+                        "node_id": bday_drop_nid,
+                        "reason": "birthday_dropby",
+                        "visit_label": get_calendar_c2_label("birthday_dropby_visit_label", language=cal_lang),
+                        "visiting_npc": disp_visitor,
+                        "is_outing": False,
+                        "is_dropby": True,
+                        "is_birthday_dropby": True,
+                        "is_truant": False,
+                        "is_crisis_redirect": False,
+                    }
+
     if unique_prop:
         return None
+
+    is_break = bool(
+        suspend_school_classes
+        or (
+            calendar_ctx is not None
+            and not getattr(calendar_ctx, "is_temporal_stasis", False)
+            and getattr(calendar_ctx, "campus_classes_suspended", False)
+            and not getattr(calendar_ctx, "unlock_campus_weekend", False)
+        )
+    )
 
     # 3. D3 Rare truancy (~8%) for delinquent / rebellious traits during school hours
     traits_probe = " ".join(
@@ -320,6 +675,7 @@ def resolve_autonomy_node_override(
     if (
         "high_school" in _norm_key(scen_key)
         and not _is_weekend_day(cur_day)
+        and not is_break
         and cur_block in ("morning", "afternoon")
         and any(tok in traits_probe for tok in ("delinquent", "rebellious", "truant", "slacker", "troublemaker"))
     ):
@@ -336,7 +692,7 @@ def resolve_autonomy_node_override(
                 "is_crisis_redirect": False,
             }
 
-    is_free = (cur_block in _FREE_SOCIAL_BLOCKS) or _is_weekend_day(cur_day)
+    is_free = (cur_block in _FREE_SOCIAL_BLOCKS) or _is_weekend_day(cur_day) or is_break
     if not is_free:
         return None
 
@@ -351,21 +707,65 @@ def resolve_autonomy_node_override(
         dropby_min_aff, dropby_odds = 90, 1400
     else:
         dropby_min_aff, dropby_odds = 75, 2000
+    if is_extreme_storm:
+        dropby_odds += 800
     home_dest = str(player_home_node_id or "").strip()
-    if aff >= dropby_min_aff and home_dest and home_dest != str(npc.get("home_node_id") or "").strip():
+    if (
+        _is_dropby_waking_hour(eff_min, cal_active)
+        and aff >= dropby_min_aff
+        and home_dest
+        and home_dest != str(npc.get("home_node_id") or "").strip()
+    ):
         if _det_unit(f"{session_id}:{cur_day}:{cur_block}:{nkey}:dropby") < dropby_odds:
             return {
                 "node_id": home_dest,
-                "reason": "player_dropby",
-                "visit_label": "Dropping by",
+                "reason": "storm_dropby" if is_extreme_storm else "player_dropby",
+                "visit_label": "Seeking shelter from the storm" if is_extreme_storm else "Dropping by",
                 "visiting_npc": str(npc.get("name") or nkey),
                 "is_outing": False,
                 "is_dropby": True,
+                "is_storm_dropby": is_extreme_storm,
                 "is_truant": False,
                 "is_crisis_redirect": False,
             }
 
-    # 5. D1 ~25% deterministic friend outing on free blocks
+    # 4.5 Birthday gathering bias toward close friend's resolved venue (respecting residence fog)
+    if cal_active is not None:
+        celeb_hit = _find_celebrant_tie_target(
+            npc,
+            nkey,
+            cal_active=cal_active,
+            active_ties_by_person=active_ties_by_person,
+            roster_by_key=roster_by_key,
+        )
+        if celeb_hit is not None and _det_unit(f"{session_id}:{cur_day}:{cur_block}:{nkey}:bday_gathering") < 6500:
+            _, celeb_npc = celeb_hit
+            bday_dest = _resolve_birthday_celebrant_venue(
+                celeb_npc,
+                cal_active=cal_active,
+                day=cur_day,
+                block=cur_block,
+                eff_min=eff_min,
+                scen_key=scen_key,
+                active_events=active_events,
+                residence_check_cb=residence_check_cb,
+            )
+            if bday_dest:
+                celeb_name = str(celeb_npc.get("name") or celeb_npc.get("person_key") or "a friend")
+                return {
+                    "node_id": bday_dest,
+                    "reason": "birthday_gathering",
+                    "visit_label": f"Celebrating {celeb_name}'s birthday",
+                    "visiting_npc": celeb_name,
+                    "is_outing": True,
+                    "is_dropby": False,
+                    "is_storm_dropby": False,
+                    "is_birthday_gathering": True,
+                    "is_truant": False,
+                    "is_crisis_redirect": False,
+                }
+
+    # 5. D1 ~25% deterministic friend outing on free blocks (festival-steered & storm-filtered)
     if _det_unit(f"{session_id}:{cur_day}:{cur_block}:{nkey}:outing") < 2500:
         picked = _pick_friend_outing_target(
             nkey,
@@ -374,16 +774,23 @@ def resolve_autonomy_node_override(
             session_id=int(session_id or 0),
             day=cur_day,
             block=cur_block,
+            cal_active=cal_active,
+            is_extreme_storm=is_extreme_storm,
+            active_events=active_events,
+            npc_row=npc,
+            residence_check_cb=residence_check_cb,
         )
         if picked is not None:
-            target_node, friend_name = picked
+            target_node, friend_name, is_fest_outing = picked
             return {
                 "node_id": target_node,
                 "reason": "friend_outing",
-                "visit_label": "At a friend's place",
+                "visit_label": "At the festival" if is_fest_outing else "At a friend's place",
                 "visiting_npc": friend_name,
                 "is_outing": True,
+                "is_festival_outing": is_fest_outing,
                 "is_dropby": False,
+                "is_storm_dropby": False,
                 "is_truant": False,
                 "is_crisis_redirect": False,
             }
@@ -431,28 +838,72 @@ def _resolve_npc_block_venue(
     *,
     day: int = 1,
     scen_key: str = "fantasy",
+    calendar_ctx: Any = None,
+    active_events: Sequence[Mapping[str, Any]] = (),
 ) -> str:
     basic = _parse_json_dict(row.get("basic_info") or row.get("basic_info_json"))
     origin_low = _norm_key(row.get("origin") or basic.get("origin"))
     shift_prof = _norm_key(row.get("shift_profile") or basic.get("shift_profile"))
     has_route = bool(row.get("roaming_route") or basic.get("roaming_route") or basic.get("weekend_route"))
+    rep_min = _BLOCK_REPRESENTATIVE_MINUTES.get(block, 960)
+    eff_cal_ctx = calendar_ctx
+    if (
+        isinstance(calendar_ctx, CalendarScheduleContext)
+        and not calendar_ctx.is_temporal_stasis
+        and calendar_ctx.current_minute != rep_min
+    ):
+        if block == "night":
+            until_m = int(calendar_ctx.extended_hours_until_minute or 60)
+            ext_now = bool(calendar_ctx.same_day_extended_hours and (rep_min >= 1320 or rep_min < until_m))
+            eff_cal_ctx = _dc_replace(calendar_ctx, current_minute=rep_min, extended_hours_active_now=ext_now)
+        else:
+            eff_cal_ctx = _dc_replace(calendar_ctx, current_minute=rep_min)
+
     if (origin_low in _ANCHOR_ORIGINS and origin_low != "legacy_adapter") or shift_prof or has_route:
-        rep_min = {"morning": 540, "lunch": 750, "afternoon": 960, "evening": 1140, "night": 1350}.get(block, 960)
-        a_sched = resolve_anchor_schedule_nodes(
+        a_sched, _, _, _ = resolve_anchor_effective_node(
             {**dict(row), "_roster_premerged": True},
             current_day=day,
+            current_minute=rep_min,
             scen_key=scen_key,
             session_id=None,
-            current_minute=rep_min,
+            calendar_ctx=eff_cal_ctx,
+            active_events=active_events,
         )
         if isinstance(a_sched, dict):
             return str(a_sched.get(block) or "").strip()
 
     if block in ("morning", "afternoon"):
-        return str(row.get("workplace_node_id") or row.get("home_node_id") or "").strip()
-    if block in ("lunch", "evening"):
-        return str(row.get("hangout_node_id") or row.get("workplace_node_id") or row.get("home_node_id") or "").strip()
-    return str(row.get("home_node_id") or row.get("hangout_node_id") or "").strip()
+        base_node = str(row.get("workplace_node_id") or row.get("home_node_id") or "").strip()
+    elif block in ("lunch", "evening"):
+        base_node = str(row.get("hangout_node_id") or row.get("workplace_node_id") or row.get("home_node_id") or "").strip()
+    else:
+        base_node = str(row.get("home_node_id") or row.get("hangout_node_id") or "").strip()
+
+    if base_node and eff_cal_ctx is not None and not getattr(eff_cal_ctx, "is_temporal_stasis", False):
+        redir_nid, ov_reason, _ = resolve_npc_calendar_redirect(
+            eff_cal_ctx,
+            row,
+            base_node,
+            is_stationary_on_shift=False,
+            active_events=active_events,
+        )
+        if ov_reason and redir_nid:
+            return str(redir_nid).strip()
+    return base_node
+
+
+def _display_venue_label(vnode: str, nodes_by_id: Mapping[str, Mapping[str, Any]]) -> str:
+    nid = str(vnode or "").strip()
+    if not nid:
+        return "town"
+    node_obj = nodes_by_id.get(nid)
+    if isinstance(node_obj, Mapping) and str(node_obj.get("name") or "").strip():
+        return str(node_obj["name"]).strip()
+    for pfx in ("sub_", "fac_", "loc_", "zone_"):
+        if nid.lower().startswith(pfx):
+            nid = nid[len(pfx):]
+            break
+    return nid.replace("_", " ").strip().title() or "town"
 
 
 def _lookup_pair_tie(
@@ -476,6 +927,10 @@ def compute_boundary_autonomy_deltas(
     party_keys: frozenset[str] | set[str] = frozenset(),
     active_events: Sequence[Mapping[str, Any]] = (),
     turn_number: int = 1,
+    session: Mapping[str, Any] | None = None,
+    nodes_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+    lang: str | None = None,
+    calendar_ctx_by_day: Mapping[int, Any] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """
     Pure boundary-tick planner producing delta-only `tie_ops`, `roster_mutations`, `gossip_posts`, and `dm_pings`.
@@ -554,9 +1009,58 @@ def compute_boundary_autonomy_deltas(
             pk, contacts=contacts, party_keys=party_keys, player_ties=player_ties, npc_row=r,
         )
 
-    from mechanics.phone.branding import scenario_has_smartphone
+    from mechanics.phone.branding import get_phone_branding, scenario_has_smartphone
 
     has_phone = bool(scenario_has_smartphone(scen_key))
+    sess_meta = dict(session) if isinstance(session, Mapping) else {}
+    eff_lang = str(
+        lang or sess_meta.get("ui_language") or sess_meta.get("language") or "en"
+    ).strip().lower()[:2] or "en"
+    branding = (
+        get_phone_branding(scen_key, session=sess_meta or None, language=eff_lang)
+        if has_phone
+        else {}
+    )
+    feed_app_name = str(branding.get("feed_app_name") or "PeerPulse").strip() or "PeerPulse"
+    handle_slug = re.sub(r"[^a-z0-9]+", "", feed_app_name.lower()) or "peerpulse"
+    feed_author_handle = f"@{handle_slug}"
+    is_student_feed = bool(branding.get("show_school_shop") or branding.get("show_school_bounties"))
+
+    if nodes_by_id is not None:
+        eff_nodes: Mapping[str, Mapping[str, Any]] = nodes_by_id
+    elif sid > 0:
+        try:
+            raw_nodes = db.get_session_world_nodes(sid) or []
+            eff_nodes = {
+                str(n["node_id"]): n
+                for n in raw_nodes
+                if isinstance(n, Mapping) and n.get("node_id")
+            }
+        except Exception:
+            eff_nodes = {}
+    else:
+        eff_nodes = {}
+
+    day_ctx_cache: dict[int, Any] = {}
+    if isinstance(calendar_ctx_by_day, Mapping):
+        for d_k, d_ctx in calendar_ctx_by_day.items():
+            day_ctx_cache[int(d_k)] = d_ctx
+    for u_day in sorted({td for td, _ in ticks}):
+        if u_day not in day_ctx_cache:
+            day_ctx_cache[u_day] = build_calendar_schedule_context(
+                sid,
+                scen_key,
+                u_day,
+                720,
+                session=sess_meta or None,
+                nodes_by_id=eff_nodes,
+                roster_rows=active_roster,
+                contacts=contacts,
+                active_events=active_events,
+                include_birthdays=True,
+                lang=eff_lang,
+            )
+
     pair_day_seen: set[tuple[int, str, str]] = set()
     milestone_shifted: set[str] = set()
     tie_ops: list[dict[str, Any]] = []
@@ -567,9 +1071,22 @@ def compute_boundary_autonomy_deltas(
     hangout_pings_emitted = 0
 
     for tick_day, tick_block in ticks:
+        day_ctx = day_ctx_cache.get(tick_day)
+        day_ctx_active = (
+            day_ctx
+            if (day_ctx is not None and not getattr(day_ctx, "is_temporal_stasis", False))
+            else None
+        )
         by_venue: dict[str, list[Mapping[str, Any]]] = {}
         for r in active_roster:
-            vnode = _resolve_npc_block_venue(r, tick_block, day=tick_day, scen_key=scen_key)
+            vnode = _resolve_npc_block_venue(
+                r,
+                tick_block,
+                day=tick_day,
+                scen_key=scen_key,
+                calendar_ctx=day_ctx,
+                active_events=active_events,
+            )
             if vnode and vnode not in _EXCLUDED_AUTONOMY_VENUES:
                 by_venue.setdefault(vnode, []).append(r)
 
@@ -636,8 +1153,17 @@ def compute_boundary_autonomy_deltas(
             if axis_weight <= 0.0:
                 continue
 
+            is_fest_day = bool(day_ctx_active is not None and getattr(day_ctx_active, "has_landmark_festival", False))
+            pair_has_bday = bool(
+                day_ctx_active is not None
+                and (
+                    is_npc_birthday_today(day_ctx_active, a_row, debug_reveal_all=True)
+                    or is_npc_birthday_today(day_ctx_active, b_row, debug_reveal_all=True)
+                )
+            )
             base_delta = 3.0 if axis in ("friendship", "affection") else 2.5
-            final_delta = round(base_delta * axis_weight, 2)
+            cal_mult = 1.25 if (axis in ("friendship", "affection") and (is_fest_day or pair_has_bday)) else 1.0
+            final_delta = round(base_delta * axis_weight * cal_mult, 2)
             tie_ops.append({
                 "op": "nudge",
                 "person_a": p_low,
@@ -684,13 +1210,15 @@ def compute_boundary_autonomy_deltas(
                             "hangout_node_id": prev_hang,
                             "basic_info_updates": {"shared_couple_hangout_node_id": ""},
                         })
-                if len(gossip_posts) < 1:
+                if has_phone and len(gossip_posts) < 1:
                     gossip_posts.append({
                         "day": tick_day,
                         "block": tick_block,
                         "actor_keys": [p_low, p_high],
+                        "author_name": feed_app_name,
+                        "author_handle": feed_author_handle,
                         "tag": "#BreakupWatch",
-                        "summary": f"Word is {name_a} and {name_b} just called it quits after a tense fallout.",
+                        "summary": get_living_world_message("gossip_breakup", eff_lang, a=name_a, b=name_b),
                     })
             elif (
                 axis == "affection"
@@ -797,29 +1325,76 @@ def compute_boundary_autonomy_deltas(
                         },
                     })
 
-            # D9 drama gossip on intense affection/rivalry spark
-            if (new_close >= 65.0 or evolved_type in ("dating", "rival")) and len(gossip_posts) < 1:
+            # D9 drama gossip on intense affection/rivalry spark (phone-gated & scenario-branded)
+            if has_phone and (new_close >= 65.0 or evolved_type in ("dating", "rival")) and len(gossip_posts) < 1:
+                venue_label = _display_venue_label(vnode, eff_nodes)
+                w_arch = str(getattr(day_ctx_active, "weather_archetype", "") or "").strip().lower() if day_ctx_active else ""
+                is_snow_scene = bool(
+                    day_ctx_active is not None
+                    and (
+                        w_arch in _SNOW_WEATHER_ARCHETYPES
+                        or (getattr(day_ctx_active, "is_extreme_storm", False) and str(getattr(day_ctx_active, "season", "") or "").lower() == "winter")
+                    )
+                )
+                fest_titles_day = tuple(getattr(day_ctx_active, "festival_titles", ()) or ()) if day_ctx_active else ()
+                if pair_has_bday:
+                    gossip_tag = "#BirthdayToast"
+                    gossip_summary = get_living_world_message(
+                        "gossip_birthday_toast", eff_lang, a=name_a, b=name_b, venue=venue_label
+                    )
+                elif is_fest_day and fest_titles_day:
+                    gossip_tag = "#FestivalSighting"
+                    gossip_summary = get_living_world_message(
+                        "gossip_festival_sighting",
+                        eff_lang,
+                        a=name_a,
+                        b=name_b,
+                        festival=fest_titles_day[0],
+                        venue=venue_label,
+                    )
+                elif is_snow_scene:
+                    gossip_tag = "#SnowedIn"
+                    gossip_summary = get_living_world_message(
+                        "gossip_snowed_in", eff_lang, a=name_a, b=name_b, venue=venue_label
+                    )
+                else:
+                    gossip_tag = (
+                        "#CoupleAlert"
+                        if evolved_type == "dating"
+                        else ("#CampusWatch" if is_student_feed else "#CityPulse")
+                    )
+                    gossip_summary = get_living_world_message(
+                        "gossip_spotted_default", eff_lang, a=name_a, b=name_b, venue=venue_label
+                    )
                 gossip_posts.append({
                     "day": tick_day,
                     "block": tick_block,
                     "actor_keys": [p_low, p_high],
-                    "tag": "#CampusWatch" if evolved_type != "dating" else "#CoupleAlert",
-                    "summary": f"{name_a} and {name_b} were spotted together near {vnode}.",
+                    "author_name": feed_app_name,
+                    "author_handle": feed_author_handle,
+                    "tag": gossip_tag,
+                    "summary": gossip_summary,
                 })
-                if has_phone and drama_dms_emitted == 0 and is_priority_pair:
+                if drama_dms_emitted == 0 and is_priority_pair:
                     drama_dms_emitted += 1
                     dm_pings.append({
                         "kind": "drama_gossip",
                         "sender_key": p_low,
                         "subject_keys": [p_low, p_high],
                         "day": tick_day,
-                        "summary": f"Did you hear about {name_a} and {name_b}?",
+                        "summary": get_living_world_message("drama_gossip_dm", eff_lang, a=name_a, b=name_b),
                     })
 
     # D10 / D11 hangout ping on wake-up (Affinity >= 50, capped at 1 hangout ping + phone gated)
     morning_ticks = [(td, tb) for td, tb in ticks if tb == "morning"]
     if has_phone and hangout_pings_emitted == 0 and morning_ticks:
         last_day, last_block = morning_ticks[-1]
+        last_ctx = day_ctx_cache.get(last_day)
+        last_ctx_active = (
+            last_ctx
+            if (last_ctx is not None and not getattr(last_ctx, "is_temporal_stasis", False))
+            else None
+        )
         eligible_friends = []
         for c in contacts or ():
             if _contact_affinity(c) >= 50 and not c.get("in_party") and not c.get("is_blocked"):
@@ -836,14 +1411,21 @@ def compute_boundary_autonomy_deltas(
                 cname = str(c.get("name") or ckey)
                 c_basic = _parse_json_dict(c.get("basic_info") or c.get("basic_info_json"))
                 ping_node = str(c.get("hangout_node_id") or c_basic.get("hangout_node_id") or "").strip()
-                if op_tier_ping == "shameless":
-                    ping_summary = "Don't leave me waiting—come keep me company?"
+                last_fest_titles = tuple(getattr(last_ctx_active, "festival_titles", ()) or ()) if last_ctx_active else ()
+                if last_ctx_active is not None and is_npc_birthday_today(last_ctx_active, c, debug_reveal_all=True):
+                    ping_summary = get_living_world_message("hangout_ping_birthday", eff_lang)
+                elif last_ctx_active is not None and getattr(last_ctx_active, "has_landmark_festival", False) and last_fest_titles:
+                    ping_summary = get_living_world_message("hangout_ping_festival", eff_lang, festival=last_fest_titles[0])
+                elif last_ctx_active is not None and getattr(last_ctx_active, "is_extreme_storm", False):
+                    ping_summary = get_living_world_message("hangout_ping_storm", eff_lang)
+                elif op_tier_ping == "shameless":
+                    ping_summary = get_living_world_message("hangout_ping_shameless", eff_lang)
                 elif op_tier_ping == "bold":
-                    ping_summary = "Free right now? Come swing by and distract me."
+                    ping_summary = get_living_world_message("hangout_ping_bold", eff_lang)
                 elif op_tier_ping == "prude":
-                    ping_summary = "If you aren't too busy today, would you like to meet up?"
+                    ping_summary = get_living_world_message("hangout_ping_prude", eff_lang)
                 else:
-                    ping_summary = "Hey, want to swing by and hang out?"
+                    ping_summary = get_living_world_message("hangout_ping_default", eff_lang)
                 dm_pings.append({
                     "kind": "hangout_invite",
                     "sender_key": ckey,

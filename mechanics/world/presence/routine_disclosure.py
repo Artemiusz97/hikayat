@@ -26,17 +26,28 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import db
 from mechanics.social.conversation import locales
 from mechanics.social.relationships.consequences import is_contact_exempt_from_fog_of_war
+from mechanics.world.calendar import is_contact_birthday_visible
 from mechanics.world.presence.npc_autonomy import resolve_autonomy_node_override
 from mechanics.world.presence.schedule_blocks import get_time_block_key
 from mechanics.world.presence.anchor_schedule import (
     is_npc_on_active_shift,
+    resolve_anchor_effective_node,
     resolve_anchor_schedule_nodes,
 )
+from mechanics.world.presence.calendar_schedule_ctx import (
+    _canon_token,
+    build_calendar_schedule_context,
+    get_npc_morning_after_wake_shift,
+    is_npc_birthday_today,
+    resolve_npc_calendar_redirect,
+)
+from mechanics.world.presence.presence_doorbell import resolve_sleep_windows
 from mechanics.world.locations.residence_fog import (
     SHARED_ABSTRACT_RESIDENCE_NODE,
     can_materialize_npc_residence,
 )
-from mechanics.world.presence.npc_schedule import get_npc_schedule, get_npc_schedule_node_ids
+from mechanics.world.presence.npc_schedule import get_npc_schedule, get_npc_schedule_node_ids, is_high_school_setting
+from mechanics.world.presence.world_schedule import is_campus_node_or_location, is_weekend
 
 _SHIFT_TAG_LOCALES: Dict[str, str] = {
     "en": "(Shift)",
@@ -511,6 +522,126 @@ _OVERLAY_REASON_LOCALES: dict[str, dict[str, str]] = {
         "de": "Schwänzt",
         "zh": "翘课中",
     },
+    "school_break": {
+        "en": "School Break",
+        "pl": "Przerwa szkolna",
+        "ms": "Cuti Sekolah",
+        "de": "Schulferien",
+        "zh": "学校假期",
+    },
+    "festival_hub": {
+        "en": "Attending Festival",
+        "pl": "Na festiwalu",
+        "ms": "Menyertai Perayaan",
+        "de": "Auf dem Fest",
+        "zh": "参加节庆",
+    },
+    "festival_hub_at": {
+        "en": "Attending Festival — {venue}",
+        "pl": "Na festiwalu — {venue}",
+        "ms": "Menyertai Perayaan — {venue}",
+        "de": "Auf dem Fest — {venue}",
+        "zh": "参加节庆 — {venue}",
+    },
+    "storm_shelter": {
+        "en": "Sheltering from Storm",
+        "pl": "Chroni się przed burzą",
+        "ms": "Berteduh daripada Ribut",
+        "de": "Schutz vor dem Sturm",
+        "zh": "躲避暴风",
+    },
+    "storm_shelter_at": {
+        "en": "Sheltering from Storm — {venue}",
+        "pl": "Chroni się przed burzą — {venue}",
+        "ms": "Berteduh daripada Ribut — {venue}",
+        "de": "Schutz vor dem Sturm — {venue}",
+        "zh": "躲避暴风 — {venue}",
+    },
+    "storm_shelter_indoors": {
+        "en": "Sheltering indoors",
+        "pl": "Chroni się w środku",
+        "ms": "Berteduh di dalam bangunan",
+        "de": "Sucht drinnen Schutz",
+        "zh": "室内避险",
+    },
+    "birthday": {
+        "en": "Birthday Today",
+        "pl": "Dziś urodziny",
+        "ms": "Hari Jadi Hari Ini",
+        "de": "Heute Geburtstag",
+        "zh": "今日生日",
+    },
+    "festival_eve_prep": {
+        "en": "Festival Eve Prep",
+        "pl": "Przygotowania przed festiwalem",
+        "ms": "Persiapan Malam Perayaan",
+        "de": "Vorabend-Vorbereitung",
+        "zh": "节前筹备",
+    },
+    "festival_eve_prep_at": {
+        "en": "Festival Eve Prep — {venue}",
+        "pl": "Przygotowania przed festiwalem — {venue}",
+        "ms": "Persiapan Malam Perayaan — {venue}",
+        "de": "Vorabend-Vorbereitung — {venue}",
+        "zh": "节前筹备 — {venue}",
+    },
+    "morning_after_rest": {
+        "en": "Sleeping In (Post-Festival)",
+        "pl": "Dłuższy sen (po festiwalu)",
+        "ms": "Bangun Lewat (Pasca Perayaan)",
+        "de": "Ausgeschlafen (Nach dem Fest)",
+        "zh": "节后补觉",
+    },
+    "birthday_gathering": {
+        "en": "Birthday Gathering",
+        "pl": "Urodzinowe spotkanie",
+        "ms": "Sambutan Hari Jadi",
+        "de": "Geburtstagsrunde",
+        "zh": "生日聚会",
+    },
+    "birthday_gathering_with": {
+        "en": "Birthday w/ {friend}",
+        "pl": "Urodziny z {friend}",
+        "ms": "Hari Jadi dgn {friend}",
+        "de": "Geburtstag mit {friend}",
+        "zh": "与{friend}庆生",
+    },
+    "storm_dropby": {
+        "en": "Sheltering at Your Place",
+        "pl": "Chroni się u Ciebie",
+        "ms": "Berteduh di Tempatmu",
+        "de": "Sucht Schutz bei dir",
+        "zh": "来你这里避风",
+    },
+    "seasonal_pivot": {
+        "en": "Seasonal Relocation",
+        "pl": "Sezonowa zmiana miejsca",
+        "ms": "Peralihan Lokasi Musim",
+        "de": "Saisonale Verlegung",
+        "zh": "季节性转移地点",
+    },
+    "seasonal_pivot_at": {
+        "en": "Seasonal Relocation — {venue}",
+        "pl": "Sezonowa zmiana miejsca — {venue}",
+        "ms": "Peralihan Lokasi Musim — {venue}",
+        "de": "Saisonale Verlegung — {venue}",
+        "zh": "季节性转移地点 — {venue}",
+    },
+}
+
+_PUBLIC_CALENDAR_OVERRIDE_REASONS: Tuple[str, ...] = (
+    "storm_shelter",
+    "festival_hub",
+    "festival_eve_prep",
+    "seasonal_pivot",
+)
+
+_SUMMARY_TODAY_PREFIX: Dict[str, str] = {
+    "en": "Today",
+    "pl": "Dziś",
+    "ms": "Hari Ini",
+    "de": "Heute",
+    "zh": "今日",
 }
 
 
@@ -542,6 +673,7 @@ def build_known_routine_payload(
     roster_by_key: Mapping[str, Mapping[str, Any]] | None = None,
     active_events: Sequence[Mapping[str, Any]] = (),
     player_home_node_id: str = "",
+    calendar_ctx: Any = None,
 ) -> dict[str, Any]:
     """
     Computes an NPC's progressive 5-block Weekday/Weekend routine payload with
@@ -793,39 +925,347 @@ def build_known_routine_payload(
                 if blk_val == fog_label or _is_residential_label(blk_val, fog_labels=all_fog_labels):
                     slot_tags[dk_tag][blk_tag] = "res_fog"
 
+    discovered_count = sum(
+        1
+        for dk_map in (weekday_blocks, weekend_blocks)
+        for block in ROUTINE_BLOCKS
+        if str(dk_map.get(block) or "").strip() not in ("", masked_slot, "???")
+    )
+
     eff_player_home = str(player_home_node_id or (primary_property or {}).get("node_id") or "").strip()
-    current_day_override: dict[str, Any] | None = None
-    if full_schedule_unlocked and current_day is not None:
-        safe_cd = max(1, int(current_day))
-        cur_block = get_time_block_key(int(current_minute or 600) % 1440)
-        cur_dk = "weekend" if safe_cd % 7 in (6, 0) else "weekday"
-        ov_probe = dict(exempt_probe)
+    eff_cal_ctx = calendar_ctx
+    if eff_cal_ctx is None and sid and not preloaded and current_day is not None:
+        eff_cal_ctx = build_calendar_schedule_context(
+            sid,
+            scen_key,
+            max(1, int(current_day)),
+            int(480 if current_minute is None else current_minute) % 1440,
+            nodes_by_id=eff_nodes,
+            contacts=contacts,
+            active_events=active_events,
+            include_birthdays=True,
+            debug_reveal_all=debug_reveal_all,
+        )
+
+    met_in_person = bool(
+        npc_map.get("met_in_person")
+        or (eff_roster or {}).get("met_in_person")
+        or (eff_contact or {}).get("met_in_person")
+        or npc_basic.get("met_in_person")
+        or r_basic.get("met_in_person")
+        or c_basic.get("met_in_person")
+    )
+    world_override_visible = bool(
+        full_schedule_unlocked or discovered_count > 0 or met_in_person or eff_contact is not None
+    )
+
+    ov_probe = _build_probe_dict(
+        npc_map,
+        eff_roster,
+        eff_contact,
+        residence_unlocked=residence_unlocked,
+        real_home=real_home,
+    )
+    if workplace_node_id and not ov_probe.get("workplace_node_id"):
         ov_probe["workplace_node_id"] = workplace_node_id
-        ov_probe["home_node_id"] = real_home
-        ov_probe["affinity_score"] = affinity
-        ov_probe["relationship_score"] = affinity
-        ov_probe["_roster_premerged"] = True
-        live_anchor_map = resolve_anchor_schedule_nodes(
+    ov_probe["affinity_score"] = affinity
+    ov_probe["relationship_score"] = affinity
+
+    is_birthday_today = False
+    birthday_label = ""
+    if eff_cal_ctx is not None and not getattr(eff_cal_ctx, "is_temporal_stasis", False):
+        bday_allowed = bool(
+            debug_reveal_all
+            or is_contact_birthday_visible(
+                ov_probe,
+                player_household_id=getattr(eff_cal_ctx, "player_household_id", None),
+            )
+        )
+        if bday_allowed and is_npc_birthday_today(eff_cal_ctx, ov_probe, debug_reveal_all=True):
+            is_birthday_today = True
+            b_loc = _OVERLAY_REASON_LOCALES["birthday"]
+            birthday_label = b_loc.get(eff_lang) or b_loc.get("en") or "Birthday Today"
+
+    current_day_override: dict[str, Any] | None = None
+    if current_day is not None:
+        safe_cd = max(1, int(current_day))
+        eff_min_cd = int(600 if current_minute is None else current_minute) % 1440
+        cur_block_raw = get_time_block_key(eff_min_cd)
+        cur_block = cur_block_raw if cur_block_raw in ROUTINE_BLOCKS else "morning"
+        cur_dk = "weekend" if is_weekend(safe_cd) else "weekday"
+
+        live_anchor_map, _, raw_anchor_reason, _ = resolve_anchor_effective_node(
             ov_probe,
             current_day=safe_cd,
+            current_minute=eff_min_cd,
             scen_key=scen_key,
             session_id=None,
-            current_minute=int(current_minute or 600),
-        )
-        live_sched_nid = str((live_anchor_map or {}).get(cur_block) or workplace_node_id or "").strip()
-        ov = resolve_autonomy_node_override(
-            ov_probe,
-            session_id=int(sid or 0),
-            day=safe_cd,
-            block=cur_block,
-            scen_key=scen_key,
-            active_ties_by_person=active_ties_by_person,
-            roster_by_key=roster_by_key,
+            calendar_ctx=eff_cal_ctx,
             active_events=active_events,
-            player_home_node_id=eff_player_home,
-            scheduled_node_id=live_sched_nid,
         )
-        if isinstance(ov, Mapping) and cur_block in ROUTINE_BLOCKS:
+        anchor_ov_reason = (
+            "seasonal_pivot" if raw_anchor_reason == "winter_seasonal_pivot" else str(raw_anchor_reason or "")
+        )
+        cal_redir_nid = ""
+        if live_anchor_map is not None:
+            live_sched_nid = str(live_anchor_map.get(cur_block) or workplace_node_id or "").strip()
+            if anchor_ov_reason in _PUBLIC_CALENDAR_OVERRIDE_REASONS:
+                cal_redir_nid = live_sched_nid
+        else:
+            non_anchor_map = get_npc_schedule_node_ids(
+                ov_probe,
+                scen_key=scen_key,
+                current_day=safe_cd,
+                current_minute=eff_min_cd,
+                session_id=None,
+                calendar_ctx=None,
+            )
+            live_sched_nid = str((non_anchor_map or {}).get(cur_block) or workplace_node_id or "").strip()
+            if (
+                eff_cal_ctx is not None
+                and not getattr(eff_cal_ctx, "is_temporal_stasis", False)
+                and world_override_visible
+            ):
+                is_break_non_anchor = bool(
+                    getattr(eff_cal_ctx, "campus_classes_suspended", False)
+                    and not getattr(eff_cal_ctx, "unlock_campus_weekend", False)
+                )
+                in_mand_non_anchor = bool(
+                    is_high_school_setting(scen_key)
+                    and not is_weekend(safe_cd)
+                    and not is_break_non_anchor
+                    and cur_block == "morning"
+                )
+                is_pt_on_shift = False
+                if is_high_school_setting(scen_key) and not in_mand_non_anchor:
+                    from mechanics.characters.rosters.town_roster import is_student_on_part_time_shift
+
+                    is_pt_on_shift = bool(
+                        is_student_on_part_time_shift(
+                            ov_probe,
+                            safe_cd,
+                            eff_min_cd,
+                            session_id=0,
+                            calendar_ctx=eff_cal_ctx,
+                        )
+                    )
+                is_merch_shift = bool(
+                    is_pt_on_shift
+                    or (
+                        cur_block in ("morning", "lunch", "afternoon")
+                        and str(ov_probe.get("origin") or "").strip().lower()
+                        in ("district_merchant", "venue_proprietor")
+                    )
+                )
+                cal_redir_nid, raw_non_anchor_reason, _ = resolve_npc_calendar_redirect(
+                    eff_cal_ctx,
+                    ov_probe,
+                    live_sched_nid,
+                    in_mandatory_class=in_mand_non_anchor,
+                    is_stationary_on_shift=False,
+                    is_on_shift=is_merch_shift,
+                    active_events=active_events,
+                )
+                anchor_ov_reason = (
+                    "seasonal_pivot"
+                    if raw_non_anchor_reason == "winter_seasonal_pivot"
+                    else str(raw_non_anchor_reason or "")
+                )
+
+        def _check_ov_res(rec: Mapping[str, Any]) -> bool:
+            if debug_reveal_all:
+                return True
+            rec_key = str(rec.get("person_key") or rec.get("npc_id") or "").strip().lower()
+            r_lookup = roster_by_key.get(rec_key) if isinstance(roster_by_key, Mapping) else rec
+            return bool(
+                can_materialize_npc_residence(
+                    sid,
+                    rec,
+                    roster_row=r_lookup or rec,
+                    contact_row=None,
+                    primary_property=primary_property,
+                    contacts=contacts if contacts is not None else [],
+                    person_ties=person_ties if person_ties is not None else [],
+                    household_cache=household_cache,
+                    player_last_name=player_last_name if player_last_name is not None else "",
+                )
+            )
+
+        ov: Mapping[str, Any] | None = None
+        if full_schedule_unlocked:
+            ov = resolve_autonomy_node_override(
+                ov_probe,
+                session_id=int(sid or 0),
+                day=safe_cd,
+                block=cur_block,
+                scen_key=scen_key,
+                active_ties_by_person=active_ties_by_person,
+                roster_by_key=roster_by_key,
+                active_events=active_events,
+                player_home_node_id=eff_player_home,
+                scheduled_node_id=live_sched_nid,
+                calendar_ctx=eff_cal_ctx,
+                current_minute=eff_min_cd,
+                residence_check_cb=_check_ov_res,
+            )
+
+        ov_is_crisis = bool(isinstance(ov, Mapping) and str(ov.get("reason") or "").strip().lower() == "crisis_redirect")
+        ov_is_player_or_storm_dropby = bool(
+            isinstance(ov, Mapping)
+            and str(ov.get("reason") or "").strip().lower() in ("player_dropby", "storm_dropby")
+        )
+
+        def _min_in_sleep_windows(minute_v: int, wins: Sequence[Tuple[int, int]]) -> bool:
+            mm = int(minute_v) % 1440
+            return any(int(s_w) <= mm < int(e_w) for s_w, e_w in wins)
+
+        is_morning_after_sleeping_in = False
+        if (
+            eff_cal_ctx is not None
+            and not getattr(eff_cal_ctx, "is_temporal_stasis", False)
+            and getattr(eff_cal_ctx, "is_post_festival_morning_after", False)
+            and world_override_visible
+            and cur_block in ROUTINE_BLOCKS
+        ):
+            base_sleep_w = resolve_sleep_windows(ov_probe, scen_key, calendar_ctx=None)
+            eff_sleep_w = resolve_sleep_windows(ov_probe, scen_key, calendar_ctx=eff_cal_ctx)
+            is_morning_after_sleeping_in = bool(
+                get_npc_morning_after_wake_shift(eff_cal_ctx, ov_probe) > 0
+                and not _min_in_sleep_windows(eff_min_cd, base_sleep_w)
+                and _min_in_sleep_windows(eff_min_cd, eff_sleep_w)
+            )
+        probe_origin = str(ov_probe.get("origin") or "").strip().lower()
+        probe_basic_ov = ov_probe.get("basic_info") if isinstance(ov_probe.get("basic_info"), Mapping) else {}
+        is_school_npc_for_break = bool(
+            eff_cal_ctx is not None
+            and not getattr(eff_cal_ctx, "is_temporal_stasis", False)
+            and cur_dk == "weekday"
+            and getattr(eff_cal_ctx, "campus_classes_suspended", False)
+            and not getattr(eff_cal_ctx, "unlock_campus_weekend", False)
+            and is_high_school_setting(scen_key)
+            and (
+                raw_shift == "student"
+                or probe_origin == "campus_seed"
+                or bool(ov_probe.get("is_student") or ov_probe.get("is_student_agent") or probe_basic_ov.get("is_student"))
+                or (workplace_node_id and is_campus_node_or_location(node_id=workplace_node_id, scen_key=scen_key))
+            )
+        )
+
+        if ov_is_crisis and cur_block in ROUTINE_BLOCKS:
+            loc_map = _OVERLAY_REASON_LOCALES["crisis_redirect"]
+            ov_label = loc_map.get(eff_lang) or loc_map.get("en") or "Sheltering"
+            target_blocks = weekend_blocks if cur_dk == "weekend" else weekday_blocks
+            cur_slot_val = str(target_blocks.get(cur_block) or "").strip()
+            if cur_slot_val and cur_slot_val not in (masked_slot, "???", fog_label):
+                target_blocks[cur_block] = f"{cur_slot_val} ({ov_label})"
+            else:
+                target_blocks[cur_block] = ov_label
+            slot_tags[cur_dk][cur_block] = "crisis_redirect"
+            current_day_override = {
+                "day": safe_cd,
+                "day_kind": cur_dk,
+                "block": cur_block,
+                "reason": "crisis_redirect",
+                "label": ov_label,
+                "slot_tag": "crisis_redirect",
+                "public_visible": True,
+            }
+        elif (
+            anchor_ov_reason in _PUBLIC_CALENDAR_OVERRIDE_REASONS
+            and world_override_visible
+            and not ov_is_player_or_storm_dropby
+        ):
+            target_nid = cal_redir_nid
+            target_node_obj = eff_nodes.get(target_nid) if (target_nid and isinstance(eff_nodes, Mapping)) else None
+            t_meta = (
+                target_node_obj.get("metadata")
+                if (isinstance(target_node_obj, Mapping) and isinstance(target_node_obj.get("metadata"), Mapping))
+                else {}
+            )
+            is_private_target = bool(
+                not target_nid
+                or target_nid == SHARED_ABSTRACT_RESIDENCE_NODE
+                or _is_residential_node_id(target_nid, real_home=real_home, workplace_node_id=workplace_node_id)
+                or (
+                    isinstance(target_node_obj, Mapping)
+                    and (
+                        str(target_node_obj.get("node_type") or "").strip().upper() == "RESIDENCE"
+                        or str(target_node_obj.get("privacy_level") or "").strip().lower() == "private"
+                        or bool(t_meta.get("is_npc_residence") or t_meta.get("is_player_residence"))
+                    )
+                )
+            )
+            venue_disp = ""
+            if target_nid and not is_private_target:
+                cand_disp = _resolve_node_label(
+                    target_nid,
+                    nodes_by_id=eff_nodes,
+                    residence_unlocked=False,
+                    real_home=real_home,
+                    workplace_node_id=workplace_node_id,
+                    npc_name=npc_name,
+                    lang=eff_lang,
+                )
+                if cand_disp and not _is_residential_label(cand_disp, fog_labels=all_fog_labels) and cand_disp not in (
+                    fog_label,
+                    masked_slot,
+                    "???",
+                ):
+                    venue_disp = cand_disp
+
+            if anchor_ov_reason == "storm_shelter":
+                if is_private_target:
+                    ind_map = _OVERLAY_REASON_LOCALES["storm_shelter_indoors"]
+                    ov_label = ind_map.get(eff_lang) or ind_map.get("en") or "Sheltering indoors"
+                elif full_schedule_unlocked and venue_disp:
+                    at_map = _OVERLAY_REASON_LOCALES["storm_shelter_at"]
+                    tmpl = at_map.get(eff_lang) or at_map.get("en") or "Sheltering from Storm — {venue}"
+                    ov_label = tmpl.format(venue=venue_disp)
+                else:
+                    sh_map = _OVERLAY_REASON_LOCALES["storm_shelter"]
+                    ov_label = sh_map.get(eff_lang) or sh_map.get("en") or "Sheltering from Storm"
+            elif anchor_ov_reason in ("festival_eve_prep", "seasonal_pivot"):
+                at_key = f"{anchor_ov_reason}_at"
+                if full_schedule_unlocked and venue_disp and at_key in _OVERLAY_REASON_LOCALES:
+                    at_map = _OVERLAY_REASON_LOCALES[at_key]
+                    tmpl = at_map.get(eff_lang) or at_map.get("en") or ""
+                    ov_label = tmpl.format(venue=venue_disp)
+                else:
+                    base_map = _OVERLAY_REASON_LOCALES[anchor_ov_reason]
+                    ov_label = base_map.get(eff_lang) or base_map.get("en") or anchor_ov_reason
+            else:
+                if full_schedule_unlocked and venue_disp:
+                    at_map = _OVERLAY_REASON_LOCALES["festival_hub_at"]
+                    tmpl = at_map.get(eff_lang) or at_map.get("en") or "Attending Festival — {venue}"
+                    ov_label = tmpl.format(venue=venue_disp)
+                else:
+                    fe_map = _OVERLAY_REASON_LOCALES["festival_hub"]
+                    ov_label = fe_map.get(eff_lang) or fe_map.get("en") or "Attending Festival"
+
+            slot_tags[cur_dk][cur_block] = anchor_ov_reason
+            current_day_override = {
+                "day": safe_cd,
+                "day_kind": cur_dk,
+                "block": cur_block,
+                "reason": anchor_ov_reason,
+                "label": ov_label,
+                "slot_tag": anchor_ov_reason,
+                "public_visible": True,
+            }
+        elif is_morning_after_sleeping_in and cur_block in ROUTINE_BLOCKS:
+            ma_map = _OVERLAY_REASON_LOCALES["morning_after_rest"]
+            ov_label = ma_map.get(eff_lang) or ma_map.get("en") or "Sleeping In (Post-Festival)"
+            slot_tags[cur_dk][cur_block] = "morning_after_rest"
+            current_day_override = {
+                "day": safe_cd,
+                "day_kind": cur_dk,
+                "block": cur_block,
+                "reason": "morning_after_rest",
+                "label": ov_label,
+                "slot_tag": "morning_after_rest",
+                "public_visible": True,
+            }
+        elif isinstance(ov, Mapping) and cur_block in ROUTINE_BLOCKS:
             reason_k = str(ov.get("reason") or "friend_outing").strip().lower()
             target_nid = str(ov.get("node_id") or "").strip()
             friend_name = str(ov.get("visiting_npc") or "").strip()
@@ -883,7 +1323,39 @@ def build_known_routine_payload(
                             )
                         )
             slot_tag = ""
-            if is_target_res and not host_unlocked and reason_k != "crisis_redirect":
+            if reason_k == "birthday_gathering":
+                celeb_bday_known = bool(debug_reveal_all)
+                if not celeb_bday_known and eff_cal_ctx is not None and friend_name:
+                    fn_low = friend_name.lower()
+                    fn_slug = _canon_token(friend_name)
+                    b_keys_ctx = getattr(eff_cal_ctx, "birthday_npc_keys", frozenset()) or frozenset()
+                    if fn_low in b_keys_ctx or fn_slug in b_keys_ctx:
+                        celeb_bday_known = True
+                    elif isinstance(roster_by_key, Mapping):
+                        celeb_rec = roster_by_key.get(fn_slug) or roster_by_key.get(fn_low)
+                        if isinstance(celeb_rec, Mapping):
+                            celeb_bday_known = bool(
+                                is_contact_birthday_visible(
+                                    celeb_rec,
+                                    player_household_id=getattr(eff_cal_ctx, "player_household_id", None),
+                                )
+                            )
+                if not celeb_bday_known:
+                    reason_k = "friend_outing"
+
+            if reason_k == "birthday_gathering":
+                if is_target_res and not host_unlocked:
+                    bg_map = _OVERLAY_REASON_LOCALES["birthday_gathering"]
+                    ov_label = bg_map.get(eff_lang) or bg_map.get("en") or "Birthday Gathering"
+                elif friend_name:
+                    bw_map = _OVERLAY_REASON_LOCALES["birthday_gathering_with"]
+                    tmpl = bw_map.get(eff_lang) or bw_map.get("en") or "Birthday w/ {friend}"
+                    ov_label = tmpl.format(friend=friend_name)
+                else:
+                    bg_map = _OVERLAY_REASON_LOCALES["birthday_gathering"]
+                    ov_label = bg_map.get(eff_lang) or bg_map.get("en") or "Birthday Gathering"
+                slot_tag = "birthday_gathering"
+            elif is_target_res and not host_unlocked:
                 loc_map = _OVERLAY_REASON_LOCALES["friend_outing"]
                 ov_label = loc_map.get(eff_lang) or loc_map.get("en") or "At a friend's place"
                 slot_tag = "friend_home"
@@ -897,6 +1369,8 @@ def build_known_routine_payload(
                 ov_label = loc_map.get(eff_lang) or loc_map.get("en") or str(ov.get("visit_label") or "At a friend's place")
                 if bool(ov.get("is_outing")):
                     slot_tag = "outing"
+                elif reason_k in ("truancy", "player_dropby", "storm_dropby"):
+                    slot_tag = reason_k
 
             target_blocks = weekend_blocks if cur_dk == "weekend" else weekday_blocks
             cur_slot_val = str(target_blocks.get(cur_block) or "").strip()
@@ -913,14 +1387,32 @@ def build_known_routine_payload(
                 "reason": reason_k,
                 "label": ov_label,
                 "slot_tag": slot_tag,
+                "public_visible": False,
             }
-
-    discovered_count = sum(
-        1
-        for dk_map in (weekday_blocks, weekend_blocks)
-        for block in ROUTINE_BLOCKS
-        if str(dk_map.get(block) or "").strip() not in ("", masked_slot, "???")
-    )
+        elif is_school_npc_for_break and world_override_visible:
+            sb_map = _OVERLAY_REASON_LOCALES["school_break"]
+            ov_label = sb_map.get(eff_lang) or sb_map.get("en") or "School Break"
+            slot_tags[cur_dk][cur_block] = "school_break"
+            current_day_override = {
+                "day": safe_cd,
+                "day_kind": cur_dk,
+                "block": cur_block,
+                "reason": "school_break",
+                "label": ov_label,
+                "slot_tag": "school_break",
+                "public_visible": True,
+            }
+        elif is_birthday_today:
+            slot_tags[cur_dk][cur_block] = "birthday"
+            current_day_override = {
+                "day": safe_cd,
+                "day_kind": cur_dk,
+                "block": cur_block,
+                "reason": "birthday",
+                "label": birthday_label,
+                "slot_tag": "birthday",
+                "public_visible": True,
+            }
 
     return {
         "weekday": weekday_blocks,
@@ -932,6 +1424,8 @@ def build_known_routine_payload(
         "discovered_count": discovered_count,
         "shift_profile": raw_shift,
         "current_day_override": current_day_override,
+        "is_birthday_today": is_birthday_today,
+        "birthday_label": birthday_label,
     }
 
 
@@ -976,6 +1470,20 @@ def format_known_routine_summary(routine: Mapping[str, Any], *, lang: str = "en"
     for title, dk_map in ((wd_title, weekday), (we_title, weekend)):
         parts = [f"{blk_labels[b]}: {_clean_cell(dk_map.get(b))}" for b in ROUTINE_BLOCKS]
         lines.append(f"{title}: " + " | ".join(parts))
+
+    ov = routine.get("current_day_override")
+    ov_lbl = str(ov.get("label") or "").strip() if isinstance(ov, Mapping) else ""
+    bday_on = bool(routine.get("is_birthday_today"))
+    bday_lbl = str(routine.get("birthday_label") or "").strip()
+    today_parts: List[str] = []
+    if ov_lbl:
+        today_parts.append(ov_lbl)
+    if bday_on and bday_lbl and (not isinstance(ov, Mapping) or ov.get("reason") != "birthday"):
+        today_parts.append(f"🎂 {bday_lbl}")
+    if today_parts:
+        t_prefix = _SUMMARY_TODAY_PREFIX.get(eff_lang, _SUMMARY_TODAY_PREFIX["en"])
+        lines.append(f"{t_prefix}: " + " • ".join(today_parts))
+
     return "\n".join(lines)
 
 

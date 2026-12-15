@@ -2,11 +2,17 @@
 from __future__ import annotations
 
 import copy
+import functools
 import re
 from typing import Any, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from content import scenario_data
-from content.data_paths import load_festivals_catalog
+from content.data_paths import (
+    load_festivals_catalog as _canonical_load_festivals_catalog,
+    register_catalog_cache_clear_hook,
+)
+
+load_festivals_catalog = _canonical_load_festivals_catalog
 
 from .constants import (
     DEFAULT_SEASON_LENGTH,
@@ -143,12 +149,16 @@ def _resolve_event_days(ev: Mapping[str, Any], *, year: int, season_length: int)
                 return list(range(start, end + 1))
         return []
 
-    if anchor_rule == "first_weekend":
-        return [6, 7]
+    if anchor_rule in ("first_weekend", "first_saturday"):
+        return [6]
+    if anchor_rule == "first_sunday":
+        return [7]
     if anchor_rule == "mid_weekend":
-        return [6, 7] if slen == 14 else [13, 14]
-    if anchor_rule == "last_weekend":
-        return [slen - 1, slen]
+        return [6] if slen == 14 else [13]
+    if anchor_rule in ("last_weekend", "last_saturday"):
+        return [slen - 1]
+    if anchor_rule == "last_sunday":
+        return [slen]
     if anchor_rule == "last_friday":
         return [max(1, slen - 2)]
     if anchor_rule == "last_day":
@@ -402,17 +412,28 @@ def _materialize_event(
     }
 
 
-def _select_active_raw_events(
+def _profile_cache_key(profile: Mapping[str, Any]) -> Tuple[Any, ...]:
+    return (
+        tuple(profile["layers"]),
+        bool(profile.get("high_school_public_campus_only")),
+        bool(profile.get("is_furry")),
+        bool(profile.get("is_nsfw")),
+        bool(profile.get("is_gore")),
+        bool(profile.get("has_occult_layer")),
+        tuple(profile.get("tags") or ()),
+    )
+
+
+def _select_active_raw_events_uncached(
     year: int,
     season_length: int,
     profile: Mapping[str, Any],
     *,
     strip_nsfw: bool = False,
-    catalog: Optional[Mapping[str, Any]] = None,
+    catalog: Mapping[str, Any],
 ) -> Dict[str, Tuple[int, Dict[str, Any], List[int]]]:
     """Filter catalog events for `(year, season_length, profile)` and resolve override conflicts."""
-    eff_catalog = catalog if catalog is not None else load_festivals_catalog()
-    raw_events = eff_catalog.get("events") or []
+    raw_events = catalog.get("events") or []
     allowed_layers = set(profile["layers"])
     high_school_public_only = bool(profile.get("high_school_public_campus_only"))
 
@@ -451,6 +472,86 @@ def _select_active_raw_events(
                     active_by_id.pop(existing_id, None)
         active_by_id[eid] = (prio, ev, days)
     return active_by_id
+
+
+@functools.lru_cache(maxsize=512)
+def _select_active_raw_events_cached(
+    year: int,
+    season_length: int,
+    prof_key: Tuple[Any, ...],
+    strip_nsfw: bool,
+) -> Tuple[
+    Dict[str, Tuple[int, Dict[str, Any], List[int]]],
+    frozenset[Tuple[str, int]],
+    Dict[Tuple[str, int], Dict[str, Dict[str, Any]]],
+]:
+    layers, hs_pub_only, is_furry, is_nsfw, is_gore, has_occult, tags = prof_key
+    profile = {
+        "layers": layers,
+        "high_school_public_campus_only": hs_pub_only,
+        "is_furry": is_furry,
+        "is_nsfw": is_nsfw,
+        "is_gore": is_gore,
+        "has_occult_layer": has_occult,
+        "tags": tags,
+    }
+    active_by_id = _select_active_raw_events_uncached(
+        year,
+        season_length,
+        profile,
+        strip_nsfw=strip_nsfw,
+        catalog=_canonical_load_festivals_catalog(),
+    )
+    landmark_days: Set[Tuple[str, int]] = set()
+    weather_bias_by_day: Dict[Tuple[str, int], Dict[str, Dict[str, Any]]] = {}
+    for _eid, (_prio, ev, days) in active_by_id.items():
+        ev_season = normalize_season_key(ev.get("season"))
+        is_landmark = (
+            (not bool(ev.get("is_masked_omen")))
+            and str(ev.get("kind") or "").strip().lower() == "landmark"
+        )
+        wb = ev.get("weather_bias")
+        has_wb = isinstance(wb, Mapping) and bool(wb)
+        for d_num in days:
+            key = (ev_season, d_num)
+            if is_landmark:
+                landmark_days.add(key)
+            if has_wb:
+                bucket = weather_bias_by_day.setdefault(key, {})
+                for period_key, spec in wb.items():
+                    if isinstance(spec, Mapping):
+                        bucket[str(period_key)] = copy.deepcopy(dict(spec))
+    return active_by_id, frozenset(landmark_days), weather_bias_by_day
+
+
+register_catalog_cache_clear_hook(_select_active_raw_events_cached.cache_clear)
+
+
+def _select_active_raw_events(
+    year: int,
+    season_length: int,
+    profile: Mapping[str, Any],
+    *,
+    strip_nsfw: bool = False,
+    catalog: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Tuple[int, Dict[str, Any], List[int]]]:
+    """Filter catalog events for `(year, season_length, profile)` and resolve override conflicts."""
+    if catalog is None and load_festivals_catalog is _canonical_load_festivals_catalog:
+        active_by_id, _landmark_days, _wb = _select_active_raw_events_cached(
+            int(year),
+            int(season_length),
+            _profile_cache_key(profile),
+            bool(strip_nsfw),
+        )
+        return dict(active_by_id)
+    eff_catalog = catalog if catalog is not None else load_festivals_catalog()
+    return _select_active_raw_events_uncached(
+        year,
+        season_length,
+        profile,
+        strip_nsfw=strip_nsfw,
+        catalog=eff_catalog,
+    )
 
 
 def resolve_year_festivals(
@@ -628,6 +729,8 @@ def build_date_festival_bundle(
             merged_overrides["suspend_school_classes"] = True
         if ovr.get("unlock_campus_weekend"):
             merged_overrides["unlock_campus_weekend"] = True
+        if ev.get("public_visitor_campus"):
+            merged_overrides["public_visitor_campus"] = True
         for num_key in ("commercial_close_minute", "curfew_minute"):
             if ovr.get(num_key) is not None:
                 val = int(ovr[num_key])
@@ -823,6 +926,11 @@ def has_active_landmark_festival(
         return False
     if dos < 1 or dos > slen:
         return False
+    if load_festivals_catalog is _canonical_load_festivals_catalog:
+        _active_by_id, landmark_days, _wb = _select_active_raw_events_cached(
+            safe_year, slen, _profile_cache_key(profile), False
+        )
+        return (s_key, dos) in landmark_days
     active_by_id = _select_active_raw_events(safe_year, slen, profile)
     for _eid, (_prio, ev, days) in active_by_id.items():
         if normalize_season_key(ev.get("season")) != s_key or dos not in days:
@@ -855,6 +963,13 @@ def get_festival_weather_bias(
         return {}
     if dos < 1 or dos > slen:
         return {}
+
+    if load_festivals_catalog is _canonical_load_festivals_catalog:
+        _active_by_id, _landmark_days, weather_bias_by_day = _select_active_raw_events_cached(
+            safe_year, slen, _profile_cache_key(profile), False
+        )
+        raw_day_bias = weather_bias_by_day.get((s_key, dos)) or {}
+        return {p: copy.deepcopy(v) for p, v in raw_day_bias.items()}
 
     active_by_id = _select_active_raw_events(safe_year, slen, profile)
     combined: Dict[str, Dict[str, Any]] = {}

@@ -374,7 +374,14 @@ def get_starting_weapons(scenario: str | None = None, starting_faction: str | No
     return weapons.get("fantasy", ["Runic Sword", "Arcane Staff", "Elven Bow", "Silver Dagger"])
 
 
-def get_starter_gear_by_class(scenario: str = "fantasy", char_class: str = "", gender: str = "Male", race: str = "Human") -> dict:
+def get_starter_gear_by_class(
+    scenario: str = "fantasy",
+    char_class: str = "",
+    gender: str = "Male",
+    race: str = "Human",
+    is_nsfw: bool | None = None,
+    is_child: bool = False,
+) -> dict:
     scen_classes = get_class_templates(scenario)
     class_info = scen_classes.get(char_class)
     if not class_info:
@@ -396,12 +403,31 @@ def get_starter_gear_by_class(scenario: str = "fantasy", char_class: str = "", g
         class_info = scen_classes.get(char_class, {})
 
     raw_gear = class_info.get("starter_gear", {})
-    gear_map = {}
+    gear_map: dict[str, Any] = {}
     is_male = str(gender or "").strip().lower() == "male"
     is_female = str(gender or "").strip().lower() == "female"
     has_tail = is_tailed_race(race)
 
-    for slot, entry in raw_gear.items():
+    from mechanics.characters.persona.core import is_male_gender
+    from mechanics.items.equipment.slots import (
+        derive_armor_coverage,
+        is_enclosed_headwear,
+        is_undergarment_slots_enabled,
+        normalize_slot_alias,
+    )
+
+    eff_male = is_male or is_male_gender(gender)
+
+    for raw_slot, entry in raw_gear.items():
+        slot = normalize_slot_alias(
+            raw_slot,
+            {"name": entry[0], "description": entry[1]} if isinstance(entry, (list, tuple)) and len(entry) >= 2 else None,
+            scenario=scenario,
+            gender=gender,
+            is_child=bool(is_child),
+        )
+        if not slot:
+            continue
         if entry and isinstance(entry, (list, tuple)) and len(entry) >= 3:
             item_name = str(entry[0])
             item_desc = str(entry[1])
@@ -412,7 +438,7 @@ def get_starter_gear_by_class(scenario: str = "fantasy", char_class: str = "", g
                 parts = [p.strip() for p in item_name.split(" / ")]
                 if len(parts) == 2:
                     female_part, male_part = parts[0], parts[1]
-                    if is_male:
+                    if eff_male:
                         item_name = male_part
                     elif is_female:
                         item_name = female_part
@@ -420,7 +446,7 @@ def get_starter_gear_by_class(scenario: str = "fantasy", char_class: str = "", g
                         item_name = male_part
 
             # Gender-specific adjustments
-            if is_male:
+            if eff_male:
                 if "skirt" in item_name.lower():
                     if "enchanted robe" in item_name.lower():
                         item_name = "Enchanted Robe Trousers"
@@ -434,9 +460,6 @@ def get_starter_gear_by_class(scenario: str = "fantasy", char_class: str = "", g
                         item_name = item_name.replace("Skirt", "Trousers").replace("skirt", "trousers")
                 if "dress" in item_name.lower():
                     item_name = item_name.replace("Dress", "Tunic").replace("dress", "tunic")
-            elif is_female:
-                if "slacks" in item_name.lower() and "skirt" not in item_name.lower() and "trench" not in item_name.lower():
-                    pass
 
             # Race-specific adjustments (tail-slots for tailed species, no tail-slots for tailless)
             if has_tail:
@@ -448,50 +471,121 @@ def get_starter_gear_by_class(scenario: str = "fantasy", char_class: str = "", g
 
             gear_map[slot] = (item_name, item_desc, cost)
         else:
-            gear_map[slot] = None
+            gear_map.setdefault(slot, None)
 
-    try:
-        from content.scenario_data import is_non_combat_scenario, is_school_scenario
-        if is_non_combat_scenario(scenario):
-            from mechanics.items.clothing import can_equip_item_in_scenario
-            gear_map["Weapon"] = None
-            gear_map["Shield"] = None
-            gear_map["Armor"] = None
-            is_school = is_school_scenario(scenario) or any(k in str(scenario).lower() for k in ("school", "academy"))
+    gear_map.pop("Weapon", None)
+    gear_map.pop("Top", None)
+    gear_map.pop("Lingerie", None)
+
+    from content.scenario_data import is_non_combat_scenario, is_school_scenario
+    if is_non_combat_scenario(scenario):
+        from mechanics.items.clothing import can_equip_item_in_scenario
+        gear_map["Main Weapon"] = None
+        gear_map["Off-Hand Weapon"] = None
+        gear_map["Shield"] = None
+        gear_map["Armor"] = None
+        is_school = is_school_scenario(scenario) or any(k in str(scenario).lower() for k in ("school", "academy"))
+        if is_school:
+            gear_map["Head"] = None
+            gear_map["Face"] = None
+            gear_map["Gloves"] = None
+        else:
+            for slot_name in ("Head", "Face", "Gloves", "Outer Top"):
+                slot_entry = gear_map.get(slot_name)
+                if slot_entry and not can_equip_item_in_scenario(
+                    {"name": slot_entry[0], "description": slot_entry[1], "slot": slot_name},
+                    slot_name,
+                    scenario,
+                    gender=gender,
+                    is_child=bool(is_child),
+                )[0]:
+                    gear_map[slot_name] = None
+
+        inner_entry = gear_map.get("Inner Top")
+        if not inner_entry or not can_equip_item_in_scenario(
+            {"name": inner_entry[0], "description": inner_entry[1], "slot": "Inner Top"},
+            "Inner Top",
+            scenario,
+            gender=gender,
+            is_child=bool(is_child),
+        )[0]:
+            gear_map["Inner Top"] = (
+                ("Crisp White Academy Shirt", "Clean buttoned white dress shirt worn underneath school outerwear.", 1)
+                if is_school
+                else ("Casual Cotton Shirt", "Comfortable everyday shirt.", 1)
+            )
+        if is_school and not gear_map.get("Outer Top"):
+            gear_map["Outer Top"] = ("School Uniform Blazer", "Standard academy uniform blazer.", 1)
+
+        bottom_entry = gear_map.get("Bottom")
+        if not bottom_entry or not can_equip_item_in_scenario(
+            {"name": bottom_entry[0], "description": bottom_entry[1], "slot": "Bottom"},
+            "Bottom",
+            scenario,
+            gender=gender,
+            is_child=bool(is_child),
+        )[0]:
             if is_school:
-                gear_map["Head"] = None
-                gear_map["Gloves"] = None
+                bottom_name = "School Uniform Slacks" if eff_male else "School Uniform Skirt"
+                gear_map["Bottom"] = (bottom_name, "Standard academy uniform wear.", 1)
             else:
-                for slot_name in ("Head", "Gloves"):
-                    slot_entry = gear_map.get(slot_name)
-                    if slot_entry and not can_equip_item_in_scenario(slot_entry, slot_name, scenario)[0]:
-                        gear_map[slot_name] = None
+                gear_map["Bottom"] = ("Casual Trousers", "Comfortable everyday trousers.", 1)
 
-            top_entry = gear_map.get("Top")
-            if not top_entry or not can_equip_item_in_scenario(top_entry, "Top", scenario)[0]:
-                gear_map["Top"] = (
-                    ("School Uniform Blazer", "Standard academy uniform blazer.", 1)
-                    if is_school
-                    else ("Casual Shirt", "Comfortable everyday shirt.", 1)
-                )
+        shoe_entry = gear_map.get("Shoes")
+        if not shoe_entry or not can_equip_item_in_scenario(
+            {"name": shoe_entry[0], "description": shoe_entry[1], "slot": "Shoes"},
+            "Shoes",
+            scenario,
+            gender=gender,
+            is_child=bool(is_child),
+        )[0]:
+            gear_map["Shoes"] = (
+                ("Standard School Loafers", "Polished uniform loafers suitable for daily academy wear.", 1)
+                if is_school
+                else ("Comfortable Sneakers", "Flexible and comfortable everyday walking sneakers.", 1)
+            )
+    else:
+        head_entry = gear_map.get("Head")
+        if head_entry and is_enclosed_headwear({"name": head_entry[0], "description": head_entry[1], "item_type": "Headwear", "slot": "Head"}):
+            gear_map["Face"] = None
+        armor_entry = gear_map.get("Armor")
+        if armor_entry and derive_armor_coverage({"name": armor_entry[0], "description": armor_entry[1], "item_type": "Armor", "slot": "Armor"}) == "full_suit":
+            gear_map["Outer Top"] = None
+        if gear_map.get("Off-Hand Weapon") is not None:
+            gear_map["Shield"] = None
 
-            bottom_entry = gear_map.get("Bottom")
-            if not bottom_entry or not can_equip_item_in_scenario(bottom_entry, "Bottom", scenario)[0]:
-                if is_school:
-                    bottom_name = "School Uniform Slacks" if is_male else "School Uniform Skirt"
-                    gear_map["Bottom"] = (bottom_name, "Standard academy uniform wear.", 1)
-                else:
-                    gear_map["Bottom"] = ("Casual Trousers", "Comfortable everyday trousers.", 1)
+    # Undergarments (Bra / Underwear): strict §6.3 scenario/NSFW/age/gender matrix
+    undergarments_allowed = is_undergarment_slots_enabled(scenario, is_child=bool(is_child))
+    if is_nsfw is False:
+        undergarments_allowed = False
 
-            shoe_entry = gear_map.get("Shoes")
-            if not shoe_entry or not can_equip_item_in_scenario(shoe_entry, "Shoes", scenario)[0]:
-                gear_map["Shoes"] = (
-                    ("Standard School Loafers", "Polished uniform loafers suitable for daily academy wear.", 1)
-                    if is_school
-                    else ("Comfortable Sneakers", "Flexible and comfortable everyday walking sneakers.", 1)
-                )
-    except Exception:
-        pass
+    if not undergarments_allowed:
+        gear_map["Bra"] = None
+        gear_map["Underwear"] = None
+    else:
+        import random as _rand
+        from mechanics.items.undergarments import BRA_ARCHETYPES, generate_random_undergarment
+        if not gear_map.get("Underwear"):
+            uw = generate_random_undergarment(
+                scenario=scenario, slot="Underwear", tier=3, gender=gender, is_nsfw=True, is_child=bool(is_child)
+            )
+            gear_map["Underwear"] = (
+                (str(uw["name"]), str(uw.get("description") or "Simple underwear."), int(uw.get("slot_cost") or 1))
+                if isinstance(uw, dict) and uw.get("name")
+                else None
+            )
+        if eff_male:
+            gear_map["Bra"] = None
+        elif not gear_map.get("Bra"):
+            bra_arch = _rand.choice(list(BRA_ARCHETYPES.keys()))
+            bra = generate_random_undergarment(
+                scenario=scenario, slot="Bra", tier=3, archetype=bra_arch, gender=gender, is_nsfw=True, is_child=bool(is_child)
+            )
+            gear_map["Bra"] = (
+                (str(bra["name"]), str(bra.get("description") or "Comfortable bra."), int(bra.get("slot_cost") or 1))
+                if isinstance(bra, dict) and bra.get("name")
+                else None
+            )
 
     return gear_map
 
@@ -554,51 +648,77 @@ CUSTOM_CLASS_STARTING_ITEMS = [
 GENDER_OPTIONS = ["Male", "Female"]
 
 # ------------------------------------------------------------------ equipment
-# Exactly six independent equipment slots. Each slot holds at most one item;
-# equipping a new item into an already-occupied slot automatically unequips
-# whatever was there before (see db.equip_item) -- it stays in the inventory,
-# just no longer equipped.
-#
-# EQUIPMENT IS NARRATIVE-ONLY: nothing here grants a stat, HP/MP, damage, or
-# skill-check bonus -- there is no code anywhere in db.py/skill_check.py/
-# game_engine.py that reads equipped gear to modify a number. Equipped items
-# exist purely so the LLM narrator can describe actions/combat using the
-# specific gear a character has (a "Steel Shield" gets raised to block
-# instead of a generic dodge; a custom "Rusty Meat Cleaver" gets swung
-# instead of a generic strike) -- see game_engine.SYSTEM_PROMPT's equipment
-# rule for how that's enforced on the narration side.
+# Canonical 18-slot equipment roster. Each slot holds at most one item;
+# visibility, dynamic locks, auto-swap conflicts, and legacy slot aliases are
+# governed by Layer-2 `mechanics/items/equipment/slots.py`.
 EQUIPMENT_SLOTS = [
-    "Head",         # 🪖 Headwear — helmets, hoods, visors, caps, hats, circlets
-    "Armor",        # 🛡️ Dedicated combat body armor slot (Plate, Kevlar, Cuirass, Power Armor)
-    "Top",          # 👕 Civilian clothing — shirts, blouses, jackets, uniforms, tunics
-    "Bottom",       # 👖 Civilian clothing — trousers, skirts, shorts, slacks
-    "Weapon",       # 🗡️ Main weapon
-    "Shield",       # 🛡️ Off-hand defensive shield
-    "Gloves",       # 🧤 Handwear
-    "Shoes",        # 👢 Footwear
-    "Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4"
+    "Main Weapon",      # 🗡️ Primary weapon (1H, Versatile, or 2H; or narrative prop)
+    "Off-Hand Weapon",  # ⚔️ Secondary 1H weapon for dual-wielding
+    "Shield",           # 🛡️ Off-hand defensive shield
+    "Armor",            # 🥋 Dedicated body armor slot (concealable, standard, full_suit)
+    "Head",             # 🪖 Headwear — helmets, hoods, caps, hats, crowns, circlets
+    "Face",             # 🥽 Facewear — glasses, goggles, visors, monocles, masks
+    "Outer Top",        # 🧥 Outer apparel — jackets, blazers, coats, hoodies, cloaks
+    "Inner Top",        # 👕 Inner apparel — shirts, blouses, tunics, dresses, robes
+    "Bottom",           # 👖 Lower apparel — trousers, skirts, shorts, leggings
+    "Gloves",           # 🧤 Handwear — civilian gloves and combat gauntlets
+    "Shoes",            # 👢 Footwear — shoes, boots, sandals, greaves
+    "Bra",              # 👙 NSFW-only, non-child, non-male upper undergarments & sets
+    "Underwear",        # 🩲 NSFW-only, non-child lower undergarments
+    "Accessory 1",
+    "Accessory 2",
+    "Accessory 3",
+    "Accessory 4",
+    "Accessory 5",
 ]
 
 EQUIPMENT_SLOT_EMOJI = {
-    "Head": "🪖",
+    "Main Weapon": "🗡️",
+    "Off-Hand Weapon": "⚔️",
+    "Shield": "🛡️",
     "Armor": "🥋",
-    "Top": "👕", "Bottom": "👖",
-    "Weapon": "🗡️", "Shield": "🛡️",
-    "Gloves": "🧤", "Shoes": "👢",
-    "Accessory 1": "💍", "Accessory 2": "📿",
-    "Accessory 3": "💍", "Accessory 4": "📿",
+    "Head": "🪖",
+    "Face": "🥽",
+    "Outer Top": "🧥",
+    "Inner Top": "👕",
+    "Bottom": "👖",
+    "Gloves": "🧤",
+    "Shoes": "👢",
+    "Bra": "👙",
+    "Underwear": "🩲",
+    "Accessory 1": "💍",
+    "Accessory 2": "📿",
+    "Accessory 3": "💍",
+    "Accessory 4": "📿",
+    "Accessory 5": "💍",
 }
 
 DEFAULT_EQUIP_SLOT_FOR_ITEM_TYPE = {
+    "Main Weapon": "Main Weapon",
+    "Weapon": "Main Weapon",
+    "Off-Hand Weapon": "Off-Hand Weapon",
+    "Shield": "Shield",
+    "Armor": "Armor",
     "Head": "Head",
     "Helmet": "Head",
     "Headwear": "Head",
-    "Weapon": "Weapon",
-    "Armor": "Armor",      # Combat armor → Armor slot
-    "Clothing": "Top",     # Civilian clothing → Top slot
-    "Shield": "Shield",
+    "Face": "Face",
+    "Facewear": "Face",
+    "Eyewear": "Face",
+    "Mask": "Face",
+    "Outer Top": "Outer Top",
+    "Outerwear": "Outer Top",
+    "Inner Top": "Inner Top",
+    "Clothing": "Inner Top",
+    "Top": "Inner Top",
+    "Bottom": "Bottom",
     "Gloves": "Gloves",
+    "Handwear": "Gloves",
     "Shoes": "Shoes",
+    "Footwear": "Shoes",
+    "Boots": "Shoes",
+    "Bra": "Bra",
+    "Underwear": "Underwear",
     "Accessory": "Accessory 1",
 }
 
@@ -689,43 +809,61 @@ def get_item_icon(name: str, item_type: str = "", effect: str = "", slot: str = 
     if _matches_icon_keyword(name_lower, ICON_KEYWORDS["sword"]):
         return "⚔️"
 
-    # 3. Clothing / Armor / Headwear Name Keywords
+    # 3. Clothing / Armor / Headwear / Undergarments Name Keywords
     if _matches_icon_keyword(name_lower, ICON_KEYWORDS["crown"]):
         return "👑"
     if _matches_icon_keyword(name_lower, ICON_KEYWORDS["glasses"]):
         return "👓"
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["facewear"]):
+        return "🥽"
     if _matches_icon_keyword(name_lower, ICON_KEYWORDS["top_hat"]):
         return "🎩"
     if _matches_icon_keyword(name_lower, ICON_KEYWORDS["helm"]):
         return "🪖"
     if _matches_icon_keyword(name_lower, ICON_KEYWORDS["cap"]):
         return "🧢"
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["bra"]):
+        return "👙"
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["underwear"]):
+        return "🩲"
     if _matches_icon_keyword(name_lower, ICON_KEYWORDS["boots"]):
         return "👢"
     if _matches_icon_keyword(name_lower, ICON_KEYWORDS["gloves"]):
         return "🧤"
     if _matches_icon_keyword(name_lower, ICON_KEYWORDS["pants"]):
         return "👖"
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["outerwear"]):
+        return "🧥"
     if _matches_icon_keyword(name_lower, ICON_KEYWORDS["armor"]):
         return "👕"
     if _matches_icon_keyword(name_lower, ICON_KEYWORDS["shield"]):
         return "🛡️"
 
     # 4. Equipment Slot / Type Fallbacks
-    if slot_str == "Weapon" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_weapon"]):
+    if slot_str in ("Main Weapon", "Weapon") or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_main_weapon"]) or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_weapon"]):
         return "⚔️"
+    if slot_str == "Off-Hand Weapon" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_off_hand_weapon"]):
+        return "🗡️"
     if slot_str == "Shield" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_shield"]):
         return "🛡️"
     if slot_str == "Head" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_head"]):
         return "🪖"
+    if slot_str == "Face" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_face"]):
+        return "🥽"
     if slot_str == "Bottom" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_bottom"]):
         return "👖"
     if slot_str == "Gloves" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_gloves"]):
         return "🧤"
     if slot_str == "Shoes" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_shoes"]):
         return "👢"
-    if slot_str == "Top" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_top"]):
+    if slot_str == "Outer Top" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_outer_top"]):
+        return "🧥"
+    if slot_str in ("Inner Top", "Top") or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_inner_top"]) or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_top"]):
         return "👕"
+    if slot_str == "Bra" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_bra"]):
+        return "👙"
+    if slot_str == "Underwear" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_underwear"]):
+        return "🩲"
     if _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_armor"]):
         return "👕"
 
@@ -885,6 +1023,12 @@ def generate_starter_equipment_loadout(
     weapon_name: str = "",
     tier: int = 3,
     starting_faction: str = "",
+    class_description: str = "",
+    weapon_description: str = "",
+    weapon_archetype_override: str = "",
+    is_nsfw: bool | None = None,
+    allow_revealing: bool = False,
+    is_child: bool = False,
 ) -> dict:
     """Convenience alias delegating to mechanics.items.generate_starter_equipment_loadout."""
     from mechanics.items import generate_starter_equipment_loadout as _gen_loadout
@@ -896,6 +1040,12 @@ def generate_starter_equipment_loadout(
         weapon_name=weapon_name,
         tier=tier,
         starting_faction=starting_faction,
+        class_description=class_description,
+        weapon_description=weapon_description,
+        weapon_archetype_override=weapon_archetype_override,
+        is_nsfw=is_nsfw,
+        allow_revealing=allow_revealing,
+        is_child=is_child,
     )
 
 

@@ -301,6 +301,8 @@ async def _reconcile_client_direct_choice(
     is_stealth_req: bool,
     req_intent: Optional[str] = None,
     preloaded_inventory: Optional[List[Dict[str, Any]]] = None,
+    combat_sim_route_authorized: bool = False,
+    desire_room_route_authorized: bool = False,
 ) -> Dict[str, Any]:
     """
     Reconcile an untrusted HTTP client `direct_choice` dict against authoritative
@@ -319,6 +321,34 @@ async def _reconcile_client_direct_choice(
             sc_lbl = str(sc.get("label") or sc.get("text") or "").strip()
             if (raw_id and sc_id and raw_id == sc_id) or (raw_lbl and sc_lbl and raw_lbl == sc_lbl):
                 return dict(sc)
+
+    if combat_sim_route_authorized:
+        from mechanics.combat.simulation_room import COMBAT_SIM_INTENT
+        _sim_sub = str(raw_dc.get("sub_intent") or "").strip().lower()
+        if str(raw_dc.get("intent") or "").strip().lower() == COMBAT_SIM_INTENT and _sim_sub in ("combat_sim_enter", "combat_sim_exit"):
+            return {
+                "label": raw_lbl or ("Teleport into Combat Simulation Room" if _sim_sub == "combat_sim_enter" else "Leave Simulation Room"),
+                "stat": "NONE",
+                "requirement": 0,
+                "mp_cost": 0,
+                "intent": COMBAT_SIM_INTENT,
+                "sub_intent": _sim_sub,
+                "is_combat_sim_choice": True,
+            }
+
+    if desire_room_route_authorized:
+        from mechanics.intimacy.desire_room import DESIRE_ROOM_INTENT
+        _des_sub = str(raw_dc.get("sub_intent") or "").strip().lower()
+        if str(raw_dc.get("intent") or "").strip().lower() == DESIRE_ROOM_INTENT and _des_sub in ("desire_room_enter", "desire_room_exit"):
+            return {
+                "label": raw_lbl or ("Enter Room of Desires" if _des_sub == "desire_room_enter" else "Wake Up & Leave Room of Desires"),
+                "stat": "NONE",
+                "requirement": 0,
+                "mp_cost": 0,
+                "intent": DESIRE_ROOM_INTENT,
+                "sub_intent": _des_sub,
+                "is_desire_room_choice": True,
+            }
 
     # Strip client mechanical overrides & privileged quest/spoofing keys
     for _strip_k in (
@@ -1421,6 +1451,8 @@ async def prepare_and_roll_action(
                 is_stealth_req=is_stealth_req,
                 req_intent=req_intent,
                 preloaded_inventory=inventory,
+                combat_sim_route_authorized=bool(raw_pick.get("_combat_sim_route_authorized")),
+                desire_room_route_authorized=bool(raw_pick.get("_desire_room_route_authorized")),
             )
         else:
             chosen = dict(direct_choice)
@@ -1719,6 +1751,141 @@ async def prepare_and_roll_action(
     mp_cost = max(0, _safe_int(chosen.get("mp_cost", 0), 0))
     mp_spent = mp_cost
     label_text = str(chosen.get("label") or chosen.get("text") or custom_text or "Action")
+    from mechanics.combat.simulation_room import (
+        COMBAT_SIM_INTENT,
+        COMBAT_SIM_SUB_INTENTS,
+        is_session_in_combat_sim,
+    )
+    from mechanics.intimacy.desire_room import (
+        DESIRE_ROOM_COUNT_MAP,
+        DESIRE_ROOM_INTENT,
+        DESIRE_ROOM_JP_SPECIES_MAP,
+        DESIRE_ROOM_PICK_MAP,
+        DESIRE_ROOM_SUB_INTENTS,
+        get_desire_room_state,
+        is_session_in_desire_room,
+    )
+    _sim_in_room_now = bool(isinstance(session, dict) and is_session_in_combat_sim(session))
+    _des_in_room_now = bool(isinstance(session, dict) and is_session_in_desire_room(session))
+    _sim_intent_cand = str(chosen.get("intent") or req_intent or "").strip().lower()
+    _sim_sub_cand = str(chosen.get("sub_intent") or raw_pick.get("sub_intent") or "").strip().lower()
+    if _sim_intent_cand == COMBAT_SIM_INTENT and _sim_sub_cand in COMBAT_SIM_SUB_INTENTS:
+        _sim_scen_key = str((session or {}).get("scenario") or "fantasy")
+        _sim_active_enemies = [
+            e for e in ((session or {}).get("nearby_enemies") or [])
+            if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0
+        ]
+        if _sim_sub_cand == "combat_sim_enter":
+            if raw_pick.get("_untrusted_client_pick") and not raw_pick.get("_combat_sim_route_authorized"):
+                raise PermissionError("Debug authorization required to enter the Combat Simulation Room.")
+            if not scenario_data.is_combat_enabled(_sim_scen_key):
+                raise ValueError("Combat Simulator is unavailable in non-combat scenarios.")
+            if _des_in_room_now:
+                raise ValueError("Leave the Room of Desires before entering the Combat Simulation Room.")
+            if _sim_in_room_now:
+                raise ValueError("Already inside the Combat Simulation Room.")
+            if _sim_active_enemies:
+                raise ValueError("Finish active combat before entering the Combat Simulator.")
+        elif _sim_sub_cand == "combat_sim_exit":
+            if not _sim_in_room_now:
+                raise ValueError("Not currently inside the Combat Simulation Room.")
+        else:
+            if not _sim_in_room_now:
+                raise ValueError("Combat Simulator console actions are only available inside the simulation room.")
+            if _sim_active_enemies:
+                raise ValueError("Finish the current simulation bout before using console controls.")
+        stat = "NONE"
+        req_val = 0
+        mp_cost = 0
+        mp_spent = 0
+        chosen["stat"] = "NONE"
+        chosen["requirement"] = 0
+        chosen["mp_cost"] = 0
+        chosen["intent"] = COMBAT_SIM_INTENT
+        chosen["sub_intent"] = _sim_sub_cand
+        chosen["is_combat_sim_choice"] = True
+    elif _sim_intent_cand == DESIRE_ROOM_INTENT and _sim_sub_cand in DESIRE_ROOM_SUB_INTENTS:
+        _des_active_enemies = [
+            e for e in ((session or {}).get("nearby_enemies") or [])
+            if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0
+        ]
+        if _sim_sub_cand == "desire_room_enter":
+            if raw_pick.get("_untrusted_client_pick") and not raw_pick.get("_desire_room_route_authorized"):
+                raise PermissionError("Debug authorization required to enter the Room of Desires.")
+            if not (bool((session or {}).get("is_nsfw")) or scenario_data.is_nsfw_scenario(str((session or {}).get("scenario") or "fantasy"))):
+                raise ValueError("Room of Desires is only available in NSFW scenarios.")
+            if _sim_in_room_now:
+                raise ValueError("Leave the Combat Simulation Room before entering the Room of Desires.")
+            if _des_in_room_now:
+                raise ValueError("Already inside the Room of Desires.")
+            if _des_active_enemies:
+                raise ValueError("Finish active combat before entering the Room of Desires.")
+        elif _sim_sub_cand == "desire_room_exit":
+            if not _des_in_room_now:
+                raise ValueError("Not currently inside the Room of Desires.")
+        else:
+            if not _des_in_room_now:
+                raise ValueError("Room of Desires actions are only available inside the Room of Desires.")
+            _des_st_chk = get_desire_room_state(int(session_id or 0), session=session)
+            _des_phase_chk = str((_des_st_chk or {}).get("phase") or "choose_room").strip().lower()
+            if _sim_sub_cand in DESIRE_ROOM_PICK_MAP:
+                if _des_phase_chk != "choose_room":
+                    raise ValueError("Room of Desires theme has already been chosen.")
+            elif _sim_sub_cand in DESIRE_ROOM_COUNT_MAP:
+                if _des_phase_chk != "choose_count":
+                    raise ValueError("Select a Room of Desires theme before choosing partner count.")
+            elif _sim_sub_cand in DESIRE_ROOM_JP_SPECIES_MAP:
+                if _des_phase_chk != "choose_japanese_species":
+                    raise ValueError("This species choice is only valid for the Japanese-Themed Tatami Suite.")
+            else:
+                if _des_phase_chk != "active":
+                    raise ValueError("Room of Desires scene controls are only available after partners have spawned.")
+        stat = "NONE"
+        req_val = 0
+        mp_cost = 0
+        mp_spent = 0
+        chosen["stat"] = "NONE"
+        chosen["requirement"] = 0
+        chosen["mp_cost"] = 0
+        chosen["intent"] = DESIRE_ROOM_INTENT
+        chosen["sub_intent"] = _sim_sub_cand
+        chosen["is_desire_room_choice"] = True
+        req_intent = DESIRE_ROOM_INTENT
+    elif _sim_in_room_now and is_custom:
+        from mechanics.world.locations.movement import is_movement_action as _sim_is_move_act
+        if (
+            _sim_intent_cand in ("movement", "fast_travel", "portal_cross", "travel")
+            or _sim_sub_cand in ("portal_cross", "starship_jump", "recall_starship")
+            or _sim_is_move_act(label_text)
+        ):
+            chosen["intent"] = "general_action"
+            chosen["sub_intent"] = ""
+            chosen["target_node_id"] = ""
+            chosen["target_location"] = ""
+            chosen["target_realm_id"] = ""
+            chosen["_combat_sim_travel_blocked"] = True
+            if isinstance(classification, dict):
+                classification["target_location"] = ""
+                classification["sub_intent"] = ""
+            req_intent = "general_action"
+    elif _des_in_room_now and is_custom:
+        from mechanics.world.locations.movement import is_movement_action as _des_is_move_act
+        if (
+            _sim_intent_cand in ("movement", "fast_travel", "portal_cross", "travel")
+            or _sim_sub_cand in ("portal_cross", "starship_jump", "recall_starship")
+            or _des_is_move_act(label_text)
+        ):
+            chosen["intent"] = "general_action"
+            chosen["sub_intent"] = ""
+            chosen["target_node_id"] = ""
+            chosen["target_location"] = ""
+            chosen["target_realm_id"] = ""
+            chosen["_desire_room_travel_blocked"] = True
+            if isinstance(classification, dict):
+                classification["target_location"] = ""
+                classification["sub_intent"] = ""
+            req_intent = "general_action"
+
     if session_id and str(chosen.get("intent") or req_intent or "").strip().lower() == "property_purchase":
         from mechanics.world.locations.realty_catalog import resolve_realty_entry, find_realty_by_node_id
         _prop_id_cand = str(chosen.get("property_id") or raw_pick.get("property_id") or "").strip()
@@ -1759,7 +1926,7 @@ async def prepare_and_roll_action(
             is_break_attempt = act_intent_low in ("break_free", "companion_free") or any(
                 w in label_text.lower() for w in ("break free", "struggle", "slip out", "untie", "cut bonds", "cut my bonds")
             )
-            if not is_break_attempt and (act_intent_low in ("movement", "travel", "fast_travel") or is_movement_action(label_text)):
+            if act_intent_low not in (COMBAT_SIM_INTENT, DESIRE_ROOM_INTENT) and not is_break_attempt and (act_intent_low in ("movement", "travel", "fast_travel") or is_movement_action(label_text)):
                 phys_now = (
                     session["physical_state"]
                     if (
@@ -3310,6 +3477,8 @@ async def prepare_and_roll_action(
         "_deferred_dossier_discoveries": deferred_dossier_discoveries,
         "_child_romance_blocked": child_romance_blocked,
         "_child_romance_blocked_npc": child_blocked_npc,
+        "_combat_sim_travel_blocked": bool(chosen.get("_combat_sim_travel_blocked")),
+        "_desire_room_travel_blocked": bool(chosen.get("_desire_room_travel_blocked")),
     })
     if isinstance(_etiquette_eval, dict):
         action["_etiquette_eval"] = dict(_etiquette_eval)

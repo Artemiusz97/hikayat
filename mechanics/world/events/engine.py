@@ -5,7 +5,6 @@ import random
 from typing import Any
 
 import db
-import llm_client
 from content import scenario_data
 from db.core import UnitOfWork
 
@@ -432,13 +431,15 @@ def advance_world_pulse(
     language: str = "",
     seed: int | None = None,
     defer_pity_write: dict[str, Any] | None = None,
+    session_meta: dict[str, Any] | None = None,
+    current_realm_id: str | None = None,
     **kwargs: Any,
 ) -> dict[str, Any]:
     """Advances world event/rumor timers, 24h whisper failsafes, ~30% escalations, and continuous pity counters."""
     if not session_id:
         return {"spawned_events": [], "expired_keys": [], "escalated_keys": [], "auto_revealed_keys": []}
 
-    sess = db.get_session_meta(session_id) or {}
+    sess = dict(session_meta) if isinstance(session_meta, dict) else (db.get_session_meta(session_id) or {})
     if turn_number is None and not (isinstance(sess.get("turn_count"), int) and sess["turn_count"] > 0):
         sess = db.get_session(session_id) or {}
     current_day, current_minute, turn_number = resolve_session_time_and_turn(
@@ -447,7 +448,7 @@ def advance_world_pulse(
 
     eff_scen = str(scen_key or scenario_key or sess.get("scenario") or "fantasy")
     eff_lang = str(language or sess.get("narration_language") or sess.get("language") or "en")
-    eff_realm = _resolve_session_realm_id(session_id, sess)
+    eff_realm = str(current_realm_id).strip() if current_realm_id is not None else _resolve_session_realm_id(session_id, sess)
     eff_nsfw = scenario_data.has_tag(eff_scen, "nsfw") if include_nsfw is None else (bool(include_nsfw) and scenario_data.has_tag(eff_scen, "nsfw"))
     rng = random.Random(seed if seed is not None else (int(session_id) * 1009 + int(current_day) * 1440 + int(current_minute)))
 
@@ -789,7 +790,11 @@ def build_client_world_pulse_payload(
     if not eff_scen:
         sess = db.get_session_meta(session_id) or {}
         eff_scen = str(sess.get("scenario") or "fantasy")
-    allow_nsfw = bool(scenario_data.uses_nsfw_model(eff_scen) and llm_client.is_nsfw_configured())
+    allow_nsfw = False
+    if scenario_data.uses_nsfw_model(eff_scen):
+        import llm_client as _llm_client
+
+        allow_nsfw = bool(_llm_client.is_nsfw_configured())
 
     def _clean_item(ev: dict[str, Any]) -> dict[str, Any]:
         item = dict(ev)

@@ -117,7 +117,17 @@ def _run_web_tests() -> Dict[str, Any]:
     if not npm_bin or not (web_dir / "node_modules").is_dir():
         return {"ok": False, "summary": "web/tests/ present but npm or web/node_modules missing"}
 
-    res = _run_cmd([npm_bin, "test"], cwd=web_dir, timeout=120)
+    pkg_json_path = web_dir / "package.json"
+    web_cmd = [npm_bin, "test"]
+    if pkg_json_path.is_file():
+        try:
+            pkg_data = json.loads(pkg_json_path.read_text(encoding="utf-8"))
+            if isinstance(pkg_data, dict) and "test:agent" in (pkg_data.get("scripts") or {}):
+                web_cmd = [npm_bin, "run", "test:agent"]
+        except Exception:
+            pass
+
+    res = _run_cmd(web_cmd, cwd=web_dir, timeout=120)
     clean_out = re.sub(r"\x1b\[[0-9;]*m", "", res.get("stdout") or "")
     lines = [re.sub(r"\s+", " ", ln).strip() for ln in clean_out.splitlines() if ln.strip()]
     vitest_summary = [
@@ -296,21 +306,21 @@ def main(argv: List[str] | None = None) -> int:
                 py,
                 "scripts/run_tests.py",
                 "agent",
-                "tests/test_codebase_contracts.py",
-                "tests/test_agent_docs_contracts.py",
-                "tests/test_five_normalized_models_cutover.py",
+                "tests/contracts/test_codebase_contracts.py",
+                "tests/contracts/test_agent_docs_contracts.py",
+                "tests/contracts/test_five_normalized_models_cutover.py",
             ],
             env_extra={"HIKAYAT_STRICT": "1"},
             timeout=240,
         )
-        hot_path_test = REPO_ROOT / "tests" / "test_hot_path_budgets.py"
+        hot_path_test = REPO_ROOT / "tests" / "contracts" / "test_hot_path_budgets.py"
         if hot_path_test.is_file():
             checks["hot_path_budgets"] = _run_cmd(
                 [
                     py,
                     "scripts/run_tests.py",
                     "agent",
-                    "tests/test_hot_path_budgets.py",
+                    "tests/contracts/test_hot_path_budgets.py",
                 ],
                 env_extra={"HIKAYAT_STRICT": "1"},
                 timeout=120,

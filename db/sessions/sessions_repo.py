@@ -65,7 +65,7 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                     show_enemy_intent: int = 1,
                     is_public: int | bool = 0,
                     invite_code: Optional[str] = None,
-                    season_length: int = 14,
+                    season_length: int = 21,
                     seasonal_mechanics_intensity: Optional[str] = None) -> int:
     from mechanics.world.calendar import (
         DEFAULT_SEASONAL_INTENSITY,
@@ -221,7 +221,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
     d["combat_threat_ledger"] = json.loads(d.pop("combat_threat_ledger_json", None) or "{}")
     d["combat_boss_telegraph"] = json.loads(d.pop("combat_boss_telegraph_json", None) or "{}")
     d["party_npcs"] = json.loads(d.pop("party_npcs_json", None) or "[]")
-    uow_cache_set(("session_party_npcs", sid), uow_fast_copy(d["party_npcs"]), conn=conn)
+    uow_cache_set(("session_party_npcs", sid), d["party_npcs"], conn=conn, copy_value=True)
     raw_party_cds = d.pop("party_recruit_cooldowns_json", None)
     raw_conf_cds = d.pop("confession_cooldowns_json", None)
     d["party_recruit_cooldowns"] = json.loads(raw_party_cds or "{}")
@@ -284,7 +284,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
                 d.update(extra_dict)
         except Exception:
             extra_dict_cache = {}
-        uow_cache_set(("session_extra_dict", sid), uow_fast_copy(extra_dict_cache), conn=conn)
+        uow_cache_set(("session_extra_dict", sid), extra_dict_cache, conn=conn, copy_value=True)
     if include_heavy_state:
         from content.scenario_data import is_anomalous_incursions_scenario
 
@@ -330,7 +330,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
             parsed_goals = []
     except Exception:
         parsed_goals = []
-    uow_cache_set(("campaign_goals", sid), uow_fast_copy(parsed_goals), conn=conn)
+    uow_cache_set(("campaign_goals", sid), parsed_goals, conn=conn, copy_value=True)
     try:
         raw_cdig = d.get("chapter_digest_json")
         parsed_cdig = json.loads(raw_cdig or "[]")
@@ -385,21 +385,21 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
         if k in d
     }
     meta_snap["temporary_companions"] = _parse_json_list_fast(d.get("temporary_companions_json"))
-    uow_cache_set(("session_temp_companions", sid), uow_fast_copy(meta_snap["temporary_companions"]), conn=conn)
+    uow_cache_set(("session_temp_companions", sid), meta_snap["temporary_companions"], conn=conn, copy_value=True)
     if extra_dict_cache:
         for ek, ev in extra_dict_cache.items():
             if ek != "_turn_location_snapshots":
                 meta_snap[ek] = ev
     if "daily_incursions" in meta_snap and "daily_breaches" not in meta_snap:
         meta_snap["daily_breaches"] = meta_snap["daily_incursions"]
-    uow_cache_set(("session_meta", sid, False), uow_fast_copy(meta_snap), conn=conn)
+    uow_cache_set(("session_meta", sid, False), meta_snap, conn=conn, copy_value=True)
     if not node_id or "current_world_node" in d:
         if "current_world_node" in d:
             meta_snap_wn = dict(meta_snap)
             meta_snap_wn["current_world_node"] = d["current_world_node"]
         else:
             meta_snap_wn = meta_snap
-        uow_cache_set(("session_meta", sid, True), uow_fast_copy(meta_snap_wn), conn=conn)
+        uow_cache_set(("session_meta", sid, True), meta_snap_wn, conn=conn, copy_value=True)
     return d
 
 
@@ -446,8 +446,8 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
     d["current_npcs"] = _parse_json_list_fast(d.pop("current_npcs_json", None))
     d["party_npcs"] = _parse_json_list_fast(d.pop("party_npcs_json", None))
     d["temporary_companions"] = _parse_json_list_fast(d.pop("temporary_companions_json", None))
-    uow_cache_set(("session_party_npcs", sid), uow_fast_copy(d["party_npcs"]), conn=conn)
-    uow_cache_set(("session_temp_companions", sid), uow_fast_copy(d["temporary_companions"]), conn=conn)
+    uow_cache_set(("session_party_npcs", sid), d["party_npcs"], conn=conn, copy_value=True)
+    uow_cache_set(("session_temp_companions", sid), d["temporary_companions"], conn=conn, copy_value=True)
     d["scenario"] = d.get("scenario") or "fantasy"
     d["schema_epoch"] = int(d.get("schema_epoch") or 1)
     if not d.get("verbosity"):
@@ -507,7 +507,7 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
                     d.update(extra_dict)
             except Exception:
                 extra_dict_cache = {}
-        uow_cache_set(("session_extra_dict", sid), uow_fast_copy(extra_dict_cache), conn=conn)
+        uow_cache_set(("session_extra_dict", sid), extra_dict_cache, conn=conn, copy_value=True)
     d.pop("_turn_location_snapshots", None)
     if "daily_incursions" in d and "daily_breaches" not in d:
         d["daily_breaches"] = d["daily_incursions"]
@@ -530,7 +530,7 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
             parsed_goals_m = []
     except Exception:
         parsed_goals_m = []
-    uow_cache_set(("campaign_goals", sid), uow_fast_copy(parsed_goals_m), conn=conn)
+    uow_cache_set(("campaign_goals", sid), parsed_goals_m, conn=conn, copy_value=True)
     return d
 
 
@@ -552,7 +552,7 @@ def get_session_meta(session_id: int, *, include_world_node: bool = False) -> di
             if row
             else None
         )
-    uow_cache_set(cache_key, uow_fast_copy(res))
+    uow_cache_set(cache_key, res, copy_value=True)
     return res
 
 
@@ -848,7 +848,7 @@ def update_session(session_id: int, **kwargs):
                     == json.dumps(existing_extra_before, sort_keys=True, default=str)
                 ):
                     if not hit_ex:
-                        uow_cache_set(ex_cache_key, uow_fast_copy(existing_extra_before), conn=conn)
+                        uow_cache_set(ex_cache_key, existing_extra_before, conn=conn, copy_value=True)
                     return
                 kwargs["extra_json"] = json.dumps(cleaned_extra, default=str)
             except Exception as extra_exc:
@@ -1367,7 +1367,7 @@ def get_session_party_npcs(session_id: int, conn: Optional[sqlite3.Connection] =
                     res = parsed
             except Exception:
                 res = []
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        uow_cache_set(cache_key, res, conn=c, copy_value=True)
         return res
 
     if conn is not None:
@@ -1443,7 +1443,7 @@ def get_temporary_companions(session_id: int) -> list[dict]:
                     res = parsed
             except Exception:
                 res = []
-    uow_cache_set(cache_key, uow_fast_copy(res))
+    uow_cache_set(cache_key, res, copy_value=True)
     return res
 
 def set_temporary_companions(session_id: int, companions: list[dict]):
@@ -1769,6 +1769,11 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
             except Exception:
                 extra_dict = {}
         prop_name = str(extra_dict.pop("opening_starting_prop_name", "") or "").strip()
+        sel_hook = str(extra_dict.get("selected_starting_hook_id") or "").strip()
+        if not sel_hook or sel_hook.lower() == "random":
+            extra_dict.pop("selected_starting_hook_id", None)
+        else:
+            extra_dict["selected_starting_hook_id"] = sel_hook
         extra_dict.pop("stealth_state", None)
         extra_dict.pop("scene_stage_state", None)
         extra_dict.pop("_turn_location_snapshots", None)
@@ -1821,6 +1826,8 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
                 )
             if prev_cal.get("birthday_seed") is not None:
                 reset_cal_state["birthday_seed"] = prev_cal["birthday_seed"]
+            if isinstance(prev_cal.get("pins"), dict) and prev_cal["pins"]:
+                reset_cal_state["pins"] = copy.deepcopy(prev_cal["pins"])
 
         _delete_session_child_records_only(conn, session_id, preserve_members=True)
         conn.execute(
@@ -1902,6 +1909,7 @@ def rollback_session_normalized_state_after_turn(
             "vessels_reverted": 0,
             "festival_gossip_deleted": 0,
             "festival_dms_deleted": 0,
+            "birthday_gifts_deleted": 0,
         }
     import mechanics.social.relationships.relationship_graph as rg
     from mechanics.intimacy.ledger import delete_intimate_events_after_turn
@@ -1953,6 +1961,74 @@ def rollback_session_normalized_state_after_turn(
                 (session_id, t_num),
             )
             simple_counts[spec.rollback_result_key] = int(cur_simple.rowcount or 0)
+
+        storm_rb_msg_ids: list[int] = []
+        storm_meta_rows = conn.execute(
+            "SELECT id, metadata_json FROM commitments_ledger WHERE session_id = ?",
+            (session_id,),
+        ).fetchall()
+        for smr in storm_meta_rows:
+            raw_sm_meta = smr["metadata_json"] or "{}"
+            try:
+                sm_meta = json.loads(raw_sm_meta) if isinstance(raw_sm_meta, str) else dict(raw_sm_meta or {})
+            except Exception:
+                continue
+            if not isinstance(sm_meta, dict):
+                continue
+            meta_changed = False
+            try:
+                reloc_turn = int(sm_meta.get("storm_relocation_turn") or 0)
+            except (TypeError, ValueError):
+                reloc_turn = 0
+            if reloc_turn > t_num:
+                mid_val = sm_meta.pop("storm_relocation_dm_msg_id", None)
+                try:
+                    if int(mid_val or 0) > 0:
+                        storm_rb_msg_ids.append(int(mid_val))
+                except (TypeError, ValueError):
+                    pass
+                for rk in (
+                    "storm_relocated_node_id",
+                    "storm_relocated_location",
+                    "storm_relocation_dm_sent",
+                    "storm_relocation_turn",
+                    "storm_shelter_note",
+                    "storm_weather_archetype",
+                ):
+                    if rk in sm_meta:
+                        sm_meta.pop(rk, None)
+                meta_changed = True
+            try:
+                headsup_turn = int(sm_meta.get("storm_raincheck_headsup_turn") or 0)
+            except (TypeError, ValueError):
+                headsup_turn = 0
+            if headsup_turn > t_num:
+                h_mid_val = sm_meta.pop("storm_raincheck_headsup_msg_id", None)
+                try:
+                    if int(h_mid_val or 0) > 0:
+                        storm_rb_msg_ids.append(int(h_mid_val))
+                except (TypeError, ValueError):
+                    pass
+                for hk in (
+                    "storm_raincheck_headsup_sent",
+                    "storm_raincheck_headsup_turn",
+                    "storm_weather_note",
+                    "storm_weather_archetype",
+                ):
+                    if hk in sm_meta:
+                        sm_meta.pop(hk, None)
+                meta_changed = True
+            if meta_changed:
+                conn.execute(
+                    "UPDATE commitments_ledger SET metadata_json = ? WHERE id = ?",
+                    (json.dumps(sm_meta), smr["id"]),
+                )
+        if storm_rb_msg_ids:
+            sm_ph = ",".join("?" for _ in storm_rb_msg_ids)
+            conn.execute(
+                f"DELETE FROM phone_messages WHERE session_id = ? AND id IN ({sm_ph})",
+                [session_id, *storm_rb_msg_ids],
+            )
 
         conn.execute(
             """DELETE FROM inventory
@@ -2187,6 +2263,67 @@ def rollback_session_normalized_state_after_turn(
                     cur_extra.pop("_festival_phone_turn_rows", None)
                 extra_dirty = True
 
+        # Prune safe-zone birthday keepsake items granted on rolled-back turns (> t_num)
+        birthday_gifts_deleted = 0
+        raw_bg_rows = cur_extra.get("_birthday_gift_turn_rows")
+        if isinstance(raw_bg_rows, list) and raw_bg_rows:
+            kept_bg_rows: list[dict[str, Any]] = []
+            rb_item_ids: list[int] = []
+            for bg_entry in raw_bg_rows:
+                if not isinstance(bg_entry, dict):
+                    continue
+                try:
+                    bg_turn = int(bg_entry.get("turn") or 0)
+                except (TypeError, ValueError):
+                    bg_turn = 0
+                if bg_turn > t_num:
+                    for iid in bg_entry.get("item_ids") or ():
+                        try:
+                            iid_i = int(iid)
+                            if iid_i > 0:
+                                rb_item_ids.append(iid_i)
+                        except (TypeError, ValueError):
+                            continue
+                else:
+                    kept_bg_rows.append(bg_entry)
+            if rb_item_ids:
+                i_ph = ",".join("?" for _ in rb_item_ids)
+                cur_bi = conn.execute(
+                    f"""DELETE FROM inventory
+                        WHERE id IN ({i_ph})
+                          AND (
+                            character_id IN (
+                              SELECT c.id FROM characters c
+                              JOIN sessions s ON s.id = ?
+                              WHERE c.id = s.character_id
+                                 OR c.active_session_id = s.id
+                                 OR (
+                                   c.is_active = 1
+                                   AND (c.active_session_id IS NULL OR c.active_session_id = s.id)
+                                   AND (
+                                     c.user_id = s.host_user_id
+                                     OR c.user_id IN (SELECT user_id FROM session_members WHERE session_id = ?)
+                                   )
+                                 )
+                            )
+                            OR (
+                              character_id IS NULL
+                              AND (
+                                user_id = (SELECT host_user_id FROM sessions WHERE id = ?)
+                                OR user_id IN (SELECT user_id FROM session_members WHERE session_id = ?)
+                              )
+                            )
+                          )""",
+                    [*rb_item_ids, session_id, session_id, session_id, session_id],
+                )
+                birthday_gifts_deleted += int(cur_bi.rowcount or 0)
+            if len(kept_bg_rows) != len(raw_bg_rows):
+                if kept_bg_rows:
+                    cur_extra["_birthday_gift_turn_rows"] = kept_bg_rows
+                else:
+                    cur_extra.pop("_birthday_gift_turn_rows", None)
+                extra_dirty = True
+
         if snap_row and snap_row["last_turn_snapshot_json"]:
             try:
                 snap_obj = json.loads(snap_row["last_turn_snapshot_json"] or "{}")
@@ -2371,18 +2508,25 @@ def rollback_session_normalized_state_after_turn(
                     if "calendar_state" in cal_snap:
                         raw_cs = cal_snap.get("calendar_state")
                         cs_dict = parse_calendar_state(raw_cs) if raw_cs is not None else {}
-                        if "seasonal_mechanics_intensity" not in cs_dict:
+                        live_cal_row = conn.execute(
+                            "SELECT calendar_state_json FROM sessions WHERE id = ?",
+                            (session_id,),
+                        ).fetchone()
+                        live_cal = (
+                            parse_calendar_state(live_cal_row["calendar_state_json"])
+                            if live_cal_row and live_cal_row["calendar_state_json"]
+                            else {}
+                        )
+                        if "seasonal_mechanics_intensity" not in cs_dict and "seasonal_mechanics_intensity" in live_cal:
                             # Legacy pre-v69 snapshot without intensity: preserve live session intensity if configured.
-                            live_cal_row = conn.execute(
-                                "SELECT calendar_state_json FROM sessions WHERE id = ?",
-                                (session_id,),
-                            ).fetchone()
-                            if live_cal_row and live_cal_row["calendar_state_json"]:
-                                live_cal = parse_calendar_state(live_cal_row["calendar_state_json"])
-                                if "seasonal_mechanics_intensity" in live_cal:
-                                    cs_dict["seasonal_mechanics_intensity"] = normalize_seasonal_intensity(
-                                        live_cal.get("seasonal_mechanics_intensity")
-                                    )
+                            cs_dict["seasonal_mechanics_intensity"] = normalize_seasonal_intensity(
+                                live_cal.get("seasonal_mechanics_intensity")
+                            )
+                        # UI-only Personal Calendar Pins are independent of turn timeline and survive turn rollbacks.
+                        if isinstance(live_cal.get("pins"), dict) and live_cal["pins"]:
+                            cs_dict["pins"] = copy.deepcopy(live_cal["pins"])
+                        else:
+                            cs_dict.pop("pins", None)
                         cal_sets.append("calendar_state_json = ?")
                         cal_vals.append(json.dumps(cs_dict, default=str))
                     if "merchant" in cal_snap and isinstance(cal_snap.get("merchant"), dict):
@@ -2666,6 +2810,7 @@ def rollback_session_normalized_state_after_turn(
         "vessels_reverted": realm_rb.get("vessels_reverted", 0),
         "festival_gossip_deleted": festival_gossip_deleted,
         "festival_dms_deleted": festival_dms_deleted,
+        "birthday_gifts_deleted": birthday_gifts_deleted,
     }
 
 
@@ -2766,7 +2911,7 @@ def get_session_characters(session_id: int | dict) -> list[dict]:
                     uow_cache_set(("character_by_id", int(d["id"])), snap_d)
                 if d.get("is_active"):
                     uow_cache_set(("character", u_int, None, None), snap_d)
-    uow_cache_set(cache_key, uow_fast_copy(out))
+    uow_cache_set(cache_key, out, copy_value=True)
     return out
 
 

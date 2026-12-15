@@ -1,9 +1,18 @@
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, CalendarDays, Check, Clock, Gauge, Image as ImageIcon, ShieldAlert, Zap } from 'lucide-react';
+import { BookOpen, Cake, CalendarDays, Check, Clock, Gauge, Image as ImageIcon, ShieldAlert, Zap } from 'lucide-react';
+import { apiCall } from '../../../api/client';
 import { useUiPreferences } from '../../../theme/UiPreferencesProvider';
 import {
+  SEASONS_ORDER,
   VALID_SEASONAL_INTENSITIES,
   VALID_SEASON_LENGTHS,
+  extractClientCharacterBirthday,
+  formatSeasonLabel,
+  hasPlayerBirthdayClaimedThisYear,
+  isSessionTemporalStasis,
+  mapPlayerBirthdayToSeasonLength,
+  normalizeSeasonLength,
   normalizeSeasonalIntensity,
 } from '../../../utils/calendarFormat';
 import { MotionButton } from '../../Common/MotionPrimitives';
@@ -12,10 +21,15 @@ const SettingsPreferencesTab = ({
   settings,
   saving,
   updateSettings,
+  user = null,
+  session = null,
+  character = null,
   onSessionUpdated = null,
+  onRefreshCharacter = null,
   onImageModeSaved = null,
 }) => {
   const { t } = useTranslation();
+  const bdayFieldId = useId();
   const {
     readingMode,
     setReadingMode,
@@ -28,6 +42,135 @@ const SettingsPreferencesTab = ({
     autosavePeriodic,
     setAutosavePeriodic,
   } = useUiPreferences();
+
+  const effSeasonLen = normalizeSeasonLength(
+    session?.season_length ?? session?.calendar?.season_length ?? settings.season_length ?? 21
+  );
+  const existingBirthday = extractClientCharacterBirthday(character);
+  const [bdaySeason, setBdaySeason] = useState(existingBirthday?.birthday_season || '');
+  const [bdayDay, setBdayDay] = useState(
+    existingBirthday?.birthday_day ? String(Math.min(effSeasonLen, existingBirthday.birthday_day)) : ''
+  );
+  const [bdaySaving, setBdaySaving] = useState(false);
+  const [bdayError, setBdayError] = useState('');
+  const [bdayStatus, setBdayStatus] = useState('');
+  const [serverClaimedFlag, setServerClaimedFlag] = useState(false);
+
+  const charId = character?.id ?? null;
+  const charBdayKey = existingBirthday
+    ? `${existingBirthday.birthday_season}:${existingBirthday.birthday_day}:${existingBirthday.birthday_origin_season_length}`
+    : '';
+  useEffect(() => {
+    const parsed = extractClientCharacterBirthday(character);
+    setBdaySeason(parsed?.birthday_season || '');
+    setBdayDay(
+      parsed?.birthday_day ? String(Math.min(effSeasonLen, parsed.birthday_day)) : ''
+    );
+    setBdayError('');
+    setBdayStatus('');
+    setServerClaimedFlag(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [charId, charBdayKey, effSeasonLen]);
+
+  const effUid = user?.user_id ?? session?.user_id ?? character?.user_id ?? null;
+  const isStasis = isSessionTemporalStasis(session);
+  const isSelectedToday = Boolean(
+    !isStasis &&
+      bdaySeason &&
+      bdayDay &&
+      session?.calendar?.season &&
+      session?.calendar?.day_of_season != null &&
+      (() => {
+        const mapped = mapPlayerBirthdayToSeasonLength(
+          bdaySeason,
+          Number(bdayDay),
+          effSeasonLen,
+          normalizeSeasonLength(session.calendar.season_length ?? effSeasonLen)
+        );
+        return (
+          mapped.season === session.calendar.season &&
+          mapped.day_of_season === Number(session.calendar.day_of_season)
+        );
+      })()
+  );
+  const showClaimedTodayNote = Boolean(
+    isSelectedToday && (serverClaimedFlag || hasPlayerBirthdayClaimedThisYear(session, effUid))
+  );
+
+  const handleSaveBirthday = async (e) => {
+    e.preventDefault();
+    if (!character?.id || !effUid || bdaySaving) return;
+    if ((bdaySeason && !bdayDay) || (!bdaySeason && bdayDay)) {
+      setBdayError(
+        t('calendar.birthday_both_required', 'Select both a season and a day, or leave both unset.')
+      );
+      return;
+    }
+    setBdaySaving(true);
+    setBdayError('');
+    setBdayStatus('');
+    try {
+      const payload =
+        !bdaySeason && !bdayDay
+          ? { user_id: Number(effUid), character_id: character.id, clear_birthday: true }
+          : {
+              user_id: Number(effUid),
+              character_id: character.id,
+              birthday_season: bdaySeason,
+              birthday_day: Number(bdayDay),
+              birthday_origin_season_length: effSeasonLen,
+            };
+      const res = await apiCall('/api/character/appearance', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (typeof res?.birthday_perks_claimed_this_year === 'boolean') {
+        setServerClaimedFlag(res.birthday_perks_claimed_this_year);
+      }
+      if (res?.session && typeof onSessionUpdated === 'function') {
+        onSessionUpdated(res.session);
+      }
+      if (typeof onRefreshCharacter === 'function') {
+        await onRefreshCharacter();
+      }
+      setBdayStatus(t('calendar.birthday_saved', 'Birthday updated.'));
+    } catch (err) {
+      setBdayError(err?.message || t('calendar.birthday_save_failed', 'Could not update birthday.'));
+    } finally {
+      setBdaySaving(false);
+    }
+  };
+
+  const handleClearBirthday = async () => {
+    if (!character?.id || !effUid || bdaySaving) return;
+    setBdaySaving(true);
+    setBdayError('');
+    setBdayStatus('');
+    try {
+      const res = await apiCall('/api/character/appearance', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: Number(effUid),
+          character_id: character.id,
+          clear_birthday: true,
+        }),
+      });
+      setBdaySeason('');
+      setBdayDay('');
+      setServerClaimedFlag(false);
+      if (res?.session && typeof onSessionUpdated === 'function') {
+        onSessionUpdated(res.session);
+      }
+      if (typeof onRefreshCharacter === 'function') {
+        await onRefreshCharacter();
+      }
+      setBdayStatus(t('calendar.birthday_cleared', 'Birthday cleared.'));
+    } catch (err) {
+      setBdayError(err?.message || t('calendar.birthday_save_failed', 'Could not update birthday.'));
+    } finally {
+      setBdaySaving(false);
+    }
+  };
 
   const isStreamingOn = (settings.stream_narrative ?? 1) === 1;
   const isShowPercentagesOn = (settings.show_percentages ?? 1) === 1;
@@ -249,7 +392,7 @@ const SettingsPreferencesTab = ({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {VALID_SEASON_LENGTHS.map((len) => {
-              const currentLen = Number(settings.season_length ?? 14);
+              const currentLen = Number(settings.season_length ?? 21);
               const isSelected = currentLen === len;
               return (
                 <MotionButton
@@ -373,6 +516,134 @@ const SettingsPreferencesTab = ({
               })}
           </div>
         </div>
+
+        {/* Active Character's Birthday Editor */}
+        {character && character.id && (
+          <form
+            data-testid="settings-character-birthday"
+            onSubmit={handleSaveBirthday}
+            className="pt-3 border-t border-fantasy-border/25 space-y-2.5"
+          >
+            <div>
+              <span className="text-xs font-semibold text-gray-200 flex items-center gap-1.5">
+                <Cake size={13} className="text-amber-300 shrink-0" aria-hidden="true" />
+                <span>
+                  {t('settings.character_birthday_title', {
+                    charName: character.name || t('common.character', 'Character'),
+                    defaultValue: `${character.name || 'Character'}'s Birthday`,
+                  })}
+                </span>
+              </span>
+              <span className="text-[11px] text-gray-400 block mt-0.5 leading-relaxed">
+                {t(
+                  'settings.character_birthday_desc',
+                  'Set an optional annual birthday for close-friend wishes, café treats, and calendar milestones.'
+                )}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label htmlFor={`${bdayFieldId}-season`} className="block text-[11px] font-semibold text-gray-300">
+                  {t('creator.birthday_season_label', 'Birthday Season')}
+                </label>
+                <select
+                  id={`${bdayFieldId}-season`}
+                  name="birthday_season"
+                  value={bdaySeason}
+                  disabled={bdaySaving}
+                  onChange={(e) => {
+                    const nextSeason = e.target.value;
+                    setBdaySeason(nextSeason);
+                    if (!nextSeason) setBdayDay('');
+                    else if (!bdayDay) setBdayDay('1');
+                    setBdayError('');
+                    setBdayStatus('');
+                  }}
+                  className="w-full rounded-xl border border-fantasy-border/45 bg-black/35 px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-fantasy-accent"
+                >
+                  <option value="">{t('creator.birthday_unset', 'Unset (Optional)')}</option>
+                  {SEASONS_ORDER.map((s) => (
+                    <option key={s} value={s}>
+                      {formatSeasonLabel(s, t)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor={`${bdayFieldId}-day`} className="block text-[11px] font-semibold text-gray-300">
+                  {t('creator.birthday_day_label', 'Birthday Day')}
+                </label>
+                <select
+                  id={`${bdayFieldId}-day`}
+                  name="birthday_day"
+                  value={bdayDay}
+                  disabled={!bdaySeason || bdaySaving}
+                  onChange={(e) => {
+                    setBdayDay(e.target.value);
+                    setBdayError('');
+                    setBdayStatus('');
+                  }}
+                  className="w-full rounded-xl border border-fantasy-border/45 bg-black/35 px-3 py-2 text-xs text-gray-100 focus:outline-none focus:border-fantasy-accent disabled:opacity-50"
+                >
+                  <option value="">{t('creator.birthday_day_unset', 'Day')}</option>
+                  {Array.from({ length: effSeasonLen }, (_, idx) => idx + 1).map((d) => (
+                    <option key={d} value={String(d)}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {showClaimedTodayNote && (
+              <p
+                data-testid="settings-birthday-claimed-note"
+                className="text-[11px] text-amber-200/90 bg-amber-500/10 border border-amber-400/35 rounded-xl px-3 py-1.5 leading-snug"
+              >
+                {t(
+                  'settings.birthday_already_claimed_note',
+                  "This year's birthday perks have already been claimed, so changing the date to today will apply starting next year."
+                )}
+              </p>
+            )}
+
+            {bdayError && (
+              <p role="alert" className="text-[11px] text-rose-300">
+                {bdayError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="submit"
+                disabled={bdaySaving}
+                data-testid="settings-birthday-save-btn"
+                className="px-3 py-1.5 rounded-xl bg-fantasy-accent hover:bg-fantasy-accent-hover text-fantasy-dark text-xs font-bold disabled:opacity-50 transition-colors"
+              >
+                {bdaySaving
+                  ? t('common.saving', 'Saving...')
+                  : t('calendar.birthday_save', 'Save Birthday')}
+              </button>
+              {(existingBirthday || bdaySeason) && (
+                <button
+                  type="button"
+                  disabled={bdaySaving}
+                  data-testid="settings-birthday-clear-btn"
+                  onClick={handleClearBirthday}
+                  className="px-3 py-1.5 rounded-xl border border-fantasy-border/50 text-xs text-gray-200 hover:bg-white/10 disabled:opacity-50 transition-colors"
+                >
+                  {t('calendar.birthday_clear', 'Clear')}
+                </button>
+              )}
+              {bdayStatus && (
+                <span role="status" className="text-[11px] text-emerald-300">
+                  {bdayStatus}
+                </span>
+              )}
+            </div>
+          </form>
+        )}
 
         {/* Time Skip Control Style (Analog Clock Dial vs Slider) */}
         <div className="flex items-center justify-between gap-4 pt-3 border-t border-fantasy-border/25">

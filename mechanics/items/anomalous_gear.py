@@ -39,19 +39,28 @@ ANOMALOUS_ELEMENTS: List[str] = [
 ]
 
 PRIORITY_SPELL_GRANT_SLOTS: Tuple[str, ...] = (
-    "Weapon",
+    "Main Weapon",
+    "Off-Hand Weapon",
     "Shield",
     "Armor",
-    "Top",
-    "Accessory", "Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4",
+    "Outer Top",
+    "Inner Top",
+    "Accessory", "Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4", "Accessory 5",
 )
 MAX_EQUIPPED_RELIC_SPELLS: int = 3
 
 ELIGIBLE_SPELL_GRANT_SLOTS = set(PRIORITY_SPELL_GRANT_SLOTS)
 
 WEARABLE_PASSIVE_SLOTS: Tuple[str, ...] = (
-    "Armor", "Top", "Bottom", "Head", "Gloves", "Shoes", "Shield",
+    "Armor", "Outer Top", "Inner Top", "Bottom", "Head", "Face", "Gloves", "Shoes", "Shield",
 )
+
+_EXCLUDED_ANOMALOUS_SLOTS: frozenset[str] = frozenset({"Bra", "Underwear"})
+_EXCLUDED_ANOMALOUS_TYPES: frozenset[str] = frozenset({"Bra", "Underwear", "Lingerie"})
+_SPELL_GRANT_ACTIVE_WEAPON_SLOTS: frozenset[str] = frozenset({"Main Weapon", "Off-Hand Weapon", "Weapon"})
+_SPELL_GRANT_ACTIVE_ACCESSORY_SLOTS: frozenset[str] = frozenset({
+    "Accessory", "Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4", "Accessory 5",
+})
 
 ELEMENT_STATUS_AILMENTS: Dict[str, str] = {
     "fire": "Burning",
@@ -134,7 +143,10 @@ MODERN_NON_ANOMALOUS_ACCESSORY_NAMES: Dict[str, List[str]] = {
 }
 
 MODERN_NON_ANOMALOUS_HEAD_NAMES: List[str] = [
-    "Ballistic FAST Helmet", "Polarized Tactical Eyewear", "Encrypted Comms Headset", "Low-Profile Recon Cap", "Respirator Half-Mask"
+    "Ballistic FAST Helmet", "Encrypted Comms Headset", "Low-Profile Recon Cap"
+]
+MODERN_NON_ANOMALOUS_FACE_NAMES: List[str] = [
+    "Polarized Tactical Eyewear", "Respirator Half-Mask", "Ballistic Goggles", "Tactical AR Glasses"
 ]
 MODERN_NON_ANOMALOUS_GLOVES_NAMES: List[str] = [
     "Hard-Knuckle Tactical Gloves", "Kevlar Slash-Resistant Gloves", "Nitrile Forensics Field Gloves", "Padded Marksman Gloves"
@@ -347,8 +359,10 @@ def _roll_wearable_passives_and_curses(
     """
     Rolls 1-2 Anomalous Passive Traits (`elemental_amp`, `turn_regen`/`combat_buff`, `on_hit_debuff`)
     and a ~25% Cursed/Volatile Relic trade-off on Tier 1-2 Anomalous Wearables
-    (`Armor`, `Top`, `Bottom`, `Head`, `Gloves`, `Shoes`, `Shield`).
+    (`Armor`, `Outer Top`, `Inner Top`, `Bottom`, `Head`, `Face`, `Gloves`, `Shoes`, `Shield`).
     """
+    if slot in _EXCLUDED_ANOMALOUS_SLOTS:
+        return
     stat_mods = metadata.setdefault("stat_modifiers", {})
     is_cursed = (
         bool(force_cursed)
@@ -370,7 +384,7 @@ def _roll_wearable_passives_and_curses(
     base_regen = 0.02 if tier == 3 else (0.03 if tier == 2 else 0.04)
     regen_pct = round(base_regen * curse_mult, 3)
     buff_val = int(round((6 if tier == 3 else (10 if tier == 2 else 14)) * curse_mult))
-    if slot in ("Armor", "Top", "Head"):
+    if slot in ("Armor", "Outer Top", "Inner Top", "Top", "Head", "Face"):
         trait_buff = {
             "category": "turn_regen",
             "regen_type": "hp_mp",
@@ -436,11 +450,20 @@ def _inject_anomalous_properties(
 ) -> None:
     """
     Infuses an item with the 'anomalous' tag and one of the 9 canonical elements (`ANOMALOUS_ELEMENTS`):
-    - Weapons & Accessories (`Weapon`, `Accessory 1..4`): Exclusive slots for temporary active abilities
-      (`granted_spell`) with tier-scaled grant rates (T3: 50%, T2: 75%, T1: 100%).
-    - Wearables (`Armor`, `Top`, `Bottom`, `Head`, `Gloves`, `Shoes`, `Shield`): Never grant active spells;
-      instead receive base Elemental Res/DT + 1-2 Anomalous Passive Traits + ~25% Cursed Relic trade-off on T1-T2.
+    - Weapons & Accessories (`Main Weapon`, `Off-Hand Weapon`, `Accessory 1..5`): Exclusive slots for temporary
+      active abilities (`granted_spell`) with tier-scaled grant rates (T3: 50%, T2: 75%, T1: 100%).
+    - Wearables (`Armor`, `Outer Top`, `Inner Top`, `Bottom`, `Head`, `Face`, `Gloves`, `Shoes`, `Shield`):
+      Never grant active spells; instead receive base Elemental Res/DT + 1-2 Anomalous Passive Traits +
+      ~25% Cursed Relic trade-off on T1-T2.
+    - Undergarments (`Bra`, `Underwear`): Excluded from anomalous passives and granted spells.
     """
+    item_type = str(metadata.get("item_type") or slot or "Main Weapon")
+    check_slot = str(slot or metadata.get("slot") or item_type)
+    if check_slot in _EXCLUDED_ANOMALOUS_SLOTS or item_type in _EXCLUDED_ANOMALOUS_TYPES:
+        for forbidden_k in ("granted_spell", "granted_spell_id", "anomalous_passives", "is_cursed_relic", "cursed_drawback", "anomalous_curse"):
+            metadata.pop(forbidden_k, None)
+        return
+
     elem = element if element in ANOMALOUS_ELEMENTS else random.choice(ANOMALOUS_ELEMENTS)
     metadata["is_anomalous"] = True
     metadata["element"] = elem
@@ -460,14 +483,14 @@ def _inject_anomalous_properties(
         metadata["tags"] = ["anomalous", "elemental", f"elem_{elem}", elem]
 
     stat_mods = metadata.setdefault("stat_modifiers", {})
-    item_type = str(metadata.get("item_type") or slot or "Weapon")
-    check_slot = str(slot or metadata.get("slot") or item_type)
 
-    is_weapon_slot = (item_type == "Weapon" or check_slot == "Weapon")
+    is_weapon_slot = (
+        check_slot in _SPELL_GRANT_ACTIVE_WEAPON_SLOTS
+        or (item_type == "Weapon" and check_slot not in (*WEARABLE_PASSIVE_SLOTS, "Top", *_EXCLUDED_ANOMALOUS_SLOTS))
+    )
     is_accessory_slot = (
-        check_slot == "Accessory"
-        or check_slot.startswith("Accessory")
-        or item_type == "Accessory"
+        check_slot in _SPELL_GRANT_ACTIVE_ACCESSORY_SLOTS
+        or (item_type == "Accessory" and check_slot in ("", "Accessory"))
     )
     is_eligible_spell_slot = is_weapon_slot or is_accessory_slot
 
@@ -570,8 +593,19 @@ def apply_anomalous_incursions_gear_rules(
         return item
 
     item_tier = int(metadata.get("tier") or tier or 3)
-    actual_slot = str(item.get("slot") or metadata.get("slot") or slot or "Weapon")
+    actual_slot = str(item.get("slot") or metadata.get("slot") or slot or "Main Weapon")
     item_type = str(item.get("item_type") or metadata.get("item_type") or "Weapon")
+
+    if actual_slot in _EXCLUDED_ANOMALOUS_SLOTS or item_type in _EXCLUDED_ANOMALOUS_TYPES:
+        for forbidden_k in ("granted_spell", "granted_spell_id", "anomalous_passives", "is_cursed_relic", "cursed_drawback", "anomalous_curse"):
+            metadata.pop(forbidden_k, None)
+        raw_eff = str(item.get("effect") or "")
+        if raw_eff.startswith("[GEAR_JSON]"):
+            item["effect"] = f"[GEAR_JSON]{json.dumps(metadata)}"
+        else:
+            item["effect"] = serialize_item(metadata)
+        item["metadata"] = metadata
+        return item
 
     is_anom = (
         force_anomalous
@@ -584,12 +618,14 @@ def apply_anomalous_incursions_gear_rules(
         base_name = random.choice(MODERN_NON_ANOMALOUS_WEAPON_NAMES[arch])
     elif (item_type == "Shield" or actual_slot == "Shield") and arch in MODERN_NON_ANOMALOUS_SHIELD_NAMES:
         base_name = random.choice(MODERN_NON_ANOMALOUS_SHIELD_NAMES[arch])
-    elif (item_type == "Armor" or actual_slot in ("Armor", "Top")) and arch in MODERN_NON_ANOMALOUS_ARMOR_NAMES:
+    elif (item_type == "Armor" or actual_slot in ("Armor", "Outer Top", "Inner Top", "Top")) and arch in MODERN_NON_ANOMALOUS_ARMOR_NAMES:
         base_name = random.choice(MODERN_NON_ANOMALOUS_ARMOR_NAMES[arch])
     elif (item_type == "Accessory" or actual_slot.startswith("Accessory")) and arch in MODERN_NON_ANOMALOUS_ACCESSORY_NAMES:
         base_name = random.choice(MODERN_NON_ANOMALOUS_ACCESSORY_NAMES[arch])
     elif actual_slot == "Head":
         base_name = random.choice(MODERN_NON_ANOMALOUS_HEAD_NAMES)
+    elif actual_slot == "Face":
+        base_name = random.choice(MODERN_NON_ANOMALOUS_FACE_NAMES)
     elif actual_slot == "Gloves":
         base_name = random.choice(MODERN_NON_ANOMALOUS_GLOVES_NAMES)
     elif actual_slot == "Shoes":
@@ -806,7 +842,7 @@ def convert_object_anomaly_to_gear(
     if relic_profile.get("slot"):
         target_slot = str(relic_profile["slot"])
     elif form in ("impossible_weapon_relic", "cursed_weapon", "weapon"):
-        target_slot = "Weapon"
+        target_slot = "Main Weapon"
     elif form in (
         "possessed_media_device",
         "sealed_apothecary_vessel",
@@ -815,11 +851,12 @@ def convert_object_anomaly_to_gear(
     ):
         target_slot = "Accessory 1"
     elif form == "cursed_garment_mask":
-        target_slot = (
-            "Armor"
-            if any(k in bp_name_low for k in ("coat", "robe", "cloak", "kimono", "jacket"))
-            else "Head"
-        )
+        if any(k in bp_name_low for k in ("coat", "duster", "cloak", "jacket", "mantle", "cape", "haori", "trench", "overcoat", "shawl")):
+            target_slot = "Outer Top"
+        elif any(k in bp_name_low for k in ("robe", "kimono", "yukata", "shirt", "blouse", "tunic", "dress", "jumpsuit", "gown")):
+            target_slot = "Inner Top"
+        else:
+            target_slot = "Face"
     elif form == "anomalous_vending_kiosk":
         target_slot = "Shield"
     elif form in ("haunted_furniture", "architectural_fixture"):
@@ -840,19 +877,30 @@ def convert_object_anomaly_to_gear(
     try:
         if codex_id:
             random.seed(f"folklore_relic:{codex_id}:{item_tier}:{scenario}")
-        base_eq = generate_random_equipment(
-            scenario=scenario,
-            slot=target_slot,
-            tier=item_tier,
-            archetype=weapon_arch if target_slot == "Weapon" else None,
-        )
+        if target_slot == "Face":
+            from mechanics.items.facewear import generate_random_equipment as _gen_facewear
+            base_eq = _gen_facewear(scenario=scenario, slot="Face", tier=item_tier)
+        elif target_slot in ("Outer Top", "Inner Top", "Bottom"):
+            from mechanics.items.clothing import generate_random_clothing as _gen_clothing
+            base_eq = _gen_clothing(scenario=scenario, slot=target_slot, tier=item_tier)
+        else:
+            base_eq = generate_random_equipment(
+                scenario=scenario,
+                slot=target_slot,
+                tier=item_tier,
+                archetype=weapon_arch if target_slot in ("Weapon", "Main Weapon", "Off-Hand Weapon") else None,
+            )
+            if target_slot in ("Main Weapon", "Off-Hand Weapon") and isinstance(base_eq, dict):
+                base_eq["slot"] = target_slot
+                if isinstance(base_eq.get("metadata"), dict):
+                    base_eq["metadata"]["slot"] = target_slot
         anom_eq = apply_anomalous_incursions_gear_rules(
             base_eq,
             scenario=scenario,
             slot=target_slot,
             tier=item_tier,
             force_anomalous=True,
-            force_granted_spell=True if target_slot in ("Weapon", "Accessory 1") else False,
+            force_granted_spell=True if target_slot in ("Weapon", "Main Weapon", "Off-Hand Weapon", "Accessory 1") else False,
             force_cursed=force_cursed,
             element=elem,
         )
@@ -967,7 +1015,7 @@ def sync_equipped_anomalous_spells(
         eq_item = equipment.get(slot)
         if not eq_item or not isinstance(eq_item, dict):
             continue
-        if slot in ("Head", "Gloves", "Shoes", "Bottom"):
+        if slot in ("Head", "Face", "Gloves", "Shoes", "Bottom", "Bra", "Underwear"):
             continue
         meta = parse_equipment_metadata(eq_item) or {}
         g_spell = meta.get("granted_spell")
@@ -1102,8 +1150,9 @@ def apply_anomalous_faction_starter_theme(
     has_tail = is_tailed_race(race)
 
     # Theme / verify starting Weapon for faction (including random faction weapon rerolls when starting_weapon is omitted)
-    w_item = loadout.get("Weapon")
-    if isinstance(w_item, dict):
+    w_key = "Main Weapon" if "Main Weapon" in loadout else ("Weapon" if "Weapon" in loadout else None)
+    w_item = loadout.get(w_key) if w_key else None
+    if w_key and isinstance(w_item, dict):
         w_meta = w_item.get("metadata") if isinstance(w_item.get("metadata"), dict) else {}
         w_name = str(w_item.get("name") or "")
         fac_weapons = ANOMALOUS_FACTION_WEAPONS.get(norm_fac, ANOMALOUS_FACTION_WEAPONS["public_agency"])
@@ -1121,23 +1170,26 @@ def apply_anomalous_faction_starter_theme(
             from mechanics.items.weapons import generate_random_equipment as _gen_w
             w_tier = int(w_meta.get("tier") or 3)
             orig_desc = str(w_item.get("description") or w_item.get("desc") or "")
-            new_w = _gen_w(scenario=scenario, slot="Weapon", tier=w_tier, name=target_weapon_name)
+            new_w = _gen_w(scenario=scenario, slot=w_key, tier=w_tier, name=target_weapon_name)
+            new_w["slot"] = w_key
+            if isinstance(new_w.get("metadata"), dict):
+                new_w["metadata"]["slot"] = w_key
             if orig_desc and any(c in orig_desc.lower() for c in ("bag", "duffle", "case", "tome", "tube", "sleeve", "hollow", "conceal")):
                 if "description" in new_w and new_w["description"]:
                     new_w["description"] = f"{new_w['description']} ({orig_desc})"
                 else:
                     new_w["desc"] = f"{new_w.get('desc', '')} ({orig_desc})".strip()
-            loadout["Weapon"] = new_w
+            loadout[w_key] = new_w
         elif "is_anomalous" not in w_meta:
-            loadout["Weapon"] = apply_anomalous_incursions_gear_rules(
+            loadout[w_key] = apply_anomalous_incursions_gear_rules(
                 w_item,
                 scenario=scenario,
-                slot="Weapon",
+                slot=w_key,
                 tier=int(w_meta.get("tier") or 3),
             )
 
     for slot, item in list(loadout.items()):
-        if not isinstance(item, dict) or slot == "Weapon":
+        if not isinstance(item, dict) or slot in ("Weapon", "Main Weapon"):
             continue
         meta_pre = item.get("metadata")
         if isinstance(meta_pre, dict) and "is_anomalous" not in meta_pre:

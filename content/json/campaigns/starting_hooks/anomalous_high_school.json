@@ -1,0 +1,141 @@
+{
+  "include": [
+    "anomalous_incursions"
+  ],
+  "hooks": [
+    {
+      "id": "hook_anom_student_hub",
+      "title": "07:55 AM Homeroom Watch Alert",
+      "teaser": "Classmates trade morning gossip before the first bell while your phone buzzes discreetly with a local anomaly watch alert.",
+      "locales": {
+        "pl": {
+          "title": "07:55 Poranny Alert w Klasie",
+          "teaser": "Koledzy plotkują przed pierwszym dzwonkiem, gdy twój telefon dyskretnie wibruje od cichego alertu obserwacji anomalii."
+        },
+        "ms": {
+          "title": "07:55 Pagi Amaran Kelas",
+          "teaser": "Rakan sekelas berbual sebelum loceng pertama sementara telefonmu bergetar perlahan dengan amaran pantauan anomali."
+        },
+        "de": {
+          "title": "07:55 Anomalie-Hinweis im Klassenzimmer",
+          "teaser": "Mitschüler plaudern vor dem ersten Gong, während dein Handy diskret mit einer lokalen Anomaliewarnung vibriert."
+        },
+        "zh": {
+          "title": "七点五十五分教室潜伏警报",
+          "teaser": "早读铃响前教室里同学嬉笑闲聊，你桌下的手机却悄然震动，弹出只有你能看懂的异常监测警报。"
+        }
+      },
+      "archetype": "hub_launchpad",
+      "faction": "student_freelancer",
+      "starting_minute": 475,
+      "hook": "at 07:55 AM in your homeroom at {session_school} as classmates trade gossip before the first bell, your phone buzzing with a quiet Metropolitan Anomaly Watch alert that only you seem to notice",
+      "suggested_location": "{session_school} ➔ Main Academic Building & Classrooms ➔ Homeroom Classroom",
+      "directive": "Open Hub Exploration: Ordinary school morning with 2-3 classmates present, a homeroom teacher arriving soon, and a faint anomalous omen somewhere on campus. Offer social choices, checking the alert discreetly, and heading out once classes end.",
+      "focal_point": "Sitting at your desk by the window with your school bag hiding something heavier than textbooks",
+      "scheduled_roles": [
+        "Homeroom Teacher",
+        "Class Representative"
+      ],
+      "initial_physical_state": {
+        "posture": "sitting",
+        "posture_qualifier": "at your desk by the window",
+        "holding": "smartphone under the desk",
+        "stance": "Neutral",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Public Agency Freelance Permit",
+        "item_type": "tool",
+        "effect": "A laminated student freelance permit tucked inside your school ID holder, valid for Public Agency contract work after school hours"
+      },
+      "visual_cues": "sunlit homeroom, rows of desks, chalkboard with today's timetable, students in uniform chatting, cherry trees outside the window"
+    },
+    {
+      "id": "hook_anom_student_res",
+      "title": "Lunch-Break Mirror Fog",
+      "teaser": "Corridor fluorescents stutter during lunch break as a fourth-floor washroom mirror fogs over from the inside.",
+      "locales": {
+        "pl": {
+          "title": "Mgła na Lustrze w Przerwie",
+          "teaser": "Świetlówki na korytarzu migoczą w porze lunchu, gdy lustro w łazience na czwartym piętrze zaczyna parować od środka."
+        },
+        "ms": {
+          "title": "Kabus Cermin Waktu Rehat",
+          "teaser": "Lampu koridor berkelip pada waktu rehat apabila cermin tandas tingkat empat mula berkabus dari dalam."
+        },
+        "de": {
+          "title": "Pausen-Nebel am Spiegel",
+          "teaser": "Flurlampen flackern in der Mittagspause, als ein Waschraumspiegel im vierten Stock von innen beschlägt."
+        },
+        "zh": {
+          "title": "午休四楼镜面异变",
+          "teaser": "午休铃声喧闹，四楼东侧走廊灯光却骤然频闪，洗手间镜面正从镜内往外渗出冰冷白雾。"
+        }
+      },
+      "archetype": "in_media_res",
+      "faction": "student_freelancer",
+      "starting_minute": 735,
+      "hook": "at 12:15 PM during lunch break when the fourth-floor washroom mirror at {session_school} begins to fog from the inside and the corridor lights stutter while students drift past unaware",
+      "suggested_location": "{session_school} ➔ The 13th Stairwell & Mirror Washroom Anomaly ➔ Dimly Lit East Corridor Landing",
+      "directive": "In Media Res: A small anomaly is waking on campus during school hours. Stage urgent choices to contain it quietly before civilian classmates or teachers notice or get hurt.",
+      "focal_point": "Standing at the corridor landing, lunch bread still in hand, watching the washroom door rattle",
+      "scheduled_roles": [
+        "Hall Monitor"
+      ],
+      "initial_physical_state": {
+        "posture": "standing",
+        "posture_qualifier": "at the east corridor landing",
+        "holding": "half-eaten melon bread",
+        "stance": "Alert",
+        "composure": "tense",
+        "is_wet": 0
+      },
+      "starting_prop": null,
+      "visual_cues": "flickering fluorescent corridor lights, fogged mirror visible through a half-open door, distant cafeteria noise"
+    },
+    {
+      "id": "hook_anom_student_delve",
+      "title": "After-School Heritage Wing",
+      "teaser": "Afternoon sun hits the padlocked heritage wing doors where a freelance alert reports ticking inside a long-stopped clock tower.",
+      "locales": {
+        "pl": {
+          "title": "Popołudniowe Stare Skrzydło",
+          "teaser": "Popołudniowe słońce pada na zamknięte drzwi starego skrzydła, skąd dochodzi tykanie dawno zatrzymanego zegara."
+        },
+        "ms": {
+          "title": "Sayap Warisan Selepas Sekolah",
+          "teaser": "Cahaya petang menyinari pintu berkunci sayap lama di mana kontrak bebas melaporkan bunyi detikan menara jam."
+        },
+        "de": {
+          "title": "Nach Schulschluss am Altbauflügel",
+          "teaser": "Nachmittagssonne fällt auf verriegelte Altbautüren, hinter denen eine stillgelegte Turmuhr plötzlich wieder tickt."
+        },
+        "zh": {
+          "title": "放学后尘封旧校舍钟楼",
+          "teaser": "放学铃声散去，夕阳照在铁链锁住的旧校舍木门上，手机外包单正提示停摆数十年的钟楼传来滴答声。"
+        }
+      },
+      "archetype": "delve_threshold",
+      "faction": "student_freelancer",
+      "starting_minute": 940,
+      "hook": "at 03:40 PM after the final bell, standing before the padlocked heritage wing doors of {session_school} where a freelance contract on your phone reports a ticking sound from a clock tower that stopped decades ago",
+      "suggested_location": "{session_school} ➔ Abandoned Old Campus Wing & Clock Tower ➔ Padlocked Heritage Wing Double Doors",
+      "directive": "Delve Threshold: After-school investigation of the old campus wing. Offer scouting, gathering clues, preparing gear, and deciding whether to enter now or return after dark.",
+      "focal_point": "Kneeling by the rusted padlock, school bag unzipped to reach your gear",
+      "scheduled_roles": [
+        "Groundskeeper"
+      ],
+      "initial_physical_state": {
+        "posture": "kneeling",
+        "posture_qualifier": "by the heritage wing doors",
+        "holding": "smartphone showing the freelance contract",
+        "stance": "Ready",
+        "composure": "focused",
+        "is_wet": 0
+      },
+      "starting_prop": null,
+      "visual_cues": "late-afternoon sun across overgrown brickwork, chained double doors, silent clock tower overhead"
+    }
+  ]
+}

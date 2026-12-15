@@ -25,6 +25,8 @@ async def start_adventure(
     class_description: Optional[str] = None,
     weapon_name: Optional[str] = None,
     weapon_description: Optional[str] = None,
+    weapon_archetype_override: Optional[str] = None,
+    starting_hook_id: Optional[str] = None,
     starter_loadout: Optional[Dict[str, Any]] = None,
     starter_loadout_builder: Optional[Callable[..., Any]] = None,
     starting_faction: Optional[str] = None,
@@ -42,6 +44,9 @@ async def start_adventure(
     asset_texture: Optional[str] = None,
     rear_size: Optional[str] = None,
     rear_texture: Optional[str] = None,
+    birthday_season: Optional[str] = None,
+    birthday_day: Optional[int] = None,
+    birthday_origin_season_length: Optional[int] = None,
     schedule_chapter_plan: bool = True,
     is_public: bool = False,
 ) -> Dict[str, Any]:
@@ -142,28 +147,73 @@ async def start_adventure(
             eff_char_class = existing_char_class or safe_default_class
 
         if eff_char_class:
+            from mechanics.characters.rosters.origin_mode import is_child_player_profile
+            from mechanics.items.equipment.slots import is_undergarment_slots_enabled
+
+            merged_app_for_age = {**char_app, **(dict(appearance) if isinstance(appearance, dict) else {})}
+            char_for_age = {**dict(char), "appearance": merged_app_for_age}
+            session_stub = {
+                "scenario": scenario_key,
+                "origin_mode": eff_origin,
+                "player_age_group": user_settings.get("player_age_group") or merged_app_for_age.get("age_group"),
+            }
+            is_child_embark = is_child_player_profile(session_stub, char_for_age)
+            is_nsfw_embark = is_undergarment_slots_enabled(scenario_key, is_child=is_child_embark)
+
+            clean_w_name = str(weapon_name or "").strip()
+            clean_w_desc = str(weapon_description or "").strip()
+            clean_w_arch = str(weapon_archetype_override or "").strip()
+            clean_c_desc = str(class_description or "").strip()
+            is_custom_weapon_build = bool(clean_w_name or clean_w_desc or clean_w_arch)
             if isinstance(starter_loadout, dict) and len(starter_loadout) > 0 and callable(starter_loadout_builder):
+                loadout_input = dict(starter_loadout)
+                if clean_w_name and not scenario_data.is_non_combat_scenario(scenario_key):
+                    existing_w = loadout_input.get("Main Weapon") or loadout_input.get("Weapon")
+                    existing_w_name = (
+                        str(existing_w.get("name") or "").strip()
+                        if isinstance(existing_w, dict)
+                        else str(existing_w or "").strip()
+                    )
+                    if existing_w_name != clean_w_name or clean_w_desc or clean_w_arch:
+                        loadout_input["Main Weapon"] = {
+                            **(dict(existing_w) if isinstance(existing_w, dict) else {}),
+                            "name": clean_w_name,
+                            **({"description": clean_w_desc} if clean_w_desc else {}),
+                        }
+                        loadout_input.pop("Weapon", None)
                 eff_loadout = await adb(
+                    db.call_with_supported_kwargs,
                     starter_loadout_builder,
-                    starter_loadout,
+                    loadout_input,
                     scenario_key,
                     eff_char_class,
                     char.get("gender", "Male"),
                     char.get("race", "Human"),
                     chosen_starting_faction,
+                    class_description=clean_c_desc,
+                    weapon_description=clean_w_desc,
+                    weapon_archetype_override=clean_w_arch,
+                    is_custom_weapon=is_custom_weapon_build,
+                    is_child=is_child_embark,
                 )
             else:
                 eff_loadout = None
             if not eff_loadout:
                 eff_loadout = await adb(
+                    db.call_with_supported_kwargs,
                     cd.generate_starter_equipment_loadout,
                     scenario_key,
                     eff_char_class,
                     char.get("gender", "Male"),
                     char.get("race", "Human"),
-                    weapon_name or "",
+                    clean_w_name,
                     3,
                     chosen_starting_faction,
+                    class_description=clean_c_desc,
+                    weapon_description=clean_w_desc,
+                    weapon_archetype_override=clean_w_arch,
+                    is_nsfw=is_nsfw_embark,
+                    is_child=is_child_embark,
                 )
             eff_starting_items = await adb(
                 cd.get_starting_items,
@@ -172,18 +222,21 @@ async def start_adventure(
                 chosen_starting_faction,
             )
             await adb(
+                db.call_with_supported_kwargs,
                 db.apply_adventure_loadout,
                 canonical_id,
                 scenario_key,
                 eff_char_class,
                 class_description or "",
-                weapon_name or "",
-                weapon_description or "",
+                clean_w_name,
+                clean_w_desc,
                 eff_loadout,
                 eff_starting_items,
                 attribute,
                 combat_archetype,
                 ability_medium,
+                weapon_archetype_override=clean_w_arch or None,
+                is_child=is_child_embark,
             )
 
         if (
@@ -236,6 +289,22 @@ async def start_adventure(
         else:
             for anatomy_key in ("breast_size", "penis_size", "asset_texture", "rear_size", "rear_texture"):
                 app_update.pop(anatomy_key, None)
+        if birthday_season is not None or birthday_day is not None or birthday_origin_season_length is not None:
+            from mechanics.world.calendar import DEFAULT_SEASON_LENGTH, sanitize_player_birthday
+
+            eff_b_slen = (
+                birthday_origin_season_length
+                if birthday_origin_season_length is not None
+                else int(user_settings.get("season_length") or DEFAULT_SEASON_LENGTH)
+            )
+            bday_clean = sanitize_player_birthday(
+                birthday_season,
+                birthday_day,
+                eff_b_slen,
+                strict=True,
+            )
+            if bday_clean:
+                app_update.update(bday_clean)
         if app_update:
             await adb(db.update_character_appearance, char["id"], app_update)
 
@@ -265,9 +334,14 @@ async def start_adventure(
         await adb(db.add_session_member, session_id, canonical_id)
         await adb(db.set_session_active, session_id, [canonical_id])
 
+        clean_hook_id = str(starting_hook_id or "").strip()[:80]
+        if clean_hook_id and clean_hook_id.lower() != "random":
+            await adb(db.update_session, session_id, extra={"selected_starting_hook_id": clean_hook_id})
+
         if is_anomalous_scen:
             from mechanics.world.events.anomalous import bootstrap_anomalous_session
             await adb(
+                db.call_with_supported_kwargs,
                 bootstrap_anomalous_session,
                 session_id,
                 scenario_key,
@@ -276,6 +350,7 @@ async def start_adventure(
                 char.get("name", ""),
                 eff_origin,
                 eff_student_grade,
+                starting_hook_id=clean_hook_id if (clean_hook_id and clean_hook_id.lower() != "random") else None,
             )
 
         char_row = await adb(db.get_character, canonical_id, settings=user_settings)
@@ -320,7 +395,13 @@ async def start_adventure(
                 if eager_plan:
                     try:
                         from mechanics.narrative.quests.chapter_plan import apply_chapter_plan_to_dossier
-                        await adb(apply_chapter_plan_to_dossier, session_id, sq_qid, eager_plan)
+                        await adb(
+                            apply_chapter_plan_to_dossier,
+                            session_id,
+                            sq_qid,
+                            eager_plan,
+                            preserve_non_generic_title=True,
+                        )
                     except Exception as _apply_plan_err:
                         log.debug("Ch.1 eager ChapterPlan apply skipped: %s", _apply_plan_err)
             else:

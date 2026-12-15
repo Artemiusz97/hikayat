@@ -148,6 +148,9 @@ def is_sleepwear_window(
     is_nocturnal: bool = False,
     closes_at_22: bool = False,
     closes_at_20: bool = False,
+    calendar_ctx: Any = None,
+    npc: Any = None,
+    is_player: bool = False,
 ) -> bool:
     """Returns True when the clock falls in the actor's circadian sleep window."""
     safe_day = max(1, int(current_day or 1))
@@ -157,22 +160,61 @@ def is_sleepwear_window(
     if prof == "night":
         # Night-shift workers sleep 05:00 - 13:59
         return 300 <= safe_min < 840
-    if prof == "street_vendor":
-        if is_nocturnal:
-            return 240 <= safe_min < 1140
-        return safe_min >= 1260 or safe_min < 480
-    if prof == "pedestrian":
-        return safe_min >= 1380 or safe_min < 420
-    if prof == "evening" and not on_rest_day:
-        if closes_at_20:
-            return safe_min >= 1260 or safe_min < 480
-        if closes_at_22:
-            return safe_min >= 1320 or safe_min < 540
-        # Evening-shift workers finish at 23:00 -> sleep 23:00 - 08:59
-        return safe_min >= 1380 or safe_min < 540
+    if prof == "street_vendor" and is_nocturnal:
+        return 240 <= safe_min < 1140
 
-    wake_min = WEEKEND_WAKE_MIN if (on_rest_day or is_weekend(safe_day)) else WEEKDAY_WAKE_MIN
-    return safe_min >= SLEEPWEAR_START_MIN or safe_min < wake_min
+    if prof == "street_vendor":
+        start_min, wake_min = 1260, 480
+    elif prof == "pedestrian":
+        start_min, wake_min = 1380, 420
+    elif prof == "evening" and not on_rest_day:
+        if closes_at_20:
+            start_min, wake_min = 1260, 480
+        elif closes_at_22:
+            start_min, wake_min = 1320, 540
+        else:
+            # Evening-shift workers finish at 23:00 -> sleep 23:00 - 08:59
+            start_min, wake_min = 1380, 540
+    else:
+        start_min = SLEEPWEAR_START_MIN
+        wake_min = WEEKEND_WAKE_MIN if (on_rest_day or is_weekend(safe_day)) else WEEKDAY_WAKE_MIN
+
+    if calendar_ctx is not None and not getattr(calendar_ctx, "is_temporal_stasis", False):
+        from mechanics.world.presence.calendar_schedule_ctx import (
+            get_npc_morning_after_wake_shift,
+            is_npc_birthday_today,
+        )
+
+        is_post_mid_ext = bool(
+            getattr(calendar_ctx, "post_midnight_extended", False)
+            and getattr(calendar_ctx, "extended_hours_active_now", False)
+        )
+        is_same_day_ext = bool(
+            getattr(calendar_ctx, "same_day_extended_hours", False)
+            or (getattr(calendar_ctx, "extended_hours_active_now", False) and not is_post_mid_ext)
+        )
+        if is_post_mid_ext:
+            until_min = min(1440, max(60, int(getattr(calendar_ctx, "extended_hours_until_minute", 0) or 60)))
+            if safe_min < until_min:
+                return False
+        elif is_same_day_ext and start_min < 1440:
+            start_min = 1440
+
+        if not is_player and npc is not None and is_npc_birthday_today(calendar_ctx, npc):
+            start_min = max(start_min, 1410)
+
+        if not is_player:
+            wake_shift = get_npc_morning_after_wake_shift(
+                calendar_ctx,
+                npc,
+                on_rest_day=on_rest_day,
+                is_player=False,
+                shift_profile=prof,
+            )
+            if wake_shift > 0:
+                wake_min = min(1440, wake_min + wake_shift)
+
+    return (start_min < 1440 and safe_min >= start_min) or (safe_min < wake_min)
 
 
 # ---------------------------------------------------------------------------

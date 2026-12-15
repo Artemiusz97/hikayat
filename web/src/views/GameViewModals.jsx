@@ -243,6 +243,9 @@ const GameViewModals = ({
           }}
           initialTab={settingsInitialTab}
           authActions={authActions}
+          onAction={handleAction}
+          inCombat={inCombat}
+          processingTurn={processingTurn}
           onSessionUpdated={handleCheckpointLoaded || handleSessionLoaded}
           onRefreshCharacter={refreshCharacter}
           onRefreshCodex={codex.refreshCodex}
@@ -373,6 +376,7 @@ const GameViewModals = ({
           isOpen={timeSkipModalOpen}
           onClose={() => setTimeSkipModalOpen(false)}
           session={session}
+          character={character}
           phoneHook={phone}
           onAction={handleAction}
           processing={processingTurn}
@@ -386,7 +390,11 @@ const GameViewModals = ({
           onClose={() => setCalendarModalOpen?.(false)}
           session={session}
           userId={user?.user_id}
+          character={character}
           clockFormat={clockFormat}
+          onSessionPatch={onSessionPatch}
+          onSessionUpdated={handleCheckpointLoaded || handleSessionLoaded}
+          onRefreshCharacter={refreshCharacter}
           onSwitchToWeather={() => {
             setCalendarModalOpen?.(false);
             setWeatherModalOpen?.(true);

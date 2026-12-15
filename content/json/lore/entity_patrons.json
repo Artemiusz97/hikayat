@@ -410,7 +410,7 @@
       },
       "bound_gear": {
         "min_tier": 2,
-        "slot": "Weapon",
+        "slot": "Main Weapon",
         "item_type": "Weapon",
         "name": "[Pact-Bound] Nail-Spike Estoc",
         "archetype": "shortsword",
@@ -1490,7 +1490,7 @@
       },
       "bound_gear": {
         "min_tier": 2,
-        "slot": "Weapon",
+        "slot": "Main Weapon",
         "item_type": "Weapon",
         "name": "[Pact-Bound] Crow-Feather Odachi",
         "archetype": "greatsword",
@@ -2097,7 +2097,7 @@
       },
       "bound_gear": {
         "min_tier": 2,
-        "slot": "Weapon",
+        "slot": "Main Weapon",
         "item_type": "Weapon",
         "name": "[Pact-Bound] Coagulated Cleaver",
         "archetype": "greatsword",

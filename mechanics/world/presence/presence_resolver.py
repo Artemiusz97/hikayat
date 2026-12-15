@@ -27,6 +27,13 @@ from mechanics.characters.rosters.population_seeder import (
 )
 from mechanics.characters.races import roll_scenario_npc_race
 from mechanics.world.presence.anchor_schedule import resolve_anchor_schedule_nodes
+from mechanics.world.presence.calendar_schedule_ctx import (
+    is_node_festival_hub_zone,
+    is_node_indoor,
+    is_winter_season,
+    resolve_npc_calendar_redirect,
+)
+from mechanics.world.calendar import is_scene_sheltered_or_indoor
 from mechanics.world.locations import location_has_merchant_shop
 from mechanics.world.locations.residence_fog import (
     SHARED_ABSTRACT_RESIDENCE_NODE,
@@ -34,7 +41,12 @@ from mechanics.world.locations.residence_fog import (
 )
 from mechanics.world.locations.residences import is_npc_active_spare_key_holder
 from mechanics.world.presence.npc_autonomy import resolve_autonomy_node_override
-from mechanics.world.presence.npc_schedule import get_npc_scheduled_node_id, resolve_storm_shelter_for_location
+from mechanics.world.presence.npc_schedule import (
+    get_npc_schedule_node_ids,
+    get_npc_scheduled_node_id,
+    is_high_school_setting,
+    resolve_storm_shelter_for_location,
+)
 from mechanics.world.presence.presence_doorbell import (
     check_doorbell_etiquette,
     is_verified_household_cohabitant,
@@ -54,6 +66,7 @@ from mechanics.world.presence.presence_graph import (
     schedule_matches_node,
     slugify_key,
 )
+from mechanics.world.presence.schedule_blocks import get_detailed_npc_time_phase
 from mechanics.world.presence.presence_preload import (
     _PresenceContext,
     _preload_presence_context,
@@ -76,7 +89,18 @@ _CRISIS_KEYWORDS: tuple[str, ...] = (
 )
 _ARRIVED_GRACE_MINUTES = 120
 MAX_TIER5_BYSTANDERS = 6
+_MAX_DYNAMIC_TIER5_BYSTANDERS = 8
 _PAIR_TIE_TYPES: frozenset[str] = frozenset({"dating", "engaged", "married", "affair", "best_friend", "friend"})
+_COZY_STORM_SHELTER_KEYWORDS: tuple[str, ...] = (
+    "cafe", "café", "tavern", "inn", "diner", "library", "konbini",
+    "convenience", "lounge", "arcade", "shopping_arcade", "shopping arcade",
+    "roastery", "bakery", "tea house", "bistro",
+)
+_WINTER_OFFSEASON_OUTDOOR_NODES: frozenset[str] = frozenset({
+    "loc_sandy_beach",
+    "loc_campsite",
+    "loc_picnic_pavilions",
+})
 
 _QUIET_VENUE_KEYWORDS: tuple[str, ...] = (
     "shrine", "temple", "library", "alley", "rooftop", "bathroom", "restroom",
@@ -99,8 +123,10 @@ def resolve_venue_bystander_cap(
     eff_node_id: str = "",
     eff_loc: str = "",
     prop_at_node: Mapping[str, Any] | None = None,
+    *,
+    calendar_ctx: Any = None,
 ) -> int:
-    """Scales Tier 5 bystander staging cap by venue privacy and capacity."""
+    """Scales Tier 5 bystander staging cap by venue privacy, festivals, storms, and season."""
     if is_private_home_or_wilderness(target_node, eff_node_id, eff_loc, prop_at_node):
         return 0
     probe = " ".join(
@@ -108,10 +134,60 @@ def resolve_venue_bystander_cap(
         for x in (eff_node_id, eff_loc, (target_node or {}).get("name"), (target_node or {}).get("category"))
     )
     if any(k in probe for k in _QUIET_VENUE_KEYWORDS):
-        return 2
-    if any(k in probe for k in _HUB_VENUE_KEYWORDS):
-        return MAX_TIER5_BYSTANDERS
-    return 4
+        base_cap = 2
+    elif any(k in probe for k in _HUB_VENUE_KEYWORDS):
+        base_cap = MAX_TIER5_BYSTANDERS
+    else:
+        base_cap = 4
+
+    if calendar_ctx is None or getattr(calendar_ctx, "is_temporal_stasis", False):
+        return base_cap
+
+    cap = base_cap
+    norm_nid = str(eff_node_id or "").strip().lower()
+    if isinstance(target_node, Mapping) and target_node.get("is_enclosed") is not None:
+        is_indoor = bool(
+            is_scene_sheltered_or_indoor(
+                None,
+                current_node=target_node,
+                location=eff_loc or eff_node_id,
+            )
+        )
+    elif eff_node_id and isinstance(getattr(calendar_ctx, "nodes_by_id", None), Mapping) and eff_node_id in calendar_ctx.nodes_by_id:
+        is_indoor = bool(is_node_indoor(calendar_ctx, eff_node_id, eff_loc))
+    else:
+        is_indoor = bool(
+            is_scene_sheltered_or_indoor(
+                None,
+                current_node=target_node if isinstance(target_node, Mapping) else None,
+                location=eff_loc or eff_node_id,
+            )
+        )
+
+    if is_node_festival_hub_zone(calendar_ctx, eff_node_id, eff_loc):
+        cap = min(_MAX_DYNAMIC_TIER5_BYSTANDERS, cap + 2)
+    if is_winter_season(calendar_ctx) and norm_nid in _WINTER_OFFSEASON_OUTDOOR_NODES:
+        cap = min(cap, 2)
+    if bool(getattr(calendar_ctx, "is_extreme_storm", False)):
+        if not is_indoor:
+            cap = min(cap, 1 if base_cap <= 2 else 2)
+        elif any(kw in probe for kw in _COZY_STORM_SHELTER_KEYWORDS):
+            cap = min(_MAX_DYNAMIC_TIER5_BYSTANDERS, cap + 2)
+
+    return max(1, min(_MAX_DYNAMIC_TIER5_BYSTANDERS, cap))
+
+
+def _sched_node_for_now(a_map: Mapping[str, Any] | None, ctx: _PresenceContext) -> str:
+    """Look up the NPC's scheduled node using the granular High School phase (commute / class / club) first."""
+    if not a_map:
+        return ""
+    phase_key = get_detailed_npc_time_phase(
+        ctx.safe_min,
+        current_day=ctx.safe_day,
+        scen_key=ctx.scen_key,
+        calendar_ctx=ctx.calendar_ctx,
+    )
+    return str(a_map.get(phase_key) or a_map.get(ctx.block_key) or "").strip()
 
 
 def _rotation_hash(session_id: int, safe_day: int, block_key: str, npc_key: str) -> int:
@@ -264,20 +340,44 @@ def _resolve_tier2_rendezvous(ctx: _PresenceContext) -> None:
 
         r_nid = str(rc.get("target_node_id") or "").strip()
         r_loc = str(rc.get("target_location") or "").strip()
-        if r_nid:
-            # Extreme storms relocate outdoor dates to the nearest same-zone indoor shelter (wilderness keeps original spot).
-            sh_nid, _sh_nm = resolve_storm_shelter_for_location(
-                ctx.sid,
-                r_nid,
-                scen_key=ctx.scen_key,
-                current_day=ctx.safe_day,
-                current_minute=ctx.safe_min,
-                same_zone_only=True,
-                seed_key=str(rc.get("id") or ""),
-            )
-            if sh_nid:
-                r_nid = sh_nid
-                r_loc = ""
+        cal_active = (
+            ctx.calendar_ctx
+            if (ctx.calendar_ctx is not None and not getattr(ctx.calendar_ctx, "is_temporal_stasis", False))
+            else None
+        )
+        rc_meta = rc.get("metadata") if isinstance(rc.get("metadata"), Mapping) else {}
+        if r_nid and not (ctx.calendar_ctx is not None and getattr(ctx.calendar_ctx, "is_temporal_stasis", False)):
+            if cal_active is not None and bool(getattr(cal_active, "is_extreme_storm", False)):
+                reloc_nid = str(rc_meta.get("storm_relocated_node_id") or "").strip()
+                if reloc_nid and (not ctx.nodes_by_id or reloc_nid in ctx.nodes_by_id):
+                    r_nid = reloc_nid
+                    r_loc = ""
+                else:
+                    sh_nid, _sh_nm = resolve_storm_shelter_for_location(
+                        ctx.sid,
+                        r_nid,
+                        scen_key=ctx.scen_key,
+                        current_day=ctx.safe_day,
+                        current_minute=ctx.safe_min,
+                        same_zone_only=True,
+                        seed_key=str(rc.get("id") or ""),
+                    )
+                    if sh_nid:
+                        r_nid = sh_nid
+                        r_loc = ""
+            elif cal_active is None:
+                sh_nid, _sh_nm = resolve_storm_shelter_for_location(
+                    ctx.sid,
+                    r_nid,
+                    scen_key=ctx.scen_key,
+                    current_day=ctx.safe_day,
+                    current_minute=ctx.safe_min,
+                    same_zone_only=True,
+                    seed_key=str(rc.get("id") or ""),
+                )
+                if sh_nid:
+                    r_nid = sh_nid
+                    r_loc = ""
         if not location_targets_node(r_nid, r_loc, ctx.eff_node_id, ctx.eff_loc, ctx.nodes_by_id, ctx.loc_cache):
             continue
 
@@ -584,6 +684,7 @@ def _resolve_tier3_waypoints(ctx: _PresenceContext) -> None:
             person_ties=ctx.person_ties,
             active_commitments=ctx.active_commitments,
             legacy_entries_by_key=ctx.legacy_enrichment_by_key,
+            calendar_ctx=ctx.calendar_ctx,
         )
         eff_sched_loc = str(sched_info.get("effective_location") or "").strip()
         eff_sched_nid = str(sched_info.get("effective_node_id") or "").strip()
@@ -645,6 +746,25 @@ def _resolve_tier3_waypoints(ctx: _PresenceContext) -> None:
             ctx.stage(base_stage_rec, 3, "quest_pin")
 
 
+def _ctx_residence_check(ctx: _PresenceContext, npc_rec: Mapping[str, Any]) -> bool:
+    r_row, c_row = ctx.find_linked(
+        npc_rec.get("person_key") or npc_rec.get("npc_id") or npc_rec.get("name")
+    )
+    return bool(
+        can_materialize_npc_residence(
+            ctx.sid if ctx.sid > 0 else None,
+            npc_rec,
+            roster_row=r_row or npc_rec,
+            contact_row=c_row,
+            primary_property=ctx.prim_prop,
+            contacts=ctx.contacts,
+            person_ties=ctx.person_ties,
+            household_cache=ctx.household_cache,
+            player_last_name=ctx.player_last_name,
+        )
+    )
+
+
 def _resolve_tier4_doorbell(ctx: _PresenceContext) -> None:
     if not ctx.eff_node_id or ctx.eff_node_id == SHARED_ABSTRACT_RESIDENCE_NODE:
         return
@@ -672,9 +792,12 @@ def _resolve_tier4_doorbell(ctx: _PresenceContext) -> None:
                 active_events=ctx.active_events,
                 has_active_rendezvous_or_quest=bool(aliases & override_pin_aliases),
                 player_home_node_id=ctx.player_home_node_id or ctx.eff_node_id,
+                calendar_ctx=ctx.calendar_ctx,
+                current_minute=ctx.safe_min,
+                residence_check_cb=lambda rec: _ctx_residence_check(ctx, rec),
             )
             a_map_d, _ = ctx.get_anchor_eval(merged_npc, force_anchor=True)
-            sched_d = str((a_map_d or {}).get(ctx.block_key) or "").strip()
+            sched_d = _sched_node_for_now(a_map_d, ctx)
             wants_dropby = bool(
                 (isinstance(ov_drop, Mapping) and (ov_drop.get("is_dropby") or residence_matches_node(str(ov_drop.get("node_id") or ""), ctx.eff_node_id, ctx.nodes_by_id)))
                 or (not ov_drop and sched_d and residence_matches_node(sched_d, ctx.eff_node_id, ctx.nodes_by_id))
@@ -686,8 +809,10 @@ def _resolve_tier4_doorbell(ctx: _PresenceContext) -> None:
                 or is_verified_household_cohabitant(ctx.sid, merged_npc, c_row, ctx.household_cache, ctx.player_hh_id, ctx.player_last_name)
             )
             npc_disp = str(merged_npc.get("name") or "").strip()
+            drop_reason = str(ov_drop.get("reason") or "") if isinstance(ov_drop, Mapping) else ""
+            is_storm_drop = bool(isinstance(ov_drop, Mapping) and ov_drop.get("is_storm_dropby"))
             if has_key:
-                ctx.doorbell_events.append({
+                ev_extra: dict[str, Any] = {
                     "applicable": True,
                     "name": npc_disp,
                     "npc_id": str(merged_npc.get("npc_id") or ""),
@@ -696,17 +821,24 @@ def _resolve_tier4_doorbell(ctx: _PresenceContext) -> None:
                     "entry_mode": "spare_key_entry",
                     "allowed": True,
                     "should_block_sleep": False,
-                    "override_reason": "spare_key",
+                    "override_reason": "storm_dropby" if is_storm_drop else "spare_key",
                     "home_node_id": ctx.eff_node_id,
-                })
-                ctx.stage(
-                    merged_npc,
-                    4,
-                    "doorbell_answered",
-                    extra={"doorbell_status": "spare_key_entry", "entry_mode": "spare_key_entry"},
-                )
+                }
+                if drop_reason:
+                    ev_extra["autonomy_reason"] = drop_reason
+                ctx.doorbell_events.append(ev_extra)
+                stage_extra: dict[str, Any] = {
+                    "doorbell_status": "spare_key_entry",
+                    "entry_mode": "spare_key_entry",
+                }
+                if drop_reason:
+                    stage_extra["autonomy_reason"] = drop_reason
+                    stage_extra["schedule_override_reason"] = drop_reason
+                if is_storm_drop:
+                    stage_extra["is_storm_dropby"] = True
+                ctx.stage(merged_npc, 4, "doorbell_answered", extra=stage_extra)
             else:
-                ctx.doorbell_events.append({
+                ev_ring: dict[str, Any] = {
                     "applicable": True,
                     "name": npc_disp,
                     "npc_id": str(merged_npc.get("npc_id") or ""),
@@ -715,20 +847,24 @@ def _resolve_tier4_doorbell(ctx: _PresenceContext) -> None:
                     "entry_mode": "doorbell_ringing",
                     "allowed": False,
                     "should_block_sleep": False,
-                    "reason": "player_doorbell_ringing",
+                    "reason": "storm_dropby" if is_storm_drop else "player_doorbell_ringing",
                     "home_node_id": ctx.eff_node_id,
-                })
-                ctx.stage(
-                    merged_npc,
-                    4,
-                    "doorbell_ringing",
-                    extra={
-                        "doorbell_status": "npc_ringing_player_door",
-                        "entry_mode": "threshold_doorbell",
-                        "at_threshold": True,
-                        "stage_role": "threshold_visitor",
-                    },
-                )
+                }
+                if drop_reason:
+                    ev_ring["autonomy_reason"] = drop_reason
+                ctx.doorbell_events.append(ev_ring)
+                ring_extra: dict[str, Any] = {
+                    "doorbell_status": "npc_ringing_player_door",
+                    "entry_mode": "threshold_doorbell",
+                    "at_threshold": True,
+                    "stage_role": "threshold_visitor",
+                }
+                if drop_reason:
+                    ring_extra["autonomy_reason"] = drop_reason
+                    ring_extra["schedule_override_reason"] = drop_reason
+                if is_storm_drop:
+                    ring_extra["is_storm_dropby"] = True
+                ctx.stage(merged_npc, 4, "doorbell_ringing", extra=ring_extra)
             continue
         if not residence_matches_node(npc_home, ctx.eff_node_id, ctx.nodes_by_id):
             continue
@@ -751,7 +887,7 @@ def _resolve_tier4_doorbell(ctx: _PresenceContext) -> None:
 
         if r_row is not None and str(r_row.get("origin") or "").lower() != "legacy_adapter":
             a_map, _ = ctx.get_anchor_eval(merged_npc, force_anchor=True, residence_unlocked_override=True)
-            sched_nid = str((a_map or {}).get(ctx.block_key) or "").strip()
+            sched_nid = _sched_node_for_now(a_map, ctx)
         else:
             probe = dict(merged_npc)
             probe["residence_unlocked"] = True
@@ -766,6 +902,7 @@ def _resolve_tier4_doorbell(ctx: _PresenceContext) -> None:
                     session_id=None,
                     story_waypoints=ctx.story_wps_for_legacy,
                     active_events=ctx.active_events,
+                    calendar_ctx=ctx.calendar_ctx,
                 )
                 or ""
             ).strip()
@@ -794,6 +931,7 @@ def _resolve_tier4_doorbell(ctx: _PresenceContext) -> None:
             player_household_id=ctx.player_hh_id,
             player_last_name=ctx.player_last_name,
             player_last_name_loaded=True,
+            calendar_ctx=ctx.calendar_ctx,
         )
         if not dbell["applicable"]:
             continue
@@ -841,6 +979,7 @@ def _resolve_legacy_scheduled_node(ctx: _PresenceContext, leg_npc: Mapping[str, 
             session_id=None,
             story_waypoints=ctx.story_wps_for_legacy,
             active_events=ctx.active_events,
+            calendar_ctx=ctx.calendar_ctx,
         )
         or ""
     ).strip()
@@ -863,11 +1002,61 @@ def _resolve_legacy_scheduled_node(ctx: _PresenceContext, leg_npc: Mapping[str, 
             scen_key=ctx.scen_key,
             session_id=None,
             current_minute=ctx.safe_min,
+            calendar_ctx=ctx.calendar_ctx,
         )
-        fallback_nid = str((a_map or {}).get(ctx.block_key) or "").strip()
+        fallback_nid = _sched_node_for_now(a_map, ctx)
         if fallback_nid:
             return fallback_nid
     return sched_nid
+
+
+def _detect_legacy_calendar_override_reason(
+    ctx: _PresenceContext,
+    leg_npc: Mapping[str, Any],
+    sched_nid: str,
+) -> tuple[str, bool]:
+    cal_ctx = ctx.calendar_ctx
+    if cal_ctx is None or cal_ctx.is_temporal_stasis:
+        return "", False
+    is_break = bool(cal_ctx.campus_classes_suspended and not cal_ctx.unlock_campus_weekend)
+    if cal_ctx.hub_festivals or cal_ctx.is_extreme_storm:
+        probe = dict(leg_npc)
+        probe["_db_hydrated"] = True
+        probe["_roster_premerged"] = True
+        base_map = get_npc_schedule_node_ids(
+            probe,
+            scen_key=ctx.scen_key,
+            current_day=ctx.safe_day,
+            current_minute=ctx.safe_min,
+            session_id=None,
+            calendar_ctx=cal_ctx,
+        )
+        phase_key = get_detailed_npc_time_phase(
+            ctx.safe_min,
+            current_day=ctx.safe_day,
+            scen_key=ctx.scen_key,
+            calendar_ctx=cal_ctx,
+        )
+        base_nid = str(base_map.get(phase_key) or base_map.get(ctx.block_key) or "").strip()
+        in_mandatory_class = bool(
+            is_high_school_setting(ctx.scen_key)
+            and not is_weekend(ctx.safe_day)
+            and not is_break
+            and phase_key in ("morning", "class_afternoon")
+        )
+        redir_nid, ov_reason, _ = resolve_npc_calendar_redirect(
+            cal_ctx,
+            probe,
+            base_nid,
+            in_mandatory_class=in_mandatory_class,
+            is_stationary_on_shift=False,
+            active_events=ctx.active_events,
+        )
+        if ov_reason and redir_nid and redir_nid == sched_nid:
+            return ov_reason, True
+    if is_break and not is_weekend(ctx.safe_day) and is_high_school_setting(ctx.scen_key):
+        return "school_break", True
+    return "", False
 
 
 def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
@@ -929,7 +1118,8 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             continue
 
         a_map, (on_shift, work_nid) = ctx.get_anchor_eval(merged_npc, force_anchor=True)
-        sched_nid = str((a_map or {}).get(ctx.block_key) or "").strip()
+        anchor_ov_reason, _ = ctx.get_anchor_override_meta(merged_npc)
+        sched_nid = _sched_node_for_now(a_map, ctx)
 
         # F4: Evaluate ephemeral current-day D1/D3/D14 autonomy override cleanly without mutating anchor schedule
         ov = resolve_autonomy_node_override(
@@ -944,11 +1134,21 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             has_active_rendezvous_or_quest=bool(aliases & protected_aliases),
             player_home_node_id=ctx.player_home_node_id,
             scheduled_node_id=sched_nid,
+            calendar_ctx=ctx.calendar_ctx,
+            current_minute=ctx.safe_min,
+            residence_check_cb=lambda rec: _ctx_residence_check(ctx, rec),
         )
         # D10: Do not allow autonomy friend-visiting to crowd an active Tier 2 rendezvous NPC.
         if isinstance(ov, Mapping):
             vis_low = str(ov.get("visiting_npc") or "").strip().lower()
+            ov_reason_str = str(ov.get("reason") or "")
             if vis_low and vis_low in ctx.tier2_aliases:
+                ov = None
+            elif (
+                anchor_ov_reason in ("storm_shelter", "festival_hub")
+                and ov_reason_str not in ("player_dropby", "storm_dropby", "birthday_gathering", "crisis_redirect", "birthday_dropby")
+                and not bool(ov.get("is_festival_outing"))
+            ):
                 ov = None
         eff_work_match = bool(
             not ov
@@ -1015,13 +1215,44 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
         else:
             prio_tier = 4
 
-        extra_meta: dict[str, Any] = {}
+        is_break_today = bool(
+            ctx.calendar_ctx is not None
+            and not ctx.calendar_ctx.is_temporal_stasis
+            and ctx.calendar_ctx.campus_classes_suspended
+            and not ctx.calendar_ctx.unlock_campus_weekend
+        )
+        is_weekday_break_student = bool(
+            is_break_today and not is_weekend(ctx.safe_day) and origin_val == "campus_seed"
+        )
+        eff_ov_reason = (
+            str(ov.get("reason") or "")
+            if isinstance(ov, Mapping)
+            else (anchor_ov_reason or ("school_break" if is_weekday_break_student else ""))
+        )
+        is_temp_ov = bool(
+            isinstance(ov, Mapping)
+            or anchor_ov_reason in ("storm_shelter", "festival_hub", "festival_eve_prep", "winter_seasonal_pivot")
+            or is_weekday_break_student
+        )
+        extra_meta: dict[str, Any] = {
+            "is_on_active_shift": bool(on_shift and not ov),
+        }
+        if eff_ov_reason:
+            extra_meta["schedule_override_reason"] = eff_ov_reason
+        if is_temp_ov:
+            extra_meta["is_temporary_override"] = True
         if isinstance(ov, Mapping):
             extra_meta["autonomy_reason"] = str(ov.get("reason") or "")
             if ov.get("visit_label"):
                 extra_meta["autonomy_visit_label"] = str(ov["visit_label"])
             if is_dropby:
                 extra_meta["is_autonomy_dropby"] = True
+            if ov.get("is_storm_dropby"):
+                extra_meta["is_storm_dropby"] = True
+            if ov.get("is_birthday_gathering"):
+                extra_meta["is_birthday_gathering"] = True
+            if ov.get("is_birthday_dropby"):
+                extra_meta["is_birthday_dropby"] = True
         candidates.append({
             "npc": merged_npc,
             "r_row": r_row,
@@ -1089,17 +1320,29 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             continue
 
         leg_key = str((linked_r_row or {}).get("person_key") or leg_npc.get("npc_id") or leg_npc.get("name") or "").strip().lower()
+        leg_ov_reason, leg_temp_ov = _detect_legacy_calendar_override_reason(ctx, leg_npc, sched_nid)
+        leg_extra: dict[str, Any] = {}
+        if leg_ov_reason:
+            leg_extra["schedule_override_reason"] = leg_ov_reason
+        if leg_temp_ov:
+            leg_extra["is_temporary_override"] = True
         candidates.append({
             "npc": leg_npc,
             "r_row": linked_r_row,
             "priority": (2, 0, _rotation_hash(ctx.sid, ctx.safe_day, ctx.block_key, leg_key)),
-            "extra": {},
+            "extra": leg_extra,
             "aliases": aliases,
             "key": leg_key,
         })
 
     # F2: Group active tie pairs atomically before admitting up to venue bystander cap
-    bystander_cap = resolve_venue_bystander_cap(ctx.target_node, ctx.eff_node_id, ctx.eff_loc, ctx.prop_at_node)
+    bystander_cap = resolve_venue_bystander_cap(
+        ctx.target_node,
+        ctx.eff_node_id,
+        ctx.eff_loc,
+        ctx.prop_at_node,
+        calendar_ctx=ctx.calendar_ctx,
+    )
     candidates.sort(key=lambda c: c["priority"])
     by_alias: dict[str, int] = {}
     for idx, c in enumerate(candidates):
@@ -1156,7 +1399,7 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             staged = ctx.stage(c["npc"], 5, "schedule", extra=c["extra"])
             if staged is not None:
                 admitted += 1
-                if c["r_row"] is not None:
+                if c["r_row"] is not None and not c["extra"].get("is_temporary_override"):
                     _record_discovery_if_needed(ctx, c["r_row"], day_kind, display_loc)
     ctx.tier5_overflow_count += overflow
 
@@ -1166,7 +1409,40 @@ def _resolve_tier6_crowd(ctx: _PresenceContext, present_list: list[dict[str, Any
         return "", "empty"
     if is_private_home_or_wilderness(ctx.target_node, ctx.eff_node_id, ctx.eff_loc, ctx.prop_at_node):
         return "", "empty"
-    flavor = format_venue_crowd_flavor(ctx.eff_node_id, ctx.eff_loc, ctx.scen_key, ctx.safe_min)
+    cal_active = (
+        ctx.calendar_ctx
+        if (ctx.calendar_ctx is not None and not getattr(ctx.calendar_ctx, "is_temporal_stasis", False))
+        else None
+    )
+    eff_is_indoor: bool | None = None
+    if cal_active is not None:
+        if isinstance(ctx.target_node, Mapping) and ctx.target_node.get("is_enclosed") is not None:
+            eff_is_indoor = bool(
+                is_scene_sheltered_or_indoor(
+                    None,
+                    current_node=ctx.target_node,
+                    location=ctx.eff_loc or ctx.eff_node_id,
+                )
+            )
+        elif ctx.eff_node_id and isinstance(getattr(cal_active, "nodes_by_id", None), Mapping) and ctx.eff_node_id in cal_active.nodes_by_id:
+            eff_is_indoor = bool(is_node_indoor(cal_active, ctx.eff_node_id, ctx.eff_loc))
+        else:
+            eff_is_indoor = bool(
+                is_scene_sheltered_or_indoor(
+                    None,
+                    current_node=ctx.target_node if isinstance(ctx.target_node, Mapping) else None,
+                    location=ctx.eff_loc or ctx.eff_node_id,
+                )
+            )
+    flavor = format_venue_crowd_flavor(
+        ctx.eff_node_id,
+        ctx.eff_loc,
+        ctx.scen_key,
+        ctx.safe_min,
+        calendar_ctx=ctx.calendar_ctx,
+        is_indoor=eff_is_indoor,
+        category=str((ctx.target_node or {}).get("category") or ""),
+    )
     present_cnt = len(present_list)
     overflow_cnt = int(getattr(ctx, "tier5_overflow_count", 0) or 0)
     if present_cnt >= 5 and overflow_cnt >= 3:
@@ -1178,7 +1454,8 @@ def _resolve_tier6_crowd(ctx: _PresenceContext, present_list: list[dict[str, Any
     else:
         density = "quiet"
     safe_min = int(getattr(ctx, "safe_min", 600) or 600) % 1440
-    if safe_min >= 1380 or safe_min < 300:
+    ext_active = bool(cal_active is not None and getattr(cal_active, "extended_hours_active_now", False))
+    if not ext_active and (safe_min >= 1380 or safe_min < 300):
         probe = f"{ctx.eff_node_id} {ctx.eff_loc}".lower()
         if not any(k in probe for k in _NIGHT_LIVELY_KEYWORDS):
             downgrade = {"packed": "bustling", "bustling": "moderate", "moderate": "quiet", "quiet": "quiet"}
@@ -1316,6 +1593,13 @@ def resolve_node_presence(
                 else ""
             )
         ).strip().lower()
+        cal_ctx_act = ctx.calendar_ctx
+        suspend_cls_act = bool(
+            cal_ctx_act is not None
+            and not cal_ctx_act.is_temporal_stasis
+            and cal_ctx_act.campus_classes_suspended
+            and not cal_ctx_act.unlock_campus_weekend
+        )
         bundle = resolve_actor_activity_bundle(
             npc_entry,
             location=ctx.eff_loc or str((ctx.target_node or {}).get("name") or ""),
@@ -1335,6 +1619,11 @@ def resolve_node_presence(
             session_id=ctx.sid,
             day=ctx.safe_day,
             actor_physical_state=actor_phys,
+            calendar_ctx=cal_ctx_act,
+            current_node=ctx.target_node,
+            is_on_shift=bool(npc_entry.get("is_on_active_shift")),
+            schedule_override_reason=str(npc_entry.get("schedule_override_reason") or ""),
+            suspend_school_classes=suspend_cls_act,
         )
         npc_entry.update(bundle)
 

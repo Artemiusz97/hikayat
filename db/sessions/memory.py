@@ -165,7 +165,7 @@ def get_active_commitments(
         ).fetchall()
     all_res = [_hydrate_memory_commitment_row(dict(r)) for r in rows]
     if session_id:
-        uow_cache_set(cache_key, uow_fast_copy(all_res))
+        uow_cache_set(cache_key, all_res, copy_value=True)
     return _filter_memory_commitments_slice(all_res, entity_name=entity_name, limit=limit)
 
 
@@ -364,7 +364,7 @@ def get_session_digests(session_id: int) -> list[dict]:
             (session_id,),
         ).fetchall()
         res = [dict(r) for r in rows]
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        uow_cache_set(cache_key, res, conn=conn, copy_value=True)
         return res
 
 
@@ -562,7 +562,7 @@ def finalize_turn_memory(
 
     action_turns = [
         t for t in (history or [])
-        if not (isinstance(t, dict) and t.get("type") == "scene")
+        if not (isinstance(t, dict) and (t.get("type") == "scene" or t.get("is_combat_sim") or t.get("is_desire_room")))
     ]
     if not action_turns:
         return {"digested": False, "compacted": False}
@@ -659,7 +659,7 @@ def resync_latest_digest_turn(session_id: int, history: list) -> bool:
 
     action_turns = [
         t for t in (history or [])
-        if not (isinstance(t, dict) and t.get("type") == "scene")
+        if not (isinstance(t, dict) and (t.get("type") == "scene" or t.get("is_combat_sim") or t.get("is_desire_room")))
     ]
     if not action_turns:
         return False
@@ -890,7 +890,7 @@ def recall_chapter_digests(
                         "quest_ids": quests if isinstance(quests, list) else [],
                     }
                 )
-            uow_cache_set(dig_cache_key, uow_fast_copy(parsed_rows), conn=conn)
+            uow_cache_set(dig_cache_key, parsed_rows, conn=conn, copy_value=True)
 
     return score_digest_candidates(
         digest_rows=parsed_rows,
@@ -1051,7 +1051,7 @@ def get_session_chronicles(session_id: int) -> list[dict]:
             (session_id,)
         ).fetchall()
         res = [dict(r) for r in rows]
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        uow_cache_set(cache_key, res, conn=conn, copy_value=True)
         return res
 
 def add_npc_memory(

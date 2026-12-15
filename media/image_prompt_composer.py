@@ -202,6 +202,10 @@ def format_species_tags(race: str = "", species: str = "", bio: str = "") -> str
         return "dwarf"
     if "goblin" in r_low:
         return "goblin, green skin, pointy ears"
+    if "succubus" in r_low:
+        return "succubus, demon horns, demon wings, demon tail, fangs"
+    if "incubus" in r_low:
+        return "incubus, demon horns, demon wings, demon tail, fangs"
     if "demon" in r_low or "tiefling" in r_low:
         return "demon horns, demon tail"
 
@@ -876,8 +880,18 @@ def format_scenery_archetype_tags(
 
     tags: List[str] = []
 
+    # --- Room of Desires Debug Suite Archetypes ---
+    if any(k in text for k in ("succubus's den", "succubus den")):
+        tags.extend(["candlelit crimson boudoir", "velvet four-poster canopy bed", "sheer crimson and black silk drapes", "flickering scented candles", "ornate gilded mirror", "silk throw cushions", "crystal wine carafe", "dim romantic lighting", "indoor"])
+    elif any(k in text for k in ("ethereal moonlit chamber", "moonlit chamber")):
+        tags.extend(["ethereal moonlit bedroom sanctuary", "starlight-draped canopy bed", "floating pale moon-lanterns", "sheer silver gossamer curtains", "crescent silver vanity mirror", "luminous silver-blue moonlight", "celestial tapestry", "indoor"])
+    elif any(k in text for k in ("japanese-themed tatami suite", "tatami suite")):
+        tags.extend(["traditional japanese ryokan bedroom", "woven tatami mat floor", "plush silk futon", "translucent shoji sliding screens", "warm paper andon lanterns", "lacquered low chabudai table with sake set", "painted folding byobu screen", "indoor"])
+    elif "room of desires" in text:
+        tags.extend(["dreamlike twilight bedroom", "wide plush feather bed", "soft velvety haze", "warm dim ambient glow", "indoor"])
+
     # --- School & Academy Archetypes ---
-    if any(k in text for k in ("chemistry", "science lab", "laboratory", "physics lab", "biology lab")):
+    elif any(k in text for k in ("chemistry", "science lab", "laboratory", "physics lab", "biology lab")):
         tags.extend(["chemistry laboratory", "black resin lab benches", "glassware", "glass beakers", "test tubes in rack", "periodic table on wall", "fume hood", "indoor"])
     elif any(k in text for k in ("infirmary", "nurse", "clinic", "hospital", "ward", "medical")):
         tags.extend(["school infirmary", "medical clinic", "white partition curtains", "clinic bed with white sheets", "bedside table", "medicine cabinet", "indoor"])

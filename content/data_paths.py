@@ -22,6 +22,7 @@ WORLD_DIR: Path = JSON_DIR / "world"
 # Campaigns
 GENRES_PATH: Path = CAMPAIGNS_DIR / "genres.json"
 SCENARIOS_PATH: Path = CAMPAIGNS_DIR / "scenarios.json"
+STARTING_HOOKS_DIR: Path = CAMPAIGNS_DIR / "starting_hooks"
 
 # Characters
 CLASS_TEMPLATES_DIR: Path = CHARACTERS_DIR / "classes"
@@ -56,11 +57,13 @@ DIRECTORY_CATALOG_KEYS: FrozenSet[str] = frozenset({
     "locations_seed",
     "anomalous_sites",
     "folklore_codex",
+    "starting_hooks",
 })
 
 ALL_CATALOG_PATHS: Dict[str, Path] = {
     "genres": GENRES_PATH,
     "scenarios": SCENARIOS_PATH,
+    "starting_hooks": STARTING_HOOKS_DIR,
     "class_templates": CLASS_TEMPLATES_DIR,
     "anomalous_starter_classes": ANOMALOUS_STARTER_CLASSES_PATH,
     "class_weapon_locales": CLASS_WEAPON_LOCALES_PATH,
@@ -243,6 +246,101 @@ def load_seasonal_mechanics_catalog() -> Dict[str, Any]:
     return _read_json_file(SEASONAL_MECHANICS_PATH)
 
 
+@functools.lru_cache(maxsize=1)
+def load_starting_hooks_catalog() -> Dict[str, List[Dict[str, Any]]]:
+    """Load and cache the assembled starting hooks catalog from `content/json/campaigns/starting_hooks/`."""
+    if not STARTING_HOOKS_DIR.is_dir():
+        raise FileNotFoundError(f"Starting hooks directory not found: {STARTING_HOOKS_DIR}")
+
+    meta_path = STARTING_HOOKS_DIR / "_meta.json"
+    preferred_order: List[str] = []
+    if meta_path.is_file():
+        meta_raw = _read_json_file(meta_path)
+        if isinstance(meta_raw, dict):
+            preferred_order = [str(k) for k in (meta_raw.get("order") or [])]
+
+    aliases_path = STARTING_HOOKS_DIR / "_aliases.json"
+    aliases: Dict[str, str] = {}
+    if aliases_path.is_file():
+        aliases_raw = _read_json_file(aliases_path)
+        if not isinstance(aliases_raw, dict):
+            raise ValueError(f"Expected dict in {aliases_path}")
+        aliases = {str(k): str(v) for k, v in aliases_raw.items()}
+
+    raw_by_stem: Dict[str, Any] = {}
+    for file_path in sorted(STARTING_HOOKS_DIR.glob("*.json")):
+        if file_path.name.startswith("_"):
+            continue
+        raw_by_stem[file_path.stem] = _read_json_file(file_path)
+
+    canonical: Dict[str, List[Dict[str, Any]]] = {}
+
+    def _resolve_stem(stem: str, visiting: set[str]) -> List[Dict[str, Any]]:
+        if stem in canonical:
+            return canonical[stem]
+        if stem in visiting:
+            raise ValueError(f"Cyclic starting_hooks include detected at {stem!r}")
+        if stem not in raw_by_stem:
+            raise KeyError(f"Missing starting_hooks source {stem!r} in {STARTING_HOOKS_DIR}")
+
+        visiting.add(stem)
+        raw = raw_by_stem[stem]
+        resolved: List[Dict[str, Any]] = []
+        seen_ids: set[str] = set()
+
+        def _append_hook(entry: Any) -> None:
+            if not isinstance(entry, dict):
+                raise ValueError(f"Expected hook dict in {stem!r}")
+            hid = str(entry.get("id") or "").strip()
+            if hid and hid in seen_ids:
+                return
+            if hid:
+                seen_ids.add(hid)
+            resolved.append(copy.deepcopy(entry))
+
+        if isinstance(raw, list):
+            for item in raw:
+                _append_hook(item)
+        elif isinstance(raw, dict):
+            for inc_stem in raw.get("include") or []:
+                for inc_item in _resolve_stem(str(inc_stem), visiting):
+                    _append_hook(inc_item)
+            for item in raw.get("hooks") or []:
+                _append_hook(item)
+        else:
+            raise ValueError(f"Expected list or dict in {STARTING_HOOKS_DIR / f'{stem}.json'}")
+
+        visiting.remove(stem)
+        canonical[stem] = resolved
+        return resolved
+
+    for stem in sorted(raw_by_stem):
+        _resolve_stem(stem, set())
+
+    for alias_key, target_key in aliases.items():
+        if target_key not in canonical:
+            raise KeyError(
+                f"Alias {alias_key!r} references missing target {target_key!r} in {STARTING_HOOKS_DIR}"
+            )
+
+    result: Dict[str, List[Dict[str, Any]]] = {}
+    for key in preferred_order:
+        if key in canonical:
+            result[key] = canonical[key]
+        elif key in aliases:
+            result[key] = copy.deepcopy(canonical[aliases[key]])
+
+    for key in sorted(canonical):
+        if key not in result:
+            result[key] = canonical[key]
+
+    for alias_key, target_key in aliases.items():
+        if alias_key not in result:
+            result[alias_key] = copy.deepcopy(canonical[target_key])
+
+    return result
+
+
 _CATALOG_CLEAR_HOOKS: List[Callable[[], None]] = []
 
 
@@ -261,6 +359,7 @@ def clear_catalog_caches() -> None:
     load_calendar_weather_catalog.cache_clear()
     load_festivals_catalog.cache_clear()
     load_seasonal_mechanics_catalog.cache_clear()
+    load_starting_hooks_catalog.cache_clear()
     for hook in list(_CATALOG_CLEAR_HOOKS):
         try:
             hook()
@@ -298,6 +397,7 @@ __all__ = [
     "REPO_ROOT",
     "SCENARIOS_PATH",
     "SEASONAL_MECHANICS_PATH",
+    "STARTING_HOOKS_DIR",
     "STARTING_WEAPONS_PATH",
     "WORLD_DIR",
     "WORLD_EVENTS_PATH",
@@ -310,5 +410,6 @@ __all__ = [
     "load_folklore_codex_catalog",
     "load_locations_seed_catalog",
     "load_seasonal_mechanics_catalog",
+    "load_starting_hooks_catalog",
     "register_catalog_cache_clear_hook",
 ]

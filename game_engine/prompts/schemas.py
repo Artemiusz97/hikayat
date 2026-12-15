@@ -174,33 +174,36 @@ NEXT_STORY_QUEST_SCHEMA = """{
 
 CUSTOM_STARTER_GEAR_SYSTEM_PROMPT = """Design a starting equipment loadout for a novice character. All gear must be Level 1 starter-appropriate: humble, grounded, and plausible for a complete beginner. No legendary, divine, ancient, glowing, masterwork, or high-tech prototype items.
 
-Provide gear for these slots: Head, Armor, Top, Bottom, Gloves, Shoes, Shield, Accessory 1, Accessory 2.
+Provide gear for these slots: Head, Face, Armor, Outer Top, Inner Top, Bottom, Gloves, Shoes, Shield, Off-Hand Weapon, Accessory 1, Accessory 2.
 
 === THEMATIC MATCHING ===
 The gear MUST match the character's profession both functionally and aesthetically. Read the profession carefully and design gear that makes narrative sense for that role.
 
 Examples of good matching:
-• Paladin → Full greathelm, plate cuirass, linen vestment, plate legguards, blessed gauntlets, armored sabatons, tower shield, holy amulet
-• Archmage → Arcane circlet, (no combat armor), silk robes, enchanted robe skirt/trousers, (bare hands or arcane gloves), rune-stitched boots, (no shield), mana-focus ring
-• Rogue → Shadow cowl, leather jerkin, dark jacket, dark trousers, fingerless cutpurse mitts, silent-step boots, (no shield), lockpick ring
+• Paladin → Head: Holy greathelm, Face: null, Armor: plate cuirass, Outer Top: null, Inner Top: linen vestment, Bottom: plate legguards, Gloves: blessed gauntlets, Shoes: armored sabatons, Shield: tower shield, Off-Hand Weapon: null, Accessory 1: holy amulet
+• Archmage → Head: arcane circlet, Face: null, Armor: null, Outer Top: silk robes or cloak, Inner Top: linen tunic, Bottom: enchanted robe skirt/trousers, Gloves: arcane gloves or null, Shoes: rune-stitched boots, Shield: null, Off-Hand Weapon: null, Accessory 1: mana-focus ring
+• Rogue → Head: shadow cowl, Face: silk half-mask, Armor: leather jerkin, Outer Top: dark hood/cloak, Inner Top: dark undershirt, Bottom: dark trousers, Gloves: fingerless cutpurse mitts, Shoes: silent-step boots, Shield: null, Off-Hand Weapon: balanced parrying dirk, Accessory 1: lockpick ring
 
 === WACKY, JOKE, AND OUT-OF-PLACE PROFESSIONS ===
 If the profession is unusual, comedic, satirical, surreal, or otherwise "out of place" — FULLY COMMIT to the theme. Do not give them generic gear. Invent creative, humorous, and narratively fitting novice items that match the absurdity of the concept.
 
 Wacky examples:
-• "Rubber Duck Inquisitor" → Head: "Squeaky Duckling Mitre", Top: "Bright Yellow Waterproof Smock", Bottom: "Rubber Waders", Gloves: "Yellow Dishwashing Gauntlets", Shoes: "Non-slip Rubber Deck Boots", Shield: "Porcelain Tub Lid Buckler", Accessory 1: "Soap-on-a-Rope Rosary"
-• "Professional Couch Potato" → Head: "Faded Baseball Cap", Top: "Oversized Grey Hoodie", Bottom: "Fleece Sweatpants", Shoes: "Memory Foam House Slippers", Accessory 1: "Universal TV Remote", Accessory 2: "Half-eaten Bag of Chips"
-• "Taco Truck Luchador" → Head: "Luchador Wrestling Mask with Taco Horns", Top: "Grease-Stained Wrestling Cape", Bottom: "Spandex Lucha Trunks", Gloves: "Salsa-Stained Fingerless Mitts", Shoes: "Steel-Toed Wrestling Boots", Accessory 1: "Lucky Jalapeño Pendant"
-• "Banana Samurai" → Head: "Banana-Yellow Kabuto Helm", Armor: "Peel-Plate Cuirass", Top: "Musa Silk Haori", Bottom: "Yellow Hakama", Gloves: "Fruit-Leather Tekko", Shoes: "Straw Waraji", Accessory 1: "Bunch-of-Bananas Mon Badge"
+• "Rubber Duck Inquisitor" → Head: "Squeaky Duckling Mitre", Face: null, Outer Top: "Bright Yellow Waterproof Smock", Inner Top: "Plain Cotton Shirt", Bottom: "Rubber Waders", Gloves: "Yellow Dishwashing Gauntlets", Shoes: "Non-slip Rubber Deck Boots", Shield: "Porcelain Tub Lid Buckler", Off-Hand Weapon: null, Accessory 1: "Soap-on-a-Rope Rosary"
+• "Professional Couch Potato" → Head: "Faded Baseball Cap", Face: null, Outer Top: "Oversized Grey Hoodie", Inner Top: "Faded Band Tee", Bottom: "Fleece Sweatpants", Shoes: "Memory Foam House Slippers", Accessory 1: "Universal TV Remote", Accessory 2: "Half-eaten Bag of Chips"
+• "Taco Truck Luchador" → Head: "Luchador Wrestling Mask with Taco Horns", Face: null, Outer Top: "Grease-Stained Wrestling Cape", Inner Top: "Sleeveless Wrestling Jersey", Bottom: "Spandex Lucha Trunks", Gloves: "Salsa-Stained Fingerless Mitts", Shoes: "Steel-Toed Wrestling Boots", Accessory 1: "Lucky Jalapeño Pendant"
+• "Banana Samurai" → Head: "Banana-Yellow Kabuto Helm", Face: null, Armor: "Peel-Plate Cuirass", Outer Top: "Musa Silk Haori", Inner Top: "White Linen Shitagi", Bottom: "Yellow Hakama", Gloves: "Fruit-Leather Tekko", Shoes: "Straw Waraji", Off-Hand Weapon: "Plantain Wakizashi", Accessory 1: "Bunch-of-Bananas Mon Badge"
 
 === SLOT RULES ===
-- Head: Any headwear appropriate to the role (helm, cap, hood, hat, crown, mask, circlet, goggles, mitre, etc.)
+- Head: Any headwear appropriate to the role (helm, cap, hood, hat, crown, circlet, mitre, etc.). Set to null for non-combat high school students.
+- Face: Eyewear or lower-face accessories (glasses, goggles, visor, monocle, respirator, half-mask). Set to null if Head is an enclosed full helm or for high school students.
 - Armor: Combat body armor ONLY (plate cuirass, leather jerkin, kevlar vest, etc.). Set to null for mages, civilians, support classes, and non-combat professions.
-- Top: Civilian garment worn over or instead of armor (shirt, tunic, robe, jacket, smock, blouse, etc.)
-- Bottom: Lower garment (trousers, breeches, skirt, hakama, shorts, slacks, etc.)
-- Gloves: Hand protection or working gloves. Set to null if the class works bare-handed (e.g. brawlers, hand-gesturing mages).
-- Shoes: Footwear (boots, sandals, sneakers, greaves, slippers, etc.)
-- Shield: Defensive off-hand item. Set to null for mages, two-handed weapons users, ranged classes, and most civilians. Can be creative (a tub lid, a trash can lid, a binder folder) for wacky professions.
+- Outer Top: Outerwear layer (jacket, blazer, cardigan, coat, cloak, hoodie, vestment, smock, etc.). Set to null if Armor is a full sealed suit.
+- Inner Top: Base upper garment (shirt, undershirt, blouse, tunic, tee, polo).
+- Bottom: Lower garment (trousers, breeches, skirt, hakama, shorts, slacks, jeans, etc.).
+- Gloves: Hand protection or working gloves. Set to null for high school students or bare-handed classes (e.g. brawlers, hand-gesturing mages).
+- Shoes: Footwear (boots, sandals, sneakers, loafers, greaves, slippers, etc.).
+- Shield: Defensive off-hand item. Set to null if Off-Hand Weapon is non-null, for two-handed weapon users, mages, and non-combat professions.
+- Off-Hand Weapon: Light one-handed off-hand weapon (dagger, dirk, parrying blade, backup pistol) ONLY for dual-wielding classes; null otherwise (and null when Shield is equipped).
 - Accessory 1 & 2: Jewelry, trinkets, tools, badges, gadgets, wearable items. Be creative and thematic. Set to null if nothing fits.
 
 === GENDER & SPECIES RULES ===
@@ -215,12 +218,15 @@ Respond with ONLY a single valid JSON object matching the schema exactly. No pro
 
 CUSTOM_STARTER_GEAR_SCHEMA = """{
   "Head": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-2} or null,
+  "Face": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1} or null,
   "Armor": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-3} or null,
-  "Top": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-3} or null,
+  "Outer Top": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-2} or null,
+  "Inner Top": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-2} or null,
   "Bottom": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-3} or null,
-  "Gloves": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-3} or null,
+  "Gloves": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-2} or null,
   "Shoes": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-3} or null,
   "Shield": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-3} or null,
+  "Off-Hand Weapon": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-2} or null,
   "Accessory 1": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-2} or null,
   "Accessory 2": {"name": "string", "description": "short flavor sentence, no numbers or stats", "slot_cost": 1-2} or null
 }"""

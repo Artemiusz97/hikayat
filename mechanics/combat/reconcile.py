@@ -143,7 +143,7 @@ def award_post_combat_auto_loot(
         equip_chance = 0.25 + max(0, p_luk - 5) * 0.02 + (0.15 if len(dead_enemies) > 1 or max_tier < 3 else 0.0)
         if random.random() < min(0.75, equip_chance):
             try:
-                eq_slot = random.choice(("Weapon", "Armor", "Accessory 1", "Gloves", "Shoes"))
+                eq_slot = random.choice(("Main Weapon", "Armor", "Accessory 1", "Gloves", "Shoes"))
                 eq_tier = max_tier if random.random() < 0.5 else (1 if p_lvl >= 10 else (2 if p_lvl >= 5 else 3))
                 eq = generate_random_equipment(scenario=scen_key, slot=eq_slot, tier=eq_tier)
                 if isinstance(eq, dict) and eq.get("name"):
@@ -572,7 +572,7 @@ def reconcile_combat_results(
                 if _wp_bonus_rec > 0 and not confiscate_anomalous_loot and _lead_uid_sb and random.random() < _wp_bonus_rec:
                     from mechanics.items import generate_random_equipment
                     _wp_tier = 1 if random.random() < 0.35 else 2
-                    _wp_slot = random.choice(("Weapon", "Armor", "Shield", "Accessory 1"))
+                    _wp_slot = random.choice(("Main Weapon", "Armor", "Shield", "Accessory 1"))
                     _wp_eq = generate_random_equipment(scenario=_scen_sb, slot=_wp_slot, tier=_wp_tier, force_anomalous=True)
                     if isinstance(_wp_eq, dict) and _wp_eq.get("name"):
                         db.add_item(

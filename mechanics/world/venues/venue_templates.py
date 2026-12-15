@@ -673,7 +673,74 @@ def resolve_slot_fill_role_spec(
     }
 
 
-def get_crowd_flavor_text(location_str: str, scen_key: str, block_key: str, category: str = "") -> str:
+def _build_crowd_context_clause(
+    *,
+    season: str | None = None,
+    weather_archetype: str | None = None,
+    active_festival: str | None = None,
+    is_festival_eve: bool = False,
+    is_indoor: bool | None = None,
+) -> str:
+    w_arch = str(weather_archetype or "").strip().lower()
+    s_key = str(season or "").strip().lower()
+    fest_title = re.sub(r"\[[^\]]*\]", "", str(active_festival or "")).strip()
+    if w_arch in ("blizzard", "heavy_snow"):
+        if is_indoor:
+            return "Drafts rattle frosted panes as newcomers shake fresh snow onto the threshold."
+        return "Swirling snow muffles footsteps under lowered awnings and a heavy winter hush."
+    if w_arch == "thunderstorm":
+        if is_indoor:
+            return "Rain drums steadily against the eaves while sheltered visitors crowd near the warm interior."
+        return "Slick pavement glistens beneath hurried umbrellas and quick dashes between awnings."
+    if fest_title:
+        if is_indoor is False:
+            return f"Festive banners and paper lanterns sway above the lively {fest_title} crowd."
+        return f"Snatches of music and celebratory chatter linger indoors for {fest_title}."
+    if is_festival_eve:
+        return "Crates of bunting and eve-before preparations line the corners ahead of tomorrow's festivities."
+    if w_arch == "heavy_rain":
+        if is_indoor:
+            return "Steamed glass and dripping umbrellas cluster near the doorway while heavy rain patters outside."
+        return "Umbrellas tilt low against slanted sheets of rain along the glistening street."
+    if w_arch == "light_rain":
+        if is_indoor:
+            return "Rain-speckled umbrellas stand propped beside the entrance under a steady drizzle."
+        return "Scattered umbrellas drift calmly past dark, rain-slick paving stones."
+    if w_arch == "light_snow":
+        if is_indoor:
+            return "Warm indoor light spills across frost-edged panes while fine snow drifts outside."
+        return "Wool scarves and crisp flurries soften the measured pace of passersby."
+    if w_arch == "fog":
+        return "Low mist coils softly around doorways and muted corner lamps."
+    if w_arch == "heatwave":
+        if is_indoor:
+            return "Shaded corners and slow fans hold back the dense midday heat outside."
+        return "Passersby stick to the narrow awning shade under shimmering afternoon heat."
+    if s_key == "winter":
+        if is_indoor:
+            return "Heavy coats stay draped near the hearthside warmth of the room."
+        return "Crisp winter air puts brisk footsteps and clouding breath along the walkway."
+    if s_key == "autumn":
+        return "Dry autumn leaves gather lightly along the corners in the cool breeze."
+    if s_key == "summer":
+        return "Warm summer air drifts through open eaves and unhurried corners."
+    if s_key == "spring":
+        return "Fresh spring air carries faintly across tidy thresholds."
+    return ""
+
+
+def get_crowd_flavor_text(
+    location_str: str,
+    scen_key: str,
+    block_key: str,
+    category: str = "",
+    *,
+    season: str | None = None,
+    weather_archetype: str | None = None,
+    active_festival: str | None = None,
+    is_festival_eve: bool = False,
+    is_indoor: bool | None = None,
+) -> str:
     """Return concise unnamed atmospheric background prose with zero stats, DCs, or JSON tags."""
     from mechanics.world.anomalies.sites.catalog import (
         get_site_crowd_stillness_text,
@@ -709,4 +776,12 @@ def get_crowd_flavor_text(location_str: str, scen_key: str, block_key: str, cate
     scen_map = CROWD_FLAVOR_TEMPLATES.get(sc_norm, CROWD_FLAVOR_TEMPLATES["fantasy"])
     bucket_map = scen_map.get(bucket, scen_map["default"])
     valid_block = block_key if block_key in ("morning", "lunch", "afternoon", "evening", "night") else "afternoon"
-    return bucket_map.get(valid_block, bucket_map["afternoon"])
+    base_text = bucket_map.get(valid_block, bucket_map["afternoon"])
+    extra_clause = _build_crowd_context_clause(
+        season=season,
+        weather_archetype=weather_archetype,
+        active_festival=active_festival,
+        is_festival_eve=bool(is_festival_eve),
+        is_indoor=is_indoor,
+    )
+    return f"{base_text} {extra_clause}".strip() if extra_clause else base_text

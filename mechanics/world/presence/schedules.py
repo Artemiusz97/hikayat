@@ -7,6 +7,14 @@ for seamless integration and backward compatibility across the engine.
 """
 from __future__ import annotations
 
+from .calendar_schedule_ctx import (
+    CalendarScheduleContext,
+    build_calendar_schedule_context,
+    build_day_operational_flags,
+    build_year_operational_flags,
+    resolve_today_and_tomorrow_operational_flags,
+)
+
 from .world_schedule import (
     SCENARIO_WORLD_SCHEDULES,
     is_weekend,
@@ -42,6 +50,12 @@ from .npc_schedule import (
 )
 
 __all__ = [
+    # Preloaded Calendar Schedule Context
+    "CalendarScheduleContext",
+    "build_calendar_schedule_context",
+    "build_day_operational_flags",
+    "build_year_operational_flags",
+    "resolve_today_and_tomorrow_operational_flags",
     # World Schedule
     "SCENARIO_WORLD_SCHEDULES",
     "is_weekend",

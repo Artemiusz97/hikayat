@@ -276,43 +276,44 @@ def collect_adjacent_room_npcs(
         except (TypeError, ValueError):
             eff_min = 480
 
-    # 2. World roster entries matching `neighbor_id`
-    if roster_rows is None:
-        try:
-            roster_rows = db.get_world_roster(sid) or []
-        except Exception:
-            roster_rows = []
-    for rr in roster_rows:
-        if not isinstance(rr, Mapping):
-            continue
-        r_nodes = _resolve_npc_scheduled_or_pinned_node(
-            rr,
-            session_id=sid,
-            current_day=int(current_day or 1),
-            current_minute=eff_min,
-            scen_key=eff_scen,
-        )
-        if nid in r_nodes:
-            _try_add(rr)
+    with db.ReadUnitOfWork():
+        # 2. World roster entries matching `neighbor_id`
+        if roster_rows is None:
+            try:
+                roster_rows = db.get_world_roster(sid) or []
+            except Exception:
+                roster_rows = []
+        for rr in roster_rows:
+            if not isinstance(rr, Mapping):
+                continue
+            r_nodes = _resolve_npc_scheduled_or_pinned_node(
+                rr,
+                session_id=sid,
+                current_day=int(current_day or 1),
+                current_minute=eff_min,
+                scen_key=eff_scen,
+            )
+            if nid in r_nodes:
+                _try_add(rr)
 
-    # 3. Contacts whose basic_info places them at `neighbor_id`
-    if contacts is None:
-        try:
-            contacts = db.get_contacts(sid) or []
-        except Exception:
-            contacts = []
-    for ct in contacts:
-        if not isinstance(ct, Mapping):
-            continue
-        c_nodes = _resolve_npc_scheduled_or_pinned_node(
-            ct,
-            session_id=sid,
-            current_day=int(current_day or 1),
-            current_minute=eff_min,
-            scen_key=eff_scen,
-        )
-        if nid in c_nodes:
-            _try_add(ct)
+        # 3. Contacts whose basic_info places them at `neighbor_id`
+        if contacts is None:
+            try:
+                contacts = db.get_contacts(sid) or []
+            except Exception:
+                contacts = []
+        for ct in contacts:
+            if not isinstance(ct, Mapping):
+                continue
+            c_nodes = _resolve_npc_scheduled_or_pinned_node(
+                ct,
+                session_id=sid,
+                current_day=int(current_day or 1),
+                current_minute=eff_min,
+                scen_key=eff_scen,
+            )
+            if nid in c_nodes:
+                _try_add(ct)
 
     return collected
 
@@ -785,59 +786,62 @@ def build_adjacent_acoustic_bleed_line(
     sid_b = int(session_id or 0)
     pre_roster_b: list[Mapping[str, Any]] = []
     pre_contacts_b: list[Mapping[str, Any]] = []
-    if sid_b:
-        try:
-            pre_roster_b = db.get_world_roster(sid_b) or []
-        except Exception:
-            pre_roster_b = []
-        try:
-            pre_contacts_b = db.get_contacts(sid_b) or []
-        except Exception:
-            pre_contacts_b = []
+    from contextlib import nullcontext
 
-    for nb in neighbors:
-        tx = str(nb.get("sound_transmission") or "muffled").strip().lower()
-        if tx not in ("open", "muffled"):
-            continue
-        nb_id = str(nb.get("to_node_id") or "").strip()
-        if not nb_id:
-            continue
-        nb_node = (
-            graph_view.get_node(nb_id)
-            if (graph_view is not None and hasattr(graph_view, "get_node"))
-            else (db.get_world_node(sid_b, nb_id) if sid_b else None)
-        )
-        nb_name = str(nb.get("to_node_name") or (nb_node or {}).get("name") or "").strip()
-        if not nb_name:
-            continue
-        occ = collect_adjacent_room_npcs(
-            sid_b,
-            nb_id,
-            session=session,
-            graph_view=graph_view,
-            current_day=int(current_day or 1),
-            current_minute=current_minute,
-            scen_key=scen_key,
-            roster_rows=pre_roster_b,
-            contacts=pre_contacts_b,
-        )
-        has_bleed = bool(occ) or (nb_id in pending_origins)
-        if not has_bleed and isinstance(nb_node, Mapping):
-            atm_low = str(nb_node.get("atmosphere") or "").lower()
-            if any(k in atm_low for k in ("bustling", "chatter", "echo", "crowd", "buzz", "static", "machinery")):
-                has_bleed = True
-        if not has_bleed:
-            continue
+    with (db.ReadUnitOfWork() if sid_b else nullcontext()):
+        if sid_b:
+            try:
+                pre_roster_b = db.get_world_roster(sid_b) or []
+            except Exception:
+                pre_roster_b = []
+            try:
+                pre_contacts_b = db.get_contacts(sid_b) or []
+            except Exception:
+                pre_contacts_b = []
 
-        if nb_id in pending_origins:
-            cue = f"alert footsteps and murmured radio checks approaching from {nb_name}"
-        elif occ:
-            cue = f"faint voices and subtle movement in {nb_name}"
-        else:
-            cue = f"ambient stirrings from {nb_name}"
+        for nb in neighbors:
+            tx = str(nb.get("sound_transmission") or "muffled").strip().lower()
+            if tx not in ("open", "muffled"):
+                continue
+            nb_id = str(nb.get("to_node_id") or "").strip()
+            if not nb_id:
+                continue
+            nb_node = (
+                graph_view.get_node(nb_id)
+                if (graph_view is not None and hasattr(graph_view, "get_node"))
+                else (db.get_world_node(sid_b, nb_id) if sid_b else None)
+            )
+            nb_name = str(nb.get("to_node_name") or (nb_node or {}).get("name") or "").strip()
+            if not nb_name:
+                continue
+            occ = collect_adjacent_room_npcs(
+                sid_b,
+                nb_id,
+                session=session,
+                graph_view=graph_view,
+                current_day=int(current_day or 1),
+                current_minute=current_minute,
+                scen_key=scen_key,
+                roster_rows=pre_roster_b,
+                contacts=pre_contacts_b,
+            )
+            has_bleed = bool(occ) or (nb_id in pending_origins)
+            if not has_bleed and isinstance(nb_node, Mapping):
+                atm_low = str(nb_node.get("atmosphere") or "").lower()
+                if any(k in atm_low for k in ("bustling", "chatter", "echo", "crowd", "buzz", "static", "machinery")):
+                    has_bleed = True
+            if not has_bleed:
+                continue
 
-        if tx == "open":
-            return f"Clear sound carries across the open threshold: {cue}."
-        return f"Muffled sound filters through the closed door: {cue}."
+            if nb_id in pending_origins:
+                cue = f"alert footsteps and murmured radio checks approaching from {nb_name}"
+            elif occ:
+                cue = f"faint voices and subtle movement in {nb_name}"
+            else:
+                cue = f"ambient stirrings from {nb_name}"
+
+            if tx == "open":
+                return f"Clear sound carries across the open threshold: {cue}."
+            return f"Muffled sound filters through the closed door: {cue}."
 
     return ""

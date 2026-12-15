@@ -3,7 +3,7 @@
 Belongs here: static locale modules (`en`, `pl`, `ms`, `zh`, `de`) and pure language-fallback lookup helpers. Does not belong here: SQLite persistence (`db/`), gameplay state transitions (`mechanics/`), or delivery adapters (`api/`).
 """
 from __future__ import annotations
-from typing import Dict, List, Optional, Tuple, Set
+from typing import Any, Dict, List, Optional, Tuple, Set
 
 from . import en
 from . import pl
@@ -516,6 +516,102 @@ def get_seasonal_ui_label(key: str, language: str = "en") -> str:
     return getattr(en, "SEASONAL_UI_LABELS", {}).get(norm, norm.replace("_", " ").title())
 
 
+def get_combat_sim_text(key: str, language: str = "en") -> str:
+    """Return a localized Combat Simulation Room string across all 5 languages."""
+    norm = str(key or "").strip().lower()
+    if not norm:
+        return ""
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    strings = getattr(mod, "COMBAT_SIM_STRINGS", {}) or {}
+    if norm in strings:
+        return str(strings[norm])
+    return str(getattr(en, "COMBAT_SIM_STRINGS", {}).get(norm, norm))
+
+
+def get_desire_room_text(key: str, language: str = "en") -> str:
+    """Return a localized Room of Desires string across all 5 languages."""
+    norm = str(key or "").strip().lower()
+    if not norm:
+        return ""
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    strings = getattr(mod, "DESIRE_ROOM_STRINGS", {}) or {}
+    if norm in strings:
+        return str(strings[norm])
+    return str(getattr(en, "DESIRE_ROOM_STRINGS", {}).get(norm, norm))
+
+
+def get_living_world_message(key: str, language: str = "en", **kwargs: Any) -> str:
+    """Return a formatted localized living-world DM/gossip/note string across all 5 languages."""
+    norm = str(key or "").strip().lower()
+    if not norm:
+        return ""
+    lang_code = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang_code, en)
+    messages = getattr(mod, "LIVING_WORLD_MESSAGES", {}) or {}
+    tmpl = messages.get(norm)
+    if tmpl is None:
+        tmpl = (getattr(en, "LIVING_WORLD_MESSAGES", {}) or {}).get(norm, norm)
+    text = str(tmpl)
+    if kwargs:
+        try:
+            text = text.format(**kwargs)
+        except (KeyError, ValueError, IndexError):
+            pass
+    return text
+
+
+def get_weather_front_label(key: str, language: str = "en", fallback: str = "") -> str:
+    """Return a localized named weather front title or UI label across all 5 languages."""
+    norm = str(key or "").strip().lower()
+    if not norm:
+        return str(fallback or "")
+    lang_code = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang_code, en)
+    labels = getattr(mod, "WEATHER_FRONT_LABELS", {}) or {}
+    val = labels.get(norm)
+    if val is None or not str(val).strip():
+        val = (getattr(en, "WEATHER_FRONT_LABELS", {}) or {}).get(norm)
+    if val is None or not str(val).strip():
+        return str(fallback or norm)
+    return str(val).strip()
+
+
+def format_weather_front_advisory(
+    front_name: str,
+    *,
+    days_until: int = 2,
+    audience: str = "metro",
+    language: str = "en",
+) -> str:
+    """Format a localized 1–2 day advance weather-front advisory string across all 5 languages."""
+    clean_name = str(front_name or "").strip() or "Weather Front"
+    day_bucket = "1d" if int(days_until or 2) <= 1 else "2d"
+    aud = str(audience or "metro").strip().lower()
+    if aud not in ("student", "metro", "hud"):
+        aud = "metro"
+    key = f"advisory_{aud}_{day_bucket}" if aud == "hud" else f"advisory_{day_bucket}_{aud}"
+    tpl = get_weather_front_label(key, language=language, fallback="{front}")
+    return tpl.replace("{front}", clean_name)
+
+
+def get_calendar_c2_label(key: str, language: str = "en", fallback: str = "") -> str:
+    """Return a localized Pass C2 calendar/birthday/treat/schedule label across all 5 languages."""
+    norm = str(key or "").strip()
+    if not norm:
+        return str(fallback or "")
+    lang = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang, en)
+    labels = getattr(mod, "CALENDAR_PASS_C2_LABELS", {}) or {}
+    val = labels.get(norm)
+    if val is None or not str(val).strip():
+        val = (getattr(en, "CALENDAR_PASS_C2_LABELS", {}) or {}).get(norm)
+    if val is None or not str(val).strip():
+        return str(fallback or norm)
+    return str(val).strip()
+
+
 __all__ = [
     "SUPPORTED_LOCALES",
     "LOCALES",
@@ -558,6 +654,12 @@ __all__ = [
     "is_dialogue_focal_label",
     "get_phone_device_name",
     "get_seasonal_ui_label",
+    "get_combat_sim_text",
+    "get_desire_room_text",
+    "get_living_world_message",
+    "get_weather_front_label",
+    "format_weather_front_advisory",
+    "get_calendar_c2_label",
     "en",
     "pl",
     "ms",

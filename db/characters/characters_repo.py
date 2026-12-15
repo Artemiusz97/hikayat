@@ -34,6 +34,7 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
     from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
     from mechanics.characters.races import normalize_race
     from mechanics.intimacy import normalize_appearance
+    from mechanics.world.calendar import sanitize_player_birthday
     from content.scenario_data import is_anomalous_incursions_scenario
     name = sanitize_character_name(name, max_len=HERO_NAME_MAX, fallback="Adventurer")
     char_class = sanitize_character_name(char_class or "Adventurer", max_len=60, fallback="Adventurer")
@@ -65,6 +66,16 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
         norm_app["origin_mode"] = app_dict["origin_mode"]
     if app_dict.get("student_grade"):
         norm_app["student_grade"] = app_dict["student_grade"]
+    if app_dict.get("age_group"):
+        norm_app["age_group"] = str(app_dict["age_group"])
+    bday_norm = sanitize_player_birthday(
+        app_dict.get("birthday_season"),
+        app_dict.get("birthday_day"),
+        app_dict.get("birthday_origin_season_length"),
+        strict=False,
+    )
+    if bday_norm:
+        norm_app.update(bday_norm)
     app_json = json.dumps(norm_app)
 
     resolved_innate_spells: list[str] | None = list(innate_spells) if innate_spells is not None else None
@@ -126,10 +137,12 @@ def apply_adventure_loadout(
     combat_archetype: str | None = None,
     ability_medium: str | None = None,
     *,
+    weapon_archetype_override: str | None = None,
     character_id: int | None = None,
     session_id: int | None = None,
+    is_child: bool | None = None,
 ) -> dict:
-    """Applies a scenario-specific class, weapon, and generated starting equipment
+    """Applies a scenario-specific class, weapon, and generated 18-slot starting equipment
     to the target character at adventure start. Clears previous temporary equipment
     so the character gets a fresh scenario-tailored loadout."""
     char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
@@ -137,8 +150,28 @@ def apply_adventure_loadout(
         raise ValueError("No active character found for user.")
     char_id = char["id"]
 
+    from mechanics.characters.persona.core import is_male_gender
+    from mechanics.characters.rosters.origin_mode import is_child_player_profile
+    from mechanics.items.clothing import can_equip_item_in_scenario
+    from mechanics.items.envelope import serialize_item
+    from mechanics.items.equipment.slots import (
+        _get_weapon_handedness,
+        _is_sealed_helmet_armor,
+        derive_armor_coverage,
+        is_enclosed_headwear,
+        is_full_body_garment,
+        is_full_undergarment_set,
+        is_undergarment_slots_enabled,
+        normalize_slot_alias,
+    )
+    from mechanics.items.weapons import (
+        WEAPON_ARCHETYPES,
+        build_custom_weapon_item,
+        generate_random_equipment as gen_weapon,
+    )
     from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
     from content.scenario_data import is_non_combat_scenario, is_anomalous_incursions_scenario
+
     char_class = sanitize_character_name(char_class or "Adventurer", max_len=60, fallback="Adventurer")
     class_description = sanitize_prompt_lore(class_description or "", max_len=CLASS_DESC_MAX)
     weapon_name = sanitize_character_name(weapon_name or "", max_len=80, fallback="")
@@ -146,11 +179,60 @@ def apply_adventure_loadout(
     is_non_combat = is_non_combat_scenario(scenario)
     is_anomalous = is_anomalous_incursions_scenario(scenario)
 
+    eff_gender = str(char.get("gender") or "Male")
+    eff_male = is_male_gender(eff_gender)
+    eff_sid = session_id or char.get("active_session_id")
+    sess_meta = db.get_session_meta(int(eff_sid)) if eff_sid else None
+    eff_is_child = bool(is_child) if is_child is not None else is_child_player_profile(sess_meta, char)
+    undergarments_allowed = is_undergarment_slots_enabled(scenario, is_child=eff_is_child)
+
     eff_attr = (str(attribute).strip().lower() if attribute else char.get("attribute")) if is_anomalous else None
     eff_arch = (str(combat_archetype).strip().lower() if combat_archetype else char.get("combat_archetype")) if is_anomalous else None
     eff_med = (str(ability_medium).strip().lower() if ability_medium else char.get("ability_medium")) if is_anomalous else None
 
-    from mechanics.items.weapons import generate_random_equipment as gen_weapon
+    clean_arch_override = sanitize_character_name(weapon_archetype_override or "", max_len=40, fallback="").lower()
+    if clean_arch_override == "auto":
+        clean_arch_override = ""
+
+    _SLOT_DEFAULT_TYPES = {
+        "Main Weapon": "Weapon",
+        "Off-Hand Weapon": "Weapon",
+        "Shield": "Shield",
+        "Armor": "Armor",
+        "Head": "Headwear",
+        "Face": "Facewear",
+        "Outer Top": "Clothing",
+        "Inner Top": "Clothing",
+        "Bottom": "Clothing",
+        "Gloves": "Gloves",
+        "Shoes": "Shoes",
+        "Bra": "Bra",
+        "Underwear": "Underwear",
+        "Accessory 1": "Accessory",
+        "Accessory 2": "Accessory",
+        "Accessory 3": "Accessory",
+        "Accessory 4": "Accessory",
+        "Accessory 5": "Accessory",
+    }
+    _EQUIP_ORDER = (
+        "Off-Hand Weapon",
+        "Shield",
+        "Armor",
+        "Head",
+        "Face",
+        "Inner Top",
+        "Outer Top",
+        "Bottom",
+        "Gloves",
+        "Shoes",
+        "Bra",
+        "Underwear",
+        "Accessory 1",
+        "Accessory 2",
+        "Accessory 3",
+        "Accessory 4",
+        "Accessory 5",
+    )
 
     with UnitOfWork() as conn:
         # Clear existing inventory/equipment for this character
@@ -180,6 +262,8 @@ def apply_adventure_loadout(
                 if not innate_spells:
                     from mechanics.magic.spells.kits import get_anomalous_starting_innate_abilities
                     innate_spells = list(get_anomalous_starting_innate_abilities(char_class, scenario, class_description))
+            except (NameError, UnboundLocalError):
+                raise
             except Exception as e:
                 log.warning(f"Failed resolving innate anomalous spells for user {user_id}: {e}")
             fresh_char = get_character_by_id(char_id) or char
@@ -223,132 +307,244 @@ def apply_adventure_loadout(
                     except ValueError as equip_err:
                         log.warning("Starter item %r could not be equipped to %s for user %s: %s", item_name, default_slot, user_id, equip_err)
 
-        # 2. Starting armor / clothing / accessories from gear_map
-        equipped_weapon = False
-        if gear_map:
-            from mechanics.items.clothing import can_equip_item_in_scenario
-            for slot, entry in gear_map.items():
-                if not entry:
+        # Canonicalize incoming gear_map slots through normalize_slot_alias
+        canonical_gear: dict[str, Any] = {}
+        if isinstance(gear_map, dict):
+            for raw_slot, raw_val in gear_map.items():
+                if not raw_val:
                     continue
-
-                # In non-combat scenarios, omit weapon, shield, and armor
-                if is_non_combat and slot in ("Weapon", "Shield", "Armor"):
-                    continue
-
-                # Preserve serialized procedural Weapon from preview if present; otherwise let weapon_name take priority
-                has_serialized_weapon = (
-                    slot == "Weapon"
-                    and isinstance(entry, dict)
-                    and str(entry.get("effect") or "").startswith(("[GEAR_JSON]", "[ITEM_JSON]"))
+                hint = (
+                    raw_val
+                    if isinstance(raw_val, dict)
+                    else {"name": raw_val[0], "description": raw_val[1] if len(raw_val) > 1 else ""}
+                    if isinstance(raw_val, (tuple, list)) and raw_val
+                    else {"name": str(raw_val)}
                 )
-                if slot == "Weapon" and weapon_name and not has_serialized_weapon:
+                norm_slot = normalize_slot_alias(
+                    str(raw_slot or ""),
+                    hint,
+                    scenario=scenario,
+                    gender=eff_gender,
+                    is_child=eff_is_child,
+                )
+                if not norm_slot or norm_slot not in _SLOT_DEFAULT_TYPES:
                     continue
+                # Preserve explicit canonical keys over legacy duplicates
+                if norm_slot == raw_slot or norm_slot not in canonical_gear:
+                    canonical_gear[norm_slot] = raw_val
 
-                if isinstance(entry, dict):
-                    # Generated item from new equipment generation system
-                    gear_name = sanitize_character_name(str(entry.get("name") or ""), max_len=80, fallback="")
-                    if not gear_name:
-                        continue
-                    if slot == "Weapon":
-                        default_type = "Weapon"
-                    elif slot == "Shield":
-                        default_type = "Shield"
-                    elif slot in ("Top", "Bottom"):
-                        default_type = "Clothing"
-                    elif slot == "Armor":
-                        default_type = "Armor"
-                    elif slot == "Head":
-                        default_type = "Headwear"
-                    elif slot == "Gloves":
-                        default_type = "Gloves"
-                    elif slot == "Shoes":
-                        default_type = "Shoes"
-                    elif slot.startswith("Accessory"):
-                        default_type = "Accessory"
-                    else:
-                        default_type = "Armor"
-                    gear_type = sanitize_character_name(str(entry.get("item_type") or default_type), max_len=40, fallback=default_type)
-                    raw_gear_eff = str(entry.get("effect") or "")
-                    gear_effect = raw_gear_eff if raw_gear_eff.lstrip().startswith(("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]")) else sanitize_prompt_lore(raw_gear_eff, max_len=500)
+        # 2. Main Weapon first (determines 2H lock for Off-Hand Weapon / Shield)
+        main_is_2h = False
+        if not is_non_combat:
+            main_entry = canonical_gear.get("Main Weapon")
+            equipped_weapon = False
+            preset_main_w_name = ""
+            if isinstance(main_entry, dict):
+                raw_w_eff = str(main_entry.get("effect") or "")
+                entry_w_name = sanitize_character_name(str(main_entry.get("name") or ""), max_len=80, fallback="")
+                has_serialized_weapon = raw_w_eff.lstrip().startswith(("[GEAR_JSON]", "[ITEM_JSON]"))
+                if entry_w_name and has_serialized_weapon and (not weapon_name or entry_w_name.lower() == weapon_name.strip().lower()):
                     try:
-                        gear_slot_cost = max(1, min(3, int(entry.get("slot_cost", 1) or 1)))
+                        w_cost = max(1, min(3, int(main_entry.get("slot_cost", 1) or 1)))
                     except (TypeError, ValueError):
-                        gear_slot_cost = 1
-                    cand_dict = dict(entry)
-                    cand_dict["name"] = gear_name
-                    cand_dict.setdefault("item_type", gear_type)
-                    cand_dict.setdefault("effect", gear_effect)
-                    if not can_equip_item_in_scenario(cand_dict, slot, scenario)[0]:
-                        continue
-                    gear_id = db.add_item(user_id, gear_name, gear_type, gear_effect, gear_slot_cost, character_id=char_id, session_id=session_id)
-                    if gear_id:
+                        w_cost = 1
+                    w_dict = dict(main_entry)
+                    w_dict["name"] = entry_w_name
+                    w_dict["item_type"] = "Weapon"
+                    w_dict["slot"] = "Main Weapon"
+                    w_id = db.add_item(user_id, entry_w_name, "Weapon", raw_w_eff, w_cost, character_id=char_id, session_id=session_id)
+                    if w_id:
                         try:
-                            db.equip_item(user_id, gear_id, slot, character_id=char_id, session_id=session_id)
-                            if slot == "Weapon":
-                                equipped_weapon = True
+                            db.equip_item(user_id, w_id, "Main Weapon", character_id=char_id, session_id=session_id)
+                            equipped_weapon = True
+                            main_is_2h = _get_weapon_handedness(w_dict) == "2H"
                         except ValueError:
-                            db.remove_item(user_id, gear_id, character_id=char_id, session_id=session_id)
-                    continue
-                elif isinstance(entry, (tuple, list)) and len(entry) >= 2:
-                    if slot == "Weapon":
-                        continue
-                    gear_name = sanitize_character_name(str(entry[0] or ""), max_len=80, fallback="")
-                    if not gear_name:
-                        continue
-                    raw_gear_eff = str(entry[1] or "")
-                    gear_effect = raw_gear_eff if raw_gear_eff.lstrip().startswith(("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]")) else sanitize_prompt_lore(raw_gear_eff, max_len=500)
+                            db.remove_item(user_id, w_id, character_id=char_id, session_id=session_id)
+                elif entry_w_name:
+                    preset_main_w_name = entry_w_name
+            elif isinstance(main_entry, (tuple, list)) and main_entry:
+                preset_main_w_name = sanitize_character_name(str(main_entry[0] or ""), max_len=80, fallback="")
+            elif isinstance(main_entry, str):
+                preset_main_w_name = sanitize_character_name(main_entry, max_len=80, fallback="")
+
+            if not equipped_weapon:
+                target_w_name = weapon_name or preset_main_w_name or f"{char_class or 'Adventurer'} Starter Weapon"
+                if weapon_name or weapon_description or clean_arch_override:
+                    w_item = build_custom_weapon_item(
+                        target_w_name,
+                        description=weapon_description,
+                        scenario=scenario,
+                        archetype_override=clean_arch_override or None,
+                        tier=3,
+                        preserve_exact_name=True,
+                    )
+                else:
+                    w_item = gen_weapon(scenario=scenario, slot="Main Weapon", tier=3, name=target_w_name)
+                main_is_2h = _get_weapon_handedness(w_item) == "2H"
+                weapon_id = db.add_item(user_id, w_item["name"], "Weapon", w_item["effect"], w_item.get("slot_cost", 1), character_id=char_id, session_id=session_id)
+                if weapon_id:
                     try:
-                        gear_slot_cost = max(1, min(3, int(entry[2]) if len(entry) > 2 else 1))
-                    except (TypeError, ValueError):
-                        gear_slot_cost = 1
-                    if slot == "Shield":
-                        default_type = "Shield"
-                    elif slot in ("Top", "Bottom"):
-                        default_type = "Clothing"
-                    elif slot == "Armor":
-                        default_type = "Armor"
-                    elif slot == "Head":
-                        default_type = "Headwear"
-                    elif slot == "Gloves":
-                        default_type = "Gloves"
-                    elif slot == "Shoes":
-                        default_type = "Shoes"
-                    elif slot.startswith("Accessory"):
-                        default_type = "Accessory"
+                        db.equip_item(user_id, weapon_id, "Main Weapon", character_id=char_id, session_id=session_id)
+                    except ValueError as equip_err:
+                        log.warning("Starter weapon %r could not be equipped for user %s: %s", w_item.get("name"), user_id, equip_err)
+
+        # 3. Remaining canonical 18-slot gear with strict gates & conflict awareness
+        has_offhand_weapon = False
+        has_full_suit_armor = False
+        has_sealed_helmet_armor = False
+        has_enclosed_head = False
+        has_full_body_top = False
+        has_full_ug_set = False
+        one_hand_archs = [k for k, v in WEAPON_ARCHETYPES.items() if v.get("handedness") == "1H"]
+
+        for slot in _EQUIP_ORDER:
+            entry = canonical_gear.get(slot)
+            if not entry:
+                continue
+            if is_non_combat and slot in ("Off-Hand Weapon", "Shield", "Armor"):
+                continue
+            if slot in ("Bra", "Underwear"):
+                if not undergarments_allowed:
+                    continue
+                if slot == "Bra" and eff_male:
+                    continue
+                if slot == "Underwear" and has_full_ug_set:
+                    continue
+            if slot == "Off-Hand Weapon" and main_is_2h:
+                continue
+            if slot == "Shield" and (main_is_2h or has_offhand_weapon):
+                continue
+            if slot == "Outer Top" and has_full_suit_armor:
+                continue
+            if slot == "Head" and has_sealed_helmet_armor:
+                continue
+            if slot == "Face" and (has_enclosed_head or has_sealed_helmet_armor):
+                continue
+            if slot == "Bottom" and has_full_body_top:
+                continue
+
+            default_type = _SLOT_DEFAULT_TYPES[slot]
+            cand_dict: dict[str, Any]
+            if isinstance(entry, dict):
+                gear_name = sanitize_character_name(str(entry.get("name") or ""), max_len=80, fallback="")
+                if not gear_name:
+                    continue
+                gear_type = sanitize_character_name(str(entry.get("item_type") or default_type), max_len=40, fallback=default_type)
+                raw_gear_eff = str(entry.get("effect") or entry.get("description") or "")
+                if raw_gear_eff.lstrip().startswith(("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]")):
+                    gear_effect = raw_gear_eff
+                elif slot in ("Outer Top", "Inner Top", "Bottom"):
+                    raw_meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
+                    desc_clean = sanitize_prompt_lore(raw_gear_eff, max_len=500)
+                    c_payload_dict: dict[str, Any] = {
+                        **raw_meta,
+                        "name": gear_name,
+                        "item_type": gear_type,
+                        "slot": slot,
+                    }
+                    if desc_clean and not c_payload_dict.get("description"):
+                        c_payload_dict["description"] = desc_clean
+                    if is_non_combat:
+                        c_payload_dict["is_narrative"] = True
+                    gear_effect = serialize_item(c_payload_dict)
+                else:
+                    gear_effect = sanitize_prompt_lore(raw_gear_eff, max_len=500)
+                try:
+                    gear_slot_cost = max(1, min(3, int(entry.get("slot_cost", 1) or 1)))
+                except (TypeError, ValueError):
+                    gear_slot_cost = 1
+                cand_dict = dict(entry)
+                cand_dict["name"] = gear_name
+                cand_dict["item_type"] = gear_type
+                cand_dict["slot"] = slot
+                cand_dict["effect"] = gear_effect
+            elif isinstance(entry, (tuple, list)) and len(entry) >= 2:
+                gear_name = sanitize_character_name(str(entry[0] or ""), max_len=80, fallback="")
+                if not gear_name:
+                    continue
+                gear_type = default_type
+                raw_gear_eff = str(entry[1] or "")
+                try:
+                    gear_slot_cost = max(1, min(3, int(entry[2]) if len(entry) > 2 else 1))
+                except (TypeError, ValueError):
+                    gear_slot_cost = 1
+                if slot == "Off-Hand Weapon":
+                    if _get_weapon_handedness({"name": gear_name, "description": raw_gear_eff, "effect": raw_gear_eff, "item_type": "Weapon"}) != "1H":
+                        continue
+                    oh_w = gen_weapon(
+                        scenario=scenario,
+                        slot="Off-Hand Weapon",
+                        tier=3,
+                        archetype=one_hand_archs[0] if one_hand_archs else "dagger",
+                        name=gear_name,
+                    )
+                    oh_meta = dict(oh_w.get("metadata") or {})
+                    oh_meta["handedness"] = "1H"
+                    oh_meta["slot"] = "Off-Hand Weapon"
+                    if raw_gear_eff and not raw_gear_eff.lstrip().startswith("["):
+                        oh_meta["description"] = sanitize_prompt_lore(raw_gear_eff, max_len=500)
+                    gear_effect = serialize_item(oh_meta)
+                    cand_dict = dict(oh_w)
+                    cand_dict["effect"] = gear_effect
+                    cand_dict["metadata"] = oh_meta
+                else:
+                    if raw_gear_eff.lstrip().startswith(("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]")):
+                        gear_effect = raw_gear_eff
+                    elif slot in ("Outer Top", "Inner Top", "Bottom"):
+                        desc_clean = sanitize_prompt_lore(raw_gear_eff, max_len=500)
+                        c_payload: dict[str, Any] = {
+                            "name": gear_name,
+                            "item_type": gear_type,
+                            "slot": slot,
+                            "description": desc_clean,
+                        }
+                        if is_non_combat:
+                            c_payload["is_narrative"] = True
+                        gear_effect = serialize_item(c_payload)
                     else:
-                        default_type = "Armor"
+                        gear_effect = sanitize_prompt_lore(raw_gear_eff, max_len=500)
                     cand_dict = {
                         "name": gear_name,
-                        "item_type": default_type,
+                        "item_type": gear_type,
+                        "slot": slot,
                         "effect": gear_effect,
                         "slot_cost": gear_slot_cost,
                     }
-                    if not can_equip_item_in_scenario(cand_dict, slot, scenario)[0]:
-                        continue
-                    gear_id = db.add_item(user_id, gear_name, default_type, gear_effect, gear_slot_cost, character_id=char_id, session_id=session_id)
-                    if gear_id:
-                        try:
-                            db.equip_item(user_id, gear_id, slot, character_id=char_id, session_id=session_id)
-                        except ValueError:
-                            db.remove_item(user_id, gear_id, character_id=char_id, session_id=session_id)
-                    continue
+            else:
+                continue
 
-        # 3. Starting weapon (utilizing new weapon generation system)
-        if not is_non_combat and not equipped_weapon:
-            target_w_name = weapon_name or f"{char_class or 'Adventurer'} Starter Weapon"
-            w_item = gen_weapon(scenario=scenario, slot="Weapon", tier=3, name=target_w_name)
-            weapon_id = db.add_item(user_id, w_item["name"], "Weapon", w_item["effect"], w_item.get("slot_cost", 1), character_id=char_id, session_id=session_id)
-            if weapon_id:
+            if slot == "Off-Hand Weapon" and _get_weapon_handedness(cand_dict) != "1H":
+                continue
+
+            if not can_equip_item_in_scenario(cand_dict, slot, scenario, gender=eff_gender, is_child=eff_is_child)[0]:
+                continue
+
+            gear_id = db.add_item(user_id, gear_name, gear_type, gear_effect, gear_slot_cost, character_id=char_id, session_id=session_id)
+            if gear_id:
                 try:
-                    db.equip_item(user_id, weapon_id, "Weapon", character_id=char_id, session_id=session_id)
-                except ValueError as equip_err:
-                    log.warning("Starter weapon %r could not be equipped for user %s: %s", w_item.get("name"), user_id, equip_err)
+                    db.equip_item(user_id, gear_id, slot, character_id=char_id, session_id=session_id)
+                    if slot == "Off-Hand Weapon":
+                        has_offhand_weapon = True
+                    elif slot == "Armor" and derive_armor_coverage(cand_dict) == "full_suit":
+                        has_full_suit_armor = True
+                        if _is_sealed_helmet_armor(cand_dict):
+                            has_sealed_helmet_armor = True
+                    elif slot == "Head" and is_enclosed_headwear(cand_dict):
+                        has_enclosed_head = True
+                    elif slot in ("Inner Top", "Outer Top") and is_full_body_garment(cand_dict):
+                        has_full_body_top = True
+                    elif slot == "Bra" and is_full_undergarment_set(cand_dict):
+                        has_full_ug_set = True
+                except ValueError:
+                    db.remove_item(user_id, gear_id, character_id=char_id, session_id=session_id)
 
         if is_anomalous:
             try:
                 from mechanics.items.anomalous_gear import sync_equipped_anomalous_spells
                 sync_equipped_anomalous_spells(user_id, character_id=char_id, session_id=session_id)
             except sqlite3.Error:
+                raise
+            except (NameError, UnboundLocalError, ImportError):
                 raise
             except Exception as e:
                 log.warning(f"Failed syncing anomalous spells after loadout for user {user_id}: {e}")
@@ -496,10 +692,13 @@ def update_character_appearance(character_id: int, appearance_dict: dict) -> dic
         strip_asset_texture_from_size,
         strip_rear_texture_from_size,
     )
+    from mechanics.world.calendar import sanitize_player_birthday
     existing_app = dict(char.get("appearance") or {})
     char_gen = char.get("gender", "male")
     is_char_male = any(kw in str(char_gen).lower() for kw in ("male", "man", "boy")) and "female" not in str(char_gen).lower()
-    for k, v in (appearance_dict or {}).items():
+    raw_upd = dict(appearance_dict or {})
+    clear_bday = bool(raw_upd.pop("clear_birthday", False))
+    for k, v in raw_upd.items():
         if v is None:
             continue
         if k in ("stature", "physique", "rear_size") and str(v).strip().lower() in ("", "auto", "__auto__"):
@@ -528,6 +727,13 @@ def update_character_appearance(character_id: int, appearance_dict: dict) -> dic
         existing_app.pop("breast_size", None)
     else:
         existing_app.pop("penis_size", None)
+    if clear_bday or (
+        "birthday_season" in raw_upd
+        and str(raw_upd.get("birthday_season") or "").strip().lower() in ("", "none", "null", "clear", "unset")
+    ):
+        existing_app.pop("birthday_season", None)
+        existing_app.pop("birthday_day", None)
+        existing_app.pop("birthday_origin_season_length", None)
     norm_app = normalize_appearance(
         existing_app,
         gender=char_gen,
@@ -539,6 +745,18 @@ def update_character_appearance(character_id: int, appearance_dict: dict) -> dic
         norm_app["origin_mode"] = existing_app["origin_mode"]
     if existing_app.get("student_grade"):
         norm_app["student_grade"] = existing_app["student_grade"]
+    bday_norm_upd = sanitize_player_birthday(
+        existing_app.get("birthday_season"),
+        existing_app.get("birthday_day"),
+        existing_app.get("birthday_origin_season_length"),
+        strict=False,
+    )
+    if bday_norm_upd:
+        norm_app.update(bday_norm_upd)
+    else:
+        norm_app.pop("birthday_season", None)
+        norm_app.pop("birthday_day", None)
+        norm_app.pop("birthday_origin_season_length", None)
     with get_conn() as conn:
         conn.execute(
             "UPDATE characters SET appearance_json=? WHERE id=?",
@@ -626,12 +844,13 @@ def get_character(
                     res_raw = dict(row)
                     uow_cache_set(
                         ("character_raw", int(user_id), int(session_id)),
-                        uow_fast_copy(res_raw),
+                        res_raw,
                         conn=conn,
+                        copy_value=True,
                     )
                     return res_raw
                 res = _apply_debug_stat_override(dict(row), settings=settings, session_id=int(session_id))
-                uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+                uow_cache_set(cache_key, res, conn=conn, copy_value=True)
                 _seed_character_cache_aliases(res, session_id=int(session_id), settings=settings, conn=conn)
                 return res
         row = conn.execute("SELECT * FROM characters WHERE user_id=? AND is_active=1 LIMIT 1", (user_id,)).fetchone()
@@ -643,12 +862,13 @@ def get_character(
             res_raw = dict(row) if row else None
             uow_cache_set(
                 ("character_raw", int(user_id), int(session_id) if session_id is not None else None),
-                uow_fast_copy(res_raw),
+                res_raw,
                 conn=conn,
+                copy_value=True,
             )
             return res_raw
         res = _apply_debug_stat_override(dict(row), settings=settings, session_id=session_id) if row else None
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        uow_cache_set(cache_key, res, conn=conn, copy_value=True)
         _seed_character_cache_aliases(res, session_id=session_id, settings=settings, conn=conn)
         return res
 
@@ -769,11 +989,11 @@ def get_character_by_id(character_id: int, *, include_overrides: bool = True):
         if not include_overrides:
             res_raw = dict(row) if row else None
             if cid:
-                uow_cache_set(("character_by_id_raw", cid), uow_fast_copy(res_raw), conn=conn)
+                uow_cache_set(("character_by_id_raw", cid), res_raw, conn=conn, copy_value=True)
             return res_raw
         res = _apply_debug_stat_override(dict(row)) if row else None
         if cid:
-            uow_cache_set(("character_by_id", cid), uow_fast_copy(res), conn=conn)
+            uow_cache_set(("character_by_id", cid), res, conn=conn, copy_value=True)
             _seed_character_cache_aliases(res, conn=conn)
         return res
 
@@ -1674,5 +1894,158 @@ def batch_load_party_characters(
                 loaded[req_uid] = hydrated
                 uow_cache_set(("canonical_user_id", int(req_uid)), int(canon_uid))
     return loaded
+
+
+_SIM_CHAR_SNAPSHOT_COLS: tuple[str, ...] = (
+    "user_id",
+    "name",
+    "str_",
+    "per_",
+    "end_",
+    "cha",
+    "int_",
+    "agi",
+    "luk",
+    "hp",
+    "max_hp",
+    "temp_hp",
+    "mp",
+    "max_mp",
+    "level",
+    "xp",
+    "pending_stat_points",
+    "gold",
+    "status_effects",
+    "skill_progress",
+    "learned_spells",
+    "days_adventured",
+    "appearance_json",
+)
+
+
+def snapshot_character_sim_state(
+    character_id: int,
+    *,
+    conn: Any = None,
+) -> dict[str, Any] | None:
+    """Capture raw DB character state and inventory bypassing debug_stat_mode overlays."""
+    cid = int(character_id or 0)
+    if cid <= 0:
+        return None
+
+    def _run(c: Any) -> dict[str, Any] | None:
+        cols_sql = ", ".join(_SIM_CHAR_SNAPSHOT_COLS)
+        row = c.execute(
+            f"SELECT {cols_sql} FROM characters WHERE id = ?",
+            (cid,),
+        ).fetchone()
+        if not row:
+            return None
+        inv_rows = c.execute(
+            """SELECT name, item_type, equipped, effect, slot_cost, slot,
+                      is_quest_locked, linked_quest_id, is_pact_locked, linked_contract_key
+               FROM inventory
+               WHERE character_id = ?
+               ORDER BY id ASC""",
+            (cid,),
+        ).fetchall()
+        return {
+            "character": {col: row[col] for col in _SIM_CHAR_SNAPSHOT_COLS},
+            "inventory": [dict(r) for r in inv_rows],
+        }
+
+    if conn is not None:
+        return _run(conn)
+    with get_conn() as c:
+        return _run(c)
+
+
+def restore_character_sim_state(
+    character_id: int,
+    snapshot: dict[str, Any],
+    *,
+    conn: Any = None,
+) -> bool:
+    """Restore raw DB character progression, vitals, stats, spells, and inventory from a sim snapshot."""
+    cid = int(character_id or 0)
+    if cid <= 0 or not isinstance(snapshot, dict):
+        return False
+    char_snap = snapshot.get("character")
+    if not isinstance(char_snap, dict):
+        return False
+    inv_snap = snapshot.get("inventory")
+    if not isinstance(inv_snap, list):
+        inv_snap = []
+
+    update_cols = [c for c in _SIM_CHAR_SNAPSHOT_COLS if c not in ("user_id", "name") and c in char_snap]
+
+    def _run(c: Any) -> bool:
+        target_row = c.execute("SELECT id, user_id FROM characters WHERE id = ?", (cid,)).fetchone()
+        if not target_row:
+            return False
+        target_uid = int(target_row["user_id"])
+        if update_cols:
+            set_sql = ", ".join(f"{col} = ?" for col in update_cols)
+            vals = [char_snap[col] for col in update_cols]
+            vals.append(cid)
+            c.execute(f"UPDATE characters SET {set_sql} WHERE id = ?", vals)
+        c.execute("DELETE FROM inventory WHERE character_id = ?", (cid,))
+        for item in inv_snap:
+            if not isinstance(item, dict):
+                continue
+            c.execute(
+                """INSERT INTO inventory (
+                       user_id, character_id, name, item_type, equipped, effect,
+                       slot_cost, slot, is_quest_locked, linked_quest_id,
+                       is_pact_locked, linked_contract_key
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    target_uid,
+                    cid,
+                    str(item.get("name") or ""),
+                    str(item.get("item_type") or "misc"),
+                    int(item.get("equipped") or 0),
+                    str(item.get("effect") or ""),
+                    int(item.get("slot_cost") if item.get("slot_cost") is not None else 1),
+                    item.get("slot"),
+                    int(item.get("is_quest_locked") or 0),
+                    str(item.get("linked_quest_id") or ""),
+                    int(item.get("is_pact_locked") or 0),
+                    str(item.get("linked_contract_key") or ""),
+                ),
+            )
+        from ..core.connection import invalidate_uow_cache
+        invalidate_uow_cache()
+        return True
+
+    if conn is not None:
+        return _run(conn)
+    with UnitOfWork() as c:
+        return _run(c)
+
+
+def restore_character_vitals_full(
+    character_id: int,
+    *,
+    conn: Any = None,
+) -> bool:
+    """Restore a character's HP, MP, temp_hp, and status effects to full healthy state."""
+    cid = int(character_id or 0)
+    if cid <= 0:
+        return False
+
+    def _run(c: Any) -> bool:
+        cur = c.execute(
+            "UPDATE characters SET hp = max_hp, mp = max_mp, temp_hp = 0, status_effects = '[]' WHERE id = ?",
+            (cid,),
+        )
+        from ..core.connection import invalidate_uow_cache
+        invalidate_uow_cache()
+        return bool(cur.rowcount and cur.rowcount > 0)
+
+    if conn is not None:
+        return _run(conn)
+    with UnitOfWork() as c:
+        return _run(c)
 
 

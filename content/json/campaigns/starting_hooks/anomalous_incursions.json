@@ -1,0 +1,865 @@
+[
+  {
+    "id": "anom_public_lobby_briefing",
+    "title": "Bureau Lobby Briefing",
+    "teaser": "Amber incident tickers flash across a soaring glass rotunda as armed containment teams clear biometric turnstiles.",
+    "locales": {
+      "pl": {
+        "title": "Odprawa w Holu Biura",
+        "teaser": "Bursztynowe monitory migają w wysokiej szklanej rotundzie, gdy uzbrojone zespoły przechodzą przez bramki biometryczne."
+      },
+      "ms": {
+        "title": "Taklimat Lobi Biro",
+        "teaser": "Papan insiden ambar berkelip di rotunda kaca tinggi ketika pasukan pembendungan melepasi pintu biometrik."
+      },
+      "de": {
+        "title": "Briefing in der Behördenhalle",
+        "teaser": "Bernsteinfarbene Einsatzmonitore blinken in einer hohen Glasrotunde, während bewaffnete Teams die Schleusen passieren."
+      },
+      "zh": {
+        "title": "收容局大厅晨间简报",
+        "teaser": "挑高玻璃中庭内琥珀色城市异常态势屏频频闪烁，全副武装的应对小组正通过生物闸机。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "faction": "public_agency",
+    "starting_minute": 510,
+    "hook": "at 08:30 AM inside the bustling main security rotunda of {session_agency_hq} as incident status terminals flash amber across the high glass atrium and armed response details clear security turnstiles",
+    "suggested_location": "City Center ➔ {session_agency_hq} ➔ Main Lobby & Security Hub",
+    "directive": "Open Hub Exploration: Metropolitan crisis monitors active, response teams mustering, dispatch officers distributing clearance passes, and open deployment choices.",
+    "focal_point": "Standing beside the central biometric turnstile reviewing the morning breach incident log",
+    "scheduled_roles": [
+      "Dispatch Operator",
+      "Senior Field Agent"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "beside the biometric turnstile",
+      "holding": "encrypted bureau terminal pad",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Encrypted Bureau Terminal",
+      "item_type": "tool",
+      "effect": "A ruggedized government handheld terminal linking to dispatch records, incident manifests, and secure frequencies"
+    },
+    "visual_cues": "towering glass-and-steel lobby atrium, biometric security gates, wall-mounted metropolitan crisis monitors, armed bureau officers in tactical suits"
+  },
+  {
+    "id": "anom_public_lobby_lockdown",
+    "title": "Sector 4 Lockdown",
+    "teaser": "Crimson strobes and shrieking klaxons seal the security concourse as titanium blast shutters slam downward.",
+    "locales": {
+      "pl": {
+        "title": "Alarm w Sektorze 4",
+        "teaser": "Szkarłatne stroboskopy i wyjące syreny zamykają halę bezpieczeństwa, gdy opadają tytanowe grodzie."
+      },
+      "ms": {
+        "title": "Sekatan Sektor 4",
+        "teaser": "Lampu merah dan siren memekik mengunci balai keselamatan apabila pengatup letupan titanium menutup laluan."
+      },
+      "de": {
+        "title": "Abriegelung in Sektor 4",
+        "teaser": "Rote Warnblinker und heulende Sirenen versiegeln die Sicherheitshalle, als schwere Titanschotts herabfahren."
+      },
+      "zh": {
+        "title": "四区收容突破警报",
+        "teaser": "刺耳警笛与红光瞬间淹没大厅，下层收容突破触发全馆封锁，钛合金防爆闸正轰然降落。"
+      }
+    },
+    "archetype": "in_media_res",
+    "faction": "public_agency",
+    "starting_minute": 1275,
+    "hook": "at 09:15 PM inside the reinforced security concourse of {session_agency_hq} as sudden red emergency strobes bathe the hall and klaxons shriek, signaling a containment breach in lower sector 4 while titanium blast doors automatically lock down",
+    "suggested_location": "City Center ➔ {session_agency_hq} ➔ Main Lobby & Security Hub",
+    "directive": "High-Tension Crisis: Containment breach alarm in progress inside headquarters, automated blast barriers descending, security teams securing perimeter, and immediate containment decisions.",
+    "focal_point": "Taking cover behind the reinforced ballistic reception counter with sidearm drawn as warning sirens echo through the atrium",
+    "scheduled_roles": [
+      "Perimeter Enforcer",
+      "Duty Watch Officer"
+    ],
+    "initial_physical_state": {
+      "posture": "crouching",
+      "posture_qualifier": "behind the reinforced reception counter",
+      "holding": "service sidearm",
+      "stance": "Defensive",
+      "composure": "focused",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Resonance Stabilization Flare",
+      "item_type": "tool",
+      "effect": "A magnesium-and-salt emergency flare that anchors reality and suppresses minor spatial warps for several minutes"
+    },
+    "visual_cues": "strobe lights flashing crimson, blaring containment sirens, descending titanium blast shutters, nervous tactical sentries aiming down sealed corridor gates"
+  },
+  {
+    "id": "anom_public_containment_airlock",
+    "title": "Containment Vault Airlock",
+    "teaser": "Dampening wards hum beside heavy steel vault doors as technicians prep a squad for quarantined lower corridors.",
+    "locales": {
+      "pl": {
+        "title": "Śluza Sekcji Kwarantanny",
+        "teaser": "Pola tłumiące brzęczą przy stalowych wrotach skarbca, gdy technicy szykują zespół do zejścia pod kwarantanną."
+      },
+      "ms": {
+        "title": "Pintu Udara Kurungan Bawah Tanah",
+        "teaser": "Penstabil psikik berdengung di sebelah pintu kebal keluli berat ketika pasukan bersiap memasuki koridor kuarantin."
+      },
+      "de": {
+        "title": "Schleuse zum Quarantäne-Trakt",
+        "teaser": "Dämpfungsfelder summen an schweren Stahltoren, während Techniker einen Trupp für abgeriegelte Tiefkorridore vorbereiten."
+      },
+      "zh": {
+        "title": "地下隔离区气闸",
+        "teaser": "重型钢制气闸门旁灵能抑制场低鸣，技术员正校准护符，准备护送小队进入隔离区走廊。"
+      }
+    },
+    "archetype": "delve_threshold",
+    "faction": "public_agency",
+    "starting_minute": 570,
+    "hook": "at 09:30 AM before the heavy pressure airlock of the Subterranean Containment Sector in {session_agency_hq} as technicians calibrate psychic dampening wards and prepare the breach response squad for an expedition into quarantined vault corridors",
+    "suggested_location": "City Center ➔ {session_agency_hq} ➔ Subterranean Containment & Quarantine Sector",
+    "directive": "Threshold Preparation: Final equipment and ward checks before descending into quarantined subterranean containment vaults.",
+    "focal_point": "Checking the pressure seals on your tactical vest before the heavy decontamination airlock",
+    "scheduled_roles": [
+      "Containment Engineer",
+      "Hazmat Specialist"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "before the heavy decontamination airlock",
+      "holding": "tactical loadout harness",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Metropolitan Breach Passkey",
+      "item_type": "tool",
+      "effect": "An encrypted authorization keycard granting entry into Tier-2 sealed containment areas"
+    },
+    "visual_cues": "heavy steel vault doors, warning hazard stripes, hiss of chemical misting vents, ultraviolet sterilization lamps overhead"
+  },
+  {
+    "id": "anom_priv1_conglomerate_atrium",
+    "title": "Granite Tower Atrium",
+    "teaser": "Live breach valuations scroll across black-granite walls as corporate operatives review high-margin retainers.",
+    "locales": {
+      "pl": {
+        "title": "Atrium Wieżowca Korporacji",
+        "teaser": "Wyceny incydentów przewijają się po czarnych granitowych ścianach, gdy agenci przeglądają intratne kontrakty."
+      },
+      "ms": {
+        "title": "Atrium Menara Granit",
+        "teaser": "Penilaian pencerobohan terpapar di dinding granit hitam ketika ejen korporat menyemak kontrak berbayar tinggi."
+      },
+      "de": {
+        "title": "Atrium des Konzernturms",
+        "teaser": "Aktuelle Einsatzbewertungen laufen über schwarze Granitwände, während Konzernagenten lukrative Aufträge prüfen."
+      },
+      "zh": {
+        "title": "黑曜石财团大厦中庭",
+        "teaser": "黑色花岗岩幕墙上滚动着高额异常收容报价，身穿高精战术装的财团特工正查阅委托。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "faction": "private_agency_1",
+    "starting_minute": 540,
+    "hook": "at 09:00 AM inside the soaring black-granite atrium of {session_private_agency_1}'s downtown glass tower as live breach valuations and high-margin containment retainers scroll across panoramic telemetry tickers above operatives clad in Obsidian ballisticweave and OptiLink visors",
+    "suggested_location": "{starting_zone} ➔ {session_private_hq_1} ➔ Atrium Concierge & Biometric Turnstiles",
+    "directive": "Conglomerate Tower Operations: High-security skyscraper hub, reviewing executive client retainers, drawing smart-linked ordnance from the Special Ordnance Vault, and selecting high-margin bounties.",
+    "focal_point": "Standing beside the holographic portfolio wall reviewing active containment retainers",
+    "scheduled_roles": [
+      "Portfolio Operations Liaison",
+      "Special Ordnance Officer"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "beside the holographic portfolio wall",
+      "holding": "encrypted sapphire-glass slate",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Encrypted Retainer & NDA Dossier",
+      "item_type": "tool",
+      "effect": "An encrypted conglomerate service dossier detailing commission terms and Special Ordnance Vault clearance"
+    },
+    "visual_cues": "polished black granite waterwall, panoramic downtown skyline glass, biometric turnstiles, backlit display cases of serialized VX-4 smart carbines"
+  },
+  {
+    "id": "anom_priv1_cleanroom_breach",
+    "title": "Tower Cleanroom Breach",
+    "teaser": "Upper containment glass shatters above the concierge desk, spinning up ceiling turrets and cryo-suppression vents.",
+    "locales": {
+      "pl": {
+        "title": "Wyłom w Wieży Korporacyjnej",
+        "teaser": "Pęknięte szkło laboratorium sypie się nad recepcją, uruchamiając wieżyczki sufitowe i nawiewy kriogeniczne."
+      },
+      "ms": {
+        "title": "Pencerobohan Bilik Bersih Menara",
+        "teaser": "Kaca makmal atas pecah di ruang lobi lalu mengaktifkan turet siling dan kabus penyejuk kecemasan."
+      },
+      "de": {
+        "title": "Bruch im Konzern-Reinraum",
+        "teaser": "Sicherheitsglas birst über der Rezeption, als Deckengeschütze hochfahren und Kryo-Nebel in die Halle strömt."
+      },
+      "zh": {
+        "title": "财团大厦洁净室失守",
+        "teaser": "高层空间裂隙击碎洁净室封门，低温压制白雾倾泻而下，天花板自动哨戒炮台已激活。"
+      }
+    },
+    "archetype": "in_media_res",
+    "faction": "private_agency_1",
+    "starting_minute": 1320,
+    "hook": "at 10:00 PM in the biometric atrium of {session_private_agency_1}'s downtown tower as an uncontained spatial fracture shatters an upper cleanroom seal, spinning up ceiling overwatch turrets and dropping blast shutters across the concourse",
+    "suggested_location": "{starting_zone} ➔ {session_private_hq_1} ➔ Atrium Concierge & Biometric Turnstiles",
+    "directive": "High-Tension Tower Lockdown: Hostile manifestation inside a gleaming defense-conglomerate tower, securing high-value specimen cores, and immediate tactical suppression.",
+    "focal_point": "Crouching behind the granite concierge desk with your smart-linked weapon raised as cryo-suppression mist vents down the concourse",
+    "scheduled_roles": [
+      "Executive Containment Detail",
+      "Cleanroom Sciences Specialist"
+    ],
+    "initial_physical_state": {
+      "posture": "crouching",
+      "posture_qualifier": "behind the granite concierge barrier",
+      "holding": "smart-linked tactical weapon",
+      "stance": "Defensive",
+      "composure": "focused",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Solstice Spatial Anchor Flare",
+      "item_type": "tool",
+      "effect": "A cleanroom-engineered cryo-magnesium flare that stabilizes local Euclidean space against minor rifts"
+    },
+    "visual_cues": "strobing amber lockdown strips, hissing cryo-suppression mist, fractured safety glass on polished granite, quiet servo sweep of ceiling turrets"
+  },
+  {
+    "id": "anom_priv2_partner_suite",
+    "title": "Brick-Front Partner Suite",
+    "teaser": "Morning light warms walnut desks and pour-over coffee beside Hume meters and vetted private client case files.",
+    "locales": {
+      "pl": {
+        "title": "Biuro Niezależnej Agencji",
+        "teaser": "Poranne słońce ogrzewa dębowe biurka i świeżą kawę obok mierników Hume’a oraz akt prywatnych klientów."
+      },
+      "ms": {
+        "title": "Pejabat Firma Rakan Kongsi",
+        "teaser": "Cahaya pagi menyinari meja kayu walnut dan kopi panas di sebelah meter Hume serta fail kes pelanggan persendirian."
+      },
+      "de": {
+        "title": "Büro der Partnerkanzlei",
+        "teaser": "Morgenlicht wärmt Walnusspulte und frischen Kaffee neben Hume-Messgeräten und vertraulichen Klientenakten."
+      },
+      "zh": {
+        "title": "砖墙合伙人事务所",
+        "teaser": "晨光洒在胡桃木前台与手冲咖啡旁，精密休谟仪与磁吸案件板上排满了私家委托卷宗。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "faction": "private_agency_2",
+    "starting_minute": 540,
+    "hook": "at 09:00 AM inside the renovated brick-and-timber suite of {session_private_agency_2} as morning light warms the walnut reception desk, fresh pour-over coffee steams beside calibrated Hume meters, and the magnetic incident board fills with private client retainers",
+    "suggested_location": "{starting_zone} ➔ {session_private_hq_2} ➔ Brick-Front Vestibule & Security Reception",
+    "directive": "Independent Partner Firm Operations: Boutique investigation suite, reviewing private client retainers in the partner case room, checking custom-tuned gear at the vaulted gunsmithing bench, and choosing fieldwork.",
+    "focal_point": "Standing before the magnetic incident pinboard reviewing vetted client case files with a mug of pour-over coffee nearby",
+    "scheduled_roles": [
+      "Managing Case Partner",
+      "Master Gunsmith"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "before the magnetic incident pinboard",
+      "holding": "wax-sealed client case dossier",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Engraved Brass Suite Keycard",
+      "item_type": "tool",
+      "effect": "A serialized brass-and-leather partner credential unlocking the firm's vaulted armory and forensics lab"
+    },
+    "visual_cues": "exposed red-brick walls, etched brass suite plaque, warm banker's lamps over oak partner desks, faint scent of Hoppe's gun oil and roasted coffee beans"
+  },
+  {
+    "id": "anom_priv2_cellar_relic",
+    "title": "Sub-Cellar Relic Surge",
+    "teaser": "Violet static arcs up the brick stairwell as a volatile relic fractures its cold-iron chest below the reception hall.",
+    "locales": {
+      "pl": {
+        "title": "Przebicie Reliktu w Piwnicy",
+        "teaser": "Fioletowe wyładowania pną się po schodach z piwnicy, gdy niestabilny relikt rozrywa żelazną skrzynię."
+      },
+      "ms": {
+        "title": "Lonjakan Relik Bilik Bawah",
+        "teaser": "Statik ungu memancar dari tangga bilik bawah tanah apabila relik berbahaya memecahkan peti besi sejuk."
+      },
+      "de": {
+        "title": "Reliktausbruch im Kellergewölbe",
+        "teaser": "Violette Entladungen zucken die Treppe herauf, als ein volatiles Relikt seine Kalteisentruhe im Keller sprengt."
+      },
+      "zh": {
+        "title": "地下室奇物暴走",
+        "teaser": "地下铅衬证物库传来冷铁箱崩裂声，紫色静电正顺着木梯狂涌而上，跳闸断电一触即发。"
+      }
+    },
+    "archetype": "in_media_res",
+    "faction": "private_agency_2",
+    "starting_minute": 1350,
+    "hook": "at 10:30 PM in the brick-front vestibule of {session_private_agency_2} as a volatile relic locked inside the sub-cellar lead-lined evidence vault fractures its cold-iron chest, tripping copper grounding breakers and sending violet static up the stairwell",
+    "suggested_location": "{starting_zone} ➔ {session_private_hq_2} ➔ Brick-Front Vestibule & Security Reception",
+    "directive": "High-Tension Boutique Firm Crisis: Sub-cellar evidence vault breach inside the firm's brick suite, containing the entity with custom-tuned firearms and ward charges before it reaches the street.",
+    "focal_point": "Taking cover behind the solid walnut reception desk with your custom-tuned weapon readied as ozone static curls up from the sub-cellar stairs",
+    "scheduled_roles": [
+      "On-Call Ward Specialist",
+      "Senior Field Partner"
+    ],
+    "initial_physical_state": {
+      "posture": "crouching",
+      "posture_qualifier": "behind the walnut reception desk",
+      "holding": "custom-tuned field weapon",
+      "stance": "Defensive",
+      "composure": "focused",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Warded Iron Containment Flare",
+      "item_type": "tool",
+      "effect": "A gunsmith-packed magnesium and cold-iron flare calibrated to ground localized spatial static"
+    },
+    "visual_cues": "amber emergency sconces against exposed brick, sharp ozone tang, humming copper grounding busbars, rain streaking the etched brass street window"
+  },
+  {
+    "id": "anom_monastic_courtyard",
+    "title": "Temple Incense Courtyard",
+    "teaser": "Monastic bells toll through cool mountain mist while disciples prepare sacred cedar incense and warding charms.",
+    "locales": {
+      "pl": {
+        "title": "Dziedziniec Świątyni Górskiej",
+        "teaser": "Świątynne dzwony biją w chłodnej górskiej mgle, gdy mnisi przygotowują kadzidła cedrowe i ochronne talizmany."
+      },
+      "ms": {
+        "title": "Halaman Kemenyan Kuil",
+        "teaser": "Loceng kuil bergema dalam kabus gunung yang sejuk ketika para sami menyediakan setanggi dan tangkal pelindung."
+      },
+      "de": {
+        "title": "Weihrauchhof des Bergtempels",
+        "teaser": "Tempelglocken läuten durch kühlen Bergnebel, während Mönche Zedernweihrauch und Schutzamulette vorbereiten."
+      },
+      "zh": {
+        "title": "古刹晨钟香炉庭院",
+        "teaser": "山岚清冷，东方古刹晨钟悠扬，僧侣们正于铜香炉旁备好净盐与驱邪灵符。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "faction": "monastic_order",
+    "starting_minute": 390,
+    "hook": "at 06:30 AM in the incense-scented courtyard of the Eastern Grand Temple as monastic bells toll through the cool mountain mist and elder disciples prepare sacred warding charms",
+    "suggested_location": "Sacred Mountain Sanctuary & Onsen Quarter ➔ Eastern Grand Temple & Sanctuary ➔ Main Worship Hall & Incense Courtyard",
+    "directive": "Spiritual Hub: Preparing talismans and warding salt, consulting senior temple monks, and choosing which metropolitan anomaly to purify.",
+    "focal_point": "Standing beside the great bronze incense burner watching sacred cedar smoke rise into the morning canopy",
+    "scheduled_roles": [
+      "Temple Acolyte",
+      "Senior Exorcist Monk"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "beside the bronze incense burner",
+      "holding": "purification prayer beads",
+      "stance": "Relaxed",
+      "composure": "calm",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Consecrated Purging Salt",
+      "item_type": "consumable",
+      "effect": "Blessed mountain salt capable of dispelling ethereal corruption and reinforcing physical wards"
+    },
+    "visual_cues": "ancient moss-covered stone lanterns, drifting sandalwood incense smoke, weeping pine needles heavy with dew, weathered vermilion temple pillars"
+  },
+  {
+    "id": "anom_monastic_altar_chill",
+    "title": "Midnight Altar Incursion",
+    "teaser": "Brass warding bells ring violently by themselves as sacred lanterns snuff out against creeping spiritual frost.",
+    "locales": {
+      "pl": {
+        "title": "Nocny Najazd na Ołtarz",
+        "teaser": "Mosiężne dzwonki ochronne dzwonią same z siebie, a święte latarnie gasną pod naporem nadnaturalnego chłodu."
+      },
+      "ms": {
+        "title": "Serangan Tengah Malam di Altar",
+        "teaser": "Loceng pelindung tembaga berdering sendiri dengan kuat apabila lentera suci padam dilanda tekanan roh jahat."
+      },
+      "de": {
+        "title": "Mitternachtsvorstoß am Altar",
+        "teaser": "Messingglocken läuten von Geisterhand, als heilige Laternen vor einer Welle übernatürlicher Kälte verlöschen."
+      },
+      "zh": {
+        "title": "午夜神坛灵压突袭",
+        "teaser": "大殿铜铃无风狂震，祈福灯笼接连熄灭，刺骨灵压正顺着榻榻米悄然逼近主神坛。"
+      }
+    },
+    "archetype": "in_media_res",
+    "faction": "monastic_order",
+    "starting_minute": 1410,
+    "hook": "at 11:30 PM before the grand altar of the Eastern Grand Temple as brass warding bells ring violently of their own accord and sacred purification lanterns extinguish one by one against a sudden surge of corrupting spiritual pressure",
+    "suggested_location": "Sacred Mountain Sanctuary & Onsen Quarter ➔ Eastern Grand Temple & Sanctuary ➔ Main Worship Hall & Incense Courtyard",
+    "directive": "High-Tension Crisis: Defending the sanctuary against sudden spiritual incursion, relighting sacred purification lanterns, and driving back anomalous corruption.",
+    "focal_point": "Bracing in front of the central shrine altar with sacred blade drawn as supernatural cold settles over the worship hall",
+    "scheduled_roles": [
+      "Temple Guardian",
+      "Shrine Maiden"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "before the inner sanctuary altar",
+      "holding": "ritual exorcism blade",
+      "stance": "Defensive",
+      "composure": "focused",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Consecrated Purging Salt",
+      "item_type": "consumable",
+      "effect": "Blessed mountain salt capable of dispelling ethereal corruption and reinforcing physical wards"
+    },
+    "visual_cues": "pitch-black temple hall, single flickering candle before golden shrine deity, frost creeping across tatami mats, echoing spectral whispers"
+  },
+  {
+    "id": "anom_monastic_weeping_statues",
+    "title": "Weeping Statues Cordon",
+    "teaser": "Elder monks string sacred ropes across a fog-choked shrine trail lined with moss-covered stone statues.",
+    "locales": {
+      "pl": {
+        "title": "Kordon Posągów Płaczących",
+        "teaser": "Starsi mnisi rozciągają święte liny na spowitej mgłą ścieżce pełnej mszystych kamiennych posągów."
+      },
+      "ms": {
+        "title": "Sekatan Patung Menangis",
+        "teaser": "Sami tua mengikat tali suci merentasi laluan kuil berkabus yang dipenuhi patung batu berlumut."
+      },
+      "de": {
+        "title": "Bannkreis der Weinenden Statuen",
+        "teaser": "Ältere Mönche spannen heilige Schnüre über einen nebelverhangenen Pfad voller moosiger Steinstatuen."
+      },
+      "zh": {
+        "title": "泣像祠堂注连绳",
+        "teaser": "浓雾山林深处，高僧正沿苔藓石像小径拉起神圣注连绳，封锁异变古祠入口。"
+      }
+    },
+    "archetype": "delve_threshold",
+    "faction": "monastic_order",
+    "starting_minute": 450,
+    "hook": "at 07:30 AM before the mossy stone cordon of The Hall of Ten Thousand Weeping Statues Anomaly behind the temple as elder monks string sacred shimenawa ropes to demarcate the cursed shrine hall",
+    "suggested_location": "Sacred Mountain Sanctuary & Onsen Quarter ➔ Eastern Grand Temple & Sanctuary ➔ The Hall of Ten Thousand Weeping Statues Anomaly",
+    "directive": "Sacred Threshold: Preparing ritual wards and offerings before descending into the cursed mountain hollow.",
+    "focal_point": "Examining the braided talisman cord tied across the entrance of the overgrown cemetery path",
+    "scheduled_roles": [
+      "Shrine Warden",
+      "Ritual Diviner"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "at the boundary talisman cord",
+      "holding": "paper warding charms",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Paper Warding Charms",
+      "item_type": "tool",
+      "effect": "Inscribed talismans that temporarily suppress minor spiritual aberrations when affixed to doorways"
+    },
+    "visual_cues": "moss-covered stone jizo statues, thick mountain fog, white paper zigzag streamers fluttering on sacred rope, damp soil smell"
+  },
+  {
+    "id": "anom_freelancer_morning_scanner",
+    "title": "Walk-Up Police Scanner",
+    "teaser": "Morning sun hits your studio table while fresh coffee steams beside a modified scanner crackling with breach calls.",
+    "locales": {
+      "pl": {
+        "title": "Poranny Skaner w Kawalerce",
+        "teaser": "Poranne słońce pada na stół, kawa paruje, a przerobiony skaner policyjny trzeszczy od zgłoszeń z miasta."
+      },
+      "ms": {
+        "title": "Pengimbas Pagi Apartmen",
+        "teaser": "Cahaya pagi menyinari meja studio ketika kopi panas berasap di sebelah pengimbas radio yang sibuk dengan laporan."
+      },
+      "de": {
+        "title": "Frühschicht am Polizeifunk",
+        "teaser": "Morgensonne fällt auf deinen Studiotisch, Kaffee dampft neben dem modifizierten Scanner voller Einsatzmeldungen."
+      },
+      "zh": {
+        "title": "公寓晨间警用监听",
+        "teaser": "清晨阳光透过百叶窗洒在租住公寓木桌上，改装监听电台正伴随着咖啡香不断播报城区异动。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "faction": "freelancer",
+    "starting_minute": 480,
+    "hook": "at 08:00 AM inside your rented studio apartment in Downtown sipping fresh coffee as your modified police scanner crackles on the desk with urgent reports of anomalous activity across {session_city}",
+    "suggested_location": "Downtown ➔ Modest Rented Walk-Up Apartment ➔ Rented Studio Unit",
+    "directive": "Independent Preparation: Reviewing freelance bounty alerts on your smartphone, maintaining independent gear, and planning your morning investigation.",
+    "focal_point": "Sitting at the kitchen table tuning the emergency civil band frequency on your handheld radio scanner",
+    "scheduled_roles": [
+      "Helpful Neighbor",
+      "Informant Contact"
+    ],
+    "initial_physical_state": {
+      "posture": "sitting",
+      "posture_qualifier": "at the kitchen table",
+      "holding": "hot ceramic coffee mug",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Modified Police Scanner",
+      "item_type": "tool",
+      "effect": "A handheld civilian radio modified to intercept civil defense emergency frequencies and private agency dispatch chatter"
+    },
+    "visual_cues": "morning sunlight filtering through venetian blinds, half-empty coffee mug, maps of city districts spread across wooden table, soft crackle of radio scanner"
+  },
+  {
+    "id": "anom_freelancer_midnight_alert",
+    "title": "02:30 AM Emergency Alert",
+    "teaser": "Your smartphone shrieks with a metropolitan breach warning as violet strobes flicker beyond your dark apartment window.",
+    "locales": {
+      "pl": {
+        "title": "Alarm Miejski o 02:30",
+        "teaser": "Twój telefon wyje miejskim alarmem o przełamaniu, a za ciemnym oknem mieszkania błyska fioletowe światło."
+      },
+      "ms": {
+        "title": "Amaran Kecemasan 02:30 Pagi",
+        "teaser": "Telefon pintar berdering dengan amaran kecemasan bandar ketika cahaya ungu berkelip di luar tingkap gelap."
+      },
+      "de": {
+        "title": "Notfallalarm um 02:30 Uhr",
+        "teaser": "Dein Smartphone schrillt mit einer Stadtwarnung auf, während violettes Licht vor deinem dunklen Fenster flackert."
+      },
+      "zh": {
+        "title": "凌晨两点半都市警报",
+        "teaser": "刺耳的城市异常紧急广播在黑暗公寓里骤响，窗外夜空正闪动着诡异的紫光与静电雪花。"
+      }
+    },
+    "archetype": "in_media_res",
+    "faction": "freelancer",
+    "starting_minute": 150,
+    "hook": "at 02:30 AM inside your rented studio apartment in Downtown awakened abruptly by the piercing shriek of the metropolitan emergency alert broadcasting over your smartphone across {session_city}",
+    "suggested_location": "Downtown ➔ Modest Rented Walk-Up Apartment ➔ Rented Studio Unit",
+    "directive": "High-Tension Crisis: Sudden neighborhood anomaly outbreak, investigating mysterious static affecting your home, and securing your immediate surroundings.",
+    "focal_point": "Standing in the darkened living room with flashlight raised as strange violet shadows drift past your front window",
+    "scheduled_roles": [
+      "Alarmed Neighbor"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "in the darkened living room",
+      "holding": "heavy aluminum flashlight",
+      "stance": "Defensive",
+      "composure": "focused",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Heavy Aluminum Flashlight",
+      "item_type": "tool",
+      "effect": "A durable tactical flashlight with a high-lumen beam and sturdy casing suitable for self-defense"
+    },
+    "visual_cues": "dark suburban street visible through window, strobing violet light in the sky, crackling television static, distant sirens echoing through the neighborhood"
+  },
+  {
+    "id": "anom_cult_sanctum_vigil",
+    "title": "Ward-Sealed Sanctum Vigil",
+    "teaser": "Blood-warded basalt steles glow softly in the under-city catacombs as hooded acolytes trade veiled rumors at dusk.",
+    "locales": {
+      "pl": {
+        "title": "Czuwanie przy Pieczęci Sanktuarium",
+        "teaser": "Krwawe stele bazaltowe żarzą się w podziemnych katakumbach, gdzie akolici w kapturach szepczą o zmierzchu."
+      },
+      "ms": {
+        "title": "Kawalan Gerbang Kultus",
+        "teaser": "Batu basalt bermeterai darah bercahaya malap di katakomba bawah tanah ketika pengikut berjubah bertukar bisikan senja."
+      },
+      "de": {
+        "title": "Wache am versiegelten Sanktum",
+        "teaser": "Blutversiegelte Basaltstelen glimmen in den Katakomben der Unterstadt, während vermummte Akolythen Flüstern tauschen."
+      },
+      "zh": {
+        "title": "隐秘圣所血印守望",
+        "teaser": "地下墓穴深处血印玄武岩碑微光幽幽，戴兜帽的教团行者正于封魔门槛前低声交接密报。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "faction": "cult_faction",
+    "starting_minute": 1140,
+    "hook": "at 07:00 PM at the Ward-Sealed Threshold Entrance of the Hidden Sanctum beneath the Subterranean Under-City & Catacombs as hooded acolytes exchange ciphered ritual ledgers beside glowing basalt steles",
+    "suggested_location": "Subterranean Under-City & Catacombs ➔ Hidden Sanctum ➔ Ward-Sealed Threshold Entrance",
+    "directive": "Occult Sanctum Hub: Establish hushed subterranean ritual atmosphere, blood-warded basalt steles, covenant acolytes trading esoteric leads, and open cult faction choices.",
+    "focal_point": "Standing beside the blood-warded basalt stele checking an encrypted covenant ledger",
+    "scheduled_roles": [
+      "Veiled Acolyte",
+      "Sanctum Gatekeeper"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "beside the blood-warded basalt stele",
+      "holding": "wax-sealed ritual ledger",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Covenant Blood-Salt Phial",
+      "item_type": "tool",
+      "effect": "A stoppered obsidian phial of consecrated black salt used to trace threshold wards and silence minor spatial whispers"
+    },
+    "visual_cues": "deep subterranean catacomb archways, glowing crimson runes on basalt steles, flickering occult braziers, hooded robes in swirling incense smoke"
+  },
+  {
+    "id": "anom_cult_ward_breach",
+    "title": "Sanctum Threshold Breach",
+    "teaser": "Crimson ward runes shriek across the catacomb archway at midnight as rival ward-breakers shatter the outer seal.",
+    "locales": {
+      "pl": {
+        "title": "Przełamanie Progu Sanktuarium",
+        "teaser": "Szkarłatne runy wyją na łuku katakumb o północy, gdy wrodzy łamacze pieczęci rozbijają zewnętrzną barierę."
+      },
+      "ms": {
+        "title": "Pencerobohan Ambang Kultus",
+        "teaser": "Rune merah menyala terang di gerbang katakomba tengah malam apabila penceroboh memecahkan meterai luar."
+      },
+      "de": {
+        "title": "Durchbruch am Sanktums-Tor",
+        "teaser": "Karmesinrote Bannrunen kreischen um Mitternacht am Katakombenbogen, als feindliche Siegelbrecher die äußere Schwelle sprengen."
+      },
+      "zh": {
+        "title": "圣所门槛午夜强袭",
+        "teaser": "午夜地下拱门上的赤红血印警纹骤然尖啸，敌对破印者正强行轰击隐秘圣所外层结界。"
+      }
+    },
+    "archetype": "in_media_res",
+    "faction": "cult_faction",
+    "starting_minute": 1380,
+    "hook": "at 11:00 PM at the Ward-Sealed Threshold Entrance of the Hidden Sanctum in the Subterranean Under-City & Catacombs as rival ward-breakers shatter the outer blood-seal and alarm sigils erupt in blinding crimson",
+    "suggested_location": "Subterranean Under-City & Catacombs ➔ Hidden Sanctum ➔ Ward-Sealed Threshold Entrance",
+    "directive": "High-Tension Sanctum Defense: Immediate nocturnal ward breach at the cult threshold, shattered basalt fragments, encroaching strike team, and urgent occult defense choices.",
+    "focal_point": "Crouching behind the cracked basalt threshold pillar with ritual blade raised as crimson alarm runes flare",
+    "scheduled_roles": [
+      "Sanctum Sentinel",
+      "Rival Ward-Breaker"
+    ],
+    "initial_physical_state": {
+      "posture": "crouching",
+      "posture_qualifier": "behind the cracked basalt stele",
+      "holding": "obsidian ritual athame",
+      "stance": "Combat Ready",
+      "composure": "adrenaline_spiked",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Crimson Ward-Anchor Sigil",
+      "item_type": "tool",
+      "effect": "An etched iron talisman that stabilizes torn covenant barriers and disrupts hostile breaching wards"
+    },
+    "visual_cues": "midnight catacombs bathed in strobing crimson rune light, shattered basalt dust, smoking occult braziers, hostile silhouettes past the spy-slit"
+  },
+  {
+    "id": "anom_cult_descent_rites",
+    "title": "Abyssal Catacomb Descent",
+    "teaser": "Black-salt braziers hiss before the ward-sealed archway as initiates prepare ritual keys for an uncharted rift corridor.",
+    "locales": {
+      "pl": {
+        "title": "Zejście do Otchłani Katakumb",
+        "teaser": "Koksowniki z czarną solą syczą przed zapieczętowanym łukiem, gdzie wtajemniczeni szykują się do zejścia w szczelinę."
+      },
+      "ms": {
+        "title": "Penurunan Katakomba Jurang",
+        "teaser": "Pedupaan garam hitam mendesis di hadapan gerbang bermeterai ketika ahli menyiapkan kunci ritual ke lorong rekahan."
+      },
+      "de": {
+        "title": "Abstieg in die Abgrundkatakomben",
+        "teaser": "Schwarzsalz-Kohlenbecken zischen vor dem versiegelten Torbogen, während Initiaten den Abstieg in den Riss vorbereiten."
+      },
+      "zh": {
+        "title": "深渊地穴启封仪式",
+        "teaser": "黑盐铜盆在封魔玄武岩门前嘶嘶作响，教徒们正核对秘钥，准备深入未探明的裂隙地廊。"
+      }
+    },
+    "archetype": "delve_threshold",
+    "faction": "cult_faction",
+    "starting_minute": 150,
+    "hook": "at 02:30 AM before the Ward-Sealed Threshold Entrance of the Hidden Sanctum in the Subterranean Under-City & Catacombs as initiates unseal an uncharted fracture passage pulsing beneath the lower catacombs",
+    "suggested_location": "Subterranean Under-City & Catacombs ➔ Hidden Sanctum ➔ Ward-Sealed Threshold Entrance",
+    "directive": "Occult Delve Threshold: Final ritual ward calibration and offering preparation before descending into a newly opened subterranean rift passage.",
+    "focal_point": "Kneeling before the carved warning stele tracing fresh black-salt sigils across the threshold flagstones",
+    "scheduled_roles": [
+      "Rift Diviner",
+      "Covenant Torchbearer"
+    ],
+    "initial_physical_state": {
+      "posture": "kneeling",
+      "posture_qualifier": "before the carved warning stele",
+      "holding": "iron censer of black incense",
+      "stance": "Neutral",
+      "composure": "focused",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Hollowed Bone Resonance Lamp",
+      "item_type": "tool",
+      "effect": "A veiled sanctuary lantern whose pale flame shifts hue near spatial tears and dormant abyssal entities"
+    },
+    "visual_cues": "cold subterranean mist curling around carved basalt pillars, pale ghostly lantern glow, dark descending archway, faint violet rift shimmer"
+  },
+  {
+    "id": "anom_clandestine_vault_intake",
+    "title": "Shadow Exchange Intake",
+    "teaser": "Behind a decoy freight elevator in the industrial ward, masked brokers verify encrypted credentials at the vault airlock.",
+    "locales": {
+      "pl": {
+        "title": "Bramka Giełdy Cieni",
+        "teaser": "Za atrapą windy towarowej w dzielnicy przemysłowej zamaskowani brokerzy sprawdzają szyfrowane przepustki przy śluzie."
+      },
+      "ms": {
+        "title": "Pintu Masuk Bursa Bayangan",
+        "teaser": "Di sebalik lif kargo umpan di zon perindustrian, broker bertopeng mengesahkan pas sulit di pintu kebal biometrik."
+      },
+      "de": {
+        "title": "Einlass der Schattenbörse",
+        "teaser": "Hinter einem getarnten Lastenaufzug im Industrieviertel prüfen maskierte Makler verschlüsselte Pässe an der Tresorschleuse."
+      },
+      "zh": {
+        "title": "暗影交易所密闸报到",
+        "teaser": "工业区伪装货梯后方，戴面具的地下经纪人正于生物金库气闸前核验加密凭证。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "faction": "clandestine_faction",
+    "starting_minute": 540,
+    "hook": "at 09:00 AM at the Biometric Vault Door Entrance of Shadow Exchange HQ in the Industrial Zone as masked syndicate brokers clear black-market specimen manifests past the decoy freight elevator",
+    "suggested_location": "Industrial Zone ➔ Shadow Exchange HQ ➔ Biometric Vault Door Entrance",
+    "directive": "Clandestine Syndicate Hub: Establish covert black-market operations atmosphere, biometric airlock security, brokered relic leads, and independent underworld choices.",
+    "focal_point": "Standing beside the retinal scan airlock reviewing encrypted black-ledger specimen bids",
+    "scheduled_roles": [
+      "Syndicate Gate Broker",
+      "Armored Courier"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "beside the retinal scan airlock",
+      "holding": "air-gapped syndicate slate",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Encrypted Syndicate Bearer Key",
+      "item_type": "tool",
+      "effect": "An untraceable hardware key granting biometric passage through Shadow Exchange cargo locks and auction pens"
+    },
+    "visual_cues": "industrial concrete shaft behind decoy freight doors, armored steel vault bulkhead, cool green retinal scanner beam, masked operatives with hard cases"
+  },
+  {
+    "id": "anom_clandestine_crate_ambush",
+    "title": "Contraband Airlock Lockdown",
+    "teaser": "An intercepted relic crate cracks its Faraday seal inside the vault entry, dropping armored shutters across the hall.",
+    "locales": {
+      "pl": {
+        "title": "Awaria Kontrabandy przy Śluzie",
+        "teaser": "Przechwycona skrzynia z reliktem pęka przy wejściu do skarbca, zamykając opancerzone grodzie w całym korytarzu."
+      },
+      "ms": {
+        "title": "Sekatan Kontraband Pintu Kebal",
+        "teaser": "Peti relik seludupan meretakkan meterai Faraday di pintu kebal lalu menjatuhkan penutup perisai sepanjang dewan."
+      },
+      "de": {
+        "title": "Schmuggelware-Abriegelung",
+        "teaser": "Eine beschlagnahmte Reliktkiste sprengt ihr Faraday-Siegel an der Tresortür und lässt Panzerschotts herabkrachen."
+      },
+      "zh": {
+        "title": "走私奇物气闸失控",
+        "teaser": "运抵金库入口的走私奇物箱突然崩裂法拉第封层，装甲防爆闸门瞬间落下封死退路。"
+      }
+    },
+    "archetype": "in_media_res",
+    "faction": "clandestine_faction",
+    "starting_minute": 1290,
+    "hook": "at 09:30 PM at the Biometric Vault Door Entrance of Shadow Exchange HQ in the Industrial Zone as an illicit relic shipment fractures its Faraday crate, triggering armored blast shutters and concealed defense turrets",
+    "suggested_location": "Industrial Zone ➔ Shadow Exchange HQ ➔ Biometric Vault Door Entrance",
+    "directive": "High-Tension Syndicate Lockdown: Volatile contraband containment failure at the vault airlock, sparking turret servos, and urgent tactical suppression or salvage choices.",
+    "focal_point": "Taking cover behind an armored freight pallet with weapon drawn as Faraday sparks hiss from the ruptured crate",
+    "scheduled_roles": [
+      "Syndicate Quartermaster",
+      "Panic-Stricken Smuggler"
+    ],
+    "initial_physical_state": {
+      "posture": "crouching",
+      "posture_qualifier": "behind an armored freight pallet",
+      "holding": "suppressed syndicate sidearm",
+      "stance": "Combat Ready",
+      "composure": "adrenaline_spiked",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Portable Faraday Suppressor Clamp",
+      "item_type": "tool",
+      "effect": "A heavy magnetic grounding clamp engineered to choke out erratic anomalous discharges on contraband crates"
+    },
+    "visual_cues": "descending armored blast shutters, amber lockdown strobes, blue Faraday arcs snapping from a split steel crate, industrial freight shaft"
+  },
+  {
+    "id": "anom_clandestine_ledger_infiltration",
+    "title": "Black-Ledger Vault Entry",
+    "teaser": "Retinal scanners hum in the dead of night as syndicate specialists cycle the biometric airlock toward deep black-market tiers.",
+    "locales": {
+      "pl": {
+        "title": "Wejście do Skarbca Czarnych Ksiąg",
+        "teaser": "Skanery siatkówki brzęczą w środku nocy, gdy specjaliści syndykatu otwierają śluzę prowadzącą do głębokich skrytek."
+      },
+      "ms": {
+        "title": "Laluan Bilik Kebal Lejar Gelap",
+        "teaser": "Pengimbas retina berdengung di tengah malam ketika pakar sindiket membuka kunci biometrik ke aras simpanan gelap."
+      },
+      "de": {
+        "title": "Zugang zum Schwarzbuch-Tresor",
+        "teaser": "Netzhautscanner summen mitten in der Nacht, als Syndikat-Spezialisten die Schleuse zu tiefen Schwarzmarktebenen öffnen."
+      },
+      "zh": {
+        "title": "黑账本深层金库潜入",
+        "teaser": "深夜工业区寂静无声，视网膜气闸低鸣开启，辛迪加专员正整备装备准备潜入深层密库。"
+      }
+    },
+    "archetype": "delve_threshold",
+    "faction": "clandestine_faction",
+    "starting_minute": 60,
+    "hook": "at 01:00 AM before the Biometric Vault Door Entrance of Shadow Exchange HQ in the Industrial Zone as syndicate specialists cycle the airlock seals to inspect an uncatalogued deep-vault anomaly lockbox",
+    "suggested_location": "Industrial Zone ➔ Shadow Exchange HQ ➔ Biometric Vault Door Entrance",
+    "directive": "Syndicate Vault Threshold: Late-night black-site preparation, verifying counter-surveillance dampeners and airlock overrides before entering deep contraband tiers.",
+    "focal_point": "Scanning your biometric credential against the armored airlock panel while checking signal dampeners",
+    "scheduled_roles": [
+      "Vault Appraiser",
+      "Counter-Surveillance Tech"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "before the armored vault bulkhead",
+      "holding": "RF signal sweep analyzer",
+      "stance": "Neutral",
+      "composure": "focused",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "RF Counter-Surveillance Sweeper",
+      "item_type": "tool",
+      "effect": "A pocket-sized broad-spectrum jammer and detector that spots hidden bureau tracking beacons and spatial distortion"
+    },
+    "visual_cues": "dead-of-night industrial dock shadows, soft cyan glow of biometric lock pad, heavy reinforced vault hinges, cold concrete floor"
+  }
+]

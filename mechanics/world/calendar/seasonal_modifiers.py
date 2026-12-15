@@ -15,6 +15,7 @@ from .constants import (
 )
 
 _SUPPORTED_LOCALES: Tuple[str, ...] = ("en", "pl", "ms", "de", "zh")
+WEATHER_TRAVEL_DELAY_MAX_MINUTES: int = 15
 _LEAK_TOKEN_RE = re.compile(
     r"\[[A-Z0-9_]+(?:_JSON|:[^\]]*)\]|\[(?:ITEM|GEAR|CONSUMABLE|SPELLBOOK)_JSON\]"
     r"|\b(?:DC|HP|MP)\s*:?\s*\d+(?:\s*/\s*\d+)?|\b\d+(?:\s*/\s*\d+)?\s*(?:HP|MP|DC|%)\b"
@@ -361,6 +362,9 @@ def resolve_active_condition_chips(
     is_combat_enabled: bool = True,
     site_id: str = "",
     lang: str = "en",
+    in_stealth: bool = False,
+    in_combat: bool = False,
+    ambush_triggered: bool = False,
 ) -> Dict[str, Any]:
     """Return scenario-filtered, indoor-aware HUD condition chips and zero-stat-leak atmosphere cues."""
     eff_weather = dict(weather_payload or {})
@@ -414,7 +418,6 @@ def resolve_active_condition_chips(
                 "label": pick_localized_text(sh.get("labels"), lang_code, "Dry Indoor Shelter"),
                 "detail": pick_localized_text(sh.get("details"), lang_code, ""),
             })
-            _add_cue(str(sh.get("atmosphere_cue") or ""))
         return {"chips": chips, "llm_atmosphere_cues": cues}
 
     conv_fest_ids, crowd_fest_ids = _extract_visible_festival_ids(festival_bundle)
@@ -446,7 +449,8 @@ def resolve_active_condition_chips(
                 "label": pick_localized_text(arch_spec.get("chip_labels"), lang_code, canon_arch.title()),
                 "detail": pick_localized_text(arch_spec.get("chip_details"), lang_code, ""),
             })
-            _add_cue(str(arch_spec.get("atmosphere_cue") or ""))
+            if in_combat or ambush_triggered:
+                _add_cue(str(arch_spec.get("atmosphere_cue") or ""))
 
         hz = combat_mods.get("genre_hazard")
         if isinstance(hz, Mapping):
@@ -471,7 +475,8 @@ def resolve_active_condition_chips(
                 "label": pick_localized_text(c_spec.get("labels"), lang_code, fid),
                 "detail": pick_localized_text(c_spec.get("details"), lang_code, ""),
             })
-            _add_cue(str(c_spec.get("atmosphere_cue") or ""))
+            if in_combat or ambush_triggered:
+                _add_cue(str(c_spec.get("atmosphere_cue") or ""))
 
     stealth_mods = resolve_stealth_weather_modifiers(
         weather_archetype=canon_arch,
@@ -492,16 +497,191 @@ def resolve_active_condition_chips(
             "label": pick_localized_text(spec.get("labels"), lang_code, reason_key),
             "detail": pick_localized_text(spec.get("details"), lang_code, ""),
         })
-        _add_cue(str(spec.get("atmosphere_cue") or ""))
+        if in_stealth or in_combat or ambush_triggered:
+            _add_cue(str(spec.get("atmosphere_cue") or ""))
 
     return {"chips": chips, "llm_atmosphere_cues": cues}
 
 
+def resolve_outdoor_travel_weather_delay(
+    weather_archetype: str = "clear",
+    *,
+    active_front: Mapping[str, Any] | None = None,
+    intensity: str = DEFAULT_SEASONAL_INTENSITY,
+    is_inter_zone: bool = True,
+    is_same_building: bool = False,
+    is_indoor_move: bool = False,
+    is_origin_enclosed: bool = False,
+    is_dest_enclosed: bool = False,
+    is_temporal_stasis: bool = False,
+    origin_is_transit_hub: bool = False,
+    dest_is_transit_hub: bool = False,
+    readiness: Mapping[str, Any] | None = None,
+    equipped_items: Any = None,
+    inventory_items: Sequence[Any] = (),
+    physical_state: Mapping[str, Any] | None = None,
+    overlay_profile: str = "standard",
+    season: str = "spring",
+) -> Dict[str, Any]:
+    """Compute outdoor inter-zone weather travel delay (0..15 min) with bypasses, gear mitigation, and non-numeric cue."""
+    canon_arch = _normalize_weather_archetype(weather_archetype)
+    canon_intensity = normalize_seasonal_intensity(intensity)
+    canon_season = normalize_season_key(season)
+    _ = str(overlay_profile or "standard").strip().lower() or "standard"
+    front_map = dict(active_front) if isinstance(active_front, Mapping) else None
+    front_id = str((front_map or {}).get("id") or "").strip()
+    front_name = str((front_map or {}).get("name") or "").strip()
+    front_severity = str((front_map or {}).get("severity") or "").strip().lower()
+    front_category = str((front_map or {}).get("category") or "").strip().lower()
+
+    def _result(
+        *,
+        delay_minutes: int = 0,
+        raw_delay_minutes: int = 0,
+        severity_tier: str = "none",
+        hazard_bucket: str = "none",
+        gear_mitigated: bool = False,
+        gear_waived: bool = False,
+        bypass_reason: str = "",
+        llm_travel_cue: str = "",
+    ) -> Dict[str, Any]:
+        safe_delay = max(0, min(WEATHER_TRAVEL_DELAY_MAX_MINUTES, int(delay_minutes)))
+        return {
+            "delay_minutes": safe_delay,
+            "raw_delay_minutes": max(0, min(WEATHER_TRAVEL_DELAY_MAX_MINUTES, int(raw_delay_minutes))),
+            "weather_delayed": bool(safe_delay > 0),
+            "severity_tier": severity_tier,
+            "hazard_bucket": hazard_bucket,
+            "gear_mitigated": bool(gear_mitigated),
+            "gear_waived": bool(gear_waived),
+            "bypass_reason": bypass_reason,
+            "active_front_id": front_id,
+            "active_front_name": front_name,
+            "llm_travel_cue": llm_travel_cue if safe_delay > 0 else "",
+        }
+
+    if is_temporal_stasis:
+        return _result(bypass_reason="temporal_stasis")
+    if canon_intensity == "cozy":
+        return _result(bypass_reason="cozy")
+    if is_same_building or is_indoor_move:
+        return _result(bypass_reason="same_building")
+    if not is_inter_zone:
+        reason = "same_zone_enclosed" if (is_origin_enclosed and is_dest_enclosed) else "same_zone"
+        return _result(bypass_reason=reason)
+    if origin_is_transit_hub and dest_is_transit_hub:
+        return _result(bypass_reason="transit_hub")
+
+    if canon_arch in ("blizzard", "thunderstorm") or front_severity == "severe":
+        severity_tier = "severe"
+    elif canon_arch in ("heavy_rain", "heavy_snow", "heatwave") or front_severity == "moderate":
+        severity_tier = "moderate"
+    else:
+        return _result(bypass_reason="benign_weather")
+
+    if canon_intensity == "harsh":
+        raw_delay = 15 if severity_tier == "severe" else 10
+    else:
+        raw_delay = 10 if severity_tier == "severe" else 5
+
+    if canon_arch in ("light_snow", "heavy_snow", "blizzard"):
+        hazard_bucket = "cold"
+    elif canon_arch in ("light_rain", "heavy_rain", "thunderstorm"):
+        hazard_bucket = "rain"
+    elif canon_arch == "heatwave":
+        hazard_bucket = "heat"
+    elif front_category in ("rain", "cold", "heat", "wind_mist"):
+        hazard_bucket = front_category
+    else:
+        hazard_bucket = "wind_mist"
+
+    if isinstance(readiness, Mapping):
+        rd = dict(readiness)
+    elif equipped_items is not None or inventory_items or physical_state is not None:
+        from .comfort_engine import inspect_actor_weather_readiness
+
+        rd = inspect_actor_weather_readiness(
+            equipped_items,
+            inventory_items or (),
+            physical_state if isinstance(physical_state, Mapping) else None,
+            season=canon_season,
+        )
+    else:
+        rd = {}
+
+    has_rain = bool(rd.get("rainproof") or rd.get("has_umbrella") or rd.get("rad_sealed") or rd.get("has_climate_sealed"))
+    has_cold = bool(
+        rd.get("winter_insulated") or rd.get("has_hand_warmer") or rd.get("rad_sealed") or rd.get("has_climate_sealed")
+    )
+    has_heat = bool(rd.get("breathable") or rd.get("has_cooling_parasol") or rd.get("has_climate_sealed"))
+    has_wind_mist = bool(
+        rd.get("rad_sealed") or rd.get("has_climate_sealed") or rd.get("rainproof") or rd.get("winter_insulated")
+    )
+
+    matched_gear = (
+        has_rain
+        if hazard_bucket == "rain"
+        else has_cold
+        if hazard_bucket == "cold"
+        else has_heat
+        if hazard_bucket == "heat"
+        else has_wind_mist
+    )
+
+    if matched_gear:
+        if raw_delay <= 5:
+            return _result(
+                delay_minutes=0,
+                raw_delay_minutes=raw_delay,
+                severity_tier=severity_tier,
+                hazard_bucket=hazard_bucket,
+                gear_mitigated=True,
+                gear_waived=True,
+                bypass_reason="gear_waived",
+            )
+        delay_minutes = min(WEATHER_TRAVEL_DELAY_MAX_MINUTES, raw_delay // 2)
+        gear_mitigated = True
+    else:
+        delay_minutes = min(WEATHER_TRAVEL_DELAY_MAX_MINUTES, raw_delay)
+        gear_mitigated = False
+
+    _cue_templates = {
+        ("rain", False): "Driving rain and wind-whipped puddles slow your pace along the exposed route.",
+        ("rain", True): "Protective rain gear shields you along the storm-slicked route, though flooded crossings still slow the journey.",
+        ("cold", False): "Deep drifts and freezing gusts force careful, slower footing across the exposed stretch.",
+        ("cold", True): "Warm insulated layers hold off the biting chill, though deep snowdrifts still lengthen the trek.",
+        ("heat", False): "Blistering glare and stagnant heat force a slower, measured pace across open ground.",
+        ("heat", True): "Breathable shade gear eases the worst of the glare, though heavy heat still slows the march.",
+        ("wind_mist", False): "Heavy gusts and poor visibility slow your progress across the exposed route.",
+        ("wind_mist", True): "Protective gear cuts through the thick mist and gusts, though low visibility still slows travel.",
+    }
+    base_cue = _cue_templates[(hazard_bucket, gear_mitigated)]
+    clean_front = re.sub(r"\d+", "", front_name).strip()
+    if clean_front:
+        raw_cue = f"Moving outdoors under the {clean_front}, {base_cue[0].lower()}{base_cue[1:]}"
+    else:
+        raw_cue = base_cue
+    llm_travel_cue = sanitize_seasonal_prose(raw_cue)
+
+    return _result(
+        delay_minutes=delay_minutes,
+        raw_delay_minutes=raw_delay,
+        severity_tier=severity_tier,
+        hazard_bucket=hazard_bucket,
+        gear_mitigated=gear_mitigated,
+        gear_waived=False,
+        bypass_reason="",
+        llm_travel_cue=llm_travel_cue,
+    )
+
+
 __all__ = [
+    "WEATHER_TRAVEL_DELAY_MAX_MINUTES",
     "normalize_lang_code",
     "pick_localized_text",
     "resolve_active_condition_chips",
     "resolve_combat_weather_modifiers",
+    "resolve_outdoor_travel_weather_delay",
     "resolve_stealth_weather_modifiers",
     "sanitize_seasonal_prose",
 ]

@@ -4,6 +4,10 @@ import { apiCall } from '../api/client';
 export const useInventory = (user, sessionId = null, options = {}) => {
   const [items, setItems] = useState([]);
   const [equipment, setEquipment] = useState({});
+  const [visibleSlots, setVisibleSlots] = useState([]);
+  const [slotStates, setSlotStates] = useState({});
+  const [combatStance, setCombatStance] = useState(null);
+  const [combatSummary, setCombatSummary] = useState(null);
   const [capacity, setCapacity] = useState(10);
   const [propertyBonusSlots, setPropertyBonusSlots] = useState(0);
   const [usedSlots, setUsedSlots] = useState(0);
@@ -16,7 +20,7 @@ export const useInventory = (user, sessionId = null, options = {}) => {
   onSessionPatchRef.current = options?.onSessionPatch;
 
   const applyComfortPatch = useCallback((res) => {
-    if (res && (res.weather_comfort || res.active_conditions)) {
+    if (res && (res.weather_comfort || res.active_conditions || res.player_clothing_status)) {
       onSessionPatchRef.current?.(res);
     }
   }, []);
@@ -32,6 +36,10 @@ export const useInventory = (user, sessionId = null, options = {}) => {
       }
       setItems([]);
       setEquipment({});
+      setVisibleSlots([]);
+      setSlotStates({});
+      setCombatStance(null);
+      setCombatSummary(null);
       setCapacity(10);
       setPropertyBonusSlots(0);
       setUsedSlots(0);
@@ -61,6 +69,14 @@ export const useInventory = (user, sessionId = null, options = {}) => {
       if (seq !== fetchSeqRef.current) return;
       setItems(data.items || []);
       setEquipment(data.equipment || {});
+      setVisibleSlots(Array.isArray(data.visible_slots) ? data.visible_slots : []);
+      setSlotStates(
+        data.slot_states && typeof data.slot_states === 'object' && !Array.isArray(data.slot_states)
+          ? data.slot_states
+          : {}
+      );
+      setCombatStance(data.combat_stance ?? null);
+      setCombatSummary(data.combat_summary ?? null);
       setCapacity(data.capacity || 10);
       setPropertyBonusSlots(data.property_bonus_slots || 0);
       setUsedSlots(data.used_slots || 0);
@@ -133,6 +149,25 @@ export const useInventory = (user, sessionId = null, options = {}) => {
     }
   };
 
+  const swapHands = async () => {
+    if (!user) return null;
+    try {
+      const res = await apiCall('/api/inventory/swap-hands', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: user.user_id,
+          session_id: sessionId || null,
+        })
+      });
+      applyComfortPatch(res);
+      await fetchInventory();
+      return res;
+    } catch (err) {
+      console.error("Failed to swap hands:", err);
+      throw err;
+    }
+  };
+
   const dropItem = async (itemId) => {
     if (!user) return null;
     try {
@@ -181,6 +216,10 @@ export const useInventory = (user, sessionId = null, options = {}) => {
   return {
     items,
     equipment,
+    visibleSlots,
+    slotStates,
+    combatStance,
+    combatSummary,
     capacity,
     propertyBonusSlots,
     usedSlots,
@@ -190,6 +229,7 @@ export const useInventory = (user, sessionId = null, options = {}) => {
     refreshInventory: fetchInventory,
     equipItem,
     unequipSlot,
+    swapHands,
     dropItem,
     useItem
   };

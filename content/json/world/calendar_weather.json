@@ -1,7 +1,7 @@
 {
   "version": 1,
   "valid_season_lengths": [14, 21, 28],
-  "default_season_length": 14,
+  "default_season_length": 21,
   "season_order": ["spring", "summer", "autumn", "winter"],
   "weather_periods": [
     {"key": "morning", "label": "Morning", "start": 360, "end": 719},
@@ -1015,6 +1015,504 @@
         }
       }
     }
+  },
+  "weather_fronts": {
+    "spring": [
+      {
+        "id": "spring_monsoon",
+        "severity": "moderate",
+        "category": "rain",
+        "duration_range": [2, 3],
+        "preferred_archetypes": ["light_rain", "heavy_rain", "overcast"],
+        "weight_multiplier": 4.5,
+        "min_base_weight": 14.0,
+        "temp_delta_c": -2,
+        "icon_key": "cloud_rain",
+        "accent_token": "sky",
+        "phone_hashtag": "#WeatherAdvisory",
+        "overlay_overrides": {
+          "standard": {
+            "name": "Spring Monsoon",
+            "short_name": "Monsoon",
+            "name_key": "front_spring_monsoon_standard",
+            "llm_outdoor_cue": "A broad spring monsoon band drifts across the region, bringing persistent warm rainclouds and damp gusts.",
+            "llm_indoor_cue": "Steady monsoon rain patters against exterior eaves and clouds window glass outside the dry shelter.",
+            "sdxl_outdoor_tags": "spring monsoon sky, lingering rainfront clouds, wet slate sheen",
+            "sdxl_indoor_tags": "streaked windowpane view, muted spring rain light, dry sheltered interior"
+          },
+          "post_apoc": {
+            "name": "Acid Smog Front",
+            "short_name": "Acid Smog",
+            "name_key": "front_spring_monsoon_post_apoc",
+            "preferred_archetypes": ["light_rain", "heavy_rain", "fog"],
+            "temp_delta_c": -1,
+            "llm_outdoor_cue": "A drifting acid smog front traps stinging ochre haze and greasy drizzle low across the ruins.",
+            "llm_indoor_cue": "Corrosive mist smears the exterior blast glass outside while filtered air hums steadily indoors.",
+            "sdxl_outdoor_tags": "acid smog front, sickly ochre haze, oily slick debris",
+            "sdxl_indoor_tags": "sealed bunker viewport, yellowish outside haze, dim warm lamp"
+          },
+          "cyberpunk": {
+            "name": "Neon Acid Squall",
+            "short_name": "Acid Squall",
+            "name_key": "front_spring_monsoon_cyberpunk",
+            "preferred_archetypes": ["light_rain", "heavy_rain", "fog"],
+            "temp_delta_c": -1,
+            "llm_outdoor_cue": "A multi-day neon acid squall sweeps through tower canyons, turning every avenue into a streaked mirror.",
+            "llm_indoor_cue": "Lukewarm acid rain streaks colored billboard glare across sealed smart-glass windows outside.",
+            "sdxl_outdoor_tags": "cyberpunk acid squall, neon-lit storm front, drenched chrome street",
+            "sdxl_indoor_tags": "rain-streaked smart-glass window, vivid neon window reflections, sleek dry room"
+          },
+          "dark_fantasy": {
+            "name": "Ash & Blood-Mist",
+            "short_name": "Blood-Mist",
+            "name_key": "front_spring_monsoon_dark_fantasy",
+            "preferred_archetypes": ["fog", "light_rain", "overcast"],
+            "temp_delta_c": -2,
+            "llm_outdoor_cue": "A lingering front of damp ash and crimson-tinted mist settles stubbornly over roads and battlements.",
+            "llm_indoor_cue": "Chill crimson-gray vapor clings to leaded outer panes while hearth embers keep the hall dry.",
+            "sdxl_outdoor_tags": "crimson-tinted gothic mist, damp ash clouds, brooding overcast",
+            "sdxl_indoor_tags": "misty gothic stone window, warm hearth glow indoors, dim hall"
+          },
+          "sci_fi": {
+            "name": "Ion Storm Front",
+            "short_name": "Ion Front",
+            "name_key": "front_spring_monsoon_sci_fi",
+            "preferred_archetypes": ["light_rain", "heavy_rain", "thunderstorm"],
+            "temp_delta_c": -2,
+            "llm_outdoor_cue": "An ionized planetary weather front charges the cloud deck with crackling precipitation and crosswinds.",
+            "llm_indoor_cue": "Charged droplets bead along exterior viewport plating while deflector vents hum softly indoors.",
+            "sdxl_outdoor_tags": "sci-fi ion weather front, charged storm clouds, shimmering landing pad",
+            "sdxl_indoor_tags": "rain-beaded viewport window, cool deck lighting, sealed sci-fi interior"
+          }
+        }
+      },
+      {
+        "id": "spring_petal_gale",
+        "severity": "moderate",
+        "category": "wind_mist",
+        "duration_range": [2, 3],
+        "preferred_archetypes": ["breeze", "light_rain", "overcast"],
+        "weight_multiplier": 4.0,
+        "min_base_weight": 12.0,
+        "temp_delta_c": -1,
+        "icon_key": "wind",
+        "accent_token": "emerald",
+        "phone_hashtag": "#WindAdvisory",
+        "overlay_overrides": {
+          "standard": {
+            "name": "Vernal Gale Front",
+            "short_name": "Vernal Gale",
+            "name_key": "front_spring_petal_gale_standard",
+            "llm_outdoor_cue": "A brisk vernal gale front sweeps blossoms and spring banners across open lanes in rolling gusts.",
+            "llm_indoor_cue": "Rolling gusts rattle exterior window frames and send drifting petals past the panes.",
+            "sdxl_outdoor_tags": "windswept spring gale, swirling blossom petals, dynamic sky",
+            "sdxl_indoor_tags": "breezy sunlit window, swaying curtains, sheltered room interior"
+          },
+          "post_apoc": {
+            "name": "Fallout Dust Surge",
+            "short_name": "Dust Surge",
+            "name_key": "front_spring_petal_gale_post_apoc",
+            "llm_outdoor_cue": "A dry barometric dust surge whips fine wasteland grit across rusted skeletons of highway overpasses.",
+            "llm_indoor_cue": "Windborne dust hisses sharply against sealed corrugated shutters outside.",
+            "sdxl_outdoor_tags": "wasteland dust surge, swirling grit clouds, bleached sky",
+            "sdxl_indoor_tags": "dusty bunker slit window, sealed interior shelter, lantern light"
+          },
+          "cyberpunk": {
+            "name": "Thermal Smog Surge",
+            "short_name": "Smog Surge",
+            "name_key": "front_spring_petal_gale_cyberpunk",
+            "llm_outdoor_cue": "A warm thermal pressure surge funnels exhaust steam and canyon gusts past humming holo-signs.",
+            "llm_indoor_cue": "Persistent high-altitude wind whistles along exterior tower mullions.",
+            "sdxl_outdoor_tags": "cyberpunk wind canyon, swirling street steam, neon haze",
+            "sdxl_indoor_tags": "sealed high-rise glass, faint neon haze outside, cyber interior"
+          },
+          "dark_fantasy": {
+            "name": "Hollow Wind Front",
+            "short_name": "Hollow Wind",
+            "name_key": "front_spring_petal_gale_dark_fantasy",
+            "llm_outdoor_cue": "A mournful spring squall sighs through iron gates and damp hedgerows beneath fast-moving gray clouds.",
+            "llm_indoor_cue": "Restless drafts moan around shuttered casements while candle flames dip inside.",
+            "sdxl_outdoor_tags": "wind-whipped gothic trees, scudding gray clouds, bleak sky",
+            "sdxl_indoor_tags": "shuttered gothic casement, flickering candlelight, sheltered stone room"
+          },
+          "sci_fi": {
+            "name": "Jetstream Shear Front",
+            "short_name": "Jet Shear",
+            "name_key": "front_spring_petal_gale_sci_fi",
+            "llm_outdoor_cue": "Upper-atmosphere jetstream shear drives brisk crosswinds and streaming cloud bands over starport aprons.",
+            "llm_indoor_cue": "Steady pressure gusts shudder lightly against reinforced observation domes.",
+            "sdxl_outdoor_tags": "sci-fi high-wind front, streaking cloud bands, windswept landing pad",
+            "sdxl_indoor_tags": "reinforced observation window, calm lit station interior"
+          }
+        }
+      }
+    ],
+    "summer": [
+      {
+        "id": "midsummer_heatwave",
+        "severity": "moderate",
+        "category": "heat",
+        "duration_range": [2, 3],
+        "preferred_archetypes": ["heatwave", "clear"],
+        "weight_multiplier": 4.5,
+        "min_base_weight": 14.0,
+        "temp_delta_c": 3,
+        "icon_key": "thermometer_sun",
+        "accent_token": "amber",
+        "phone_hashtag": "#HeatAdvisory",
+        "overlay_overrides": {
+          "standard": {
+            "name": "Midsummer Heatwave",
+            "short_name": "Heatwave",
+            "name_key": "front_midsummer_heatwave_standard",
+            "llm_outdoor_cue": "A stagnant midsummer heat dome locks over the sky, radiating shimmering warmth from sun-baked stone and pavement.",
+            "llm_indoor_cue": "Blinding summer glare presses against drawn shades while quiet indoor shade offers welcome relief.",
+            "sdxl_outdoor_tags": "midsummer heat dome, blazing sun glare, shimmering air",
+            "sdxl_indoor_tags": "drawn window blinds, cool shaded interior, bright edge light"
+          },
+          "post_apoc": {
+            "name": "Wasteland Scorch Front",
+            "short_name": "Scorch Front",
+            "name_key": "front_midsummer_heatwave_post_apoc",
+            "llm_outdoor_cue": "A blistering thermal ridge settles over cracked ash flats, turning scrap hulls hot to the touch.",
+            "llm_indoor_cue": "Dry wasteland heat radiates dimly off sealed concrete walls outside.",
+            "sdxl_outdoor_tags": "blistering wasteland sun, scorched horizon, heat haze",
+            "sdxl_indoor_tags": "dim shaded bunker interior, bright narrow viewport slit"
+          },
+          "cyberpunk": {
+            "name": "Grid Heat Dome",
+            "short_name": "Heat Dome",
+            "name_key": "front_midsummer_heatwave_cyberpunk",
+            "llm_outdoor_cue": "An oppressive urban heat dome strains megablock cooling towers while dark chrome shimmers with heat.",
+            "llm_indoor_cue": "Polarized smart-glass tints dark against fierce street glare while indoor vents hum steadily.",
+            "sdxl_outdoor_tags": "cyberpunk heat shimmer, glaring summer megacity, hazy skyline",
+            "sdxl_indoor_tags": "dark polarized tower window, cool air-conditioned cyber room"
+          },
+          "dark_fantasy": {
+            "name": "Blighted Fever Front",
+            "short_name": "Fever Front",
+            "name_key": "front_midsummer_heatwave_dark_fantasy",
+            "llm_outdoor_cue": "A suffocating thermal pall hangs heavy over parched thickets and sun-bleached stone.",
+            "llm_indoor_cue": "Thick stone walls hold back the stagnant outdoor heat in dim quiet.",
+            "sdxl_outdoor_tags": "parched gothic landscape, pale hazy glare, stagnant sky",
+            "sdxl_indoor_tags": "cool shadowed stone hall, narrow bright casement"
+          },
+          "sci_fi": {
+            "name": "Solar Flare Front",
+            "short_name": "Solar Front",
+            "name_key": "front_midsummer_heatwave_sci_fi",
+            "llm_outdoor_cue": "Elevated solar irradiance bathes planetary domes in stark golden glare and dry atmospheric stillness.",
+            "llm_indoor_cue": "Auto-tinted observation ports shield the interior deck from harsh exterior solar glare.",
+            "sdxl_outdoor_tags": "intense planetary sunlight, radiant dome glare, shimmering horizon",
+            "sdxl_indoor_tags": "UV-tinted viewport glass, cool climate-controlled cabin"
+          }
+        }
+      },
+      {
+        "id": "summer_squall_line",
+        "severity": "severe",
+        "category": "rain",
+        "duration_range": [2, 3],
+        "preferred_archetypes": ["heavy_rain", "thunderstorm", "light_rain"],
+        "weight_multiplier": 4.5,
+        "min_base_weight": 14.0,
+        "temp_delta_c": -2,
+        "icon_key": "cloud_lightning",
+        "accent_token": "indigo",
+        "phone_hashtag": "#StormAdvisory",
+        "overlay_overrides": {
+          "standard": {
+            "name": "Summer Storm Front",
+            "short_name": "Storm Front",
+            "name_key": "front_summer_squall_line_standard",
+            "llm_outdoor_cue": "Towering summer thunderheads roll across the horizon in successive squalls of thunder and wind-driven rain.",
+            "llm_indoor_cue": "Rolling summer thunder echoes beyond streaming panes while the sheltered interior stays dry.",
+            "sdxl_outdoor_tags": "towering summer thunderheads, storm front squall, dramatic lightning sky",
+            "sdxl_indoor_tags": "storm-streaked windowpane, cozy dry sheltered room, warm lamp"
+          },
+          "post_apoc": {
+            "name": "Rad-Storm Front",
+            "short_name": "Rad-Storm",
+            "name_key": "front_summer_squall_line_post_apoc",
+            "llm_outdoor_cue": "An ionizing rad-storm front rolls dark ash clouds and crackling green static surges across the wastes.",
+            "llm_indoor_cue": "Static crackles outside sealed shutters as eerie green storm-light flickers past the slits.",
+            "sdxl_outdoor_tags": "wasteland rad-storm front, emerald static lightning, black ash clouds",
+            "sdxl_indoor_tags": "flickering green light through bunker slit, dry sheltered interior"
+          },
+          "cyberpunk": {
+            "name": "Surge-Storm Front",
+            "short_name": "Surge-Storm",
+            "name_key": "front_summer_squall_line_cyberpunk",
+            "llm_outdoor_cue": "An EMP-laced surge-storm front batters megatowers with blinding rain curtains and blue lightning arcs.",
+            "llm_indoor_cue": "Electric sky flashes ripple past smart-glass mullions while heavy gusts boom outside.",
+            "sdxl_outdoor_tags": "cyberpunk surge-storm front, vivid lightning arcs, drenched skyline",
+            "sdxl_indoor_tags": "electric flash through smart-glass window, sleek dry apartment"
+          },
+          "dark_fantasy": {
+            "name": "Ashen Tempest Front",
+            "short_name": "Ashen Tempest",
+            "name_key": "front_summer_squall_line_dark_fantasy",
+            "llm_outdoor_cue": "A violent tempest front drives cold deluge and roaring thunder across scarred battlements.",
+            "llm_indoor_cue": "Bolted oak shutters shudder against storm gusts outside while hearth light holds steady within.",
+            "sdxl_outdoor_tags": "gothic tempest clouds, jagged storm lightning, wind-lashed spires",
+            "sdxl_indoor_tags": "bolted shutter window flash, shadowed stone room, steady hearth"
+          },
+          "sci_fi": {
+            "name": "Ion Tempest Front",
+            "short_name": "Ion Tempest",
+            "name_key": "front_summer_squall_line_sci_fi",
+            "llm_outdoor_cue": "A severe ion tempest front lashes landing gantries with charged storm cells and rolling atmospheric static.",
+            "llm_indoor_cue": "Electrostatic flashes illuminate exterior hull plating beyond sealed interior bulkheads.",
+            "sdxl_outdoor_tags": "sci-fi ion tempest front, glowing storm cells, dramatic landing field",
+            "sdxl_indoor_tags": "shielded viewport storm flash, calm futuristic bridge interior"
+          }
+        }
+      }
+    ],
+    "autumn": [
+      {
+        "id": "autumn_typhoon",
+        "severity": "severe",
+        "category": "rain",
+        "duration_range": [2, 3],
+        "preferred_archetypes": ["heavy_rain", "thunderstorm", "breeze"],
+        "weight_multiplier": 4.5,
+        "min_base_weight": 14.0,
+        "temp_delta_c": -3,
+        "icon_key": "cloud_lightning",
+        "accent_token": "orange",
+        "phone_hashtag": "#TyphoonAdvisory",
+        "overlay_overrides": {
+          "standard": {
+            "name": "Autumn Typhoon",
+            "short_name": "Typhoon",
+            "name_key": "front_autumn_typhoon_standard",
+            "llm_outdoor_cue": "A sweeping autumn typhoon front lashes wet foliage and rooftops with howling gusts and driving rainbands.",
+            "llm_indoor_cue": "Gale-driven rain rattles window shutters outside while indoor air remains calm and dry.",
+            "sdxl_outdoor_tags": "autumn typhoon sky, storm-tossed autumn leaves, fierce wind and rain",
+            "sdxl_indoor_tags": "shuttered window in autumn gale, warm sheltered room, soft lamp"
+          },
+          "post_apoc": {
+            "name": "Black Rain Cyclone",
+            "short_name": "Black Cyclone",
+            "name_key": "front_autumn_typhoon_post_apoc",
+            "llm_outdoor_cue": "A grinding wasteland cyclone sweeps soot-dark rainbands and shrieking gusts across shattered districts.",
+            "llm_indoor_cue": "Howling black-rain gusts hammer outer blast doors while the shelter holds dry.",
+            "sdxl_outdoor_tags": "post-apocalyptic cyclone sky, swirling black rain clouds, howling ruins",
+            "sdxl_indoor_tags": "sealed bunker door, dim warm interior shelter, faint slit glow"
+          },
+          "cyberpunk": {
+            "name": "Chrome Acid Typhoon",
+            "short_name": "Acid Typhoon",
+            "name_key": "front_autumn_typhoon_cyberpunk",
+            "llm_outdoor_cue": "A coastal typhoon front floods neon avenues under roaring high-altitude gusts and stinging rainbands.",
+            "llm_indoor_cue": "Sheets of neon-lit rain race down exterior tower panes under buffeting gusts.",
+            "sdxl_outdoor_tags": "cyberpunk typhoon front, violent neon-lit storm, drenched megacity",
+            "sdxl_indoor_tags": "streaming neon-lit windowpane, secure dry cyber room"
+          },
+          "dark_fantasy": {
+            "name": "Dread Deluge Front",
+            "short_name": "Dread Deluge",
+            "name_key": "front_autumn_typhoon_dark_fantasy",
+            "llm_outdoor_cue": "A relentless autumn gale front turns dirt tracks into churning mud beneath bruised thunderclouds.",
+            "llm_indoor_cue": "Heavy rain lashes the keep's casements outside while dry rushes line the hearthstone.",
+            "sdxl_outdoor_tags": "gothic deluge storm front, wind-lashed autumn branches, dark sky",
+            "sdxl_indoor_tags": "rain-lashed gothic window, dry candlelit hall, hearth warmth"
+          },
+          "sci_fi": {
+            "name": "Orbital Cyclonic Front",
+            "short_name": "Cyclonic Front",
+            "name_key": "front_autumn_typhoon_sci_fi",
+            "llm_outdoor_cue": "A planetary cyclonic spiral churns towering storm walls and fierce crosswinds across colony sectors.",
+            "llm_indoor_cue": "Storm telemetry hums softly indoors while cyclonic rain sheets over outer dome glass.",
+            "sdxl_outdoor_tags": "sci-fi cyclonic weather front, towering storm wall, windswept dome",
+            "sdxl_indoor_tags": "rain-streaked observation glass, warm dry sci-fi lounge"
+          }
+        }
+      },
+      {
+        "id": "autumn_mist_bank",
+        "severity": "moderate",
+        "category": "wind_mist",
+        "duration_range": [2, 3],
+        "preferred_archetypes": ["fog", "overcast", "light_rain"],
+        "weight_multiplier": 4.0,
+        "min_base_weight": 12.0,
+        "temp_delta_c": -2,
+        "icon_key": "cloud_fog",
+        "accent_token": "slate",
+        "phone_hashtag": "#FogAdvisory",
+        "overlay_overrides": {
+          "standard": {
+            "name": "Autumn Mist Bank",
+            "short_name": "Mist Bank",
+            "name_key": "front_autumn_mist_bank_standard",
+            "llm_outdoor_cue": "A thick seasonal mist bank settles over waterways and lanes, muting distant silhouettes in cool gray damp.",
+            "llm_indoor_cue": "Milky autumn mist clings silently to exterior windowpanes, softening every color beyond the glass.",
+            "sdxl_outdoor_tags": "dense autumn mist bank, muted amber foliage in fog, quiet haze",
+            "sdxl_indoor_tags": "foggy windowpane view, soft muted interior glow, sheltered room"
+          },
+          "post_apoc": {
+            "name": "Sulfur Mire Front",
+            "short_name": "Sulfur Mire",
+            "name_key": "front_autumn_mist_bank_post_apoc",
+            "llm_outdoor_cue": "A slow sulfur mire inversion pins pale yellow haze across cratered roads and sunken ruins.",
+            "llm_indoor_cue": "Thick yellow fog blurs the exterior shutter slits in hushed stillness.",
+            "sdxl_outdoor_tags": "thick sulfur fog front, eerie pale mist, ruined wasteland",
+            "sdxl_indoor_tags": "yellow-hazed slit window, calm sheltered bunker interior"
+          },
+          "cyberpunk": {
+            "name": "Neon Smog Inversion",
+            "short_name": "Smog Inversion",
+            "name_key": "front_autumn_mist_bank_cyberpunk",
+            "llm_outdoor_cue": "A stagnant temperature inversion wraps megacity streets in thick cyan-and-magenta neon smog.",
+            "llm_indoor_cue": "Blurred neon halos bleed gently across fogged exterior tower windows.",
+            "sdxl_outdoor_tags": "cyberpunk smog inversion, glowing neon mist halos, hazy street",
+            "sdxl_indoor_tags": "condensation-fogged neon window, quiet dark interior"
+          },
+          "dark_fantasy": {
+            "name": "Grave-Fog Front",
+            "short_name": "Grave-Fog",
+            "name_key": "front_autumn_mist_bank_dark_fantasy",
+            "llm_outdoor_cue": "A cold, clinging grave-fog front swallows crossroads and stone markers in eerie silent mist.",
+            "llm_indoor_cue": "Damp spectral fog presses against leaded windowpanes while candles burn undisturbed inside.",
+            "sdxl_outdoor_tags": "thick gothic grave-fog, creeping pale mist, iron silhouettes",
+            "sdxl_indoor_tags": "mist-shrouded leaded window, warm candlelit hall"
+          },
+          "sci_fi": {
+            "name": "Condenser Veil Front",
+            "short_name": "Vapor Veil",
+            "name_key": "front_autumn_mist_bank_sci_fi",
+            "llm_outdoor_cue": "A planetary vapor front wraps terraformed ridges and beacon towers in dense low-lying mist.",
+            "llm_indoor_cue": "Pale condensation mist curtains the outer viewport glass in calm soft light.",
+            "sdxl_outdoor_tags": "sci-fi vapor veil front, glowing landing beacons in mist, hazy pad",
+            "sdxl_indoor_tags": "mist-veiled observation port, crisp lit cabin interior"
+          }
+        }
+      }
+    ],
+    "winter": [
+      {
+        "id": "winter_cold_snap",
+        "severity": "severe",
+        "category": "cold",
+        "duration_range": [2, 3],
+        "preferred_archetypes": ["heavy_snow", "blizzard", "light_snow"],
+        "weight_multiplier": 4.5,
+        "min_base_weight": 14.0,
+        "temp_delta_c": -4,
+        "icon_key": "snowflake",
+        "accent_token": "sky",
+        "phone_hashtag": "#FreezeAdvisory",
+        "overlay_overrides": {
+          "standard": {
+            "name": "Winter Cold Snap",
+            "short_name": "Cold Snap",
+            "name_key": "front_winter_cold_snap_standard",
+            "llm_outdoor_cue": "A biting polar cold snap freezes the air crisp and sharp, piling deep winter snow under bitter winds.",
+            "llm_indoor_cue": "Thick frost rims the exterior windowpanes against biting winter air while indoor warmth holds snug.",
+            "sdxl_outdoor_tags": "winter cold snap, deep snowdrifts, biting frosty haze",
+            "sdxl_indoor_tags": "thickly frosted windowpane, snug warm indoor light, cozy room"
+          },
+          "post_apoc": {
+            "name": "Nuclear Frost Front",
+            "short_name": "Nuclear Frost",
+            "name_key": "front_winter_cold_snap_post_apoc",
+            "llm_outdoor_cue": "A brutal nuclear frost front locks shattered rubble beneath frozen gray-white drifts and razor gales.",
+            "llm_indoor_cue": "Ice creeps along the outer blast hatch edges while the inner brazier keeps the bunker livable.",
+            "sdxl_outdoor_tags": "nuclear winter frost front, frozen gray rubble, howling icy mist",
+            "sdxl_indoor_tags": "frost-rimmed bunker hatch, warm glowing stove indoors"
+          },
+          "cyberpunk": {
+            "name": "Cryo-Gale Front",
+            "short_name": "Cryo-Gale",
+            "name_key": "front_winter_cold_snap_cyberpunk",
+            "llm_outdoor_cue": "A subzero cryo-gale front crusts neon signage in rime and sweeps blinding sleet through skybridges.",
+            "llm_indoor_cue": "Icy sleet streaks across heated smart-glass panes while climate heaters hum inside.",
+            "sdxl_outdoor_tags": "cyberpunk cryo-gale front, frosted neon signs, driving winter sleet",
+            "sdxl_indoor_tags": "frost-edged smart-glass window, warm lit cyber apartment"
+          },
+          "dark_fantasy": {
+            "name": "Bone-Chill Front",
+            "short_name": "Bone-Chill",
+            "name_key": "front_winter_cold_snap_dark_fantasy",
+            "llm_outdoor_cue": "A merciless bone-chill front grips battlements and frozen moors in howling frost and whiteout squalls.",
+            "llm_indoor_cue": "Hoarfrost thickens across bolted shutters outside while hearth fire crackles indoors.",
+            "sdxl_outdoor_tags": "gothic bone-chill front, howling winter whiteout, frozen stone spires",
+            "sdxl_indoor_tags": "frost-rimed gothic casement, bright warm hearth indoors"
+          },
+          "sci_fi": {
+            "name": "Subzero Cryo Front",
+            "short_name": "Cryo Front",
+            "name_key": "front_winter_cold_snap_sci_fi",
+            "llm_outdoor_cue": "A planetary subzero front drives freezing ice crystals across solar arrays and frost-sealed walkways.",
+            "llm_indoor_cue": "Exterior thermal sensors frost over beyond insulated viewports while life-support warmth holds steady.",
+            "sdxl_outdoor_tags": "sci-fi subzero cryo front, swirling ice crystals, frosted colony",
+            "sdxl_indoor_tags": "frosted viewport rim, warm thermal-lit station interior"
+          }
+        }
+      },
+      {
+        "id": "winter_whiteout_drift",
+        "severity": "moderate",
+        "category": "cold",
+        "duration_range": [2, 3],
+        "preferred_archetypes": ["light_snow", "heavy_snow", "overcast"],
+        "weight_multiplier": 4.0,
+        "min_base_weight": 12.0,
+        "temp_delta_c": -2,
+        "icon_key": "cloud_snow",
+        "accent_token": "cyan",
+        "phone_hashtag": "#SnowAdvisory",
+        "overlay_overrides": {
+          "standard": {
+            "name": "Deep Winter Freeze",
+            "short_name": "Winter Freeze",
+            "name_key": "front_winter_whiteout_drift_standard",
+            "llm_outdoor_cue": "A lingering deep-freeze trough blankets rooftops and avenues in hushed, steady winter snow.",
+            "llm_indoor_cue": "Soft winter snow settles quietly along exterior window ledges outside frosted glass.",
+            "sdxl_outdoor_tags": "deep winter snowfront, quiet snow-blanketed roofs, pale winter sky",
+            "sdxl_indoor_tags": "snow-dusted outer sill, frosted window glass, serene warm interior"
+          },
+          "post_apoc": {
+            "name": "Ash-Snow Drift",
+            "short_name": "Ash-Snow",
+            "name_key": "front_winter_whiteout_drift_post_apoc",
+            "llm_outdoor_cue": "A cold ash-snow trough buries rusted husks under pale gray-white flurries and numb stillness.",
+            "llm_indoor_cue": "Pale ash-flecked flurries drift silently outside sealed bunker slits.",
+            "sdxl_outdoor_tags": "post-apocalyptic ash-snow drift, pale frozen ruins, leaden sky",
+            "sdxl_indoor_tags": "frosty bunker viewport, dim sheltered shelter room"
+          },
+          "cyberpunk": {
+            "name": "Chemical Sleet Front",
+            "short_name": "Chem Sleet",
+            "name_key": "front_winter_whiteout_drift_cyberpunk",
+            "llm_outdoor_cue": "A chilly chemical sleet front dusts neon districts and drone pads in slushy pale haze.",
+            "llm_indoor_cue": "Wet sleet slides silently down exterior smart-glass above glowing street signs.",
+            "sdxl_outdoor_tags": "cyberpunk winter sleet front, muted neon reflections, cold slush",
+            "sdxl_indoor_tags": "sleet-streaked smart-glass window, warm indoor cyber loft"
+          },
+          "dark_fantasy": {
+            "name": "Ashen Frost Front",
+            "short_name": "Ashen Frost",
+            "name_key": "front_winter_whiteout_drift_dark_fantasy",
+            "llm_outdoor_cue": "An ashen frost front drapes silent graveyards and timber roofs under pale wintry clouds.",
+            "llm_indoor_cue": "Pale flakes brush quietly past icy casement glass while embers glow indoors.",
+            "sdxl_outdoor_tags": "gothic ashen frost front, pale winter clouds, snow-dusted slate",
+            "sdxl_indoor_tags": "icy casement glass, dim warm torchlight interior"
+          },
+          "sci_fi": {
+            "name": "Cryo-Frost Front",
+            "short_name": "Cryo-Frost",
+            "name_key": "front_winter_whiteout_drift_sci_fi",
+            "llm_outdoor_cue": "A persistent cryo-frost band dusts colony domes and orbital tethers with crisp dry ice crystals.",
+            "llm_indoor_cue": "Fine frost feathers the exterior edge of observation glass against calm warm air inside.",
+            "sdxl_outdoor_tags": "sci-fi cryo-frost band, dry ice crystal haze, pale colony sky",
+            "sdxl_indoor_tags": "frost-feathered viewport edge, cozy lit futuristic interior"
+          }
+        }
+      }
+    ]
   },
   "numeric_temp_scenarios": [
     "sci_fi",

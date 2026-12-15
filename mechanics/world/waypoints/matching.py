@@ -299,32 +299,40 @@ def _resolve_waypoint_scheduled_location_in_memory(
     person_ties: Optional[list[Any]] = None,
     active_commitments: Optional[list[dict]] = None,
     skip_uncached_db: bool = False,
-) -> tuple[str, str]:
+    calendar_ctx: Any = None,
+) -> tuple[str, str, str]:
     from mechanics.characters.rosters.roster_tags import npc_is_folklore_villager
     from mechanics.world.locations.realty_catalog import is_anomalous_realty_scenario
     from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
     from mechanics.world.locations.residences import resolve_spare_key_evening_visit_node
+    from mechanics.world.presence.anchor_schedule import resolve_anchor_effective_node
+    from mechanics.world.presence.calendar_schedule_ctx import (
+        is_node_indoor,
+        resolve_npc_calendar_redirect,
+    )
     from mechanics.world.presence.npc_schedule import (
         get_detailed_npc_time_phase,
         get_npc_schedule,
         get_npc_schedule_node_ids,
+        is_high_school_setting,
     )
     from mechanics.world.presence.presence_graph import format_node_display_label, resolve_node_id_in_memory
     from mechanics.world.presence.schedule_blocks import get_time_block_key
+    from mechanics.world.presence.world_schedule import is_weekend
 
     if active_commitments is not None:
         ov_loc, ov_nid = _apply_in_memory_commitment_override(
             active_commitments, npc_dict, target_npc, curr_day, safe_min, nodes_by_id
         )
         if ov_loc:
-            return ov_loc, ov_nid
+            return ov_loc, ov_nid, ""
     elif session_id and not skip_uncached_db:
         try:
             from mechanics.system.commitments_engine import inject_npc_schedule_overrides
             npc_id_key = str(npc_dict.get("npc_id") or npc_dict.get("name") or "").strip().lower().replace(" ", "_")
             override = inject_npc_schedule_overrides(session_id, npc_id_key, curr_day, safe_min)
             if override and override.get("location"):
-                return str(override["location"]).strip(), str(override.get("node_id") or "").strip()
+                return str(override["location"]).strip(), str(override.get("node_id") or "").strip(), ""
         except Exception:
             pass
 
@@ -338,11 +346,13 @@ def _resolve_waypoint_scheduled_location_in_memory(
             current_day=curr_day,
             current_minute=safe_min,
             session_id=None,
+            calendar_ctx=calendar_ctx,
         )
         or {}
     )
 
     skip_spare = npc_is_folklore_villager(npc_dict) and is_folklore_beast_race(str(npc_dict.get("race") or ""))
+    has_spare_visit = False
     if session_id and is_anomalous_realty_scenario(scen_low) and not skip_spare and (primary_property_loaded or not skip_uncached_db):
         sk_eve = resolve_spare_key_evening_visit_node(
             int(session_id),
@@ -359,6 +369,7 @@ def _resolve_waypoint_scheduled_location_in_memory(
             node_sched["evening"] = sk_eve
             if "extracurricular" in node_sched:
                 node_sched["extracurricular"] = sk_eve
+            has_spare_visit = True
         sk_aft = resolve_spare_key_evening_visit_node(
             int(session_id),
             npc_dict,
@@ -372,11 +383,15 @@ def _resolve_waypoint_scheduled_location_in_memory(
         )
         if sk_aft:
             node_sched["afternoon"] = sk_aft
+            has_spare_visit = True
 
-    detail_block = get_detailed_npc_time_phase(safe_min, current_day=curr_day, scen_key=scen_key)
+    detail_block = get_detailed_npc_time_phase(
+        safe_min, current_day=curr_day, scen_key=scen_key, calendar_ctx=calendar_ctx
+    )
     base_block = get_time_block_key(safe_min)
     block_key = detail_block if detail_block in node_sched else (base_block if base_block in node_sched else "morning")
     sched_nid = str(node_sched.get(block_key) or node_sched.get("morning") or "").strip()
+    ov_reason = ""
 
     ev_list = active_events
     if ev_list is None and session_id and not skip_uncached_db:
@@ -385,6 +400,11 @@ def _resolve_waypoint_scheduled_location_in_memory(
         except Exception:
             ev_list = []
 
+    sanctuary_nid = (
+        str(getattr(calendar_ctx, "sanctuary_nid", "") or "")
+        if calendar_ctx is not None
+        else _resolve_sanctuary_node_in_memory(nodes_by_id)
+    )
     if ev_list and sched_nid != SHARED_ABSTRACT_RESIDENCE_NODE:
         crisis_events = [
             ev for ev in ev_list
@@ -402,7 +422,6 @@ def _resolve_waypoint_scheduled_location_in_memory(
         if crisis_events and not any(w in role for w in ("inquisitor", "enforcer", "warden", "sentinel", "occupier")):
             try:
                 from mechanics.world.events.modifiers import is_node_locked_by_event
-                sanctuary_nid = _resolve_sanctuary_node_in_memory(nodes_by_id)
                 sanc_target_nid = sanctuary_nid
                 open_rooms = [
                     n["node_id"]
@@ -442,18 +461,86 @@ def _resolve_waypoint_scheduled_location_in_memory(
                         home_nid = str(npc_dict.get("home_node_id") or basic.get("home_node_id") or "").strip()
                         if block_key == "night" and home_nid and home_nid != SHARED_ABSTRACT_RESIDENCE_NODE and home_nid != sched_nid:
                             sched_nid = home_nid
+                            ov_reason = "crisis_redirect"
                         elif sanc_target_nid:
                             sched_nid = sanc_target_nid
+                            ov_reason = "crisis_redirect"
             except Exception:
                 pass
 
+    is_break_wp = bool(
+        calendar_ctx is not None
+        and not getattr(calendar_ctx, "is_temporal_stasis", False)
+        and getattr(calendar_ctx, "campus_classes_suspended", False)
+        and not getattr(calendar_ctx, "unlock_campus_weekend", False)
+    )
+    in_mandatory_class_wp = bool(
+        is_high_school_setting(scen_key)
+        and not is_weekend(curr_day)
+        and not is_break_wp
+        and detail_block in ("morning", "class_afternoon")
+    )
+    is_ext_night_wp = bool(calendar_ctx is not None and getattr(calendar_ctx, "extended_hours_active_now", False))
+
+    if not ov_reason and ev_list and not in_mandatory_class_wp and (360 <= safe_min < 1320 or is_ext_night_wp) and block_key != "night":
+        try:
+            from mechanics.world.events.modifiers import find_implicated_event_node
+
+            implicated_nid = find_implicated_event_node(ev_list, npc_dict, safe_sanctuary_node_id=sanctuary_nid)
+            if implicated_nid:
+                sched_nid = implicated_nid
+                ov_reason = "implicated_event"
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
+    if not ov_reason and calendar_ctx is not None and not getattr(calendar_ctx, "is_temporal_stasis", False) and not in_mandatory_class_wp:
+        a_eff, _, anchor_ov, _ = resolve_anchor_effective_node(
+            npc_dict,
+            current_day=curr_day,
+            current_minute=safe_min,
+            scen_key=scen_key,
+            session_id=None,
+            calendar_ctx=calendar_ctx,
+            active_events=ev_list,
+        )
+        if a_eff is not None:
+            if anchor_ov in ("festival_hub", "storm_shelter"):
+                redir_nid = str(a_eff.get(block_key) or a_eff.get(base_block) or "").strip()
+                if redir_nid and not (
+                    anchor_ov == "storm_shelter"
+                    and has_spare_visit
+                    and sched_nid
+                    and is_node_indoor(calendar_ctx, sched_nid)
+                ):
+                    sched_nid = redir_nid
+                    ov_reason = anchor_ov
+        else:
+            cal_redir_nid, cal_ov_reason, _ = resolve_npc_calendar_redirect(
+                calendar_ctx,
+                npc_dict,
+                sched_nid,
+                in_mandatory_class=in_mandatory_class_wp,
+                is_stationary_on_shift=False,
+                active_events=ev_list,
+            )
+            if cal_ov_reason and cal_redir_nid:
+                sched_nid = cal_redir_nid
+                ov_reason = cal_ov_reason
+
     if sched_nid == SHARED_ABSTRACT_RESIDENCE_NODE:
-        return "Residential District (Unknown Address)", sched_nid
+        return "Residential District (Unknown Address)", sched_nid, ov_reason
     if sched_nid and sched_nid in nodes_by_id:
-        return format_node_display_label(sched_nid, "", nodes_by_id), sched_nid
+        return format_node_display_label(sched_nid, "", nodes_by_id), sched_nid, ov_reason
 
     text_sched = get_npc_schedule(
-        npc_dict, scen_key=scen_key, session_id=None, current_day=curr_day, current_minute=safe_min
+        npc_dict,
+        scen_key=scen_key,
+        session_id=None,
+        current_day=curr_day,
+        current_minute=safe_min,
+        calendar_ctx=calendar_ctx,
     )
     fallback_loc = str(
         text_sched.get(detail_block, text_sched.get(base_block, text_sched.get("morning", "")))
@@ -463,7 +550,7 @@ def _resolve_waypoint_scheduled_location_in_memory(
         if (fallback_loc and nodes_by_id)
         else ""
     )
-    return fallback_loc, (resolved_nid or sched_nid)
+    return fallback_loc, (resolved_nid or sched_nid), ov_reason
 
 
 def get_waypoint_npc_schedule_info(
@@ -482,6 +569,7 @@ def get_waypoint_npc_schedule_info(
     person_ties: Optional[list[Any]] = None,
     active_commitments: Optional[list[dict]] = None,
     legacy_entries_by_key: Optional[dict[str, dict]] = None,
+    calendar_ctx: Any = None,
 ) -> dict:
     """
     Resolves live NPC schedule routing and Nighttime Off-Duty Guard for a waypoint.
@@ -525,11 +613,32 @@ def get_waypoint_npc_schedule_info(
         scen_key = str(session.get("scenario") or "fantasy")
         from mechanics.world.presence.world_schedule import get_scenario_wake_minute
         from mechanics.world.presence.npc_schedule import get_npc_scheduled_location, get_detailed_npc_time_phase
-        from mechanics.world.presence.anchor_schedule import is_npc_on_active_shift, resolve_anchor_schedule_nodes
+        from mechanics.world.presence.anchor_schedule import resolve_anchor_effective_node
+        from mechanics.world.presence.calendar_schedule_ctx import (
+            build_calendar_schedule_context,
+            resolve_npc_calendar_redirect,
+        )
         from mechanics.world.presence.schedule_blocks import get_time_block_key
         wake_min = int(get_scenario_wake_minute(scen_key) or 420)
         safe_min = int(curr_min or 0) % 1440
-        phase_key = get_detailed_npc_time_phase(safe_min, current_day=curr_day, scen_key=scen_key)
+        eff_cal_ctx = calendar_ctx
+        if eff_cal_ctx is None:
+            eff_roster_rows = list(roster_by_key.values()) if isinstance(roster_by_key, dict) else None
+            eff_cal_ctx = build_calendar_schedule_context(
+                session_id,
+                scen_key,
+                int(curr_day or 1),
+                safe_min,
+                session=session,
+                nodes_by_id=nodes_by_id,
+                roster_rows=eff_roster_rows,
+                contacts=contacts,
+                active_events=active_events,
+                include_birthdays=False,
+            )
+        phase_key = get_detailed_npc_time_phase(
+            safe_min, current_day=curr_day, scen_key=scen_key, calendar_ctx=eff_cal_ctx
+        )
 
         slug_npc = re.sub(r"[^a-z0-9]+", "_", target_npc.lower()).strip("_")
         if roster_by_key is not None:
@@ -650,19 +759,21 @@ def get_waypoint_npc_schedule_info(
             or (roster_npc is not None and origin_low != "legacy_adapter" and bool(shift_prof))
         )
 
-        # Shift-aware evaluation BEFORE generic >= 20:00 sleeping guard so active evening/night workers stay On-Duty
+        # Shift-aware evaluation BEFORE generic >= 20:00 sleeping guard so active evening/night/festival workers stay On-Duty
+        eff_ov_reason = ""
         if is_closed_world_worker and npc_record is not None:
-            on_shift, _ = is_npc_on_active_shift(
-                npc_record, safe_min, current_day=curr_day, scen_key=scen_key, session_id=None
+            anchor_nodes, (on_shift, _), anchor_ov_reason, _ = resolve_anchor_effective_node(
+                npc_record,
+                current_day=curr_day,
+                current_minute=safe_min,
+                scen_key=scen_key,
+                session_id=None,
+                calendar_ctx=eff_cal_ctx,
+                active_events=active_events,
             )
-            if not on_shift and affinity < 40:
-                anchor_nodes = resolve_anchor_schedule_nodes(
-                    npc_record,
-                    current_day=curr_day,
-                    scen_key=scen_key,
-                    session_id=None,
-                    current_minute=safe_min,
-                )
+            if anchor_ov_reason:
+                eff_ov_reason = anchor_ov_reason
+            if not on_shift and anchor_ov_reason not in ("festival_hub", "storm_shelter") and affinity < 40:
                 sched_nid_now = str((anchor_nodes or {}).get(get_time_block_key(safe_min)) or "").strip()
                 wp_node_id = str(wp.get("target_node_id") or "").strip()
                 if not wp_node_id and static_loc:
@@ -676,7 +787,7 @@ def get_waypoint_npc_schedule_info(
 
                 from mechanics.world.presence.anchor_schedule import _parse_roaming_route
                 from mechanics.world.presence.presence_doorbell import resolve_sleep_windows
-                sleep_wins = resolve_sleep_windows(npc_record, scen_key)
+                sleep_wins = resolve_sleep_windows(npc_record, scen_key, calendar_ctx=eff_cal_ctx)
                 in_shift_sleep = any(s <= safe_min < e for s, e in sleep_wins)
                 is_nocturnal_vendor = (
                     shift_prof == "street_vendor"
@@ -738,7 +849,25 @@ def get_waypoint_npc_schedule_info(
                     }
         else:
             is_night = (safe_min >= 1200 or safe_min < wake_min)
-            if is_night and not night_allowed and affinity < 40:
+            is_ext_fest = False
+            if (
+                is_night
+                and eff_cal_ctx is not None
+                and getattr(eff_cal_ctx, "extended_hours_active_now", False)
+                and npc_record is not None
+            ):
+                redir_nid, redir_reason, _ = resolve_npc_calendar_redirect(
+                    eff_cal_ctx,
+                    npc_record,
+                    "",
+                    in_mandatory_class=False,
+                    is_stationary_on_shift=False,
+                    active_events=active_events,
+                )
+                if redir_reason == "festival_hub" and redir_nid:
+                    is_ext_fest = True
+                    eff_ov_reason = redir_reason
+            if is_night and not night_allowed and not is_ext_fest and affinity < 40:
                 wait_mins = (wake_min - safe_min) % 1440
                 if wait_mins == 0:
                     wait_mins = 60
@@ -761,7 +890,7 @@ def get_waypoint_npc_schedule_info(
                 npc_dict["name"] = target_npc
             eff_sched_nid = ""
             if nodes_by_id is not None:
-                sched_loc, eff_sched_nid = _resolve_waypoint_scheduled_location_in_memory(
+                sched_loc, eff_sched_nid, mem_ov_reason = _resolve_waypoint_scheduled_location_in_memory(
                     session_id,
                     npc_dict,
                     target_npc,
@@ -777,7 +906,10 @@ def get_waypoint_npc_schedule_info(
                     person_ties=person_ties,
                     active_commitments=active_commitments,
                     skip_uncached_db=is_preloaded_lookup,
+                    calendar_ctx=eff_cal_ctx,
                 )
+                if mem_ov_reason:
+                    eff_ov_reason = mem_ov_reason
             else:
                 sched_loc = get_npc_scheduled_location(
                     npc_dict,
@@ -785,6 +917,7 @@ def get_waypoint_npc_schedule_info(
                     scen_key=scen_key,
                     session_id=session_id,
                     current_day=curr_day,
+                    calendar_ctx=eff_cal_ctx,
                 )
             if sched_loc and str(sched_loc).strip():
                 res_out = {
@@ -800,6 +933,8 @@ def get_waypoint_npc_schedule_info(
                 }
                 if eff_sched_nid:
                     res_out["effective_node_id"] = eff_sched_nid
+                if eff_ov_reason:
+                    res_out["schedule_override_reason"] = eff_ov_reason
                 return res_out
     except Exception:
         pass
@@ -822,6 +957,7 @@ def resolve_effective_waypoint_location(
     contacts: Optional[list[dict]] = None,
     person_ties: Optional[list[Any]] = None,
     active_commitments: Optional[list[dict]] = None,
+    calendar_ctx: Any = None,
 ) -> str:
     """Returns the effective live target location for a waypoint, resolving NPC schedule if tagged."""
     info = get_waypoint_npc_schedule_info(
@@ -838,6 +974,7 @@ def resolve_effective_waypoint_location(
         contacts=contacts,
         person_ties=person_ties,
         active_commitments=active_commitments,
+        calendar_ctx=calendar_ctx,
     )
     eff = info["effective_location"]
     if eff and "{" in eff and session_id:

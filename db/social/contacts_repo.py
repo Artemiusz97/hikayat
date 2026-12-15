@@ -214,13 +214,17 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
         str(household_role or "").strip().lower() in ("father", "mother")
         or bool(isinstance(basic_info, dict) and basic_info.get("is_adult_family"))
     )
+    is_desire_partner = bool(
+        (isinstance(basic_info, dict) and basic_info.get("is_desire_room_partner"))
+        or str(npc_id or "").strip().lower().startswith("desire_")
+    )
     skip_sess_lookup = bool(
         scenario
         and str(scenario).strip()
         and not scenario_data.is_anomalous_incursions_scenario(scen)
         and not scenario_data.is_anomalous_high_school_scenario(scen)
     )
-    if not is_promoted_adult_family and not relationships.is_contact_eligible(
+    if not is_promoted_adult_family and not is_desire_partner and not relationships.is_contact_eligible(
         name=name,
         role=n_role,
         description=n_desc,
@@ -1137,7 +1141,7 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
                         for c in cached_c_list
                         if isinstance(c, dict)
                     ]
-                    uow_cache_set(slim_key, uow_fast_copy(existing_rows), conn=conn)
+                    uow_cache_set(slim_key, existing_rows, conn=conn, copy_value=True)
                 else:
                     raw_existing = conn.execute(
                         "SELECT id, npc_id, name, basic_info_json FROM contacts WHERE session_id=?",
@@ -1155,7 +1159,7 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
                             "name": rr["name"],
                             "basic_info_dict": b_parsed if isinstance(b_parsed, dict) else {},
                         })
-                    uow_cache_set(slim_key, uow_fast_copy(existing_rows), conn=conn)
+                    uow_cache_set(slim_key, existing_rows, conn=conn, copy_value=True)
             existing_names = {str(r["name"]).strip().lower() for r in existing_rows if r["name"]}
             existing_ids = {str(r["npc_id"]).strip().lower() for r in existing_rows if r["npc_id"]}
             for r in existing_rows:
@@ -1362,7 +1366,7 @@ def _load_contact_enrichment_bundle(
     }
     bundle = (scen_key, scene_narrative, enrichment_ctx)
     if session_id:
-        uow_cache_set(("contact_enrichment_bundle", int(session_id)), uow_fast_copy(bundle), conn=conn)
+        uow_cache_set(("contact_enrichment_bundle", int(session_id)), bundle, conn=conn, copy_value=True)
     return bundle
 
 
@@ -1495,8 +1499,9 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 if session_id:
                     uow_cache_set(
                         ("contacts_intimate_events_by_char", int(session_id)),
-                        uow_fast_copy(events_by_char),
+                        events_by_char,
                         conn=conn,
+                        copy_value=True,
                     )
         except Exception:
             events_by_char = {}
@@ -1762,7 +1767,7 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 for hh_k, hh_rows in grouped_rows.items()
             }
             for hh_k, hh_members in members_by_hh.items():
-                uow_cache_set(("household_members", hh_k), uow_fast_copy(hh_members))
+                uow_cache_set(("household_members", hh_k), hh_members, copy_value=True)
         elif session_id and any(d.get("household_id") for d in contacts):
             needed_hh = {int(d["household_id"]) for d in contacts if d.get("household_id")}
             members_by_hh = {}
@@ -1786,7 +1791,7 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                         if hv:
                             grouped_all.setdefault(int(hv), []).append(_parse_contact_member_row(mr))
                     for hh_k, hh_members in grouped_all.items():
-                        uow_cache_set(("household_members", hh_k), uow_fast_copy(hh_members), conn=conn_hh)
+                        uow_cache_set(("household_members", hh_k), hh_members, conn=conn_hh, copy_value=True)
                         members_by_hh[hh_k] = hh_members
                 except Exception:
                     pass
@@ -2447,7 +2452,7 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
     d["status_effects"] = (d.get("basic_info") or {}).get("status_effects") or []
     _apply_child_contact_read_guard(d, scen_key)
     if session_id and clean_id:
-        uow_cache_set(cache_key, uow_fast_copy(d))
+        uow_cache_set(cache_key, d, copy_value=True)
     return d
 
 def update_relationship_score(session_id: int, npc_id: str, delta_score: int, character_id: int = 0) -> dict | None:

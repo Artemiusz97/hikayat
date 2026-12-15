@@ -17,6 +17,7 @@ import db
 from db import adb
 from mechanics.system import skill_check
 from mechanics.system.text_bounds import (
+    CALENDAR_PIN_TEXT_MAX,
     CLASS_DESC_MAX,
     CUSTOM_GENDER_MAX,
     CUSTOM_RACE_MAX,
@@ -519,6 +520,23 @@ class ConnectionManager:
         if not conns:
             return
         safe_message = _to_json_safe(message)
+        if isinstance(safe_message, dict) and isinstance(safe_message.get("session"), dict):
+            sess_m = safe_message["session"]
+            distinct_uids = {
+                int(c.get("user_id") or 0)
+                for c in conns
+                if not c.get("closed") and int(c.get("user_id") or 0) > 0
+            }
+            is_mp_bcast = (
+                int(sess_m.get("capacity") or 1) > 1
+                or str(sess_m.get("mode") or "solo").strip().lower() != "solo"
+                or len(distinct_uids) > 1
+            )
+            if is_mp_bcast:
+                safe_message = {
+                    **safe_message,
+                    "session": strip_personal_calendar_from_session(sess_m),
+                }
         stalled: List[Dict[str, Any]] = []
         for entry in conns:
             if entry.get("closed"):
@@ -576,6 +594,24 @@ def require_active_session(session: Optional[Dict[str, Any]]) -> None:
     """Raise HTTP 400 if the adventure session is missing or no longer active."""
     if not session or str(session.get("status") or "active").strip().lower() != "active":
         raise HTTPException(status_code=400, detail="This adventure session is no longer active.")
+
+
+def strip_personal_calendar_from_session(session_obj: Any) -> Any:
+    """Return a shallow-copied session dict with user-private calendar pin/claim fields stripped for co-op broadcasts."""
+    if not isinstance(session_obj, dict):
+        return session_obj
+    cal_obj = session_obj.get("calendar")
+    if not isinstance(cal_obj, dict):
+        return session_obj
+    return {
+        **session_obj,
+        "calendar": {
+            **cal_obj,
+            "today_pins": [],
+            "upcoming_7d_pins": [],
+            "player_birthday_claimed_this_year": False,
+        },
+    }
 
 
 def serializable_action(action: dict) -> dict:
@@ -1028,6 +1064,9 @@ def _format_party_member_entry(
     raw_eff_val = _parse_status_effects_list(char_data.get("status_effects"))
     eff_cap = int(capacity) if capacity is not None else int(cd.inventory_capacity(int(char_data.get("str_", 5) or 5)))
     eff_used = int(used_slots) if used_slots is not None else 0
+    from mechanics.world.calendar import extract_character_birthday
+
+    bday_meta = extract_character_birthday(char_data)
     return {
         "user_id": uid,
         "character_id": char_data.get("id"),
@@ -1053,6 +1092,7 @@ def _format_party_member_entry(
         "status_effects": cd.sanitize_status_effects(raw_eff_val),
         "gender": char_data.get("gender"),
         "scenario": char_data.get("scenario"),
+        "birthday": bday_meta,
     }
 
 
@@ -1180,6 +1220,9 @@ class CharacterCreateRequest(BaseModel):
     starting_faction: Optional[str] = None
     origin_mode: Optional[str] = None
     student_grade: Optional[str] = None
+    birthday_season: Optional[str] = None
+    birthday_day: Optional[int] = None
+    birthday_origin_season_length: Optional[int] = None
     attribute: Optional[str] = None
     combat_archetype: Optional[str] = None
     ability_medium: Optional[str] = None
@@ -1213,6 +1256,10 @@ class CharacterAppearanceUpdateRequest(BaseModel):
     asset_texture: Optional[str] = None
     rear_size: Optional[str] = None
     rear_texture: Optional[str] = None
+    birthday_season: Optional[str] = None
+    birthday_day: Optional[int] = None
+    birthday_origin_season_length: Optional[int] = None
+    clear_birthday: Optional[bool] = None
 
 
 
@@ -1224,10 +1271,14 @@ class PreviewGearRequest(BaseModel):
     gender: Optional[str] = Field("Male", max_length=CUSTOM_GENDER_MAX)
     race: Optional[str] = Field("Human", max_length=CUSTOM_RACE_MAX)
     starting_weapon: Optional[str] = Field("", max_length=DISPLAY_TITLE_MAX_LEN)
+    weapon_description: Optional[str] = Field(None, max_length=WEAPON_DESC_MAX)
+    weapon_archetype_override: Optional[str] = Field(None, max_length=40)
+    use_ai_custom_gear: Optional[bool] = False
     force_dynamic: Optional[bool] = True
     starting_faction: Optional[str] = None
     origin_mode: Optional[str] = None
     student_grade: Optional[str] = None
+    age_group: Optional[str] = Field(None, max_length=40)
 
     @field_validator(
         "char_class",
@@ -1235,6 +1286,9 @@ class PreviewGearRequest(BaseModel):
         "gender",
         "race",
         "starting_weapon",
+        "weapon_description",
+        "weapon_archetype_override",
+        "age_group",
         mode="before",
     )
     @classmethod
@@ -1269,6 +1323,11 @@ class EquipRequest(BaseModel):
 class UnequipRequest(BaseModel):
     user_id: int
     slot: str
+    session_id: Optional[int] = None
+
+
+class SwapHandsRequest(BaseModel):
+    user_id: int
     session_id: Optional[int] = None
 
 
@@ -1319,6 +1378,8 @@ class StartAdventureRequest(BaseModel):
     class_description: Optional[str] = Field(None, max_length=CLASS_DESC_MAX)
     weapon_name: Optional[str] = Field(None, max_length=DISPLAY_TITLE_MAX_LEN)
     weapon_description: Optional[str] = Field(None, max_length=WEAPON_DESC_MAX)
+    weapon_archetype_override: Optional[str] = Field(None, max_length=40)
+    starting_hook_id: Optional[str] = Field(None, max_length=80)
     starter_loadout: Optional[Dict[str, Any]] = None
     starting_items: Optional[List[Dict[str, Any]]] = None
     str_val: Optional[int] = Field(None, ge=1, le=10, alias="str")
@@ -1342,6 +1403,9 @@ class StartAdventureRequest(BaseModel):
     combat_archetype: Optional[str] = None
     ability_medium: Optional[str] = None
     appearance: Optional[Dict[str, Any]] = None
+    birthday_season: Optional[str] = None
+    birthday_day: Optional[int] = None
+    birthday_origin_season_length: Optional[int] = None
     slot: Optional[int] = 1
     character_id: Optional[int] = None
     async_start: Optional[bool] = False
@@ -1352,6 +1416,8 @@ class StartAdventureRequest(BaseModel):
         "class_description",
         "weapon_name",
         "weapon_description",
+        "weapon_archetype_override",
+        "starting_hook_id",
         mode="before",
     )
     @classmethod
@@ -1645,6 +1711,34 @@ class EpilogueChoiceRequest(BaseModel):
 class PhoneMediaGenerateRequest(BaseModel):
     user_id: int
     force_regenerate: bool = False
+
+
+class CalendarPinCreateRequest(BaseModel):
+    user_id: Optional[int] = None
+    year: int
+    season: str
+    day_of_season: int
+    text: str = Field(..., max_length=CALENDAR_PIN_TEXT_MAX)
+    recurring: bool = False
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def normalize_pin_text(cls, v: Any) -> Any:
+        return _normalize_text_for_bounds(v)
+
+
+class CalendarPinUpdateRequest(BaseModel):
+    user_id: Optional[int] = None
+    year: Optional[int] = None
+    season: Optional[str] = None
+    day_of_season: Optional[int] = None
+    text: Optional[str] = Field(None, max_length=CALENDAR_PIN_TEXT_MAX)
+    recurring: Optional[bool] = None
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def normalize_pin_text(cls, v: Any) -> Any:
+        return _normalize_text_for_bounds(v)
 
 
 

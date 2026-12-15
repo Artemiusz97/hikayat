@@ -187,7 +187,7 @@ def _load_raw_world_events(
             (sid,),
         ).fetchall()
         res = [_deserialize_world_event_row(dict(r)) for r in rows]
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        uow_cache_set(cache_key, res, conn=c, copy_value=True)
         return res
 
     if conn is not None:
@@ -225,7 +225,7 @@ def get_world_events(
         and (status_set is None or e.get("status") in status_set)
     ]
     if session_id:
-        uow_cache_set(cache_key, uow_fast_copy(res))
+        uow_cache_set(cache_key, res, copy_value=True)
     return res
 
 
@@ -281,7 +281,7 @@ def get_world_events_snapshot(session_id: int) -> dict[str, Any]:
         "all_events": all_events,
         "pity_state": pity_state,
     }
-    uow_cache_set(cache_key, uow_fast_copy(snap))
+    uow_cache_set(cache_key, snap, copy_value=True)
     return snap
 
 
@@ -794,7 +794,7 @@ def get_session_world_pity_state(session_id: int) -> dict[str, Any]:
                 "npc_gossip_shared_today": {},
             }
             if session_id:
-                uow_cache_set(("session_world_pity_state", int(session_id)), uow_fast_copy(res), conn=conn)
+                uow_cache_set(("session_world_pity_state", int(session_id)), res, conn=conn, copy_value=True)
             return res
         d = dict(row)
         catches: list[Any] = []
@@ -818,7 +818,7 @@ def get_session_world_pity_state(session_id: int) -> dict[str, Any]:
             "npc_gossip_shared_today": gossip if isinstance(gossip, dict) else {},
         }
         if session_id:
-            uow_cache_set(("session_world_pity_state", int(session_id)), uow_fast_copy(res), conn=conn)
+            uow_cache_set(("session_world_pity_state", int(session_id)), res, conn=conn, copy_value=True)
         return res
 
 
@@ -881,7 +881,7 @@ def update_session_world_pity_state(session_id: int, **updates: Any) -> dict[str
         )
         next_state = {**prev_state, **parsed_state_updates}
         if session_id:
-            uow_cache_set(("session_world_pity_state", int(session_id)), uow_fast_copy(next_state), conn=conn)
+            uow_cache_set(("session_world_pity_state", int(session_id)), next_state, conn=conn, copy_value=True)
         return uow_fast_copy(next_state)
 
 

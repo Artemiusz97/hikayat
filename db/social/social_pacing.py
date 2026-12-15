@@ -453,7 +453,7 @@ def _get_social_topic_states_all(
     cache_key = ("social_topic_states_all", int(session_id), int(character_id or 0))
     hit, cached = uow_cache_get(cache_key, conn=conn)
     if hit:
-        return True, cached
+        return True, uow_fast_copy(cached)
 
     def _run(c: sqlite3.Connection) -> dict[str, dict[str, dict[str, Any]]]:
         _ensure_social_v50_tables(c)
@@ -465,7 +465,7 @@ def _get_social_topic_states_all(
         for r in rows:
             d = dict(r)
             out.setdefault(str(d["npc_id"]), {})[str(d["topic_id"])] = d
-        uow_cache_set(cache_key, uow_fast_copy(out), conn=c)
+        uow_cache_set(cache_key, out, conn=c, copy_value=True)
         return out
 
     if conn is not None:

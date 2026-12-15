@@ -1,16 +1,44 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+import hashlib
 import time
 import db
 from db import adb
 import game_engine
+import llm_client
 from config import LLM_PASS2_TIMEOUT, LLM_STREAM_TOTAL_DEADLINE
 from game_engine.core import uses_nsfw_model
 from mechanics.combat import is_in_combat
 from .generation import log
 from .phase_state import PreTurnState, PromptAssemblyState
 from models.llm_schemas import DeterministicCombatNarration, DeterministicTurnNarration
+
+
+def _is_staged_merchant_npc(npc: object) -> bool:
+    if not isinstance(npc, dict):
+        return False
+    if game_engine.is_merchant_character(npc):
+        return True
+    if npc.get("merchant_archetypes") or str(npc.get("origin") or "").lower() == "roaming_merchant":
+        return True
+    b_info = npc.get("basic_info")
+    return bool(isinstance(b_info, dict) and b_info.get("merchant_archetypes"))
+
+
+def _build_staged_merchant_cue(scene_npcs: list | None) -> str:
+    names = [
+        game_engine._get_npc_name(n)
+        for n in (scene_npcs or [])
+        if _is_staged_merchant_npc(n) and game_engine._get_npc_name(n)
+    ]
+    if not names:
+        return ""
+    unique_names = ", ".join(dict.fromkeys(names))
+    return (
+        f"\n[MERCHANT ON-SITE ({unique_names})]: A dedicated UI Shop button handles browsing/buying/selling—"
+        "do NOT generate skill-check choices for basic shopping or invent extra roadside merchants.\n"
+    )
 
 
 async def assemble_and_call_turn_llm(
@@ -69,17 +97,54 @@ async def assemble_and_call_turn_llm(
         )
     # --- DYNAMIC TOKEN BUDGETING ---
     trimmed_scene_ctx = budget.trim(raw_scene_ctx, "lore")
-    quest_board_text = ""
+    trimmed_wp = ""
+    trimmed_caseboard = ""
+    trimmed_fow = ""
     if not _in_intimate_for_core and not _in_aftercare_for_core:
-        quest_board_text = "".join(
-            f"{b}\n\n" for b in (budget.trim(wp_block, "quest"), budget.trim(caseboard_block, "caseboard")) if b
-        )
-        if quest_board_text:
-            quest_board_text += "[CASEBOARD & WAYPOINT PRESENCE NOTE: NPCs named or referenced in clues, caseboard entries, or waypoints (e.g. clue sources, suspects, archivists) are background investigation records. They are NOT physically present in the current room unless explicitly listed in 'NPCs currently present'. NEVER narrate them acting, watching, or standing in this scene.]\n\n"
-        if fow_dossier_block:
-            quest_board_text += f"{budget.trim(fow_dossier_block, 'quest')}\n\n"
+        trimmed_wp = budget.trim(wp_block, "quest")
+        trimmed_caseboard = budget.trim(caseboard_block, "caseboard")
+        trimmed_fow = budget.trim(fow_dossier_block, "quest")
 
-    trimmed_history = hist_text
+    _presence_note = (
+        "[CASEBOARD & WAYPOINT PRESENCE NOTE: NPCs named or referenced in clues, caseboard entries, or waypoints "
+        "(e.g. clue sources, suspects, archivists) are background investigation records. They are NOT physically present "
+        "in the current room unless explicitly listed in 'NPCs currently present'. NEVER narrate them acting, watching, or standing in this scene.]"
+    )
+    _quest_bucket = "\n\n".join(
+        p
+        for p in (
+            "" if (_in_intimate_for_core or _in_aftercare_for_core) else str(active_quests_str or "").strip(),
+            trimmed_wp.strip(),
+            trimmed_fow.strip(),
+        )
+        if p
+    )
+    _caseboard_bucket = trimmed_caseboard.strip()
+    _wp_clean_marker = trimmed_wp.strip()
+    _wp_first_line = _wp_clean_marker.splitlines()[0].strip()[:48] if _wp_clean_marker else ""
+
+    def _build_quest_and_board_for_epoch(quest_val: str, caseboard_val: str) -> tuple[str, str]:
+        q_clean = str(quest_val or "").strip()
+        cb_clean = str(caseboard_val or "").strip()
+        board_parts: list[str] = []
+        if cb_clean:
+            board_parts.append(cb_clean)
+        has_wp_fragment = bool(
+            _wp_clean_marker
+            and (_wp_clean_marker in q_clean or (_wp_first_line and _wp_first_line in q_clean))
+        )
+        if cb_clean or has_wp_fragment:
+            board_parts.append(_presence_note)
+        q_out = f"{q_clean}\n\n" if q_clean else ""
+        b_out = ("\n\n".join(board_parts) + "\n\n") if board_parts else ""
+        return q_out, b_out
+
+    digest_part, history_part, commitments_part = prompt_layout.split_history_and_digest(hist_text)
+    if digest_part:
+        digest_part = budget.trim(digest_part, "digest")
+    if history_part:
+        history_part = budget.trim_keep_tail(history_part, "history")
+    trimmed_history = "\n\n".join(p for p in (digest_part, history_part, commitments_part) if p)
     trimmed_dialogue = budget.trim(dialogue_prompt_block, "dialogue")
 
     active_recall_text = ""
@@ -136,10 +201,15 @@ async def assemble_and_call_turn_llm(
     if stage_info.get("access_gate", {}).get("prompt_directive"):
         directive_note += f"\n{stage_info['access_gate']['prompt_directive']}\n"
 
+    merchant_cue = _build_staged_merchant_cue(scene_npcs_for_prompt)
+    if merchant_cue:
+        directive_note += merchant_cue
+
     # Urgent Schedule Departure State Machine & 3-Band Conversation Prompt Directive
     schedule_transition_choice = None
     schedule_stay_choice = None
     departing_for_schedule = []
+    from mechanics.intimacy.desire_room import is_session_in_desire_room as _is_in_desire_pa
     if pre_state.precomputed_departure_bundle is not None:
         _dep_dir_delta, departing_for_schedule, new_partners, _clear_dlg = pre_state.precomputed_departure_bundle
         if _dep_dir_delta:
@@ -147,7 +217,12 @@ async def assemble_and_call_turn_llm(
         if _clear_dlg:
             dialogue_prompt_block = ""
             trimmed_dialogue = ""
-    elif (new_partners or has_exited_convo) and not _in_intimate_for_core and not is_in_combat(session):
+    elif (
+        (new_partners or has_exited_convo)
+        and not _in_intimate_for_core
+        and not is_in_combat(session)
+        and not _is_in_desire_pa(session)
+    ):
         def _eval_departure_and_directive_bundle() -> tuple[str, list, list[str], bool]:
             from mechanics.social.conversation.conversation_choices import (
                 build_conversation_prompt_directive,
@@ -233,7 +308,7 @@ async def assemble_and_call_turn_llm(
 
     zone_0 = prompt_layout.build_static_core(mode, "turn")
     zone_1 = prompt_layout.build_session_zone(session)
-    zone_1b = prompt_layout.build_world_canon_zone(session, world=world_bundle)
+    zone_1b = prompt_layout.build_world_canon_zone(session, world=world_bundle, prompt_profile=budget.prompt_profile)
     _we_nsfw = False if _has_child_romance_block else uses_nsfw_model(session.get("scenario"))
     _we_lang = str(session.get("narration_language") or session.get("language") or "en")
     from mechanics.world.events.formatting import format_macro_events_for_z2, format_rumors_for_z3
@@ -259,16 +334,19 @@ async def assemble_and_call_turn_llm(
     macro_events_z2 = format_macro_events_for_z2(
         _we_snap, lang=_we_lang, is_nsfw_enabled=_we_nsfw, current_realm_id=_pa_realm_id
     )
+    _macro_events_sig = (
+        hashlib.sha1(macro_events_z2.encode("utf-8")).hexdigest()[:10]
+        if macro_events_z2
+        else ""
+    )
     rumors_z3 = format_rumors_for_z3(
         _we_snap, lang=_we_lang, is_nsfw_enabled=_we_nsfw, current_location=str(scene_loc or ""), current_realm_id=_pa_realm_id
     )
-    # Z2 ordered least -> most volatile. The per-turn clock/weather block lives strictly in Z3
-    # (prompt_layout.resolve_prompt_epoch) so Z2 stays byte-stable across turns.
+    # Z2 ordered least -> most volatile and strictly static/weather-invariant. Live vitals,
+    # enemies, clock/weather, and physical state reside strictly in Z3 (resolve_prompt_epoch).
     fresh_zone_2 = "\n".join(p for p in [
-        f"CHARACTER SHEET(S):\n{game_engine._party_sheet_text(party, session=session)}",
+        f"CHARACTER SHEET(S):\n{game_engine._party_sheet_text(party, session=session, static_only=True)}",
         f"{prompt_layout.SCENE_CONTEXT_HEADER}\n{trimmed_scene_ctx}",
-        enemies_str.strip(),
-        f"PHYSICAL CONTINUITY ANCHOR:\n{phys_prompt_block}",
         macro_events_z2,
     ] if p)
 
@@ -285,12 +363,27 @@ async def assemble_and_call_turn_llm(
     if pre_state.last_turn_summary is not None:
         _last_turn_summary = pre_state.last_turn_summary
     else:
-        _hist_tail = list(session.get("history") or [])[-1:]
+        from mechanics.combat.simulation_room import is_session_in_combat_sim as _is_in_sim_pa
+        from mechanics.intimacy.desire_room import is_session_in_desire_room as _is_in_desire_hist_pa
+        _raw_hist_pa = list(session.get("history") or [])
+        if not _is_in_sim_pa(session):
+            _raw_hist_pa = [
+                _hp for _hp in _raw_hist_pa
+                if not (isinstance(_hp, dict) and _hp.get("is_combat_sim"))
+            ]
+        if not _is_in_desire_hist_pa(session):
+            _raw_hist_pa = [
+                _hp for _hp in _raw_hist_pa
+                if not (isinstance(_hp, dict) and _hp.get("is_desire_room"))
+            ]
+        _hist_tail = _raw_hist_pa[-1:]
         _last_turn_summary = (
             game_engine._history_text(_hist_tail, session_id=session.get("id"), session=session)
             if _hist_tail
             else ""
         )
+
+    eff_active_quests, eff_quest_board = _build_quest_and_board_for_epoch(_quest_bucket, _caseboard_bucket)
     zone_2, user_prompt_prefix, _next_prompt_epoch = prompt_layout.resolve_prompt_epoch(
         session=session,
         mode=mode,
@@ -300,8 +393,8 @@ async def assemble_and_call_turn_llm(
         fresh_zone_2=fresh_zone_2,
         phys_prompt_block=phys_prompt_block,
         time_prompt_block=time_prompt_block,
-        active_quests_str=active_quests_str,
-        quest_board_text=quest_board_text,
+        active_quests_str=eff_active_quests,
+        quest_board_text=eff_quest_board,
         rumors_z3=rumors_z3,
         trimmed_history=trimmed_history,
         active_recall_text=active_recall_text,
@@ -309,6 +402,8 @@ async def assemble_and_call_turn_llm(
         enemy_names=epoch_enemy_names,
         enemies_str=enemies_str,
         weather_epoch_key=weather_epoch_key,
+        prompt_profile=budget.prompt_profile,
+        macro_events_sig=_macro_events_sig,
     )
 
     cal_transition_note = (
@@ -316,26 +411,106 @@ async def assemble_and_call_turn_llm(
         if calendar_transition_cue
         else ""
     )
+    trimmed_seasonal_cue = budget.trim(seasonal_turn_cue, "seasonal") if seasonal_turn_cue else ""
     seasonal_turn_note = (
-        f"[SEASONAL ATMOSPHERE & COMFORT]: {seasonal_turn_cue}\n\n"
-        if seasonal_turn_cue
+        f"[SEASONAL ATMOSPHERE & COMFORT]: {trimmed_seasonal_cue}\n\n"
+        if trimmed_seasonal_cue
         else ""
     )
+    closing_reminder_str = prompt_layout.build_closing_reminder(session)
 
-    user_prompt = (
-        f"{user_prompt_prefix}"
-        f"{cal_transition_note}"
-        f"{seasonal_turn_note}"
-        f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n\n"
-        f"{trimmed_dialogue}"
-        f"{ambush_req_note}"
-        f"{prompt_layout.build_closing_reminder(session)}"
-    )
+    def _assemble_user_prompt(prefix_str: str, seasonal_str: str, dlg_str: str) -> str:
+        eff_seas = f"{seasonal_str.rstrip()}\n\n" if str(seasonal_str or "").strip() else ""
+        eff_dlg = (
+            (dlg_str if dlg_str.endswith("\n") else f"{dlg_str}\n")
+            if str(dlg_str or "").strip()
+            else ""
+        )
+        return (
+            f"{prefix_str}"
+            f"{cal_transition_note}"
+            f"{eff_seas}"
+            f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n\n"
+            f"{eff_dlg}"
+            f"{ambush_req_note}"
+            f"{closing_reminder_str}"
+        )
 
+    user_prompt = _assemble_user_prompt(user_prompt_prefix, seasonal_turn_note, trimmed_dialogue)
     final_system_prompt_list = prompt_layout.assemble_system_prompt(zone_0, zone_1, zone_1b, zone_2)
+
+    shed_sections: list[str] = []
+    if getattr(budget, "max_prompt_chars", 0) > 0:
+        sheddable = {
+            "lore": rumors_z3,
+            "digest": digest_part,
+            "seasonal": seasonal_turn_note,
+            "caseboard": _caseboard_bucket,
+            "quest": _quest_bucket,
+            "dialogue": trimmed_dialogue,
+            "history": history_part,
+        }
+        total_prompt_chars = len(final_system_prompt_list) + len(user_prompt)
+        if total_prompt_chars > budget.max_prompt_chars:
+            fixed_chars = max(0, total_prompt_chars - sum(len(v) for v in sheddable.values()))
+            shed_out, shed_sections = budget.apply_global_ceiling(sheddable, fixed_chars=fixed_chars)
+            if shed_sections:
+                rebuilt_history = "\n\n".join(
+                    p for p in (shed_out["digest"], shed_out["history"], commitments_part) if p
+                )
+                rebuilt_q, rebuilt_board = _build_quest_and_board_for_epoch(
+                    shed_out["quest"], shed_out["caseboard"]
+                )
+                rebuilt_rumors = f"{shed_out['lore'].rstrip()}\n\n" if shed_out["lore"].strip() else ""
+                zone_2, user_prompt_prefix, _next_prompt_epoch = prompt_layout.resolve_prompt_epoch(
+                    session=session,
+                    mode=mode,
+                    scene_loc=str(scene_loc or ""),
+                    party=party,
+                    present_npc_names=present_npc_names,
+                    fresh_zone_2=fresh_zone_2,
+                    phys_prompt_block=phys_prompt_block,
+                    time_prompt_block=time_prompt_block,
+                    active_quests_str=rebuilt_q,
+                    quest_board_text=rebuilt_board,
+                    rumors_z3=rebuilt_rumors,
+                    trimmed_history=rebuilt_history,
+                    active_recall_text=active_recall_text,
+                    last_turn_summary=_last_turn_summary,
+                    enemy_names=epoch_enemy_names,
+                    enemies_str=enemies_str,
+                    weather_epoch_key=weather_epoch_key,
+                    prompt_profile=budget.prompt_profile,
+                    macro_events_sig=_macro_events_sig,
+                    omit_epoch_log=("history" in shed_sections),
+                )
+                user_prompt = _assemble_user_prompt(
+                    user_prompt_prefix, shed_out["seasonal"], shed_out["dialogue"]
+                )
+                final_system_prompt_list = prompt_layout.assemble_system_prompt(
+                    zone_0, zone_1, zone_1b, zone_2
+                )
+                log.debug(
+                    "Applied global prompt ceiling (%s/%s chars); shed_sections=%s",
+                    len(final_system_prompt_list) + len(user_prompt),
+                    budget.max_prompt_chars,
+                    shed_sections,
+                )
     log.debug("prompt zones %s sizes %s",
               prompt_layout.zone_fingerprints(zone_0, zone_1, zone_1b, zone_2),
               [len(z) for z in (zone_0, zone_1, zone_1b, zone_2)])
+    total_prompt_chars = len(final_system_prompt_list) + len(user_prompt)
+    est_prompt_tokens = budget.estimate_tokens(total_prompt_chars)
+    log.debug(
+        "prompt_budget profile=%s mode=%s lang=%s total_chars=%d est_tokens=%d zones=%s shed=%s",
+        budget.prompt_profile,
+        budget.mode.value if hasattr(budget.mode, "value") else str(budget.mode),
+        budget.lang,
+        total_prompt_chars,
+        est_prompt_tokens,
+        [len(z) for z in (zone_0, zone_1, zone_1b, zone_2)],
+        shed_sections,
+    )
 
     is_nsfw_flag = False if _has_child_romance_block else uses_nsfw_model(session.get("scenario"))
     response_schema = DeterministicCombatNarration if mode == "combat" else DeterministicTurnNarration
@@ -349,8 +524,8 @@ async def assemble_and_call_turn_llm(
     result = None
     t_llm_call = time.perf_counter()
     try:
-        import llm_client
         llm_client.set_last_stream_metrics(None)
+        llm_client.record_prompt_budget_metrics(budget.prompt_profile, est_prompt_tokens, shed_sections)
         with llm_client.narration_sampling_context(session, is_nsfw=is_nsfw_flag):
             if stream_callback:
                 result = await game_engine.call_llm_json_stream(
@@ -387,11 +562,11 @@ async def assemble_and_call_turn_llm(
             "next_choices": [],
         }
     finally:
+        llm_client.clear_prompt_budget_metrics()
         llm_elapsed_ms = max(0.0, (time.perf_counter() - t_llm_call) * 1000.0)
         if pre_state.ctx is not None:
             try:
-                import llm_client as _lc_metrics
-                stream_metrics = _lc_metrics.get_last_stream_metrics()
+                stream_metrics = llm_client.get_last_stream_metrics()
             except Exception:
                 stream_metrics = None
             if stream_metrics and stream_metrics.get("ttft_ms") is not None:
@@ -408,5 +583,6 @@ async def assemble_and_call_turn_llm(
         result=result,
         schedule_stay_choice=schedule_stay_choice,
         schedule_transition_choice=schedule_transition_choice,
+        shed_sections=shed_sections,
         user_prompt=user_prompt,
     )

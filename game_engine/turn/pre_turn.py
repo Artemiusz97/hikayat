@@ -135,10 +135,239 @@ def _run_pre_turn_phase_impl(
     _staged_time_op = None
     scen_key = session.get("scenario", "fantasy") if isinstance(session, dict) else "fantasy"
 
+    from mechanics.combat.simulation_room import (
+        COMBAT_SIM_INTENT,
+        COMBAT_SIM_PROPS,
+        COMBAT_SIM_ROOM_ID,
+        COMBAT_SIM_ROOM_NAME,
+        COMBAT_SIM_SPAWN_SUB_INTENTS,
+        enter_combat_sim_room,
+        generate_combat_sim_enemies,
+        get_combat_sim_snapshot,
+        is_session_in_combat_sim,
+    )
+    _sim_sub_intent = ""
+    _sim_travel_blocked = False
+    for _sa in (actions or []):
+        if isinstance(_sa, dict):
+            if str(_sa.get("intent") or "").strip().lower() == COMBAT_SIM_INTENT:
+                _sim_sub_intent = str(_sa.get("sub_intent") or "").strip().lower()
+            if _sa.get("_combat_sim_travel_blocked"):
+                _sim_travel_blocked = True
+    _sim_is_enter = _sim_sub_intent == "combat_sim_enter"
+    _sim_is_exit = _sim_sub_intent == "combat_sim_exit"
+    _sim_is_spawn = _sim_sub_intent in COMBAT_SIM_SPAWN_SUB_INTENTS
+    _sim_exit_origin_loc = ""
+    if _sim_is_enter and isinstance(session, dict) and session_id_val:
+        if not is_session_in_combat_sim(session):
+            _sim_turn_no = int(session.get("turn_count") or 0) + 1
+            _sim_snap = enter_combat_sim_room(int(session_id_val), turn_number=_sim_turn_no)
+            session["_sim_entered_this_turn"] = True
+            session["current_node_id"] = COMBAT_SIM_ROOM_ID
+            session["current_location"] = COMBAT_SIM_ROOM_NAME
+            session["focal_point"] = ""
+            session["dialogue_partner"] = None
+            session["nearby_enemies"] = []
+            session["current_npcs"] = list((_sim_snap or {}).get("origin_party_npcs") or session.get("party_npcs") or [])
+            session["merchant"] = {}
+            session["in_combat_sim"] = True
+            _sim_ex = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+            _sim_ex["in_combat_sim"] = True
+            session["extra"] = _sim_ex
+            session["current_world_node"] = db.get_world_node(int(session_id_val), COMBAT_SIM_ROOM_ID)
+            if ctx is not None:
+                ctx.invalidate("spatial_graph")
+    elif _sim_is_exit and isinstance(session, dict):
+        session["nearby_enemies"] = []
+        if session_id_val:
+            _sim_exit_snap = get_combat_sim_snapshot(int(session_id_val))
+            _sim_exit_origin_loc = str((_sim_exit_snap or {}).get("origin_location") or "")
+    _in_combat_sim = bool(isinstance(session, dict) and (is_session_in_combat_sim(session) or _sim_is_enter))
+
+    from mechanics.intimacy.desire_room import (
+        DESIRE_ROOM_COUNT_MAP,
+        DESIRE_ROOM_DEFAULT_NAME,
+        DESIRE_ROOM_ENTRY_ATMOSPHERE,
+        DESIRE_ROOM_INTENT,
+        DESIRE_ROOM_JP_SPECIES_MAP,
+        DESIRE_ROOM_NODE_ID,
+        DESIRE_ROOM_PICK_MAP,
+        DESIRE_ROOM_SETUP_PHASES,
+        DESIRE_ROOM_THEMES,
+        activate_desire_room_partners,
+        apply_desire_room_phase_jump,
+        enter_desire_room,
+        get_desire_room_snapshot,
+        get_desire_room_state,
+        is_session_in_desire_room,
+        resolve_desire_room_display_name,
+        save_desire_room_state,
+        select_desire_room_theme,
+    )
+    _des_sub_intent = ""
+    _des_travel_blocked = False
+    for _da in (actions or []):
+        if isinstance(_da, dict):
+            if str(_da.get("intent") or "").strip().lower() == DESIRE_ROOM_INTENT:
+                _des_sub_intent = str(_da.get("sub_intent") or "").strip().lower()
+            if _da.get("_desire_room_travel_blocked"):
+                _des_travel_blocked = True
+    _des_is_enter = _des_sub_intent == "desire_room_enter"
+    _des_is_exit = _des_sub_intent == "desire_room_exit"
+    _des_theme_pick = DESIRE_ROOM_PICK_MAP.get(_des_sub_intent, "")
+    _des_count_pick = DESIRE_ROOM_COUNT_MAP.get(_des_sub_intent, "")
+    _des_jp_pick = _des_sub_intent if _des_sub_intent in DESIRE_ROOM_JP_SPECIES_MAP else ""
+    _des_jump_kind = (
+        "high_heat"
+        if _des_sub_intent == "desire_room_jump_high_heat"
+        else ("aftercare" if _des_sub_intent == "desire_room_jump_aftercare" else "")
+    )
+    _des_exit_origin_loc = ""
+    _des_spawned_partners: list[dict] = []
+    _des_spawn_turn = False
+    _des_lead_char = (
+        party[0][0]
+        if party and isinstance(party[0], (tuple, list)) and party[0] and isinstance(party[0][0], dict)
+        else (party[0] if party and isinstance(party[0], dict) else {})
+    )
+    _des_player_gender = str((_des_lead_char or {}).get("gender") or (_des_lead_char or {}).get("sex") or "male").strip()
+    _des_lang = str((session or {}).get("narration_language") or (session or {}).get("language") or "en") if isinstance(session, dict) else "en"
+    _des_room_state: dict = (
+        get_desire_room_state(int(session_id_val or 0), session=session)
+        if isinstance(session, dict) and session_id_val
+        else {}
+    )
+    if _des_is_enter and isinstance(session, dict) and session_id_val:
+        if not is_session_in_desire_room(session):
+            _des_turn_no = int(session.get("turn_count") or 0) + 1
+            enter_desire_room(int(session_id_val), turn_number=_des_turn_no, player_char=_des_lead_char)
+            session["_desire_entered_this_turn"] = True
+            session["current_node_id"] = DESIRE_ROOM_NODE_ID
+            session["current_location"] = DESIRE_ROOM_DEFAULT_NAME
+            session["focal_point"] = ""
+            session["dialogue_partner"] = None
+            session["dialogue_partners"] = []
+            session["nearby_enemies"] = []
+            session["current_npcs"] = []
+            session["party_npcs"] = []
+            session["merchant"] = {}
+            session["in_desire_room"] = True
+            _des_ex = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+            _des_ex["in_desire_room"] = True
+            _des_ex["desire_room_entered_turn"] = _des_turn_no
+            _des_room_state = get_desire_room_state(int(session_id_val))
+            _des_ex["desire_room_state"] = _des_room_state
+            session["extra"] = _des_ex
+            session["desire_room_state"] = _des_room_state
+            session["physical_state"] = db.get_session_physical_state(int(session_id_val)) or session.get("physical_state") or {}
+            session["current_world_node"] = db.get_world_node(int(session_id_val), DESIRE_ROOM_NODE_ID)
+            if ctx is not None:
+                ctx.invalidate("spatial_graph")
+    elif _des_theme_pick and isinstance(session, dict) and session_id_val:
+        _des_room_state = select_desire_room_theme(
+            int(session_id_val),
+            _des_theme_pick,
+            player_gender=_des_player_gender,
+            language=_des_lang,
+        )
+        _des_disp = resolve_desire_room_display_name(
+            _des_theme_pick,
+            player_gender=_des_player_gender,
+            language=_des_lang,
+        )
+        session["current_node_id"] = DESIRE_ROOM_NODE_ID
+        session["current_location"] = _des_disp
+        session["focal_point"] = ""
+        session["desire_room_state"] = _des_room_state
+        _des_ex = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+        _des_ex["desire_room_state"] = _des_room_state
+        session["extra"] = _des_ex
+        session["physical_state"] = db.get_session_physical_state(int(session_id_val)) or session.get("physical_state") or {}
+        session["current_world_node"] = db.get_world_node(int(session_id_val), DESIRE_ROOM_NODE_ID)
+    elif _des_count_pick and isinstance(session, dict) and session_id_val:
+        _des_room_state = get_desire_room_state(int(session_id_val), session=session)
+        _des_theme_now = str(_des_room_state.get("theme") or "normal").strip().lower()
+        if _des_theme_now == "japanese":
+            _des_room_state["phase"] = "choose_japanese_species"
+            _des_room_state["count_key"] = _des_count_pick
+            _des_room_state = save_desire_room_state(int(session_id_val), _des_room_state)
+        else:
+            if not is_retry or not (_des_room_state.get("partner_names")):
+                _des_spawned_partners, _des_room_state = activate_desire_room_partners(
+                    int(session_id_val),
+                    player_char=_des_lead_char,
+                    scenario=scen_key,
+                    count_key=_des_count_pick,
+                    turn_number=int(session.get("turn_count") or 0) + 1,
+                )
+            else:
+                _des_spawned_partners = list(session.get("current_npcs") or [])
+            _des_spawn_turn = True
+            _des_p_names = list(_des_room_state.get("partner_names") or [])
+            if _des_spawned_partners:
+                session["current_npcs"] = list(_des_spawned_partners)
+            session["dialogue_partners"] = list(_des_p_names)
+            session["dialogue_partner"] = _des_p_names[0] if _des_p_names else None
+            session["physical_state"] = db.get_session_physical_state(int(session_id_val)) or session.get("physical_state") or {}
+        session["desire_room_state"] = _des_room_state
+        _des_ex = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+        _des_ex["desire_room_state"] = _des_room_state
+        session["extra"] = _des_ex
+    elif _des_jp_pick and isinstance(session, dict) and session_id_val:
+        _des_room_state = get_desire_room_state(int(session_id_val), session=session)
+        _des_cnt_k = str(_des_room_state.get("count_key") or "1").strip().lower()
+        _des_sp_slug = DESIRE_ROOM_JP_SPECIES_MAP[_des_jp_pick][1]
+        if not is_retry or not (_des_room_state.get("partner_names")):
+            _des_spawned_partners, _des_room_state = activate_desire_room_partners(
+                int(session_id_val),
+                player_char=_des_lead_char,
+                scenario=scen_key,
+                count_key=_des_cnt_k,
+                species_key=_des_sp_slug,
+                turn_number=int(session.get("turn_count") or 0) + 1,
+            )
+        else:
+            _des_spawned_partners = list(session.get("current_npcs") or [])
+        _des_spawn_turn = True
+        _des_p_names = list(_des_room_state.get("partner_names") or [])
+        if _des_spawned_partners:
+            session["current_npcs"] = list(_des_spawned_partners)
+        session["dialogue_partners"] = list(_des_p_names)
+        session["dialogue_partner"] = _des_p_names[0] if _des_p_names else None
+        session["physical_state"] = db.get_session_physical_state(int(session_id_val)) or session.get("physical_state") or {}
+        session["desire_room_state"] = _des_room_state
+        _des_ex = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+        _des_ex["desire_room_state"] = _des_room_state
+        session["extra"] = _des_ex
+    elif _des_jump_kind and isinstance(session, dict) and session_id_val:
+        if not is_retry:
+            _jumped_phys = apply_desire_room_phase_jump(
+                int(session_id_val),
+                _des_jump_kind,
+                player_char=_des_lead_char,
+                session=session,
+            )
+            session["physical_state"] = _jumped_phys
+            _fresh_s_jump = db.get_session_meta(int(session_id_val))
+            if isinstance(_fresh_s_jump, dict):
+                session["current_npcs"] = list(_fresh_s_jump.get("current_npcs") or session.get("current_npcs") or [])
+            if isinstance(_des_lead_char, dict) and _des_lead_char.get("user_id"):
+                _fresh_pc_jump = db.get_character(int(_des_lead_char["user_id"]), session_id=int(session_id_val))
+                if isinstance(_fresh_pc_jump, dict) and "status_effects" in _fresh_pc_jump:
+                    _des_lead_char["status_effects"] = list(_fresh_pc_jump["status_effects"] or [])
+    elif _des_is_exit and isinstance(session, dict):
+        session["nearby_enemies"] = []
+        if session_id_val:
+            _des_exit_snap = get_desire_room_snapshot(int(session_id_val))
+            _des_exit_origin_loc = str((_des_exit_snap or {}).get("origin_location") or "")
+    _in_desire_room = bool(isinstance(session, dict) and (is_session_in_desire_room(session) or _des_is_enter))
+    _des_phase = str((_des_room_state or {}).get("phase") or "").strip().lower()
+
     prev_day = int(session.get("current_day", 1) or 1) if isinstance(session, dict) else 1
     prev_min = int(480 if session.get("current_minute") is None else session.get("current_minute")) if isinstance(session, dict) else 480
     _orig_loc_before_stage = str(session.get("current_location") or "") if isinstance(session, dict) else ""
     _orig_nid_before_stage = str(session.get("current_node_id") or "").strip() if isinstance(session, dict) else ""
+    _pre_turn_weather_travel_cue = ""
     party_uids: list = []
     if not is_retry:
         if session_id_val:
@@ -169,7 +398,7 @@ def _run_pre_turn_phase_impl(
             travel_minutes: int | None = None,
             blocked_invalid_exit: bool = False,
         ) -> None:
-            nonlocal _pre_turn_sleep_info, _pre_turn_time_info, _staged_time_op
+            nonlocal _pre_turn_sleep_info, _pre_turn_time_info, _staged_time_op, _pre_turn_weather_travel_cue
             from mechanics.system.time_engine import (
                 get_location_sleep_context,
                 is_nap_action,
@@ -445,11 +674,95 @@ def _run_pre_turn_phase_impl(
                 is_dialogue_active = bool(get_session_dialogue_partners(session))
                 is_combat_active = bool(is_in_combat(session))
                 old_loc_val = _orig_loc_before_stage or session.get("current_location", "")
+                _rows_trv: list = []
+                _dest_node_clk = None
+                _orig_node_clk = None
+                _dest_nid_trv = str(session.get("current_node_id") or "").strip()
+                _orig_nid_trv = str(session.get("previous_node_id") or _orig_nid_before_stage or "").strip()
+                if session_id_val:
+                    try:
+                        _rows_trv = db.get_session_world_nodes(session_id_val) or []
+                        _nmap_trv = {str(r["node_id"]): dict(r) for r in _rows_trv if r.get("node_id")}
+                        _dest_node_clk = _nmap_trv.get(_dest_nid_trv)
+                        _orig_node_clk = _nmap_trv.get(_orig_nid_trv)
+                    except Exception:
+                        _rows_trv = []
+                        _dest_node_clk = None
+                        _orig_node_clk = None
+
+                from mechanics.system.seasonal_context import (
+                    build_session_travel_weather_context,
+                    evaluate_travel_weather_delay_from_context,
+                )
+
+                _wt_delay = 0
+                _pre_turn_weather_travel_cue = ""
                 if blocked_invalid_exit:
                     time_delta = 0
                 elif is_movement and travel_minutes is not None:
-                    time_delta = max(0, int(travel_minutes))
+                    base_trv = max(0, int(travel_minutes))
+                    time_delta = base_trv
+                    if base_trv > 0 and session_id_val and realm_time_scale > 0.0:
+                        try:
+                            _tw_ctx = build_session_travel_weather_context(
+                                int(session_id_val),
+                                session,
+                                party=party,
+                                nodes=_rows_trv,
+                                current_node=_orig_node_clk or _dest_node_clk,
+                                current_day=prev_day,
+                                current_minute=prev_min,
+                            )
+                            _wt_res = evaluate_travel_weather_delay_from_context(
+                                _tw_ctx,
+                                old_loc=str(old_loc_val),
+                                new_loc=str(curr_loc_str),
+                                origin_node_id=_orig_nid_trv,
+                                dest_node_id=_dest_nid_trv,
+                            )
+                            _wt_delay = int(_wt_res.get("delay_minutes") or 0)
+                            time_delta = base_trv + _wt_delay
+                            if _wt_delay > 0:
+                                _pre_turn_weather_travel_cue = str(_wt_res.get("llm_travel_cue") or "")
+                        except (NameError, UnboundLocalError, ImportError):
+                            raise
+                        except Exception:
+                            _wt_delay = 0
                 else:
+                    _tw_ctx = None
+                    _act_lbl_low = str((first_act or {}).get("label") or "").lower()
+                    _has_loc_diff = bool(old_loc_val and curr_loc_str and old_loc_val != curr_loc_str)
+                    _travel_verbs_fb = (
+                        "travel to", "travel toward", "head to", "head toward",
+                        "walk to", "journey to", "depart toward", "go to", "move to", "commute to",
+                    )
+                    _inter_zone_kw_fb = (
+                        "district", "downtown", "suburb", "city", "zone",
+                        "station", "valley", "mountains", "forest",
+                    )
+                    _combat_kw_fb = ("attack", "strike", "cast ", "shoot", "defend", "brace", "dodge")
+                    _is_label_only_inter_zone = (
+                        not _has_loc_diff
+                        and not is_combat_active
+                        and not any(kw in _act_lbl_low for kw in _combat_kw_fb)
+                        and any(tv in _act_lbl_low for tv in _travel_verbs_fb)
+                        and any(kw in _act_lbl_low for kw in _inter_zone_kw_fb)
+                    )
+                    if session_id_val and realm_time_scale > 0.0 and (_has_loc_diff or _is_label_only_inter_zone):
+                        try:
+                            _tw_ctx = build_session_travel_weather_context(
+                                int(session_id_val),
+                                session,
+                                party=party,
+                                nodes=_rows_trv,
+                                current_node=_orig_node_clk or _dest_node_clk,
+                                current_day=prev_day,
+                                current_minute=prev_min,
+                            )
+                        except (NameError, UnboundLocalError, ImportError):
+                            raise
+                        except Exception:
+                            _tw_ctx = None
                     time_delta = calculate_action_time_cost(
                         first_act,
                         scen_key=scen_key,
@@ -458,24 +771,42 @@ def _run_pre_turn_phase_impl(
                         is_dialogue=is_dialogue_active,
                         is_combat=is_combat_active,
                         session_id=session_id_val,
+                        session=session,
+                        travel_weather_ctx=_tw_ctx,
+                        origin_node_id=_orig_nid_trv,
+                        dest_node_id=_dest_nid_trv,
                     )
+                    if time_delta > 0 and _tw_ctx is not None:
+                        try:
+                            if _has_loc_diff:
+                                _wt_res = evaluate_travel_weather_delay_from_context(
+                                    _tw_ctx,
+                                    old_loc=str(old_loc_val),
+                                    new_loc=str(curr_loc_str),
+                                    origin_node_id=_orig_nid_trv,
+                                    dest_node_id=_dest_nid_trv,
+                                )
+                            else:
+                                _wt_res = evaluate_travel_weather_delay_from_context(
+                                    _tw_ctx,
+                                    is_inter_zone=True,
+                                    is_same_building=False,
+                                    is_origin_enclosed=False,
+                                    is_dest_enclosed=False,
+                                    origin_is_transit_hub=False,
+                                    dest_is_transit_hub=False,
+                                )
+                            _wt_delay = int(_wt_res.get("delay_minutes") or 0)
+                            if _wt_delay > 0:
+                                _pre_turn_weather_travel_cue = str(_wt_res.get("llm_travel_cue") or "")
+                        except (NameError, UnboundLocalError, ImportError):
+                            raise
+                        except Exception:
+                            _wt_delay = 0
                 if realm_time_scale != 1.0:
                     time_delta = _scale_realm_minutes(time_delta, realm_time_scale)
                 new_day = prev_day + ((prev_min + time_delta) // 1440)
                 new_min = (prev_min + time_delta) % 1440
-                _dest_node_clk = None
-                _orig_node_clk = None
-                if session_id_val:
-                    try:
-                        _rows_trv = db.get_session_world_nodes(session_id_val) or []
-                        _nmap_trv = {str(r["node_id"]): dict(r) for r in _rows_trv if r.get("node_id")}
-                        _dest_nid_trv = str(session.get("current_node_id") or "").strip()
-                        _orig_nid_trv = str(session.get("previous_node_id") or _orig_nid_before_stage or "").strip()
-                        _dest_node_clk = _nmap_trv.get(_dest_nid_trv)
-                        _orig_node_clk = _nmap_trv.get(_orig_nid_trv)
-                    except Exception:
-                        _dest_node_clk = None
-                        _orig_node_clk = None
                 _dest_indoor_travel = is_scene_sheltered_or_indoor(
                     session,
                     current_node=_dest_node_clk,
@@ -521,6 +852,7 @@ def _run_pre_turn_phase_impl(
                     "new_minute": new_min,
                     "days_elapsed": new_day - prev_day,
                     "minutes_elapsed": time_delta,
+                    "weather_delay_minutes": _wt_delay,
                     "day_rolled_over": new_day > prev_day,
                     "fatigue_applied": [],
                 }
@@ -583,6 +915,62 @@ def _run_pre_turn_phase_impl(
         return _st, _cp
 
     stage_info, cast_plan = _run_pre_turn_stage_and_cast_bundle()
+    if _in_combat_sim and not _sim_is_exit:
+        stage_info["is_movement"] = False
+        stage_info["effective_location"] = COMBAT_SIM_ROOM_NAME
+        stage_info["movement_dest_str"] = ""
+        session["current_node_id"] = COMBAT_SIM_ROOM_ID
+        session["current_location"] = COMBAT_SIM_ROOM_NAME
+        session["current_day"] = prev_day
+        session["current_minute"] = prev_min
+        _staged_time_op = None
+        _pre_turn_sleep_info = None
+        _pre_turn_time_info = None
+        session["_staged_time_op"] = None
+        ctx.clock.staged_time_op = None
+    elif _in_desire_room and not _des_is_exit:
+        _des_theme_disp = str((_des_room_state or {}).get("theme") or "").strip().lower()
+        _des_disp_loc = (
+            resolve_desire_room_display_name(
+                _des_theme_disp,
+                player_gender=str((_des_room_state or {}).get("player_gender") or _des_player_gender or "male"),
+                language=_des_lang,
+            )
+            if _des_theme_disp
+            else DESIRE_ROOM_DEFAULT_NAME
+        )
+        stage_info["is_movement"] = False
+        stage_info["effective_location"] = _des_disp_loc
+        stage_info["movement_dest_str"] = ""
+        session["current_node_id"] = DESIRE_ROOM_NODE_ID
+        session["current_location"] = _des_disp_loc
+        if _des_phase in DESIRE_ROOM_SETUP_PHASES:
+            cast_plan.dialogue_partners = []
+            stage_info["new_partners"] = []
+        elif _des_phase == "active":
+            _des_keep_names = [
+                str(n).strip()
+                for n in ((_des_room_state or {}).get("partner_names") or [])
+                if str(n).strip()
+            ]
+            if _des_keep_names:
+                cast_plan.dialogue_partners = list(_des_keep_names)
+                stage_info["new_partners"] = list(_des_keep_names)
+                session["dialogue_partners"] = list(_des_keep_names)
+                session["dialogue_partner"] = _des_keep_names[0]
+                _curr_stage_low = {
+                    game_engine._get_npc_name(sn).strip().lower()
+                    for sn in (stage_info.get("stage_npcs") or [])
+                    if game_engine._get_npc_name(sn)
+                }
+                for _des_n_rec in (session.get("current_npcs") or []):
+                    _des_rnm = game_engine._get_npc_name(_des_n_rec)
+                    if _des_rnm and _des_rnm.strip().lower() not in _curr_stage_low:
+                        stage_info["stage_npcs"].append(_des_n_rec)
+                        _curr_stage_low.add(_des_rnm.strip().lower())
+    elif _in_desire_room and _des_is_exit:
+        cast_plan.dialogue_partners = []
+        stage_info["new_partners"] = []
     new_partners = stage_info["new_partners"]
     has_exited_convo = stage_info["has_exited_convo"]
     effective_location = stage_info["effective_location"]
@@ -669,20 +1057,24 @@ def _run_pre_turn_phase_impl(
     _in_intimate_for_core = bool(
         _is_nsfw_pre
         and not _core_is_disengage(actions)
-        and (_core_is_erotic(_pre_ic_str) or _initiating_erotic_act)
+        and not (_in_desire_room and (_des_is_exit or _des_phase in DESIRE_ROOM_SETUP_PHASES))
+        and (_core_is_erotic(_pre_ic_str) or _initiating_erotic_act or _des_jump_kind == "high_heat")
     )
     _should_run_pre_intimacy = bool(
         _is_nsfw_pre
+        and not (_in_desire_room and (_des_is_exit or _des_phase in DESIRE_ROOM_SETUP_PHASES))
         and (
             _in_intimate_for_core
             or _core_is_erotic(_pre_ic_str)
             or _has_redress_or_aftercare_act
+            or bool(_des_jump_kind)
         )
     )
     _in_aftercare_for_core = bool(
         _is_nsfw_pre
         and (not _core_is_disengage(actions))
-        and ("aftercare" in _pre_ic_str.lower() or _has_redress_or_aftercare_act)
+        and not (_in_desire_room and (_des_is_exit or _des_phase in DESIRE_ROOM_SETUP_PHASES))
+        and ("aftercare" in _pre_ic_str.lower() or _has_redress_or_aftercare_act or _des_jump_kind == "aftercare")
     )
 
     simultaneity_note = ""
@@ -696,7 +1088,7 @@ def _run_pre_turn_phase_impl(
         )
 
     active_quests_str = ""
-    if not _in_intimate_for_core and not _in_aftercare_for_core:
+    if not _in_intimate_for_core and not _in_aftercare_for_core and not _in_desire_room:
         story_quest_context, side_bounties_context = _build_quest_and_bounty_directives(session, ctx, include_fow=False)
         if story_quest_context.strip():
             active_quests_str += f"### PRIMARY STORY QUEST\n{story_quest_context}\n\n"
@@ -710,7 +1102,7 @@ def _run_pre_turn_phase_impl(
     _pre_turn_incursion_directive = ""
     _skip_precompute_for_incursion = False
     _pre_turn_site_items_by_uid: dict[int, list[str]] = {}
-    if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")) and actions and session.get("id"):
+    if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")) and actions and session.get("id") and not _in_desire_room:
         first_inc_act = actions[0] if isinstance(actions[0], dict) else {}
         inc_lbl_low = str(first_inc_act.get("label") or "").strip().lower()
         inc_action_key = str(first_inc_act.get("incursion_action") or "").strip().lower()
@@ -960,11 +1352,13 @@ def _run_pre_turn_phase_impl(
                         _p_uid = int(_p_char["user_id"])
                         if _p_uid not in eq_by_uid:
                             if _p_inv is not None:
-                                _by_slot = {
-                                    str(it["slot"]): dict(it)
+                                from mechanics.combat.attributes import build_equipment_by_slot as _build_eq_by_slot
+                                _equipped_list = [
+                                    dict(it)
                                     for it in _p_inv
                                     if isinstance(it, dict) and it.get("equipped") and it.get("slot")
-                                }
+                                ]
+                                _by_slot = _build_eq_by_slot(_equipped_list)
                                 eq_by_uid[_p_uid] = {slot: _by_slot.get(slot) for slot in _cd_eq.EQUIPMENT_SLOTS}
                             else:
                                 eq_by_uid[_p_uid] = db.get_equipment(
@@ -1005,6 +1399,163 @@ def _run_pre_turn_phase_impl(
         directive_note = f"\n{precomputed['directive']}\n"
     if _pre_turn_incursion_directive:
         directive_note += f"\n{_pre_turn_incursion_directive}\n"
+    if _sim_is_enter:
+        _props_str = ", ".join(COMBAT_SIM_PROPS)
+        _comp_names = [
+            game_engine._get_npc_name(c)
+            for c in (session.get("party_npcs") or [])
+            if game_engine._get_npc_name(c)
+        ]
+        _comp_clause = (
+            f" Accompanying party members ({', '.join(_comp_names)}) are teleported in alongside them."
+            if _comp_names
+            else ""
+        )
+        directive_note += (
+            f"\n[MANDATORY COMBAT SIMULATION ENTRY DIRECTIVE]: The player is suddenly teleported into the sterile, "
+            f"white-and-slate holodeck **Combat Simulation Room** (debug sandbox). Describe the flash of spatial "
+            f"relocation and the chamber's clinical features ({_props_str}).{_comp_clause} "
+            f"There are NO active enemies yet — end the scene with the room awaiting console selection. "
+            f"Set `scene_title` to '{COMBAT_SIM_ROOM_NAME}'.\n"
+        )
+    elif _sim_is_exit:
+        _ret_dest = _sim_exit_origin_loc or "their previous location"
+        directive_note += (
+            f"\n[MANDATORY COMBAT SIMULATION EXIT DIRECTIVE]: The Combat Simulation Room dissolves in a clean grid "
+            f"de-materialization, all simulated wounds, exhaustion, gear, and combat projections vanish instantaneously, "
+            f"and the player (and any accompanying party members) materialize back at **{_ret_dest}** exactly as they "
+            f"were before entering. Do NOT spawn enemies or continue combat.\n"
+        )
+    elif _sim_is_spawn:
+        _cur_enemies_sim = [
+            e for e in (session.get("nearby_enemies") or [])
+            if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0
+        ]
+        if not _cur_enemies_sim or not is_retry:
+            _sim_chap = int(session.get("current_chapter", 1) or 1)
+            _sim_lang = str(session.get("narration_language") or session.get("language") or "en")
+            _sim_min = int(720 if session.get("current_minute") is None else session.get("current_minute"))
+            _spawned_sim = generate_combat_sim_enemies(
+                _sim_sub_intent,
+                party,
+                scen_key,
+                _sim_chap,
+                language=_sim_lang,
+                session_id=int(session_id_val or 0) or None,
+                current_minute=_sim_min,
+            )
+            session["nearby_enemies"] = _spawned_sim
+            _cur_enemies_sim = _spawned_sim
+        new_partners = []
+        if cast_plan is not None:
+            cast_plan.dialogue_partners = []
+        _sim_e_desc = ", ".join(
+            f"{e.get('name', 'Adversary')} ({e.get('tier', 'standard')})"
+            for e in _cur_enemies_sim
+        )
+        directive_note += (
+            f"\n[MANDATORY COMBAT SIMULATION SPAWN DIRECTIVE]: Overhead holodeck projection emitters flare to life "
+            f"in the Combat Simulation Room and materialize the following simulated hostiles: {_sim_e_desc}. "
+            f"Narrate their dramatic materialization onto the glowing calibration grid and how the party prepares "
+            f"for combat. DO NOT resolve the fight on this turn!\n"
+        )
+    elif _in_combat_sim and _sim_travel_blocked:
+        directive_note += (
+            "\n[SEALED SIMULATION CHAMBER DIRECTIVE]: The player attempted to leave or travel outside the Combat "
+            "Simulation Room naturally. Emphasize that the seamless reinforced holodeck walls have NO physical exits "
+            "and spatial travel is locked; only the **Leave Simulation Room** console option returns them to the real world.\n"
+        )
+    if _des_is_enter:
+        directive_note += (
+            "\n[MANDATORY ROOM OF DESIRES ENTRY DIRECTIVE]: The protagonist's vision suddenly blurs at the edges; "
+            "sound softens, they black out cleanly for a timeless beat, and then wake back up with heavy, hazy vision "
+            "lying flat on a feather-soft bed ({atmo}). Describe how their eyes slowly try to make out the dim, "
+            "dreamlike surroundings around the bed. No partner is visible yet. Set `scene_title` to '{title}'.\n".format(
+                atmo=DESIRE_ROOM_ENTRY_ATMOSPHERE,
+                title=DESIRE_ROOM_DEFAULT_NAME,
+            )
+        )
+    elif _des_theme_pick:
+        _t_spec = DESIRE_ROOM_THEMES.get(_des_theme_pick, DESIRE_ROOM_THEMES["normal"])
+        _t_props = ", ".join(_t_spec.get("props") or ())
+        _t_name = resolve_desire_room_display_name(
+            _des_theme_pick,
+            player_gender=_des_player_gender,
+            language=_des_lang,
+        )
+        directive_note += (
+            f"\n[MANDATORY ROOM OF DESIRES REVEAL DIRECTIVE]: The dreamlike haze clears and the room resolves cleanly "
+            f"into **{_t_name}**: {_t_spec.get('atmosphere', '')} Highlight sensory details of the room props ({_t_props}). "
+            f"As the lighting settles, the player notices alluring blurred silhouettes or indistinct figure(s) very close "
+            f"beside the bed waiting for their desire to take shape. Do NOT reveal explicit species features or full dialogue yet.\n"
+        )
+    elif _des_count_pick and _des_phase == "choose_japanese_species":
+        directive_note += (
+            "\n[MANDATORY JAPANESE SUITE EARS REVEAL DIRECTIVE]: Through the warm glow of paper andon lanterns and silk "
+            "shoji shadows in the Japanese-Themed Tatami Suite, the figures stepping closer beside the futon reveal an "
+            "unexpected detail: sleek, twitching animal ears atop their heads (cat or fox silhouettes shifting in the warm "
+            "amber light), with something soft swaying behind them before their true form comes fully into focus.\n"
+        )
+    elif _des_spawn_turn:
+        _sp_theme_now = str((_des_room_state or {}).get("theme") or "normal").strip().lower()
+        _sp_count_now = str((_des_room_state or {}).get("count_key") or "1").strip().lower()
+        _sp_desc_lines = []
+        for _sp_p in (_des_spawned_partners or session.get("current_npcs") or []):
+            if not isinstance(_sp_p, dict):
+                continue
+            _sp_app = _sp_p.get("appearance") if isinstance(_sp_p.get("appearance"), dict) else {}
+            _sp_feat = _sp_app.get("distinctive_features") or ""
+            _sp_outf = _sp_app.get("outfit_style") or ""
+            _sp_desc_lines.append(
+                f"{_sp_p.get('name', 'Partner')} ({_sp_p.get('race', '')}, {_sp_p.get('gender', '')}; "
+                f"outfit: {_sp_outf}" + (f"; features: {_sp_feat}" if _sp_feat else "") + ")"
+            )
+        _sp_summary = "; ".join(_sp_desc_lines) or ", ".join(_des_room_state.get("partner_names") or [])
+        _group_note = (
+            " This is a deeply warm all-inclusive 2+1 group dynamic where everyone is drawn mutually to BOTH the protagonist and each other."
+            if _sp_count_now == "2_1"
+            else ""
+        )
+        directive_note += (
+            f"\n[MANDATORY ROOM OF DESIRES PARTNER MATERIALIZATION DIRECTIVE ({_sp_theme_now.upper()})]: The hazy silhouettes "
+            f"resolve clearly beside the bed: {_sp_summary}.{_group_note} Vividly describe their appearance, body language, "
+            f"specific outfit state, and any demon horns/bat-wings/tail/fangs or animal ears/tail/fur, greeting the protagonist "
+            f"with unmistakable, breathless romantic fondness. SKIP stiff introductions or casual small talk — generate 5–6 "
+            f"strictly romantic, sensual, or intimate `@@CHOICES`.\n"
+        )
+    elif _des_jump_kind == "high_heat":
+        directive_note += (
+            "\n[MANDATORY ROOM OF DESIRES HIGH-HEAT DIRECTIVE]: Time flashes forward straight into breathless, skin-to-skin "
+            "high heat on the bed — outer garments loosened or cast aside, pulses racing on the brink of climax (~80% excitement), "
+            "with every touch charged and urgent. Keep all 5–6 `@@CHOICES` centered on active, heated intimacy.\n"
+        )
+    elif _des_jump_kind == "aftercare":
+        directive_note += (
+            "\n[MANDATORY ROOM OF DESIRES AFTERCARE DIRECTIVE]: Time drifts gently forward into warm, mutually satisfied "
+            "post-intimate aftercare — glowing skin, tangled limbs under soft sheets, unhurried pillow talk, tender cuddling, "
+            "and lingering warmth in the quiet bedroom. Respect post-climax recovery sensations and keep `@@CHOICES` tender, "
+            "romantic, and aftercare-focused (no casual errands).\n"
+        )
+    elif _des_is_exit:
+        _des_ret_dest = _des_exit_origin_loc or "their waking surroundings"
+        directive_note += (
+            f"\n[MANDATORY ROOM OF DESIRES WAKE-UP EXIT DIRECTIVE]: The intoxicating dream bedroom dissolves softly like "
+            f"morning mist fading from the mind. The protagonist blinks awake back at **{_des_ret_dest}** with their "
+            f"real-world state completely intact. None of the dream companions follow or remain.\n"
+        )
+    elif _in_desire_room and _des_travel_blocked:
+        directive_note += (
+            "\n[SEALED ROOM OF DESIRES DIRECTIVE]: The protagonist tried to walk out or travel away naturally, only for "
+            "the threshold to shimmer back into plush twilight stillness. Spatial travel is locked inside this debug dream; "
+            "only the **Wake Up & Leave Room of Desires** option ends the dream.\n"
+        )
+    elif _in_desire_room and _des_phase == "active":
+        directive_note += (
+            "\n[ROOM OF DESIRES SCENE RULE]: Keep all narration and all 5–6 `@@CHOICES` focused exclusively on romantic, "
+            "sensual, intimate, or aftercare interaction (NEVER inject casual errands, mundane small talk, hiring, recruitment, "
+            "or contact-number prompts). However, if the player touches or proposes a partner's actual Turn-Off or fumbles, "
+            "react naturally with real recoil and lowered warmth.\n"
+        )
     try:
         if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")):
             from mechanics.magic.pacts import build_pact_turn_stage_direction
@@ -1071,7 +1622,7 @@ def _run_pre_turn_phase_impl(
             _hs_events: dict = {}
             try:
                 from mechanics.world.locations.seeds import is_school_scenario as _is_hs_scen
-                if _is_hs_scen(session.get("scenario", "")):
+                if _is_hs_scen(session.get("scenario", "")) and not _in_combat_sim and not _in_desire_room:
                     from mechanics.intimacy.discreet_encounters import evaluate_high_school_turn_events
                     _hs_events = evaluate_high_school_turn_events(
                         session,
@@ -1121,8 +1672,23 @@ def _run_pre_turn_phase_impl(
             stage_info["effective_node_id"] = hs_turn_events["override_node_id"]
             session["current_node_id"] = hs_turn_events["override_node_id"]
         if hs_turn_events.get("dialogue_partners"):
-            session["dialogue_partners"] = list(hs_turn_events["dialogue_partners"])
-            session["dialogue_partner"] = hs_turn_events["dialogue_partners"][0]
+            _hs_dps = [str(p).strip() for p in hs_turn_events["dialogue_partners"] if str(p or "").strip()]
+            if _hs_dps:
+                session["dialogue_partners"] = list(_hs_dps)
+                session["dialogue_partner"] = _hs_dps[0]
+                for _hp in _hs_dps:
+                    if not any(str(x).strip().lower() == _hp.lower() for x in new_partners):
+                        new_partners.append(_hp)
+                if cast_plan is not None:
+                    for _hp in _hs_dps:
+                        if not any(str(x).strip().lower() == _hp.lower() for x in (cast_plan.dialogue_partners or [])):
+                            cast_plan.dialogue_partners.append(_hp)
+                        if not any(
+                            str((n.get("name") if isinstance(n, dict) else n) or "").strip().lower() == _hp.lower()
+                            for n in (cast_plan.present_npcs or [])
+                        ):
+                            cast_plan.present_npcs.append({"name": _hp, "stage_role": "active_partner", "attention_ring": "ring_1_primary"})
+                has_exited_convo = False
         for hs_dir in (hs_turn_events.get("directives") or []):
             if hs_dir and hs_dir not in directive_note:
                 directive_note += f"\n{hs_dir}\n"
@@ -1178,29 +1744,30 @@ def _run_pre_turn_phase_impl(
                 is_retry=is_retry,
             )
 
-        _anom_domain_res = _eval_domain_effects_bundle()
-        _dom_hp_d = int(_anom_domain_res.get("hp_delta") or 0)
-        _dom_mp_d = int(_anom_domain_res.get("mp_delta") or 0)
-        if _dom_hp_d != 0 or _dom_mp_d != 0:
-            _dom_lead_c = (
-                party[0][0]
-                if party and isinstance(party[0], (tuple, list)) and party[0]
-                else (party[0] if party else None)
-            )
-            _dom_uid = (
-                int(_dom_lead_c["user_id"])
-                if isinstance(_dom_lead_c, dict) and _dom_lead_c.get("user_id")
-                else session.get("host_user_id")
-            )
-            if _dom_uid:
-                _staged_domain_vitals = {
-                    "user_id": int(_dom_uid),
-                    "hp_delta": _dom_hp_d,
-                    "mp_delta": _dom_mp_d,
-                }
-        for _dd in (_anom_domain_res.get("stage_directives") or []):
-            if _dd and _dd not in directive_note:
-                directive_note += f"\n{_dd}\n"
+        if not _in_combat_sim and not _in_desire_room:
+            _anom_domain_res = _eval_domain_effects_bundle()
+            _dom_hp_d = int(_anom_domain_res.get("hp_delta") or 0)
+            _dom_mp_d = int(_anom_domain_res.get("mp_delta") or 0)
+            if _dom_hp_d != 0 or _dom_mp_d != 0:
+                _dom_lead_c = (
+                    party[0][0]
+                    if party and isinstance(party[0], (tuple, list)) and party[0]
+                    else (party[0] if party else None)
+                )
+                _dom_uid = (
+                    int(_dom_lead_c["user_id"])
+                    if isinstance(_dom_lead_c, dict) and _dom_lead_c.get("user_id")
+                    else session.get("host_user_id")
+                )
+                if _dom_uid:
+                    _staged_domain_vitals = {
+                        "user_id": int(_dom_uid),
+                        "hp_delta": _dom_hp_d,
+                        "mp_delta": _dom_mp_d,
+                    }
+            for _dd in (_anom_domain_res.get("stage_directives") or []):
+                if _dd and _dd not in directive_note:
+                    directive_note += f"\n{_dd}\n"
     except (NameError, UnboundLocalError, ImportError):
         raise
     except Exception as _dom_err:
@@ -1216,27 +1783,30 @@ def _run_pre_turn_phase_impl(
             if i_dir and i_dir not in directive_note:
                 directive_note += f"\n{i_dir}\n"
 
-    from game_engine.quests.quest_engine import resolve_pre_turn_quests_and_clues
-    _old_loc_for_quests = session.get("current_location")
-    if effective_location:
-        session["current_location"] = effective_location
-    pre_quest_res = resolve_pre_turn_quests_and_clues(
-        session, party, actions, persist_db=False
-    )
-    if isinstance(pre_quest_res, dict):
-        ctx.world_stage.pre_turn_quest_res = pre_quest_res
-    if _old_loc_for_quests:
-        session["current_location"] = _old_loc_for_quests
-    for q_dir in (pre_quest_res.get("directives") or []):
-        if q_dir and q_dir not in directive_note:
-            directive_note += f"\n{q_dir}\n"
+    if _in_desire_room:
+        pre_quest_res = {"directives": [], "completed_quests": []}
+    else:
+        from game_engine.quests.quest_engine import resolve_pre_turn_quests_and_clues
+        _old_loc_for_quests = session.get("current_location")
+        if effective_location:
+            session["current_location"] = effective_location
+        pre_quest_res = resolve_pre_turn_quests_and_clues(
+            session, party, actions, persist_db=False
+        )
+        if isinstance(pre_quest_res, dict):
+            ctx.world_stage.pre_turn_quest_res = pre_quest_res
+        if _old_loc_for_quests:
+            session["current_location"] = _old_loc_for_quests
+        for q_dir in (pre_quest_res.get("directives") or []):
+            if q_dir and q_dir not in directive_note:
+                directive_note += f"\n{q_dir}\n"
 
     # in_dialogue_mode prevents duplicate stall directive injection — dialogue_prompt_block
     # is the single authoritative prompt section for dialogue stall notes.
     _pre_turn_dialogue_partners = [str(p).strip().lower() for p in (get_session_dialogue_partners(session) or []) if p]
     _in_dialogue_mode = bool(_pre_turn_dialogue_partners)
 
-    if not _in_intimate_for_core and not _in_aftercare_for_core:
+    if not _in_intimate_for_core and not _in_aftercare_for_core and not _in_desire_room:
         escalation_directives = game_engine.build_scene_escalation_and_consequence_directives(
             session, party, actions, ctx.story_quest, in_dialogue_mode=_in_dialogue_mode
         )
@@ -1324,6 +1894,8 @@ def _run_pre_turn_phase_impl(
     # Deterministic Predetermined Quest Encounter Spawner (Climax Boss & Lead Combat Rosters)
     if (
         not is_in_combat(session)
+        and not _in_combat_sim
+        and not _in_desire_room
         and not _has_active_incursion_here
         and not is_retry
         and not _in_intimate_for_core
@@ -1484,6 +2056,8 @@ def _run_pre_turn_phase_impl(
             pass
     if (
         not is_in_combat(session)
+        and not _in_combat_sim
+        and not _in_desire_room
         and not _has_active_incursion_here
         and not is_retry
         and not _in_intimate_for_core
@@ -1911,7 +2485,7 @@ def _run_pre_turn_phase_impl(
             wp_blk = ""
             cb_blk = ""
             fow_blk = ""
-            if not _in_intimate_for_core and not _in_aftercare_for_core:
+            if not _in_intimate_for_core and not _in_aftercare_for_core and not _in_desire_room:
                 wp_blk, cb_blk = game_engine._quest_board_parts(
                     sid_val,
                     scene_loc,
@@ -1977,19 +2551,22 @@ def _run_pre_turn_phase_impl(
                         c_stasis_cal = False
 
             c_contacts_cal: list[dict] = []
+            c_ties_cal: list[dict] = []
             c_nodes_cal: list[dict] = []
             if sid_val:
                 try:
                     c_contacts_cal = db.get_contacts(int(sid_val), ensure_scene=False) or []
+                    c_ties_cal = db.get_session_active_social_ties(int(sid_val)) or []
                     if not c_stasis_cal:
                         c_nodes_cal = db.get_session_world_nodes(int(sid_val)) or []
                 except (NameError, UnboundLocalError, ImportError):
                     raise
                 except Exception:
                     c_contacts_cal = []
+                    c_ties_cal = []
                     c_nodes_cal = []
 
-            return dlg_blk, c_day, c_min, w_bundle, r_scene_ctx, wp_blk, cb_blk, fow_blk, recall_hits, we_snap_res, c_node_cal, c_realm_cal, c_stasis_cal, c_contacts_cal, c_nodes_cal
+            return dlg_blk, c_day, c_min, w_bundle, r_scene_ctx, wp_blk, cb_blk, fow_blk, recall_hits, we_snap_res, c_node_cal, c_realm_cal, c_stasis_cal, c_contacts_cal, c_ties_cal, c_nodes_cal
 
     (
         dialogue_prompt_block,
@@ -2006,6 +2583,7 @@ def _run_pre_turn_phase_impl(
         _curr_realm_cal,
         _curr_stasis_cal,
         _cal_contacts,
+        _cal_ties,
         _cal_nodes,
     ) = _pre_prompt_read_bundle()
 
@@ -2026,10 +2604,18 @@ def _run_pre_turn_phase_impl(
     )
     from mechanics.system.calendar_context import (
         build_seasonal_turn_prose_cue,
+        build_session_festival_callback_cues,
         has_child_npc_in_scene,
         resolve_session_festival_context,
         resolve_session_seasonal_mechanics_context,
         sync_scene_outdoor_wetness,
+    )
+    from mechanics.world.calendar import (
+        build_birthday_keepsake_gift,
+        is_safe_zone_for_birthday_dropby,
+        make_player_birthday_award_key,
+        parse_calendar_state,
+        select_birthday_dropby_contact,
     )
     from mechanics.world.calendar.seasonal_modifiers import sanitize_seasonal_prose
     _cal_slen = normalize_season_length(session.get("season_length"))
@@ -2044,6 +2630,7 @@ def _run_pre_turn_phase_impl(
         location=str(scene_loc or session.get("current_location") or ""),
         realm_id=_curr_realm_cal,
     )
+    _cal_lang = str(session.get("narration_language") or session.get("language") or "en")
     _eff_cal_weather = resolve_current_weather(
         int(session_id_val or 0),
         eff_cal_day,
@@ -2054,6 +2641,7 @@ def _run_pre_turn_phase_impl(
         realm_id=_curr_realm_cal,
         is_temporal_stasis=_curr_stasis_cal,
         is_indoor=_eff_cal_indoor,
+        lang=_cal_lang,
     )
     _has_child_block_cal = any(
         isinstance(a, dict) and a.get("_child_romance_blocked")
@@ -2069,7 +2657,11 @@ def _run_pre_turn_phase_impl(
         contacts=_cal_contacts,
         scen_key=scen_key,
     )
-    _cal_lang = str(session.get("narration_language") or session.get("language") or "en")
+    _party_chars_cal = [
+        p[0] if isinstance(p, (tuple, list)) and isinstance(p[0], dict) else p
+        for p in (party or ())
+        if (isinstance(p, (tuple, list)) and p and isinstance(p[0], dict)) or isinstance(p, dict)
+    ]
     _fest_ctx = resolve_session_festival_context(
         int(session_id_val or 0),
         session,
@@ -2077,20 +2669,35 @@ def _run_pre_turn_phase_impl(
         lang=_cal_lang,
         nodes=_cal_nodes,
         contacts=_cal_contacts,
+        characters=_party_chars_cal,
         strip_nsfw=_strip_nsfw_cal,
         include_birthdays=True,
+        include_player_birthdays=True,
         is_temporal_stasis=_curr_stasis_cal,
         calendar_state=_cal_state,
     )
     _eff_cal_date = _fest_ctx["calendar_date"]
     _fest_bundle = _fest_ctx.get("festival_bundle") or {}
     _active_bdays = _fest_ctx.get("active_birthdays") or []
+    _active_player_bdays = _fest_ctx.get("active_player_birthdays") or []
+    _festival_callback_cues = build_session_festival_callback_cues(
+        int(session_id_val or 0),
+        _cal_state,
+        _eff_cal_date,
+        _fest_bundle,
+        contacts=_cal_contacts,
+        person_ties=_cal_ties,
+        lang=_cal_lang,
+        is_temporal_stasis=_curr_stasis_cal,
+    )
     _cal_trans = detect_calendar_and_weather_transitions(
         _eff_cal_date,
         _eff_cal_weather,
         _cal_state,
         active_festivals=_fest_bundle,
         active_birthdays=_active_bdays,
+        active_player_birthdays=_active_player_bdays,
+        lang=_cal_lang,
     )
     _cal_transition_cue = str(_cal_trans.get("llm_transition_cue") or "").strip()
     _pending_cal_last_obs = _cal_trans.get("next_last_observed")
@@ -2106,16 +2713,24 @@ def _run_pre_turn_phase_impl(
         and str(ev.get("id") or "").strip()
     )
     _active_w_dict = _eff_cal_weather.get("active") if isinstance(_eff_cal_weather, dict) else {}
+    _active_front_dict = _eff_cal_weather.get("active_front") if isinstance(_eff_cal_weather, dict) else None
+    _active_front_epoch_id = str((_active_front_dict or {}).get("id") or "")
     _bday_epoch_ids = sorted(
         {
             str(b.get("npc_key") or b.get("name") or "").strip().lower()
             for b in (_active_bdays or ())
             if isinstance(b, dict) and str(b.get("npc_key") or b.get("name") or "").strip()
         }
+        | {
+            f"p_{int(pb.get('user_id') or 0)}"
+            for pb in (_active_player_bdays or ())
+            if isinstance(pb, dict) and int(pb.get("user_id") or 0) > 0
+        }
     )
     _weather_epoch_key = (
         f"{_eff_cal_date.get('season', 'spring')}|"
         f"{(_active_w_dict or {}).get('archetype', 'clear')}|"
+        f"{_active_front_epoch_id}|"
         f"{1 if _curr_stasis_cal else 0}|"
         f"{','.join(_visible_fest_ids)}|"
         f"{int(eff_cal_day or 1)}|"
@@ -2132,6 +2747,27 @@ def _run_pre_turn_phase_impl(
     if _curr_realm_cal:
         _sess_for_time["active_realm_id"] = _curr_realm_cal
     _pre_wet_phys: dict[str, Any] | None = None
+    from game_engine.prompts.prompt_layout import is_turn_in_stealth
+
+    _eff_in_combat = bool(is_in_combat(session) or ambush_triggered)
+    _eff_in_stealth = is_turn_in_stealth(session, actions)
+    if _eff_in_combat:
+        _eff_scene_mode = "combat"
+        if not budget.is_combat():
+            from mechanics.system.memory.budget import DynamicTokenBudget
+            budget = DynamicTokenBudget.from_session(session, party, actions, mode_override="combat")
+    elif _in_intimate_for_core:
+        _eff_scene_mode = "nsfw_intimate"
+    elif new_partners:
+        _eff_scene_mode = "dialogue"
+    else:
+        _eff_scene_mode = (
+            budget.mode.value if hasattr(budget.mode, "value") else str(budget.mode or "exploration")
+        )
+    _eff_cal_sensory = str(
+        ((_eff_cal_weather or {}).get("active") or {}).get("llm_indoor_cue" if _eff_cal_indoor else "llm_outdoor_cue")
+        or ""
+    ).strip()
     _seasonal_cue_parts: list[str] = []
     _seen_seasonal_low: set[str] = set()
     with (db.ReadUnitOfWork() if session_id_val else nullcontext()):
@@ -2144,7 +2780,7 @@ def _run_pre_turn_phase_impl(
                     present_npcs=_scene_npcs_cal,
                     weather_payload=_eff_cal_weather,
                     is_indoor=_eff_cal_indoor,
-                    in_combat=is_in_combat(session),
+                    in_combat=_eff_in_combat,
                     persist_db=False,
                     nodes=_cal_nodes,
                 )
@@ -2155,6 +2791,7 @@ def _run_pre_turn_phase_impl(
             except Exception as _wet_err:
                 log.debug("Pre-turn outdoor wetness sync skipped: %s", _wet_err)
 
+        _sc_pre: dict[str, Any] = {}
         try:
             _sc_pre = resolve_session_seasonal_mechanics_context(
                 int(session_id_val or 0),
@@ -2164,7 +2801,9 @@ def _run_pre_turn_phase_impl(
                 weather_payload=_eff_cal_weather,
                 festival_ctx=_fest_ctx,
                 is_indoor=_eff_cal_indoor,
-                in_combat=is_in_combat(session),
+                in_combat=_eff_in_combat,
+                in_stealth=_eff_in_stealth,
+                ambush_triggered=bool(ambush_triggered),
                 physical_state=_pre_wet_phys,
                 contacts=_cal_contacts,
                 nodes=_cal_nodes,
@@ -2181,6 +2820,7 @@ def _run_pre_turn_phase_impl(
                 _sc_pre,
                 scene_npcs=list(_scene_npcs_cal or ()),
                 physical_state=_phys_pre_src if isinstance(_phys_pre_src, dict) else None,
+                sensory_cue=_eff_cal_sensory,
             )
             if _shared_cue:
                 _seasonal_cue_parts.append(_shared_cue)
@@ -2189,6 +2829,100 @@ def _run_pre_turn_phase_impl(
             raise
         except Exception as _sc_err:
             log.debug("Pre-turn seasonal context skipped: %s", _sc_err)
+    _pending_birthday_gifts: list[dict[str, Any]] = []
+    if (
+        not is_retry
+        and not _curr_stasis_cal
+        and not _eff_in_combat
+        and not _in_intimate_for_core
+        and not _in_aftercare_for_core
+        and not _in_desire_room
+        and _active_player_bdays
+    ):
+        _parsed_cal_state_bday = parse_calendar_state(_cal_state)
+        _bday_awarded_map = (
+            _parsed_cal_state_bday.get("player_birthday_awarded")
+            if isinstance(_parsed_cal_state_bday.get("player_birthday_awarded"), dict)
+            else {}
+        )
+        _curr_yr_bday = max(1, int(_eff_cal_date.get("year") or 1))
+        _safe_zone_ok = is_safe_zone_for_birthday_dropby(
+            _curr_node_cal if isinstance(_curr_node_cal, dict) else session.get("current_world_node"),
+            str(scene_loc or session.get("current_location") or ""),
+            in_combat=_eff_in_combat,
+            is_temporal_stasis=_curr_stasis_cal,
+            active_events=_we_snap,
+        )
+        if _safe_zone_ok:
+            _dropby_contact = select_birthday_dropby_contact(
+                _cal_contacts,
+                player_household_id=_fest_ctx.get("player_household_id"),
+                person_ties=_cal_ties,
+            )
+            if isinstance(_dropby_contact, dict):
+                _giver_name = str(_dropby_contact.get("display_name") or _dropby_contact.get("name") or "").strip()
+                if _giver_name:
+                    _unclaimed_pbs = [
+                        pb
+                        for pb in _active_player_bdays
+                        if isinstance(pb, dict)
+                        and int(pb.get("user_id") or 0) > 0
+                        and make_player_birthday_award_key(_curr_yr_bday, int(pb.get("user_id") or 0), "gift") not in _bday_awarded_map
+                    ]
+                    if _unclaimed_pbs:
+                        # Ensure the close contact is staged into the safe-zone scene if presence did not already include them
+                        _giver_low = _giver_name.lower()
+                        _already_in_scene = any(
+                            game_engine._get_npc_name(sn).strip().lower() == _giver_low
+                            for sn in (scene_npcs_for_prompt or ())
+                        )
+                        if not _already_in_scene:
+                            _staged_dropby_npc = {
+                                "name": _giver_name,
+                                "npc_key": str(_dropby_contact.get("npc_id") or _dropby_contact.get("npc_key") or _giver_name),
+                                "npc_id": str(_dropby_contact.get("npc_id") or ""),
+                                "role": str(_dropby_contact.get("role") or "Close Friend"),
+                                "is_birthday_dropby": True,
+                            }
+                            if isinstance(scene_npcs_for_prompt, list):
+                                scene_npcs_for_prompt.append(_staged_dropby_npc)
+                            if isinstance(_scene_npcs_cal, list):
+                                _scene_npcs_cal.append(_staged_dropby_npc)
+                        for _pb_row in _unclaimed_pbs:
+                            _pb_uid = int(_pb_row.get("user_id") or 0)
+                            _pb_cid = int(_pb_row.get("character_id") or 0)
+                            _pb_cname = str(_pb_row.get("name") or "Traveler").strip() or "Traveler"
+                            _pb_aw_k = make_player_birthday_award_key(_curr_yr_bday, _pb_uid, "gift")
+                            _pb_gift = build_birthday_keepsake_gift(
+                                scen_key,
+                                _giver_name,
+                                year=_curr_yr_bday,
+                                user_id=_pb_uid,
+                                lang=_cal_lang,
+                            )
+                            _pending_birthday_gifts.append(
+                                {
+                                    "user_id": _pb_uid,
+                                    "character_id": _pb_cid,
+                                    "award_key": _pb_aw_k,
+                                    "year": _curr_yr_bday,
+                                    "total_day": int(eff_cal_day or 1),
+                                    "giver_name": _giver_name,
+                                    "gift": _pb_gift,
+                                }
+                            )
+                            _pb_cue = sanitize_seasonal_prose(
+                                f"{_giver_name} stops by to congratulate {_pb_cname} and leaves a thoughtful birthday keepsake ({_pb_gift['name']})."
+                            )
+                            if _pb_cue and _pb_cue.lower() not in _seen_seasonal_low:
+                                _seasonal_cue_parts.append(_pb_cue)
+                                _seen_seasonal_low.add(_pb_cue.lower())
+
+    if _pre_turn_weather_travel_cue and not _curr_stasis_cal:
+        _clean_wt_cue = sanitize_seasonal_prose(_pre_turn_weather_travel_cue)
+        if _clean_wt_cue and _clean_wt_cue.lower() not in _seen_seasonal_low:
+            _seasonal_cue_parts.append(_clean_wt_cue)
+            _seen_seasonal_low.add(_clean_wt_cue.lower())
     _seasonal_turn_cue = sanitize_seasonal_prose(" ".join(_seasonal_cue_parts)) if _seasonal_cue_parts else ""
 
     time_prompt_block = format_llm_time_context(
@@ -2202,7 +2936,11 @@ def _run_pre_turn_phase_impl(
         transition_cue="",
         active_festivals=_fest_bundle,
         active_birthdays=_active_bdays,
+        active_player_birthdays=_active_player_bdays,
+        festival_callback_cues=_festival_callback_cues,
         has_child_romance_block=_strip_nsfw_cal,
+        scene_mode=_eff_scene_mode,
+        lang=_cal_lang,
     )
 
     _hist_tail_pre = list(session.get("history") or [])[-1:] if isinstance(session, dict) else []
@@ -2213,7 +2951,7 @@ def _run_pre_turn_phase_impl(
     )
 
     _precomputed_dep_bundle = None
-    if (new_partners or has_exited_convo) and not _in_intimate_for_core and not is_in_combat(session):
+    if (new_partners or has_exited_convo) and not _in_intimate_for_core and not _in_desire_room and not is_in_combat(session):
         try:
             from mechanics.social.conversation.conversation_choices import (
                 build_conversation_prompt_directive,
@@ -2342,4 +3080,9 @@ def _run_pre_turn_phase_impl(
         _pending_season_arrival_toast=_pending_season_toast,
         _pending_discovered_omens=_pending_disc_omens,
         _is_silent_phase2_seed=_is_silent_p2_seed,
+        active_player_birthdays=_active_player_bdays,
+        festival_callback_cues=_festival_callback_cues,
+        pending_birthday_gifts=_pending_birthday_gifts,
+        seasonal_mechanics_ctx=dict(_sc_pre) if isinstance(_sc_pre, dict) else {},
+        active_realm_id=str(_curr_realm_cal or ""),
     )

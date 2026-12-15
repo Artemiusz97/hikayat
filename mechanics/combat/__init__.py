@@ -20,3 +20,4 @@ from .enemies import *
 from .enemy_profiles import *
 from .core import *
 from .awakened_resonance import *
+from .simulation_room import *

@@ -489,7 +489,7 @@ const CommandPaletteModal = ({
         section: 'entities',
         title: it.name,
         subtitle: it.equipped
-          ? t('inventory.equipped_gear', 'Equipped Gear')
+          ? t('inventory.equipped_gear', 'Equipment')
           : it.clean_effect || it.item_type || it.type || t('nav.inventory', 'Inventory'),
         badge: t('palette.badge_item', 'Item'),
         icon: Package,

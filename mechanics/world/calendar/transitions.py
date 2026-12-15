@@ -4,8 +4,10 @@ from __future__ import annotations
 import copy
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
+import localization
+
 from .constants import parse_calendar_state
-from .formatting import _sanitize_narrative_cue
+from .formatting import _sanitize_narrative_cue, compact_hud_birthday
 
 
 def _extract_festival_events(active_festivals: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None) -> List[Dict[str, Any]]:
@@ -42,6 +44,8 @@ def detect_calendar_and_weather_transitions(
     *,
     active_festivals: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     active_birthdays: Sequence[Mapping[str, Any]] | None = None,
+    active_player_birthdays: Sequence[Mapping[str, Any]] | None = None,
+    lang: str = "en",
 ) -> Dict[str, Any]:
     """Detect season/year rollover, festival arrival, or same-day weather shift cleanly."""
     state = parse_calendar_state(calendar_state)
@@ -87,6 +91,9 @@ def detect_calendar_and_weather_transitions(
     if has_festival_arg:
         curr_snapshot["observed_festival_day"] = curr_total_day
         curr_snapshot["observed_festival_ids"] = list(curr_visible_ids)
+    has_player_bday_arg = active_player_birthdays is not None
+    if has_player_bday_arg:
+        curr_snapshot["observed_player_birthday_day"] = curr_total_day
 
     if is_stasis:
         preserved = copy.deepcopy(dict(prev)) if isinstance(prev, Mapping) and prev else curr_snapshot
@@ -95,6 +102,7 @@ def detect_calendar_and_weather_transitions(
             "year_changed": False,
             "weather_shifted": False,
             "festival_changed": False,
+            "player_birthday_changed": False,
             "newly_entered_festival_ids": [],
             "newly_discovered_omens": [],
             "is_silent_phase2_seed": False,
@@ -110,6 +118,7 @@ def detect_calendar_and_weather_transitions(
             "year_changed": False,
             "weather_shifted": False,
             "festival_changed": False,
+            "player_birthday_changed": False,
             "newly_entered_festival_ids": [],
             "newly_discovered_omens": [],
             "is_silent_phase2_seed": has_festival_arg,
@@ -248,14 +257,97 @@ def detect_calendar_and_weather_transitions(
             if isinstance(b, Mapping) and str(b.get("name") or b.get("npc_key") or "").strip()
         ]
         bday_names = [n for n in bday_names if n]
-        if bday_names:
-            cue_parts.append(f"Today is also the birthday of {', '.join(bday_names[:3])}.")
+    else:
+        bday_names = []
+
+    player_bday_list = [
+        {
+            "user_id": int(pb.get("user_id") or 0),
+            "character_id": int(pb.get("character_id") or 0),
+            "name": _sanitize_narrative_cue(str(pb.get("name") or "Traveler")) or "Traveler",
+            "season": str(pb.get("season") or curr_season),
+            "day_of_season": int(pb.get("day_of_season") or curr_season_day),
+            "is_player": True,
+        }
+        for pb in (active_player_birthdays or ())
+        if isinstance(pb, Mapping) and str(pb.get("name") or "").strip()
+    ]
+    prev_pb_day = int(prev.get("observed_player_birthday_day") or prev_total_day)
+    player_bday_day_advanced = bool(curr_total_day != prev_pb_day or curr_total_day != prev_total_day or season_changed)
+    player_birthday_changed = bool(not is_silent_phase2_seed and player_bday_list and player_bday_day_advanced)
+
+    if player_birthday_changed:
+        eff_lang = str(lang or "en").strip().lower().split("-")[0][:2]
+        p_names_joined = ", ".join(pb["name"] for pb in player_bday_list[:4])
+        shared_npcs_hud = [compact_hud_birthday(b) for b in (active_birthdays or ()) if isinstance(b, Mapping)]
+        shared_flag = bool(bday_names)
+        if shared_flag:
+            cue_parts.append(
+                f"Shared Birthday! Today is both {p_names_joined}'s birthday and {', '.join(bday_names[:3])}'s birthday — celebrate the shared occasion naturally."
+            )
+        else:
+            cue_parts.append(
+                f"Today is {p_names_joined}'s birthday — weave warm wishes, treats, or subtle celebratory moments naturally into the scene."
+            )
+
+        bday_title = localization.get_calendar_c2_label("player_birthday_toast_title", language=eff_lang)
+        shared_note = (
+            localization.get_calendar_c2_label("shared_birthday_toast_note", language=eff_lang).replace(
+                "{names}", ", ".join(bday_names[:3])
+            )
+            if shared_flag
+            else ""
+        )
+        combined_kinds: List[str] = []
+        if season_changed:
+            combined_kinds.append("season")
+        if festival_changed:
+            combined_kinds.append("festival")
+        combined_kinds.append("player_birthday")
+        if shared_flag:
+            combined_kinds.append("shared_birthday")
+
+        if arrival_toast is not None:
+            if season_changed and festival_changed:
+                arrival_toast["kind"] = "season_festival_and_player_birthday"
+            elif festival_changed:
+                arrival_toast["kind"] = "festival_and_player_birthday"
+            elif season_changed:
+                arrival_toast["kind"] = "season_and_player_birthday"
+            arrival_toast["id"] = f"{arrival_toast['id']}-pbday"
+            arrival_toast["has_player_birthday"] = True
+            arrival_toast["player_birthdays"] = player_bday_list
+            arrival_toast["player_birthday_title"] = bday_title
+            arrival_toast["has_shared_birthday"] = shared_flag
+            arrival_toast["shared_npc_birthdays"] = shared_npcs_hud
+            arrival_toast["shared_birthday_note"] = shared_note
+            arrival_toast["combined_kinds"] = combined_kinds
+        else:
+            arrival_toast = {
+                "id": f"player-birthday-{curr_year}-{curr_season}-{curr_season_day}",
+                "kind": "player_birthday",
+                "year": curr_year,
+                "season": curr_season,
+                "season_name": curr_season_name,
+                "season_day": curr_season_day,
+                "is_new_year": year_changed,
+                "has_player_birthday": True,
+                "player_birthdays": player_bday_list,
+                "player_birthday_title": bday_title,
+                "has_shared_birthday": shared_flag,
+                "shared_npc_birthdays": shared_npcs_hud,
+                "shared_birthday_note": shared_note,
+                "combined_kinds": combined_kinds,
+            }
+    elif bday_names:
+        cue_parts.append(f"Today is also the birthday of {', '.join(bday_names[:3])}.")
 
     return {
         "season_changed": season_changed,
         "year_changed": year_changed,
         "weather_shifted": weather_shifted,
         "festival_changed": festival_changed,
+        "player_birthday_changed": player_birthday_changed,
         "newly_entered_festival_ids": newly_entered_ids,
         "newly_discovered_omens": newly_discovered_omens,
         "is_silent_phase2_seed": is_silent_phase2_seed,

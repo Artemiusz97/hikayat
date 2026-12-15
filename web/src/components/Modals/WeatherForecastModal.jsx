@@ -15,6 +15,7 @@ import {
   formatForecastTempRange,
   formatSeasonDate,
   formatSeasonalIntensityLabel,
+  formatWeatherFrontStatus,
   formatWeatherLabel,
   formatWeatherPeriodLabel,
   formatWeatherTemp,
@@ -25,6 +26,7 @@ import {
   normalizeTodayPeriods,
   resolveActiveConditionsState,
   resolveClientCalendarDate,
+  resolveWeatherFrontMeta,
 } from '../../utils/calendarFormat';
 
 const WeatherForecastModal = ({
@@ -119,6 +121,25 @@ const WeatherForecastModal = ({
   const forecastList = useMemo(
     () => (Array.isArray(weather?.forecast_7d) ? weather.forecast_7d : []),
     [weather?.forecast_7d]
+  );
+  const activeFront = useMemo(
+    () => (!isStasis ? resolveWeatherFrontMeta(weather?.active_front, t) : null),
+    [isStasis, weather?.active_front, t]
+  );
+  const activeFrontStatus = useMemo(
+    () => (!isStasis && weather?.active_front ? formatWeatherFrontStatus(weather.active_front, t) : ''),
+    [isStasis, weather?.active_front, t]
+  );
+  const upcomingFront = useMemo(
+    () => (!isStasis ? resolveWeatherFrontMeta(weather?.upcoming_front_advisory, t) : null),
+    [isStasis, weather?.upcoming_front_advisory, t]
+  );
+  const upcomingFrontStatus = useMemo(
+    () =>
+      !isStasis && weather?.upcoming_front_advisory
+        ? formatWeatherFrontStatus(weather.upcoming_front_advisory, t)
+        : '',
+    [isStasis, weather?.upcoming_front_advisory, t]
   );
 
   return (
@@ -293,6 +314,80 @@ const WeatherForecastModal = ({
           </div>
         </section>
 
+        {/* Named Weather Front Active / 2-Day Advance Advisory Banner */}
+        {!isStasis && (activeFront || upcomingFront) && (
+          <section
+            data-testid="weather-front-banner"
+            className="space-y-2"
+          >
+            {activeFront && (() => {
+              const FrontIcon = activeFront.Icon;
+              const sevLabel =
+                activeFront.severity === 'severe'
+                  ? t('weather.front_severity_severe', 'Severe')
+                  : t('weather.front_severity_moderate', 'Moderate');
+              return (
+                <div
+                  data-testid="weather-active-front-card"
+                  className={`rounded-2xl border p-3.5 flex flex-wrap items-start justify-between gap-2.5 ${activeFront.bannerClass}`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <span className={`w-8 h-8 rounded-xl grid place-items-center shrink-0 ${activeFront.badgeClass}`}>
+                      <FrontIcon size={16} className={activeFront.colorClass} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-300">
+                          {t('weather.active_front_label', 'Active Weather Front')}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold leading-snug ${activeFront.pillClass}`}>
+                          {sevLabel}
+                        </span>
+                      </div>
+                      <div className="text-sm font-rpg font-bold text-gray-100 leading-snug">
+                        {activeFront.name}
+                      </div>
+                      {activeFrontStatus && (
+                        <div className="text-xs text-gray-200/90 tabular-nums leading-snug">
+                          {activeFrontStatus}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+            {upcomingFront && (() => {
+              const AdvIcon = upcomingFront.Icon;
+              return (
+                <div
+                  data-testid="weather-upcoming-front-advisory"
+                  className={`rounded-2xl border border-dashed p-3 flex flex-wrap items-start justify-between gap-2.5 ${upcomingFront.bannerClass}`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <span className={`w-8 h-8 rounded-xl grid place-items-center shrink-0 ${upcomingFront.badgeClass}`}>
+                      <AdvIcon size={16} className={upcomingFront.colorClass} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-gray-300">
+                        {t('weather.upcoming_front_label', 'Incoming Front Advisory')}
+                      </div>
+                      <div className="text-sm font-semibold text-gray-100 leading-snug">
+                        {upcomingFront.name}
+                      </div>
+                      {upcomingFrontStatus && (
+                        <div className="text-xs text-gray-200/90 leading-snug">
+                          {upcomingFrontStatus}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </section>
+        )}
+
         {/* Mortal World (Paused) Card during Temporal Stasis */}
         {pausedWeather && PausedIcon && (
           <section
@@ -393,24 +488,35 @@ const WeatherForecastModal = ({
                   { short: true }
                 );
                 const rangeText = formatForecastTempRange(dayItem, t);
+                const dayFrontMeta = !isStasis ? resolveWeatherFrontMeta(dayItem?.weather_front, t) : null;
+                const DayFrontIcon = dayFrontMeta?.Icon || null;
 
                 return (
                   <div
                     key={`fc-${dayItem.total_day ?? dayItem.day_offset ?? idx}`}
                     data-testid={`weather-forecast-day-${dayItem.day_offset ?? idx}`}
-                    className="rounded-xl border border-fantasy-border/35 bg-fantasy-panel/60 p-3 flex items-center justify-between gap-3"
+                    className="rounded-xl border border-fantasy-border/35 bg-fantasy-panel/60 p-3 flex flex-wrap items-center justify-between gap-2.5"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <span className={`w-8 h-8 rounded-lg grid place-items-center shrink-0 ${meta.badgeClass}`}>
                         <FIcon size={16} className={meta.colorClass} aria-hidden="true" />
                       </span>
-                      <div className="min-w-0">
+                      <div className="min-w-0 space-y-0.5">
                         <div className="text-xs font-bold text-gray-100">
                           {weekdayText} · {dateLabel}
                         </div>
                         <div className="text-xs text-gray-300">
                           {formatWeatherLabel(dayItem, t)}
                         </div>
+                        {dayFrontMeta && DayFrontIcon && (
+                          <span
+                            data-testid={`weather-forecast-front-${dayItem.day_offset ?? idx}`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold leading-snug mt-0.5 ${dayFrontMeta.pillClass}`}
+                          >
+                            <DayFrontIcon size={10} className={dayFrontMeta.colorClass} aria-hidden="true" />
+                            <span>{dayFrontMeta.shortName}</span>
+                          </span>
+                        )}
                       </div>
                     </div>
                     {rangeText && (

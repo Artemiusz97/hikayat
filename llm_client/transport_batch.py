@@ -22,7 +22,9 @@ from .capabilities import (
     _PREFILL_UNSUPPORTED,
     _REASONING_PARAM_UNSUPPORTED,
     _backoff_sleep,
+    _build_candidate_extra_body,
     _effective_json_max_tokens,
+    _err_mentions_non_penalty_param,
     _is_model_overloaded_error,
     _is_non_retriable_error,
     _is_reasoning_model,
@@ -44,16 +46,16 @@ from .parsing import (
 from .state import (
     LiveLLMBlockedError,
     _ACTIVE_LLM_HANDLER,
-    _ACTIVE_SAMPLING_PROFILE,
     _IN_STREAM_CALL,
     _append_llm_tape_entry,
     _embed_client,
     _extract_cached_tokens,
     _semaphore,
-    _telemetry_totals,
     _unwrap_live_llm_blocked,
+    increment_fallback_activations,
     log,
     record_llm_telemetry,
+    resolve_candidate_sampling_params,
     trip_model_circuit,
 )
 from .streaming import _build_messages
@@ -201,19 +203,7 @@ async def _call_llm_json_live(
     suppress_cot: bool | None = None,
     max_continuations: int | None = None,
 ) -> dict:
-    sampling_profile = _ACTIVE_SAMPLING_PROFILE.get() if not use_utility else None
-    if temperature is None:
-        if sampling_profile and "temperature" in sampling_profile:
-            temperature = float(sampling_profile["temperature"])
-        else:
-            temperature = NSFW_LLM_TEMPERATURE if is_nsfw else LLM_TEMPERATURE
-    live_pres_penalty = (
-        float(sampling_profile.get("presence_penalty", 0.2)) if sampling_profile else 0.2
-    )
-    live_freq_penalty = (
-        float(sampling_profile.get("frequency_penalty", 0.2)) if sampling_profile else 0.2
-    )
-
+    req_temperature = temperature
     is_sentinel = _is_sentinel_narration_model(response_model, output_protocol=output_protocol)
     eff_max_continuations = (
         max(0, int(max_continuations))
@@ -242,9 +232,7 @@ async def _call_llm_json_live(
                             float(req_timeout),
                         )
                         break
-                _telemetry_totals["fallback_activations"] = (
-                    int(_telemetry_totals.get("fallback_activations", 0) or 0) + 1
-                )
+                increment_fallback_activations()
             last_validation_feedback: tuple[str, str] | None = None
             hit_overloaded = False
             for attempt in range(retries + 1):
@@ -257,6 +245,13 @@ async def _call_llm_json_live(
                 try:
                     base_url = str(getattr(client, "base_url", ""))
                     cache_key = (base_url, model_name)
+                    cand_temp, live_pres_penalty, live_freq_penalty = resolve_candidate_sampling_params(
+                        is_nsfw=is_nsfw,
+                        use_utility=use_utility,
+                        model_name=model_name,
+                        base_url=base_url,
+                        explicit_temperature=req_temperature,
+                    )
                     want_suppress_cot = (
                         _should_suppress_cot(suppress_cot, is_sentinel, use_utility, max_tokens)
                         and cache_key not in _COT_SUPPRESS_UNSUPPORTED
@@ -293,7 +288,7 @@ async def _call_llm_json_live(
 
                     kwargs: dict[str, Any] = {
                         "model": model_name,
-                        "temperature": temperature,
+                        "temperature": cand_temp,
                         "max_tokens": req_max_tokens,
                         "messages": list(attempt_messages),
                         "timeout": attempt_budget,
@@ -303,8 +298,14 @@ async def _call_llm_json_live(
                         kwargs["frequency_penalty"] = live_freq_penalty
                     if LLM_REASONING_EFFORT and cache_key not in _REASONING_PARAM_UNSUPPORTED:
                         kwargs["reasoning_effort"] = LLM_REASONING_EFFORT
-                    if want_suppress_cot:
-                        kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+                    extra_body = _build_candidate_extra_body(
+                        base_url,
+                        cache_key,
+                        want_suppress_cot=want_suppress_cot,
+                        use_utility=use_utility,
+                    )
+                    if extra_body:
+                        kwargs["extra_body"] = extra_body
 
                     def _sync_attempt_timeout() -> None:
                         if timeout is None:
@@ -314,9 +315,7 @@ async def _call_llm_json_live(
                             raise TimeoutError("Request timed out.")
                         kwargs["timeout"] = max(2.0, rem_t)
 
-                    known_cap = _MODEL_CAPABILITIES.get(cache_key) or _MODEL_CAPABILITIES.get(
-                        model_name
-                    )
+                    known_cap = _MODEL_CAPABILITIES.get(cache_key)
                     supports_json_mode = (
                         False
                         if is_sentinel
@@ -342,9 +341,10 @@ async def _call_llm_json_live(
                         )
                     )
                     response = None
+                    tentative_penalty_strip = False
 
                     if response_model and supports_json_schema:
-                        for _schema_try in range(2):
+                        for _schema_try in range(4):
                             try:
                                 _sync_attempt_timeout()
                                 schema_kwargs = kwargs.copy()
@@ -357,6 +357,9 @@ async def _call_llm_json_live(
                                     },
                                 }
                                 response = await client.chat.completions.create(**schema_kwargs)
+                                if tentative_penalty_strip:
+                                    _PENALTY_PARAM_UNSUPPORTED.add(cache_key)
+                                    tentative_penalty_strip = False
                                 cap_record = (
                                     dict(known_cap)
                                     if known_cap
@@ -369,7 +372,6 @@ async def _call_llm_json_live(
                                 )
                                 cap_record["json_schema"] = True
                                 _MODEL_CAPABILITIES[cache_key] = cap_record
-                                _MODEL_CAPABILITIES[model_name] = cap_record
                                 break
                             except (RateLimitError, APITimeoutError, TimeoutError):
                                 raise
@@ -397,22 +399,21 @@ async def _call_llm_json_live(
                                 )
                                 cap_record["json_schema"] = False
                                 _MODEL_CAPABILITIES[cache_key] = cap_record
-                                _MODEL_CAPABILITIES[model_name] = cap_record
                                 supports_json_schema = False
                                 response = None
                                 break
 
                     if not response and supports_json_mode:
-                        for _mode_try in range(3):
+                        for _mode_try in range(5):
                             try:
                                 _sync_attempt_timeout()
                                 response = await client.chat.completions.create(
                                     response_format={"type": "json_object"}, **kwargs
                                 )
-                                if (
-                                    model_name not in _MODEL_CAPABILITIES
-                                    and cache_key not in _MODEL_CAPABILITIES
-                                ):
+                                if tentative_penalty_strip:
+                                    _PENALTY_PARAM_UNSUPPORTED.add(cache_key)
+                                    tentative_penalty_strip = False
+                                if cache_key not in _MODEL_CAPABILITIES:
                                     cap_record = {
                                         "model": model_name,
                                         "json_mode": True,
@@ -420,7 +421,6 @@ async def _call_llm_json_live(
                                         "error": None,
                                     }
                                     _MODEL_CAPABILITIES[cache_key] = cap_record
-                                    _MODEL_CAPABILITIES[model_name] = cap_record
                                 break
                             except (RateLimitError, APITimeoutError, TimeoutError):
                                 raise
@@ -445,13 +445,15 @@ async def _call_llm_json_live(
                                         "error": None,
                                     }
                                     _MODEL_CAPABILITIES[cache_key] = cap_record
-                                    _MODEL_CAPABILITIES[model_name] = cap_record
                                     supports_json_mode = False
                                     break
-                                if "presence_penalty" in kwargs or "frequency_penalty" in kwargs:
-                                    _PENALTY_PARAM_UNSUPPORTED.add(cache_key)
+                                if (
+                                    "presence_penalty" in kwargs
+                                    or "frequency_penalty" in kwargs
+                                ) and not _err_mentions_non_penalty_param(e):
                                     kwargs.pop("presence_penalty", None)
                                     kwargs.pop("frequency_penalty", None)
+                                    tentative_penalty_strip = True
                                     continue
                                 raise
 
@@ -478,6 +480,9 @@ async def _call_llm_json_live(
                                 try:
                                     _sync_attempt_timeout()
                                     response = await client.chat.completions.create(**kwargs)
+                                    if tentative_penalty_strip:
+                                        _PENALTY_PARAM_UNSUPPORTED.add(cache_key)
+                                        tentative_penalty_strip = False
                                     break
                                 except BadRequestError as bad_req_err:
                                     if continuation_count > 0:
@@ -504,10 +509,10 @@ async def _call_llm_json_live(
                                     if (
                                         "presence_penalty" in kwargs
                                         or "frequency_penalty" in kwargs
-                                    ) and not _is_non_retriable_error(bad_req_err):
-                                        _PENALTY_PARAM_UNSUPPORTED.add(cache_key)
+                                    ) and not _is_non_retriable_error(bad_req_err) and not _err_mentions_non_penalty_param(bad_req_err):
                                         kwargs.pop("presence_penalty", None)
                                         kwargs.pop("frequency_penalty", None)
+                                        tentative_penalty_strip = True
                                         continue
                                     raise
                         if response is None:
@@ -811,11 +816,17 @@ async def _call_llm_text_live(
                         ],
                         "timeout": req_timeout,
                     }
-                    if want_suppress_cot:
-                        kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+                    extra_body = _build_candidate_extra_body(
+                        base_url,
+                        cache_key,
+                        want_suppress_cot=want_suppress_cot,
+                        use_utility=use_utility,
+                    )
+                    if extra_body:
+                        kwargs["extra_body"] = extra_body
 
                     response = None
-                    for _param_try in range(3):
+                    for _param_try in range(5):
                         try:
                             response = await client.chat.completions.create(**kwargs)
                             break

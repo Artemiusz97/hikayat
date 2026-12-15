@@ -24,7 +24,7 @@ def merchant_prompt_note(triggered: bool = False, scen_key: str = None) -> str:
 
 MERCHANT_ENCOUNTER_FIELD = """{"present": boolean, "name": "string (token if new)", "description": "short flavor sentence"}"""
 
-MERCHANT_STOCK_ITEM_FIELD = ('{"name": "string", "item_type": "Weapon|Shield|Armor|Head|Top|Bottom|Gloves|Shoes|Accessory|Clothing|Lingerie|'
+MERCHANT_STOCK_ITEM_FIELD = ('{"name": "string", "item_type": "Main Weapon|Off-Hand Weapon|Shield|Armor|Head|Face|Outer Top|Inner Top|Bottom|Gloves|Shoes|Bra|Underwear|Accessory|Clothing|Facewear|'
                              'Consumable|Item|Gift|Novelty|Potion|Food|Spellbook", "description": "short flavor sentence", "price": integer, "quantity": integer 1-5}')
 
 MERCHANT_SHOP_SCHEMA = f"""{{
@@ -43,16 +43,16 @@ MERCHANT_ARCHETYPES: dict[str, dict] = {
         "title": "Weaponsmith & Armorer",
         "emoji": "⚔️",
         "intro_template": "The heat of the forge greets you. Looking for finely balanced steel, ranged arms, or heavy shields?",
-        "instruction": "Exclusively generate weapons (swords, axes, bows, daggers, firearms, staves) and shields. Include Tier 2 (Superior/Enchanted) and Tier 1 (Masterwork) items with balanced pricing.",
-        "allowed_types": ["Weapon", "Shield"],
+        "instruction": "Exclusively generate weapons (main-hand swords, axes, bows, firearms, staves; off-hand daggers, parrying blades, light sidearms) and shields. Include Tier 2 (Superior/Enchanted) and Tier 1 (Masterwork) items with balanced pricing.",
+        "allowed_types": ["Main Weapon", "Off-Hand Weapon", "Shield"],
         "tier_focus": [2, 1, 2, 3],
     },
     "armor_merchant": {
         "title": "Aegis Armory & Outfitter",
         "emoji": "🛡️",
         "intro_template": "Suits of polished armor and reinforced gear line the walls. Looking for sturdy protection?",
-        "instruction": "Exclusively generate wearable protective equipment (Armor, Headwear/Helmets, Tops, Bottoms, Gloves, Shoes, Cloaks, and defensive Accessories). Include Tier 2 and Tier 1 gear.",
-        "allowed_types": ["Armor", "Head", "Top", "Bottom", "Gloves", "Shoes", "Accessory"],
+        "instruction": "Exclusively generate wearable protective equipment (Armor, Headwear/Helmets, Facewear/Masks, Outer Tops, Inner Tops, Bottoms, Gloves, Shoes, Cloaks, and defensive Accessories). Include Tier 2 and Tier 1 gear.",
+        "allowed_types": ["Armor", "Head", "Face", "Outer Top", "Inner Top", "Bottom", "Gloves", "Shoes", "Accessory"],
         "tier_focus": [2, 2, 1, 3],
     },
     "potion_merchant": {
@@ -68,7 +68,7 @@ MERCHANT_ARCHETYPES: dict[str, dict] = {
         "emoji": "🔮",
         "intro_template": "Arcane energy hums softly in the chamber. Browse enchanted relics, wands, and magical talismans.",
         "instruction": "Generate magic-infused gear, staves, wands, enchanted amulets, elemental rings, and arcane cloaks with magical flavor.",
-        "allowed_types": ["Weapon", "Accessory", "Top", "Item"],
+        "allowed_types": ["Main Weapon", "Off-Hand Weapon", "Accessory", "Outer Top", "Inner Top", "Item"],
         "tier_focus": [2, 1, 2, 2],
     },
     "spellbook_merchant": {
@@ -92,15 +92,15 @@ MERCHANT_ARCHETYPES: dict[str, dict] = {
         "emoji": "🎒",
         "intro_template": "A bit of everything for travelers on the road.",
         "instruction": "Generate a balanced mix of basic tools, torches, bandages, plain daggers, trail bread, and minor potions (mostly Tier 3).",
-        "allowed_types": ["Weapon", "Consumable", "Food", "Item", "Top"],
+        "allowed_types": ["Main Weapon", "Consumable", "Food", "Item", "Outer Top", "Inner Top"],
         "tier_focus": [3, 3, 3, 2],
     },
     "adult_store_merchant": {
         "title": "Velvet Curtain Adult Boutique",
         "emoji": "🔞",
         "intro_template": "Dim velvet lighting and alluring scents greet you. Looking for sensual lingerie, discreet accessories, or intimate novelties?",
-        "instruction": "Generate adult NSFW items: sensual lace lingerie, silk corsets, garter sets, satin cuffs/collars, massage oils, and adult novelties suitable for intimate roleplay.",
-        "allowed_types": ["Lingerie", "Top", "Bottom", "Accessory", "Consumable", "Weapon", "Novelty"],
+        "instruction": "Generate adult NSFW items: sensual lace two-piece bra & panty sets, silk corsets, garter belts, satin cuffs/collars, massage oils, and adult novelties suitable for intimate roleplay.",
+        "allowed_types": ["Bra", "Underwear", "Outer Top", "Inner Top", "Bottom", "Accessory", "Consumable", "Main Weapon", "Novelty"],
         "tier_focus": [2, 2, 1, 3],
     },
     # Non-Combat / High School Archetypes
@@ -141,7 +141,7 @@ MERCHANT_ARCHETYPES: dict[str, dict] = {
         "emoji": "👕",
         "intro_template": "Welcome in! Browse everyday streetwear, hoodies, casual blouses, pleated skirts, slacks, and sneakers.",
         "instruction": "Generate everyday casual clothes and streetwear (Tier 3 Standard and Tier 2 Stylish): hoodies, graphic tees, blouses, sweaters, jeans, skirts, slacks, and casual sneakers.",
-        "allowed_types": ["Top", "Bottom", "Shoes", "Clothing"],
+        "allowed_types": ["Outer Top", "Inner Top", "Bottom", "Shoes", "Clothing"],
         "tier_focus": [3, 3, 2, 2],
     },
     "brand_clothes_merchant": {
@@ -149,7 +149,7 @@ MERCHANT_ARCHETYPES: dict[str, dict] = {
         "emoji": "✨",
         "intro_template": "Polished marble floors and spotlighted mannequins welcome you. Allow our stylist to present this season's high-fashion collection.",
         "instruction": "Exclusively generate high-tier luxury designer fashion (Tier 2 Stylish and Tier 1 Masterwork Haute Couture): tailored cashmere coats, silk blouses, runway dresses, bespoke slacks, and designer footwear.",
-        "allowed_types": ["Top", "Bottom", "Shoes", "Accessory", "Clothing"],
+        "allowed_types": ["Outer Top", "Inner Top", "Bottom", "Shoes", "Accessory", "Clothing"],
         "tier_focus": [2, 1, 2, 1],
     },
     "accessories_merchant": {
@@ -157,7 +157,7 @@ MERCHANT_ARCHETYPES: dict[str, dict] = {
         "emoji": "💍",
         "intro_template": "Glass display cases gleam with silver lockets, delicate charm bracelets, wristwatches, silk ribbons, and designer eyewear.",
         "instruction": "Exclusively generate wearable accessories and jewelry across Tiers 3, 2, and 1: silver lockets, pendant necklaces, rings, charm bracelets, wristwatches, hairpins, silk ribbons, scarves, and stylish glasses.",
-        "allowed_types": ["Accessory", "Gift"],
+        "allowed_types": ["Accessory", "Face", "Gift"],
         "tier_focus": [3, 2, 1, 2],
     },
     "gift_merchant": {
@@ -213,7 +213,7 @@ MERCHANT_ARCHETYPES: dict[str, dict] = {
         "emoji": "📱",
         "intro_template": "Order food, drinks, meds, gifts, apparel, and tactical supplies for fast doorstep delivery.",
         "instruction": "Generate categorized delivery stock across Food, Drinks, Meds, Gifts, Clothing, Accessories, and scenario-appropriate tactical or adult tabs.",
-        "allowed_types": ["Item", "Food", "Drink", "Consumable", "Potion", "Gift", "Clothing", "Accessory", "Weapon", "Armor", "Lingerie"],
+        "allowed_types": ["Item", "Food", "Drink", "Consumable", "Potion", "Gift", "Clothing", "Outer Top", "Inner Top", "Face", "Accessory", "Main Weapon", "Off-Hand Weapon", "Armor", "Bra", "Underwear"],
         "tier_focus": [3, 3, 2],
     },
     "school_mart": {
@@ -221,7 +221,7 @@ MERCHANT_ARCHETYPES: dict[str, dict] = {
         "emoji": "🎒",
         "intro_template": "Welcome to SchoolMart! Verified student discounts (-20%) applied across snacks, study supplies, and campus essentials.",
         "instruction": "Exclusively generate SFW campus snacks, drinks, stationery, school apparel, gifts, and first-aid items (Tier 3 and Tier 2 only).",
-        "allowed_types": ["Food", "Drink", "Item", "Clothing", "Accessory", "Gift", "Consumable", "Potion"],
+        "allowed_types": ["Food", "Drink", "Item", "Clothing", "Outer Top", "Inner Top", "Face", "Accessory", "Gift", "Consumable", "Potion"],
         "tier_focus": [3, 3, 2],
     },
 }
@@ -233,7 +233,7 @@ MERCHANT_ARCHETYPES.update({
         "emoji": "🦊",
         "intro_template": "Azure fox-fire lanterns sway above shelves of star-anise tonics, spirit-silk talismans, and lacquer curios.",
         "instruction": "Exclusively generate Kitsune folklore spirit tonics, illusion-weaving talismans, shrine charms, and enchanted fox-fire accessories. In-person sanctuary trade only.",
-        "allowed_types": ["Consumable", "Potion", "Accessory", "Weapon", "Top", "Gift"],
+        "allowed_types": ["Consumable", "Potion", "Accessory", "Main Weapon", "Outer Top", "Inner Top", "Gift"],
         "tier_focus": [3, 2, 2, 1],
         "in_person_only": True,
     },
@@ -242,7 +242,7 @@ MERCHANT_ARCHETYPES.update({
         "emoji": "🌺",
         "intro_template": "Cempaka incense drifts past woven gold songket, star-iron keris blades, and porcelain vials of Kayangan spring dew.",
         "instruction": "Exclusively generate Orang Bunian royal Nusantara heirlooms (keris, songket vestments, cempaka hairpins) and Kayangan restorative dews. In-person sanctuary trade only.",
-        "allowed_types": ["Weapon", "Top", "Accessory", "Consumable", "Potion", "Gift"],
+        "allowed_types": ["Main Weapon", "Outer Top", "Inner Top", "Accessory", "Consumable", "Potion", "Gift"],
         "tier_focus": [3, 2, 2, 1],
         "in_person_only": True,
     },
@@ -251,7 +251,7 @@ MERCHANT_ARCHETYPES.update({
         "emoji": "🏕️",
         "intro_template": "Topographic reserve maps, brass trail instruments, emergency flares, and mountain rations line the timber counter.",
         "instruction": "Generate wilderness reserve trail provisions, emergency first-aid kits, weatherproof field gear, and brass trail instruments.",
-        "allowed_types": ["Consumable", "Food", "Item", "Accessory", "Top"],
+        "allowed_types": ["Consumable", "Food", "Item", "Accessory", "Outer Top", "Inner Top"],
         "tier_focus": [3, 3, 2],
     },
     "crossroads_bazaar_merchant": {
@@ -259,7 +259,7 @@ MERCHANT_ARCHETYPES.update({
         "emoji": "🏮",
         "intro_template": "Dual rows of Japanese kitsunebi lanterns and Nusantara oil pelita illuminate stacked spice-lacquer wares, silk travel cloaks, and frontier talismans.",
         "instruction": "Generate Spirit Crossroads twilight bazaar supplies, dual-realm travel cloaks, boundary ward charms, and lantern oil.",
-        "allowed_types": ["Consumable", "Food", "Accessory", "Top", "Item"],
+        "allowed_types": ["Consumable", "Food", "Accessory", "Outer Top", "Inner Top", "Item"],
         "tier_focus": [3, 2, 2, 1],
         "in_person_only": True,
         "is_night_market_stall": True,
@@ -269,7 +269,7 @@ MERCHANT_ARCHETYPES.update({
         "emoji": "🕯️",
         "intro_template": "Frost-edged slate shelves display cold myrrh tonics, silver funerary cane-sabres, and dark-tailored obsidian greatcoats.",
         "instruction": "Generate Pale Ossuary Al-Ghul apothecary remedies, dark-tailored mourning coats, and blackened-silver duelist blades.",
-        "allowed_types": ["Consumable", "Weapon", "Top", "Accessory", "Item"],
+        "allowed_types": ["Consumable", "Main Weapon", "Outer Top", "Inner Top", "Accessory", "Item"],
         "tier_focus": [3, 2, 2, 1],
         "in_person_only": True,
         "home_spirit_court": "ghoul",
@@ -301,7 +301,7 @@ MERCHANT_ARCHETYPES.update({
         "emoji": "🎭",
         "intro_template": "Hand-carved urushi fox masks and braided cinnabar kagura cords gleam beneath strings of azure fox-fire chochin.",
         "instruction": "Generate Kitsune lacquer theatre masks, urushi mantles, and ceremonial kagura accessories.",
-        "allowed_types": ["Accessory", "Armor", "Top"],
+        "allowed_types": ["Accessory", "Armor", "Face", "Outer Top", "Inner Top"],
         "tier_focus": [3, 2, 1],
         "in_person_only": True,
         "home_spirit_court": "kitsune",
@@ -323,7 +323,7 @@ MERCHANT_ARCHETYPES.update({
         "emoji": "🪡",
         "intro_template": "Bolts of gold-threaded Nusantara songket and mist-light kebaya coats catch the warm canal lanternlight.",
         "instruction": "Generate Bunian royal songket garments, pendekar sashes, and refined ceremonial silk accessories.",
-        "allowed_types": ["Armor", "Top", "Accessory"],
+        "allowed_types": ["Armor", "Outer Top", "Inner Top", "Accessory"],
         "tier_focus": [3, 2, 1],
         "in_person_only": True,
         "home_spirit_court": "bunian",
@@ -334,7 +334,7 @@ MERCHANT_ARCHETYPES.update({
         "emoji": "🗡️",
         "intro_template": "Hand-hammered Nusantara brassware bowls and pattern-welded pamur blades rest on indigo velvet.",
         "instruction": "Generate Bunian empu pusaka knives, meteoric-iron spearheads, and engraved brass curio tools.",
-        "allowed_types": ["Weapon", "Accessory", "Item"],
+        "allowed_types": ["Main Weapon", "Accessory", "Item"],
         "tier_focus": [3, 2, 1],
         "in_person_only": True,
         "home_spirit_court": "bunian",
@@ -345,7 +345,7 @@ MERCHANT_ARCHETYPES.update({
         "emoji": "🦴",
         "intro_template": "Behind cold camphor glass, a poised Al-Ghul purveyor arranges silver-edged lancets, carved onyx bone-charms, and myrrh vials open to all Dusk Confluence travelers.",
         "instruction": "Generate Al-Ghul bone-charms, cold myrrh balms, and silver surgical embalming blades.",
-        "allowed_types": ["Consumable", "Weapon", "Accessory"],
+        "allowed_types": ["Consumable", "Main Weapon", "Accessory"],
         "tier_focus": [3, 2, 1],
         "in_person_only": True,
         "home_spirit_court": "ghoul",

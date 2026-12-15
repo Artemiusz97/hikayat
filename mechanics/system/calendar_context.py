@@ -12,20 +12,29 @@ from mechanics.characters.rosters.roster_tags import is_child_record
 from mechanics.world.calendar import (
     SPIRIT_REALM_ID,
     build_date_festival_bundle,
+    build_festival_callback_prompt_cue,
     evaluate_holiday_or_birthday_gift_bonus,
+    find_prior_festival_memory,
     normalize_season_length,
     parse_calendar_state,
     prune_year_keyed_map,
+    record_festival_memory_entry,
     resolve_birthday_seed,
     resolve_birthdays_for_date,
     resolve_calendar_date,
     resolve_festivals_for_date,
+    resolve_player_birthdays_for_date,
+    resolve_player_birthdays_for_year,
     resolve_scenario_festival_profile,
     resolve_visible_birthdays_for_year,
     resolve_year_festivals,
+    select_festival_memory_companions,
 )
 from .seasonal_context import (
     build_seasonal_turn_prose_cue,
+    build_session_travel_weather_context,
+    evaluate_travel_weather_delay_from_context,
+    resolve_session_outdoor_travel_weather_delay,
     resolve_session_seasonal_mechanics_context,
     sync_scene_outdoor_wetness,
 )
@@ -271,9 +280,11 @@ def resolve_session_festival_context(
     lang: Optional[str] = None,
     nodes: Optional[Sequence[Mapping[str, Any]]] = None,
     contacts: Optional[Sequence[Mapping[str, Any]]] = None,
+    characters: Optional[Sequence[Mapping[str, Any]]] = None,
     debug_reveal_all: bool = False,
     strip_nsfw: bool = False,
     include_birthdays: bool = True,
+    include_player_birthdays: Optional[bool] = None,
     is_temporal_stasis: Optional[bool] = None,
     calendar_date: Optional[Mapping[str, Any]] = None,
     calendar_state: Optional[Mapping[str, Any] | str] = None,
@@ -369,6 +380,16 @@ def resolve_session_festival_context(
             birthday_seed=bday_seed,
         )
 
+    active_player_birthdays: List[Dict[str, Any]] = []
+    eff_include_player_birthdays = (
+        bool(include_birthdays)
+        if include_player_birthdays is None
+        else bool(include_player_birthdays)
+    )
+    if eff_include_player_birthdays and not stasis and (characters is not None or sid):
+        eff_chars = list(characters) if characters is not None else (db.get_session_characters(sid) if sid else [])
+        active_player_birthdays = resolve_player_birthdays_for_date(cal_date, eff_chars)
+
     return {
         "session": sess,
         "session_id": sid,
@@ -386,6 +407,7 @@ def resolve_session_festival_context(
         "year_plan": year_plan,
         "festival_bundle": fest_bundle,
         "active_birthdays": active_birthdays,
+        "active_player_birthdays": active_player_birthdays,
     }
 
 
@@ -574,6 +596,7 @@ def build_upcoming_7d_markers(
     discovered_villages: Iterable[str] = (),
     spirit_realm_discovered: bool = False,
     contacts: Optional[Sequence[Mapping[str, Any]]] = None,
+    characters: Optional[Sequence[Mapping[str, Any]]] = None,
     player_household_id: Optional[int] = None,
     lang: str = "en",
     debug_reveal_all: bool = False,
@@ -596,6 +619,11 @@ def build_upcoming_7d_markers(
             birthday_seed=bday_seed,
         )
         if contacts
+        else {}
+    )
+    player_bdays_by_day = (
+        resolve_player_birthdays_for_year(characters, season_length=slen)
+        if characters
         else {}
     )
     plans_cache: Dict[int, Dict[str, Any]] = year_plans if isinstance(year_plans, dict) else {}
@@ -641,7 +669,17 @@ def build_upcoming_7d_markers(
             for b in (bdays_by_day.get(bucket_key) or [])
             if isinstance(b, Mapping)
         ]
-        if fests or bdays:
+        pbdays = [
+            {
+                "user_id": int(pb.get("user_id") or 0),
+                "character_id": int(pb.get("character_id") or 0),
+                "name": str(pb.get("name") or "Traveler"),
+                "is_player": True,
+            }
+            for pb in (player_bdays_by_day.get(bucket_key) or [])
+            if isinstance(pb, Mapping)
+        ]
+        if fests or bdays or pbdays:
             markers.append(
                 {
                     "total_day": target_total_day,
@@ -653,21 +691,291 @@ def build_upcoming_7d_markers(
                     "weekday_short": d_obj["weekday_short"],
                     "festivals": fests,
                     "birthdays": bdays,
+                    "player_birthdays": pbdays,
                 }
             )
     return markers
 
 
+def _collect_visible_festival_events(active_festivals: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None) -> List[Dict[str, Any]]:
+    if isinstance(active_festivals, Mapping):
+        if isinstance(active_festivals.get("all_events"), Sequence):
+            candidates = list(active_festivals["all_events"])
+        else:
+            candidates = list(active_festivals.get("landmarks") or ()) + list(active_festivals.get("occult_events") or ())
+    elif isinstance(active_festivals, Sequence) and not isinstance(active_festivals, (str, bytes)):
+        candidates = list(active_festivals)
+    else:
+        candidates = []
+    out: List[Dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for ev in candidates:
+        if not isinstance(ev, Mapping):
+            continue
+        ev_kind = str(ev.get("kind") or "").strip().lower()
+        fid = str(ev.get("id") or "").strip()
+        if ev_kind not in ("landmark", "occult") or bool(ev.get("is_masked_omen")) or not fid or fid in seen_ids:
+            continue
+        seen_ids.add(fid)
+        out.append(dict(ev))
+    return out
+
+
+def build_session_festival_callback_cues(
+    session_id: int,
+    calendar_state: Mapping[str, Any] | str | None,
+    calendar_date: Mapping[str, Any],
+    active_festivals: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
+    *,
+    contacts: Optional[Sequence[Mapping[str, Any]]] = None,
+    person_ties: Optional[Sequence[Mapping[str, Any]]] = None,
+    lang: str = "en",
+    is_temporal_stasis: bool = False,
+) -> List[str]:
+    """Return up to 2 relationship-guarded Year-2+ callback cues for active festivals."""
+    curr_year = max(1, int((calendar_date or {}).get("year") or 1))
+    if is_temporal_stasis or curr_year <= 1:
+        return []
+    visible = _collect_visible_festival_events(active_festivals)
+    if not visible:
+        return []
+
+    eff_contacts = (
+        list(contacts)
+        if contacts is not None
+        else (db.get_contacts(int(session_id), ensure_scene=False) or [] if session_id else [])
+    )
+    eff_ties = (
+        list(person_ties)
+        if person_ties is not None
+        else (db.get_session_active_social_ties(int(session_id)) or [] if session_id else [])
+    )
+    cues: List[str] = []
+    for ev in visible:
+        prior = find_prior_festival_memory(calendar_state, str(ev["id"]), curr_year)
+        if not prior:
+            continue
+        cue = build_festival_callback_prompt_cue(
+            prior,
+            curr_year,
+            eff_contacts,
+            person_ties=eff_ties,
+            lang=lang,
+        )
+        if cue:
+            cues.append(cue)
+        if len(cues) >= 2:
+            break
+    return cues
+
+
+def _is_location_at_festival_hub(
+    location: str,
+    curr_node_id: str,
+    festival_event: Mapping[str, Any],
+    *,
+    nodes: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> bool:
+    hub_nodes = {str(n).strip().lower() for n in (festival_event.get("hub_nodes") or ()) if str(n).strip()}
+    hub_zones = {str(z).strip().lower() for z in (festival_event.get("hub_zones") or ()) if str(z).strip()}
+    nid_low = str(curr_node_id or "").strip().lower()
+    loc_low = str(location or "").strip().lower()
+    if nid_low and nid_low in hub_nodes:
+        return True
+    if nodes and nid_low:
+        for n in nodes:
+            if not isinstance(n, Mapping):
+                continue
+            if str(n.get("node_id") or "").strip().lower() == nid_low:
+                parent_z = str(n.get("parent_zone_id") or n.get("zone_id") or "").strip().lower()
+                if parent_z and (parent_z in hub_zones or parent_z in hub_nodes):
+                    return True
+                break
+    for tok in hub_nodes | hub_zones:
+        short_tok = tok.replace("loc_", "").replace("zone_", "").replace("_", " ")
+        if short_tok and short_tok in loc_low:
+            return True
+    return any(kw in loc_low for kw in ("plaza", "square", "shrine", "temple", "market", "bazaar", "festival", "courtyard", "auditorium"))
+
+
+def capture_session_festival_memories(
+    session_id: int,
+    session: Optional[Mapping[str, Any]],
+    calendar_state: Mapping[str, Any] | str | None,
+    *,
+    calendar_date: Optional[Mapping[str, Any]] = None,
+    active_festivals: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    interacted_npcs: Sequence[Any] = (),
+    party_companions: Sequence[Any] = (),
+    gifted_npcs: Sequence[Any] = (),
+    commitment_npcs: Sequence[Any] = (),
+    present_npcs: Sequence[Any] = (),
+    completed_bounties: Sequence[str] = (),
+    location: str = "",
+    contacts: Optional[Sequence[Mapping[str, Any]]] = None,
+    person_ties: Optional[Sequence[Mapping[str, Any]]] = None,
+    nodes: Optional[Sequence[Mapping[str, Any]]] = None,
+    is_temporal_stasis: Optional[bool] = None,
+) -> Tuple[Dict[str, Any], bool]:
+    """Capture bounded Year-indexed festival memories for active mortal-realm landmark/occult festivals."""
+    base_state = parse_calendar_state(calendar_state)
+    sid = int(session_id or 0)
+    stasis_known = is_temporal_stasis is not None
+    stasis = bool(is_temporal_stasis) if stasis_known else _detect_session_stasis(session)
+    if not stasis_known and not stasis and isinstance(session, Mapping):
+        rh_mem = session.get("realm_hud")
+        if isinstance(rh_mem, Mapping) and rh_mem.get("time_scale") is not None:
+            try:
+                stasis = float(rh_mem["time_scale"]) <= 0.0
+                stasis_known = True
+            except (TypeError, ValueError):
+                pass
+    if stasis:
+        return base_state, False
+
+    eff_nodes_pre: Optional[List[Mapping[str, Any]]] = list(nodes) if nodes is not None else None
+    eff_cal_date = dict(calendar_date or {})
+    eff_fests = active_festivals
+    if not eff_cal_date or eff_fests is None:
+        if eff_nodes_pre is None and sid > 0:
+            scen_mem = str((session or {}).get("scenario") or "fantasy")
+            is_adult_ahs_mem = bool(is_adult_ahs_operative_fail_closed(session, session_id=sid, scen_key=scen_mem))
+            if resolve_scenario_festival_profile(scen_mem, is_adult_ahs=is_adult_ahs_mem).get("has_occult_layer"):
+                eff_nodes_pre = db.get_session_world_nodes(sid) or []
+        fest_ctx = resolve_session_festival_context(
+            sid,
+            session,
+            nodes=eff_nodes_pre,
+            contacts=contacts,
+            is_temporal_stasis=False,
+            calendar_date=calendar_date,
+            calendar_state=base_state,
+            include_birthdays=False,
+            include_player_birthdays=False,
+        )
+        eff_cal_date = eff_cal_date or dict(fest_ctx.get("calendar_date") or {})
+        eff_fests = eff_fests if eff_fests is not None else fest_ctx.get("festival_bundle")
+
+    visible_fests = _collect_visible_festival_events(eff_fests)
+    if not visible_fests:
+        return base_state, False
+
+    if not stasis_known and sid > 0:
+        try:
+            from mechanics.world.locations.realms import (
+                get_node_realm_in_memory,
+                get_realm_rules,
+                get_realm_time_scale,
+            )
+
+            curr_nid_st = str((session or {}).get("current_node_id") or "").strip()
+            if eff_nodes_pre is not None and curr_nid_st:
+                nodes_map_st = {
+                    str(n.get("node_id") or "").strip(): n
+                    for n in eff_nodes_pre
+                    if isinstance(n, Mapping) and str(n.get("node_id") or "").strip()
+                }
+                r_st = get_node_realm_in_memory(curr_nid_st, nodes_map_st) if curr_nid_st in nodes_map_st else None
+                if isinstance(r_st, Mapping):
+                    stasis = float(get_realm_rules(r_st).get("time_scale", 1.0) or 0.0) <= 0.0
+            else:
+                stasis = get_realm_time_scale(sid, curr_nid_st or None) <= 0.0
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+    if stasis:
+        return base_state, False
+
+    eff_contacts = (
+        list(contacts)
+        if contacts is not None
+        else (db.get_contacts(sid, ensure_scene=False) or [] if sid else [])
+    )
+    eff_ties = (
+        list(person_ties)
+        if person_ties is not None
+        else (db.get_session_active_social_ties(sid) or [] if sid else [])
+    )
+    eff_nodes = (
+        eff_nodes_pre
+        if eff_nodes_pre is not None
+        else (db.get_session_world_nodes(sid) or [] if sid else [])
+    )
+    eff_loc = str(location or (session or {}).get("current_location") or "").strip()
+    eff_nid = str((session or {}).get("current_node_id") or "").strip()
+
+    bounty_titles: List[str] = [str(b).strip() for b in (completed_bounties or ()) if str(b or "").strip()]
+    if sid and not bounty_titles:
+        try:
+            q_rows = db.get_session_quests(sid, status="completed", resolve_schedule=False) or []
+            curr_total_day = max(1, int(eff_cal_date.get("total_day") or 1))
+            for q in q_rows:
+                if not isinstance(q, Mapping):
+                    continue
+                qid = str(q.get("quest_id") or "").strip().upper()
+                bsrc = str(q.get("board_source") or "").strip().lower()
+                is_fest_or_apex = (
+                    qid.startswith("APEX-")
+                    or "festival" in bsrc
+                    or "seasonal" in bsrc
+                )
+                if not is_fest_or_apex:
+                    continue
+                c_day = q.get("completed_day") or q.get("day")
+                if c_day is not None and int(c_day) != curr_total_day:
+                    continue
+                q_title = str(q.get("title") or qid).strip()
+                if q_title:
+                    bounty_titles.append(q_title)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
+    next_state = dict(base_state)
+    any_mutated = False
+    for fest_ev in visible_fests:
+        at_hub = _is_location_at_festival_hub(eff_loc, eff_nid, fest_ev, nodes=eff_nodes)
+        companions = select_festival_memory_companions(
+            interacted_npcs=interacted_npcs,
+            party_companions=party_companions,
+            gifted_npcs=gifted_npcs,
+            commitment_npcs=commitment_npcs,
+            present_npcs=present_npcs,
+            contacts=eff_contacts,
+            at_festival_hub=at_hub,
+            person_ties=eff_ties,
+        )
+        next_state, did_mut = record_festival_memory_entry(
+            next_state,
+            eff_cal_date,
+            fest_ev,
+            companions=companions,
+            completed_bounties=bounty_titles,
+            location=eff_loc,
+            is_temporal_stasis=stasis,
+        )
+        if did_mut:
+            any_mutated = True
+    return next_state, any_mutated
+
+
 __all__ = [
     "build_seasonal_turn_prose_cue",
+    "build_session_festival_callback_cues",
+    "build_session_travel_weather_context",
     "build_upcoming_7d_markers",
+    "capture_session_festival_memories",
     "claim_calendar_gift_bonus_for_session",
     "detect_session_veil_discovery",
+    "evaluate_travel_weather_delay_from_context",
     "has_child_npc_in_scene",
     "prune_claimed_gift_bonuses",
     "resolve_player_household_id",
     "resolve_session_festival_context",
     "resolve_session_is_adult_ahs",
+    "resolve_session_outdoor_travel_weather_delay",
     "resolve_session_seasonal_mechanics_context",
     "sync_scene_outdoor_wetness",
 ]

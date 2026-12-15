@@ -76,7 +76,7 @@ def get_household_by_id(household_id: int) -> dict | None:
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM households WHERE id = ?", (household_id,)).fetchone()
         res = _parse_household_row(row) if row else None
-    uow_cache_set(("household_by_id", int(household_id)), uow_fast_copy(res))
+    uow_cache_set(("household_by_id", int(household_id)), res, copy_value=True)
     return res
 
 
@@ -94,7 +94,7 @@ def get_household_by_key(session_id: int, household_key: str) -> dict | None:
             (session_id, household_key)
         ).fetchone()
         res = _parse_household_row(row) if row else None
-    uow_cache_set(cache_key, uow_fast_copy(res))
+    uow_cache_set(cache_key, res, copy_value=True)
     return res
 
 
@@ -124,7 +124,7 @@ def get_household_members(household_id: int) -> list[dict]:
             (household_id,)
         ).fetchall()
         members = [_parse_contact_member_row(r) for r in rows]
-    uow_cache_set(("household_members", int(household_id)), uow_fast_copy(members))
+    uow_cache_set(("household_members", int(household_id)), members, copy_value=True)
     return members
 
 def assign_contact_household(
@@ -288,7 +288,7 @@ def get_factions(session_id: int) -> list[dict]:
             (session_id,)).fetchall()
     factions = [db._parse_faction_row(dict(r)) for r in rows]
     if session_id:
-        uow_cache_set(("factions", int(session_id)), uow_fast_copy(factions))
+        uow_cache_set(("factions", int(session_id)), factions, copy_value=True)
     return factions
 
 def get_faction(session_id: int, faction_id_or_name: str) -> dict | None:

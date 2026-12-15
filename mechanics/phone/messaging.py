@@ -565,14 +565,25 @@ async def generate_contact_dm_reply(
     # Fetch recent message history and in-game time cleanly off the event loop
     def _load_msg_history_and_time():
         from mechanics.system.time_engine import resolve_session_season_key
+        from mechanics.world.presence.calendar_schedule_ctx import build_calendar_schedule_context
 
         with db.ReadUnitOfWork():
             rows = db.get_phone_messages(session_id, npc_id, limit=6)
             day_v, min_v, _ = db.get_session_time(session_id)
-            season_v = resolve_session_season_key(db.get_session(session_id) or {}, day_v)
-        return rows, day_v, min_v, season_v
+            sess_row = db.get_session(session_id) or {}
+            season_v = resolve_session_season_key(sess_row, day_v)
+            dm_ctx_v = build_calendar_schedule_context(
+                session_id,
+                scen_key,
+                day_v,
+                min_v,
+                session=sess_row,
+                contacts=[contact] if isinstance(contact, dict) else None,
+                include_birthdays=True,
+            )
+        return rows, day_v, min_v, season_v, dm_ctx_v
 
-    history_rows, curr_day_val, curr_min_val, curr_season_val = await db.adb(_load_msg_history_and_time)
+    history_rows, curr_day_val, curr_min_val, curr_season_val, dm_cal_ctx = await db.adb(_load_msg_history_and_time)
     history_text = format_dm_history_for_prompt(
         history_rows,
         contact_name,
@@ -608,6 +619,7 @@ async def generate_contact_dm_reply(
             scen_key=scen_key,
             session_id=session_id,
             current_day=curr_day_val,
+            calendar_ctx=dm_cal_ctx,
         ) or ""
         npc_sched_loc = get_npc_scheduled_location(
             contact,
@@ -615,6 +627,7 @@ async def generate_contact_dm_reply(
             scen_key=scen_key,
             session_id=session_id,
             current_day=curr_day_val,
+            calendar_ctx=dm_cal_ctx,
         ) or ""
         on_shift_now, _ = is_npc_on_active_shift(
             contact,
@@ -622,6 +635,7 @@ async def generate_contact_dm_reply(
             current_day=curr_day_val,
             scen_key=scen_key,
             session_id=session_id,
+            calendar_ctx=dm_cal_ctx,
         )
         shift_prof_dm = str(contact.get("shift_profile") or basic.get("shift_profile") or "day").strip().lower()
         in_sleep_dm = is_sleepwear_window(
@@ -631,6 +645,9 @@ async def generate_contact_dm_reply(
             is_nocturnal=bool(contact.get("nocturnal") or basic.get("nocturnal")),
             closes_at_22=bool(contact.get("closes_at_22") or basic.get("closes_at_22")),
             closes_at_20=bool(contact.get("closes_at_20") or basic.get("closes_at_20")),
+            calendar_ctx=dm_cal_ctx,
+            npc=contact,
+            is_player=False,
         )
         if npc_sched_nid == SHARED_ABSTRACT_RESIDENCE_NODE or "unknown address" in npc_sched_loc.lower():
             place_lbl = "home"
@@ -668,6 +685,7 @@ async def generate_contact_dm_reply(
             current_minute=curr_min_val,
             is_colocated_with_player=False,
             viewer_relationship={"track": track, "affinity": score},
+            calendar_ctx=dm_cal_ctx,
         )
         off_preset = str(offscreen_w.get("active_outfit_preset") or "").strip()
         off_sum = format_wardrobe_summary(offscreen_w.get("clothing"))

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Compass, Crosshair, Map, Navigation, RefreshCw } from 'lucide-react';
+import { ArrowLeft, CloudRain, Compass, Crosshair, Map, Navigation, RefreshCw } from 'lucide-react';
 import { useWorldMapModel } from './worldMap/useWorldMapModel';
 import WorldMapHeader from './worldMap/WorldMapHeader';
 import WorldMapZoneList from './worldMap/WorldMapZoneList';
@@ -184,13 +184,33 @@ const WorldMapModal = ({
                     <div className="flex items-start justify-between gap-2 flex-wrap">
                       <h3 className={`hk-atlas-heading font-rpg font-bold ${useTwoColumnDrawer ? 'text-sm sm:text-base' : 'text-base sm:text-lg'} text-gray-100 flex items-center gap-1.5 flex-wrap`}>
                         <span aria-hidden="true">{activeZoneObj.emoji || '🗺️'}</span>
-                        <span className="break-words">{activeZoneObj.zone_name}</span>
+                        <span className="break-words">{activeZoneObj.display_name || activeZoneObj.zone_name}</span>
                       </h3>
-                      <span className="text-[11px] font-mono text-fantasy-accent bg-fantasy-accent/10 px-2 py-0.5 rounded-lg border border-fantasy-accent/30 shrink-0">
-                        {activeZoneObj.is_current
-                          ? t('atlas.current_region', '📍 Current Region')
-                          : `🧭 ${activeZoneObj.travel_tag || t('atlas.cross_region_travel', 'Cross-Region Travel')}`}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] font-mono text-fantasy-accent bg-fantasy-accent/10 px-2 py-0.5 rounded-lg border border-fantasy-accent/30">
+                          {activeZoneObj.is_current
+                            ? t('atlas.current_region', '📍 Current Region')
+                            : `🧭 ${activeZoneObj.travel_tag || t('atlas.cross_region_travel', 'Cross-Region Travel')}`}
+                        </span>
+                        {!activeZoneObj.is_current && Number(activeZoneObj.weather_delay_minutes || 0) > 0 && (
+                          <span
+                            data-testid="worldmap-weather-delay-badge"
+                            title={t('atlas.weather_delay_tooltip', {
+                              minutes: Number(activeZoneObj.weather_delay_minutes),
+                              defaultValue: `Includes +${Number(activeZoneObj.weather_delay_minutes)}m outdoor weather delay`,
+                            })}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 text-sky-200 border border-sky-400/35 leading-snug"
+                          >
+                            <CloudRain size={11} className="text-sky-300 shrink-0" aria-hidden="true" />
+                            <span className="tabular-nums">
+                              {t('atlas.weather_delay_badge', {
+                                minutes: Number(activeZoneObj.weather_delay_minutes),
+                                defaultValue: `+${Number(activeZoneObj.weather_delay_minutes)}m weather`,
+                              })}
+                            </span>
+                          </span>
+                        )}
+                      </div>
                     </div>
                     {activeZoneObj.theme && (
                       <p className={`${useTwoColumnDrawer ? 'text-xs' : 'text-sm'} text-gray-400 hk-atlas-prose leading-relaxed`}>

@@ -4,7 +4,7 @@ used across both legacy schedules (`npc_schedule.py`) and anchor schedules (`anc
 """
 from __future__ import annotations
 
-from typing import List, Tuple
+from typing import Any, List, Tuple
 
 from .world_schedule import is_high_school_setting, is_weekend
 
@@ -42,6 +42,9 @@ def get_detailed_npc_time_phase(
     minute: int,
     current_day: int = 1,
     scen_key: str = "high_school_drama",
+    *,
+    suspend_school_classes: bool = False,
+    calendar_ctx: Any = None,
 ) -> str:
     """
     Returns the granular High School schedule phase key for an NPC at (minute, current_day):
@@ -49,8 +52,8 @@ def get_detailed_npc_time_phase(
       - 'commute': 07:00-07:59 (420..479)
       - 'morning': 08:00-11:59 (480..719)
       - 'lunch': 12:00-12:59 (720..779)
-      - 'class_afternoon': 13:00-14:59 (780..899) on weekdays, or 'afternoon' on weekends
-      - 'extracurricular': 15:00-19:59 (900..1199) on weekdays, or 'afternoon'/'evening' on weekends
+      - 'class_afternoon': 13:00-14:59 (780..899) on weekdays, or 'afternoon' on weekends/school breaks
+      - 'extracurricular': 15:00-19:59 (900..1199) on weekdays, or 'afternoon'/'evening' on weekends/school breaks
     """
     safe_min = int(minute or 0) % 1440
     if not is_high_school_setting(scen_key):
@@ -64,7 +67,16 @@ def get_detailed_npc_time_phase(
         return "morning"
     if 720 <= safe_min < 780:
         return "lunch"
-    if is_weekend(current_day):
+    is_break = bool(
+        suspend_school_classes
+        or (
+            calendar_ctx is not None
+            and not getattr(calendar_ctx, "is_temporal_stasis", False)
+            and getattr(calendar_ctx, "campus_classes_suspended", False)
+            and not getattr(calendar_ctx, "unlock_campus_weekend", False)
+        )
+    )
+    if is_weekend(current_day) or is_break:
         if 780 <= safe_min < 1020:
             return "afternoon"
         return "evening"

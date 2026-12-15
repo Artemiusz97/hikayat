@@ -849,6 +849,7 @@ const DashboardView = ({
           isOpen={creatorOpen}
           onClose={() => setCreatorOpen(false)}
           onCreateCharacter={createCharacter}
+          seasonLength={settings?.settings?.season_length || 21}
         />
       </LazyMount>
 
@@ -874,6 +875,7 @@ const DashboardView = ({
           character={character}
           initialTab={settingsInitialTab}
           authActions={authActions}
+          onRefreshCharacter={refreshCharacter}
           onSessionUpdated={(nextSess) => {
             if (typeof onSessionUpdated === 'function') {
               onSessionUpdated(nextSess);

@@ -220,15 +220,34 @@ def _resolve_partner_affinity_and_disclosures(
             raise
         except Exception:
             _gifted_meta_pre = None
-        delta, reasons, breakdown = calculate_social_affinity_delta(
-            action=_npc_eval_act,
-            npc_name=npc_name,
-            contact_data=contact,
-            is_target_npc=is_target,
-            social_impression_bonus=_imp_b,
-            social_impression_reason=_imp_r,
-            gifted_item_meta=_gifted_meta_pre,
+        _is_valentine_btn = bool(
+            is_target and str(_npc_eval_act.get("hs_event_action") or "").startswith("valentine_")
         )
+        if _is_valentine_btn:
+            # `resolve_valentine_chocolate_action` owns the authoritative affinity delta.
+            delta = 0
+            reasons = []
+            breakdown = {}
+        else:
+            delta, reasons, breakdown = calculate_social_affinity_delta(
+                action=_npc_eval_act,
+                npc_name=npc_name,
+                contact_data=contact,
+                is_target_npc=is_target,
+                social_impression_bonus=_imp_b,
+                social_impression_reason=_imp_r,
+                gifted_item_meta=_gifted_meta_pre,
+            )
+        if is_target and not _is_valentine_btn and isinstance(session, dict):
+            from mechanics.intimacy.valentine_events import apply_valentine_pending_affinity_multiplier
+
+            delta, _val_consumed = apply_valentine_pending_affinity_multiplier(
+                session,
+                npc_name,
+                delta,
+                reasons,
+                persist_db=bool(persist_db and session.get("id") and not db.is_in_readonly_uow()),
+            )
         if is_target and session_id and first_char_id and delta > 0 and _pre_intent_low not in ("romantic_confession", "gift_offer", "intimate_act"):
             try:
                 from mechanics.social.conversation import pacing as _pre_pacing

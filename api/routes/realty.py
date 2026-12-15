@@ -105,6 +105,16 @@ async def _execute_realty_purchase_locked(
     async with distributed_adventure_lock(eff_uid, session_id):
         session, _ = await verify_session_participant(request, session_id, eff_uid or req.user_id)
         require_active_session(session)
+        from mechanics.combat.simulation_room import is_session_in_combat_sim
+        from mechanics.intimacy.desire_room import is_session_in_desire_room
+        if is_session_in_combat_sim(session):
+            from localization import get_combat_sim_text
+            _sim_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_combat_sim_text("blocked_commerce", _sim_lang))
+        if is_session_in_desire_room(session):
+            from localization import get_desire_room_text
+            _des_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_desire_room_text("blocked_commerce", _des_lang))
         await ensure_realm_comms_available(session_id, session=session)
         if not eff_uid:
             eff_uid = int(session.get("host_user_id") or 0)
@@ -162,6 +172,16 @@ async def set_realty_primary_home(
     async with distributed_session_lock(session_id):
         session, _ = await verify_session_participant(request, session_id, eff_uid or req.user_id)
         require_active_session(session)
+        from mechanics.combat.simulation_room import is_session_in_combat_sim
+        from mechanics.intimacy.desire_room import is_session_in_desire_room
+        if is_session_in_combat_sim(session):
+            from localization import get_combat_sim_text
+            _sim_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_combat_sim_text("blocked_commerce", _sim_lang))
+        if is_session_in_desire_room(session):
+            from localization import get_desire_room_text
+            _des_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_desire_room_text("blocked_commerce", _des_lang))
         await ensure_realm_comms_available(session_id, session=session)
         res = await adb(db.set_primary_property, session_id, req.property_id)
         if not res.get("ok"):
@@ -191,6 +211,16 @@ async def manage_realty_spare_key(
     async with distributed_session_lock(session_id):
         session, _ = await verify_session_participant(request, session_id, eff_uid or req.user_id)
         require_active_session(session)
+        from mechanics.combat.simulation_room import is_session_in_combat_sim
+        from mechanics.intimacy.desire_room import is_session_in_desire_room
+        if is_session_in_combat_sim(session):
+            from localization import get_combat_sim_text
+            _sim_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_combat_sim_text("blocked_commerce", _sim_lang))
+        if is_session_in_desire_room(session):
+            from localization import get_desire_room_text
+            _des_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_desire_room_text("blocked_commerce", _des_lang))
         await ensure_realm_comms_available(session_id, session=session)
         if req.revoke:
             res = await adb(db.revoke_property_spare_key, session_id, req.property_id, req.npc_id)

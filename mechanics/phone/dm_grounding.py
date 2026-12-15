@@ -367,6 +367,8 @@ def _is_restricted_or_excluded_meetup_target(
     wn: dict | None = None,
     parent: dict | None = None,
     curr_minute: int = 720,
+    precomputed_npc_tag: str | None = None,
+    preloaded_cur_min: int | None = None,
 ) -> bool:
     low_h = str(loc_label or "").lower()
     if any(
@@ -404,7 +406,15 @@ def _is_restricted_or_excluded_meetup_target(
                 )
             ):
                 return True
-    return _is_civilian_quarantined_meetup_loc(session_id, contact_name, loc_label, scenario=scen_key, node_id=nid)
+    return _is_civilian_quarantined_meetup_loc(
+        session_id,
+        contact_name,
+        loc_label,
+        scenario=scen_key,
+        node_id=nid,
+        precomputed_npc_tag=precomputed_npc_tag,
+        preloaded_cur_min=preloaded_cur_min,
+    )
 
 
 def is_bold_meetup_contact(contact: dict | None, openness: str = "", traits: list | None = None) -> bool:
@@ -546,62 +556,85 @@ def select_npc_preferred_meetup_venue(
     is_bold = is_bold_meetup_contact(contact, openness=openness, traits=traits)
     safe_min = int(current_minute or 0) % 1440
     is_evening = safe_min >= 1080 or safe_min < 120
-    wr_row, preferred_nids = _resolve_contact_preferred_meetup_nids(
-        session_id, contact, scen_key, current_day, safe_min
-    )
-    student_on_campus_hours = (
-        is_high_school_setting(scen_key)
-        and not is_weekend(current_day)
-        and (480 <= safe_min < 900)
-        and _is_student_meetup_contact(contact, wr_row)
-    )
+    c_name_sel = str((contact or {}).get("name") or "")
+    pre_npc_tag: str | None = None
+    pre_cur_min: int | None = None
+    if session_id and (
+        scenario_data.is_anomalous_incursions_scenario(scen_key)
+        or scenario_data.is_anomalous_high_school_scenario(scen_key)
+    ):
+        from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
+
+        pre_npc_tag = classify_anomalous_npc_tag(c_name_sel, session_id=int(session_id), scen_key=scen_key)
+        try:
+            pre_cur_min = int(db.get_session_time(int(session_id))[1] or 720)
+        except Exception:
+            pre_cur_min = 720
 
     discreet_pool: list[str] = []
     preferred_pool: list[str] = []
     regular_pool: list[str] = []
 
-    nodes = db.get_session_world_nodes(session_id) or []
-    node_by_id = {n["node_id"]: n for n in nodes if n.get("node_id")}
-    c_name_sel = str((contact or {}).get("name") or "")
-
-    for wn in nodes:
-        nid = str(wn.get("node_id") or "")
-        ntype = str(wn.get("node_type") or "").upper()
-        if ntype not in ("FACILITY", "ROOM") or is_node_hidden(wn):
-            continue
-        parent = node_by_id.get(wn.get("parent_id")) if wn.get("parent_id") else None
-        h_str = format_node_hierarchy(session_id, nid)
-        if not h_str:
-            continue
-        if student_on_campus_hours and not is_campus_node_or_location(
-            wn, parent, location_str=h_str, node_id=nid, session_id=session_id, scen_key=scen_key
-        ):
-            continue
-        priv = str(wn.get("privacy_level") or "public").lower()
-        if _is_restricted_or_excluded_meetup_target(
-            session_id, c_name_sel, scen_key, h_str, wn=wn, parent=parent, curr_minute=current_minute
-        ):
-            continue
-
-        sched = evaluate_world_schedule_node_access(
-            wn, parent, scen_key=scen_key, current_day=current_day, current_minute=current_minute,
-            session_id=session_id, session=session,
+    with db.ReadUnitOfWork():
+        wr_row, preferred_nids = _resolve_contact_preferred_meetup_nids(
+            session_id, contact, scen_key, current_day, safe_min
         )
-        if sched.get("schedule_locked") or sched.get("is_trespassing"):
-            continue
-
-        st = db.get_world_node_state(session_id, nid)
-        pst = db.get_world_node_state(session_id, parent["node_id"]) if parent else {}
-        is_disc = bool(st.get("is_discreet") or pst.get("is_discreet"))
-        is_evening_nsfw_spot = is_nsfw and is_evening and any(
-            k in nid.lower() for k in ("loc_love_hotel", "sub_love_hotel_lobby", "loc_nightclub", "loc_velvet_mirage_club")
+        student_on_campus_hours = (
+            is_high_school_setting(scen_key)
+            and not is_weekend(current_day)
+            and (480 <= safe_min < 900)
+            and _is_student_meetup_contact(contact, wr_row)
         )
-        if nid in preferred_nids or (parent and str(parent.get("node_id") or "") in preferred_nids):
-            preferred_pool.append(h_str)
-        if is_disc or is_evening_nsfw_spot:
-            discreet_pool.append(h_str)
-        elif ntype == "FACILITY" or priv == "public":
-            regular_pool.append(h_str)
+
+        nodes = db.get_session_world_nodes(session_id) or []
+        node_by_id = {n["node_id"]: n for n in nodes if n.get("node_id")}
+
+        for wn in nodes:
+            nid = str(wn.get("node_id") or "")
+            ntype = str(wn.get("node_type") or "").upper()
+            if ntype not in ("FACILITY", "ROOM") or is_node_hidden(wn):
+                continue
+            parent = node_by_id.get(wn.get("parent_id")) if wn.get("parent_id") else None
+            h_str = format_node_hierarchy(session_id, nid)
+            if not h_str:
+                continue
+            if student_on_campus_hours and not is_campus_node_or_location(
+                wn, parent, location_str=h_str, node_id=nid, session_id=session_id, scen_key=scen_key
+            ):
+                continue
+            priv = str(wn.get("privacy_level") or "public").lower()
+            if _is_restricted_or_excluded_meetup_target(
+                session_id,
+                c_name_sel,
+                scen_key,
+                h_str,
+                wn=wn,
+                parent=parent,
+                curr_minute=current_minute,
+                precomputed_npc_tag=pre_npc_tag,
+                preloaded_cur_min=pre_cur_min,
+            ):
+                continue
+
+            sched = evaluate_world_schedule_node_access(
+                wn, parent, scen_key=scen_key, current_day=current_day, current_minute=current_minute,
+                session_id=session_id, session=session,
+            )
+            if sched.get("schedule_locked") or sched.get("is_trespassing"):
+                continue
+
+            st = db.get_world_node_state(session_id, nid)
+            pst = db.get_world_node_state(session_id, parent["node_id"]) if parent else {}
+            is_disc = bool(st.get("is_discreet") or pst.get("is_discreet"))
+            is_evening_nsfw_spot = is_nsfw and is_evening and any(
+                k in nid.lower() for k in ("loc_love_hotel", "sub_love_hotel_lobby", "loc_nightclub", "loc_velvet_mirage_club")
+            )
+            if nid in preferred_nids or (parent and str(parent.get("node_id") or "") in preferred_nids):
+                preferred_pool.append(h_str)
+            if is_disc or is_evening_nsfw_spot:
+                discreet_pool.append(h_str)
+            elif ntype == "FACILITY" or priv == "public":
+                regular_pool.append(h_str)
 
     c_name = str((contact or {}).get("name") or "npc")
     h_hex = hashlib.md5(f"meetup_pick:{session_id}:{c_name}:{current_day}:{safe_min // 60}:{seed_salt}".encode("utf-8")).hexdigest()
@@ -627,6 +660,9 @@ def _is_civilian_quarantined_meetup_loc(
     loc_str: str,
     scenario: str = "",
     node_id: str = "",
+    *,
+    precomputed_npc_tag: str | None = None,
+    preloaded_cur_min: int | None = None,
 ) -> bool:
     """
     Return True if `loc_str`/`node_id` is an active anomalous danger zone/HQ
@@ -651,19 +687,27 @@ def _is_civilian_quarantined_meetup_loc(
         resolve_anomalous_site,
     )
 
-    npc_tag = classify_anomalous_npc_tag(contact_name, session_id=int(session_id or 0), scen_key=eff_scen)
-    if npc_tag != "civilian":
-        return False
-
     spec = resolve_anomalous_site(node_id=node_id, location_str=loc_str)
     if not spec:
         return False
-    cur_min = 720
-    if session_id:
-        try:
-            cur_min = int(db.get_session_time(int(session_id))[1] or 720)
-        except Exception:
-            cur_min = 720
+
+    npc_tag = (
+        precomputed_npc_tag
+        if precomputed_npc_tag is not None
+        else classify_anomalous_npc_tag(contact_name, session_id=int(session_id or 0), scen_key=eff_scen)
+    )
+    if npc_tag != "civilian":
+        return False
+
+    if preloaded_cur_min is not None:
+        cur_min = int(preloaded_cur_min)
+    else:
+        cur_min = 720
+        if session_id:
+            try:
+                cur_min = int(db.get_session_time(int(session_id))[1] or 720)
+            except Exception:
+                cur_min = 720
     if spec.get("site_type") == "theme_park_night" and 480 <= (cur_min % 1440) < 1320:
         return False
     if is_site_dormant_by_schedule(spec, scen_key=eff_scen, current_minute=cur_min, node_id=node_id):
@@ -705,220 +749,251 @@ def build_meetup_candidates_and_hint(
     from mechanics.world.locations.hierarchy import resolve_default_sublocation
     from mechanics.world.locations.pathfinding import is_node_hidden
     from mechanics.world.venues.venue_templates import parse_node_state
-    all_locs = db.get_session_locations(session_id) or []
-    active_wps = db.get_all_session_active_waypoints(session_id) or []
-    quest_occupied_locs = [wp.get("target_location", "") for wp in active_wps if wp.get("target_location")]
-    player_curr_loc = (session.get("current_location") if isinstance(session, dict) else "") or ""
-    safe_min_val = int(curr_min_val or 0) % 1440
-    is_adult_ahs = is_adult_ahs_operative_fail_closed(session, session_id=session_id, scen_key=scen_key)
-    wr_row, preferred_nids = _resolve_contact_preferred_meetup_nids(
-        session_id, contact, scen_key, curr_day_val, safe_min_val
-    )
-    student_contact_on_campus = (
-        is_high_school_setting(scen_key)
-        and not is_weekend(curr_day_val)
-        and (480 <= safe_min_val < 900)
-        and _is_student_meetup_contact(contact, wr_row)
-    )
-    w_nodes_all = db.get_session_world_nodes(session_id) or []
-    w_node_map = {n["node_id"]: n for n in w_nodes_all if isinstance(n, dict) and n.get("node_id")}
-    children_by_parent: dict[str, list[dict]] = {}
-    for _n in w_nodes_all:
-        if isinstance(_n, dict) and _n.get("parent_id"):
-            children_by_parent.setdefault(str(_n["parent_id"]), []).append(_n)
-
-    def _in_mem_default_subloc(fac_nid: str, fac_name: str, zone_name: str) -> str:
-        child_rooms = [
-            c for c in children_by_parent.get(fac_nid, ())
-            if c.get("node_type") == "ROOM"
-            and str(c.get("name") or "").strip().lower() not in ("", "main area")
-        ]
-        if child_rooms:
-            seeded_rooms = [r for r in child_rooms if not r.get("is_dynamic")] or child_rooms
-            ent = next(
-                (
-                    r for r in seeded_rooms
-                    if any(k in str(r.get("name") or "").lower() for k in ("entrance", "foyer", "lobby", "gate", "courtyard", "living room", "counter", "floor", "hall"))
-                ),
-                seeded_rooms[0],
-            )
-            return str(ent.get("name") or "")
-        return resolve_default_sublocation(fac_name, zone_name, session_id=0, scenario_key=scen_key)
-
-    _hier_cache: dict[str, str] = {}
-
-    def _fmt_hier_in_mem(nid: str) -> str:
-        if nid in _hier_cache:
-            return _hier_cache[nid]
-        node = w_node_map.get(nid)
-        if not node:
-            _hier_cache[nid] = str(nid or "")
-            return _hier_cache[nid]
-        ancestors: list[dict] = []
-        seen_anc: set[str] = {nid}
-        cur_p = node.get("parent_id")
-        while cur_p and str(cur_p) not in seen_anc and str(cur_p) in w_node_map:
-            seen_anc.add(str(cur_p))
-            p_obj = w_node_map[str(cur_p)]
-            ancestors.append(p_obj)
-            cur_p = p_obj.get("parent_id")
-        ntype = str(node.get("node_type") or "ROOM").upper()
-        if ntype == "ROOM":
-            fac_node = ancestors[0] if ancestors else None
-            zone_node = ancestors[1] if len(ancestors) > 1 else (fac_node if fac_node and fac_node.get("node_type") == "ZONE" else None)
-            z_name = str(zone_node.get("name") or "Main Academy Campus") if zone_node else "Main Academy Campus"
-            f_name = str(fac_node.get("name") or "Main Facility") if fac_node else "Main Facility"
-            r_name = str(node.get("name") or "")
-            if not r_name or r_name.strip().lower() == "main area":
-                fac_id_k = str((fac_node or {}).get("node_id") or "")
-                r_name = _in_mem_default_subloc(fac_id_k, f_name, z_name)
-            res_h = f"{z_name} ➔ {f_name} ➔ {r_name}"
-        elif ntype == "FACILITY":
-            zone_node = ancestors[0] if ancestors else None
-            z_name = str(zone_node.get("name") or "Main Academy Campus") if zone_node else "Main Academy Campus"
-            f_name = str(node.get("name") or "Main Facility")
-            r_name = _in_mem_default_subloc(nid, f_name, z_name)
-            res_h = f"{z_name} ➔ {f_name} ➔ {r_name}"
-        elif ntype == "ZONE":
-            z_name = str(node.get("name") or "Main Academy Campus")
-            fac = next((c for c in children_by_parent.get(nid, ()) if c.get("node_type") == "FACILITY"), None)
-            f_name = str(fac.get("name") or z_name) if fac else z_name
-            r_name = _in_mem_default_subloc(str((fac or {}).get("node_id") or ""), f_name, z_name)
-            res_h = f"{z_name} ➔ {f_name} ➔ {r_name}"
-        else:
-            res_h = str(node.get("name") or nid)
-        _hier_cache[nid] = res_h
-        return res_h
-
-    hier_to_node = {
-        _fmt_hier_in_mem(str(n["node_id"])).lower(): n
-        for n in w_nodes_all
-        if isinstance(n, dict) and n.get("node_id")
-    }
-
-    def _resolve_wn_pair(loc_row: dict) -> tuple[dict | None, dict | None, str]:
-        z_str = str(loc_row.get("zone_name") or "")
-        p_str = str(loc_row.get("primary_name") or "")
-        s_str = str(loc_row.get("sub_name") or "")
-        full_s = f"{z_str} ➔ {p_str} ➔ {s_str}" if s_str else f"{z_str} ➔ {p_str}"
-        cand_id = str(loc_row.get("location_id") or loc_row.get("node_id") or "")
-        wn = loc_row.get("_wn") or (w_node_map.get(cand_id) if cand_id else None) or hier_to_node.get(full_s.lower())
-        parent = w_node_map.get(wn.get("parent_id")) if isinstance(wn, dict) and wn.get("parent_id") else None
-        return wn, parent, full_s
-
-    def _is_loc_schedule_accessible(loc_row: dict) -> bool:
-        z_str = str(loc_row.get("zone_name") or "")
-        p_str = str(loc_row.get("primary_name") or "")
-        s_str = str(loc_row.get("sub_name") or "")
-        real_wn, real_parent, full_str = _resolve_wn_pair(loc_row)
-        comb = f"{z_str} {p_str} {s_str}".lower()
-        cat = "academic" if any(k in comb for k in ("campus", "school", "academy", "classroom", "gym", "club", "courtyard", "auditorium", "library", "cafeteria")) else (
-            "commercial" if any(k in comb for k in ("downtown", "commercial", "cafe", "café", "arcade", "store", "mall", "shop", "karaoke", "ramen", "restaurant", "bookstore", "boutique", "market", "nightclub")) else "public"
-        )
-        synth_node = real_wn or {"node_id": s_str or p_str, "name": s_str or p_str, "node_type": "ROOM", "category": cat}
-        synth_parent = real_parent or {"node_id": p_str, "name": f"{z_str} {p_str}", "node_type": "FACILITY", "category": cat}
-        access = evaluate_world_schedule_node_access(
-            synth_node, synth_parent, scen_key=scen_key, current_day=curr_day_val, current_minute=curr_min_val,
-            session_id=session_id, session=session,
-        )
-        if access.get("schedule_locked") or access.get("is_trespassing"):
-            return False
-        t_on_campus = is_campus_node_or_location(synth_node, synth_parent, location_str=full_str, session_id=session_id, scen_key=scen_key)
-        if student_contact_on_campus and not t_on_campus:
-            return False
-        if not is_adult_ahs and is_high_school_setting(scen_key) and not is_weekend(curr_day_val) and (480 <= safe_min_val < 900) and player_curr_loc:
-            p_on_campus = is_campus_node_or_location(location_str=player_curr_loc, session_id=session_id, scen_key=scen_key)
-            if p_on_campus and not t_on_campus:
-                return False
-        return True
 
     c_name_hint = str((contact or {}).get("name") or "") if isinstance(contact, dict) else ""
+    pre_npc_tag: str | None = None
+    pre_cur_min: int | None = None
+    if session_id and (
+        scenario_data.is_anomalous_incursions_scenario(scen_key)
+        or scenario_data.is_anomalous_high_school_scenario(scen_key)
+    ):
+        from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
 
-    def _loc_is_safe(loc_row: dict) -> bool:
-        loc_label = " ".join(filter(None, [loc_row.get("zone_name", ""), loc_row.get("primary_name", ""), loc_row.get("sub_name", "")])).lower()
-        wn_m, parent_m, _ = _resolve_wn_pair(loc_row)
-        return not _is_restricted_or_excluded_meetup_target(
-            session_id, c_name_hint, scen_key, loc_label, wn=wn_m, parent=parent_m, curr_minute=curr_min_val
-        )
-
-    preferred_public_locs: list[dict] = []
-    public_locs: list[dict] = []
-    for loc in all_locs:
-        if not _loc_is_safe(loc):
-            continue
-        if not _is_loc_schedule_accessible(loc):
-            continue
-        full_loc = f"{loc.get('zone_name', '')} ➔ {loc.get('primary_name', '')} ➔ {loc.get('sub_name', '')}"
-        prim_loc = f"{loc.get('zone_name', '')} -> {loc.get('primary_name', '')}"
-        is_quest_loc = any(
-            check_location_matches_waypoint(full_loc, ql) or check_location_matches_waypoint(prim_loc, ql) or check_location_matches_waypoint(ql, full_loc)
-            for ql in quest_occupied_locs
-        )
-        if not is_quest_loc:
-            wn_loc, parent_loc, _ = _resolve_wn_pair(loc)
-            wn_id_cand = str((wn_loc or {}).get("node_id") or loc.get("location_id") or "")
-            p_id_cand = str((parent_loc or {}).get("node_id") or "")
-            if preferred_nids and (wn_id_cand in preferred_nids or p_id_cand in preferred_nids):
-                preferred_public_locs.append(loc)
-            else:
-                public_locs.append(loc)
-    public_locs = preferred_public_locs + public_locs
-
-    # Also surface accessible `is_discreet` world_nodes (and Love Hotel / Nightclub in NSFW evening)
-    is_nsfw = scenario_data.is_nsfw_scenario(scen_key)
-    is_bold = is_bold_meetup_contact(contact, openness=openness, traits=traits)
-    discreet_loc_rows: list[dict] = []
-    if is_nsfw:
-        _node_state_cache: dict[str, dict] = {}
+        pre_npc_tag = classify_anomalous_npc_tag(c_name_hint, session_id=int(session_id), scen_key=scen_key)
         try:
-            for wn in w_nodes_all:
-                nid = str(wn.get("node_id") or "")
-                if is_node_hidden(wn) or str(wn.get("node_type") or "").upper() not in ("FACILITY", "ROOM"):
-                    continue
-                parent = w_node_map.get(wn.get("parent_id")) if wn.get("parent_id") else None
-                if nid not in _node_state_cache:
-                    _node_state_cache[nid] = parse_node_state(wn)
-                st = _node_state_cache[nid]
-                pst = {}
-                if parent and parent.get("node_id"):
-                    pnid = str(parent["node_id"])
-                    if pnid not in _node_state_cache:
-                        _node_state_cache[pnid] = parse_node_state(parent)
-                    pst = _node_state_cache[pnid]
-                is_disc = bool(st.get("is_discreet") or pst.get("is_discreet"))
-                is_lh_or_club = nid.lower() in ("loc_love_hotel", "loc_nightclub", "loc_velvet_mirage_club") and (safe_min_val >= 1080 or safe_min_val < 120)
-                if not (is_disc or is_lh_or_club):
-                    continue
-                h_str = _fmt_hier_in_mem(nid)
-                if _is_restricted_or_excluded_meetup_target(
-                    session_id, c_name_hint, scen_key, h_str, wn=wn, parent=parent, curr_minute=curr_min_val
-                ):
-                    continue
-                parts = [p.strip() for p in h_str.split("➔") if p.strip()]
-                if len(parts) >= 2:
-                    row_d = {
-                        "location_id": nid,
-                        "zone_name": parts[0],
-                        "primary_name": parts[1],
-                        "sub_name": parts[2] if len(parts) > 2 else "",
-                        "_is_discreet": True,
-                        "_wn": wn,
-                    }
-                    if _is_loc_schedule_accessible(row_d):
-                        discreet_loc_rows.append(row_d)
+            pre_cur_min = int(db.get_session_time(int(session_id))[1] or 720)
         except Exception:
-            pass
+            pre_cur_min = 720
 
-    if not public_locs:
-        public_locs = [
-            loc for loc in all_locs
-            if _loc_is_safe(loc) and _is_loc_schedule_accessible(loc)
-        ]
-    if not public_locs:
-        public_locs = [
-            loc for loc in all_locs
-            if _loc_is_safe(loc)
-        ]
+    with db.ReadUnitOfWork():
+        all_locs = db.get_session_locations(session_id) or []
+        active_wps = db.get_all_session_active_waypoints(session_id) or []
+        quest_occupied_locs = [wp.get("target_location", "") for wp in active_wps if wp.get("target_location")]
+        player_curr_loc = (session.get("current_location") if isinstance(session, dict) else "") or ""
+        safe_min_val = int(curr_min_val or 0) % 1440
+        is_adult_ahs = is_adult_ahs_operative_fail_closed(session, session_id=session_id, scen_key=scen_key)
+        wr_row, preferred_nids = _resolve_contact_preferred_meetup_nids(
+            session_id, contact, scen_key, curr_day_val, safe_min_val
+        )
+        student_contact_on_campus = (
+            is_high_school_setting(scen_key)
+            and not is_weekend(curr_day_val)
+            and (480 <= safe_min_val < 900)
+            and _is_student_meetup_contact(contact, wr_row)
+        )
+        w_nodes_all = db.get_session_world_nodes(session_id) or []
+        w_node_map = {n["node_id"]: n for n in w_nodes_all if isinstance(n, dict) and n.get("node_id")}
+        children_by_parent: dict[str, list[dict]] = {}
+        for _n in w_nodes_all:
+            if isinstance(_n, dict) and _n.get("parent_id"):
+                children_by_parent.setdefault(str(_n["parent_id"]), []).append(_n)
+
+        def _in_mem_default_subloc(fac_nid: str, fac_name: str, zone_name: str) -> str:
+            child_rooms = [
+                c for c in children_by_parent.get(fac_nid, ())
+                if c.get("node_type") == "ROOM"
+                and str(c.get("name") or "").strip().lower() not in ("", "main area")
+            ]
+            if child_rooms:
+                seeded_rooms = [r for r in child_rooms if not r.get("is_dynamic")] or child_rooms
+                ent = next(
+                    (
+                        r for r in seeded_rooms
+                        if any(k in str(r.get("name") or "").lower() for k in ("entrance", "foyer", "lobby", "gate", "courtyard", "living room", "counter", "floor", "hall"))
+                    ),
+                    seeded_rooms[0],
+                )
+                return str(ent.get("name") or "")
+            return resolve_default_sublocation(fac_name, zone_name, session_id=0, scenario_key=scen_key)
+
+        _hier_cache: dict[str, str] = {}
+
+        def _fmt_hier_in_mem(nid: str) -> str:
+            if nid in _hier_cache:
+                return _hier_cache[nid]
+            node = w_node_map.get(nid)
+            if not node:
+                _hier_cache[nid] = str(nid or "")
+                return _hier_cache[nid]
+            ancestors: list[dict] = []
+            seen_anc: set[str] = {nid}
+            cur_p = node.get("parent_id")
+            while cur_p and str(cur_p) not in seen_anc and str(cur_p) in w_node_map:
+                seen_anc.add(str(cur_p))
+                p_obj = w_node_map[str(cur_p)]
+                ancestors.append(p_obj)
+                cur_p = p_obj.get("parent_id")
+            ntype = str(node.get("node_type") or "ROOM").upper()
+            if ntype == "ROOM":
+                fac_node = ancestors[0] if ancestors else None
+                zone_node = ancestors[1] if len(ancestors) > 1 else (fac_node if fac_node and fac_node.get("node_type") == "ZONE" else None)
+                z_name = str(zone_node.get("name") or "Main Academy Campus") if zone_node else "Main Academy Campus"
+                f_name = str(fac_node.get("name") or "Main Facility") if fac_node else "Main Facility"
+                r_name = str(node.get("name") or "")
+                if not r_name or r_name.strip().lower() == "main area":
+                    fac_id_k = str((fac_node or {}).get("node_id") or "")
+                    r_name = _in_mem_default_subloc(fac_id_k, f_name, z_name)
+                res_h = f"{z_name} ➔ {f_name} ➔ {r_name}"
+            elif ntype == "FACILITY":
+                zone_node = ancestors[0] if ancestors else None
+                z_name = str(zone_node.get("name") or "Main Academy Campus") if zone_node else "Main Academy Campus"
+                f_name = str(node.get("name") or "Main Facility")
+                r_name = _in_mem_default_subloc(nid, f_name, z_name)
+                res_h = f"{z_name} ➔ {f_name} ➔ {r_name}"
+            elif ntype == "ZONE":
+                z_name = str(node.get("name") or "Main Academy Campus")
+                fac = next((c for c in children_by_parent.get(nid, ()) if c.get("node_type") == "FACILITY"), None)
+                f_name = str(fac.get("name") or z_name) if fac else z_name
+                r_name = _in_mem_default_subloc(str((fac or {}).get("node_id") or ""), f_name, z_name)
+                res_h = f"{z_name} ➔ {f_name} ➔ {r_name}"
+            else:
+                res_h = str(node.get("name") or nid)
+            _hier_cache[nid] = res_h
+            return res_h
+
+        hier_to_node = {
+            _fmt_hier_in_mem(str(n["node_id"])).lower(): n
+            for n in w_nodes_all
+            if isinstance(n, dict) and n.get("node_id")
+        }
+
+        def _resolve_wn_pair(loc_row: dict) -> tuple[dict | None, dict | None, str]:
+            z_str = str(loc_row.get("zone_name") or "")
+            p_str = str(loc_row.get("primary_name") or "")
+            s_str = str(loc_row.get("sub_name") or "")
+            full_s = f"{z_str} ➔ {p_str} ➔ {s_str}" if s_str else f"{z_str} ➔ {p_str}"
+            cand_id = str(loc_row.get("location_id") or loc_row.get("node_id") or "")
+            wn = loc_row.get("_wn") or (w_node_map.get(cand_id) if cand_id else None) or hier_to_node.get(full_s.lower())
+            parent = w_node_map.get(wn.get("parent_id")) if isinstance(wn, dict) and wn.get("parent_id") else None
+            return wn, parent, full_s
+
+        def _is_loc_schedule_accessible(loc_row: dict) -> bool:
+            z_str = str(loc_row.get("zone_name") or "")
+            p_str = str(loc_row.get("primary_name") or "")
+            s_str = str(loc_row.get("sub_name") or "")
+            real_wn, real_parent, full_str = _resolve_wn_pair(loc_row)
+            comb = f"{z_str} {p_str} {s_str}".lower()
+            cat = "academic" if any(k in comb for k in ("campus", "school", "academy", "classroom", "gym", "club", "courtyard", "auditorium", "library", "cafeteria")) else (
+                "commercial" if any(k in comb for k in ("downtown", "commercial", "cafe", "café", "arcade", "store", "mall", "shop", "karaoke", "ramen", "restaurant", "bookstore", "boutique", "market", "nightclub")) else "public"
+            )
+            synth_node = real_wn or {"node_id": s_str or p_str, "name": s_str or p_str, "node_type": "ROOM", "category": cat}
+            synth_parent = real_parent or {"node_id": p_str, "name": f"{z_str} {p_str}", "node_type": "FACILITY", "category": cat}
+            access = evaluate_world_schedule_node_access(
+                synth_node, synth_parent, scen_key=scen_key, current_day=curr_day_val, current_minute=curr_min_val,
+                session_id=session_id, session=session,
+            )
+            if access.get("schedule_locked") or access.get("is_trespassing"):
+                return False
+            t_on_campus = is_campus_node_or_location(synth_node, synth_parent, location_str=full_str, session_id=session_id, scen_key=scen_key)
+            if student_contact_on_campus and not t_on_campus:
+                return False
+            if not is_adult_ahs and is_high_school_setting(scen_key) and not is_weekend(curr_day_val) and (480 <= safe_min_val < 900) and player_curr_loc:
+                p_on_campus = is_campus_node_or_location(location_str=player_curr_loc, session_id=session_id, scen_key=scen_key)
+                if p_on_campus and not t_on_campus:
+                    return False
+            return True
+
+        def _loc_is_safe(loc_row: dict) -> bool:
+            loc_label = " ".join(filter(None, [loc_row.get("zone_name", ""), loc_row.get("primary_name", ""), loc_row.get("sub_name", "")])).lower()
+            wn_m, parent_m, _ = _resolve_wn_pair(loc_row)
+            return not _is_restricted_or_excluded_meetup_target(
+                session_id,
+                c_name_hint,
+                scen_key,
+                loc_label,
+                wn=wn_m,
+                parent=parent_m,
+                curr_minute=curr_min_val,
+                precomputed_npc_tag=pre_npc_tag,
+                preloaded_cur_min=pre_cur_min,
+            )
+
+        preferred_public_locs: list[dict] = []
+        public_locs: list[dict] = []
+        for loc in all_locs:
+            if not _loc_is_safe(loc):
+                continue
+            if not _is_loc_schedule_accessible(loc):
+                continue
+            full_loc = f"{loc.get('zone_name', '')} ➔ {loc.get('primary_name', '')} ➔ {loc.get('sub_name', '')}"
+            prim_loc = f"{loc.get('zone_name', '')} -> {loc.get('primary_name', '')}"
+            is_quest_loc = any(
+                check_location_matches_waypoint(full_loc, ql) or check_location_matches_waypoint(prim_loc, ql) or check_location_matches_waypoint(ql, full_loc)
+                for ql in quest_occupied_locs
+            )
+            if not is_quest_loc:
+                wn_loc, parent_loc, _ = _resolve_wn_pair(loc)
+                wn_id_cand = str((wn_loc or {}).get("node_id") or loc.get("location_id") or "")
+                p_id_cand = str((parent_loc or {}).get("node_id") or "")
+                if preferred_nids and (wn_id_cand in preferred_nids or p_id_cand in preferred_nids):
+                    preferred_public_locs.append(loc)
+                else:
+                    public_locs.append(loc)
+        public_locs = preferred_public_locs + public_locs
+
+        # Also surface accessible `is_discreet` world_nodes (and Love Hotel / Nightclub in NSFW evening)
+        is_nsfw = scenario_data.is_nsfw_scenario(scen_key)
+        is_bold = is_bold_meetup_contact(contact, openness=openness, traits=traits)
+        discreet_loc_rows: list[dict] = []
+        if is_nsfw:
+            _node_state_cache: dict[str, dict] = {}
+            try:
+                for wn in w_nodes_all:
+                    nid = str(wn.get("node_id") or "")
+                    if is_node_hidden(wn) or str(wn.get("node_type") or "").upper() not in ("FACILITY", "ROOM"):
+                        continue
+                    parent = w_node_map.get(wn.get("parent_id")) if wn.get("parent_id") else None
+                    if nid not in _node_state_cache:
+                        _node_state_cache[nid] = parse_node_state(wn)
+                    st = _node_state_cache[nid]
+                    pst = {}
+                    if parent and parent.get("node_id"):
+                        pnid = str(parent["node_id"])
+                        if pnid not in _node_state_cache:
+                            _node_state_cache[pnid] = parse_node_state(parent)
+                        pst = _node_state_cache[pnid]
+                    is_disc = bool(st.get("is_discreet") or pst.get("is_discreet"))
+                    is_lh_or_club = nid.lower() in ("loc_love_hotel", "loc_nightclub", "loc_velvet_mirage_club") and (safe_min_val >= 1080 or safe_min_val < 120)
+                    if not (is_disc or is_lh_or_club):
+                        continue
+                    h_str = _fmt_hier_in_mem(nid)
+                    if _is_restricted_or_excluded_meetup_target(
+                        session_id,
+                        c_name_hint,
+                        scen_key,
+                        h_str,
+                        wn=wn,
+                        parent=parent,
+                        curr_minute=curr_min_val,
+                        precomputed_npc_tag=pre_npc_tag,
+                        preloaded_cur_min=pre_cur_min,
+                    ):
+                        continue
+                    parts = [p.strip() for p in h_str.split("➔") if p.strip()]
+                    if len(parts) >= 2:
+                        row_d = {
+                            "location_id": nid,
+                            "zone_name": parts[0],
+                            "primary_name": parts[1],
+                            "sub_name": parts[2] if len(parts) > 2 else "",
+                            "_is_discreet": True,
+                            "_wn": wn,
+                        }
+                        if _is_loc_schedule_accessible(row_d):
+                            discreet_loc_rows.append(row_d)
+            except Exception:
+                pass
+
+        if not public_locs:
+            public_locs = [
+                loc for loc in all_locs
+                if _loc_is_safe(loc) and _is_loc_schedule_accessible(loc)
+            ]
+        if not public_locs:
+            public_locs = [
+                loc for loc in all_locs
+                if _loc_is_safe(loc)
+            ]
 
     combined_locs = (discreet_loc_rows + public_locs) if (is_nsfw and is_bold) else (public_locs + discreet_loc_rows)
     if not combined_locs:

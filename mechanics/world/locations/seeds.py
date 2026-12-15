@@ -3,6 +3,7 @@ from .constants import *
 import functools
 import hashlib
 import json
+import pickle
 import re
 from typing import Dict, Any, List, Mapping, Optional, Tuple
 from content.data_paths import (
@@ -15,11 +16,13 @@ import db
 
 _LOCATION_SEEDS_CACHE: Dict[str, Any] = {}
 _SEED_PROP_SLUG_CACHE: Dict[str, Dict[str, str]] = {}
+_NORMALIZED_SEED_CACHE: Dict[Tuple[str, bool, bool, bool], bytes] = {}
 
 
 def _clear_location_seeds_caches() -> None:
     _LOCATION_SEEDS_CACHE.clear()
     _SEED_PROP_SLUG_CACHE.clear()
+    _NORMALIZED_SEED_CACHE.clear()
 
 
 register_catalog_cache_clear_hook(_clear_location_seeds_caches)
@@ -401,6 +404,28 @@ def get_scenario_seed_data(scenario_key: str) -> dict:
         resolved_key = "fantasy" if "fantasy" in data else "high_school_drama"
         scen_data = data.get(resolved_key) or {}
 
+    can_cache = (
+        bool(_LOCATION_SEEDS_CACHE)
+        and (data is _LOCATION_SEEDS_CACHE)
+        and bool(resolved_key)
+        and (scen_data is data.get(resolved_key))
+    )
+    norm_cache_key: Optional[Tuple[str, bool, bool, bool]] = None
+    if can_cache:
+        scen_str = str(scenario_key or "")
+        try:
+            from content import scenario_data as _sd_cache
+            is_anom_hs_flag = bool(_sd_cache.is_anomalous_high_school_scenario(scen_str))
+            is_school_flag = bool(is_school_scenario(scen_str) or is_anom_hs_flag)
+        except Exception:
+            low_s = scen_str.lower()
+            is_anom_hs_flag = "anomalous_high_school" in low_s
+            is_school_flag = bool(is_school_scenario(scen_str) or is_anom_hs_flag)
+        norm_cache_key = (str(resolved_key), is_school_flag, is_anom_hs_flag, bool(allow_nsfw))
+        cached_blob = _NORMALIZED_SEED_CACHE.get(norm_cache_key)
+        if cached_blob is not None:
+            return pickle.loads(cached_blob)
+
     out = _normalize_scenario_realms_payload(scen_data, resolved_key or scenario_key, allow_nsfw)
     if "zones" in out:
         out["zones"] = ensure_school_club_topology_in_zones(
@@ -415,6 +440,8 @@ def get_scenario_seed_data(scenario_key: str) -> dict:
                     scenario_key=scenario_key or "",
                     allow_nsfw=allow_nsfw,
                 )
+    if can_cache and norm_cache_key is not None:
+        _NORMALIZED_SEED_CACHE[norm_cache_key] = pickle.dumps(out, protocol=5)
     return out
 
 

@@ -872,46 +872,71 @@ def evaluate_discreet_couple_encounter(
         cached_val = cache[cache_key]
         return cached_val if isinstance(cached_val, dict) else None
 
-    if int(daily_counts.get(day_key) or 0) >= 2 and rng_roll_override is None:
+    couple_threshold = 0.15
+    daily_cap = 2
+    skip_quiet_hangout = False
+    try:
+        from mechanics.system.calendar_context import resolve_session_festival_context
+        from mechanics.world.calendar import (
+            is_scene_sheltered_or_indoor,
+            normalize_season_length,
+            resolve_current_weather,
+        )
+
+        _disc_fctx = resolve_session_festival_context(
+            sess_id, session, current_day=current_day, include_birthdays=False
+        )
+        if not _disc_fctx.get("is_temporal_stasis"):
+            _disc_bundle = _disc_fctx.get("festival_bundle") or {}
+            _bundle_ar = float(_disc_bundle.get("arousal_multiplier") or 1.0)
+            _disc_events = [
+                ev for ev in (_disc_bundle.get("all_events") or ())
+                if isinstance(ev, dict) and not ev.get("is_masked_omen")
+            ]
+            _max_ev_ar = max((float(ev.get("arousal_multiplier") or 1.0) for ev in _disc_events), default=1.0)
+            _eff_arousal = max(_bundle_ar, _max_ev_ar)
+
+            if _eff_arousal >= 1.20:
+                couple_threshold = 0.30
+                daily_cap = 3
+                skip_quiet_hangout = True
+            elif _eff_arousal >= 1.15:
+                couple_threshold = 0.22
+                daily_cap = 2
+            elif not is_scene_sheltered_or_indoor(session, location=location_str):
+                _disc_w = resolve_current_weather(
+                    sess_id,
+                    current_day,
+                    safe_min,
+                    season_length=normalize_season_length(session.get("season_length")),
+                    calendar_state=session.get("calendar_state") or session.get("calendar_state_json"),
+                    scenario_key=scen_key,
+                )
+                _disc_arch = str(
+                    ((_disc_w.get("active") if isinstance(_disc_w.get("active"), dict) else {}) or {}).get("archetype")
+                    or "clear"
+                ).lower()
+                _disc_landmarks = [
+                    ev for ev in (_disc_bundle.get("landmarks") or ())
+                    if isinstance(ev, dict) and not ev.get("is_masked_omen")
+                ]
+                if _disc_arch in ("fog", "heavy_rain", "heavy_snow", "blizzard", "thunderstorm"):
+                    couple_threshold = 0.20
+                elif _disc_landmarks and _eff_arousal <= 1.0:
+                    couple_threshold = 0.12
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        couple_threshold = 0.15
+        daily_cap = 2
+        skip_quiet_hangout = False
+
+    if int(daily_counts.get(day_key) or 0) >= daily_cap and rng_roll_override is None:
         cache[cache_key] = False
         _persist_social_state(session)
         return None
 
     roll = rng_roll_override if rng_roll_override is not None else _det_float(f"discreet_couple:{sess_id}:{cache_key}")
-    couple_threshold = 0.15
-    if rng_roll_override is None:
-        try:
-            from mechanics.system.calendar_context import resolve_session_festival_context
-            from mechanics.world.calendar import (
-                is_scene_sheltered_or_indoor,
-                normalize_season_length,
-                resolve_current_weather,
-            )
-
-            if not is_scene_sheltered_or_indoor(session, location=location_str):
-                _disc_fctx = resolve_session_festival_context(sess_id, session, current_day=current_day, include_birthdays=False)
-                if not _disc_fctx.get("is_temporal_stasis"):
-                    _disc_w = resolve_current_weather(
-                        sess_id,
-                        current_day,
-                        safe_min,
-                        season_length=normalize_season_length(session.get("season_length")),
-                        calendar_state=session.get("calendar_state") or session.get("calendar_state_json"),
-                        scenario_key=scen_key,
-                    )
-                    _disc_arch = str(((_disc_w.get("active") if isinstance(_disc_w.get("active"), dict) else {}) or {}).get("archetype") or "clear").lower()
-                    _disc_landmarks = [
-                        ev for ev in ((_disc_fctx.get("festival_bundle") or {}).get("landmarks") or ())
-                        if isinstance(ev, dict) and not ev.get("is_masked_omen")
-                    ]
-                    if _disc_arch in ("fog", "heavy_rain", "heavy_snow", "blizzard", "thunderstorm"):
-                        couple_threshold = 0.20
-                    elif _disc_landmarks:
-                        couple_threshold = 0.12
-        except (NameError, UnboundLocalError, ImportError):
-            raise
-        except Exception:
-            couple_threshold = 0.15
     if roll >= couple_threshold:
         cache[cache_key] = False
         _persist_social_state(session)
@@ -952,7 +977,10 @@ def evaluate_discreet_couple_encounter(
     affair_roll = affair_roll_override if affair_roll_override is not None else _det_float(f"discreet_affair:{sess_id}:{cache_key}")
     is_affair = bool(couples and len(peer_pool) >= 4 and affair_roll < 0.25)
 
-    tier_idx = _det_int(f"discreet_tier:{sess_id}:{cache_key}", len(DISCREET_ACTIVITY_TIERS))
+    if skip_quiet_hangout:
+        tier_idx = 1 + _det_int(f"discreet_tier:{sess_id}:{cache_key}", len(DISCREET_ACTIVITY_TIERS) - 1)
+    else:
+        tier_idx = _det_int(f"discreet_tier:{sess_id}:{cache_key}", len(DISCREET_ACTIVITY_TIERS))
     if is_affair and tier_idx == 0:
         tier_idx = 2  # Affairs are unambiguously romantic/frisky so the discovery carries dramatic weight!
     activity = DISCREET_ACTIVITY_TIERS[tier_idx]
@@ -1586,6 +1614,16 @@ def evaluate_high_school_turn_events(
                 )
             return out
 
+        if hs_act_key.startswith("valentine_"):
+            from mechanics.intimacy.valentine_events import resolve_valentine_chocolate_action
+
+            val_res = resolve_valentine_chocolate_action(session, party, first_act, succeeded)
+            if val_res.get("directive"):
+                out["directives"].append(val_res["directive"])
+            if val_res.get("dialogue_partners"):
+                out["dialogue_partners"] = list(val_res["dialogue_partners"])
+            return out
+
         if hs_act_key.startswith("affair_") or hs_act_key.startswith("couple_"):
             dc_res = resolve_discreet_couple_action(session, party, hs_act_key, succeeded)
             if dc_res.get("directive"):
@@ -1635,5 +1673,23 @@ def evaluate_high_school_turn_events(
             out["choices"].extend(disc_ev["choices"])
             out["callout"] = disc_ev.get("callout") or ""
             return out
+
+    # 5. Student-Only Valentine's Day Chocolate Approach Encounter (max 1/year, never collides with Steps 1–4)
+    from mechanics.intimacy.valentine_events import evaluate_valentine_chocolate_approach
+
+    val_ev = evaluate_valentine_chocolate_approach(
+        session,
+        party,
+        effective_location=loc_str,
+        effective_node_id=nid_str or fac_id,
+        current_day=curr_day,
+        current_minute=curr_min,
+    )
+    if val_ev:
+        out["directives"].append(val_ev["directive"])
+        out["choices"].extend(val_ev["choices"])
+        out["callout"] = val_ev.get("callout") or ""
+        out["dialogue_partners"] = list(val_ev.get("dialogue_partners") or [])
+        return out
 
     return out

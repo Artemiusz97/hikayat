@@ -1943,6 +1943,8 @@ def get_facility_ambient_characters(
     current_day: int | None = None,
     current_minute: int | None = None,
     active_npc_names: set[str] | None = None,
+    *,
+    calendar_ctx: Any = None,
 ) -> list[dict]:
     """
     Returns 1 to 2 school/town directory characters who naturally reside in or frequent the current facility
@@ -1978,6 +1980,7 @@ def get_facility_ambient_characters(
         return []
 
     from mechanics.world.presence.schedules import (
+        build_calendar_schedule_context,
         get_detailed_npc_time_phase,
         is_schedule_transition_imminent,
         is_weekend,
@@ -1985,9 +1988,23 @@ def get_facility_ambient_characters(
         is_abandoned_school_node,
     )
 
-    phase = get_detailed_npc_time_phase(safe_minute, current_day=safe_day, scen_key=scen_key)
+    eff_cal_ctx = calendar_ctx if calendar_ctx is not None else build_calendar_schedule_context(
+        session_id,
+        scen_key,
+        safe_day,
+        safe_minute,
+        session=sess,
+        nodes_by_id={},
+        include_birthdays=False,
+    )
+    is_school_break = bool(
+        not getattr(eff_cal_ctx, "is_temporal_stasis", False)
+        and getattr(eff_cal_ctx, "campus_classes_suspended", False)
+        and not getattr(eff_cal_ctx, "unlock_campus_weekend", False)
+    )
+    phase = get_detailed_npc_time_phase(safe_minute, current_day=safe_day, scen_key=scen_key, calendar_ctx=eff_cal_ctx)
     is_imminent, cur_block, next_block, mins_left = is_schedule_transition_imminent(
-        safe_minute, window_minutes=15, current_day=safe_day, scen_key=scen_key
+        safe_minute, window_minutes=15, current_day=safe_day, scen_key=scen_key, calendar_ctx=eff_cal_ctx
     )
     is_campus = is_campus_node_or_location(location_str=current_location, session_id=session_id, scen_key=scen_key)
     is_abandoned = is_abandoned_school_node(location_str=current_location)
@@ -2026,7 +2043,7 @@ def get_facility_ambient_characters(
 
     # 3. If zero eligible candidates match: 15% Straggler Roll (unless locked at night, gendered facility, locked infirmary, salon, or locked academic room on weekend)
     loc_low = current_location.lower()
-    is_locked_weekend_academic = is_weekend(safe_day) and any(
+    is_locked_weekend_academic = (is_weekend(safe_day) or is_school_break) and any(
         k in loc_low for k in ("classroom", "homeroom", "academic wing", "staff room", "faculty", "science lab", "chemistry", "school infirmary")
     )
     is_no_straggler_room = (

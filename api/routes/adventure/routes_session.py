@@ -17,13 +17,17 @@ from fastapi import (
 from fastapi.responses import JSONResponse, Response
 from db import adb
 from content.scenario_data import get_scenario_display_name
-from mechanics.system.text_bounds import MAX_ACTIVE_SESSION_SLOTS
+from mechanics.system.text_bounds import CALENDAR_MAX_PINS_PER_USER, MAX_ACTIVE_SESSION_SLOTS
 from mechanics.system.calendar_context import (
     build_upcoming_7d_markers,
     detect_session_veil_discovery,
     resolve_player_household_id,
     resolve_session_festival_context,
     resolve_session_seasonal_mechanics_context,
+)
+from mechanics.world import (
+    build_year_operational_flags,
+    resolve_today_and_tomorrow_operational_flags,
 )
 from mechanics.world.calendar import (
     build_calendar_hud_payload,
@@ -36,10 +40,17 @@ from mechanics.world.calendar import (
     get_upcoming_festival_summary,
     is_scene_sheltered_or_indoor,
     normalize_season_length,
+    parse_calendar_state,
     resolve_calendar_date,
     resolve_current_weather,
+    resolve_festival_memories_for_year,
+    resolve_player_birthdays_for_year,
+    resolve_today_and_upcoming_7d_pins,
+    resolve_user_pins_for_year,
     resolve_visible_birthdays_for_year,
     resolve_year_festivals,
+    sanitize_pins_map,
+    validate_and_normalize_pin_payload,
 )
 from mechanics.world.locations.realms import build_session_realm_summary
 from services.examine_service import invalidate_examine_cache
@@ -64,6 +75,8 @@ from ...security import (
     verify_user_access,
 )
 from ...deps import (
+    CalendarPinCreateRequest,
+    CalendarPinUpdateRequest,
     EndAdventureRequest,
     JoinAdventureRequest,
     KickMemberRequest,
@@ -74,9 +87,11 @@ from ...deps import (
     SaveSlotRequest,
     StartAdventureRequest,
     distributed_adventure_lock,
+    distributed_session_lock,
     logger,
     manager,
     run_idempotent_mutation,
+    strip_personal_calendar_from_session,
 )
 from .in_flight import (
     _IN_FLIGHT_START_TASKS,
@@ -283,6 +298,8 @@ async def _execute_start_adventure_locked(
                 class_description=req.class_description,
                 weapon_name=req.weapon_name,
                 weapon_description=req.weapon_description,
+                weapon_archetype_override=getattr(req, "weapon_archetype_override", None),
+                starting_hook_id=getattr(req, "starting_hook_id", None),
                 starter_loadout=req.starter_loadout,
                 starter_loadout_builder=rebuild_verified_client_starter_loadout,
                 starting_faction=req.starting_faction,
@@ -301,6 +318,9 @@ async def _execute_start_adventure_locked(
                     "luk": req.luk,
                 },
                 appearance=req.appearance,
+                birthday_season=getattr(req, "birthday_season", None),
+                birthday_day=getattr(req, "birthday_day", None),
+                birthday_origin_season_length=getattr(req, "birthday_origin_season_length", None),
                 stature=getattr(req, "stature", None),
                 physique=getattr(req, "physique", None),
                 breast_size=req.breast_size,
@@ -334,11 +354,20 @@ async def _execute_start_adventure_locked(
             int((raw_start_session or {}).get("capacity") or 1) > 1
             or str((raw_start_session or {}).get("mode") or "solo").strip().lower() != "solo"
         )
-        ws_start_session = (
-            await adb(enrich_session_for_client, raw_start_session, req.user_id, read_only=True)
-            if (debug_reveal_all and is_mp_start)
-            else updated_session
-        )
+        if is_mp_start:
+            ws_start_session = (
+                await adb(
+                    enrich_session_for_client,
+                    raw_start_session,
+                    req.user_id,
+                    read_only=True,
+                    include_personal_calendar=False,
+                )
+                if debug_reveal_all
+                else strip_personal_calendar_from_session(updated_session)
+            )
+        else:
+            ws_start_session = updated_session
 
         await manager.broadcast(session_id, {
             "type": "NEW_SCENE",
@@ -944,11 +973,20 @@ async def load_slot(req: LoadSlotRequest, request: Request = None):
             int((raw_loaded or {}).get("capacity") or 1) > 1
             or str((raw_loaded or {}).get("mode") or "solo").strip().lower() != "solo"
         )
-        ws_loaded_session = (
-            await adb(enrich_session_for_client, dict(raw_loaded), req.user_id, read_only=True)
-            if (is_dbg_reveal and is_mp_load)
-            else updated_session
-        )
+        if is_mp_load:
+            ws_loaded_session = (
+                await adb(
+                    enrich_session_for_client,
+                    dict(raw_loaded),
+                    req.user_id,
+                    read_only=True,
+                    include_personal_calendar=False,
+                )
+                if is_dbg_reveal
+                else strip_personal_calendar_from_session(updated_session)
+            )
+        else:
+            ws_loaded_session = updated_session
         await manager.broadcast(session_id, {
             "type": "NEW_SCENE",
             "session": ws_loaded_session,
@@ -1032,9 +1070,13 @@ async def get_session_calendar(
                 realm_id=realm_id,
                 is_temporal_stasis=is_stasis,
                 is_indoor=is_indoor,
+                lang=eff_lang,
             )
             all_contacts = db.get_contacts(session_id, ensure_scene=False) or []
             all_nodes = db.get_session_world_nodes(session_id) or []
+            session_chars = db.get_session_characters(int(session_id)) or []
+            raw_req_uid = int(eff_uid or user_id or 0)
+            req_uid = int(db.resolve_canonical_user_id(raw_req_uid) or raw_req_uid) if raw_req_uid > 0 else 0
             fest_ctx = resolve_session_festival_context(
                 int(session_id),
                 sess,
@@ -1042,8 +1084,10 @@ async def get_session_calendar(
                 lang=eff_lang,
                 nodes=all_nodes,
                 contacts=all_contacts,
+                characters=session_chars,
                 debug_reveal_all=debug_reveal_all,
                 include_birthdays=True,
+                include_player_birthdays=True,
                 is_temporal_stasis=is_stasis,
                 calendar_date=cal_date,
                 calendar_state=cal_state,
@@ -1079,11 +1123,30 @@ async def get_session_calendar(
                 discovered_villages=fest_ctx["discovered_villages"],
                 spirit_realm_discovered=fest_ctx["spirit_realm_discovered"],
                 contacts=all_contacts,
+                characters=session_chars,
                 player_household_id=fest_ctx["player_household_id"],
                 lang=eff_lang,
                 debug_reveal_all=debug_reveal_all,
                 is_temporal_stasis=is_stasis,
                 year_plans=year_plans_cache,
+            )
+            today_pins, upcoming_7d_pins = resolve_today_and_upcoming_7d_pins(
+                cal_state,
+                req_uid,
+                cal_date,
+                season_length=slen,
+            )
+            pb_awarded_map = (
+                cal_state.get("player_birthday_awarded")
+                if isinstance(cal_state.get("player_birthday_awarded"), dict)
+                else {}
+            )
+            pb_claimed_this_year = bool(
+                req_uid > 0
+                and any(
+                    pb_awarded_map.get(f"{int(cal_date['year'])}:{req_uid}:{ch}")
+                    for ch in ("dm", "treat", "gift")
+                )
             )
             cal_hud = build_calendar_hud_payload(
                 cal_date,
@@ -1092,6 +1155,10 @@ async def get_session_calendar(
                 arrival_toast=None,
                 active_festivals=fest_ctx["festival_bundle"],
                 active_birthdays=fest_ctx["active_birthdays"],
+                active_player_birthdays=fest_ctx.get("active_player_birthdays") or [],
+                today_pins=today_pins,
+                upcoming_7d_pins=upcoming_7d_pins,
+                player_birthday_claimed_this_year=pb_claimed_this_year,
                 next_festival=upcoming.get("next_festival"),
                 upcoming_7d_markers=markers_7d,
                 has_occult_layer=bool((fest_ctx["festival_bundle"] or {}).get("has_occult_layer")),
@@ -1219,9 +1286,27 @@ async def get_session_calendar(
                 for sday_k, b_list in bdays_by_sday_raw.items()
                 if b_list
             }
+            festival_memories_by_season_day = resolve_festival_memories_for_year(
+                cal_state,
+                target_year,
+                today_date=cal_date,
+            )
+            player_birthdays_by_season_day = resolve_player_birthdays_for_year(
+                session_chars,
+                season_length=slen,
+            )
+            pins_by_season_day, user_pins = resolve_user_pins_for_year(
+                cal_state,
+                req_uid,
+                target_year,
+                season_length=slen,
+            )
             festivals_by_day: dict[str, list[dict]] = {}
             windows_by_day: dict[str, list[dict]] = {}
             birthdays_by_day: dict[str, list[dict]] = {}
+            festival_memories_by_day: dict[str, list[dict]] = {}
+            player_birthdays_by_day: dict[str, list[dict]] = {}
+            pins_by_day: dict[str, list[dict]] = {}
             for s_obj in overview.get("seasons") or ():
                 if not isinstance(s_obj, dict):
                     continue
@@ -1235,14 +1320,21 @@ async def get_session_calendar(
                         if t_day is None:
                             continue
                         sday_k = f"{d_cell.get('season', 'spring')}:{int(d_cell.get('day_of_season') or 1)}"
+                        day_k = str(int(t_day))
                         if sday_k in festivals_by_season_day:
                             day_items = [dict(item) for item in festivals_by_season_day[sday_k]]
-                            festivals_by_day[str(int(t_day))] = day_items
+                            festivals_by_day[day_k] = day_items
                             win_items = [dict(item) for item in day_items if item.get("kind") == "window"]
                             if win_items:
-                                windows_by_day[str(int(t_day))] = win_items
+                                windows_by_day[day_k] = win_items
                         if sday_k in birthdays_by_season_day:
-                            birthdays_by_day[str(int(t_day))] = [dict(item) for item in birthdays_by_season_day[sday_k]]
+                            birthdays_by_day[day_k] = [dict(item) for item in birthdays_by_season_day[sday_k]]
+                        if sday_k in festival_memories_by_season_day:
+                            festival_memories_by_day[day_k] = [dict(item) for item in festival_memories_by_season_day[sday_k]]
+                        if sday_k in player_birthdays_by_season_day:
+                            player_birthdays_by_day[day_k] = [dict(item) for item in player_birthdays_by_season_day[sday_k]]
+                        if sday_k in pins_by_season_day:
+                            pins_by_day[day_k] = [dict(item) for item in pins_by_season_day[sday_k]]
 
             year_festivals = _annotate_festival_discounts(
                 compact_hud_festivals(
@@ -1281,10 +1373,81 @@ async def get_session_calendar(
                     "feel_label": active_w.get("feel_label"),
                     "temp_c": active_w.get("temp_c"),
                     "show_temp_c": bool(active_w.get("show_temp_c")),
+                    "weather_front": weather_hud.get("active_front"),
                 }
             for fc in weather_hud.get("forecast_7d") or []:
                 if isinstance(fc, dict) and fc.get("total_day") is not None:
                     weather_by_day[str(int(fc["total_day"]))] = dict(fc)
+
+            nodes_by_id_map = {
+                str(n.get("node_id") or ""): n
+                for n in (all_nodes or ())
+                if isinstance(n, dict) and n.get("node_id")
+            }
+            prev_yr_plan = None
+            next_yr_plan = None
+            if not is_stasis:
+                if target_year > 1:
+                    prev_yr_plan = year_plans_cache.get(target_year - 1)
+                    if not isinstance(prev_yr_plan, dict) or not prev_yr_plan:
+                        prev_yr_plan = resolve_year_festivals(
+                            target_year - 1,
+                            slen,
+                            scen_key,
+                            is_adult_ahs=fest_ctx["is_adult_ahs"],
+                            discovered_omens=fest_ctx["discovered_omens"],
+                            discovered_villages=list(year_disc_villages),
+                            spirit_realm_discovered=year_spirit_disc,
+                            lang=eff_lang,
+                            debug_reveal_all=debug_reveal_all,
+                        )
+                        year_plans_cache[target_year - 1] = prev_yr_plan
+                next_yr_plan = year_plans_cache.get(target_year + 1)
+                if not isinstance(next_yr_plan, dict) or not next_yr_plan:
+                    next_yr_plan = resolve_year_festivals(
+                        target_year + 1,
+                        slen,
+                        scen_key,
+                        is_adult_ahs=fest_ctx["is_adult_ahs"],
+                        discovered_omens=fest_ctx["discovered_omens"],
+                        discovered_villages=list(year_disc_villages),
+                        spirit_realm_discovered=year_spirit_disc,
+                        lang=eff_lang,
+                        debug_reveal_all=debug_reveal_all,
+                    )
+                    year_plans_cache[target_year + 1] = next_yr_plan
+            operational_flags_by_day, operational_flags_by_season_day = build_year_operational_flags(
+                overview=overview,
+                year_plan=year_plan,
+                prev_year_plan=prev_yr_plan,
+                next_year_plan=next_yr_plan,
+                weather_by_day=weather_by_day,
+                scen_key=scen_key,
+                is_adult_ahs=fest_ctx["is_adult_ahs"],
+                nodes_by_id=nodes_by_id_map,
+                is_temporal_stasis=is_stasis,
+            )
+            today_operational_flags, tomorrow_operational_flags = resolve_today_and_tomorrow_operational_flags(
+                curr_day=curr_day,
+                cal_date=cal_date,
+                season_length=slen,
+                calendar_state=cal_state,
+                scen_key=scen_key,
+                fest_ctx=fest_ctx,
+                year_plans_cache=year_plans_cache,
+                weather_today_entry=weather_by_day.get(str(curr_day)),
+                weather_tomorrow_entry=weather_by_day.get(str(curr_day + 1)),
+                overview_flags_by_day=operational_flags_by_day,
+                target_year=target_year,
+                is_temporal_stasis=is_stasis,
+                lang=eff_lang,
+                debug_reveal_all=debug_reveal_all,
+                discovered_villages=list(year_disc_villages),
+                spirit_realm_discovered=year_spirit_disc,
+            )
+            cal_hud["today_operational_flags"] = dict(today_operational_flags)
+            cal_hud["tomorrow_operational_flags"] = dict(tomorrow_operational_flags)
+            cal_hud["player_birthday_claimed_this_year"] = pb_claimed_this_year
 
             commitments_by_day: dict[str, list[dict]] = {}
             active_statuses = {"active", "pending", "approaching", "arrived", "in_progress"}
@@ -1358,6 +1521,8 @@ async def get_session_calendar(
                 "seasons": overview["seasons"],
                 "calendar": cal_hud,
                 "weather": weather_hud,
+                "active_front": weather_hud.get("active_front"),
+                "upcoming_front_advisory": weather_hud.get("upcoming_front_advisory"),
                 "active_conditions": cal_active_conditions,
                 "weather_comfort": cal_weather_comfort,
                 "seasonal_mechanics_intensity": cal_seasonal_intensity,
@@ -1369,12 +1534,27 @@ async def get_session_calendar(
                 "festivals_by_day": festivals_by_day,
                 "windows_by_day": windows_by_day,
                 "festivals_by_season_day": festivals_by_season_day,
+                "festival_memories_by_day": festival_memories_by_day,
+                "festival_memories_by_season_day": festival_memories_by_season_day,
                 "birthdays_by_day": birthdays_by_day,
                 "birthdays_by_season_day": birthdays_by_season_day,
+                "player_birthdays_by_day": player_birthdays_by_day,
+                "player_birthdays_by_season_day": player_birthdays_by_season_day,
+                "pins_by_day": pins_by_day,
+                "pins_by_season_day": pins_by_season_day,
+                "user_pins": user_pins,
+                "today_pins": today_pins,
+                "upcoming_7d_pins": upcoming_7d_pins,
+                "operational_flags_by_day": operational_flags_by_day,
+                "operational_flags_by_season_day": operational_flags_by_season_day,
+                "today_operational_flags": today_operational_flags,
+                "tomorrow_operational_flags": tomorrow_operational_flags,
+                "player_birthday_claimed_this_year": pb_claimed_this_year,
                 "active_festivals": cal_hud.get("active_festivals", []),
                 "active_today": cal_hud.get("active_festivals", []),
                 "active_windows": cal_hud.get("active_windows", []),
                 "active_birthdays": cal_hud.get("active_birthdays", []),
+                "active_player_birthdays": cal_hud.get("active_player_birthdays", []),
                 "next_festival": cal_hud.get("next_festival"),
                 "upcoming_7d_markers": cal_hud.get("upcoming_7d_markers", []),
                 "has_occult_layer": bool(cal_hud.get("has_occult_layer")),
@@ -1387,6 +1567,219 @@ async def get_session_calendar(
     if payload is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return payload
+
+
+@router.post("/api/adventure/{session_id}/calendar/pins")
+async def create_calendar_pin_endpoint(
+    session_id: int,
+    req: CalendarPinCreateRequest,
+    request: Request = None,
+):
+    """Create a private UI-only personal calendar pin for the requesting participant."""
+    _, eff_uid = await verify_session_participant(request, session_id, req.user_id)
+    raw_target_uid = int(eff_uid or req.user_id or 0)
+    if raw_target_uid <= 0:
+        raise HTTPException(status_code=400, detail="Valid user_id is required for personal calendar pins.")
+
+    async with distributed_session_lock(session_id):
+        def _create_pin() -> dict:
+            with db.UnitOfWork():
+                target_uid = int(db.resolve_canonical_user_id(raw_target_uid) or raw_target_uid)
+                sess = db.get_session_meta(session_id)
+                if not sess:
+                    raise LookupError("Session not found")
+                slen = normalize_season_length(sess.get("season_length"))
+                cal_state = parse_calendar_state(sess.get("calendar_state"))
+                pins_map = sanitize_pins_map(cal_state.get("pins"))
+                uid_k = str(target_uid)
+                user_pins = list(pins_map.get(uid_k) or ())
+                if len(user_pins) >= CALENDAR_MAX_PINS_PER_USER:
+                    raise ValueError(f"Personal calendar pin limit reached ({CALENDAR_MAX_PINS_PER_USER}).")
+                new_pin = validate_and_normalize_pin_payload(
+                    req.year,
+                    req.season,
+                    req.day_of_season,
+                    req.text,
+                    recurring=req.recurring,
+                    season_length=slen,
+                    pin_id=f"pin_{uuid.uuid4().hex[:10]}",
+                    strict=True,
+                )
+                user_pins.append(new_pin)
+                pins_map[uid_k] = user_pins
+                cal_state["pins"] = pins_map
+                db.update_session(session_id, calendar_state=cal_state)
+                cal_date_p = resolve_calendar_date(
+                    max(1, int(sess.get("current_day") or 1)),
+                    season_length=slen,
+                    calendar_state=cal_state,
+                )
+                t_pins, u_pins = resolve_today_and_upcoming_7d_pins(
+                    cal_state,
+                    target_uid,
+                    cal_date_p,
+                    season_length=slen,
+                )
+                return {
+                    "ok": True,
+                    "pin": new_pin,
+                    "pins": user_pins,
+                    "pins_count": len(user_pins),
+                    "max_pins": CALENDAR_MAX_PINS_PER_USER,
+                    "today_pins": t_pins,
+                    "upcoming_7d_pins": u_pins,
+                }
+
+        try:
+            return await adb(_create_pin)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.put("/api/adventure/{session_id}/calendar/pins/{pin_id}")
+async def update_calendar_pin_endpoint(
+    session_id: int,
+    pin_id: str,
+    req: CalendarPinUpdateRequest,
+    request: Request = None,
+):
+    """Update a private UI-only personal calendar pin owned by the requesting participant."""
+    _, eff_uid = await verify_session_participant(request, session_id, req.user_id)
+    raw_target_uid = int(eff_uid or req.user_id or 0)
+    if raw_target_uid <= 0:
+        raise HTTPException(status_code=400, detail="Valid user_id is required for personal calendar pins.")
+
+    async with distributed_session_lock(session_id):
+        def _update_pin() -> dict:
+            with db.UnitOfWork():
+                target_uid = int(db.resolve_canonical_user_id(raw_target_uid) or raw_target_uid)
+                sess = db.get_session_meta(session_id)
+                if not sess:
+                    raise LookupError("Session not found")
+                slen = normalize_season_length(sess.get("season_length"))
+                cal_state = parse_calendar_state(sess.get("calendar_state"))
+                pins_map = sanitize_pins_map(cal_state.get("pins"))
+                uid_k = str(target_uid)
+                user_pins = list(pins_map.get(uid_k) or ())
+                target_idx = next(
+                    (idx for idx, p in enumerate(user_pins) if str(p.get("id") or "") == str(pin_id)),
+                    None,
+                )
+                if target_idx is None:
+                    raise LookupError("Calendar pin not found")
+                existing = dict(user_pins[target_idx])
+                updated = validate_and_normalize_pin_payload(
+                    req.year if req.year is not None else existing.get("year"),
+                    req.season if req.season is not None else existing.get("season"),
+                    req.day_of_season if req.day_of_season is not None else existing.get("day_of_season"),
+                    req.text if req.text is not None else existing.get("text"),
+                    recurring=req.recurring if req.recurring is not None else existing.get("recurring", False),
+                    season_length=slen,
+                    origin_season_length=(
+                        slen
+                        if req.day_of_season is not None
+                        else existing.get("origin_season_length", slen)
+                    ),
+                    pin_id=str(existing.get("id") or pin_id),
+                    strict=True,
+                )
+                user_pins[target_idx] = updated
+                pins_map[uid_k] = user_pins
+                cal_state["pins"] = pins_map
+                db.update_session(session_id, calendar_state=cal_state)
+                cal_date_p = resolve_calendar_date(
+                    max(1, int(sess.get("current_day") or 1)),
+                    season_length=slen,
+                    calendar_state=cal_state,
+                )
+                t_pins, u_pins = resolve_today_and_upcoming_7d_pins(
+                    cal_state,
+                    target_uid,
+                    cal_date_p,
+                    season_length=slen,
+                )
+                return {
+                    "ok": True,
+                    "pin": updated,
+                    "pins": user_pins,
+                    "pins_count": len(user_pins),
+                    "max_pins": CALENDAR_MAX_PINS_PER_USER,
+                    "today_pins": t_pins,
+                    "upcoming_7d_pins": u_pins,
+                }
+
+        try:
+            return await adb(_update_pin)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/api/adventure/{session_id}/calendar/pins/{pin_id}")
+async def delete_calendar_pin_endpoint(
+    session_id: int,
+    pin_id: str,
+    user_id: Optional[int] = None,
+    request: Request = None,
+):
+    """Delete a private UI-only personal calendar pin owned by the requesting participant."""
+    _, eff_uid = await verify_session_participant(request, session_id, user_id)
+    raw_target_uid = int(eff_uid or user_id or 0)
+    if raw_target_uid <= 0:
+        raise HTTPException(status_code=400, detail="Valid user_id is required for personal calendar pins.")
+
+    async with distributed_session_lock(session_id):
+        def _delete_pin() -> dict:
+            with db.UnitOfWork():
+                target_uid = int(db.resolve_canonical_user_id(raw_target_uid) or raw_target_uid)
+                sess = db.get_session_meta(session_id)
+                if not sess:
+                    raise LookupError("Session not found")
+                cal_state = parse_calendar_state(sess.get("calendar_state"))
+                pins_map = sanitize_pins_map(cal_state.get("pins"))
+                uid_k = str(target_uid)
+                user_pins = list(pins_map.get(uid_k) or ())
+                remaining = [p for p in user_pins if str(p.get("id") or "") != str(pin_id)]
+                if len(remaining) == len(user_pins):
+                    raise LookupError("Calendar pin not found")
+                if remaining:
+                    pins_map[uid_k] = remaining
+                else:
+                    pins_map.pop(uid_k, None)
+                if pins_map:
+                    cal_state["pins"] = pins_map
+                else:
+                    cal_state.pop("pins", None)
+                db.update_session(session_id, calendar_state=cal_state)
+                slen_p = normalize_season_length(sess.get("season_length"))
+                cal_date_p = resolve_calendar_date(
+                    max(1, int(sess.get("current_day") or 1)),
+                    season_length=slen_p,
+                    calendar_state=cal_state,
+                )
+                t_pins, u_pins = resolve_today_and_upcoming_7d_pins(
+                    cal_state,
+                    target_uid,
+                    cal_date_p,
+                    season_length=slen_p,
+                )
+                return {
+                    "ok": True,
+                    "deleted_id": str(pin_id),
+                    "pins": remaining,
+                    "pins_count": len(remaining),
+                    "max_pins": CALENDAR_MAX_PINS_PER_USER,
+                    "today_pins": t_pins,
+                    "upcoming_7d_pins": u_pins,
+                }
+
+        try:
+            return await adb(_delete_pin)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.get("/api/adventure/{session_id}/outcomes")

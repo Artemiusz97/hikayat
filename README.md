@@ -1,6 +1,6 @@
-# Hikayat (v4.4.0) — Self-Hosted AI Tabletop RPG
+# Hikayat (v4.5.0) — Self-Hosted AI Tabletop RPG
 
-[![Version](https://img.shields.io/badge/version-4.4.0-blue.svg)](releases/CHANGELOG-v4.4.0.md)
+[![Version](https://img.shields.io/badge/version-4.5.0-blue.svg)](releases/CHANGELOG-v4.5.0.md)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![React 18](https://img.shields.io/badge/react-18.2-61dafb.svg)](web/)
 
@@ -53,7 +53,7 @@ Multi-step turn mutations execute inside atomic SQLite transactions with clean r
 ## Unique Gameplay Features
 
 ### 1. Free-Form Actions Backed by SPECIAL RPG Mechanics
-Combine natural free-text actions or context-aware scene choices with a 7-attribute **SPECIAL** character system (*Strength, Perception, Endurance, Charisma, Intelligence, Agility, Luck*), 12 equipment slots, and zero-turn scene examination. Attributes mechanically govern carry capacity, examination insight, XP scaling, evasion, critical hits, and merchant pricing, while individual skill-check breakdowns remain inspectable on demand without cluttering the story.
+Combine natural free-text actions or context-aware scene choices with a 7-attribute **SPECIAL** character system (*Strength, Perception, Endurance, Charisma, Intelligence, Agility, Luck*), 18 scenario-aware equipment slots, and zero-turn scene examination. Attributes mechanically govern carry capacity, examination insight, XP scaling, evasion, critical hits, and merchant pricing, while individual skill-check breakdowns remain inspectable on demand without cluttering the story.
 
 ### 2. Tactical Turn-Based Combat with Telegraphed Intent & Armor DT/DR
 Combat transitions into a structured turn-based battle loop with stamina, cooldowns, skills, and Fallout-style flat Damage Threshold (DT) paired with percentage Damage Resistance (DR). Enemies telegraph upcoming moves so you can time blocks, dodges, interrupts, or counters, and victory automatically deposits earned loot into your inventory so rewards are never lost to narration gaps.

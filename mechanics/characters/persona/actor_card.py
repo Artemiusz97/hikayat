@@ -56,6 +56,7 @@ from mechanics.intimacy.logic import (
 from mechanics.intimacy.appearance import clean_attribute_list_string
 from mechanics.social.relationships.relationships_engine import MAX_RELATIONSHIP, get_unlocked_info_level
 from mechanics.world.presence.schedules import (
+    build_calendar_schedule_context,
     get_time_block_key,
     is_schedule_transition_imminent,
     get_npc_scheduled_location,
@@ -401,6 +402,8 @@ def derive_immediate_agenda(
     npc: Dict[str, Any],
     session: Dict[str, Any] = None,
     actions: List[Any] = None,
+    *,
+    calendar_ctx: Any = None,
 ) -> str:
     """
     Generates a 1-sentence active conversational goal or upcoming schedule departure.
@@ -414,15 +417,31 @@ def derive_immediate_agenda(
     scen_key = (session or {}).get("scenario", "fantasy")
     current_minute = (session or {}).get("current_minute", 480)
     current_day = (session or {}).get("current_day", 1)
+    eff_cal_ctx = calendar_ctx if calendar_ctx is not None else ((session or {}).get("_calendar_ctx") if isinstance(session, dict) else None)
+    if eff_cal_ctx is None and isinstance(session, dict) and session.get("id"):
+        eff_cal_ctx = build_calendar_schedule_context(
+            int(session["id"]),
+            scen_key,
+            int(current_day or 1),
+            int(current_minute if current_minute is not None else 480),
+            session=session,
+            nodes_by_id={},
+            include_birthdays=False,
+        )
 
     # 1. Imminent schedule transition
     is_imminent, cur_block, next_block, mins_left = is_schedule_transition_imminent(
-        current_minute, window_minutes=20, current_day=current_day, scen_key=scen_key
+        current_minute, window_minutes=20, current_day=current_day, scen_key=scen_key, calendar_ctx=eff_cal_ctx
     )
     if is_imminent and next_block:
         sched_loc = get_npc_scheduled_location(
-            npc, current_minute=current_minute + mins_left, current_day=current_day,
-            scen_key=scen_key, time_slot=next_block, session_id=(session or {}).get("id")
+            npc,
+            current_minute=current_minute + mins_left,
+            current_day=current_day,
+            scen_key=scen_key,
+            time_slot=next_block,
+            session_id=(session or {}).get("id"),
+            calendar_ctx=eff_cal_ctx,
         )
         dest_name = sched_loc.split("➔")[-1].strip() if "➔" in sched_loc else sched_loc
         block_display = next_block.replace("_", " ").capitalize()
@@ -798,7 +817,7 @@ def build_actor_direction_card(
 
     if not in_active_erotic:
         lines.append(f"  * Physical Blocking & Prop: Proximity is {prox.replace('_', ' ')}; currently {spot} with {prop} (Prop Focus: {focus.replace('_', ' ')}).")
-        lines.append(f"  * [CHOICE & PROP GROUNDING: `next_choices` should include at least 1 option that interacts with {name}'s physical spot, proximity, or active prop ({prop}).]")
+        lines.append(f"  * [CHOICE & PROP GROUNDING: `@@CHOICES` should include at least 1 option that interacts with {name}'s physical spot, proximity, or active prop ({prop}).]")
     else:
         grounded_surface = ""
         from localization import is_dialogue_focal_label

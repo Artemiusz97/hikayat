@@ -2658,6 +2658,8 @@ def get_anomalous_facility_ambient_agents(
     current_day: Optional[int] = None,
     current_minute: Optional[int] = None,
     active_npc_names: Optional[set[str]] = None,
+    *,
+    calendar_ctx: Any = None,
 ) -> List[Dict[str, Any]]:
     """
     Returns up to `limit` Special Agents scheduled at (or converging on an active incursion at)
@@ -2685,6 +2687,7 @@ def get_anomalous_facility_ambient_agents(
         return []
 
     from mechanics.world.presence.schedules import (
+        build_calendar_schedule_context,
         get_detailed_npc_time_phase,
         is_schedule_transition_imminent,
         get_npc_scheduled_node_id,
@@ -2692,9 +2695,17 @@ def get_anomalous_facility_ambient_agents(
     )
     from mechanics.world.waypoints import check_location_matches_waypoint
 
-    phase = get_detailed_npc_time_phase(safe_min, current_day=safe_day, scen_key=scen_key)
+    eff_cal_ctx = calendar_ctx if calendar_ctx is not None else build_calendar_schedule_context(
+        session_id,
+        scen_key,
+        safe_day,
+        safe_min,
+        session=sess,
+        include_birthdays=False,
+    )
+    phase = get_detailed_npc_time_phase(safe_min, current_day=safe_day, scen_key=scen_key, calendar_ctx=eff_cal_ctx)
     is_imminent, _, next_block, _ = is_schedule_transition_imminent(
-        safe_min, window_minutes=15, current_day=safe_day, scen_key=scen_key
+        safe_min, window_minutes=15, current_day=safe_day, scen_key=scen_key, calendar_ctx=eff_cal_ctx
     )
     curr_node_id = sess.get("current_node_id") or db.resolve_node_id_from_location(session_id, current_location)
     if curr_node_id and current_location:
@@ -2710,7 +2721,12 @@ def get_anomalous_facility_ambient_agents(
             continue
 
         sched_nid = get_npc_scheduled_node_id(
-            ag, current_minute=safe_min, scen_key=scen_key, current_day=safe_day, session_id=session_id
+            ag,
+            current_minute=safe_min,
+            scen_key=scen_key,
+            current_day=safe_day,
+            session_id=session_id,
+            calendar_ctx=eff_cal_ctx,
         )
         matched = False
         if sched_nid and curr_node_id:
@@ -2721,7 +2737,12 @@ def get_anomalous_facility_ambient_agents(
             )
         if not matched:
             sched_loc = get_npc_scheduled_location(
-                ag, current_minute=safe_min, scen_key=scen_key, session_id=session_id, current_day=safe_day
+                ag,
+                current_minute=safe_min,
+                scen_key=scen_key,
+                session_id=session_id,
+                current_day=safe_day,
+                calendar_ctx=eff_cal_ctx,
             )
             if sched_loc:
                 matched = check_location_matches_waypoint(

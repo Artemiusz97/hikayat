@@ -144,6 +144,7 @@ def run_departure_turn_evaluation(
     from game_engine.npcs.dialogue_tracking import compute_scene_beat_linger_turns
     from mechanics.world.venues.mobility import get_session_dialogue_partners
     from mechanics.world.presence.schedules import (
+        build_calendar_schedule_context,
         detect_schedule_boundary_crossed,
         get_npc_scheduled_location,
         get_npc_scheduled_node_id,
@@ -180,12 +181,27 @@ def run_departure_turn_evaluation(
         or (lead_act.get("dismisses_npc") and "head out" in str(lead_act.get("label") or "").lower())
     )
 
+    cal_ctx_holder: dict[str, Any] = {}
+
+    def _get_cal_ctx() -> Any:
+        if "ctx" not in cal_ctx_holder:
+            cal_ctx_holder["ctx"] = build_calendar_schedule_context(
+                int(sess_id or 0),
+                scen_key,
+                curr_day,
+                curr_min,
+                session=session,
+                include_birthdays=False,
+            )
+        return cal_ctx_holder["ctx"]
+
     def _resolve_npc_dest(npc_nm: str, prof: Dict[str, Any]) -> Tuple[str, str]:
         if prof.get("has_other_commitment_loc"):
             return str(prof["has_other_commitment_loc"]), ""
+        cal_ctx = _get_cal_ctx()
         npc_ref = prof.get("contact") or prof.get("scene_npc") or {"name": npc_nm, "role": prof.get("role", "")}
         is_imm, _, next_b, mins_r = is_schedule_transition_imminent(
-            curr_min, window_minutes=15, current_day=curr_day, scen_key=scen_key
+            curr_min, window_minutes=15, current_day=curr_day, scen_key=scen_key, calendar_ctx=cal_ctx
         )
         t_blk = next_b if (is_imm and next_b) else curr_blk
         t_min = (curr_min + mins_r) if (is_imm and mins_r) else curr_min
@@ -193,10 +209,10 @@ def run_departure_turn_evaluation(
             t_blk = "night"
             t_min = 1320
         s_loc = get_npc_scheduled_location(
-            npc_ref, current_minute=t_min, current_day=curr_day, scen_key=scen_key, time_slot=t_blk, session_id=sess_id
+            npc_ref, current_minute=t_min, current_day=curr_day, scen_key=scen_key, time_slot=t_blk, session_id=sess_id, calendar_ctx=cal_ctx
         )
         s_nid = get_npc_scheduled_node_id(
-            npc_ref, current_minute=t_min, current_day=curr_day, scen_key=scen_key, time_slot=t_blk, session_id=sess_id
+            npc_ref, current_minute=t_min, current_day=curr_day, scen_key=scen_key, time_slot=t_blk, session_id=sess_id, calendar_ctx=cal_ctx
         ) or ""
         return str(s_loc or ""), str(s_nid or "")
 
@@ -259,14 +275,36 @@ def run_departure_turn_evaluation(
 
     bound_crossed = False
     with (db.ReadUnitOfWork() if sess_id else nullcontext()):
-        if prev_min is not None and prev_min != curr_min:
+        cal_ctx = _get_cal_ctx()
+        if prev_min is not None and (prev_min != curr_min or (prev_day is not None and prev_day != curr_day)):
             try:
-                b_info = detect_schedule_boundary_crossed(prev_day or curr_day, int(prev_min), curr_day, curr_min, scen_key=scen_key)
+                old_cal_ctx = (
+                    build_calendar_schedule_context(
+                        int(sess_id or 0),
+                        scen_key,
+                        int(prev_day),
+                        int(prev_min),
+                        session=session,
+                        nodes_by_id=cal_ctx.nodes_by_id,
+                        include_birthdays=False,
+                    )
+                    if (prev_day is not None and int(prev_day) != curr_day)
+                    else cal_ctx
+                )
+                b_info = detect_schedule_boundary_crossed(
+                    prev_day or curr_day,
+                    int(prev_min),
+                    curr_day,
+                    curr_min,
+                    scen_key=scen_key,
+                    calendar_ctx=cal_ctx,
+                    old_calendar_ctx=old_cal_ctx,
+                )
                 bound_crossed = bool(b_info.get("crossed"))
             except Exception:
                 bound_crossed = False
         is_imm_now, _, next_blk_now, mins_rem_now = is_schedule_transition_imminent(
-            curr_min, window_minutes=15, current_day=curr_day, scen_key=scen_key
+            curr_min, window_minutes=15, current_day=curr_day, scen_key=scen_key, calendar_ctx=cal_ctx
         )
 
         for p_nm in list(updated_partners):

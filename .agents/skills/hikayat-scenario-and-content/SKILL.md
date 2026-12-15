@@ -11,7 +11,7 @@ All content in Hikayat feeds directly into deterministic Python mechanics. Alway
 
 ## 1. Full 8-Point Scenario / Genre Expansion Checklist
 
-When adding or overhauling a playable scenario (see `tests/test_anomalous_incursions.py` as the reference pattern), wire **all 8 touchpoints** (see `references/content_templates.md` for JSON shapes):
+When adding or overhauling a playable scenario (see `tests/scenarios/test_anomalous_incursions.py` as the reference pattern), wire **all 8 touchpoints** (see `references/content_templates.md` for JSON shapes):
 
 1. **`content/json/campaigns/scenarios.json`**: Register scenario key (`name`, `display_name`, `emoji`, `dropdown_label`, `tags`, `description`, `tone_guidelines`).
 2. **`content/scenario_data.py`**: Add scenario key aliases in `resolve_scenario_key()` and tag aliases in `resolve_tag_keys()`.
@@ -97,15 +97,15 @@ Whenever adding item categories, 2H weapon keywords, enemy affixes, movement pre
 ## 5. Content Validation Commands
 ```bash
 python .agents/skills/hikayat-scenario-and-content/scripts/check_locale_parity.py --check-usage
-python scripts/run_tests.py agent tests/test_locations.py tests/test_class_templates.py tests/test_tags_scenarios_refactor.py tests/test_tier3_locations_vs_props_separation.py
+python scripts/run_tests.py agent tests/world/test_locations.py tests/scenarios/test_class_templates.py tests/scenarios/test_tags_scenarios_refactor.py tests/world/test_tier3_locations_vs_props_separation.py
 ```
 
 ---
 
 ## 6. Common Mistakes & Red Flags
 - **Missing `is_entrance: 1`**: Adding a `primary_location` in `content/json/locations/seeds/` without an entrance `sub_location` breaks `graph_seeder.py` traversal wiring.
-- **Portal/passageway words inside Tier-3 props**: Using structural movement nouns (`door`, `gate`, `stairs`, `corridor`, `exit`, `stairwell`) in static room `props` fails `tests/test_tier3_locations_vs_props_separation.py`.
+- **Portal/passageway words inside Tier-3 props**: Using structural movement nouns (`door`, `gate`, `stairs`, `corridor`, `exit`, `stairwell`) in static room `props` fails `tests/world/test_tier3_locations_vs_props_separation.py`.
 - **Locale key or `{placeholder}` drift**: Editing `web/src/locales/en.json` or `localization/en.py` without updating `pl`, `ms`, `zh`, and `de` (or dropping `{dest}` / `{npc}` tokens) fails parity checks.
-- **Hardcoded class totals**: Adding or counting classes without accounting for anomalous faction classes breaks `content/character_data.py` template tests (`tests/test_class_templates.py`).
+- **Hardcoded class totals**: Adding or counting classes without accounting for anomalous faction classes breaks `content/character_data.py` template tests (`tests/scenarios/test_class_templates.py`).
 - **Exposing raw metadata prefixes**: Allowing `[ITEM_JSON]`, `[GEAR_JSON]`, or `[SPELLBOOK_JSON]` strings to bypass UI/prose strippers leaks internal payloads to players.
 - **Stale cached catalog reads in tests**: Mutating or patching JSON files under the 4 split catalog directories (`locations/seeds/`, `characters/classes/`, `lore/folklore_codex/`, `locations/anomalous_sites/`) without calling `clear_catalog_caches()` (`content/data_paths.py`) returns cached pre-edit payloads.

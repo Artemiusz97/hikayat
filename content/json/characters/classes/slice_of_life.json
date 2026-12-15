@@ -10,22 +10,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Heavy Camera Monopod",
+        "Telescoping aluminum camera monopod with a weighted ball-head mount.",
+        1
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Designer Snapback Cap",
         "Streetwear cap paired with wireless studio earbuds.",
         1
       ],
-      "Weapon": [
-        "Heavy Camera Monopod",
-        "Telescoping aluminum camera monopod with a weighted ball-head mount.",
-        1
-      ],
-      "Armor": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Cropped Streetwear Bomber Jacket",
         "Trendy padded nylon bomber jacket with custom neighborhood patches.",
         2
       ],
-      "Top": [
+      "Inner Top": [
         "Oversized Graphic Tee",
         "Soft heavyweight cotton shirt from an indie downtown label.",
         1
@@ -56,22 +59,17 @@
         "display_name": "Vlogger Gaya Hidup",
         "description": "Pencipta kandungan berkarisma dan peninjau trend yang meronda kafe, butik, dan lorong malam untuk merakam budaya serta drama tempatan.",
         "starter_gear": {
-          "Head": [
-            "Topi Snapback Pereka",
-            "Topi fesyen jalanan yang dipadankan dengan fon telinga studio tanpa wayar.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Monopod Kamera Berat",
             "Monopod kamera aluminium teleskopik dengan cagak kepala bebola berwajaran.",
             1
           ],
-          "Armor": [
+          "Outer Top": [
             "Jaket Bomba Jalanan Singkat",
             "Jaket bomba nilon berpad bergaya dengan lencana sulam kejiranan tersuai.",
             2
           ],
-          "Top": [
+          "Inner Top": [
             "Baju-T Grafik Bersaiz Besar",
             "Kemeja kapas tebal lembut daripada jenama indie pusat bandar.",
             1
@@ -95,6 +93,11 @@
             "Bekas Penyebar Lampu Cincin LED",
             "Sarung peralatan berkusyen cengkerang keras yang diikat pada lengan bawah.",
             1
+          ],
+          "Head": [
+            "Topi Snapback Pereka",
+            "Topi fesyen jalanan yang dipadankan dengan fon telinga studio tanpa wayar.",
+            1
           ]
         }
       },
@@ -102,22 +105,17 @@
         "display_name": "Vloger lifestylowy",
         "description": "Charyzmatyczny twórca internetowy i tropiciel trendów krążący po kawiarniach, butikach i nocnych klubach, filmujący życie miasta i odkrywający lokalne afery.",
         "starter_gear": {
-          "Head": [
-            "Markowa czapka z daszkiem",
-            "Czapka streetwearowa połączona z bezprzewodowymi słuchawkami studyjnymi.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Ciężki monopod fotograficzny",
             "Teleskopowy aluminiowy monopod z dociążoną głowicą kulową.",
             1
           ],
-          "Armor": [
+          "Outer Top": [
             "Krótka kurtka bomberka",
             "Modna ocieplana bomberka nylonowa ze spersonalizowanymi naszywkami.",
             2
           ],
-          "Top": [
+          "Inner Top": [
             "Obszerny t-shirt z grafiką",
             "Miękka, gruba bawełniana koszulka od niezależnej lokalnej marki.",
             1
@@ -141,6 +139,103 @@
             "Pokrowiec z lampą pierścieniową LED",
             "Sztywny, wyściełany futerał przypinany do przedramienia.",
             1
+          ],
+          "Head": [
+            "Markowa czapka z daszkiem",
+            "Czapka streetwearowa połączona z bezprzewodowymi słuchawkami studyjnymi.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Lifestyle-Vlogger",
+        "description": "Charismatischer Lokal-Creator und Trendscout zwischen Cafés, Boutiquen und Nachtleben auf der Suche nach Stadtgeschichten.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Schweres Kamera-Einbeinstativ",
+            "Ausziehbares Aluminium-Einbeinstativ mit schwerem Kugelkopf.",
+            1
+          ],
+          "Outer Top": [
+            "Kurze Streetwear-Bomberjacke",
+            "Modische gefütterte Nylon-Bomberjacke mit individuellen Patches.",
+            2
+          ],
+          "Inner Top": [
+            "Weites Grafik-T-Shirt",
+            "Weiches schweres Baumwollshirt eines unabhängigen Stadtlabels.",
+            1
+          ],
+          "Bottom": [
+            "Schmal Geschnittene Cargo-Joggers",
+            "Bequeme Vieltaschen-Jogginghose für lange Streifzüge durch die Stadt.",
+            1
+          ],
+          "Gloves": [
+            "Touchscreen-Creator-Handschuhe",
+            "Schlanke Strickhandschuhe mit leitfähigen Fingerspitzen.",
+            1
+          ],
+          "Shoes": [
+            "Limitierte High-Top-Sneaker",
+            "Makellos gepolsterte Sneaker, die in der Einkaufspassage alle Blicke auf sich ziehen.",
+            1
+          ],
+          "Shield": [
+            "LED-Ringleuchten-Hartschalenkoffer",
+            "Gepolsterte Hartschalen-Tasche am Unterarm als Schutz.",
+            1
+          ],
+          "Head": [
+            "Designer-Snapback-Cap",
+            "Streetwear-Kappe mit kabellosen Studio-Ohrhörern.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "生活潮流博主",
+        "description": "魅力十足的本地创作者兼风尚探子，穿梭于咖啡馆、精品店与夜巷记录街区文化并挖掘八卦。",
+        "starter_gear": {
+          "Main Weapon": [
+            "重型铝合金相机独脚架",
+            "自带配重云台的伸缩式专业摄影独脚架。",
+            1
+          ],
+          "Outer Top": [
+            "短款街头飞行员夹克",
+            "缝有街区限定布贴的时髦加厚尼龙飞行夹克。",
+            2
+          ],
+          "Inner Top": [
+            "重磅宽松印花T恤",
+            "本地独立潮牌出品的柔软重磅纯棉宽松印花衫。",
+            1
+          ],
+          "Bottom": [
+            "修身束脚工装卫裤",
+            "方便装下备用电池与镜头盖的多口袋舒适都市慢跑裤。",
+            1
+          ],
+          "Gloves": [
+            "触屏创作者手套",
+            "指尖采用导电纱线、可直接触控相机与手机的针织手套。",
+            1
+          ],
+          "Shoes": [
+            "限量版高帮球鞋",
+            "踩在商业街上回头率爆表的全新高缓冲限量版球鞋。",
+            1
+          ],
+          "Shield": [
+            "LED环形补光灯硬壳箱",
+            "挎在手臂上兼作防撞挡板的加厚硬壳摄影器材箱。",
+            1
+          ],
+          "Head": [
+            "潮牌棒球帽与蓝牙耳塞",
+            "搭配无线高音质监听耳塞的街头潮牌平沿帽。",
+            1
           ]
         }
       }
@@ -157,22 +252,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Hardened Steel U-Lock",
+        "Solid hardened-shackle bicycle lock that doubles as a devastating blunt impact tool.",
+        2
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Aero Urban Cycling Helmet",
         "Lightweight matte-black messenger helmet with flip-down tinted visor.",
         2
       ],
-      "Weapon": [
-        "Hardened Steel U-Lock",
-        "Solid hardened-shackle bicycle lock that doubles as a devastating blunt impact tool.",
-        2
-      ],
-      "Armor": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Abrasion-Resistant Windbreaker",
         "Reflective weatherproof courier shell reinforced at the elbows and shoulders.",
         2
       ],
-      "Top": [
+      "Inner Top": [
         "Moisture-Wicking Compression Jersey",
         "Breathable athletic base layer built for sprinting and pedaling.",
         1
@@ -203,22 +301,17 @@
         "display_name": "Penghantar Basikal",
         "description": "Penunggang ekspres berstamina tinggi yang menyusup lorong sempit, arked beli-belah, dan jeti pelabuhan menghantar bungkusan segera dan menguasai jalan pintas.",
         "starter_gear": {
-          "Head": [
-            "Topi Keledar Basikal Bandar Aero",
-            "Topi keledar penghantar basikal hitam kusam ringan dengan visor berwarna yang boleh dilipat.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Kunci U Keluli Keras",
             "Kunci basikal lengkung keluli pejal yang boleh berfungsi ganda sebagai senjata hentakan tumpul.",
             2
           ],
-          "Armor": [
+          "Outer Top": [
             "Baju Penahan Angin Kalis Geseran",
             "Jaket kurier pemantul cahaya kalis cuaca yang diperkukuh pada siku dan bahu.",
             2
           ],
-          "Top": [
+          "Inner Top": [
             "Jersi Pemampatan Serap Lembapan",
             "Lapisan asas sukan yang bernafas dan sesuai untuk pecutan serta kayuhan.",
             1
@@ -242,6 +335,11 @@
             "Beg Silang Kurier Kalis Air",
             "Beg kurier tarpaulin tebal yang dipakai rapat merentasi dada.",
             1
+          ],
+          "Head": [
+            "Topi Keledar Basikal Bandar Aero",
+            "Topi keledar penghantar basikal hitam kusam ringan dengan visor berwarna yang boleh dilipat.",
+            2
           ]
         }
       },
@@ -249,22 +347,17 @@
         "display_name": "Kurier rowerowy",
         "description": "Niezwykle wytrzymały kurier mknący zaułkami, pasażami handlowymi i portowymi nabrzeżami, dostarczający pilne paczki i znający każdy skrót w mieście.",
         "starter_gear": {
-          "Head": [
-            "Aerodynamiczny miejski kask rowerowy",
-            "Lekki, matowoczarny kask kurierski z opuszczaną przyciemnianą szybką.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "U-lock ze stali hartowanej",
             "Solidna blokada rowerowa z hartowanej stali, służąca w razie potrzeby jako dewastująca broń obuchowa.",
             2
           ],
-          "Armor": [
+          "Outer Top": [
             "Wiatrówka odporna na przetarcia",
             "Odblaskowa, wodoodporna kurtka kurierska wzmocniona na łokciach i ramionach.",
             2
           ],
-          "Top": [
+          "Inner Top": [
             "Oddychająca koszulka kompresyjna",
             "Odprowadzająca wilgoć sportowa warstwa bazowa stworzona do sprintu i pedałowania.",
             1
@@ -288,6 +381,103 @@
             "Wodoodporna torba kurierska na ramię",
             "Ciężka plandekowa torba kurierska noszona ściśle na piersi.",
             1
+          ],
+          "Head": [
+            "Aerodynamiczny miejski kask rowerowy",
+            "Lekki, matowoczarny kask kurierski z opuszczaną przyciemnianą szybką.",
+            2
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Fahrradkurier",
+        "description": "Ausdauerstarker Expressfahrer, der durch Gassen, Passagen und Hafenpiers saust und jede Abkürzung kennt.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Gehärtetes Stahl-Bügelschloss",
+            "Massives Fahrradschloss, im Notfall auch eine schlagkräftige Waffe.",
+            2
+          ],
+          "Outer Top": [
+            "Abriebfeste Kurier-Windjacke",
+            "Wetterfeste reflektierende Shelljacke mit Schutz an Ellbogen und Schultern.",
+            2
+          ],
+          "Inner Top": [
+            "Atmungsaktives Funktions-Trikot",
+            "Schweißableitende Basisschicht für Sprints und steile Anstiege.",
+            1
+          ],
+          "Bottom": [
+            "Reißfeste Kurier-Hose",
+            "Konisch geschnittene Stretch-Hose, die sich nie in der Kette verfängt.",
+            1
+          ],
+          "Gloves": [
+            "Gepolsterte Fahrrad-Handschuhe",
+            "Halbfingerhandschuhe mit Gelpolstern und Karbon-Knöchelschutz.",
+            1
+          ],
+          "Shoes": [
+            "Griffige Straßen-Laufschuhe",
+            "Traktionsstarke Stadtschuhe für Asphalt und Feuerleitern.",
+            1
+          ],
+          "Shield": [
+            "Wasserdichte Umhänge-Kuriertasche",
+            "Schwere Planen-Kuriertasche, fest quer über die Brust geschnallt.",
+            1
+          ],
+          "Head": [
+            "Aero-Fahrradkurierhelm",
+            "Leichter mattschwarzer Kurierhelm mit klappbarem Sonnenvisier.",
+            2
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "单车速递员",
+        "description": "体力惊人的急件骑手，穿行于后巷、商店街与码头，熟知全城每一条捷径。",
+        "starter_gear": {
+          "Main Weapon": [
+            "淬火精钢U型车锁",
+            "锁梁极其坚固、必要时能充当强力防身钝器的骑行车锁。",
+            2
+          ],
+          "Outer Top": [
+            "耐磨防风速递夹克",
+            "肩肘加厚防擦伤且饰有夜间反光条的全天候速递外套。",
+            2
+          ],
+          "Inner Top": [
+            "速干排汗骑行紧身衫",
+            "专为城市全力冲刺与蹬车踩踏打造的透气排汗打底衫。",
+            1
+          ],
+          "Bottom": [
+            "防撕裂束口速递长裤",
+            "裤脚收窄绝不卷入自行车链条的弹力耐磨帆布裤。",
+            1
+          ],
+          "Gloves": [
+            "半指碳壳骑行手套",
+            "掌心填有缓震硅胶且背覆碳纤维护壳的防滑骑行手套。",
+            1
+          ],
+          "Shoes": [
+            "高抓地都市跑鞋",
+            "抓地力强劲、穿梭柏油路与逃生铁梯如履平地的跑鞋。",
+            1
+          ],
+          "Shield": [
+            "防水斜挎邮差包",
+            "紧贴胸前背负的加厚防雨防水布急件快递袋。",
+            1
+          ],
+          "Head": [
+            "气动都市骑行头盔",
+            "带可掀式墨色遮阳护目镜的轻量哑光黑速递头盔。",
+            2
           ]
         }
       }
@@ -304,22 +494,25 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Tinted Aviator Sunglasses",
-        "Classic wire-frame shades that hide where you're looking.",
-        1
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Heavy Steel Umbrella",
         "Sleek windproof city umbrella built around an unbreakable steel shaft.",
         1
       ],
-      "Armor": [
+      "Off-Hand Weapon": null,
+      "Head": null,
+      "Face": [
+        "Tinted Aviator Sunglasses",
+        "Classic wire-frame shades that hide where you're looking.",
+        1
+      ],
+      "Armor": null,
+      "Outer Top": [
         "Lined Denim Trucker Jacket",
         "Broken-in heavyweight denim jacket with concealed interior pockets.",
         2
       ],
-      "Top": [
+      "Inner Top": [
         "Unbuttoned Flannel Overshirt",
         "Soft layered flannel over a clean ribbed tank.",
         1
@@ -350,22 +543,17 @@
         "display_name": "Pencari Rezeki Bebas",
         "description": "Orang jalanan serba boleh yang diupah penduduk tempatan untuk mencari barangan nadir, menyelesaikan bantuan sulit, dan meredah dunia bawah tanah kota.",
         "starter_gear": {
-          "Head": [
-            "Cermin Mata Hitam Penerbang Gelap",
-            "Cermin mata bingkai dawai klasik yang menyembunyikan arah pandangan mata anda.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Payung Keluli Berat",
             "Payung bandar kalis angin anggun yang dibina pada batang keluli kukuh.",
             1
           ],
-          "Armor": [
+          "Outer Top": [
             "Jaket Pemandu Lori Denim Berlapik",
             "Jaket denim tebal lusuh dengan poket tersembunyi di bahagian dalam.",
             2
           ],
-          "Top": [
+          "Inner Top": [
             "Kemeja Luar Flanel Tidak Berbutang",
             "Kemeja flanel berlapis lembut dipakai di luar baju singlet berjalur bersih.",
             1
@@ -389,6 +577,11 @@
             "Beg Dokumen Kulit Diperkukuh",
             "Beg atase vintaj bersisi keras yang mampu menepis libasan dalam keadaan kecemasan.",
             1
+          ],
+          "Face": [
+            "Cermin Mata Hitam Penerbang Gelap",
+            "Cermin mata bingkai dawai klasik yang menyembunyikan arah pandangan mata anda.",
+            1
           ]
         }
       },
@@ -396,22 +589,17 @@
         "display_name": "Wolny strzelec",
         "description": "Cwaniak z ulicy i lokalny załatwiacz wynajmowany do odnajdywania rzadkich przedmiotów, dyskretnych przysług i poruszania się po barwnym półświatku miasta.",
         "starter_gear": {
-          "Head": [
-            "Przyciemniane okulary pilotki",
-            "Klasyczne okulary w drucianej oprawie skrywające kierunek twojego spojrzenia.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Ciężki stalowy parasol",
             "Elegancki, wiatroodporny parasol miejski zbudowany na niezniszczalnym stalowym trzonie.",
             1
           ],
-          "Armor": [
+          "Outer Top": [
             "Ocieplana dżinsowa kurtka truckerska",
             "Znoszona kurtka dżinsowa o wysokiej gramaturze z ukrytymi wewnętrznymi kieszeniami.",
             2
           ],
-          "Top": [
+          "Inner Top": [
             "Rozpięta koszula flanelowa",
             "Miękka koszula flanelowa narzucona na czysty podkoszulek.",
             1
@@ -435,6 +623,103 @@
             "Wzmocniona skórzana aktówka",
             "Sztywna zabytkowa aktówka zdolna w razie potrzeby sparować cios.",
             1
+          ],
+          "Face": [
+            "Przyciemniane okulary pilotki",
+            "Klasyczne okulary w drucianej oprawie skrywające kierunek twojego spojrzenia.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Freischaffender Alleskönner",
+        "description": "Straßenschlauer Gelegenheitsarbeiter und Viertel-Vermittler für seltene Funde und diskrete Gefallen.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Schwerer Stahlschirm",
+            "Eleganter sturmfester Regenschirm mit unzerbrechlichem Stahlschaft.",
+            1
+          ],
+          "Outer Top": [
+            "Gefütterte Jeans-Truckerjacke",
+            "Eingetragene schwere Jeansjacke mit verdeckten Innentaschen.",
+            2
+          ],
+          "Inner Top": [
+            "Offenes Flanellhemd",
+            "Weiches Flanellhemd über einem schlichten gerippten Unterhemd.",
+            1
+          ],
+          "Bottom": [
+            "Selvedge-Jeans",
+            "Robuste dunkel gewaschene Jeans für jede nächtliche Auseinandersetzung.",
+            1
+          ],
+          "Gloves": [
+            "Geschmeidige Leder-Fahrhandschuhe",
+            "Dünne Greifhandschuhe, die keine Fingerabdrücke hinterlassen.",
+            1
+          ],
+          "Shoes": [
+            "Eingelaufene Chelsea-Boots",
+            "Bequeme Lederstiefeletten mit leisen Kreppsohlen.",
+            1
+          ],
+          "Shield": [
+            "Verstärkter Leder-Aktenkoffer",
+            "Stabiler Vintage-Koffer, der notfalls einen Schlag abblockt.",
+            1
+          ],
+          "Face": [
+            "Getönte Piloten-Sonnenbrille",
+            "Klassische Metallbrille, die den Blick diskret verbirgt.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "街头万事屋",
+        "description": "精明机灵的自由门路客，替街坊搜寻稀罕物件、摆平私密委托并游走城市灰区。",
+        "starter_gear": {
+          "Main Weapon": [
+            "实心钢骨长柄雨伞",
+            "以高强度实心钢轴制成、兼作绅士防身利器的防风长伞。",
+            1
+          ],
+          "Outer Top": [
+            "夹里工装牛仔夹克",
+            "布满隐蔽内袋、已磨合得柔韧随身的厚重牛仔外套。",
+            2
+          ],
+          "Inner Top": [
+            "宽松法兰绒衬衫",
+            "穿在素净内搭外面的柔软舒适格纹法兰绒衬衣。",
+            1
+          ],
+          "Bottom": [
+            "赤耳重磅牛仔裤",
+            "结实耐磨、扛得住深夜街头任何摩擦磕碰的深色牛裤。",
+            1
+          ],
+          "Gloves": [
+            "柔韧真皮驾驶手套",
+            "既保证极佳握持感又不留指纹痕迹的轻薄皮手套。",
+            1
+          ],
+          "Shoes": [
+            "磨合软皮切尔西靴",
+            "配静音生胶底的复古舒适皮质短靴。",
+            1
+          ],
+          "Shield": [
+            "加固真皮公文包",
+            "硬壳复古样式、紧急关头能充当格挡盾牌的公文箱。",
+            1
+          ],
+          "Face": [
+            "茶色飞行员墨镜",
+            "完美掩饰真实目光与意图的高颜值金属细框墨镜。",
+            1
           ]
         }
       }
@@ -451,22 +736,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Taped Boxing Wraps",
+        "Tightly wound cotton hand-wraps that brace the wrists and knuckles for heavy hooks.",
+        1
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Fleece Roadwork Beanie",
         "Snug athletic knit beanie worn during early-morning harbor runs.",
         1
       ],
-      "Weapon": [
-        "Taped Boxing Wraps",
-        "Tightly wound cotton hand-wraps that brace the wrists and knuckles for heavy hooks.",
-        1
-      ],
-      "Armor": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Heavyweight Satin Track Jacket",
         "Embroidered boxing club warm-up jacket with thick quilted lining.",
         2
       ],
-      "Top": [
+      "Inner Top": [
         "Sleeveless Athletic Hoodie",
         "Cut-off gym hoodie showing taped wrists and roadwork grit.",
         1
@@ -497,22 +785,17 @@
         "display_name": "Bekas Peninju Profesional",
         "description": "Peninju berpengalaman tanpa penaja yang berlari meredah jalanan kota dan turun tangan membela jiran tetangga daripada gangguan samseng.",
         "starter_gear": {
-          "Head": [
-            "Kupiah Bulu Latihan Jalanan",
-            "Kupiah rajut sukan yang kemas dipakai semasa larian awal pagi di pelabuhan.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Kain Balut Tinju Berpelekat",
             "Kain balut tangan kapas yang dililit kemas bagi mengukuhkan pergelangan tangan dan buku lima untuk tumbukan padu.",
             1
           ],
-          "Armor": [
+          "Outer Top": [
             "Jaket Trek Satin Tebal",
             "Jaket pemanas kelab tinju bersulam dengan lapisan kuilt tebal.",
             2
           ],
-          "Top": [
+          "Inner Top": [
             "Baju Hoodi Sukan Tanpa Lengan",
             "Baju hud gim berpotongan tanpa lengan yang memperlihatkan tangan berbalut dan keringat latihan.",
             1
@@ -536,6 +819,11 @@
             "Beg Galas Gim Tebal",
             "Beg kanvas gim padat yang disandang pada bahu hadapan untuk menyerap impak.",
             1
+          ],
+          "Head": [
+            "Kupiah Bulu Latihan Jalanan",
+            "Kupiah rajut sukan yang kemas dipakai semasa larian awal pagi di pelabuhan.",
+            1
           ]
         }
       },
@@ -543,22 +831,17 @@
         "display_name": "Były zawodowy bokser",
         "description": "Doświadczony bywalec ringu szukający sponsorów, trenujący na ulicach miasta i stający w obronie mieszkańców nękanych przez zbirów.",
         "starter_gear": {
-          "Head": [
-            "Polarowa czapka treningowa",
-            "Przylegająca sportowa czapka dzianinowa noszona podczas porannych biegów w dokach.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Owijki bokserskie",
             "Ciasno owinięte bawełniane taśmy usztywniające nadgarstki i kostki przy potężnych hakach.",
             1
           ],
-          "Armor": [
+          "Outer Top": [
             "Ciężka satynowa bluza dresowa",
             "Haftowana klubowa bluza bokserska z grubą pikowaną podszewką.",
             2
           ],
-          "Top": [
+          "Inner Top": [
             "Sportowa bluza bez rękawów",
             "Obrznięta bluza z kapturem odsłaniająca obandażowane nadgarstki i pot z treningu.",
             1
@@ -582,6 +865,103 @@
             "Ciężka torba sportowa",
             "Wypchana płócienna torba sportowa zarzucona na ramię, by amortyzować uderzenia.",
             1
+          ],
+          "Head": [
+            "Polarowa czapka treningowa",
+            "Przylegająca sportowa czapka dzianinowa noszona podczas porannych biegów w dokach.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Ex-Profiboxer",
+        "description": "Erfahrener Studiostammgast zwischen Sponsorenverträgen, der durch die Straßen joggt und Nachbarn vor Schlägern schützt.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Gewickelte Boxbandagen",
+            "Fest gewickelte Baumwollbandagen zum Schutz von Handgelenk und Knöcheln.",
+            1
+          ],
+          "Outer Top": [
+            "Schwere Satin-Trainingsjacke",
+            "Bestickte Boxclub-Aufwärmjacke mit dickem Steppfutter.",
+            2
+          ],
+          "Inner Top": [
+            "Ärmelloser Trainings-Hoodie",
+            "Abgeschnittener Gym-Hoodie, der getapte Handgelenke freilässt.",
+            1
+          ],
+          "Bottom": [
+            "Schwere Fleece-Jogginghose",
+            "Weit geschnittene Sporthose für mühelose Beinarbeit.",
+            1
+          ],
+          "Gloves": [
+            "Gepolsterte Sparringshandschuhe",
+            "Kompakte Sandsackhandschuhe mit dichter Knöchelpolsterung.",
+            2
+          ],
+          "Shoes": [
+            "Hohe Leinwand-Boxstiefel",
+            "Ultraleichte Schuhe mit Gummisohle für blitzschnelle Ausfallschritte.",
+            1
+          ],
+          "Shield": [
+            "Schwere Sporttasche",
+            "Prall gefüllte Segeltuch-Sporttasche über der Schulter als Prellbock.",
+            1
+          ],
+          "Head": [
+            "Lauf-Fleece-Mütze",
+            "Eng anliegende Strickmütze für frühmorgendliche Hafenläufe.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "前职业拳手",
+        "description": "暂歇赛场的老练拳馆常客，晨跑穿梭街区并在邻里受欺凌时挺身而出。",
+        "starter_gear": {
+          "Main Weapon": [
+            "缠手拳击绷带",
+            "紧实固定腕部与指关节以承受重摆拳的纯棉缠手带。",
+            1
+          ],
+          "Outer Top": [
+            "重磅缎面拳馆运动外套",
+            "内衬厚实夹棉、背后绣有老拳馆徽标的亮面热身夹克。",
+            2
+          ],
+          "Inner Top": [
+            "无袖训练连帽卫衣",
+            "方便自由出拳并露出缠手绷带的运动剪裁连帽背心。",
+            1
+          ],
+          "Bottom": [
+            "重磅抓绒运动卫裤",
+            "裤腿宽松、便于敏捷滑步与转身发力的拳馆棉裤。",
+            1
+          ],
+          "Gloves": [
+            "配重实战沙袋拳套",
+            "指关节加厚高密度海绵护垫的轻便露指训练拳套。",
+            2
+          ],
+          "Shoes": [
+            "高帮帆布拳击鞋",
+            "配有抓地生胶平底的超轻量专业横向步法训练鞋。",
+            1
+          ],
+          "Shield": [
+            "大号帆布健身包",
+            "斜挎在前肩、装满装备且能顺手挡住挥击的厚实挎包。",
+            1
+          ],
+          "Head": [
+            "抓绒晨跑冷帽",
+            "清晨沿码头慢跑拉练时戴的保暖排汗针织帽。",
+            1
           ]
         }
       }
@@ -598,22 +978,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Hardshell Guitar Case",
+        "Sticker-plastered wooden instrument case with heavy brass latches.",
+        2
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Slouchy Knit Beret",
         "Well-worn artist beret with a vintage enamel pin.",
         1
       ],
-      "Weapon": [
-        "Hardshell Guitar Case",
-        "Sticker-plastered wooden instrument case with heavy brass latches.",
-        2
-      ],
-      "Armor": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Vintage Distressed Leather Jacket",
         "Scuffed moto jacket worn to every basement gig in the district.",
         2
       ],
-      "Top": [
+      "Inner Top": [
         "Faded Band Tour Shirt",
         "Soft vintage tee from an obscure local indie band.",
         1
@@ -640,22 +1023,17 @@
         "display_name": "Pemuzik Indie",
         "description": "Pencipta lagu bebas dan pemuzik jalanan yang bermain akustik di plaza stesen pada waktu siang dan kelab bawah tanah pada waktu malam.",
         "starter_gear": {
-          "Head": [
-            "Beret Rajut Longgar",
-            "Beret artis yang lama dipakai dengan pin enamel vintaj.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Bekas Gitar Cengkerang Keras",
             "Bekas alat muzik kayu yang dipenuhi pelekat dengan selak tembaga berat.",
             2
           ],
-          "Armor": [
+          "Outer Top": [
             "Jaket Kulit Lusuh Vintaj",
             "Jaket motosikal bercalar yang dipakai ke setiap gig ruang bawah tanah di daerah ini.",
             2
           ],
-          "Top": [
+          "Inner Top": [
             "Baju Jelajah Kumpulan Muzik Pudar",
             "Baju-T vintaj lembut daripada kumpulan muzik indie tempatan yang sukar dicari.",
             1
@@ -674,6 +1052,11 @@
             "But Doc Bertapak Kasar Bercalar",
             "But jalanan lapan lubang tali klasik yang selesa dipakai selepas berbatu-batu berjalan di kota.",
             1
+          ],
+          "Head": [
+            "Beret Rajut Longgar",
+            "Beret artis yang lama dipakai dengan pin enamel vintaj.",
+            1
           ]
         }
       },
@@ -681,22 +1064,17 @@
         "display_name": "Muzyk niezależny",
         "description": "Wolny duchem bard i grajek uliczny grający akustyczne sety na placu przed stacją za dnia i w podziemnych klubach nocą.",
         "starter_gear": {
-          "Head": [
-            "Luźny dzianinowy beret",
-            "Znoszony beret artysty z zabytkową emaliowaną przypinką.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Sztywny futerał na gitarę",
             "Oklejony wlepkami drewniany futerał na instrument z ciężkimi mosiężnymi zatrzaskami.",
             2
           ],
-          "Armor": [
+          "Outer Top": [
             "Znoszona skórzana ramoneska",
             "Poobcierana kurtka motocyklowa noszona na każdy piwniczny koncert w okolicy.",
             2
           ],
-          "Top": [
+          "Inner Top": [
             "Wyblakła koszulka z trasy koncertowej",
             "Miękki vintage t-shirt mało znanego lokalnego zespołu indie.",
             1
@@ -715,6 +1093,93 @@
             "Porysowane glany doca na traperze",
             "Klasyczne ośmiodziurkowe buty uliczne rozchodzone po kilometrach miejskich wędrówek.",
             1
+          ],
+          "Head": [
+            "Luźny dzianinowy beret",
+            "Znoszony beret artysty z zabytkową emaliowaną przypinką.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Indie-Musiker",
+        "description": "Freigeistiger Songwriter und Straßenmusiker am Bahnhofsplatz bei Tag und in Live-Clubs bei Nacht.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Hartschalen-Gitarrenkoffer",
+            "Mit Stickern beklebter Holzkoffer mit schweren Messingschlössern.",
+            2
+          ],
+          "Outer Top": [
+            "Abgewetzte Vintage-Lederjacke",
+            "Zerschrammte Bikerjacke von zahllosen Kellerkonzerten.",
+            2
+          ],
+          "Inner Top": [
+            "Verwaschenes Band-T-Shirt",
+            "Weiches Vintage-Shirt einer unbekannten lokalen Indie-Band.",
+            1
+          ],
+          "Bottom": [
+            "Schmale Schwarze Cordhose",
+            "Bequeme Bühnenhose mit silberner Geldbörsenkette.",
+            1
+          ],
+          "Gloves": [
+            "Fingerlose Straßenmusiker-Handschuhe",
+            "Warme Wollhandschuhe ohne Fingerkuppen für saubere Akkorde.",
+            1
+          ],
+          "Shoes": [
+            "Abgetragene Schnürboots",
+            "Klassische 8-Loch-Stiefel, eingelaufen auf endlosen Stadtwegen.",
+            1
+          ],
+          "Head": [
+            "Lässiges Strick-Barett",
+            "Getragene Künstlermütze mit altem Emaille-Anstecker.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "独立音乐人",
+        "description": "自由奔放的创作歌手，白天在车站广场弹唱，夜晚驻足地下Livehouse演出。",
+        "starter_gear": {
+          "Main Weapon": [
+            "贴满贴纸的硬壳吉他箱",
+            "贴满演出贴纸、装有黄铜搭扣的结实木质琴箱。",
+            2
+          ],
+          "Outer Top": [
+            "复古做旧皮夹克",
+            "伴随他跑遍全城地下酒吧演出的磨损摇滚皮衣。",
+            2
+          ],
+          "Inner Top": [
+            "洗旧乐队巡演T恤",
+            "印着某个本地小众独立乐队字样的柔软褪色旧短袖。",
+            1
+          ],
+          "Bottom": [
+            "黑色修身灯芯绒长裤",
+            "腰间挂着一条银色裤链的舒适舞台演出长裤。",
+            1
+          ],
+          "Gloves": [
+            "露指街头弹唱手套",
+            "在晚风中既保暖又不影响手指干净按弦的针织露指手套。",
+            1
+          ],
+          "Shoes": [
+            "磨旧八孔工装马丁靴",
+            "走遍城市街头早已磨合柔顺的经典厚底牛皮靴。",
+            1
+          ],
+          "Head": [
+            "慵懒针织贝雷帽",
+            "别有一枚复古金属徽章的软塌舒适画家帽。",
+            1
           ]
         }
       }
@@ -731,22 +1196,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "High-Voltage Stun Flashlight",
+        "Heavy anodized aluminum flashlight with a concealed defensive arc-taser bezel.",
+        1
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Classic Wool Trilby Hat",
         "Rain-shedding felt hat pulled low against the neon glare.",
         1
       ],
-      "Weapon": [
-        "High-Voltage Stun Flashlight",
-        "Heavy anodized aluminum flashlight with a concealed defensive arc-taser bezel.",
-        1
-      ],
-      "Armor": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Weatherproof Gabardine Trench Coat",
         "Double-breasted city trench coat that shrugs off rain and conceals gear.",
         2
       ],
-      "Top": [
+      "Inner Top": [
         "Crisp Oxford Shirt & Loosened Tie",
         "Wrinkle-resistant dress shirt with rolled-up sleeves.",
         1
@@ -777,22 +1245,17 @@
         "display_name": "Penyiasat Persendirian",
         "description": "Penyiasat tempatan bermata tajam dan wartawan bebas yang menemuramah saksi di kedai kopi pada siang hari dan mengekori petunjuk di lorong neon pada malam hari.",
         "starter_gear": {
-          "Head": [
-            "Topi Trilby Bulu Klasik",
-            "Topi kain felt kalis hujan yang ditarik rendah bagi mengelakkan silau lampu neon.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Lampu Suluh Pegun Voltan Tinggi",
             "Lampu suluh aluminium anod tebal dengan bingkai renjatan arka pertahanan tersembunyi.",
             1
           ],
-          "Armor": [
+          "Outer Top": [
             "Kot Parit Gabardin Kalis Cuaca",
             "Kot parit bandar berbutang dua baris yang menolak titisan hujan dan menyembunyikan peralatan.",
             2
           ],
-          "Top": [
+          "Inner Top": [
             "Kemeja Oxford Kemas & Tali Leher Longgar",
             "Kemeja tahan kedut dengan lengan digulung rapi.",
             1
@@ -816,6 +1279,11 @@
             "Portfolio Bahan Bukti Kulit Keras",
             "Folder berkas kulit berklip keluli yang dipegang di tangan sebelah.",
             1
+          ],
+          "Head": [
+            "Topi Trilby Bulu Klasik",
+            "Topi kain felt kalis hujan yang ditarik rendah bagi mengelakkan silau lampu neon.",
+            1
           ]
         }
       },
@@ -823,22 +1291,17 @@
         "display_name": "Prywatny detektyw",
         "description": "Bystry lokalny śledczy i niezależny reporter przepytujący źródła w kawiarniach za dnia i tropiący poszlaki w rozświetlonych neonami zaułkach nocą.",
         "starter_gear": {
-          "Head": [
-            "Klasyczny wełniany kapelusz trilby",
-            "Filcowy kapelusz chroniący przed deszczem, zsunięty nisko przed blaskiem neonów.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Paralizator w latarce wysokonapięciowej",
             "Ciężka latarka z anodowanego aluminium z ukrytym obronnym paralizatorem łukowym.",
             1
           ],
-          "Armor": [
+          "Outer Top": [
             "Nieprzemakalny trencz z gabardyny",
             "Dwurzędowy miejski płaszcz trencz chroniący przed deszczem i maskujący ekwipunek.",
             2
           ],
-          "Top": [
+          "Inner Top": [
             "Świeża koszula oxfordzka z poluzowanym krawatem",
             "Odporna na zagniecenia koszula z podwiniętymi rękawami.",
             1
@@ -861,6 +1324,103 @@
           "Shield": [
             "Sztywna teczka dowodowa",
             "Skórzany skoroszyt ze stalowym klipsem trzymany w drugiej ręce.",
+            1
+          ],
+          "Head": [
+            "Klasyczny wełniany kapelusz trilby",
+            "Filcowy kapelusz chroniący przed deszczem, zsunięty nisko przed blaskiem neonów.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Privatdetektiv",
+        "description": "Scharfäugiger Lokalermittler und freier Reporter, der tagsüber Zeugen befragt und nachts Spuren durch Neongassen verfolgt.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Hochspannungs-Schocktaschenlampe",
+            "Schwere Aluminiumlampe mit verstecktem Elektroschocker-Kopf.",
+            1
+          ],
+          "Outer Top": [
+            "Wetterfester Gabardine-Trenchcoat",
+            "Zweireihiger Stadtmantel gegen Regen und für verborgene Ausrüstung.",
+            2
+          ],
+          "Inner Top": [
+            "Oxfordhemd & Locker gebundene Krawatte",
+            "Knitterfreies Oberhemd mit lässig hochgekrempelten Ärmeln.",
+            1
+          ],
+          "Bottom": [
+            "Anthrazitfarbene Wollhose",
+            "Maßhose mit tiefen Taschen für Notizbücher und Dietriche.",
+            1
+          ],
+          "Gloves": [
+            "Latexgefütterte Ermittlerhandschuhe",
+            "Diskrete dunkle Handschuhe zur spurenfreien Spurensicherung.",
+            1
+          ],
+          "Shoes": [
+            "Gummibesohlte Brogue-Oxfords",
+            "Polierte Herrenschuhe mit leiser, griffiger Gummisohle.",
+            1
+          ],
+          "Shield": [
+            "Stahlverstärkte Beweismappe",
+            "Hartgebundener Lederordner für Beweise, griffbereit in der Nebenhand.",
+            1
+          ],
+          "Head": [
+            "Klassischer Woll-Trilby",
+            "Wasserabweisender Filzhut, tief ins Gesicht gezogen gegen Neonlicht.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "私家侦探",
+        "description": "目光如炬的本地调查员兼自由记者，白日在咖啡馆取材、深夜沿霓虹暗巷追踪线索。",
+        "starter_gear": {
+          "Main Weapon": [
+            "高压电击强光手电",
+            "前端暗藏防身电弧防卫齿的重型阳极氧化铝手电筒。",
+            1
+          ],
+          "Outer Top": [
+            "防风雨华达呢风衣",
+            "挡风遮雨且能妥善掩盖随身装备的双排扣经典风衣。",
+            2
+          ],
+          "Inner Top": [
+            "牛津纺衬衫与松领带",
+            "袖口随意挽至小臂的防皱挺括侦探衬衫。",
+            1
+          ],
+          "Bottom": [
+            "炭灰羊毛西裤",
+            "裤袋极深、方便随手塞进笔记本与小工具的正装长裤。",
+            1
+          ],
+          "Gloves": [
+            "乳胶内衬勘查手套",
+            "接触现场证物时绝不留指纹污渍的隐蔽深色薄手套。",
+            1
+          ],
+          "Shoes": [
+            "胶底雕花牛津皮鞋",
+            "换装静音防滑橡胶大底的精致手工雕花皮鞋。",
+            1
+          ],
+          "Shield": [
+            "硬壳钢夹卷宗文件夹",
+            "护在副手处、夹满笔记与案宗照片的硬壳皮夹。",
+            1
+          ],
+          "Head": [
+            "经典羊毛侦探礼帽",
+            "低低压过眉梢以遮蔽霓虹反光的防雨羊毛毡帽。",
             1
           ]
         }

@@ -31,7 +31,9 @@ def order_choices_canonically(
     if in_combat or in_intimate or any(not isinstance(c, dict) for c in items):
         return items
     if any(
-        c.get("_intimate_scene_choice")
+        c.get("is_combat_sim_choice")
+        or c.get("is_desire_room_choice")
+        or c.get("_intimate_scene_choice")
         or c.get("_stage_2_ultimatum_locked")
         or str(c.get("sub_intent") or "").startswith("combat_")
         or str(c.get("choice_type") or "") in ("attack", "spell", "tactic", "flee")

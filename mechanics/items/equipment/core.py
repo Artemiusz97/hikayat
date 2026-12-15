@@ -4,6 +4,7 @@ Procedural equipment generation, card formatting, spellbook generation, and item
 """
 import json
 import random
+import re
 from typing import Dict, Any, Optional
 
 from .tables import *
@@ -16,7 +17,7 @@ from mechanics.items.envelope import serialize_item
 
 def generate_random_equipment(
     scenario: str = "fantasy",
-    slot: str = "Weapon",
+    slot: str = "Main Weapon",
     tier: Optional[int] = None,
     private_agency_bonus: bool = False,
     force_anomalous: Optional[bool] = None,
@@ -61,20 +62,70 @@ def generate_random_equipment(
 
     item_tier = tier if tier in (1, 2, 3) else derive_legacy_tier(q_tier, e_tier)
     quality_mult = QUALITY_STAT_MULTIPLIERS.get(q_tier, 1.00)
+    out_slot = "Main Weapon" if slot == "Weapon" else ("Inner Top" if slot == "Top" else slot)
+
+    if out_slot == "Face":
+        from mechanics.items.facewear import generate_random_equipment as _gen_facewear
+        face_item = _gen_facewear(scenario=scenario, slot="Face", tier=item_tier)
+        if is_anom_scen:
+            face_item = apply_anomalous_incursions_gear_rules(
+                face_item,
+                scenario=scenario,
+                slot="Face",
+                tier=item_tier,
+                private_agency_bonus=private_agency_bonus,
+                force_anomalous=force_anomalous,
+                force_granted_spell=False,
+            )
+        return face_item
+
+    if out_slot in ("Bra", "Underwear"):
+        from mechanics.items.undergarments import generate_random_undergarment
+        ug_item = generate_random_undergarment(
+            scenario=scenario,
+            slot=out_slot,
+            tier=item_tier,
+            is_nsfw=True,
+            is_child=False,
+        )
+        if ug_item is None:
+            raise ValueError(f"Undergarment slot '{out_slot}' is not enabled for scenario '{scenario}'.")
+        return ug_item
+
+    if out_slot in ("Outer Top", "Inner Top"):
+        from mechanics.items.clothing import generate_random_clothing
+        cloth_item = generate_random_clothing(
+            scenario=scenario,
+            slot=out_slot,
+            tier=item_tier,
+            quality_tier=quality_tier,
+            enchantment_tier=enchantment_tier,
+        )
+        if is_anom_scen:
+            cloth_item = apply_anomalous_incursions_gear_rules(
+                cloth_item,
+                scenario=scenario,
+                slot=out_slot,
+                tier=item_tier,
+                private_agency_bonus=private_agency_bonus,
+                force_anomalous=force_anomalous,
+                force_granted_spell=False,
+            )
+        return cloth_item
 
     if is_non_combat:
-        if slot == "Weapon":
+        if out_slot == "Main Weapon":
             arch_key = random.choice(list(NON_COMBAT_WEAPON_ARCHETYPES.keys()))
             base_data = NON_COMBAT_WEAPON_ARCHETYPES[arch_key]
             item_type = "Weapon"
-        elif slot == "Shield":
+        elif out_slot == "Shield":
             arch_key = random.choice(list(NON_COMBAT_SHIELD_ARCHETYPES.keys()))
             base_data = NON_COMBAT_SHIELD_ARCHETYPES[arch_key]
             item_type = "Shield"
-        elif slot in ("Top", "Bottom", "Gloves", "Shoes"):
+        elif out_slot in ("Inner Top", "Outer Top", "Bottom", "Gloves", "Shoes"):
             arch_key = random.choice(list(NON_COMBAT_ARMOR_ARCHETYPES.keys()))
             base_data = NON_COMBAT_ARMOR_ARCHETYPES[arch_key]
-            item_type = "Armor"
+            item_type = "Clothing" if out_slot in ("Inner Top", "Outer Top", "Bottom") else "Armor"
         else:
             arch_key = random.choice(list(NON_COMBAT_ACCESSORY_ARCHETYPES.keys()))
             base_data = NON_COMBAT_ACCESSORY_ARCHETYPES[arch_key]
@@ -111,7 +162,7 @@ def generate_random_equipment(
             "quality_name": QUALITY_NAMES.get(q_tier, "Standard"),
             "enchantment_name": ENCHANTMENT_NAMES.get(e_tier, "Mundane"),
             "tier_name": TIER_NAMES[item_tier],
-            "slot": slot,
+            "slot": out_slot,
             "item_type": item_type,
             "archetype": arch_key,
             "stat_modifiers": {},
@@ -134,7 +185,7 @@ def generate_random_equipment(
         return {
             "name": name,
             "item_type": item_type,
-            "slot": slot,
+            "slot": out_slot,
             "effect": build_equipment_effect_str(metadata),
             "metadata": metadata,
             "slot_cost": 1
@@ -143,16 +194,17 @@ def generate_random_equipment(
     scen_key = normalize_equipment_scenario(scenario)
     scen_affixes = SCENARIO_AFFIXES.get(scen_key, SCENARIO_AFFIXES["fantasy"])
 
-    if slot == "Weapon":
+    if out_slot in ("Main Weapon", "Off-Hand Weapon"):
         archetype = choose_anomalous_weapon_archetype() if is_anom_scen else random.choice(list(WEAPON_ARCHETYPES.keys()))
         base_data = WEAPON_ARCHETYPES[archetype]
         item_type = "Weapon"
-    elif slot == "Shield":
+    elif out_slot == "Shield":
         archetype = random.choice(list(SHIELD_ARCHETYPES.keys()))
         base_data = SHIELD_ARCHETYPES[archetype]
         item_type = "Shield"
-    elif slot in ("Top", "Bottom", "Gloves", "Shoes"):
-        archetype = random.choice(list(ARMOR_ARCHETYPES.keys()))
+    elif out_slot in ("Armor", "Bottom", "Gloves", "Shoes"):
+        combat_armor_pool = [k for k in ARMOR_ARCHETYPES.keys() if k != "clothes"]
+        archetype = random.choice(combat_armor_pool)
         base_data = ARMOR_ARCHETYPES[archetype]
         item_type = "Armor"
     else:  # Accessories
@@ -276,7 +328,7 @@ def generate_random_equipment(
         "quality_name": QUALITY_NAMES.get(q_tier, "Standard"),
         "enchantment_name": ENCHANTMENT_NAMES.get(e_tier, "Mundane"),
         "tier_name": TIER_NAMES[item_tier],
-        "slot": slot,
+        "slot": out_slot,
         "item_type": item_type,
         "archetype": archetype,
         "stat_modifiers": stat_mods,
@@ -371,6 +423,9 @@ def generate_random_equipment(
             type_dt["energy"] = type_dt.get("energy", base_dt) + stat_mods["ablative_coating"]
 
         metadata["armor_type"] = base_data.get("armor_type", "light")
+        metadata["coverage"] = base_data.get("coverage", "standard")
+        if base_data.get("sealed_helmet") is not None:
+            metadata["sealed_helmet"] = bool(base_data["sealed_helmet"])
         metadata["base_dt"] = base_dt
         metadata["type_dt"] = type_dt
         prots = list(base_data.get("protection_types", ["physical"]))
@@ -407,7 +462,7 @@ def generate_random_equipment(
     res_item = {
         "name": name,
         "item_type": item_type,
-        "slot": slot,
+        "slot": out_slot,
         "effect": build_equipment_effect_str(metadata),
         "metadata": metadata,
         "slot_cost": 1
@@ -416,7 +471,7 @@ def generate_random_equipment(
         res_item = apply_anomalous_incursions_gear_rules(
             res_item,
             scenario=scenario,
-            slot=slot,
+            slot=out_slot,
             tier=item_tier,
             private_agency_bonus=private_agency_bonus,
             force_anomalous=force_anomalous,
@@ -674,37 +729,74 @@ def enrich_equipment_item(item: dict, scenario: str = "fantasy") -> dict:
 
     if not slot:
         itype_low = item_type.lower()
-        if itype_low in ("weapon",):
-            slot = "Weapon"
+        outer_re = re.compile(
+            r"\b(?:jacket|blazer|coat|trenchcoat|overcoat|greatcoat|labcoat|"
+            r"peacoat|surcoat|duster|hoodie|cardigan|cloak|cape|mantle|shawl|"
+            r"vest|waistcoat|tailcoat|anorak|parka|raincoat|poncho|haori|"
+            r"outerwear|letterman|windbreaker)\b",
+            re.IGNORECASE,
+        )
+        face_re = re.compile(
+            r"\b(?:ar_glasses|tech_visor|gas_mask|sunglasses|eyeglasses|mask|"
+            r"visor|glasses|goggles|monocle|respirator|eyewear|spectacles|lorgnette)\b",
+            re.IGNORECASE,
+        )
+        head_helmet_re = re.compile(
+            r"\b(?:greathelm|armet|sallet|bascinet|helmet|helm|coif|kabuto|"
+            r"casque|cap|hat|hood|circlet|iron\s+visor|sealed\s+visor)\b",
+            re.IGNORECASE,
+        )
+        item_meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+        item_arch = str(item.get("archetype") or item_meta.get("archetype") or "").strip().lower()
+        is_enclosed_helm = bool(item.get("enclosed") or item_meta.get("enclosed")) or item_arch in ("full_greathelm", "open_helm")
+        is_head_helmet = is_enclosed_helm or bool(head_helmet_re.search(name_lower))
+        is_facewear_name = (not is_head_helmet) and bool(face_re.search(name_lower))
+        if itype_low in ("weapon", "main weapon"):
+            slot = "Main Weapon"
+        elif itype_low in ("off-hand weapon", "offhand weapon"):
+            slot = "Off-Hand Weapon"
         elif itype_low in ("shield",):
             slot = "Shield"
         elif itype_low in ("armor", "cuirass", "plate", "body_armor"):
             slot = "Armor"
+        elif itype_low in ("face", "facewear", "eyewear", "mask"):
+            slot = "Face"
         elif itype_low in ("head", "headwear", "helmet"):
-            slot = "Head"
+            slot = "Face" if is_facewear_name else "Head"
         elif itype_low in ("gloves", "handwear", "gauntlets"):
             slot = "Gloves"
         elif itype_low in ("shoes", "footwear", "boots"):
             slot = "Shoes"
-        elif itype_low in ("top",):
-            slot = "Top"
+        elif itype_low in ("outer top", "outerwear"):
+            slot = "Outer Top"
+        elif itype_low in ("inner top", "top"):
+            slot = "Outer Top" if (outer_re.search(name_lower) or outer_re.search(desc_lower)) else "Inner Top"
         elif itype_low in ("bottom",):
             slot = "Bottom"
+        elif itype_low in ("bra",):
+            slot = "Bra"
+        elif itype_low in ("underwear",):
+            slot = "Underwear"
         elif itype_low in ("clothing",):
             if any(w in name_lower or w in desc_lower for w in ["pants", "trouser", "skirt", "short", "jeans", "slack"]):
                 slot = "Bottom"
+            elif outer_re.search(name_lower) or outer_re.search(desc_lower):
+                slot = "Outer Top"
             else:
-                slot = "Top"
+                slot = "Inner Top"
         elif itype_low in ("accessory", "ring", "amulet", "necklace", "talisman", "trinket"):
             slot = "Accessory 1"
         else:
-            # Heuristics based on name keywords
+            # Heuristics based on name keywords (check helmet/cap exclusions before facewear)
             if any(w in name_lower for w in ["shield", "buckler", "aegis", "bulwark"]):
                 slot = "Shield"
                 item_type = "Shield"
-            elif any(w in name_lower for w in ["helmet", "helm", "hood", "visor", "circlet", "cap", "hat", "mask"]):
+            elif is_head_helmet:
                 slot = "Head"
-                item_type = "Head"
+                item_type = "Headwear"
+            elif is_facewear_name:
+                slot = "Face"
+                item_type = "Facewear"
             elif any(w in name_lower for w in ["glove", "gauntlet", "mitt", "wraps"]):
                 slot = "Gloves"
                 item_type = "Gloves"
@@ -714,17 +806,20 @@ def enrich_equipment_item(item: dict, scenario: str = "fantasy") -> dict:
             elif any(w in name_lower for w in ["pants", "trouser", "skirt", "shorts", "jeans"]):
                 slot = "Bottom"
                 item_type = "Clothing"
-            elif any(w in name_lower for w in ["shirt", "blouse", "robe", "tunic", "jacket", "hoodie", "sweater"]):
-                slot = "Top"
+            elif outer_re.search(name_lower):
+                slot = "Outer Top"
                 item_type = "Clothing"
-            elif any(w in name_lower for w in ["plate", "cuirass", "mail", "kevlar", "hauberk", "power armor", "combat armor", "vest"]):
+            elif any(w in name_lower for w in ["shirt", "blouse", "robe", "tunic", "sweater", "dress", "jumpsuit", "undershirt"]):
+                slot = "Inner Top"
+                item_type = "Clothing"
+            elif any(w in name_lower for w in ["plate", "cuirass", "mail", "kevlar", "hauberk", "power armor", "combat armor"]):
                 slot = "Armor"
                 item_type = "Armor"
             elif any(w in name_lower for w in ["ring", "amulet", "pendant", "necklace", "charm", "talisman", "bracelet", "earring"]):
                 slot = "Accessory 1"
                 item_type = "Accessory"
             else:
-                slot = "Weapon"
+                slot = "Main Weapon"
                 item_type = "Weapon"
 
     item["slot"] = slot

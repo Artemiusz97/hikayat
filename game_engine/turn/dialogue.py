@@ -498,7 +498,9 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
     """Extracted Phase 2A Builder for Dialogue Partner Prompts."""
     from mechanics.world.locations import extract_movement_destination, get_zone_location_name, get_primary_location_name
     from mechanics.combat import is_in_combat
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
     scen_key = session.get('scenario', 'fantasy')
+    _in_desire_dlg = is_session_in_desire_room(session)
     dialogue_prompt_block = ""
     partner_protocols: list = []
     partner_register_contexts: list[dict] = []
@@ -514,10 +516,6 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         except Exception:
             pass
     pl_name = str(lead_char.get("name") or "you").strip()
-    pl_gender = str(lead_char.get("gender", "male")).strip().lower()
-    is_pl_male = any(kw in pl_gender for kw in ("male", "man", "boy")) and "female" not in pl_gender
-    pl_pronoun = "he/him" if is_pl_male else "she/her"
-    pl_target_attraction = "a GIRL / WOMAN / FEMALE PARTNER" if is_pl_male else "a GUY / MAN / MALE PARTNER"
 
     # 0a. Check active rendezvous agreement and departure in player actions
     from mechanics.narrative.scene.intent import RENDEZVOUS_PROPOSAL_RE
@@ -578,7 +576,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             return (
                 f"PRESENT CHARACTERS IN COMBAT SCENE ({npc_str}):\n"
                 f"- {npc_str} {verb} physically present in the scene during this enemy encounter.\n"
-                f"- You MUST include {npc_str} in `npcs_present` and `present_named_characters`, and narrate how {npc_str} and the player react to the hostile enemies.\n\n"
+                f"- Narrate how {npc_str} and the player react to the hostile enemies.\n\n"
             )
         return ""
 
@@ -637,9 +635,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         )
 
         recruitment_prompt = ""
-        if not _is_combat_scen:
-            recruitment_prompt = "  * PARTY RECRUITMENT DISABLED: This is a non-combat / civilian scenario. NEVER generate party recruitment, mercenary hire, or companion joining choices.\n"
-        elif not _in_active_erotic_dlg and (human_count + len(party_npcs) < 4):
+        if _is_combat_scen and not _in_active_erotic_dlg and not _in_desire_dlg and (human_count + len(party_npcs) < 4):
             from mechanics.social.relationships.relationships_engine import get_scenario_recruitment_phrasing
             enemy_list = game_engine.get_active_enemies(session) or []
             enemy_names = {game_engine._get_npc_name(e).lower() for e in enemy_list if e}
@@ -663,17 +659,16 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                 if cd == 0 and not any(p.get("name", "").lower() == partner.lower() for p in party_npcs):
                     rec_phrasing = get_scenario_recruitment_phrasing(_scen_name, partner)
                     recruitment_prompt += (
-                        f"  * 🤝 [CHA] Companion Team-Up / Recruitment check: '{rec_phrasing['choice_label']}' "
-                        f"(Offer this skill check choice when talking to friendly/allied NPCs to invite them onto your {rec_phrasing['group_noun']}. "
-                        f"{rec_phrasing['narration_guidance']}).\n"
+                        f"- [RECRUITMENT ({partner})]: May offer a `[CHA]` choice '{rec_phrasing['choice_label']}' "
+                        f"to invite them onto your {rec_phrasing['group_noun']} (natural in-world phrasing, never 'as a permanent companion').\n"
                     )
                 elif cd > 0:
-                    recruitment_prompt += f"  * Note: {partner} declined a team-up / recruitment invitation earlier and cannot be invited again today (on cooldown until next day/tomorrow). NEVER offer a recruitment choice for {partner}.\n"
+                    recruitment_prompt += f"- [RECRUITMENT COOLDOWN ({partner})]: Declined today—do NOT offer recruitment for {partner}.\n"
 
         contact_exchange_prompt = ""
         from localization import format_contact_exchange_label
         from mechanics.phone import resolve_contact_exchange_mode, scenario_supports_contact_exchange
-        if scenario_supports_contact_exchange(_scen_name) and not _in_active_erotic_dlg:
+        if scenario_supports_contact_exchange(_scen_name) and not _in_active_erotic_dlg and not _in_desire_dlg:
             from mechanics.social.relationships.relationships_engine import can_player_dm_contact, is_contact_eligible, calculate_contact_exchange_dc
             from mechanics.characters.rosters.roster_tags import resolve_record_age_group as _dlg_resolve_rec_ag
             party_names_lower = {str(p.get("name", "")).strip().lower() for p in party_npcs}
@@ -732,23 +727,10 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                     contact_exchange_prompt += f"  * Note: {partner} declined to share their contact info earlier and cannot be asked again today (on cooldown until tomorrow). NEVER offer a contact request choice for {partner}.\n"
 
         multi_partner_note = ""
-
         if len(new_partners) > 1:
-
             multi_partner_note = (
-
-                f"- MULTI-CHARACTER GROUP CONVERSATION DIRECTIVE ({partner_str}):\n"
-
-                f"  * The conversation actively involves multiple participants simultaneously.\n"
-
-                f"  * Provide diverse choices in `next_choices`:\n"
-
-                f"    (a) Choices addressing specific individual participants directly (e.g. addressing {new_partners[0]}'s argument vs {new_partners[1]}'s stance).\n"
-
-                f"    (b) Choices addressing the entire group/council together.\n"
-
-                f"    (c) Stances that mediate, compromise, or find a strategic angle between differing viewpoints.\n"
-
+                f"- MULTI-CHARACTER GROUP CONVERSATION ({partner_str}): Include `@@CHOICES` addressing individual "
+                f"participants ({new_partners[0]} vs {new_partners[1]}), the whole group, or mediating viewpoints.\n"
             )
 
 
@@ -1131,8 +1113,8 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                             f"  * [INTIMATE PACING & PLAYER CLIMAX PRIMACY ({p})]: {p} reached climax in the previous beat, but the player character is STILL GOING and has not finished!{gauge_str} "
                             f"{act_cont_note}"
                             f"STRICTLY FORBIDDEN: NEVER narrate falling asleep, cuddling, or ending the session! "
-                            f"STRICTLY FORBIDDEN: NEVER offer aftercare options or aftercare choices in `next_choices` until the player reaches their own climax! "
-                            f"`next_choices` MUST provide active choices grounded in the current act/posture to continue, transition, or push toward the player's own climax!"
+                            f"STRICTLY FORBIDDEN: NEVER offer aftercare options or aftercare choices in `@@CHOICES` until the player reaches their own climax! "
+                            f"`@@CHOICES` MUST provide active choices grounded in the current act/posture to continue, transition, or push toward the player's own climax!"
                         )
                     elif not player_peaked:
                         act_pace_note = (
@@ -1144,7 +1126,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                             f"  * [INTIMATE ENCOUNTER PACING & PLAYER PRIMACY ({p})]: You and {p} are engaged in intimate contact ({curr_ic}).{gauge_str} "
                             f"If {p} reaches climax during this turn, their orgasm is a mid-act milestone—IT DOES NOT END THE SESSION! "
                             f"{act_pace_note}NEVER narrate premature collapse or aftercare sleep until the player reaches their own climax or chooses to stop! "
-                            f"NEVER offer aftercare choices in `next_choices` until the player reaches their own climax!"
+                            f"NEVER offer aftercare choices in `@@CHOICES` until the player reaches their own climax!"
                         )
 
             # Check if in refractory cooldown on normal dialogue (injected once per turn)
@@ -1215,7 +1197,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         _dlg_cur_min = int(session.get("current_minute", 480) or 480)
         _dlg_scen_key = session.get("scenario", "fantasy")
         _dlg_time_slot = session.get("time_slot") or get_time_block_key(_dlg_cur_min)
-        _stall_note = "" if _in_active_erotic_dlg else _fmt_initiative(
+        _stall_note = "" if (_in_active_erotic_dlg or _in_desire_dlg) else _fmt_initiative(
             linger_turns=_stall_count,
             npc=_partner_stage_npc,
             current_location=_dlg_cur_loc,
@@ -1229,7 +1211,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         ring2_peer_section = _fmt_ring2(session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [], active_partners=new_partners)
 
         _dynamic_ledger_section = ""
-        if not _in_active_erotic_dlg and new_partners and new_partners[0]:
+        if not _in_active_erotic_dlg and not _in_desire_dlg and new_partners and new_partners[0]:
             try:
                 from mechanics.social.conversation.conversation_choices import (
                     resolve_partner_conversation_profile,
@@ -1244,7 +1226,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                 if _asked:
                     _asked_fmt = "; ".join(f"'{x}'" for x in _asked[:8])
                     _ledger_lines.append(
-                        f"  * ALREADY ASKED / DISCUSSED (DO NOT REPEAT OR PARAPHRASE IN `next_choices`): {_asked_fmt}"
+                        f"  * ALREADY ASKED / DISCUSSED (DO NOT REPEAT OR PARAPHRASE IN `@@CHOICES`): {_asked_fmt}"
                     )
                 if _lead_prof.get("is_private_meetup"):
                     _ledger_lines.append(
@@ -1352,8 +1334,8 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             partner_protocols = []
             lead_protocol = None
 
-        _dealt_social_seeds_section = ""
-        if _in_active_erotic_dlg or not new_partners:
+        _partner_mood_section = ""
+        if _in_active_erotic_dlg or _in_desire_dlg or not new_partners:
             session.pop("_dealt_social_seeds", None)
         else:
             try:
@@ -1373,7 +1355,6 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                     protocol=lead_protocol,
                 )
                 session["_dealt_social_seeds"] = _dealt
-                _mood_note = ""
                 if session.get("id"):
                     _mood_parts = []
                     for _mp_nm in [p for p in new_partners[:3] if p]:
@@ -1392,262 +1373,143 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                         )
                         _mood_parts.append(f"{_mp_nm}={_m_mood}")
                     if _mood_parts:
-                        _mood_note = f"  * Active Partner Moods: {', '.join(_mood_parts)}.\n"
-                if _dealt:
-                    _seed_lines = []
-                    for _idx_s, _sd in enumerate(_dealt, start=1):
-                        _rep_tag = " [Direct Reply]" if _sd.get("is_direct_reply") else ""
-                        _ab_tag = " [Class/Covert Ability]" if _sd.get("is_covert_ability") else ""
-                        _seed_lines.append(
-                            f"  {_idx_s}. topic_id=\"{_sd['topic_id']}\" | category=\"{_sd['category']}\" | stat=\"{_sd['stat']}\" | target=\"{_sd['target_npc']}\"{_rep_tag}{_ab_tag} -> Cue: {_sd['prompt_cue']}"
-                        )
-                    _dealt_social_seeds_section = (
-                        "- [PRE-TURN SOCIAL SEEDS & MOOD]:\n"
-                        + _mood_note
-                        + "  * Author bespoke, natural, scene-grounded `next_choices` labels from these server-dealt topic seeds and copy each seed's exact `topic_id` and `category` onto its JSON choice object (NEVER leak stat names, numbers, or spoiler hints into `label` or narrative prose):\n"
-                        + "\n".join(_seed_lines)
-                        + "\n"
-                    )
+                        _partner_mood_section = f"- Active Partner Moods: {', '.join(_mood_parts)}.\n"
             except Exception:
-                _dealt_social_seeds_section = ""
+                _partner_mood_section = ""
 
         from game_engine.prompts.system_prompts import resolve_style_and_pacing
         _, _, _eff_dlg_mode = resolve_style_and_pacing(session)
         if _eff_dlg_mode == "off":
             _two_way_conv_directive = (
-                f"- 🔇 DIALOGUE MODE = OFF (MANDATORY): Do NOT include any spoken dialogue or quotation marks "
-                f"for the player character or {partner_str}. Convey their entire interaction, questions, and reactions "
-                f"strictly through third-person narrative prose.\n"
+                f"- 🔇 DIALOGUE MODE = OFF: Zero spoken quotes for player or {partner_str}; convey interaction purely in third-person prose.\n"
             )
         elif _eff_dlg_mode == "minimal":
             _two_way_conv_directive = (
-                f"- 💬 DIALOGUE MODE = MINIMAL (MANDATORY): Include at most 1-2 short, impactful spoken quotes total "
-                f"across the turn. STRICTLY FORBIDDEN: Do NOT write extended multi-turn back-and-forth exchanges.\n"
+                f"- 💬 DIALOGUE MODE = MINIMAL: At most 1–2 brief spoken quotes total; no extended back-and-forth exchanges.\n"
             )
         elif _eff_dlg_mode == "script":
             _two_way_conv_directive = (
-                f"- 🎬 STAGE SCRIPT DIALOGUE DIRECTIVE (MANDATORY): Drive the scene primarily through direct two-way spoken dialogue "
-                f"between the player character and {partner_str} formatted on distinct lines as **Name** *(physical action or vocal tone)*: \"Quote\" "
-                f"(at least 3-5 back-and-forth exchanges).\n"
+                f"- 🎬 STAGE SCRIPT DIALOGUE DIRECTIVE: Drive the scene via two-way dialogue between player and {partner_str} "
+                f"formatted `**Name** *(action or tone)*: \"Quote\"` (3–5 exchanges).\n"
             )
         elif _eff_dlg_mode == "rich":
             _two_way_conv_directive = (
-                f"- 🎭 RICH NOVEL DIALOGUE DIRECTIVE (MANDATORY): Drive the scene primarily through expressive two-way spoken banter "
-                f"between BOTH the player character and {partner_str} (at least 3-5 back-and-forth quoted exchanges woven naturally into novel prose; "
-                f"do NOT use stage-play `**Name**:` prefixes).\n"
+                f"- 🎭 RICH NOVEL DIALOGUE DIRECTIVE: Drive the scene via expressive two-way banter between BOTH player and {partner_str} "
+                f"(3–5 quoted exchanges woven into novel prose; no `**Name**:` script prefixes).\n"
             )
         else:
             _two_way_conv_directive = (
-                f"- ⚡ TWO-WAY CONVERSATION DIRECTIVE (MANDATORY): "
-                f"You MUST write BOTH the player character AND {partner_str} speaking aloud in direct quoted lines. "
-                f"The player character's words MUST appear as a spoken quote, followed by {partner_str}'s reply. "
-                f"Generate at least 2-3 back-and-forth spoken turns. "
-                f"STRICTLY FORBIDDEN: Do NOT summarize the player character's words in third-person while only voicing {partner_str}.\n"
+                f"- ⚡ TWO-WAY CONVERSATION DIRECTIVE: Write BOTH the player character and {partner_str} speaking aloud in direct quotes "
+                f"(at least 2–3 back-and-forth turns; never summarize player speech while voicing only {partner_str}).\n"
             )
 
         if active_bounty_contact and not has_phone_meetup:
-
             pn_name, bnt_q, bnt_wp = active_bounty_contact
-
             bnt_title = bnt_q.get("title", "Bounty Task")
-
             bnt_arch = bnt_q.get("quest_type", "Side Bounty")
-
             bnt_obj = bnt_q.get("objective", "")
-
             st_idx = bnt_wp.get("stage_index", 1) if bnt_wp else 1
-
             st_lbl = bnt_wp.get("stage_label", "Advance bounty task") if bnt_wp else "Advance bounty task"
-
             st_loc = bnt_wp.get("target_location", "") if bnt_wp else ""
-
-
-
+            loc_suffix = f" (Target Destination: {st_loc})" if st_loc else ""
             dialogue_prompt_block = (
-
                 f"ACTIVE 1-ON-1 DIALOGUE MODE: BOUNTY & COMMISSION COOPERATION (Talking to: {partner_str}):\n"
-
-                f"- Context: {partner_str} is directly tied to the active bounty '{bnt_title}' [{bnt_arch}].\n"
-
-                f"- Overall Bounty Goal: {bnt_obj}\n"
-
-                f"- Immediate Task (Stage {st_idx}): {st_lbl}" + (f" (Target Destination: {st_loc})\n" if st_loc else "\n") +
-
+                f"- Bounty: '{bnt_title}' [{bnt_arch}] — {bnt_obj}\n"
+                f"- Immediate Task (Stage {st_idx}): {st_lbl}{loc_suffix}\n"
                 f"{_two_way_conv_directive}"
-
-                f"- CHARACTER GROUNDING & MOTIVATION:\n"
-
-                f"  * Maintain {partner_str}'s authentic personality, social standing, and emotional tone matching this archetype. (e.g. For Secret Admirer, Justin is bashful, nervous, and earnestly seeking discretion; NEVER make him a cold informant trading council records or classified intelligence!).\n"
-
-                f"- 🎯 BOUNTY FOCUS & CONVERSATIONAL STEERING DIRECTIVE (CRITICAL):\n"
-
-                f"  * {partner_str}'s primary focus, concern, and urgency right now is having this bounty completed.\n"
-
-                f"  * ANTI-DISTRACTION GUARDRAIL: If the player brings up unrelated topics (such as video games, homework, unrelated campus gossip, casual banter, or stalls), {partner_str} may react briefly/in-character (e.g. 'Wait, gaming? We can talk about games later! Right now I really need your help with...', 'Look, I appreciate the chat, but if we don't deliver these notes soon someone will see us!'), but {partner_str} MUST FIRMLY STEER the conversation back to the bounty task!\n"
-
-                f"  * NEVER let the narration get derailed into irrelevant topics or hallucinated deals that contradict the bounty objective.\n"
-
+                f"- STEERING: Keep {partner_str} in character and firmly steer off-topic tangents back to the bounty objective; include 1–2 task-advancing `@@CHOICES` alongside social choices.\n"
                 f"{contact_info_block}"
                 f"{recent_phone_section}"
                 f"{trait_behavioral_section}"
-
                 f"{intimate_dynamic_openness_section}"
-
-                f"- `next_choices`: Generate 4 to 6 conversational choices reacting directly to what {partner_str} just said. Include 1-2 choices that directly advance, accept, clarify, or commit to the bounty task, plus dynamic social seeds from `[PRE-TURN SOCIAL SEEDS & MOOD]` (echoing `topic_id` & `category`). Every substantive choice MUST require a skill check across all 7 SPECIAL stats (STR, PER, END, CHA, INT, AGI, or LUK, requirement: 3 to 12). Only the 1 dedicated conversational exit has stat: NONE and requirement: 0.\n"
-                f"- CHOICE LABEL PROSE INTEGRITY (STRICT): The 'label' field must contain ONLY in-world narrative action text (e.g. 'Ask {partner_str} about the task details'). NEVER include raw JSON field names, LaTeX math formatting (\\text, \\mathbf), stat badges, or requirement numbers inside the label prose.\n"
+                f"{_partner_mood_section}"
                 f"{ring2_peer_section}"
                 f"{_dynamic_ledger_section}"
-                f"{_dealt_social_seeds_section}"
                 f"{_stall_note}"
                 f"{multi_partner_note}"
                 f"{recruitment_prompt}"
                 f"{contact_exchange_prompt}"
-                f"- `relationship_updates`: For eligible peer characters ({partner_str}), report affinity reactions (`delta_score`: +1 to +3 for good chat/banter/appealing to likes, +4 to +6 for great insight/support/flirtation targeting likes or turn-ons, +7 to +10 for major milestones; -1 to -4 for triggering dislikes/aversions/offending values/rudeness) and any newly revealed traits or preferences.\n"
-                f"- ALWAYS include 1 dedicated conversational exit (stat: NONE, requirement: 0, e.g. 'Thank {partner_str} and excuse yourself to step away').\n"
-                f"- STRICTLY FORBIDDEN WHILE IN DIALOGUE: Do NOT generate greeting choices ('Greet {partner_str}') or travel choices to leave the room.\n\n"
-
             )
 
         elif is_quest_interrogation and not has_phone_meetup:
-
-            # QUEST INVESTIGATION DIALOGUE MODE
-
             dialogue_prompt_block = (
-
                 f"ACTIVE 1-ON-1 OR GROUP DIALOGUE MODE: QUEST INVESTIGATION & NEGOTIATION (Talking to: {partner_str}):\n"
-
-                f"- The party is in direct, focused dialogue regarding an active quest or investigation with {partner_str}.\n"
-
-                f"- The player is focused on this objective until they choose to step away.\n"
-
+                f"- Focused quest/investigation exchange with {partner_str}; frame tactical `@@CHOICES` (press clues, negotiate terms, challenge motives) grounded in the current topic without room-travel or bare greeting choices.\n"
                 f"{_two_way_conv_directive}"
-
                 f"{contact_info_block}"
                 f"{recent_phone_section}"
                 f"{trait_behavioral_section}"
-
                 f"{intimate_dynamic_openness_section}"
-
-                f"- `next_choices`: Generate 4 to 6 organic, distinct conversational choices reacting directly to what {partner_str} just said or proposed, combining active investigation stances with `[PRE-TURN SOCIAL SEEDS & MOOD]` (echoing `topic_id` & `category`). Every substantive choice MUST require a skill check across all 7 SPECIAL stats (STR, PER, END, CHA, INT, AGI, or LUK, requirement: 3 to 12). Only the 1 dedicated conversational exit has stat: NONE and requirement: 0.\n"
-                f"- CHOICE LABEL PROSE INTEGRITY (STRICT): The 'label' field must contain ONLY in-world narrative action text (e.g. 'Press {partner_str} for details'). NEVER include raw JSON field names, LaTeX math formatting (\\text, \\mathbf), stat badges, or requirement numbers inside the label prose.\n"
-                f"- Give distinct tactical stances (e.g. pressing for evidence/clues, negotiating terms/compromise, challenging motives, or offering strategic cooperation).\n"
+                f"{_partner_mood_section}"
                 f"{ring2_peer_section}"
                 f"{_dynamic_ledger_section}"
-                f"{_dealt_social_seeds_section}"
                 f"{_stall_note}"
-
                 f"{multi_partner_note}"
                 f"{recruitment_prompt}"
                 f"{contact_exchange_prompt}"
-                f"- `relationship_updates`: For eligible peer characters ({partner_str}), report affinity reactions and newly revealed traits/preferences. Base affinity is +1 on check success (+2 crit), -1 on check failure (-2 crit), 0 on neutral ambient talk. Add +1 to +3 for actions resonating with their traits, preferences, or turn-ons; favorite gifts scale by rarity (+3 common to +7 relic); deduct -1 to -4 for triggering dislikes, turn-offs, prying into boundaries, or failed intimate advances (disliked gifts -3 to -5).\n"
-
-                f"- ALWAYS include 1 dedicated conversational exit (stat: NONE, requirement: 0, e.g. 'Thank {partner_str} and excuse yourself to step away').\n"
-
-                f"- STRICTLY FORBIDDEN WHILE IN DIALOGUE: Do NOT generate greeting or conversation-initiation choices (e.g. 'Greet {partner_str}', 'Speak with {partner_str}', 'Approach {partner_str}', 'Talk to {partner_str}'). You are ALREADY talking face-to-face in active dialogue! Every choice must be a specific reply, stance, or inquiry reacting to what {partner_str} just said.\n"
-
-                f"- STRICTLY FORBIDDEN WHILE IN DIALOGUE: Do NOT generate travel/movement choices to leave the room or interactions with unrelated NPCs outside this conversation.\n\n"
-
             )
 
         else:
-
-            # SOCIAL & CASUAL HANGOUT DIALOGUE MODE (Default for friends, phone meetups, companions, neutral peers)
             _dlg_phys = (db.get_session_physical_state(session.get("id", 0)) if session.get("id") else None) or session.get("physical_state", {})
             _dlg_ic = str(_dlg_phys.get("intimate_contact", "")).lower() if _dlg_phys else ""
             from mechanics.characters.physical_state import is_erotic_intimate_contact as _is_erotic_ic
             _in_active_erotic_dlg = bool(_in_active_erotic_dlg or (is_nsfw and not _is_disengaging_dlg and _is_erotic_ic(_dlg_ic)))
             _is_formal_audience = bool(lead_protocol is not None and lead_protocol.suppress_casual_banter and not _in_active_erotic_dlg)
-            if _in_active_erotic_dlg:
-
-                _social_next_choices_block = (
-                    f"- `next_choices`: Generate 4 context-aware intimate choices strictly grounded in the current act, postures, sensitive spots, and excitement meters in `[ACTIVE PHYSICAL & INTIMATE STATE CONTINUITY]` above (use the HYBRID CHOICE BLUEPRINTS as your situational guide). Every substantive choice MUST require a skill check (stat: END, AGI, STR, CHA, or PER, requirement: 5 to 8). Include 1 dedicated pause/exit choice with stat: NONE and requirement: 0. NEVER splice quest objectives, bounties, clues, or investigation props into intimate choices, and NEVER prefix intimate choices with ⭐, 🎯, or ⚡.\n"
-                    f"- CHOICE LABEL PROSE INTEGRITY (STRICT): The 'label' field must contain ONLY in-world narrative action text. NEVER include raw JSON field names, LaTeX math formatting (\\text, \\mathbf), stat badges, or requirement numbers inside the label prose.\n"
-                )
-            else:
-                _social_next_choices_block = (
-                    f"{_dealt_social_seeds_section}"
-                    f"- `next_choices`: Generate 4 to 6 diverse, contextual, Sims-style conversational choices reacting naturally to what {partner_str} just said, grounded in `[PRE-TURN SOCIAL SEEDS & MOOD]` (copy each seed's `topic_id` and `category` onto its JSON choice). Every conversational choice MUST require a skill check across all 7 SPECIAL stats (STR, PER, END, CHA, INT, AGI, or LUK, requirement: 3 to 12) EXCEPT the 1 dedicated conversational exit (`stat: NONE`, `requirement: 0`, e.g. 'Thank {partner_str} and excuse yourself to step away'):\n"
-                    f"  1. 💬 [Getting to Know / Friendly Situational]: Ask about passions, work, personal boundaries, ambient world events/rumors, or immediate surroundings.\n"
-                    f"  2. 🎭 [Banter / Humor / Callbacks]: Crack situational jokes, playful teasing, or callbacks to shared history and promises.\n"
-                    f"  3. 💖 [Chemistry / Bold Gambles / Friction]: Express warmth, bold flirtation, or confident pushback/rivalry challenges matched to the moment (or for Shameless/Bold partners, [Bold / Provocative Flirtation / Suggestive Teasing]).\n"
-                    f"  4. 🚪 [Dedicated Exit]: The ONLY action with stat: NONE and requirement: 0 is the 1 dedicated conversational exit.\n"
-                    f"  - CHOICE LABEL PROSE INTEGRITY (STRICT): The 'label' field must contain ONLY in-world narrative action text (e.g. 'Ask {partner_str} how their day has been'). NEVER include raw JSON field names, LaTeX math formatting (\\text, \\mathbf), stat badges, spoiler icons, or requirement numbers inside the label prose.\n"
-                )
 
             _dlg_mode_header = (
                 f"ACTIVE DIALOGUE MODE: FORMAL AUDIENCE & HIERARCHICAL PROTOCOL (Addressing: {partner_str}):\n"
-                f"- The party is conducting a structured audience/exchange with {partner_str} governed by active social hierarchy protocol.\n"
                 if _is_formal_audience
-                else f"ACTIVE 1-ON-1 OR GROUP DIALOGUE MODE: SOCIAL HANGOUT & INTERACTION (Talking to: {partner_str}):\n- The party is hanging out in face-to-face dialogue with {partner_str}.\n"
+                else f"ACTIVE 1-ON-1 OR GROUP DIALOGUE MODE: SOCIAL HANGOUT & INTERACTION (Talking to: {partner_str}):\n"
             )
-            _dlg_tone_block = (
-                f"- TONE & ATMOSPHERE: Maintain dignified formal posture, ceremonial or institutional weight, and strict deference protocol (do NOT invent casual hangout teasing or buddy banter).\n"
-                if _is_formal_audience
-                else f"- TONE & ATMOSPHERE: This is a lively, character-driven social/personal hangout (NOT a high-stakes investigation, council conspiracy, or melodramatic soliloquy).\n\n- DO NOT DEFAULT TO SCHEMING, CONSPIRACIES, OR COUNCIL/LOGISTICS POLITICS unless the player explicitly chooses to steer the conversation there.\n"
+            if _in_active_erotic_dlg:
+                _dlg_tone_block = ""
+                _erotic_choices_guard = (
+                    "- ACTIVE INTIMATE SCENE (`@@CHOICES`): Generate 4 intimate choices grounded in the current act, postures, sensitive spots, "
+                    "and `HYBRID CHOICE BLUEPRINTS` (`END`/`AGI`/`STR`/`CHA`/`PER` DC 5–8) plus 1 `NONE | 0` pause/withdraw choice; "
+                    "partner climax never ends the encounter until the player climaxes or withdraws, and never splice quests, clues, or premature aftercare.\n"
+                )
+            elif _in_desire_dlg:
+                _dlg_tone_block = (
+                    "- ROOM OF DESIRES ROMANTIC/INTIMATE FOCUS: Keep interaction romantic, sensual, tender, or intimate; "
+                    "offer 5–6 romantic/intimate `@@CHOICES` and SKIP mundane casual banter, errands, recruitment, or contact exchange.\n"
+                )
+                _erotic_choices_guard = ""
+            elif _is_formal_audience:
+                _dlg_tone_block = (
+                    "- FORMAL REGISTER: Maintain dignified posture and strict deference protocol (no casual buddy banter or debate-club interrogation).\n"
+                )
+                _erotic_choices_guard = ""
+            else:
+                _dlg_tone_block = (
+                    "- SOCIAL HANGOUT FRAMING: Keep tone natural and authentic (no scheming/debate-club interrogations; frame `INT` as wit/insight, "
+                    "`PER` as attentive empathy, `CHA` as warmth/humor). No bare greetings or room-exit choices in `@@CHOICES`.\n"
+                )
+                _erotic_choices_guard = ""
+
+            _shameless_guard = (
+                "- PACED INTIMACY & SPOKEN LEWDNESS EXCEPTION (EXCEPTION FOR SHAMELESS & BOLD CHARACTERS): "
+                "Exempt from low-affinity modesty; include [Bold / Provocative Flirtation / Suggestive Teasing] in `@@CHOICES`.\n"
+                if (is_nsfw and not _in_active_erotic_dlg and "SHAMELESS / LEWD SPOKEN DIALOGUE DIRECTIVE" in contact_info_block)
+                else ""
             )
 
             dialogue_prompt_block = (
-
                 f"{_dlg_mode_header}"
-
                 f"{_two_way_conv_directive}"
-
                 f"{_dlg_tone_block}"
-
-                f"- CHARACTER VOICE & ANTI-CLICHÉ RULES:\n"
-
-                f"  * Write {partner_str}'s dialogue strictly in their unique character voice, speech mannerisms, and personality traits.\n"
-
-                f"  * CANON INTIMACY, DATING & VIRGINITY INTEGRITY: When an NPC is asked about their romantic history, dating experience, sexual experience, past suitors, virginity, turn-ons, or turn-offs, their dialogue must strictly reflect their canon profile! A virgin character with no past relationship history (empty ex_partners) must NEVER claim to have had past boyfriends, past suitors, foreplay encounters, or 'plenty of practice balancing partners on their schedule'. When asked about turn-ons and turn-offs, they must truthfully state their canon preferences rather than inventing unlisted desires or aversions.\n"
-                f"  * PROTAGONIST GENDER & ATTRACTION ALIGNMENT (CRITICAL): The player character ({pl_name}) is canonically {pl_gender.upper()} ({pl_pronoun}). When female NPCs banter or flirt with a male player ({pl_name}), they MUST address him as a man and ask what he is looking for in a girl/woman/partner. NEVER invert attraction or mistakenly ask a male player 'what are you looking for in a guy?'!\n"
-                f"  * INFORMATION GATING & NARRATOR BOUNDARIES: Third-person narration must NEVER describe unrevealed intimate anatomy, underwear, or hidden erogenous spots before they have been revealed through player action or intimacy progression. NPCs who are modest or guarded must refuse or deflect intrusive intimate probing unless the player succeeds on a difficult check.\n"
-
-                f"  * DIRECT CONVERSATION & ZERO COMPARISONS: Speak directly to the player about what is happening right now in front of you. NEVER compare the player to third parties, hypothetical people, or generic baselines (e.g. NEVER say 'Most guys would be too nervous...', 'You're not like other men...', 'Anyone else would have...'). Focus strictly on your immediate thoughts, personal reactions, playful humor, and physical presence.\n"
-
-                f"  * STRICTLY BANNED: Do NOT write generic protagonist-flattery tropes (e.g. 'You're different from the others', 'Most people just see the title/rules', 'You have a way of saying what people need to hear', 'It's... refreshing', 'You're an interesting one').\n"
-
-                f"  * CONCRETE CONVERSATION: Have {partner_str} react with concrete, relatable anecdotes, everyday humor, physical quirks, playful teasing, and genuine conversational flow rather than psychoanalyzing the protagonist.\n"
-
-                f"  * PACED INTIMACY: PACED INTIMACY & SPOKEN LEWDNESS EXCEPTION: Early/mid-tier conversations (Affinity < 40) stay grounded in fun banter, shared activities, club/school stories, and lighthearted opinions. Deep vulnerable emotional confessions are reserved strictly for high-affinity milestones (50+). EXCEPTION FOR SHAMELESS & BOLD CHARACTERS: Characters with Shameless, Lewd, or Provocative dispositions have NO verbal filter—they freely use dirty humor, cheeky sexual innuendos, and double entendres even at low affinity and in casual conversation.\n"
-
-                f"  * ROMANTIC & INTIMATE BEHAVIORAL DIVERSITY: In romantic, flirtatious, or intimate encounters, {partner_str} MUST express their defined Intimate Demeanor and authentic personality. STRICTLY BANNED: Do NOT default to generic anime stuttering ('I-I...', 'w-what...'), helpless bashfulness, or timid fidgeting. Confident, athletic, or teasing characters remain proactive, bold, physical, and vocal.\n"
-
-                f"  * INTIMATE PACING & PLAYER CLIMAX PRIMACY: During intimate encounters, {partner_str} reaching climax/orgasm NEVER ends the session while the player is still unspent. Maintain the current physical act and postures (do NOT hallucinate penetration if engaged in oral, manual, or foreplay) while {partner_str} shivers from aftershocks. NEVER narrate collapsing together or aftercare sleep until the player reaches their own climax or chooses to stop. NEVER offer aftercare choices in next_choices until the player reaches climax. Next choices MUST include active options grounded in the current act/posture to continue, transition, or reach the player's release!\n"
-
-                f"  * ROMANTIC INVOLVEMENT & CONFESSION DISABLER: If {partner_str} is ALREADY romantically involved / in a relationship with the player (e.g. In a Relationship, Dating, Lover, or Romantic Track), NEVER generate confession choices or relationship proposals (e.g. NEVER generate 'Confess your feelings...', 'Ask to be your girlfriend/boyfriend', or 'Ask to pursue a relationship'). They are already together! Generate romantic, affectionate, playful, or intimate choices fitting their established bond.\n"
-
-                f"  * ANATOMICAL & SPECIES ACCURACY: When generating physical actions, touch, or intimate choices, strictly respect the character's biological species anatomy and known turn-ons. For beastfolk / furry characters (cats, wolves, foxes, rabbits, etc.), they possess animal ears at the crown of their head, a tail, and fur — NEVER mention human earlobes! Focus strictly on their canonical species traits as listed on their Actor Direction Card (e.g. their exact species ear base, sensitive tail, neck fur, or defined turn-ons) and NEVER substitute another animal species' ears or tail.\n"
-
                 f"{contact_info_block}"
                 f"{recent_phone_section}"
                 f"{trait_behavioral_section}"
-
                 f"{intimate_dynamic_openness_section}"
-
-                f"{_social_next_choices_block}"
-
-                f"- CONVERSATIONAL TONE & ANTI-CONFRONTATION GUARD (CRITICAL):\n"
-
-                f"  * Keep tone natural, relaxed, and authentic. Do NOT turn casual hangouts or dates into a debate club, battle of words, or psychological trial of composure!\n"
-
-                f"  * In social dialogues, `INT` choices represent witty perspectives, insightful opinions, or shared interests (NOT 'analyzing motives/patterns for weaknesses').\n"
-
-                f"  * In social dialogues, `PER` choices represent attentive listening, empathy, or noticing their comfort/smile (NOT 'reading micro-expressions for tells or deceit').\n"
-
-                f"  * In social dialogues, `CHA` choices represent warmth, charm, humor, or genuine personal sharing (NOT 'negotiating contractual terms').\n"
+                f"{_partner_mood_section}"
+                f"{_erotic_choices_guard}"
+                f"{_shameless_guard}"
                 f"{ring2_peer_section}"
                 f"{_dynamic_ledger_section}"
                 f"{_stall_note}"
-
                 f"{multi_partner_note}"
                 f"{recruitment_prompt}"
                 f"{contact_exchange_prompt}"
-                f"- `relationship_updates`: For eligible peer characters ({partner_str}), report affinity reactions and newly revealed traits/preferences. Base affinity is +1 on check success (+2 crit), -1 on check failure (-2 crit), 0 on neutral ambient talk. Add +1 to +3 for actions resonating with their traits, preferences, or turn-ons; favorite gifts scale by rarity (+3 common to +7 relic); deduct -1 to -4 for triggering dislikes, turn-offs, prying into boundaries, or failed intimate advances (disliked gifts -3 to -5). (In high school scenarios, faculty, parents, and store clerks do not receive relationship updates).\n"
-
-                f"- STRICTLY FORBIDDEN WHILE IN DIALOGUE: Do NOT generate greeting or conversation-initiation choices (e.g. 'Greet {partner_str}', 'Speak with {partner_str}', 'Approach {partner_str}', 'Talk to {partner_str}'). You are ALREADY talking face-to-face in active dialogue! Every choice must be a specific reply, stance, or inquiry reacting to what {partner_str} just said.\n"
-
-                f"- STRICTLY FORBIDDEN WHILE IN DIALOGUE: Do NOT generate travel/movement choices to leave the room or interactions with unrelated NPCs outside this conversation.\n\n"
-
             )
 
     else:
@@ -1731,21 +1593,11 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
 
 
         if active_room_npcs:
-
             npc_str = ", ".join(active_room_npcs)
-
-            dialogue_prompt_block = (
-
+            dialogue_prompt_block += (
                 f"OPEN ROOM / HUB EXPLORATION MODE (Active Characters Present: {npc_str}):\n"
-
-                f"- The party is exploring the open room / hub (NOT locked in a conversation).\n"
-
-                f"- `next_choices` MUST include balanced options to interact with or speak to the distinct characters present ({npc_str}), alongside room investigation, resting, or travel.\n"
-
-                f"- Basic dialogue initiation choices with present NPCs MUST be Free Actions (stat: NONE, requirement: 0, e.g. 'Speak with {active_room_npcs[0]}').\n"
-
-                f"- Do NOT generate multiple redundant travel choices to the same destination; keep travel to 1-2 distinct options so NPC interactions remain accessible.\n\n"
-
+                f"- Open room exploration (not in active dialogue): offer concrete, contextual `@@CHOICES` to engage present characters ({npc_str}) "
+                f"with a specific topic, observation, or proposal (`NONE | 0` for basic initiation—obey `ANTI-DIRECTORY RULE`), alongside room inspection or 1–2 distinct travel options.\n\n"
             )
 
 

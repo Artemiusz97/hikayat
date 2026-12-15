@@ -144,6 +144,14 @@ def _enrich_commitments_for_ui(
         c_type = str(d.get("commitment_type") or "promise").lower()
         subtype = str(meta.get("subtype") or meta.get("purpose") or c_type).strip().lower()
         d["subtype"] = subtype
+        for storm_k in (
+            "storm_relocated_node_id",
+            "storm_relocated_location",
+            "storm_shelter_note",
+            "storm_weather_note",
+        ):
+            if meta.get(storm_k):
+                d[storm_k] = meta[storm_k]
 
         s_day = d.get("scheduled_day")
         e_day = d.get("end_day") if d.get("end_day") is not None else s_day

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import random
+import re
 from typing import Any
+from urllib.parse import urlparse
 
 from openai import (
     AsyncOpenAI,
@@ -22,8 +24,10 @@ from config import (
     NSFW_LLM_MODEL,
 )
 from .state import (
+    _DEEPSEEK_FLASH_RE,
     _client,
     _is_live_llm_blocked,
+    _is_localhost_url,
     _nsfw_client,
     _prioritize_healthy_candidates,
     _semaphore,
@@ -31,12 +35,57 @@ from .state import (
     log,
 )
 
-_MODEL_CAPABILITIES: dict[str, dict] = {}
+_MODEL_CAPABILITIES: dict[tuple[str, str], dict] = {}
 _STREAM_USAGE_UNSUPPORTED: set[tuple[str, str]] = set()
 _REASONING_PARAM_UNSUPPORTED: set[tuple[str, str]] = set()
 _PENALTY_PARAM_UNSUPPORTED: set[tuple[str, str]] = set()
 _PREFILL_UNSUPPORTED: set[tuple[str, str]] = set()
 _COT_SUPPRESS_UNSUPPORTED: set[tuple[str, str]] = set()
+_MIN_P_UNSUPPORTED: set[tuple[str, str]] = set()
+_CACHE_PROMPT_UNSUPPORTED: set[tuple[str, str]] = set()
+
+
+def _is_localhost_endpoint(base_url: str = "") -> bool:
+    """Return True when *base_url* targets a local inference server."""
+    return _is_localhost_url(base_url)
+
+
+def _supports_min_p_endpoint(base_url: str = "") -> bool:
+    """Return True only for localhost, OpenRouter, or Nano-GPT routes that support min_p."""
+    raw = str(base_url or "").strip().lower()
+    if not raw or _is_openai_official(raw):
+        return False
+    if _is_localhost_url(raw):
+        return True
+    parsed = urlparse(raw if "://" in raw else f"http://{raw}")
+    host = (parsed.hostname or "").strip("[]").lower()
+    if not host:
+        return False
+    return (
+        host == "openrouter.ai"
+        or host.endswith(".openrouter.ai")
+        or host in ("nano-gpt.com", "nanogpt.com")
+        or host.endswith(".nano-gpt.com")
+        or host.endswith(".nanogpt.com")
+    )
+
+
+def _build_candidate_extra_body(
+    base_url: str,
+    cache_key: tuple[str, str],
+    *,
+    want_suppress_cot: bool = False,
+    use_utility: bool = False,
+) -> dict[str, Any]:
+    """Build per-candidate extra_body wire hints respecting per-key unsupported caches."""
+    extra: dict[str, Any] = {}
+    if want_suppress_cot and cache_key not in _COT_SUPPRESS_UNSUPPORTED:
+        extra["chat_template_kwargs"] = {"enable_thinking": False}
+    if not use_utility and _supports_min_p_endpoint(base_url) and cache_key not in _MIN_P_UNSUPPORTED:
+        extra["min_p"] = 0.06
+    if _is_localhost_url(base_url) and cache_key not in _CACHE_PROMPT_UNSUPPORTED:
+        extra["cache_prompt"] = True
+    return extra
 
 
 def get_candidate_models(
@@ -176,6 +225,8 @@ def _is_reasoning_model(model_name: str) -> bool:
     """Return True for hybrid thinking/reasoning models whose thought tokens share max_tokens."""
     lower_m = (model_name or "").lower().strip()
     if lower_m in ("o1", "o3", "o4"):
+        return True
+    if _DEEPSEEK_FLASH_RE.search(lower_m):
         return True
     return any(
         marker in lower_m
@@ -352,6 +403,64 @@ def _should_suppress_cot(
     return bool(is_sentinel or (use_utility and int(max_tokens or 0) <= 2000))
 
 
+_NAMED_UNKNOWN_FIELD_RE = re.compile(
+    r"(?:unknown\s+(?:field|parameter|argument)|unexpected\s+keyword(?:\s+argument)?|unrecognized(?:\s+request)?(?:\s+(?:argument|field|parameter))?)\s*(?:[:=]\s*['\"`]?|['\"`])([a-z0-9_.-]+)['\"`]?"
+)
+_EXTRA_BODY_KEY_NAMES = frozenset({"min_p", "cache_prompt", "chat_template_kwargs", "enable_thinking", "extra_body"})
+_PENALTY_KEY_NAMES = frozenset({"presence_penalty", "frequency_penalty", "penalty"})
+_NON_EXTRA_TOP_LEVEL_MARKERS = (
+    "response_format",
+    "response format",
+    "stream_options",
+    "presence_penalty",
+    "frequency_penalty",
+    "penalty",
+    "reasoning_effort",
+    "max_tokens",
+    "context_length",
+    "context length",
+    "maximum context",
+    "seed",
+    "temperature",
+    "top_p",
+    "messages",
+    "model",
+)
+_NON_PENALTY_PARAM_MARKERS = (
+    "response_format",
+    "response format",
+    "stream_options",
+    "min_p",
+    "cache_prompt",
+    "chat_template_kwargs",
+    "enable_thinking",
+    "extra_body",
+    "reasoning_effort",
+    "max_tokens",
+    "context_length",
+    "context length",
+    "maximum context",
+    "seed",
+    "temperature",
+    "top_p",
+    "messages",
+    "model",
+)
+
+
+def _extract_named_unknown_field(err_str: str) -> str:
+    m = _NAMED_UNKNOWN_FIELD_RE.search(err_str)
+    return m.group(1).strip().lower() if m else ""
+
+
+def _err_mentions_non_penalty_param(err: Exception) -> bool:
+    err_str = str(err).lower()
+    if any(p in err_str for p in _NON_PENALTY_PARAM_MARKERS):
+        return True
+    named = _extract_named_unknown_field(err_str)
+    return bool(named and named not in _PENALTY_KEY_NAMES)
+
+
 def _strip_unsupported_bad_request_params(
     err: Exception,
     kwargs: dict[str, Any],
@@ -363,36 +472,102 @@ def _strip_unsupported_bad_request_params(
     if _unwrap_live_llm_blocked(err) is not None:
         return False
     err_str = str(err).lower()
+    named_unknown = _extract_named_unknown_field(err_str)
     changed = False
-    if "extra_body" in kwargs and any(
+    extra_changed = False
+    raw_extra = kwargs.get("extra_body")
+    if isinstance(raw_extra, dict) and raw_extra:
+        new_extra = dict(raw_extra)
+        mentions_min_p = "min_p" in err_str
+        mentions_cache_prompt = "cache_prompt" in err_str
+        mentions_cot = "chat_template_kwargs" in err_str or "enable_thinking" in err_str
+        mentions_other_top_level = any(
+            p in err_str for p in _NON_EXTRA_TOP_LEVEL_MARKERS
+        ) or bool(named_unknown and named_unknown not in _EXTRA_BODY_KEY_NAMES)
+        if mentions_min_p and "min_p" in new_extra:
+            log.info("Model '%s' rejected min_p; caching bypass for endpoint.", model_name)
+            _MIN_P_UNSUPPORTED.add(cache_key)
+            new_extra.pop("min_p", None)
+            extra_changed = True
+        if mentions_cache_prompt and "cache_prompt" in new_extra:
+            log.info("Model '%s' rejected cache_prompt; caching bypass for endpoint.", model_name)
+            _CACHE_PROMPT_UNSUPPORTED.add(cache_key)
+            new_extra.pop("cache_prompt", None)
+            extra_changed = True
+        if mentions_cot and "chat_template_kwargs" in new_extra:
+            log.info(
+                "Model '%s' rejected CoT suppression extra_body; caching bypass for endpoint.",
+                model_name,
+            )
+            _COT_SUPPRESS_UNSUPPORTED.add(cache_key)
+            new_extra.pop("chat_template_kwargs", None)
+            if _is_reasoning_model(model_name) and int(kwargs.get("max_tokens") or 0) < 2048:
+                kwargs["max_tokens"] = min(2048, int(LLM_THINKING_MAX_TOKENS))
+            extra_changed = True
+
+        if (
+            not (mentions_min_p or mentions_cache_prompt or mentions_cot)
+            and not mentions_other_top_level
+            and any(
+                marker in err_str
+                for marker in (
+                    "extra_body",
+                    "unknown field",
+                    "extra inputs",
+                    "unrecognized",
+                    "unexpected keyword",
+                )
+            )
+        ):
+            # Progressively strip optional wire hints first so CoT suppression is never poisoned needlessly
+            if "min_p" in new_extra or "cache_prompt" in new_extra:
+                if "min_p" in new_extra:
+                    _MIN_P_UNSUPPORTED.add(cache_key)
+                    new_extra.pop("min_p", None)
+                    extra_changed = True
+                if "cache_prompt" in new_extra:
+                    _CACHE_PROMPT_UNSUPPORTED.add(cache_key)
+                    new_extra.pop("cache_prompt", None)
+                    extra_changed = True
+                if extra_changed:
+                    log.info(
+                        "Model '%s' rejected optional extra_body hints; stripped min_p/cache_prompt first.",
+                        model_name,
+                    )
+            else:
+                if "chat_template_kwargs" in new_extra:
+                    _COT_SUPPRESS_UNSUPPORTED.add(cache_key)
+                    new_extra.pop("chat_template_kwargs", None)
+                    if _is_reasoning_model(model_name) and int(kwargs.get("max_tokens") or 0) < 2048:
+                        kwargs["max_tokens"] = min(2048, int(LLM_THINKING_MAX_TOKENS))
+                    extra_changed = True
+                if "extra_body" in err_str and new_extra:
+                    new_extra.clear()
+                    extra_changed = True
+                if extra_changed:
+                    log.info(
+                        "Model '%s' rejected remaining extra_body keys generically; cached bypasses for endpoint.",
+                        model_name,
+                    )
+
+        if extra_changed:
+            if new_extra:
+                kwargs["extra_body"] = new_extra
+            else:
+                kwargs.pop("extra_body", None)
+            changed = True
+    elif "extra_body" in kwargs and any(
         marker in err_str
-        for marker in (
-            "chat_template_kwargs",
-            "enable_thinking",
-            "extra_body",
-            "unknown field",
-            "extra inputs",
-            "unrecognized",
-            "unexpected keyword",
-        )
+        for marker in ("extra_body", "chat_template_kwargs", "enable_thinking", "min_p", "cache_prompt")
     ):
-        log.info(
-            "Model '%s' rejected CoT suppression extra_body; caching bypass for endpoint.",
-            model_name,
-        )
-        _COT_SUPPRESS_UNSUPPORTED.add(cache_key)
         kwargs.pop("extra_body", None)
-        if _is_reasoning_model(model_name) and int(kwargs.get("max_tokens") or 0) < 2048:
-            kwargs["max_tokens"] = min(2048, int(LLM_THINKING_MAX_TOKENS))
         changed = True
     if ("reasoning_effort" in err_str or "reasoning" in err_str) and "reasoning_effort" in kwargs:
         log.info("Model '%s' does not support reasoning_effort; bypassing.", model_name)
         _REASONING_PARAM_UNSUPPORTED.add(cache_key)
         kwargs.pop("reasoning_effort", None)
         changed = True
-    mentions_other_param = any(
-        p in err_str for p in ("response_format", "response format", "stream_options")
-    )
+    mentions_other_param = extra_changed or _err_mentions_non_penalty_param(err)
     penalty_markers = (
         ("presence_penalty", "frequency_penalty", "penalty")
         if mentions_other_param
@@ -442,8 +617,6 @@ async def probe_model_capabilities(client: AsyncOpenAI, model_name: str) -> dict
     cache_key = (str(getattr(client, "base_url", "")), model_name)
     if cache_key in _MODEL_CAPABILITIES:
         return _MODEL_CAPABILITIES[cache_key]
-    if model_name in _MODEL_CAPABILITIES:
-        return _MODEL_CAPABILITIES[model_name]
 
     base_url = str(getattr(client, "base_url", ""))
     can_json_mode = _model_supports_json_mode(base_url, model_name)
@@ -480,7 +653,6 @@ async def probe_model_capabilities(client: AsyncOpenAI, model_name: str) -> dict
                 info["json_schema"] = False
                 # Cache negative capability immediately so response_format is never attempted
                 _MODEL_CAPABILITIES[cache_key] = dict(info)
-                _MODEL_CAPABILITIES[model_name] = dict(info)
                 try:
                     await client.chat.completions.create(
                         model=model_name,
@@ -498,7 +670,6 @@ async def probe_model_capabilities(client: AsyncOpenAI, model_name: str) -> dict
 
     if info.get("status") == "ok":
         _MODEL_CAPABILITIES[cache_key] = info
-        _MODEL_CAPABILITIES[model_name] = info
     return info
 
 

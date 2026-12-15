@@ -5,6 +5,7 @@ Lazy-materialized NPC Special Agent residences, residential safe-zone predicates
 unpurchased realty detection, and Spare Key visit helpers.
 """
 
+import functools
 import hashlib
 import json
 import re
@@ -12,6 +13,7 @@ from typing import Any, Mapping
 
 import db
 from content import scenario_data
+from content.data_paths import register_catalog_cache_clear_hook
 
 from .realty_catalog import (
     ALL_STATIC_RESIDENTIAL_FACILITY_IDS,
@@ -200,6 +202,10 @@ def is_residential_safe_zone(
     node_id: str = "",
     location_str: str = "",
     session: Mapping[str, Any] | None = None,
+    *,
+    world_node: Mapping[str, Any] | None = None,
+    world_node_loaded: bool = False,
+    player_properties: list[dict[str, Any]] | None = None,
 ) -> bool:
     """
     Returns True if the node/location is an owned or active starter safe residence for the player
@@ -211,10 +217,20 @@ def is_residential_safe_zone(
             nid = db.resolve_node_id_from_location(int(session_id), location_str) or ""
         except Exception:
             nid = ""
-    if session_id and nid:
-        if get_player_owned_or_starter_property_for_node(int(session_id), nid, session=session) is not None:
-            return True
     sess = _as_session(session_id, session)
+    if session_id and nid:
+        if (
+            get_player_owned_or_starter_property_for_node(
+                int(session_id),
+                nid,
+                session=sess,
+                world_node=world_node,
+                world_node_loaded=world_node_loaded,
+                player_properties=player_properties,
+            )
+            is not None
+        ):
+            return True
     scen_key = str(sess.get("scenario") or "")
     if not is_anomalous_realty_scenario(scen_key):
         loc_low = str(location_str or "").lower()
@@ -223,11 +239,83 @@ def is_residential_safe_zone(
     return False
 
 
+_HARDCODED_EXCLUDED_RESIDENTIAL_NAMES: frozenset[str] = frozenset({
+    "special agents' residential tower",
+    "walk-up apartment building",
+    "outer cloister initiate quarters",
+    "parents' house",
+    "player's house",
+    "detached suburban house",
+    "suburban corner townhouse",
+})
+
+
+@functools.lru_cache(maxsize=1)
+def _get_static_seed_residential_names() -> frozenset[str]:
+    """Cached session-independent set of static/seed residential facility display names."""
+    static_names: set[str] = {
+        str(v.get("name") or "").strip().lower()
+        for v in STARTER_QUARTERS_MAP.values()
+        if v.get("name")
+    }
+    static_names.update(_HARDCODED_EXCLUDED_RESIDENTIAL_NAMES)
+    try:
+        from .seeds import get_scenario_seed_data
+
+        _known_scenarios = scenario_data.load_scenarios()
+        for _anom_scen in ("anomalous_incursions", "anomalous_high_school", "urban_anomalies"):
+            if _anom_scen not in _known_scenarios:
+                continue
+            for z in (get_scenario_seed_data(_anom_scen) or {}).get("zones", []):
+                for fac in z.get("primary_locations", []):
+                    if isinstance(fac, dict) and fac.get("id") in ALL_STATIC_RESIDENTIAL_FACILITY_IDS and fac.get("name"):
+                        static_names.add(str(fac["name"]).strip().lower())
+    except Exception:
+        pass
+    return frozenset(static_names)
+
+
+register_catalog_cache_clear_hook(_get_static_seed_residential_names.cache_clear)
+
+
+def _get_excluded_static_residential_names(
+    session_id: int,
+    session: Mapping[str, Any] | None = None,
+) -> frozenset[str]:
+    """Resolves excluded residential facility display names once per UoW for `session_id`."""
+    sid = int(session_id or 0)
+    if sid:
+        hit, cached = db.uow_cache_get(("excluded_static_res_names", sid))
+        if hit and isinstance(cached, frozenset):
+            return cached
+    static_names = set(_get_static_seed_residential_names())
+    sess_ref: Mapping[str, Any] | int | None = (
+        session if (isinstance(session, Mapping) and session) else (sid or None)
+    )
+    for v in iter_session_realty_catalog(sess_ref):
+        if v.get("name"):
+            static_names.add(str(v["name"]).strip().lower())
+    dyn_pub_res = str(
+        (resolve_starter_quarters_spec("public_agency", session_or_id=sess_ref) or {}).get("name") or ""
+    ).strip().lower()
+    if dyn_pub_res:
+        static_names.add(dyn_pub_res)
+    out = frozenset(static_names)
+    if sid:
+        db.uow_cache_set(("excluded_static_res_names", sid), out)
+    return out
+
+
 def is_excluded_from_random_incursions(
     session_id: int,
     node_id: str = "",
     parent_id: str = "",
     location_str: str = "",
+    *,
+    session: Mapping[str, Any] | None = None,
+    world_node: Mapping[str, Any] | None = None,
+    world_node_loaded: bool = False,
+    player_properties: list[dict[str, Any]] | None = None,
 ) -> bool:
     """
     Excludes all static starter/realty residential facilities and dynamic NPC residences
@@ -272,45 +360,19 @@ def is_excluded_from_random_incursions(
         parts = [p.strip() for p in loc_clean.replace("->", "➔").split("➔") if p.strip()]
         prim_low = (parts[1] if len(parts) >= 2 else parts[0]).lower() if parts else ""
         if prim_low:
-            static_names = {
-                str(v.get("name") or "").strip().lower()
-                for v in list(STARTER_QUARTERS_MAP.values()) + list(iter_session_realty_catalog(session_id or None))
-                if v.get("name")
-            }
-            dyn_pub_res = str(
-                (resolve_starter_quarters_spec("public_agency", session_or_id=session_id or None) or {}).get("name") or ""
-            ).strip().lower()
-            if dyn_pub_res:
-                static_names.add(dyn_pub_res)
-            static_names.update(
-                {
-                    "special agents' residential tower",
-                    "walk-up apartment building",
-                    "outer cloister initiate quarters",
-                    "parents' house",
-                    "player's house",
-                    "detached suburban house",
-                    "suburban corner townhouse",
-                }
-            )
-            try:
-                # Anomalous seed zones live in content/json/locations/seeds/ (the old `seeds_anomalous`
-                # module no longer exists, so this lookup previously failed silently every call).
-                from .seeds import get_scenario_seed_data
-                _known_scenarios = scenario_data.load_scenarios()
-                for _anom_scen in ("anomalous_incursions", "anomalous_high_school", "urban_anomalies"):
-                    if _anom_scen not in _known_scenarios:
-                        continue
-                    for z in (get_scenario_seed_data(_anom_scen) or {}).get("zones", []):
-                        for fac in z.get("primary_locations", []):
-                            if isinstance(fac, dict) and fac.get("id") in ALL_STATIC_RESIDENTIAL_FACILITY_IDS and fac.get("name"):
-                                static_names.add(str(fac["name"]).strip().lower())
-            except Exception:
-                pass
+            static_names = _get_excluded_static_residential_names(int(session_id or 0), session=session)
             if prim_low in static_names:
                 return True
 
-    if session_id and (nid or loc_clean) and is_residential_safe_zone(int(session_id), node_id=nid, location_str=loc_clean):
+    if session_id and (nid or loc_clean) and is_residential_safe_zone(
+        int(session_id),
+        node_id=nid,
+        location_str=loc_clean,
+        session=session,
+        world_node=world_node,
+        world_node_loaded=world_node_loaded,
+        player_properties=player_properties,
+    ):
         return True
     return False
 

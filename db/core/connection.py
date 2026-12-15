@@ -184,7 +184,13 @@ def uow_cache_get(key: Any, *, conn: Optional[sqlite3.Connection] = None) -> tup
     return False, None
 
 
-def uow_cache_set(key: Any, value: Any, *, conn: Optional[sqlite3.Connection] = None) -> None:
+def uow_cache_set(
+    key: Any,
+    value: Any,
+    *,
+    conn: Optional[sqlite3.Connection] = None,
+    copy_value: bool = False,
+) -> None:
     """Stores a value in the active explicit UoW read cache stamped by `(total_changes, uow_epoch, global_epoch)`."""
     cache, stamp = _uow_cache_ctx(conn=conn)
     if cache is None:
@@ -192,7 +198,7 @@ def uow_cache_set(key: Any, value: Any, *, conn: Optional[sqlite3.Connection] = 
     if cache.get(_UOW_STAMP_KEY) != stamp:
         cache.clear()
         cache[_UOW_STAMP_KEY] = stamp
-    cache[key] = value
+    cache[key] = uow_fast_copy(value) if copy_value else value
 
 
 def _uow_fast_copy_impl(
@@ -382,7 +388,12 @@ def _release_pooled_conn(pool: queue.Queue, conn: sqlite3.Connection) -> None:
     except queue.Full:
         conn.close()
 
-def close_all_connections():
+def _is_test_mode() -> bool:
+    """Return True when HIKAYAT_TEST_MODE enables fast ephemeral SQLite test behavior."""
+    return os.environ.get("HIKAYAT_TEST_MODE", "").strip().lower() in ("1", "true", "yes")
+
+
+def close_all_connections(*, optimize: bool = True):
     """Drains all connection pools. Vital for test teardown on Windows."""
     global _TURNS_SINCE_MAINTENANCE
     drained: list[list[sqlite3.Connection]] = []
@@ -409,7 +420,7 @@ def close_all_connections():
     for conns in drained:
         optimized_path = False
         for conn in conns:
-            if not optimized_path:
+            if optimize and not optimized_path:
                 try:
                     if not conn.in_transaction:
                         optimized_path = True
@@ -430,10 +441,15 @@ def _create_new_connection(db_path: str):
     conn.execute("PRAGMA busy_timeout = 30000")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA synchronous = NORMAL")
-    conn.execute("PRAGMA cache_size = -64000")
-    conn.execute("PRAGMA temp_store = MEMORY")
-    conn.execute("PRAGMA mmap_size = 268435456")
+    if _is_test_mode():
+        conn.execute("PRAGMA synchronous = OFF")
+        conn.execute("PRAGMA cache_size = -16000")
+        conn.execute("PRAGMA temp_store = MEMORY")
+    else:
+        conn.execute("PRAGMA synchronous = NORMAL")
+        conn.execute("PRAGMA cache_size = -64000")
+        conn.execute("PRAGMA temp_store = MEMORY")
+        conn.execute("PRAGMA mmap_size = 268435456")
     conn.execute("PRAGMA wal_autocheckpoint = 1000")
     conn.execute("PRAGMA journal_size_limit = 67108864")
     return conn
@@ -801,7 +817,7 @@ def set_db_path(new_path: str):
     """Dynamically switches the active SQLite database path and resets connection pools."""
     global _LAST_SYNCED_DB_PATH
     import config
-    close_all_connections()
+    close_all_connections(optimize=not _is_test_mode())
     _locks.reset_in_process_locks()
     _LAST_SYNCED_DB_PATH = str(new_path)
     db_mod = sys.modules.get("db")

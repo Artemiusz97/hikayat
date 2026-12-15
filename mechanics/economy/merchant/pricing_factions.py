@@ -395,10 +395,20 @@ def _extract_purchase_price_and_grant(item_dict: dict) -> Tuple[Optional[int], b
 
     is_grant = bool(
         item_dict.get("shrine_sacred_grant")
+        or item_dict.get("is_birthday_treat")
+        or item_dict.get("is_birthday_gift")
         or eq_meta.get("shrine_sacred_grant")
+        or eq_meta.get("is_birthday_treat")
+        or eq_meta.get("is_birthday_gift")
         or cons_meta.get("shrine_sacred_grant")
+        or cons_meta.get("is_birthday_treat")
+        or cons_meta.get("is_birthday_gift")
         or '"shrine_sacred_grant": true' in raw_eff.lower()
         or '"shrine_sacred_grant":true' in raw_eff.lower()
+        or '"is_birthday_treat": true' in raw_eff.lower()
+        or '"is_birthday_treat":true' in raw_eff.lower()
+        or '"is_birthday_gift": true' in raw_eff.lower()
+        or '"is_birthday_gift":true' in raw_eff.lower()
     )
     paid = (
         item_dict.get("purchase_price_paid")
@@ -564,7 +574,31 @@ def calculate_balanced_price(
 
     if item_type_lower in ("potion", "food", "consumable"):
         base_p = 15
-    elif item_type_lower in ("weapon", "shield", "armor", "head", "top", "bottom", "gloves", "shoes", "accessory", "clothing", "lingerie", "outerwear"):
+    elif item_type_lower in (
+        "weapon",
+        "main weapon",
+        "off-hand weapon",
+        "shield",
+        "armor",
+        "head",
+        "headwear",
+        "face",
+        "facewear",
+        "eyewear",
+        "mask",
+        "top",
+        "outer top",
+        "inner top",
+        "bottom",
+        "gloves",
+        "shoes",
+        "accessory",
+        "clothing",
+        "lingerie",
+        "bra",
+        "underwear",
+        "outerwear",
+    ):
         base_p = 40
     elif item_type_lower == "spellbook":
         base_p = 80
@@ -674,10 +708,14 @@ def compute_effective_shop_item_price(
     is_perm = False
     is_fest_limited = False
     is_seasonal_ess = False
+    is_birthday_treat = False
     if isinstance(item, dict):
         from mechanics.world.locations.spirit_realm.folklore_veil import is_folklore_permission_token_name
 
         meta = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
+        is_birthday_treat = bool(item.get("is_birthday_treat") or meta.get("is_birthday_treat"))
+        if is_birthday_treat:
+            return 0
         is_perm = bool(
             item.get("is_permission_token")
             or meta.get("is_permission_token")

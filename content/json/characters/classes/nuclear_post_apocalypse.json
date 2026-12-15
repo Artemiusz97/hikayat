@@ -10,22 +10,25 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Cracked Aviator Goggles",
-        "Old-world goggles with taped lenses.",
-        1
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Scrap Pipe Rifle",
         "A makeshift rifle cobbled from plumbing parts.",
         2
+      ],
+      "Off-Hand Weapon": null,
+      "Head": null,
+      "Face": [
+        "Cracked Aviator Goggles",
+        "Old-world goggles with taped lenses.",
+        1
       ],
       "Armor": [
         "Reinforced Duster",
         "Heavy canvas coat patched with tire rubber.",
         2
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Linen Shirt",
         "A simple comfortable shirt.",
         1
@@ -52,12 +55,7 @@
         "display_name": "Pencari Sisa Gurun Tandus",
         "description": "Penyelamat pintar yang mahir mengutip besi buruk, memetik kunci, dan membaiki peralatan darurat.",
         "starter_gear": {
-          "Head": [
-            "Gogal Penerbang Retak",
-            "Gogal zaman silam dengan kanta berpita pelekat.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Raifal Paip Besi Buruk",
             "Raifal buatan sendiri yang dipasang daripada paip paip terpakai.",
             2
@@ -66,11 +64,6 @@
             "Kot Panjang Duster Diperkukuh",
             "Kot kanvas tebal yang ditampal getah tayar.",
             2
-          ],
-          "Top": [
-            "Kemeja Linen",
-            "Kemeja ringkas yang selesa.",
-            1
           ],
           "Bottom": [
             "Seluar Kargo Berlapik",
@@ -86,6 +79,16 @@
             "But Kerja Berhujung Keluli",
             "But berat untuk meredah kaca berkecai dan sisa runtuhan.",
             1
+          ],
+          "Face": [
+            "Gogal Penerbang Retak",
+            "Gogal zaman silam dengan kanta berpita pelekat.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
           ]
         }
       },
@@ -93,12 +96,7 @@
         "display_name": "Zbieracz pustkowi",
         "description": "Zaradny ocalały biegły w pozyskiwaniu złomu, otwieraniu zamków i polowym naprawianiu sprzętu.",
         "starter_gear": {
-          "Head": [
-            "Pęknięte gogle lotnicze",
-            "Gogle z dawnych lat ze sklejonymi taśmą soczewkami.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Samoróbka z rur",
             "Prowizoryczny karabin poskładany z części hydraulicznych.",
             2
@@ -107,11 +105,6 @@
             "Wzmocniony płaszcz pyłowy",
             "Ciężki płaszcz z brezentu łatany gumą ze starych opon.",
             2
-          ],
-          "Top": [
-            "Lniana Koszula",
-            "Prosta, wygodna koszula.",
-            1
           ],
           "Bottom": [
             "Wyściełane bojówki",
@@ -126,6 +119,98 @@
           "Shoes": [
             "Buty robocze ze stalowym noskiem",
             "Ciężkie buty do chodzenia po potłuczonym szkle i gruzie.",
+            1
+          ],
+          "Face": [
+            "Pęknięte gogle lotnicze",
+            "Gogle z dawnych lat ze sklejonymi taśmą soczewkami.",
+            1
+          ],
+          "Inner Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Ödland-Plünderer",
+        "description": "Einfallsreicher Überlebender für Schrottsuche, Schlösserknacken und provisorische Basteleien.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Schrott-Rohrgewehr",
+            "Improvisiertes Gewehr aus alten Wasserrohren.",
+            2
+          ],
+          "Armor": [
+            "Verstärkter Staubmantel",
+            "Schwerer Segeltuchmantel, geflickt mit Reifengummi.",
+            2
+          ],
+          "Bottom": [
+            "Gepolsterte Cargohose",
+            "Robuste Hose, gefüttert mit dünnem Bleigewebe.",
+            1
+          ],
+          "Gloves": [
+            "Schrottplatten-Handschuhe",
+            "Arbeitshandschuhe, verstärkt mit genieteten Blechen.",
+            1
+          ],
+          "Shoes": [
+            "Stahlkappen-Arbeitsstiefel",
+            "Schwere Stiefel für Glasscherben und Trümmerfelder.",
+            1
+          ],
+          "Face": [
+            "Gesprungene Fliegerbrille",
+            "Vorkriegs-Schutzbrille mit geflickten Gläsern.",
+            1
+          ],
+          "Inner Top": [
+            "Leinenhemd",
+            "Ein schlichtes, bequemes Hemd.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "废土拾荒者",
+        "description": "擅长搜刮废料、撬锁与拼装应急装备的机敏生还者。",
+        "starter_gear": {
+          "Main Weapon": [
+            "废铁土制步枪",
+            "用生锈水管与弹簧凑合拼装起来的简陋步枪。",
+            2
+          ],
+          "Armor": [
+            "加固废土风衣甲",
+            "缀有废旧轮胎橡胶护片的厚重帆布风衣。",
+            2
+          ],
+          "Bottom": [
+            "衬铅加垫工装裤",
+            "内衬防微弱辐射铅网的厚实耐穿长裤。",
+            1
+          ],
+          "Gloves": [
+            "废铁护甲手套",
+            "在手背铆接废铁片的粗糙加固劳作手套。",
+            1
+          ],
+          "Shoes": [
+            "钢头工地战靴",
+            "能安心踩过碎玻璃与废墟瓦砾的厚底钢头靴。",
+            1
+          ],
+          "Face": [
+            "裂纹飞行员护目镜",
+            "镜片裂纹缠着胶带的旧时代防沙风镜。",
+            1
+          ],
+          "Inner Top": [
+            "亚麻衬衫",
+            "简单舒适的基础亚麻衬衣。",
             1
           ]
         }
@@ -143,14 +228,16 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Spiked Welder's Mask",
-        "Intimidating steel mask adorned with rebar spikes.",
-        2
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Spiked Baseball Bat",
         "Heavy wooden bat studded with rusted nails.",
+        2
+      ],
+      "Off-Hand Weapon": null,
+      "Head": null,
+      "Face": [
+        "Spiked Welder's Mask",
+        "Intimidating steel mask adorned with rebar spikes.",
         2
       ],
       "Armor": [
@@ -158,7 +245,8 @@
         "Tough leather armor studded with iron spikes.",
         3
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Linen Shirt",
         "A simple comfortable shirt.",
         1
@@ -189,12 +277,7 @@
         "display_name": "Pendekar Jalanan",
         "description": "Pejuang tempur jarak dekat kental dan veteran pertempuran kejam demi air dan bahan api.",
         "starter_gear": {
-          "Head": [
-            "Topeng Pengimpal Berduri",
-            "Topeng keluli menakutkan yang dihiasi duri besi tetulang.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Kayu Besbol Berduri",
             "Kayu pemukul besbol kayu berat yang dipenuhi paku berkarat.",
             2
@@ -203,11 +286,6 @@
             "Ves Kulit Berduri",
             "Baju perisai kulit liat yang dipenuhi duri besi.",
             3
-          ],
-          "Top": [
-            "Kemeja Linen",
-            "Kemeja ringkas yang selesa.",
-            1
           ],
           "Bottom": [
             "Seluar Pelindung Chaps & Seluar Kulit",
@@ -228,6 +306,16 @@
             "Perisai Pintu Kereta",
             "Pintu kereta yang diubah suai lengkap dengan pemegang dikimpal.",
             2
+          ],
+          "Face": [
+            "Topeng Pengimpal Berduri",
+            "Topeng keluli menakutkan yang dihiasi duri besi tetulang.",
+            2
+          ],
+          "Inner Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
           ]
         }
       },
@@ -235,12 +323,7 @@
         "display_name": "Wojownik szos",
         "description": "Twardy wojownik zwarcia i weteran brutalnych starć o wodę i paliwo.",
         "starter_gear": {
-          "Head": [
-            "Kolczasta maska spawalnicza",
-            "Groźnie wyglądająca stalowa maska najeżona zaostrzonymi prętami zbrojeniowymi.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Kij bejsbolowy z gwoździami",
             "Ciężka drewniana pałka nabita zardzewiałymi gwoździami.",
             2
@@ -249,11 +332,6 @@
             "Kolczasta skórzana kamizela",
             "Gruba skórzana zbroja nabijana żelaznymi kolcami.",
             3
-          ],
-          "Top": [
-            "Lniana Koszula",
-            "Prosta, wygodna koszula.",
-            1
           ],
           "Bottom": [
             "Skórzane czapsy i spodnie",
@@ -274,6 +352,108 @@
             "Tarcza z drzwi samochodowych",
             "Zmodyfikowane drzwi samochodowe z dospawanym uchwytem.",
             2
+          ],
+          "Face": [
+            "Kolczasta maska spawalnicza",
+            "Groźnie wyglądająca stalowa maska najeżona zaostrzonymi prętami zbrojeniowymi.",
+            2
+          ],
+          "Inner Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Straßenkrieger",
+        "description": "Abgehärteter Nahkämpfer und Veteran brutaler Gefechte um Wasser und Treibstoff.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Nagel-Baseballschläger",
+            "Schwerer Holzschläger, gespickt mit rostigen Nägeln.",
+            2
+          ],
+          "Armor": [
+            "Stachel-Lederweste",
+            "Zähe Lederrüstung voller grober Eisendornen.",
+            3
+          ],
+          "Bottom": [
+            "Leder-Chaps & Hose",
+            "Robuste Motorrad- und Ödlandhose.",
+            2
+          ],
+          "Gloves": [
+            "Verstärkte Schlägerhandschuhe",
+            "Dicke Lederhandschuhe mit bleibeschwerten Knöcheln.",
+            1
+          ],
+          "Shoes": [
+            "Armee-Kampfstiefel",
+            "Robuste Armeestiefel aus Altbeständen.",
+            1
+          ],
+          "Shield": [
+            "Autotür-Schild",
+            "Umfunktionierte Autotür mit angeschweißtem Griff.",
+            2
+          ],
+          "Face": [
+            "Stachel-Schweißermaske",
+            "Furchteinflößende Stahlmaske mit angeschweißten Baustahlspitzen.",
+            2
+          ],
+          "Inner Top": [
+            "Leinenhemd",
+            "Ein schlichtes, bequemes Hemd.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "公路狂战士",
+        "description": "历尽争夺水源与燃料残酷厮杀的强悍近战老兵。",
+        "starter_gear": {
+          "Main Weapon": [
+            "铁钉棒球棍",
+            "敲满生锈铁钉的重型木制球棒。",
+            2
+          ],
+          "Armor": [
+            "铁刺皮甲背心",
+            "肩背钉满防身铁刺的粗犷厚皮革背心。",
+            3
+          ],
+          "Bottom": [
+            "皮护腿与长裤",
+            "防风防磨的粗犷骑士皮裤。",
+            2
+          ],
+          "Gloves": [
+            "配重拳击护手",
+            "指关节塞有铅块以增重拳威力的厚皮手套。",
+            1
+          ],
+          "Shoes": [
+            "军剩余作战靴",
+            "结实耐操的战前军用剩货长筒皮靴。",
+            1
+          ],
+          "Shield": [
+            "车门铁盾",
+            "焊上握把改造而成的沉重废车钢门盾牌。",
+            2
+          ],
+          "Face": [
+            "尖刺电焊面罩",
+            "焊满钢筋尖刺、震慑力十足的废土铁面具。",
+            2
+          ],
+          "Inner Top": [
+            "亚麻衬衫",
+            "简单舒适的基础亚麻衬衣。",
+            1
           ]
         }
       }
@@ -290,19 +470,27 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Crossbow",
+        "Silent hunting crossbow with re-usable bolts.",
+        2
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Mutant-Hide Hood",
         "Stitched pelt hood shielding from fallout winds.",
         1
       ],
-      "Weapon": [
-        "Crossbow",
-        "Silent hunting crossbow with re-usable bolts.",
-        2
-      ],
-      "Top": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Hooded Poncho",
         "Weathered poncho concealing mutated features.",
+        1
+      ],
+      "Inner Top": [
+        "Tattered Cotton Shirt",
+        "Patched breathable undershirt worn under wasteland ponchos.",
         1
       ],
       "Bottom": [
@@ -327,20 +515,10 @@
         "display_name": "Mutan Ikhtiar Hidup",
         "description": "Pengembara kental yang berubah akibat sisa sinaran, memiliki daya tahan luar biasa dan naluri kelangsungan hidup tajam.",
         "starter_gear": {
-          "Head": [
-            "Hud Kulit Mutan",
-            "Hud kulit jahitan tangan yang melindungi daripada angin sisa nuklear.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Panah Silang",
             "Panah silang pemburu senyap dengan anak panah boleh diguna semula.",
             2
-          ],
-          "Top": [
-            "Ponco Berhud",
-            "Ponco usang yang menyembunyikan ciri-ciri mutasi badan.",
-            1
           ],
           "Bottom": [
             "Seluar Koyak-Rabas",
@@ -356,6 +534,21 @@
             "Sandal Tapak Tayar",
             "Sandal kukuh yang diperbuat daripada tayar jejari berat.",
             1
+          ],
+          "Head": [
+            "Hud Kulit Mutan",
+            "Hud kulit jahitan tangan yang melindungi daripada angin sisa nuklear.",
+            1
+          ],
+          "Outer Top": [
+            "Ponco Berhud",
+            "Ponco usang yang menyembunyikan ciri-ciri mutasi badan.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Kapas Bertampal",
+            "Baju dalam bernafas bertampal dipakai di bawah ponco tanah tandus.",
+            1
           ]
         }
       },
@@ -363,20 +556,10 @@
         "display_name": "Zmutowany surwiwalista",
         "description": "Zahartowany wędrowiec zmieniony przez opad promieniotwórczy, obdarzony niezwykłą odpornością i instynktem przetrwania.",
         "starter_gear": {
-          "Head": [
-            "Kaptur ze skóry mutanta",
-            "Zszywany ze skór kaptur chroniący przed radioaktywnym wiatrem.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Kusza",
             "Cicha kusza myśliwska ze strzałami wielokrotnego użytku.",
             2
-          ],
-          "Top": [
-            "Poncho z kapturem",
-            "Znoszone poncho maskujące zmutowane ciało.",
-            1
           ],
           "Bottom": [
             "Poszarpane spodnie",
@@ -391,6 +574,103 @@
           "Shoes": [
             "Sandały z bieżnika opony",
             "Mocne sandały wykonane z grubych opon radialnych.",
+            1
+          ],
+          "Head": [
+            "Kaptur ze skóry mutanta",
+            "Zszywany ze skór kaptur chroniący przed radioaktywnym wiatrem.",
+            1
+          ],
+          "Outer Top": [
+            "Poncho z kapturem",
+            "Znoszone poncho maskujące zmutowane ciało.",
+            1
+          ],
+          "Inner Top": [
+            "Łatana Bawełniana Koszula",
+            "Połatana przewiewna koszula noszona pod pustkowiowym ponczem.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Mutierter Überlebenskünstler",
+        "description": "Vom Fallout veränderter Wanderer mit übermenschlicher Zähigkeit und scharfem Instinkt.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Armbrust",
+            "Lautlose Jagdarmbrust mit wiederverwendbaren Bolzen.",
+            2
+          ],
+          "Bottom": [
+            "Zerlumpte Hose",
+            "Abgetragene Hose, geflickt mit zäher Tierhaut.",
+            1
+          ],
+          "Gloves": [
+            "Stoffwickel",
+            "Fest gewickelte Binden um veränderte Hände.",
+            1
+          ],
+          "Shoes": [
+            "Reifenprofil-Sandalen",
+            "Robuste Sandalen aus alten Autoreifen.",
+            1
+          ],
+          "Head": [
+            "Mutantenfell-Kapuze",
+            "Zusammengenähte Fellkapuze gegen radioaktive Winde.",
+            1
+          ],
+          "Outer Top": [
+            "Kapuzen-Poncho",
+            "Verwitterter Umhang, der Mutationen verbirgt.",
+            1
+          ],
+          "Inner Top": [
+            "Geflicktes Baumwollhemd",
+            "Durchlöchertes, geflicktes Unterhemd unter dem Ödland-Poncho.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "变异求生者",
+        "description": "受辐射异化却拥有异常韧性与求生直觉的荒原旅人。",
+        "starter_gear": {
+          "Main Weapon": [
+            "静默猎弩",
+            "配可回收箭矢的无声荒野狩猎十字弩。",
+            2
+          ],
+          "Bottom": [
+            "补丁破旧长裤",
+            "用干燥兽皮缝补过破洞的荒野布裤。",
+            1
+          ],
+          "Gloves": [
+            "粗布裹手带",
+            "紧紧缠绕护住变异双手的厚布绷带。",
+            1
+          ],
+          "Shoes": [
+            "胎纹废料凉鞋",
+            "用废旧橡胶轮胎胎面割制而成的耐磨草鞋。",
+            1
+          ],
+          "Head": [
+            "异兽皮兜帽",
+            "挡住辐射尘风的粗糙兽皮缝制兜帽。",
+            1
+          ],
+          "Outer Top": [
+            "连帽斗篷披风",
+            "遮掩风尘与变异体貌的风化粗布斗篷。",
+            1
+          ],
+          "Inner Top": [
+            "破旧补丁棉内衫",
+            "穿在风尘斗篷里面、打着几块布丁的透气贴身衬衫。",
             1
           ]
         }
@@ -408,20 +688,28 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Dust-Filter Mask",
-        "Cloth particulate mask with lead foil lining.",
-        1
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Laser Sidearm",
         "Pre-war energy pistol.",
         2
       ],
-      "Top": [
-        "Hazmat Jumpsuit",
-        "Sealed rubberized suit providing radiation protection.",
-        2
+      "Off-Hand Weapon": null,
+      "Head": null,
+      "Face": [
+        "Dust-Filter Mask",
+        "Cloth particulate mask with lead foil lining.",
+        1
+      ],
+      "Armor": null,
+      "Outer Top": [
+        "Hazmat Lab Overcoat",
+        "Sealed rubberized laboratory overcoat shielding against fallout dust.",
+        1
+      ],
+      "Inner Top": [
+        "Decon Thermal Scrub Shirt",
+        "Antimicrobial bunker undershirt worn beneath protective lab coats.",
+        1
       ],
       "Bottom": [
         "Hazmat Trousers",
@@ -445,19 +733,9 @@
         "display_name": "Perubatan Kubu Teknologi",
         "description": "Bekas saintis kubu perlindungan yang dilengkapi pengimbas bio dan bekalan perubatan canggih.",
         "starter_gear": {
-          "Head": [
-            "Topeng Penapis Debu",
-            "Topeng kain penapis zarah dengan lapisan kerajang plumbum.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Pistol Laser",
             "Pistol tenaga era pra-perang.",
-            2
-          ],
-          "Top": [
-            "Sut Hazmat",
-            "Sut getah kedap yang memberi perlindungan daripada radiasi.",
             2
           ],
           "Bottom": [
@@ -474,6 +752,21 @@
             "But Dekontaminasi",
             "But getah berat untuk kerja pembersihan pencemaran.",
             1
+          ],
+          "Face": [
+            "Topeng Penapis Debu",
+            "Topeng kain penapis zarah dengan lapisan kerajang plumbum.",
+            1
+          ],
+          "Outer Top": [
+            "Kot Makmal Kalis Sinaran",
+            "Kot makmal bergetah bertutup melindungi daripada debu radioaktif.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Skrub Termal Nyaha",
+            "Baju dalam kubu antimikrob dipakai di bawah kot makmal pelindung.",
+            1
           ]
         }
       },
@@ -481,19 +774,9 @@
         "display_name": "Medyk ze schronu",
         "description": "Były naukowiec ze schronu wyposażony w bioskanery i zaawansowane środki medyczne.",
         "starter_gear": {
-          "Head": [
-            "Maska przeciwpyłowa",
-            "Materiałowy filtr cząstek stałych z ołowianą wkładką.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Laserowa broń boczna",
             "Przedwojenny pistolet energetyczny.",
-            2
-          ],
-          "Top": [
-            "Kombinezon przeciwchemiczny",
-            "Szczelny gumowany kombinezon zapewniający ochronę przed promieniowaniem.",
             2
           ],
           "Bottom": [
@@ -509,6 +792,103 @@
           "Shoes": [
             "Buty dekontaminacyjne",
             "Ciężkie gumowce ochronne.",
+            1
+          ],
+          "Face": [
+            "Maska przeciwpyłowa",
+            "Materiałowy filtr cząstek stałych z ołowianą wkładką.",
+            1
+          ],
+          "Outer Top": [
+            "Gumowany Płaszcz Laboratoryjny",
+            "Szczelny gumowany płaszcz chroniący przed pyłem radioaktywnym.",
+            1
+          ],
+          "Inner Top": [
+            "Termiczna Koszulka Odkażająca",
+            "Antybakteryjna koszulka ze schronu noszona pod kombinezonem.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Bunker-Sanitäter",
+        "description": "Ehemaliger Bunkerwissenschaftler mit Bioscannern und medizinischer Notfallausrüstung.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Laser-Seitenwaffe",
+            "Kompakte Energiewaffe aus der Vorkriegszeit.",
+            2
+          ],
+          "Bottom": [
+            "Strahlenschutzhose",
+            "Passende bleigefütterte Schutzhose.",
+            1
+          ],
+          "Gloves": [
+            "Versiegelte Gummihandschuhe",
+            "Isolierte Handschuhe gegen Kontakt mit Chemikalien.",
+            1
+          ],
+          "Shoes": [
+            "Dekontaminationsstiefel",
+            "Schwere Gummistiefel für verseuchtes Gelände.",
+            1
+          ],
+          "Face": [
+            "Staubfiltermaske",
+            "Stoffmaske gegen Staubpartikel mit dünner Bleifolie.",
+            1
+          ],
+          "Outer Top": [
+            "Gummierter Strahlenschutz-Kittel",
+            "Versiegelter Labormantel zum Schutz vor radioaktivem Staub.",
+            1
+          ],
+          "Inner Top": [
+            "Antimikrobielles Deko-Unterhemd",
+            "Keimfreies Bunker-Shirt unter dem schweren Schutzlabormantel.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "避难所军医",
+        "description": "配备生物扫描仪与医疗物资的前避难所科研医师。",
+        "starter_gear": {
+          "Main Weapon": [
+            "战前激光手枪",
+            "保存完好的旧纪元高能激光自卫手枪。",
+            2
+          ],
+          "Bottom": [
+            "防辐射长裤",
+            "配铅衬防渗层的成套防化下裤。",
+            1
+          ],
+          "Gloves": [
+            "密封橡胶手套",
+            "彻底隔绝放射尘与腐蚀试剂的绝缘手套。",
+            1
+          ],
+          "Shoes": [
+            "洗消防护长靴",
+            "防化学液渗透的厚重橡胶靴。",
+            1
+          ],
+          "Face": [
+            "滤尘口罩",
+            "内衬铅箔以过滤粉尘微粒的防护半面罩。",
+            1
+          ],
+          "Outer Top": [
+            "密封防辐射实验大衣",
+            "能阻隔核尘埃沉降与化学飞沫的橡胶涂层面料外袍。",
+            1
+          ],
+          "Inner Top": [
+            "抗菌防化打底衫",
+            "穿在防化实验室大衣内侧的避难所无菌排汗内衣。",
             1
           ]
         }
@@ -526,22 +906,29 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Scrap Revolver",
+        "Refurbished heavy-calibre six-shooter with hair-trigger action.",
+        2
+      ],
+      "Off-Hand Weapon": [
+        "Sharpened Trench Bowie",
+        "Heavy salvage bowie knife notched for parrying blades at close quarters.",
+        1
+      ],
       "Head": [
         "Battered Cowboy Stetson",
         "Sun-faded leather hat riddled with shrapnel nicks.",
         1
       ],
-      "Weapon": [
-        "Scrap Revolver",
-        "Refurbished heavy-calibre six-shooter with hair-trigger action.",
-        2
-      ],
+      "Face": null,
       "Armor": [
         "Reinforced Wasteland Poncho",
         "Layered ballistic cloth poncho shielding from acid dust.",
         2
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Linen Shirt",
         "A simple comfortable shirt.",
         1
@@ -568,12 +955,7 @@
         "display_name": "Penembak Besi Buruk",
         "description": "Pengembara pantas tembak yang membawa revolver praperang terubah suai dan peluru jitu di padang abu.",
         "starter_gear": {
-          "Head": [
-            "Topi Stetson Koboi Lusuh",
-            "Topi kulit pudar matahari yang dipenuhi kesan lekuk serpihan peluru.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Revolver Besi Buruk",
             "Pistol revolver enam das kaliber berat yang dibaik pulih dengan picu sangat sensitif.",
             2
@@ -582,11 +964,6 @@
             "Ponco Tanah Tandus Diperkukuh",
             "Ponco kain balistik berlapis yang melindungi daripada debu berasid.",
             2
-          ],
-          "Top": [
-            "Kemeja Linen",
-            "Kemeja ringkas yang selesa.",
-            1
           ],
           "Bottom": [
             "Seluar Chaps Berlapis Plumbum",
@@ -602,6 +979,21 @@
             "But Debu Berplat Keluli",
             "But lasak yang dilengkapi taji besi buruk.",
             1
+          ],
+          "Head": [
+            "Topi Stetson Koboi Lusuh",
+            "Topi kulit pudar matahari yang dipenuhi kesan lekuk serpihan peluru.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Pisau Bowie Parit Tajam",
+            "Pisau bowie sisa besi berat bertakuk untuk menangkis bilah pada jarak dekat.",
+            1
           ]
         }
       },
@@ -609,12 +1001,7 @@
         "display_name": "Złomowy rewolwerowiec",
         "description": "Szybki jak błyskawica wędrowiec przemierzający popieliska ze zmodyfikowanym przedwojennym rewolwerem i precyzyjną amunicją.",
         "starter_gear": {
-          "Head": [
-            "Zniszczony stetson kowbojski",
-            "Wypłowiały skórzany kapelusz poszarpany przez odłamki.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Rewolwer z odzysku",
             "Odnowiony sześciostrzałowiec dużego kalibru z bardzo czułym spustem.",
             2
@@ -623,11 +1010,6 @@
             "Wzmocnione poncho z pustkowi",
             "Wielowarstwowe poncho z tkaniny balistycznej chroniące przed kwasowym pyłem.",
             2
-          ],
-          "Top": [
-            "Lniana Koszula",
-            "Prosta, wygodna koszula.",
-            1
           ],
           "Bottom": [
             "Czapsy podszyte ołowiem",
@@ -642,6 +1024,113 @@
           "Shoes": [
             "Okute buty na bezdroża",
             "Wzmocnione buty z ostrogami wykonanymi ze złomu.",
+            1
+          ],
+          "Head": [
+            "Zniszczony stetson kowbojski",
+            "Wypłowiały skórzany kapelusz poszarpany przez odłamki.",
+            1
+          ],
+          "Inner Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Zaostrzony Nóż Okopowy Bowie",
+            "Ciężki nóż ze złomu z wycięciem do parowania ostrzy w walce w zwarciu.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Schrott-Revolverheld",
+        "description": "Blitzschneller Streuner mit modifizierten Vorkriegsrevolvern und Zweitklinge im Asche-Ödland.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Schrott-Revolver",
+            "Aufgearbeiteter großkalibriger Sechsschüsser mit extrem leichtem Abzug.",
+            2
+          ],
+          "Armor": [
+            "Verstärkter Ödland-Poncho",
+            "Mehrlagiger Schutzponcho gegen ätzenden Aschenstaub.",
+            2
+          ],
+          "Bottom": [
+            "Bleigefütterte Chaps",
+            "Schwere Lederhosen, verstärkt gegen Metallsplitter.",
+            2
+          ],
+          "Gloves": [
+            "Schnellzieh-Handschuhe",
+            "Eingelaufene Hirschlederhandschuhe für makellose Abzugskontrolle.",
+            1
+          ],
+          "Shoes": [
+            "Stahlbeschlagene Staubstiefel",
+            "Gehärtete Stiefel mit improvisierten Metallsporen.",
+            1
+          ],
+          "Head": [
+            "Zerschrammter Cowboy-Stetson",
+            "Sonnengebleichter Lederhut voller Splitterkerben.",
+            1
+          ],
+          "Inner Top": [
+            "Leinenhemd",
+            "Ein schlichtes, bequemes Hemd.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Geschärftes Graben-Bowiemesser",
+            "Schweres Schrott-Bowiemesser mit Kerbe zum Parieren auf engem Raum.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "废土双枪客",
+        "description": "拔枪迅捷的浪客，携改装战前左轮与副手猎刀横行灰烬荒原。",
+        "starter_gear": {
+          "Main Weapon": [
+            "废铁改装左轮",
+            "经巧手修整的大口径六发敏扳机左轮手枪。",
+            2
+          ],
+          "Armor": [
+            "加固废土防尘披风",
+            "能抵挡酸雨沙尘的多层防弹织物披风。",
+            2
+          ],
+          "Bottom": [
+            "铅衬皮护腿裤",
+            "可防破片飞溅与余波辐射的厚皮护腿裤。",
+            2
+          ],
+          "Gloves": [
+            "快拔鹿皮手套",
+            "手感极其顺滑灵敏的磨损鹿皮射击手套。",
+            1
+          ],
+          "Shoes": [
+            "镶钢沙尘长靴",
+            "装有废铁马刺的硬化牛皮长靴。",
+            1
+          ],
+          "Head": [
+            "破旧牛仔礼帽",
+            "被烈日晒褪色且留下弹片划痕的皮革牛仔帽。",
+            1
+          ],
+          "Inner Top": [
+            "亚麻衬衫",
+            "简单舒适的基础亚麻衬衣。",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "开锋战壕猎刀",
+            "带格挡凹槽、用废钢磨利的沉重废土副手大博伊刀。",
             1
           ]
         }
@@ -659,22 +1148,25 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Military Canister Gas Mask",
-        "Rubber NBC gas mask with working charcoal filter.",
-        2
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Irradiated Sledgehammer",
         "Heavy construction hammer fused with a glowing isotope core.",
         3
+      ],
+      "Off-Hand Weapon": null,
+      "Head": null,
+      "Face": [
+        "Military Canister Gas Mask",
+        "Rubber NBC gas mask with working charcoal filter.",
+        2
       ],
       "Armor": [
         "Tattered Rad-Vestments",
         "Rough burlap and rubberized robes marked with radioactive symbols.",
         2
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Linen Shirt",
         "A simple comfortable shirt.",
         1
@@ -705,12 +1197,7 @@
         "display_name": "Pengikut Kultus Atom",
         "description": "Pemuja taksub sinaran atom yang memanfaatkan relik radiasi bercahaya untuk menyucikan mereka yang ingkar.",
         "starter_gear": {
-          "Head": [
-            "Topeng Gas Kanister Tentera",
-            "Topeng gas getah NBC dengan penapis arang yang masih berfungsi.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Tukul Besi Terpancar Sinaran",
             "Tukul pembinaan berat yang disatukan dengan teras isotop bercahaya.",
             3
@@ -719,11 +1206,6 @@
             "Jubah Radiasi Lusuh",
             "Jubah kain guni kasar dan getah yang bertanda simbol radioaktif.",
             2
-          ],
-          "Top": [
-            "Kemeja Linen",
-            "Kemeja ringkas yang selesa.",
-            1
           ],
           "Bottom": [
             "Pelindung Kaki Besi Buruk",
@@ -744,6 +1226,16 @@
             "Perisai Radiasi Plumbum",
             "Kepingan logam buruk tebal berlapik plumbum dengan tingkap pandang.",
             2
+          ],
+          "Face": [
+            "Topeng Gas Kanister Tentera",
+            "Topeng gas getah NBC dengan penapis arang yang masih berfungsi.",
+            2
+          ],
+          "Inner Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
           ]
         }
       },
@@ -751,12 +1243,7 @@
         "display_name": "Kultysta Atomu",
         "description": "Gorliwy wyznawca atomowego promieniowania, wykorzystujący świecące relikwie opadu do oczyszczania niewiernych.",
         "starter_gear": {
-          "Head": [
-            "Wojskowa maska gazowa z filtrem",
-            "Gumowa maska przeciwgazowa z działającym filtrem węglowym.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Napromieniowany młot",
             "Ciężki młot budowlany połączony ze świecącym rdzeniem izotopowym.",
             3
@@ -765,11 +1252,6 @@
             "Poszarpane szaty antyradiacyjne",
             "Szaty z szorstkiego płótna i gumy oznaczone symbolami radioaktywności.",
             2
-          ],
-          "Top": [
-            "Lniana Koszula",
-            "Prosta, wygodna koszula.",
-            1
           ],
           "Bottom": [
             "Nagolenniki ze złomu",
@@ -790,6 +1272,108 @@
             "Ołowiana tarcza przeciwradiacyjna",
             "Ciężka płyta ze złomu podszyta ołowiem, wyposażona w wizjer.",
             2
+          ],
+          "Face": [
+            "Wojskowa maska gazowa z filtrem",
+            "Gumowa maska przeciwgazowa z działającym filtrem węglowym.",
+            2
+          ],
+          "Inner Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Kultist des Atoms",
+        "description": "Eifriger Verehrer atomarer Strahlung, der glühende Fallout-Relikte zur Läuterung führt.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Verstrahlter Vorschlaghammer",
+            "Schwerer Bauhammer mit leuchtendem Isotopenkern.",
+            3
+          ],
+          "Armor": [
+            "Zerfetzte Strahlungskutte",
+            "Grobe Sackleinen- und Gummiroben mit radioaktiven Warnsymbolen.",
+            2
+          ],
+          "Bottom": [
+            "Alteisen-Beinschienen",
+            "Panzerung aus geschlachteten Kotflügeln über Segeltuchhose.",
+            2
+          ],
+          "Gloves": [
+            "Bleigefütterte Hütten-Handschuhe",
+            "Dicke Industriehandschuhe, resistent gegen Strahlungshitze.",
+            1
+          ],
+          "Shoes": [
+            "Schimmernde Arbeitsstiefel",
+            "Gummierte Stiefel mit tiefem, klobigem Profil.",
+            1
+          ],
+          "Shield": [
+            "Blei-Strahlungsschild",
+            "Schwere Metallplatte mit Bleifutter und schmalem Sehschlitz.",
+            2
+          ],
+          "Face": [
+            "Militär-Filtergasmaske",
+            "ABC-Gasmaske aus Gummi mit intaktem Aktivkohlefilter.",
+            2
+          ],
+          "Inner Top": [
+            "Leinenhemd",
+            "Ein schlichtes, bequemes Hemd.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "原子教狂信徒",
+        "description": "狂热崇拜核辐射、挥舞发光核能遗物净化异端的教徒。",
+        "starter_gear": {
+          "Main Weapon": [
+            "核辐射重锤",
+            "镶入发光放射性同位素核心的沉重破拆大锤。",
+            3
+          ],
+          "Armor": [
+            "破烂辐射祭袍",
+            "印着警告三角标志、以粗麻和橡胶缝成的核能教袍。",
+            2
+          ],
+          "Bottom": [
+            "废铁皮护胫",
+            "用汽车挡泥板铁皮敲制并绑在裤外面的护腿甲。",
+            2
+          ],
+          "Gloves": [
+            "铅衬耐高温手套",
+            "可抵御辐射灼热与余烬飞溅的工业重型手套。",
+            1
+          ],
+          "Shoes": [
+            "荧光污渍胶靴",
+            "踩踏过矿渣坑、鞋底厚实的橡胶工作靴。",
+            1
+          ],
+          "Shield": [
+            "防辐射铅铁重盾",
+            "开有狭窄观察窗的沉重铅衬废铁大盾。",
+            2
+          ],
+          "Face": [
+            "军用滤毒防毒面具",
+            "活性炭滤罐仍可正常工作的军用核生化橡胶防毒面具。",
+            2
+          ],
+          "Inner Top": [
+            "亚麻衬衫",
+            "简单舒适的基础亚麻衬衣。",
+            1
           ]
         }
       }

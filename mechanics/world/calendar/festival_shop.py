@@ -28,6 +28,7 @@ def compute_festival_shop_signature(
     season: str,
     day: int,
     active_festival_ids: Sequence[str] | Iterable[str] = (),
+    eve_festival_ids: Sequence[str] | Iterable[str] = (),
     scenario_key: str = "",
     is_nsfw: bool = False,
     is_furry: bool = False,
@@ -42,6 +43,8 @@ def compute_festival_shop_signature(
     canon_season = normalize_season_key(season)
     safe_day = max(1, int(day or 1))
     fest_list = sorted({str(fid).strip() for fid in (active_festival_ids or ()) if str(fid).strip()})
+    fest_set = set(fest_list)
+    eve_list = sorted({str(fid).strip() for fid in (eve_festival_ids or ()) if str(fid).strip()} - fest_set)
     scen_clean = str(scenario_key or "").strip().lower()
     store_clean = str(store_kind or "merchant").strip().lower() or "merchant"
     eff_lvl = max(1, int(party_level or 1))
@@ -52,6 +55,8 @@ def compute_festival_shop_signature(
         f"{int(bool(is_combat_enabled))}|{int(bool(include_spirit_bazaar))}|{eff_lvl}|{lang_code}|"
         f"{int(bool(is_child_player))}"
     )
+    if eve_list:
+        raw = f"{raw}|eve:{','.join(eve_list)}"
     digest = hashlib.blake2b(raw.encode("utf-8"), digest_size=8).hexdigest()
     return f"sig_{canon_season}_{safe_day}_{digest}"
 
@@ -165,6 +170,12 @@ def _serialize_shop_entry(
             "armor_class",
             "style",
             "social_flags",
+            "full_body",
+            "full_undergarment_set",
+            "enclosed",
+            "coverage",
+            "sealed_helmet",
+            "unique_equip",
         ):
             if spec.get(opt_key) is not None:
                 meta[opt_key] = spec[opt_key]
@@ -240,6 +251,7 @@ def build_seasonal_and_festival_shop_items(
     *,
     season: str,
     active_festival_ids: Sequence[str] | Iterable[str] = (),
+    eve_festival_ids: Sequence[str] | Iterable[str] = (),
     scenario_key: str = "",
     party_level: int = 1,
     store_kind: str = "merchant",
@@ -251,7 +263,7 @@ def build_seasonal_and_festival_shop_items(
     day: int = 1,
     is_child_player: bool = False,
 ) -> Dict[str, Any]:
-    """Build deterministic seasonal essentials and festival-limited stock with tag & combat gating."""
+    """Build deterministic seasonal essentials and festival-limited stock (plus Eve prep stock) with tag & combat gating."""
     canon_season = normalize_season_key(season)
     lang_code = normalize_lang_code(lang)
     lvl = max(1, int(party_level or 1))
@@ -267,9 +279,16 @@ def build_seasonal_and_festival_shop_items(
     overlay = resolve_overlay_profile(scenario_key) if scenario_key else "standard"
     fests = [str(f).strip() for f in (active_festival_ids or ()) if str(f).strip()]
     fest_set = set(fests)
+    eve_fests = [
+        str(f).strip()
+        for f in (eve_festival_ids or ())
+        if str(f).strip() and str(f).strip() not in fest_set
+    ]
+    eve_set = set(eve_fests)
 
     catalog = load_seasonal_mechanics_catalog()
     shop_cfg = catalog.get("seasonal_shop_catalog") or {}
+    # Day-of-festival discounts apply strictly on active festival days, never early on Festival Eve.
     discount_mult = get_festival_discount_multiplier(fests)
 
     items: List[Dict[str, Any]] = []
@@ -302,7 +321,9 @@ def build_seasonal_and_festival_shop_items(
         if not isinstance(f_spec, Mapping):
             continue
         target_fests = {str(fid).strip() for fid in (f_spec.get("festivals") or ()) if str(fid).strip()}
-        if not (target_fests & fest_set):
+        matched_active = bool(target_fests & fest_set)
+        matched_eve = bool(target_fests & eve_set)
+        if not matched_active and not matched_eve:
             continue
         if bool(f_spec.get("combat_only")) and not eff_combat:
             continue
@@ -320,6 +341,10 @@ def build_seasonal_and_festival_shop_items(
             discount_mult=discount_mult,
             lang=lang_code,
         )
+        if not matched_active and matched_eve:
+            built["festival_eve_prep"] = True
+            if isinstance(built.get("metadata"), dict):
+                built["metadata"]["festival_eve_prep"] = True
         if built["id"] not in seen_ids:
             seen_ids.add(built["id"])
             items.append(built)
@@ -328,6 +353,7 @@ def build_seasonal_and_festival_shop_items(
         season=canon_season,
         day=day,
         active_festival_ids=fests,
+        eve_festival_ids=eve_fests,
         scenario_key=scenario_key,
         is_nsfw=eff_nsfw,
         is_furry=bool(is_furry),
@@ -342,6 +368,7 @@ def build_seasonal_and_festival_shop_items(
         "items": items,
         "discount_multiplier": round(discount_mult, 4),
         "active_festival_ids": fests,
+        "eve_festival_ids": eve_fests,
         "signature": signature,
     }
 

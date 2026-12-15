@@ -347,6 +347,7 @@ def _filter_and_enrich_dialogue_choices(
     char: dict | None,
     current_npcs: list | None,
     session_id: int | None,
+    session: dict | None = None,
     is_non_combat: bool,
     raw_choices_empty: bool,
 ) -> list[dict]:
@@ -868,8 +869,11 @@ def _filter_and_enrich_dialogue_choices(
                 fb_copy["is_fallback"] = raw_choices_empty
                 dialogue_filtered.insert(0, fb_copy)
 
-    # Guarantee that a free exit choice exists
-    if not has_exit:
+    from mechanics.intimacy.desire_room import is_session_in_desire_room as _is_desire_dlg_st
+    _in_desire_dlg_stage = _is_desire_dlg_st(session, session_id=session_id)
+
+    # Guarantee that a free exit choice exists (suppressed inside Room of Desires; pinned utility exit lives there)
+    if not has_exit and not _in_desire_dlg_stage:
         if is_active_intimate:
             exit_label = bp["exit_label"]
             if not player_has_climaxed and any(
@@ -907,7 +911,8 @@ def _filter_and_enrich_dialogue_choices(
             )
         ]
     elif (
-        not is_active_intimate
+        not _in_desire_dlg_stage
+        and not is_active_intimate
         and not is_non_combat
         and scenario_data.is_mechanic_enabled(scenario, "tactical_combat")
         and session_id
@@ -1108,7 +1113,7 @@ def _filter_and_enrich_dialogue_choices(
                         break
 
     # Romantic Confession Milestone Auto-Injector & Dynamic Filter
-    if session_id:
+    if session_id and not _in_desire_dlg_stage:
         char_id = (
             char.get("id") if isinstance(char, dict) else (char if isinstance(char, int) else None)
         )

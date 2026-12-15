@@ -169,6 +169,74 @@ def finalize_post_combat_state(
                     all_downed = False
                     break
 
+        if all_downed:
+            from .simulation_room import is_session_in_combat_sim
+            if is_session_in_combat_sim(session):
+                from localization import get_combat_sim_text
+
+                enemies[:] = []
+                session["nearby_enemies"] = []
+                llm_outcome["nearby_enemies"] = []
+                cleanup_anomalous_combat_session_state(session)
+                llm_outcome["combat_threat_ledger"] = {}
+                llm_outcome["combat_boss_telegraph"] = {}
+                for p_entry in party:
+                    p_char = (
+                        p_entry[0]
+                        if isinstance(p_entry, (tuple, list)) and len(p_entry) > 0
+                        else (p_entry if isinstance(p_entry, dict) else {})
+                    )
+                    if not isinstance(p_char, dict):
+                        continue
+                    c_name_sim = str(p_char.get("name") or "")
+                    c_max_hp = max(1, int(p_char.get("max_hp") or 30))
+                    c_cur_hp = int(p_char.get("hp") if p_char.get("hp") is not None else c_max_hp)
+                    c_max_mp = max(0, int(p_char.get("max_mp") or 0))
+                    c_cur_mp = int(p_char.get("mp") if p_char.get("mp") is not None else c_max_mp)
+                    matching_sim_co = next(
+                        (
+                            co
+                            for co in llm_outcome.get("character_outcomes", [])
+                            if isinstance(co, dict) and str(co.get("name") or "").lower() == c_name_sim.lower()
+                        ),
+                        None,
+                    )
+                    if matching_sim_co is not None:
+                        matching_sim_co["hp_change"] = c_max_hp - c_cur_hp
+                        matching_sim_co["mp_change"] = c_max_mp - c_cur_mp
+                        matching_sim_co["status_effects"] = []
+                    else:
+                        llm_outcome.setdefault("character_outcomes", []).append(
+                            {
+                                "name": c_name_sim or "Traveler",
+                                "hp_change": c_max_hp - c_cur_hp,
+                                "mp_change": c_max_mp - c_cur_mp,
+                                "status_effects": [],
+                            }
+                        )
+                if party_npcs:
+                    healed_npcs = []
+                    for npc in party_npcs:
+                        if isinstance(npc, dict):
+                            nc = dict(npc)
+                            nc["hp"] = max(1, int(nc.get("max_hp") or nc.get("hp") or 50))
+                            nc["max_hp"] = nc["hp"]
+                            nc["mp"] = max(0, int(nc.get("max_mp") or nc.get("mp") or 0))
+                            nc["max_mp"] = nc["mp"]
+                            nc["status_effects"] = []
+                            reset_combatant_cooldowns(nc)
+                            healed_npcs.append(nc)
+                        else:
+                            healed_npcs.append(npc)
+                    session["party_npcs"] = healed_npcs
+                    llm_outcome["party_npcs"] = healed_npcs
+                    if persist_db and session_id:
+                        db.update_session(session_id, party_npcs=healed_npcs)
+                _sim_lang = str(session.get("narration_language") or session.get("language") or "en") if isinstance(session, dict) else "en"
+                llm_outcome["_combat_sim_defeat_reset"] = True
+                llm_outcome["_combat_resolved_notice"] = get_combat_sim_text("defeat_reset_notice", _sim_lang)
+                return
+
         is_anom_defeat = bool(isinstance(session, dict) and scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")))
         _realm_ext_info: dict = {}
         _collapse_realm_id = ""

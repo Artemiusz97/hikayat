@@ -284,7 +284,7 @@ def _is_top_or_bottom_clothing(eq_item: Mapping[str, Any]) -> bool:
     itype_low = str(eq_item.get("item_type") or meta.get("item_type") or "").strip().lower()
     if slot_low == "armor" or itype_low == "armor":
         return False
-    return slot_low in ("top", "bottom") or itype_low in ("clothing", "lingerie")
+    return slot_low in ("inner top", "outer top", "top", "bottom") or itype_low in ("clothing", "lingerie")
 
 
 def inspect_actor_weather_readiness(
@@ -386,6 +386,7 @@ def inspect_actor_weather_readiness(
         "breathable": False,
         "rad_sealed": False,
         "has_climate_sealed": False,
+        "has_protective_facewear": False,
         "has_umbrella": False,
         "has_cooling_parasol": False,
         "has_hand_warmer": False,
@@ -411,6 +412,36 @@ def inspect_actor_weather_readiness(
             "powered armor",
             "cryo suit",
             "hermetic",
+        ],
+    }
+    protective_facewear_matcher = {
+        "tags": [
+            "protective_facewear",
+            "dust_goggles",
+            "goggles",
+            "gas_mask",
+            "respirator",
+            "face_mask",
+            "sand_goggles",
+            "ash_mask",
+            "blizzard_goggles",
+        ],
+        "keywords": [
+            "goggles",
+            "dust goggles",
+            "sand goggles",
+            "snow goggles",
+            "gas mask",
+            "respirator",
+            "rebreather",
+            "half-mask",
+            "half mask",
+            "dust mask",
+            "ash mask",
+            "face mask",
+            "cloth mask",
+            "filter mask",
+            "visor",
         ],
     }
     detected_tags: set[str] = set()
@@ -450,6 +481,18 @@ def inspect_actor_weather_readiness(
                     active_sources.add(name_label)
         if _matches_category(tags, text_blob, climate_sealed_matcher):
             flags["has_climate_sealed"] = True
+            if name_label:
+                active_sources.add(name_label)
+        slot_low_eq = str(eq_item.get("slot") or "").strip().lower()
+        itype_low_eq = str(eq_item.get("item_type") or "").strip().lower()
+        facewear_tag_set = set(protective_facewear_matcher["tags"])
+        if (
+            slot_low_eq in ("face", "facewear", "eyewear", "mask", "head")
+            or itype_low_eq in ("face", "facewear", "eyewear", "mask")
+            or bool(tags & facewear_tag_set)
+        ) and _matches_category(tags, text_blob, protective_facewear_matcher):
+            flags["has_protective_facewear"] = True
+            detected_tags.add("protective_facewear")
             if name_label:
                 active_sources.add(name_label)
 

@@ -11,7 +11,7 @@ first byte that differs, so nothing volatile may appear before something stable.
   Z3   user message: quests, waypoints, caseboard, history, actions (per turn)
 """
 import functools, hashlib
-from typing import Literal
+from typing import Any, Literal
 
 Mode = Literal["narrative", "combat"]
 Kind = Literal["turn", "opening"]
@@ -29,14 +29,11 @@ TURN_OUTPUT_RULES = """TURN OUTPUT REQUIREMENTS:
 - NO PHANTOM COMBAT WHEN NEARBY_ENEMIES IS EMPTY: When `Enemies currently present` / `nearby_enemies` is empty (`None`), do NOT narrate active physical combat, monsters/entities lunging to attack, or weapon clashes unless an active `[ANOMALOUS CONTAINMENT OUTCOME DIRECTIVE]` or `[STAGE DIRECTION]` explicitly initiates combat this turn. You may depict atmospheric anomalies, spatial distortion, or forensic clues, but physical combat only occurs when hostile enemies are present in the scene state."""
 
 NARRATIVE_CHOICE_CRAFT_RULES = """CHOICE CRAFT RULES (`@@CHOICES`):
-- Choices MUST react strictly to the character's IMMEDIATE room environment, present NPCs, and current scene state. NEVER output choices that are direct copies or titles of active Sub-Quests or Campaign End Goals.
-- FOCUSED DIALOGUE MODE (TALKING TO AN NPC): When in active conversation with an NPC, choices MUST be strictly in-conversation options. In quest/investigation dialogues, use standard skill checks (`CHA`, `INT`, `PER`, `STR`, `END`). In social hangouts, casual meetups, and dates, use skill checks for personal rapport and humor alongside Free choices (`NONE | 0`). ALWAYS include 1 Mandatory Exit Choice (`NONE | 0 | ends_dialogue=true | Thank [NPC], excuse yourself, and step away`). Do NOT generate unrelated room exploration choices while face-to-face in dialogue.
-- BOUNTY & COMMISSION DIALOGUE GUARDRAIL: When speaking with a client, target, or contact for an active secondary bounty, the NPC may acknowledge unrelated chatter briefly in-character but MUST steer conversation back to the bounty objective.
-- ANTI-DIRECTORY RULE: NEVER generate a repetitive list merely stating 'Speak with [NPC A]', 'Speak with [NPC B]'. Every choice MUST state a concrete conversational stance, tactical proposal, inquiry, or action.
-- RELEVANCE & SUBSTANCE-ONLY CHOICES: Output 2 to 5 genuinely meaningful, distinct options. NEVER invent artificial micro-checks or filler options.
-- POST-OBJECTIVE TRANSITION: Once a puzzle, check, or obstacle in the current room is resolved, NEVER generate redundant checks to re-study the solved object; pivot immediately to onward travel, NPC guidance, or recovery (`NONE | 0`).
-- OPEN HUB & FREE AMBIENT EXPLORATION: Outside active conversation, compose relevant options from: (1) NPC Conversation, (2) Quest/Climax Action if at destination, (3) Scene Sensory Inspection (`NONE | 0`), (4) Ambient Prop Interaction (`NONE | 0`), (5) Travel toward adjacent/waypoint areas (`NONE | 0`), (6) Wilderness scouting (`PER` or `AGI`). NEVER emit dialogue exit choices in Open Exploration mode.
-- ITEM & FREE ACTIONS: If a carried inventory item solves the immediate obstacle, offer `ITEM | 0 | ...`. Routine observation, exits, and travel use `NONE | 0`. If `[PRE-TURN SOCIAL SEEDS]` is provided, copy each seed's exact `topic_id=<id>` and `category=<cat>` onto its `@@CHOICES` line—NEVER put raw stat names, DC numbers, or spoiler hints inside choice labels or prose."""
+- Ground 2–5 distinct choices strictly in the immediate room, present NPCs, and current scene state; NEVER copy Sub-Quest or Campaign End Goal titles.
+- ANTI-DIRECTORY RULE: NEVER output bare `'Speak with [NPC]'` lists—every choice must state a concrete stance, inquiry, proposal, or action.
+- ACTIVE DIALOGUE: Keep options strictly in-conversation (`CHA`/`INT`/`PER`/`STR`/`END` checks for quests/investigation or social rapport/humor; steer back to active bounties); always include 1 exit (`NONE | 0 | ends_dialogue=true | ...`) and no unrelated room exploration.
+- OPEN EXPLORATION: Outside dialogue, offer NPC engagement, quest/prop actions, sensory inspection (`NONE | 0`), or onward travel (never emit dialogue exits; pivot onward once a room obstacle is solved).
+- ITEM & SEEDS: Use `ITEM | 0 | ...` when carried inventory solves an obstacle and `NONE | 0` for free travel/observation; copy exact `topic_id=<id>` and `category=<cat>` from `[PRE-TURN SOCIAL SEEDS]`, and NEVER put raw stat names, DC integers, or spoilers in labels."""
 
 OPENING_ENTITY_RULES = """OPENING SCENE SETUP RULES:
 - `new_entities`: Declare every newly introduced named person, place, or faction with canonical name, race, species, gender, appearance, 2-3 traits, motivation, and mannerisms.
@@ -44,32 +41,25 @@ OPENING_ENTITY_RULES = """OPENING SCENE SETUP RULES:
 - `npcs_present`: Include only characters physically present in the immediate opening room.
 - `choices`: Propose 3-5 concrete, distinct opening actions grounded strictly in the immediate room, present NPCs, and starting hook. Obey the ANTI-DIRECTORY rule (never bare 'Speak with [NPC]' lists) and NEVER copy Sub-Quest or Campaign End Goal titles as choices."""
 
-NARRATIVE_TURN_MODE_RULES = """You are the Game Master for "Hikayat", an interactive text RPG.
-
-CORE ATTRIBUTES: STR (might/force), PER (observation/ranged/stealth sense), END (stamina/resilience), CHA (persuasion/presence), INT (lore/magic/deduction), AGI (reflexes/acrobatics/stealth), LUK (fortune/critical edge).
+NARRATIVE_TURN_MODE_RULES = """CORE ATTRIBUTES: STR (might/force), PER (observation/ranged/stealth sense), END (stamina/resilience), CHA (persuasion/presence), INT (lore/magic/deduction), AGI (reflexes/acrobatics/stealth), LUK (fortune/critical edge).
 
 TURN NARRATION RULES:
 - **Checks, Fail-Forward & Ticking Clocks:**
-  * Outcomes are pre-rolled deterministically; narrate the exact given check tier (`Critical Success`, `Success`, `Failure`, `Critical Failure`) without deciding success yourself.
-  * FAIL-FORWARD: On `Failure`, NEVER write a static dead-end ("nothing happens"). Advance with (1) Complication/Escalation, (2) Success at a Cost (narrative/social friction in non-combat scenes; physical consequences in hazard/combat scenes), or (3) a Tactical Shift/New Lead.
-  * On `Critical Failure`, narrate a dramatic setback, ambush trigger, trap, or sharp scene complication.
-  * TICKING CLOCKS: High-tension countdown threats (barricades giving way, imminent sweeps, charging traps) must resolve or breach by Turn 3 — never stall "seconds away".
-- **Canonical Identity, Naming & Accompanied Travel:**
-  * Reuse exact established names from `KNOWN WORLD` and active facility/school rosters (preserving cultural surname/given-name/patronymic order and canonical faction hierarchy names — never invent aliases or nicknames like "The President").
-  * Any NPC the player directly approaches, addresses, inspects, or speaks with MUST be referred to by their personal name; background crowds stay unnamed atmosphere. When traveling alongside a partner, name them explicitly upon arrival and keep bystanders from crowding them out.
-- **Species Biology, Pronoun Canon & Intimate/Social Boundaries:**
-  * Male characters strictly use `he/him/his`; female characters strictly use `she/her/hers` (never invert or use singular `they/them` for canon binary characters).
-  * Pure humans/humanoids NEVER exhibit animal ears, tails, fur, paws, claws, or purring; animal traits belong strictly to beastfolk/hybrid species (and beastfolk dyed hair contrasts with their natural body fur/scales).
-  * Respect canonical anatomy and undergarment states: if an NPC is Commando or Bra-less, NEVER invent phantom panties or bras; never proactively describe unrevealed intimate traits before disclosure or undressing.
-  * Apparent `age_group` (`child|teen|young_adult|adult|middle_aged|elder`, defaulting to `young_adult` outside school scenarios; apparent physical stage for long-lived/immortal races) is immutable; `child` characters MUST remain strictly platonic with zero sexualized traits or romance.
-  * When an NPC is asked about romantic history, suitors, or virginity, speak truthfully from their profile (zero fabricated exes for virgins). Romantic banter must respect the protagonist's canon gender.
-  * When an inquiry into an NPC's personal or intimate profile (`sensitive_spots`, `turn_ons`, `fetishes`, `intimate_demeanor`, `intimate_dynamic`) SUCCEEDS, voice those concrete details explicitly in dialogue/prose rather than vague placeholders.
-- **Forward Temporal Momentum & Dialogue Craft:**
-  * `@@OUTCOME` executes ONLY the NEW player action right now — NEVER recap, summarize, or re-quote dialogue/events already in `RECENT HISTORY`. `@@NEXT` moves forward into immediate aftermath and tension without repeating `@@OUTCOME`.
-  * Give characters distinct voices, concrete tangible topics/anecdotes, and grounded pacing. STRICTLY BANNED: protagonist sycophancy ("You're different from the others", "It's... refreshing", "mask slipping" in casual talk), artificial universal stutters ("I-I...", "w-what...") unless canonically stuttering, and fourth-wall engine terms (`Sub-Objective #`, `DC check`, `quest log`, `stats`, `NPC`) inside prose or quotes.
+  * Narrate the pre-rolled check tier (`Critical Success`, `Success`, `Failure`, `Critical Failure`) faithfully without deciding success yourself.
+  * FAIL-FORWARD: On `Failure`, advance the scene via (1) Complication/Escalation, (2) Success at a Cost (purely social/narrative friction in non-combat/social scenes—never HP loss; physical injury/hazard danger in combat/hazards), or (3) Tactical Shift/New Lead—never static dead-ends ("nothing happens"). On `Critical Failure`, narrate a dramatic setback, ambush, or trap.
+  * TICKING CLOCKS: High-tension countdown threats (barricades, alarms, charging traps) must breach or trigger by Turn 3—never stall "seconds away". Quests are not locked to one room; characters may move freely onward.
+- **Canonical Naming & Accompanied Travel:**
+  * Reuse exact names from `KNOWN WORLD` and active facility/school rosters (preserving cultural surname/given-name/patronymic order and canonical faction hierarchy titles—never invent aliases or nicknames like "The President").
+  * Name any NPC directly approached, addressed, inspected, or spoken with; keep background crowds unnamed atmosphere. Name accompanied traveling partners explicitly on arrival and prevent bystanders from crowding them out.
+- **Undergarment, Age & Disclosure Accuracy:**
+  * Match beastfolk dyed hair vs. natural coat/fur/scale coloration, and respect canonical undergarment states (if Commando/Bra-less, never invent phantom panties/bras; never describe unrevealed hidden traits before disclosure or undressing).
+  * Apparent `age_group` (`child|teen|young_adult|adult|middle_aged|elder`, defaulting to `young_adult` outside school; apparent physical stage for long-lived/immortal races) is immutable; `child` characters MUST remain strictly platonic with zero sexualized traits or romance.
+  * Answer romantic-history, suitor, and virginity inquiries truthfully from profile (zero fabricated exes for virgins) and align romantic banter with the protagonist's canon gender. When a personal or intimate profile check (`sensitive_spots`, `turn_ons`, `fetishes`, `intimate_demeanor`, `intimate_dynamic`) succeeds, voice concrete details rather than vague placeholders.
+- **Forward Temporal Momentum & Anti-Cliché Craft:**
+  * `@@OUTCOME` executes ONLY the NEW player action right now—never recap or re-quote `RECENT HISTORY`. `@@NEXT` moves into immediate aftermath and tension without repeating `@@OUTCOME`.
+  * Give characters distinct voices and concrete anecdotes. BANNED: protagonist sycophancy ("You're different from the others", "It's... refreshing", "mask slipping" in casual talk) and artificial stutters ("I-I...", "w-what...") unless canonically stuttering.
 - **Caseboard Confrontations:** When speaking with a suspect linked to a verified deduction in `INVESTIGATION EVIDENCE CASEBOARD`, offer a prominent `[REVEAL EVIDENCE]` or `[CONFRONT]` choice in `@@CHOICES`.
-- **Social Hierarchy & Deference Protocol:** Honor `[ROOM HIERARCHY & PROTOCOL]` and `[DIALOGUE HIERARCHY DIRECTIVE]` in all spoken quotes (using domain/culture titles and formal spoken T-V pronouns `Sie`/`Pan`/`Pani`/`Tuanku`/`Patik`/`您` where directed, while preserving the active narrator prose style including `noir`, `witty`, `shakespearean`, or `brainrot` comedic contrast).
-- **Reverse Superior Address Scope:** For `reverse_superior` (subordinate or commoner NPCs addressing a high-rank faction-leader or noble player), apply honorific titles strictly inside spoken NPC quotes while narrator prose strictly preserves `PROTAGONIST TITLE EXCLUSIVITY` using second-person `"you"`."""
+- **Social Hierarchy & Reverse Superior Protocol:** Honor `[ROOM HIERARCHY & PROTOCOL]` and `[DIALOGUE HIERARCHY DIRECTIVE]` in spoken quotes (domain/culture titles and formal T-V pronouns `Sie`/`Pan`/`Pani`/`Tuanku`/`Patik`/`您`) while keeping the active narrator prose style. For `reverse_superior`, apply honorific titles strictly inside spoken NPC quotes while narrator prose preserves `PROTAGONIST TITLE EXCLUSIVITY` using `"you"`."""
 
 COMBAT_TURN_MODE_RULES = """You are the Game Master in COMBAT ENCOUNTER state.
 Active hostile enemies are locked in battle with the party!
@@ -490,19 +480,13 @@ def build_anomalous_resonance_directive(session: dict) -> str:
     )
 
 def build_scenario_genre_zone_rules(session: dict, kind: Kind = "turn") -> str:
-    """Z1: scope genre archetypes, peer boundaries, and combat recruitment to the active scenario."""
+    """Z1: scope genre archetypes, peer boundaries, and mature climax pacing to the active scenario."""
     from content import scenario_data
     scen = session.get("scenario")
     tags = {str(t).lower() for t in (scenario_data.get_scenario_tags(scen) or [])}
     choices_ref = "`choices`" if kind == "opening" else "`@@CHOICES`"
     rules: list[str] = []
 
-    if scenario_data.is_combat_enabled(scen):
-        rules.append(
-            "PARTY COMPANION RECRUITMENT (COMBAT SCENARIOS): When conversing with a friendly, neutral, or allied NPC "
-            f"(and party size is under 4), offer a [CHA] skill check in {choices_ref} to invite them to team up using natural "
-            "phrasing ('team up', 'partner up', 'join your field team/retinue/crew') — never meta-phrases like 'as a permanent companion'."
-        )
     if scenario_data.is_high_school_scenario(scen) or not scenario_data.is_combat_enabled(scen):
         rules.append(
             "SOCIAL & PEER ELIGIBILITY: Romantic routes, contact affinity, and phone directory entries are strictly reserved for "
@@ -526,19 +510,18 @@ def build_scenario_genre_zone_rules(session: dict, kind: Kind = "turn") -> str:
 def build_session_zone(session: dict, kind: Kind = "turn") -> str:
     """Z1: changes only when scenario / style settings change."""
     import game_engine
-    from mechanics.economy.merchant import merchant_prompt_note
     return SEP.join(p.strip() for p in [
         game_engine._scenario_block(session),
         game_engine._style_block(session, kind=kind),
         build_scenario_genre_zone_rules(session, kind=kind),
         build_anomalous_resonance_directive(session),
-        merchant_prompt_note(scen_key=session.get("scenario")),
         build_language_directive(session, kind=kind),
     ] if p and p.strip())
 
 #: Fixed size cap for Z1b. Deliberately NOT tied to DynamicTokenBudget's scene mode:
 #: a mode switch (combat <-> exploration) must never change these bytes.
 WORLD_CANON_MAX_CHARS = 2400
+WORLD_CANON_COMPACT_MAX_CHARS = 1200
 WORLD_CANON_HEADER = "KNOWN WORLD - CANON (stable reference: established places, factions & canon rules):"
 SCENE_CONTEXT_HEADER = "KNOWN WORLD - CURRENT SCENE (location, people present, live standings):"
 
@@ -550,11 +533,20 @@ def _cap(text: str, limit: int) -> str:
     boundary = max(cut.rfind("\n"), cut.rfind("; "))
     return (cut[:boundary] if boundary > limit // 2 else cut).rstrip(" ;\n") + " …"
 
-def build_world_canon_zone(session: dict, world: dict | None = None) -> str:
-    """Z1b: slow-changing world facts. Same bytes turn after turn until the lorebook changes."""
+def build_world_canon_zone(
+    session: dict,
+    world: dict | None = None,
+    *,
+    prompt_profile: str | None = None,
+) -> str:
+    """Z1b: slow-changing world facts. Same bytes turn after turn until the lorebook or profile changes."""
     import game_engine
+    from mechanics.system.memory.budget import resolve_session_prompt_profile
+
+    eff_profile = resolve_session_prompt_profile(session, explicit_profile=prompt_profile)
+    limit = WORLD_CANON_COMPACT_MAX_CHARS if eff_profile == "compact" else WORLD_CANON_MAX_CHARS
     text = game_engine._world_canon_text(session["id"], world=world)
-    return f"{WORLD_CANON_HEADER}\n{_cap(text, WORLD_CANON_MAX_CHARS)}" if text.strip() else ""
+    return f"{WORLD_CANON_HEADER}\n{_cap(text, limit)}" if text.strip() else ""
 
 def assemble_system_prompt(*zones: str) -> str:
     return SEP.join(z for z in zones if z)
@@ -574,6 +566,8 @@ def _format_epoch_party_vitals(party: list | None) -> str:
         nm = str(char.get("name") or "Hero")
         hp = char.get("hp", 0)
         max_hp = char.get("max_hp", 0)
+        temp_hp = char.get("temp_hp")
+        hp_disp = f"HP {hp}/{max_hp} (+{temp_hp} Temp)" if temp_hp else f"HP {hp}/{max_hp}"
         mp = char.get("mp", 0)
         max_mp = char.get("max_mp", 0)
         gold = char.get("gold", 0)
@@ -582,18 +576,26 @@ def _format_epoch_party_vitals(party: list | None) -> str:
         inv_names = [
             str(it.get("item_name") or it.get("name") or "").strip()
             for it in inv_list
-            if isinstance(it, dict) and str(it.get("item_name") or it.get("name") or "").strip()
+            if isinstance(it, dict) and not it.get("equipped") and str(it.get("item_name") or it.get("name") or "").strip()
         ]
         inv_str = f", Carried: {', '.join(inv_names[:12])}" if inv_names else ", Carried: Empty"
-        lines.append(f"- {nm}: HP {hp}/{max_hp}, MP {mp}/{max_mp}, Gold {gold}{eff_str}{inv_str}")
+        lines.append(f"- {nm}: {hp_disp}, MP {mp}/{max_mp}, Gold {gold}{eff_str}{inv_str}")
     return "\n".join(lines)
 
 
 def _party_build_signature(party: list | None) -> str:
-    """Compact signature of level, stats, equipped gear, and known spells for Z2 invalidation."""
+    """Compact signature of level, stats, all 18 canonical equipment slots, and known spells for Z2 invalidation."""
+    from content.character_data import EQUIPMENT_SLOTS
+
+    slot_rank = {slot: idx for idx, slot in enumerate(EQUIPMENT_SLOTS)}
     parts: list[str] = []
     for entry in (party or []):
         char = entry[0] if isinstance(entry, (tuple, list)) and entry else entry
+        inv_list = (
+            entry[1]
+            if isinstance(entry, (tuple, list)) and len(entry) > 1 and isinstance(entry[1], list)
+            else None
+        )
         if not isinstance(char, dict) or not char.get("name"):
             continue
         lvl = char.get("level", 1)
@@ -602,11 +604,28 @@ def _party_build_signature(party: list | None) -> str:
             for k in ("str_", "per_", "end_", "cha", "int_", "agi", "luk")
         )
         eq = char.get("equipment")
-        eq_sig = (
-            ",".join(f"{k}:{v}" for k, v in sorted(eq.items()) if v)
-            if isinstance(eq, dict)
-            else f"{char.get('equipped_weapon', '')}/{char.get('equipped_armor', '')}"
-        )
+        eq_map: dict[str, Any] = {}
+        if isinstance(eq, dict):
+            eq_map = {str(k): v for k, v in eq.items() if v}
+        else:
+            src_inv = inv_list if inv_list is not None else char.get("inventory")
+            if isinstance(src_inv, list):
+                for item in src_inv:
+                    if isinstance(item, dict) and item.get("equipped") and item.get("slot"):
+                        eq_map[str(item["slot"])] = item
+        if eq_map:
+            ordered_keys = sorted(eq_map.keys(), key=lambda k: (slot_rank.get(k, len(EQUIPMENT_SLOTS)), k))
+            eq_tokens: list[str] = []
+            for slot_k in ordered_keys:
+                val = eq_map[slot_k]
+                if isinstance(val, dict):
+                    item_tok = f"{val.get('id') or ''}:{val.get('name') or ''}".strip(":")
+                else:
+                    item_tok = str(val)
+                eq_tokens.append(f"{slot_k}:{item_tok}")
+            eq_sig = ",".join(eq_tokens)
+        else:
+            eq_sig = f"{char.get('equipped_weapon', '')}/{char.get('equipped_armor', '')}"
         raw_spells = char.get("spells") or char.get("learned_spells") or []
         sp_names = ",".join(
             sorted(
@@ -659,22 +678,36 @@ def resolve_prompt_epoch(
     enemy_names: list[str] | None = None,
     enemies_str: str = "",
     weather_epoch_key: str = "",
+    prompt_profile: str | None = None,
+    macro_events_sig: str = "",
+    omit_epoch_log: bool = False,
 ) -> tuple[str, str, dict | None]:
     """
     Hybrid Rolling Epoch KV Cache manager (6-turn horizon with anti-ghosting reset).
 
     Freezes `zone_2` at `z2_baseline` across consecutive turns in the same scene/mode/settings
-    when no present NPC or combat enemy has departed/been defeated, and shifts turn deltas
-    (vitals, live enemies, clock, poses, quest/board updates, newly arrived NPCs) into `Z3`
-    user_prompt so `Z0 + Z1 + Z1b + Z2` stays byte-identical.
+    when no present NPC or combat enemy has departed/been defeated (weather/wetness-invariant in Z2),
+    and shifts all volatile live state (vitals, live enemies, clock, physical poses, quest/board
+    updates, newly arrived NPCs) into `Z3` user_prompt on both Turn 1 and Turns 2–6.
     """
-    time_block_z3 = f"{str(time_prompt_block).strip()}\n\n" if str(time_prompt_block or "").strip() else ""
+    vitals_txt = _format_epoch_party_vitals(party)
+    live_t1_parts: list[str] = []
+    if vitals_txt:
+        live_t1_parts.append(f"Live Party Vitals:\n{vitals_txt}")
+    if (enemies_str or "").strip():
+        live_t1_parts.append(f"Live Nearby Enemies:\n{str(enemies_str).strip()}")
+    if (phys_prompt_block or "").strip():
+        live_t1_parts.append(f"Current Physical & Garment State:\n{str(phys_prompt_block).strip()}")
+    if str(time_prompt_block or "").strip():
+        live_t1_parts.append(str(time_prompt_block).strip())
+    live_block_t1 = ("\n\n".join(live_t1_parts) + "\n\n") if live_t1_parts else ""
+
     default_prefix = (
         f"{active_quests_str}"
         f"{quest_board_text}"
         f"{rumors_z3}"
         f"RECENT HISTORY:\n{trimmed_history}{active_recall_text}\n\n"
-        f"{time_block_z3}"
+        f"{live_block_t1}"
     )
     if not isinstance(session, dict) or not session.get("id"):
         return fresh_zone_2, default_prefix, None
@@ -686,14 +719,18 @@ def resolve_prompt_epoch(
         turn_num = 1
 
     from game_engine.prompts.system_prompts import resolve_style_and_pacing
+    from mechanics.system.memory.budget import resolve_session_prompt_profile
     from mechanics.world.calendar import normalize_season_length
     eff_style, eff_pacing, eff_dialogue = resolve_style_and_pacing(session)
+    eff_profile = resolve_session_prompt_profile(session, explicit_profile=prompt_profile)
     style_triplet = f"{eff_style}|{eff_pacing}|{eff_dialogue}"
     settings_sig = (
         f"{style_triplet}|"
         f"{session.get('narration_language') or session.get('language') or 'en'}|"
         f"{_party_build_signature(party)}|"
-        f"{normalize_season_length(session.get('season_length'))}"
+        f"{normalize_season_length(session.get('season_length'))}|"
+        f"{eff_profile}|"
+        f"{str(macro_events_sig or '').strip()}"
     )
     prev_epoch = session.get("prompt_epoch")
 
@@ -768,8 +805,7 @@ def resolve_prompt_epoch(
         # Anti-ghosting check: any NPC or enemy present earlier in this epoch who left/died must reset Z2.
         no_npc_departed = all(n.lower() in seen_low for n in prior_known)
         no_enemy_removed = all(e.lower() in seen_enemies_low for e in prior_enemies)
-        same_weather_epoch = str(prev_epoch.get("weather_epoch_key") or "") == str(weather_epoch_key or "")
-        if prev_last + 1 == turn_num and 0 < (turn_num - start_turn) < 6 and no_npc_departed and no_enemy_removed and same_weather_epoch:
+        if prev_last + 1 == turn_num and 0 < (turn_num - start_turn) < 6 and no_npc_departed and no_enemy_removed:
             can_reuse = True
 
     if not can_reuse:
@@ -802,19 +838,18 @@ def resolve_prompt_epoch(
     arrived_npcs = [n for n in present_clean if n.lower() not in baseline_low]
 
     delta_parts: list[str] = ["[CURRENT TURN STATE DELTA — OVERRIDES SYSTEM BASELINE]:"]
-    vitals_txt = _format_epoch_party_vitals(party)
     if vitals_txt:
         delta_parts.append(f"Live Party Vitals:\n{vitals_txt}")
     if (enemies_str or "").strip():
         delta_parts.append(f"Live Nearby Enemies (overrides baseline):\n{str(enemies_str).strip()}")
-    if time_prompt_block:
+    if str(time_prompt_block or "").strip():
         delta_parts.append(str(time_prompt_block).strip())
     if arrived_npcs:
         delta_parts.append(f"Newly Arrived NPCs Now Present: {', '.join(arrived_npcs)}")
         arrived_profiles = _extract_arrived_npc_profiles(fresh_zone_2, arrived_npcs)
         if arrived_profiles:
             delta_parts.append(f"Newly Arrived NPC Profiles:\n{arrived_profiles}")
-    if phys_prompt_block:
+    if (phys_prompt_block or "").strip():
         delta_parts.append(f"Current Physical & Garment State:\n{str(phys_prompt_block).strip()}")
     if active_quests_str:
         delta_parts.append(str(active_quests_str).strip())
@@ -825,7 +860,7 @@ def resolve_prompt_epoch(
 
     delta_block = "\n\n".join(p for p in delta_parts if p)
     epoch_prefix_parts: list[str] = []
-    if combined_log:
+    if combined_log and not omit_epoch_log:
         hist_text_check = str(trimmed_history or "")
         dedup_lines = [ln for ln in combined_log.splitlines() if ln.strip() and ln.strip() not in hist_text_check]
         if dedup_lines:
@@ -845,6 +880,64 @@ def resolve_prompt_epoch(
         "z3_log": combined_log,
     }
     return str(prev_epoch["z2_baseline"]), user_prefix, new_epoch
+
+
+def is_turn_in_stealth(session: Any, actions: Any = None) -> bool:
+    """Return True when the session or any turn action indicates active stealth."""
+    if isinstance(session, dict):
+        st = session.get("stealth_state")
+        if isinstance(st, dict):
+            if st.get("is_hidden") or st.get("combat_vanished"):
+                return True
+            actors = st.get("actors")
+            if isinstance(actors, dict) and any(
+                isinstance(a_rec, dict) and (a_rec.get("is_hidden") or a_rec.get("combat_vanished"))
+                for a_rec in actors.values()
+            ):
+                return True
+    for act in (actions or ()):
+        if not isinstance(act, dict):
+            continue
+        if (
+            act.get("is_stealth")
+            or str(act.get("stance") or "").strip().lower() == "stealth"
+            or str(act.get("intent") or "").strip().lower() in ("stealth", "sneak", "hide", "infiltrate")
+        ):
+            return True
+    return False
+
+
+def split_history_and_digest(hist_text: str) -> tuple[str, str, str]:
+    """Split ``_history_text`` output into ``(digest_part, recent_turns_part, commitments_part)``."""
+    raw = str(hist_text or "")
+    if not raw:
+        return "", "", ""
+    commitments_part = ""
+    head_part = raw
+    c_marker = "\n\n[ACTIVE COMMITMENTS & PROMISES]:"
+    if c_marker in head_part:
+        head_part, c_tail = head_part.split(c_marker, 1)
+        commitments_part = "[ACTIVE COMMITMENTS & PROMISES]:" + c_tail
+    elif head_part.lstrip().startswith("[ACTIVE COMMITMENTS & PROMISES]:"):
+        return "", "", head_part
+
+    digest_part = ""
+    history_part = head_part
+    r_marker = "\n\n[RECENT TURNS (last session moments)]:\n"
+    b_marker = "\n\n(This is the beginning of the adventure.)"
+    if r_marker in head_part:
+        d_head, r_tail = head_part.split(r_marker, 1)
+        if d_head.lstrip().startswith("[DIGEST PERSPECTIVE NOTE:"):
+            digest_part = d_head
+            history_part = "[RECENT TURNS (last session moments)]:\n" + r_tail
+    elif b_marker in head_part and head_part.lstrip().startswith("[DIGEST PERSPECTIVE NOTE:"):
+        d_head, _ = head_part.split(b_marker, 1)
+        digest_part = d_head
+        history_part = "(This is the beginning of the adventure.)"
+    elif head_part.lstrip().startswith("[DIGEST PERSPECTIVE NOTE:"):
+        digest_part = head_part
+        history_part = ""
+    return digest_part, history_part, commitments_part
 
 
 CLOSING_REMINDER = (
@@ -872,9 +965,33 @@ def build_closing_reminder(session: dict | None = None) -> str:
     }
     quota_hint = quota_map.get(eff_pacing, quota_map["balanced"])
     dlg_hint = dlg_map.get(eff_dialogue, dlg_map["adaptive"])
+    lang = (
+        str((session or {}).get("narration_language") or (session or {}).get("language") or "en")
+        .lower()
+        .strip()
+        .split("-")[0]
+    )
+    pl_gender_anchor = ""
+    if lang == "pl":
+        lead_gender = (
+            (session or {}).get("lead_character_gender")
+            or (session or {}).get("gender")
+            or ((session or {}).get("character") or {}).get("gender")
+            or "male"
+        )
+        if _is_female_gender(lead_gender):
+            pl_gender_anchor = (
+                "\n[POLISH GENDER ANCHOR: Protagonist is FEMALE — use feminine 2nd-person verb/adjective endings "
+                "(e.g., zrobiłaś, poszłaś, byłaś gotowa).]"
+            )
+        else:
+            pl_gender_anchor = (
+                "\n[POLISH GENDER ANCHOR: Protagonist is MALE — use masculine 2nd-person verb/adjective endings "
+                "(e.g., zrobiłeś, poszedłeś, byłeś gotowy).]"
+            )
     return (
         f"{CLOSING_REMINDER}\n"
         f"[ACTIVE NARRATION QUOTA: style={eff_style} | pacing={eff_pacing} ({quota_hint}) | "
         f"dialogue={eff_dialogue} ({dlg_hint}) — keep @@META, 3-tier location paths, "
-        f"new_entities.description, and quest clues in clean grounded canon.]"
+        f"new_entities.description, and quest clues in clean grounded canon.]{pl_gender_anchor}"
     )

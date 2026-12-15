@@ -15,6 +15,7 @@ import llm_client
 from content import scenario_data
 from mechanics.economy.merchant import apply_merchant_encounter_result
 from mechanics.narrative.scene.intent import is_movement_intent
+from mechanics.world.calendar import normalize_season_length
 from services import crash_capture
 from services.task_supervisor import task_supervisor
 from typing import Any, Dict, List, Optional, Tuple
@@ -209,6 +210,7 @@ def _maybe_save_auto_checkpoint_sync(
     *,
     autosave_periodic: bool = True,
     forced_trigger: Optional[Tuple[str, str]] = None,
+    post_realm_id: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Commit host-only milestone auto-checkpoint after a turn without blocking gameplay on failure."""
     if os.environ.get("HIKAYAT_DISABLE_AUTOSAVE", "").strip() == "1":
@@ -228,13 +230,17 @@ def _maybe_save_auto_checkpoint_sync(
         if forced_trigger and forced_trigger[0]:
             eff_trigger: Optional[Tuple[str, str]] = (str(forced_trigger[0]), str(forced_trigger[1] or ""))
         else:
-            post_realm_id = _resolve_session_realm_id_safe(session_id, post_sess, outcome)
+            eff_post_realm_id = (
+                str(post_realm_id).strip()
+                if post_realm_id is not None
+                else _resolve_session_realm_id_safe(session_id, post_sess, outcome)
+            )
             eff_trigger = _detect_auto_checkpoint_trigger(
                 pre_turn if isinstance(pre_turn, dict) else {},
                 post_sess,
                 outcome,
                 autosave_periodic=bool(autosave_periodic),
-                post_realm_id=post_realm_id,
+                post_realm_id=eff_post_realm_id,
             )
         if not eff_trigger:
             return None
@@ -316,6 +322,10 @@ def _commit_scene_in_active_uow(
         _outcome_dict["next_narrative"] = next_narrative
         _outcome_dict["scene_title"] = scene_title
 
+    _sess_for_choices = dict(sess_dict)
+    if _outcome_dict is not None and "nearby_enemies" in _outcome_dict:
+        _sess_for_choices["nearby_enemies"] = _outcome_dict["nearby_enemies"]
+
     if _hybrid_built:
         choices_local = list(raw_choices)
     else:
@@ -329,7 +339,7 @@ def _commit_scene_in_active_uow(
                 current_npcs=effective_npcs,
                 session_id=session_id,
                 departed_npcs=_departed_arg,
-                session=sess_dict,
+                session=_sess_for_choices,
             )
             or []
         )
@@ -788,7 +798,7 @@ async def _resolve_action_inner(
                 "current_chapter": int(sess_obj.get("current_chapter") or 1),
                 "current_day": int(sess_obj.get("current_day") or 1),
                 "current_minute": int(480 if sess_obj.get("current_minute") is None else sess_obj.get("current_minute")),
-                "season_length": int(sess_obj.get("season_length") or 14),
+                "season_length": normalize_season_length(sess_obj.get("season_length")),
                 "calendar_state": copy.deepcopy(
                     sess_obj.get("calendar_state") if isinstance(sess_obj.get("calendar_state"), dict) else {}
                 ),
@@ -964,6 +974,10 @@ async def _resolve_action_inner(
 
                 snap_obj_local = meta_local["snapshot"]
                 pt_count_local = meta_local["pre_turn_count_val"]
+                _pre_turn_nid_local = str(sess_local.get("current_node_id") or "").strip()
+                _pre_realm_id_local = _resolve_session_realm_id_safe(session_id, sess_local)
+                if isinstance(snap_obj_local.get("pre_turn"), dict) and not snap_obj_local["pre_turn"].get("active_realm_id"):
+                    snap_obj_local["pre_turn"]["active_realm_id"] = _pre_realm_id_local
                 pre_nids: set[str] = set()
                 if sess_local.get("current_node_id"):
                     pre_nids.add(str(sess_local["current_node_id"]).strip())
@@ -1033,11 +1047,13 @@ async def _resolve_action_inner(
                                 and _pe_char.get("user_id") is not None
                                 and isinstance(_pe_inv, list)
                             ):
-                                _by_slot = {
-                                    str(_it["slot"]): dict(_it)
+                                from mechanics.combat.attributes import build_equipment_by_slot as _build_eq_by_slot
+                                _equipped_list = [
+                                    dict(_it)
                                     for _it in _pe_inv
                                     if isinstance(_it, dict) and _it.get("equipped") and _it.get("slot")
-                                }
+                                ]
+                                _by_slot = _build_eq_by_slot(_equipped_list)
                                 pre_eq_by_uid[int(_pe_char["user_id"])] = {
                                     _slot: _by_slot.get(_slot) for _slot in EQUIPMENT_SLOTS
                                 }
@@ -1066,6 +1082,22 @@ async def _resolve_action_inner(
                             sess_local.pop("_preloaded_equipment_by_uid", None)
                         _pt_mech_ms += (time.perf_counter() - _t_pt_mech) * 1000.0
 
+                _pre_state_realm_local = (
+                    str(getattr(pre_state_local, "active_realm_id", "") or "").strip()
+                    if pre_state_local is not None
+                    else ""
+                )
+                _post_pre_realm_id_local = (
+                    _pre_state_realm_local
+                    or (
+                        _pre_realm_id_local
+                        if str(sess_local.get("current_node_id") or "").strip() == _pre_turn_nid_local
+                        else _resolve_session_realm_id_safe(session_id, sess_local)
+                    )
+                )
+                if _post_pre_realm_id_local and not sess_local.get("active_realm_id"):
+                    sess_local["active_realm_id"] = _post_pre_realm_id_local
+
                 try:
                     _sct_kw: Dict[str, Any] = {}
                     if _callable_accepts_kwarg(db.save_contract_turn_snapshot, "preloaded_contracts"):
@@ -1085,8 +1117,6 @@ async def _resolve_action_inner(
                     db.snapshot_session_social_state_for_turn(session_id, pt_count_local)
                 except Exception as _ps_pre_err:
                     log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
-                if isinstance(snap_obj_local.get("pre_turn"), dict) and not snap_obj_local["pre_turn"].get("active_realm_id"):
-                    snap_obj_local["pre_turn"]["active_realm_id"] = _resolve_session_realm_id_safe(session_id, sess_local)
                 if isinstance(snap_obj_local.get("pre_turn"), dict) and session_id:
                     try:
                         from mechanics.phone import scenario_has_smartphone as _snap_has_phone_l
@@ -1302,7 +1332,7 @@ async def _resolve_action_inner(
             "turn_count": pre_turn_count_val,
             "current_day": int(snapshot["pre_turn"].get("current_day") or 1),
             "current_minute": int(480 if snapshot["pre_turn"].get("current_minute") is None else snapshot["pre_turn"].get("current_minute")),
-            "season_length": int(snapshot["pre_turn"].get("season_length") or 14),
+            "season_length": normalize_season_length(snapshot["pre_turn"].get("season_length")),
             "calendar_state": copy.deepcopy(snapshot["pre_turn"].get("calendar_state") or {}),
             "merchant_json": json.dumps(snapshot["pre_turn"].get("merchant") or {}, default=str),
             "history_json": json.dumps(pre_turn_history_snapshot, default=str),
@@ -1343,7 +1373,15 @@ async def _resolve_action_inner(
         from services.examine_service import invalidate_examine_cache
 
         def _apply_turn_failure_rollback_bundle() -> None:
-            with db.UnitOfWork():
+            with db.UnitOfWork() as _rb_uow_conn:
+                if isinstance(session, dict) and session.get("_sim_entered_this_turn"):
+                    from mechanics.combat.simulation_room import exit_combat_sim_room
+                    exit_combat_sim_room(session_id, conn=_rb_uow_conn)
+                    session.pop("_sim_entered_this_turn", None)
+                if isinstance(session, dict) and session.get("_desire_entered_this_turn"):
+                    from mechanics.intimacy.desire_room import exit_desire_room
+                    exit_desire_room(session_id, conn=_rb_uow_conn)
+                    session.pop("_desire_entered_this_turn", None)
                 db.rollback_session_normalized_state_after_turn(
                     session_id,
                     pre_turn_count_val,
@@ -1353,6 +1391,15 @@ async def _resolve_action_inner(
                     db.set_session_party_npcs(session_id, snapshot["pre_turn"]["party_npcs"])
                 for _rb_uid, _rb_effs in pre_turn_char_status_effects.items():
                     db.set_status_effects(int(_rb_uid), copy.deepcopy(_rb_effs), session_id=session_id)
+                if isinstance(rollback_kwargs.get("calendar_state"), dict):
+                    live_meta_rb = db.get_session_meta(session_id) or {}
+                    live_cal_rb = live_meta_rb.get("calendar_state") if isinstance(live_meta_rb.get("calendar_state"), dict) else {}
+                    rb_cal = copy.deepcopy(rollback_kwargs["calendar_state"])
+                    if isinstance(live_cal_rb.get("pins"), dict) and live_cal_rb["pins"]:
+                        rb_cal["pins"] = copy.deepcopy(live_cal_rb["pins"])
+                    else:
+                        rb_cal.pop("pins", None)
+                    rollback_kwargs["calendar_state"] = rb_cal
                 db.update_session(session_id, **rollback_kwargs)
                 db.set_turn_snapshot(session_id, snapshot)
 
@@ -1458,6 +1505,32 @@ async def _resolve_action_inner(
             apply_kwargs["defer_social_snapshot"] = True
         if _callable_accepts_kwarg(game_engine.apply_outcome, "deferred_tail_writes"):
             apply_kwargs["deferred_tail_writes"] = deferred_tail_writes_local
+        from mechanics.combat.simulation_room import (
+            COMBAT_SIM_INTENT as _SIM_INTENT_RES,
+            exit_combat_sim_room as _exit_sim_room_res,
+            is_session_in_combat_sim as _is_in_sim_res,
+        )
+        _sim_acts_res = [
+            _sa_r for _sa_r in (actions or [])
+            if isinstance(_sa_r, dict) and str(_sa_r.get("intent") or "").strip().lower() == _SIM_INTENT_RES
+        ]
+        _is_sim_enter_res = any(str(_sa_r.get("sub_intent") or "").strip().lower() == "combat_sim_enter" for _sa_r in _sim_acts_res)
+        _is_sim_exit_res = any(str(_sa_r.get("sub_intent") or "").strip().lower() == "combat_sim_exit" for _sa_r in _sim_acts_res)
+        _is_sim_turn_res = bool(_is_in_sim_res(session) or _is_sim_enter_res or _is_sim_exit_res)
+
+        from mechanics.intimacy.desire_room import (
+            DESIRE_ROOM_INTENT as _DESIRE_INTENT_RES,
+            exit_desire_room as _exit_desire_room_res,
+            is_session_in_desire_room as _is_in_desire_res,
+        )
+        _des_acts_res = [
+            _da_r for _da_r in (actions or [])
+            if isinstance(_da_r, dict) and str(_da_r.get("intent") or "").strip().lower() == _DESIRE_INTENT_RES
+        ]
+        _is_des_enter_res = any(str(_da_r.get("sub_intent") or "").strip().lower() == "desire_room_enter" for _da_r in _des_acts_res)
+        _is_des_exit_res = any(str(_da_r.get("sub_intent") or "").strip().lower() == "desire_room_exit" for _da_r in _des_acts_res)
+        _is_des_turn_res = bool(_is_in_desire_res(session) or _is_des_enter_res or _is_des_exit_res)
+
         try:
             items_gained_local = game_engine.apply_outcome(
                 session_id,
@@ -1560,7 +1633,8 @@ async def _resolve_action_inner(
             except Exception as _qd_post_err:
                 log.warning("Quest dossier post-turn hooks failed (non-fatal): %s", _qd_post_err)
 
-            _flush_deferred_dossier_discoveries(session_id, actions, target_turn)
+            if not _is_sim_turn_res and not _is_des_turn_res:
+                _flush_deferred_dossier_discoveries(session_id, actions, target_turn)
 
             # Surface Threat Clock ticks & directives if time/sleep advanced during the turn
             tc_tick = (
@@ -1997,41 +2071,128 @@ async def _resolve_action_inner(
         _main_xp_total = 0
 
         deduction_xp_bonus = int(outcome.get("_deduction_xp_bonus") or 0) if isinstance(outcome, dict) else 0
-        for a in actions:
-            uid = a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)
-            char_for_xp = uid_char_cache.get(uid)
-            if not char_for_xp:
-                continue
+        if not _is_sim_exit_res and not _is_des_exit_res:
+            for a in actions:
+                uid = a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)
+                char_for_xp = uid_char_cache.get(uid)
+                if not char_for_xp:
+                    continue
 
-            check_a = a.get("check")
-            if isinstance(check_a, dict):
-                check_tier = check_a.get("tier", "fail")
-            elif hasattr(check_a, "tier"):
-                check_tier = check_a.tier
-            else:
-                check_tier = a.get("tier", "fail")
-            base_xp = XP_REWARDS.get(check_tier, 0)
+                check_a = a.get("check")
+                if isinstance(check_a, dict):
+                    check_tier = check_a.get("tier", "fail")
+                elif hasattr(check_a, "tier"):
+                    check_tier = check_a.tier
+                else:
+                    check_tier = a.get("tier", "fail")
+                base_xp = XP_REWARDS.get(check_tier, 0)
 
-            bonus_xp = deduction_xp_bonus
-            auth_xp_map = (outcome.get("_auth_combat_xp") if isinstance(outcome, dict) else None) or {}
-            if isinstance(auth_xp_map, dict):
-                bonus_xp += max(0, int(auth_xp_map.get(char_for_xp["name"].lower(), 0) or 0))
+                bonus_xp = deduction_xp_bonus
+                auth_xp_map = (outcome.get("_auth_combat_xp") if isinstance(outcome, dict) else None) or {}
+                if isinstance(auth_xp_map, dict):
+                    bonus_xp += max(0, int(auth_xp_map.get(char_for_xp["name"].lower(), 0) or 0))
 
-            total_xp = base_xp + bonus_xp
-            _xp_kwargs: Dict[str, Any] = {"session_id": session_id, "character_id": char_for_xp.get("id")}
-            if _callable_accepts_kwarg(db.add_xp, "char"):
-                _xp_kwargs["char"] = char_for_xp
-            lvls = db.add_xp(uid, total_xp, **_xp_kwargs)
-            xp_by_u[uid] = total_xp
-            levels_by_u[uid] = list(lvls or [])
+                total_xp = base_xp + bonus_xp
+                _xp_kwargs: Dict[str, Any] = {"session_id": session_id, "character_id": char_for_xp.get("id")}
+                if _callable_accepts_kwarg(db.add_xp, "char"):
+                    _xp_kwargs["char"] = char_for_xp
+                lvls = db.add_xp(uid, total_xp, **_xp_kwargs)
+                xp_by_u[uid] = total_xp
+                levels_by_u[uid] = list(lvls or [])
 
-            if uid == user_id:
-                _main_xp_calls += 1
-                _main_xp_total += total_xp
-                xp_l_gained = total_xp
-                lvls_l_gained = list(lvls or [])
+                if uid == user_id:
+                    _main_xp_calls += 1
+                    _main_xp_total += total_xp
+                    xp_l_gained = total_xp
+                    lvls_l_gained = list(lvls or [])
 
-        if (
+        if _is_sim_exit_res and _is_in_sim_res(session):
+            _exit_sim_out = _exit_sim_room_res(session_id, conn=uow_conn)
+            _reloaded_after_sim = db.get_session(session_id)
+            if isinstance(_reloaded_after_sim, dict):
+                f_sess = _reloaded_after_sim
+                if isinstance(session, dict):
+                    session["current_node_id"] = _reloaded_after_sim.get("current_node_id", "")
+                    session["current_location"] = _reloaded_after_sim.get("current_location", "")
+                    session["in_combat_sim"] = False
+            if isinstance(outcome, dict):
+                outcome["location"] = _exit_sim_out.get("origin_location") or ""
+                outcome["current_node_id"] = _exit_sim_out.get("origin_node_id") or ""
+                outcome["focal_point"] = (f_sess or {}).get("focal_point") or ""
+                outcome["nearby_enemies"] = []
+                outcome["npcs_present"] = copy.deepcopy((f_sess or {}).get("current_npcs") or [])
+                outcome["dialogue_partners"] = (f_sess or {}).get("dialogue_partner")
+                outcome["dialogue_partner"] = (f_sess or {}).get("dialogue_partner")
+                outcome["combat_threat_ledger"] = {}
+                outcome["combat_boss_telegraph"] = {}
+                outcome.pop("_hybrid_choices_built", None)
+            for _drop_k in (
+                "nearby_enemies",
+                "current_npcs",
+                "dialogue_partner",
+                "current_node_id",
+                "location",
+                "focal_point",
+                "party_npcs",
+                "merchant",
+            ):
+                _merged_sess_kwargs.pop(_drop_k, None)
+            _merged_sess_extra["in_combat_sim"] = False
+            _merged_sess_extra["combat_sim_entered_turn"] = None
+            n_char = db.get_character(user_id, session_id=session_id)
+            xp_l_gained = 0
+            lvls_l_gained = []
+            xp_by_u = {}
+            levels_by_u = {}
+        elif _is_des_exit_res and _is_in_desire_res(session):
+            _exit_des_out = _exit_desire_room_res(session_id, conn=uow_conn)
+            _reloaded_after_des = db.get_session(session_id)
+            if isinstance(_reloaded_after_des, dict):
+                f_sess = _reloaded_after_des
+                if isinstance(session, dict):
+                    session["current_node_id"] = _reloaded_after_des.get("current_node_id", "")
+                    session["current_location"] = _reloaded_after_des.get("current_location", "")
+                    session["current_day"] = _reloaded_after_des.get("current_day", session.get("current_day", 1))
+                    session["current_minute"] = _reloaded_after_des.get("current_minute", session.get("current_minute", 480))
+                    session["scene_image_url"] = _reloaded_after_des.get("scene_image_url")
+                    session["in_desire_room"] = False
+            if isinstance(outcome, dict):
+                outcome["location"] = _exit_des_out.get("origin_location") or ""
+                outcome["current_node_id"] = _exit_des_out.get("origin_node_id") or ""
+                outcome["focal_point"] = (f_sess or {}).get("focal_point") or ""
+                outcome["nearby_enemies"] = []
+                outcome["npcs_present"] = copy.deepcopy((f_sess or {}).get("current_npcs") or [])
+                outcome["dialogue_partners"] = (f_sess or {}).get("dialogue_partners") or []
+                outcome["dialogue_partner"] = (f_sess or {}).get("dialogue_partner")
+                outcome["_skip_auto_scene_image"] = True
+                outcome.pop("_hybrid_choices_built", None)
+            for _drop_k in (
+                "nearby_enemies",
+                "current_npcs",
+                "dialogue_partner",
+                "current_node_id",
+                "location",
+                "current_location",
+                "focal_point",
+                "party_npcs",
+                "merchant",
+                "current_day",
+                "current_minute",
+                "consecutive_days_awake",
+                "scene_image_url",
+                "calendar_state_json",
+            ):
+                _merged_sess_kwargs.pop(_drop_k, None)
+            _merged_sess_extra["in_desire_room"] = False
+            _merged_sess_extra["desire_room_entered_turn"] = None
+            _merged_sess_extra["desire_room_state"] = None
+            _merged_sess_extra["dialogue_partners"] = (f_sess or {}).get("dialogue_partners")
+            n_char = db.get_character(user_id, session_id=session_id)
+            xp_l_gained = 0
+            lvls_l_gained = []
+            xp_by_u = {}
+            levels_by_u = {}
+        elif (
             isinstance(char_row_main, dict)
             and _main_xp_calls <= 1
             and getattr(db.add_xp, "__module__", "") == "db.characters.characters_repo"
@@ -2056,6 +2217,77 @@ async def _resolve_action_inner(
                     n_char["pending_stat_points"] = _nc_pend
         else:
             n_char = db.get_character(user_id, session_id=session_id)
+
+        _pending_birthday_gifts = (
+            outcome.pop("_pending_birthday_gifts", None)
+            if isinstance(outcome, dict)
+            else None
+        )
+        _festival_memory_signals = (
+            outcome.pop("_festival_memory_turn_signals", None)
+            if isinstance(outcome, dict)
+            else None
+        )
+
+        db_meta_cal = db.get_session_meta(session_id) or {}
+        if isinstance(db_meta_cal.get("calendar_state"), dict):
+            base_cal_state = dict(db_meta_cal["calendar_state"])
+        elif isinstance(f_sess, dict) and isinstance(f_sess.get("calendar_state"), dict):
+            base_cal_state = dict(f_sess["calendar_state"])
+        elif isinstance(session, dict) and isinstance(session.get("calendar_state"), dict):
+            base_cal_state = dict(session["calendar_state"])
+        else:
+            base_cal_state = {}
+
+        cal_state_changed = False
+        _committed_bday_gift_ids: list[int] = []
+        if (
+            isinstance(_pending_birthday_gifts, list)
+            and _pending_birthday_gifts
+            and not _is_sim_turn_res
+            and not _is_des_turn_res
+            and not _is_des_exit_res
+        ):
+            try:
+                from mechanics.world.calendar import prune_player_birthday_awarded
+
+                with db.savepoint(uow_conn, "sp_birthday_gift_dropby"):
+                    for pg in _pending_birthday_gifts:
+                        if not isinstance(pg, dict):
+                            continue
+                        pg_uid = int(pg.get("user_id") or 0)
+                        pg_cid = int(pg.get("character_id") or 0)
+                        pg_key = str(pg.get("award_key") or "").strip()
+                        pg_yr = max(1, int(pg.get("year") or 1))
+                        pg_day = max(1, int(pg.get("total_day") or 1))
+                        pg_gift = pg.get("gift") if isinstance(pg.get("gift"), dict) else None
+                        if pg_uid <= 0 or not pg_key or not pg_gift:
+                            continue
+                        awarded_now = prune_player_birthday_awarded(
+                            base_cal_state.get("player_birthday_awarded"),
+                            pg_yr,
+                        )
+                        if pg_key in awarded_now:
+                            continue
+                        added_gid = db.add_item(
+                            pg_uid,
+                            str(pg_gift.get("name") or "Birthday Keepsake"),
+                            item_type=str(pg_gift.get("item_type") or "Consumable"),
+                            effect=str(pg_gift.get("effect") or ""),
+                            slot_cost=int(pg_gift.get("slot_cost") or 1),
+                            character_id=(pg_cid if pg_cid > 0 else None),
+                            session_id=session_id,
+                        )
+                        if added_gid:
+                            items_gained_local.setdefault(pg_uid, []).append(str(pg_gift.get("name") or "Birthday Keepsake"))
+                            _committed_bday_gift_ids.append(int(added_gid))
+                            awarded_now[pg_key] = pg_day
+                            base_cal_state["player_birthday_awarded"] = awarded_now
+                            cal_state_changed = True
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _bg_err:
+                log.debug("Safe-zone birthday gift commit skipped: %s", _bg_err)
 
         # Build history entry
         outcome_only_nar = str(outcome.get("outcome_narrative") or "").strip()
@@ -2104,6 +2336,8 @@ async def _resolve_action_inner(
             "quest_updates": outcome.get("quest_updates") or [],
             "witnessed_by": witnesses,
             "is_fallback": bool(outcome.get("_is_fallback_narrative") or outcome.get("is_fallback")),
+            **({"is_combat_sim": True} if _is_sim_turn_res else {}),
+            **({"is_desire_room": True} if _is_des_turn_res else {}),
         }
         raw_bd = action.get("check_breakdown")
         if isinstance(raw_bd, dict):
@@ -2204,6 +2438,16 @@ async def _resolve_action_inner(
             f_sess["last_turn_snapshot"] = snapshot
 
         final_extra: Dict[str, Any] = {}
+        if _committed_bday_gift_ids:
+            _prev_bg_rows = (
+                _merged_sess_extra.get("_birthday_gift_turn_rows")
+                or (_pre_extra_dict.get("_birthday_gift_turn_rows") if isinstance(_pre_extra_dict, dict) else None)
+                or (db_meta_cal.get("_birthday_gift_turn_rows") if isinstance(db_meta_cal, dict) else None)
+                or []
+            )
+            _bg_rows = [dict(r) for r in _prev_bg_rows if isinstance(r, dict)]
+            _bg_rows.append({"turn": int(target_turn), "item_ids": _committed_bday_gift_ids})
+            final_extra["_birthday_gift_turn_rows"] = _bg_rows[-30:]
         if isinstance(_epoch_to_save, dict):
             final_extra["prompt_epoch"] = _epoch_to_save
         if _prewarm_next_ch_to_save is not None:
@@ -2215,21 +2459,6 @@ async def _resolve_action_inner(
         from mechanics.phone import scenario_has_smartphone as _cal_has_phone
 
         _has_phone_cal = _cal_has_phone(str((f_sess or session or {}).get("scenario") or ""))
-        db_meta_cal = (
-            (db.get_session_meta(session_id) or {})
-            if (_has_phone_cal or bool(_pending_cal_obs) or bool(_pending_disc_omens))
-            else {}
-        )
-        if isinstance(db_meta_cal.get("calendar_state"), dict):
-            base_cal_state = dict(db_meta_cal["calendar_state"])
-        elif isinstance(f_sess, dict) and isinstance(f_sess.get("calendar_state"), dict):
-            base_cal_state = dict(f_sess["calendar_state"])
-        elif isinstance(session, dict) and isinstance(session.get("calendar_state"), dict):
-            base_cal_state = dict(session["calendar_state"])
-        else:
-            base_cal_state = {}
-
-        cal_state_changed = False
         pre_append_omens = [
             str(x).strip()
             for x in (base_cal_state.get("discovered_omens") or ())
@@ -2249,7 +2478,43 @@ async def _resolve_action_inner(
                     cal_state_changed = True
             base_cal_state["discovered_omens"] = existing_omens
 
-        if _has_phone_cal:
+        if (
+            isinstance(_festival_memory_signals, dict)
+            and not _is_sim_turn_res
+            and not _is_des_turn_res
+            and not _is_des_exit_res
+        ):
+            try:
+                from mechanics.system.calendar_context import capture_session_festival_memories
+
+                mem_sess = dict(db_meta_cal) if isinstance(db_meta_cal, dict) else {}
+                if isinstance(f_sess, dict):
+                    for _mk, _mv in f_sess.items():
+                        if _mk != "calendar_state":
+                            mem_sess[_mk] = _mv
+                mem_sess["id"] = session_id
+                mem_sess["calendar_state"] = dict(base_cal_state)
+                next_mem_cal, mem_mutated = capture_session_festival_memories(
+                    session_id,
+                    mem_sess,
+                    base_cal_state,
+                    interacted_npcs=_festival_memory_signals.get("interacted_npcs") or (),
+                    party_companions=_festival_memory_signals.get("party_companions") or (),
+                    gifted_npcs=_festival_memory_signals.get("gifted_npcs") or (),
+                    commitment_npcs=_festival_memory_signals.get("commitment_npcs") or (),
+                    present_npcs=_festival_memory_signals.get("present_npcs") or (),
+                    completed_bounties=_festival_memory_signals.get("completed_bounties") or (),
+                    location=str(_festival_memory_signals.get("location") or ""),
+                )
+                if mem_mutated and isinstance(next_mem_cal, dict):
+                    base_cal_state = next_mem_cal
+                    cal_state_changed = True
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _fmem_err:
+                log.debug("Festival memory capture skipped in finalize_core: %s", _fmem_err)
+
+        if _has_phone_cal and not _is_sim_turn_res and not _is_des_turn_res:
             try:
                 from mechanics.phone.festival_reactivity import dispatch_festival_phone_reactivity
 
@@ -2277,7 +2542,15 @@ async def _resolve_action_inner(
                 )
                 if phone_res.get("sent_festival_phone"):
                     base_cal_state["sent_festival_phone"] = dict(phone_res["sent_festival_phone"])
-                if phone_res.get("feed_posted") or phone_res.get("dm_sent"):
+                if phone_res.get("player_birthday_awarded"):
+                    merged_bday_aw = dict(base_cal_state.get("player_birthday_awarded") or {})
+                    merged_bday_aw.update(dict(phone_res["player_birthday_awarded"]))
+                    base_cal_state["player_birthday_awarded"] = merged_bday_aw
+                if (
+                    phone_res.get("feed_posted")
+                    or phone_res.get("dm_sent")
+                    or phone_res.get("player_birthday_dm_sent")
+                ):
                     cal_state_changed = True
                     _fp_gids = [int(x) for x in (phone_res.get("gossip_row_ids") or ()) if int(x or 0) > 0]
                     _fp_mids = [int(x) for x in (phone_res.get("message_row_ids") or ()) if int(x or 0) > 0]
@@ -2296,7 +2569,7 @@ async def _resolve_action_inner(
             except Exception as _fph_err:
                 log.debug("Festival phone reactivity skipped in finalize_core: %s", _fph_err)
 
-        if cal_state_changed:
+        if cal_state_changed and not _is_des_exit_res:
             final_sess_fields["calendar_state"] = base_cal_state
             if isinstance(f_sess, dict):
                 f_sess["calendar_state"] = dict(base_cal_state)
@@ -2460,6 +2733,16 @@ async def _resolve_action_inner(
         raise
 
     def _finalize_memory_sync(final_hist: list, final_outcome: dict) -> None:
+        from mechanics.combat.simulation_room import COMBAT_SIM_INTENT, is_session_in_combat_sim
+        from mechanics.intimacy.desire_room import DESIRE_ROOM_INTENT, is_session_in_desire_room
+        if is_session_in_combat_sim(session) or any(
+            isinstance(_ma, dict) and str(_ma.get("intent") or "").strip().lower() == COMBAT_SIM_INTENT
+            for _ma in (actions or [])
+        ) or is_session_in_desire_room(session) or any(
+            isinstance(_ma, dict) and str(_ma.get("intent") or "").strip().lower() == DESIRE_ROOM_INTENT
+            for _ma in (actions or [])
+        ):
+            return
         try:
             from mechanics.system.memory.digest import is_arc_boundary_event
             _arc_boundary = is_arc_boundary_event(
@@ -2664,7 +2947,10 @@ async def _resolve_action_inner(
                 reraise_cancel=False,
             )
 
+    _final_post_realm_id: Optional[str] = None
+
     def _finalize_memory_and_load_final_session_sync() -> Optional[Dict[str, Any]]:
+        nonlocal _final_post_realm_id
         _finalize_memory_sync(new_hist, outcome)
         try:
             scen_hint = str((fresh_session or {}).get("scenario") or "")
@@ -2686,6 +2972,7 @@ async def _resolve_action_inner(
                     s_row["realty"] = build_realty_payload(session_id, user_id, persist_db=False)
             except Exception:
                 pass
+            _final_post_realm_id = _resolve_session_realm_id_safe(session_id, s_row, outcome)
             return s_row
 
     with _phase_timer.measure("db_commit_ms"):
@@ -2705,6 +2992,7 @@ async def _resolve_action_inner(
             refreshed_base_sess,
             outcome,
             autosave_periodic=bool(autosave_periodic),
+            post_realm_id=_final_post_realm_id,
         )
 
     _ctx_timings = getattr(turn_ctx, "phase_timings", None)

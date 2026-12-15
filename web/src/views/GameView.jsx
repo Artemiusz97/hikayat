@@ -146,6 +146,9 @@ const GameView = ({
   const reducedMotion = useReducedMotion();
   const isDesktop = useMediaQuery('(min-width: 1280px)');
   const isUltrawide = useMediaQuery('(min-width: 1536px)');
+  const isTabletLandscape = useMediaQuery(
+    '(min-width: 768px) and (min-height: 500px) and (orientation: landscape)'
+  );
   const {
     hud,
     clockFormat,
@@ -189,7 +192,8 @@ const GameView = ({
       if (!patch || !setSession) return;
       const nextComfort = patch.weather_comfort;
       const nextConditions = patch.active_conditions;
-      if (!nextComfort && !nextConditions) return;
+      const nextClothing = patch.player_clothing_status;
+      if (!nextComfort && !nextConditions && !nextClothing) return;
       const expectedSid = activeSessionIdRef.current;
       setSession((prev) => {
         if (!prev || (expectedSid != null && prev.id !== expectedSid)) return prev;
@@ -197,6 +201,7 @@ const GameView = ({
           ...prev,
           ...(nextComfort ? { weather_comfort: nextComfort } : {}),
           ...(nextConditions ? { active_conditions: nextConditions } : {}),
+          ...(nextClothing ? { player_clothing_status: nextClothing } : {}),
         };
       });
     },
@@ -1002,16 +1007,6 @@ const GameView = ({
       hidden: !coopSession,
     },
     {
-      id: 'contracts',
-      label: t('contracts.nav_label', 'Contracts'),
-      icon: Flame,
-      onClick: () => {
-        ui.setActiveUtilityTab('contracts');
-        setHudField('leftPanel', 'utility');
-      },
-      hidden: !isAnomalous,
-    },
-    {
       id: 'saves',
       label: t('nav.saves'),
       icon: Bookmark,
@@ -1216,14 +1211,21 @@ const GameView = ({
     </LazyMount>
   );
 
-  const renderNarrationCard = ({ compactDesktop = false, wideFocus = false } = {}) => (
+  const renderNarrationCard = ({
+    compactDesktop = false,
+    wideFocus = false,
+    tabletLandscape = false,
+  } = {}) => (
     <AcrylicPanel
       variant="reading"
       origin="center"
+      data-testid="narration-reading-panel"
       className={
         compactDesktop
           ? `w-full ${wideFocus ? 'max-w-[50rem]' : 'max-w-[46rem]'} min-h-[12rem] max-h-full flex flex-col overflow-hidden pointer-events-auto`
-          : 'flex-1 min-h-0 flex flex-col overflow-hidden'
+          : tabletLandscape
+            ? 'flex-1 min-h-0 w-full max-w-[min(40rem,68vw)] mx-auto flex flex-col overflow-hidden'
+            : 'flex-1 min-h-0 flex flex-col overflow-hidden'
       }
     >
       <StoryFeed
@@ -1551,9 +1553,16 @@ const GameView = ({
               user={user}
               onOpenAccountSettings={() => ui.openSettings('account')}
               compact
-              className="shrink-0"
+              className={
+                isTabletLandscape
+                  ? 'shrink-0 w-full max-w-[min(40rem,68vw)] mx-auto'
+                  : 'shrink-0'
+              }
             />
-            {renderNarrationCard({ compactDesktop: false })}
+            {renderNarrationCard({
+              compactDesktop: false,
+              tabletLandscape: isTabletLandscape,
+            })}
             {renderActionPanel()}
           </main>
 
@@ -1953,22 +1962,44 @@ const GameView = ({
                 title: joinedFestTitles || seasonName,
                 defaultValue: 'Special festivities and local events are underway today.',
               });
-            const isFestToast =
-              (toastKind === 'festival' || toastKind === 'season_and_festival') &&
-              toastFests.length > 0;
+            const isFestToast = toastKind.includes('festival') && toastFests.length > 0;
+            const hasSeasonPart = toastKind.includes('season');
+            const hasPlayerBday = Boolean(seasonArrivalToast.has_player_birthday || toastKind.includes('player_birthday'));
+            const hasSharedBday = Boolean(seasonArrivalToast.has_shared_birthday);
             const festMeta = isFestToast ? getFestivalBadgeMeta(toastFests[0]) : null;
+            const playerBdayMeta = hasPlayerBday ? getFestivalBadgeMeta({ kind: 'player_birthday' }) : null;
             const ToastIcon =
-              toastKind === 'festival' && festMeta ? festMeta.Icon : ToastSeasonIcon;
+              hasPlayerBday && !isFestToast && !hasSeasonPart && playerBdayMeta
+                ? playerBdayMeta.Icon
+                : toastKind === 'festival' && festMeta
+                  ? festMeta.Icon
+                  : ToastSeasonIcon;
             const iconBoxClass =
-              toastKind === 'festival' && festMeta ? festMeta.badgeClass : meta.badgeClass;
+              hasPlayerBday && !isFestToast && !hasSeasonPart && playerBdayMeta
+                ? playerBdayMeta.badgeClass
+                : toastKind === 'festival' && festMeta
+                  ? festMeta.badgeClass
+                  : meta.badgeClass;
             const iconColorClass =
-              toastKind === 'festival' && festMeta ? festMeta.colorClass : meta.colorClass;
+              hasPlayerBday && !isFestToast && !hasSeasonPart && playerBdayMeta
+                ? playerBdayMeta.colorClass
+                : toastKind === 'festival' && festMeta
+                  ? festMeta.colorClass
+                  : meta.colorClass;
             const cardBorderClass =
-              isFestToast && festMeta
-                ? festMeta.category === 'occult'
-                  ? 'border-violet-400/45'
-                  : 'border-amber-400/45'
-                : meta.borderClass;
+              hasPlayerBday && !isFestToast
+                ? 'border-amber-300/60'
+                : isFestToast && festMeta
+                  ? festMeta.category === 'occult'
+                    ? 'border-violet-400/45'
+                    : 'border-amber-400/45'
+                  : meta.borderClass;
+            const pBdayNames = Array.isArray(seasonArrivalToast.player_birthdays)
+              ? seasonArrivalToast.player_birthdays.map((pb) => pb?.name).filter(Boolean).join(', ')
+              : '';
+            const sharedNpcNames = Array.isArray(seasonArrivalToast.shared_npc_birthdays)
+              ? seasonArrivalToast.shared_npc_birthdays.map((nb) => nb?.name || nb?.npc_key).filter(Boolean).join(', ')
+              : '';
 
             return (
               <motion.div
@@ -1995,17 +2026,7 @@ const GameView = ({
                     <ToastIcon size={16} className={iconColorClass} aria-hidden="true" />
                   </span>
                   <span className="min-w-0 space-y-0.5 block">
-                    {toastKind === 'festival' && isFestToast ? (
-                      <>
-                        <span className="block text-xs font-rpg font-bold text-gray-100 leading-snug">
-                          {joinedFestTitles ||
-                            t('calendar.arrival_festival_title', 'Festival Arrives')}
-                        </span>
-                        <span className="block text-[11px] text-gray-300 leading-snug">
-                          {festSummaryText}
-                        </span>
-                      </>
-                    ) : toastKind === 'season_and_festival' && isFestToast ? (
+                    {hasSeasonPart && isFestToast ? (
                       <>
                         <span className="block text-xs font-rpg font-bold text-gray-100 leading-snug">
                           {t('calendar.arrival_season_festival_title', {
@@ -2023,7 +2044,17 @@ const GameView = ({
                           {festSummaryText}
                         </span>
                       </>
-                    ) : (
+                    ) : isFestToast ? (
+                      <>
+                        <span className="block text-xs font-rpg font-bold text-gray-100 leading-snug">
+                          {joinedFestTitles ||
+                            t('calendar.arrival_festival_title', 'Festival Arrives')}
+                        </span>
+                        <span className="block text-[11px] text-gray-300 leading-snug">
+                          {festSummaryText}
+                        </span>
+                      </>
+                    ) : hasSeasonPart ? (
                       <>
                         <span className="block text-xs font-rpg font-bold text-gray-100 leading-snug">
                           {t('calendar.arrival_toast_title', {
@@ -2039,6 +2070,32 @@ const GameView = ({
                           })}
                         </span>
                       </>
+                    ) : null}
+                    {hasPlayerBday && (
+                      <span
+                        data-testid="arrival-toast-player-birthday"
+                        className="block text-[11px] font-semibold text-amber-200 leading-snug pt-0.5"
+                      >
+                        {pBdayNames
+                          ? t('calendar.arrival_player_birthday_named', {
+                              names: pBdayNames,
+                              defaultValue: `Happy Birthday, ${pBdayNames}!`,
+                            })
+                          : seasonArrivalToast.player_birthday_title ||
+                            t('calendar.arrival_player_birthday_title', 'Happy Birthday!')}
+                      </span>
+                    )}
+                    {hasSharedBday && (
+                      <span
+                        data-testid="arrival-toast-shared-birthday"
+                        className="block text-[11px] text-pink-200 leading-snug"
+                      >
+                        {seasonArrivalToast.shared_birthday_note ||
+                          t('calendar.arrival_shared_birthday_note', {
+                            names: sharedNpcNames,
+                            defaultValue: `Shared Birthday with ${sharedNpcNames}!`,
+                          })}
+                      </span>
                     )}
                   </span>
                 </button>

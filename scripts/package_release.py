@@ -29,7 +29,7 @@ EXCLUDE_DIRS = {
     'venv', 'env', 'ENV', '.venv',
     '__pycache__', '.pytest_cache',
     'node_modules', '.git', '.idea', '.vscode',
-    'scratch', 'releases', 'icon', 'backups', 'tests', 'generated_images', 'custom_fonts', '_norton_', 'reports',
+    'scratch', 'releases', 'docs', 'icon', 'backups', 'tests', 'generated_images', 'custom_fonts', '_norton_', 'reports',
     'crash_reports', 'htmlcov', '.local', 'logs', 'e2e', 'playwright-report', 'test-results'
 }
 

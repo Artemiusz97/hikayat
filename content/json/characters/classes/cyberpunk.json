@@ -10,22 +10,29 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Carbon-Fiber Tactical Half-Mask",
-        "Ballistic lower faceplate with air filter.",
-        1
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Thermal Katana",
         "High-frequency monomolecular blade.",
         2
+      ],
+      "Off-Hand Weapon": [
+        "Monowire Tanto",
+        "Compact high-frequency sidearm blade tuned for rapid close-range parries.",
+        1
+      ],
+      "Head": null,
+      "Face": [
+        "Carbon-Fiber Tactical Half-Mask",
+        "Ballistic lower faceplate with air filter.",
+        1
       ],
       "Armor": [
         "Leather Duster",
         "Reinforced Kevlar trench coat with neon accents.",
         3
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Synthetic T-Shirt",
         "Breathable urban wear.",
         1
@@ -52,12 +59,7 @@
         "display_name": "Samurai Jalanan",
         "description": "Tentera upahan barisan hadapan maut yang dilengkapi augmentasi krom dan penggalak refleks.",
         "starter_gear": {
-          "Head": [
-            "Topeng Separuh Taktikal Serat Karbon",
-            "Pelindung muka bawah balistik dengan penapis udara.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Katana Terma",
             "Bilah monomolekul berfrekuensi tinggi.",
             2
@@ -66,11 +68,6 @@
             "Kot Labuh Kulit",
             "Kot parit Kevlar bertetulang dengan kemasan neon.",
             3
-          ],
-          "Top": [
-            "Kemeja-T Sintetik",
-            "Pakaian bandar beraliran udara selesa.",
-            1
           ],
           "Bottom": [
             "Seluar Kulit Tempur",
@@ -86,6 +83,21 @@
             "Kasut Tinggi Tempur",
             "But bandar penyerap hentakan.",
             1
+          ],
+          "Face": [
+            "Topeng Separuh Taktikal Serat Karbon",
+            "Pelindung muka bawah balistik dengan penapis udara.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja-T Sintetik",
+            "Pakaian bandar beraliran udara selesa.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Tanto Wayar Mono",
+            "Bilah sisi berfrekuensi tinggi yang padat untuk tangkisan jarak dekat pantas.",
+            1
           ]
         }
       },
@@ -93,12 +105,7 @@
         "display_name": "Uliczny samuraj",
         "description": "Śmiercionośny najemnik pierwszej linii wyposażony w chromowane wszczepy i wzmacniacze refleksu.",
         "starter_gear": {
-          "Head": [
-            "Półmaska Taktyczna z Włókna Węglowego",
-            "Balistyczna dolna osłona twarzy z filtrem powietrza.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Katana Termiczna",
             "Monomolekularne ostrze o wysokiej częstotliwości drgań.",
             2
@@ -107,11 +114,6 @@
             "Skórzany Prochowiec",
             "Wzmocniony płaszcz kevlarowy z neonowymi akcentami.",
             3
-          ],
-          "Top": [
-            "Syntetyczny T-shirt",
-            "Oddychająca odzież miejska.",
-            1
           ],
           "Bottom": [
             "Skórzane Spodnie Bojowe",
@@ -126,6 +128,113 @@
           "Shoes": [
             "Wysokie Buty Bojowe",
             "Amortyzujące miejskie trzewiki bojowe.",
+            1
+          ],
+          "Face": [
+            "Półmaska Taktyczna z Włókna Węglowego",
+            "Balistyczna dolna osłona twarzy z filtrem powietrza.",
+            1
+          ],
+          "Inner Top": [
+            "Syntetyczny T-shirt",
+            "Oddychająca odzież miejska.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Tanto Monowłóknowe",
+            "Kompaktowe ostrze boczne wysokiej częstotliwości do błyskawicznych parowań w zwarciu.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Straßen-Samurai",
+        "description": "Tödlicher Frontsöldner mit Chrom-Implantaten, Reflexboostern und gefürchteten Zwillingsklingen.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Thermo-Katana",
+            "Hochfrequente monomolekulare Hitzeklinge.",
+            2
+          ],
+          "Armor": [
+            "Leder-Staubmantel",
+            "Kevlarverstärkter Trenchcoat mit Neonakzenten.",
+            3
+          ],
+          "Bottom": [
+            "Kampf-Lederhose",
+            "Gepanzerte Hose mit integrierten Holstern.",
+            2
+          ],
+          "Gloves": [
+            "Chromknöchel-Handschuhe",
+            "Verstärkte Greifhandschuhe mit verchromtem Knöchelschutz.",
+            1
+          ],
+          "Shoes": [
+            "Kampf-High-Tops",
+            "Stoßdämpfende urbane Stiefel.",
+            1
+          ],
+          "Face": [
+            "Karbon-Taktik-Halbmaske",
+            "Ballistischer Gesichtsschutz mit integriertem Luftfilter.",
+            1
+          ],
+          "Inner Top": [
+            "Synthetik-T-Shirt",
+            "Atmungsaktive Straßenkleidung.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Monodraht-Tanto",
+            "Kompakte Hochfrequenz-Nebenklinge für blitzschnelle Nahkampfparaden.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "街头武士",
+        "description": "装备铬金义体与神经反射加速器的致命前线佣兵。",
+        "starter_gear": {
+          "Main Weapon": [
+            "热能武士刀",
+            "高频震荡单分子热能刀刃。",
+            2
+          ],
+          "Armor": [
+            "皮质风衣",
+            "带有霓虹饰条的凯夫拉加固长风衣。",
+            3
+          ],
+          "Bottom": [
+            "作战皮裤",
+            "带枪套挂点的防护皮革长裤。",
+            2
+          ],
+          "Gloves": [
+            "铬金指节手套",
+            "强化防滑并加装镀铬指关节护甲的义体辅助手套。",
+            1
+          ],
+          "Shoes": [
+            "高帮作战运动靴",
+            "具备强力减震鞋底的都市战斗靴。",
+            1
+          ],
+          "Face": [
+            "碳纤维战术半面罩",
+            "内置空气过滤芯的防弹下半脸面罩。",
+            1
+          ],
+          "Inner Top": [
+            "合成纤维T恤",
+            "透气的都市基础穿着。",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "单分子线胁差短刀",
+            "调谐至高频震荡的紧凑副手武士短刀，专精近身格挡与连斩。",
             1
           ]
         }
@@ -143,19 +252,27 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Kiroshi Neural HUD Visor",
-        "High-spec ocular visor with real-time ICE tracking.",
-        2
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Smart Pistol",
         "Target-seeking auto-aim pistol.",
         1
       ],
-      "Top": [
+      "Off-Hand Weapon": null,
+      "Head": null,
+      "Face": [
+        "Kiroshi Neural HUD Visor",
+        "High-spec ocular visor with real-time ICE tracking.",
+        2
+      ],
+      "Armor": null,
+      "Outer Top": [
         "Cyberware Jacket",
         "Cooling-lined jacket designed for netdecking.",
+        1
+      ],
+      "Inner Top": [
+        "Chrome-Thread Mesh Tank",
+        "Conductive mesh base shirt routing heat sinks from cyberdecks.",
         1
       ],
       "Bottom": [
@@ -180,19 +297,9 @@
         "display_name": "Netrunner",
         "description": "Penggodam pakar yang menyelam ke ruang jaring saraf untuk merempuh ICE dan memintas implan musuh.",
         "starter_gear": {
-          "Head": [
-            "Pemidang HUD Saraf Kiroshi",
-            "Pemidang optik spesifikasi tinggi dengan penjejakan ICE masa nyata.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Pistol Pintar",
             "Pistol penjejak sasaran dengan bidikan automatik.",
-            1
-          ],
-          "Top": [
-            "Jaket Perkakasan Siber",
-            "Jaket berlapik penyejuk yang direka khas untuk operasi siber.",
             1
           ],
           "Bottom": [
@@ -209,6 +316,21 @@
             "Kasut Lari Senyap",
             "Kasut sukan pembatal bunyi.",
             1
+          ],
+          "Face": [
+            "Pemidang HUD Saraf Kiroshi",
+            "Pemidang optik spesifikasi tinggi dengan penjejakan ICE masa nyata.",
+            2
+          ],
+          "Outer Top": [
+            "Jaket Perkakasan Siber",
+            "Jaket berlapik penyejuk yang direka khas untuk operasi siber.",
+            1
+          ],
+          "Inner Top": [
+            "Baju Jaring Benang Krom",
+            "Baju asas jaring pengalir yang menyalurkan haba daripada dek siber.",
+            1
           ]
         }
       },
@@ -216,19 +338,9 @@
         "display_name": "Netrunner",
         "description": "Mistrz hakerski nurkujący w cyberprzestrzeni, by łamać lody (ICE) i przejmować wrogie implanty.",
         "starter_gear": {
-          "Head": [
-            "Wizjer Neuronowy HUD Kiroshi",
-            "Wysokiej klasy wizjer oczny z analizą lodu (ICE) w czasie rzeczywistym.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Pistolet Inteligentny",
             "Samonamierzający pistolet z systemem automatycznego celowania.",
-            1
-          ],
-          "Top": [
-            "Kurtka Cybernetyczna",
-            "Kurtka z systemem chłodzenia stworzona do nurkowania w sieci.",
             1
           ],
           "Bottom": [
@@ -244,6 +356,103 @@
           "Shoes": [
             "Cichobiegi do Skradania",
             "Tłumiące hałas sportowe buty do operacji z ukrycia.",
+            1
+          ],
+          "Face": [
+            "Wizjer Neuronowy HUD Kiroshi",
+            "Wysokiej klasy wizjer oczny z analizą lodu (ICE) w czasie rzeczywistym.",
+            2
+          ],
+          "Outer Top": [
+            "Kurtka Cybernetyczna",
+            "Kurtka z systemem chłodzenia stworzona do nurkowania w sieci.",
+            1
+          ],
+          "Inner Top": [
+            "Siatkowy Podkoszulek z Chromowanej Nici",
+            "Przewodząca koszulka bazowa odprowadzająca ciepło z cyberdecków.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Netrunner",
+        "description": "Meisterhacker, der in den neuronalen Netzraum taucht, um ICE zu durchbrechen und gegnerische Implantate zu kapern.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Smart-Pistole",
+            "Zielsuchende Pistole mit automatischer Zielerfassung.",
+            1
+          ],
+          "Bottom": [
+            "Tech-Hose",
+            "Funktionshose mit zahlreichen Kabelanschlüssen.",
+            1
+          ],
+          "Gloves": [
+            "Interface-Handschuhe",
+            "Handschuhe mit direkten Neurallink-Anschlüssen.",
+            1
+          ],
+          "Shoes": [
+            "Tarn-Laufschuhe",
+            "Geräuschdämpfende Sportschuhe.",
+            1
+          ],
+          "Face": [
+            "Kiroshi Neural-HUD-Visier",
+            "Hochleistungs-Okularvisier mit Echtzeit-ICE-Erkennung.",
+            2
+          ],
+          "Outer Top": [
+            "Cyberware-Jacke",
+            "Kühlgefütterte Jacke für langes Netdecking.",
+            1
+          ],
+          "Inner Top": [
+            "Chromfaden-Netzshirt",
+            "Leitfähiges Netz-Unterhemd zur Wärmeableitung von Cyberdecks.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "网络黑客",
+        "description": "潜入神经网域攻破ICE防火墙并劫持敌方植入体的骇客大师。",
+        "starter_gear": {
+          "Main Weapon": [
+            "智能手枪",
+            "搭载自动寻的弹道追踪芯片的智能手枪。",
+            1
+          ],
+          "Bottom": [
+            "机能接口长裤",
+            "布满外接数据线端口的实用长裤。",
+            1
+          ],
+          "Gloves": [
+            "神经接口手套",
+            "内置神经数据线直连接口的骇客手套。",
+            1
+          ],
+          "Shoes": [
+            "静音潜行跑鞋",
+            "消除脚步声波的轻量潜行运动鞋。",
+            1
+          ],
+          "Face": [
+            "岐路司神经HUD目镜",
+            "可实时追踪ICE防火墙的高规格光学目镜。",
+            2
+          ],
+          "Outer Top": [
+            "义体散热夹克",
+            "内衬液冷循环层、专为长时间潜入网络设计的夹克。",
+            1
+          ],
+          "Inner Top": [
+            "铬丝散热网眼背心",
+            "能将接入终端的神经芯片余热导散出去的导电内搭背心。",
             1
           ]
         }
@@ -261,14 +470,16 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Magnifying Tech Goggles",
-        "Articulated multi-lens work spectacles.",
-        1
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Shock Baton",
         "High-voltage melee weapon.",
+        1
+      ],
+      "Off-Hand Weapon": null,
+      "Head": null,
+      "Face": [
+        "Magnifying Tech Goggles",
+        "Articulated multi-lens work spectacles.",
         1
       ],
       "Armor": [
@@ -276,7 +487,8 @@
         "Grease-stained heavy utility vest.",
         2
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Synthetic T-Shirt",
         "Breathable urban wear.",
         1
@@ -303,12 +515,7 @@
         "display_name": "Pakar Teknologi",
         "description": "Pakar perkakasan dan jurutera tempur yang mahir dalam dron tempur dan penyelenggaraan perkakasan siber.",
         "starter_gear": {
-          "Head": [
-            "Gogal Teknologi Pembesar",
-            "Kaca mata kerja berlensa pelbagai sendi artikulasi.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Belantan Renjatan",
             "Senjata tempur jarak dekat bervoltan tinggi.",
             1
@@ -317,11 +524,6 @@
             "Overall Bengkel",
             "Ves utiliti berat berlumuran minyak enjin.",
             2
-          ],
-          "Top": [
-            "Kemeja-T Sintetik",
-            "Pakaian bandar beraliran udara selesa.",
-            1
           ],
           "Bottom": [
             "Seluar Kargo Bertetulang",
@@ -337,6 +539,16 @@
             "But Penutup Keluli",
             "Alas kaki keselamatan industri berat.",
             1
+          ],
+          "Face": [
+            "Gogal Teknologi Pembesar",
+            "Kaca mata kerja berlensa pelbagai sendi artikulasi.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja-T Sintetik",
+            "Pakaian bandar beraliran udara selesa.",
+            1
           ]
         }
       },
@@ -344,12 +556,7 @@
         "display_name": "Technik",
         "description": "Magik sprzętowy i inżynier polowy specjalizujący się w dronach i konserwacji wszczepów.",
         "starter_gear": {
-          "Head": [
-            "Powiększające Gogle Techniczne",
-            "Wielosoczewkowe regulowane okulary warsztatowe.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Pałka Ogłuszająca",
             "Wysokonapięciowa broń obuchowa do walki w zwarciu.",
             1
@@ -358,11 +565,6 @@
             "Kombinezon Warsztatowy",
             "Poplamiona smarem ciężka kamizelka robocza.",
             2
-          ],
-          "Top": [
-            "Syntetyczny T-shirt",
-            "Oddychająca odzież miejska.",
-            1
           ],
           "Bottom": [
             "Wzmocnione Spodnie Bojówki",
@@ -377,6 +579,98 @@
           "Shoes": [
             "Trzewiki z Blachą",
             "Ciężkie przemysłowe obuwie ochronne.",
+            1
+          ],
+          "Face": [
+            "Powiększające Gogle Techniczne",
+            "Wielosoczewkowe regulowane okulary warsztatowe.",
+            1
+          ],
+          "Inner Top": [
+            "Syntetyczny T-shirt",
+            "Oddychająca odzież miejska.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Tech-Ingenieur",
+        "description": "Hardware-Genie und Kampfmechaniker, spezialisiert auf Drohnen und Cyberware-Wartung.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Schockstab",
+            "Hochspannungs-Nahkampfwaffe.",
+            1
+          ],
+          "Armor": [
+            "Werkstatt-Latzweste",
+            "Ölbefleckte schwere Arbeitsweste.",
+            2
+          ],
+          "Bottom": [
+            "Verstärkte Cargohose",
+            "Robuste Arbeitshose mit vielen Taschen.",
+            1
+          ],
+          "Gloves": [
+            "Isolierte Tech-Handschuhe",
+            "Schutzhandschuhe gegen Stromschläge.",
+            1
+          ],
+          "Shoes": [
+            "Stahlkappenstiefel",
+            "Schweres industrielles Sicherheitsschuhwerk.",
+            1
+          ],
+          "Face": [
+            "Vergrößerungs-Techbrille",
+            "Gelenkige Mehrlinsen-Arbeitsbrille.",
+            1
+          ],
+          "Inner Top": [
+            "Synthetik-T-Shirt",
+            "Atmungsaktive Straßenkleidung.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "技术专家",
+        "description": "专精无人机与赛博义体维护的硬件奇才兼战场工程师。",
+        "starter_gear": {
+          "Main Weapon": [
+            "高压电击棍",
+            "释放强力电流的近战自卫电棍。",
+            1
+          ],
+          "Armor": [
+            "车间工作背带甲",
+            "沾满机油印的厚重多袋工装防护背心。",
+            2
+          ],
+          "Bottom": [
+            "强化工装裤",
+            "结实耐穿的多口袋作业长裤。",
+            1
+          ],
+          "Gloves": [
+            "绝缘工程手套",
+            "防止触电与高温烫伤的电工防护手套。",
+            1
+          ],
+          "Shoes": [
+            "钢头工装靴",
+            "重型工业安全防护钢头皮靴。",
+            1
+          ],
+          "Face": [
+            "多功能放大工程护目镜",
+            "可调节多倍率镜片的机械师作业目镜。",
+            1
+          ],
+          "Inner Top": [
+            "合成纤维T恤",
+            "透气的都市基础穿着。",
             1
           ]
         }
@@ -394,20 +688,28 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Heavy Handgun",
+        "High-calibre sidearm for self-defense.",
+        2
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "High-Roller Trilby",
         "Bespoke designer hat with subtle neon piping.",
         1
       ],
-      "Weapon": [
-        "Heavy Handgun",
-        "High-calibre sidearm for self-defense.",
-        2
-      ],
-      "Top": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Tailored Suit Jacket",
         "Silk-lined bulletproof suit jacket.",
         2
+      ],
+      "Inner Top": [
+        "Silk Pinstripe Dress Shirt",
+        "Sharp tailored dress shirt worn beneath armored corporate suiting.",
+        1
       ],
       "Bottom": [
         "Tailored Trousers",
@@ -431,19 +733,9 @@
         "display_name": "Perantara Bawah Tanah",
         "description": "Broker dunia gelap dengan pengaruh jalanan, kenalan korporat, dan akses peralatan pasaran gelap.",
         "starter_gear": {
-          "Head": [
-            "Topi Trilby Pertaruhan Tinggi",
-            "Topi pereka khas dengan perpaipan neon halus.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Pistol Berat",
             "Senjata sisi berkaliber tinggi untuk mempertahankan diri.",
-            2
-          ],
-          "Top": [
-            "Jaket Sut Tempah Khas",
-            "Jaket sut kalis peluru beralaskan sutera berkualiti.",
             2
           ],
           "Bottom": [
@@ -460,6 +752,21 @@
             "Kasut Oxford Berkilat",
             "Alas kaki anggun dengan pencungkil kunci tersembunyi.",
             1
+          ],
+          "Head": [
+            "Topi Trilby Pertaruhan Tinggi",
+            "Topi pereka khas dengan perpaipan neon halus.",
+            1
+          ],
+          "Outer Top": [
+            "Jaket Sut Tempah Khas",
+            "Jaket sut kalis peluru beralaskan sutera berkualiti.",
+            2
+          ],
+          "Inner Top": [
+            "Kemeja Sutera Berjalur Halus",
+            "Kemeja sutera potong tajam dipakai di bawah sut kalis peluru korporat.",
+            1
           ]
         }
       },
@@ -467,19 +774,9 @@
         "display_name": "Fixer",
         "description": "Pośrednik półświatka dysponujący wpływami na ulicy, kontaktami w korporacjach i towarem z czarnego rynku.",
         "starter_gear": {
-          "Head": [
-            "Kapelusz Grubego Ryby",
-            "Szyty na zamówienie kapelusz z dyskretną neonową lamówką.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Ciężki Pistolet",
             "Wielkokalibrowa broń boczna do samoobrony.",
-            2
-          ],
-          "Top": [
-            "Marynarka Szyta na Miarę",
-            "Kuloodporna marynarka garniturowa z jedwabną podszewką.",
             2
           ],
           "Bottom": [
@@ -495,6 +792,103 @@
           "Shoes": [
             "Lśniące Półbuty Oksfordzkie",
             "Eleganckie pantofle z ukrytymi wytrychami.",
+            1
+          ],
+          "Head": [
+            "Kapelusz Grubego Ryby",
+            "Szyty na zamówienie kapelusz z dyskretną neonową lamówką.",
+            1
+          ],
+          "Outer Top": [
+            "Marynarka Szyta na Miarę",
+            "Kuloodporna marynarka garniturowa z jedwabną podszewką.",
+            2
+          ],
+          "Inner Top": [
+            "Jedwabna Koszula w Prążki",
+            "Elegancka koszula wizytowa noszona pod opancerzoną marynarką.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Fixer",
+        "description": "Untergrundvermittler mit Straßeneinfluss, Konzernkontakten und Schwarzmarkt-Ausrüstung.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Schwere Handfeuerwaffe",
+            "Großkalibrige Seitenwaffe zur Selbstverteidigung.",
+            2
+          ],
+          "Bottom": [
+            "Maßgeschneiderte Stoffhose",
+            "Elegante Konzernhose.",
+            1
+          ],
+          "Gloves": [
+            "Leder-Fahrhandschuhe",
+            "Maßgefertigte Fahrhandschuhe.",
+            1
+          ],
+          "Shoes": [
+            "Polierte Oxford-Schuhe",
+            "Elegante Schuhe mit versteckten Dietrichen.",
+            1
+          ],
+          "Head": [
+            "High-Roller-Trilby",
+            "Maßgefertigter Designerhut mit dezenter Neon-Paspelierung.",
+            1
+          ],
+          "Outer Top": [
+            "Maßgeschneidertes Anzugsakko",
+            "Seidengefüttertes kugelsicheres Sakko.",
+            2
+          ],
+          "Inner Top": [
+            "Nadelstreifen-Seidenhemd",
+            "Scharf geschnittenes Oberhemd unter dem gepanzerten Konzernanzug.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "中间人",
+        "description": "手握街头人脉、公司门路与黑市军火的地下经纪人。",
+        "starter_gear": {
+          "Main Weapon": [
+            "重型手枪",
+            "用于街头防身的大口径半自动手枪。",
+            2
+          ],
+          "Bottom": [
+            "定制西裤",
+            "剪裁利落的公司高层样式西裤。",
+            1
+          ],
+          "Gloves": [
+            "真皮驾驶手套",
+            "贴合手型的定制薄皮驾驶手套。",
+            1
+          ],
+          "Shoes": [
+            "擦亮牛津鞋",
+            "鞋跟暗藏撬锁工具的精致正装皮鞋。",
+            1
+          ],
+          "Head": [
+            "豪客礼帽",
+            "饰有低调霓虹滚边的定制设计师小礼帽。",
+            1
+          ],
+          "Outer Top": [
+            "定制防弹西装外套",
+            "内衬防弹丝绸的高级定制西服。",
+            2
+          ],
+          "Inner Top": [
+            "真丝细条纹正装衬衣",
+            "穿在防弹西服里面的高支光滑细条纹体面衬衫。",
             1
           ]
         }
@@ -512,22 +906,25 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Surgical Optical Rig",
-        "Multi-spectrum surgical loupe and headlamp.",
-        1
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Hydraulic Bone Saw",
         "High-torque surgical saw adapted for lethal self-defense.",
         2
+      ],
+      "Off-Hand Weapon": null,
+      "Head": null,
+      "Face": [
+        "Surgical Optical Rig",
+        "Multi-spectrum surgical loupe and headlamp.",
+        1
       ],
       "Armor": [
         "Antiseptic Kevlar Labcoat",
         "Stain-resistant armored trench coat with medical pouches.",
         2
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Synthetic T-Shirt",
         "Breathable urban wear.",
         1
@@ -554,12 +951,7 @@
         "display_name": "Pakar Bedah Siber",
         "description": "Pakar bedah jalanan haram yang mengkhusus dalam bioperkakasan gelap, perangsang tempur, dan rawatan trauma kecemasan.",
         "starter_gear": {
-          "Head": [
-            "Rig Optik Pembedahan",
-            "Kanta pembesar pembedahan pelbagai spektrum berserta lampu kepala.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Gergaji Tulang Hidraulik",
             "Gergaji pembedahan tork tinggi yang diubah suai untuk pertahanan maut.",
             2
@@ -568,11 +960,6 @@
             "Kot Makmal Kevlar Antiseptik",
             "Kot parit berperisai kalis kotoran dilengkapi kantung perubatan.",
             2
-          ],
-          "Top": [
-            "Kemeja-T Sintetik",
-            "Pakaian bandar beraliran udara selesa.",
-            1
           ],
           "Bottom": [
             "Pakaian Pembedahan Bertetulang",
@@ -588,6 +975,16 @@
             "But Hujung Keluli Steril",
             "But bandar kalis gelincir dengan penutup keluli.",
             1
+          ],
+          "Face": [
+            "Rig Optik Pembedahan",
+            "Kanta pembesar pembedahan pelbagai spektrum berserta lampu kepala.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja-T Sintetik",
+            "Pakaian bandar beraliran udara selesa.",
+            1
           ]
         }
       },
@@ -595,12 +992,7 @@
         "display_name": "Ripperdoc",
         "description": "Podziemny cyberchirurg specjalizujący się w czarnorynkowym biosprzęcie, bojowych stymulantach i medycynie ratunkowej.",
         "starter_gear": {
-          "Head": [
-            "Chirurgiczny Zestaw Optyczny",
-            "Wielospektralna lupa chirurgiczna ze zintegrowaną czołówką.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Hydrauliczna Piła do Kości",
             "Chirurgiczna piła o wysokim momencie obrotowym dostosowana do śmiertelnej samoobrony.",
             2
@@ -609,11 +1001,6 @@
             "Antyseptyczny Fartuch Kevlarowy",
             "Odporny na plamy opancerzony płaszcz laboratoryjny z kieszeniami medycznymi.",
             2
-          ],
-          "Top": [
-            "Syntetyczny T-shirt",
-            "Oddychająca odzież miejska.",
-            1
           ],
           "Bottom": [
             "Wzmocniony Strój Medyczny",
@@ -628,6 +1015,98 @@
           "Shoes": [
             "Zdezynfekowane Trzewiki z Blachą",
             "Antypoślizgowe miejskie buty ochronne.",
+            1
+          ],
+          "Face": [
+            "Chirurgiczny Zestaw Optyczny",
+            "Wielospektralna lupa chirurgiczna ze zintegrowaną czołówką.",
+            1
+          ],
+          "Inner Top": [
+            "Syntetyczny T-shirt",
+            "Oddychająca odzież miejska.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Ripperdoc",
+        "description": "Untergrund-Cyberchirurg, spezialisiert auf illegale Bioware, Kampfstims und Notfall-Traumamedizin.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Hydraulische Knochensäge",
+            "Drehmomentstarke Chirurgensäge für tödliche Selbstverteidigung.",
+            2
+          ],
+          "Armor": [
+            "Antiseptischer Kevlar-Labormantel",
+            "Fleckenabweisender gepanzerter Kittel mit Medizintaschen.",
+            2
+          ],
+          "Bottom": [
+            "Verstärkte OP-Hose",
+            "Robuste, sterile Kampfcargohose.",
+            1
+          ],
+          "Gloves": [
+            "Präzisions-OP-Handschuhe",
+            "Mikromotorisierte Handschuhe für feinste Nervenoperationen.",
+            1
+          ],
+          "Shoes": [
+            "Sterile Stahlkappenstiefel",
+            "Rutschfeste urbane Stiefel.",
+            1
+          ],
+          "Face": [
+            "Chirurgisches Optikgestell",
+            "Multispektrale Lupenbrille mit Stirnlampe.",
+            1
+          ],
+          "Inner Top": [
+            "Synthetik-T-Shirt",
+            "Atmungsaktive Straßenkleidung.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "义体医生",
+        "description": "专精黑市生物义体、战斗兴奋剂与战地急救的地下外科医。",
+        "starter_gear": {
+          "Main Weapon": [
+            "液压骨锯",
+            "经改装具备致命近战杀伤力的高扭矩外科骨锯。",
+            2
+          ],
+          "Armor": [
+            "抗菌凯夫拉白大褂",
+            "防污防弹、配有大量急救药囊的强化实验风衣。",
+            2
+          ],
+          "Bottom": [
+            "强化手术长裤",
+            "兼具无菌防污与战术机动性的作战工装裤。",
+            1
+          ],
+          "Gloves": [
+            "精密手术手套",
+            "内置微电机稳手系统的神经外科修复手套。",
+            1
+          ],
+          "Shoes": [
+            "防滑消毒钢头鞋",
+            "经抗菌处理、适应湿滑地面的都市防护靴。",
+            1
+          ],
+          "Face": [
+            "外科光学放大镜架",
+            "带多光谱照明头灯的精密手术放大镜组。",
+            1
+          ],
+          "Inner Top": [
+            "合成纤维T恤",
+            "透气的都市基础穿着。",
             1
           ]
         }
@@ -645,22 +1124,25 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Sandstorm Biker Goggles",
-        "Tinted dust-resistant goggles with leather strap.",
-        1
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Sawed-Off Street Shotgun",
         "High-spread heavy kinetic firearm.",
         2
+      ],
+      "Off-Hand Weapon": null,
+      "Head": null,
+      "Face": [
+        "Sandstorm Biker Goggles",
+        "Tinted dust-resistant goggles with leather strap.",
+        1
       ],
       "Armor": [
         "Dust-Worn Biker Leathers",
         "Heavy road leathers studded with scrap plating.",
         3
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Synthetic T-Shirt",
         "Breathable urban wear.",
         1
@@ -687,12 +1169,7 @@
         "display_name": "Peninjau Nomad",
         "description": "Pemandu dan peninjau tanah tandus yang kental, mahir dalam pertempuran kenderaan, ikhtiar hidup, dan mengutip sisa.",
         "starter_gear": {
-          "Head": [
-            "Gogal Penunggang Ribut Pasir",
-            "Gogal gelap kalis debu dengan tali pengikat kulit.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Senapang Patah Laras Pendek Jalanan",
             "Senjata api kinetik berat dengan sebaran tembakan luas.",
             2
@@ -701,11 +1178,6 @@
             "Pakaian Kulit Penunggang Berdebu",
             "Pakaian kulit jalanan tebal bertatahkan plat logam sisa.",
             3
-          ],
-          "Top": [
-            "Kemeja-T Sintetik",
-            "Pakaian bandar beraliran udara selesa.",
-            1
           ],
           "Bottom": [
             "Pelindung Kaki & Denim Berperisai",
@@ -721,6 +1193,16 @@
             "But Tunggangan Tumit Keluli",
             "But kulit tebal dengan sokongan pergelangan kaki bertetulang.",
             1
+          ],
+          "Face": [
+            "Gogal Penunggang Ribut Pasir",
+            "Gogal gelap kalis debu dengan tali pengikat kulit.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja-T Sintetik",
+            "Pakaian bandar beraliran udara selesa.",
+            1
           ]
         }
       },
@@ -728,12 +1210,7 @@
         "display_name": "Zwiadowca nomadów",
         "description": "Zahartowany kierowca pustkowi i zwiadowca biegły w walce kołowej, przetrwaniu i zbieractwie.",
         "starter_gear": {
-          "Head": [
-            "Gogle Motocyklowe na Burzę Piaskową",
-            "Przyciemniane, pyłoszczelne gogle ze skórzanym paskiem.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Uliczny Obrzyn",
             "Ciężka broń palna o szerokim rozrzucie śrucin.",
             2
@@ -742,11 +1219,6 @@
             "Znoszone Motocyklowe Skóry",
             "Ciężkie kombinezony skórzane nabijane złomowymi płytkami.",
             3
-          ],
-          "Top": [
-            "Syntetyczny T-shirt",
-            "Oddychająca odzież miejska.",
-            1
           ],
           "Bottom": [
             "Czapsy i Opancerzony Dżins",
@@ -761,6 +1233,98 @@
           "Shoes": [
             "Buty do Jazdy ze Stalowym Obcasem",
             "Ciężkie skórzane buty ze wzmocnionym usztywnieniem kostki.",
+            1
+          ],
+          "Face": [
+            "Gogle Motocyklowe na Burzę Piaskową",
+            "Przyciemniane, pyłoszczelne gogle ze skórzanym paskiem.",
+            1
+          ],
+          "Inner Top": [
+            "Syntetyczny T-shirt",
+            "Oddychająca odzież miejska.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Nomaden-Vorreiter",
+        "description": "Abgebrühter Ödland-Fahrer und Späher, geübt in Fahrzeugkampf, Überleben und Plündern.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Abgesägte Straßenflinte",
+            "Schwere kinetische Schrotflinte mit großer Streuung.",
+            2
+          ],
+          "Armor": [
+            "Staubgegerbte Biker-Lederkluft",
+            "Schwere Straßenlederjacke, besetzt mit Schrottplatten.",
+            3
+          ],
+          "Bottom": [
+            "Chaps & Gepanzerter Denim",
+            "Robuste Ödland-Motorradhose.",
+            2
+          ],
+          "Gloves": [
+            "Schwere Gepolsterte Bikerhandschuhe",
+            "Verstärkte Handschuhe gegen Schürfwunden und Rückstoß.",
+            1
+          ],
+          "Shoes": [
+            "Stahlabsatz-Reiterstiefel",
+            "Schwere Lederstiefel mit verstärktem Knöchelschutz.",
+            1
+          ],
+          "Face": [
+            "Sandsturm-Bikerbrille",
+            "Getönte staubdichte Schutzbrille mit Lederband.",
+            1
+          ],
+          "Inner Top": [
+            "Synthetik-T-Shirt",
+            "Atmungsaktive Straßenkleidung.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "游牧骑手",
+        "description": "久经风霜的恶土车手与斥候，精通车载战斗、荒野求生与拾荒。",
+        "starter_gear": {
+          "Main Weapon": [
+            "锯短街头霰弹枪",
+            "散布广、冲击力强的短管动能霰弹枪。",
+            2
+          ],
+          "Armor": [
+            "风尘机车皮甲",
+            "铆接废金属护板的厚重荒野骑行皮甲。",
+            3
+          ],
+          "Bottom": [
+            "皮护腿与防弹牛仔裤",
+            "耐刮磨的恶土机车骑士长裤。",
+            2
+          ],
+          "Gloves": [
+            "重型加垫机车手套",
+            "抵御摔车擦伤与枪械后坐力的加厚骑士手套。",
+            1
+          ],
+          "Shoes": [
+            "钢跟骑行靴",
+            "带加固脚踝支撑的厚实皮质机车长靴。",
+            1
+          ],
+          "Face": [
+            "沙暴机车风镜",
+            "带皮革头带的防尘深色骑行护目镜。",
+            1
+          ],
+          "Inner Top": [
+            "合成纤维T恤",
+            "透气的都市基础穿着。",
             1
           ]
         }

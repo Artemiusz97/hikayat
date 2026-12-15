@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import hashlib
 import json
 import logging
+from pathlib import Path
 import re
 import threading
 import time
@@ -11,6 +13,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from content import scenario_data
 from models.llm_schemas import ChapterPlan, ChapterPlanClueSource
+from mechanics.system.text_bounds import DISPLAY_TITLE_MAX_LEN, truncate_display_text
 from mechanics.narrative.quests.quest_engines import (
     build_engine_lead_approaches,
     get_masked_climax_teaser,
@@ -72,6 +75,161 @@ def is_full_arc_blueprint_eligible(family_tier: str, engine: str = "", quest_id:
     if fam in ("story", "bounty", "loyalty", "world_event", "faction", "dispatch"):
         return True
     return qid_u.startswith(("SQ-", "BQ-", "CLR-", "FARC-"))
+
+
+_GENERIC_TITLE_PREFIX_RE = re.compile(
+    r"^(?:(?:chapter|rozdzia[lł]|bab|kapitel)\s*#?\d+\b|第\s*\d+\s*章|story\s+quest\s*#?\d+\s*:|active\s+objective\b)",
+    re.IGNORECASE,
+)
+_HARDCODED_GENERIC_TITLES = frozenset({
+    "first breach & the silent omen",
+    "inciting fracture & the quiet omen",
+    "the discovery",
+    "active objective",
+})
+_STORYLET_SUBTITLE_REGEXES: Optional[List[re.Pattern[str]]] = None
+
+
+def _get_storylet_subtitle_regexes() -> List[re.Pattern[str]]:
+    global _STORYLET_SUBTITLE_REGEXES
+    if _STORYLET_SUBTITLE_REGEXES is not None:
+        return _STORYLET_SUBTITLE_REGEXES
+    patterns: List[re.Pattern[str]] = []
+    try:
+        cat_path = Path(__file__).resolve().parents[3] / "content" / "json" / "narrative" / "campaign_storylets.json"
+        if cat_path.is_file():
+            raw_cat = json.loads(cat_path.read_text(encoding="utf-8"))
+            storylets = raw_cat.get("storylets") if isinstance(raw_cat, dict) else {}
+            if isinstance(storylets, dict):
+                seen: Set[str] = set()
+                for entry in storylets.values():
+                    sub = entry.get("subtitle") if isinstance(entry, dict) else None
+                    if not isinstance(sub, dict):
+                        continue
+                    for tpl in sub.values():
+                        tpl_s = str(tpl or "").strip()
+                        if not tpl_s or tpl_s in seen:
+                            continue
+                        seen.add(tpl_s)
+                        parts = re.split(r"\{[a-zA-Z_][a-zA-Z0-9_]*\}", tpl_s)
+                        re_src = "^" + ".+".join(re.escape(p) for p in parts) + "$"
+                        patterns.append(re.compile(re_src, re.IGNORECASE))
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    _STORYLET_SUBTITLE_REGEXES = patterns
+    return patterns
+
+
+def is_generic_chapter_template_title(title: str) -> bool:
+    """Return True when a chapter/story-quest title is blank, too short, or a static template."""
+    s = str(title or "").strip()
+    if len(s) < 4:
+        return True
+    if _GENERIC_TITLE_PREFIX_RE.search(s):
+        return True
+    candidates = [s]
+    for sep in (" — ", " - "):
+        if sep in s:
+            head = s.split(sep, 1)[0].strip()
+            if head:
+                candidates.append(head)
+    regexes = _get_storylet_subtitle_regexes()
+    for cand in candidates:
+        low = cand.lower()
+        if low in _HARDCODED_GENERIC_TITLES:
+            return True
+        if any(rx.match(cand) for rx in regexes):
+            return True
+    return False
+
+
+_CONTEXTUAL_TITLE_POOLS: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "en": {
+        "anomaly_venue": ("{anomaly} at {venue}", "Echoes of {anomaly} in {venue}", "Beneath {venue}: {anomaly}"),
+        "anomaly": ("Echoes of {anomaly}", "Trace of {anomaly}", "The {anomaly} Faultline", "Shadows of {anomaly}"),
+        "antagonist_venue": ("{antagonist}'s Shadow at {venue}", "Reckoning with {antagonist} in {venue}", "The {antagonist} Trail"),
+        "antagonist": ("Against {antagonist}", "The {antagonist} Ledger", "Unraveling {antagonist}", "Shadow of {antagonist}"),
+        "venue": ("Whispers in {venue}", "Faultlines of {venue}", "What Waits at {venue}", "Beneath {venue}"),
+        "generic": ("The Quiet Fracture", "Unseen Currents", "First Faultline", "Signals in the Dark"),
+    },
+    "pl": {
+        "anomaly_venue": ("{anomaly} w {venue}", "Echa {anomaly} w {venue}", "Pod {venue}: {anomaly}"),
+        "anomaly": ("Echa {anomaly}", "Ślad {anomaly}", "Szczelina {anomaly}", "Cienie {anomaly}"),
+        "antagonist_venue": ("Cień {antagonist} w {venue}", "Starcie z {antagonist} w {venue}", "Trop {antagonist}"),
+        "antagonist": ("Przeciw {antagonist}", "Księga {antagonist}", "Rozszyfrować {antagonist}", "Cień {antagonist}"),
+        "venue": ("Szepty w {venue}", "Pęknięcia w {venue}", "Co czeka w {venue}", "Pod powierzchnią {venue}"),
+        "generic": ("Ciche pęknięcie", "Ukryte prądy", "Pierwsza rysa", "Sygnały w mroku"),
+    },
+    "ms": {
+        "anomaly_venue": ("{anomaly} di {venue}", "Gema {anomaly} di {venue}", "Di Bawah {venue}: {anomaly}"),
+        "anomaly": ("Gema {anomaly}", "Jejak {anomaly}", "Retakan {anomaly}", "Bayang {anomaly}"),
+        "antagonist_venue": ("Bayang {antagonist} di {venue}", "Menjejaki {antagonist} di {venue}", "Jejak {antagonist}"),
+        "antagonist": ("Menentang {antagonist}", "Rekod {antagonist}", "Merungkai {antagonist}", "Bayang {antagonist}"),
+        "venue": ("Bisikan di {venue}", "Retakan {venue}", "Apa Menanti di {venue}", "Di Sebalik {venue}"),
+        "generic": ("Retakan Senyap", "Arus Tersembunyi", "Garis Patah Pertama", "Isyarat Dalam Gelap"),
+    },
+    "de": {
+        "anomaly_venue": ("{anomaly} bei {venue}", "Echos von {anomaly} in {venue}", "Unter {venue}: {anomaly}"),
+        "anomaly": ("Echos von {anomaly}", "Spur von {anomaly}", "Der {anomaly}-Riss", "Schatten von {anomaly}"),
+        "antagonist_venue": ("{antagonist}s Schatten bei {venue}", "Spur von {antagonist} in {venue}", "Die {antagonist}-Akte"),
+        "antagonist": ("Gegen {antagonist}", "Das {antagonist}-Register", "Die Spur von {antagonist}", "Schatten von {antagonist}"),
+        "venue": ("Flüstern in {venue}", "Risse in {venue}", "Was bei {venue} wartet", "Unter {venue}"),
+        "generic": ("Der stille Bruch", "Verborgene Strömungen", "Erste Bruchlinie", "Signale im Dunkeln"),
+    },
+    "zh": {
+        "anomaly_venue": ("{venue}中的{anomaly}", "{venue}深处的{anomaly}回响", "{anomaly}现身{venue}"),
+        "anomaly": ("{anomaly}的回响", "追索{anomaly}", "{anomaly}裂痕", "{anomaly}之影"),
+        "antagonist_venue": ("{venue}的{antagonist}暗影", "追查{venue}的{antagonist}", "{antagonist}之迹"),
+        "antagonist": ("直面{antagonist}", "{antagonist}暗账", "揭穿{antagonist}", "{antagonist}的阴影"),
+        "venue": ("{venue}的低语", "{venue}的裂隙", "{venue}深处之谜", "暗流涌动：{venue}"),
+        "generic": ("无声的裂痕", "暗流初涌", "第一道断层", "暗夜信号"),
+    },
+}
+
+
+def synthesize_contextual_story_title(
+    session_id: int,
+    chapter_num: int,
+    scen_key: str = "",
+    venue_short: str = "",
+    antagonist_name: str = "",
+    anomaly_name: str = "",
+    hook_archetype: str = "",
+    lang: str = "en",
+) -> str:
+    """Synthesize a grounded, evocative, non-template chapter title across 5 locales."""
+    eff_lang = normalize_quest_locale(lang)
+    pools = _CONTEXTUAL_TITLE_POOLS.get(eff_lang, _CONTEXTUAL_TITLE_POOLS["en"])
+    v = str(venue_short or "").strip()
+    ant = str(antagonist_name or "").strip()
+    anom = str(anomaly_name or "").strip()
+    hook = str(hook_archetype or "").strip()
+    ch = max(1, int(chapter_num or 1))
+    if v.lower() in ("shadow sanctum", "the sector", ""):
+        v = ""
+    if ant.lower() in ("adversary", "the vanguard envoy", ""):
+        ant = ""
+    if anom and v:
+        bucket = "anomaly_venue"
+    elif anom:
+        bucket = "anomaly"
+    elif ant and ch >= 2 and v:
+        bucket = "antagonist_venue"
+    elif ant and ch >= 2:
+        bucket = "antagonist"
+    elif v:
+        bucket = "venue"
+    else:
+        bucket = "generic"
+    opts = pools[bucket]
+    seed_raw = f"story_title:{session_id}:{ch}:{scen_key}:{v}:{ant}:{anom}:{hook}"
+    idx = int(hashlib.md5(seed_raw.encode("utf-8")).hexdigest()[:8], 16) % len(opts)
+    title = opts[idx].format(venue=v, antagonist=ant, anomaly=anom).strip()
+    if hook and bucket == "generic" and hook.lower() not in title.lower() and not is_generic_chapter_template_title(hook):
+        title = f"{title}: {hook}"
+    return truncate_display_text(title, DISPLAY_TITLE_MAX_LEN)
 
 
 def _canon_loc_leaf(loc: str) -> str:
@@ -145,42 +303,48 @@ def build_chapter_plan_candidates(
             rooms.append(nm)
 
     if session_id:
-        for sl in (db.get_session_locations(session_id) or []):
-            if not isinstance(sl, dict):
-                continue
-            parts = []
-            for seg in (sl.get("zone_name"), sl.get("primary_name"), sl.get("sub_name")):
-                s_clean = str(seg or "").strip()
-                if s_clean and s_clean.lower() not in ("main area", "area") and (not parts or parts[-1].lower() != s_clean.lower()):
-                    parts.append(s_clean)
-            if len(parts) >= 2:
-                _add_room(" ➔ ".join(parts))
-        all_nodes = list(db.get_session_world_nodes(session_id) or [])
-        parent_ids = {
-            str(n.get("parent_id") or "")
-            for n in all_nodes
-            if isinstance(n, dict) and n.get("parent_id")
-        }
-        for node in all_nodes:
-            if not isinstance(node, dict):
-                continue
-            nt = str(node.get("node_type") or "").upper()
-            nid = str(node.get("node_id") or "")
-            priv = str(node.get("privacy_level") or "public").lower()
-            if priv == "private":
-                continue
-            if nt in ("ROOM", "FACILITY", "POI") or (nt == "BUILDING" and nid and nid not in parent_ids):
-                tiered = db.format_node_tiered_location(session_id, nid) if nid else ""
-                _add_room(tiered or node.get("name"))
-        # Include non-climax rooms already bound to leads or main stages (avoid bare parent zones)
-        for st in (climax_spec.get("main_stages") or []):
-            if isinstance(st, dict) and not st.get("is_climax_stage"):
-                st_tloc = str(st.get("target_location") or "").strip()
-                if st_tloc and ("➔" in st_tloc or "->" in st_tloc or not rooms):
-                    _add_room(st_tloc)
-                for src in (st.get("clue_sources") or []):
-                    if isinstance(src, dict):
-                        _add_room(src.get("location"))
+        with db.ReadUnitOfWork():
+            for sl in (db.get_session_locations(session_id) or []):
+                if not isinstance(sl, dict):
+                    continue
+                parts = []
+                for seg in (sl.get("zone_name"), sl.get("primary_name"), sl.get("sub_name")):
+                    s_clean = str(seg or "").strip()
+                    if s_clean and s_clean.lower() not in ("main area", "area") and (not parts or parts[-1].lower() != s_clean.lower()):
+                        parts.append(s_clean)
+                if len(parts) >= 2:
+                    _add_room(" ➔ ".join(parts))
+            all_nodes = list(db.get_session_world_nodes(session_id) or [])
+            nodes_by_id = {
+                str(n["node_id"]): n
+                for n in all_nodes
+                if isinstance(n, dict) and n.get("node_id")
+            }
+            parent_ids = {
+                str(n.get("parent_id") or "")
+                for n in all_nodes
+                if isinstance(n, dict) and n.get("parent_id")
+            }
+            for node in all_nodes:
+                if not isinstance(node, dict):
+                    continue
+                nt = str(node.get("node_type") or "").upper()
+                nid = str(node.get("node_id") or "")
+                priv = str(node.get("privacy_level") or "public").lower()
+                if priv == "private":
+                    continue
+                if nt in ("ROOM", "FACILITY", "POI") or (nt == "BUILDING" and nid and nid not in parent_ids):
+                    tiered = db.format_node_tiered_location(session_id, nid, nodes_by_id=nodes_by_id) if nid else ""
+                    _add_room(tiered or node.get("name"))
+            # Include non-climax rooms already bound to leads or main stages (avoid bare parent zones)
+            for st in (climax_spec.get("main_stages") or []):
+                if isinstance(st, dict) and not st.get("is_climax_stage"):
+                    st_tloc = str(st.get("target_location") or "").strip()
+                    if st_tloc and ("➔" in st_tloc or "->" in st_tloc or not rooms):
+                        _add_room(st_tloc)
+                    for src in (st.get("clue_sources") or []):
+                        if isinstance(src, dict):
+                            _add_room(src.get("location"))
 
     # Stratify rooms round-robin across zone/building buckets so multi-stage leads span distinct areas
     if len(rooms) > 1:
@@ -204,86 +368,87 @@ def build_chapter_plan_candidates(
     seen_npc: Set[str] = set()
     excluded_low: Set[str] = {"player", "none", "unknown"}
     scen_key = "fantasy"
-    if session_id:
-        sess = db.get_session_meta(session_id) or {}
-        scen_key = str(sess.get("scenario") or scen_key or "fantasy")
-        for d_nm in (sess.get("dead_characters") or []):
-            if str(d_nm or "").strip():
-                excluded_low.add(str(d_nm).strip().lower())
-        for p_npc in (db.get_session_party_npcs(session_id) or []):
-            if isinstance(p_npc, dict) and p_npc.get("name"):
-                excluded_low.add(str(p_npc["name"]).strip().lower())
-        try:
-            p_char = db.get_session_player_character(session_id) or {}
-            if p_char.get("name"):
-                excluded_low.add(str(p_char["name"]).strip().lower())
-        except Exception:
-            pass
-    for antagonist_k in ("target_npc", "true_culprit", "innocent_suspect"):
-        a_val = str(dossier.get(antagonist_k) or climax_spec.get(antagonist_k) or "").strip()
-        if a_val:
-            excluded_low.add(a_val.lower())
-
-    def _add_npc(raw_npc: Any) -> None:
-        nm = str(raw_npc or "").strip()
-        if not nm:
-            return
-        low = nm.lower()
-        if low in excluded_low:
-            return
-        if low not in seen_npc:
-            seen_npc.add(low)
-            npcs.append(nm)
-
-    npc_profiles: Dict[str, str] = {}
-
-    def _register_npc_profile(raw_name: Any, role_val: Any, bi_val: Any) -> None:
-        nm_clean = str(raw_name or "").strip()
-        if not nm_clean or nm_clean in npc_profiles:
-            return
-        bi_dict = bi_val if isinstance(bi_val, dict) else {}
-        club = str(bi_dict.get("club") or "").strip()
-        role_txt = str(role_val or bi_dict.get("role") or bi_dict.get("occupation") or "").strip()
-        if club and role_txt:
-            npc_profiles[nm_clean] = f"{role_txt}, {club}"
-        elif club or role_txt:
-            npc_profiles[nm_clean] = club or role_txt
-
-    cast = dossier.get("cast_bindings") or {}
-    for role_k in ("informant", "accomplice", "client"):
-        entry = cast.get(role_k)
-        if isinstance(entry, dict):
-            _add_npc(entry.get("name"))
-            _register_npc_profile(entry.get("name"), entry.get("role"), entry.get("basic_info"))
-    _add_npc(dossier.get("informant_npc"))
-    if session_id:
-        for c in (db.get_contacts(session_id) or []):
-            if isinstance(c, dict):
-                if c.get("is_deceased") or c.get("deceased"):
-                    continue
-                _add_npc(c.get("name"))
-                _register_npc_profile(c.get("name"), c.get("role"), c.get("basic_info"))
-        if len(npcs) < 8:
+    with db.ReadUnitOfWork():
+        if session_id:
+            sess = db.get_session_meta(session_id) or {}
+            scen_key = str(sess.get("scenario") or scen_key or "fantasy")
+            for d_nm in (sess.get("dead_characters") or []):
+                if str(d_nm or "").strip():
+                    excluded_low.add(str(d_nm).strip().lower())
+            for p_npc in (db.get_session_party_npcs(session_id) or []):
+                if isinstance(p_npc, dict) and p_npc.get("name"):
+                    excluded_low.add(str(p_npc["name"]).strip().lower())
             try:
-                added_roster = 0
-                for wr in (db.get_world_roster(session_id, include_legacy_rosters=True) or []):
-                    if not isinstance(wr, dict):
-                        continue
-                    if wr.get("is_deceased") or wr.get("deceased"):
-                        continue
-                    nm_wr = str(wr.get("name") or "").strip()
-                    if not nm_wr:
-                        continue
-                    low_wr = nm_wr.lower()
-                    if low_wr in excluded_low or low_wr in seen_npc:
-                        continue
-                    _add_npc(nm_wr)
-                    _register_npc_profile(nm_wr, wr.get("role"), wr.get("basic_info"))
-                    added_roster += 1
-                    if added_roster >= 6 or len(npcs) >= 8:
-                        break
+                p_char = db.get_session_player_character(session_id) or {}
+                if p_char.get("name"):
+                    excluded_low.add(str(p_char["name"]).strip().lower())
             except Exception:
                 pass
+        for antagonist_k in ("target_npc", "true_culprit", "innocent_suspect"):
+            a_val = str(dossier.get(antagonist_k) or climax_spec.get(antagonist_k) or "").strip()
+            if a_val:
+                excluded_low.add(a_val.lower())
+
+        def _add_npc(raw_npc: Any) -> None:
+            nm = str(raw_npc or "").strip()
+            if not nm:
+                return
+            low = nm.lower()
+            if low in excluded_low:
+                return
+            if low not in seen_npc:
+                seen_npc.add(low)
+                npcs.append(nm)
+
+        npc_profiles: Dict[str, str] = {}
+
+        def _register_npc_profile(raw_name: Any, role_val: Any, bi_val: Any) -> None:
+            nm_clean = str(raw_name or "").strip()
+            if not nm_clean or nm_clean in npc_profiles:
+                return
+            bi_dict = bi_val if isinstance(bi_val, dict) else {}
+            club = str(bi_dict.get("club") or "").strip()
+            role_txt = str(role_val or bi_dict.get("role") or bi_dict.get("occupation") or "").strip()
+            if club and role_txt:
+                npc_profiles[nm_clean] = f"{role_txt}, {club}"
+            elif club or role_txt:
+                npc_profiles[nm_clean] = club or role_txt
+
+        cast = dossier.get("cast_bindings") or {}
+        for role_k in ("informant", "accomplice", "client"):
+            entry = cast.get(role_k)
+            if isinstance(entry, dict):
+                _add_npc(entry.get("name"))
+                _register_npc_profile(entry.get("name"), entry.get("role"), entry.get("basic_info"))
+        _add_npc(dossier.get("informant_npc"))
+        if session_id:
+            for c in (db.get_contacts(session_id) or []):
+                if isinstance(c, dict):
+                    if c.get("is_deceased") or c.get("deceased"):
+                        continue
+                    _add_npc(c.get("name"))
+                    _register_npc_profile(c.get("name"), c.get("role"), c.get("basic_info"))
+            if len(npcs) < 8:
+                try:
+                    added_roster = 0
+                    for wr in (db.get_world_roster(session_id, include_legacy_rosters=True) or []):
+                        if not isinstance(wr, dict):
+                            continue
+                        if wr.get("is_deceased") or wr.get("deceased"):
+                            continue
+                        nm_wr = str(wr.get("name") or "").strip()
+                        if not nm_wr:
+                            continue
+                        low_wr = nm_wr.lower()
+                        if low_wr in excluded_low or low_wr in seen_npc:
+                            continue
+                        _add_npc(nm_wr)
+                        _register_npc_profile(nm_wr, wr.get("role"), wr.get("basic_info"))
+                        added_roster += 1
+                        if added_roster >= 6 or len(npcs) >= 8:
+                            break
+                except Exception:
+                    pass
 
     # Decision 8: Pad sparse early-campaign cast with deterministic namegen names (never mutating contacts table)
     synthetic_npcs: List[str] = []
@@ -335,6 +500,7 @@ def validate_chapter_plan(
     secret_culprit: str = "",
     gate_mode: str = "open",
     require_optionals: bool = False,
+    reject_template_title: bool = False,
 ) -> Tuple[bool, List[str], Dict[str, Any]]:
     """
     Strictly validates an AI `ChapterPlan` against Q5/E3 & Full-Arc invariants:
@@ -356,6 +522,8 @@ def validate_chapter_plan(
     objective = str(raw.get("objective") or "").strip()
     if not title or len(title) < 3:
         errors.append("Plan title is missing or too short.")
+    elif reject_template_title and is_generic_chapter_template_title(title):
+        errors.append("Plan title echoes a generic template; invent a fresh evocative 3-8 word title grounded in the scene.")
     if not objective or len(objective) < 8:
         errors.append("Plan objective is missing or too short.")
     if _LEAK_RE.search(title) or _LEAK_RE.search(objective):
@@ -700,6 +868,17 @@ def build_causal_deterministic_plan(
     used_witnesses: Set[str] = set()
     built_stages: List[Dict[str, Any]] = []
     short_climax = format_short_venue_display(climax_loc) or get_clean_leaf_location(climax_loc, default=climax_loc)
+    if is_generic_chapter_template_title(q_title):
+        first_venue = format_short_venue_display(cand_rooms[0]) if cand_rooms else ""
+        q_title = synthesize_contextual_story_title(
+            session_id=int(session_id or 0),
+            chapter_num=int(climax_spec.get("chapter") or 1),
+            scen_key=scen_key,
+            venue_short=first_venue or short_climax,
+            antagonist_name=target_npc,
+            anomaly_name=str(dos.get("anomaly_name") or climax_spec.get("anomaly_name") or ""),
+            lang=lang,
+        )
 
     def _next_primary_room(preferred: str = "") -> str:
         pref_clean = str(preferred or "").strip()
@@ -977,27 +1156,32 @@ async def generate_chapter_plan_with_resilience(
         f"{culprit_guard}"
         "6. NEVER include raw HP, MP, DC numbers, dice math, or `[ITEM_JSON]` tags in any text.\n"
         "7. Output ONLY JSON matching schema: {'title': str, 'objective': str, 'masked_climax_teaser': str, 'optional_specs': [{'role': str, 'label': str, 'target_location': str, 'target_npc': str, 'approach_hint': str, 'approaches': [str]}], 'stages': [{'stage_index': int, 'stage_label': str, 'is_climax_stage': bool, 'target_location': str, 'target_npc': str, 'approaches': [str], 'beat_contract': {'player_verb': str, 'reveal': str, 'handover': str, 'next_pointer': str}, 'key_clue': {'title': str, 'lead_text': str}, 'clue_sources': [...]}]}.\n"
-        "8. Keep every title, stage_label, approach_hint, lead_text, and beat_contract string concise (<= 16 words) so the entire JSON fits cleanly in one response."
+        "8. Invent a fresh, evocative 3-8 word `title` grounded in the quest's venue, threat, or intrigue — NEVER start with 'Chapter #N:', 'Rozdział #N:', 'Bab #N:', 'Kapitel #N:', '第N章', or echo static template subtitles. Keep every title, stage_label, approach_hint, lead_text, and beat_contract string concise (<= 16 words) so the entire JSON fits cleanly in one response."
     )
-    usr_prompt = json.dumps(
-        {
-            "quest_title": q_title,
-            "quest_objective": q_objective,
-            "engine": engine,
-            "scenario": scen_key,
-            "chapter": int(climax_spec.get("chapter") or 1),
-            "target_adversary": target_npc,
-            "secret_culprit_forbidden": bool(gate_mode == "secret"),
-            "climax_location_forbidden_for_non_climax": cands["climax_location"],
-            "expected_non_climax_stage_indices": expected_indices,
-            "climax_stage_index": climax_stage_idx,
-            "required_optionals": required_optionals,
-            "CANDIDATE_ROOMS": cand_rooms[:20],
-            "CANDIDATE_NPCS": cand_npcs[:16],
-            "CANDIDATE_NPC_PROFILES": npc_profile_lines,
-        },
-        ensure_ascii=False,
+    q_title_is_generic = (
+        is_generic_chapter_template_title(q_title)
+        or str(pitch.get("title_source") or "").strip().lower() == "contextual_fallback"
     )
+    usr_payload: Dict[str, Any] = {
+        "quest_objective": q_objective,
+        "engine": engine,
+        "scenario": scen_key,
+        "chapter": int(climax_spec.get("chapter") or 1),
+        "target_adversary": target_npc,
+        "secret_culprit_forbidden": bool(gate_mode == "secret"),
+        "climax_location_forbidden_for_non_climax": cands["climax_location"],
+        "expected_non_climax_stage_indices": expected_indices,
+        "climax_stage_index": climax_stage_idx,
+        "required_optionals": required_optionals,
+        "CANDIDATE_ROOMS": cand_rooms[:20],
+        "CANDIDATE_NPCS": cand_npcs[:16],
+        "CANDIDATE_NPC_PROFILES": npc_profile_lines,
+    }
+    if q_title_is_generic:
+        usr_payload["quest_title_placeholder"] = q_title
+    else:
+        usr_payload["quest_title"] = q_title
+    usr_prompt = json.dumps(usr_payload, ensure_ascii=False)
 
     deadline = time.monotonic() + max(5.0, float(timeout_seconds or 30.0))
     last_errors: List[str] = []
@@ -1027,7 +1211,7 @@ async def generate_chapter_plan_with_resilience(
                 max_continuations=1,
             )
             plan_obj = ChapterPlan.model_validate(raw if isinstance(raw, dict) else {})
-            if not plan_obj.title or len(plan_obj.title) < 3:
+            if (not plan_obj.title or len(plan_obj.title) < 3) and not q_title_is_generic:
                 plan_obj.title = q_title
             if not plan_obj.objective or len(plan_obj.objective) < 8:
                 plan_obj.objective = str(climax_spec.get("main_objective_text") or dossier.get("objective") or q_title)
@@ -1045,6 +1229,7 @@ async def generate_chapter_plan_with_resilience(
                     engine=engine,
                     target_npc=target_npc,
                     require_optionals=False,
+                    reject_template_title=True,
                 )
 
             # Attempt 0: validate raw LLM response first so validation errors drive Attempt-1 repair prompt.
@@ -1176,6 +1361,7 @@ async def generate_chapter_plan_with_resilience(
                 secret_culprit=secret_culprit,
                 gate_mode=gate_mode,
                 require_optionals=False,
+                reject_template_title=True,
             )
             main_leaves_val = {
                 _canon_loc_leaf(s.get("target_location") or "")
@@ -1281,6 +1467,7 @@ def apply_chapter_plan_to_dossier(
     plan: Dict[str, Any],
     *,
     conn: Any = None,
+    preserve_non_generic_title: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """
     E3 Hot-Swap Guard:
@@ -1294,16 +1481,23 @@ def apply_chapter_plan_to_dossier(
         return None
     if conn is None:
         with db.UnitOfWork() as uow_conn:
-            return apply_chapter_plan_to_dossier(session_id, quest_id, plan, conn=uow_conn)
+            return apply_chapter_plan_to_dossier(
+                session_id,
+                quest_id,
+                plan,
+                conn=uow_conn,
+                preserve_non_generic_title=preserve_non_generic_title,
+            )
     s_row = conn.execute("SELECT status FROM sessions WHERE id = ?", (session_id,)).fetchone()
     if not s_row or str(s_row["status"] or "active").strip().lower() != "active":
         return None
     fresh_dos = db.get_quest_dossier(session_id, quest_id, conn=conn)
     if not fresh_dos:
         return None
+    q_row = None
     if str(fresh_dos.get("status_stage") or "").strip().lower() != "prewarmed":
         q_row = conn.execute(
-            "SELECT status FROM quests WHERE session_id = ? AND quest_id = ?",
+            "SELECT title, status FROM quests WHERE session_id = ? AND quest_id = ?",
             (session_id, quest_id),
         ).fetchone()
         if q_row is not None and str(q_row["status"] or "").strip().lower() != "active":
@@ -1354,6 +1548,9 @@ def apply_chapter_plan_to_dossier(
 
     any_updated = False
     obj_updated = ""
+    title_updated = ""
+    pitch_stub_updated = False
+    pitch_stub_cur = dict(fresh_dos.get("pitch_stub") or {})
     leads_updated = False
     engine_dos = str(fresh_dos.get("engine") or "MYSTERY_CASE").strip().upper()
     clue_mode_dos = is_clue_based_quest(str(fresh_dos.get("family_tier") or ""), engine_dos)
@@ -1367,6 +1564,34 @@ def apply_chapter_plan_to_dossier(
                 any_updated = True
 
     if not engaged:
+        plan_title_raw = str(plan.get("title") or "").strip()
+        if (
+            plan_title_raw
+            and not _LEAK_RE.search(plan_title_raw)
+            and not is_generic_chapter_template_title(plan_title_raw)
+        ):
+            existing_q_title = str((q_row["title"] if q_row is not None else "") or "").strip()
+            existing_stub_title = str(pitch_stub_cur.get("title") or "").strip()
+            existing_title_src = str(pitch_stub_cur.get("title_source") or "").strip().lower()
+            keep_existing = bool(
+                preserve_non_generic_title
+                and existing_q_title
+                and existing_title_src != "contextual_fallback"
+                and not is_generic_chapter_template_title(existing_q_title)
+            )
+            if not keep_existing:
+                clean_plan_title = truncate_display_text(plan_title_raw, DISPLAY_TITLE_MAX_LEN)
+                if clean_plan_title and clean_plan_title != existing_q_title and q_row is not None:
+                    title_updated = clean_plan_title
+                    any_updated = True
+                if clean_plan_title and (
+                    clean_plan_title != existing_stub_title or existing_title_src != "chapter_plan"
+                ):
+                    pitch_stub_cur["title"] = clean_plan_title
+                    pitch_stub_cur["title_source"] = "chapter_plan"
+                    pitch_stub_updated = True
+                    any_updated = True
+
         plan_obj_txt = str(plan.get("objective") or "").strip()
         if plan_obj_txt and not _LEAK_RE.search(plan_obj_txt):
             climax["main_objective_text"] = plan_obj_txt[:220]
@@ -1590,7 +1815,17 @@ def apply_chapter_plan_to_dossier(
 
     climax["main_stages"] = main_stages
     climax["chapter_plan_applied"] = True
-    if obj_updated:
+    if title_updated and obj_updated:
+        conn.execute(
+            "UPDATE quests SET title = ?, objective = ?, updated_at = ? WHERE session_id = ? AND quest_id = ?",
+            (title_updated, obj_updated, time.time(), session_id, quest_id),
+        )
+    elif title_updated:
+        conn.execute(
+            "UPDATE quests SET title = ?, updated_at = ? WHERE session_id = ? AND quest_id = ?",
+            (title_updated, time.time(), session_id, quest_id),
+        )
+    elif obj_updated:
         conn.execute(
             "UPDATE quests SET objective = ?, updated_at = ? WHERE session_id = ? AND quest_id = ?",
             (obj_updated, time.time(), session_id, quest_id),
@@ -1602,6 +1837,8 @@ def apply_chapter_plan_to_dossier(
         "sync_projection": True,
         "conn": conn,
     }
+    if pitch_stub_updated:
+        upsert_kwargs["pitch_stub"] = pitch_stub_cur
     if leads_updated:
         upsert_kwargs["leads_graph"] = leads_graph
     return db.upsert_quest_dossier(session_id, quest_id, **upsert_kwargs)

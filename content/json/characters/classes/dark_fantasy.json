@@ -10,22 +10,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Silver Cleaver",
+        "Heavy blade etched with anti-curse runes.",
+        2
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Crimson Stalker Hood",
         "Dark red leather cowl stained with beast blood.",
         1
       ],
-      "Weapon": [
-        "Silver Cleaver",
-        "Heavy blade etched with anti-curse runes.",
-        2
-      ],
+      "Face": null,
       "Armor": [
         "Boiled Leather Cuirass",
         "Hardened leather marked with protective wards.",
         3
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Linen Shirt",
         "A simple comfortable shirt.",
         1
@@ -56,12 +59,7 @@
         "display_name": "Pemburu Darah",
         "description": "Pembunuh raksasa tanpa belas kasihan yang menguasai upacara darah dan seni tempur gelap.",
         "starter_gear": {
-          "Head": [
-            "Kowl Pemburu Merah Darah",
-            "Kowl kulit merah gelap yang dicemari darah raksasa buruan.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Kapak Daging Perak",
             "Bilah berat berukir mantera penangkal kutukan.",
             2
@@ -70,11 +68,6 @@
             "Baju Zirah Kulit Rebus",
             "Baju kulit mengeras bertanda pendinding pelindung purba.",
             3
-          ],
-          "Top": [
-            "Kemeja Linen",
-            "Kemeja ringkas yang selesa.",
-            1
           ],
           "Bottom": [
             "Pelindung Kaki Bertatah Besi",
@@ -95,6 +88,16 @@
             "Perisai Genggam Besi",
             "Perisai besi bulat kecil dengan takik pertempuran.",
             2
+          ],
+          "Head": [
+            "Kowl Pemburu Merah Darah",
+            "Kowl kulit merah gelap yang dicemari darah raksasa buruan.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
           ]
         }
       },
@@ -102,12 +105,7 @@
         "display_name": "Łowca krwi",
         "description": "Nieustraszony pogromca potworów wykorzystujący rytuały krwi i mroczne sztuki walki.",
         "starter_gear": {
-          "Head": [
-            "Szkarłatny Kaptur Tropiciela",
-            "Ciemnoczerwony skórzany kaptur splamiony krwią bestii.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Srebrny Tasak",
             "Ciężkie ostrze z wyrytymi runami przeciw klątwom.",
             2
@@ -116,11 +114,6 @@
             "Kirys z Gotowanej Skóry",
             "Utwardzona skóra pokryta ochronnymi znakami.",
             3
-          ],
-          "Top": [
-            "Lniana Koszula",
-            "Prosta, wygodna koszula.",
-            1
           ],
           "Bottom": [
             "Ćwiekowane Nagolenniki",
@@ -141,6 +134,108 @@
             "Żelazny Puklerz",
             "Niewielka żelazna tarcza ze szczerbami po uderzeniach.",
             2
+          ],
+          "Head": [
+            "Szkarłatny Kaptur Tropiciela",
+            "Ciemnoczerwony skórzany kaptur splamiony krwią bestii.",
+            1
+          ],
+          "Inner Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Blutjäger",
+        "description": "Unerbittlicher Monsterjäger, der Blutriten und dunkle Kampfkunst vereint.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Silberspalter",
+            "Schwere Klinge mit eingravierten Fluchbann-Runen.",
+            2
+          ],
+          "Armor": [
+            "Gehärteter Lederkürass",
+            "Gekochtes, mit Schutzzeichen versehenes Hartleder.",
+            3
+          ],
+          "Bottom": [
+            "Nieten-Beinschienen",
+            "Schwere Beinpanzerung aus Leder mit Eisennieten.",
+            2
+          ],
+          "Gloves": [
+            "Griffhandschuhe",
+            "Raue Lederhandschuhe mit getrockneten Ölflecken.",
+            1
+          ],
+          "Shoes": [
+            "Schwere Reitstiefel",
+            "Dicke Lederstiefel für tückische Sümpfe.",
+            1
+          ],
+          "Shield": [
+            "Eisen-Buckler",
+            "Kleiner eingekerbter Eisenschild.",
+            2
+          ],
+          "Head": [
+            "Purpur-Pirscher-Kapuze",
+            "Dunkelrote Lederkapuze, gezeichnet vom Blut der Bestien.",
+            1
+          ],
+          "Inner Top": [
+            "Leinenhemd",
+            "Ein schlichtes, bequemes Hemd.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "鲜血猎手",
+        "description": "运用鲜血仪轨与黑暗武艺的无情猎魔人。",
+        "starter_gear": {
+          "Main Weapon": [
+            "白银切肉重刃",
+            "刻满破咒符文的沉重银质斩妖刀。",
+            2
+          ],
+          "Armor": [
+            "煮制硬化皮胸甲",
+            "铭刻防护符文的硬化牛皮胸甲。",
+            3
+          ],
+          "Bottom": [
+            "铆钉皮护胫",
+            "镶满铁铆钉的厚重皮革腿甲。",
+            2
+          ],
+          "Gloves": [
+            "防滑皮手套",
+            "沾满干涸刀油的粗糙皮革手套。",
+            1
+          ],
+          "Shoes": [
+            "重型骑马长靴",
+            "专为崎岖沼泽跋涉打造的厚皮长靴。",
+            1
+          ],
+          "Shield": [
+            "铁制圆盾",
+            "边缘带缺口格挡槽的小型铁圆盾。",
+            2
+          ],
+          "Head": [
+            "猩红猎手兜帽",
+            "染有魔物血迹的暗红色皮革兜帽。",
+            1
+          ],
+          "Inner Top": [
+            "亚麻衬衫",
+            "简单舒适的基础亚麻衬衣。",
+            1
           ]
         }
       }
@@ -157,22 +252,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Flanged Mace",
+        "Heavy blunt weapon built to crush bone.",
+        2
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Inquisitor's Wide-Brimmed Hat",
         "Stiff leather hat casting a severe shadow.",
         1
       ],
-      "Weapon": [
-        "Flanged Mace",
-        "Heavy blunt weapon built to crush bone.",
-        2
-      ],
+      "Face": null,
       "Armor": [
         "Iron Breastplate",
         "Polished iron chestplate bearing a holy symbol.",
         3
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Linen Shirt",
         "A simple comfortable shirt.",
         1
@@ -199,12 +297,7 @@
         "display_name": "Inkuisitor",
         "description": "Penyelidik kefasikan fanatik yang menghunus api suci dan hukum keramat.",
         "starter_gear": {
-          "Head": [
-            "Topi Lebar Inkuisitor",
-            "Topi kulit kaku yang melontarkan bayang gelap menakutkan.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Gada Berbilah",
             "Senjata tumpul berat berbilah sudut yang direka untuk memecahkan tulang.",
             2
@@ -213,11 +306,6 @@
             "Perisai Dada Besi",
             "Plat dada besi berkilat yang tertera lambang suci.",
             3
-          ],
-          "Top": [
-            "Kemeja Linen",
-            "Kemeja ringkas yang selesa.",
-            1
           ],
           "Bottom": [
             "Kupiah & Seluar Zirah Rantai",
@@ -233,6 +321,16 @@
             "But Besi",
             "But besi berat yang melangkah dengan derapan bergema.",
             1
+          ],
+          "Head": [
+            "Topi Lebar Inkuisitor",
+            "Topi kulit kaku yang melontarkan bayang gelap menakutkan.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
           ]
         }
       },
@@ -240,12 +338,7 @@
         "display_name": "Inkwizytor",
         "description": "Fanatyczny tropiciel zepsucia władający boskim płomieniem i świętym prawem.",
         "starter_gear": {
-          "Head": [
-            "Kapelusz Inkwizytora z Szerokim Rondem",
-            "Sztywny skórzany kapelusz rzucający surowy cień.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Młot Bojowy z Piórami",
             "Ciężka broń obuchowa ze skrzydełkami, stworzona do kruszenia kości.",
             2
@@ -254,11 +347,6 @@
             "Żelazny Napierśnik",
             "Wypolerowany żelazny napierśnik ze świętym symbolem.",
             3
-          ],
-          "Top": [
-            "Lniana Koszula",
-            "Prosta, wygodna koszula.",
-            1
           ],
           "Bottom": [
             "Kolczy Czepiec i Nogawice",
@@ -273,6 +361,98 @@
           "Shoes": [
             "Żelazne Buty",
             "Ciężkie buty dudniące głośno przy każdym kroku.",
+            1
+          ],
+          "Head": [
+            "Kapelusz Inkwizytora z Szerokim Rondem",
+            "Sztywny skórzany kapelusz rzucający surowy cień.",
+            1
+          ],
+          "Inner Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Inquisitor",
+        "description": "Fanatischer Jäger der Verderbnis mit heiligem Feuer und unerbittlichem Gesetz.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Streitkolben",
+            "Schwere Wuchtwaffe, geschmiedet um Knochen zu brechen.",
+            2
+          ],
+          "Armor": [
+            "Eisenbrustpanzer",
+            "Polierter Eisenharnisch mit einem heiligen Symbol.",
+            3
+          ],
+          "Bottom": [
+            "Kettenhaube & Beinlinge",
+            "Geschichtetes Kettengeflecht über dick gefütterten Hosen.",
+            2
+          ],
+          "Gloves": [
+            "Eisenvernietete Stulpen",
+            "Schwere Panzerhandschuhe für unnachgiebige Verhöre.",
+            1
+          ],
+          "Shoes": [
+            "Eisenstiefel",
+            "Schwere Stiefel mit lautem, hallendem Schritt.",
+            1
+          ],
+          "Head": [
+            "Breitkrempiger Inquisitorenhut",
+            "Steifer Lederhut, der einen strengen Schatten wirft.",
+            1
+          ],
+          "Inner Top": [
+            "Leinenhemd",
+            "Ein schlichtes, bequemes Hemd.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "审判官",
+        "description": "高举圣火与戒律追缉腐化的狂热审判者。",
+        "starter_gear": {
+          "Main Weapon": [
+            "页锤",
+            "专为砸碎甲胄与骨骼锻造的重型钝器。",
+            2
+          ],
+          "Armor": [
+            "铁胸甲",
+            "胸前铭刻神圣徽记的抛光铁甲。",
+            3
+          ],
+          "Bottom": [
+            "锁子护腿",
+            "套在厚实衬裤外的多层铁环锁甲裤。",
+            2
+          ],
+          "Gloves": [
+            "铁铆钉护手",
+            "冷硬沉重的铁铆钉战斗手甲。",
+            1
+          ],
+          "Shoes": [
+            "铁靴",
+            "踏地铿锵作响的重型铁甲战靴。",
+            1
+          ],
+          "Head": [
+            "审判官宽檐帽",
+            "帽檐投下严厉阴影的硬挺皮礼帽。",
+            1
+          ],
+          "Inner Top": [
+            "亚麻衬衫",
+            "简单舒适的基础亚麻衬衣。",
             1
           ]
         }
@@ -290,22 +470,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Heavy Trench Shovel",
+        "Sharpened shovel useful in melee and excavation.",
+        2
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Tattered Burlap Cowl",
         "Soil-stained hood worn in desolate crypts.",
         1
       ],
-      "Weapon": [
-        "Heavy Trench Shovel",
-        "Sharpened shovel useful in melee and excavation.",
-        2
-      ],
+      "Face": null,
       "Armor": [
         "Canvas Duster",
         "Heavy oiled coat to ward off rain and corpse damp.",
         2
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Linen Shirt",
         "A simple comfortable shirt.",
         1
@@ -332,12 +515,7 @@
         "display_name": "Penggali Kubur",
         "description": "Penyelamat kental yang akrab dengan maut, makam purba, dan ancaman nekrotik.",
         "starter_gear": {
-          "Head": [
-            "Kowl Goni Koyak",
-            "Tudung bertanah yang dipakai di dalam makam terbiar.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Penyodok Parit Berat",
             "Penyodok tajam berguna untuk pertempuran jarak dekat dan penggalian.",
             2
@@ -346,11 +524,6 @@
             "Kot Labuh Kanvas",
             "Kot tebal berminyak untuk menangkis hujan dan kelembapan mayat.",
             2
-          ],
-          "Top": [
-            "Kemeja Linen",
-            "Kemeja ringkas yang selesa.",
-            1
           ],
           "Bottom": [
             "Seluar Tebal",
@@ -366,6 +539,16 @@
             "Sabaton Tercemar Lumpur",
             "But besi kalis air yang kukuh dan tahan kotor.",
             1
+          ],
+          "Head": [
+            "Kowl Goni Koyak",
+            "Tudung bertanah yang dipakai di dalam makam terbiar.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
           ]
         }
       },
@@ -373,12 +556,7 @@
         "display_name": "Grabarz",
         "description": "Ponury wyjadacz obeznany ze śmiercią, kryptami i nekrotycznymi zagrożeniami.",
         "starter_gear": {
-          "Head": [
-            "Postrzępiony Kaptur z Juty",
-            "Ubrudzony ziemią kaptur noszony w odludnych kryptach.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Ciężka Łopata Okopowa",
             "Zaostrzona saperka przydatna zarówno w walce wręcz, jak i do kopania.",
             2
@@ -387,11 +565,6 @@
             "Płócienny Prochowiec",
             "Ciężki oliwiony płaszcz chroniący przed deszczem i trupią wilgocią.",
             2
-          ],
-          "Top": [
-            "Lniana Koszula",
-            "Prosta, wygodna koszula.",
-            1
           ],
           "Bottom": [
             "Grube Spodnie",
@@ -406,6 +579,98 @@
           "Shoes": [
             "Ubłocone Sabatony",
             "Solidne wodoodporne trzewiki płytowe.",
+            1
+          ],
+          "Head": [
+            "Postrzępiony Kaptur z Juty",
+            "Ubrudzony ziemią kaptur noszony w odludnych kryptach.",
+            1
+          ],
+          "Inner Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Totengräber",
+        "description": "Düsterer Überlebender, vertraut mit Tod, Grüften und nekrotischen Schrecken.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Schwerer Grabenspaten",
+            "Geschärfte Schaufel für Nahkampf und Grabarbeit.",
+            2
+          ],
+          "Armor": [
+            "Segeltuch-Mantel",
+            "Schwerer geölter Mantel gegen Regen und Moder.",
+            2
+          ],
+          "Bottom": [
+            "Dicke Arbeitshose",
+            "Schlammverkrustete Segeltuchhose.",
+            1
+          ],
+          "Gloves": [
+            "Grobe Lederhandschuhe",
+            "Dicke Arbeitshandschuhe zum Graben.",
+            1
+          ],
+          "Shoes": [
+            "Schlammige Eisenschuhe",
+            "Robuste wasserdichte Stiefel.",
+            1
+          ],
+          "Head": [
+            "Zerlumpte Sackleinen-Kapuze",
+            "Erdverschmierte Kapuze für trostlose Grüfte.",
+            1
+          ],
+          "Inner Top": [
+            "Leinenhemd",
+            "Ein schlichtes, bequemes Hemd.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "掘墓人",
+        "description": "熟稔死亡、地穴与亡灵威胁的冷峻生还者。",
+        "starter_gear": {
+          "Main Weapon": [
+            "重型战壕铁锹",
+            "刃口开锋、掘土与劈砍皆宜的铁锹。",
+            2
+          ],
+          "Armor": [
+            "厚帆布风衣",
+            "抵御阴雨与尸气侵袭的厚重油布风衣。",
+            2
+          ],
+          "Bottom": [
+            "厚帆布长裤",
+            "裤脚沾满泥泞的耐磨厚帆布长裤。",
+            1
+          ],
+          "Gloves": [
+            "粗糙劳作皮手套",
+            "耐磨耐脏、专为挖掘设计的厚皮手套。",
+            1
+          ],
+          "Shoes": [
+            "泥渍重皮靴",
+            "防水耐泥的结实墓地劳作靴。",
+            1
+          ],
+          "Head": [
+            "破旧粗麻兜帽",
+            "在荒凉墓穴中佩戴、沾满泥土的粗麻头罩。",
+            1
+          ],
+          "Inner Top": [
+            "亚麻衬衫",
+            "简单舒适的基础亚麻衬衣。",
             1
           ]
         }
@@ -423,22 +688,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Blighted Greatsword",
+        "Heavy double-edged blade weeping dark residue.",
+        3
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Defiled Tomb Greathelm",
         "Weathered black iron helmet bearing abyssal etchings.",
         2
       ],
-      "Weapon": [
-        "Blighted Greatsword",
-        "Heavy double-edged blade weeping dark residue.",
-        3
-      ],
+      "Face": null,
       "Armor": [
         "Tarnished Plate",
         "Dented and blackened chest armor.",
         3
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Linen Shirt",
         "A simple comfortable shirt.",
         1
@@ -469,12 +737,7 @@
         "display_name": "Kesatria Terkutuk",
         "description": "Pendekar tersungkur yang terikat pada sumpah gelap atau wabak nekrotik maut.",
         "starter_gear": {
-          "Head": [
-            "Ketopong Makam Dicemari",
-            "Ketopong besi hitam usang dengan ukiran jurang maut abadi.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Pedang Besar Hawar",
             "Pedang bermata dua berat yang menitiskan sisa cecair gelap kehancuran.",
             3
@@ -483,11 +746,6 @@
             "Baju Besi Kusam",
             "Zirah dada kemik dan menghitam akibat pertempuran purba.",
             3
-          ],
-          "Top": [
-            "Kemeja Linen",
-            "Kemeja ringkas yang selesa.",
-            1
           ],
           "Bottom": [
             "Pelindung Kaki Menghitam",
@@ -508,6 +766,16 @@
             "Perisai Layang Berkarat",
             "Perisai tinggi berbentuk layang-layang dengan cat terkopek.",
             2
+          ],
+          "Head": [
+            "Ketopong Makam Dicemari",
+            "Ketopong besi hitam usang dengan ukiran jurang maut abadi.",
+            2
+          ],
+          "Inner Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
           ]
         }
       },
@@ -515,12 +783,7 @@
         "display_name": "Przeklęty rycerz",
         "description": "Upadły czempion spętany mroczną przysięgą lub nekrotyczną plagą.",
         "starter_gear": {
-          "Head": [
-            "Skradziony z Grobowca Wielki Hełm",
-            "Pociemniały hełm z czarnego żelaza pokryty otchłannymi rycinami.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Spaczony Miecz Dwuręczny",
             "Ciężkie obusieczne ostrze sączące mroczną posokę.",
             3
@@ -529,11 +792,6 @@
             "Zaśniedziały Pancerz Płytowy",
             "Powgniatana i poczerniała zbroja płytowa na pierś.",
             3
-          ],
-          "Top": [
-            "Lniana Koszula",
-            "Prosta, wygodna koszula.",
-            1
           ],
           "Bottom": [
             "Poczerniałe Nagolenniki",
@@ -554,6 +812,108 @@
             "Zardzewiała Tarcza Migdałowa",
             "Wysoka tarcza z odłupaną farbą.",
             2
+          ],
+          "Head": [
+            "Skradziony z Grobowca Wielki Hełm",
+            "Pociemniały hełm z czarnego żelaza pokryty otchłannymi rycinami.",
+            2
+          ],
+          "Inner Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Verfluchter Ritter",
+        "description": "Gefallener Streiter, gebunden an einen dunklen Schwur oder nekrotische Seuche.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Verderbtes Großschwert",
+            "Schweres zweischneidiges Schwert, von dem dunkler Schleim tropft.",
+            3
+          ],
+          "Armor": [
+            "Angelaufene Plattenrüstung",
+            "Verbeulter und geschwärzter Brustharnisch.",
+            3
+          ],
+          "Bottom": [
+            "Geschwärzte Beinschienen",
+            "Angelaufene Beinplatten.",
+            2
+          ],
+          "Gloves": [
+            "Plattenpanzer-Handschuhe",
+            "Schwere Metallhandschuhe mit angerosteten Gelenken.",
+            1
+          ],
+          "Shoes": [
+            "Kriegsstiefel",
+            "Schwere stählerne Kriegsstiefel.",
+            1
+          ],
+          "Shield": [
+            "Verrosteter Drachenschild",
+            "Hoher Schild mit abgesplitterter Farbe.",
+            2
+          ],
+          "Head": [
+            "Entweihter Grab-Topfhelm",
+            "Verwitterter schwarzer Eisenhelm mit abgrundtiefen Gravuren.",
+            2
+          ],
+          "Inner Top": [
+            "Leinenhemd",
+            "Ein schlichtes, bequemes Hemd.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "受诅骑士",
+        "description": "受黑暗誓约或凋零瘟疫束缚的堕落冠军骑士。",
+        "starter_gear": {
+          "Main Weapon": [
+            "凋零巨剑",
+            "剑身不断渗出黑液的沉重双刃巨剑。",
+            3
+          ],
+          "Armor": [
+            "黯淡残破板甲",
+            "布满凹痕与黑垢的旧日重甲胸铠。",
+            3
+          ],
+          "Bottom": [
+            "焦黑腿甲",
+            "色泽晦暗的板甲护胫。",
+            2
+          ],
+          "Gloves": [
+            "铁板手甲",
+            "关节微锈的沉重金属手甲。",
+            1
+          ],
+          "Shoes": [
+            "重钢战靴",
+            "坚固沉重的精钢行军战靴。",
+            1
+          ],
+          "Shield": [
+            "生锈鸢盾",
+            "漆面剥落的长条形古旧铁盾。",
+            2
+          ],
+          "Head": [
+            "亵渎古墓巨盔",
+            "刻满深渊蚀纹的斑驳黑铁重盔。",
+            2
+          ],
+          "Inner Top": [
+            "亚麻衬衫",
+            "简单舒适的基础亚麻衬衣。",
+            1
           ]
         }
       }
@@ -570,20 +930,32 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Plague Doctor's Beaked Mask",
-        "Waxed leather beaked mask packed with dried herbs.",
-        2
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Surgical Bone Lancet",
         "Razor-sharp elongated scalpel.",
         1
       ],
-      "Top": [
+      "Off-Hand Weapon": [
+        "Silver Venesection Scalpel",
+        "Compact silver-edged surgical knife reserved for tainted flesh and parry strikes.",
+        1
+      ],
+      "Head": null,
+      "Face": [
+        "Plague Doctor's Beaked Mask",
+        "Waxed leather beaked mask packed with dried herbs.",
+        2
+      ],
+      "Armor": null,
+      "Outer Top": [
         "Waxed Leather Robes",
         "Thick oiled coat sealed against disease, bile, and gore.",
         3
+      ],
+      "Inner Top": [
+        "Blackened Linen Under-Shirt",
+        "Soot-dyed heavy linen undershirt treated against damp rot.",
+        1
       ],
       "Bottom": [
         "Heavy Treated Slacks",
@@ -607,20 +979,10 @@
         "display_name": "Doktor Wabak",
         "description": "Tabib bertopeng yang menggunakan herba wangi, wap kaustik, dan peralatan pembedahan untuk melawan wabak reput.",
         "starter_gear": {
-          "Head": [
-            "Topeng Paruh Doktor Wabak",
-            "Topeng paruh kulit berlilin yang dipadatkan dengan herba kering wangi.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Lanset Tulang Pembedahan",
             "Skalpel panjang setajam pisau cukur.",
             1
-          ],
-          "Top": [
-            "Jubah Kulit Berlilin",
-            "Kot tebal berminyak yang terlindung daripada penyakit, hempedu, dan darah.",
-            3
           ],
           "Bottom": [
             "Seluar Rawatan Berat",
@@ -636,6 +998,26 @@
             "But Peredah Wabak",
             "But berat yang dilekatkan rapat dengan tar dan lilin.",
             1
+          ],
+          "Face": [
+            "Topeng Paruh Doktor Wabak",
+            "Topeng paruh kulit berlilin yang dipadatkan dengan herba kering wangi.",
+            2
+          ],
+          "Outer Top": [
+            "Jubah Kulit Berlilin",
+            "Kot tebal berminyak yang terlindung daripada penyakit, hempedu, dan darah.",
+            3
+          ],
+          "Inner Top": [
+            "Baju Dalam Linen Celup Jelaga",
+            "Baju dalam linen tebal dicelup hitam yang dirawat menentang reput lembap.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Skalpel Perak Veneseksi",
+            "Pisau pembedahan bermata perak padat dikhaskan untuk daging tercemar dan tangkisan.",
+            1
           ]
         }
       },
@@ -643,20 +1025,10 @@
         "display_name": "Doktor plagi",
         "description": "Ponury medyk stosujący aromatyczne zioła, żrące opary i narzędzia chirurgiczne w walce ze skazą.",
         "starter_gear": {
-          "Head": [
-            "Dziobata Maska Doktora Plagi",
-            "Woskowana skórzana maska z dziobem wypełniona suszonymi ziołami.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Chirurgiczny Lancet do Kości",
             "Ostry jak brzytwa wydłużony skalpel.",
             1
-          ],
-          "Top": [
-            "Woskowane Szaty Skórzane",
-            "Gruby oliwiony płaszcz szczelnie chroniący przed zarazą, żółcią i posoką.",
-            3
           ],
           "Bottom": [
             "Ciężkie Impregnowane Spodnie",
@@ -671,6 +1043,118 @@
           "Shoes": [
             "Buty Pogromcy Zarazy",
             "Ciężkie buty uszczelnione smołą i woskiem.",
+            1
+          ],
+          "Face": [
+            "Dziobata Maska Doktora Plagi",
+            "Woskowana skórzana maska z dziobem wypełniona suszonymi ziołami.",
+            2
+          ],
+          "Outer Top": [
+            "Woskowane Szaty Skórzane",
+            "Gruby oliwiony płaszcz szczelnie chroniący przed zarazą, żółcią i posoką.",
+            3
+          ],
+          "Inner Top": [
+            "Czerniona Koszula Spodnia z Lnu",
+            "Gruba lniana koszula barwiona sadzą i zabezpieczona przed zgnilizną.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Srebrny Skalpel Flebotomijny",
+            "Kompaktowy srebrzony nóż chirurgiczny do skażonej tkanki i szybkich parowań.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Pestarzt",
+        "description": "Düsterer Heiler, der aromatische Kräuter, ätzende Dämpfe und Skalpelle gegen Fäulnis einsetzt.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Chirurgische Knochenlanzette",
+            "Rasiermesserscharfes längliches Skalpell.",
+            1
+          ],
+          "Bottom": [
+            "Schwere Behandelte Hose",
+            "Wasserdichte Beinkleider, in Gamaschen gesteckt.",
+            1
+          ],
+          "Gloves": [
+            "Geölte Stulpenhandschuhe",
+            "Dicke Handschuhe mit Schutzschicht gegen Ätzstoffe.",
+            1
+          ],
+          "Shoes": [
+            "Pestschreiter-Stiefel",
+            "Schwere mit Teer und Wachs versiegelte Stiefel.",
+            1
+          ],
+          "Face": [
+            "Schnabelmaske des Pestarztes",
+            "Gewachste Ledermaske, gestopft mit getrockneten Kräutern.",
+            2
+          ],
+          "Outer Top": [
+            "Gewachster Ledermantel",
+            "Dicker geölter Mantel zum Schutz vor Seuche, Galle und Blut.",
+            3
+          ],
+          "Inner Top": [
+            "Geschwärztes Leinen-Unterhemd",
+            "Rußgefärbtes schweres Leinenhemd mit Schutzimprägnierung gegen Moder.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Silbernes Aderlass-Skalpell",
+            "Kompaktes silberbeschichtetes Operationsmesser für verdorbenes Fleisch und Paraden.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "瘟疫医生",
+        "description": "以芳香草药、腐蚀蒸汽与解剖双刃对抗腐化瘟疫的冷峻医者。",
+        "starter_gear": {
+          "Main Weapon": [
+            "外科手术骨刃",
+            "锋利无比的狭长解剖手术刀。",
+            1
+          ],
+          "Bottom": [
+            "防渗处理长裤",
+            "塞进绑腿中的防水耐磨长裤。",
+            1
+          ],
+          "Gloves": [
+            "涂油长护手",
+            "经过防腐蚀油剂浸泡处理的厚手套。",
+            1
+          ],
+          "Shoes": [
+            "踏疫长靴",
+            "用焦油与蜜蜡彻底防水密封的重皮长靴。",
+            1
+          ],
+          "Face": [
+            "瘟疫医生鸟嘴面具",
+            "填满干燥草药以隔绝瘴气的涂蜡皮革鸟嘴面罩。",
+            2
+          ],
+          "Outer Top": [
+            "涂蜡防液长袍",
+            "以厚油蜡密封、抵御疫病与污血溅染的长大衣。",
+            3
+          ],
+          "Inner Top": [
+            "黑染防潮亚麻内衫",
+            "经炭灰染色并浸泡防霉药剂的厚实亚麻打底衬衣。",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "白银放血手术刀",
+            "镀银开锋的小巧解剖短刃，专用于剥离腐肉与副手架开兵刃。",
             1
           ]
         }
@@ -688,20 +1172,28 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Bone-Carved Wand",
+        "Twisted wand carved from a cursed beast's femur.",
+        1
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Crown of Bone Thorns",
         "Ritual headpiece woven from crow skulls and thorns.",
         2
       ],
-      "Weapon": [
-        "Bone-Carved Wand",
-        "Twisted wand carved from a cursed beast's femur.",
-        1
-      ],
-      "Top": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Tattered Shroud of Agony",
         "Ragged dark cloak lined with bone charms.",
         2
+      ],
+      "Inner Top": [
+        "Moth-Eaten Linen Shift",
+        "Frayed dark under-tunic stitched with bone-thread hems.",
+        1
       ],
       "Bottom": [
         "Ashen Skirt / Ashen Trousers",
@@ -725,20 +1217,10 @@
         "display_name": "Penenun Kutukan",
         "description": "Ahli sihir terbuang yang berdamping dengan roh purba, menyulam kutukan dan totem tulang untuk menyeksa musuh.",
         "starter_gear": {
-          "Head": [
-            "Mahkota Duri Tulang",
-            "Hiasan kepala ritual yang dianyam daripada tengkorak gagak dan ranting berduri.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Tongkat Sakti Ukiran Tulang",
             "Tongkat berpilin yang diukir daripada tulang paha binatang terkutuk.",
             1
-          ],
-          "Top": [
-            "Kafan Derita Koyak",
-            "Jubah gelap compang-camping berhias tangkal tulang.",
-            2
           ],
           "Bottom": [
             "Skirt Kelabu Abu / Seluar Kelabu Abu",
@@ -754,6 +1236,21 @@
             "But Kulit Lembaga",
             "But senyap yang ditempa daripada kulit haiwan bayangan.",
             1
+          ],
+          "Head": [
+            "Mahkota Duri Tulang",
+            "Hiasan kepala ritual yang dianyam daripada tengkorak gagak dan ranting berduri.",
+            2
+          ],
+          "Outer Top": [
+            "Kafan Derita Koyak",
+            "Jubah gelap compang-camping berhias tangkal tulang.",
+            2
+          ],
+          "Inner Top": [
+            "Baju Dalam Linen Lusuh",
+            "Tunik dalam gelap berbulu dijahit dengan kelim benang tulang.",
+            1
           ]
         }
       },
@@ -761,20 +1258,10 @@
         "display_name": "Tkacz klątw",
         "description": "Wzgardzony okultysta obcujący ze starożytnymi duchami, splatający klątwy i kościane totemy, by dręczyć wrogów.",
         "starter_gear": {
-          "Head": [
-            "Korona z Kościanych Cierni",
-            "Rytualny czepiec spleciony z czaszek kruków i cierni.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Różdżka Rzeźbiona w Kości",
             "Skręcona różdżka wyrzeźbiona z kości udowej przeklętej bestii.",
             1
-          ],
-          "Top": [
-            "Postrzępiony Całun Udręki",
-            "Poszarpany ciemny płaszcz obwieszony kościanymi amuletami.",
-            2
           ],
           "Bottom": [
             "Popielata Spódnica / Popielate Spodnie",
@@ -789,6 +1276,103 @@
           "Shoes": [
             "Buty ze Skóry Upiora",
             "Ciche buty wykonane ze skóry cienistego zwierza.",
+            1
+          ],
+          "Head": [
+            "Korona z Kościanych Cierni",
+            "Rytualny czepiec spleciony z czaszek kruków i cierni.",
+            2
+          ],
+          "Outer Top": [
+            "Postrzępiony Całun Udręki",
+            "Poszarpany ciemny płaszcz obwieszony kościanymi amuletami.",
+            2
+          ],
+          "Inner Top": [
+            "Przetarta Lniana Koszula Nocna",
+            "Postrzępiona ciemna tunika spodnia obszyta białymi nićmi.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Fluchweber",
+        "description": "Verlassener Okkultist, der mit Urgeistern paktiert und Flüche sowie Knochentotems webt.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Knochengeschnitzter Zauberstab",
+            "Verdrehter Zauberstab aus dem Schenkelknochen einer verfluchten Bestie.",
+            1
+          ],
+          "Bottom": [
+            "Ascherock / Aschehose",
+            "Verschlissene Untergewänder, verknüpft mit Friedhofsgarn.",
+            1
+          ],
+          "Gloves": [
+            "Runen-Handwickel",
+            "Bandagen, beschrieben mit schützenden Blutglyphen.",
+            1
+          ],
+          "Shoes": [
+            "Phantomleder-Stiefel",
+            "Leise Stiefel aus schattigem Balg.",
+            1
+          ],
+          "Head": [
+            "Krone der Knochendornen",
+            "Ritualkopfschmuck aus Krähenschädeln und Dornen.",
+            2
+          ],
+          "Outer Top": [
+            "Zerfetztes Leichentuch der Qual",
+            "Fetziger dunkler Umhang, behängt mit Knochentalismanen.",
+            2
+          ],
+          "Inner Top": [
+            "Mottenzerfressenes Leinen-Unterkleid",
+            "Ausgefranste dunkle Untertunika mit knochenfarbenen Saumnähten.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "咒术编织者",
+        "description": "与太古灵体通灵、编织诅咒与白骨图腾折磨敌人的被弃秘术师。",
+        "starter_gear": {
+          "Main Weapon": [
+            "白骨法杖",
+            "以受诅魔兽股骨雕琢而成的扭曲短杖。",
+            1
+          ],
+          "Bottom": [
+            "灰烬下裙 / 灰烬长裤",
+            "以墓地麻绳织就的陈旧黯淡下装。",
+            1
+          ],
+          "Gloves": [
+            "符文裹手绷带",
+            "绘有鲜血守护咒文的缠手绷带。",
+            1
+          ],
+          "Shoes": [
+            "幽影兽皮靴",
+            "以暗影异兽皮毛缝制的无声轻靴。",
+            1
+          ],
+          "Head": [
+            "骨棘冠冕",
+            "由乌鸦头骨与黑荆棘编织而成的诡异祭仪头冠。",
+            2
+          ],
+          "Outer Top": [
+            "苦痛破烂裹尸袍",
+            "内衬悬挂白骨护符的破碎漆黑外袍。",
+            2
+          ],
+          "Inner Top": [
+            "蛀孔灰黑亚麻内袍",
+            "衣摆用骨白粗线缝缀着破洞的暗色贴身布衫。",
             1
           ]
         }

@@ -58,19 +58,41 @@ def _is_school_break_day(
     current_day: int = 1,
     current_minute: Optional[int] = None,
     session_id: Optional[int] = None,
+    *,
+    calendar_ctx: Any = None,
 ) -> bool:
     """Return True if today is a weekday where calendar holidays suspend school classes."""
     if not is_high_school_setting(scen_key) or is_weekend(current_day):
         return False
+    if calendar_ctx is not None:
+        if getattr(calendar_ctx, "is_temporal_stasis", False):
+            return False
+        return bool(
+            getattr(calendar_ctx, "campus_classes_suspended", False)
+            and not getattr(calendar_ctx, "unlock_campus_weekend", False)
+        )
+    safe_min = int(480 if current_minute is None else current_minute) % 1440
+    safe_day = int(current_day or 1)
+    safe_sid = int(session_id or 0)
+    cache_key = ("is_school_break_day", str(scen_key or ""), safe_day, safe_min, safe_sid)
+    hit_brk, cached_brk = db.uow_cache_get(cache_key)
+    if hit_brk:
+        return bool(cached_brk)
     try:
         ovr = resolve_calendar_schedule_overrides(
             scen_key=scen_key,
-            current_day=int(current_day or 1),
-            current_minute=int(480 if current_minute is None else current_minute),
-            session_id=int(session_id or 0),
+            current_day=safe_day,
+            current_minute=safe_min,
+            session_id=safe_sid,
             is_adult_ahs_override=False,
         )
-        return bool(ovr.get("suspend_school_classes"))
+        res = bool(
+            ovr.get("suspend_school_classes")
+            and not ovr.get("unlock_campus_weekend")
+            and not ovr.get("public_visitor_campus")
+        )
+        db.uow_cache_set(cache_key, res)
+        return res
     except (NameError, UnboundLocalError, ImportError):
         raise
     except Exception:
@@ -81,7 +103,12 @@ def is_schedule_transition_imminent(
     current_minute: int,
     window_minutes: int = 15,
     current_day: int = 1,
-    scen_key: str = "high_school_drama"
+    scen_key: str = "high_school_drama",
+    *,
+    suspend_school_classes: bool = False,
+    extended_hours_until_minute: int = 0,
+    extended_hours_active: bool = False,
+    calendar_ctx: Any = None,
 ) -> Tuple[bool, str, str, int]:
     """
     Checks if current_minute is within window_minutes prior to a schedule block boundary.
@@ -91,8 +118,32 @@ def is_schedule_transition_imminent(
     cur_block = get_time_block_key(safe_min)
     weekend = is_weekend(current_day)
     is_hs = is_high_school_setting(scen_key)
+    stasis = bool(calendar_ctx is not None and getattr(calendar_ctx, "is_temporal_stasis", False))
+    is_break = False if stasis else bool(
+        suspend_school_classes
+        or (
+            calendar_ctx is not None
+            and getattr(calendar_ctx, "campus_classes_suspended", False)
+            and not getattr(calendar_ctx, "unlock_campus_weekend", False)
+        )
+    )
+    ext_until = 0 if stasis else int(
+        extended_hours_until_minute
+        or (getattr(calendar_ctx, "extended_hours_until_minute", 0) if calendar_ctx is not None else 0)
+        or 0
+    )
+    ext_active = False if stasis else bool(
+        extended_hours_active
+        or (
+            calendar_ctx is not None
+            and (
+                getattr(calendar_ctx, "same_day_extended_hours", False)
+                or getattr(calendar_ctx, "extended_hours_active_now", False)
+            )
+        )
+    )
 
-    if is_hs and weekend:
+    if is_hs and (weekend or is_break):
         active_boundaries = [
             (420, "morning"),
             (720, "lunch"),
@@ -119,8 +170,15 @@ def is_schedule_transition_imminent(
             (1200, "night"),
         ]
 
-    if _is_anomalous_incursions_setting(scen_key):
+    if _is_anomalous_incursions_setting(scen_key) and not (ext_active and ext_until > 0):
         active_boundaries = list(active_boundaries) + [(1320, "closing")]
+
+    if ext_active and ext_until > 0:
+        eff_ext_boundary = ext_until % 1440
+        active_boundaries = [
+            (eff_ext_boundary, "night") if b_min == 1200 and b_name == "night" else (b_min, b_name)
+            for b_min, b_name in active_boundaries
+        ]
 
     for boundary_min, next_block in active_boundaries:
         diff = (boundary_min - safe_min) % 1440
@@ -136,6 +194,11 @@ def detect_schedule_boundary_crossed(
     new_day: int,
     new_minute: int,
     scen_key: str = "high_school_drama",
+    *,
+    old_suspend_school_classes: bool = False,
+    new_suspend_school_classes: bool = False,
+    calendar_ctx: Any = None,
+    old_calendar_ctx: Any = None,
 ) -> Dict[str, Any]:
     """
     Deterministically detects if advancing the clock from (old_day, old_minute)
@@ -157,12 +220,80 @@ def detect_schedule_boundary_crossed(
     old_m = int(old_minute or 480) % 1440
     new_m = int(new_minute or old_m) % 1440
 
-    old_phase = get_detailed_npc_time_phase(old_m, current_day=old_d, scen_key=scen_key)
-    new_phase = get_detailed_npc_time_phase(new_m, current_day=new_d, scen_key=scen_key)
+    eff_old_ctx = old_calendar_ctx if old_calendar_ctx is not None else calendar_ctx
+    old_stasis = bool(eff_old_ctx is not None and getattr(eff_old_ctx, "is_temporal_stasis", False))
+    new_stasis = bool(calendar_ctx is not None and getattr(calendar_ctx, "is_temporal_stasis", False))
+
+    old_brk = False if old_stasis else bool(
+        old_suspend_school_classes
+        or (
+            eff_old_ctx is not None
+            and getattr(eff_old_ctx, "campus_classes_suspended", False)
+            and not getattr(eff_old_ctx, "unlock_campus_weekend", False)
+        )
+    )
+    new_brk = False if new_stasis else bool(
+        new_suspend_school_classes
+        or (
+            calendar_ctx is not None
+            and getattr(calendar_ctx, "campus_classes_suspended", False)
+            and not getattr(calendar_ctx, "unlock_campus_weekend", False)
+        )
+    )
+
+    old_phase = get_detailed_npc_time_phase(
+        old_m, current_day=old_d, scen_key=scen_key, suspend_school_classes=old_brk
+    )
+    new_phase = get_detailed_npc_time_phase(
+        new_m, current_day=new_d, scen_key=scen_key, suspend_school_classes=new_brk
+    )
     old_block = get_time_block_key(old_m)
     new_block = get_time_block_key(new_m)
+
+    ext_until = 0 if new_stasis else int(
+        (getattr(calendar_ctx, "extended_hours_until_minute", 0) if calendar_ctx is not None else 0) or 0
+    )
+    new_ext_active = False if new_stasis else bool(
+        calendar_ctx is not None
+        and (
+            getattr(calendar_ctx, "extended_hours_active_now", False)
+            or getattr(calendar_ctx, "same_day_extended_hours", False)
+        )
+    )
+    old_ext_active = False if old_stasis else bool(
+        eff_old_ctx is not None
+        and (
+            getattr(eff_old_ctx, "extended_hours_active_now", False)
+            or getattr(eff_old_ctx, "same_day_extended_hours", False)
+        )
+    )
+    if new_ext_active and ext_until > 0:
+        if old_ext_active and ((old_m >= 1020) or (old_m < ext_until)):
+            if old_phase == "night":
+                old_phase = "evening"
+            if old_block == "night":
+                old_block = "evening"
+        if (new_m >= 1200) or (new_m < ext_until):
+            new_phase = "evening"
+            new_block = "evening"
+
     day_changed = (new_d != old_d)
-    crossed = bool(day_changed or (old_phase != new_phase) or (old_block != new_block))
+    suppressed_midnight_day_flip = bool(
+        day_changed
+        and new_d == old_d + 1
+        and new_ext_active
+        and getattr(calendar_ctx, "post_midnight_extended", False)
+        and ext_until > 0
+        and old_m >= 1200
+        and new_m < ext_until
+        and old_phase == new_phase
+        and old_block == new_block
+    )
+    crossed = bool(
+        (day_changed and not suppressed_midnight_day_flip)
+        or (old_phase != new_phase)
+        or (old_block != new_block)
+    )
 
     phase_labels = {
         "commute": "Morning Commute & Arrival (07:00)",
@@ -172,7 +303,7 @@ def detect_schedule_boundary_crossed(
         "extracurricular": "After-School Extracurriculars & Clubs (15:00)",
         "afternoon": "Afternoon Shift",
         "evening": "Evening Hours",
-        "night": "Night & After-Hours (20:00+)",
+        "night": f"Night & After-Hours ({ext_until // 60:02d}:{ext_until % 60:02d}+)" if (new_ext_active and ext_until > 0) else "Night & After-Hours (20:00+)",
     }
     transition_label = phase_labels.get(new_phase, new_phase.replace("_", " ").title()) if crossed else ""
 
@@ -939,6 +1070,8 @@ def get_npc_schedule_node_ids(
     current_day: int = 1,
     current_minute: Optional[int] = None,
     session_id: Optional[int] = None,
+    *,
+    calendar_ctx: Any = None,
 ) -> Dict[str, str]:
     """
     Deterministically computes a schedule dictionary mapping time blocks
@@ -983,12 +1116,12 @@ def get_npc_schedule_node_ids(
     if is_anom_hs and is_spec_agent and not is_teen_npc:
         is_school = False
     weekend = is_weekend(current_day) or (
-        is_school and _is_school_break_day(scen_key_low, current_day, current_minute, session_id)
+        is_school and _is_school_break_day(scen_key_low, current_day, current_minute, session_id, calendar_ctx=calendar_ctx)
     )
     name_slug = re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_')
 
     schedule_nodes: Dict[str, str] = {}
-    hydrated_for_anchor = _hydrate_npc_from_db(npc, session_id)
+    hydrated_for_anchor = npc if npc.get("_db_hydrated") else _hydrate_npc_from_db(npc, session_id)
 
     anchor_nodes = resolve_anchor_schedule_nodes(
         hydrated_for_anchor,
@@ -996,6 +1129,7 @@ def get_npc_schedule_node_ids(
         scen_key=scen_key_low,
         session_id=session_id,
         current_minute=current_minute,
+        calendar_ctx=calendar_ctx,
     )
     if anchor_nodes is not None:
         return _apply_spare_key_schedule_overrides(anchor_nodes, session_id, hydrated_for_anchor, current_day, scen_key_low)
@@ -1038,11 +1172,36 @@ def get_npc_schedule_node_ids(
         primary_fac = str(hydrated_npc.get("primary_facility") or "").strip()
 
         if _is_town_citizen_or_youth_peer(hydrated_npc):
-            from mechanics.characters.rosters.town_roster import get_town_citizen_schedule_nodes
+            from mechanics.characters.rosters.town_roster import get_town_citizen_schedule_nodes, infer_town_schedule_archetype
+            from mechanics.world.presence.calendar_schedule_ctx import get_npc_morning_after_wake_shift
+            from mechanics.world.presence.world_schedule import get_scenario_wake_minute
+
             tc_nodes = get_town_citizen_schedule_nodes(
-                hydrated_npc, current_day=current_day, seed_val=seed_val, current_minute=current_minute, scen_key=scen_key_low
+                hydrated_npc,
+                current_day=current_day,
+                seed_val=seed_val,
+                current_minute=current_minute,
+                scen_key=scen_key_low,
+                calendar_ctx=calendar_ctx,
             )
+            if calendar_ctx is not None and current_minute is not None:
+                tc_arch = infer_town_schedule_archetype(hydrated_npc)
+                tc_prof = "pedestrian" if tc_arch in ("park_elder", "dog_walker_jogger", "youth_peer_arcade", "youth_peer_busker", "youth_peer_skater") else "day"
+                tc_wake_shift = get_npc_morning_after_wake_shift(
+                    calendar_ctx, hydrated_npc, on_rest_day=weekend, shift_profile=tc_prof
+                )
+                if tc_wake_shift > 0:
+                    tc_base_wake = 480 if weekend else int(get_scenario_wake_minute(scen_key_low) or 420)
+                    tc_safe_min = int(current_minute) % 1440
+                    if tc_safe_min < (tc_base_wake + tc_wake_shift) and tc_nodes.get("night"):
+                        tc_phase = get_detailed_npc_time_phase(
+                            tc_safe_min, current_day=current_day, scen_key=scen_key_low, calendar_ctx=calendar_ctx
+                        )
+                        tc_nodes[tc_phase] = tc_nodes["night"]
+                        tc_nodes[get_time_block_key(tc_safe_min)] = tc_nodes["night"]
             return _apply_spare_key_schedule_overrides(tc_nodes, session_id, hydrated_npc, current_day, scen_key_low)
+
+        from mechanics.world.presence.calendar_schedule_ctx import is_winter_season
 
         clique_low = clique_val.lower()
         gender_low = str(npc.get("gender") or basic.get("gender") or "").strip().lower()
@@ -1050,6 +1209,8 @@ def get_npc_schedule_node_ids(
         club_node, _ = _resolve_school_extracurricular_node(
             role, club, trait_names, seed_val, primary_fac=primary_fac, clique=clique_low, current_day=current_day
         )
+        if is_winter_season(calendar_ctx) and club_node == "loc_pool":
+            club_node = "loc_school_athletics" if is_anom_hs else "loc_gymnasium"
         grade_low = grade_val.lower()
         is_student = any(g in grade_low for g in ("freshman", "sophomore", "junior", "senior", "student", "peer"))
         is_faculty = (not is_student) and (
@@ -1189,9 +1350,16 @@ def get_npc_schedule_node_ids(
             schedule_nodes["night"] = house_nid
 
         else:
-            # WEEKEND SCHEDULE (Saturday - Sunday)
+            # WEEKEND / BREAK SCHEDULE (Saturday - Sunday / School Break)
+            in_winter = is_winter_season(calendar_ctx)
             roam_morning = ["loc_cafe", "loc_local_park", "loc_coastal_pier", "loc_park_lake", "loc_sakura_grove", "loc_city_square"]
-            roam_lunch = ["loc_cafe", "loc_restaurant", "loc_seaside_cafe", "loc_arcade", "loc_picnic_pavilions"]
+            roam_lunch = [
+                "loc_cafe",
+                "loc_restaurant",
+                "loc_cafe" if in_winter else "loc_seaside_cafe",
+                "loc_arcade",
+                "loc_picnic_pavilions",
+            ]
             roam_afternoon = [
                 "loc_arcade", "loc_karaoke", "loc_clothing_store", "loc_gift_store",
                 "loc_sandy_beach", "loc_coastal_pier", "loc_hilltop_lookout", "loc_sakura_grove", "loc_cafe"
@@ -1237,11 +1405,13 @@ def get_npc_schedule_node_ids(
                 schedule_nodes["evening"] = roam_evening[(seed_val >> 3) % len(roam_evening)]
                 schedule_nodes["night"] = house_nid
 
-        # 6. Student Part-Time Shifts (Mon/Wed/Fri or Tue/Thu 17:00–21:30 + 1 Weekend Day 12:00–17:00)
+        # 6. Student Part-Time Shifts (Mon/Wed/Fri or Tue/Thu 17:00–21:30 + 1 Weekend Day 12:00–17:00; Break Weekdays 12:00–17:00)
         if not is_faculty:
             from mechanics.characters.rosters.town_roster import get_student_part_time_spec, is_student_on_part_time_shift, remap_town_node_for_scenario
             if current_minute is not None:
-                active_pt = is_student_on_part_time_shift(npc, current_day, current_minute, session_id=session_id or 0)
+                active_pt = is_student_on_part_time_shift(
+                    npc, current_day, current_minute, session_id=session_id or 0, calendar_ctx=calendar_ctx
+                )
                 if active_pt:
                     pt_nid = remap_town_node_for_scenario(active_pt["venue_node_id"], scen_key_low)
                     for k_phase in ("lunch", "class_afternoon", "extracurricular", "afternoon", "evening", "night"):
@@ -1251,13 +1421,20 @@ def get_npc_schedule_node_ids(
                 if pt_spec:
                     pt_nid = remap_town_node_for_scenario(pt_spec["venue_node_id"], scen_key_low)
                     day_mod = max(1, int(current_day or 1)) % 7
-                    if weekend and day_mod in pt_spec["weekend_mods"]:
-                        schedule_nodes["lunch"] = pt_nid
-                        schedule_nodes["class_afternoon"] = pt_nid
-                        schedule_nodes["extracurricular"] = pt_nid
-                        schedule_nodes["afternoon"] = pt_nid
-                    elif not weekend and day_mod in pt_spec["weekday_mods"]:
-                        schedule_nodes["evening"] = pt_nid
+                    has_lm = bool(calendar_ctx is not None and not getattr(calendar_ctx, "is_temporal_stasis", False) and (getattr(calendar_ctx, "has_landmark_festival", False) or getattr(calendar_ctx, "is_major_break_or_night_holiday", False)))
+                    if not has_lm:
+                        if is_weekend(current_day) and day_mod in pt_spec["weekend_mods"]:
+                            schedule_nodes["lunch"] = pt_nid
+                            schedule_nodes["class_afternoon"] = pt_nid
+                            schedule_nodes["extracurricular"] = pt_nid
+                            schedule_nodes["afternoon"] = pt_nid
+                        elif (not is_weekend(current_day)) and weekend and day_mod in pt_spec["weekday_mods"]:
+                            schedule_nodes["lunch"] = pt_nid
+                            schedule_nodes["class_afternoon"] = pt_nid
+                            schedule_nodes["extracurricular"] = pt_nid
+                            schedule_nodes["afternoon"] = pt_nid
+                        elif not weekend and day_mod in pt_spec["weekday_mods"]:
+                            schedule_nodes["evening"] = pt_nid
 
         # 7. Student Special Agent after-school / weekend field patrol & club stationing in Anomalous High School
         if is_anom_hs and (is_stu_agent or (is_spec_agent and is_teen_npc)):
@@ -1273,6 +1450,20 @@ def get_npc_schedule_node_ids(
                     schedule_nodes["extracurricular"] = sec_agent_nid
                     schedule_nodes["afternoon"] = sec_agent_nid
                     schedule_nodes["evening"] = sec_agent_nid
+
+        # 8. Morning-After +90m sleep-in for off-duty / weekend / break HS students & faculty
+        if weekend and safe_min is not None:
+            from mechanics.world.presence.calendar_schedule_ctx import get_npc_morning_after_wake_shift
+
+            hs_wake_shift = get_npc_morning_after_wake_shift(
+                calendar_ctx, hydrated_npc, on_rest_day=True, shift_profile=("student" if not is_faculty else "day")
+            )
+            if hs_wake_shift > 0 and safe_min < (480 + hs_wake_shift):
+                hs_phase = get_detailed_npc_time_phase(
+                    safe_min, current_day=current_day, scen_key=scen_key_low, calendar_ctx=calendar_ctx
+                )
+                schedule_nodes[hs_phase] = house_nid
+                schedule_nodes[get_time_block_key(safe_min)] = house_nid
 
     elif _is_anomalous_incursions_setting(scen_key_low):
         prof = _resolve_anomalous_npc_profile(npc, seed_val)
@@ -1454,6 +1645,22 @@ def get_npc_schedule_node_ids(
     if session_id:
         eff_npc = _hydrate_npc_from_db(npc, session_id)
         _apply_spare_key_schedule_overrides(schedule_nodes, session_id, eff_npc, current_day, scen_key_low)
+    if (not is_school) and current_minute is not None and calendar_ctx is not None:
+        from mechanics.world.presence.calendar_schedule_ctx import get_npc_morning_after_wake_shift
+        from mechanics.world.presence.world_schedule import get_scenario_wake_minute
+
+        non_hs_wake_shift = get_npc_morning_after_wake_shift(
+            calendar_ctx, npc, on_rest_day=weekend
+        )
+        if non_hs_wake_shift > 0 and schedule_nodes.get("night"):
+            non_hs_safe_min = int(current_minute) % 1440
+            non_hs_base_wake = int(get_scenario_wake_minute(scen_key_low) or 450)
+            if non_hs_safe_min < (non_hs_base_wake + non_hs_wake_shift):
+                non_hs_phase = get_detailed_npc_time_phase(
+                    non_hs_safe_min, current_day=current_day, scen_key=scen_key_low, calendar_ctx=calendar_ctx
+                )
+                schedule_nodes[non_hs_phase] = schedule_nodes["night"]
+                schedule_nodes[get_time_block_key(non_hs_safe_min)] = schedule_nodes["night"]
     return schedule_nodes
 
 
@@ -1478,38 +1685,72 @@ def _is_extreme_weather_shelter_active(
         from mechanics.world.locations.realms.hierarchy import get_node_realm, get_realm_rules
 
         sess = dict(session) if isinstance(session, Mapping) else (db.get_session_meta(int(session_id)) or {})
-        if _detect_session_stasis(sess):
-            return False, "clear"
+        safe_day = max(1, int(current_day or 1))
+        safe_min = int(480 if current_minute is None else current_minute) % 1440
+        eff_scen = str(sess.get("scenario") or scen_key or "fantasy")
         curr_nid = str(sess.get("current_node_id") or "").strip()
+        cal_raw = sess.get("calendar_state") if sess.get("calendar_state") is not None else sess.get("calendar_state_json")
+        try:
+            cal_key = json.dumps(cal_raw, sort_keys=True, default=str) if isinstance(cal_raw, Mapping) else str(cal_raw or "")
+        except Exception:
+            cal_key = str(cal_raw or "")
+        rh = sess.get("realm_hud")
+        rh_rid = str(rh.get("realm_id") or "") if isinstance(rh, Mapping) else ""
+        rh_ts = str(rh.get("time_scale") or "") if isinstance(rh, Mapping) else ""
+        shelter_key = (
+            "extreme_weather_shelter",
+            int(session_id or 0),
+            eff_scen,
+            safe_day,
+            safe_min,
+            curr_nid,
+            str(sess.get("season_length") or ""),
+            cal_key,
+            bool(sess.get("is_temporal_stasis")),
+            rh_rid,
+            rh_ts,
+        )
+        hit_sh, cached_sh = db.uow_cache_get(shelter_key)
+        if hit_sh and isinstance(cached_sh, tuple) and len(cached_sh) == 2:
+            return bool(cached_sh[0]), str(cached_sh[1])
+
+        if _detect_session_stasis(sess):
+            db.uow_cache_set(shelter_key, (False, "clear"))
+            return False, "clear"
         if curr_nid:
-            rh = sess.get("realm_hud")
             if isinstance(rh, dict) and (rh.get("realm_id") is not None or rh.get("time_scale") is not None):
-                rh_ts = rh.get("time_scale", 1.0)
-                if str(rh.get("realm_id") or "").strip() == SPIRIT_REALM_ID or (rh_ts is not None and float(rh_ts) <= 0.0):
+                rh_ts_val = rh.get("time_scale", 1.0)
+                if str(rh.get("realm_id") or "").strip() == SPIRIT_REALM_ID or (rh_ts_val is not None and float(rh_ts_val) <= 0.0):
+                    db.uow_cache_set(shelter_key, (False, "clear"))
                     return False, "clear"
             else:
                 r_node = get_node_realm(int(session_id), curr_nid)
                 if isinstance(r_node, dict):
                     r_ts = get_realm_rules(r_node).get("time_scale", 1.0)
                     if str(r_node.get("node_id") or "").strip() == SPIRIT_REALM_ID or (r_ts is not None and float(r_ts) <= 0.0):
+                        db.uow_cache_set(shelter_key, (False, "clear"))
                         return False, "clear"
 
         w_res = resolve_current_weather(
             int(session_id),
-            max(1, int(current_day or 1)),
-            int(480 if current_minute is None else current_minute) % 1440,
+            safe_day,
+            safe_min,
             season_length=normalize_season_length(sess.get("season_length")),
-            calendar_state=sess.get("calendar_state") or sess.get("calendar_state_json"),
-            scenario_key=str(sess.get("scenario") or scen_key or "fantasy"),
+            calendar_state=cal_raw,
+            scenario_key=eff_scen,
+            include_forecast=False,
         )
         active = w_res.get("active") if isinstance(w_res.get("active"), dict) else {}
         arch = str(active.get("archetype") or "clear").strip().lower()
         if arch in ("blizzard", "thunderstorm"):
+            db.uow_cache_set(shelter_key, (True, arch))
             return True, arch
-        ov = resolve_overlay_profile(str(sess.get("scenario") or scen_key or "fantasy"))
+        ov = resolve_overlay_profile(eff_scen)
         hz_map = ((load_seasonal_mechanics_catalog().get("combat_weather_modifiers") or {}).get("genre_overlay_hazards") or {})
         if isinstance((hz_map.get(ov) or {}).get(arch), dict):
+            db.uow_cache_set(shelter_key, (True, arch))
             return True, arch
+        db.uow_cache_set(shelter_key, (False, arch))
         return False, arch
     except (NameError, UnboundLocalError, ImportError):
         raise
@@ -1588,6 +1829,11 @@ def _resolve_severe_weather_shelter_node(
         if active_events and is_node_locked_by_event(active_events, nid_str, safe_sanctuary_node_id=sanctuary_nid):
             return False
         return True
+
+    if base_sched_nid in ("loc_sports_field", "loc_pool", "loc_behind_gym_sheds"):
+        for ath_cand in ("loc_gymnasium", "loc_martial_arts_dojo", "loc_school_athletics"):
+            if ath_cand in nodes_by_id and _is_unlocked_indoor(ath_cand):
+                return ath_cand
 
     home_nid = str(npc.get("home_node_id") or "").strip()
     if home_nid and _is_unlocked_indoor(home_nid):
@@ -1979,6 +2225,8 @@ def get_npc_scheduled_node_id(
     session_id: Optional[int] = None,
     story_waypoints: Optional[List[Dict[str, Any]]] = None,
     active_events: Optional[List[Dict[str, Any]]] = None,
+    *,
+    calendar_ctx: Any = None,
 ) -> str:
     """Returns the canonical node_id where the NPC is scheduled at (current_minute, current_day) or time_slot."""
     story_nid = ""
@@ -1990,25 +2238,7 @@ def get_npc_scheduled_node_id(
                 if story_waypoints is not None:
                     sq_wp = story_waypoints
                 else:
-                    _sw_key = ("story_active_waypoints_sched", int(session_id))
-                    _hit_sw, _cached_sw = db.uow_cache_get(_sw_key)
-                    if _hit_sw and isinstance(_cached_sw, list):
-                        sq_wp = _cached_sw
-                    else:
-                        with db.get_conn() as conn:
-                            sq_wp = [
-                                dict(r)
-                                for r in conn.execute(
-                                    """SELECT qw.target_node_id, qw.stage_label, q.objective
-                                       FROM quest_waypoints qw
-                                       JOIN quests q ON q.session_id = qw.session_id AND q.quest_id = qw.quest_id
-                                       WHERE qw.session_id = ? AND qw.status = 'active'
-                                         AND q.status = 'Active' AND q.is_story_quest = 1
-                                         AND qw.target_node_id != ''""",
-                                    (session_id,),
-                                ).fetchall()
-                            ]
-                        db.uow_cache_set(_sw_key, db.uow_fast_copy(sq_wp))
+                    sq_wp = db.get_story_active_waypoints_for_schedule(int(session_id))
                 for r in sq_wp:
                     blob = f"{r['stage_label'] or ''} {r['objective'] or ''}".lower()
                     if npc_nm_clean in blob:
@@ -2037,27 +2267,39 @@ def get_npc_scheduled_node_id(
     if ts_low in valid_blocks:
         block_key = ts_low
     else:
-        block_key = get_detailed_npc_time_phase(current_minute, current_day=current_day, scen_key=scen_key)
+        block_key = get_detailed_npc_time_phase(
+            current_minute, current_day=current_day, scen_key=scen_key, calendar_ctx=calendar_ctx
+        )
     node_sched = get_npc_schedule_node_ids(
-        npc, scen_key=scen_key, current_day=current_day, current_minute=current_minute, session_id=session_id
+        npc,
+        scen_key=scen_key,
+        current_day=current_day,
+        current_minute=current_minute,
+        session_id=session_id,
+        calendar_ctx=calendar_ctx,
     )
     base_sched_nid = node_sched.get(block_key, node_sched.get(get_time_block_key(current_minute), node_sched.get("morning", "loc_homeroom")))
 
     in_mandatory_class = (
         is_high_school_setting(scen_key)
         and (not is_weekend(current_day))
-        and (not _is_school_break_day(scen_key, current_day, current_minute, session_id))
+        and (not _is_school_break_day(scen_key, current_day, current_minute, session_id, calendar_ctx=calendar_ctx))
         and block_key in ("morning", "class_afternoon")
     )
-    if session_id:
+    if session_id or calendar_ctx is not None:
         ev_list: Optional[List[Dict[str, Any]]] = None
-        sanctuary_nid = ""
+        sanctuary_nid = str(getattr(calendar_ctx, "sanctuary_nid", "") or "") if calendar_ctx is not None else ""
         try:
             from mechanics.world.events.modifiers import is_node_locked_by_event, resolve_npc_stationing_with_events
-            from mechanics.world.locations.access_gate import get_designated_hub_sanctuary_node_id
-            ev_list = active_events if active_events is not None else db.get_world_events(session_id, entity_type="macro_event")
+            ev_list = (
+                active_events
+                if active_events is not None
+                else (db.get_world_events(session_id, entity_type="macro_event") if session_id else None)
+            )
             if ev_list:
-                sanctuary_nid = get_designated_hub_sanctuary_node_id(session_id)
+                if not sanctuary_nid and session_id:
+                    from mechanics.world.locations.access_gate import get_designated_hub_sanctuary_node_id
+                    sanctuary_nid = get_designated_hub_sanctuary_node_id(session_id)
                 if is_node_locked_by_event(ev_list, base_sched_nid, safe_sanctuary_node_id=sanctuary_nid):
                     return resolve_npc_stationing_with_events(
                         ev_list,
@@ -2070,12 +2312,14 @@ def get_npc_scheduled_node_id(
         except Exception:
             ev_list = None
 
+        safe_curr_min = int(480 if current_minute is None else current_minute) % 1440
+        is_ext_night = bool(calendar_ctx is not None and getattr(calendar_ctx, "extended_hours_active_now", False))
         # Tier 5 precedence: Crisis Lockdown (above) > Implicated World-Event NPC > Severe Weather Shelter
         # (when the festival hub is outdoor) > Calendar Festival Hub > Generic World-Event Crowd Pull > Base.
         if (
             ev_list
             and not in_mandatory_class
-            and 360 <= int(480 if current_minute is None else current_minute) % 1440 < 1320
+            and (360 <= safe_curr_min < 1320 or is_ext_night)
             and block_key != "night"
         ):
             try:
@@ -2090,38 +2334,62 @@ def get_npc_scheduled_node_id(
                 pass
 
         if not in_mandatory_class:
-            _cal_sess_meta = db.get_session_meta(int(session_id)) or {}
-            fest_hub_nid = _resolve_calendar_festival_hub_node(
-                int(session_id),
-                npc,
-                scen_key,
-                current_day,
-                current_minute,
-                base_sched_nid,
-                active_events=ev_list,
-                sanctuary_nid=sanctuary_nid,
-                session=_cal_sess_meta,
-            )
-            if fest_hub_nid:
-                if not _is_outdoor_hub_during_storm(int(session_id), scen_key, current_day, current_minute, fest_hub_nid):
-                    return fest_hub_nid
-                fest_hub_nid = ""
+            is_pt_on_shift = False
+            if current_minute is not None and is_high_school_setting(scen_key) and not _is_town_citizen_or_youth_peer(npc):
+                from mechanics.characters.rosters.town_roster import is_student_on_part_time_shift
 
-            shelter_nid = _resolve_severe_weather_shelter_node(
-                int(session_id),
-                npc,
-                scen_key,
-                current_day,
-                current_minute,
-                base_sched_nid,
-                active_events=ev_list,
-                sanctuary_nid=sanctuary_nid,
-                session=_cal_sess_meta,
-            )
-            if shelter_nid:
-                return shelter_nid
+                is_pt_on_shift = bool(
+                    is_student_on_part_time_shift(
+                        npc, current_day, safe_curr_min, session_id=int(session_id or 0), calendar_ctx=calendar_ctx
+                    )
+                )
+            if calendar_ctx is not None:
+                from mechanics.world.presence.calendar_schedule_ctx import resolve_npc_calendar_redirect
 
-        if ev_list and 360 <= int(current_minute or 480) < 1320 and block_key != "night" and not in_mandatory_class:
+                eff_cal_nid, ov_reason, _ = resolve_npc_calendar_redirect(
+                    calendar_ctx,
+                    npc,
+                    base_sched_nid,
+                    in_mandatory_class=in_mandatory_class,
+                    is_stationary_on_shift=False,
+                    is_on_shift=is_pt_on_shift,
+                    active_events=ev_list,
+                )
+                if ov_reason and eff_cal_nid:
+                    return eff_cal_nid
+            elif session_id:
+                _cal_sess_meta = db.get_session_meta(int(session_id)) or {}
+                fest_hub_nid = _resolve_calendar_festival_hub_node(
+                    int(session_id),
+                    npc,
+                    scen_key,
+                    current_day,
+                    current_minute,
+                    base_sched_nid,
+                    active_events=ev_list,
+                    sanctuary_nid=sanctuary_nid,
+                    session=_cal_sess_meta,
+                )
+                if fest_hub_nid:
+                    if not _is_outdoor_hub_during_storm(int(session_id), scen_key, current_day, current_minute, fest_hub_nid):
+                        return fest_hub_nid
+                    fest_hub_nid = ""
+
+                shelter_nid = _resolve_severe_weather_shelter_node(
+                    int(session_id),
+                    npc,
+                    scen_key,
+                    current_day,
+                    current_minute,
+                    base_sched_nid,
+                    active_events=ev_list,
+                    sanctuary_nid=sanctuary_nid,
+                    session=_cal_sess_meta,
+                )
+                if shelter_nid:
+                    return shelter_nid
+
+        if ev_list and (360 <= safe_curr_min < 1320 or is_ext_night) and block_key != "night" and not in_mandatory_class:
             try:
                 from mechanics.world.events.modifiers import resolve_npc_stationing_with_events
                 return resolve_npc_stationing_with_events(
@@ -2144,6 +2412,8 @@ def get_npc_schedule(
     session_id: Optional[int] = None,
     current_day: int = 1,
     current_minute: Optional[int] = None,
+    *,
+    calendar_ctx: Any = None,
 ) -> Dict[str, str]:
     """
     Deterministically computes a schedule dictionary mapping time blocks to tiered location names.
@@ -2154,7 +2424,7 @@ def get_npc_schedule(
     if not isinstance(npc, dict):
         return {}
 
-    hydrated_npc = _hydrate_npc_from_db(npc, session_id)
+    hydrated_npc = npc if npc.get("_db_hydrated") else _hydrate_npc_from_db(npc, session_id)
     name = str(hydrated_npc.get("name") or "NPC").strip()
     basic = hydrated_npc.get("basic_info") or {}
     role = str(hydrated_npc.get("role") or basic.get("role") or hydrated_npc.get("occupation") or "").lower()
@@ -2191,11 +2461,16 @@ def get_npc_schedule(
     if is_anom_hs_s and is_spec_s and not is_teen_s:
         is_school = False
     weekend = is_weekend(current_day) or (
-        is_school and _is_school_break_day(scen_key, current_day, current_minute, session_id)
+        is_school and _is_school_break_day(scen_key, current_day, current_minute, session_id, calendar_ctx=calendar_ctx)
     )
 
     node_sched = get_npc_schedule_node_ids(
-        hydrated_npc, scen_key=scen_key, current_day=current_day, current_minute=current_minute, session_id=session_id
+        hydrated_npc,
+        scen_key=scen_key,
+        current_day=current_day,
+        current_minute=current_minute,
+        session_id=session_id,
+        calendar_ctx=calendar_ctx,
     )
     schedule: Dict[str, str] = {}
     origin_s = str(hydrated_npc.get("origin") or basic.get("origin") or "").strip().lower()
@@ -2355,10 +2630,15 @@ def get_npc_schedule(
         schedule["evening"] = "Local Tavern ➔ Corner Booth"
         schedule["night"] = home_loc or "Tavern Inn ➔ Guest Quarters"
 
-    # If session_id is provided, overlay resolved world_nodes paths and Circadian Crisis Shifts
-    if session_id:
-        session_nodes = db.get_session_world_nodes(session_id) or []
-        node_map = {n["node_id"]: n for n in session_nodes} if session_nodes else {}
+    # If session_id or preloaded calendar_ctx nodes exist, overlay resolved world_nodes paths and Circadian Crisis Shifts
+    if session_id or (calendar_ctx is not None and getattr(calendar_ctx, "nodes_by_id", None)):
+        if calendar_ctx is not None and getattr(calendar_ctx, "nodes_by_id", None):
+            node_map = {str(k): v for k, v in calendar_ctx.nodes_by_id.items()}
+        elif session_id:
+            session_nodes = db.get_session_world_nodes(session_id) or []
+            node_map = {n["node_id"]: n for n in session_nodes} if session_nodes else {}
+        else:
+            node_map = {}
 
         def _fmt_node_path(nid_key: str) -> str:
             if nid_key not in node_map:
@@ -2382,75 +2662,80 @@ def get_npc_schedule(
                 schedule.update(resolved_schedule)
 
         # Circadian Crisis Shifts: evacuate/reroute non-enforcer NPCs out of locked-down or Peak-scarred facilities
-        try:
-            ev_list = db.get_world_events(session_id, entity_type="macro_event") or []
-            crisis_events = [
-                ev
-                for ev in ev_list
-                if isinstance(ev, dict)
-                and ev.get("status") == "active"
-                and (
-                    (ev.get("modifiers") or {}).get("is_locked")
-                    or (ev.get("modifiers") or {}).get("lockdown_nodes")
-                    or (ev.get("modifiers") or {}).get("martial_law_lockdown")
-                    or (ev.get("metadata") or {}).get("scar_tier") == "peak"
-                )
-            ]
-            if crisis_events and not any(w in role for w in ("inquisitor", "enforcer", "warden", "sentinel", "occupier")):
-                from mechanics.world.locations.access_gate import get_designated_hub_sanctuary_node_id
-                from mechanics.world.events.modifiers import is_node_locked_by_event
-
-                sanctuary_nid = get_designated_hub_sanctuary_node_id(int(session_id))
-                sanc_target_nid = sanctuary_nid
-                if sanctuary_nid and node_map:
-                    open_rooms = [
-                        n["node_id"]
-                        for n in session_nodes
-                        if str(n.get("parent_id") or "") == sanctuary_nid
-                        and str(n.get("access_tier") or "open").lower() == "open"
-                    ]
-                    if open_rooms:
-                        sanc_target_nid = open_rooms[0]
-                sanctuary_path = _fmt_node_path(sanc_target_nid) if sanc_target_nid else ""
-                if sanctuary_path:
-                    cur_ch = int(db.get_session_chapter(int(session_id)) or 1)
-                    martial_curfew = cur_ch in (8, 9) and any(
-                        bool((ev.get("modifiers") or {}).get("martial_law_lockdown")) for ev in crisis_events
+        if session_id:
+            try:
+                ev_list = db.get_world_events(session_id, entity_type="macro_event") or []
+                crisis_events = [
+                    ev
+                    for ev in ev_list
+                    if isinstance(ev, dict)
+                    and ev.get("status") == "active"
+                    and (
+                        (ev.get("modifiers") or {}).get("is_locked")
+                        or (ev.get("modifiers") or {}).get("lockdown_nodes")
+                        or (ev.get("modifiers") or {}).get("martial_law_lockdown")
+                        or (ev.get("metadata") or {}).get("scar_tier") == "peak"
                     )
-                    for block, loc_str in list(schedule.items()):
-                        if node_sched.get(block) == SHARED_ABSTRACT_RESIDENCE_NODE:
-                            continue
-                        loc_low = str(loc_str or "").strip().lower()
-                        loc_nid = node_sched.get(block) or (
-                            db.resolve_node_id_from_location(int(session_id), loc_str) if loc_str else ""
-                        ) or ""
-                        fac_nid = (
-                            str(node_map[loc_nid].get("parent_id") or "")
-                            if (loc_nid in node_map and str(node_map[loc_nid].get("node_type") or "").upper() == "ROOM")
-                            else loc_nid
+                ]
+                if crisis_events and not any(w in role for w in ("inquisitor", "enforcer", "warden", "sentinel", "occupier")):
+                    from mechanics.world.locations.access_gate import get_designated_hub_sanctuary_node_id
+                    from mechanics.world.events.modifiers import is_node_locked_by_event
+
+                    sanctuary_nid = (
+                        str(getattr(calendar_ctx, "sanctuary_nid", "") or "")
+                        if calendar_ctx is not None
+                        else get_designated_hub_sanctuary_node_id(int(session_id))
+                    )
+                    sanc_target_nid = sanctuary_nid
+                    if sanctuary_nid and node_map:
+                        open_rooms = [
+                            n["node_id"]
+                            for n in node_map.values()
+                            if str(n.get("parent_id") or "") == sanctuary_nid
+                            and str(n.get("access_tier") or "open").lower() == "open"
+                        ]
+                        if open_rooms:
+                            sanc_target_nid = open_rooms[0]
+                    sanctuary_path = _fmt_node_path(sanc_target_nid) if sanc_target_nid else ""
+                    if sanctuary_path:
+                        cur_ch = int(db.get_session_chapter(int(session_id)) or 1)
+                        martial_curfew = cur_ch in (8, 9) and any(
+                            bool((ev.get("modifiers") or {}).get("martial_law_lockdown")) for ev in crisis_events
                         )
-                        if sanctuary_nid and (loc_nid == sanctuary_nid or fac_nid == sanctuary_nid):
-                            continue
-                        locked_hit = bool(
-                            (loc_nid and is_node_locked_by_event(crisis_events, loc_nid, safe_sanctuary_node_id=sanctuary_nid))
-                            or (fac_nid and is_node_locked_by_event(crisis_events, fac_nid, safe_sanctuary_node_id=sanctuary_nid))
-                        )
-                        scar_hit = any(
-                            (ev.get("metadata") or {}).get("scar_tier") == "peak"
-                            and any(
-                                len(seg.strip()) >= 4 and seg.strip().lower() in loc_low
-                                for seg in str(ev.get("location_name") or "").split("➔")[-1:]
+                        for block, loc_str in list(schedule.items()):
+                            if node_sched.get(block) == SHARED_ABSTRACT_RESIDENCE_NODE:
+                                continue
+                            loc_low = str(loc_str or "").strip().lower()
+                            loc_nid = node_sched.get(block) or (
+                                db.resolve_node_id_from_location(int(session_id), loc_str) if loc_str else ""
+                            ) or ""
+                            fac_nid = (
+                                str(node_map[loc_nid].get("parent_id") or "")
+                                if (loc_nid in node_map and str(node_map[loc_nid].get("node_type") or "").upper() == "ROOM")
+                                else loc_nid
                             )
-                            for ev in crisis_events
-                        )
-                        curfew_hit = bool(martial_curfew and block in ("evening", "night"))
-                        if locked_hit or scar_hit or curfew_hit:
-                            if block == "night" and home_loc and home_loc.strip().lower() != loc_low:
-                                schedule[block] = home_loc
-                            else:
-                                schedule[block] = sanctuary_path
-        except Exception:
-            pass
+                            if sanctuary_nid and (loc_nid == sanctuary_nid or fac_nid == sanctuary_nid):
+                                continue
+                            locked_hit = bool(
+                                (loc_nid and is_node_locked_by_event(crisis_events, loc_nid, safe_sanctuary_node_id=sanctuary_nid))
+                                or (fac_nid and is_node_locked_by_event(crisis_events, fac_nid, safe_sanctuary_node_id=sanctuary_nid))
+                            )
+                            scar_hit = any(
+                                (ev.get("metadata") or {}).get("scar_tier") == "peak"
+                                and any(
+                                    len(seg.strip()) >= 4 and seg.strip().lower() in loc_low
+                                    for seg in str(ev.get("location_name") or "").split("➔")[-1:]
+                                )
+                                for ev in crisis_events
+                            )
+                            curfew_hit = bool(martial_curfew and block in ("evening", "night"))
+                            if locked_hit or scar_hit or curfew_hit:
+                                if block == "night" and home_loc and home_loc.strip().lower() != loc_low:
+                                    schedule[block] = home_loc
+                                else:
+                                    schedule[block] = sanctuary_path
+            except Exception:
+                pass
 
     for block, nid in node_sched.items():
         if nid == SHARED_ABSTRACT_RESIDENCE_NODE and block in schedule:
@@ -2465,7 +2750,9 @@ def get_npc_scheduled_location(
     scen_key: str = "fantasy",
     time_slot: str = "",
     session_id: Optional[int] = None,
-    current_day: int = 1
+    current_day: int = 1,
+    *,
+    calendar_ctx: Any = None,
 ) -> str:
     """Returns the authoritative scheduled location for the given NPC at (current_minute, current_day) or time_slot."""
     if session_id:
@@ -2486,9 +2773,40 @@ def get_npc_scheduled_location(
     if ts_low in valid_blocks:
         block_key = ts_low
     else:
-        block_key = get_detailed_npc_time_phase(current_minute, current_day=current_day, scen_key=scen_key)
+        block_key = get_detailed_npc_time_phase(
+            current_minute, current_day=current_day, scen_key=scen_key, calendar_ctx=calendar_ctx
+        )
+    if calendar_ctx is not None:
+        eff_nid = get_npc_scheduled_node_id(
+            npc,
+            current_minute=current_minute,
+            scen_key=scen_key,
+            time_slot=time_slot,
+            current_day=current_day,
+            session_id=session_id,
+            calendar_ctx=calendar_ctx,
+        )
+        if eff_nid == SHARED_ABSTRACT_RESIDENCE_NODE:
+            return "Residential District (Unknown Address)"
+        nodes_map = getattr(calendar_ctx, "nodes_by_id", None) or {}
+        if eff_nid and eff_nid in nodes_map:
+            n_obj = nodes_map[eff_nid]
+            p_id = str(n_obj.get("parent_id") or "")
+            p_obj = nodes_map.get(p_id) if p_id else None
+            gp_id = str(p_obj.get("parent_id") or "") if isinstance(p_obj, Mapping) else ""
+            gp_obj = nodes_map.get(gp_id) if gp_id else None
+            if isinstance(gp_obj, Mapping) and isinstance(p_obj, Mapping):
+                return f"{gp_obj.get('name', '')} ➔ {p_obj.get('name', '')} ➔ {n_obj.get('name', '')}".strip(" ➔")
+            if isinstance(p_obj, Mapping):
+                return f"{p_obj.get('name', '')} ➔ {n_obj.get('name', '')}".strip(" ➔")
+            return str(n_obj.get("name") or "")
     sched = get_npc_schedule(
-        npc, scen_key=scen_key, session_id=session_id, current_day=current_day, current_minute=current_minute
+        npc,
+        scen_key=scen_key,
+        session_id=session_id,
+        current_day=current_day,
+        current_minute=current_minute,
+        calendar_ctx=calendar_ctx,
     )
     return sched.get(block_key, sched.get(get_time_block_key(current_minute), sched.get("morning", "")))
 
@@ -2533,39 +2851,39 @@ def is_npc_eligible_for_private_room(
         nm_forms = {k for k in (nm_low, nm_slug) if k}
         active_rv_statuses = ("active", "confirmed", "in_progress", "pending", "approaching", "arrived")
         try:
-            with db.get_conn() as conn:
-                rows = conn.execute(
-                    "SELECT target_entity, participants_json, status FROM commitments_ledger WHERE session_id = ? AND commitment_type = 'rendezvous'",
-                    (session_id,),
-                ).fetchall()
-                for r in rows:
-                    if str(r["status"] or "").strip().lower() not in active_rv_statuses:
-                        continue
-                    t_ent = str(r["target_entity"] or "").strip().lower()
-                    t_forms = {k for k in (t_ent, t_ent.replace("_", " "), re.sub(r"[^a-z0-9]+", "_", t_ent).strip("_")) if k}
-                    if nm_forms & t_forms:
-                        return True
-                    p_raw = r["participants_json"]
-                    if isinstance(p_raw, str) and p_raw.strip():
-                        try:
-                            p_list = json.loads(p_raw)
-                        except (ValueError, TypeError):
-                            p_list = []
-                    else:
-                        p_list = p_raw if isinstance(p_raw, list) else []
-                    for p in p_list:
-                        vals = (
-                            (p.get("person_key"), p.get("npc_id"), p.get("name"), p.get("npc_name"))
-                            if isinstance(p, dict)
-                            else (p,)
-                        )
-                        for v in vals:
-                            vs = str(v or "").strip().lower()
-                            if not vs or vs == "player" or vs.startswith("player:"):
-                                continue
-                            v_forms = {k for k in (vs, vs.replace("_", " "), re.sub(r"[^a-z0-9]+", "_", vs).strip("_")) if k}
-                            if nm_forms & v_forms:
-                                return True
+            rows = [
+                r
+                for r in (db.get_all_session_commitments(int(session_id)) or ())
+                if str(r.get("commitment_type") or "") == "rendezvous"
+            ]
+            for r in rows:
+                if str(r["status"] or "").strip().lower() not in active_rv_statuses:
+                    continue
+                t_ent = str(r["target_entity"] or "").strip().lower()
+                t_forms = {k for k in (t_ent, t_ent.replace("_", " "), re.sub(r"[^a-z0-9]+", "_", t_ent).strip("_")) if k}
+                if nm_forms & t_forms:
+                    return True
+                p_raw = r["participants_json"]
+                if isinstance(p_raw, str) and p_raw.strip():
+                    try:
+                        p_list = json.loads(p_raw)
+                    except (ValueError, TypeError):
+                        p_list = []
+                else:
+                    p_list = p_raw if isinstance(p_raw, list) else []
+                for p in p_list:
+                    vals = (
+                        (p.get("person_key"), p.get("npc_id"), p.get("name"), p.get("npc_name"))
+                        if isinstance(p, dict)
+                        else (p,)
+                    )
+                    for v in vals:
+                        vs = str(v or "").strip().lower()
+                        if not vs or vs == "player" or vs.startswith("player:"):
+                            continue
+                        v_forms = {k for k in (vs, vs.replace("_", " "), re.sub(r"[^a-z0-9]+", "_", vs).strip("_")) if k}
+                        if nm_forms & v_forms:
+                            return True
         except Exception:
             pass
 

@@ -10,11 +10,24 @@ export default function ToneAndRulesStep({
   shareLink,
   copied,
   copyLink,
+  realmSummaryLabel,
+  hookSummaryLabel,
+  classSummaryLabel,
+  weaponSummaryLabel,
+  modeSummaryLabel,
 }) {
   const { t } = useTranslation();
 
+  const summaryItems = [
+    realmSummaryLabel,
+    hookSummaryLabel,
+    classSummaryLabel,
+    weaponSummaryLabel,
+    modeSummaryLabel,
+  ].filter(Boolean);
+
   return (
-    <div>
+    <div className="space-y-4">
       <section className="hk-flat-section">
         <h3 className="text-sm uppercase tracking-wider font-bold text-fantasy-accent mb-4 text-center">{t('embark.select_adventure_mode', 'Select Adventure Mode')}</h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -91,7 +104,7 @@ export default function ToneAndRulesStep({
           {shareLink && (
             <>
               <p className="text-[11px] text-gray-400 mb-2">{t('embark.invite_friends_desc', 'Share this public link so anyone can join your adventure!')}</p>
-              <div className="flex items-center justify-center gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 <code className="px-3 py-1.5 bg-gray-500/15 border border-fantasy-border/50 text-fantasy-accent rounded-lg text-sm select-all break-all">
                   {shareLink}
                 </code>
@@ -103,6 +116,22 @@ export default function ToneAndRulesStep({
           )}
         </section>
       )}
+
+      <section
+        aria-label={t('embark.summary_aria', 'Embark Summary')}
+        data-testid="embark-summary"
+        className="rounded-xl border border-fantasy-border/50 bg-black/40 px-3.5 py-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+      >
+        <span className="text-[10px] uppercase tracking-wider font-bold text-fantasy-accent mr-1">
+          {t('embark.summary_label', 'Summary')}
+        </span>
+        {summaryItems.map((item, idx) => (
+          <span key={`${item}-${idx}`} className="inline-flex items-center gap-2 text-gray-200 leading-snug">
+            {idx > 0 && <span aria-hidden="true" className="text-gray-500">·</span>}
+            <span className={idx === 0 ? 'font-semibold text-white' : ''}>{item}</span>
+          </span>
+        ))}
+      </section>
     </div>
   );
 }

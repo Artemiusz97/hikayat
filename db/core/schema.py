@@ -51,10 +51,11 @@ CREATE TABLE IF NOT EXISTS inventory (
     is_pact_locked INTEGER DEFAULT 0,
     linked_contract_key TEXT DEFAULT ''
 );
--- 'slot' holds one of the 6 canonical equipment slots (see
--- content.character_data.EQUIPMENT_SLOTS: Weapon/Shield/Top/Bottom/Gloves/Shoes) that
--- this item currently occupies, or NULL if it isn't equipped into one. Only
--- meaningful when equipped=1. See db.equip_item/unequip_slot/get_equipment.
+-- 'slot' holds one of the 18 canonical equipment slots (see
+-- content.character_data.EQUIPMENT_SLOTS) that this item currently occupies,
+-- or NULL if it isn't equipped into one. Only meaningful when equipped=1.
+-- Enforced unique per (character_id, slot) while equipped via
+-- idx_inventory_char_equipped_slot. See db.equip_item/unequip_slot/swap_weapon_hands/get_equipment.
 
 CREATE TABLE IF NOT EXISTS user_settings (
     user_id             INTEGER PRIMARY KEY,
@@ -73,7 +74,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
     language            TEXT DEFAULT 'en',
     ui_language         TEXT DEFAULT 'en',
     narration_language  TEXT DEFAULT 'en',
-    season_length       INTEGER DEFAULT 14,
+    season_length       INTEGER DEFAULT 21,
     seasonal_mechanics_intensity TEXT DEFAULT 'balanced'
 );
 
@@ -158,7 +159,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_digested_turn INTEGER NOT NULL DEFAULT 0,
     invite_code         TEXT DEFAULT '',
     is_public           INTEGER DEFAULT 0,
-    season_length       INTEGER DEFAULT 14,
+    season_length       INTEGER DEFAULT 21,
     calendar_state_json TEXT DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_invite_code ON sessions(invite_code);
@@ -666,6 +667,9 @@ CREATE INDEX IF NOT EXISTS idx_factions_session_hq_node ON factions(session_id, 
 CREATE INDEX IF NOT EXISTS idx_inventory_char_user ON inventory(character_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_inventory_user_linked_quest ON inventory(user_id, linked_quest_id);
 CREATE INDEX IF NOT EXISTS idx_inventory_pact_contract ON inventory(linked_contract_key) WHERE linked_contract_key != '';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_char_equipped_slot
+ON inventory(character_id, slot)
+WHERE equipped = 1 AND slot IS NOT NULL AND character_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_phone_messages_session ON phone_messages(session_id, contact_npc_id);
 CREATE INDEX IF NOT EXISTS idx_phone_gossip_sess ON phone_gossip_feed(session_id);
 CREATE INDEX IF NOT EXISTS idx_saves_user_char ON adventure_saves(user_id, character_id);

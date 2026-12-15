@@ -9,6 +9,17 @@ const BLOCK_ORDER = [
   { key: 'night', fallback: 'Night', icon: '🌙' },
 ];
 
+const PUBLIC_SLOT_TAGS = new Set([
+  'school_break',
+  'festival_hub',
+  'festival_eve_prep',
+  'morning_after_rest',
+  'seasonal_pivot',
+  'storm_shelter',
+  'birthday',
+  'crisis_redirect',
+]);
+
 const RESIDENTIAL_FOG_STRINGS = new Set([
   'Residential Area (Unknown)',
   'Dzielnica Mieszkalna (Nieznana)',
@@ -59,8 +70,17 @@ const KnownRoutineCard = ({ npc, t }) => {
 
   const maskedPlaceholder = t('social.masked_slot', '???');
   const slotsMap = (dayTab === 'weekend' ? routine.weekend : routine.weekday) || {};
+  const daySlotTags = routine?.slot_tags?.[dayTab];
   const fullUnlocked = Boolean(routine.full_schedule_unlocked);
   const resUnlocked = Boolean(routine.residence_unlocked);
+  const showOverrideBanner = Boolean(
+    routine?.current_day_override?.label
+      && (fullUnlocked || Number(routine?.discovered_count || 0) > 0 || Boolean(routine?.current_day_override?.public_visible))
+  );
+  const showBirthdayChip = Boolean(
+    routine?.is_birthday_today && routine?.current_day_override?.reason !== 'birthday'
+  );
+  const birthdayBadgeText = routine?.birthday_label || t('social.routine_birthday_badge', 'Birthday Today');
 
   return (
     <div className="pt-2.5 border-t border-fantasy-border/30 text-xs text-gray-300 space-y-2">
@@ -109,15 +129,25 @@ const KnownRoutineCard = ({ npc, t }) => {
         </div>
       </div>
 
-      {routine?.current_day_override?.label && (fullUnlocked || Number(routine?.discovered_count || 0) > 0) && (
-        <div className="px-2 py-1 rounded bg-amber-950/40 border border-amber-600/35 text-[11px] text-amber-200 flex items-center gap-1.5">
-          <span aria-hidden="true">📌</span>
-          <span className="font-semibold shrink-0">{t('social.routine_override_today', "Today's Override")}:</span>
-          <span className="truncate">{routine.current_day_override.label}</span>
-          {routine.current_day_override.slot_tag && (
-            <span className="ml-auto px-1.5 py-0.5 rounded bg-amber-900/50 border border-amber-500/40 text-[9px] uppercase font-mono shrink-0">
-              {routine.current_day_override.slot_tag}
-            </span>
+      {(showOverrideBanner || showBirthdayChip) && (
+        <div className="space-y-1">
+          {showOverrideBanner && (
+            <div className="px-2 py-1 rounded bg-amber-950/40 border border-amber-600/35 text-[11px] text-amber-200 flex flex-wrap items-center gap-1.5 min-w-0">
+              <span aria-hidden="true">{routine.current_day_override.reason === 'birthday' ? '🎂' : '📌'}</span>
+              <span className="font-semibold shrink-0">{t('social.routine_override_today', "Today's Override")}:</span>
+              <span className="leading-snug break-words min-w-0">{routine.current_day_override.label}</span>
+              {routine.current_day_override.slot_tag && (
+                <span className="ml-auto px-1.5 py-0.5 rounded bg-amber-900/50 border border-amber-500/40 text-[9px] uppercase font-mono shrink-0">
+                  {t(`social.routine_slot_tags.${routine.current_day_override.slot_tag}`, routine.current_day_override.slot_tag)}
+                </span>
+              )}
+            </div>
+          )}
+          {showBirthdayChip && (
+            <div className="px-2 py-0.5 rounded bg-pink-950/40 border border-pink-500/35 text-[11px] text-pink-200 inline-flex items-center gap-1.5 leading-snug break-words">
+              <span aria-hidden="true">🎂</span>
+              <span className="font-semibold">{birthdayBadgeText}</span>
+            </div>
           )}
         </div>
       )}
@@ -127,32 +157,33 @@ const KnownRoutineCard = ({ npc, t }) => {
           const rawVal = slotsMap[key] || maskedPlaceholder;
           const masked = isMaskedSlotValue(rawVal, maskedPlaceholder);
           const resFog = !masked && isResidentialFogValue(rawVal);
-          const slotTag = !masked ? routine?.slot_tags?.[key] : null;
+          const rawTag = daySlotTags && typeof daySlotTags === 'object' ? daySlotTags[key] : routine?.slot_tags?.[key];
+          const slotTag = rawTag && (!masked || PUBLIC_SLOT_TAGS.has(rawTag)) ? rawTag : null;
           return (
             <div
               key={key}
-              className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-black/35 border border-fantasy-border/25"
+              className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 rounded bg-black/35 border border-fantasy-border/25"
             >
-              <span className="text-[11px] text-gray-400 font-medium shrink-0 flex items-center gap-1">
+              <span className="text-[11px] text-gray-400 font-medium flex flex-wrap items-center gap-1 min-w-0">
                 <span aria-hidden="true">{icon}</span>
                 <span>{t(`social.routine_blocks.${key}`, fallback)}</span>
                 {slotTag && (
                   <span className="px-1 py-0.5 rounded bg-fantasy-900/70 border border-fantasy-border/40 text-[9px] uppercase font-mono text-amber-300/90">
-                    {slotTag}
+                    {t(`social.routine_slot_tags.${slotTag}`, slotTag)}
                   </span>
                 )}
               </span>
               {masked ? (
-                <span className="font-mono text-[11px] text-gray-500 italic text-right">
+                <span className="font-mono text-[11px] text-gray-500 italic text-right leading-snug break-words">
                   {maskedPlaceholder}
                 </span>
               ) : resFog ? (
-                <span className="inline-flex items-center gap-1 text-[11px] text-amber-300/80 italic text-right">
+                <span className="inline-flex items-center gap-1 text-[11px] text-amber-300/80 italic text-right leading-snug break-words min-w-0">
                   <Lock size={10} className="shrink-0" />
                   <span>{rawVal}</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-[11px] text-gray-200 text-right">
+                <span className="inline-flex items-center gap-1 text-[11px] text-gray-200 text-right leading-snug break-words min-w-0">
                   <MapPin size={10} className="text-emerald-400/80 shrink-0" />
                   <span>{rawVal}</span>
                 </span>

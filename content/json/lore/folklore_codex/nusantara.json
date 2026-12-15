@@ -1347,7 +1347,7 @@
       "white_incense"
     ],
     "relic_gear_profile": {
-      "slot": "Weapon",
+      "slot": "Main Weapon",
       "weapon_archetype": "dagger",
       "element": "fire",
       "display_name": "Saka Pamor Keris"

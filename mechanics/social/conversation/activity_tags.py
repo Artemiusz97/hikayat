@@ -13,6 +13,12 @@ from mechanics.characters.rosters.anomalous_npc_tags import (
     TAG_SPECIAL_AGENT,
     classify_anomalous_npc_tag,
 )
+from mechanics.world.presence.calendar_schedule_ctx import (
+    is_node_festival_hub_zone,
+    is_node_indoor,
+    is_npc_birthday_today,
+)
+from mechanics.world.presence.world_schedule import is_weekend
 
 # Normalized internal activity keys mapped to 5-language display labels.
 _ACTIVITY_LOCALES: dict[str, dict[str, str]] = {
@@ -48,6 +54,7 @@ _ACTIVITY_LOCALES: dict[str, dict[str, str]] = {
     "waiting_for_you": {"en": "Waiting for You", "pl": "Czeka na ciebie", "ms": "Menunggu Anda", "de": "Wartet auf dich", "zh": "在等你"},
     "checking_time": {"en": "Checking Time", "pl": "Sprawdza czas", "ms": "Melihat Masa", "de": "Schaut auf die Uhr", "zh": "查看时间"},
     "festival_celebration": {"en": "Enjoying Festival", "pl": "Świętuje festiwal", "ms": "Menyertai Perayaan", "de": "Feiert das Fest", "zh": "欢度节庆"},
+    "festival_eve_prep": {"en": "Prepping for Festival", "pl": "Przygotowania do festiwalu", "ms": "Bersiap untuk Perayaan", "de": "Bereitet Fest vor", "zh": "筹备节庆"},
     "storm_sheltering": {"en": "Sheltering from Storm", "pl": "Chroni się przed burzą", "ms": "Berteduh daripada Ribut", "de": "Sucht Schutz vor Sturm", "zh": "避雨躲避暴风"},
     "birthday_celebration": {"en": "Celebrating Birthday", "pl": "Obchodzi urodziny", "ms": "Meraikan Hari Jadi", "de": "Feiert Geburtstag", "zh": "庆祝生日"},
     "telltale_unblinking": {"en": "Unblinking Watch", "pl": "Patrzy bez mrugnięcia", "ms": "Renungan Kaku", "de": "Starrt reglos", "zh": "一动不动地凝视"},
@@ -102,6 +109,7 @@ _ACTIVITY_SPECS: dict[str, tuple[str, int, tuple[str, ...]]] = {
     "waiting_for_you": ("CHA", 5, ("looking toward entrance", "expectant smile")),
     "checking_time": ("PER", 6, ("glancing at watch", "tapping foot")),
     "festival_celebration": ("CHA", 5, ("festive atmosphere", "smiling brightly")),
+    "festival_eve_prep": ("CHA", 5, ("hanging festival banners", "bustling preparation")),
     "storm_sheltering": ("CHA", 5, ("resting indoors", "cozy shelter")),
     "birthday_celebration": ("CHA", 5, ("happy smile", "warm celebration")),
     "telltale_unblinking": ("PER", 8, ("unnaturally still posture", "intense stare")),
@@ -411,6 +419,11 @@ def resolve_actor_activity_bundle(
     is_birthday: bool = False,
     is_festival: bool = False,
     is_storm_sheltering: bool = False,
+    calendar_ctx: Any = None,
+    current_node: Mapping[str, Any] | None = None,
+    is_on_shift: bool = False,
+    schedule_override_reason: str = "",
+    suspend_school_classes: bool = False,
 ) -> dict[str, Any]:
     """Computes server-evaluated actor activity tag, focus DC modifier, SDXL poses, and F1 telltale gating."""
     if is_combat or is_erotic:
@@ -449,17 +462,80 @@ def resolve_actor_activity_bundle(
             day=int(day or 1),
         )
 
+    eff_break = bool(
+        suspend_school_classes
+        or (
+            calendar_ctx is not None
+            and not getattr(calendar_ctx, "is_temporal_stasis", False)
+            and getattr(calendar_ctx, "campus_classes_suspended", False)
+            and not getattr(calendar_ctx, "unlock_campus_weekend", False)
+        )
+    )
+    eff_weekend = is_weekend(int(day or 1))
+    cur_blk_low = str(time_block or "").lower()
+
     # D7: Bell countdown swaps schoolwork/idling to Packing Up (< 15 min) when not talking.
-    is_school_hours = genre == "campus" and venue != "residence" and str(time_block or "").lower() in ("morning", "lunch", "afternoon")
+    is_school_hours = (
+        genre == "campus"
+        and venue != "residence"
+        and cur_blk_low in ("morning", "lunch", "afternoon")
+        and not eff_weekend
+        and not eff_break
+        and not is_on_shift
+    )
     if is_school_hours and int(minutes_to_bell) < 15 and not is_dialogue_partner and not rv:
         base_key = "packing_up"
 
-    # Calendar seasonal overlay: birthday / landmark festival / indoor storm sheltering when not deep-focused or waiting
-    if not rv and base_key not in _DEEP_FOCUS_KEYS and base_key != "packing_up":
+    in_class = bool(
+        genre == "campus"
+        and venue in ("classroom", "campus")
+        and cur_blk_low in ("morning", "class_afternoon", "afternoon")
+        and not eff_weekend
+        and not eff_break
+        and not is_on_shift
+        and base_key in ("studying", "taking_notes", "lecturing", "grading")
+    )
+    cur_nid = str((current_node or {}).get("node_id") or "").strip()
+    is_priv_res = (venue == "residence") or (
+        isinstance(current_node, Mapping)
+        and str(current_node.get("privacy_level") or "").strip().lower() == "private"
+    )
+
+    # Calendar seasonal overlay: birthday anywhere outside combat/erotic/waiting/sleeping;
+    # landmark festival & indoor storm sheltering respect active shift/class obligations.
+    if not rv and base_key != "sleeping":
         eff_bday = bool(is_birthday)
         eff_fest = bool(is_festival)
         eff_storm = bool(is_storm_sheltering)
-        if session_id and not (eff_bday or eff_fest or eff_storm):
+        if calendar_ctx is not None:
+            if not getattr(calendar_ctx, "is_temporal_stasis", False):
+                if not eff_bday:
+                    eff_bday = bool(is_npc_birthday_today(calendar_ctx, npc))
+                if schedule_override_reason == "storm_shelter":
+                    eff_storm = True
+                elif (
+                    getattr(calendar_ctx, "is_extreme_storm", False)
+                    and not is_on_shift
+                    and not in_class
+                    and not is_priv_res
+                    and is_node_indoor(calendar_ctx, cur_nid, location)
+                ):
+                    eff_storm = True
+                if schedule_override_reason == "festival_hub":
+                    eff_fest = True
+                elif (
+                    not is_on_shift
+                    and not in_class
+                    and (
+                        is_node_festival_hub_zone(calendar_ctx, cur_nid, location)
+                        or (
+                            bool(getattr(calendar_ctx, "hub_festivals", ()))
+                            and venue in ("plaza", "park", "waterfront", "festival")
+                        )
+                    )
+                ):
+                    eff_fest = True
+        elif session_id and not (eff_bday or eff_fest or eff_storm):
             try:
                 from mechanics.system.calendar_context import resolve_session_festival_context
                 from mechanics.world.calendar import (
@@ -483,12 +559,20 @@ def resolve_actor_activity_bundle(
                         ):
                             eff_bday = True
                             break
-                    if not eff_bday and any(
+                    if not eff_bday and not is_on_shift and not in_class and any(
                         isinstance(ev, Mapping) and not ev.get("is_masked_omen")
                         for ev in ((f_ctx.get("festival_bundle") or {}).get("landmarks") or ())
                     ):
                         eff_fest = True
-                    if not eff_bday and not eff_fest and location and is_scene_sheltered_or_indoor(None, location=location):
+                    if (
+                        not eff_bday
+                        and not eff_fest
+                        and not is_on_shift
+                        and not in_class
+                        and not is_priv_res
+                        and location
+                        and is_scene_sheltered_or_indoor(None, current_node=current_node, location=location)
+                    ):
                         import db as _at_db
                         _s_meta = _at_db.get_session_meta(int(session_id)) or {}
                         _w_res = resolve_current_weather(
@@ -508,10 +592,26 @@ def resolve_actor_activity_bundle(
                 pass
         if eff_bday:
             base_key = "birthday_celebration"
-        elif eff_fest:
-            base_key = "festival_celebration"
-        elif eff_storm:
-            base_key = "storm_sheltering"
+        elif base_key not in _DEEP_FOCUS_KEYS and base_key != "packing_up":
+            if schedule_override_reason == "storm_shelter" or (eff_storm and not eff_fest):
+                base_key = "storm_sheltering"
+            elif eff_fest:
+                base_key = "festival_celebration"
+            elif calendar_ctx is not None and not getattr(calendar_ctx, "is_temporal_stasis", False) and getattr(calendar_ctx, "is_festival_eve", False):
+                role_eve_low = str(npc.get("role") or (npc.get("basic_info") or {}).get("role") or "").strip().lower()
+                is_merch_eve = bool(
+                    base_key in ("tending_stall", "tending_bar")
+                    or any(tok in role_eve_low for tok in ("merchant", "vendor", "shop", "clerk", "barista", "chef", "proprietor", "baker"))
+                )
+                loc_eve_low = f"{cur_nid} {location}".lower()
+                is_plaza_eve = bool(
+                    venue == "market"
+                    or any(tok in loc_eve_low for tok in ("square", "plaza", "market", "bazaar", "courtyard", "arcade", "promenade", "auditorium", "stage"))
+                )
+                if schedule_override_reason == "festival_eve_prep" or (
+                    (is_merch_eve or is_plaza_eve) and not in_class and not is_priv_res
+                ):
+                    base_key = "festival_eve_prep"
 
     # F1: Strict server-side PER telltale check (NEVER leak telltale_tag / cover_tag keys).
     telltale_key = _detect_disguised_telltale_key(

@@ -34,8 +34,11 @@ export const extractZoneFromTarget = (targetStr, zones = []) => {
   );
   if (partialZone) return partialZone.zone_name;
   if (candidatePlace) {
+    const placeLow = candidatePlace.toLowerCase();
     const byPlace = zones.find(z =>
-      (z.primary_locations || []).some(p => (p.name || '').toLowerCase() === candidatePlace.toLowerCase())
+      (z.primary_locations || []).some(
+        p => (p.name || '').toLowerCase() === placeLow || (p.display_name || '').toLowerCase() === placeLow
+      )
     );
     if (byPlace) return byPlace.zone_name;
   }
@@ -144,7 +147,7 @@ export const textMatchesQuery = (text, q) => Boolean(text && String(text).toLowe
 
 export const placeMatchesSearch = (place, q) => {
   if (!q) return true;
-  if (textMatchesQuery(place?.name, q) || textMatchesQuery(place?.archetype, q) || textMatchesQuery(place?.scene_residue, q)) {
+  if (textMatchesQuery(place?.name, q) || textMatchesQuery(place?.display_name, q) || textMatchesQuery(place?.archetype, q) || textMatchesQuery(place?.scene_residue, q)) {
     return true;
   }
   if ((place?.quest_markers || []).some(m => textMatchesQuery(m, q))) return true;
@@ -161,7 +164,7 @@ export const placeMatchesSearch = (place, q) => {
 
 export const zoneMatchesSearch = (zone, q) => {
   if (!q) return true;
-  if (textMatchesQuery(zone?.zone_name, q) || textMatchesQuery(zone?.theme, q)) return true;
+  if (textMatchesQuery(zone?.zone_name, q) || textMatchesQuery(zone?.display_name, q) || textMatchesQuery(zone?.theme, q)) return true;
   return (zone?.primary_locations || []).some(p => placeMatchesSearch(p, q));
 };
 
@@ -414,6 +417,7 @@ export function useWorldMapModel({
           (typeof sub === 'object' && sub !== null ? (sub.quest_markers || []) : []).map(qm => ({
             zone_name: z.zone_name,
             place_name: p.name,
+            place_display_name: p.display_name || p.name,
             sub_name: sub.name,
             value: sub.value || `${z.zone_name} ➔ ${p.name} ➔ ${sub.name}`,
             marker: qm,
@@ -429,6 +433,7 @@ export function useWorldMapModel({
         const directEntries = directMarkers.map(qm => ({
           zone_name: z.zone_name,
           place_name: p.name,
+          place_display_name: p.display_name || p.name,
           sub_name: '',
           value: p.value || `${z.zone_name} ➔ ${p.name}`,
           marker: qm,
@@ -456,6 +461,7 @@ export function useWorldMapModel({
     return activeQuestDestinations.filter(qd =>
       textMatchesQuery(qd.zone_name, trimmedQuery) ||
       textMatchesQuery(qd.place_name, trimmedQuery) ||
+      textMatchesQuery(qd.place_display_name, trimmedQuery) ||
       textMatchesQuery(qd.sub_name, trimmedQuery) ||
       textMatchesQuery(qd.quest_tag, trimmedQuery) ||
       textMatchesQuery(qd.marker, trimmedQuery)
@@ -533,10 +539,32 @@ export function useWorldMapModel({
   };
 
   const rawCurrLoc = session?.current_location || mapData?.current_location || '';
-  const cleanCurrLoc = rawCurrLoc
-    ? formatCleanLocation(rawCurrLoc, { includeZone: true, style: 'badge' })
+  const displayCurrLoc = useMemo(() => {
+    if (!rawCurrLoc) return '';
+    const displayMap = new Map();
+    for (const z of zones) {
+      if (z?.zone_name && z?.display_name) {
+        displayMap.set(String(z.zone_name).trim().toLowerCase(), String(z.display_name));
+      }
+      for (const p of z?.primary_locations || []) {
+        if (p?.name && p?.display_name) {
+          displayMap.set(String(p.name).trim().toLowerCase(), String(p.display_name));
+        }
+      }
+    }
+    if (displayMap.size === 0) return rawCurrLoc;
+    return String(rawCurrLoc)
+      .split(/\s*(?:➔|->)\s*/)
+      .map((seg) => {
+        const mapped = displayMap.get(seg.trim().toLowerCase());
+        return mapped || seg;
+      })
+      .join(' ➔ ');
+  }, [rawCurrLoc, zones]);
+  const cleanCurrLoc = displayCurrLoc
+    ? formatCleanLocation(displayCurrLoc, { includeZone: true, style: 'badge' })
     : t('atlas.unknown_area', 'Unknown Area');
-  const fullCurrLocTooltip = rawCurrLoc ? formatFullLocationPath(rawCurrLoc) : '';
+  const fullCurrLocTooltip = displayCurrLoc ? formatFullLocationPath(displayCurrLoc) : '';
 
   const showLeftRail = !isCompact || mobileView === 'list';
   const showRightPane = !isCompact || mobileView === 'detail';

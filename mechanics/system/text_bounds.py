@@ -25,6 +25,10 @@ MAX_ACTIVE_SESSION_SLOTS: Final[int] = 6
 MAX_PARTY_SIZE: Final[int] = 4
 MAX_TEMP_COMPANIONS: Final[int] = 3
 
+# Calendar personal pins bounds
+CALENDAR_PIN_TEXT_MAX: Final[int] = 80
+CALENDAR_MAX_PINS_PER_USER: Final[int] = 30
+
 
 def truncate_on_word_boundary(text: str, max_len: int) -> str:
     """Truncate text on a word boundary with an ellipsis, never chopping mid-word."""
@@ -60,6 +64,8 @@ def truncate_on_word_boundary(text: str, max_len: int) -> str:
 truncate_display_text = truncate_on_word_boundary
 
 __all__ = [
+    "CALENDAR_MAX_PINS_PER_USER",
+    "CALENDAR_PIN_TEXT_MAX",
     "CLASS_DESC_MAX",
     "CUSTOM_GENDER_MAX",
     "CUSTOM_RACE_MAX",

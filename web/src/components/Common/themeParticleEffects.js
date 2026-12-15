@@ -38,6 +38,37 @@ const SAKURA_POLLEN_COLORS = [
   [244, 152, 188],
 ];
 
+export const SAKURA_NIGHT_PALETTE = [
+  [252, 186, 214],
+  [242, 126, 178],
+  [255, 218, 234],
+];
+
+const SAKURA_NIGHT_TRAIL_PALETTE = [
+  [248, 152, 196],
+  [255, 196, 222],
+  [232, 118, 174],
+];
+
+export const SAKURA_NIGHT_POLLEN_COLORS = [
+  [250, 220, 152],
+  [255, 236, 182],
+  [246, 156, 198],
+];
+
+const ROYAL_PURPLE_GLINT_COLORS = [
+  [255, 224, 125],
+  [255, 244, 196],
+  [206, 154, 255],
+  [182, 120, 248],
+];
+
+const ROYAL_PURPLE_DUST_COLORS = [
+  [245, 197, 66],
+  [255, 236, 168],
+  [204, 148, 255],
+];
+
 const FROST_TRAIL_COLORS = [
   [224, 244, 255],
   [248, 252, 255],
@@ -226,7 +257,7 @@ export const createHybridAmbientParticle = (variant, width, height, staggered = 
   };
 };
 
-const makeTrailPetal = ({ x, y, vx, vy, drag, gravity, length, petalWidth, life, alpha }) => ({
+const makeTrailPetal = ({ x, y, vx, vy, drag, gravity, length, petalWidth, life, alpha, color }) => ({
   kind: 'trailPetal',
   x,
   y,
@@ -246,7 +277,7 @@ const makeTrailPetal = ({ x, y, vx, vy, drag, gravity, length, petalWidth, life,
   age: 0,
   life,
   alpha,
-  color: pickRandom(SAKURA_TRAIL_PALETTE),
+  color: color ?? pickRandom(SAKURA_TRAIL_PALETTE),
 });
 
 const makeFrostFlake = ({ x, y, vx, vy, drag, gravity, radius, life, alpha }) => ({
@@ -559,6 +590,69 @@ export const createPointerMoveParticles = (variant, x, y, christmasPreset = CHRI
     ];
   }
 
+  if (variant === 'sakura_night') {
+    return [
+      makeTrailPetal({
+        x: x + (Math.random() - 0.5) * 8,
+        y: y + (Math.random() - 0.5) * 8,
+        vx: (Math.random() - 0.3) * 32,
+        vy: 6 + Math.random() * 18,
+        drag: 1.5,
+        gravity: 22,
+        length: 6.2 + Math.random() * 3.8,
+        petalWidth: 3.8 + Math.random() * 2.2,
+        life: 0.72 + Math.random() * 0.36,
+        alpha: 0.74 + Math.random() * 0.2,
+        color: pickRandom(SAKURA_NIGHT_TRAIL_PALETTE),
+      }),
+      {
+        kind: 'pollen',
+        x: x + (Math.random() - 0.5) * 10,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: (Math.random() - 0.4) * 24,
+        vy: -(8 + Math.random() * 14),
+        drag: 2.0,
+        gravity: 12,
+        age: 0,
+        life: 0.48 + Math.random() * 0.24,
+        radius: 1.4 + Math.random() * 1.3,
+        alpha: 0.58 + Math.random() * 0.22,
+        color: pickRandom(SAKURA_NIGHT_POLLEN_COLORS),
+      },
+    ];
+  }
+
+  if (variant === 'royal_purple') {
+    return [
+      makeStarGlint({
+        x: x + (Math.random() - 0.5) * 8,
+        y: y + (Math.random() - 0.5) * 8,
+        vx: (Math.random() - 0.5) * 18,
+        vy: 4 + Math.random() * 12,
+        drag: 2.0,
+        gravity: 12,
+        radius: 2.8 + Math.random() * 2.0,
+        life: 0.50 + Math.random() * 0.24,
+        alpha: 0.72 + Math.random() * 0.18,
+        color: pickRandom(ROYAL_PURPLE_GLINT_COLORS),
+      }),
+      {
+        kind: 'pollen',
+        x: x + (Math.random() - 0.5) * 10,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: (Math.random() - 0.5) * 22,
+        vy: 6 + Math.random() * 14,
+        drag: 1.9,
+        gravity: 12,
+        age: 0,
+        life: 0.42 + Math.random() * 0.22,
+        radius: 1.2 + Math.random() * 1.1,
+        alpha: 0.56 + Math.random() * 0.22,
+        color: pickRandom(ROYAL_PURPLE_DUST_COLORS),
+      },
+    ];
+  }
+
   if (variant === 'snow') {
     return christmasPreset === 'frost'
       ? createFrostPointerMoveParticles(x, y)
@@ -685,6 +779,109 @@ export const createPointerDownParticles = (variant, x, y, christmasPreset = CHRI
     return particles;
   }
 
+  if (variant === 'sakura_night') {
+    particles.push({
+      kind: 'ring',
+      x,
+      y,
+      age: 0,
+      life: 0.52,
+      maxRadius: 36,
+      color: [244, 138, 184],
+      alpha: 0.52,
+      lineWidth: 1.5,
+    });
+    for (let i = 0; i < 9; i += 1) {
+      const angle = (Math.PI * 2 * i) / 9 + (Math.random() - 0.5) * 0.35;
+      const speed = 42 + Math.random() * 48;
+      particles.push(
+        makeTrailPetal({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 16,
+          drag: 2.6,
+          gravity: 34,
+          length: 6.5 + Math.random() * 3.5,
+          petalWidth: 4.0 + Math.random() * 2.0,
+          life: 0.85 + Math.random() * 0.35,
+          alpha: 0.84,
+          color: SAKURA_NIGHT_TRAIL_PALETTE[i % SAKURA_NIGHT_TRAIL_PALETTE.length],
+        })
+      );
+    }
+    for (let i = 0; i < 5; i += 1) {
+      const angle = (Math.PI * 2 * i) / 5 + Math.random() * 0.7;
+      const speed = 32 + Math.random() * 36;
+      particles.push({
+        kind: 'pollen',
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 10,
+        drag: 2.2,
+        gravity: 14,
+        age: 0,
+        life: 0.52 + Math.random() * 0.24,
+        radius: 1.6 + Math.random() * 1.2,
+        alpha: 0.68,
+        color: SAKURA_NIGHT_POLLEN_COLORS[i % SAKURA_NIGHT_POLLEN_COLORS.length],
+      });
+    }
+    return particles;
+  }
+
+  if (variant === 'royal_purple') {
+    particles.push({
+      kind: 'ring',
+      x,
+      y,
+      age: 0,
+      life: 0.46,
+      maxRadius: 36,
+      color: [245, 197, 66],
+      alpha: 0.52,
+      lineWidth: 1.5,
+    });
+    for (let i = 0; i < 7; i += 1) {
+      const angle = (Math.PI * 2 * i) / 7 + (Math.random() - 0.5) * 0.32;
+      const speed = 44 + Math.random() * 46;
+      particles.push(
+        makeStarGlint({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 12,
+          drag: 2.6,
+          gravity: 22,
+          radius: 3.8 + Math.random() * 2.4,
+          life: 0.64 + Math.random() * 0.28,
+          alpha: 0.90,
+          color: ROYAL_PURPLE_GLINT_COLORS[i % ROYAL_PURPLE_GLINT_COLORS.length],
+        })
+      );
+    }
+    for (let i = 0; i < 5; i += 1) {
+      const angle = (Math.PI * 2 * i) / 5 + Math.PI / 7 + (Math.random() - 0.5) * 0.35;
+      const speed = 28 + Math.random() * 34;
+      particles.push({
+        kind: 'pollen',
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 8,
+        drag: 2.2,
+        gravity: 16,
+        age: 0,
+        life: 0.48 + Math.random() * 0.24,
+        radius: 1.5 + Math.random() * 1.1,
+        alpha: 0.64,
+        color: ROYAL_PURPLE_DUST_COLORS[i % ROYAL_PURPLE_DUST_COLORS.length],
+      });
+    }
+    return particles;
+  }
+
   if (variant === 'snow') {
     return christmasPreset === 'frost'
       ? createFrostPointerDownParticles(x, y)
@@ -768,7 +965,7 @@ const drawSkyLantern = (ctx, p, alpha, elapsed) => {
   ctx.restore();
 };
 
-const drawSoftOrb = (ctx, x, y, radius, rgb, alpha) => {
+export const drawSoftOrb = (ctx, x, y, radius, rgb, alpha) => {
   const [r, g, b] = rgb;
   ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(alpha * 0.24).toFixed(3)})`;
   ctx.beginPath();

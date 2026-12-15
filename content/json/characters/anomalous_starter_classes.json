@@ -18,22 +18,25 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Tactical Suppression Shotgun",
+            "Short-barreled pump-action shotgun loaded with heavy slug rounds.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Tactical Balaclava & Comms",
             "Fire-retardant headwear with radio earpiece.",
             1
           ],
-          "Weapon": [
-            "Tactical Suppression Shotgun",
-            "Short-barreled pump-action shotgun loaded with heavy slug rounds.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Standard-Issue Containment Plate Carrier",
             "Modular bureau chest rig with lead-lined evidence pouches.",
             3
           ],
-          "Top": [
+          "Outer Top": null,
+          "Inner Top": [
             "Reinforced Bureau Combat Shirt",
             "Durable dark tactical utility wear.",
             1
@@ -73,25 +76,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Spectral Optical Visor",
-            "Tactical polarized glasses detecting unnatural luminescence and light bends.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Bureau Issue Service Pistol",
             "Standard 9mm duty pistol with precision barrel rifling.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Spectral Optical Visor",
+            "Tactical polarized glasses detecting unnatural luminescence and light bends.",
+            1
           ],
           "Armor": [
             "Concealed Bureau Kevlar Vest",
             "Taxpayer-funded low-profile ballistic vest worn beneath agency attire.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Dark Trenchcoat & Tie",
             "Professional bureau field suit with occult-dampening lining.",
             2
+          ],
+          "Inner Top": [
+            "Crisp Bureau Dress Shirt & Tie",
+            "Standard white bureau shirt and silk tie worn neatly under agency coats.",
+            1
           ],
           "Bottom": [
             "Tailored Field Slacks",
@@ -128,25 +138,28 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Arc-Discharge Stun Baton",
+            "Heavy telescoping baton delivering pulsed electromagnetic shock.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Hazmat Respirator Helmet",
             "Full-face positive pressure respirator with filtered air intake.",
             2
           ],
-          "Weapon": [
-            "Arc-Discharge Stun Baton",
-            "Heavy telescoping baton delivering pulsed electromagnetic shock.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Insulated Hazmat Exosuit",
             "Heavy hermetically sealed hazard containment suit.",
             4
           ],
-          "Top": [
-            "Rubberized Utility Overalls",
-            "Chemical and tear-resistant protective workwear.",
-            2
+          "Outer Top": null,
+          "Inner Top": [
+            "Insulated Rubberized Utility Undershirt",
+            "Chemical-resistant base layer worn cleanly inside sealed hazmat exosuits.",
+            1
           ],
           "Bottom": [
             "Reinforced Hazmat Trousers",
@@ -183,24 +196,31 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Suppressed Scout Carbine",
+            "Compact semi-automatic rifle equipped with a specialized sound and flash suppressor.",
+            3
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Tactical Ballistic Cap",
             "Low-profile cap with integrated comms clip.",
             1
           ],
-          "Weapon": [
-            "Suppressed Scout Carbine",
-            "Compact semi-automatic rifle equipped with a specialized sound and flash suppressor.",
-            3
-          ],
+          "Face": null,
           "Armor": [
             "Modular Plate Carrier",
             "Lightweight ballistic vest allowing unrestricted arm movement.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Weather-Resistant Windbreaker",
             "Dark matte windbreaker masking thermal signature.",
+            1
+          ],
+          "Inner Top": [
+            "Crisp Bureau Dress Shirt & Tie",
+            "Standard white bureau shirt and silk tie worn neatly under agency coats.",
             1
           ],
           "Bottom": [
@@ -238,24 +258,31 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Polarized Cognito-Filter Glasses",
-            "Bureau-issue anti-memetic eyewear filtering anomalous visual noise.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Kinetic Force Baton",
             "Reinforced alloy baton weighted with kinetic force-damping coils.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Polarized Cognito-Filter Glasses",
+            "Bureau-issue anti-memetic eyewear filtering anomalous visual noise.",
+            1
           ],
           "Armor": [
             "Bureau Ballistic Trench Under-Rig",
             "Reinforced weave harness designed for rapid urban containment.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Bureau Field Inspector Blazer",
             "Structured dark blazer bearing a concealed municipal clearance pin.",
+            1
+          ],
+          "Inner Top": [
+            "Crisp Bureau Dress Shirt & Tie",
+            "Standard white bureau shirt and silk tie worn neatly under agency coats.",
             1
           ],
           "Bottom": [
@@ -295,22 +322,25 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "OptiLink Mk.III Telemetry Visor",
-            "Augmented-reality tactical visor streaming live spatial threat vectors and squad biometrics.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "VX-4 Smart Carbine",
             "Short-stroke gas-piston smart carbine linking ballistic drop compensation to optic visors.",
             3
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "OptiLink Mk.III Telemetry Visor",
+            "Augmented-reality tactical visor streaming live spatial threat vectors and squad biometrics.",
+            1
           ],
           "Armor": [
             "Centurion Composite Plate Rig",
             "Ceramic-polymer chest carrier engineered in cleanrooms for multi-hit anomaly suppression.",
             3
           ],
-          "Top": [
+          "Outer Top": null,
+          "Inner Top": [
             "Centurion Matte-Carbon Operator Shirt",
             "Breathable ripstop combat shirt with reinforced ballistic-weave shoulder yokes.",
             1
@@ -350,25 +380,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "VX-Series Ballistic Respirator Mask",
-            "Matte-carbon half-mask filtering anomalous particulate miasma during high-rise breaches.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "PC-12 Directed-Pulse Shotgun",
             "Electromagnetic scattergun projecting focused kinetic-arc bursts against unstable entities.",
             3
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "VX-Series Ballistic Respirator Mask",
+            "Matte-carbon half-mask filtering anomalous particulate miasma during high-rise breaches.",
+            1
           ],
           "Armor": [
             "Meridian Exo-Weave Tactical Vest",
             "Serialized load-bearing vest fitted with magnetic caseless magazine caddies.",
             3
           ],
-          "Top": [
+          "Outer Top": [
             "Obsidian Asymmetric Techwear Coat",
             "Weather-sealed matte-black shell jacket with concealed cable routing for field sensors.",
             2
+          ],
+          "Inner Top": [
+            "Matte-Black Tactical Base Shirt",
+            "Breathable moisture-wicking combat tee worn underneath armor rigs and coats.",
+            1
           ],
           "Bottom": [
             "Centurion Articulated Operator Trousers",
@@ -405,25 +442,32 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Solstice Monomolecular Katana",
+            "Laser-honed high-carbon alloy blade balanced to shear dense anomalous carapace.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Meridian Carbon-Weave Comms Headset",
             "Low-profile carbon-fiber earpiece with encrypted satellite telemetry uplink.",
             1
           ],
-          "Weapon": [
-            "Solstice Monomolecular Katana",
-            "Laser-honed high-carbon alloy blade balanced to shear dense anomalous carapace.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Obsidian Ballisticweave Duster",
             "Tailored high-collar longcoat lined with flexible aramid-nanotube ballistic panels.",
             3
           ],
-          "Top": [
+          "Outer Top": [
             "Solstice Tailored Security Blazer",
             "Structured executive security jacket cut for concealed holsters and unrestricted draw.",
             2
+          ],
+          "Inner Top": [
+            "Matte-Black Tactical Base Shirt",
+            "Breathable moisture-wicking combat tee worn underneath armor rigs and coats.",
+            1
           ],
           "Bottom": [
             "Solstice Aramid-Stitched Executive Slacks",
@@ -460,22 +504,25 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "OptiLink Mk.III Telemetry Visor",
-            "Augmented-reality tactical visor streaming live spatial threat vectors and squad biometrics.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "SR-88 Gauss Precision Rifle",
             "Coil-assisted electromagnetic marksman rifle built for silent overwatch across city blocks.",
             3
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "OptiLink Mk.III Telemetry Visor",
+            "Augmented-reality tactical visor streaming live spatial threat vectors and squad biometrics.",
+            1
           ],
           "Armor": [
             "Centurion Composite Plate Rig",
             "Ceramic-polymer chest carrier engineered in cleanrooms for multi-hit anomaly suppression.",
             3
           ],
-          "Top": [
+          "Outer Top": null,
+          "Inner Top": [
             "Centurion Matte-Carbon Operator Shirt",
             "Breathable ripstop combat shirt with reinforced ballistic-weave shoulder yokes.",
             1
@@ -515,25 +562,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "VX-Series Ballistic Respirator Mask",
-            "Matte-carbon half-mask filtering anomalous particulate miasma during high-rise breaches.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Titan-IV Piezo Breaching Maul",
             "Heavy alloy breaching maul housing piezo-kinetic impact cells inside a weighted head.",
             3
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "VX-Series Ballistic Respirator Mask",
+            "Matte-carbon half-mask filtering anomalous particulate miasma during high-rise breaches.",
+            1
           ],
           "Armor": [
             "Meridian Exo-Weave Tactical Vest",
             "Serialized load-bearing vest fitted with magnetic caseless magazine caddies.",
             4
           ],
-          "Top": [
+          "Outer Top": [
             "Obsidian Asymmetric Techwear Coat",
             "Weather-sealed matte-black shell jacket with concealed cable routing for field sensors.",
             2
+          ],
+          "Inner Top": [
+            "Matte-Black Tactical Base Shirt",
+            "Breathable moisture-wicking combat tee worn underneath armor rigs and coats.",
+            1
           ],
           "Bottom": [
             "Centurion Articulated Operator Trousers",
@@ -576,24 +630,31 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Custom-Tuned 5.56mm Field Carbine",
+            "Gunsmith-accurized 5.56mm semi-auto carbine with a crisp two-stage trigger and weapon light.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Encrypted Dual-Band Comms Headset",
             "Noise-attenuating tactical headset tuned to the firm's private encrypted dispatch channel.",
             1
           ],
-          "Weapon": [
-            "Custom-Tuned 5.56mm Field Carbine",
-            "Gunsmith-accurized 5.56mm semi-auto carbine with a crisp two-stage trigger and weapon light.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Custom-Fitted Level-IIIA Kevlar Vest",
             "Tailored soft-ballistic carrier fitted with ward-stitched trauma liners and clean mag pouches.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Weatherproof Ripstop Field Jacket",
             "Storm-sealed ripstop field jacket with gusseted shoulders and hidden document pockets.",
+            1
+          ],
+          "Inner Top": [
+            "Matte-Black Tactical Base Shirt",
+            "Breathable moisture-wicking combat tee worn underneath armor rigs and coats.",
             1
           ],
           "Bottom": [
@@ -631,25 +692,32 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "12-Gauge Tactical Entry Shotgun",
+            "Short-barreled 12-gauge pump-action entry shotgun tuned with ghost-ring tritium sights.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Ballistic Entry Bump-Helmet",
             "Lightweight aramid entry helmet fitted with rail mounts for strobes and ear protection.",
             1
           ],
-          "Weapon": [
-            "12-Gauge Tactical Entry Shotgun",
-            "Short-barreled 12-gauge pump-action entry shotgun tuned with ghost-ring tritium sights.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Modular Ceramic Entry Plate Carrier",
             "Professional multi-curve ceramic plate rig balanced for tight corridor and stairwell entries.",
             3
           ],
-          "Top": [
+          "Outer Top": [
             "Heavy Waxed-Canvas Tactical Coat",
             "Abrasion-resistant waxed cotton coat lined with copper-mesh pockets for ward canisters.",
             2
+          ],
+          "Inner Top": [
+            "Matte-Black Tactical Base Shirt",
+            "Breathable moisture-wicking combat tee worn underneath armor rigs and coats.",
+            1
           ],
           "Bottom": [
             "Reinforced Ripstop Tactical Trousers",
@@ -686,24 +754,31 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Polarized Tactical Shooting Glasses",
-            "Ballistic-rated wrap-around lenses ground with anti-glare coatings to spot spatial shimmer.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Match-Grade .357 Service Revolver",
             "Hand-fitted .357 Magnum six-shooter with a honed action and walnut target grips.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Polarized Tactical Shooting Glasses",
+            "Ballistic-rated wrap-around lenses ground with anti-glare coatings to spot spatial shimmer.",
+            1
           ],
           "Armor": [
             "Concealed Tailored Ballistic Under-Vest",
             "Discreet breathable ballistic vest tailored to sit invisibly beneath an investigator's coat.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Tailored Wool Investigator Trenchcoat",
             "Classic charcoal weatherproof wool trenchcoat cut for long stakeouts and clean sidearm access.",
+            1
+          ],
+          "Inner Top": [
+            "Crisp Bureau Dress Shirt & Tie",
+            "Standard white bureau shirt and silk tie worn neatly under agency coats.",
             1
           ],
           "Bottom": [
@@ -741,25 +816,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Polarized Tactical Shooting Glasses",
-            "Ballistic-rated wrap-around lenses ground with anti-glare coatings to spot spatial shimmer.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Suppressed 9mm Tactical SMG",
             "Roller-delayed 9mm submachine gun fitted with an integral sound suppressor and red-dot optic.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Polarized Tactical Shooting Glasses",
+            "Ballistic-rated wrap-around lenses ground with anti-glare coatings to spot spatial shimmer.",
+            1
           ],
           "Armor": [
             "Custom-Fitted Level-IIIA Kevlar Vest",
             "Tailored soft-ballistic carrier fitted with ward-stitched trauma liners and clean mag pouches.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Heavy Waxed-Canvas Tactical Coat",
             "Abrasion-resistant waxed cotton coat lined with copper-mesh pockets for ward canisters.",
             2
+          ],
+          "Inner Top": [
+            "Matte-Black Tactical Base Shirt",
+            "Breathable moisture-wicking combat tee worn underneath armor rigs and coats.",
+            1
           ],
           "Bottom": [
             "Reinforced Ripstop Tactical Trousers",
@@ -796,24 +878,31 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Weighted Alloy Breaching Maul",
+            "Drop-forged steel and cold-iron entry maul balanced for shattering warded locks and bone.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Ballistic Entry Bump-Helmet",
             "Lightweight aramid entry helmet fitted with rail mounts for strobes and ear protection.",
             1
           ],
-          "Weapon": [
-            "Weighted Alloy Breaching Maul",
-            "Drop-forged steel and cold-iron entry maul balanced for shattering warded locks and bone.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Modular Ceramic Entry Plate Carrier",
             "Professional multi-curve ceramic plate rig balanced for tight corridor and stairwell entries.",
             3
           ],
-          "Top": [
+          "Outer Top": [
             "Weatherproof Ripstop Field Jacket",
             "Storm-sealed ripstop field jacket with gusseted shoulders and hidden document pockets.",
+            1
+          ],
+          "Inner Top": [
+            "Matte-Black Tactical Base Shirt",
+            "Breathable moisture-wicking combat tee worn underneath armor rigs and coats.",
             1
           ],
           "Bottom": [
@@ -857,25 +946,32 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Purifying Shrine Naginata",
+            "Curved polearm blade folded from sanctified steel and dipped in shrine waters.",
+            3
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Braided Shimenawa Headband",
             "Sacred hemp headband consecrated with mountain shrine incense.",
             1
           ],
-          "Weapon": [
-            "Purifying Shrine Naginata",
-            "Curved polearm blade folded from sanctified steel and dipped in shrine waters.",
-            3
-          ],
+          "Face": null,
           "Armor": [
             "Ofuda-Lined Lacquered Do-Maru Vest",
             "Traditional lamellar chest protector woven with warding talismans.",
             3
           ],
-          "Top": [
+          "Outer Top": [
             "Consecrated Indigo Shrine Haori",
             "Flowing exorcist coat embroidered with silver bell-flower crests.",
             2
+          ],
+          "Inner Top": [
+            "White Cotton Shrine Shitagi",
+            "Crisp traditional white under-kimono worn beneath consecrated shrine vestments.",
+            1
           ],
           "Bottom": [
             "Pleated Exorcist Hakama",
@@ -912,25 +1008,32 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Sacred Ritual Yumi Bow",
+            "Asymmetric lacquered bamboo longbow shooting arrows blessed with holy cedar smoke.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Consecrated Silk Brow-Wrap",
             "Indigo cloth band inscribed with protective Sanskrit-inspired wards.",
             1
           ],
-          "Weapon": [
-            "Sacred Ritual Yumi Bow",
-            "Asymmetric lacquered bamboo longbow shooting arrows blessed with holy cedar smoke.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Sacred Hemp & Silk Ward Breastplate",
             "Lightweight ceremonial armor hardened against spiritual miasma.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Cinnabar-Trimmed Exorcist Kosode",
             "Traditional wide-sleeved robe consecrated for purification rites.",
             2
+          ],
+          "Inner Top": [
+            "White Cotton Shrine Shitagi",
+            "Crisp traditional white under-kimono worn beneath consecrated shrine vestments.",
+            1
           ],
           "Bottom": [
             "Pleated Exorcist Hakama",
@@ -967,24 +1070,31 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Lacquered Crow-Tengu Half-Visor",
-            "Traditional carved half-mask worn by nocturnal shrine exorcists.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Consecrated Steel Katana",
             "Curved tamahagane blade etched with protective purification chants.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Lacquered Crow-Tengu Half-Visor",
+            "Traditional carved half-mask worn by nocturnal shrine exorcists.",
+            1
           ],
           "Armor": [
             "Prayer-Bead Reinforced Chest Wrap",
             "Layered exorcist chest binding anchored by blessed iron rings.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Warded Monastic Sleeveless Gi",
             "Agile ascetic martial tunic allowing unrestricted talisman casting.",
+            1
+          ],
+          "Inner Top": [
+            "White Cotton Shrine Shitagi",
+            "Crisp traditional white under-kimono worn beneath consecrated shrine vestments.",
             1
           ],
           "Bottom": [
@@ -1022,25 +1132,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Lacquered Crow-Tengu Half-Visor",
-            "Traditional carved half-mask worn by nocturnal shrine exorcists.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Crow-Feather Exorcism Staff",
             "Shakujo ringed staff adorned with midnight corvid feathers.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Lacquered Crow-Tengu Half-Visor",
+            "Traditional carved half-mask worn by nocturnal shrine exorcists.",
+            1
           ],
           "Armor": [
             "Ofuda-Lined Lacquered Do-Maru Vest",
             "Traditional lamellar chest protector woven with warding talismans.",
             3
           ],
-          "Top": [
+          "Outer Top": [
             "Consecrated Indigo Shrine Haori",
             "Flowing exorcist coat embroidered with silver bell-flower crests.",
             2
+          ],
+          "Inner Top": [
+            "White Cotton Shrine Shitagi",
+            "Crisp traditional white under-kimono worn beneath consecrated shrine vestments.",
+            1
           ],
           "Bottom": [
             "Bound Shinobi-Cut Shrine Trousers",
@@ -1077,25 +1194,32 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Cinnabar-Etched Wakizashi",
+            "Short sword with cinnabar lacquer channels channeling spiritual energy.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Braided Shimenawa Headband",
             "Sacred hemp headband consecrated with mountain shrine incense.",
             1
           ],
-          "Weapon": [
-            "Cinnabar-Etched Wakizashi",
-            "Short sword with cinnabar lacquer channels channeling spiritual energy.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Sacred Hemp & Silk Ward Breastplate",
             "Lightweight ceremonial armor hardened against spiritual miasma.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Cinnabar-Trimmed Exorcist Kosode",
             "Traditional wide-sleeved robe consecrated for purification rites.",
             2
+          ],
+          "Inner Top": [
+            "White Cotton Shrine Shitagi",
+            "Crisp traditional white under-kimono worn beneath consecrated shrine vestments.",
+            1
           ],
           "Bottom": [
             "Pleated Exorcist Hakama",
@@ -1134,25 +1258,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Tinted Night-Runner Shades",
-            "Scratch-resistant urban sunglasses hiding bloodshot late-shift eyes.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Concealed Snub-Nose Revolver",
             "Heavy .38 Special snub-nose revolver concealed in a quick-draw holster.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Tinted Night-Runner Shades",
+            "Scratch-resistant urban sunglasses hiding bloodshot late-shift eyes.",
+            1
           ],
           "Armor": [
             "Surplus Concealed Soft-Armor Vest",
             "Modified surplus Kevlar vest worn discreetly under street clothes.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Distressed Leather Moto-Jacket",
             "Scuffed biker jacket with reinforced elbows and hidden seams.",
             2
+          ],
+          "Inner Top": [
+            "Dark Urban Base Henley",
+            "Durable long-sleeve cotton henley worn beneath armored street jackets.",
+            1
           ],
           "Bottom": [
             "Kevlar-Stitched Dark Raw Denim",
@@ -1189,25 +1320,32 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Lever-Action Hunting Rifle",
+            "Rugged .30-30 lever rifle modified with a shortened barrel and fiber-optic sights.",
+            3
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Low-Profile Black Cap & Earbuds",
             "Unassuming streetwear cap paired with bone-conduction scanner audio.",
             1
           ],
-          "Weapon": [
-            "Lever-Action Hunting Rifle",
-            "Rugged .30-30 lever rifle modified with a shortened barrel and fiber-optic sights.",
-            3
-          ],
+          "Face": null,
           "Armor": [
             "Street-Modded Trauma Plate Rig",
             "Custom duct-taped ceramic plate carrier cobbled from salvage.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Reinforced Heavy Canvas Duster",
             "Rugged street coat lined with makeshift slash-resistant panels.",
             2
+          ],
+          "Inner Top": [
+            "Dark Urban Base Henley",
+            "Durable long-sleeve cotton henley worn beneath armored street jackets.",
+            1
           ],
           "Bottom": [
             "Reinforced Ripstop Streetwear Cargo Pants",
@@ -1244,24 +1382,31 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Sawed-Off Street Scattergun",
+            "Double-barreled 12-gauge shotgun cut down for devastating close-quarters blast.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Ribbed Urban Beanie & Mic Clip",
             "Comfortable knit beanie concealing a throat-mic transceiver.",
             1
           ],
-          "Weapon": [
-            "Sawed-Off Street Scattergun",
-            "Double-barreled 12-gauge shotgun cut down for devastating close-quarters blast.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Street-Modded Trauma Plate Rig",
             "Custom duct-taped ceramic plate carrier cobbled from salvage.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Urban Concealed-Carry Street Hoodie",
             "Heavyweight charcoal hoodie with hidden interior draw-pockets.",
+            1
+          ],
+          "Inner Top": [
+            "Dark Urban Base Henley",
+            "Durable long-sleeve cotton henley worn beneath armored street jackets.",
             1
           ],
           "Bottom": [
@@ -1299,24 +1444,31 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Tinted Night-Runner Shades",
-            "Scratch-resistant urban sunglasses hiding bloodshot late-shift eyes.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Scrapped Compact SMG",
             "Modified 9mm machine pistol with a high-capacity drum magazine.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Tinted Night-Runner Shades",
+            "Scratch-resistant urban sunglasses hiding bloodshot late-shift eyes.",
+            1
           ],
           "Armor": [
             "Surplus Concealed Soft-Armor Vest",
             "Modified surplus Kevlar vest worn discreetly under street clothes.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Weatherproof Midnight Windbreaker",
             "Reflective-piped urban shell jacket built for neon rain.",
+            1
+          ],
+          "Inner Top": [
+            "Dark Urban Base Henley",
+            "Durable long-sleeve cotton henley worn beneath armored street jackets.",
             1
           ],
           "Bottom": [
@@ -1354,25 +1506,36 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Scuffed Trench Machete",
+            "Heavy steel clearing blade etched with defensive glyphs.",
+            2
+          ],
+          "Off-Hand Weapon": [
+            "Concealed Boot Stiletto",
+            "Slim hardened steel stiletto inscribed with crude grounding scratches.",
+            1
+          ],
           "Head": [
             "Low-Profile Black Cap & Earbuds",
             "Unassuming streetwear cap paired with bone-conduction scanner audio.",
             1
           ],
-          "Weapon": [
-            "Scuffed Trench Machete",
-            "Heavy steel clearing blade etched with defensive glyphs.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Street-Modded Trauma Plate Rig",
             "Custom duct-taped ceramic plate carrier cobbled from salvage.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Distressed Leather Moto-Jacket",
             "Scuffed biker jacket with reinforced elbows and hidden seams.",
             2
+          ],
+          "Inner Top": [
+            "Dark Urban Base Henley",
+            "Durable long-sleeve cotton henley worn beneath armored street jackets.",
+            1
           ],
           "Bottom": [
             "Reinforced Ripstop Streetwear Cargo Pants",
@@ -1411,24 +1574,31 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Anti-Glare Reading Glasses & Earbud",
-            "Unassuming study frames concealing a bone-conduction anomaly alert receiver.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Suppressed 9mm Service Pistol",
             "Compact 9mm tactical sidearm carried inside a false-bottom leather schoolbag.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Anti-Glare Reading Glasses & Earbud",
+            "Unassuming study frames concealing a bone-conduction anomaly alert receiver.",
+            1
           ],
           "Armor": [
             "Kevlar-Weave Academy Sweater Vest",
             "Neat school sweater vest lined with lightweight ballistic aramid panels.",
             2
           ],
-          "Top": [
-            "Tailored Academy Blazer & Crisp Shirt",
-            "Standard high school uniform blazer with a reinforced interior draw-pocket.",
+          "Outer Top": [
+            "Tailored Academy Blazer",
+            "Slightly altered school uniform blazer fitted for overland travel.",
+            1
+          ],
+          "Inner Top": [
+            "Crisp Academy Dress Shirt",
+            "Immaculate white uniform shirt worn underneath school jackets and vests.",
             1
           ],
           "Bottom": [
@@ -1466,24 +1636,31 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Live-Steel Wakizashi Blade",
+            "Razor-sharp forged steel short sword carried inside a long canvas sports duffle.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Moisture-Wicking Sweatband & Clip Mic",
             "Simple athletic headband hiding a sub-vocal transceiver.",
             1
           ],
-          "Weapon": [
-            "Live-Steel Wakizashi Blade",
-            "Razor-sharp forged steel short sword carried inside a long canvas sports duffle.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Impact-Woven Varsity Chest Guard",
             "Low-profile padded trauma liner worn beneath a school track top.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Reinforced School Track Jacket",
             "Zip-up academy athletics jacket with slash-resistant sleeve panels.",
+            1
+          ],
+          "Inner Top": [
+            "Breathable Athletic Training Tee",
+            "Quick-drying jersey tee worn under athletic track jackets.",
             1
           ],
           "Bottom": [
@@ -1521,24 +1698,31 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Consecrated Silver Athame",
+            "Lethal ritual silver dagger tucked inside a hollowed-out hardcover reference tome.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Braided Bookmark Hair-Clip & Ward",
             "Discreet silver hair-clip etched with a cognitive grounding sigil.",
             1
           ],
-          "Weapon": [
-            "Consecrated Silver Athame",
-            "Lethal ritual silver dagger tucked inside a hollowed-out hardcover reference tome.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Ward-Stitched Academy Cardigan",
             "Oversized knit school cardigan woven with spirit-dampening silver thread.",
             2
           ],
-          "Top": [
-            "Tailored Academy Blazer & Crisp Shirt",
-            "Tidy school uniform shirt with paper talismans slipped inside the cuff.",
+          "Outer Top": [
+            "Tailored Academy Blazer",
+            "Slightly altered school uniform blazer fitted for overland travel.",
+            1
+          ],
+          "Inner Top": [
+            "Crisp Academy Dress Shirt",
+            "Immaculate white uniform shirt worn underneath school jackets and vests.",
             1
           ],
           "Bottom": [
@@ -1576,24 +1760,31 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Unbuttoned Collar & Ear-Cuff Comms",
-            "Clip-on gunmetal ear-cuff wired to a police-band anomaly scanner.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Sawed-Off Street Scattergun",
             "Break-action 12-gauge scattergun slung inside a padded canvas guitar gig-bag.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Tinted Ear-Cuff Comms & Visor",
+            "Stealthy ear-cuff transceiver paired with tinted street shades.",
+            1
           ],
           "Armor": [
             "Chain-Lined Sukajan Under-Vest",
             "Concealed slash-proof mesh vest worn beneath an open uniform.",
             2
           ],
-          "Top": [
-            "Unbuttoned Uniform & Street Jacket",
-            "Scuffed jacket worn loosely over an untucked school shirt.",
+          "Outer Top": [
+            "Unbuttoned Street Bomber Jacket",
+            "Rugged street-styled school jacket layered over an untucked shirt.",
+            1
+          ],
+          "Inner Top": [
+            "Crisp Academy Dress Shirt",
+            "Immaculate white uniform shirt worn underneath school jackets and vests.",
             1
           ],
           "Bottom": [
@@ -1631,24 +1822,31 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Flip-Down Magnifier & Telemetry Goggles",
-            "Workshop safety goggles modified with an infrared anomaly overlay.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Modified Gauss Coil-Carbine",
             "Overclocked electromagnetic flechette carbine carried in a drafting tube case.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Flip-Down Magnifier & Telemetry Goggles",
+            "Workshop safety goggles modified with an infrared anomaly overlay.",
+            1
           ],
           "Armor": [
             "Insulated Maker-Lab Apron Rig",
             "Rubberized workshop vest lined with capacitor shielding and ceramic plates.",
             2
           ],
-          "Top": [
-            "Utility Lab Coat Over School Uniform",
-            "Singed white lab coat worn over rolled-sleeve academy attire.",
+          "Outer Top": [
+            "Utility Maker Lab Coat",
+            "Static-dissipating workshop coat worn over academy attire.",
+            1
+          ],
+          "Inner Top": [
+            "Crisp Academy Dress Shirt",
+            "Immaculate white uniform shirt worn underneath school jackets and vests.",
             1
           ],
           "Bottom": [
@@ -1686,24 +1884,31 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Polarized Clip-On Visor & Earpiece",
-            "Tinted glare-cutting lens paired with a wind-sensor earpiece.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Folding Takedown Marksman Carbine",
             "Precision semi-automatic rifle packed inside a hard-shell instrument case.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Polarized Clip-On Visor & Earpiece",
+            "Tinted glare-cutting lens paired with a wind-sensor earpiece.",
+            1
           ],
           "Armor": [
             "Padded Recoil-Braced Uniform Vest",
             "Structured school vest with a reinforced shoulder recoil pad and kevlar weave.",
             2
           ],
-          "Top": [
-            "Tailored Academy Blazer & Crisp Shirt",
-            "Clean-cut academy blazer tailored for unrestricted shoulder draw.",
+          "Outer Top": [
+            "Tailored Academy Blazer",
+            "Slightly altered school uniform blazer fitted for overland travel.",
+            1
+          ],
+          "Inner Top": [
+            "Crisp Academy Dress Shirt",
+            "Immaculate white uniform shirt worn underneath school jackets and vests.",
             1
           ],
           "Bottom": [
@@ -1743,25 +1948,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Veiled Obsidian Half-Mask",
-            "Hand-stitched silk and matte basalt visor concealing initiate markings.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Obsidian Sacrificial Athame",
             "Flaked volcanic-glass ritual dagger etched with vessel-binding runes.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Veiled Obsidian Half-Mask",
+            "Hand-stitched silk and matte basalt visor concealing initiate markings.",
+            1
           ],
           "Armor": [
             "Sigil-Inlaid Leather Harness",
             "Supple black harness reinforced with ward-stamped bronze plaques.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Hooded Sanctuary Vestment Coat",
             "Floor-length occult overcoat lined with geometric aether stitching.",
             2
+          ],
+          "Inner Top": [
+            "Ink-Black Linen Choir Shirt",
+            "High-collar dark linen shirt worn beneath heavy ritual vestments.",
+            1
           ],
           "Bottom": [
             "Draped Ritual Skirt / Pleated Sanctuary Trousers",
@@ -1798,25 +2010,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Brass-Rimmed Occult Monocle",
-            "Etched crystal lens revealing faint ley-line script and aura fractures.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Ritual Kris Dagger",
             "Wave-bladed ceremonial dagger forged from meteoric iron.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Brass-Rimmed Occult Monocle",
+            "Etched crystal lens revealing faint ley-line script and aura fractures.",
+            1
           ],
           "Armor": [
             "Parchment-Lined Brigandine Vest",
             "Flexible dark vest stuffed with prayer-warded vellum strips.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "High-Collar Archivist Robe-Coat",
             "Structured midnight coat with inner scroll holsters.",
             2
+          ],
+          "Inner Top": [
+            "Ink-Black Linen Choir Shirt",
+            "High-collar dark linen shirt worn beneath heavy ritual vestments.",
+            1
           ],
           "Bottom": [
             "Tailored Ink-Black Sanctuary Slacks",
@@ -1853,25 +2072,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Gold-Threaded Choir Veil",
-            "Draped silk cowl dampening hostile cognitohazard static.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Hex-Carved Ceremonial Staff",
             "Blackwood ritual staff crowned with interlocking iron resonance rings.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Gold-Threaded Choir Veil",
+            "Draped silk cowl dampening hostile cognitohazard static.",
+            1
           ],
           "Armor": [
             "Censer-Chain Ritual Breastplate",
             "Lightweight blackened steel chestpiece threaded with copper ward wire.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Flowing Choir-Liturgist Cassock",
             "Layered crimson-trimmed vestment coat tailored for rhythmic channeling.",
             2
+          ],
+          "Inner Top": [
+            "Ink-Black Linen Choir Shirt",
+            "High-collar dark linen shirt worn beneath heavy ritual vestments.",
+            1
           ],
           "Bottom": [
             "Draped Ritual Skirt / Pleated Sanctuary Trousers",
@@ -1908,24 +2134,31 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Cursed Iron Censer Mace",
+            "Weighted flanged iron mace hollowed to burn smoldering ritual resin.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Iron-Crowned Acolyte Hood",
             "Heavy cowled hood reinforced with concealed brow plating.",
             1
           ],
-          "Weapon": [
-            "Cursed Iron Censer Mace",
-            "Weighted flanged iron mace hollowed to burn smoldering ritual resin.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Obsidian-Studded Coat of Plates",
             "Heavy layered leather and dark iron chestplate bearing pact seals.",
             3
           ],
-          "Top": [
+          "Outer Top": [
             "Blood-Trimmed Sanctum Surcoat",
             "Sturdy sleeveless surcoat worn over heavy padded ritual sleeves.",
+            1
+          ],
+          "Inner Top": [
+            "Ink-Black Linen Choir Shirt",
+            "High-collar dark linen shirt worn beneath heavy ritual vestments.",
             1
           ],
           "Bottom": [
@@ -1963,25 +2196,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Veiled Obsidian Half-Mask",
-            "Silent matte visor shielding eyes from sudden flash-wards.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Serpent-Tooth Ceremonial Whip",
             "Braided black-leather ritual lash studded with cold-iron barbs.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Veiled Obsidian Half-Mask",
+            "Silent matte visor shielding eyes from sudden flash-wards.",
+            1
           ],
           "Armor": [
             "Sigil-Inlaid Leather Harness",
             "Form-fitting ward harness layered smoothly under an inquisitor coat.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Hooded Sanctuary Vestment Coat",
             "Weathered charcoal coat lined with geometric occult pockets.",
             2
+          ],
+          "Inner Top": [
+            "Ink-Black Linen Choir Shirt",
+            "High-collar dark linen shirt worn beneath heavy ritual vestments.",
+            1
           ],
           "Bottom": [
             "Tailored Ink-Black Sanctuary Slacks",
@@ -2020,25 +2260,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Low-Light Scramble Visor",
-            "Polarized matte-black frames defeating municipal facial-recognition cameras.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Silenced Black-Market SMG",
             "Serial-scrubbed compact submachine gun fitted with an integral baffle suppressor.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Low-Light Scramble Visor",
+            "Polarized matte-black frames defeating municipal facial-recognition cameras.",
+            1
           ],
           "Armor": [
             "Stealth Ceramic Concealment Vest",
             "Featherweight composite plate carrier contoured to vanish beneath coats.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Matte-Black Covert Operator Jacket",
             "All-weather covert shell lined with Faraday-mesh relic holsters.",
             2
+          ],
+          "Inner Top": [
+            "Matte-Black Tactical Base Shirt",
+            "Breathable moisture-wicking combat tee worn underneath armor rigs and coats.",
+            1
           ],
           "Bottom": [
             "Reinforced Black Stealth Cargo Pants",
@@ -2075,25 +2322,32 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Unmarked .380 Covert Pistol",
+            "Pocket-sized suppressed pistol stripped of all factory markings.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Bone-Conduction Wiretap Headset",
             "Concealed matte earpiece paired with anti-glare night lenses.",
             1
           ],
-          "Weapon": [
-            "Unmarked .380 Covert Pistol",
-            "Pocket-sized suppressed pistol stripped of all factory markings.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Faraday-Lined Aramid Waistcoat",
             "Tailored Kevlar waistcoat shielding vital organs and encrypted drives.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Cutout Trench & Burner Rig",
             "Unassuming charcoal trenchcoat fitted with concealed antenna seams.",
             2
+          ],
+          "Inner Top": [
+            "Matte-Black Tactical Base Shirt",
+            "Breathable moisture-wicking combat tee worn underneath armor rigs and coats.",
+            1
           ],
           "Bottom": [
             "Tailored Charcoal Wiretap Skirt / Tailored Shadow Slacks",
@@ -2130,25 +2384,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Voice-Modulator Collar & Shades",
-            "High-collar acoustic scrambler paired with dark mirrored sunglasses.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Black-Ops Takedown Rifle",
             "Suppressor-ready breakdown marksman rifle packed neatly into an attache case.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Voice-Modulator Collar & Shades",
+            "High-collar acoustic scrambler paired with dark mirrored sunglasses.",
+            1
           ],
           "Armor": [
             "Executive Ballistic Silk Liner",
             "Bespoke aramid under-layer woven directly beneath tailored suiting.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Tailored Charcoal Syndicate Suit",
             "Immaculate dark suit concealing dual shoulder rigs and escrow drives.",
             2
+          ],
+          "Inner Top": [
+            "Silk Pinstripe Dress Shirt",
+            "Sharp tailored dress shirt worn beneath armored corporate suiting.",
+            1
           ],
           "Bottom": [
             "Tailored Charcoal Wiretap Skirt / Tailored Shadow Slacks",
@@ -2185,25 +2446,32 @@
           ]
         ],
         "starter_gear": {
-          "Head": [
-            "Matte-Black Half-Balaclava & Goggles",
-            "Close-fitting tactical mask filtering chemical fumes and ash.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Monofilament Garrote Whip",
             "Weighted tungsten-wire whip coiled inside a wrist-mounted spool.",
             2
+          ],
+          "Off-Hand Weapon": null,
+          "Head": null,
+          "Face": [
+            "Matte-Black Half-Balaclava & Goggles",
+            "Close-fitting tactical mask filtering chemical fumes and ash.",
+            1
           ],
           "Armor": [
             "Stealth Ceramic Concealment Vest",
             "Low-silhouette chest rig coated in sound-deadening matte polymer.",
             2
           ],
-          "Top": [
+          "Outer Top": [
             "Matte-Black Covert Operator Jacket",
             "Water-repellent dark field jacket shedding stains and chemical mist.",
             2
+          ],
+          "Inner Top": [
+            "Matte-Black Tactical Base Shirt",
+            "Breathable moisture-wicking combat tee worn underneath armor rigs and coats.",
+            1
           ],
           "Bottom": [
             "Reinforced Black Stealth Cargo Pants",
@@ -2240,22 +2508,25 @@
           ]
         ],
         "starter_gear": {
+          "Main Weapon": [
+            "Lead-Cased Breaching Shotgun",
+            "Heavy pump shotgun shielded against anomalous discharge misfires.",
+            2
+          ],
+          "Off-Hand Weapon": null,
           "Head": [
             "Faraday-Shielded Assault Helmet",
             "Matte-black ballistic helmet wired with copper counter-jammer coils.",
             1
           ],
-          "Weapon": [
-            "Lead-Cased Breaching Shotgun",
-            "Heavy pump shotgun shielded against anomalous discharge misfires.",
-            2
-          ],
+          "Face": null,
           "Armor": [
             "Black-Vault Heavy Plate Carrier",
             "Modular armored chest rig insulated against high-voltage containment arcs.",
             3
           ],
-          "Top": [
+          "Outer Top": null,
+          "Inner Top": [
             "Rubberized Breacher Combat Shirt",
             "Insulated tactical shirt layered under heavy armor harnesses.",
             1
@@ -2350,12 +2621,14 @@
     "public_agency": {
       "Head": [
         [
-          "Polarized Cognito-Filter Glasses",
-          "Bureau-issue anti-memetic eyewear filtering anomalous visual noise."
-        ],
-        [
           "Bureau Tactical Comms Earpiece",
           "Encrypted municipal dispatch receiver clipped over the ear."
+        ]
+      ],
+      "Face": [
+        [
+          "Polarized Cognito-Filter Glasses",
+          "Bureau-issue anti-memetic eyewear filtering anomalous visual noise."
         ],
         [
           "Field Investigator Spectral Visor",
@@ -2376,18 +2649,28 @@
           "Reinforced weave harness designed for rapid urban containment."
         ]
       ],
-      "Top": [
+      "Outer Top": [
         [
           "Tailored Black Bureau Suit & Tie",
           "Crisp black agency suit jacket with an interior shoulder holster."
         ],
         [
-          "Charcoal Agency Trenchcoat & Dress Shirt",
-          "Weatherproof bureau trenchcoat with occult-dampening stitching."
-        ],
-        [
           "Bureau Field Inspector Blazer",
           "Structured dark blazer bearing a concealed municipal clearance pin."
+        ],
+        [
+          "Charcoal Agency Trenchcoat",
+          "Weatherproof bureau trenchcoat with occult-dampening stitching."
+        ]
+      ],
+      "Inner Top": [
+        [
+          "Crisp Agency Dress Shirt",
+          "Standard tailored agency dress shirt worn smoothly beneath field coats and vests."
+        ],
+        [
+          "Crisp Bureau Dress Shirt & Tie",
+          "Standard white bureau shirt and silk tie worn neatly under agency coats."
         ]
       ],
       "Bottom": [
@@ -2434,12 +2717,14 @@
     "private_agency_1": {
       "Head": [
         [
-          "OptiLink Mk.III Telemetry Visor",
-          "Augmented-reality tactical visor streaming live spatial threat vectors and squad biometrics."
-        ],
-        [
           "Meridian Carbon-Weave Comms Headset",
           "Low-profile carbon-fiber earpiece with encrypted satellite telemetry uplink."
+        ]
+      ],
+      "Face": [
+        [
+          "OptiLink Mk.III Telemetry Visor",
+          "Augmented-reality tactical visor streaming live spatial threat vectors and squad biometrics."
         ],
         [
           "VX-Series Ballistic Respirator Mask",
@@ -2460,18 +2745,24 @@
           "Serialized load-bearing vest fitted with magnetic caseless magazine caddies."
         ]
       ],
-      "Top": [
+      "Outer Top": [
         [
           "Obsidian Asymmetric Techwear Coat",
           "Weather-sealed matte-black shell jacket with concealed cable routing for field sensors."
         ],
         [
+          "Solstice Tailored Security Blazer",
+          "Structured executive security jacket cut for concealed holsters and unrestricted draw."
+        ]
+      ],
+      "Inner Top": [
+        [
           "Centurion Matte-Carbon Operator Shirt",
           "Breathable ripstop combat shirt with reinforced ballistic-weave shoulder yokes."
         ],
         [
-          "Solstice Tailored Security Blazer",
-          "Structured executive security jacket cut for concealed holsters and unrestricted draw."
+          "Matte-Black Tactical Base Shirt",
+          "Breathable moisture-wicking combat tee worn underneath armor rigs and coats."
         ]
       ],
       "Bottom": [
@@ -2518,16 +2809,18 @@
     "private_agency_2": {
       "Head": [
         [
-          "Polarized Tactical Shooting Glasses",
-          "Ballistic-rated wrap-around lenses ground with anti-glare coatings to spot spatial shimmer."
-        ],
-        [
           "Ballistic Entry Bump-Helmet",
           "Lightweight aramid entry helmet fitted with rail mounts for strobes and ear protection."
         ],
         [
           "Encrypted Dual-Band Comms Headset",
           "Noise-attenuating tactical headset tuned to the firm's private encrypted dispatch channel."
+        ]
+      ],
+      "Face": [
+        [
+          "Polarized Tactical Shooting Glasses",
+          "Ballistic-rated wrap-around lenses ground with anti-glare coatings to spot spatial shimmer."
         ]
       ],
       "Armor": [
@@ -2544,7 +2837,7 @@
           "Discreet breathable ballistic vest tailored to sit invisibly beneath an investigator's coat."
         ]
       ],
-      "Top": [
+      "Outer Top": [
         [
           "Weatherproof Ripstop Field Jacket",
           "Storm-sealed ripstop field jacket with gusseted shoulders and hidden document pockets."
@@ -2556,6 +2849,12 @@
         [
           "Tailored Wool Investigator Trenchcoat",
           "Classic charcoal weatherproof wool trenchcoat cut for long stakeouts and clean sidearm access."
+        ]
+      ],
+      "Inner Top": [
+        [
+          "Matte-Black Tactical Base Shirt",
+          "Breathable moisture-wicking combat tee worn underneath armor rigs and coats."
         ]
       ],
       "Bottom": [
@@ -2606,12 +2905,14 @@
           "Sacred hemp headband consecrated with mountain shrine incense."
         ],
         [
-          "Lacquered Crow-Tengu Half-Visor",
-          "Traditional carved half-mask worn by nocturnal shrine exorcists."
-        ],
-        [
           "Consecrated Silk Brow-Wrap",
           "Indigo cloth band inscribed with protective Sanskrit-inspired wards."
+        ]
+      ],
+      "Face": [
+        [
+          "Lacquered Crow-Tengu Half-Visor",
+          "Traditional carved half-mask worn by nocturnal shrine exorcists."
         ]
       ],
       "Armor": [
@@ -2628,7 +2929,7 @@
           "Layered exorcist chest binding anchored by blessed iron rings."
         ]
       ],
-      "Top": [
+      "Outer Top": [
         [
           "Consecrated Indigo Shrine Haori",
           "Flowing exorcist coat embroidered with silver bell-flower crests."
@@ -2636,10 +2937,16 @@
         [
           "Cinnabar-Trimmed Exorcist Kosode",
           "Traditional wide-sleeved robe consecrated for purification rites."
-        ],
+        ]
+      ],
+      "Inner Top": [
         [
           "Warded Monastic Sleeveless Gi",
           "Agile ascetic martial tunic allowing unrestricted talisman casting."
+        ],
+        [
+          "White Cotton Shrine Shitagi",
+          "Crisp traditional white under-kimono worn beneath consecrated shrine vestments."
         ]
       ],
       "Bottom": [
@@ -2690,12 +2997,14 @@
           "Unassuming streetwear cap paired with bone-conduction scanner audio."
         ],
         [
-          "Tinted Night-Runner Shades",
-          "Scratch-resistant urban sunglasses hiding bloodshot late-shift eyes."
-        ],
-        [
           "Ribbed Urban Beanie & Mic Clip",
           "Comfortable knit beanie concealing a throat-mic transceiver."
+        ]
+      ],
+      "Face": [
+        [
+          "Tinted Night-Runner Shades",
+          "Scratch-resistant urban sunglasses hiding bloodshot late-shift eyes."
         ]
       ],
       "Armor": [
@@ -2712,7 +3021,7 @@
           "Rugged street coat lined with makeshift slash-resistant panels."
         ]
       ],
-      "Top": [
+      "Outer Top": [
         [
           "Urban Concealed-Carry Street Hoodie",
           "Heavyweight charcoal hoodie with hidden interior draw-pockets."
@@ -2724,6 +3033,12 @@
         [
           "Distressed Leather Moto-Jacket",
           "Scuffed biker jacket with reinforced elbows and hidden seams."
+        ]
+      ],
+      "Inner Top": [
+        [
+          "Dark Urban Base Henley",
+          "Durable long-sleeve cotton henley worn beneath armored street jackets."
         ]
       ],
       "Bottom": [
@@ -2770,12 +3085,14 @@
     "student_freelancer": {
       "Head": [
         [
-          "Anti-Glare Reading Glasses & Earbud",
-          "Unassuming study frames concealing a bone-conduction anomaly alert receiver."
-        ],
-        [
           "Moisture-Wicking Sweatband & Clip Mic",
           "Simple athletic headband hiding a sub-vocal transceiver."
+        ]
+      ],
+      "Face": [
+        [
+          "Anti-Glare Reading Glasses & Earbud",
+          "Unassuming study frames concealing a bone-conduction anomaly alert receiver."
         ],
         [
           "Polarized Clip-On Visor & Earpiece",
@@ -2796,18 +3113,24 @@
           "Low-profile padded trauma liner worn beneath a school uniform top."
         ]
       ],
-      "Top": [
+      "Outer Top": [
         [
-          "Tailored Academy Blazer & Crisp Shirt",
-          "Standard high school uniform blazer with a reinforced interior draw-pocket."
+          "Tailored Academy Blazer",
+          "Slightly altered school uniform blazer fitted for overland travel."
         ],
         [
           "Reinforced School Track Jacket",
           "Zip-up academy athletics jacket with slash-resistant sleeve panels."
         ],
         [
-          "Unbuttoned Uniform & Street Jacket",
-          "Scuffed street jacket worn loosely over an untucked school shirt."
+          "Unbuttoned Street Bomber Jacket",
+          "Rugged street-styled school jacket layered over an untucked shirt."
+        ]
+      ],
+      "Inner Top": [
+        [
+          "Crisp Academy Dress Shirt",
+          "Immaculate white uniform shirt worn underneath school jackets and vests."
         ]
       ],
       "Bottom": [
@@ -2852,7 +3175,7 @@
       ]
     },
     "cult_faction": {
-      "Head": [
+      "Face": [
         [
           "Veiled Obsidian Half-Mask",
           "Hand-stitched silk and matte basalt visor concealing initiate markings."
@@ -2880,7 +3203,7 @@
           "Lightweight blackened steel chestpiece threaded with copper ward wire."
         ]
       ],
-      "Top": [
+      "Outer Top": [
         [
           "Hooded Sanctuary Vestment Coat",
           "Floor-length occult overcoat lined with geometric aether stitching."
@@ -2892,6 +3215,12 @@
         [
           "Flowing Choir-Liturgist Cassock",
           "Layered crimson-trimmed vestment coat tailored for rhythmic channeling."
+        ]
+      ],
+      "Inner Top": [
+        [
+          "Ink-Black Linen Choir Shirt",
+          "High-collar dark linen shirt worn beneath heavy ritual vestments."
         ]
       ],
       "Bottom": [
@@ -2938,12 +3267,14 @@
     "clandestine_faction": {
       "Head": [
         [
-          "Low-Light Scramble Visor",
-          "Polarized matte-black frames defeating municipal facial-recognition cameras."
-        ],
-        [
           "Bone-Conduction Wiretap Headset",
           "Concealed matte earpiece paired with anti-glare night lenses."
+        ]
+      ],
+      "Face": [
+        [
+          "Low-Light Scramble Visor",
+          "Polarized matte-black frames defeating municipal facial-recognition cameras."
         ],
         [
           "Voice-Modulator Collar & Shades",
@@ -2964,7 +3295,7 @@
           "Bespoke aramid under-layer woven directly beneath tailored suiting."
         ]
       ],
-      "Top": [
+      "Outer Top": [
         [
           "Matte-Black Covert Operator Jacket",
           "All-weather covert shell lined with Faraday-mesh relic holsters."
@@ -2976,6 +3307,12 @@
         [
           "Tailored Charcoal Syndicate Suit",
           "Immaculate dark suit concealing dual shoulder rigs and escrow drives."
+        ]
+      ],
+      "Inner Top": [
+        [
+          "Matte-Black Tactical Base Shirt",
+          "Breathable moisture-wicking combat tee worn underneath armor rigs and coats."
         ]
       ],
       "Bottom": [

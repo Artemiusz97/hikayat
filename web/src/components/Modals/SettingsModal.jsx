@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
   Activity,
   BookOpen,
-  Globe,
   Keyboard,
   Monitor,
   MoreHorizontal,
@@ -19,9 +18,11 @@ import SettingsInterfaceTab from './settings/SettingsInterfaceTab';
 import SettingsAudioTab from './settings/SettingsAudioTab';
 import SettingsNarrationTab from './settings/SettingsNarrationTab';
 import SettingsShortcutsTab from './settings/SettingsShortcutsTab';
-import SettingsLanguageTab from './settings/SettingsLanguageTab';
 import SettingsOthersTab from './settings/SettingsOthersTab';
 import SettingsTelemetryTab from './settings/SettingsTelemetryTab';
+
+const resolveInitialTab = (tab, hasUser) =>
+  !tab || tab === 'language' || (tab === 'account' && !hasUser) ? 'preferences' : tab;
 
 const SettingsModal = ({
   isOpen,
@@ -38,17 +39,20 @@ const SettingsModal = ({
   onImageModeSaved = null,
   initialTab = 'preferences',
   authActions = null,
+  onAction = null,
+  inCombat = false,
+  processingTurn = false,
 }) => {
   const { t } = useTranslation();
 
   const [activeTab, setActiveTab] = useState(
-    initialTab === 'account' && !user ? 'preferences' : initialTab || 'preferences'
-  ); // 'preferences' | 'interface' | 'audio' | 'narration' | 'shortcuts' | 'language' | 'account' | 'others' | 'telemetry'
+    resolveInitialTab(initialTab, Boolean(user))
+  ); // 'preferences' | 'interface' | 'audio' | 'narration' | 'shortcuts' | 'account' | 'others' | 'telemetry'
   const settingsTabRefs = useRef({});
 
   useEffect(() => {
     if (isOpen) {
-      setActiveTab(initialTab === 'account' && !user ? 'preferences' : initialTab || 'preferences');
+      setActiveTab(resolveInitialTab(initialTab, Boolean(user)));
     }
   }, [isOpen, initialTab, user]);
 
@@ -94,7 +98,6 @@ const SettingsModal = ({
           { id: 'audio', icon: Volume2, label: t('settings.tab_audio', 'Audio') },
           { id: 'narration', icon: BookOpen, label: t('settings.tab_narration', 'Narration') },
           { id: 'shortcuts', icon: Keyboard, label: t('settings.tab_shortcuts', 'Shortcuts') },
-          { id: 'language', icon: Globe, label: t('settings.tab_language', t('settings.language', 'Language')) },
           ...(user ? [{ id: 'account', icon: User, label: t('settings.tab_account', 'Account') }] : []),
           { id: 'others', icon: MoreHorizontal, label: t('settings.tab_others', 'Others') },
           { id: 'telemetry', icon: Activity, label: t('settings.tab_telemetry', 'Telemetry & Sandbox') },
@@ -150,7 +153,11 @@ const SettingsModal = ({
             settings={settings}
             saving={saving}
             updateSettings={updateSettings}
+            user={user}
+            session={session}
+            character={character}
             onSessionUpdated={onSessionUpdated}
+            onRefreshCharacter={onRefreshCharacter}
             onImageModeSaved={onImageModeSaved}
           />
         )}
@@ -174,14 +181,6 @@ const SettingsModal = ({
         )}
 
         {activeTab === 'shortcuts' && <SettingsShortcutsTab />}
-
-        {activeTab === 'language' && (
-          <SettingsLanguageTab
-            settings={settings}
-            saving={saving}
-            updateSettings={updateSettings}
-          />
-        )}
 
         {activeTab === 'account' && user && (
           <AccountSettingsTab
@@ -209,8 +208,13 @@ const SettingsModal = ({
         {activeTab === 'telemetry' && (
           <SettingsTelemetryTab
             isOpen={isOpen}
+            onClose={onClose}
             user={user}
             session={session}
+            character={character}
+            inCombat={inCombat}
+            processingTurn={processingTurn}
+            onAction={onAction}
             onSessionUpdated={onSessionUpdated}
             onRefreshCharacter={onRefreshCharacter}
             onRefreshCodex={onRefreshCodex}

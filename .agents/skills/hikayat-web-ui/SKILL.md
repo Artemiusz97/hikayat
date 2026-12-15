@@ -76,7 +76,7 @@ Do **not** send turn actions over WebSockets. Hikayat separates HTTP command sub
   - Route auth & API contract checks:
     ```bash
     python .agents/skills/hikayat-web-ui/scripts/audit_route_auth.py
-    python scripts/run_tests.py agent tests/test_web_api.py tests/test_codebase_contracts.py
+    python scripts/run_tests.py agent tests/api/test_web_api.py tests/contracts/test_codebase_contracts.py
     ```
   - Live DOM/CSS/network inspection: Use the `chrome-devtools-mcp` tools (`navigate_page`, `take_snapshot`, `get_css_styles`, `list_console_messages`, `list_network_requests`).
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from content.data_paths import FOLKLORE_VILLAGES_PATH
 import db
@@ -92,19 +92,73 @@ def is_folklore_permission_token_name(item_name: str) -> bool:
     return any(slug in clean for slug in PERMISSION_TOKEN_SLUGS.values())
 
 
-def is_twilight_veil_thinning(current_minute: int) -> bool:
-    """Returns True during dawn (05:00–06:30) or dusk (17:00–19:00) twilight windows."""
+def _seasonal_daylight_bounds(season: Optional[str] = None) -> Tuple[int, int]:
+    """Return `(sunrise_minute, sunset_minute)` for `season` (default Spring when None)."""
+    from content.data_paths import load_calendar_weather_catalog
+    from mechanics.world.calendar.constants import normalize_season_key
+
+    s_key = normalize_season_key(season) if season is not None else "spring"
+    catalog = load_calendar_weather_catalog()
+    seasons = catalog.get("seasons") if isinstance(catalog, dict) else {}
+    entry = (seasons or {}).get(s_key) or (seasons or {}).get("spring") or {}
+    return int(entry.get("sunrise_minute", 360)), int(entry.get("sunset_minute", 1110))
+
+
+def _resolve_session_season_for_veil(
+    session_id: int,
+    session: Optional[Mapping[str, Any]] = None,
+) -> Optional[str]:
+    """Resolve active session calendar season (None when in temporal stasis or no session)."""
+    if not session_id and not isinstance(session, dict):
+        return None
+    try:
+        from mechanics.system.calendar_context import _detect_session_stasis
+        from mechanics.world.calendar import (
+            normalize_season_length,
+            parse_calendar_state,
+            resolve_calendar_date,
+        )
+
+        sess = dict(session) if isinstance(session, dict) else (db.get_session_meta(int(session_id)) or {})
+        if not sess or _detect_session_stasis(sess):
+            return None
+        curr_day = int(sess.get("current_day") or 1)
+        slen = normalize_season_length(sess.get("season_length"))
+        cal_state = parse_calendar_state(sess.get("calendar_state") or sess.get("calendar_state_json"))
+        cal_date = resolve_calendar_date(curr_day, season_length=slen, calendar_state=cal_state)
+        return str(cal_date.get("season") or "spring").strip().lower() or "spring"
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return None
+
+
+def is_twilight_veil_thinning(current_minute: int, *, season: Optional[str] = None) -> bool:
+    """Returns True during seasonal dawn (`sunrise ± 45m`) or dusk (`sunset ± 60m`) twilight windows."""
     safe_min = int(current_minute or 0) % 1440
-    return (300 <= safe_min <= 390) or (1020 <= safe_min <= 1140)
+    sunrise_min, sunset_min = _seasonal_daylight_bounds(season)
+    dawn_start = max(0, sunrise_min - 45)
+    dawn_end = min(1439, sunrise_min + 45)
+    dusk_start = max(0, sunset_min - 60)
+    dusk_end = min(1439, sunset_min + 60)
+    return (dawn_start <= safe_min <= dawn_end) or (dusk_start <= safe_min <= dusk_end)
 
 
-def get_effective_veil_dc(session_id: int, village_key: str, current_minute: int) -> int:
+def get_effective_veil_dc(
+    session_id: int,
+    village_key: str,
+    current_minute: int,
+    *,
+    season: Optional[str] = None,
+    session: Optional[Dict[str, Any]] = None,
+) -> int:
     """Computes effective PER requirement (14 standard, 12 during twilight or active village festival)."""
     catalog = load_folklore_villages_catalog()
     v_meta = (catalog.get("villages") or {}).get(village_key) or {}
     base_dc = int(v_meta.get("veil_dc") or 14)
     twilight_dc = int(v_meta.get("twilight_veil_dc") or 12)
-    if is_twilight_veil_thinning(current_minute):
+    eff_season = season if season is not None else _resolve_session_season_for_veil(session_id, session=session)
+    if is_twilight_veil_thinning(current_minute, season=eff_season):
         return twilight_dc
     if session_id:
         try:
@@ -766,7 +820,8 @@ def evaluate_folklore_veil_gate(
         staged_ops["unlock_leyline_reason"] = str(ley_res_mid.get("reason") or "leyline_attuned")
 
     # 2. Mundane Outer Threshold Facility / Room (always accessible to walk into; auto-attunes if holding token, escorted, or passing PER)
-    eff_dc = get_effective_veil_dc(session_id, village_key, current_minute)
+    eff_veil_season = _resolve_session_season_for_veil(session_id, session=session)
+    eff_dc = get_effective_veil_dc(session_id, village_key, current_minute, season=eff_veil_season, session=session)
     outer_fac_id = (
         "loc_kitsune_torii_approach"
         if village_key == "kitsune"
@@ -851,7 +906,7 @@ def evaluate_folklore_veil_gate(
                 staged_ops["attune_village"] = {"village_key": village_key, "reason": unlock_reason}
             status = get_village_veil_status(session_id, village_key, session=session)
         else:
-            twilight_hint = " (Twilight Veil Thinning)" if is_twilight_veil_thinning(current_minute) else ""
+            twilight_hint = " (Twilight Veil Thinning)" if is_twilight_veil_thinning(current_minute, season=eff_veil_season) else ""
             seam_label = (
                 "torii foxfire"
                 if village_key == "kitsune"

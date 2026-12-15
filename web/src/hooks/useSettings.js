@@ -13,7 +13,7 @@ export const useSettings = (userId) => {
     show_enemy_intent: 1,
     image_gen_enabled: 0,
     language: 'en',
-    season_length: 14,
+    season_length: 21,
     seasonal_mechanics_intensity: 'balanced'
   });
   const settingsRef = useRef(settings);

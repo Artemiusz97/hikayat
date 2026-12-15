@@ -942,16 +942,102 @@ def _has_conflicting_party_or_appointment(
     return False
 
 
+def _resolve_student_pt_calendar_flags(
+    session_id: int,
+    current_day: int,
+    current_minute: int,
+    *,
+    calendar_ctx: Any = None,
+) -> tuple[bool, bool]:
+    """Return `(has_landmark_festival, is_break_weekday)` for student PT shift rules."""
+    day_mod = max(1, int(current_day or 1)) % 7
+    is_wkday = day_mod not in (6, 0)
+    if calendar_ctx is not None:
+        if getattr(calendar_ctx, "is_temporal_stasis", False):
+            return False, False
+        has_landmark = bool(
+            getattr(calendar_ctx, "has_landmark_festival", False)
+            or getattr(calendar_ctx, "is_major_break_or_night_holiday", False)
+        )
+        is_break_wd = bool(
+            is_wkday
+            and getattr(calendar_ctx, "campus_classes_suspended", False)
+            and not getattr(calendar_ctx, "unlock_campus_weekend", False)
+            and not has_landmark
+        )
+        return has_landmark, is_break_wd
+    if not session_id:
+        return False, False
+    cache_key = ("pt_cal_flags", int(session_id), int(current_day), int(current_minute))
+    hit_mh, cached_mh = db.uow_cache_get(cache_key)
+    if hit_mh and isinstance(cached_mh, tuple) and len(cached_mh) == 2:
+        return bool(cached_mh[0]), bool(cached_mh[1])
+    has_landmark = False
+    is_break_wd = False
+    try:
+        from mechanics.world.calendar import (
+            normalize_season_length,
+            parse_calendar_state,
+            resolve_calendar_date,
+            resolve_festivals_for_date,
+        )
+        from mechanics.world.presence.world_schedule import resolve_calendar_schedule_overrides
+
+        sess_meta = db.get_session_meta(int(session_id)) or {}
+        eff_scen = str(sess_meta.get("scenario") or "high_school_drama").strip() or "high_school_drama"
+        ovr = resolve_calendar_schedule_overrides(
+            scen_key=eff_scen,
+            current_day=current_day,
+            current_minute=current_minute,
+            session=sess_meta,
+            session_id=int(session_id),
+            is_adult_ahs_override=False,
+        )
+        if not ovr.get("is_temporal_stasis"):
+            slen = normalize_season_length(sess_meta.get("season_length"))
+            cal_state = parse_calendar_state(sess_meta.get("calendar_state") or sess_meta.get("calendar_state_json"))
+            cal_date = resolve_calendar_date(current_day, season_length=slen, calendar_state=cal_state)
+            bundle = resolve_festivals_for_date(cal_date, eff_scen)
+            comm_close = ovr.get("commercial_close_minute")
+            curf_min = ovr.get("curfew_minute")
+            has_landmark = bool(
+                any(
+                    isinstance(ev, dict) and not ev.get("is_masked_omen")
+                    for ev in (bundle.get("landmarks") or ())
+                )
+                or int(ovr.get("extended_hours_until_minute") or 0) > 0
+                or (comm_close is not None and int(comm_close) > 1320)
+                or (curf_min is not None and int(curf_min) > 1200)
+            )
+            is_break_wd = bool(
+                is_wkday
+                and ovr.get("suspend_school_classes")
+                and not ovr.get("unlock_campus_weekend")
+                and not ovr.get("public_visitor_campus")
+                and not has_landmark
+            )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        has_landmark = False
+        is_break_wd = False
+    db.uow_cache_set(cache_key, (has_landmark, is_break_wd))
+    return has_landmark, is_break_wd
+
+
 def is_student_on_part_time_shift(
     npc: Dict[str, Any],
     current_day: int,
     current_minute: int,
     session_id: int = 0,
+    *,
+    calendar_ctx: Any = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Evaluates whether `npc` is actively working their after-school or weekend part-time shift
-    at `(current_day, current_minute)`. Automatically yields before 22:00 youth curfew and when
-    the player has an active appointment or party outing with them.
+    at `(current_day, current_minute)`. Yields on any landmark festival, shifts weekday school
+    breaks to daytime holiday hours (12:00–17:00) freeing evenings, enforces the 21:30 cutoff,
+    and yields when the player has an active appointment or party outing with them.
     """
     spec = get_student_part_time_spec(npc)
     if not spec:
@@ -962,10 +1048,22 @@ def is_student_on_part_time_shift(
     if safe_min >= 1290 or safe_min < 720:
         return None
 
+    has_landmark, is_break_weekday = _resolve_student_pt_calendar_flags(
+        int(session_id or 0),
+        safe_day,
+        safe_min,
+        calendar_ctx=calendar_ctx,
+    )
+    if has_landmark:
+        return None
+
     day_mod = safe_day % 7
     in_window = False
     if day_mod in (6, 0):
         if day_mod in spec["weekend_mods"] and spec["weekend_start"] <= safe_min < spec["weekend_end"]:
+            in_window = True
+    elif is_break_weekday:
+        if day_mod in spec["weekday_mods"] and 720 <= safe_min < 1020:
             in_window = True
     else:
         if day_mod in spec["weekday_mods"] and spec["weekday_start"] <= safe_min < spec["weekday_end"]:
@@ -1213,6 +1311,8 @@ def get_town_citizen_schedule_nodes(
     seed_val: int = 0,
     current_minute: Optional[int] = None,
     scen_key: str = "high_school_drama",
+    *,
+    calendar_ctx: Any = None,
 ) -> Dict[str, str]:
     """
     Computes the 8-phase node_id schedule map (`commute`, `morning`, `lunch`,
@@ -1220,11 +1320,29 @@ def get_town_citizen_schedule_nodes(
     for a Town Citizen or Out-of-School Youth Peer, with minute-level precision
     between 20:00 (campus lockup) and 22:00+ (town commercial & nightlife hours).
     """
+    from mechanics.world.presence.calendar_schedule_ctx import is_summer_season, is_winter_season
+
     arch = infer_town_schedule_archetype(npc)
     name = str(npc.get("name") or "citizen").lower().replace(" ", "_")
     home_nid = f"loc_{name}_residence"
     safe_min = (int(current_minute) % 1440) if current_minute is not None else None
-    is_late_commercial_hour = bool(safe_min is not None and 1200 <= safe_min < 1320)  # 20:00–21:59
+    in_winter = is_winter_season(calendar_ctx)
+    in_summer = is_summer_season(calendar_ctx)
+    is_ext_comm = bool(
+        calendar_ctx is not None
+        and not getattr(calendar_ctx, "is_temporal_stasis", False)
+        and (
+            getattr(calendar_ctx, "extended_commercial_open_now", False)
+            or getattr(calendar_ctx, "same_day_extended_hours", False)
+        )
+    )
+    comm_end_min = 1380 if in_summer else 1320
+    is_late_commercial_hour = bool(
+        safe_min is not None and (1200 <= safe_min < 1320 or (is_ext_comm and (safe_min >= 1320 or getattr(calendar_ctx, "post_midnight_extended", False))))
+    )
+    is_summer_extended_23_hour = bool(
+        safe_min is not None and (1200 <= safe_min < comm_end_min or (is_ext_comm and (safe_min >= comm_end_min or getattr(calendar_ctx, "post_midnight_extended", False))))
+    )
 
     # Default daytime commercial schedule
     s: Dict[str, str] = {
@@ -1307,8 +1425,12 @@ def get_town_citizen_schedule_nodes(
             "night": "loc_gift_store" if is_late_commercial_hour else home_nid,
         })
     elif arch == "evening_merchant_night_market":
-        # Lantern Night Market operates strictly 18:00–22:00 (1080..1319)
-        in_bazaar_window = (safe_min is None) or (1080 <= safe_min < 1320)
+        # Lantern Night Market operates 18:00–22:00 (1080..1319), Summer 18:00–23:00 (1380), or 01:00 on festival nights
+        in_bazaar_window = (
+            (safe_min is None)
+            or (1080 <= safe_min < comm_end_min)
+            or (is_ext_comm and (safe_min >= 1080 or getattr(calendar_ctx, "post_midnight_extended", False)))
+        )
         s.update({
             "commute": home_nid,
             "morning": home_nid,
@@ -1317,7 +1439,7 @@ def get_town_citizen_schedule_nodes(
             "extracurricular": "loc_city_square",
             "afternoon": "loc_city_square",
             "evening": "loc_night_market" if in_bazaar_window else "loc_city_square",
-            "night": "loc_night_market" if is_late_commercial_hour else home_nid,
+            "night": "loc_night_market" if is_summer_extended_23_hour else home_nid,
         })
     elif arch == "night_merchant_nightclub":
         # Neon Pulse Nightclub operates 18:00–02:00 (safe_min >= 1080 or safe_min < 120)
@@ -1406,16 +1528,39 @@ def get_town_citizen_schedule_nodes(
             "night": home_nid,
         })
     elif arch == "seaside_merchant":
-        s.update({
-            "commute": "loc_coastal_pier",
-            "morning": "loc_seaside_cafe",
-            "lunch": "loc_seaside_cafe",
-            "class_afternoon": "loc_seaside_cafe",
-            "extracurricular": "loc_seaside_cafe",
-            "afternoon": "loc_seaside_cafe",
-            "evening": "loc_coastal_pier",
-            "night": home_nid,
-        })
+        if in_winter:
+            s.update({
+                "commute": "loc_city_square",
+                "morning": "loc_city_square",
+                "lunch": "loc_city_square",
+                "class_afternoon": "loc_city_square",
+                "extracurricular": "loc_city_square",
+                "afternoon": "loc_city_square",
+                "evening": "loc_city_square",
+                "night": "loc_city_square" if is_late_commercial_hour else home_nid,
+            })
+        elif in_summer:
+            s.update({
+                "commute": "loc_coastal_pier",
+                "morning": "loc_seaside_cafe",
+                "lunch": "loc_seaside_cafe",
+                "class_afternoon": "loc_seaside_cafe",
+                "extracurricular": "loc_seaside_cafe",
+                "afternoon": "loc_seaside_cafe",
+                "evening": "loc_seaside_cafe",
+                "night": "loc_seaside_cafe" if is_summer_extended_23_hour else home_nid,
+            })
+        else:
+            s.update({
+                "commute": "loc_coastal_pier",
+                "morning": "loc_seaside_cafe",
+                "lunch": "loc_seaside_cafe",
+                "class_afternoon": "loc_seaside_cafe",
+                "extracurricular": "loc_seaside_cafe",
+                "afternoon": "loc_seaside_cafe",
+                "evening": "loc_coastal_pier",
+                "night": home_nid,
+            })
     elif arch == "police_day_patrol":
         weekend = (int(current_day or 1) % 7) in (6, 0)
         s.update({
@@ -1466,7 +1611,7 @@ def get_town_citizen_schedule_nodes(
         s.update({
             "commute": "loc_sandy_beach",
             "morning": "loc_sandy_beach",
-            "lunch": "loc_seaside_cafe",
+            "lunch": "loc_cafe" if in_winter else "loc_seaside_cafe",
             "class_afternoon": "loc_sandy_beach",
             "extracurricular": "loc_sandy_beach",
             "afternoon": "loc_sandy_beach",
@@ -1477,7 +1622,7 @@ def get_town_citizen_schedule_nodes(
         s.update({
             "commute": home_nid,
             "morning": home_nid,
-            "lunch": "loc_seaside_cafe",
+            "lunch": "loc_cafe" if in_winter else "loc_seaside_cafe",
             "class_afternoon": "loc_coastal_pier",
             "extracurricular": "loc_coastal_pier",
             "afternoon": "loc_coastal_pier",
@@ -1538,7 +1683,7 @@ def get_town_citizen_schedule_nodes(
             s.update({
                 "commute": "loc_cafe",
                 "morning": "loc_cafe",
-                "lunch": "loc_seaside_cafe",
+                "lunch": "loc_cafe" if in_winter else "loc_seaside_cafe",
                 "class_afternoon": "loc_coastal_pier",
                 "extracurricular": "loc_cafe",
                 "afternoon": "loc_coastal_pier",
@@ -1615,7 +1760,7 @@ def get_town_citizen_schedule_nodes(
         s.update({
             "commute": "loc_local_park",
             "morning": "loc_sandy_beach",
-            "lunch": "loc_seaside_cafe",
+            "lunch": "loc_cafe" if in_winter else "loc_seaside_cafe",
             "class_afternoon": "loc_local_park",
             "extracurricular": "loc_local_park",
             "afternoon": "loc_local_park",
@@ -1632,10 +1777,37 @@ def generate_town_citizen_activity(
     phase: str,
     location_str: str,
     current_minute: int,
+    *,
+    calendar_ctx: Any = None,
 ) -> str:
     """Generates vivid, role-specific activity descriptions for Town Citizens & Youth Peers."""
     arch = infer_town_schedule_archetype(npc)
     loc_low = str(location_str or "").lower()
+
+    if calendar_ctx is not None and not getattr(calendar_ctx, "is_temporal_stasis", False):
+        from mechanics.world.presence.calendar_schedule_ctx import is_winter_season
+
+        eve_titles = getattr(calendar_ctx, "eve_festival_titles", ()) or ()
+        eve_name = str(eve_titles[0]).strip() if eve_titles else "tomorrow's festival"
+        is_eve = bool(getattr(calendar_ctx, "is_festival_eve", False))
+        is_merchant_arch = arch.startswith((
+            "day_merchant_",
+            "evening_merchant_",
+            "night_merchant_",
+            "konbini_",
+            "seaside_merchant",
+            "afternoon_evening_merchant",
+            "youth_peer_barista",
+        ))
+        is_plaza_loc = any(
+            tok in loc_low for tok in ("city square", "plaza", "market", "bazaar", "courtyard", "arcade")
+        )
+        if arch == "seaside_merchant" and is_winter_season(calendar_ctx):
+            if is_eve:
+                return f"Ladling steaming oden and spiced cocoa from a warm City Square winter stall while stocking up for {eve_name}"
+            return "Ladling steaming oden, roasted sweet potatoes, and spiced cocoa from a warm winter stall awning at City Square"
+        if is_eve and (is_merchant_arch or is_plaza_loc):
+            return f"Hanging banners, sorting extra supplies, and bustling through preparations for {eve_name}"
 
     if arch == "day_merchant_cafe":
         return "Dialing in espresso grind weights and wiping down the brass steam wand behind the café counter"
@@ -1917,10 +2089,21 @@ def get_active_shop_clerk_for_location(
         return None
 
     from mechanics.characters.rosters.school_roster import ensure_school_directory_exists
+    from mechanics.world.presence.calendar_schedule_ctx import build_calendar_schedule_context, is_winter_season
+
     roster = list(ensure_school_directory_exists(sess) or [])
     world_roster_rows = db.get_world_roster(session_id, include_legacy_rosters=False) or []
     curr_day, curr_min, _ = db.get_session_time(session_id)
     safe_min = int(curr_min or 480) % 1440
+    cal_ctx = build_calendar_schedule_context(
+        session_id,
+        scen_key,
+        curr_day,
+        safe_min,
+        session=sess,
+        roster_rows=world_roster_rows,
+        include_birthdays=False,
+    )
 
     # 1. Check if a Campus Student Part-Timer (school_directory + campus_seed) is actively working!
     campus_seed_rows = [
@@ -1929,7 +2112,7 @@ def get_active_shop_clerk_for_location(
         and str(r.get("staff_status") or "active").strip().lower() == "active"
     ]
     for entry in roster + campus_seed_rows:
-        pt_spec = is_student_on_part_time_shift(entry, curr_day, safe_min, session_id=session_id)
+        pt_spec = is_student_on_part_time_shift(entry, curr_day, safe_min, session_id=session_id, calendar_ctx=cal_ctx)
         if pt_spec and remap_town_node_for_scenario(pt_spec["venue_node_id"], scen_key) == target_venue:
             char_id = 0
             if user_id:
@@ -1971,7 +2154,7 @@ def get_active_shop_clerk_for_location(
         if entry.get("grade") not in ("Citizen", "Youth Peer"):
             continue
         sched_nid = get_npc_scheduled_node_id(
-            entry, current_minute=safe_min, scen_key=scen_key, current_day=curr_day, session_id=session_id
+            entry, current_minute=safe_min, scen_key=scen_key, current_day=curr_day, session_id=session_id, calendar_ctx=cal_ctx
         )
         if sched_nid == target_venue:
             # Prefer actual clerks/owners of this venue over regular customers
@@ -1984,7 +2167,12 @@ def get_active_shop_clerk_for_location(
                 "night_merchant_nightclub", "day_night_merchant_adult_store",
             )
             if is_staff:
-                candidates.insert(0, entry)
+                if arch == "day_merchant_kiosk" and is_winter_season(cal_ctx) and target_venue == remap_town_node_for_scenario("loc_city_square", scen_key):
+                    candidates.insert(0, entry)
+                elif arch == "seaside_merchant" and is_winter_season(cal_ctx) and target_venue == remap_town_node_for_scenario("loc_city_square", scen_key):
+                    candidates.append(entry)
+                else:
+                    candidates.insert(0, entry)
 
     if candidates:
         chosen = candidates[0]
@@ -2011,13 +2199,11 @@ def get_active_shop_clerk_for_location(
             continue
         if str(wr.get("staff_status") or "active").strip().lower() != "active":
             continue
-        wp = remap_town_node_for_scenario(str(wr.get("workplace_node_id") or ""), scen_key)
-        if wp != target_venue:
-            continue
-        on_shift, _ = is_npc_on_active_shift(
-            wr, current_minute=safe_min, current_day=curr_day, scen_key=scen_key, session_id=None
+        on_shift, active_wp = is_npc_on_active_shift(
+            wr, current_minute=safe_min, current_day=curr_day, scen_key=scen_key, session_id=session_id, calendar_ctx=cal_ctx
         )
-        if on_shift:
+        wp = remap_town_node_for_scenario(str(active_wp or wr.get("workplace_node_id") or ""), scen_key)
+        if on_shift and wp == target_venue:
             return {
                 "name": wr["name"],
                 "role": wr.get("role") or "Shop Clerk",

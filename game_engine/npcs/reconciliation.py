@@ -332,6 +332,7 @@ def process_scene_npcs(
                         block=curr_blk_rec,
                         scen_key=scen_key,
                         scheduled_node_id=expected_nid,
+                        current_minute=int(eff_min_rec),
                     )
                     if isinstance(ov_rec, dict) and ov_rec.get("node_id"):
                         expected_nid = str(ov_rec["node_id"]).strip()
@@ -539,6 +540,15 @@ def process_scene_npcs(
                     fulfill_commitment(sess_id, appt["id"], notes="NPC departed after rendezvous")
         except Exception:
             pass
+
+    # Deterministic schedule departures staged pre-turn (bystanders whose scheduled station is elsewhere)
+    # must never be resurrected from `session["current_npcs"]` / LLM `npcs_present` on same-location turns.
+    for sd_raw in ((stage_info or {}).get("schedule_departed_npcs") or []) if isinstance(stage_info, dict) else []:
+        sd_nm = str(sd_raw.get("name") if isinstance(sd_raw, dict) else (sd_raw or "")).strip().lower()
+        if not sd_nm or sd_nm in player_names or sd_nm in formal_party_names:
+            continue
+        departure_names.add(sd_nm)
+        departure_names |= namegen.get_unique_person_tokens(sd_nm, peer_names=scene_peer_pool)
 
     remote_npc_names = set()
     with (db.ReadUnitOfWork() if sess_id else nullcontext()):

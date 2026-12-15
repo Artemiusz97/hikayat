@@ -3450,7 +3450,7 @@
           "autumn"
         ],
         "item_type": "Clothing",
-        "slot": "Top",
+        "slot": "Outer Top",
         "price": 45,
         "tier": 3,
         "tags": [
@@ -3484,7 +3484,7 @@
           "autumn"
         ],
         "item_type": "Clothing",
-        "slot": "Top",
+        "slot": "Outer Top",
         "price": 72,
         "tier": 2,
         "tags": [
@@ -3623,7 +3623,8 @@
           "spring"
         ],
         "item_type": "Clothing",
-        "slot": "Top",
+        "slot": "Inner Top",
+        "full_body": true,
         "price": 40,
         "tier": 3,
         "tags": [
@@ -3658,7 +3659,7 @@
           "winter"
         ],
         "item_type": "Clothing",
-        "slot": "Top",
+        "slot": "Outer Top",
         "price": 64,
         "tier": 2,
         "tags": [
@@ -3893,7 +3894,8 @@
         ],
         "kind": "gear",
         "item_type": "Clothing",
-        "slot": "Top",
+        "slot": "Inner Top",
+        "full_body": true,
         "price": 68,
         "tier": 2,
         "names": {
@@ -3997,8 +3999,8 @@
           "generic_night_of_veils"
         ],
         "kind": "gear",
-        "item_type": "Headwear",
-        "slot": "Head",
+        "item_type": "Facewear",
+        "slot": "Face",
         "price": 48,
         "tier": 2,
         "names": {
@@ -4106,8 +4108,8 @@
           "mod_nsfw_velvet_masquerade"
         ],
         "kind": "gear",
-        "item_type": "Headwear",
-        "slot": "Head",
+        "item_type": "Facewear",
+        "slot": "Face",
         "price": 50,
         "tier": 2,
         "names": {
@@ -4313,7 +4315,7 @@
         ],
         "kind": "weapon",
         "item_type": "Weapon",
-        "slot": "Weapon",
+        "slot": "Main Weapon",
         "archetype": "sword",
         "handedness": "Versatile",
         "crit_bonus": 4,
@@ -4570,8 +4572,9 @@
           "mod_furry_nsfw_vernal_bloom"
         ],
         "kind": "gear",
-        "item_type": "Clothing",
-        "slot": "Top",
+        "item_type": "Bra",
+        "slot": "Bra",
+        "full_undergarment_set": true,
         "price": 105,
         "tier": 2,
         "names": {
@@ -4605,12 +4608,63 @@
         "taste_tags": [],
         "purpose_tags": [],
         "effect_tags": [],
-        "stat_modifiers": {
-          "cha": 2
-        },
+        "stat_modifiers": {},
         "base_damage_mult": null,
         "base_dt": 0,
         "social_affinity_bonus": 5,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_valentine_chocolate_box",
+        "festivals": [
+          "modern_valentines_day"
+        ],
+        "kind": "consumable",
+        "item_type": "Gift",
+        "slot": "",
+        "price": 22,
+        "tier": 3,
+        "names": {
+          "en": "Ribboned Valentine's Chocolate Box",
+          "pl": "Walentynkowe Pudełko Czekoladek",
+          "ms": "Kotak Coklat Hari Kasih Sayang",
+          "de": "Valentins-Pralinenschachtel mit Schleife",
+          "zh": "丝带情人节巧克力礼盒"
+        },
+        "descriptions": {
+          "en": "Artisan truffles tied in satin ribbon—sweet to share or gift to someone special on Valentine's Day.",
+          "pl": "Rzemieślnicze trufle przewiązane satynową wstążką — idealne jako walentynkowy prezent.",
+          "ms": "Truffle artisan berikat reben satin—manis untuk dikongsi atau dihadiahkan kepada insan istimewa.",
+          "de": "Feine Trüffel mit Satinschleife — perfekt zum Teilen oder Verschenken am Valentinstag.",
+          "zh": "系着缎带的手工松露巧克力礼盒，最适合在情人节送给心仪之人或共同分享。"
+        },
+        "tags": [
+          "festival_treat",
+          "valentine_gift"
+        ],
+        "store_category": "gifts",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 15,
+        "mp_restore": 15,
+        "buffs": {},
+        "taste_tags": [
+          "sweet"
+        ],
+        "purpose_tags": [
+          "gift",
+          "morale"
+        ],
+        "effect_tags": [
+          "morale_boost",
+          "healing"
+        ],
+        "stat_modifiers": {},
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 3,
         "mystery_kind": ""
       }
     ],

@@ -26,7 +26,9 @@ const OfflineChronicleModal = lazy(() => import('./components/Modals/OfflineChro
 const PARTICLE_THEME_VARIANTS = {
   christmas: 'snow',
   sakura: 'sakura',
+  sakura_night: 'sakura_night',
   midas: 'midas',
+  royal_purple: 'royal_purple',
   halloween: 'halloween',
   cny: 'cny',
 };

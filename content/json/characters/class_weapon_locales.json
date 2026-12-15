@@ -7269,6 +7269,606 @@
         "Kuta maczeta taktyczna ze stopu wanadowego",
         "Masywne ostrze ze stali wanadowej ze srebrnymi rowkami uziemiającymi wzdłuż głowni."
       ]
+    },
+    "Poisoned Guild Dagger": {
+      "ms": [
+        "Belati Persatuan Beracun",
+        "Belati bergerigi persatuan yang disapu bisa ular beludak pantas."
+      ],
+      "pl": [
+        "Zatruty Sztylet Gildii",
+        "Ząbkowany sztylet gildii pokryty szybko działającym jadem żmii."
+      ]
+    },
+    "Balanced Parrying Dirk": {
+      "ms": [
+        "Belati Penangkis Seimbang",
+        "Belati tangan kiri ringan yang diseimbangkan untuk menangkis dan membalas serangan pantas."
+      ],
+      "pl": [
+        "Wyważony Sztylet Parujący",
+        "Lekki sztylet do lewej ręki, wyważony do błyskawicznego parowania i kontrataków."
+      ]
+    },
+    "Obsidian Throw-Kunai": {
+      "ms": [
+        "Kunai Lontar Obsidian",
+        "Kunai kristal gelap tersihir yang diasah untuk tikaman maut jarak dekat."
+      ],
+      "pl": [
+        "Obsydianowy Kunai Szturmowy",
+        "Zaklęty sztylet z ciemnego kryształu naostrzony do zabójczych pchnięć z bliska."
+      ]
+    },
+    "Shadow Parrying Kunai": {
+      "ms": [
+        "Kunai Penangkis Bayang",
+        "Kunai tangan kiri kristal gelap ber pemberat untuk menangkis dan serangan senyap."
+      ],
+      "pl": [
+        "Cienisty Kunai Parujący",
+        "Wyważony kryształowy kunai do lewej ręki, stworzony do parowania i cichych ciosów."
+      ]
+    },
+    "Monowire Tanto": {
+      "ms": [
+        "Tanto Wayar Mono",
+        "Bilah sisi berfrekuensi tinggi yang padat untuk tangkisan jarak dekat pantas."
+      ],
+      "pl": [
+        "Tanto Monowłóknowe",
+        "Kompaktowe ostrze boczne wysokiej częstotliwości do błyskawicznych parowań w zwarciu."
+      ]
+    },
+    "Concealed Holdout Blaster": {
+      "ms": [
+        "Blaster Sandaran Tersembunyi",
+        "Pistol tenaga saiz tapak tangan disimpan sedia dalam sarung cabutan pantas kiri."
+      ],
+      "pl": [
+        "Ukryty Blaster Zapasowy",
+        "Kieszonkowy pistolet energetyczny w kaburze szybkiego dobycia do lewej dłoni."
+      ]
+    },
+    "Runed Brass Revolver": {
+      "ms": [
+        "Revolver Loyang Berukun",
+        "Revolver berukir bantuan wap yang ditala untuk peluru alkimia meruap."
+      ],
+      "pl": [
+        "Runiczny Rewolwer Mosiężny",
+        "Grawerowany rewolwer parowy skalibrowany pod niestabilne naboje alchemiczne."
+      ]
+    },
+    "Alchemical Flintlock Pistol": {
+      "ms": [
+        "Pistol Batu Api Alkimia",
+        "Pistol batu api sekunder padat memuatkan bebuli fros dan asid bertekanan."
+      ],
+      "pl": [
+        "Alchemiczny Pistolet Skałkowy",
+        "Kompaktowy pistolet pomocniczy ładowany ciśnieniowymi fiolkami kwasu i mrozu."
+      ]
+    },
+    "Brass Boarding Cutlass": {
+      "ms": [
+        "Pedang Lengkung Loyang",
+        "Pedang lengkung pendek berhulu loyang seimbang untuk pertempuran dek kapal udara sempit."
+      ],
+      "pl": [
+        "Mosiężny Kordelas Abordażowy",
+        "Krótki zakrzywiony kordelas z mosiężnym jelcem do walk na ciasnych pokładach sterowców."
+      ]
+    },
+    "Sharpened Trench Bowie": {
+      "ms": [
+        "Pisau Bowie Parit Tajam",
+        "Pisau bowie sisa besi berat bertakuk untuk menangkis bilah pada jarak dekat."
+      ],
+      "pl": [
+        "Zaostrzony Nóż Okopowy Bowie",
+        "Ciężki nóż ze złomu z wycięciem do parowania ostrzy w walce w zwarciu."
+      ]
+    },
+    "Silver Venesection Scalpel": {
+      "ms": [
+        "Skalpel Perak Veneseksi",
+        "Pisau pembedahan bermata perak padat dikhaskan untuk daging tercemar dan tangkisan."
+      ],
+      "pl": [
+        "Srebrny Skalpel Flebotomijny",
+        "Kompaktowy srebrzony nóż chirurgiczny do skażonej tkanki i szybkich parowań."
+      ]
+    },
+    "Concealed Boot Stiletto": {
+      "ms": [
+        "Stileto Kasut Tersembunyi",
+        "Stileto keluli keras nipis berukir calar penebat kasar."
+      ],
+      "pl": [
+        "Ukryty Sztylet do Buta",
+        "Smukły stalowy sztylet z wyrytymi prowizorycznymi znakami uziemienia."
+      ]
+    },
+    "Pilot Leather Cap": {
+      "ms": [
+        "Topi Kulit Juruterbang",
+        "Topi penerbangan kulit berlapik bulu melindungi telinga daripada angin altitud tinggi."
+      ],
+      "pl": [
+        "Skórzana Czapka Pilota",
+        "Podszyta polarem skórzana pilotka chroniąca uszy przed wysokogórskim wiatrem."
+      ]
+    },
+    "Brass Flight Goggles": {
+      "ms": [
+        "Gogal Penerbangan Loyang",
+        "Gogal aeronaut berbingkai loyang terpolarisasi melindungi mata daripada angin dan silau."
+      ],
+      "pl": [
+        "Mosiężne Gogle Lotnicze",
+        "Polaryzowane gogle aeronauty w mosiężnej oprawie chroniące oczy przed wiatrem i blaskiem."
+      ]
+    },
+    "Tinted Ear-Cuff Comms & Visor": {
+      "ms": [
+        "Klip Telinga & Kaca Mata Gelap",
+        "Pemancar klip telinga senyap digandingkan dengan cermin mata jalanan gelap."
+      ],
+      "pl": [
+        "Przyciemniane Okulary i Klips Słuchawkowy",
+        "Dyskretny komunikator douszny połączony z przyciemnianymi okularami ulicznymi."
+      ]
+    },
+    "Crisp White Academy Shirt": {
+      "ms": [
+        "Kemeja Akademi Putih Kemas",
+        "Kemeja putih berbutang bersih yang dipakai di bawah pakaian luar sekolah."
+      ],
+      "pl": [
+        "Świeża Biała Koszula Szkolna",
+        "Czysta biała koszula na guziki noszona pod okryciem mundurka."
+      ]
+    },
+    "Relaxed Crew-Neck Campus Tee": {
+      "ms": [
+        "Baju-T Kampus Leher Bulat Santai",
+        "Baju dalam kapas lembut dan selesa dipakai di bawah jaket terbuka."
+      ],
+      "pl": [
+        "Luźny Bawełniany T-Shirt Szkolny",
+        "Miękka przewiewna koszulka noszona pod rozpiętą kurtką."
+      ]
+    },
+    "Breathable Team Training Tee": {
+      "ms": [
+        "Jersi Latihan Pasukan Selesa",
+        "Baju sukan serap peluh yang dipakai di bawah jaket pasukan sekolah."
+      ],
+      "pl": [
+        "Oddychająca Koszulka Treningowa",
+        "Koszulka sportowa odprowadzająca wilgoć noszona pod kurtką drużyny."
+      ]
+    },
+    "Black Ribbed School Blouse": {
+      "ms": [
+        "Baju Rajut Berjalur Hitam",
+        "Baju kait gelap padan yang dilapiskan di bawah blazer ubah suai."
+      ],
+      "pl": [
+        "Czarna Prążkowana Bluzka Szkolna",
+        "Dopasowana ciemna bluzka dzianinowa noszona pod przerobionym żakietem."
+      ]
+    },
+    "Silk-Trimmed Tailored Blouse": {
+      "ms": [
+        "Blaus Berkemasan Sutera Kemas",
+        "Blaus berkolar bergaya dengan lipatan lengan yang teratur."
+      ],
+      "pl": [
+        "Elegancka Bluzka z Jedwabną Lamówką",
+        "Stylowa koszula z kołnierzykiem i starannie podwiniętymi rękawami."
+      ]
+    },
+    "Soft Cream Knit Shirt": {
+      "ms": [
+        "Kemeja Kapas Krim Lembut",
+        "Kemeja kapas lembut hangat yang dilapiskan selesa di bawah baju kait."
+      ],
+      "pl": [
+        "Miękka Kremowa Koszula Bawełniana",
+        "Ciepła miękka koszula wygodnie noszona pod szkolnym swetrem."
+      ]
+    },
+    "Pressed Cotton Kitchen Cardigan": {
+      "ms": [
+        "Kardigan Kapas Dapur Kemas",
+        "Kardigan kapas berbutang yang dijaga bersih semasa latihan kulinari."
+      ],
+      "pl": [
+        "Prasowany Bawełniany Kardigan Kuchenny",
+        "Schludny bawełniany kardigan na guziki chroniący koszulę podczas zajęć."
+      ]
+    },
+    "Vintage Denim Vest": {
+      "ms": [
+        "Ves Denim Vintaj",
+        "Ves denim lusuh tersuai yang disemat lencana kumpulan muzik indie."
+      ],
+      "pl": [
+        "Kamizelka Jeansowa Vintage",
+        "Przecierana kamizelka jeansowa z przypinkami kapel rockowych."
+      ]
+    },
+    "Open Fleece School Windbreaker": {
+      "ms": [
+        "Jaket Sukan Sekolah Berbulu Ringan",
+        "Jaket sukan sekolah ringan dipakai terbuka untuk tidur sebentar di bumbung."
+      ],
+      "pl": [
+        "Rozpięta Szkolna Wiatrówka Polarowa",
+        "Lekka luźna kurtka szkolna noszona rozpięta podczas drzemek na dachu."
+      ]
+    },
+    "Arcane Linen Under-Tunic": {
+      "ms": [
+        "Tunik Dalam Linen Arkan",
+        "Baju dalam linen tenunan yang selesa dipakai di bawah jubah mistik."
+      ],
+      "pl": [
+        "Magiczna Lniana Tunika Spodnia",
+        "Przewiewna koszula lniana skrojona gładko pod szatami magicznymi."
+      ]
+    },
+    "Wilds Linen Tunic": {
+      "ms": [
+        "Tunik Linen Belantara",
+        "Baju dalam linen rimba semula jadi berbau harum kayu aras dan lumut."
+      ],
+      "pl": [
+        "Lniana Tunika Dziczy",
+        "Niebarwiona lniana koszula spodnia pachnąca lekko cedrem i mchem."
+      ]
+    },
+    "Blackened Linen Under-Shirt": {
+      "ms": [
+        "Baju Dalam Linen Celup Jelaga",
+        "Baju dalam linen tebal dicelup hitam yang dirawat menentang reput lembap."
+      ],
+      "pl": [
+        "Czerniona Koszula Spodnia z Lnu",
+        "Gruba lniana koszula barwiona sadzą i zabezpieczona przed zgnilizną."
+      ]
+    },
+    "Moth-Eaten Linen Shift": {
+      "ms": [
+        "Baju Dalam Linen Lusuh",
+        "Tunik dalam gelap berbulu dijahit dengan kelim benang tulang."
+      ],
+      "pl": [
+        "Przetarta Lniana Koszula Nocna",
+        "Postrzępiona ciemna tunika spodnia obszyta białymi nićmi."
+      ]
+    },
+    "Traveler's Cotton Shirt": {
+      "ms": [
+        "Kemeja Kapas Pengembara",
+        "Tunik kapas ringan bernafas untuk perjalanan jauh di bawah mantel berat."
+      ],
+      "pl": [
+        "Bawełniana Koszula Podróżna",
+        "Przewiewna lekka tunika na długie dni pod płaszczem gildii."
+      ]
+    },
+    "Apprentice Linen Tunic": {
+      "ms": [
+        "Tunik Linen Perantis",
+        "Baju dalam linen krim kemas yang dibekalkan bersama jubah kuil."
+      ],
+      "pl": [
+        "Lniana Tunika Ucznia",
+        "Schludna kremowa koszula spodnia wydawana z szatą świątynną."
+      ]
+    },
+    "White Uniform Dress Shirt": {
+      "ms": [
+        "Kemeja Seragam Putih Terjaga",
+        "Kemeja seragam berkolar kemas yang dibawa dari dunia asal."
+      ],
+      "pl": [
+        "Biała Koszula Mundurkowa",
+        "Prasowana koszula z kołnierzykiem zachowana z dawnego świata."
+      ]
+    },
+    "Tailored Academy Blazer": {
+      "ms": [
+        "Blazer Akademi Tersuai",
+        "Jaket seragam sekolah sedikit diubah suai untuk pengembaraan luar."
+      ],
+      "pl": [
+        "Dopasowany Żakiet Szkolny",
+        "Lekko zmodyfikowana marynarka mundurka przystosowana do podróży."
+      ]
+    },
+    "Chrome-Thread Mesh Tank": {
+      "ms": [
+        "Baju Jaring Benang Krom",
+        "Baju asas jaring pengalir yang menyalurkan haba daripada dek siber."
+      ],
+      "pl": [
+        "Siatkowy Podkoszulek z Chromowanej Nici",
+        "Przewodząca koszulka bazowa odprowadzająca ciepło z cyberdecków."
+      ]
+    },
+    "Silk Pinstripe Dress Shirt": {
+      "ms": [
+        "Kemeja Sutera Berjalur Halus",
+        "Kemeja sutera potong tajam dipakai di bawah sut kalis peluru korporat."
+      ],
+      "pl": [
+        "Jedwabna Koszula w Prążki",
+        "Elegancka koszula wizytowa noszona pod opancerzoną marynarką."
+      ]
+    },
+    "Synthetic Grid Tee": {
+      "ms": [
+        "Baju-T Grid Sintetik",
+        "Baju-T tenunan mikro anti-statik dipakai di bawah jaket selindung."
+      ],
+      "pl": [
+        "Koszulka z Siatki Antystatycznej",
+        "Antystatyczna koszulka z mikrowłókien noszona pod kurtką maskującą."
+      ]
+    },
+    "Thermal Utility Undershirt": {
+      "ms": [
+        "Baju Dalam Utiliti Termal",
+        "Baju mampatan kalis api dipakai di bawah jaket kerja kapal."
+      ],
+      "pl": [
+        "Termoaktywna Koszulka Robocza",
+        "Ognioodporna koszulka termiczna noszona pod kurtką inżynierską."
+      ]
+    },
+    "Reinforced Work Jacket": {
+      "ms": [
+        "Jaket Kerja Diperkukuh",
+        "Jaket dek tahan panas berlapik lengkap dengan gelung alat plasma."
+      ],
+      "pl": [
+        "Wzmocniona Kurtka Robocza",
+        "Żaroodporna kurtka pokładowa z uchwytami na narzędzia plazmowe."
+      ]
+    },
+    "Spacer Thermal Shirt": {
+      "ms": [
+        "Baju Termal Kru Angkasa",
+        "Baju dalam kru angkasa lasak yang dilapiskan di bawah jaket penerbangan."
+      ],
+      "pl": [
+        "Koszulka Termiczna Przemytnika",
+        "Wygodna koszulka załogowa noszona pod kurtką lotniczą."
+      ]
+    },
+    "Pinstripe Poplin Work Shirt": {
+      "ms": [
+        "Kemeja Poplin Berjalur",
+        "Kemeja poplin Victoria berlengan lipat dipakai di bawah apron berat."
+      ],
+      "pl": [
+        "Koszula Popelinowa w Prążki",
+        "Wiktoriańska koszula robocza z podwiniętymi rękawami noszona pod fartuchem."
+      ]
+    },
+    "Bilge Cotton Henley": {
+      "ms": [
+        "Kemeja Henley Kapas Pelaut",
+        "Baju henley pelaut berbutang selesa dipakai di bawah kot kapal udara berat."
+      ],
+      "pl": [
+        "Bawełniana Koszula Żeglarska",
+        "Przewiewna koszula z rozpinanym dekoltem noszona pod płaszczem lotniczym."
+      ]
+    },
+    "Soot-Stained Cotton Work Shirt": {
+      "ms": [
+        "Kemeja Kerja Kapas Berjelaga",
+        "Kemeja kerja kapas tebal diselit rapi di bawah pakaian dandang berat."
+      ],
+      "pl": [
+        "Brudna od Sadzy Koszula Robocza",
+        "Gruba bawełniana koszula robocza wpuszczana pod odzież kotłową."
+      ]
+    },
+    "Riveted Boiler Jacket": {
+      "ms": [
+        "Jaket Dandang Berivet",
+        "Jaket kanvas tebal berperisai haba dibina menahan semburan dandang."
+      ],
+      "pl": [
+        "Nitowana Kurtka Kotłowa",
+        "Ciężka żaroodporna kurtka płócienna chroniąca przed wybuchami pary."
+      ]
+    },
+    "Pleated Silk Dress Shirt": {
+      "ms": [
+        "Kemeja Sutera Berlipat Kemas",
+        "Kemeja berkolar kemas sesuai untuk syarahan salon dan kerja makmal."
+      ],
+      "pl": [
+        "Plisowana Jedwabna Koszula",
+        "Schludna koszula z kołnierzykiem idealna na wykłady i do laboratorium."
+      ]
+    },
+    "Pressed High-Collar Shirt": {
+      "ms": [
+        "Kemeja Kolar Tinggi Seterika",
+        "Kemeja kapas Victoria berkanji dipakai di bawah kot penyiasat."
+      ],
+      "pl": [
+        "Krochmalona Koszula z Wysokim Kołnierzem",
+        "Elegancka wiktoriańska koszula noszona pod płaszczem detektywa."
+      ]
+    },
+    "Tattered Cotton Shirt": {
+      "ms": [
+        "Kemeja Kapas Bertampal",
+        "Baju dalam bernafas bertampal dipakai di bawah ponco tanah tandus."
+      ],
+      "pl": [
+        "Łatana Bawełniana Koszula",
+        "Połatana przewiewna koszula noszona pod pustkowiowym ponczem."
+      ]
+    },
+    "Decon Thermal Scrub Shirt": {
+      "ms": [
+        "Kemeja Skrub Termal Nyaha",
+        "Baju dalam kubu antimikrob dipakai di bawah kot makmal pelindung."
+      ],
+      "pl": [
+        "Termiczna Koszulka Odkażająca",
+        "Antybakteryjna koszulka ze schronu noszona pod kombinezonem."
+      ]
+    },
+    "Hazmat Lab Overcoat": {
+      "ms": [
+        "Kot Makmal Kalis Sinaran",
+        "Kot makmal bergetah bertutup melindungi daripada debu radioaktif."
+      ],
+      "pl": [
+        "Gumowany Płaszcz Laboratoryjny",
+        "Szczelny gumowany płaszcz chroniący przed pyłem radioaktywnym."
+      ]
+    },
+    "Insulated Rubberized Utility Undershirt": {
+      "ms": [
+        "Baju Dalam Utiliti Bergetah Penebat",
+        "Lapisan asas tahan bahan kimia dipakai kemas di dalam sut hazmat bertutup."
+      ],
+      "pl": [
+        "Izolowana Gumowana Koszulka Ochronna",
+        "Odporna na chemikalia warstwa bazowa noszona wewnątrz skafandra."
+      ]
+    },
+    "Crisp Bureau Dress Shirt & Tie": {
+      "ms": [
+        "Kemeja Putih & Tali Leher Biro",
+        "Kemeja putih biro standard dan tali leher sutera dipakai kemas di bawah kot."
+      ],
+      "pl": [
+        "Biała Koszula Służbowa i Krawat",
+        "Standardowa koszula biura i jedwabny krawat noszone pod płaszczem."
+      ]
+    },
+    "Matte-Black Tactical Base Shirt": {
+      "ms": [
+        "Baju Asas Taktikal Hitam Kusam",
+        "Baju tempur penyerap peluh dipakai di bawah perisai badan dan kot."
+      ],
+      "pl": [
+        "Matowo-Czarna Koszulka Taktyczna",
+        "Oddychająca koszulka bojowa odprowadzająca pot pod kamizelką."
+      ]
+    },
+    "White Cotton Shrine Shitagi": {
+      "ms": [
+        "Shitagi Kapas Putih Kuil",
+        "Baju dalam kimono putih tradisional dipakai di bawah pakaian suci kuil."
+      ],
+      "pl": [
+        "Biała Bawełniana Koszula Świątynna",
+        "Tradycyjne białe podszycie noszone pod poświęconą szatą egzorcysty."
+      ]
+    },
+    "Dark Urban Base Henley": {
+      "ms": [
+        "Henley Asas Bandar Gelap",
+        "Baju henley kapas berlengan panjang dipakai di bawah jaket jalanan berperisai."
+      ],
+      "pl": [
+        "Ciemna Miejska Koszulka Henley",
+        "Wytrzymała bawełniana koszulka z długim rękawem pod kurtkę."
+      ]
+    },
+    "Ink-Black Linen Choir Shirt": {
+      "ms": [
+        "Kemeja Koir Linen Hitam Dakwat",
+        "Kemeja linen gelap berkolar tinggi dipakai di bawah jubah upacara berat."
+      ],
+      "pl": [
+        "Atramentowo-Czarna Koszula Chóralna",
+        "Lniana koszula ze stójką noszona pod ciężkimi szatami kultu."
+      ]
+    },
+    "Crisp Academy Dress Shirt": {
+      "ms": [
+        "Kemeja Seragam Akademi Kemas",
+        "Kemeja seragam putih bersih dipakai di bawah jaket dan ves sekolah."
+      ],
+      "pl": [
+        "Świeża Biała Koszula Akademicka",
+        "Nieskazitelna biała koszula mundurkowa noszona pod marynarką."
+      ]
+    },
+    "Breathable Athletic Training Tee": {
+      "ms": [
+        "Baju Latihan Sukan Cepat Kering",
+        "Baju jersi cepat kering dipakai di bawah jaket trek sukan."
+      ],
+      "pl": [
+        "Szybkoschnąca Koszulka Sportowa",
+        "Przewiewna koszulka treningowa noszona pod bluzą dresową."
+      ]
+    },
+    "Unbuttoned Street Bomber Jacket": {
+      "ms": [
+        "Jaket Bomber Jalanan Terbuka",
+        "Jaket gaya jalanan lasak dilapiskan di luar kemeja sekolah."
+      ],
+      "pl": [
+        "Rozpięta Kurtka Bomberka",
+        "Uliczna kurtka noszona swobodnie na szkolnej koszuli."
+      ]
+    },
+    "Utility Maker Lab Coat": {
+      "ms": [
+        "Kot Makmal Bengkel Utiliti",
+        "Kot bengkel nyahcas statik dipakai di luar pakaian sekolah."
+      ],
+      "pl": [
+        "Fartuch Warsztatowy Antystatyczny",
+        "Odprowadzający ładunki fartuch roboczy na mundurek."
+      ]
+    },
+    "Pact-Warded Shadow Coat": {
+      "ms": [
+        "Kot Bayang Berpendinding Pakatan",
+        "Jaket jalanan gelap berukir aksara pelindung di bahagian dalam."
+      ],
+      "pl": [
+        "Cienista Kurtka Ochronna Paktu",
+        "Ciemna kurtka uliczna z wyhaftowanymi od wewnątrz runami ochronnymi."
+      ]
+    },
+    "Charcoal Agency Trenchcoat": {
+      "ms": [
+        "Kot Parit Agensi Arang",
+        "Kot parit biro kalis cuaca dengan jahitan peredam ghaib."
+      ],
+      "pl": [
+        "Grafitowy Płaszcz Agencji",
+        "Wodoodporny płaszcz biura ze szwami tłumiącymi anomalie."
+      ]
+    },
+    "Crisp Agency Dress Shirt": {
+      "ms": [
+        "Kemeja Kemas Agensi",
+        "Kemeja agensi potongan rapi yang dipakai selesa di bawah kot dan ves medan."
+      ],
+      "pl": [
+        "Świeża Koszula Służbowa Agencji",
+        "Dopasowana koszula służbowa noszona gładko pod płaszczem i kamizelką."
+      ]
     }
   }
 }

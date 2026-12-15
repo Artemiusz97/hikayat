@@ -109,6 +109,8 @@ def is_contact_eligible(
         social_role_type = social_role_type or str(d.get("social_role_type", "") or (d.get("basic_info") or {}).get("social_role_type", ""))
         age_group = age_group or str(d.get("age_group", "") or (d.get("basic_info") or {}).get("age_group", ""))
         is_adult_family = is_adult_family or bool(d.get("is_adult_family") or (d.get("basic_info") or {}).get("is_adult_family") or d.get("household_role") in ("father", "mother", "guardian"))
+        if d.get("is_desire_room_partner") or (d.get("basic_info") or {}).get("is_desire_room_partner"):
+            return True
 
     if str(social_role_type or "").strip().lower() == "anomaly":
         return False
@@ -1505,6 +1507,8 @@ def is_unlocked_contact(
     b_info = _parse_contact_basic_info(contact)
     if _is_non_personal_contact_entity(contact, b_info):
         return False
+    if b_info.get("is_desire_room_partner"):
+        return True
     if b_info.get("offscreen_ripple_only") and not b_info.get("met_in_person"):
         return False
     if is_unmet_preseeded_special_agent(contact, met_in_story_names=met_in_story_names, party_names=party_names):

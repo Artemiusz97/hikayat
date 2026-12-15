@@ -16,7 +16,13 @@ import db
 from content import namegen
 from content import scenario_data
 from db.social.roster_adapters import slugify_npc_id
-from mechanics.world.presence.anchor_schedule import is_npc_on_active_shift
+from mechanics.world.presence.anchor_schedule import is_npc_on_active_shift, resolve_anchor_effective_node
+from mechanics.world.presence.calendar_schedule_ctx import (
+    build_calendar_schedule_context,
+    is_node_festival_hub_zone,
+    is_node_indoor,
+    is_winter_season,
+)
 from mechanics.social.relationships.relationships_engine import safe_get_contacts
 from mechanics.world.locations import (
     get_available_merchant_types_for_location,
@@ -57,14 +63,26 @@ def _availability_result(
     reason_message: str,
     staff_npc: dict[str, Any] | None = None,
     facility_node_id: str = "",
+    open_merchant_archetypes: list[str] | None = None,
+    shared_vendors: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    return {
+    res: dict[str, Any] = {
         "available": bool(available),
         "reason": str(reason),
         "reason_message": str(reason_message),
         "staff_npc": dict(staff_npc) if isinstance(staff_npc, dict) else None,
         "facility_node_id": str(facility_node_id or ""),
     }
+    if open_merchant_archetypes is not None:
+        res["open_merchant_archetypes"] = list(open_merchant_archetypes)
+    elif isinstance(staff_npc, Mapping):
+        b = staff_npc.get("basic_info") if isinstance(staff_npc.get("basic_info"), Mapping) else {}
+        res["open_merchant_archetypes"] = [
+            str(a).strip() for a in (b.get("merchant_archetypes") or ()) if str(a or "").strip()
+        ]
+    if shared_vendors:
+        res["shared_vendors"] = [dict(v) for v in shared_vendors if isinstance(v, Mapping)]
+    return res
 
 
 def _derive_seed_int(seed_material: str) -> int:
@@ -764,6 +782,168 @@ def _resolve_shop_context(
     return eff_session, eff_scen, eff_loc, eff_day, eff_min, resolved_node_id, node
 
 
+def _extract_vendor_archetypes(npc: Mapping[str, Any]) -> list[str]:
+    basic = npc.get("basic_info") if isinstance(npc.get("basic_info"), Mapping) else {}
+    raw_archs = list(basic.get("merchant_archetypes") or npc.get("merchant_archetypes") or ())
+    single = str(basic.get("merchant_archetype") or npc.get("merchant_archetype") or "").strip()
+    if single and single not in raw_archs:
+        raw_archs.append(single)
+    out = [str(a).strip() for a in raw_archs if str(a or "").strip()]
+    if not out:
+        wp = str(npc.get("workplace_node_id") or basic.get("workplace_node_id") or "").strip().lower()
+        arch_low = str(npc.get("schedule_archetype") or basic.get("schedule_archetype") or "").strip().lower()
+        if wp == "loc_seaside_cafe" or arch_low == "seaside_merchant":
+            return ["cafe_merchant", "food_merchant"]
+    return out
+
+
+def _collect_shared_hub_vendors(
+    session_id: int,
+    resolved_node_id: str,
+    eff_loc: str,
+    eff_scen: str,
+    eff_day: int,
+    eff_min: int,
+    merchant_type: str = "",
+    *,
+    node: Mapping[str, Any] | None = None,
+    session: Mapping[str, Any] | None = None,
+    calendar_ctx: Any = None,
+    exclude_names: frozenset[str] = frozenset(),
+) -> list[tuple[dict[str, Any], str, list[str]]]:
+    """
+    Collect active mobile vendors, storm-sheltered merchants, and seasonally pivoted
+    vendors currently operating at `resolved_node_id`.
+    """
+    if isinstance(node, Mapping):
+        if str(node.get("node_type") or "").strip().upper() == "ROOM":
+            return []
+        if is_civic_or_multi_wing_hub_node(node, eff_scen):
+            return []
+    node_name_low = str((node or {}).get("name") or "").strip().lower()
+    eff_loc_low = str(eff_loc or "").strip().lower()
+    is_default_excluded_venue = any(
+        bad in node_name_low or bad in eff_loc_low for bad in ROAMER_EXCLUDE_KEYWORDS
+    )
+
+    all_roster = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+    in_winter = is_winter_season(calendar_ctx)
+    hits: list[tuple[dict[str, Any], str, list[str]]] = []
+    seen_names: set[str] = set(exclude_names)
+
+    for roamer in all_roster:
+        if not isinstance(roamer, Mapping):
+            continue
+        if str(roamer.get("staff_status") or "active").lower() != "active":
+            continue
+        if roamer.get("is_deceased") or ((roamer.get("basic_info") or {}).get("is_deceased")) or roamer.get("alive") is False:
+            continue
+        r_name_low = str(roamer.get("name") or "").strip().lower()
+        if r_name_low and r_name_low in seen_names:
+            continue
+
+        roam_origin = str(roamer.get("origin") or "").lower()
+        roam_shift = str(roamer.get("shift_profile") or "").lower()
+        wp_nid = str(roamer.get("workplace_node_id") or "").strip().lower()
+        is_roamer_role = (roam_origin == "roaming_merchant" or roam_shift == "street_vendor")
+        is_winter_coastal_vendor = bool(in_winter and wp_nid == "loc_seaside_cafe")
+        if not is_roamer_role and not is_winter_coastal_vendor:
+            continue
+
+        _, shift_res, ov_reason, _ = resolve_anchor_effective_node(
+            roamer,
+            current_day=eff_day,
+            current_minute=eff_min,
+            scen_key=eff_scen,
+            session_id=session_id,
+            calendar_ctx=calendar_ctx,
+        )
+        on_shift, active_node_id = bool(shift_res[0]), str(shift_res[1] or "")
+        if not on_shift or not active_node_id:
+            continue
+        # Ordinary roamers respect ROAMER_EXCLUDE_KEYWORDS; explicitly sheltered/pivoted vendors can share indoor hubs
+        if is_default_excluded_venue and ov_reason not in ("storm_shelter", "winter_seasonal_pivot", "festival_hub"):
+            continue
+
+        r_archs = _extract_vendor_archetypes(roamer)
+        if merchant_type and r_archs and merchant_type not in r_archs:
+            continue
+
+        matched = bool(resolved_node_id and active_node_id == resolved_node_id)
+        if not matched and not resolved_node_id and eff_loc:
+            r_node = (
+                calendar_ctx.nodes_by_id.get(active_node_id)
+                if calendar_ctx is not None and isinstance(calendar_ctx.nodes_by_id, Mapping)
+                else None
+            ) or db.get_world_node(session_id, active_node_id)
+            r_name = str((r_node or {}).get("name") or "").strip().lower()
+            matched = bool(r_name and r_name in eff_loc.lower())
+        if matched:
+            if r_name_low:
+                seen_names.add(r_name_low)
+            hits.append((dict(roamer), str(ov_reason or ""), r_archs))
+
+    # Also surface HS Winter seaside_merchant (`seaside_shack_boss`) from school_directory at City Square
+    if in_winter and session_id > 0 and (
+        is_school_scenario(eff_scen) or scenario_data.has_school_campus_mechanics(eff_scen)
+    ):
+        from mechanics.characters.rosters.school_roster import ensure_school_directory_exists
+        from mechanics.characters.rosters.town_roster import (
+            get_town_citizen_schedule_nodes,
+            infer_town_schedule_archetype,
+            remap_town_node_for_scenario,
+        )
+
+        winter_hub = remap_town_node_for_scenario("loc_city_square", eff_scen)
+        safe_min_hs = int(eff_min) % 1440
+        is_ext_comm_hs = bool(
+            calendar_ctx is not None and getattr(calendar_ctx, "extended_commercial_open_now", False)
+        )
+        in_open_hours = (480 <= safe_min_hs < 1320) or is_ext_comm_hs
+        if in_open_hours and resolved_node_id == winter_hub:
+            dir_rows = ensure_school_directory_exists(session or (db.get_session(session_id) or {})) or []
+            for entry in dir_rows:
+                if not isinstance(entry, Mapping):
+                    continue
+                if infer_town_schedule_archetype(dict(entry)) != "seaside_merchant":
+                    continue
+                e_name_low = str(entry.get("name") or "").strip().lower()
+                if e_name_low and e_name_low in seen_names:
+                    continue
+                tc_sched = get_town_citizen_schedule_nodes(
+                    dict(entry),
+                    current_day=eff_day,
+                    current_minute=safe_min_hs,
+                    scen_key=eff_scen,
+                    calendar_ctx=calendar_ctx,
+                )
+                now_blk = get_time_block_key(safe_min_hs)
+                if tc_sched.get(now_blk) != winter_hub:
+                    continue
+                v_archs = ["cafe_merchant", "food_merchant"]
+                if merchant_type and merchant_type not in v_archs:
+                    continue
+                norm_entry = {
+                    "npc_id": str(entry.get("npc_id") or slugify_npc_id(str(entry.get("name") or "seaside_boss"))),
+                    "name": str(entry.get("name") or "Seaside Vendor"),
+                    "role": str(entry.get("role") or "Winter Stall Keeper"),
+                    "origin": "town_roster",
+                    "shift_profile": "day",
+                    "staff_status": "active",
+                    "schedule_archetype": "seaside_merchant",
+                    "basic_info": {
+                        "schedule_archetype": "seaside_merchant",
+                        "town_slot": "seaside_shack_boss",
+                        "merchant_archetypes": list(v_archs),
+                    },
+                }
+                if e_name_low:
+                    seen_names.add(e_name_low)
+                hits.append((norm_entry, "winter_seasonal_pivot", v_archs))
+
+    return hits
+
+
 def _find_matching_active_roamer(
     session_id: int,
     resolved_node_id: str,
@@ -774,17 +954,9 @@ def _find_matching_active_roamer(
     merchant_type: str,
     node: Mapping[str, Any] | None = None,
     session: Mapping[str, Any] | None = None,
+    *,
+    calendar_ctx: Any = None,
 ) -> dict[str, Any] | None:
-    if isinstance(node, Mapping):
-        if str(node.get("node_type") or "").strip().upper() == "ROOM":
-            return None
-        if is_civic_or_multi_wing_hub_node(node, eff_scen):
-            return None
-    node_name_low = str((node or {}).get("name") or "").strip().lower()
-    eff_loc_low = str(eff_loc or "").strip().lower()
-    if any(bad in node_name_low or bad in eff_loc_low for bad in ROAMER_EXCLUDE_KEYWORDS):
-        return None
-
     present_names: set[str] = set()
     for npc in ((session or {}).get("current_npcs") or []):
         if isinstance(npc, Mapping):
@@ -794,44 +966,46 @@ def _find_matching_active_roamer(
         elif isinstance(npc, str) and npc.strip():
             present_names.add(npc.strip().lower())
 
-    all_roster = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+    hits = _collect_shared_hub_vendors(
+        session_id,
+        resolved_node_id,
+        eff_loc,
+        eff_scen,
+        eff_day,
+        eff_min,
+        merchant_type=merchant_type,
+        node=node,
+        session=session,
+        calendar_ctx=calendar_ctx,
+    )
     fallback_hit: dict[str, Any] | None = None
-    for roamer in all_roster:
-        roam_origin = str(roamer.get("origin") or "").lower()
-        roam_shift = str(roamer.get("shift_profile") or "").lower()
-        if (roam_origin != "roaming_merchant" and roam_shift != "street_vendor") or str(roamer.get("staff_status") or "active").lower() != "active":
-            continue
-        on_shift, active_node_id = is_npc_on_active_shift(roamer, eff_min, current_day=eff_day, scen_key=eff_scen, session_id=session_id)
-        if not on_shift or not active_node_id:
-            continue
+    for roamer, ov_reason, r_archs in hits:
         r_basic = roamer.get("basic_info") if isinstance(roamer.get("basic_info"), dict) else {}
-        r_archs = set(r_basic.get("merchant_archetypes") or ())
-        if merchant_type and r_archs and merchant_type not in r_archs:
-            continue
-        matched = bool(resolved_node_id and active_node_id == resolved_node_id)
-        if not matched and not resolved_node_id and eff_loc:
-            r_node = db.get_world_node(session_id, active_node_id)
-            r_name = str((r_node or {}).get("name") or "").strip().lower()
-            matched = bool(r_name and r_name in eff_loc.lower())
-        if matched:
-            roam_msg = (
-                f"{roamer.get('name') or 'A nocturnal peddler'} slips open a wax-sealed satchel from a shadowy alcove."
-                if r_basic.get("nocturnal")
-                else (
-                    f"{roamer.get('name') or 'A street vendor'} tends a bustling curb stall nearby."
-                    if roam_shift == "street_vendor"
-                    else f"{roamer.get('name') or 'A traveling merchant'} has set up a caravan display here for today's route."
-                )
-            )
-            hit = _availability_result(
-                available=True, reason="roaming_merchant", staff_npc=roamer, facility_node_id=active_node_id or resolved_node_id,
-                reason_message=roam_msg,
-            )
-            r_disp = str(roamer.get("name") or "").strip().lower()
-            if present_names and r_disp in present_names:
-                return hit
-            if fallback_hit is None:
-                fallback_hit = hit
+        roam_shift = str(roamer.get("shift_profile") or "").lower()
+        r_name = roamer.get("name") or "A traveling merchant"
+        if ov_reason == "winter_seasonal_pivot":
+            roam_msg = f"{r_name} runs a steaming winter stall awning tucked into the hub while Seaside is off-season."
+        elif ov_reason == "storm_shelter":
+            roam_msg = f"{r_name} has set up a sheltered counter inside away from the storm."
+        elif r_basic.get("nocturnal"):
+            roam_msg = f"{r_name} slips open a wax-sealed satchel from a shadowy alcove."
+        elif roam_shift == "street_vendor":
+            roam_msg = f"{r_name} tends a bustling curb stall nearby."
+        else:
+            roam_msg = f"{r_name} has set up a caravan display here for today's route."
+        hit = _availability_result(
+            available=True,
+            reason="roaming_merchant",
+            staff_npc=roamer,
+            facility_node_id=resolved_node_id,
+            reason_message=roam_msg,
+            open_merchant_archetypes=r_archs,
+        )
+        r_disp = str(roamer.get("name") or "").strip().lower()
+        if present_names and r_disp in present_names:
+            return hit
+        if fallback_hit is None:
+            fallback_hit = hit
     return fallback_hit
 
 
@@ -847,6 +1021,7 @@ def _evaluate_facility_staff(
     eff_day: int,
     eff_min: int,
     turn_number: int,
+    calendar_ctx: Any = None,
 ) -> tuple[dict[str, Any] | None, bool]:
     """Evaluate venue-seeded staff, casualties, and D+3 replacements; returns (decision_or_None, has_relevant_staff)."""
     ensure_venue_staff_seeded(sid, resolved_node_id, scen_key=eff_scen, current_day=eff_day, turn_number=turn_number, session=session)
@@ -867,17 +1042,101 @@ def _evaluate_facility_staff(
         if matched:
             relevant_staff = matched
 
-    active_staff = [r for r in relevant_staff if str(r.get("staff_status") or "active").lower() == "active"]
-    on_shift_staff = [s for s in active_staff if is_npc_on_active_shift(s, eff_min, current_day=eff_day, scen_key=eff_scen, session_id=sid)[0]]
+    active_staff = [
+        r
+        for r in relevant_staff
+        if str(r.get("staff_status") or "active").lower() == "active"
+        and not r.get("is_deceased")
+        and not ((r.get("basic_info") or {}).get("is_deceased"))
+        and r.get("alive") is not False
+    ]
+    has_late_coworker = any(
+        bool(s.get("is_24h_station") or (s.get("basic_info") or {}).get("is_24h_station"))
+        or str(s.get("shift_profile") or (s.get("basic_info") or {}).get("shift_profile") or "").strip().lower()
+        in ("evening", "night", "rotating")
+        for s in active_staff
+    )
+    on_shift_staff: list[dict[str, Any]] = []
+    for s in active_staff:
+        on_sh, sh_nid = is_npc_on_active_shift(
+            s,
+            eff_min,
+            current_day=eff_day,
+            scen_key=eff_scen,
+            session_id=sid,
+            calendar_ctx=calendar_ctx,
+            has_late_coworker=has_late_coworker,
+        )
+        if on_sh and (not sh_nid or sh_nid == resolved_node_id):
+            on_shift_staff.append(s)
     if on_shift_staff:
         chosen = next((s for s in on_shift_staff if str(s.get("origin") or "").lower() == "replacement_hire"), on_shift_staff[0])
         reason = "replacement_hired" if str(chosen.get("origin") or "").lower() == "replacement_hire" else "active_staff"
-        return _availability_result(available=True, reason=reason, reason_message=f"{chosen.get('name') or 'The shopkeeper'} greets you from behind the counter.", staff_npc=chosen, facility_node_id=resolved_node_id), True
+        resident_names = frozenset(
+            str(s.get("name") or "").strip().lower() for s in on_shift_staff if s.get("name")
+        )
+        guest_hits = _collect_shared_hub_vendors(
+            sid,
+            resolved_node_id,
+            str(node.get("name") or ""),
+            eff_scen,
+            eff_day,
+            eff_min,
+            merchant_type="",
+            node=node,
+            session=session,
+            calendar_ctx=calendar_ctx,
+            exclude_names=resident_names,
+        )
+        chosen_out = dict(chosen)
+        chosen_basic = dict(chosen_out.get("basic_info") or {}) if isinstance(chosen_out.get("basic_info"), Mapping) else {}
+        merged_archs: list[str] = []
+        for a in (chosen_basic.get("merchant_archetypes") or ()):
+            sa = str(a or "").strip()
+            if sa and sa not in merged_archs:
+                merged_archs.append(sa)
+        shared_vendors: list[dict[str, Any]] = []
+        for gv, _ov, gv_archs in guest_hits:
+            shared_vendors.append(gv)
+            for a in gv_archs:
+                sa = str(a or "").strip()
+                if sa and sa not in merged_archs:
+                    merged_archs.append(sa)
+        chosen_basic["merchant_archetypes"] = merged_archs
+        chosen_out["basic_info"] = chosen_basic
+        return _availability_result(
+            available=True,
+            reason=reason,
+            reason_message=f"{chosen_out.get('name') or 'The shopkeeper'} greets you from behind the counter.",
+            staff_npc=chosen_out,
+            facility_node_id=resolved_node_id,
+            open_merchant_archetypes=merged_archs,
+            shared_vendors=shared_vendors,
+        ), True
+
+    if is_winter_season(calendar_ctx) and resolved_node_id == "loc_seaside_cafe":
+        return _availability_result(
+            available=False,
+            reason="seasonal_closed",
+            reason_message="The Seaside Beach Shack is boarded up for the winter off-season.",
+            facility_node_id=resolved_node_id,
+        ), True
 
     casualties = [r for r in relevant_staff if str(r.get("staff_status") or "active").lower() != "active"]
     casualty_blocks = bool(casualties) and (
         not active_staff
-        or any(is_npc_on_active_shift({**c, "staff_status": "active"}, eff_min, current_day=eff_day, scen_key=eff_scen, session_id=None)[0] for c in casualties)
+        or any(
+            is_npc_on_active_shift(
+                {**c, "staff_status": "active"},
+                eff_min,
+                current_day=eff_day,
+                scen_key=eff_scen,
+                session_id=None,
+                calendar_ctx=calendar_ctx,
+                has_late_coworker=has_late_coworker,
+            )[0]
+            for c in casualties
+        )
     )
     if casualties and casualty_blocks:
         is_unique = any(bool(c.get("is_unique_proprietor") or (c.get("basic_info") or {}).get("is_unique_proprietor")) for c in casualties)
@@ -895,7 +1154,15 @@ def _evaluate_facility_staff(
             status_day=latest_sd, scen_key=eff_scen, session=session, turn_number=turn_number,
         )
         if replacement is not None:
-            rep_open = is_npc_on_active_shift(replacement, eff_min, current_day=eff_day, scen_key=eff_scen, session_id=sid)[0]
+            rep_open = is_npc_on_active_shift(
+                replacement,
+                eff_min,
+                current_day=eff_day,
+                scen_key=eff_scen,
+                session_id=sid,
+                calendar_ctx=calendar_ctx,
+                has_late_coworker=has_late_coworker,
+            )[0]
             if rep_open:
                 return _availability_result(
                     available=True, reason="replacement_hired", staff_npc=replacement, facility_node_id=resolved_node_id,
@@ -914,7 +1181,7 @@ def _evaluate_facility_staff(
             continue
         if str(pt_cand.get("staff_status") or "active").strip().lower() != "active":
             continue
-        pt_spec = is_student_on_part_time_shift(pt_cand, eff_day, eff_min, session_id=sid)
+        pt_spec = is_student_on_part_time_shift(pt_cand, eff_day, eff_min, session_id=sid, calendar_ctx=calendar_ctx)
         if pt_spec and remap_town_node_for_scenario(str(pt_spec.get("venue_node_id") or ""), eff_scen) == resolved_node_id:
             return _availability_result(
                 available=True,
@@ -949,6 +1216,7 @@ def _evaluate_school_club_shop(
     resolved_node_id: str,
     node: dict[str, Any] | None,
     has_shop_keyword: bool,
+    calendar_ctx: Any = None,
 ) -> dict[str, Any] | None:
     """
     Evaluates access, rival turf locks, and campus hours for Major Club
@@ -1046,7 +1314,7 @@ def _evaluate_school_club_shop(
         )
 
     safe_min = int(eff_min if eff_min is not None else 600) % 1440
-    if 420 <= safe_min < 1200:
+    if 420 <= safe_min < 1200 or bool(calendar_ctx and getattr(calendar_ctx, "extended_curfew_lifted_now", False)):
         return _availability_result(
             available=True,
             reason="club_quartermaster",
@@ -1183,6 +1451,22 @@ def _evaluate_shop_staff_availability_core(
             facility_node_id=resolved_node_id,
         )
 
+    world_nodes = db.get_session_world_nodes(sid) if sid > 0 else []
+    nodes_map = {
+        str(n["node_id"]): n
+        for n in (world_nodes or ())
+        if isinstance(n, Mapping) and n.get("node_id")
+    }
+    cal_ctx = build_calendar_schedule_context(
+        sid,
+        eff_scen,
+        eff_day,
+        eff_min,
+        session=eff_session,
+        nodes_by_id=nodes_map,
+        include_birthdays=False,
+    )
+
     club_shop_decision = _evaluate_school_club_shop(
         sid=sid,
         eff_session=eff_session,
@@ -1192,11 +1476,11 @@ def _evaluate_shop_staff_availability_core(
         resolved_node_id=resolved_node_id,
         node=node,
         has_shop_keyword=has_shop_keyword,
+        calendar_ctx=cal_ctx,
     )
     if club_shop_decision is not None:
         return club_shop_decision
 
-    world_nodes = db.get_session_world_nodes(sid) if sid > 0 else []
     merch_state = (eff_session or {}).get("merchant") if isinstance((eff_session or {}).get("merchant"), dict) else {}
     if not world_nodes:
         if has_shop_keyword or merch_state.get("is_faction_quartermaster") or (not eff_loc.strip() and bool(merch_state.get("available"))):
@@ -1228,16 +1512,22 @@ def _evaluate_shop_staff_availability_core(
         decision, has_relevant_staff = _evaluate_facility_staff(
             sid=sid, resolved_node_id=resolved_node_id, node=node, session=eff_session,
             has_shop_keyword=has_shop_keyword, m_type=m_type, eff_scen=eff_scen,
-            eff_day=eff_day, eff_min=eff_min, turn_number=turn_number,
+            eff_day=eff_day, eff_min=eff_min, turn_number=turn_number, calendar_ctx=cal_ctx,
         )
         if decision is not None:
             if decision["reason"] == "no_merchant":
-                roamer_hit = _find_matching_active_roamer(sid, resolved_node_id, eff_loc, eff_scen, eff_day, eff_min, m_type, node=node, session=eff_session)
+                roamer_hit = _find_matching_active_roamer(
+                    sid, resolved_node_id, eff_loc, eff_scen, eff_day, eff_min, m_type,
+                    node=node, session=eff_session, calendar_ctx=cal_ctx,
+                )
                 if roamer_hit is not None:
                     return roamer_hit
             return decision
 
-    roamer_hit = _find_matching_active_roamer(sid, resolved_node_id, eff_loc, eff_scen, eff_day, eff_min, m_type, node=node, session=eff_session)
+    roamer_hit = _find_matching_active_roamer(
+        sid, resolved_node_id, eff_loc, eff_scen, eff_day, eff_min, m_type,
+        node=node, session=eff_session, calendar_ctx=cal_ctx,
+    )
     if roamer_hit is not None:
         return roamer_hit
 
@@ -1252,6 +1542,7 @@ _CLOSED_SHOP_REASONS: frozenset[str] = frozenset({
     "casualty_shuttered",
     "turf_locked",
     "campus_curfew",
+    "seasonal_closed",
 })
 
 _OPEN_STAFF_OR_BYPASS_REASONS: frozenset[str] = frozenset({
@@ -1406,8 +1697,51 @@ def format_venue_crowd_flavor(
     location_str: str,
     scen_key: str,
     current_minute: int,
+    *,
+    season: str | None = None,
+    weather_archetype: str | None = None,
+    active_festival: str | None = None,
+    is_festival_eve: bool | None = None,
+    is_indoor: bool | None = None,
+    calendar_ctx: Any = None,
+    category: str = "",
 ) -> str:
     """Pure atmospheric crowd flavor formatter (ZERO DB writes, ZERO roster/contact side effects)."""
     loc_label = str(location_str or facility_node_id or "").strip()
     block_key = get_time_block_key(int(current_minute if current_minute is not None else 600))
-    return get_crowd_flavor_text(loc_label, scen_key or "fantasy", block_key)
+    eff_season = season
+    eff_weather = weather_archetype
+    eff_festival = active_festival
+    eff_eve = is_festival_eve
+    eff_indoor = is_indoor
+
+    if calendar_ctx is not None and not getattr(calendar_ctx, "is_temporal_stasis", False):
+        if eff_season is None:
+            eff_season = str(getattr(calendar_ctx, "season", "") or "").strip() or None
+        if eff_weather is None:
+            eff_weather = str(getattr(calendar_ctx, "weather_archetype", "") or "").strip() or None
+        if eff_eve is None:
+            eff_eve = bool(getattr(calendar_ctx, "is_festival_eve", False))
+        if eff_indoor is None:
+            eff_indoor = bool(is_node_indoor(calendar_ctx, facility_node_id, loc_label))
+        if eff_festival is None and getattr(calendar_ctx, "has_landmark_festival", False):
+            if is_node_festival_hub_zone(calendar_ctx, facility_node_id, loc_label):
+                hub_fests = getattr(calendar_ctx, "hub_festivals", ()) or ()
+                if hub_fests and isinstance(hub_fests[0], Mapping) and hub_fests[0].get("title"):
+                    eff_festival = str(hub_fests[0]["title"]).strip()
+            if not eff_festival:
+                titles = getattr(calendar_ctx, "festival_titles", ()) or ()
+                if titles:
+                    eff_festival = str(titles[0]).strip() or None
+
+    return get_crowd_flavor_text(
+        loc_label,
+        scen_key or "fantasy",
+        block_key,
+        category=category,
+        season=eff_season,
+        weather_archetype=eff_weather,
+        active_festival=eff_festival,
+        is_festival_eve=bool(eff_eve) if eff_eve is not None else False,
+        is_indoor=eff_indoor,
+    )

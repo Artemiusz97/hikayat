@@ -17,7 +17,7 @@ from db import adb
 from services.examine_service import invalidate_examine_cache
 from services.task_supervisor import task_supervisor
 from services.turn_service import TurnPhaseTimer, TurnService, active_turn_timer
-from ...security import check_llm_rate_limit, resolve_actor_debug_reveal_all, verify_session_participant
+from ...security import check_llm_rate_limit, resolve_actor_debug_reveal_all, verify_debug_access, verify_session_participant
 from ...deps import (
     ActionRequest,
     CancelTurnRequest,
@@ -30,6 +30,7 @@ from ...deps import (
     manager,
     run_idempotent_mutation,
     serializable_action,
+    strip_personal_calendar_from_session,
 )
 from .in_flight import (
     _IN_FLIGHT_TURN_TASKS,
@@ -176,6 +177,8 @@ async def _execute_action_locked_impl(
         "use_mode": getattr(req, "use_mode", None) or (req.action.get("use_mode") if isinstance(req.action, dict) else None),
         "action": req.action if isinstance(req.action, dict) else None,
         "_untrusted_client_pick": True,
+        "_combat_sim_route_authorized": bool(getattr(request, "state", None) and getattr(request.state, "_combat_sim_route_authorized", False)),
+        "_desire_room_route_authorized": bool(getattr(request, "state", None) and getattr(request.state, "_desire_room_route_authorized", False)),
     }
     try:
         action = await TurnService.prepare_and_roll_action(
@@ -364,19 +367,23 @@ async def _execute_action_locked_impl(
         fresh_session["calendar"] = {**fresh_session["calendar"], "arrival_toast": dict(arrival_toast)}
 
     ws_session = fresh_session
-    if debug_reveal_all and isinstance(raw_fresh_session, dict) and _is_multiplayer_session(raw_fresh_session):
-        ws_session = await adb(
-            enrich_session_for_client,
-            dict(raw_fresh_session),
-            eff_uid,
-            read_only=True,
-            pre_agent_roster=pre_roster,
-            pre_healed=True,
-        )
-        if isinstance(ws_session, dict):
-            ws_session["in_flight_turn"] = None
-            if arrival_toast and isinstance(ws_session.get("calendar"), dict):
-                ws_session["calendar"] = {**ws_session["calendar"], "arrival_toast": dict(arrival_toast)}
+    if isinstance(raw_fresh_session, dict) and _is_multiplayer_session(raw_fresh_session):
+        if debug_reveal_all:
+            ws_session = await adb(
+                enrich_session_for_client,
+                dict(raw_fresh_session),
+                eff_uid,
+                read_only=True,
+                pre_agent_roster=pre_roster,
+                pre_healed=True,
+                include_personal_calendar=False,
+            )
+            if isinstance(ws_session, dict):
+                ws_session["in_flight_turn"] = None
+                if arrival_toast and isinstance(ws_session.get("calendar"), dict):
+                    ws_session["calendar"] = {**ws_session["calendar"], "arrival_toast": dict(arrival_toast)}
+        else:
+            ws_session = strip_personal_calendar_from_session(ws_session)
 
     msg_type = "STREAM_END" if is_started_fn() else "NEW_SCENE"
     with phase_timer.measure("ws_broadcast_ms"):
@@ -391,7 +398,9 @@ async def _execute_action_locked_impl(
             **({"turn_id": _turn_id} if _turn_id else {}),
         })
 
-    if fresh_session.get("image_gen_enabled"):
+    if fresh_session.get("image_gen_enabled") and not (
+        isinstance(turn_response.outcome, dict) and turn_response.outcome.get("_skip_auto_scene_image")
+    ):
         _spawn_background_task(
             _trigger_scene_image_broadcast(
                 req.session_id,
@@ -425,6 +434,230 @@ async def execute_action(req: ActionRequest, request: Request = None):
     eff_actor_uid = int(verified_uid or req.user_id or (sess_row or {}).get("host_user_id") or 0)
     canonical_uid = int(db.resolve_canonical_user_id(eff_actor_uid) or eff_actor_uid)
     is_dbg_reveal = await resolve_actor_debug_reveal_all(request, eff_actor_uid)
+
+    from mechanics.combat.simulation_room import (
+        COMBAT_SIM_INTENT,
+        COMBAT_SIM_ROOM_NAME,
+        build_combat_sim_console_choices,
+        is_session_in_combat_sim,
+        restore_combat_sim_vitals,
+    )
+    from mechanics.intimacy.desire_room import (
+        DESIRE_ROOM_INTENT,
+        build_desire_room_prelude_fallbacks,
+        build_desire_room_utility_choices,
+        get_desire_room_state,
+        is_session_in_desire_room,
+        reset_desire_room_stamina,
+        resolve_desire_room_display_name,
+    )
+    from localization import get_combat_sim_text, get_desire_room_text
+
+    def _extract_sim_intent_and_sub() -> tuple[str, str]:
+        _dc = req.direct_choice if isinstance(req.direct_choice, dict) else {}
+        _ac = req.action if isinstance(req.action, dict) else {}
+        _it = str(getattr(req, "intent", None) or _ac.get("intent") or _dc.get("intent") or "").strip().lower()
+        _si = str(getattr(req, "sub_intent", None) or _ac.get("sub_intent") or _dc.get("sub_intent") or "").strip().lower()
+        return _it, _si
+
+    _req_sim_intent, _req_sim_sub = _extract_sim_intent_and_sub()
+    _in_sim_route_now = bool(isinstance(sess_row, dict) and is_session_in_combat_sim(sess_row))
+    _in_desire_route_now = bool(isinstance(sess_row, dict) and is_session_in_desire_room(sess_row))
+    if _req_sim_intent == COMBAT_SIM_INTENT and _req_sim_sub == "combat_sim_enter":
+        await verify_debug_access(request)
+        if request is not None and hasattr(request, "state"):
+            request.state._combat_sim_route_authorized = True
+    elif _req_sim_intent == COMBAT_SIM_INTENT and _req_sim_sub == "combat_sim_exit":
+        if not _in_sim_route_now:
+            raise HTTPException(status_code=400, detail="Not currently inside the Combat Simulation Room.")
+        if request is not None and hasattr(request, "state"):
+            request.state._combat_sim_route_authorized = True
+    elif _req_sim_intent == COMBAT_SIM_INTENT and _req_sim_sub == "combat_sim_restore":
+        if not _in_sim_route_now:
+            raise HTTPException(status_code=400, detail="Combat Simulator restore is only available inside the simulation room.")
+        async with distributed_session_lock(req.session_id):
+            def _instant_sim_restore_tx() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+                with db.UnitOfWork() as _rst_conn:
+                    live_s = db.get_session(req.session_id)
+                    if not live_s:
+                        raise LookupError("Session not found")
+                    if not is_session_in_combat_sim(live_s):
+                        raise ValueError("Not currently inside the Combat Simulation Room.")
+                    active_e = [
+                        e for e in (live_s.get("nearby_enemies") or [])
+                        if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0
+                    ]
+                    if active_e:
+                        raise ValueError("Finish the current simulation bout before using the Vitals Reset Pod.")
+                    restore_combat_sim_vitals(req.session_id, conn=_rst_conn)
+                    _sim_lang = str(live_s.get("narration_language") or live_s.get("language") or "en")
+                    _restore_lbl = get_combat_sim_text("restore_label", _sim_lang)
+                    _restore_notice = get_combat_sim_text("restore_notice", _sim_lang)
+                    _room_nm = str(live_s.get("scene_title") or get_combat_sim_text("room_name", _sim_lang))
+                    _hist = list(live_s.get("history") or [])
+                    _hist.append(
+                        {
+                            "type": "action",
+                            "label": _restore_lbl,
+                            "stat": "FREE",
+                            "tier": "free",
+                            "tier_label": "FREE",
+                            "outcome_narrative": _restore_notice,
+                            "next_narrative": "",
+                            "scene_title": _room_nm,
+                            "location": COMBAT_SIM_ROOM_NAME,
+                            "is_combat_sim": True,
+                        }
+                    )
+                    _console_choices = build_combat_sim_console_choices(_sim_lang)
+                    db.save_session_scene(
+                        req.session_id,
+                        _room_nm,
+                        str(live_s.get("narrative") or ""),
+                        _console_choices,
+                        _hist,
+                        nearby_enemies=[],
+                        combat_threat_ledger={},
+                        combat_boss_telegraph={},
+                    )
+                    return dict(db.get_session(req.session_id) or live_s), _console_choices
+
+            try:
+                _rst_sess, _ = await adb(_instant_sim_restore_tx)
+            except LookupError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            invalidate_examine_cache(req.session_id)
+            _enriched_rst = await adb(
+                enrich_session_for_client,
+                _rst_sess,
+                eff_actor_uid,
+                **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+            )
+            _ws_rst = strip_personal_calendar_from_session(_enriched_rst) if _is_multiplayer_session(_rst_sess) else _enriched_rst
+            await manager.broadcast(
+                req.session_id,
+                {"type": "NEW_SCENE", "session": serializable_action(_ws_rst)},
+            )
+            return {
+                "status": "resolved",
+                "instant_restore": True,
+                "session": serializable_action(_enriched_rst),
+            }
+    elif _req_sim_intent == DESIRE_ROOM_INTENT and _req_sim_sub == "desire_room_enter":
+        await verify_debug_access(request)
+        if request is not None and hasattr(request, "state"):
+            request.state._desire_room_route_authorized = True
+    elif _req_sim_intent == DESIRE_ROOM_INTENT and _req_sim_sub == "desire_room_exit":
+        if not _in_desire_route_now:
+            raise HTTPException(status_code=400, detail="Not currently inside the Room of Desires.")
+        if request is not None and hasattr(request, "state"):
+            request.state._desire_room_route_authorized = True
+    elif _req_sim_intent == DESIRE_ROOM_INTENT and _req_sim_sub == "desire_room_reset_stamina":
+        if not _in_desire_route_now:
+            raise HTTPException(status_code=400, detail="Room of Desires stamina reset is only available inside the Room of Desires.")
+        async with distributed_session_lock(req.session_id):
+            def _instant_desire_reset_tx() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+                with db.UnitOfWork() as _des_conn:
+                    live_s = db.get_session(req.session_id)
+                    if not live_s:
+                        raise LookupError("Session not found")
+                    if not is_session_in_desire_room(live_s):
+                        raise ValueError("Not currently inside the Room of Desires.")
+                    d_state = get_desire_room_state(req.session_id, session=live_s, conn=_des_conn)
+                    if str((d_state or {}).get("phase") or "").strip().lower() != "active":
+                        raise ValueError("Reset Stamina is only available after partners have spawned.")
+                    fresh_phys = reset_desire_room_stamina(req.session_id, conn=_des_conn)
+                    _des_lang = str(live_s.get("narration_language") or live_s.get("language") or "en")
+                    _reset_lbl = get_desire_room_text("reset_stamina", _des_lang)
+                    _reset_notice = get_desire_room_text("reset_stamina_notice", _des_lang)
+                    _disp_loc = resolve_desire_room_display_name(
+                        str((d_state or {}).get("theme") or "normal"),
+                        player_gender=str((d_state or {}).get("player_gender") or "male"),
+                        language=_des_lang,
+                    )
+                    _room_nm = str(live_s.get("scene_title") or _disp_loc)
+                    _hist = list(live_s.get("history") or [])
+                    _hist.append(
+                        {
+                            "type": "action",
+                            "label": _reset_lbl,
+                            "stat": "FREE",
+                            "tier": "free",
+                            "tier_label": "FREE",
+                            "outcome_narrative": _reset_notice,
+                            "next_narrative": "",
+                            "scene_title": _room_nm,
+                            "location": _disp_loc,
+                            "is_desire_room": True,
+                        }
+                    )
+                    existing_choices = list(live_s.get("choices") or [])
+                    kept_romantic = [
+                        dict(c) for c in existing_choices
+                        if isinstance(c, dict) and not c.get("is_desire_room_choice")
+                    ][:6]
+                    if len(kept_romantic) < 4:
+                        seen_r = {str(c.get("label") or "").strip().lower() for c in kept_romantic}
+                        for _fb in build_desire_room_prelude_fallbacks(list((d_state or {}).get("partner_names") or [])):
+                            _fl = str(_fb.get("label") or "").strip().lower()
+                            if _fl and _fl not in seen_r:
+                                kept_romantic.append(dict(_fb))
+                                seen_r.add(_fl)
+                            if len(kept_romantic) >= 5:
+                                break
+                    _next_choices = (kept_romantic + build_desire_room_utility_choices(fresh_phys, language=_des_lang))[:10]
+                    db.save_session_scene(
+                        req.session_id,
+                        _room_nm,
+                        str(live_s.get("narrative") or ""),
+                        _next_choices,
+                        _hist,
+                    )
+                    return dict(db.get_session(req.session_id) or live_s), _next_choices
+
+            try:
+                _des_sess, _ = await adb(_instant_desire_reset_tx)
+            except LookupError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            invalidate_examine_cache(req.session_id)
+            _enriched_des = await adb(
+                enrich_session_for_client,
+                _des_sess,
+                eff_actor_uid,
+                **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+            )
+            _ws_des = strip_personal_calendar_from_session(_enriched_des) if _is_multiplayer_session(_des_sess) else _enriched_des
+            await manager.broadcast(
+                req.session_id,
+                {"type": "NEW_SCENE", "session": serializable_action(_ws_des)},
+            )
+            return {
+                "status": "resolved",
+                "instant_restore": True,
+                "session": serializable_action(_enriched_des),
+            }
+    elif _in_desire_route_now and (
+        _req_sim_intent == "fast_travel"
+        or (_req_sim_intent == "movement" and bool(
+            (isinstance(req.direct_choice, dict) and req.direct_choice.get("target_node_id"))
+            or (isinstance(req.action, dict) and req.action.get("target_node_id"))
+        ))
+    ):
+        _blk_lang_d = str((sess_row or {}).get("narration_language") or (sess_row or {}).get("language") or "en")
+        raise HTTPException(status_code=400, detail=get_desire_room_text("blocked_travel", _blk_lang_d))
+    elif _in_sim_route_now and (
+        _req_sim_intent == "fast_travel"
+        or (_req_sim_intent == "movement" and bool(
+            (isinstance(req.direct_choice, dict) and req.direct_choice.get("target_node_id"))
+            or (isinstance(req.action, dict) and req.action.get("target_node_id"))
+        ))
+    ):
+        _blk_lang = str((sess_row or {}).get("narration_language") or (sess_row or {}).get("language") or "en")
+        raise HTTPException(status_code=400, detail=get_combat_sim_text("blocked_travel", _blk_lang))
 
     async def _exec(idem_handle=None):
         check_llm_rate_limit(
@@ -595,11 +828,19 @@ async def toggle_adventure_stealth(req: ToggleStealthRequest, request: Request =
             req.user_id,
             **({"debug_reveal_all": True} if is_dbg_reveal else {}),
         )
-        ws_fresh = (
-            await adb(enrich_session_for_client, dict(raw_fresh), req.user_id, read_only=True)
-            if (is_dbg_reveal and _is_multiplayer_session(raw_fresh))
-            else fresh
-        )
+        if _is_multiplayer_session(raw_fresh):
+            if is_dbg_reveal:
+                ws_fresh = await adb(
+                    enrich_session_for_client,
+                    dict(raw_fresh),
+                    req.user_id,
+                    read_only=True,
+                    include_personal_calendar=False,
+                )
+            else:
+                ws_fresh = strip_personal_calendar_from_session(fresh)
+        else:
+            ws_fresh = fresh
 
         projected_st = project_stealth_state_for_user(session, req.user_id)
         badge_data = get_alert_badge_data(
@@ -649,11 +890,19 @@ async def toggle_adventure_non_lethal(req: ToggleNonLethalRequest, request: Requ
             req.user_id,
             **({"debug_reveal_all": True} if is_dbg_reveal else {}),
         )
-        ws_fresh = (
-            await adb(enrich_session_for_client, dict(raw_fresh), req.user_id, read_only=True)
-            if (is_dbg_reveal and _is_multiplayer_session(raw_fresh))
-            else fresh
-        )
+        if _is_multiplayer_session(raw_fresh):
+            if is_dbg_reveal:
+                ws_fresh = await adb(
+                    enrich_session_for_client,
+                    dict(raw_fresh),
+                    req.user_id,
+                    read_only=True,
+                    include_personal_calendar=False,
+                )
+            else:
+                ws_fresh = strip_personal_calendar_from_session(fresh)
+        else:
+            ws_fresh = fresh
 
         await manager.broadcast(req.session_id, {
             "type": "SESSION_UPDATED",
@@ -808,10 +1057,19 @@ async def _execute_retry_narration_locked(
             enriched_session["in_flight_turn"] = None
 
         ws_session = enriched_session
-        if debug_reveal_all and _is_multiplayer_session(updated_session):
-            ws_session = await adb(enrich_session_for_client, updated_session, eff_uid, read_only=True)
-            if isinstance(ws_session, dict):
-                ws_session["in_flight_turn"] = None
+        if _is_multiplayer_session(updated_session):
+            if debug_reveal_all:
+                ws_session = await adb(
+                    enrich_session_for_client,
+                    updated_session,
+                    eff_uid,
+                    read_only=True,
+                    include_personal_calendar=False,
+                )
+                if isinstance(ws_session, dict):
+                    ws_session["in_flight_turn"] = None
+            else:
+                ws_session = strip_personal_calendar_from_session(ws_session)
 
         msg_type = "STREAM_END" if is_started_fn() else "NEW_SCENE"
         await manager.broadcast(req.session_id, {
@@ -983,10 +1241,19 @@ async def _execute_opening_retry_locked(
             enriched_session["in_flight_turn"] = None
 
         ws_session = enriched_session
-        if debug_reveal_all and _is_multiplayer_session(updated_session):
-            ws_session = await adb(enrich_session_for_client, updated_session, eff_uid, read_only=True)
-            if isinstance(ws_session, dict):
-                ws_session["in_flight_turn"] = None
+        if _is_multiplayer_session(updated_session):
+            if debug_reveal_all:
+                ws_session = await adb(
+                    enrich_session_for_client,
+                    updated_session,
+                    eff_uid,
+                    read_only=True,
+                    include_personal_calendar=False,
+                )
+                if isinstance(ws_session, dict):
+                    ws_session["in_flight_turn"] = None
+            else:
+                ws_session = strip_personal_calendar_from_session(ws_session)
 
         await manager.broadcast(req.session_id, {
             "type": "NEW_SCENE",
@@ -1152,10 +1419,19 @@ async def cancel_in_flight_turn(req: CancelTurnRequest, request: Request = None)
         already_committed = bool(had_active and fresh_session and post_turn_count > pre_turn_count)
 
     ws_session = enriched_session
-    if is_dbg_reveal and fresh_session and _is_multiplayer_session(fresh_session):
-        ws_session = await adb(enrich_session_for_client, fresh_session, eff_uid, read_only=True)
-        if isinstance(ws_session, dict):
-            ws_session["in_flight_turn"] = None
+    if fresh_session and _is_multiplayer_session(fresh_session):
+        if is_dbg_reveal:
+            ws_session = await adb(
+                enrich_session_for_client,
+                fresh_session,
+                eff_uid,
+                read_only=True,
+                include_personal_calendar=False,
+            )
+            if isinstance(ws_session, dict):
+                ws_session["in_flight_turn"] = None
+        else:
+            ws_session = strip_personal_calendar_from_session(ws_session)
 
     if already_committed:
         await manager.broadcast(req.session_id, {

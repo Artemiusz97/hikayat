@@ -11,6 +11,7 @@ from .data_paths import (
     DIRECTORY_CATALOG_KEYS,
     FESTIVALS_PATH,
     SEASONAL_MECHANICS_PATH,
+    STARTING_HOOKS_DIR,
     catalog_path,
     clear_catalog_caches,
     load_anomalous_sites_catalog,
@@ -20,6 +21,7 @@ from .data_paths import (
     load_folklore_codex_catalog,
     load_locations_seed_catalog,
     load_seasonal_mechanics_catalog,
+    load_starting_hooks_catalog,
 )
 
 __all__ = [
@@ -28,6 +30,7 @@ __all__ = [
     "DIRECTORY_CATALOG_KEYS",
     "FESTIVALS_PATH",
     "SEASONAL_MECHANICS_PATH",
+    "STARTING_HOOKS_DIR",
     "catalog_path",
     "clear_catalog_caches",
     "data_paths",
@@ -38,4 +41,5 @@ __all__ = [
     "load_folklore_codex_catalog",
     "load_locations_seed_catalog",
     "load_seasonal_mechanics_catalog",
+    "load_starting_hooks_catalog",
 ]

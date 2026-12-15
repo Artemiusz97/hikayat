@@ -4,6 +4,7 @@ import json
 import logging
 import math
 import time
+from typing import Any
 from content import character_data as cd
 from ..core import UnitOfWork, get_conn, is_in_readonly_uow, uow_cache_get, uow_cache_set, uow_fast_copy
 
@@ -317,6 +318,7 @@ def _sync_post_equipment_mutation(
     user_id: int,
     changed_slot: str | None = None,
     *,
+    extra_changed_slots: set[str] | frozenset[str] | None = None,
     char: dict | None = None,
     character_id: int | None = None,
     session_id: int | None = None,
@@ -326,6 +328,7 @@ def _sync_post_equipment_mutation(
     _sync_equipment_to_physical_state(
         user_id,
         changed_slot=changed_slot,
+        extra_changed_slots=extra_changed_slots,
         char=char,
         character_id=character_id,
         session_id=session_id,
@@ -666,7 +669,7 @@ def get_inventory(user_id: int, char: dict | None = None, *, session_id: int | N
                 (char_id, user_id),
             ).fetchall()
             res = [dict(r) for r in rows]
-            uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+            uow_cache_set(cache_key, res, conn=conn, copy_value=True)
             return res
     if char is not None:
         return []
@@ -683,7 +686,7 @@ def get_inventory(user_id: int, char: dict | None = None, *, session_id: int | N
             (char_id, user_id),
         ).fetchall()
         res = [dict(r) for r in rows]
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        uow_cache_set(cache_key, res, conn=conn, copy_value=True)
         return res
 
 
@@ -727,6 +730,80 @@ def get_inventories_for_characters(chars: list[dict]) -> dict[int, list[dict]]:
                 by_char_id[mapped].append(dict(r))
     return by_char_id
 
+def _resolve_char_session_gating_context(
+    conn: Any,
+    char: dict[str, Any],
+    session_id: int | None = None,
+) -> tuple[int | None, str, str, str, bool]:
+    """Return `(active_sid, sess_status, scenario, gender, is_child)` for equipment gating."""
+    from mechanics.characters.rosters.origin_mode import is_child_player_profile
+
+    active_sid_raw = session_id or char.get("active_session_id")
+    active_sid: int | None = None
+    sess_status = ""
+    sess_dict: dict[str, Any] = {}
+    if active_sid_raw:
+        s_row = conn.execute(
+            "SELECT id, scenario, status, extra_json FROM sessions WHERE id=?",
+            (active_sid_raw,),
+        ).fetchone()
+        if s_row:
+            active_sid = int(s_row["id"])
+            sess_status = str(s_row["status"] or "")
+            sess_dict = dict(s_row)
+            raw_extra = s_row["extra_json"]
+            if isinstance(raw_extra, str) and raw_extra.strip().startswith("{"):
+                try:
+                    parsed_extra = json.loads(raw_extra)
+                    if isinstance(parsed_extra, dict):
+                        for ek, ev in parsed_extra.items():
+                            sess_dict.setdefault(ek, ev)
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    pass
+    current_scen = str(sess_dict.get("scenario") or char.get("scenario") or "fantasy")
+    gender = str(char.get("gender") or "")
+    is_child = is_child_player_profile(sess_dict, char)
+    return active_sid, sess_status, current_scen, gender, is_child
+
+
+def _load_current_equipment_rows(
+    conn: Any,
+    char_id: int,
+    user_id: int,
+    *,
+    scenario: str = "fantasy",
+    gender: str = "",
+    is_child: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """Load equipped rows keyed by canonical `EQUIPMENT_SLOTS` (defensively normalizing legacy aliases)."""
+    from mechanics.items.equipment.slots import normalize_slot_alias
+
+    rows = conn.execute(
+        "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) "
+        "AND equipped=1 AND slot IS NOT NULL ORDER BY id ASC",
+        (char_id, user_id),
+    ).fetchall()
+    by_slot: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        rd = dict(r)
+        raw_slot = str(rd.get("slot") or "").strip()
+        if raw_slot == "Shield" and str(rd.get("item_type") or "").strip().lower() == "weapon":
+            canon = "Off-Hand Weapon"
+        elif raw_slot in cd.EQUIPMENT_SLOTS:
+            canon = raw_slot
+        else:
+            canon = normalize_slot_alias(
+                raw_slot,
+                item=rd,
+                scenario=scenario,
+                gender=gender,
+                is_child=is_child,
+            ) or raw_slot
+        if canon:
+            by_slot[canon] = rd
+    return by_slot
+
+
 def equip_item(
     user_id: int,
     item_id: int,
@@ -735,133 +812,126 @@ def equip_item(
     char: dict | None = None,
     character_id: int | None = None,
     session_id: int | None = None,
+    return_details: bool = False,
 ) -> dict | None:
-    if slot not in cd.EQUIPMENT_SLOTS:
+    raw_slot = str(slot or "").strip()
+    if not raw_slot:
         raise ValueError(f"'{slot}' is not a valid equipment slot.")
-    from mechanics.items.equipment import is_two_handed
+
+    from mechanics.items.clothing import can_equip_item_in_scenario
+    from mechanics.items.equipment import is_two_handed, parse_equipment_metadata
+    from mechanics.items.equipment.slots import (
+        classify_item_valid_slots,
+        is_full_body_garment,
+        is_full_undergarment_set,
+        normalize_slot_alias,
+        resolve_equip_conflicts,
+        validate_accessory_uniqueness,
+    )
+    from mechanics.items.seasonal_badges import is_passive_pack_item
 
     with UnitOfWork():
         char = _resolve_target_char(user_id, char=char, character_id=character_id, session_id=session_id)
         if not char:
             raise ValueError("No active character found.")
-        char_id = char["id"]
+        char_id = int(char["id"])
 
         with get_conn() as conn:
-            owned = conn.execute("SELECT * FROM inventory WHERE id=? AND (character_id=? OR (character_id IS NULL AND user_id=?))",
-                                  (item_id, char_id, user_id)).fetchone()
+            owned = conn.execute(
+                "SELECT * FROM inventory WHERE id=? AND (character_id=? OR (character_id IS NULL AND user_id=?))",
+                (item_id, char_id, user_id),
+            ).fetchone()
             if not owned:
                 raise ValueError("That item isn't in your inventory.")
             item_dict = dict(owned)
 
-            # 0.0 Scenario Equip Compatibility Validation (Single Source of Truth)
-            from mechanics.items.clothing import can_equip_item_in_scenario
-            active_sid = session_id or char.get("active_session_id")
-            current_scen = None
-            if active_sid:
-                s_row = conn.execute("SELECT scenario FROM sessions WHERE id=?", (active_sid,)).fetchone()
-                if s_row:
-                    current_scen = s_row[0] if isinstance(s_row, (list, tuple)) else s_row["scenario"]
-            if not current_scen:
-                current_scen = char.get("scenario") or "fantasy"
-            allowed_scen, scen_rejection = can_equip_item_in_scenario(item_dict, slot, current_scen)
+            active_sid, sess_status, current_scen, gender, is_child = _resolve_char_session_gating_context(
+                conn, char, session_id=session_id
+            )
+
+            # Canonicalize legacy slot aliases (e.g. 'Weapon' -> 'Main Weapon', 'Top' -> 'Inner Top'/'Outer Top').
+            # Check explicit gating first for legacy 'Lingerie' so SFW/child/male receive the clear error message.
+            if raw_slot in cd.EQUIPMENT_SLOTS:
+                canon_slot = raw_slot
+            else:
+                if raw_slot.lower() == "lingerie":
+                    allowed_ling, ling_rejection = can_equip_item_in_scenario(
+                        item_dict, raw_slot, current_scen, gender=gender, is_child=is_child
+                    )
+                    if not allowed_ling:
+                        raise ValueError(ling_rejection)
+                canon_slot = normalize_slot_alias(
+                    raw_slot,
+                    item=item_dict,
+                    scenario=current_scen,
+                    gender=gender,
+                    is_child=is_child,
+                )
+                if not canon_slot or canon_slot not in cd.EQUIPMENT_SLOTS:
+                    raise ValueError(f"'{slot}' is not a valid equipment slot.")
+
+            # 0.0 Scenario + NSFW + age + gender gating (single source of truth)
+            allowed_scen, scen_rejection = can_equip_item_in_scenario(
+                item_dict, canon_slot, current_scen, gender=gender, is_child=is_child
+            )
             if not allowed_scen:
                 raise ValueError(scen_rejection)
 
-            # 0. Slot-Type Compatibility Validation
-            from mechanics.items.equipment import parse_equipment_metadata
-            from mechanics.items.seasonal_badges import is_passive_pack_item
-
+            # 0.1 Item type / passive pack / slot-class compatibility
             item_meta = parse_equipment_metadata(item_dict) or {}
-            raw_col_type = str(item_dict.get("item_type") or "").strip().title()
-            meta_type = str(item_meta.get("item_type") or "").strip().title()
-            item_type = (
-                meta_type
-                if (raw_col_type == "Lingerie" and meta_type == "Accessory")
-                else (raw_col_type or meta_type)
-            )
             if is_passive_pack_item(item_dict, eq_meta=item_meta) and not bool(item_dict.get("equipped")):
                 raise ValueError("This item works passively from your backpack and does not need to be equipped.")
-            if item_type == "Misc" and not str(item_meta.get("archetype") or "").strip():
-                raise ValueError("This item works passively from your backpack and does not need to be equipped.")
-            archetype = str(item_meta.get("archetype") or "").strip().lower()
 
-            from mechanics.items.clothing import CLOTHING_TOPS, CLOTHING_BOTTOMS
-            from mechanics.items.headwear import HEADWEAR_ARCHETYPES
-            from mechanics.items.gloves import GLOVE_ARCHETYPES
-            from mechanics.items.shoes import SHOE_ARCHETYPES
-            from mechanics.items.accessories import ACCESSORY_ARCHETYPES
-
-            # Check combat body armor vs civilian clothing vs headwear vs weapon vs shield
-            is_civilian_clothing = (item_type in ("Clothing", "Lingerie")) or (
-                archetype in CLOTHING_TOPS or archetype in CLOTHING_BOTTOMS
+            valid_slots = classify_item_valid_slots(
+                item_dict,
+                eq_meta=item_meta,
+                scenario=current_scen,
+                gender=gender,
+                is_child=is_child,
             )
-            is_headwear = (item_type in ("Headwear", "Helmet", "Head")) or (archetype in HEADWEAR_ARCHETYPES)
-            is_shield = (item_type == "Shield") or (archetype in ("buckler", "heater_shield", "tower_shield", "riot_shield", "energy_shield"))
-            is_accessory = (item_type == "Accessory") or (archetype in ACCESSORY_ARCHETYPES or archetype in ("ring", "amulet", "belt", "necklace", "charm", "cloak", "bracelet", "earring", "talisman"))
-            is_gloves = (item_type in ("Gloves", "Handwear")) or (archetype in GLOVE_ARCHETYPES or "glove" in archetype or "gauntlet" in archetype or "mitt" in archetype)
-            is_shoes = (item_type in ("Shoes", "Footwear", "Boots")) or (archetype in SHOE_ARCHETYPES or "shoe" in archetype or "boot" in archetype or "greave" in archetype)
+            if not valid_slots:
+                raise ValueError(f"'{item_dict.get('name', 'Item')}' cannot be equipped in '{canon_slot}'.")
+            if canon_slot not in valid_slots:
+                valid_str = ", ".join(f"'{s}'" for s in valid_slots)
+                raise ValueError(f"'{item_dict.get('name', 'Item')}' can only be equipped in {valid_str}, not '{canon_slot}'.")
 
-            non_armor_types = ("Clothing", "Lingerie", "Headwear", "Helmet", "Head", "Gloves", "Handwear", "Shoes", "Footwear", "Boots", "Accessory", "Shield", "Weapon")
-            non_armor_slots = ("Top", "Bottom", "Head", "Gloves", "Shoes", "Shield", "Weapon", "Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4")
-
-            is_combat_armor = (
-                (item_type == "Armor")
-                or (slot == "Armor" and item_meta.get("base_dt", 0) > 2)
-                or (
-                    item_type not in non_armor_types
-                    and slot not in non_armor_slots
-                    and not (is_headwear or is_gloves or is_shoes or is_accessory or is_shield or is_civilian_clothing)
-                    and archetype in ("plate", "kevlar", "chainmail", "lamellar", "ceramic", "composite", "power_armor", "magic_robe", "cuirass", "leather")
+            # Prevent moving an already-equipped pact-locked item out of its fused slot
+            orig_slot = str(item_dict.get("slot") or "").strip() if bool(item_dict.get("equipped")) else ""
+            if orig_slot and orig_slot != canon_slot and bool(item_dict.get("is_pact_locked")):
+                raise ValueError(
+                    f"Pact-bound symbiotic gear '{item_dict['name']}' cannot be moved out of '{orig_slot}' while its contract is active."
                 )
-            )
-            # Only classify as weapon via archetype/multiplier heuristics when item_type doesn't
-            # already identify the item as something else (the heuristic archetype defaults to
-            # "sword" for unrecognised names, which would otherwise misclassify non-weapon gear).
-            _type_already_known = is_combat_armor or is_civilian_clothing or is_headwear or is_shield or is_accessory or is_gloves or is_shoes
-            is_weapon = (item_type == "Weapon") or (
-                not _type_already_known and (("multiplier" in item_meta) or (archetype in ("dagger", "shortsword", "wand", "pistol", "throwing", "sword", "axe", "mace", "spear", "revolver", "greatsword", "polearm", "warhammer", "staff", "bow", "crossbow", "rifle", "shotgun", "machinegun", "explosive", "katana")))
-            )
 
-            if is_combat_armor and slot not in ("Armor",):
-                raise ValueError("Combat body armor can only be equipped in the dedicated 'Armor' slot.")
-            if is_civilian_clothing and slot not in ("Top", "Bottom"):
-                raise ValueError("Civilian clothing can only be equipped in 'Top' or 'Bottom' slots.")
-            if is_headwear and slot not in ("Head",):
-                raise ValueError("Headwear and helmets can only be equipped in the 'Head' slot.")
-            if is_shield and slot not in ("Shield",):
-                raise ValueError("Shields can only be equipped in the 'Shield' slot.")
-            if is_weapon and slot not in ("Weapon", "Shield"):
-                raise ValueError("Weapons can only be equipped in 'Weapon' (main-hand) or 'Shield' (off-hand) slots.")
-            if is_accessory and slot not in ("Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4"):
-                raise ValueError("Accessories can only be equipped in 'Accessory 1-4' slots.")
-            if is_gloves and slot not in ("Gloves",):
-                raise ValueError("Gloves can only be equipped in the 'Gloves' slot.")
-            if is_shoes and slot not in ("Shoes",):
-                raise ValueError("Shoes can only be equipped in the 'Shoes' slot.")
+            equipment = _load_current_equipment_rows(
+                conn,
+                char_id,
+                user_id,
+                scenario=current_scen,
+                gender=gender,
+                is_child=is_child,
+            )
 
             # 0.5 Restraint Dual-Wield / Two-Handed Gate (Invariant 12)
-            if slot in ("Weapon", "Shield"):
+            if canon_slot in ("Main Weapon", "Off-Hand Weapon", "Shield"):
                 try:
-                    cand_sid = session_id or char.get("active_session_id")
-                    active_sid_check = None
+                    cand_sid = active_sid if sess_status in ("active", "waiting") else None
+                    if cand_sid is None and not (session_id or char.get("active_session_id")):
+                        cand_sid = db.get_active_session_id_for_user(user_id)
                     if cand_sid:
-                        s_row = conn.execute(
-                            "SELECT id FROM sessions WHERE id=? AND status IN ('active', 'waiting')",
-                            (cand_sid,),
-                        ).fetchone()
-                        if s_row:
-                            active_sid_check = int(s_row["id"])
-                    if active_sid_check is None and not cand_sid:
-                        active_sid_check = db.get_active_session_id_for_user(user_id)
-                    if active_sid_check:
                         import mechanics.characters.physical_state as ps
-                        p_state = ps.get_actor_physical_state(active_sid_check, char.get("name", "Hero"), conn=conn) or ps.get_actor_physical_state(active_sid_check, "player", conn=conn)
+                        p_state = (
+                            ps.get_actor_physical_state(cand_sid, char.get("name", "Hero"), conn=conn)
+                            or ps.get_actor_physical_state(cand_sid, "player", conn=conn)
+                        )
                         if p_state:
-                            has_other_hand = bool(conn.execute(
-                                "SELECT 1 FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) AND slot=? AND equipped=1",
-                                (char_id, user_id, "Shield" if slot == "Weapon" else "Weapon"),
-                            ).fetchone())
-                            if is_two_handed(item_dict) or (is_weapon and has_other_hand):
+                            other_hand_slots = ("Off-Hand Weapon", "Shield") if canon_slot == "Main Weapon" else ("Main Weapon",)
+                            has_other_hand = any(
+                                isinstance(equipment.get(oslot), dict)
+                                and int(equipment[oslot].get("id") or -1) != int(item_id)
+                                for oslot in other_hand_slots
+                            )
+                            is_wpn = str(item_meta.get("item_type") or item_dict.get("item_type") or "").strip().lower() in ("weapon", "main weapon", "off-hand weapon")
+                            if is_two_handed(item_dict) or (is_wpn and has_other_hand):
                                 allowed_eq, eq_reason = ps.can_actor_travel_or_dual_wield(p_state)
                                 if not allowed_eq:
                                     raise ValueError(eq_reason)
@@ -870,53 +940,62 @@ def equip_item(
                 except Exception:
                     pass
 
-            # 1. 2-Handed Weapon & Shield / Off-Hand mutual exclusion
-            if slot == "Weapon" and is_two_handed(item_dict):
-                # Unequip shield/off-hand if equipping a 2H weapon
-                shield_row = conn.execute(
-                    "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) AND slot='Shield' AND equipped=1",
-                    (char_id, user_id)).fetchone()
-                if shield_row:
-                    if bool(shield_row["is_pact_locked"]):
-                        raise ValueError(
-                            f"Cannot displace pact-bound symbiotic gear '{shield_row['name']}' in your Shield slot while its contract is active."
-                        )
-                    conn.execute("UPDATE inventory SET equipped=0, slot=NULL WHERE id=?", (shield_row["id"],))
-            elif slot == "Shield":
-                if is_two_handed(item_dict):
-                    raise ValueError("Two-handed weapons cannot be equipped in the off-hand slot.")
-                # Unequip 2H weapon if equipping a shield or off-hand weapon
-                weapon_row = conn.execute(
-                    "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) AND slot='Weapon' AND equipped=1",
-                    (char_id, user_id)).fetchone()
-                if weapon_row and is_two_handed(dict(weapon_row)):
-                    if bool(weapon_row["is_pact_locked"]):
-                        raise ValueError(
-                            f"Cannot displace two-handed pact-bound weapon '{weapon_row['name']}' with an off-hand item while its contract is active."
-                        )
-                    conn.execute("UPDATE inventory SET equipped=0, slot=NULL WHERE id=?", (weapon_row["id"],))
+            # 1. Validate unique accessories & Smart Auto-Swap conflicts BEFORE any SQL UPDATE
+            validate_accessory_uniqueness(equipment, canon_slot, item_dict)
+            displaced = resolve_equip_conflicts(equipment, canon_slot, item_dict)
 
-            # 2. Unequip whatever was previously in this slot
-            previous_row = conn.execute(
-                "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) AND slot=? AND equipped=1 AND id!=?",
-                (char_id, user_id, slot, item_id)).fetchone()
-            previous = dict(previous_row) if previous_row else None
-            if previous:
-                if bool(previous.get("is_pact_locked")):
-                    raise ValueError(
-                        f"Cannot overwrite pact-bound symbiotic gear '{previous['name']}' in '{slot}' while its contract is active."
-                    )
-                conn.execute("UPDATE inventory SET equipped=0, slot=NULL WHERE id=?", (previous["id"],))
+            prev_occ = equipment.get(canon_slot)
+            previous = (
+                dict(prev_occ)
+                if isinstance(prev_occ, dict) and int(prev_occ.get("id") or -1) != int(item_id)
+                else None
+            )
 
-            conn.execute("UPDATE inventory SET equipped=1, slot=?, character_id=? WHERE id=?", (slot, char_id, item_id))
+            # 2. Execute atomic unequip of all displaced items, then place candidate
+            slot_by_id = {
+                int(eq_row["id"]): eq_slot
+                for eq_slot, eq_row in equipment.items()
+                if isinstance(eq_row, dict) and eq_row.get("id") is not None
+            }
+            extra_changed: set[str] = set()
+            for disp_row in displaced:
+                disp_slot = str(disp_row.get("slot") or "").strip()
+                canon_disp_slot = slot_by_id.get(int(disp_row["id"]), disp_slot) if disp_row.get("id") is not None else disp_slot
+                if canon_disp_slot:
+                    extra_changed.add(canon_disp_slot)
+                if canon_disp_slot == "Bra" and is_full_undergarment_set(disp_row):
+                    extra_changed.add("Underwear")
+                if canon_disp_slot == "Inner Top" and is_full_body_garment(disp_row):
+                    extra_changed.add("Bottom")
+                conn.execute("UPDATE inventory SET equipped=0, slot=NULL WHERE id=?", (disp_row["id"],))
+            orig_canon_slot = slot_by_id.get(int(item_id), orig_slot) if orig_slot else ""
+            if orig_canon_slot and orig_canon_slot != canon_slot:
+                extra_changed.add(orig_canon_slot)
+                if orig_canon_slot == "Bra" and is_full_undergarment_set(item_dict):
+                    extra_changed.add("Underwear")
+                if orig_canon_slot == "Inner Top" and is_full_body_garment(item_dict):
+                    extra_changed.add("Bottom")
+
+            conn.execute(
+                "UPDATE inventory SET equipped=1, slot=?, character_id=? WHERE id=?",
+                (canon_slot, char_id, item_id),
+            )
+
         _sync_post_equipment_mutation(
             user_id,
-            changed_slot=slot,
+            changed_slot=canon_slot,
+            extra_changed_slots=extra_changed,
             char=char,
             character_id=char_id,
             session_id=session_id,
             raise_on_error=True,
         )
+        if return_details:
+            return {
+                "unequipped_previous": previous,
+                "unequipped_items": displaced,
+                "slot": canon_slot,
+            }
         return previous
 
 
@@ -928,51 +1007,158 @@ def unequip_slot(
     character_id: int | None = None,
     session_id: int | None = None,
 ) -> dict | None:
-    if slot not in cd.EQUIPMENT_SLOTS:
+    from mechanics.items.equipment.slots import (
+        is_full_body_garment,
+        is_full_undergarment_set,
+        normalize_slot_alias,
+    )
+
+    raw_slot = str(slot or "").strip()
+    if not raw_slot:
         raise ValueError(f"'{slot}' is not a valid equipment slot.")
+    canon_slot = raw_slot if raw_slot in cd.EQUIPMENT_SLOTS else normalize_slot_alias(raw_slot)
+    if not canon_slot or canon_slot not in cd.EQUIPMENT_SLOTS:
+        raise ValueError(f"'{slot}' is not a valid equipment slot.")
+
     with UnitOfWork():
         char = _resolve_target_char(user_id, char=char, character_id=character_id, session_id=session_id)
         if not char:
             return None
-        char_id = char["id"]
+        char_id = int(char["id"])
+        extra_changed: set[str] = set()
         with get_conn() as conn:
-            row = conn.execute("SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) AND slot=? AND equipped=1",
-                                (char_id, user_id, slot)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) "
+                "AND slot=? AND equipped=1",
+                (char_id, user_id, canon_slot),
+            ).fetchone()
+            if not row and raw_slot != canon_slot:
+                row = conn.execute(
+                    "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) "
+                    "AND slot=? AND equipped=1",
+                    (char_id, user_id, raw_slot),
+                ).fetchone()
             if not row:
                 return None
-            if bool(row["is_pact_locked"]):
+            row_dict = dict(row)
+            if bool(row_dict["is_pact_locked"]):
                 raise ValueError(
-                    f"Pact-bound symbiotic gear '{row['name']}' cannot be unequipped while its contract is active."
+                    f"Pact-bound symbiotic gear '{row_dict['name']}' cannot be unequipped while its contract is active."
                 )
-            conn.execute("UPDATE inventory SET equipped=0, slot=NULL WHERE id=?", (row["id"],))
+            if canon_slot == "Bra" and is_full_undergarment_set(row_dict):
+                extra_changed.add("Underwear")
+            if canon_slot == "Inner Top" and is_full_body_garment(row_dict):
+                extra_changed.add("Bottom")
+            conn.execute("UPDATE inventory SET equipped=0, slot=NULL WHERE id=?", (row_dict["id"],))
         _sync_post_equipment_mutation(
             user_id,
-            changed_slot=slot,
+            changed_slot=canon_slot,
+            extra_changed_slots=extra_changed,
             char=char,
             character_id=char_id,
             session_id=session_id,
             raise_on_error=True,
         )
-        return dict(row)
+        return row_dict
 
 
-_OUTERWEAR_TOP_KEYWORDS = (
-    "raincoat",
-    "rain coat",
-    "rain jacket",
-    "parka",
-    "poncho",
-    "coat",
-    "jacket",
-    "cloak",
-    "trench",
-    "cape",
-    "duster",
-    "overcoat",
-    "windbreaker",
-    "slicker",
-    "greatcoat",
-)
+def swap_weapon_hands(
+    user_id: int,
+    *,
+    char: dict | None = None,
+    character_id: int | None = None,
+    session_id: int | None = None,
+) -> dict[str, Any]:
+    """Atomically swap Main Weapon and Off-Hand Weapon (staging through NULL to satisfy the unique index)."""
+    from mechanics.items.equipment.slots import _get_weapon_handedness
+
+    with UnitOfWork():
+        char = _resolve_target_char(user_id, char=char, character_id=character_id, session_id=session_id)
+        if not char:
+            raise ValueError("No active character found.")
+        char_id = int(char["id"])
+        new_main: dict[str, Any] | None = None
+        new_off: dict[str, Any] | None = None
+
+        with get_conn() as conn:
+            main_row = conn.execute(
+                "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) "
+                "AND slot='Main Weapon' AND equipped=1",
+                (char_id, user_id),
+            ).fetchone()
+            off_row = conn.execute(
+                "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) "
+                "AND slot='Off-Hand Weapon' AND equipped=1",
+                (char_id, user_id),
+            ).fetchone()
+            shield_row = conn.execute(
+                "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) "
+                "AND slot='Shield' AND equipped=1",
+                (char_id, user_id),
+            ).fetchone()
+
+            if not main_row and not off_row:
+                return {"main_weapon": None, "off_hand_weapon": None}
+
+            if main_row and bool(main_row["is_pact_locked"]):
+                raise ValueError(
+                    f"Cannot swap pact-bound weapon '{main_row['name']}' from 'Main Weapon' while its contract is active."
+                )
+            if off_row and bool(off_row["is_pact_locked"]):
+                raise ValueError(
+                    f"Cannot swap pact-bound weapon '{off_row['name']}' from 'Off-Hand Weapon' while its contract is active."
+                )
+
+            if main_row:
+                handedness = _get_weapon_handedness(dict(main_row))
+                if handedness in ("2H", "Versatile"):
+                    raise ValueError(
+                        f"Cannot swap {handedness} weapon '{main_row['name']}' into 'Off-Hand Weapon'."
+                    )
+
+            if main_row and off_row:
+                # Stage Main Weapon through NULL so idx_inventory_char_equipped_slot never collides
+                conn.execute("UPDATE inventory SET slot=NULL WHERE id=?", (main_row["id"],))
+                conn.execute(
+                    "UPDATE inventory SET slot='Main Weapon', character_id=? WHERE id=?",
+                    (char_id, off_row["id"]),
+                )
+                conn.execute(
+                    "UPDATE inventory SET slot='Off-Hand Weapon', character_id=? WHERE id=?",
+                    (char_id, main_row["id"]),
+                )
+                new_main = {**dict(off_row), "slot": "Main Weapon", "character_id": char_id}
+                new_off = {**dict(main_row), "slot": "Off-Hand Weapon", "character_id": char_id}
+            elif off_row:
+                conn.execute(
+                    "UPDATE inventory SET slot='Main Weapon', character_id=? WHERE id=?",
+                    (char_id, off_row["id"]),
+                )
+                new_main = {**dict(off_row), "slot": "Main Weapon", "character_id": char_id}
+                new_off = None
+            else:
+                assert main_row is not None
+                if shield_row:
+                    raise ValueError(
+                        f"Cannot move '{main_row['name']}' into 'Off-Hand Weapon' while '{shield_row['name']}' occupies 'Shield'."
+                    )
+                conn.execute(
+                    "UPDATE inventory SET slot='Off-Hand Weapon', character_id=? WHERE id=?",
+                    (char_id, main_row["id"]),
+                )
+                new_main = None
+                new_off = {**dict(main_row), "slot": "Off-Hand Weapon", "character_id": char_id}
+
+        _sync_post_equipment_mutation(
+            user_id,
+            changed_slot="Main Weapon",
+            extra_changed_slots={"Off-Hand Weapon"},
+            char=char,
+            character_id=char_id,
+            session_id=session_id,
+            raise_on_error=True,
+        )
+        return {"main_weapon": new_main, "off_hand_weapon": new_off}
 
 
 def _extract_flat_item_tags(meta: dict | None, item: dict | None = None) -> list[str]:
@@ -993,30 +1179,28 @@ def _extract_flat_item_tags(meta: dict | None, item: dict | None = None) -> list
     return tags
 
 
-def _is_outerwear_top(item: dict | None, meta: dict | None) -> bool:
-    if not isinstance(item, dict):
-        return False
-    m = meta if isinstance(meta, dict) else {}
-    tags = set(_extract_flat_item_tags(m, item))
-    if "outerwear" in tags:
-        return True
-    style = str(m.get("style") or "").strip().lower()
-    if style == "outerwear":
-        return True
-    probe = f"{item.get('name') or ''} {m.get('name') or ''} {m.get('archetype') or ''}".lower()
-    return any(kw in probe for kw in _OUTERWEAR_TOP_KEYWORDS)
+def _merge_flat_tags(*tag_lists: list[str]) -> list[str]:
+    merged: list[str] = []
+    seen: set[str] = set()
+    for tlist in tag_lists:
+        for tag in tlist:
+            if tag not in seen:
+                seen.add(tag)
+                merged.append(tag)
+    return merged
 
 
 def _sync_equipment_to_physical_state(
     user_id: int,
     changed_slot: str | None = None,
     *,
+    extra_changed_slots: set[str] | frozenset[str] | None = None,
     char: dict | None = None,
     character_id: int | None = None,
     session_id: int | None = None,
     raise_on_error: bool = False,
 ) -> None:
-    """Invariant 5: Synchronizes equipped weapon holding and garment layers to active session physical state without clobbering unrelated garment states or posture/restraints."""
+    """Invariant 5: Synchronizes equipped weapon holding and 1:1 garment layers without stripping migrated undergarments on general resync."""
     try:
         char = _resolve_target_char(user_id, char=char, character_id=character_id, session_id=session_id)
         if not char:
@@ -1025,17 +1209,44 @@ def _sync_equipment_to_physical_state(
         if not cand_sid:
             return
         active_sid = None
+        current_scen = str(char.get("scenario") or "fantasy")
+        gender = str(char.get("gender") or "")
+        is_child = False
         with get_conn() as conn:
-            s_row = conn.execute("SELECT id, status FROM sessions WHERE id=?", (cand_sid,)).fetchone()
+            s_row = conn.execute("SELECT id, status, scenario, extra_json FROM sessions WHERE id=?", (cand_sid,)).fetchone()
             if s_row and s_row["status"] in ("active", "waiting"):
                 active_sid = int(s_row["id"])
+                sess_dict = dict(s_row)
+                raw_extra = s_row["extra_json"]
+                if isinstance(raw_extra, str) and raw_extra.strip().startswith("{"):
+                    try:
+                        parsed_extra = json.loads(raw_extra)
+                        if isinstance(parsed_extra, dict):
+                            for ek, ev in parsed_extra.items():
+                                sess_dict.setdefault(ek, ev)
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        pass
+                current_scen = str(sess_dict.get("scenario") or current_scen)
+                from mechanics.characters.rosters.origin_mode import is_child_player_profile
+                is_child = is_child_player_profile(sess_dict, char)
             elif not is_in_readonly_uow():
                 conn.execute("UPDATE characters SET active_session_id=NULL WHERE id=?", (char["id"],))
         if not active_sid:
             return
         equipment = get_equipment(user_id, char=char, session_id=active_sid)
         import mechanics.characters.physical_state as ps
+        from mechanics.characters.persona.core import is_male_gender
         from mechanics.items.equipment import parse_equipment_metadata
+        from mechanics.items.equipment.slots import (
+            derive_armor_coverage,
+            is_full_body_garment,
+            is_full_undergarment_set,
+            is_undergarment_slots_enabled,
+        )
+
+        mutated_slots: set[str] = set(extra_changed_slots or ())
+        if changed_slot:
+            mutated_slots.add(changed_slot)
 
         player_name = str(char.get("name") or "Hero").strip() or "Hero"
         existing_actor = None
@@ -1055,33 +1266,48 @@ def _sync_equipment_to_physical_state(
                 player_name = row["actor_name"]
             existing_actor = ps.get_actor_physical_state(active_sid, player_name, conn=conn)
 
-        main_w = equipment.get("Weapon")
-        off_w = equipment.get("Shield")
-        state_patch: dict = {"actor_type": "player"}
+        main_w = equipment.get("Main Weapon")
+        off_w = equipment.get("Off-Hand Weapon")
+        shield = equipment.get("Shield")
+        state_patch: dict[str, Any] = {"actor_type": "player"}
 
-        # Auto-clear temporary held props when equipping/unequipping Weapon or Shield (or when weapons are equipped)
-        if main_w and off_w:
-            state_patch["holding"] = f"{main_w['name']} & {off_w['name']}"
-        elif main_w:
-            state_patch["holding"] = main_w["name"]
-        elif off_w:
-            state_patch["holding"] = off_w["name"]
-        elif changed_slot in ("Weapon", "Shield", None) or not existing_actor:
+        held_names = [
+            str(it["name"])
+            for it in (main_w, off_w, shield)
+            if isinstance(it, dict) and it.get("name")
+        ]
+        if held_names:
+            state_patch["holding"] = " & ".join(held_names)
+        elif (
+            bool(mutated_slots & {"Main Weapon", "Off-Hand Weapon", "Shield"})
+            or changed_slot is None
+            or not existing_actor
+        ):
             state_patch["holding"] = "Empty hands"
 
         arm = equipment.get("Armor")
-        top = equipment.get("Top")
+        outer_top = equipment.get("Outer Top")
+        inner_top = equipment.get("Inner Top")
         bot = equipment.get("Bottom")
-        shoes = equipment.get("Shoes")
         head = equipment.get("Head")
+        face = equipment.get("Face")
+        gloves = equipment.get("Gloves")
+        shoes = equipment.get("Shoes")
+        bra = equipment.get("Bra")
+        underwear = equipment.get("Underwear")
 
         arm_meta = parse_equipment_metadata(arm) if isinstance(arm, dict) else {}
-        top_meta = parse_equipment_metadata(top) if isinstance(top, dict) else {}
+        outer_top_meta = parse_equipment_metadata(outer_top) if isinstance(outer_top, dict) else {}
+        inner_top_meta = parse_equipment_metadata(inner_top) if isinstance(inner_top, dict) else {}
         bot_meta = parse_equipment_metadata(bot) if isinstance(bot, dict) else {}
-        shoes_meta = parse_equipment_metadata(shoes) if isinstance(shoes, dict) else {}
         head_meta = parse_equipment_metadata(head) if isinstance(head, dict) else {}
+        face_meta = parse_equipment_metadata(face) if isinstance(face, dict) else {}
+        gloves_meta = parse_equipment_metadata(gloves) if isinstance(gloves, dict) else {}
+        shoes_meta = parse_equipment_metadata(shoes) if isinstance(shoes, dict) else {}
+        bra_meta = parse_equipment_metadata(bra) if isinstance(bra, dict) else {}
+        underwear_meta = parse_equipment_metadata(underwear) if isinstance(underwear, dict) else {}
 
-        garments: dict = {}
+        garments: dict[str, Any] = {}
         eq_garment_tags: dict[str, list[str]] = {}
         if isinstance(existing_actor, dict):
             raw_wm = existing_actor.get("wardrobe_meta_json") or existing_actor.get("wardrobe_meta")
@@ -1099,53 +1325,93 @@ def _sync_equipment_to_physical_state(
                 if isinstance(gv, list):
                     eq_garment_tags[str(gk)] = list(gv)
 
-        top_is_outer = bool(top and _is_outerwear_top(top, top_meta))
-
-        if arm:
-            garments["outerwear"] = {"state": "worn", "item_name": arm.get("name", "")}
+        # Armor + Outer Top -> outerwear (direct 1:1 coverage rules)
+        arm_coverage = derive_armor_coverage(arm, arm_meta) if isinstance(arm, dict) else ""
+        if arm and arm_coverage != "concealable":
+            arm_name = str(arm.get("name", ""))
+            if outer_top:
+                outer_name = str(outer_top.get("name", ""))
+                garments["outerwear"] = {"state": "worn", "item_name": f"{outer_name} over {arm_name}"}
+                eq_garment_tags["outerwear"] = _merge_flat_tags(
+                    _extract_flat_item_tags(outer_top_meta, outer_top),
+                    _extract_flat_item_tags(arm_meta, arm),
+                )
+            else:
+                garments["outerwear"] = {"state": "worn", "item_name": arm_name}
+                eq_garment_tags["outerwear"] = _extract_flat_item_tags(arm_meta, arm)
+        elif outer_top:
+            garments["outerwear"] = {"state": "worn", "item_name": str(outer_top.get("name", ""))}
+            outer_tags = _extract_flat_item_tags(outer_top_meta, outer_top)
+            if arm:
+                outer_tags = _merge_flat_tags(outer_tags, _extract_flat_item_tags(arm_meta, arm))
+            eq_garment_tags["outerwear"] = outer_tags
+        elif arm:
+            garments["outerwear"] = {"state": "worn", "item_name": str(arm.get("name", ""))}
             eq_garment_tags["outerwear"] = _extract_flat_item_tags(arm_meta, arm)
-            if top:
-                garments["top"] = {"state": "worn", "item_name": top.get("name", "")}
-                eq_garment_tags["top"] = _extract_flat_item_tags(top_meta, top)
-            elif changed_slot in ("Top", None) or not existing_actor:
-                garments["top"] = {"state": "worn", "item_name": "Clothed"}
-                eq_garment_tags.pop("top", None)
-        elif top and top_is_outer:
-            garments["outerwear"] = {"state": "worn", "item_name": top.get("name", "")}
-            eq_garment_tags["outerwear"] = _extract_flat_item_tags(top_meta, top)
+        elif bool(mutated_slots & {"Armor", "Outer Top"}) or changed_slot is None or not existing_actor:
+            garments["outerwear"] = {"state": "none", "item_name": ""}
+            eq_garment_tags.pop("outerwear", None)
+
+        # Inner Top -> top
+        if inner_top:
+            garments["top"] = {"state": "worn", "item_name": str(inner_top.get("name", ""))}
+            eq_garment_tags["top"] = _extract_flat_item_tags(inner_top_meta, inner_top)
+        elif "Inner Top" in mutated_slots or changed_slot is None or not existing_actor:
             garments["top"] = {"state": "worn", "item_name": "Clothed"}
             eq_garment_tags.pop("top", None)
-        else:
-            if changed_slot in ("Armor", "Top", None) or not existing_actor:
-                garments["outerwear"] = {"state": "none", "item_name": ""}
-                eq_garment_tags.pop("outerwear", None)
-            if top:
-                garments["top"] = {"state": "worn", "item_name": top.get("name", "")}
-                eq_garment_tags["top"] = _extract_flat_item_tags(top_meta, top)
-            elif changed_slot in ("Top", None) or not existing_actor:
-                garments["top"] = {"state": "worn", "item_name": "Clothed"}
-                eq_garment_tags.pop("top", None)
 
-        if bot:
-            garments["bottom"] = {"state": "worn", "item_name": bot.get("name", "")}
+        # Bottom -> bottom (or covered by full_body Inner Top)
+        if inner_top and is_full_body_garment(inner_top, inner_top_meta):
+            garments["bottom"] = {"state": "worn", "item_name": f"Covered ({inner_top.get('name', '')})"}
+            eq_garment_tags["bottom"] = _extract_flat_item_tags(inner_top_meta, inner_top)
+        elif bot:
+            garments["bottom"] = {"state": "worn", "item_name": str(bot.get("name", ""))}
             eq_garment_tags["bottom"] = _extract_flat_item_tags(bot_meta, bot)
-        elif changed_slot in ("Bottom", None) or not existing_actor:
+        elif "Bottom" in mutated_slots or changed_slot is None or not existing_actor:
             garments["bottom"] = {"state": "worn", "item_name": "Clothed"}
             eq_garment_tags.pop("bottom", None)
 
+        # Head / Face / Gloves -> direct 1:1
+        for slot_key, garment_key, item_obj, item_meta in (
+            ("Head", "head", head, head_meta),
+            ("Face", "face", face, face_meta),
+            ("Gloves", "gloves", gloves, gloves_meta),
+        ):
+            if item_obj:
+                garments[garment_key] = {"state": "worn", "item_name": str(item_obj.get("name", ""))}
+                eq_garment_tags[garment_key] = _extract_flat_item_tags(item_meta, item_obj)
+            elif slot_key in mutated_slots or changed_slot is None or not existing_actor:
+                garments[garment_key] = {"state": "none", "item_name": ""}
+                eq_garment_tags.pop(garment_key, None)
+
+        # Shoes -> footwear
         if shoes:
-            garments["footwear"] = {"state": "worn", "item_name": shoes.get("name", "")}
+            garments["footwear"] = {"state": "worn", "item_name": str(shoes.get("name", ""))}
             eq_garment_tags["footwear"] = _extract_flat_item_tags(shoes_meta, shoes)
-        elif changed_slot in ("Shoes", None) or not existing_actor:
+        elif "Shoes" in mutated_slots or changed_slot is None or not existing_actor:
             garments["footwear"] = {"state": "worn", "item_name": "Worn"}
             eq_garment_tags.pop("footwear", None)
 
-        if head:
-            garments["head"] = {"state": "worn", "item_name": head.get("name", "")}
-            eq_garment_tags["head"] = _extract_flat_item_tags(head_meta, head)
-        elif changed_slot in ("Head", None) or not existing_actor:
-            garments["head"] = {"state": "none", "item_name": ""}
-            eq_garment_tags.pop("head", None)
+        # NSFW Undergarments (Non-Stripping Legacy Rule):
+        # NEVER strip migrated under_top/under_bottom="Worn" on changed_slot=None or unrelated slots.
+        if is_undergarment_slots_enabled(current_scen, is_child=is_child):
+            bra_is_set = bool(bra and is_full_undergarment_set(bra, bra_meta))
+            if bra:
+                garments["under_top"] = {"state": "worn", "item_name": str(bra.get("name", ""))}
+                eq_garment_tags["under_top"] = _extract_flat_item_tags(bra_meta, bra)
+                if bra_is_set:
+                    garments["under_bottom"] = {"state": "worn", "item_name": str(bra.get("name", ""))}
+                    eq_garment_tags["under_bottom"] = _extract_flat_item_tags(bra_meta, bra)
+            elif "Bra" in mutated_slots and not is_male_gender(gender):
+                garments["under_top"] = {"state": "none", "item_name": "None (Bra-less)"}
+                eq_garment_tags.pop("under_top", None)
+
+            if underwear:
+                garments["under_bottom"] = {"state": "worn", "item_name": str(underwear.get("name", ""))}
+                eq_garment_tags["under_bottom"] = _extract_flat_item_tags(underwear_meta, underwear)
+            elif "Underwear" in mutated_slots and not bra_is_set:
+                garments["under_bottom"] = {"state": "none", "item_name": "None (Commando)"}
+                eq_garment_tags.pop("under_bottom", None)
 
         existing_wmeta["equipped_garment_tags"] = eq_garment_tags
         state_patch["wardrobe_meta"] = existing_wmeta
@@ -1160,6 +1426,7 @@ def _sync_equipment_to_physical_state(
         if raise_on_error:
             raise
         log.warning(f"Error syncing equipment to physical state for user {user_id}: {e}")
+
 
 def get_equipment(
     user_id: int,
@@ -1182,12 +1449,26 @@ def get_equipment(
         hit_c, cached_c = uow_cache_get(cache_key, conn=conn)
         if hit_c and isinstance(cached_c, dict):
             return uow_fast_copy(cached_c)
+        from mechanics.items.equipment.slots import normalize_slot_alias
         rows = conn.execute(
-            "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) AND equipped=1 AND slot IS NOT NULL",
-            (char_id, user_id)).fetchall()
-        by_slot = {r["slot"]: dict(r) for r in rows}
+            "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) "
+            "AND equipped=1 AND slot IS NOT NULL ORDER BY id ASC",
+            (char_id, user_id),
+        ).fetchall()
+        by_slot: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            rd = dict(r)
+            raw_slot = str(rd.get("slot") or "").strip()
+            if raw_slot == "Shield" and str(rd.get("item_type") or "").strip().lower() == "weapon":
+                canon = "Off-Hand Weapon"
+            elif raw_slot in cd.EQUIPMENT_SLOTS:
+                canon = raw_slot
+            else:
+                canon = normalize_slot_alias(raw_slot, item=rd) or raw_slot
+            if canon:
+                by_slot[canon] = rd
         res = {slot: by_slot.get(slot) for slot in cd.EQUIPMENT_SLOTS}
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        uow_cache_set(cache_key, res, conn=conn, copy_value=True)
         return res
 
 def used_slots(

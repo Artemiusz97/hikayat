@@ -24,6 +24,9 @@ SLOT_BOTTOM = "bottom"
 SLOT_UNDER_TOP = "under_top"
 SLOT_UNDER_BOTTOM = "under_bottom"
 SLOT_FOOTWEAR = "footwear"
+SLOT_HEAD = "head"
+SLOT_FACE = "face"
+SLOT_GLOVES = "gloves"
 
 ALL_GARMENT_SLOTS = (
     SLOT_OUTERWEAR,
@@ -34,10 +37,19 @@ ALL_GARMENT_SLOTS = (
     SLOT_FOOTWEAR,
 )
 
+OPTIONAL_ACCESSORY_GARMENT_SLOTS = (
+    SLOT_HEAD,
+    SLOT_FACE,
+    SLOT_GLOVES,
+)
+
 SLOT_LAYER_DEPTHS = {
     SLOT_OUTERWEAR: 3,
     SLOT_TOP: 2,
     SLOT_BOTTOM: 2,
+    SLOT_HEAD: 2,
+    SLOT_FACE: 2,
+    SLOT_GLOVES: 2,
     SLOT_UNDER_TOP: 1,
     SLOT_UNDER_BOTTOM: 1,
     SLOT_FOOTWEAR: 1,
@@ -281,8 +293,183 @@ def _infer_initial_undergarments_state(char_or_npc: dict, scen_key: str = "fanta
     return (u_top, u_bot)
 
 
-def init_default_physical_state(session_id: int, party: list, scen_key: str = "fantasy",
-                                opening_scene: dict = None, initial_actor_override: dict = None) -> dict:
+_EXPLICIT_NONE_UNDER_RE = re.compile(
+    r"\b(?:none|bra-?less|commando|freeball)\b|\bn/a\b",
+    re.I,
+)
+_MID_SCENE_REMOVAL_RE = re.compile(
+    r"\b(?:removed|stripped|displaced|pulled|disheveled|unbuttoned|undone|unclasped)\b",
+    re.I,
+)
+
+
+def _preserve_explicit_none_undergarment(
+    val: Any,
+    slot: str,
+    *,
+    is_male: bool = False,
+) -> Optional[str]:
+    """Return canonical explicit unequipped label when `val` denotes Bra-less/Commando/None, else None."""
+    if val is None:
+        return None
+    raw = str(val).strip()
+    if not raw or _MID_SCENE_REMOVAL_RE.search(raw):
+        return None
+    if _EXPLICIT_NONE_UNDER_RE.search(raw):
+        if slot == SLOT_UNDER_TOP:
+            return "None (N/A)" if is_male else "None (Bra-less)"
+        return "None (Commando)"
+    return None
+
+
+def _extract_equipped_garment_snapshot(
+    inv: Any,
+    *,
+    fallback_outerwear: str = "none",
+    fallback_top: str = "Clothed",
+    fallback_bottom: str = "Clothed",
+    fallback_footwear: str = "Worn",
+    is_male: bool = False,
+    undergarments_enabled: bool = False,
+) -> Dict[str, Any]:
+    """Extract equipped 18-slot holding/garment values from inventory rows (skipping unequipped rows)."""
+    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.items.equipment.slots import (
+        derive_armor_coverage,
+        is_full_body_garment,
+        is_full_undergarment_set,
+    )
+
+    main_w: Optional[dict[str, Any]] = None
+    off_w: Optional[dict[str, Any]] = None
+    shield: Optional[dict[str, Any]] = None
+    arm: Optional[dict[str, Any]] = None
+    outer_top: Optional[dict[str, Any]] = None
+    inner_top: Optional[dict[str, Any]] = None
+    bot: Optional[dict[str, Any]] = None
+    head: Optional[dict[str, Any]] = None
+    face: Optional[dict[str, Any]] = None
+    gloves: Optional[dict[str, Any]] = None
+    shoes: Optional[dict[str, Any]] = None
+    bra: Optional[dict[str, Any]] = None
+    underwear: Optional[dict[str, Any]] = None
+
+    if isinstance(inv, list):
+        for item in inv:
+            if not isinstance(item, dict):
+                continue
+            if "equipped" in item and not bool(item.get("equipped")):
+                continue
+            s = str(item.get("slot") or "").strip()
+            n = str(item.get("name") or "").strip()
+            if not s or not n:
+                continue
+            if s in ("Main Weapon", "Weapon", "Mainhand", "Main Hand"):
+                main_w = item
+            elif s in ("Off-Hand Weapon", "Offhand", "Off-hand", "Off Hand"):
+                off_w = item
+            elif s == "Shield":
+                shield = item
+            elif s == "Armor":
+                arm = item
+            elif s in ("Outer Top", "Outerwear"):
+                outer_top = item
+            elif s in ("Inner Top", "Top"):
+                inner_top = item
+            elif s == "Bottom":
+                bot = item
+            elif s == "Head":
+                head = item
+            elif s == "Face":
+                face = item
+            elif s == "Gloves":
+                gloves = item
+            elif s in ("Shoes", "Footwear"):
+                shoes = item
+            elif s == "Bra":
+                bra = item
+            elif s == "Underwear":
+                underwear = item
+
+    held_names = [
+        str(it["name"])
+        for it in (main_w, off_w, shield)
+        if isinstance(it, dict) and it.get("name")
+    ]
+    holding = " & ".join(held_names) if held_names else ""
+
+    arm_meta = parse_equipment_metadata(arm) if isinstance(arm, dict) else {}
+    inner_top_meta = parse_equipment_metadata(inner_top) if isinstance(inner_top, dict) else {}
+    bra_meta = parse_equipment_metadata(bra) if isinstance(bra, dict) else {}
+
+    equipped_outerwear = fallback_outerwear
+    if arm is not None and derive_armor_coverage(arm, arm_meta) != "concealable":
+        arm_name = str(arm.get("name") or "")
+        if outer_top is not None:
+            equipped_outerwear = f"{outer_top.get('name', '')} over {arm_name}"
+        else:
+            equipped_outerwear = arm_name
+    elif outer_top is not None:
+        equipped_outerwear = str(outer_top.get("name") or "")
+    elif arm is not None:
+        equipped_outerwear = str(arm.get("name") or "")
+
+    equipped_top = str(inner_top.get("name") or "") if inner_top is not None else fallback_top
+    if inner_top is None and arm is not None and equipped_top == "Clothed":
+        equipped_top = str(arm.get("name") or "")
+
+    if inner_top is not None and is_full_body_garment(inner_top, inner_top_meta):
+        equipped_bottom = f"Covered ({inner_top.get('name', '')})"
+    elif bot is not None:
+        equipped_bottom = str(bot.get("name") or "")
+    else:
+        equipped_bottom = fallback_bottom
+
+    equipped_footwear = str(shoes.get("name") or "") if shoes is not None else fallback_footwear
+
+    optional_garments: Dict[str, str] = {}
+    if head is not None:
+        optional_garments[SLOT_HEAD] = str(head.get("name") or "")
+    if face is not None:
+        optional_garments[SLOT_FACE] = str(face.get("name") or "")
+    if gloves is not None:
+        optional_garments[SLOT_GLOVES] = str(gloves.get("name") or "")
+
+    eq_under_top: Optional[str] = None
+    eq_under_bottom: Optional[str] = None
+    if undergarments_enabled:
+        bra_is_set = bool(bra is not None and is_full_undergarment_set(bra, bra_meta))
+        if bra is not None and not is_male:
+            eq_under_top = str(bra.get("name") or "")
+            if bra_is_set:
+                eq_under_bottom = str(bra.get("name") or "")
+        if underwear is not None:
+            eq_under_bottom = str(underwear.get("name") or "")
+
+    return {
+        "holding": holding,
+        "outerwear": equipped_outerwear,
+        "top": equipped_top,
+        "bottom": equipped_bottom,
+        "footwear": equipped_footwear,
+        "optional": optional_garments,
+        "under_top": eq_under_top,
+        "under_bottom": eq_under_bottom,
+    }
+
+
+def init_default_physical_state(
+    session_id: int,
+    party: list,
+    scen_key: str = "fantasy",
+    opening_scene: dict = None,
+    initial_actor_override: dict = None,
+    *,
+    session: Optional[dict] = None,
+) -> dict:
+    from mechanics.characters.rosters.origin_mode import is_child_player_profile
+    from mechanics.items.equipment.slots import is_undergarment_slots_enabled
+    from .garments_db import get_actor_physical_state
     from .transitions_gifts import merge_physical_state_updates
     from .venues_barriers import resolve_canonical_wardrobe
 
@@ -290,6 +477,17 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
         opening_scene = opening_scene.model_dump()
 
     actors: Dict[str, Any] = {}
+    sess_row = session if isinstance(session, dict) else None
+    eff_scen = scen_key
+    if sess_row is None and session_id:
+        try:
+            sess_row = db.get_session_meta(session_id)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            sess_row = None
+    if isinstance(sess_row, dict) and scen_key == "fantasy" and sess_row.get("scenario"):
+        eff_scen = str(sess_row["scenario"])
 
     # Initialize party members
     for idx, entry in enumerate(party):
@@ -297,56 +495,77 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
         if not isinstance(char, dict):
             continue
         c_name = char.get("name", "Hero")
-        equipped_weapon = "Empty hands"
         inv = entry[1] if isinstance(entry, (tuple, list)) and len(entry) > 1 else []
         char_with_inv = dict(char)
         if inv and "inventory" not in char_with_inv:
             char_with_inv["inventory"] = inv
-        wardrobe = resolve_canonical_wardrobe(char_with_inv, scen_key=scen_key, session_id=session_id)
+        wardrobe = resolve_canonical_wardrobe(char_with_inv, scen_key=eff_scen, session_id=session_id)
 
-        equipped_outerwear = wardrobe[SLOT_OUTERWEAR]["item_name"] or "none"
-        equipped_top = wardrobe[SLOT_TOP]["item_name"] or "Clothed"
-        equipped_bottom = wardrobe[SLOT_BOTTOM]["item_name"] or "Clothed"
-        equipped_footwear = wardrobe[SLOT_FOOTWEAR]["item_name"] if inv and any(isinstance(i, dict) and i.get("slot") in ("Shoes", "Footwear") for i in inv) else "Worn"
-        main_w = None
-        off_w = None
-        if isinstance(inv, list):
-            for item in inv:
-                if not isinstance(item, dict):
-                    continue
-                s = item.get("slot")
-                n = item.get("name")
-                if s in ("Weapon", "Mainhand", "Main Hand") and n:
-                    main_w = n
-                elif s in ("Shield", "Offhand", "Off-hand", "Off Hand") and n:
-                    off_w = n
-                elif s == "Top" and n:
-                    equipped_top = n
-                elif s == "Armor" and n:
-                    equipped_outerwear = n
-                    if equipped_top == "Clothed":
-                        equipped_top = n
-                elif s == "Bottom" and n:
-                    equipped_bottom = n
-                elif s in ("Shoes", "Footwear") and n:
-                    equipped_footwear = n
+        fb_outerwear = wardrobe[SLOT_OUTERWEAR]["item_name"] or "none"
+        fb_top = wardrobe[SLOT_TOP]["item_name"] or "Clothed"
+        fb_bottom = wardrobe[SLOT_BOTTOM]["item_name"] or "Clothed"
+        has_eq_shoes = isinstance(inv, list) and any(
+            isinstance(i, dict)
+            and i.get("slot") in ("Shoes", "Footwear")
+            and ("equipped" not in i or bool(i.get("equipped")))
+            for i in inv
+        )
+        fb_footwear = wardrobe[SLOT_FOOTWEAR]["item_name"] if has_eq_shoes else "Worn"
+        char_app = char.get("appearance") if isinstance(char.get("appearance"), dict) else {}
+        is_male_char = is_male_gender(str(char.get("gender") or char_app.get("gender") or ""))
+        eff_sess_ctx = sess_row if isinstance(sess_row, dict) else {"scenario": eff_scen}
+        undergarments_on = is_undergarment_slots_enabled(
+            eff_scen,
+            is_child=is_child_player_profile(eff_sess_ctx, char),
+        )
+        snap = _extract_equipped_garment_snapshot(
+            inv,
+            fallback_outerwear=fb_outerwear,
+            fallback_top=fb_top,
+            fallback_bottom=fb_bottom,
+            fallback_footwear=fb_footwear,
+            is_male=is_male_char,
+            undergarments_enabled=undergarments_on,
+        )
+        equipped_weapon = snap["holding"] or "Empty hands"
 
-        if main_w and off_w:
-            equipped_weapon = f"{main_w} & {off_w}"
-        elif main_w:
-            equipped_weapon = main_w
-        elif off_w:
-            equipped_weapon = off_w
-
-        u_top, u_bot = _infer_initial_undergarments_state(char, scen_key, session_id=session_id)
-        canon_snap = {
-            SLOT_OUTERWEAR: equipped_outerwear,
-            SLOT_TOP: equipped_top,
-            SLOT_BOTTOM: equipped_bottom,
+        u_top_def, u_bot_def = _infer_initial_undergarments_state(char, eff_scen, session_id=session_id)
+        existing_cloth: Dict[str, Any] = {}
+        if session_id and (snap["under_top"] is None or snap["under_bottom"] is None):
+            try:
+                existing_act = get_actor_physical_state(session_id, c_name)
+                if isinstance(existing_act, dict) and isinstance(existing_act.get("clothing"), dict):
+                    existing_cloth = existing_act["clothing"]
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                existing_cloth = {}
+        u_top = (
+            snap["under_top"]
+            if snap["under_top"] is not None
+            else (
+                _preserve_explicit_none_undergarment(existing_cloth.get(SLOT_UNDER_TOP), SLOT_UNDER_TOP, is_male=is_male_char)
+                or u_top_def
+            )
+        )
+        u_bot = (
+            snap["under_bottom"]
+            if snap["under_bottom"] is not None
+            else (
+                _preserve_explicit_none_undergarment(existing_cloth.get(SLOT_UNDER_BOTTOM), SLOT_UNDER_BOTTOM, is_male=is_male_char)
+                or u_bot_def
+            )
+        )
+        canon_snap: Dict[str, Any] = {
+            SLOT_OUTERWEAR: snap["outerwear"],
+            SLOT_TOP: snap["top"],
+            SLOT_BOTTOM: snap["bottom"],
             SLOT_UNDER_TOP: u_top,
             SLOT_UNDER_BOTTOM: u_bot,
-            SLOT_FOOTWEAR: equipped_footwear,
+            SLOT_FOOTWEAR: snap["footwear"],
         }
+        for opt_slot, opt_name in snap["optional"].items():
+            canon_snap[opt_slot] = opt_name
         actor_dict: Dict[str, Any] = {
             "actor_type": "player" if idx == 0 else "npc",
             "posture": "Standing alert",
@@ -384,11 +603,10 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
                         try:
                             from mechanics.characters.wardrobe.resolver import resolve_actor_wardrobe_state
 
-                            s_row = db.get_session(session_id) if session_id else None
                             rw = resolve_actor_wardrobe_state(
                                 n,
-                                session=s_row if isinstance(s_row, dict) else {"id": session_id, "scenario_key": scen_key},
-                                scen_key=scen_key,
+                                session=sess_row if isinstance(sess_row, dict) else {"id": session_id, "scenario_key": eff_scen},
+                                scen_key=eff_scen,
                                 is_colocated_with_player=True,
                             )
                             n_canon = dict(rw["clothing"])
@@ -397,8 +615,8 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
                         except Exception:
                             n_canon = None
                     if n_canon is None:
-                        npc_wardrobe = resolve_canonical_wardrobe(n, scen_key=scen_key, session_id=session_id)
-                        u_top, u_bot = _infer_initial_undergarments_state(n, scen_key, session_id=session_id)
+                        npc_wardrobe = resolve_canonical_wardrobe(n, scen_key=eff_scen, session_id=session_id)
+                        u_top, u_bot = _infer_initial_undergarments_state(n, eff_scen, session_id=session_id)
                         n_top = npc_wardrobe[SLOT_TOP]["item_name"] or "Clothed"
                         n_bot = npc_wardrobe[SLOT_BOTTOM]["item_name"] or "Clothed"
                         n_out = npc_wardrobe[SLOT_OUTERWEAR]["item_name"] or "none"
@@ -451,7 +669,7 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
     if opening_scene and isinstance(opening_scene, dict):
         phys_up = opening_scene.get("physical_updates")
         if phys_up:
-            state = merge_physical_state_updates(state, phys_up, party=party, scen_key=scen_key)
+            state = merge_physical_state_updates(state, phys_up, party=party, scen_key=eff_scen)
 
     if session_id:
         db.update_session_physical_state(session_id, state)
