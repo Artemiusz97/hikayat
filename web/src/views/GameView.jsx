@@ -192,7 +192,8 @@ const GameView = ({
       if (!patch || !setSession) return;
       const nextComfort = patch.weather_comfort;
       const nextConditions = patch.active_conditions;
-      if (!nextComfort && !nextConditions) return;
+      const nextClothing = patch.player_clothing_status;
+      if (!nextComfort && !nextConditions && !nextClothing) return;
       const expectedSid = activeSessionIdRef.current;
       setSession((prev) => {
         if (!prev || (expectedSid != null && prev.id !== expectedSid)) return prev;
@@ -200,6 +201,7 @@ const GameView = ({
           ...prev,
           ...(nextComfort ? { weather_comfort: nextComfort } : {}),
           ...(nextConditions ? { active_conditions: nextConditions } : {}),
+          ...(nextClothing ? { player_clothing_status: nextClothing } : {}),
         };
       });
     },
