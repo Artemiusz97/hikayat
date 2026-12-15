@@ -143,6 +143,19 @@ def _get_stat_val(char: dict, stat_name: str) -> int:
     key = f"{stat_name.lower()}_" if stat_name in ("STR", "PER", "END", "INT") else stat_name.lower()
     return int(char.get(key, 5))
 
+def _classify_hand_weapon(meta: dict) -> tuple[str, str, str, str]:
+    """Return (kind, attack_type, native_stat, choice_type) for one weapon metadata dict."""
+    atk_types = [str(t or "").strip().lower() for t in (meta.get("attack_types") or [])]
+    if any(t in ("ranged", "firearm") for t in atk_types):
+        return ("ranged", "ranged", "PER", "RANGED_ATTACK")
+    if "magic_channel" in atk_types:
+        return ("magic", "magical", "INT", "MAGIC_SPELL")
+    pri_type = atk_types[0] if atk_types else "slash"
+    native_stat = "AGI" if pri_type == "thrust" else "STR"
+    choice_type = "MELEE_BLUNT" if pri_type in ("blunt", "club") else "MELEE_SLASHING_PIERCING"
+    return ("melee", pri_type, native_stat, choice_type)
+
+
 def generate_categorized_combat_actions(
     party: list,
     monster: dict,
@@ -185,15 +198,42 @@ def generate_categorized_combat_actions(
     hit_pct = max(10, min(100, acc_val - m_eva))
     m_hit_pct = max(10, min(100, macc_val - m_eva))
 
-    weapon_item = None
-    offhand_item = None
+    from mechanics.items.equipment.slots import compute_slot_states, normalize_slot_alias
+
+    equipment_by_slot: dict[str, dict] = {}
     for item in equipped_items:
-        slot_check = item.get("slot")
+        raw_slot = str(item.get("slot") or "").strip()
         type_check = (item.get("item_type") or "").lower()
-        if slot_check == "Weapon" or (not weapon_item and type_check == "weapon"):
-            weapon_item = item
-        elif slot_check == "Shield" or (slot_check != "Weapon" and type_check == "weapon" and weapon_item and item != weapon_item):
-            offhand_item = item
+        meta_check = parse_equipment_metadata(item)
+        if raw_slot == "Shield" and (
+            type_check == "weapon"
+            or "multiplier" in meta_check
+            or meta_check.get("slot") in ("Weapon", "Main Weapon", "Off-Hand Weapon")
+        ):
+            target_slot = "Off-Hand Weapon"
+        elif raw_slot == "Shield" or type_check == "shield":
+            target_slot = "Shield"
+        elif raw_slot in ("Main Weapon", "Weapon"):
+            target_slot = "Main Weapon"
+        elif raw_slot == "Off-Hand Weapon":
+            target_slot = "Off-Hand Weapon"
+        else:
+            target_slot = normalize_slot_alias(raw_slot, item=item)
+            if (
+                target_slot == "Main Weapon"
+                and "Main Weapon" in equipment_by_slot
+                and "Off-Hand Weapon" not in equipment_by_slot
+                and type_check == "weapon"
+            ):
+                target_slot = "Off-Hand Weapon"
+        if target_slot and target_slot not in equipment_by_slot:
+            equipment_by_slot[target_slot] = item
+
+    _, combat_stance = compute_slot_states(equipment_by_slot)
+    main_weapon_item = equipment_by_slot.get("Main Weapon")
+    offhand_item = equipment_by_slot.get("Off-Hand Weapon")
+    is_offhand_only = combat_stance == "offhand_only" and offhand_item is not None
+    weapon_item = offhand_item if is_offhand_only else main_weapon_item
 
     weapon_meta = parse_equipment_metadata(weapon_item) if weapon_item else {}
     weapon_name = weapon_meta.get("name") or (weapon_item.get("name") if weapon_item else "Fists")
@@ -201,19 +241,7 @@ def generate_categorized_combat_actions(
 
     offhand_meta = parse_equipment_metadata(offhand_item) if offhand_item else {}
     offhand_name = offhand_meta.get("name") or (offhand_item.get("name") if offhand_item else "Offhand")
-    is_offhand_weapon = bool(
-        offhand_item and (
-            offhand_meta.get("item_type") == "Weapon"
-            or (offhand_item.get("item_type") or "").lower() == "weapon"
-            or "attack_types" in offhand_meta
-            or "multiplier" in offhand_meta
-        )
-    )
-    is_dual_wield = bool(
-        weapon_item and offhand_item and is_offhand_weapon
-        and weapon_meta.get("handedness") in ("1H", "Versatile", None)
-        and offhand_meta.get("handedness") in ("1H", "Versatile", None)
-    )
+    is_dual_wield = combat_stance == "dual_wield" and main_weapon_item is not None and offhand_item is not None
 
     # 1. ATTACKS CATEGORY
     attacks = []
@@ -249,195 +277,189 @@ def generate_categorized_combat_actions(
             "action_category": "attack"
         })
     elif is_dual_wield:
-        pri_type = attack_types[0] if attack_types else "slash"
-        off_type = (offhand_meta.get("attack_types") or ["slash"])[0]
-        attacks.append({
-            "label": f"⚔️ Dual Flurry with {weapon_name} & {offhand_name} ({hit_pct}% • AGI)",
-            "stat": "AGI",
-            "requirement": 0,
-            "hit_chance": hit_pct,
-            "mp_cost": 0,
-            "choice_type": "MELEE_SLASHING_PIERCING",
-            "attack_type": pri_type,
-            "action_category": "attack",
-            "dual_wield": True,
-            "stance": "dual_wield",
-            "label_detail": f"Dual-wield flurry with {weapon_name} & {offhand_name}: +15% flurry damage"
-        })
-        attacks.append({
-            "label": f"🗡️ Off-Hand Strike with {offhand_name} ({min(100, hit_pct + 4)}% • AGI)",
-            "stat": "AGI",
-            "requirement": 0,
-            "hit_chance": min(100, hit_pct + 4),
-            "mp_cost": 0,
-            "choice_type": "MELEE_SLASHING_PIERCING",
-            "attack_type": off_type,
-            "action_category": "attack",
-            "label_detail": f"Quick secondary attack using {offhand_name}"
-        })
-        attacks.append({
-            "label": f"🗡️ Lead Strike with {weapon_name} ({hit_pct}% • STR)",
-            "stat": "STR",
-            "requirement": 0,
-            "hit_chance": hit_pct,
-            "mp_cost": 0,
-            "choice_type": "MELEE_SLASHING_PIERCING",
-            "attack_type": pri_type,
-            "action_category": "attack",
-            "label_detail": f"Primary lead strike with {weapon_name}"
-        })
+        main_kind, main_atk_type, main_stat, main_choice_type = _classify_hand_weapon(weapon_meta)
+        off_kind, off_atk_type, off_stat, off_choice_type = _classify_hand_weapon(offhand_meta)
+
+        if main_kind == "ranged" and off_kind == "ranged":
+            attacks.append({
+                "label": f"🔫 Dual Barrage with {weapon_name} & {offhand_name} ({hit_pct}% • PER)",
+                "stat": "PER",
+                "requirement": 0,
+                "hit_chance": hit_pct,
+                "mp_cost": 0,
+                "choice_type": "RANGED_ATTACK",
+                "attack_type": "ranged",
+                "action_category": "attack",
+                "dual_wield": True,
+                "stance": "dual_wield",
+                "label_detail": f"Dual-wield barrage with {weapon_name} & {offhand_name}: +15% flurry damage",
+            })
+            attacks.append({
+                "label": f"🎯 Lead Shot with {weapon_name} ({min(100, hit_pct + 4)}% • PER)",
+                "stat": "PER",
+                "requirement": 0,
+                "hit_chance": min(100, hit_pct + 4),
+                "mp_cost": 0,
+                "choice_type": "RANGED_ATTACK",
+                "attack_type": "ranged",
+                "action_category": "attack",
+                "label_detail": f"Primary ranged shot using {weapon_name}",
+            })
+            attacks.append({
+                "label": f"🎯 Off-Hand Shot with {offhand_name} ({min(100, hit_pct + 4)}% • PER)",
+                "stat": "PER",
+                "requirement": 0,
+                "hit_chance": min(100, hit_pct + 4),
+                "mp_cost": 0,
+                "choice_type": "RANGED_ATTACK",
+                "attack_type": "ranged",
+                "action_category": "attack",
+                "weapon_slot": "Off-Hand Weapon",
+                "label_detail": f"Secondary ranged shot using {offhand_name}",
+            })
+        elif main_kind == "melee" and off_kind == "melee":
+            attacks.append({
+                "label": f"⚔️ Dual Flurry with {weapon_name} & {offhand_name} ({hit_pct}% • AGI)",
+                "stat": "AGI",
+                "requirement": 0,
+                "hit_chance": hit_pct,
+                "mp_cost": 0,
+                "choice_type": "MELEE_SLASHING_PIERCING",
+                "attack_type": main_atk_type,
+                "action_category": "attack",
+                "dual_wield": True,
+                "stance": "dual_wield",
+                "label_detail": f"Dual-wield flurry with {weapon_name} & {offhand_name}: +15% flurry damage",
+            })
+            attacks.append({
+                "label": f"🗡️ Off-Hand Strike with {offhand_name} ({min(100, hit_pct + 4)}% • AGI)",
+                "stat": "AGI",
+                "requirement": 0,
+                "hit_chance": min(100, hit_pct + 4),
+                "mp_cost": 0,
+                "choice_type": off_choice_type,
+                "attack_type": off_atk_type,
+                "action_category": "attack",
+                "weapon_slot": "Off-Hand Weapon",
+                "label_detail": f"Quick secondary attack using {offhand_name}",
+            })
+            attacks.append({
+                "label": f"🗡️ Lead Strike with {weapon_name} ({hit_pct}% • {main_stat})",
+                "stat": main_stat,
+                "requirement": 0,
+                "hit_chance": hit_pct,
+                "mp_cost": 0,
+                "choice_type": main_choice_type,
+                "attack_type": main_atk_type,
+                "action_category": "attack",
+                "label_detail": f"Primary lead strike with {weapon_name}",
+            })
+        else:
+            flurry_stat = "PER" if main_kind == "ranged" else ("INT" if main_kind == "magic" and off_kind == "magic" else "AGI")
+            attacks.append({
+                "label": f"⚔️ Dual Flurry with {weapon_name} & {offhand_name} ({hit_pct}% • {flurry_stat})",
+                "stat": flurry_stat,
+                "requirement": 0,
+                "hit_chance": hit_pct,
+                "mp_cost": 0,
+                "choice_type": main_choice_type,
+                "attack_type": main_atk_type,
+                "action_category": "attack",
+                "dual_wield": True,
+                "stance": "dual_wield",
+                "label_detail": f"Combined dual-wield flurry with {weapon_name} & {offhand_name}: +15% flurry damage",
+            })
+            lead_title = "Lead Shot" if main_kind == "ranged" else ("Lead Arcane Cast" if main_kind == "magic" else "Lead Strike")
+            lead_icon = "🎯" if main_kind == "ranged" else ("🔮" if main_kind == "magic" else "🗡️")
+            attacks.append({
+                "label": f"{lead_icon} {lead_title} with {weapon_name} ({hit_pct}% • {main_stat})",
+                "stat": main_stat,
+                "requirement": 0,
+                "hit_chance": hit_pct,
+                "mp_cost": 0,
+                "choice_type": main_choice_type,
+                "attack_type": main_atk_type,
+                "action_category": "attack",
+                "label_detail": f"Primary attack using {weapon_name}",
+            })
+            off_action_stat = "AGI" if off_kind == "melee" else off_stat
+            off_title = "Off-Hand Shot" if off_kind == "ranged" else ("Off-Hand Arcane Cast" if off_kind == "magic" else "Off-Hand Strike")
+            off_icon = "🎯" if off_kind == "ranged" else ("🔮" if off_kind == "magic" else "🗡️")
+            attacks.append({
+                "label": f"{off_icon} {off_title} with {offhand_name} ({min(100, hit_pct + 4)}% • {off_action_stat})",
+                "stat": off_action_stat,
+                "requirement": 0,
+                "hit_chance": min(100, hit_pct + 4),
+                "mp_cost": 0,
+                "choice_type": off_choice_type,
+                "attack_type": off_atk_type,
+                "action_category": "attack",
+                "weapon_slot": "Off-Hand Weapon",
+                "label_detail": f"Quick secondary attack using {offhand_name}",
+            })
     else:
-        handedness = str(weapon_meta.get("handedness", "")).capitalize()
-        is_versatile = (handedness == "Versatile") or (weapon_meta.get("archetype") in ("sword", "axe", "mace", "spear"))
+        # Slot-driven stance only: versatile_2h activates strictly when off-hand slots are empty.
+        is_slot_versatile_2h = combat_stance == "versatile_2h"
+        slot_extra: dict = {"weapon_slot": "Off-Hand Weapon"} if is_offhand_only else {}
+        stance_extra: dict = (
+            {"stance": "2H", "label_detail": "Two-handed grip (empty off-hand): +15% dmg & +4% crit"}
+            if is_slot_versatile_2h
+            else {}
+        )
+        grip_suffix = " (2H)" if is_slot_versatile_2h else ""
 
         if "slash" in attack_types:
-            if is_versatile:
-                attacks.append({
-                    "label": f"🗡️ Slash (1H) with {weapon_name} ({hit_pct}% • STR)",
-                    "stat": "STR",
-                    "requirement": 0,
-                    "hit_chance": hit_pct,
-                    "mp_cost": 0,
-                    "choice_type": "MELEE_SLASHING_PIERCING",
-                    "attack_type": "slash",
-                    "action_category": "attack",
-                    "stance": "1H",
-                    "label_detail": "1H grip: standard power, retains shield guard"
-                })
-                attacks.append({
-                    "label": f"⚔️ Slash (2H) with {weapon_name} ({hit_pct}% • STR)",
-                    "stat": "STR",
-                    "requirement": 0,
-                    "hit_chance": hit_pct,
-                    "mp_cost": 0,
-                    "choice_type": "MELEE_SLASHING_PIERCING",
-                    "attack_type": "slash",
-                    "action_category": "attack",
-                    "stance": "2H",
-                    "label_detail": "2H grip: +15% dmg & +4% crit, lowers shield guard"
-                })
-            else:
-                attacks.append({
-                    "label": f"🗡️ Slash with {weapon_name} ({hit_pct}% • STR)",
-                    "stat": "STR",
-                    "requirement": 0,
-                    "hit_chance": hit_pct,
-                    "mp_cost": 0,
-                    "choice_type": "MELEE_SLASHING_PIERCING",
-                    "attack_type": "slash",
-                    "action_category": "attack"
-                })
+            attacks.append({
+                "label": f"{'⚔️' if is_slot_versatile_2h else '🗡️'} Slash{grip_suffix} with {weapon_name} ({hit_pct}% • STR)",
+                "stat": "STR",
+                "requirement": 0,
+                "hit_chance": hit_pct,
+                "mp_cost": 0,
+                "choice_type": "MELEE_SLASHING_PIERCING",
+                "attack_type": "slash",
+                "action_category": "attack",
+                **stance_extra,
+                **slot_extra,
+            })
         if "thrust" in attack_types:
-            if is_versatile and not any(a.get("stance") == "2H" for a in attacks):
-                attacks.append({
-                    "label": f"🔱 Thrust (1H) with {weapon_name} ({min(100, hit_pct + 5)}% • AGI)",
-                    "stat": "AGI",
-                    "requirement": 0,
-                    "hit_chance": min(100, hit_pct + 5),
-                    "mp_cost": 0,
-                    "choice_type": "MELEE_SLASHING_PIERCING",
-                    "attack_type": "thrust",
-                    "action_category": "attack",
-                    "stance": "1H",
-                    "label_detail": "1H grip: standard power, retains shield guard"
-                })
-                attacks.append({
-                    "label": f"⚔️ Thrust (2H) with {weapon_name} ({min(100, hit_pct + 5)}% • AGI)",
-                    "stat": "AGI",
-                    "requirement": 0,
-                    "hit_chance": min(100, hit_pct + 5),
-                    "mp_cost": 0,
-                    "choice_type": "MELEE_SLASHING_PIERCING",
-                    "attack_type": "thrust",
-                    "action_category": "attack",
-                    "stance": "2H",
-                    "label_detail": "2H grip: +15% dmg & +4% crit, lowers shield guard"
-                })
-            else:
-                attacks.append({
-                    "label": f"🔱 Thrust with {weapon_name} ({min(100, hit_pct + 5)}% • AGI)",
-                    "stat": "AGI",
-                    "requirement": 0,
-                    "hit_chance": min(100, hit_pct + 5),
-                    "mp_cost": 0,
-                    "choice_type": "MELEE_SLASHING_PIERCING",
-                    "attack_type": "thrust",
-                    "action_category": "attack"
-                })
+            attacks.append({
+                "label": f"{'⚔️' if is_slot_versatile_2h else '🔱'} Thrust{grip_suffix} with {weapon_name} ({min(100, hit_pct + 5)}% • AGI)",
+                "stat": "AGI",
+                "requirement": 0,
+                "hit_chance": min(100, hit_pct + 5),
+                "mp_cost": 0,
+                "choice_type": "MELEE_SLASHING_PIERCING",
+                "attack_type": "thrust",
+                "action_category": "attack",
+                **stance_extra,
+                **slot_extra,
+            })
         if "hack" in attack_types:
-            if is_versatile and not any(a.get("stance") == "2H" for a in attacks):
-                attacks.append({
-                    "label": f"🪓 Cleave (1H) with {weapon_name} ({hit_pct}% • STR)",
-                    "stat": "STR",
-                    "requirement": 0,
-                    "hit_chance": hit_pct,
-                    "mp_cost": 0,
-                    "choice_type": "MELEE_SLASHING_PIERCING",
-                    "attack_type": "hack",
-                    "action_category": "attack",
-                    "stance": "1H",
-                    "label_detail": "1H grip: standard power, retains shield guard"
-                })
-                attacks.append({
-                    "label": f"⚔️ Cleave (2H) with {weapon_name} ({hit_pct}% • STR)",
-                    "stat": "STR",
-                    "requirement": 0,
-                    "hit_chance": hit_pct,
-                    "mp_cost": 0,
-                    "choice_type": "MELEE_SLASHING_PIERCING",
-                    "attack_type": "hack",
-                    "action_category": "attack",
-                    "stance": "2H",
-                    "label_detail": "2H grip: +15% dmg & +4% crit, lowers shield guard"
-                })
-            else:
-                attacks.append({
-                    "label": f"🪓 Cleave / Hack with {weapon_name} ({hit_pct}% • STR)",
-                    "stat": "STR",
-                    "requirement": 0,
-                    "hit_chance": hit_pct,
-                    "mp_cost": 0,
-                    "choice_type": "MELEE_SLASHING_PIERCING",
-                    "attack_type": "hack",
-                    "action_category": "attack"
-                })
+            attacks.append({
+                "label": f"{'⚔️' if is_slot_versatile_2h else '🪓'} Cleave{grip_suffix if is_slot_versatile_2h else ' / Hack'} with {weapon_name} ({hit_pct}% • STR)",
+                "stat": "STR",
+                "requirement": 0,
+                "hit_chance": hit_pct,
+                "mp_cost": 0,
+                "choice_type": "MELEE_SLASHING_PIERCING",
+                "attack_type": "hack",
+                "action_category": "attack",
+                **stance_extra,
+                **slot_extra,
+            })
         if "blunt" in attack_types or "club" in attack_types:
-            if is_versatile and not any(a.get("stance") == "2H" for a in attacks):
-                attacks.append({
-                    "label": f"🔨 Strike (1H) with {weapon_name} ({hit_pct}% • STR)",
-                    "stat": "STR",
-                    "requirement": 0,
-                    "hit_chance": hit_pct,
-                    "mp_cost": 0,
-                    "choice_type": "MELEE_BLUNT",
-                    "attack_type": "blunt",
-                    "action_category": "attack",
-                    "stance": "1H",
-                    "label_detail": "1H grip: standard power, retains shield guard"
-                })
-                attacks.append({
-                    "label": f"⚔️ Strike (2H) with {weapon_name} ({hit_pct}% • STR)",
-                    "stat": "STR",
-                    "requirement": 0,
-                    "hit_chance": hit_pct,
-                    "mp_cost": 0,
-                    "choice_type": "MELEE_BLUNT",
-                    "attack_type": "blunt",
-                    "action_category": "attack",
-                    "stance": "2H",
-                    "label_detail": "2H grip: +15% dmg & +4% crit, lowers shield guard"
-                })
-            else:
-                attacks.append({
-                    "label": f"🔨 Strike / Sweep with {weapon_name} ({hit_pct}% • STR)",
-                    "stat": "STR",
-                    "requirement": 0,
-                    "hit_chance": hit_pct,
-                    "mp_cost": 0,
-                    "choice_type": "MELEE_BLUNT",
-                    "attack_type": "blunt",
-                    "action_category": "attack"
-                })
+            attacks.append({
+                "label": f"{'⚔️' if is_slot_versatile_2h else '🔨'} Strike{grip_suffix if is_slot_versatile_2h else ' / Sweep'} with {weapon_name} ({hit_pct}% • STR)",
+                "stat": "STR",
+                "requirement": 0,
+                "hit_chance": hit_pct,
+                "mp_cost": 0,
+                "choice_type": "MELEE_BLUNT",
+                "attack_type": "blunt",
+                "action_category": "attack",
+                **stance_extra,
+                **slot_extra,
+            })
         if "magic_channel" in attack_types:
             attacks.append({
                 "label": f"🔮 Arcane Burst with {weapon_name} ({hit_pct}% • INT)",
@@ -447,7 +469,8 @@ def generate_categorized_combat_actions(
                 "mp_cost": 0,
                 "choice_type": "MAGIC_SPELL",
                 "attack_type": "magical",
-                "action_category": "attack"
+                "action_category": "attack",
+                **slot_extra,
             })
         if "ranged" in attack_types or "firearm" in attack_types:
             attacks.append({
@@ -458,7 +481,8 @@ def generate_categorized_combat_actions(
                 "mp_cost": 0,
                 "choice_type": "RANGED_ATTACK",
                 "attack_type": "ranged",
-                "action_category": "attack"
+                "action_category": "attack",
+                **slot_extra,
             })
             attacks.append({
                 "label": f"⚡ Quick Shot with {weapon_name} ({max(10, hit_pct - 10)}% • AGI)",
@@ -468,7 +492,8 @@ def generate_categorized_combat_actions(
                 "mp_cost": 0,
                 "choice_type": "RANGED_ATTACK",
                 "attack_type": "ranged",
-                "action_category": "attack"
+                "action_category": "attack",
+                **slot_extra,
             })
 
         if len(attacks) < 2:
@@ -480,7 +505,9 @@ def generate_categorized_combat_actions(
                 "mp_cost": 0,
                 "choice_type": "MELEE_SLASHING_PIERCING",
                 "attack_type": attack_types[0] if attack_types else "slash",
-                "action_category": "attack"
+                "action_category": "attack",
+                **stance_extra,
+                **slot_extra,
             })
 
     # Flanking Backstab from Shadows
@@ -1027,7 +1054,8 @@ def generate_categorized_combat_actions(
         "magic": magic,
         "tactics": tactics,
         "flee": flee_action,
-        "weapon_name": weapon_name
+        "weapon_name": weapon_name,
+        "combat_stance": combat_stance,
     }
 
 

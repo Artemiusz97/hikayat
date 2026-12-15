@@ -86,7 +86,9 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
         )
     equipped_list = [item for item in player_equip.values() if item] if player_equip else []
 
-    weapon_item = player_equip.get("Weapon") if player_equip else None
+    main_weapon_item = (player_equip.get("Main Weapon") or player_equip.get("Weapon")) if player_equip else None
+    offhand_weapon_item = player_equip.get("Off-Hand Weapon") if player_equip else None
+    weapon_item = main_weapon_item or offhand_weapon_item
     armor_item = player_equip.get("Armor") if player_equip else None
 
     player_weapon = parse_equipment_metadata(weapon_item) if weapon_item else {}
@@ -145,6 +147,9 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
             pass
 
     action = actions[0] if actions else {"choice_type": "MELEE_ATTACK", "label": "Attack"}
+    if action.get("weapon_slot") == "Off-Hand Weapon" and offhand_weapon_item is not None:
+        weapon_item = offhand_weapon_item
+        player_weapon = parse_equipment_metadata(offhand_weapon_item)
     ranged_per_delta = int(seasonal_cmods.get("ranged_per_delta") or 0) if isinstance(seasonal_cmods, dict) else 0
     if ranged_per_delta < 0 and (
         str(action.get("attack_type") or "").lower() == "ranged"

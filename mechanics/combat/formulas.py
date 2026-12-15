@@ -564,15 +564,9 @@ def calculate_tactical_damage(
         elif stance in ("defensive", "cautious"):
             base_dmg *= 0.85
 
-        # Versatile 2H Stance strike bonus (+15% damage)
+        # Versatile 2H and Dual-Wield +15% scaling is applied once via weapon_mult in attributes.py.
         is_versatile_2h = (stance == "2H")
-        if is_versatile_2h:
-            base_dmg *= 1.15
-
-        # Dual-Wield Flurry bonus (+15% damage)
         is_dual_wield = (stance == "dual_wield")
-        if is_dual_wield:
-            base_dmg *= 1.15
 
         # Stealth Ambush & Flanking Backstab (+50% damage & surprise round)
         has_stealth = any(t in attacker_tags for t in ("stealth", "silent_step"))

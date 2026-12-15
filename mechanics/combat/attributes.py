@@ -42,18 +42,124 @@ def _safe_int_attr(val: Any, default: int = 0) -> int:
         return default
 
 
-def _detect_combat_armor_and_clothing(item: Mapping[str, Any], meta: Mapping[str, Any]) -> tuple[bool, bool]:
-    """Return (is_combat_armor_piece, is_civilian_clothing_item) consistently."""
-    from mechanics.items.clothing import CLOTHING_BOTTOMS, CLOTHING_TOPS
+def _resolve_slot_name(item: Mapping[str, Any], meta: Mapping[str, Any]) -> str:
+    """Resolve an item's effective slot name, preferring canonical slots over legacy aliases."""
+    from mechanics.items.equipment.slots import normalize_slot_alias
 
-    civilian_archs = set(CLOTHING_TOPS.keys()) | set(CLOTHING_BOTTOMS.keys()) | {"clothes"}
     raw_col_slot = str(item.get("slot") or "").strip()
     meta_slot = str(meta.get("slot") or "").strip()
-    slot_name = (
+    chosen_slot = (
         meta_slot
         if (meta_slot and raw_col_slot.lower() in ("", "outerwear", "lingerie"))
         else (raw_col_slot or meta_slot)
     )
+    if chosen_slot in ("Inner Top", "Outer Top", "Bottom", "Top", "Armor", "Bra", "Underwear"):
+        return chosen_slot
+    return normalize_slot_alias(chosen_slot, item=dict(item)) or chosen_slot
+
+
+def _resolve_top_layer_slot(item: Mapping[str, Any], meta: Mapping[str, Any]) -> str:
+    """Return 'Inner Top' or 'Outer Top' when item occupies a top apparel slot, else ''."""
+    from mechanics.items.equipment.slots import normalize_slot_alias
+
+    raw_col_slot = str(item.get("slot") or "").strip()
+    meta_slot = str(meta.get("slot") or "").strip()
+    chosen_slot = (
+        meta_slot
+        if (meta_slot and raw_col_slot.lower() in ("", "outerwear", "lingerie"))
+        else (raw_col_slot or meta_slot)
+    )
+    if chosen_slot in ("Inner Top", "Outer Top"):
+        return chosen_slot
+    resolved = normalize_slot_alias(chosen_slot, item=dict(item))
+    return resolved if resolved in ("Inner Top", "Outer Top") else ""
+
+
+def _fold_top_layer_special_deltas(
+    inner_mods: Mapping[str, int],
+    outer_mods: Mapping[str, int],
+) -> Dict[str, int]:
+    """Fold non-anomalous Inner Top + Outer Top SPECIAL deltas with a [-1, +1] civilian cap."""
+    folded: Dict[str, int] = {}
+    for stat_upper, _, _ in _SPECIAL_STAT_KEYS:
+        inner_v = _safe_int_attr(inner_mods.get(stat_upper, 0))
+        outer_v = _safe_int_attr(outer_mods.get(stat_upper, 0))
+        if inner_v == 0 and outer_v == 0:
+            continue
+        net = max(-1, min(1, max(0, inner_v, outer_v) + min(0, inner_v, outer_v)))
+        if net != 0:
+            folded[stat_upper] = net
+    return folded
+
+
+def _build_equipment_by_slot(
+    equipped_items: Optional[Sequence[Mapping[str, Any]]],
+    parse_fn: Any,
+) -> Dict[str, Dict[str, Any]]:
+    """Map equipped item dicts into canonical slot keys with defensive legacy alias handling."""
+    from mechanics.items.equipment.slots import normalize_slot_alias
+
+    equipment_by_slot: Dict[str, Dict[str, Any]] = {}
+    for raw_item in (equipped_items or ()):
+        if not isinstance(raw_item, dict):
+            continue
+        slot_check = str(raw_item.get("slot") or "").strip()
+        type_check = str(raw_item.get("item_type") or "").strip().lower()
+        meta = parse_fn(raw_item)
+        if slot_check == "Shield" and (
+            type_check == "weapon"
+            or "multiplier" in meta
+            or meta.get("slot") in ("Weapon", "Main Weapon", "Off-Hand Weapon")
+        ):
+            target_slot = "Off-Hand Weapon"
+        elif slot_check == "Shield" or type_check == "shield":
+            target_slot = "Shield"
+        elif slot_check in ("Main Weapon", "Weapon"):
+            target_slot = "Main Weapon"
+        elif slot_check == "Off-Hand Weapon":
+            target_slot = "Off-Hand Weapon"
+        else:
+            target_slot = normalize_slot_alias(slot_check, item=raw_item)
+            if target_slot == "Main Weapon" and "Main Weapon" in equipment_by_slot and "Off-Hand Weapon" not in equipment_by_slot:
+                if type_check == "weapon":
+                    target_slot = "Off-Hand Weapon"
+        if target_slot and target_slot not in equipment_by_slot:
+            equipment_by_slot[target_slot] = raw_item
+    return equipment_by_slot
+
+
+def _resolve_weapon_multipliers(w_meta: Mapping[str, Any], item: Dict[str, Any]) -> tuple[float, float, float]:
+    """Return (weapon_mult, magic_weapon_mult, crit_bonus) for a single weapon."""
+    weapon_mult = 1.0
+    magic_weapon_mult = 1.0
+    if "multiplier" in w_meta:
+        weapon_mult = float(w_meta["multiplier"])
+        tier = w_meta.get("tier", 3)
+        if tier == 2:
+            weapon_mult *= 1.20
+        elif tier == 1:
+            weapon_mult *= 1.45
+        if _is_magic_channel_weapon(dict(w_meta), item):
+            magic_weapon_mult = float(w_meta["multiplier"])
+            if tier == 2:
+                magic_weapon_mult *= 1.15
+            elif tier == 1:
+                magic_weapon_mult *= 1.30
+    crit_bonus = float(w_meta.get("crit_bonus", 0.0))
+    return weapon_mult, magic_weapon_mult, crit_bonus
+
+
+def _detect_combat_armor_and_clothing(item: Mapping[str, Any], meta: Mapping[str, Any]) -> tuple[bool, bool]:
+    """Return (is_combat_armor_piece, is_civilian_clothing_item) consistently."""
+    from mechanics.items.clothing import CLOTHING_BOTTOMS, CLOTHING_INNER_TOPS, CLOTHING_OUTER_TOPS
+
+    civilian_archs = (
+        set(CLOTHING_INNER_TOPS.keys())
+        | set(CLOTHING_OUTER_TOPS.keys())
+        | set(CLOTHING_BOTTOMS.keys())
+        | {"clothes"}
+    )
+    slot_name = _resolve_slot_name(item, meta)
     raw_col_type = str(item.get("item_type") or "").strip().lower()
     meta_type = str(meta.get("item_type") or "").strip().lower()
     item_type_str = (
@@ -62,23 +168,33 @@ def _detect_combat_armor_and_clothing(item: Mapping[str, Any], meta: Mapping[str
         else (raw_col_type or meta_type)
     )
     arch_str = str(meta.get("archetype") or "").lower()
+    base_dt_val = _safe_int_attr(meta.get("base_dt", item.get("base_dt", 0)), 0)
+    armor_type_str = str(meta.get("armor_type") or item.get("armor_type") or "").strip().lower()
+    is_legacy_unarmored_clothes = (
+        base_dt_val == 0
+        and armor_type_str == "unarmored"
+        and (arch_str in ("", "clothes") or item_type_str in ("clothing", "clothes"))
+    )
     is_armor = bool(
-        slot_name == "Armor"
-        or item_type_str == "armor"
-        or (
-            arch_str
-            and arch_str not in civilian_archs
-            and (int(meta.get("base_dt", 0) or 0) > 2 or "armor" in item_type_str)
+        not is_legacy_unarmored_clothes
+        and (
+            slot_name == "Armor"
+            or item_type_str == "armor"
+            or (
+                arch_str
+                and arch_str not in civilian_archs
+                and (base_dt_val > 2 or "armor" in item_type_str)
+            )
         )
     )
     is_clothing = bool(
         (
-            item_type_str in ("clothing", "lingerie")
-            or slot_name in ("Top", "Bottom")
+            item_type_str in ("clothing", "lingerie", "inner top", "outer top", "bottom", "top")
+            or slot_name in ("Inner Top", "Outer Top", "Bottom", "Top")
             or arch_str in civilian_archs
         )
-        and slot_name != "Armor"
-        and item_type_str != "armor"
+        and slot_name not in ("Armor", "Bra", "Underwear")
+        and item_type_str not in ("armor", "bra", "underwear")
     )
     return is_armor, is_clothing
 
@@ -157,14 +273,27 @@ def compute_effective_special_modifiers(
         parsed_items.append((item, meta, is_clothing))
 
     gear_deltas: Dict[str, int] = {up_key: 0 for up_key, _, _ in _SPECIAL_STAT_KEYS}
-    for _item, meta, is_clothing in parsed_items:
+    inner_top_special_mods: Dict[str, int] = {}
+    outer_top_special_mods: Dict[str, int] = {}
+    for item, meta, is_clothing in parsed_items:
         is_anom_item = bool(meta.get("is_anomalous"))
         if has_combat_armor and is_clothing and not is_anom_item:
             clothing_suppressed = True
             continue
         item_mods = _collect_item_special_mods(meta)
-        for stat_k, delta_v in item_mods.items():
-            gear_deltas[stat_k] = gear_deltas.get(stat_k, 0) + int(delta_v)
+        top_slot = "" if is_anom_item else _resolve_top_layer_slot(item, meta)
+        if top_slot == "Inner Top":
+            for stat_k, delta_v in item_mods.items():
+                inner_top_special_mods[stat_k] = inner_top_special_mods.get(stat_k, 0) + int(delta_v)
+        elif top_slot == "Outer Top":
+            for stat_k, delta_v in item_mods.items():
+                outer_top_special_mods[stat_k] = outer_top_special_mods.get(stat_k, 0) + int(delta_v)
+        else:
+            for stat_k, delta_v in item_mods.items():
+                gear_deltas[stat_k] = gear_deltas.get(stat_k, 0) + int(delta_v)
+
+    for stat_k, folded_v in _fold_top_layer_special_deltas(inner_top_special_mods, outer_top_special_mods).items():
+        gear_deltas[stat_k] = gear_deltas.get(stat_k, 0) + int(folded_v)
 
     status_deltas: Dict[str, int] = {up_key: 0 for up_key, _, _ in _SPECIAL_STAT_KEYS}
     raw_effects = char_map.get("status_effects")
@@ -389,6 +518,8 @@ def calculate_combat_attributes(
 
     has_anomalous_gear = False
     anom_passives: Dict[str, Any] = {}
+    inner_top_special_mods_attr: Dict[str, int] = {}
+    outer_top_special_mods_attr: Dict[str, int] = {}
     if equipped_items:
         from mechanics.items.equipment import parse_equipment_metadata
         gear_tags = set()
@@ -443,22 +574,29 @@ def calculate_combat_attributes(
                 flat_eva += (eva_val or 0)
 
                 flat_crit += mods.get("crit", 0.0)
-                flat_str += _safe_int_attr(mods.get("str", mods.get("str_", 0)))
-                flat_end += _safe_int_attr(mods.get("end", mods.get("end_", 0)))
-                flat_int += _safe_int_attr(mods.get("int", mods.get("int_", 0)))
-                flat_agi += _safe_int_attr(mods.get("agi", 0))
-                flat_luk += _safe_int_attr(mods.get("luk", 0)) + _safe_int_attr(mods.get("luck", 0))
 
-                # Perception modifier from gear (helmets, visors, eyewear)
-                item_per = _safe_int_attr(mods.get("per", mods.get("per_", 0)))
-                if item_per < 0:
-                    # Enforce strict maximum penalty of -1 PER for full-face helmets / sensory occlusion
-                    flat_per += max(-1, item_per)
+                top_slot = "" if (is_anom_item or (has_combat_armor and is_clothing_item)) else _resolve_top_layer_slot(item, meta)
+                if top_slot in ("Inner Top", "Outer Top"):
+                    target_bucket = inner_top_special_mods_attr if top_slot == "Inner Top" else outer_top_special_mods_attr
+                    for stat_k, delta_v in _collect_item_special_mods(meta).items():
+                        target_bucket[stat_k] = target_bucket.get(stat_k, 0) + int(delta_v)
                 else:
-                    flat_per += item_per
+                    flat_str += _safe_int_attr(mods.get("str", mods.get("str_", 0)))
+                    flat_end += _safe_int_attr(mods.get("end", mods.get("end_", 0)))
+                    flat_int += _safe_int_attr(mods.get("int", mods.get("int_", 0)))
+                    flat_agi += _safe_int_attr(mods.get("agi", 0))
+                    flat_luk += _safe_int_attr(mods.get("luk", 0)) + _safe_int_attr(mods.get("luck", 0))
 
-                # Charisma modifier from gear (formal clothing, jewelry)
-                flat_cha += _safe_int_attr(mods.get("cha", 0))
+                    # Perception modifier from gear (helmets, visors, eyewear)
+                    item_per = _safe_int_attr(mods.get("per", mods.get("per_", 0)))
+                    if item_per < 0:
+                        # Enforce strict maximum penalty of -1 PER for full-face helmets / sensory occlusion
+                        flat_per += max(-1, item_per)
+                    else:
+                        flat_per += item_per
+
+                    # Charisma modifier from gear (formal clothing, jewelry)
+                    flat_cha += _safe_int_attr(mods.get("cha", 0))
 
                 for e_k in elem_atks:
                     elem_atks[e_k] += mods.get(e_k, 0)
@@ -509,6 +647,15 @@ def calculate_combat_attributes(
                 anom_passives = {}
     else:
         gear_tags = set()
+
+    folded_top_deltas = _fold_top_layer_special_deltas(inner_top_special_mods_attr, outer_top_special_mods_attr)
+    flat_str += folded_top_deltas.get("STR", 0)
+    flat_per += folded_top_deltas.get("PER", 0)
+    flat_end += folded_top_deltas.get("END", 0)
+    flat_cha += folded_top_deltas.get("CHA", 0)
+    flat_int += folded_top_deltas.get("INT", 0)
+    flat_agi += folded_top_deltas.get("AGI", 0)
+    flat_luk += folded_top_deltas.get("LUK", 0)
 
     # Active Status Effects & Consumable Buffs/Debuffs Resolution
     buff_dt = 0
@@ -574,26 +721,16 @@ def calculate_combat_attributes(
                 flat_luk += sp_val
 
 
-    # Check if a shield or off-hand weapon is equipped
+    # Check canonical combat hand slots and stance via Layer-2 slot engine
     from mechanics.items.equipment import parse_equipment_metadata
-    has_shield = False
-    offhand_weapon_meta = None
-    offhand_item = None
+    from mechanics.items.equipment.slots import compute_slot_states
 
-    for item in (equipped_items or []):
-        if not isinstance(item, dict):
-            continue
-        slot_check = item.get("slot", "") or ""
-        type_check = (item.get("item_type") or "").lower()
-        if slot_check == "Shield":
-            meta = parse_equipment_metadata(item)
-            if type_check == "weapon" or "multiplier" in meta or meta.get("slot") == "Weapon":
-                offhand_weapon_meta = meta
-                offhand_item = item
-            else:
-                has_shield = True
-        elif type_check == "shield":
-            has_shield = True
+    equipment_by_slot = _build_equipment_by_slot(equipped_items, parse_equipment_metadata)
+    _, combat_stance = compute_slot_states(equipment_by_slot)
+    main_item = equipment_by_slot.get("Main Weapon")
+    offhand_item = equipment_by_slot.get("Off-Hand Weapon")
+    main_weapon_meta = parse_equipment_metadata(main_item) if main_item else None
+    offhand_weapon_meta = parse_equipment_metadata(offhand_item) if offhand_item else None
 
     # Weapon Multiplier Resolution
     weapon_mult = 1.0
@@ -604,55 +741,28 @@ def calculate_combat_attributes(
     dual_wield_active = False
     finesse_single_wield_applied = False
 
-    main_weapon_meta = None
-    for item in (equipped_items or []):
-        if not isinstance(item, dict):
-            continue
-        slot_check = item.get("slot", "") or ""
-        type_check = (item.get("item_type") or "").lower()
-        if slot_check == "Weapon" or (type_check == "weapon" and item is not offhand_item):
-            w_meta = parse_equipment_metadata(item)
-            main_weapon_meta = w_meta
-            # Check for new multiplier field first, fall back to old flat atk scaling
-            if "multiplier" in w_meta:
-                weapon_mult = float(w_meta["multiplier"])
-                tier = w_meta.get("tier", 3)
-                if tier == 2:
-                    weapon_mult *= 1.20
-                elif tier == 1:
-                    weapon_mult *= 1.45
-                if _is_magic_channel_weapon(w_meta, item):
-                    magic_weapon_mult = float(w_meta["multiplier"])
-                    if tier == 2:
-                        magic_weapon_mult *= 1.15
-                    elif tier == 1:
-                        magic_weapon_mult *= 1.30
-            else:
-                weapon_mult = 1.0
-            crit_bonus_from_weapon = float(w_meta.get("crit_bonus", 0.0))
-            equipped_weapon_handedness = w_meta.get("handedness", "1H")
-            break
+    if main_item and main_weapon_meta is not None:
+        weapon_mult, magic_weapon_mult, crit_bonus_from_weapon = _resolve_weapon_multipliers(main_weapon_meta, main_item)
+        equipped_weapon_handedness = main_weapon_meta.get("handedness", "1H")
+    elif combat_stance == "offhand_only" and offhand_item and offhand_weapon_meta is not None:
+        weapon_mult, magic_weapon_mult, crit_bonus_from_weapon = _resolve_weapon_multipliers(offhand_weapon_meta, offhand_item)
+        equipped_weapon_handedness = offhand_weapon_meta.get("handedness", "1H")
 
-    # Loadout Resolution: Dual-Wielding vs Versatile Two-Handed vs Finesse Single-Wield
-    if main_weapon_meta and offhand_weapon_meta:
-        # Dual-Wielding (1H Main + 1H Off-Hand):
+    # Slot-Driven Loadout Stance Resolution
+    if combat_stance == "dual_wield":
         dual_wield_active = True
-        # Off-hand flurry damage bonus (+15% damage multiplier)
         weapon_mult *= 1.15
-        # Inherit off-hand weapon's critical bonus
-        crit_bonus_from_weapon += float(offhand_weapon_meta.get("crit_bonus", 0.0))
-        # Drawback: -3 Accuracy (coordination penalty) and -2 Evasion (aggressive flurry stance)
+        if offhand_weapon_meta is not None:
+            crit_bonus_from_weapon += float(offhand_weapon_meta.get("crit_bonus", 0.0))
         flat_acc -= 3
         flat_eva -= 2
-    elif equipped_weapon_handedness == "Versatile" and not has_shield and not offhand_weapon_meta:
-        # Generalized Versatile Grip Resolution:
+    elif combat_stance == "versatile_2h":
         weapon_mult *= 1.15
         crit_bonus_from_weapon += 4.0
         flat_acc += 2
         flat_eva -= 2
         versatile_bonus_applied = True
-    elif equipped_weapon_handedness == "1H" and not has_shield and not offhand_weapon_meta:
-        # Finesse Single-Wield with free off-hand (+2 EVA agility/balance)
+    elif combat_stance == "finesse_1h":
         flat_eva += 2
         finesse_single_wield_applied = True
 
@@ -788,6 +898,7 @@ def calculate_combat_attributes(
         "hp_regen": hp_regen,
         "mp_regen": mp_regen,
         "weapon_mult": weapon_mult,
+        "combat_stance": combat_stance,
         "versatile_stance": "2H" if versatile_bonus_applied else ("1H" if equipped_weapon_handedness == "Versatile" else None),
         "dual_wield": dual_wield_active,
         "offhand_weapon": offhand_weapon_meta,

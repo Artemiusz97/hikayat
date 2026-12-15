@@ -412,15 +412,6 @@ def resolve_enemy_combat_phase(ctx: Dict[str, Any]) -> None:
         if is_ambush_intent:
             enemy_weapon["armor_penetration"] = 0.40
 
-        if t_user_id == acting_user_id and action.get("stance") == "2H":
-            shield_item = t_equipped.get("Shield")
-            if shield_item:
-                shield_meta = parse_equipment_metadata(shield_item)
-                shield_dt = shield_meta.get("base_dt", shield_meta.get("dt_contribution", 0))
-                target_attrs["block_chance"] = 0
-                if shield_dt > 0:
-                    target_attrs["base_dt"] = max(0, target_attrs.get("base_dt", 0) - shield_dt)
-
         if t_user_id == acting_user_id and (c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard"):
             target_attrs["base_dt"] = target_attrs.get("base_dt", 0) + 6
             target_attrs["block_chance"] = min(90, target_attrs.get("block_chance", 0) + 30)
