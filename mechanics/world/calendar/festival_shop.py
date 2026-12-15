@@ -170,6 +170,12 @@ def _serialize_shop_entry(
             "armor_class",
             "style",
             "social_flags",
+            "full_body",
+            "full_undergarment_set",
+            "enclosed",
+            "coverage",
+            "sealed_helmet",
+            "unique_equip",
         ):
             if spec.get(opt_key) is not None:
                 meta[opt_key] = spec[opt_key]

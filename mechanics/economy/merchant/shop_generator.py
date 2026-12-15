@@ -985,6 +985,7 @@ async def generate_merchant_shop(
         }
 
     from mechanics.items import parse_item_tier
+    from mechanics.items.equipment.slots import _classify_undergarment_kind, _collect_tags
     from mechanics.economy.online_store import (
         STORE_MODE_SCHOOL_MART,
         compute_phone_item_badges,
@@ -1004,11 +1005,18 @@ async def generate_merchant_shop(
             or any(item_name.lower().startswith(p) for p in ("spellbook:", "grimoire:", "tome:", "scroll:"))
         ):
             continue
+        entry_meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
+        entry_tags = _collect_tags(entry, entry_meta)
+        ug_kind = _classify_undergarment_kind(entry, entry_meta, entry_tags)
+        itype_low = item_type.lower()
+        slot_low = str(entry.get("slot") or entry_meta.get("slot") or "").strip().lower()
         if not undergarments_allowed and (
-            item_type.lower() in ("bra", "underwear", "lingerie")
-            or str(entry.get("slot") or "").strip().lower() in ("bra", "underwear", "lingerie")
+            itype_low in ("bra", "bralette", "underwear", "panties", "briefs", "lingerie")
+            or slot_low in ("bra", "underwear", "lingerie")
             or bool(entry.get("requires_nsfw"))
-            or bool((entry.get("metadata") or {}).get("requires_nsfw") if isinstance(entry.get("metadata"), dict) else False)
+            or bool(entry_meta.get("requires_nsfw"))
+            or ug_kind in ("bra", "underwear")
+            or (itype_low == "novelty" and ug_kind is not None)
         ):
             continue
         if is_phone_like and (
