@@ -641,7 +641,7 @@ def _load_raw_world_roster(
             (sid,),
         ).fetchall()
         res = [_hydrate_roster_row(r) for r in rows]
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        uow_cache_set(cache_key, res, conn=c, copy_value=True)
         return res
 
     if conn is not None:
@@ -780,7 +780,7 @@ def get_world_roster_npc(
                 if _matches_npc_key(adapted["npc_id"], adapted["name"], raw_needle, slug_needle):
                     res = adapted
                     break
-        uow_cache_set(npc_cache_key, uow_fast_copy(res), conn=c)
+        uow_cache_set(npc_cache_key, res, conn=c, copy_value=True)
         return res
 
     with _conn_ctx(conn) as c:

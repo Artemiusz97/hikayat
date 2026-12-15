@@ -885,6 +885,9 @@ def generate_starter_equipment_loadout(
     weapon_name: str = "",
     tier: int = 3,
     starting_faction: str = "",
+    class_description: str = "",
+    weapon_description: str = "",
+    weapon_archetype_override: str = "",
 ) -> dict:
     """Convenience alias delegating to mechanics.items.generate_starter_equipment_loadout."""
     from mechanics.items import generate_starter_equipment_loadout as _gen_loadout
@@ -896,6 +899,9 @@ def generate_starter_equipment_loadout(
         weapon_name=weapon_name,
         tier=tier,
         starting_faction=starting_faction,
+        class_description=class_description,
+        weapon_description=weapon_description,
+        weapon_archetype_override=weapon_archetype_override,
     )
 
 

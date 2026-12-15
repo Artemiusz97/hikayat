@@ -19,8 +19,11 @@ from mechanics.characters.rosters.population_seeder import (
 from mechanics.social.relationships.relationships_engine import safe_get_contacts
 from mechanics.system.commitments_engine import get_active_commitments
 from mechanics.world.presence.anchor_schedule import (
-    is_npc_on_active_shift,
-    resolve_anchor_schedule_nodes,
+    resolve_anchor_effective_node,
+)
+from mechanics.world.presence.calendar_schedule_ctx import (
+    CalendarScheduleContext,
+    build_calendar_schedule_context,
 )
 from mechanics.world.locations import location_has_merchant_shop
 from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
@@ -134,6 +137,8 @@ class _PresenceContext:
     tier5_overflow_candidates: list[dict[str, Any]] = field(default_factory=list)
     household_cache: dict[int, dict[str, Any] | None] = field(default_factory=dict)
     anchor_cache: dict[str, tuple[dict[str, str] | None, tuple[bool, str]]] = field(default_factory=dict)
+    anchor_meta_cache: dict[str, tuple[str, dict[str, Any] | None]] = field(default_factory=dict)
+    calendar_ctx: CalendarScheduleContext | None = None
     staged_by_key: dict[str, dict[str, Any]] = field(default_factory=dict)
     staged_order: list[str] = field(default_factory=list)
     blocked_sleeping_keys: set[str] = field(default_factory=set)
@@ -213,18 +218,28 @@ class _PresenceContext:
             probe["residence_unlocked"] = True
         if force_anchor and str(probe.get("origin") or "").strip().lower() != "legacy_adapter":
             probe["use_anchor_schedule"] = True
-        a_map = resolve_anchor_schedule_nodes(
+        a_map, shift_tup, ov_reason, ov_meta = resolve_anchor_effective_node(
             probe,
             current_day=self.safe_day,
+            current_minute=self.safe_min,
             scen_key=self.scen_key,
             session_id=None,
-            current_minute=self.safe_min,
-        )
-        shift_tup = is_npc_on_active_shift(
-            probe, self.safe_min, current_day=self.safe_day, scen_key=self.scen_key, session_id=None
+            calendar_ctx=self.calendar_ctx,
+            active_events=self.active_events,
         )
         self.anchor_cache[cache_key] = (a_map, shift_tup)
+        self.anchor_meta_cache[cache_key] = (ov_reason, ov_meta)
         return a_map, shift_tup
+
+    def get_anchor_override_meta(
+        self,
+        eff_rec: Mapping[str, Any],
+        *,
+        residence_unlocked_override: bool | None = None,
+    ) -> tuple[str, dict[str, Any] | None]:
+        c_key = slugify_key(eff_rec.get("npc_id") or eff_rec.get("npc_key") or eff_rec.get("name")) or str(id(eff_rec))
+        cache_key = f"{c_key}:{int(bool(residence_unlocked_override))}"
+        return self.anchor_meta_cache.get(cache_key, ("", None))
 
 
 def _load_raw_legacy_entries(
@@ -573,12 +588,7 @@ def preload_presence_context(
     epistemic_matrix: dict[str, Any] = {}
     if sid > 0:
         try:
-            with db.get_conn() as c_ties:
-                t_rows = c_ties.execute(
-                    "SELECT * FROM social_ties WHERE session_id = ? AND status = 'active' ORDER BY updated_at DESC",
-                    (sid,),
-                ).fetchall()
-            all_social_ties = [dict(tr) for tr in t_rows]
+            all_social_ties = [dict(tr) for tr in (db.get_session_active_social_ties(sid) or ())]
             player_tie_list: list[Mapping[str, Any]] = []
             for t_dict in all_social_ties:
                 pa = str(t_dict.get("person_a_key") or "").strip().lower()
@@ -697,6 +707,22 @@ def preload_presence_context(
             casualty_keys.update(npc_aliases(leg))
 
     player_names, player_hh_id, player_last_name, active_dp = _extract_player_identity(session_dict)
+    calendar_ctx = build_calendar_schedule_context(
+        sid,
+        eff_scen,
+        safe_day,
+        safe_min,
+        session=session_dict,
+        nodes_by_id=nodes_by_id,
+        roster_rows=roster_rows,
+        contacts=contacts,
+        active_events=active_events,
+        include_birthdays=True,
+        current_node_id=eff_node_id,
+        current_location=eff_loc,
+        in_combat=bool(session_dict.get("nearby_enemies") or session_dict.get("in_combat")),
+        person_ties=person_ties,
+    )
 
     ctx = _PresenceContext(
         sid=sid,
@@ -740,6 +766,7 @@ def preload_presence_context(
         active_ties_by_person=active_ties_by_person,
         epistemic_matrix=epistemic_matrix,
         player_home_node_id=player_home_node_id,
+        calendar_ctx=calendar_ctx,
         staged_roster_ops=staged_roster_ops,
         synthetic_npcs_by_key=synthetic_npcs_by_key,
         quest_cast_by_key=quest_cast_by_key,

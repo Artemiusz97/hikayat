@@ -14,6 +14,7 @@ from .connection import (
     ReadUnitOfWork,
     _advance_maintenance_counter,
     _get_independent_conn,
+    _is_test_mode,
     _log,
     _resolve_db_path,
     close_all_connections,
@@ -22,7 +23,6 @@ from .connection import (
     set_db_path,
     uow_cache_get,
     uow_cache_set,
-    uow_fast_copy,
 )
 from .schema import (
     DEFAULT_SNAPSHOT_KEEP_LAST,
@@ -648,7 +648,7 @@ def _find_anomalous_agent_entry(
                     extra_data = parsed
             except Exception:
                 extra_data = {}
-        uow_cache_set(cache_key, uow_fast_copy(extra_data), conn=conn)
+        uow_cache_set(cache_key, extra_data, conn=conn, copy_value=True)
     raw_ar = extra_data.get("anomalous_agent_roster") if isinstance(extra_data, dict) else None
     if not isinstance(raw_ar, list):
         return None
@@ -747,11 +747,11 @@ def cleanup_simulation_db(target_path: str, keep: bool = False, is_temp: bool = 
 
     prev_path = _ISOLATED_PREV_DB_PATHS.pop(target_path, None)
     active_path = _resolve_db_path()
+    opt_flag = not _is_test_mode()
     if is_temp and not keep and prev_path and active_path == target_path:
         set_db_path(prev_path)
     else:
-        close_all_connections()
-    gc.collect()
+        close_all_connections(optimize=opt_flag)
     if is_temp and not keep:
         for ext in ["", "-wal", "-shm", "-journal"]:
             f_path = target_path + ext if ext else target_path
@@ -761,6 +761,7 @@ def cleanup_simulation_db(target_path: str, keep: bool = False, is_temp: bool = 
                         os.unlink(f_path)
                         break
                     except (PermissionError, OSError):
+                        gc.collect()
                         time.sleep(0.05)
 
 @contextmanager

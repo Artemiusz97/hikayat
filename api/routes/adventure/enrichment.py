@@ -148,6 +148,7 @@ def enrich_session_for_client(
     pre_agent_roster: list | None = None,
     pre_healed: bool = False,
     debug_reveal_all: bool = False,
+    include_personal_calendar: bool = True,
 ) -> dict:
     """Enriches session payload under a single ReadUnitOfWork (pure when read_only=True)."""
     if not session or not isinstance(session, dict):
@@ -175,6 +176,7 @@ def enrich_session_for_client(
             preloaded_pacts=preloaded_pacts,
             preloaded_physical_state=preloaded_physical_state,
             debug_reveal_all=debug_reveal_all,
+            include_personal_calendar=include_personal_calendar,
         )
 
     if not read_only and sid_val > 0 and pending_writes:
@@ -199,6 +201,7 @@ def _enrich_session_for_client_body(
     preloaded_pacts: list[dict] | None = None,
     preloaded_physical_state: dict | None = None,
     debug_reveal_all: bool = False,
+    include_personal_calendar: bool = True,
 ) -> dict:
     """Enriches session payload with odds, party vitals, combat state, formatted time, fallback flags, and categorized combat decks."""
     if not session or not isinstance(session, dict):
@@ -1403,6 +1406,7 @@ def _enrich_session_for_client_body(
             resolve_session_seasonal_mechanics_context,
         )
         from mechanics.system.time_engine import get_time_of_day_phase as _get_tod_phase
+        from mechanics.world import resolve_today_and_tomorrow_operational_flags
         from mechanics.world.calendar import (
             build_calendar_hud_payload,
             build_weather_hud_payload,
@@ -1413,6 +1417,7 @@ def _enrich_session_for_client_body(
             normalize_season_length,
             resolve_calendar_date,
             resolve_current_weather,
+            resolve_today_and_upcoming_7d_pins,
         )
 
         _rh_map = session.get("realm_hud") if isinstance(session.get("realm_hud"), dict) else {}
@@ -1446,6 +1451,7 @@ def _enrich_session_for_client_body(
             location=str(session.get("current_location") or ""),
             realm_id=_cal_realm_id,
         )
+        _ui_lg_cal = str(ui_lang or (user_settings or {}).get("ui_language") or session.get("language") or "en")
         _cal_weather = resolve_current_weather(
             sid_int,
             _cal_day,
@@ -1456,11 +1462,12 @@ def _enrich_session_for_client_body(
             realm_id=_cal_realm_id,
             is_temporal_stasis=_cal_is_stasis,
             is_indoor=_cal_indoor,
+            lang=_ui_lg_cal,
         )
         _cal_contacts = db.get_contacts(sid_int, ensure_scene=False) if (sid_int and not _cal_is_stasis) else []
         _cal_nodes = db.get_session_world_nodes(sid_int) if (sid_int and not _cal_is_stasis) else []
-        _ui_lg_cal = str(ui_lang or (user_settings or {}).get("ui_language") or session.get("language") or "en")
         _cal_scen = str(session.get("scenario") or "fantasy")
+        _enr_chars = (db.get_session_characters(sid_int) or []) if sid_int else []
         _fest_ctx = resolve_session_festival_context(
             sid_int,
             session,
@@ -1468,7 +1475,9 @@ def _enrich_session_for_client_body(
             lang=_ui_lg_cal,
             nodes=_cal_nodes,
             contacts=_cal_contacts,
+            characters=_enr_chars,
             debug_reveal_all=bool(debug_reveal_all),
+            include_player_birthdays=True,
             is_temporal_stasis=_cal_is_stasis,
             calendar_date=_cal_date,
             calendar_state=_cal_state,
@@ -1504,12 +1513,66 @@ def _enrich_session_for_client_body(
             discovered_villages=_fest_ctx["discovered_villages"],
             spirit_realm_discovered=_fest_ctx["spirit_realm_discovered"],
             contacts=_cal_contacts,
+            characters=_enr_chars,
             player_household_id=_fest_ctx["player_household_id"],
             lang=_ui_lg_cal,
             debug_reveal_all=bool(debug_reveal_all),
             is_temporal_stasis=_cal_is_stasis,
             year_plans=_year_plans_cache,
         )
+        _raw_uid_cal = int(user_id or 0)
+        _req_uid_cal = (
+            int(db.resolve_canonical_user_id(_raw_uid_cal) or _raw_uid_cal)
+            if (include_personal_calendar and _raw_uid_cal > 0)
+            else 0
+        )
+        _today_pins_enr, _upcoming_pins_enr = resolve_today_and_upcoming_7d_pins(
+            _fest_ctx["calendar_state"],
+            _req_uid_cal,
+            _cal_date,
+            season_length=_cal_slen,
+        )
+        _pb_awarded_enr = (
+            _fest_ctx["calendar_state"].get("player_birthday_awarded")
+            if isinstance(_fest_ctx["calendar_state"].get("player_birthday_awarded"), dict)
+            else {}
+        )
+        _pb_claimed_enr = bool(
+            _req_uid_cal > 0
+            and any(
+                _pb_awarded_enr.get(f"{int(_cal_date['year'])}:{_req_uid_cal}:{ch}")
+                for ch in ("dm", "treat", "gift")
+            )
+        )
+        if _cal_is_stasis:
+            _today_op_flags_enr: dict[str, Any] = {}
+            _tomorrow_op_flags_enr: dict[str, Any] = {}
+        else:
+            _cal_node_nids = {str(n.get("node_id") or "").strip().lower() for n in (_cal_nodes or ()) if isinstance(n, dict)}
+            _has_coastal_enr = bool(_cal_node_nids & {"loc_seaside_cafe", "loc_pool", "loc_sandy_beach", "loc_campsite", "loc_picnic_pavilions"}) if _cal_node_nids else None
+            _w_act_enr = _cal_weather.get("active") if isinstance(_cal_weather.get("active"), dict) else {}
+            _fc_list_enr = _cal_weather.get("forecast_7d") if isinstance(_cal_weather.get("forecast_7d"), list) else []
+            _tmrw_weather_enr = _fc_list_enr[0] if (_fc_list_enr and isinstance(_fc_list_enr[0], dict)) else None
+            _today_op_flags_enr, _tomorrow_op_flags_enr = resolve_today_and_tomorrow_operational_flags(
+                curr_day=_cal_day,
+                cal_date=_cal_date,
+                season_length=_cal_slen,
+                calendar_state=_fest_ctx["calendar_state"],
+                scen_key=_cal_scen,
+                fest_ctx=_fest_ctx,
+                year_plans_cache=_year_plans_cache,
+                weather_today_entry={
+                    "archetype": _w_act_enr.get("archetype"),
+                    "weather_front": _cal_weather.get("active_front"),
+                },
+                weather_tomorrow_entry=_tmrw_weather_enr,
+                has_coastal_winter_venues=_has_coastal_enr,
+                today_events_override=(_fest_ctx["festival_bundle"] or {}).get("all_events") or (),
+                is_temporal_stasis=False,
+                lang=_ui_lg_cal,
+                debug_reveal_all=bool(debug_reveal_all),
+            )
+
         session["calendar"] = build_calendar_hud_payload(
             _cal_date,
             is_temporal_stasis=_cal_is_stasis,
@@ -1517,6 +1580,12 @@ def _enrich_session_for_client_body(
             arrival_toast=None,
             active_festivals=_fest_ctx["festival_bundle"],
             active_birthdays=_fest_ctx["active_birthdays"],
+            active_player_birthdays=_fest_ctx.get("active_player_birthdays") or [],
+            today_pins=_today_pins_enr,
+            upcoming_7d_pins=_upcoming_pins_enr,
+            today_operational_flags=_today_op_flags_enr,
+            tomorrow_operational_flags=_tomorrow_op_flags_enr,
+            player_birthday_claimed_this_year=_pb_claimed_enr,
             next_festival=_upcoming.get("next_festival"),
             upcoming_7d_markers=_markers_7d,
             has_occult_layer=bool((_fest_ctx["festival_bundle"] or {}).get("has_occult_layer")),
@@ -1728,6 +1797,17 @@ def _enrich_session_for_client_body(
         except Exception as e_rp:
             logger.debug(f"Could not enrich room_props for session: {e_rp}")
     session["room_props"] = room_props_hud
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+    from mechanics.intimacy.desire_room import get_desire_room_state, is_session_in_desire_room
+    session["in_combat_sim"] = bool(is_session_in_combat_sim(session))
+    _in_des_enrich = bool(is_session_in_desire_room(session))
+    session["in_desire_room"] = _in_des_enrich
+    session["desire_room_state"] = (
+        get_desire_room_state(int(session.get("id") or 0), session=session)
+        if _in_des_enrich
+        else None
+    )
+    session["is_non_combat"] = bool(scenario_data.is_non_combat_scenario(session.get("scenario")))
 
     return session
 
@@ -1755,6 +1835,9 @@ async def _trigger_scene_image_broadcast(
         # Check generation mode: auto (1, "auto", "1", True) vs on_demand (2, "on_demand", "2") vs disabled (0)
         img_mode = sess.get("image_gen_enabled")
         if not force and str(img_mode).lower() not in ("1", "auto", "true"):
+            return None
+        from mechanics.combat.simulation_room import is_session_in_combat_sim
+        if not force and is_session_in_combat_sim(sess):
             return None
 
         # Deterministically compose Danbooru / SDXL / Illustrious prompt and target aspect ratio

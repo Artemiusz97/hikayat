@@ -214,7 +214,7 @@ def _load_raw_session_contracts(
             (sid,),
         ).fetchall()
         res = [dict(r) for r in rows]
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        uow_cache_set(cache_key, res, conn=c, copy_value=True)
         return res
 
     if conn is not None:
@@ -243,7 +243,7 @@ def _load_raw_session_grudges(
             (sid,),
         ).fetchall()
         res = [dict(r) for r in rows]
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        uow_cache_set(cache_key, res, conn=c, copy_value=True)
         return res
 
     if conn is not None:
@@ -286,7 +286,7 @@ def get_player_active_pacts(
         elif r_hid != hid:
             continue
         res.append(_hydrate_contract_row(r))
-    uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+    uow_cache_set(cache_key, res, conn=conn, copy_value=True)
     return res
 
 
@@ -355,7 +355,7 @@ def get_session_pacts_batch(
             continue
         hd = _hydrate_contract_row(r)
         grouped.setdefault(str(hd["holder_id"]), []).append(hd)
-    uow_cache_set(cache_key, uow_fast_copy(grouped), conn=conn)
+    uow_cache_set(cache_key, grouped, conn=conn, copy_value=True)
     return grouped
 
 
@@ -1374,7 +1374,7 @@ def get_session_active_grudges(
         if holder_str is not None and str(r.get("holder_id") or "") != holder_str:
             continue
         res.append(dict(r))
-    uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+    uow_cache_set(cache_key, res, conn=conn, copy_value=True)
     return res
 
 

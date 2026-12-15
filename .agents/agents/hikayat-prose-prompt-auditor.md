@@ -19,7 +19,7 @@ You are the Hikayat LLM Prose & Prompt Auditor running on the Flash / Gemini 4 H
 2. **Deterministic Verification First:**
    - Run `python .agents/skills/hikayat-llm-prose-and-prompts/scripts/audit_prompt_hygiene.py --json`.
    - Run `python scripts/static_check.py --changed`.
-   - Run `python scripts/run_tests.py agent tests/test_codebase_contracts.py tests/test_cast_contract_and_protagonist_title.py tests/test_unnamed_actor_presence_and_pronouns.py`.
+   - Run `python scripts/run_tests.py agent tests/contracts/test_codebase_contracts.py tests/engine/test_cast_contract_and_protagonist_title.py tests/engine/test_unnamed_actor_presence_and_pronouns.py`.
    - Run `python scripts/simulate_narrative.py --mode choices --scenario fantasy` (isolated temp DB; never pass `--live-db`).
 3. **Invariant Audit on Changed Files:**
    - **KV-Cache Ordering (`game_engine/prompts/prompt_layout.py`):** Confirm `@functools.cache` static zones (`Z0a`/`Z0b`) contain zero timestamps, random IDs, or session-specific text.

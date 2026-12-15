@@ -7,10 +7,13 @@ from typing import Any, Optional
 from fastapi import APIRouter, Body, HTTPException, Request
 from ..security import (
     check_auth_rate_limit,
+    check_llm_rate_limit,
     is_direct_localhost_origin,
     is_share_mode_active,
+    is_strict_auth_context,
     issue_actor_token,
     require_authenticated_user,
+    verify_optional_strict_actor,
     verify_user_access,
 )
 
@@ -238,6 +241,10 @@ def rebuild_verified_client_starter_loadout(
     gender: str = "Male",
     race: str = "Human",
     starting_faction: str = "public_agency",
+    class_description: str = "",
+    weapon_description: str = "",
+    weapon_archetype_override: str = "",
+    is_custom_weapon: bool = False,
 ) -> dict:
     """Rebuilds untrusted HTTP client starter_loadout entries using authoritative server Tier-3 generators.
 
@@ -250,7 +257,7 @@ def rebuild_verified_client_starter_loadout(
     from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
     from mechanics.items.envelope import serialize_item
     from mechanics.items.equipment import parse_equipment_metadata
-    from mechanics.items.weapons import generate_random_equipment as gen_weapon
+    from mechanics.items.weapons import build_custom_weapon_item, generate_random_equipment as gen_weapon
     from mechanics.items.armors import generate_random_equipment as gen_armor
     from mechanics.items.clothing import generate_random_clothing
     from mechanics.items.headwear import generate_random_equipment as gen_headwear
@@ -258,6 +265,12 @@ def rebuild_verified_client_starter_loadout(
     from mechanics.items.shoes import generate_random_equipment as gen_shoes
     from mechanics.items.shields import generate_random_equipment as gen_shield
     from mechanics.items.accessories import generate_random_equipment as gen_acc
+
+    clean_class_desc = sanitize_prompt_lore(class_description or "", max_len=CLASS_DESC_MAX)
+    clean_w_desc_arg = sanitize_prompt_lore(weapon_description or "", max_len=WEAPON_DESC_MAX)
+    clean_w_arch = sanitize_character_name(weapon_archetype_override or "", max_len=40, fallback="").lower()
+    if clean_w_arch == "auto":
+        clean_w_arch = ""
 
     baseline = {}
     try:
@@ -268,6 +281,7 @@ def rebuild_verified_client_starter_loadout(
             race=race,
             tier=3,
             starting_faction=starting_faction,
+            class_description=clean_class_desc,
         ) or {}
     except Exception:
         baseline = {}
@@ -324,8 +338,23 @@ def rebuild_verified_client_starter_loadout(
 
         base_entry = baseline.get(slot)
         base_item = dict(base_entry) if isinstance(base_entry, dict) else None
-        # If client chose a different weapon name than baseline, generate fresh Tier-3 weapon profile for that name
-        if slot == "Weapon" or not base_item or not isinstance(base_item.get("metadata"), dict):
+        eff_slot_desc = (clean_w_desc_arg or clean_desc) if slot == "Weapon" else clean_desc
+        # If client chose a different weapon name than baseline or custom weapon attrs, rebuild Tier-3 profile
+        if slot == "Weapon" and (is_custom_weapon or clean_w_desc_arg or clean_w_arch):
+            try:
+                cand = build_custom_weapon_item(
+                    clean_name,
+                    description=eff_slot_desc,
+                    scenario=scenario,
+                    archetype_override=clean_w_arch or None,
+                    tier=3,
+                    preserve_exact_name=True,
+                )
+                if isinstance(cand, dict):
+                    base_item = cand
+            except Exception:
+                pass
+        elif slot == "Weapon" or not base_item or not isinstance(base_item.get("metadata"), dict):
             gen_fn = slot_gens.get(slot)
             if gen_fn:
                 try:
@@ -343,11 +372,11 @@ def rebuild_verified_client_starter_loadout(
             meta["tier"] = 3
             meta["slot"] = slot
             meta["item_type"] = canonical_type
-            if clean_desc:
-                meta["description"] = clean_desc
+            if eff_slot_desc:
+                meta["description"] = eff_slot_desc
             verified[slot] = {
                 "name": clean_name,
-                "description": clean_desc or str(meta.get("description") or "Starter gear"),
+                "description": eff_slot_desc or str(meta.get("description") or "Starter gear"),
                 "effect": serialize_item(meta),
                 "slot_cost": safe_cost,
                 "item_type": canonical_type,
@@ -359,11 +388,11 @@ def rebuild_verified_client_starter_loadout(
             meta["tier"] = 3
             meta["slot"] = slot
             meta["item_type"] = canonical_type
-            if clean_desc:
-                meta["description"] = clean_desc
+            if eff_slot_desc:
+                meta["description"] = eff_slot_desc
             verified[slot] = {
                 "name": clean_name,
-                "description": clean_desc or "Starter gear",
+                "description": eff_slot_desc or "Starter gear",
                 "effect": serialize_item(meta),
                 "slot_cost": safe_cost,
                 "item_type": canonical_type,
@@ -914,6 +943,24 @@ async def get_class_templates(
             for f_k, f_cls in faction_classes.items()
         }
     starting_weapons_localized = cd.get_localized_starting_weapons_map(all_starting_weapons, eff_lang)
+    from mechanics.items.weapons import get_weapon_archetype_options
+    weapon_archetype_options = get_weapon_archetype_options()
+    hook_target_scen = (
+        "all"
+        if (not scenario or scenario == "all") and not (tags and tags.strip())
+        else resolved_scenario
+    )
+    starting_hooks = scenario_data.list_starting_hooks(
+        hook_target_scen,
+        tags=tags,
+        faction_key=starting_faction,
+        lang=eff_lang,
+    )
+    faction_starting_hooks = (
+        scenario_data.list_faction_starting_hooks(resolved_scenario, lang=eff_lang)
+        if is_anom
+        else {}
+    )
 
     return {
         "classes": classes,
@@ -921,6 +968,9 @@ async def get_class_templates(
         "starting_weapons_localized": starting_weapons_localized,
         "faction_classes": faction_classes,
         "faction_starting_weapons": faction_starting_weapons,
+        "starting_hooks": starting_hooks,
+        "faction_starting_hooks": faction_starting_hooks,
+        "weapon_archetype_options": weapon_archetype_options,
         "is_non_combat": is_non_combat,
         "is_anomalous_incursions": is_anom_tpl,
         "is_anomalous_high_school": scenario_data.is_anomalous_high_school_scenario(resolved_scenario),
@@ -944,16 +994,24 @@ async def get_class_templates(
 
 
 @router.post("/api/character/preview-gear")
-async def preview_character_gear(req: PreviewGearRequest):
+async def preview_character_gear(req: PreviewGearRequest, request: Request = None):
     """Generates or retrieves a preview of starting equipment for Character Creation Studio without requiring an existing DB character."""
-    chosen_class = (req.char_class or "Warrior").strip()
+    from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
+    from mechanics.items.weapons import build_custom_weapon_item, summarize_weapon_profile
+
+    chosen_class = sanitize_character_name(req.char_class or "Warrior", max_len=60, fallback="Warrior")
+    clean_class_desc = sanitize_prompt_lore(req.class_description or "", max_len=CLASS_DESC_MAX)
     scen_key = req.scenario or "fantasy"
     if scen_key == "custom" or req.tags:
         scen_key = scenario_data.resolve_scenario_or_custom_key(req.tags or "fantasy")
 
     gender = req.gender or "Male"
     race = req.race or "Human"
-    weapon_name = (req.starting_weapon or "").strip()
+    weapon_name = sanitize_character_name(req.starting_weapon or "", max_len=80, fallback="")
+    clean_weapon_desc = sanitize_prompt_lore(req.weapon_description or "", max_len=WEAPON_DESC_MAX)
+    clean_arch_override = sanitize_character_name(req.weapon_archetype_override or "", max_len=40, fallback="").lower()
+    if clean_arch_override == "auto":
+        clean_arch_override = ""
     starting_faction = (req.starting_faction or "").strip()
     if scenario_data.is_anomalous_high_school_scenario(scen_key) and (
         getattr(req, "origin_mode", "") == "student" or starting_faction in ("student_freelancer", "student")
@@ -964,37 +1022,120 @@ async def preview_character_gear(req: PreviewGearRequest):
     is_anomalous = scenario_data.is_anomalous_incursions_scenario(scen_key)
     if is_non_combat:
         weapon_name = ""
+        clean_weapon_desc = ""
+        clean_arch_override = ""
 
     all_templates = cd.get_all_class_templates()
     is_preset_class = chosen_class in all_templates
 
-    raw_loadout = {}
-    if not req.force_dynamic and is_preset_class and not is_anomalous:
-        raw_loadout = cd.get_starter_gear_by_class(scen_key, chosen_class, gender=gender, race=race)
-    else:
+    raw_loadout: dict = {}
+    used_ai_gear = False
+    if req.use_ai_custom_gear:
+        actor_uid = await verify_optional_strict_actor(request)
+        if actor_uid is None and is_strict_auth_context(request):
+            raise HTTPException(status_code=401, detail="Authentication required or invalid actor token.")
+        check_llm_rate_limit(
+            request,
+            actor_uid or 0,
+            bucket="utility_llm",
+            capacity=4.0,
+            refill_per_sec=0.2,
+        )
         try:
-            raw_loadout = cd.generate_starter_equipment_loadout(
-                scenario=scen_key,
-                char_class=chosen_class,
-                gender=gender,
-                race=race,
-                weapon_name=weapon_name,
-                tier=3,
-                starting_faction=starting_faction or "public_agency",
-            )
+            import game_engine
+            if hasattr(game_engine, "generate_custom_starter_gear"):
+                ai_res = await game_engine.generate_custom_starter_gear(
+                    char_class=chosen_class,
+                    class_description=clean_class_desc,
+                    scenario=scen_key,
+                    gender=gender,
+                    race=race,
+                    weapon_name=weapon_name,
+                )
+                if isinstance(ai_res, dict) and ai_res:
+                    if is_anomalous:
+                        from mechanics.items.anomalous_gear import apply_anomalous_faction_starter_theme
+                        ai_res = apply_anomalous_faction_starter_theme(
+                            ai_res,
+                            scenario=scen_key,
+                            starting_faction=starting_faction or "public_agency",
+                            gender=gender,
+                            race=race,
+                            char_class=chosen_class,
+                        )
+                    raw_loadout = ai_res
+                    used_ai_gear = True
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception as e:
-            logger.warning(f"Preview procedural loadout fallback: {e}")
-            if is_preset_class:
-                raw_loadout = cd.get_starter_gear_by_class(scen_key, chosen_class, gender=gender, race=race)
+            logger.warning(f"Preview AI custom starter gear fallback: {e}")
 
-    if weapon_name and not is_non_combat and isinstance(raw_loadout, dict) and not raw_loadout.get("Weapon"):
-        from mechanics.items.weapons import generate_random_equipment as _gen_w
-        raw_loadout["Weapon"] = _gen_w(scenario=scen_key, slot="Weapon", tier=3, name=weapon_name)
+    if not raw_loadout:
+        if (
+            not req.force_dynamic
+            and is_preset_class
+            and not is_anomalous
+            and not clean_class_desc
+            and not clean_weapon_desc
+            and not clean_arch_override
+        ):
+            raw_loadout = cd.get_starter_gear_by_class(scen_key, chosen_class, gender=gender, race=race)
+        else:
+            try:
+                raw_loadout = cd.generate_starter_equipment_loadout(
+                    scenario=scen_key,
+                    char_class=chosen_class,
+                    gender=gender,
+                    race=race,
+                    weapon_name=weapon_name,
+                    tier=3,
+                    starting_faction=starting_faction or "public_agency",
+                    class_description=clean_class_desc,
+                    weapon_description=clean_weapon_desc,
+                    weapon_archetype_override=clean_arch_override,
+                )
+            except Exception as e:
+                logger.warning(f"Preview procedural loadout fallback: {e}")
+                if is_preset_class:
+                    raw_loadout = cd.get_starter_gear_by_class(scen_key, chosen_class, gender=gender, race=race)
+
+    if not is_non_combat and isinstance(raw_loadout, dict):
+        has_custom_w = bool(clean_weapon_desc or clean_arch_override)
+        existing_w = raw_loadout.get("Weapon")
+        existing_w_name = (
+            str(existing_w.get("name") or "").strip()
+            if isinstance(existing_w, dict)
+            else str(existing_w or "").strip()
+        )
+        if weapon_name and (not existing_w or existing_w_name.lower() != weapon_name.lower() or has_custom_w):
+            raw_loadout["Weapon"] = build_custom_weapon_item(
+                weapon_name,
+                description=clean_weapon_desc,
+                scenario=scen_key,
+                archetype_override=clean_arch_override or None,
+                tier=3,
+                preserve_exact_name=True,
+            )
+        elif used_ai_gear and (weapon_name or has_custom_w):
+            eff_w_name = weapon_name or existing_w_name or "Custom Weapon"
+            raw_loadout["Weapon"] = build_custom_weapon_item(
+                eff_w_name,
+                description=clean_weapon_desc,
+                scenario=scen_key,
+                archetype_override=clean_arch_override or None,
+                tier=3,
+                preserve_exact_name=True,
+            )
 
     if is_non_combat and isinstance(raw_loadout, dict):
         raw_loadout.pop("Weapon", None)
         raw_loadout.pop("Shield", None)
         raw_loadout.pop("Armor", None)
+    weapon_profile = (
+        summarize_weapon_profile(raw_loadout["Weapon"])
+        if (not is_non_combat and isinstance(raw_loadout, dict) and raw_loadout.get("Weapon"))
+        else None
+    )
     normalized = _normalize_loadout_dict(raw_loadout)
     if is_non_combat and isinstance(normalized, dict):
         from mechanics.items.clothing import can_equip_item_in_scenario
@@ -1040,6 +1181,7 @@ async def preview_character_gear(req: PreviewGearRequest):
         "scenario": scen_key,
         "loadout": normalized,
         "starting_items": starting_items,
+        "weapon_profile": weapon_profile,
     }
 
 
@@ -1149,6 +1291,16 @@ def _format_character_dict(char: dict | None, *, session: dict | None = None) ->
 
         heal_character_rear_appearance(app_copy, race=str(d.get("race") or ""))
         d["appearance"] = app_copy
+
+    from mechanics.world.calendar import extract_character_birthday
+
+    bday_meta = extract_character_birthday(d)
+    d["birthday"] = bday_meta
+    d["birthday_season"] = bday_meta["birthday_season"] if bday_meta else None
+    d["birthday_day"] = bday_meta["birthday_day"] if bday_meta else None
+    d["birthday_origin_season_length"] = (
+        bday_meta["birthday_origin_season_length"] if bday_meta else None
+    )
     return d
 
 
@@ -1368,6 +1520,40 @@ async def create_character(req: CharacterCreateRequest, request: Request = None)
             if getattr(req, "student_grade", None):
                 appearance_payload["student_grade"] = str(req.student_grade).strip()
 
+            raw_b_season = (
+                req.birthday_season
+                if getattr(req, "birthday_season", None) is not None
+                else appearance_payload.get("birthday_season")
+            )
+            raw_b_day = (
+                req.birthday_day
+                if getattr(req, "birthday_day", None) is not None
+                else appearance_payload.get("birthday_day")
+            )
+            raw_b_orig_slen = (
+                req.birthday_origin_season_length
+                if getattr(req, "birthday_origin_season_length", None) is not None
+                else appearance_payload.get("birthday_origin_season_length")
+            )
+            if raw_b_season is not None or raw_b_day is not None or raw_b_orig_slen is not None:
+                from mechanics.world.calendar import sanitize_player_birthday
+
+                try:
+                    bday_valid = sanitize_player_birthday(
+                        raw_b_season,
+                        raw_b_day,
+                        raw_b_orig_slen,
+                        strict=True,
+                    )
+                except ValueError as b_exc:
+                    raise HTTPException(status_code=422, detail=str(b_exc)) from b_exc
+                if bday_valid:
+                    appearance_payload.update(bday_valid)
+                else:
+                    appearance_payload.pop("birthday_season", None)
+                    appearance_payload.pop("birthday_day", None)
+                    appearance_payload.pop("birthday_origin_season_length", None)
+
             from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
             clean_gender = sanitize_character_name(req.gender or "Male", max_len=CUSTOM_GENDER_MAX, fallback="Male")
             clean_race = sanitize_character_name(req.race or "Human", max_len=CUSTOM_RACE_MAX, fallback="Human")
@@ -1399,6 +1585,7 @@ async def create_character(req: CharacterCreateRequest, request: Request = None)
             ):
                 req_starting_fac = "student_freelancer"
             if isinstance(req.starter_loadout, dict) and len(req.starter_loadout) > 0:
+                clean_start_w_desc_for_build = sanitize_prompt_lore(req.starting_weapon_description or "", max_len=WEAPON_DESC_MAX)
                 starter_loadout = await adb(
                     rebuild_verified_client_starter_loadout,
                     req.starter_loadout,
@@ -1407,6 +1594,9 @@ async def create_character(req: CharacterCreateRequest, request: Request = None)
                     clean_gender,
                     clean_race,
                     req_starting_fac,
+                    class_description=clean_class_desc,
+                    weapon_description=clean_start_w_desc_for_build,
+                    is_custom_weapon=bool(req.starting_weapon or clean_start_w_desc_for_build),
                 )
             else:
                 starter_loadout = await _invoke_starter_equipment_generator(
@@ -1624,61 +1814,162 @@ async def update_character_appearance(req: CharacterAppearanceUpdateRequest, req
     eff_sid = target_char.get("active_session_id")
     if not eff_sid and is_active_char:
         eff_sid = await adb(db.get_active_session_id_for_user, canonical_id)
-    active_session = await adb(db.get_session, int(eff_sid)) if eff_sid else None
-    sess_ctx = dict(active_session) if isinstance(active_session, dict) else {"scenario": target_char.get("scenario", "fantasy")}
-    if not sess_ctx.get("scenario") and target_char.get("scenario"):
-        sess_ctx["scenario"] = target_char["scenario"]
-    age_profile = resolve_player_age_profile(sess_ctx, target_char)
+    eff_sid_int = int(eff_sid) if eff_sid else None
 
-    appearance_update = dict(req.appearance or {})
-    raw_age = req.age_group if req.age_group is not None else appearance_update.get("age_group")
-    if raw_age is not None:
-        validated_age = _resolve_validated_player_age_group(raw_age, allow_default=False)
-        if age_profile.get("age_locked_by_scenario"):
-            cur_stored_age = normalize_age_group(
-                (target_char.get("appearance") or {}).get("age_group")
-                if isinstance(target_char.get("appearance"), dict)
-                else target_char.get("age_group")
-            )
-            if req.age_group is not None or (validated_age is not None and validated_age != cur_stored_age):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Age Group is locked to Teen in the active school scenario.",
+    async with distributed_adventure_lock(canonical_id, session_ids=eff_sid_int):
+        active_session = await adb(db.get_session, eff_sid_int) if eff_sid_int else None
+        sess_ctx = dict(active_session) if isinstance(active_session, dict) else {"scenario": target_char.get("scenario", "fantasy")}
+        if not sess_ctx.get("scenario") and target_char.get("scenario"):
+            sess_ctx["scenario"] = target_char["scenario"]
+        age_profile = resolve_player_age_profile(sess_ctx, target_char)
+
+        appearance_update = dict(req.appearance or {})
+        raw_age = req.age_group if req.age_group is not None else appearance_update.get("age_group")
+        if raw_age is not None:
+            validated_age = _resolve_validated_player_age_group(raw_age, allow_default=False)
+            if age_profile.get("age_locked_by_scenario"):
+                cur_stored_age = normalize_age_group(
+                    (target_char.get("appearance") or {}).get("age_group")
+                    if isinstance(target_char.get("appearance"), dict)
+                    else target_char.get("age_group")
                 )
-            appearance_update.pop("age_group", None)
-        elif validated_age is not None:
-            appearance_update["age_group"] = validated_age
+                if req.age_group is not None or (validated_age is not None and validated_age != cur_stored_age):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Age Group is locked to Teen in the active school scenario.",
+                    )
+                appearance_update.pop("age_group", None)
+            elif validated_age is not None:
+                appearance_update["age_group"] = validated_age
+            else:
+                appearance_update.pop("age_group", None)
+        char_gen = target_char.get("gender", "male")
+        is_char_m = any(kw in str(char_gen).lower() for kw in ("male", "man", "boy")) and "female" not in str(char_gen).lower()
+        if is_char_m:
+            if req.penis_size is not None:
+                appearance_update["penis_size"] = req.penis_size
+            appearance_update.pop("breast_size", None)
         else:
-            appearance_update.pop("age_group", None)
-    char_gen = target_char.get("gender", "male")
-    is_char_m = any(kw in str(char_gen).lower() for kw in ("male", "man", "boy")) and "female" not in str(char_gen).lower()
-    if is_char_m:
-        if req.penis_size is not None:
-            appearance_update["penis_size"] = req.penis_size
-        appearance_update.pop("breast_size", None)
-    else:
-        if req.breast_size is not None:
-            appearance_update["breast_size"] = req.breast_size
-        appearance_update.pop("penis_size", None)
-    if req.asset_texture is not None:
-        appearance_update["asset_texture"] = req.asset_texture
-    if getattr(req, "rear_size", None) is not None:
-        appearance_update["rear_size"] = req.rear_size
-    if getattr(req, "rear_texture", None) is not None:
-        appearance_update["rear_texture"] = req.rear_texture
-    if getattr(req, "stature", None) is not None:
-        appearance_update["stature"] = str(req.stature).strip()
-    if getattr(req, "physique", None) is not None:
-        appearance_update["physique"] = str(req.physique).strip()
+            if req.breast_size is not None:
+                appearance_update["breast_size"] = req.breast_size
+            appearance_update.pop("penis_size", None)
+        if req.asset_texture is not None:
+            appearance_update["asset_texture"] = req.asset_texture
+        if getattr(req, "rear_size", None) is not None:
+            appearance_update["rear_size"] = req.rear_size
+        if getattr(req, "rear_texture", None) is not None:
+            appearance_update["rear_texture"] = req.rear_texture
+        if getattr(req, "stature", None) is not None:
+            appearance_update["stature"] = str(req.stature).strip()
+        if getattr(req, "physique", None) is not None:
+            appearance_update["physique"] = str(req.physique).strip()
 
-    target_char_id = int(target_char["id"])
-    updated = await adb(db.update_character_appearance, target_char_id, appearance_update)
-    if not updated:
-        raise HTTPException(status_code=404, detail="Character not found or update failed")
+        raw_b_season = (
+            req.birthday_season
+            if getattr(req, "birthday_season", None) is not None
+            else appearance_update.get("birthday_season")
+        )
+        raw_b_day = (
+            req.birthday_day
+            if getattr(req, "birthday_day", None) is not None
+            else appearance_update.get("birthday_day")
+        )
+        raw_b_orig_slen = (
+            req.birthday_origin_season_length
+            if getattr(req, "birthday_origin_season_length", None) is not None
+            else appearance_update.get("birthday_origin_season_length")
+        )
+        birthday_mutated = bool(
+            getattr(req, "clear_birthday", False)
+            or raw_b_season is not None
+            or raw_b_day is not None
+            or raw_b_orig_slen is not None
+        )
+        if getattr(req, "clear_birthday", False) or (
+            raw_b_season is not None and str(raw_b_season).strip().lower() in ("", "none", "null", "clear", "unset")
+        ):
+            appearance_update["clear_birthday"] = True
+            appearance_update.pop("birthday_season", None)
+            appearance_update.pop("birthday_day", None)
+            appearance_update.pop("birthday_origin_season_length", None)
+        elif raw_b_season is not None or raw_b_day is not None or raw_b_orig_slen is not None:
+            from mechanics.world.calendar import (
+                DEFAULT_SEASON_LENGTH,
+                normalize_season_length,
+                sanitize_player_birthday,
+            )
 
-    formatted_updated = _format_character_dict(updated, session=active_session)
-    return {
-        "success": True,
-        "character": formatted_updated,
-        "appearance": (formatted_updated or {}).get("appearance", {}),
-    }
+            if raw_b_season is None and isinstance(target_char.get("appearance"), dict):
+                raw_b_season = target_char["appearance"].get("birthday_season")
+            if raw_b_day is None and isinstance(target_char.get("appearance"), dict):
+                raw_b_day = target_char["appearance"].get("birthday_day")
+            if raw_b_orig_slen is None and isinstance(target_char.get("appearance"), dict):
+                raw_b_orig_slen = target_char["appearance"].get("birthday_origin_season_length")
+            eff_def_slen = normalize_season_length(
+                (active_session or {}).get("season_length") or DEFAULT_SEASON_LENGTH
+            )
+            try:
+                bday_valid = sanitize_player_birthday(
+                    raw_b_season,
+                    raw_b_day,
+                    raw_b_orig_slen,
+                    default_season_length=eff_def_slen,
+                    strict=True,
+                )
+            except ValueError as b_exc:
+                raise HTTPException(status_code=422, detail=str(b_exc)) from b_exc
+            if bday_valid:
+                appearance_update.update(bday_valid)
+            else:
+                appearance_update["clear_birthday"] = True
+
+        target_char_id = int(target_char["id"])
+        updated = await adb(db.update_character_appearance, target_char_id, appearance_update)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Character not found or update failed")
+        if eff_sid_int:
+            refreshed_sess = await adb(db.get_session, eff_sid_int)
+            if isinstance(refreshed_sess, dict):
+                active_session = refreshed_sess
+
+        formatted_updated = _format_character_dict(updated, session=active_session)
+        response_payload: dict[str, Any] = {
+            "success": True,
+            "character": formatted_updated,
+            "appearance": (formatted_updated or {}).get("appearance", {}),
+        }
+        if birthday_mutated and isinstance(active_session, dict):
+            from mechanics.world.calendar import (
+                normalize_season_length,
+                parse_calendar_state,
+                resolve_calendar_date,
+            )
+            from .adventure import enrich_session_for_client
+
+            cal_st = parse_calendar_state(
+                active_session.get("calendar_state")
+                if isinstance(active_session.get("calendar_state"), dict)
+                else active_session.get("calendar_state_json")
+            )
+            cal_date = resolve_calendar_date(
+                max(1, int(active_session.get("current_day") or 1)),
+                season_length=normalize_season_length(active_session.get("season_length")),
+                calendar_state=cal_st,
+            )
+            awarded_map = (
+                cal_st.get("player_birthday_awarded")
+                if isinstance(cal_st.get("player_birthday_awarded"), dict)
+                else {}
+            )
+            curr_yr = int(cal_date.get("year") or 1)
+            response_payload["birthday_perks_claimed_this_year"] = bool(
+                any(awarded_map.get(f"{curr_yr}:{canonical_id}:{ch}") for ch in ("dm", "treat", "gift"))
+            )
+            enriched_sess = await adb(
+                enrich_session_for_client,
+                dict(active_session),
+                canonical_id,
+                read_only=True,
+            )
+            response_payload["session"] = enriched_sess
+    return response_payload

@@ -259,7 +259,7 @@ def _load_raw_lorebook(session_id: int, conn: Any = None) -> list[dict[str, Any]
             (sid,),
         ).fetchall()
         res = [dict(r) for r in rows]
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        uow_cache_set(cache_key, res, conn=c, copy_value=True)
         return res
 
     if conn is not None:
@@ -296,7 +296,7 @@ def get_lorebook(session_id: int) -> dict:
         d = _hydrate_lorebook_row(r)
         grouped.setdefault(r.get("entity_type"), []).append(d)
     if session_id:
-        uow_cache_set(("lorebook", int(session_id)), uow_fast_copy(grouped))
+        uow_cache_set(("lorebook", int(session_id)), grouped, copy_value=True)
     return grouped
 
 
@@ -322,7 +322,7 @@ def get_lorebook_entity(session_id: int, name: str) -> dict | None:
         return None
     best = max(matched, key=lambda r: int(r.get("id") or 0))
     d = _hydrate_lorebook_row(best)
-    uow_cache_set(cache_key, uow_fast_copy(d))
+    uow_cache_set(cache_key, d, copy_value=True)
     return d
 
 def get_known_world_data(session_id: int) -> dict:
@@ -485,10 +485,9 @@ def format_node_tiered_location(
     if nodes_by_id is not None:
         node_map = nodes_by_id
     else:
-        nodes = get_session_world_nodes(session_id, conn=conn)
-        if not nodes:
+        _, node_map = _get_session_world_nodes_ro(session_id, conn=conn)
+        if not node_map:
             return ""
-        node_map = {n["node_id"]: n for n in nodes if n.get("node_id")}
     if node_id not in node_map:
         return ""
     from mechanics.world.locations.realms import format_tiered_location_in_memory

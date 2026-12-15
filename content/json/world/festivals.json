@@ -266,19 +266,16 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "spring",
-      "anchor_rule": "first_weekend",
+      "anchor_rule": "first_saturday",
       "days_by_length": {
         "14": [
-          6,
-          7
+          6
         ],
         "21": [
-          6,
-          7
+          6
         ],
         "28": [
-          6,
-          7
+          6
         ]
       },
       "span_by_length": null,
@@ -490,18 +487,15 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "spring",
-      "anchor_rule": "last_weekend",
+      "anchor_rule": "last_sunday",
       "days_by_length": {
         "14": [
-          13,
           14
         ],
         "21": [
-          20,
           21
         ],
         "28": [
-          27,
           28
         ]
       },
@@ -925,19 +919,16 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "summer",
-      "anchor_rule": "first_weekend",
+      "anchor_rule": "first_saturday",
       "days_by_length": {
         "14": [
-          6,
-          7
+          6
         ],
         "21": [
-          6,
-          7
+          6
         ],
         "28": [
-          6,
-          7
+          6
         ]
       },
       "span_by_length": null,
@@ -1166,18 +1157,15 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "summer",
-      "anchor_rule": "last_weekend",
+      "anchor_rule": "last_sunday",
       "days_by_length": {
         "14": [
-          13,
           14
         ],
         "21": [
-          20,
           21
         ],
         "28": [
-          27,
           28
         ]
       },
@@ -1602,18 +1590,15 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "autumn",
-      "anchor_rule": "first_weekend",
+      "anchor_rule": "first_sunday",
       "days_by_length": {
         "14": [
-          6,
           7
         ],
         "21": [
-          6,
           7
         ],
         "28": [
-          6,
           7
         ]
       },
@@ -1826,19 +1811,16 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "autumn",
-      "anchor_rule": "last_weekend",
+      "anchor_rule": "last_saturday",
       "days_by_length": {
         "14": [
-          13,
-          14
+          13
         ],
         "21": [
-          20,
-          21
+          20
         ],
         "28": [
-          27,
-          28
+          27
         ]
       },
       "span_by_length": null,
@@ -2496,16 +2478,13 @@
       "anchor_rule": null,
       "days_by_length": {
         "14": [
-          11,
-          12
+          11
         ],
         "21": [
-          13,
-          14
+          13
         ],
         "28": [
-          20,
-          21
+          20
         ]
       },
       "span_by_length": null,
@@ -3051,19 +3030,16 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "spring",
-      "anchor_rule": "first_weekend",
+      "anchor_rule": "first_saturday",
       "days_by_length": {
         "14": [
-          6,
-          7
+          6
         ],
         "21": [
-          6,
-          7
+          6
         ],
         "28": [
-          6,
-          7
+          6
         ]
       },
       "span_by_length": null,
@@ -3241,12 +3217,10 @@
           12
         ],
         "21": [
-          13,
-          14
+          13
         ],
         "28": [
-          13,
-          14
+          13
         ]
       },
       "span_by_length": null,
@@ -3331,18 +3305,15 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "spring",
-      "anchor_rule": "last_weekend",
+      "anchor_rule": "last_sunday",
       "days_by_length": {
         "14": [
-          13,
           14
         ],
         "21": [
-          20,
           21
         ],
         "28": [
-          27,
           28
         ]
       },
@@ -3428,18 +3399,15 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "summer",
-      "anchor_rule": "first_weekend",
+      "anchor_rule": "first_sunday",
       "days_by_length": {
         "14": [
-          6,
           7
         ],
         "21": [
-          6,
           7
         ],
         "28": [
-          6,
           7
         ]
       },
@@ -3531,12 +3499,10 @@
           10
         ],
         "21": [
-          13,
-          14
+          13
         ],
         "28": [
-          13,
-          14
+          13
         ]
       },
       "span_by_length": null,
@@ -3635,18 +3601,15 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "summer",
-      "anchor_rule": "last_weekend",
+      "anchor_rule": "last_sunday",
       "days_by_length": {
         "14": [
-          13,
           14
         ],
         "21": [
-          20,
           21
         ],
         "28": [
-          27,
           28
         ]
       },
@@ -3817,18 +3780,15 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "autumn",
-      "anchor_rule": "first_weekend",
+      "anchor_rule": "first_sunday",
       "days_by_length": {
         "14": [
-          6,
           7
         ],
         "21": [
-          6,
           7
         ],
         "28": [
-          6,
           7
         ]
       },
@@ -3914,19 +3874,16 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "autumn",
-      "anchor_rule": "last_weekend",
+      "anchor_rule": "last_saturday",
       "days_by_length": {
         "14": [
-          13,
-          14
+          13
         ],
         "21": [
-          20,
-          21
+          20
         ],
         "28": [
-          27,
-          28
+          27
         ]
       },
       "span_by_length": null,
@@ -4113,13 +4070,13 @@
       "anchor_rule": null,
       "days_by_length": {
         "14": [
-          6
+          5
         ],
         "21": [
-          6
+          5
         ],
         "28": [
-          6
+          5
         ]
       },
       "span_by_length": null,
@@ -4392,16 +4349,13 @@
       "anchor_rule": null,
       "days_by_length": {
         "14": [
-          11,
-          12
+          11
         ],
         "21": [
-          13,
-          14
+          13
         ],
         "28": [
-          20,
-          21
+          20
         ]
       },
       "span_by_length": null,
@@ -4416,11 +4370,11 @@
       "emoji": "🎄",
       "accent_token": "emerald",
       "titles": {
-        "en": "Christmas Eve & Day",
-        "pl": "Wigilia i Boże Narodzenie",
-        "ms": "Malam & Hari Krismas",
-        "de": "Heiligabend & Weihnachten",
-        "zh": "圣诞平安夜与圣诞节"
+        "en": "Christmas Day",
+        "pl": "Boże Narodzenie",
+        "ms": "Hari Krismas",
+        "de": "Weihnachten",
+        "zh": "圣诞节"
       },
       "short_summaries": {
         "en": "Decorated evergreens, strawberry shortcakes, carols, and wrapped gifts warm winter streets.",
@@ -4594,16 +4548,13 @@
       "anchor_rule": null,
       "days_by_length": {
         "14": [
-          2,
-          3
+          2
         ],
         "21": [
-          2,
-          3
+          2
         ],
         "28": [
-          2,
-          3
+          2
         ]
       },
       "span_by_length": null,
@@ -4874,12 +4825,10 @@
           12
         ],
         "21": [
-          18,
-          19
+          18
         ],
         "28": [
-          24,
-          25
+          24
         ]
       },
       "span_by_length": null,
@@ -4965,13 +4914,13 @@
       "anchor_rule": null,
       "days_by_length": {
         "14": [
-          6
+          5
         ],
         "21": [
-          6
+          5
         ],
         "28": [
-          6
+          5
         ]
       },
       "span_by_length": null,
@@ -5008,7 +4957,7 @@
       "sdxl_outdoor_tags": "school sports track, colorful overhead pennants, white team tents, sunny crowd",
       "sdxl_indoor_tags": "gymnasium scoreboard, sports banners, sunlit locker hallway",
       "schedule_overrides": {
-        "unlock_campus_weekend": true
+        "suspend_school_classes": true
       },
       "hub_zone_hints": [
         "zone_school_main",
@@ -5144,19 +5093,16 @@
       "replaces_id": null,
       "twists_id": null,
       "season": "autumn",
-      "anchor_rule": "mid_weekend",
+      "anchor_rule": null,
       "days_by_length": {
         "14": [
-          6,
-          7
+          4
         ],
         "21": [
-          13,
-          14
+          11
         ],
         "28": [
-          13,
-          14
+          11
         ]
       },
       "span_by_length": null,
@@ -5193,7 +5139,7 @@
       "sdxl_outdoor_tags": "hand-painted festival arch, school courtyard stalls, bustling visitors and students",
       "sdxl_indoor_tags": "decorated classroom cafe, paper streamers, handwritten chalk menu, cozy lighting",
       "schedule_overrides": {
-        "unlock_campus_weekend": true
+        "suspend_school_classes": true
       },
       "hub_zone_hints": [
         "zone_school_main",
@@ -5224,37 +5170,38 @@
       "phone_buzz": {
         "hashtag": "#CultureFestival",
         "student_post": "Room 2-B's café menu is actually delicious AND Class 3-A's haunted hallway made two visitors scream!",
-        "metro_post": "Academy campus is open to all city guests this weekend for the annual Bunkasai Culture Festival!",
+        "metro_post": "Academy campus is open to all city guests this week for the annual Bunkasai Culture Festival!",
         "dm_greetings": [
           "Campus looks wild today — wanna walk the classroom stalls and grab fresh crepes together?"
         ]
       },
       "genre_overlays": {},
-      "flavor_modifiers": {}
+      "flavor_modifiers": {
+        "nsfw": {
+          "arousal_multiplier": 1.15
+        }
+      }
     },
     {
       "id": "hs_halloween_bash",
       "layer": "high_school",
       "kind": "landmark",
       "slot_id": "autumn_late",
-      "conflict_mode": "override",
+      "conflict_mode": "coexist",
       "replaces_slot": null,
-      "replaces_id": "modern_halloween",
+      "replaces_id": null,
       "twists_id": null,
       "season": "autumn",
-      "anchor_rule": "last_weekend",
+      "anchor_rule": null,
       "days_by_length": {
         "14": [
-          13,
-          14
+          12
         ],
         "21": [
-          20,
-          21
+          19
         ],
         "28": [
-          27,
-          28
+          26
         ]
       },
       "span_by_length": null,
@@ -5354,16 +5301,13 @@
       "anchor_rule": null,
       "days_by_length": {
         "14": [
-          8,
-          9
+          8
         ],
         "21": [
-          10,
-          11
+          10
         ],
         "28": [
-          15,
-          16
+          15
         ]
       },
       "span_by_length": null,
@@ -5627,13 +5571,13 @@
       "anchor_rule": null,
       "days_by_length": {
         "14": [
-          13
+          10
         ],
         "21": [
-          20
+          19
         ],
         "28": [
-          27
+          26
         ]
       },
       "span_by_length": null,
@@ -5934,12 +5878,10 @@
           12
         ],
         "21": [
-          13,
-          14
+          13
         ],
         "28": [
-          13,
-          14
+          13
         ]
       },
       "span_by_length": null,
@@ -6126,12 +6068,10 @@
           10
         ],
         "21": [
-          13,
-          14
+          13
         ],
         "28": [
-          13,
-          14
+          13
         ]
       },
       "span_by_length": null,
@@ -6214,18 +6154,15 @@
       "replaces_id": null,
       "twists_id": "modern_bon_odori",
       "season": "summer",
-      "anchor_rule": "last_weekend",
+      "anchor_rule": "last_sunday",
       "days_by_length": {
         "14": [
-          13,
           14
         ],
         "21": [
-          20,
           21
         ],
         "28": [
-          27,
           28
         ]
       },
@@ -6309,18 +6246,15 @@
       "replaces_id": null,
       "twists_id": "modern_mid_autumn_mooncake",
       "season": "autumn",
-      "anchor_rule": "first_weekend",
+      "anchor_rule": "first_sunday",
       "days_by_length": {
         "14": [
-          6,
           7
         ],
         "21": [
-          6,
           7
         ],
         "28": [
-          6,
           7
         ]
       },
@@ -6515,19 +6449,16 @@
       "replaces_id": null,
       "twists_id": "modern_halloween",
       "season": "autumn",
-      "anchor_rule": "last_weekend",
+      "anchor_rule": "last_saturday",
       "days_by_length": {
         "14": [
-          13,
-          14
+          13
         ],
         "21": [
-          20,
-          21
+          20
         ],
         "28": [
-          27,
-          28
+          27
         ]
       },
       "span_by_length": null,

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { resolveWeatherParticleKind } from '../../utils/calendarFormat';
 
 const PARTICLE_COUNTS = Object.freeze({
@@ -22,6 +23,7 @@ const getPrefersReducedMotion = () => {
 
 const WeatherParticlesOverlay = ({ session = null, enabled = true }) => {
   const [reducedMotion, setReducedMotion] = useState(getPrefersReducedMotion);
+  const isConstrainedViewport = useMediaQuery('(max-width: 1279px), (hover: none) and (pointer: coarse)');
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -50,8 +52,11 @@ const WeatherParticlesOverlay = ({ session = null, enabled = true }) => {
   const isIndoor = Boolean(session?.weather?.is_indoor || session?.weather?.active?.is_indoor);
 
   const particles = useMemo(() => {
-    const count = PARTICLE_COUNTS[kind] || 0;
-    if (!count) return [];
+    const baseCount = PARTICLE_COUNTS[kind] || 0;
+    if (!baseCount) return [];
+    const count = isConstrainedViewport
+      ? Math.max(kind === 'mist' ? 2 : 6, Math.round(baseCount * 0.5))
+      : baseCount;
     return Array.from({ length: count }, (_, idx) => {
       const leftPct = Math.round(((idx * 37 + 13) % 98) + 1);
       const delaySec = -((idx * 0.43) % 4.8).toFixed(2);
@@ -74,7 +79,7 @@ const WeatherParticlesOverlay = ({ session = null, enabled = true }) => {
         },
       };
     });
-  }, [kind]);
+  }, [kind, isConstrainedViewport]);
 
   if (!enabled || reducedMotion || !kind || kind === 'none' || particles.length === 0) {
     return null;

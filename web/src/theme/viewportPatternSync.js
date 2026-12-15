@@ -1,4 +1,4 @@
-export const PATTERNED_THEMES = new Set(['sakura', 'christmas', 'midas', 'halloween', 'cny']);
+export const PATTERNED_THEMES = new Set(['sakura', 'sakura_night', 'christmas', 'midas', 'royal_purple', 'halloween', 'cny']);
 
 export const PATTERN_SURFACE_SELECTOR =
   ".hk-acrylic, .hk-acrylic-reading, .hk-acrylic-pill, .bg-fantasy-panel, [class*='bg-fantasy-panel/'], .hk-popover";
@@ -149,9 +149,35 @@ export function startViewportPatternSync(
     });
   }
 
+  const isRelevantMutation = (records) => {
+    if (!Array.isArray(records) || records.length === 0) return true;
+    for (let i = 0; i < records.length; i += 1) {
+      const rec = records[i];
+      if (!rec) continue;
+      if (rec.type === 'childList') {
+        for (let j = 0; j < rec.addedNodes.length; j += 1) {
+          if (rec.addedNodes[j]?.nodeType === 1) return true;
+        }
+        for (let j = 0; j < rec.removedNodes.length; j += 1) {
+          if (rec.removedNodes[j]?.nodeType === 1) return true;
+        }
+      } else if (rec.type === 'attributes') {
+        if (rec.attributeName === 'data-acrylic') return true;
+        if (
+          typeof rec.target?.matches === 'function' &&
+          rec.target.matches(PATTERN_SURFACE_SELECTOR)
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   let mutationObserver = null;
   if (typeof rootWin.MutationObserver === 'function' && rootDoc.body) {
-    mutationObserver = new rootWin.MutationObserver(() => {
+    mutationObserver = new rootWin.MutationObserver((records) => {
+      if (!isRelevantMutation(records)) return;
       observeMatchingElements();
       scheduleSettlingPass(450);
     });
@@ -164,7 +190,20 @@ export function startViewportPatternSync(
   }
 
   const onResize = () => scheduleSync();
-  const onScroll = () => scheduleSync();
+  const onScroll = (event) => {
+    const target = event?.target;
+    if (
+      target &&
+      target !== rootDoc &&
+      target !== rootWin &&
+      typeof target.matches === 'function' &&
+      !target.matches(PATTERN_SURFACE_SELECTOR) &&
+      !target.querySelector?.(PATTERN_SURFACE_SELECTOR)
+    ) {
+      return;
+    }
+    scheduleSync();
+  };
   const onTransitionEnd = () => scheduleSync();
 
   rootWin.addEventListener('resize', onResize, { passive: true });

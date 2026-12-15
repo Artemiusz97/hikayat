@@ -1,6 +1,7 @@
 """DB-aware seasonal mechanics, thermal comfort, duo umbrella, and outdoor wetness bridge."""
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 import db
@@ -27,6 +28,7 @@ from mechanics.world.calendar import (
     resolve_calendar_date,
     resolve_combat_weather_modifiers,
     resolve_current_weather,
+    resolve_outdoor_travel_weather_delay,
     resolve_overlay_profile,
     resolve_stealth_weather_modifiers,
 )
@@ -104,7 +106,6 @@ def _resolve_realm_and_stasis(
         try:
             from mechanics.world.locations.realms import (
                 get_node_realm,
-                get_node_realm_id,
                 get_node_realm_in_memory,
                 get_realm_rules,
             )
@@ -116,19 +117,25 @@ def _resolve_realm_and_stasis(
                     for n in nodes
                     if isinstance(n, Mapping) and str(n.get("node_id") or "").strip()
                 }
+            elif not realm_id:
+                fetched_nodes = db.get_session_world_nodes(sid) or []
+                nodes_by_id = {
+                    str(n.get("node_id") or "").strip(): n
+                    for n in fetched_nodes
+                    if isinstance(n, Mapping) and str(n.get("node_id") or "").strip()
+                }
             if curr_node is None and nodes_by_id:
                 curr_node = nodes_by_id.get(nid)
             if curr_node is None:
                 curr_node = db.get_world_node(sid, nid)
-            if nodes_by_id and nid in nodes_by_id:
-                r_node = get_node_realm_in_memory(nid, nodes_by_id)
+            if nodes_by_id is not None:
+                r_node = get_node_realm_in_memory(nid, nodes_by_id) if nid in nodes_by_id else None
             else:
                 r_node = get_node_realm(sid, nid)
             if not realm_id:
                 realm_id = str(
                     (r_node or {}).get("realm_id")
                     or (r_node or {}).get("node_id")
-                    or ("" if (nodes_by_id and nid in nodes_by_id) else get_node_realm_id(sid, nid))
                     or ""
                 ).strip()
             if r_node is not None:
@@ -410,6 +417,8 @@ def resolve_session_seasonal_mechanics_context(
     site_id: str = "",
     site_ambient_amps: Optional[Mapping[str, Any]] = None,
     in_combat: bool = False,
+    in_stealth: bool = False,
+    ambush_triggered: bool = False,
     lang: str = "en",
     current_day: Optional[int] = None,
     current_minute: Optional[int] = None,
@@ -519,6 +528,7 @@ def resolve_session_seasonal_mechanics_context(
             realm_id=realm_id,
             is_temporal_stasis=stasis,
             is_indoor=eff_indoor,
+            lang=eff_lang,
         )
 
     active_w = dict(eff_weather.get("active") or eff_weather)
@@ -591,6 +601,9 @@ def resolve_session_seasonal_mechanics_context(
         is_combat_enabled=is_combat_scen,
         site_id=eff_site_id,
         lang=eff_lang,
+        in_stealth=in_stealth,
+        in_combat=in_combat,
+        ambush_triggered=ambush_triggered,
     )
     suppressed_reason = ""
     if stasis:
@@ -755,11 +768,17 @@ def resolve_session_seasonal_mechanics_context(
         if duo_extra_cues:
             player_comfort.setdefault("_companion_cues", []).extend(duo_extra_cues)
 
+    p_comfort_state = str(player_comfort.get("comfort_state") or "mild").strip().lower()
+    pc_prose_cues = (
+        list(player_comfort.get("prose_cues") or ())
+        if p_comfort_state not in ("mild", "sheltered")
+        else []
+    )
     prose_cues: List[str] = []
     seen_cues: Set[str] = set()
     for raw_cue in (
         list(active_conditions.get("llm_atmosphere_cues") or ())
-        + list(player_comfort.get("prose_cues") or ())
+        + pc_prose_cues
         + ([duo_umbrella.get("prose_cue")] if duo_umbrella.get("prose_cue") else [])
         + list(player_comfort.pop("_companion_cues", ()))
     ):
@@ -1027,16 +1046,92 @@ def sync_scene_outdoor_wetness(
     }
 
 
+_PROTECTED_COMFORT_OR_TACTICAL_MARKERS = (
+    "umbrella",
+    "parasol",
+    "clings",
+    "shiver",
+    "sweat",
+    "warm",
+    "cozy",
+    "cloak",
+    "scarf",
+    "coat",
+    "gifted",
+    "footstep",
+    "tracks",
+    "crowd",
+    "radiation",
+    "acid",
+    "solar",
+    "blood mist",
+    "sheltered",
+    "damp and chilled",
+    "protective gear",
+)
+
+_STORM_STEM_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("rain", re.compile(r"\b(?:rain(?:water|fall|drops|ing)?|drizzle|downpour)\b", re.IGNORECASE)),
+    ("sheet", re.compile(r"\bsheets?\b", re.IGNORECASE)),
+    ("drum", re.compile(r"\bdrumm?(?:ing|s)?\b", re.IGNORECASE)),
+    ("thunder", re.compile(r"\bthunder(?:storm|ing|ous)?\b", re.IGNORECASE)),
+    ("lightning", re.compile(r"\blightning\b", re.IGNORECASE)),
+    ("wind", re.compile(r"\b(?:wind(?:s|y|-whipped|-lashed)?|gales?|gusts?|lash(?:ed|ing)?|whip(?:ped|ping)?)\b", re.IGNORECASE)),
+    ("snow", re.compile(r"\b(?:snow(?:fall|flakes|ing)?|blizzard|flurries|sleet|drifts?)\b", re.IGNORECASE)),
+    ("mist", re.compile(r"\b(?:fog(?:gy)?|mist(?:y)?|haze|hazy)\b", re.IGNORECASE)),
+    ("storm", re.compile(r"\b(?:storm(?:s|y|ing)?|tempest|squall)\b", re.IGNORECASE)),
+    ("heat", re.compile(r"\b(?:heat(?:wave)?|glare|shimmer(?:ing)?|sweltering)\b", re.IGNORECASE)),
+    ("frost", re.compile(r"\b(?:frost(?:ed)?|freezing|ice|icy)\b", re.IGNORECASE)),
+)
+
+
+def _extract_storm_stems(text: str) -> set[str]:
+    if not text:
+        return set()
+    return {stem for stem, pat in _STORM_STEM_PATTERNS if pat.search(text)}
+
+
+def _deduplicate_storm_overlap(cue: str, sensory_cue: str) -> str:
+    if not cue or not sensory_cue:
+        return cue
+    low_cue = cue.lower()
+    if any(tok in low_cue for tok in _PROTECTED_COMFORT_OR_TACTICAL_MARKERS):
+        return cue
+    sensory_stems = _extract_storm_stems(sensory_cue)
+    if len(sensory_stems) < 2:
+        return cue
+    cue_stems = _extract_storm_stems(cue)
+    if len(cue_stems & sensory_stems) < 2:
+        return cue
+    clauses = [c.strip(" ,;") for c in re.split(r"(?:,\s+|\s+while\s+|;\s+)", cue) if c.strip(" ,;")]
+    kept: list[str] = []
+    for cl in clauses:
+        if len(cl.split()) < 3:
+            continue
+        if len(_extract_storm_stems(cl) & sensory_stems) >= 2:
+            continue
+        kept.append(cl)
+    if not kept:
+        return ""
+    joined = ", ".join(kept)
+    joined = joined[0].upper() + joined[1:]
+    if not joined.endswith((".", "!", "?")):
+        joined += "."
+    return joined
+
+
 def build_seasonal_turn_prose_cue(
     seasonal_ctx: Mapping[str, Any] | None,
     *,
     scene_npcs: Sequence[Any] = (),
     physical_state: Mapping[str, Any] | None = None,
+    sensory_cue: str = "",
 ) -> str:
     """Single shared seasonal prose cue builder used by fresh turns and manual narration retries.
 
     Merges atmosphere/comfort ``prose_cues``, the player comfort ``prose_summary``, and gifted
-    seasonal wardrobe cues for present NPCs; deduplicated case-insensitively and stat-sanitized.
+    seasonal wardrobe cues for present NPCs; deduplicated case-insensitively, stripped of overlapping
+    ``Sensory Cue`` storm wording, and stat-sanitized.
     """
     parts: List[str] = []
     seen: Set[str] = set()
@@ -1048,8 +1143,23 @@ def build_seasonal_turn_prose_cue(
             parts.append(clean)
 
     ctx = seasonal_ctx if isinstance(seasonal_ctx, Mapping) else {}
+    eff_sensory = str(sensory_cue or "").strip()
+    if not eff_sensory:
+        wp = ctx.get("weather_payload")
+        if isinstance(wp, Mapping):
+            w_active = wp.get("active")
+            w_src = w_active if isinstance(w_active, Mapping) else wp
+            is_ind = bool(ctx.get("is_indoor") or wp.get("is_indoor") or w_src.get("is_indoor"))
+            eff_sensory = str(
+                (w_src.get("llm_indoor_cue") if is_ind else w_src.get("llm_outdoor_cue")) or ""
+            ).strip()
+
     for raw_c in ctx.get("prose_cues") or ():
-        _add(raw_c)
+        clean_c = sanitize_seasonal_prose(str(raw_c or ""))
+        if clean_c:
+            deduped_c = _deduplicate_storm_overlap(clean_c, eff_sensory)
+            if deduped_c:
+                _add(deduped_c)
     p_comf = ctx.get("player_comfort")
     if isinstance(p_comf, Mapping) and p_comf.get("prose_summary"):
         _add(p_comf.get("prose_summary"))
@@ -1068,8 +1178,315 @@ def build_seasonal_turn_prose_cue(
     return sanitize_seasonal_prose(" ".join(parts)) if parts else ""
 
 
+def build_session_travel_weather_context(
+    session_id: int,
+    session: Optional[Mapping[str, Any]] = None,
+    *,
+    user_id: Optional[int] = None,
+    party: Optional[Sequence[Any]] = None,
+    actor_char: Optional[Mapping[str, Any]] = None,
+    equipped_items: Any = None,
+    inventory_items: Optional[Sequence[Any]] = None,
+    physical_state: Optional[Mapping[str, Any]] = None,
+    nodes: Optional[Sequence[Mapping[str, Any]]] = None,
+    current_node: Optional[Mapping[str, Any]] = None,
+    realm_id: str = "",
+    is_temporal_stasis: Optional[bool] = None,
+    weather_state: Optional[Mapping[str, Any]] = None,
+    current_day: Optional[int] = None,
+    current_minute: Optional[int] = None,
+    lang: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Build a single-pass session weather, front, readiness, and node-map bundle for travel ETA evaluation."""
+    sid = int(session_id or 0)
+    sess: Dict[str, Any] = dict(session) if isinstance(session, Mapping) else {}
+    if sid and (not sess or not sess.get("scenario") or "season_length" not in sess):
+        db_meta = db.get_session_meta(sid) or {}
+        if db_meta:
+            merged = dict(db_meta)
+            merged.update(sess)
+            sess = merged
+
+    scen_key = str(sess.get("scenario") or "fantasy")
+    eff_lang = str(lang or sess.get("narration_language") or sess.get("language") or "en")
+    slen = normalize_season_length(sess.get("season_length"))
+    eff_day = max(1, int(current_day if current_day is not None else (sess.get("current_day") or 1)))
+    eff_min = int(
+        current_minute
+        if current_minute is not None
+        else (480 if sess.get("current_minute") is None else sess.get("current_minute"))
+    )
+    raw_cal_state = (
+        sess.get("calendar_state")
+        if isinstance(sess.get("calendar_state"), Mapping)
+        else sess.get("calendar_state_json")
+    )
+    cal_state = parse_calendar_state(raw_cal_state)
+    cal_date = resolve_calendar_date(eff_day, season_length=slen, calendar_state=cal_state)
+    season = str(cal_date.get("season") or "spring")
+    intensity = _resolve_session_intensity_value(sess, cal_state, user_id=user_id)
+
+    eff_nodes_list: Optional[List[Mapping[str, Any]]] = list(nodes) if nodes is not None else None
+    if realm_id and is_temporal_stasis is not None:
+        eff_realm = str(realm_id).strip()
+        stasis = bool(is_temporal_stasis) or eff_realm == SPIRIT_REALM_ID
+        curr_node = current_node
+    else:
+        if eff_nodes_list is None and sid and (not realm_id or current_node is None):
+            eff_nodes_list = list(db.get_session_world_nodes(sid) or [])
+        det_realm, det_node, det_stasis = _resolve_realm_and_stasis(sid, sess, nodes=eff_nodes_list)
+        eff_realm = str(realm_id or det_realm or "").strip()
+        curr_node = current_node if current_node is not None else det_node
+        stasis = bool(is_temporal_stasis) if is_temporal_stasis is not None else bool(det_stasis)
+        if eff_realm == SPIRIT_REALM_ID:
+            stasis = True
+
+    if isinstance(weather_state, Mapping) and isinstance(weather_state.get("active"), Mapping):
+        eff_weather = dict(weather_state)
+    else:
+        eff_weather = resolve_current_weather(
+            sid,
+            eff_day,
+            eff_min,
+            season_length=slen,
+            calendar_state=cal_state,
+            scenario_key=scen_key,
+            realm_id=eff_realm,
+            is_temporal_stasis=stasis,
+            include_forecast=False,
+            lang=eff_lang,
+        )
+    if eff_weather.get("is_temporal_stasis"):
+        stasis = True
+
+    active_w = dict(eff_weather.get("active") or eff_weather)
+    weather_arch = str(active_w.get("archetype") or "clear").strip().lower()
+    overlay_profile = str(
+        eff_weather.get("overlay_profile")
+        or active_w.get("overlay_profile")
+        or resolve_overlay_profile(scen_key, realm_id=eff_realm)
+    ).strip().lower()
+
+    active_front = None if stasis else (
+        dict(eff_weather["active_front"]) if isinstance(eff_weather.get("active_front"), Mapping) else None
+    )
+    if eff_weather.get("is_override") and active_front is not None:
+        pref_arches = {str(a).strip().lower() for a in (active_front.get("preferred_archetypes") or ())}
+        if weather_arch not in pref_arches:
+            active_front = None
+
+    nodes_by_id: Dict[str, Mapping[str, Any]] = {}
+    if eff_nodes_list is None and sid and not stasis and intensity != "cozy":
+        eff_nodes_list = list(db.get_session_world_nodes(sid) or [])
+    for n in eff_nodes_list or ():
+        if isinstance(n, Mapping) and n.get("node_id"):
+            nodes_by_id[str(n["node_id"])] = n
+
+    player_readiness: Dict[str, Any] = {}
+    if not stasis and intensity != "cozy":
+        eff_phys = (
+            dict(physical_state)
+            if isinstance(physical_state, Mapping)
+            else (
+                dict(sess["physical_state"])
+                if isinstance(sess.get("physical_state"), Mapping) and "actors" in sess["physical_state"]
+                else (db.get_session_physical_state(sid) if sid else {})
+            )
+        )
+        phys_actors = eff_phys.get("actors") if isinstance(eff_phys.get("actors"), Mapping) else {}
+        eff_char, _, eff_eq, eff_inv = _extract_primary_actor_and_inventory(
+            sid,
+            sess,
+            user_id=user_id,
+            party=party,
+            actor_char=actor_char,
+            equipped_items=equipped_items,
+            inventory_items=inventory_items,
+        )
+        p_key: Optional[str] = None
+        if phys_actors:
+            phys_map = dict(phys_actors)
+            eff_name = str((eff_char or {}).get("name") or "").strip()
+            if eff_name:
+                matched_eff = match_actor_key(eff_name, phys_map)
+                if matched_eff in phys_map:
+                    p_key = matched_eff
+            is_coop_multi = int(sess.get("capacity") or 1) > 1 or len(party or ()) > 1
+            if not p_key and (not is_coop_multi or not eff_name):
+                p_key = find_player_actor_key(
+                    phys_map,
+                    party=[eff_char] if eff_char else list(party or ()),
+                    session_id=sid if not is_coop_multi else 0,
+                )
+        player_phys = dict(phys_actors.get(p_key) or {}) if p_key and isinstance(phys_actors.get(p_key), Mapping) else {}
+        player_readiness = inspect_actor_weather_readiness(
+            eff_eq,
+            eff_inv,
+            player_phys,
+            season=season,
+        )
+
+    origin_node_id = str((curr_node or {}).get("node_id") or sess.get("current_node_id") or "").strip()
+    return {
+        "session_id": sid,
+        "scen_key": scen_key,
+        "season": season,
+        "intensity": intensity,
+        "overlay_profile": overlay_profile,
+        "is_temporal_stasis": bool(stasis),
+        "weather_archetype": weather_arch,
+        "active_front": active_front,
+        "readiness": player_readiness,
+        "nodes_by_id": nodes_by_id,
+        "origin_node_id": origin_node_id,
+        "origin_location": str(sess.get("current_location") or ""),
+    }
+
+
+def evaluate_travel_weather_delay_from_context(
+    travel_ctx: Mapping[str, Any] | None,
+    *,
+    old_loc: str = "",
+    new_loc: str = "",
+    origin_node_id: str = "",
+    dest_node_id: str = "",
+    is_inter_zone: Optional[bool] = None,
+    is_same_building: Optional[bool] = None,
+    is_indoor_move: bool = False,
+    is_origin_enclosed: Optional[bool] = None,
+    is_dest_enclosed: Optional[bool] = None,
+    origin_is_transit_hub: Optional[bool] = None,
+    dest_is_transit_hub: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Evaluate weather travel delay for one leg using a pre-built `build_session_travel_weather_context`."""
+    ctx = dict(travel_ctx or {})
+    stasis = bool(ctx.get("is_temporal_stasis"))
+    intensity = str(ctx.get("intensity") or DEFAULT_SEASONAL_INTENSITY)
+    weather_arch = str(ctx.get("weather_archetype") or "clear")
+    active_front = ctx.get("active_front") if isinstance(ctx.get("active_front"), Mapping) else None
+    overlay_profile = str(ctx.get("overlay_profile") or "standard")
+    season = str(ctx.get("season") or "spring")
+    readiness = ctx.get("readiness") if isinstance(ctx.get("readiness"), Mapping) else {}
+
+    if stasis or intensity == "cozy":
+        return resolve_outdoor_travel_weather_delay(
+            weather_archetype=weather_arch,
+            active_front=active_front,
+            intensity=intensity,
+            is_temporal_stasis=stasis,
+            readiness=readiness,
+            overlay_profile=overlay_profile,
+            season=season,
+        )
+
+    eff_old = str(old_loc or ctx.get("origin_location") or "")
+    eff_new = str(new_loc or "")
+    eff_orig_nid = str(origin_node_id or ctx.get("origin_node_id") or "")
+    need_leg = any(
+        val is None
+        for val in (
+            is_inter_zone,
+            is_same_building,
+            is_origin_enclosed,
+            is_dest_enclosed,
+            origin_is_transit_hub,
+            dest_is_transit_hub,
+        )
+    )
+    if need_leg:
+        from mechanics.world.venues.mobility import classify_travel_leg_exposure
+
+        nodes_map = ctx.get("nodes_by_id") if isinstance(ctx.get("nodes_by_id"), Mapping) else None
+        leg = classify_travel_leg_exposure(
+            eff_old,
+            eff_new,
+            origin_node_id=eff_orig_nid,
+            dest_node_id=str(dest_node_id or ""),
+            nodes_by_id=nodes_map if nodes_map else None,
+            session_id=0 if nodes_map else int(ctx.get("session_id") or 0),
+            scen_key=str(ctx.get("scen_key") or "fantasy"),
+        )
+    else:
+        leg = {}
+
+    return resolve_outdoor_travel_weather_delay(
+        weather_archetype=weather_arch,
+        active_front=active_front,
+        intensity=intensity,
+        is_inter_zone=bool(leg.get("is_inter_zone", True) if is_inter_zone is None else is_inter_zone),
+        is_same_building=bool(leg.get("is_same_building", False) if is_same_building is None else is_same_building),
+        is_indoor_move=bool(is_indoor_move),
+        is_origin_enclosed=bool(leg.get("is_origin_enclosed", False) if is_origin_enclosed is None else is_origin_enclosed),
+        is_dest_enclosed=bool(leg.get("is_dest_enclosed", False) if is_dest_enclosed is None else is_dest_enclosed),
+        is_temporal_stasis=stasis,
+        origin_is_transit_hub=bool(
+            leg.get("origin_is_transit_hub", False) if origin_is_transit_hub is None else origin_is_transit_hub
+        ),
+        dest_is_transit_hub=bool(
+            leg.get("dest_is_transit_hub", False) if dest_is_transit_hub is None else dest_is_transit_hub
+        ),
+        readiness=readiness,
+        overlay_profile=overlay_profile,
+        season=season,
+    )
+
+
+def resolve_session_outdoor_travel_weather_delay(
+    session_id: int,
+    session: Optional[Mapping[str, Any]] = None,
+    *,
+    old_loc: str = "",
+    new_loc: str = "",
+    origin_node_id: str = "",
+    dest_node_id: str = "",
+    user_id: Optional[int] = None,
+    party: Optional[Sequence[Any]] = None,
+    actor_char: Optional[Mapping[str, Any]] = None,
+    equipped_items: Any = None,
+    inventory_items: Optional[Sequence[Any]] = None,
+    physical_state: Optional[Mapping[str, Any]] = None,
+    nodes: Optional[Sequence[Mapping[str, Any]]] = None,
+    is_inter_zone: Optional[bool] = None,
+    is_same_building: Optional[bool] = None,
+    is_indoor_move: bool = False,
+    is_origin_enclosed: Optional[bool] = None,
+    is_dest_enclosed: Optional[bool] = None,
+    origin_is_transit_hub: Optional[bool] = None,
+    dest_is_transit_hub: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Resolve outdoor travel weather delay directly from a session and travel leg endpoints."""
+    ctx = build_session_travel_weather_context(
+        session_id,
+        session,
+        user_id=user_id,
+        party=party,
+        actor_char=actor_char,
+        equipped_items=equipped_items,
+        inventory_items=inventory_items,
+        physical_state=physical_state,
+        nodes=nodes,
+    )
+    return evaluate_travel_weather_delay_from_context(
+        ctx,
+        old_loc=old_loc,
+        new_loc=new_loc,
+        origin_node_id=origin_node_id,
+        dest_node_id=dest_node_id,
+        is_inter_zone=is_inter_zone,
+        is_same_building=is_same_building,
+        is_indoor_move=is_indoor_move,
+        is_origin_enclosed=is_origin_enclosed,
+        is_dest_enclosed=is_dest_enclosed,
+        origin_is_transit_hub=origin_is_transit_hub,
+        dest_is_transit_hub=dest_is_transit_hub,
+    )
+
+
 __all__ = [
     "build_seasonal_turn_prose_cue",
+    "build_session_travel_weather_context",
+    "evaluate_travel_weather_delay_from_context",
+    "resolve_session_outdoor_travel_weather_delay",
     "resolve_session_seasonal_mechanics_context",
     "sync_scene_outdoor_wetness",
 ]

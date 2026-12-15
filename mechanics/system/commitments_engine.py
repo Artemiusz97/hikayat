@@ -21,7 +21,7 @@ Lifecycle Statuses:
   - 'voided': NPC became incapacitated, arrested, or departed town.
 """
 from __future__ import annotations
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 import logging
 import sqlite3
@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import db
 from db.core import get_conn
+from localization import get_living_world_message
 
 log = logging.getLogger("hikayat.commitments_engine")
 
@@ -1065,6 +1066,41 @@ def get_active_commitments(
     return sliced
 
 
+def _location_matches_target(
+    session_id: int,
+    nid: str,
+    loc: str,
+    target: str,
+    check_fn: Any,
+    *,
+    desc_cache: dict[tuple[str, str], bool] | None = None,
+) -> bool:
+    clean_nid = str(nid or "").strip()
+    clean_loc = str(loc or "").strip()
+
+    def _is_desc(ancestor_nid: str, candidate_nid: str) -> bool:
+        key = (ancestor_nid, candidate_nid)
+        if desc_cache is not None and key in desc_cache:
+            return desc_cache[key]
+        res = bool(db.is_descendant_of(session_id, ancestor_nid, candidate_nid))
+        if desc_cache is not None:
+            desc_cache[key] = res
+        return res
+
+    if clean_nid and (
+        clean_nid == target
+        or _is_desc(target, clean_nid)
+        or _is_desc(clean_nid, target)
+    ):
+        return True
+    if clean_loc:
+        return bool(
+            check_fn(target, clean_loc, session_id=session_id, target_node_id=clean_nid or None)
+            or check_fn(clean_loc, target, session_id=session_id)
+        )
+    return False
+
+
 def get_active_rendezvous_at_node(
     session_id: int,
     node_id_or_loc: str,
@@ -1072,50 +1108,113 @@ def get_active_rendezvous_at_node(
     current_minute: Optional[int] = None,
     enforce_window: bool = True
 ) -> List[Dict[str, Any]]:
-    """Finds active rendezvous appointments scheduled at the given node or location name within [start_min - 15, end_min]."""
+    """Finds active rendezvous appointments scheduled at the given node or shelter (during storm) within [start_min - 15, end_min]."""
     if not session_id or not node_id_or_loc:
         return []
 
-    if current_day is None or current_minute is None:
-        try:
-            s_day, s_min, _ = db.get_session_time(session_id)
-            if current_day is None:
-                current_day = s_day
-            if current_minute is None:
-                current_minute = s_min
-        except Exception:
-            current_day = current_day or 1
-            current_minute = current_minute or 0
+    uow_cm = nullcontext() if db.is_in_uow() else db.ReadUnitOfWork()
+    with uow_cm:
+        if current_day is None or current_minute is None:
+            try:
+                s_day, s_min, _ = db.get_session_time(session_id)
+                if current_day is None:
+                    current_day = s_day
+                if current_minute is None:
+                    current_minute = s_min
+            except Exception:
+                current_day = current_day or 1
+                current_minute = current_minute or 0
 
-    abs_now = (max(1, int(current_day)) - 1) * 1440 + max(0, int(current_minute))
-    target = node_id_or_loc.strip()
-    active_rendezvous = get_active_commitments(session_id, commitment_type="rendezvous", limit=50)
-    matched = []
+        abs_now = (max(1, int(current_day)) - 1) * 1440 + max(0, int(current_minute))
+        target = node_id_or_loc.strip()
+        active_rendezvous = get_active_commitments(session_id, commitment_type="rendezvous", limit=50)
+        if not active_rendezvous:
+            return []
+        matched = []
 
-    from mechanics.world.waypoints import check_location_matches_waypoint
+        from mechanics.world.waypoints import check_location_matches_waypoint
 
-    for r in active_rendezvous:
-        abs_start, abs_end = _compute_abs_window(r)
-        if enforce_window and r.get("status") not in ("arrived", "in_progress"):
-            if not ((abs_start - 15) <= abs_now <= abs_end):
-                continue
+        storm_state_loaded = False
+        storm_state: Dict[str, Any] = {}
+        desc_cache: dict[tuple[str, str], bool] = {}
+        shelter_cache: dict[tuple[str, str], tuple[str, str]] = {}
 
-        loc = r.get("target_location") or ""
-        nid = r.get("target_node_id") or ""
+        def _ensure_storm_state() -> Dict[str, Any]:
+            nonlocal storm_state_loaded, storm_state
+            if not storm_state_loaded:
+                storm_state = _resolve_commitment_weather_and_calendar(
+                    int(session_id),
+                    int(current_day or 1),
+                    int(current_minute or 0),
+                    include_calendar=False,
+                )
+                storm_state_loaded = True
+            return storm_state
 
-        is_match = False
-        if nid and (nid == target or db.is_descendant_of(session_id, target, nid) or db.is_descendant_of(session_id, nid, target)):
-            is_match = True
-        if not is_match and loc:
-            is_match = (
-                check_location_matches_waypoint(target, loc, session_id=session_id, target_node_id=nid or None)
-                or check_location_matches_waypoint(loc, target, session_id=session_id)
+        for r in active_rendezvous:
+            abs_start, abs_end = _compute_abs_window(r)
+            if enforce_window and r.get("status") not in ("arrived", "in_progress"):
+                if not ((abs_start - 15) <= abs_now <= abs_end):
+                    continue
+
+            loc = str(r.get("target_location") or "").strip()
+            nid = str(r.get("target_node_id") or "").strip()
+            r_meta = r.get("metadata") if isinstance(r.get("metadata"), Mapping) else {}
+            orig_match = _location_matches_target(
+                session_id,
+                nid,
+                loc,
+                target,
+                check_location_matches_waypoint,
+                desc_cache=desc_cache,
             )
 
-        if is_match:
-            matched.append(r)
+            is_match = orig_match
+            if nid or r_meta.get("storm_relocated_node_id"):
+                st_info = _ensure_storm_state()
+                if not st_info.get("is_temporal_stasis") and st_info.get("is_extreme_storm"):
+                    sh_nid = str(r_meta.get("storm_relocated_node_id") or "").strip()
+                    sh_loc = str(r_meta.get("storm_relocated_location") or "").strip()
+                    if not sh_nid and nid:
+                        seed_k = str(r.get("id") or "")
+                        sc_k = (nid, seed_k)
+                        if sc_k in shelter_cache:
+                            sh_nid, sh_loc = shelter_cache[sc_k]
+                        else:
+                            try:
+                                from mechanics.world.presence.npc_schedule import resolve_storm_shelter_for_location
 
-    return matched
+                                sh_nid, sh_loc = resolve_storm_shelter_for_location(
+                                    int(session_id),
+                                    nid,
+                                    scen_key=str(st_info.get("scen_key") or ""),
+                                    current_day=int(current_day or 1),
+                                    current_minute=int(current_minute or 0),
+                                    same_zone_only=True,
+                                    seed_key=seed_k,
+                                )
+                            except (NameError, UnboundLocalError, ImportError):
+                                raise
+                            except Exception:
+                                sh_nid, sh_loc = "", ""
+                            shelter_cache[sc_k] = (sh_nid, sh_loc)
+                    if sh_nid or sh_loc:
+                        is_match = _location_matches_target(
+                            session_id,
+                            sh_nid,
+                            sh_loc,
+                            target,
+                            check_location_matches_waypoint,
+                            desc_cache=desc_cache,
+                        )
+
+            if is_match:
+                matched.append(r)
+
+        return matched
+
+
+get_commitments_for_location = get_active_rendezvous_at_node
 
 
 def inject_npc_schedule_overrides(
@@ -1205,6 +1304,9 @@ def _resolve_commitment_weather_and_calendar(
     minute: int,
     target_location: str = "",
     target_node_id: str = "",
+    *,
+    include_calendar: bool = True,
+    session: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Resolve stasis, storm severity, outdoor venue flag, landmark festivals, and birthdays for a meetup."""
     out: Dict[str, Any] = {
@@ -1230,7 +1332,7 @@ def _resolve_commitment_weather_and_calendar(
         )
         from mechanics.world.locations.realms.hierarchy import get_node_realm, get_realm_rules
 
-        sess = db.get_session_meta(int(session_id)) or {}
+        sess = dict(session) if isinstance(session, Mapping) else (db.get_session_meta(int(session_id)) or {})
         scen_key = str(sess.get("scenario") or "fantasy")
         out["scen_key"] = scen_key
 
@@ -1286,19 +1388,20 @@ def _resolve_commitment_weather_and_calendar(
             arch in ("blizzard", "thunderstorm") or isinstance((hz_map.get(ov) or {}).get(arch), dict)
         )
 
-        f_ctx = resolve_session_festival_context(int(session_id), session=sess, current_day=safe_day, include_birthdays=True)
-        if not f_ctx.get("is_temporal_stasis"):
-            bundle = f_ctx.get("festival_bundle") or {}
-            out["festival_titles"] = [
-                str(ev.get("title") or "").strip()
-                for ev in (bundle.get("landmarks") or ())
-                if isinstance(ev, dict) and not ev.get("is_masked_omen") and str(ev.get("title") or "").strip()
-            ]
-            out["birthday_names"] = [
-                str(b.get("name") or b.get("npc_key") or "").strip()
-                for b in (f_ctx.get("active_birthdays") or ())
-                if isinstance(b, dict) and str(b.get("name") or b.get("npc_key") or "").strip()
-            ]
+        if include_calendar:
+            f_ctx = resolve_session_festival_context(int(session_id), session=sess, current_day=safe_day, include_birthdays=True, include_player_birthdays=False)
+            if not f_ctx.get("is_temporal_stasis"):
+                bundle = f_ctx.get("festival_bundle") or {}
+                out["festival_titles"] = [
+                    str(ev.get("title") or "").strip()
+                    for ev in (bundle.get("landmarks") or ())
+                    if isinstance(ev, dict) and not ev.get("is_masked_omen") and str(ev.get("title") or "").strip()
+                ]
+                out["birthday_names"] = [
+                    str(b.get("name") or b.get("npc_key") or "").strip()
+                    for b in (f_ctx.get("active_birthdays") or ())
+                    if isinstance(b, dict) and str(b.get("name") or b.get("npc_key") or "").strip()
+                ]
     except (NameError, UnboundLocalError, ImportError):
         raise
     except Exception:
@@ -1324,7 +1427,10 @@ def format_commitment_calendar_cues(
     )
     if not has_active_rendezvous:
         return []
-    cal_info = _resolve_commitment_weather_and_calendar(int(session_id), int(current_day or 1), int(current_minute or 480))
+    sess_meta = db.get_session_meta(int(session_id)) or {}
+    cal_info = _resolve_commitment_weather_and_calendar(
+        int(session_id), int(current_day or 1), int(current_minute or 480), session=sess_meta
+    )
     if cal_info.get("is_temporal_stasis"):
         return []
 
@@ -1355,12 +1461,16 @@ def format_commitment_calendar_cues(
             int(current_minute or 480),
             target_location=loc,
             target_node_id=nid,
+            include_calendar=False,
+            session=sess_meta,
         )
         short_loc = loc.split("➔")[-1].strip() if loc else "the meetup spot"
+        c_meta = c.get("metadata") if isinstance(c.get("metadata"), Mapping) else {}
         notes: List[str] = []
+        storm_note_added = False
         if loc_info.get("is_outdoor_target") and loc_info.get("is_extreme_storm"):
-            sh_name = ""
-            if nid:
+            sh_name = str(c_meta.get("storm_relocated_location") or "").strip()
+            if not sh_name and nid:
                 try:
                     from mechanics.world.presence.npc_schedule import resolve_storm_shelter_for_location
 
@@ -1383,6 +1493,12 @@ def format_commitment_calendar_cues(
                 )
             else:
                 notes.append(f"severe outdoor weather at {short_loc} may prompt shelter or a raincheck")
+            storm_note_added = True
+        if not storm_note_added:
+            if c_meta.get("storm_shelter_note"):
+                notes.append(str(c_meta["storm_shelter_note"]))
+            elif c_meta.get("storm_weather_note"):
+                notes.append(str(c_meta["storm_weather_note"]))
         if fest_titles:
             notes.append(f"coincides with {fest_titles[0]}")
         matched_bday = bday_lows.get(target_name.lower()) or next(
@@ -1400,15 +1516,20 @@ def audit_and_expire_commitments(
     session_id: int,
     current_day: int,
     current_minute: int,
-    current_turn: int = 0
+    current_turn: int = 0,
+    *,
+    session_meta: Optional[Mapping[str, Any]] = None,
+    proactive_events_out: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Invariants 7 & 11: Audits all commitments against monotonic in-game clock and turns.
     
     Any scheduled appointment or timed promise whose window has passed without completion is flaked.
-    Also sends 30-minute waiting reminders.
+    Also handles 60-min proactive storm relocations / wilderness heads-ups and 30-min reminders.
     """
     if not session_id:
         return []
+
+    from mechanics.phone.branding import scenario_has_smartphone
 
     abs_current_min = max(0, int(current_day) - 1) * 1440 + max(0, int(current_minute))
     active = get_active_commitments(session_id, limit=100)
@@ -1420,6 +1541,13 @@ def audit_and_expire_commitments(
         macro_events = []
     preloaded_contacts: List[Dict[str, Any]] = []
     preloaded_contacts_loaded = False
+    audit_sess_meta: Optional[Dict[str, Any]] = dict(session_meta) if isinstance(session_meta, Mapping) else None
+
+    def _ensure_sess_meta() -> Dict[str, Any]:
+        nonlocal audit_sess_meta
+        if audit_sess_meta is None:
+            audit_sess_meta = db.get_session_meta(int(session_id)) or {}
+        return audit_sess_meta
 
     def _ensure_preloaded_contacts() -> Tuple[List[Dict[str, Any]], bool]:
         nonlocal preloaded_contacts, preloaded_contacts_loaded
@@ -1496,20 +1624,33 @@ def audit_and_expire_commitments(
                 sched_min = int(c.get("start_minute") if c.get("start_minute") is not None else current_minute)
                 t_loc = str(c.get("target_location") or "")
                 t_nid = str(c.get("target_node_id") or "")
+                eff_sess = _ensure_sess_meta()
                 w_appt = _resolve_commitment_weather_and_calendar(
                     session_id,
                     sched_day,
                     sched_min,
                     target_location=t_loc,
                     target_node_id=t_nid,
+                    include_calendar=False,
+                    session=eff_sess,
                 )
-                w_now = _resolve_commitment_weather_and_calendar(
-                    session_id,
-                    current_day,
-                    current_minute,
-                    target_location=t_loc,
-                    target_node_id=t_nid,
-                )
+                if (
+                    not w_appt.get("is_temporal_stasis")
+                    and w_appt.get("is_outdoor_target")
+                    and not w_appt.get("is_extreme_storm")
+                    and (sched_day != int(current_day) or sched_min != int(current_minute))
+                ):
+                    w_now = _resolve_commitment_weather_and_calendar(
+                        session_id,
+                        current_day,
+                        current_minute,
+                        target_location=t_loc,
+                        target_node_id=t_nid,
+                        include_calendar=False,
+                        session=eff_sess,
+                    )
+                else:
+                    w_now = w_appt
                 is_raincheck = bool(
                     not w_appt.get("is_temporal_stasis")
                     and not w_now.get("is_temporal_stasis")
@@ -1533,9 +1674,9 @@ def audit_and_expire_commitments(
                     short_loc = (t_loc.split("➔")[-1].strip() if "➔" in t_loc else t_loc) or "our meetup spot"
                     npc_disp = npc_id.replace("_", " ").strip() or "Your companion"
                     scen_key_rc = str(w_now.get("scen_key") or w_appt.get("scen_key") or "fantasy")
+                    eff_lang_rc = str(eff_sess.get("ui_language") or eff_sess.get("language") or "en").strip().lower()[:2] or "en"
                     if npc_id and npc_id != "group" and hasattr(db, "save_phone_message"):
                         try:
-                            from mechanics.phone.branding import scenario_has_smartphone as _ce_has_phone
                             p_contacts, p_loaded = _ensure_preloaded_contacts()
                             c_row = _resolve_contact_row(
                                 session_id,
@@ -1545,13 +1686,17 @@ def audit_and_expire_commitments(
                             )
                             if c_row and c_row.get("name"):
                                 npc_disp = str(c_row["name"])
-                            if _ce_has_phone(scen_key_rc):
+                            if scenario_has_smartphone(scen_key_rc):
                                 msg_npc_id = (c_row.get("npc_id") if c_row else None) or npc_id
                                 db.save_phone_message(
                                     session_id=session_id,
                                     contact_npc_id=msg_npc_id,
                                     sender="npc",
-                                    message=f"The storm outside near {short_loc} got brutal — let's take a raincheck and meet up when the weather clears!",
+                                    message=get_living_world_message(
+                                        "storm_deadline_raincheck_dm",
+                                        eff_lang_rc,
+                                        location=short_loc,
+                                    ),
                                     intent="weather_raincheck",
                                 )
                         except (NameError, UnboundLocalError, ImportError):
@@ -1586,6 +1731,189 @@ def audit_and_expire_commitments(
                 flaked_events.append(res)
             continue
 
+        # 2.5 Proactive 60-minute lead storm relocation or wilderness raincheck heads-up
+        if (
+            c_type == "rendezvous"
+            and c_status in ("pending", "approaching")
+            and (abs_start_min - 60) <= abs_current_min <= abs_end_min
+            and not meta.get("storm_relocation_dm_sent")
+            and not meta.get("storm_raincheck_headsup_sent")
+        ):
+            sched_day_p = int(c.get("scheduled_day") or current_day)
+            sched_min_p = int(c.get("start_minute") if c.get("start_minute") is not None else current_minute)
+            t_loc_p = str(c.get("target_location") or "")
+            t_nid_p = str(c.get("target_node_id") or "")
+            eff_sess_p = _ensure_sess_meta()
+            w_sched_p = _resolve_commitment_weather_and_calendar(
+                session_id,
+                sched_day_p,
+                sched_min_p,
+                target_location=t_loc_p,
+                target_node_id=t_nid_p,
+                include_calendar=False,
+                session=eff_sess_p,
+            )
+            w_now_p = w_sched_p
+            if (
+                not w_sched_p.get("is_temporal_stasis")
+                and w_sched_p.get("is_outdoor_target")
+                and not w_sched_p.get("is_extreme_storm")
+                and (sched_day_p != int(current_day) or sched_min_p != int(current_minute))
+            ):
+                w_now_p = _resolve_commitment_weather_and_calendar(
+                    session_id,
+                    current_day,
+                    current_minute,
+                    target_location=t_loc_p,
+                    target_node_id=t_nid_p,
+                    include_calendar=False,
+                    session=eff_sess_p,
+                )
+
+            if (
+                not w_sched_p.get("is_temporal_stasis")
+                and not w_now_p.get("is_temporal_stasis")
+                and (w_sched_p.get("is_outdoor_target") or w_now_p.get("is_outdoor_target"))
+                and (w_sched_p.get("is_extreme_storm") or w_now_p.get("is_extreme_storm"))
+            ):
+                scen_key_p = str(w_sched_p.get("scen_key") or eff_sess_p.get("scenario") or "fantasy")
+                eff_lang_p = str(eff_sess_p.get("ui_language") or eff_sess_p.get("language") or "en").strip().lower()[:2] or "en"
+                eff_turn_p = int(
+                    current_turn
+                    if current_turn > 0
+                    else (db.get_effective_session_turn(session_id, sess=eff_sess_p) or 0)
+                )
+                eval_day_p = sched_day_p if w_sched_p.get("is_extreme_storm") else int(current_day or sched_day_p)
+                eval_min_p = sched_min_p if w_sched_p.get("is_extreme_storm") else int(current_minute or sched_min_p)
+                storm_arch_p = str(
+                    (w_sched_p.get("weather_archetype") if w_sched_p.get("is_extreme_storm") else w_now_p.get("weather_archetype"))
+                    or "thunderstorm"
+                )
+                sh_nid_p, sh_name_p = ("", "")
+                if t_nid_p:
+                    try:
+                        from mechanics.world.presence.npc_schedule import resolve_storm_shelter_for_location
+
+                        sh_nid_p, sh_name_p = resolve_storm_shelter_for_location(
+                            int(session_id),
+                            t_nid_p,
+                            scen_key=scen_key_p,
+                            current_day=eval_day_p,
+                            current_minute=eval_min_p,
+                            same_zone_only=True,
+                            seed_key=str(c.get("id") or ""),
+                        )
+                    except (NameError, UnboundLocalError, ImportError):
+                        raise
+                    except Exception:
+                        sh_nid_p, sh_name_p = "", ""
+
+                npc_id_p = str(c.get("target_entity") or "")
+                short_loc_p = (t_loc_p.split("➔")[-1].strip() if "➔" in t_loc_p else t_loc_p) or "our meetup spot"
+                npc_disp_p = npc_id_p.replace("_", " ").title() if ("_" in npc_id_p and npc_id_p == npc_id_p.lower()) else npc_id_p
+                npc_disp_p = npc_disp_p.strip() or "your companion"
+                c_row_p: Optional[Dict[str, Any]] = None
+                if npc_id_p and npc_id_p != "group":
+                    p_contacts, p_loaded = _ensure_preloaded_contacts()
+                    c_row_p = _resolve_contact_row(
+                        session_id,
+                        npc_id_p,
+                        preloaded_contacts=p_contacts,
+                        preloaded_contacts_loaded=p_loaded,
+                    )
+                    if c_row_p and c_row_p.get("name"):
+                        npc_disp_p = str(c_row_p["name"])
+
+                has_phone_p = bool(scenario_has_smartphone(scen_key_p))
+                msg_npc_id_p = (c_row_p.get("npc_id") if c_row_p else None) or npc_id_p
+
+                if sh_nid_p:
+                    sh_disp = sh_name_p or sh_nid_p
+                    meta["storm_relocated_node_id"] = sh_nid_p
+                    meta["storm_relocated_location"] = sh_disp
+                    meta["storm_relocation_dm_sent"] = True
+                    meta["storm_relocation_turn"] = eff_turn_p
+                    meta["storm_weather_archetype"] = storm_arch_p
+                    shelter_note = get_living_world_message(
+                        "storm_relocation_note",
+                        eff_lang_p,
+                        npc=npc_disp_p,
+                        location=short_loc_p,
+                        shelter=sh_disp,
+                    )
+                    if has_phone_p and msg_npc_id_p and msg_npc_id_p != "group" and hasattr(db, "save_phone_message"):
+                        dm_id = db.save_phone_message(
+                            session_id=session_id,
+                            contact_npc_id=msg_npc_id_p,
+                            sender="npc",
+                            message=get_living_world_message(
+                                "storm_relocation_dm",
+                                eff_lang_p,
+                                location=short_loc_p,
+                                shelter=sh_disp,
+                            ),
+                            intent="storm_relocation",
+                        )
+                        if dm_id:
+                            meta["storm_relocation_dm_msg_id"] = int(dm_id)
+                    else:
+                        meta["storm_shelter_note"] = shelter_note
+                    with get_conn() as conn:
+                        conn.execute(
+                            "UPDATE commitments_ledger SET metadata_json = ? WHERE id = ?",
+                            (json.dumps(meta), c["id"]),
+                        )
+                    if proactive_events_out is not None:
+                        proactive_events_out.append({
+                            "commitment_id": c["id"],
+                            "storm_relocated": True,
+                            "shelter_node_id": sh_nid_p,
+                            "shelter_location": sh_disp,
+                            "npc_name": npc_disp_p,
+                            "location": short_loc_p,
+                            "directive": shelter_note,
+                        })
+                else:
+                    # Wilderness / no same-zone shelter: keep commitment live until deadline; send 1 deduped heads-up
+                    meta["storm_raincheck_headsup_sent"] = True
+                    meta["storm_raincheck_headsup_turn"] = eff_turn_p
+                    meta["storm_weather_archetype"] = storm_arch_p
+                    wild_note = get_living_world_message(
+                        "storm_wilderness_note",
+                        eff_lang_p,
+                        npc=npc_disp_p,
+                        location=short_loc_p,
+                    )
+                    if has_phone_p and msg_npc_id_p and msg_npc_id_p != "group" and hasattr(db, "save_phone_message"):
+                        h_dm_id = db.save_phone_message(
+                            session_id=session_id,
+                            contact_npc_id=msg_npc_id_p,
+                            sender="npc",
+                            message=get_living_world_message(
+                                "storm_wilderness_headsup_dm",
+                                eff_lang_p,
+                                location=short_loc_p,
+                            ),
+                            intent="weather_raincheck_headsup",
+                        )
+                        if h_dm_id:
+                            meta["storm_raincheck_headsup_msg_id"] = int(h_dm_id)
+                    else:
+                        meta["storm_weather_note"] = wild_note
+                    with get_conn() as conn:
+                        conn.execute(
+                            "UPDATE commitments_ledger SET metadata_json = ? WHERE id = ?",
+                            (json.dumps(meta), c["id"]),
+                        )
+                    if proactive_events_out is not None:
+                        proactive_events_out.append({
+                            "commitment_id": c["id"],
+                            "storm_raincheck_headsup": True,
+                            "npc_name": npc_disp_p,
+                            "location": short_loc_p,
+                            "directive": wild_note,
+                        })
+
         # 3. 30-minute reminder for waiting appointments
         if c_status == "pending" and c_type == "rendezvous":
             if not meta.get("reminder_sent") and abs_current_min >= abs_start_min + 30:
@@ -1597,26 +1925,43 @@ def audit_and_expire_commitments(
                     )
                 npc_id = c.get("target_entity", "")
                 if npc_id and npc_id != "group" and hasattr(db, "save_phone_message"):
-                    short_loc = c.get("target_location", "our meetup location")
-                    if "➔" in short_loc:
-                        short_loc = short_loc.split("➔")[-1].strip()
-                    try:
-                        p_contacts, p_loaded = _ensure_preloaded_contacts()
-                        c_row = _resolve_contact_row(
-                            session_id,
-                            npc_id,
-                            preloaded_contacts=p_contacts,
-                            preloaded_contacts_loaded=p_loaded,
-                        )
-                        msg_npc_id = (c_row.get("npc_id") if c_row else None) or npc_id
-                        db.save_phone_message(
-                            session_id=session_id,
-                            contact_npc_id=msg_npc_id,
-                            sender="npc",
-                            message=f"Are you still coming? I'm waiting at {short_loc}.",
-                            intent="reminder"
-                        )
-                    except Exception:
-                        pass
+                    eff_sess_r = _ensure_sess_meta()
+                    scen_key_r = str(eff_sess_r.get("scenario") or "fantasy")
+                    if scenario_has_smartphone(scen_key_r):
+                        reloc_loc_r = str(meta.get("storm_relocated_location") or "").strip()
+                        if reloc_loc_r:
+                            w_rem = _resolve_commitment_weather_and_calendar(
+                                session_id,
+                                current_day,
+                                current_minute,
+                                include_calendar=False,
+                                session=eff_sess_r,
+                            )
+                            if w_rem.get("is_temporal_stasis") or not w_rem.get("is_extreme_storm"):
+                                reloc_loc_r = ""
+                        short_loc = reloc_loc_r or c.get("target_location", "our meetup location")
+                        if "➔" in short_loc:
+                            short_loc = short_loc.split("➔")[-1].strip()
+                        try:
+                            p_contacts, p_loaded = _ensure_preloaded_contacts()
+                            c_row = _resolve_contact_row(
+                                session_id,
+                                npc_id,
+                                preloaded_contacts=p_contacts,
+                                preloaded_contacts_loaded=p_loaded,
+                            )
+                            msg_npc_id = (c_row.get("npc_id") if c_row else None) or npc_id
+                            db.save_phone_message(
+                                session_id=session_id,
+                                contact_npc_id=msg_npc_id,
+                                sender="npc",
+                                message=f"Are you still coming? I'm waiting at {short_loc}.",
+                                intent="reminder"
+                            )
+                        except Exception:
+                            pass
 
     return flaked_events
+
+
+check_commitment_deadlines = audit_and_expire_commitments

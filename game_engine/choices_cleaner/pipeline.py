@@ -117,6 +117,9 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "prop_action",
     "_tactical_cover_choice",
     "action_lens",
+    "sub_intent",
+    "is_combat_sim_choice",
+    "is_desire_room_choice",
 )
 
 
@@ -2013,6 +2016,36 @@ def clean_choices_impl(
     if choices is _UNSET:
         choices = cls if isinstance(cls, list) else []
         cls = None
+    from mechanics.combat.simulation_room import (
+        build_combat_sim_console_choices,
+        is_session_in_combat_sim,
+    )
+    _sim_sess_obj = session if isinstance(session, dict) else (db.get_session_meta(session_id) if session_id else None)
+    if isinstance(_sim_sess_obj, dict) and is_session_in_combat_sim(_sim_sess_obj):
+        _sim_active_enemies = [
+            e for e in (_sim_sess_obj.get("nearby_enemies") or [])
+            if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0
+        ]
+        if not _sim_active_enemies:
+            _sim_lang = str(_sim_sess_obj.get("narration_language") or _sim_sess_obj.get("language") or "en")
+            return build_combat_sim_console_choices(language=_sim_lang)
+    from mechanics.intimacy.desire_room import (
+        DESIRE_ROOM_SETUP_PHASES,
+        build_desire_room_setup_choices,
+        get_desire_room_state,
+        is_session_in_desire_room,
+    )
+    if isinstance(_sim_sess_obj, dict) and is_session_in_desire_room(_sim_sess_obj):
+        _des_st_p = get_desire_room_state(int(_sim_sess_obj.get("id") or session_id or 0), session=_sim_sess_obj)
+        _des_ph_p = str((_des_st_p or {}).get("phase") or "choose_room").strip().lower()
+        if _des_ph_p in DESIRE_ROOM_SETUP_PHASES:
+            _des_lang_p = str(_sim_sess_obj.get("narration_language") or _sim_sess_obj.get("language") or "en")
+            _des_pg_p = str((_des_st_p or {}).get("player_gender") or (char or {}).get("gender") or "male")
+            return build_desire_room_setup_choices(
+                _des_ph_p,
+                player_gender=_des_pg_p,
+                language=_des_lang_p,
+            )
     is_non_combat = (
         scenario_data.is_non_combat_scenario(scenario)
         or scenario_data.has_tag(scenario, "non_combat")
@@ -2049,6 +2082,7 @@ def clean_choices_impl(
             char=char,
             current_npcs=current_npcs,
             session_id=session_id,
+            session=session,
             is_non_combat=is_non_combat,
             raw_choices_empty=raw_choices_empty,
         )

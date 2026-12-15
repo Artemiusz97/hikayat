@@ -45,10 +45,22 @@ LLM_CHUNK_IDLE_TIMEOUT = float(os.getenv("LLM_CHUNK_IDLE_TIMEOUT", "25.0"))
 # Overall wall-clock deadline (seconds) across stream retries, continuations, and batch fallback per turn
 LLM_STREAM_TOTAL_DEADLINE = float(os.getenv("LLM_STREAM_TOTAL_DEADLINE", "150.0"))
 
+def _parse_nonneg_int_env(name: str, default: int = 0) -> int:
+    raw = os.getenv(name)
+    if raw is None or not str(raw).strip():
+        return max(0, int(default))
+    try:
+        return max(0, int(str(raw).strip()))
+    except (TypeError, ValueError):
+        return max(0, int(default))
+
+
 # Completion token ceiling for hybrid reasoning models (e.g. Gemma 4, DeepSeek-R1, QwQ)
 LLM_THINKING_MAX_TOKENS = int(os.getenv("LLM_THINKING_MAX_TOKENS", "8192"))
 LLM_REASONING_EFFORT = os.getenv("LLM_REASONING_EFFORT", "").strip()
 LLM_SUPPRESS_NARRATION_COT = os.getenv("LLM_SUPPRESS_NARRATION_COT", "true").lower() in ("true", "1", "yes")
+LLM_PROMPT_PROFILE = os.getenv("LLM_PROMPT_PROFILE", "auto").strip().lower()
+LLM_MAX_PROMPT_TOKENS = _parse_nonneg_int_env("LLM_MAX_PROMPT_TOKENS", 0)
 
 # Dynamic multi-pass turn engine settings
 ENABLE_DYNAMIC_MULTIPASS = os.getenv("ENABLE_DYNAMIC_MULTIPASS", "true").lower() in ("true", "1", "yes")

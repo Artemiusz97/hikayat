@@ -11,6 +11,7 @@
     "lint:tests": "eslint tests",
     "typecheck": "tsc -p jsconfig.json --noEmit",
     "test": "vitest run",
+    "test:agent": "vitest run --reporter=dot --silent=passed-only",
     "test:e2e": "playwright test",
     "test:watch": "vitest"
   },

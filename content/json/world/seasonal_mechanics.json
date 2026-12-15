@@ -4612,6 +4612,59 @@
         "base_dt": 0,
         "social_affinity_bonus": 5,
         "mystery_kind": ""
+      },
+      {
+        "id": "fest_valentine_chocolate_box",
+        "festivals": [
+          "modern_valentines_day"
+        ],
+        "kind": "consumable",
+        "item_type": "Gift",
+        "slot": "",
+        "price": 22,
+        "tier": 3,
+        "names": {
+          "en": "Ribboned Valentine's Chocolate Box",
+          "pl": "Walentynkowe Pudełko Czekoladek",
+          "ms": "Kotak Coklat Hari Kasih Sayang",
+          "de": "Valentins-Pralinenschachtel mit Schleife",
+          "zh": "丝带情人节巧克力礼盒"
+        },
+        "descriptions": {
+          "en": "Artisan truffles tied in satin ribbon—sweet to share or gift to someone special on Valentine's Day.",
+          "pl": "Rzemieślnicze trufle przewiązane satynową wstążką — idealne jako walentynkowy prezent.",
+          "ms": "Truffle artisan berikat reben satin—manis untuk dikongsi atau dihadiahkan kepada insan istimewa.",
+          "de": "Feine Trüffel mit Satinschleife — perfekt zum Teilen oder Verschenken am Valentinstag.",
+          "zh": "系着缎带的手工松露巧克力礼盒，最适合在情人节送给心仪之人或共同分享。"
+        },
+        "tags": [
+          "festival_treat",
+          "valentine_gift"
+        ],
+        "store_category": "gifts",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 15,
+        "mp_restore": 15,
+        "buffs": {},
+        "taste_tags": [
+          "sweet"
+        ],
+        "purpose_tags": [
+          "gift",
+          "morale"
+        ],
+        "effect_tags": [
+          "morale_boost",
+          "healing"
+        ],
+        "stat_modifiers": {},
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 3,
+        "mystery_kind": ""
       }
     ],
     "festival_discounts": {

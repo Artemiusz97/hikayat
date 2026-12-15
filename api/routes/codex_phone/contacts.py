@@ -10,6 +10,7 @@ from fastapi import APIRouter, Query, Request
 import db
 from db import adb
 import mechanics.social.relationships.relationships_engine
+from mechanics.world.presence.calendar_schedule_ctx import build_calendar_schedule_context
 from ...security import verify_session_participant
 from .common import (
     _get_contacts_ro,
@@ -240,6 +241,21 @@ def _preload_fog_of_war_context(
         except (sqlite3.Error, AttributeError, TypeError, ValueError):
             eff_player_char = None
 
+    calendar_ctx = None
+    if current_day is not None:
+        calendar_ctx = build_calendar_schedule_context(
+            sid,
+            str(scen_key or (eff_session or {}).get("scenario") or "fantasy"),
+            int(current_day),
+            int(480 if current_minute is None else current_minute),
+            session=eff_session,
+            nodes_by_id=nodes_by_id,
+            roster_rows=roster_rows,
+            contacts=eff_contacts,
+            active_events=active_events,
+            include_birthdays=True,
+        )
+
     return {
         "character_id": cid,
         "lang": str(lang or "en"),
@@ -268,6 +284,7 @@ def _preload_fog_of_war_context(
         "party_npcs": eff_party_npcs,
         "faction_state": faction_state,
         "anomalous_agent_roster": anomalous_agent_roster if sid else None,
+        "calendar_ctx": calendar_ctx,
         "preloaded": True,
     }
 
@@ -366,11 +383,25 @@ def _enrich_contact_record(
         preloaded_session = fow_context.get("session")
         preloaded_player_char = fow_context.get("player_char")
 
+    _c_basic_raw = c_in.get("basic_info")
+    _is_desire_partner_flag = bool(isinstance(_c_basic_raw, dict) and _c_basic_raw.get("is_desire_room_partner"))
+    _desire_partner_reveal = False
+    if _is_desire_partner_flag and not debug_reveal_all:
+        from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+        _eff_desire_sess = (
+            preloaded_session
+            if isinstance(preloaded_session, dict)
+            else (db.get_session_meta(session_id) if session_id else None)
+        )
+        _desire_partner_reveal = bool(is_session_in_desire_room(_eff_desire_sess))
+    effective_debug_reveal = bool(debug_reveal_all or _desire_partner_reveal)
+
     res = enrich_contact_dossier(
         c_in,
         session_id,
         scen_key,
-        debug_reveal_all=debug_reveal_all,
+        debug_reveal_all=effective_debug_reveal,
         phys_st=phys_st,
         preloaded_discoveries=preloaded_disc,
         lang=fow_lang,
@@ -450,7 +481,7 @@ def _enrich_contact_record(
             session_id=session_id,
             scen_key=scen_key,
             lang=fow_lang,
-            debug_reveal_all=debug_reveal_all,
+            debug_reveal_all=effective_debug_reveal,
             nodes_by_id=fow_context.get("nodes_by_id"),
             roster_row=matched_roster,
             contact_row=eff_contact_row,
@@ -472,14 +503,16 @@ def _enrich_contact_record(
             roster_by_key=fow_context.get("roster_by_key"),
             active_events=fow_context.get("active_events") or (),
             player_home_node_id=str(fow_context.get("player_home_node_id") or ""),
+            calendar_ctx=fow_context.get("calendar_ctx"),
         )
     else:
+        _ctx_map = fow_context if isinstance(fow_context, dict) else {}
         known_routine = build_known_routine_payload(
             res,
             session_id=session_id,
             scen_key=scen_key,
             lang=fow_lang,
-            debug_reveal_all=debug_reveal_all,
+            debug_reveal_all=effective_debug_reveal,
             roster_row=c_in if is_acq_row else None,
             contact_row=None if is_acq_row else c_in,
             party_npc_keys=party_keys,
@@ -488,6 +521,10 @@ def _enrich_contact_record(
             discovered_dossier_rows=preloaded_disc,
             character_id=fow_char_id,
             fow_schedule_revealed=bool(res.get("schedule_revealed")),
+            current_day=_ctx_map.get("current_day"),
+            current_minute=_ctx_map.get("current_minute"),
+            active_events=_ctx_map.get("active_events") or (),
+            calendar_ctx=_ctx_map.get("calendar_ctx"),
         )
 
     apply_known_routine_to_contact(res, known_routine, lang=fow_lang)

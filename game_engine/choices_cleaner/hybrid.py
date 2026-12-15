@@ -604,6 +604,74 @@ def _build_hybrid_turn_choices_impl(
         session=session,
     )
 
+    from mechanics.intimacy.desire_room import (
+        DESIRE_ROOM_INTENT,
+        DESIRE_ROOM_SETUP_PHASES,
+        build_desire_room_prelude_fallbacks,
+        build_desire_room_setup_choices,
+        build_desire_room_utility_choices,
+        get_desire_room_state,
+        is_session_in_desire_room,
+    )
+    if is_session_in_desire_room(session, session_id=session_id):
+        _des_st_h = get_desire_room_state(int(session_id or 0), session=session)
+        _des_ph_h = str((_des_st_h or {}).get("phase") or "choose_room").strip().lower()
+        _des_lang_h = str((session or {}).get("narration_language") or (session or {}).get("language") or "en")
+        _des_pg_h = str((_des_st_h or {}).get("player_gender") or (lead_char or {}).get("gender") or "male")
+        if _des_ph_h in DESIRE_ROOM_SETUP_PHASES:
+            return _sanitize_choice_labels(
+                build_desire_room_setup_choices(
+                    _des_ph_h,
+                    player_gender=_des_pg_h,
+                    language=_des_lang_h,
+                )
+            )
+        _des_partners_h = [
+            str(n).strip()
+            for n in ((_des_st_h or {}).get("partner_names") or new_partners or [])
+            if str(n).strip()
+        ]
+        romantic_out: list[dict] = []
+        seen_rom: set[str] = set()
+        for _rc in cleaned:
+            if not isinstance(_rc, dict):
+                continue
+            _rc_lbl = str(_rc.get("label") or "").strip()
+            _rc_low = _rc_lbl.lower()
+            _rc_int = str(_rc.get("intent") or "").strip().lower()
+            if not _rc_lbl or _rc_low in seen_rom:
+                continue
+            if (
+                _rc.get("is_desire_room_choice")
+                or _rc.get("is_combat_sim_choice")
+                or _rc.get("is_quest_action")
+                or _rc.get("ends_dialogue")
+                or _rc.get("_companion_speak_choice")
+                or _rc_int in (DESIRE_ROOM_INTENT, "movement", "fast_travel", "travel", "party_recruit", "trade", "combat_action", "romantic_confession")
+                or any(k in _rc_low for k in ("look around the room", "excuse yourself", "wake up & leave", "step away and end"))
+            ):
+                continue
+            _rc_copy = dict(_rc)
+            if in_active_intimate_turn:
+                _rc_copy["_intimate_scene_choice"] = True
+            romantic_out.append(_rc_copy)
+            seen_rom.add(_rc_low)
+            if len(romantic_out) >= 6:
+                break
+        if len(romantic_out) < 4:
+            for _fb in build_desire_room_prelude_fallbacks(_des_partners_h):
+                _fb_low = str(_fb.get("label") or "").strip().lower()
+                if _fb_low and _fb_low not in seen_rom:
+                    _fb_copy = dict(_fb)
+                    if in_active_intimate_turn:
+                        _fb_copy["_intimate_scene_choice"] = True
+                    romantic_out.append(_fb_copy)
+                    seen_rom.add(_fb_low)
+                if len(romantic_out) >= 5:
+                    break
+        _util_h = build_desire_room_utility_choices(phys, language=_des_lang_h)
+        return _sanitize_choice_labels((romantic_out[:6] + _util_h)[:10])
+
     if in_active_intimate_turn:
         intimate_out = _sanitize_choice_labels(cleaned[:8])
         for _ic in intimate_out:

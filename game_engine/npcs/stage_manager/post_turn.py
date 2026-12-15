@@ -18,6 +18,7 @@ from mechanics.world.locations import (
     resolve_player_actor_key,
 )
 from mechanics.world.presence.schedules import get_time_block_key
+from mechanics.world.presence.schedule_blocks import get_detailed_npc_time_phase
 
 from .helpers import _resolve_anchor_char_name, _session_has_world_nodes
 
@@ -493,7 +494,7 @@ def format_ring2_attentive_peer_cues(stage_npcs: list, active_partners: list = N
         f"- These characters are present in the room and closely observing the interaction with {partner_names}.\n"
         f"- PHYSICAL & AMBIENT SIDE-REACTIONS: When conversation topics touch their interests, loyalties, or relationships, they may react naturally with subtle body language (e.g. pausing, glancing over, smirking, a brief blush, or shifting posture).\n"
         f"- REACTIVE 1-LINER HOOK: An attentive peer may drop at most a brief 1-line reaction or quip, but MUST NEVER hijack the primary dialogue from {partner_names}.\n"
-        f"- `next_choices` may include 1 optional choice to acknowledge or address an attentive peer if they react.\n\n"
+        f"- `@@CHOICES` may include 1 optional choice to acknowledge or address an attentive peer if they react.\n\n"
     )
 
 
@@ -793,9 +794,10 @@ def resolve_post_turn_stage_delta(
                     _dest_nid = db.resolve_node_id_from_location(session["id"], new_loc) if new_loc else ""
                     curr_nid = str((_dest_nid if location_changed else "") or session.get("current_node_id") or _dest_nid or "")
                     curr_blk = get_time_block_key(eff_min)
+                    curr_phase = get_detailed_npc_time_phase(eff_min, current_day=eff_day, scen_key=scenario_key)
                     on_s, w_nid = is_npc_on_active_shift(schedule_probe, eff_min, current_day=eff_day, scen_key=scenario_key, session_id=session["id"])
                     a_map = resolve_anchor_schedule_nodes(schedule_probe, current_day=eff_day, scen_key=scenario_key, session_id=session["id"], current_minute=eff_min)
-                    s_nid = str((a_map or {}).get(curr_blk) or "").strip()
+                    s_nid = str((a_map or {}).get(curr_phase) or (a_map or {}).get(curr_blk) or "").strip()
                     for cnid in (w_nid if on_s else "", s_nid):
                         if cnid and curr_nid and (cnid == curr_nid or db.is_descendant_of(session["id"], curr_nid, cnid) or db.is_descendant_of(session["id"], cnid, curr_nid)):
                             is_allowed_closed = True

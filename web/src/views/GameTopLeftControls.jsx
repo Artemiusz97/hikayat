@@ -8,6 +8,7 @@ import {
 } from '../utils/timeFormat';
 import {
   formatSeasonDate,
+  formatWeatherFrontStatus,
   formatWeatherLabel,
   formatWeatherTemp,
   getComfortBadgeMeta,
@@ -16,6 +17,7 @@ import {
   resolveClientCalendarDate,
   resolveTodayCalendarHighlights,
   resolveWeatherComfortState,
+  resolveWeatherFrontMeta,
 } from '../utils/calendarFormat';
 
 const GameTopLeftControls = ({
@@ -58,6 +60,30 @@ const GameTopLeftControls = ({
     : hasActiveFestival
       ? ` • ${t('calendar.festival_active_pill', 'Festival Today')}`
       : '';
+  const activePlayerBirthdays =
+    !isStasis && Array.isArray(session?.calendar?.active_player_birthdays)
+      ? session.calendar.active_player_birthdays.filter((pb) => pb && typeof pb === 'object')
+      : [];
+  const playerBdayTooltipSuffix =
+    activePlayerBirthdays.length > 0
+      ? ` • ${t('calendar.player_birthday_tooltip', {
+          names: activePlayerBirthdays.map((pb) => pb.name || 'Traveler').join(', '),
+          defaultValue: `Happy Birthday: ${activePlayerBirthdays.map((pb) => pb.name || 'Traveler').join(', ')}`,
+        })}`
+      : '';
+  const todayPins = Array.isArray(session?.calendar?.today_pins)
+    ? session.calendar.today_pins.filter((p) => p && typeof p === 'object' && String(p.text || '').trim())
+    : [];
+  const pinsTooltipLines = todayPins.slice(0, 3).map((p) => `📌 ${String(p.text).trim()}`);
+  if (todayPins.length > 3) {
+    pinsTooltipLines.push(
+      t('calendar.pins_tooltip_more', {
+        count: todayPins.length - 3,
+        defaultValue: `+${todayPins.length - 3} more`,
+      })
+    );
+  }
+  const pinsTooltipSuffix = pinsTooltipLines.length > 0 ? `\n${pinsTooltipLines.join('\n')}` : '';
 
   const activeWeather = session?.weather?.active || {
     archetype: 'clear',
@@ -68,6 +94,18 @@ const GameTopLeftControls = ({
   const weatherFull = formatWeatherLabel(activeWeather, t);
   const weatherShort = formatWeatherLabel(activeWeather, t, { short: true });
   const weatherTemp = formatWeatherTemp(activeWeather, t);
+  const activeFrontMeta = !isStasis ? resolveWeatherFrontMeta(session?.weather?.active_front, t) : null;
+  const activeFrontStatus =
+    !isStasis && session?.weather?.active_front
+      ? formatWeatherFrontStatus(session.weather.active_front, t)
+      : '';
+  const frontTooltipSuffix = activeFrontMeta
+    ? ` • ${t('weather.front_tooltip_format', {
+        name: activeFrontMeta.name,
+        status: activeFrontStatus,
+        defaultValue: `${activeFrontMeta.name} (${activeFrontStatus})`,
+      })}`
+    : '';
   const weatherComfort = resolveWeatherComfortState(session);
   const comfortMeta = weatherComfort
     ? getComfortBadgeMeta(weatherComfort.comfort_state, t)
@@ -87,7 +125,7 @@ const GameTopLeftControls = ({
           .filter(Boolean)
           .join(' — ')
       : '';
-  const weatherTooltipSuffix = comfortTooltipDetail ? ` • ${comfortTooltipDetail}` : '';
+  const weatherTooltipSuffix = `${frontTooltipSuffix}${comfortTooltipDetail ? ` • ${comfortTooltipDetail}` : ''}`;
 
   const currentDay = Number(session?.current_day || 1);
   const currentMinute =
@@ -260,10 +298,10 @@ const GameTopLeftControls = ({
         data-testid="hud-calendar-pill"
         aria-label={
           isStasis
-            ? `${seasonDateFull} — ${t('calendar.stasis_pill_hint', 'Temporal Stasis')} — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}`
-            : `${seasonDateFull} (${dayCountLabel})${festivalHintSuffix} — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}`
+            ? `${seasonDateFull} — ${t('calendar.stasis_pill_hint', 'Temporal Stasis')} — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}${todayPins.length > 0 ? ` — ${pinsTooltipLines.join(', ')}` : ''}`
+            : `${seasonDateFull} (${dayCountLabel})${festivalHintSuffix}${playerBdayTooltipSuffix}${todayPins.length > 0 ? ` • ${pinsTooltipLines.join(', ')}` : ''} — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}`
         }
-        title={`${seasonDateFull} (${dayCountLabel})${festivalHintSuffix}${isStasis ? ` • ${t('calendar.stasis_pill_hint', 'Temporal Stasis')}` : ''} — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}`}
+        title={`${seasonDateFull} (${dayCountLabel})${festivalHintSuffix}${playerBdayTooltipSuffix}${isStasis ? ` • ${t('calendar.stasis_pill_hint', 'Temporal Stasis')}` : ''} — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}${pinsTooltipSuffix}`}
         className={`hk-acrylic-pill min-h-10 h-auto relative ${
           compact ? 'px-2.5 py-1.5 gap-1.5' : 'px-3.5 py-1.5 gap-2'
         } inline-flex items-center shrink-0 hover:text-fantasy-accent ${
@@ -312,6 +350,13 @@ const GameTopLeftControls = ({
                 ? 'bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.85)]'
                 : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)]'
             }`}
+          />
+        )}
+        {!hasActiveFestival && activePlayerBirthdays.length > 0 && (
+          <span
+            data-testid="hud-calendar-birthday-indicator"
+            aria-hidden="true"
+            className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.9)] animate-pulse"
           />
         )}
       </MotionButton>

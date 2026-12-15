@@ -36,6 +36,21 @@ class ImageGenError(Exception):
     pass
 
 
+def _is_live_image_blocked() -> bool:
+    return (
+        os.getenv("HIKAYAT_TEST_MODE", "").strip().lower() in ("1", "true", "yes")
+        and os.getenv("HIKAYAT_ALLOW_LIVE_IMAGE", "").strip().lower() not in ("1", "true", "yes")
+    )
+
+
+def _assert_live_image_allowed(method: str, target_url: str) -> None:
+    if _is_live_image_blocked():
+        raise ImageGenError(
+            f"Blocked live image HTTP request ({method} {target_url}) in HIKAYAT_TEST_MODE. "
+            "Mock image_client or set HIKAYAT_ALLOW_LIVE_IMAGE=1."
+        )
+
+
 class GeneratedImage(str):
     """A string representing the local web URL (e.g. /images/scene_123.webp),
     with additional attributes for the absolute local file path and upstream remote URL."""
@@ -97,6 +112,7 @@ async def download_and_save_image(remote_url: str, session_id: int | None = None
     filepath = os.path.join(GENERATED_IMAGES_DIR, filename)
 
     try:
+        _assert_live_image_allowed("GET", remote_url)
         async with aiohttp.ClientSession() as session:
             async with session.get(remote_url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
                 if resp.status == 200:
@@ -116,6 +132,8 @@ async def download_and_save_image(remote_url: str, session_id: int | None = None
                         logger.warning("Downloaded image content from %s was empty", remote_url)
                 else:
                     logger.warning("Failed to download image from %s (HTTP %s)", remote_url, resp.status)
+    except ImageGenError:
+        raise
     except Exception as e:
         logger.warning("Exception downloading image from %s: %s", remote_url, e)
 
@@ -158,6 +176,7 @@ async def _generate_via_forge(
     }
 
     try:
+        _assert_live_image_allowed("POST", target_url)
         async with aiohttp.ClientSession() as session:
             async with session.post(target_url, json=payload, timeout=aiohttp.ClientTimeout(total=180)) as resp:
                 if resp.status != 200:
@@ -233,6 +252,7 @@ async def generate_scene_image(
     }
 
     try:
+        _assert_live_image_allowed("POST", IMAGE_ROUTER_BASE_URL)
         async with aiohttp.ClientSession() as session:
             async with session.post(IMAGE_ROUTER_BASE_URL, json=payload, headers=headers,
                                      timeout=aiohttp.ClientTimeout(total=60)) as resp:

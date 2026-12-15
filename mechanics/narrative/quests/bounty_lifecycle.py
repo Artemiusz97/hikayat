@@ -10,6 +10,7 @@ import uuid
 import db
 from content import scenario_data
 from mechanics.narrative.scene.dossier_compiler import is_safe_sanctuary_location
+from mechanics.system.text_bounds import DISPLAY_TITLE_MAX_LEN, truncate_display_text
 from .bounty_catalog import (
     ANOMALOUS_BOUNTY_ARCHETYPES,
     ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS,
@@ -499,7 +500,7 @@ def dispatch_anomalous_mandatory_daily_bounty(
             f"[MANDATORY DAILY DISPATCH — {fac_label}] {meta['default_objective']} "
             f"Respond to '{entity_name}' ({mand_form_lbl}) at {target_prose} before 24:00 today."
         )[:200]
-    title = f"[Mandatory] {meta['title_prefix']}: {entity_name}"[:58]
+    title = truncate_display_text(f"[Mandatory] {meta['title_prefix']}: {entity_name}", DISPLAY_TITLE_MAX_LEN)
     blueprint_id = get_blueprint_for_archetype(chosen_label, objective)
     req_item = meta.get("req_item", "")
 

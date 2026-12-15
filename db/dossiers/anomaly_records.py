@@ -124,7 +124,7 @@ def hydrate_session_anomaly_records(
                     parsed = _deserialize_json_field(r["payload_json"], None)
                     if isinstance(parsed, dict):
                         by_type[rt].append(parsed)
-            uow_cache_set(cache_key, uow_fast_copy(by_type), conn=c)
+            uow_cache_set(cache_key, by_type, conn=c, copy_value=True)
         for extra_key, rt in SESSION_ANOMALY_KEY_TO_RECORD_TYPE.items():
             if by_type.get(rt):
                 session_dict[extra_key] = by_type[rt]

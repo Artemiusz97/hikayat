@@ -1,12 +1,29 @@
 from __future__ import annotations
 
+import atexit
+import hashlib
 import logging
+import os
+import shutil
 import sqlite3
+import tempfile
+import threading
 import time
 
 log = logging.getLogger(__name__)
 
-from .connection import _VERIFIED_TABLE_GROUPS, _VERIFIED_TABLE_GROUPS_LOCK, get_conn
+from .connection import (
+    _POOL,
+    _POOL_LOCK,
+    _VERIFIED_TABLE_GROUPS,
+    _VERIFIED_TABLE_GROUPS_LOCK,
+    _is_test_mode,
+    _normalize_db_path,
+    _resolve_db_path,
+    close_all_connections,
+    get_conn,
+    is_in_uow,
+)
 from .migrations_backfills import (
     _migrate_narrative_pacing_values_v58,
     _ensure_living_world_indexes_v55,
@@ -1325,7 +1342,135 @@ def _exec_schema_with_legacy_fallback(conn: sqlite3.Connection) -> None:
                 if "no such column" not in str(idx_err).lower():
                     raise
 
+_TEST_TEMPLATE_DB_LOCK = threading.Lock()
+_TEST_TEMPLATE_DB_PATH: str | None = None
+_TEST_TEMPLATE_SCHEMA_SIG: tuple[int, str] | None = None
+_TEST_TEMPLATE_ATEXIT_REGISTERED = False
+
+
+def _cleanup_test_template_db() -> None:
+    global _TEST_TEMPLATE_DB_PATH, _TEST_TEMPLATE_SCHEMA_SIG
+    with _TEST_TEMPLATE_DB_LOCK:
+        tpl_path = _TEST_TEMPLATE_DB_PATH
+        _TEST_TEMPLATE_DB_PATH = None
+        _TEST_TEMPLATE_SCHEMA_SIG = None
+    if not tpl_path:
+        return
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        p = f"{tpl_path}{suffix}" if suffix else tpl_path
+        try:
+            if os.path.exists(p):
+                os.unlink(p)
+        except OSError:
+            pass
+
+
+def _ensure_test_template_db() -> str:
+    """Build (or reuse) a process-local pre-initialized schema template DB for fast test cloning."""
+    global _TEST_TEMPLATE_DB_PATH, _TEST_TEMPLATE_SCHEMA_SIG, _TEST_TEMPLATE_ATEXIT_REGISTERED
+    sig = (CURRENT_SCHEMA_VERSION, hashlib.sha256(SCHEMA.encode("utf-8")).hexdigest())
+    with _TEST_TEMPLATE_DB_LOCK:
+        if (
+            _TEST_TEMPLATE_DB_PATH
+            and _TEST_TEMPLATE_SCHEMA_SIG == sig
+            and os.path.isfile(_TEST_TEMPLATE_DB_PATH)
+            and os.path.getsize(_TEST_TEMPLATE_DB_PATH) > 0
+        ):
+            return _TEST_TEMPLATE_DB_PATH
+
+        old_path = _TEST_TEMPLATE_DB_PATH
+        if old_path:
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                p = f"{old_path}{suffix}" if suffix else old_path
+                try:
+                    if os.path.exists(p):
+                        os.unlink(p)
+                except OSError:
+                    pass
+
+        fd, tpl_path = tempfile.mkstemp(prefix="hikayat_schema_tpl_", suffix=".db")
+        os.close(fd)
+        conn = sqlite3.connect(tpl_path, timeout=30.0)
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute("PRAGMA synchronous = OFF")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS schema_migrations ("
+                "version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at REAL NOT NULL)"
+            )
+            conn.executescript(SCHEMA)
+            now = time.time()
+            conn.executemany(
+                "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+                [(v, name, now) for v, name, _ in SCHEMA_MIGRATIONS],
+            )
+            _set_user_version(conn, CURRENT_SCHEMA_VERSION)
+            conn.commit()
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            conn.close()
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = f"{tpl_path}{suffix}"
+            try:
+                if os.path.exists(sidecar):
+                    os.unlink(sidecar)
+            except OSError:
+                pass
+        _TEST_TEMPLATE_DB_PATH = tpl_path
+        _TEST_TEMPLATE_SCHEMA_SIG = sig
+        if not _TEST_TEMPLATE_ATEXIT_REGISTERED:
+            atexit.register(_cleanup_test_template_db)
+            _TEST_TEMPLATE_ATEXIT_REGISTERED = True
+        return tpl_path
+
+
+def _try_clone_test_template_db() -> bool:
+    """Fast-path clone pre-initialized schema DB into an empty filesystem target under test mode."""
+    if not _is_test_mode():
+        return False
+    if os.environ.get("HIKAYAT_DISABLE_DB_TEMPLATE", "").strip().lower() in ("1", "true", "yes"):
+        return False
+    if is_in_uow():
+        return False
+    raw_path = _resolve_db_path()
+    if not raw_path or raw_path == ":memory:" or raw_path.startswith("file:"):
+        return False
+    if os.path.exists(raw_path):
+        try:
+            if os.path.getsize(raw_path) > 0:
+                return False
+            wal_path = f"{raw_path}-wal"
+            if os.path.exists(wal_path) and os.path.getsize(wal_path) > 0:
+                return False
+        except OSError:
+            return False
+
+    norm_path = _normalize_db_path(raw_path)
+    with _POOL_LOCK:
+        has_pooled = norm_path in _POOL
+    if has_pooled:
+        close_all_connections(optimize=False)
+
+    parent_dir = os.path.dirname(raw_path)
+    if parent_dir:
+        os.makedirs(parent_dir, exist_ok=True)
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = f"{raw_path}{suffix}"
+        if os.path.exists(sidecar):
+            try:
+                os.unlink(sidecar)
+            except OSError:
+                return False
+
+    tpl_path = _ensure_test_template_db()
+    shutil.copyfile(tpl_path, raw_path)
+    return True
+
+
 def init_db(force: bool = False):
+    if not force and _try_clone_test_template_db():
+        return
     with get_conn() as conn:
         # 1. Warm fast-path: user_version matches AND schema_migrations table is complete.
         #    Dual-check preserves compatibility with tests that DELETE rows from schema_migrations.

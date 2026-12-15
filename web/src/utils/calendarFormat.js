@@ -22,12 +22,14 @@ import {
   Leaf,
   Moon,
   PartyPopper,
+  Pin,
   Radiation,
   Shield,
   Skull,
   Snowflake,
   Sparkles,
   Sprout,
+  Star,
   Store,
   Sun,
   Sunrise,
@@ -40,6 +42,39 @@ import {
   Zap,
 } from 'lucide-react';
 import { getDayOfWeekLabel, normalizeMinute, SEASONAL_SUN_MINUTES } from './timeFormat';
+import {
+  buildOperationalSchedulePills,
+  buildPinsIndexForYear,
+  clampPinDayForSeasonLength,
+  computeSmartTimeSkipPresets,
+  extractClientCharacterBirthday,
+  formatFestivalMemoryStamp,
+  formatPlayerBirthdayDisplay,
+  formatWeatherFrontStatus,
+  hasPlayerBirthdayClaimedThisYear,
+  mapPlayerBirthdayToSeasonLength,
+  parseHhmmToMinute,
+  pinMatchesCalendarDate,
+  resolvePinsForDate,
+  resolveWeatherFrontMeta,
+} from './calendarUxHelpers';
+
+export {
+  buildOperationalSchedulePills,
+  buildPinsIndexForYear,
+  clampPinDayForSeasonLength,
+  computeSmartTimeSkipPresets,
+  extractClientCharacterBirthday,
+  formatFestivalMemoryStamp,
+  formatPlayerBirthdayDisplay,
+  formatWeatherFrontStatus,
+  hasPlayerBirthdayClaimedThisYear,
+  mapPlayerBirthdayToSeasonLength,
+  parseHhmmToMinute,
+  pinMatchesCalendarDate,
+  resolvePinsForDate,
+  resolveWeatherFrontMeta,
+};
 
 export const FESTIVAL_ICON_MAP = Object.freeze({
   book: BookOpen,
@@ -387,7 +422,7 @@ const tr = (t, key, def, opts) => (typeof t === 'function' ? t(key, opts ? { ...
 
 export const normalizeSeasonLength = (val) => {
   const num = Number(val);
-  return VALID_SEASON_LENGTHS.includes(num) ? num : 14;
+  return VALID_SEASON_LENGTHS.includes(num) ? num : 21;
 };
 
 export const normalizeSeasonKey = (season) => {
@@ -441,7 +476,7 @@ export const getWeatherIconMeta = (weatherOrArchetype) => {
   return WEATHER_ARCHETYPE_META[arch] || WEATHER_ARCHETYPE_META.clear;
 };
 
-export const computeFallbackCalendarDate = (currentDay = 1, seasonLength = 14) => {
+export const computeFallbackCalendarDate = (currentDay = 1, seasonLength = 21) => {
   const len = normalizeSeasonLength(seasonLength);
   const totalDay = Math.max(1, Math.floor(Number(currentDay) || 1));
   const daysPerYear = len * 4;
@@ -483,7 +518,7 @@ export const resolveClientCalendarDate = (session, seasonLengthOverride = null) 
     const season = normalizeSeasonKey(backendCal.season);
     const meta = getSeasonMeta(season);
     const sun = SEASONAL_SUN_MINUTES[season] || SEASONAL_SUN_MINUTES.spring;
-    const len = normalizeSeasonLength(backendCal.season_length ?? seasonLengthOverride ?? session?.season_length ?? 14);
+    const len = normalizeSeasonLength(backendCal.season_length ?? seasonLengthOverride ?? session?.season_length ?? 21);
     const totalDay = Math.max(1, Math.floor(Number(backendCal.total_day ?? session?.current_day ?? session?.day ?? 1) || 1));
     const dayOfSeason = Math.max(1, Math.floor(Number(backendCal.day_of_season) || 1));
     return {
@@ -502,7 +537,7 @@ export const resolveClientCalendarDate = (session, seasonLengthOverride = null) 
     };
   }
   const day = session?.current_day ?? session?.day ?? 1;
-  const len = seasonLengthOverride ?? session?.season_length ?? 14;
+  const len = seasonLengthOverride ?? session?.season_length ?? 21;
   return computeFallbackCalendarDate(day, len);
 };
 
@@ -517,7 +552,7 @@ export const isSessionTemporalStasis = (session) =>
 
 export const buildFallbackYearOverview = (session, yearOverride = null, t = null) => {
   const today = resolveClientCalendarDate(session);
-  const len = today.season_length || 14;
+  const len = today.season_length || 21;
   const daysPerYear = len * SEASONS_ORDER.length;
   const targetYear = Math.max(1, Math.floor(Number(yearOverride ?? today.year) || 1));
   const todaySeasonIdx = Number.isFinite(Number(today.season_index))
@@ -644,6 +679,8 @@ export const buildFallbackYearOverview = (session, yearOverride = null, t = null
     seasons,
     calendar: today,
     weather: session?.weather || null,
+    active_front: session?.weather?.active_front || null,
+    upcoming_front_advisory: session?.weather?.upcoming_front_advisory || null,
     active_conditions: session?.weather?.active_conditions || session?.active_conditions || null,
     weather_comfort: session?.weather_comfort || session?.weather?.weather_comfort || null,
     seasonal_mechanics_intensity:
@@ -657,10 +694,34 @@ export const buildFallbackYearOverview = (session, yearOverride = null, t = null
     festivals_by_day: festivalsByDay,
     windows_by_day: windowsByDay,
     birthdays_by_day: birthdaysByDay,
+    festival_memories_by_day: {},
+    player_birthdays_by_day: {},
+    pins_by_day: {},
+    operational_flags_by_day:
+      !stasisNow && session?.calendar?.today_operational_flags
+        ? { [String(today.total_day)]: session.calendar.today_operational_flags }
+        : {},
     active_festivals: activeFests,
     active_today: activeFests,
     active_windows: activeWins,
     active_birthdays: activeBdays,
+    active_player_birthdays:
+      !stasisNow && Array.isArray(session?.calendar?.active_player_birthdays)
+        ? session.calendar.active_player_birthdays
+        : [],
+    today_pins: Array.isArray(session?.calendar?.today_pins) ? session.calendar.today_pins : [],
+    upcoming_7d_pins: Array.isArray(session?.calendar?.upcoming_7d_pins)
+      ? session.calendar.upcoming_7d_pins
+      : [],
+    today_operational_flags:
+      !stasisNow && session?.calendar?.today_operational_flags
+        ? session.calendar.today_operational_flags
+        : {},
+    tomorrow_operational_flags:
+      !stasisNow && session?.calendar?.tomorrow_operational_flags
+        ? session.calendar.tomorrow_operational_flags
+        : {},
+    player_birthday_claimed_this_year: Boolean(session?.calendar?.player_birthday_claimed_this_year),
     next_festival: !stasisNow ? (session?.calendar?.next_festival || null) : null,
     upcoming_7d_markers: upcomingMarkers,
     has_occult_layer:
@@ -676,7 +737,7 @@ export const offsetCalendarDate = (baseCal, dayOffset = 0) => {
   const resolved =
     baseCal && baseCal.season && baseCal.day_of_season != null
       ? baseCal
-      : computeFallbackCalendarDate(1, 14);
+      : computeFallbackCalendarDate(1, 21);
   const len = normalizeSeasonLength(resolved.season_length);
   const daysPerYear = len * SEASONS_ORDER.length;
   const startSeasonIdx = Math.max(
@@ -873,6 +934,36 @@ export const getFestivalBadgeMeta = (event) => {
   const accent = String(event?.accent_token || '').trim().toLowerCase();
   const kind = String(event?.kind || '').trim().toLowerCase();
 
+  if (kind === 'player_birthday' || Boolean(event?.is_player) || Boolean(event?._isPlayerBirthday)) {
+    return {
+      category: 'player_birthday',
+      Icon: Star,
+      emoji: '⭐',
+      colorClass: 'text-amber-300',
+      badgeClass: 'bg-amber-400/25 text-amber-100 border border-amber-300/65',
+      pillClass: 'bg-amber-500/20 text-amber-100 border border-amber-300/50',
+      dotClass: 'bg-amber-300',
+      cardClass: 'border-amber-300/50 bg-amber-500/15',
+      tintClass: '',
+      stripClass: '',
+    };
+  }
+
+  if (kind === 'pin' || Boolean(event?._isPin)) {
+    return {
+      category: 'pin',
+      Icon: Pin,
+      emoji: '📌',
+      colorClass: 'text-cyan-300',
+      badgeClass: 'bg-cyan-500/20 text-cyan-100 border border-cyan-400/45',
+      pillClass: 'bg-cyan-500/15 text-cyan-200 border border-cyan-400/35',
+      dotClass: 'bg-cyan-400',
+      cardClass: 'border-cyan-400/40 bg-cyan-500/10',
+      tintClass: '',
+      stripClass: '',
+    };
+  }
+
   if (kind === 'birthday' || Boolean(event?._isBirthday)) {
     return {
       category: 'birthday',
@@ -1010,18 +1101,26 @@ export const computeCalendarCellDisplay = (
     festivals = [],
     windows = [],
     birthdays = [],
+    playerBirthdays = [],
+    pins = [],
     commitments = [],
     worldEvents = [],
     filter = 'all',
   } = {}
 ) => {
-  const safeFilter = ['all', 'festivals', 'occult', 'birthdays'].includes(filter)
+  const safeFilter = ['all', 'festivals', 'occult', 'birthdays', 'pins'].includes(filter)
     ? filter
     : 'all';
   const rawFests = Array.isArray(festivals) ? festivals.filter((x) => x && typeof x === 'object') : [];
   const rawWins = Array.isArray(windows) ? windows.filter((x) => x && typeof x === 'object') : [];
   const safeBirthdays = Array.isArray(birthdays)
     ? birthdays.filter((x) => x && typeof x === 'object')
+    : [];
+  const safePlayerBirthdays = Array.isArray(playerBirthdays)
+    ? playerBirthdays.filter((x) => x && typeof x === 'object')
+    : [];
+  const safePins = Array.isArray(pins)
+    ? pins.filter((x) => x && typeof x === 'object')
     : [];
   const safeCommitments = Array.isArray(commitments) ? commitments.filter(Boolean) : [];
   const safeWorldEvents = Array.isArray(worldEvents) ? worldEvents.filter(Boolean) : [];
@@ -1067,6 +1166,18 @@ export const computeCalendarCellDisplay = (
     count: 1,
   });
 
+  const playerBirthdayBadge =
+    safePlayerBirthdays.length > 0
+      ? {
+          id: 'player_birthdays',
+          kind: 'player_birthday',
+          event: null,
+          playerBirthdays: safePlayerBirthdays,
+          meta: getFestivalBadgeMeta({ kind: 'player_birthday' }),
+          count: safePlayerBirthdays.length,
+        }
+      : null;
+
   const birthdayBadge =
     safeBirthdays.length > 0
       ? {
@@ -1079,17 +1190,35 @@ export const computeCalendarCellDisplay = (
         }
       : null;
 
+  const pinBadge =
+    safePins.length > 0
+      ? {
+          id: 'pins',
+          kind: 'pin',
+          event: null,
+          pins: safePins,
+          meta: getFestivalBadgeMeta({ kind: 'pin' }),
+          count: safePins.length,
+        }
+      : null;
+
   let badgeItems = [];
   if (safeFilter === 'all') {
-    // Prioritize Landmark + Occult (e.g. Anomalous High crossover) + grouped Birthday before +N overflow
+    // Preserve Landmark + Occult priority; elevate Player Birthday when present; group NPC Birthdays and Pins
     if (landmarkItems.length > 0) {
       badgeItems.push(toEventBadge(landmarkItems[0], 0));
     }
     if (occultItems.length > 0) {
       badgeItems.push(toEventBadge(occultItems[0], 1));
     }
+    if (playerBirthdayBadge) {
+      badgeItems.push(playerBirthdayBadge);
+    }
     if (birthdayBadge) {
       badgeItems.push(birthdayBadge);
+    }
+    if (pinBadge) {
+      badgeItems.push(pinBadge);
     }
     for (let i = 1; i < landmarkItems.length; i += 1) {
       badgeItems.push(toEventBadge(landmarkItems[i], i + 10));
@@ -1105,7 +1234,12 @@ export const computeCalendarCellDisplay = (
   } else if (safeFilter === 'occult') {
     badgeItems = occultItems.map((ev, i) => toEventBadge(ev, i));
   } else if (safeFilter === 'birthdays') {
-    badgeItems = birthdayBadge ? [birthdayBadge] : [];
+    badgeItems = [
+      ...(playerBirthdayBadge ? [playerBirthdayBadge] : []),
+      ...(birthdayBadge ? [birthdayBadge] : []),
+    ];
+  } else if (safeFilter === 'pins') {
+    badgeItems = pinBadge ? [pinBadge] : [];
   }
 
   const visibleBadges = badgeItems.slice(0, 2);
@@ -1127,6 +1261,8 @@ export const computeCalendarCellDisplay = (
     windows: allWindows,
     festivals: nonWindowFestivals,
     birthdays: safeBirthdays,
+    playerBirthdays: safePlayerBirthdays,
+    pins: safePins,
     commitmentsCount: safeCommitments.length,
     worldEventsCount: safeWorldEvents.length,
     showCommitmentDot: safeFilter === 'all' && safeCommitments.length > 0,
@@ -1312,11 +1448,33 @@ export const computeSeasonArrivalToastUpdate = (seenSet, prevMeta, session) => {
   );
   const festivalId = toastPrimaryBlocked ? '' : rawFestId;
   const rawKind = isObj ? String(rawToast.kind || '').trim().toLowerCase() : '';
+  const hasPlayerBdayFlag = Boolean(
+    isObj &&
+      (rawToast.has_player_birthday ||
+        rawKind.includes('player_birthday') ||
+        (Array.isArray(rawToast.player_birthdays) && rawToast.player_birthdays.length > 0))
+  );
+  const hasSharedBdayFlag = Boolean(
+    isObj &&
+      (rawToast.has_shared_birthday ||
+        (Array.isArray(rawToast.shared_npc_birthdays) && rawToast.shared_npc_birthdays.length > 0))
+  );
+  const VALID_TOAST_KINDS = [
+    'season',
+    'festival',
+    'season_and_festival',
+    'player_birthday',
+    'season_and_player_birthday',
+    'festival_and_player_birthday',
+    'season_festival_and_player_birthday',
+  ];
   let kind = 'season';
-  if (rawKind === 'festival' || rawKind === 'season_and_festival') {
+  if (VALID_TOAST_KINDS.includes(rawKind)) {
     kind = rawKind;
   } else if (festivalId || (isObj && rawToast.festival_title && !toastPrimaryBlocked)) {
-    kind = 'festival';
+    kind = hasPlayerBdayFlag ? 'festival_and_player_birthday' : 'festival';
+  } else if (hasPlayerBdayFlag) {
+    kind = 'player_birthday';
   }
 
   const rawFestList =
@@ -1336,7 +1494,7 @@ export const computeSeasonArrivalToastUpdate = (seenSet, prevMeta, session) => {
     };
   });
 
-  const isFestivalToast = kind === 'festival' || kind === 'season_and_festival';
+  const isFestivalToast = kind.includes('festival');
   const rawPrimaryActive = isFestivalToast
     ? (festivalId ? findActiveFest(festivalId) : null) ||
       enrichedFests[0] ||
@@ -1348,14 +1506,18 @@ export const computeSeasonArrivalToastUpdate = (seenSet, prevMeta, session) => {
       enrichedFests.length > 0 ||
       (!toastPrimaryBlocked && isObj && rawToast.festival_title)
   );
-  if (kind === 'festival' && !hasVisibleFestPayload) {
+  if (kind === 'festival' && !hasVisibleFestPayload && !hasPlayerBdayFlag) {
     return { nextMeta, clearToast: sessionSwitched, toast: undefined };
   }
   if (kind === 'season_and_festival' && !hasVisibleFestPayload) {
-    kind = 'season';
+    kind = hasPlayerBdayFlag ? 'season_and_player_birthday' : 'season';
+  } else if (kind === 'festival_and_player_birthday' && !hasVisibleFestPayload) {
+    kind = 'player_birthday';
+  } else if (kind === 'season_festival_and_player_birthday' && !hasVisibleFestPayload) {
+    kind = 'season_and_player_birthday';
   }
 
-  const showFest = kind === 'festival' || kind === 'season_and_festival';
+  const showFest = kind.includes('festival') && hasVisibleFestPayload;
   const safeFestTitleInput =
     showFest && !toastPrimaryBlocked && isObj ? rawToast.festival_title : '';
   const safeFestSummaryInput =
@@ -1383,6 +1545,15 @@ export const computeSeasonArrivalToastUpdate = (seenSet, prevMeta, session) => {
       enrichedFests[0]?.short_summaries ||
       undefined
     : undefined;
+
+  const toastPlayerBirthdays =
+    hasPlayerBdayFlag && isObj && Array.isArray(rawToast.player_birthdays)
+      ? rawToast.player_birthdays.filter((pb) => pb && typeof pb === 'object')
+      : [];
+  const toastSharedNpcBirthdays =
+    hasSharedBdayFlag && isObj && Array.isArray(rawToast.shared_npc_birthdays)
+      ? rawToast.shared_npc_birthdays.filter((nb) => nb && typeof nb === 'object')
+      : [];
 
   const toastIdentity =
     (isObj && rawToast.id && !toastPrimaryBlocked ? rawToast.id : null) ||
@@ -1427,14 +1598,33 @@ export const computeSeasonArrivalToastUpdate = (seenSet, prevMeta, session) => {
           )
         : false,
       festivals: showFest ? enrichedFests : [],
+      has_player_birthday: hasPlayerBdayFlag,
+      player_birthdays: toastPlayerBirthdays,
+      player_birthday_title: hasPlayerBdayFlag && isObj ? String(rawToast.player_birthday_title || '').trim() : '',
+      has_shared_birthday: hasSharedBdayFlag,
+      shared_npc_birthdays: toastSharedNpcBirthdays,
+      shared_birthday_note: hasSharedBdayFlag && isObj ? String(rawToast.shared_birthday_note || '').trim() : '',
+      combined_kinds:
+        isObj && Array.isArray(rawToast.combined_kinds)
+          ? rawToast.combined_kinds.map((k) => String(k))
+          : [],
     },
   };
 };
 
-export const resolveTimeSkipCalendarAlerts = (session, currentDay = 1, targetDayOffset = 0) => {
+export const resolveTimeSkipCalendarAlerts = (
+  session,
+  currentDay = 1,
+  targetDayOffset = 0,
+  { character = null } = {}
+) => {
   if (!session || isSessionTemporalStasis(session)) return [];
   const offsetInt = Math.max(0, Math.floor(Number(targetDayOffset) || 0));
-  if (offsetInt <= 0) return [];
+  const todayPins = Array.isArray(session?.calendar?.today_pins)
+    ? session.calendar.today_pins.filter((p) => p && typeof p === 'object' && p.text)
+    : [];
+  if (offsetInt <= 0 && todayPins.length === 0) return [];
+
   const baseDay = Math.max(
     1,
     Math.floor(Number(currentDay ?? session?.current_day ?? session?.calendar?.total_day ?? 1) || 1)
@@ -1445,50 +1635,155 @@ export const resolveTimeSkipCalendarAlerts = (session, currentDay = 1, targetDay
     : [];
 
   const alerts = [];
-  for (const marker of markers) {
-    if (!marker || typeof marker !== 'object') continue;
-    const mDay =
-      marker.total_day != null
-        ? Number(marker.total_day)
-        : baseDay + Number(marker.offset || 0);
-    if (!Number.isFinite(mDay) || mDay <= baseDay || mDay > targetDay) continue;
-    const dayOffset = mDay - baseDay;
-    const relation = mDay === targetDay ? 'arrival' : 'crossed';
+  const seenPlayerBdayDays = new Set();
 
-    const fests = Array.isArray(marker.festivals) ? marker.festivals : [];
-    for (const ev of fests) {
-      if (!ev || typeof ev !== 'object' || ev.is_masked_omen) continue;
-      const isOccult = Boolean(ev.is_occult) || ev.kind === 'occult';
-      alerts.push({
-        key: `fest-${mDay}-${ev.id || ev.title}`,
-        type: isOccult ? 'occult' : 'festival',
-        relation,
-        dayOffset,
-        totalDay: mDay,
-        season: marker.season,
-        dayOfSeason: marker.day_of_season,
-        title: ev.title || ev.id || '',
-        event: { ...ev, kind: ev.kind || (isOccult ? 'occult' : 'landmark') },
-        meta: getFestivalBadgeMeta(ev),
-      });
+  for (const pin of todayPins) {
+    alerts.push({
+      key: `pin-today-${pin.id || pin.text}`,
+      type: 'pin',
+      relation: offsetInt === 0 ? 'arrival' : 'crossed',
+      dayOffset: 0,
+      totalDay: baseDay,
+      season: session?.calendar?.season,
+      dayOfSeason: session?.calendar?.day_of_season,
+      text: String(pin.text),
+      recurring: Boolean(pin.recurring),
+      pin,
+      meta: getFestivalBadgeMeta({ kind: 'pin' }),
+    });
+  }
+
+  if (offsetInt > 0) {
+    for (const marker of markers) {
+      if (!marker || typeof marker !== 'object') continue;
+      const mDay =
+        marker.total_day != null
+          ? Number(marker.total_day)
+          : baseDay + Number(marker.offset || 0);
+      if (!Number.isFinite(mDay) || mDay <= baseDay || mDay > targetDay) continue;
+      const dayOffset = mDay - baseDay;
+      const relation = mDay === targetDay ? 'arrival' : 'crossed';
+
+      const fests = Array.isArray(marker.festivals) ? marker.festivals : [];
+      for (const ev of fests) {
+        if (!ev || typeof ev !== 'object' || ev.is_masked_omen) continue;
+        const isOccult = Boolean(ev.is_occult) || ev.kind === 'occult';
+        alerts.push({
+          key: `fest-${mDay}-${ev.id || ev.title}`,
+          type: isOccult ? 'occult' : 'festival',
+          relation,
+          dayOffset,
+          totalDay: mDay,
+          season: marker.season,
+          dayOfSeason: marker.day_of_season,
+          title: ev.title || ev.id || '',
+          event: { ...ev, kind: ev.kind || (isOccult ? 'occult' : 'landmark') },
+          meta: getFestivalBadgeMeta(ev),
+        });
+      }
+
+      const pbdays = Array.isArray(marker.player_birthdays) ? marker.player_birthdays : [];
+      for (const pb of pbdays) {
+        if (!pb || typeof pb !== 'object') continue;
+        const pName = String(pb.name || 'Traveler').trim();
+        seenPlayerBdayDays.add(`${mDay}:${pb.user_id || pName}`);
+        alerts.push({
+          key: `pbday-${mDay}-${pb.user_id || pName}`,
+          type: 'player_birthday',
+          relation,
+          dayOffset,
+          totalDay: mDay,
+          season: marker.season,
+          dayOfSeason: marker.day_of_season,
+          name: pName,
+          birthday: pb,
+          meta: getFestivalBadgeMeta({ kind: 'player_birthday' }),
+        });
+      }
+
+      const bdays = Array.isArray(marker.birthdays) ? marker.birthdays : [];
+      for (const b of bdays) {
+        if (!b || typeof b !== 'object') continue;
+        const npcName = String(b.name || b.npc_key || '').trim();
+        if (!npcName) continue;
+        alerts.push({
+          key: `bday-${mDay}-${b.npc_key || npcName}`,
+          type: 'birthday',
+          relation,
+          dayOffset,
+          totalDay: mDay,
+          season: marker.season,
+          dayOfSeason: marker.day_of_season,
+          name: npcName,
+          birthday: b,
+          meta: getFestivalBadgeMeta({ kind: 'birthday' }),
+        });
+      }
     }
 
-    const bdays = Array.isArray(marker.birthdays) ? marker.birthdays : [];
-    for (const b of bdays) {
-      if (!b || typeof b !== 'object') continue;
-      const npcName = String(b.name || b.npc_key || '').trim();
-      if (!npcName) continue;
+    if (character && session?.calendar?.season) {
+      const charBday = extractClientCharacterBirthday(character);
+      if (charBday) {
+        const baseCal = resolveClientCalendarDate(session);
+        const mapped = mapPlayerBirthdayToSeasonLength(
+          charBday.birthday_season,
+          charBday.birthday_day,
+          charBday.birthday_origin_season_length,
+          baseCal.season_length
+        );
+        for (let off = 1; off <= offsetInt; off += 1) {
+          const checkCal = offsetCalendarDate(baseCal, off);
+          if (checkCal.season === mapped.season && checkCal.day_of_season === mapped.day_of_season) {
+            const mDay = baseDay + off;
+            const cName = String(character.name || 'Traveler').trim();
+            const dedupeKey = `${mDay}:${character.user_id || cName}`;
+            if (![...seenPlayerBdayDays].some((k) => k.startsWith(`${mDay}:`))) {
+              seenPlayerBdayDays.add(dedupeKey);
+              alerts.push({
+                key: `pbday-char-${mDay}-${cName}`,
+                type: 'player_birthday',
+                relation: off === offsetInt ? 'arrival' : 'crossed',
+                dayOffset: off,
+                totalDay: mDay,
+                season: checkCal.season,
+                dayOfSeason: checkCal.day_of_season,
+                name: cName,
+                birthday: { ...mapped, name: cName, is_player: true },
+                meta: getFestivalBadgeMeta({ kind: 'player_birthday' }),
+              });
+            }
+          }
+        }
+      }
+    }
+
+    const upcomingPins = Array.isArray(session?.calendar?.upcoming_7d_pins)
+      ? session.calendar.upcoming_7d_pins
+      : [];
+    for (const pin of upcomingPins) {
+      if (!pin || typeof pin !== 'object' || !pin.text) continue;
+      const pDay =
+        pin.total_day != null
+          ? Number(pin.total_day)
+          : pin.day_offset != null
+            ? baseDay + Number(pin.day_offset)
+            : pin.offset != null
+              ? baseDay + Number(pin.offset)
+              : null;
+      if (!Number.isFinite(pDay) || pDay <= baseDay || pDay > targetDay) continue;
+      const dayOffset = pDay - baseDay;
       alerts.push({
-        key: `bday-${mDay}-${b.npc_key || npcName}`,
-        type: 'birthday',
-        relation,
+        key: `pin-${pDay}-${pin.id || pin.text}`,
+        type: 'pin',
+        relation: pDay === targetDay ? 'arrival' : 'crossed',
         dayOffset,
-        totalDay: mDay,
-        season: marker.season,
-        dayOfSeason: marker.day_of_season,
-        name: npcName,
-        birthday: b,
-        meta: getFestivalBadgeMeta({ kind: 'birthday' }),
+        totalDay: pDay,
+        season: pin.season,
+        dayOfSeason: pin.day_of_season,
+        text: String(pin.text),
+        recurring: Boolean(pin.recurring),
+        pin,
+        meta: getFestivalBadgeMeta({ kind: 'pin' }),
       });
     }
   }

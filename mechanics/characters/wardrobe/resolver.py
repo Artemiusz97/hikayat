@@ -25,7 +25,8 @@ from mechanics.world.calendar import (
     resolve_festivals_for_date,
     resolve_seasonal_npc_wardrobe_override,
 )
-from mechanics.world.presence.world_schedule import is_weekend
+from mechanics.world.presence.calendar_schedule_ctx import build_calendar_schedule_context
+from mechanics.world.presence.world_schedule import is_weekend, resolve_calendar_schedule_overrides
 
 from .catalog import build_npc_wardrobe_presets
 from .constants import (
@@ -337,6 +338,43 @@ def _has_active_romantic_rendezvous_prep(
     return False, None
 
 
+def _is_school_break_for_wardrobe(
+    scen_key: str,
+    safe_day: int,
+    safe_min: int,
+    session: Mapping[str, Any] | None,
+    calendar_ctx: Any = None,
+    *,
+    is_player: bool = False,
+) -> bool:
+    if calendar_ctx is not None:
+        if getattr(calendar_ctx, "is_temporal_stasis", False):
+            return False
+        flag = (
+            getattr(calendar_ctx, "player_classes_suspended", False)
+            if is_player
+            else getattr(calendar_ctx, "campus_classes_suspended", False)
+        )
+        return bool(flag and not getattr(calendar_ctx, "unlock_campus_weekend", False))
+    if not is_school_context_scenario(scen_key):
+        return False
+    sess_id = int((session.get("id") or session.get("session_id") or 0) if isinstance(session, Mapping) else 0)
+    ovr = resolve_calendar_schedule_overrides(
+        scen_key=scen_key,
+        current_day=safe_day,
+        current_minute=safe_min,
+        session=session,
+        session_id=sess_id,
+        is_adult_ahs_override=(None if is_player else False),
+    )
+    return bool(
+        not ovr.get("is_temporal_stasis")
+        and ovr.get("suspend_school_classes")
+        and not ovr.get("unlock_campus_weekend")
+        and not ovr.get("public_visitor_campus")
+    )
+
+
 def _compute_target_preset_and_kit(
     npc: Mapping[str, Any],
     meta: Mapping[str, Any],
@@ -349,6 +387,7 @@ def _compute_target_preset_and_kit(
     current_minute: int = 480,
     active_incursion: Any = None,
     is_combat_breach_responder: bool = False,
+    calendar_ctx: Any = None,
 ) -> tuple[str, str, str]:
     """
     Determines off-screen target (base_preset, activity_kit, overlay_key).
@@ -421,6 +460,20 @@ def _compute_target_preset_and_kit(
     if is_combat_breach_responder or (is_breach_or_tactical_zone(location_str, node_id, active_incursion) and is_responder_role):
         return PRESET_DUTY, KIT_TACTICAL, ""
 
+    is_actor_player = bool(
+        npc.get("is_player")
+        or str(npc.get("actor_type") or "").strip().lower() == "player"
+        or meta.get("is_player")
+    )
+    is_school_break = _is_school_break_for_wardrobe(
+        scen_key,
+        safe_day,
+        safe_min,
+        session,
+        calendar_ctx=calendar_ctx,
+        is_player=is_actor_player,
+    )
+
     # 4. Circadian Sleepwear Window strictly inside a Sleep Venue (Spec #5)
     at_sleep_venue = is_sleep_venue(
         location_str,
@@ -428,14 +481,18 @@ def _compute_target_preset_and_kit(
         npc_home_node_id=home_node_id,
         is_player_safe_res=is_player_safe_res,
     )
+    eff_rest_for_sleep = bool(on_rest_day or (is_school_break and bool(meta.get("is_student")) and not is_actor_player))
     if at_sleep_venue and is_sleepwear_window(
         safe_day,
         safe_min,
         shift_profile=shift_profile,
-        on_rest_day=on_rest_day,
+        on_rest_day=eff_rest_for_sleep,
         is_nocturnal=is_nocturnal,
         closes_at_22=closes_at_22,
         closes_at_20=closes_at_20,
+        calendar_ctx=calendar_ctx,
+        npc=npc,
+        is_player=is_actor_player,
     ):
         return PRESET_SLEEPWEAR, "", ""
 
@@ -445,7 +502,7 @@ def _compute_target_preset_and_kit(
     if ath_kit and (meta.get("is_student") or _is_athlete_or_sport_club(meta) or is_pe_or_coach) and not at_sleep_venue:
         return PRESET_DUTY, ath_kit, ""
 
-    if is_wednesday_sport_window(safe_day, safe_min, scen_key) and (meta.get("is_student") or is_pe_or_coach):
+    if not is_school_break and is_wednesday_sport_window(safe_day, safe_min, scen_key) and (meta.get("is_student") or is_pe_or_coach):
         if is_school_campus_location(location_str, node_id) or safe_min < 900:
             return PRESET_DUTY, KIT_SPORT, ""
 
@@ -477,12 +534,12 @@ def _compute_target_preset_and_kit(
         if basic.get("part_time_shift") or npc.get("part_time_shift"):
             from mechanics.characters.rosters.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
             pt_sid = int((session.get("id") if isinstance(session, Mapping) else 0) or npc.get("session_id") or basic.get("session_id") or 0)
-            pt_spec = is_student_on_part_time_shift(npc, safe_day, safe_min, session_id=pt_sid)
+            pt_spec = is_student_on_part_time_shift(npc, safe_day, safe_min, session_id=pt_sid, calendar_ctx=calendar_ctx)
             if pt_spec and pt_spec.get("venue_node_id"):
                 pt_nid = remap_town_node_for_scenario(str(pt_spec["venue_node_id"]), scen_key).lower()
                 if (pt_nid and pt_nid == nid_low) or at_workplace:
                     return PRESET_CASUAL, "", OVERLAY_APRON
-        if on_rest_day or is_weekend(safe_day):
+        if on_rest_day or is_weekend(safe_day) or is_school_break:
             return PRESET_CASUAL, "", ""
         if safe_min < SCHOOL_ARRIVAL_MIN or safe_min >= AFTER_SCHOOL_UNIFORM_END_MIN:
             return PRESET_CASUAL, "", ""
@@ -814,6 +871,7 @@ def resolve_actor_wardrobe_state(
     active_festival_ids: Iterable[str] | None = None,
     at_festival_hub: bool | None = None,
     on_festival_outing: bool | None = None,
+    calendar_ctx: Any = None,
 ) -> dict[str, Any]:
     """
     Computes the complete resolved 6-slot wardrobe state for an NPC at the given
@@ -844,6 +902,7 @@ def resolve_actor_wardrobe_state(
         current_minute=min_val,
         active_incursion=active_incursion if active_incursion is not None else sess.get("active_incursion"),
         is_combat_breach_responder=is_combat_breach_responder,
+        calendar_ctx=calendar_ctx,
     )
 
     if base_preset == "natural":
@@ -1067,6 +1126,7 @@ def evaluate_turn_wardrobe_transitions(
     location_changed: bool | None = None,
     relationships_by_name: Mapping[str, Mapping[str, Any]] | None = None,
     newly_soiled_actors: Iterable[str] | None = None,
+    calendar_ctx: Any = None,
 ) -> dict[str, Any]:
     """
     Runs the Hybrid Change-Point Latching + On-Screen Freeze transition step across
@@ -1147,6 +1207,7 @@ def evaluate_turn_wardrobe_transitions(
             is_colocated_with_player=True,
             viewer_relationship=rels_lower.get(low_name),
             active_incursion=active_incursion,
+            calendar_ctx=calendar_ctx,
         )
 
         # Case 1: Newly materialized or off-screen arriving actor with no prior latch
@@ -1297,6 +1358,7 @@ def sync_player_cosmetic_slice_of_life_attire(
     current_day: int = 1,
     current_minute: int = 480,
     sleep_mode: str = "",
+    calendar_ctx: Any = None,
 ) -> dict[str, Any]:
     """
     Spec #7: Softly synchronizes narrative `physical_state["actors"][player_key]["clothing"]`
@@ -1336,6 +1398,15 @@ def sync_player_cosmetic_slice_of_life_attire(
     is_player_safe_res = _is_player_safe_res_for_context(sess, loc_val, nid_val)
     in_sleep_venue = is_sleep_venue(loc_val, nid_val, is_player_safe_res=is_player_safe_res)
 
+    is_player_break = _is_school_break_for_wardrobe(
+        resolved_scen,
+        int(current_day or 1),
+        int(current_minute if current_minute is not None else 480),
+        sess,
+        calendar_ctx=calendar_ctx,
+        is_player=True,
+    )
+
     target_cosmetic = ""
     if is_sleep_action and in_sleep_venue:
         target_cosmetic = PRESET_SLEEPWEAR
@@ -1343,7 +1414,7 @@ def sync_player_cosmetic_slice_of_life_attire(
         target_cosmetic = KIT_BATH
     elif is_recreational_water_sublocation(loc_val, nid_val):
         target_cosmetic = KIT_SWIM
-    elif is_wednesday_sport_window(current_day, current_minute, resolved_scen) and (
+    elif not is_player_break and is_wednesday_sport_window(current_day, current_minute, resolved_scen) and (
         is_school_campus_location(loc_val, nid_val)
         or is_school_context_scenario(resolved_scen)
     ):
@@ -1398,6 +1469,7 @@ def resolve_npc_wardrobe(
     active_festival_ids: Iterable[str] | None = None,
     at_festival_hub: bool | None = None,
     on_festival_outing: bool | None = None,
+    calendar_ctx: Any = None,
 ) -> dict[str, Any]:
     """Public entrypoint resolving a single NPC's contextual + seasonal wardrobe state."""
     return resolve_actor_wardrobe_state(
@@ -1419,6 +1491,7 @@ def resolve_npc_wardrobe(
         active_festival_ids=active_festival_ids,
         at_festival_hub=at_festival_hub,
         on_festival_outing=on_festival_outing,
+        calendar_ctx=calendar_ctx,
     )
 
 
@@ -1438,6 +1511,7 @@ def resolve_scene_npc_wardrobes(
     weather_archetype: str | None = None,
     season: str | None = None,
     active_festival_ids: Iterable[str] | None = None,
+    calendar_ctx: Any = None,
 ) -> dict[str, dict[str, Any]]:
     """Resolve seasonal/contextual wardrobe states for all present NPCs in a scene."""
     out: dict[str, dict[str, Any]] = {}
@@ -1446,6 +1520,25 @@ def resolve_scene_npc_wardrobes(
         if isinstance(relationships_by_name, Mapping)
         else {}
     )
+    eff_cal_ctx = calendar_ctx
+    if eff_cal_ctx is None and isinstance(session, Mapping) and (session.get("id") or session.get("session_id")):
+        sess_id_sc = int(session.get("id") or session.get("session_id") or 0)
+        eff_scen_sc = str(scen_key or session.get("scenario_key") or session.get("scenario") or "fantasy").strip()
+        eff_day_sc = int(current_day if current_day is not None else (session.get("current_day") or 1))
+        eff_min_sc = int(
+            current_minute
+            if current_minute is not None
+            else (session.get("current_minute") if session.get("current_minute") is not None else 480)
+        )
+        eff_cal_ctx = build_calendar_schedule_context(
+            sess_id_sc,
+            eff_scen_sc,
+            eff_day_sc,
+            eff_min_sc,
+            session=session,
+            nodes_by_id={},
+            include_birthdays=False,
+        )
     actors = physical_state.get("actors") if isinstance(physical_state, Mapping) else None
     for raw_npc in npcs or ():
         if not isinstance(raw_npc, Mapping):
@@ -1474,5 +1567,6 @@ def resolve_scene_npc_wardrobes(
             weather_archetype=weather_archetype,
             season=season,
             active_festival_ids=active_festival_ids,
+            calendar_ctx=eff_cal_ctx,
         )
     return out

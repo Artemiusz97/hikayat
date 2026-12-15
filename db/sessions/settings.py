@@ -4,15 +4,34 @@ import db
 import json
 import sqlite3
 from typing import Any, Optional
-from mechanics.world.calendar import (
-    DEFAULT_SEASONAL_INTENSITY,
-    DEFAULT_SEASON_LENGTH,
-    normalize_season_length,
-    normalize_seasonal_intensity,
-    parse_calendar_state,
-    resize_season_length,
-)
 from ..core import *
+
+_CALENDAR_EXPORTS = frozenset({
+    "DEFAULT_SEASONAL_INTENSITY",
+    "DEFAULT_SEASON_LENGTH",
+    "normalize_season_length",
+    "normalize_seasonal_intensity",
+    "parse_calendar_state",
+    "resize_season_length",
+})
+
+
+def _calendar_mod():
+    import mechanics.world.calendar as _cal
+    return _cal
+
+
+def _calendar_attr(name: str):
+    override = globals().get(name)
+    if override is not None:
+        return override
+    return getattr(_calendar_mod(), name)
+
+
+def __getattr__(name: str):
+    if name in _CALENDAR_EXPORTS:
+        return getattr(_calendar_mod(), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 def get_settings(user_id: int) -> dict:
     cache_key = ("user_settings", int(user_id or 0))
@@ -43,11 +62,11 @@ def get_settings(user_id: int) -> dict:
             d.setdefault("language", "en")
             d.setdefault("ui_language", d.get("language") or "en")
             d.setdefault("narration_language", d.get("language") or "en")
-            d["season_length"] = normalize_season_length(d.get("season_length"))
-            d["seasonal_mechanics_intensity"] = normalize_seasonal_intensity(
+            d["season_length"] = _calendar_attr("normalize_season_length")(d.get("season_length"))
+            d["seasonal_mechanics_intensity"] = _calendar_attr("normalize_seasonal_intensity")(
                 d.get("seasonal_mechanics_intensity")
             )
-            uow_cache_set(cache_key, uow_fast_copy(d))
+            uow_cache_set(cache_key, d, copy_value=True)
             return d
         d_default = {
             "user_id": user_id,
@@ -63,10 +82,10 @@ def get_settings(user_id: int) -> dict:
             "language": "en",
             "ui_language": "en",
             "narration_language": "en",
-            "season_length": DEFAULT_SEASON_LENGTH,
-            "seasonal_mechanics_intensity": DEFAULT_SEASONAL_INTENSITY,
+            "season_length": _calendar_attr("DEFAULT_SEASON_LENGTH"),
+            "seasonal_mechanics_intensity": _calendar_attr("DEFAULT_SEASONAL_INTENSITY"),
         }
-        uow_cache_set(cache_key, uow_fast_copy(d_default))
+        uow_cache_set(cache_key, d_default, copy_value=True)
         return d_default
 
 def _maybe_resize_session_season(
@@ -92,11 +111,11 @@ def _maybe_resize_session_season(
         return {}
     if only_if_unset and sess_row["season_length"] is not None:
         return {}
-    old_len = normalize_season_length(sess_row["season_length"])
-    target_len = normalize_season_length(target_season_length)
+    old_len = _calendar_attr("normalize_season_length")(sess_row["season_length"])
+    target_len = _calendar_attr("normalize_season_length")(target_season_length)
     if target_len == old_len and sess_row["season_length"] is not None:
         return {}
-    new_len, new_cal_state = resize_season_length(
+    new_len, new_cal_state = _calendar_attr("resize_season_length")(
         int(sess_row["current_day"] or 1),
         old_len,
         target_len,
@@ -135,10 +154,10 @@ def _maybe_sync_session_seasonal_intensity(
         if current_cal_state_json is not None
         else sess_row["calendar_state_json"]
     )
-    cal_state = parse_calendar_state(raw_cal)
+    cal_state = _calendar_attr("parse_calendar_state")(raw_cal)
     if only_if_unset and str(cal_state.get("seasonal_mechanics_intensity") or "").strip():
         return {}
-    norm_intensity = normalize_seasonal_intensity(target_intensity)
+    norm_intensity = _calendar_attr("normalize_seasonal_intensity")(target_intensity)
     if (
         cal_state.get("seasonal_mechanics_intensity") == norm_intensity
         and current_cal_state_json is None
@@ -183,12 +202,12 @@ def update_settings(user_id: int, **fields):
         if fields["season_length"] is None:
             fields.pop("season_length", None)
         else:
-            fields["season_length"] = normalize_season_length(fields["season_length"])
+            fields["season_length"] = _calendar_attr("normalize_season_length")(fields["season_length"])
     if "seasonal_mechanics_intensity" in fields:
         if fields["seasonal_mechanics_intensity"] is None:
             fields.pop("seasonal_mechanics_intensity", None)
         else:
-            fields["seasonal_mechanics_intensity"] = normalize_seasonal_intensity(
+            fields["seasonal_mechanics_intensity"] = _calendar_attr("normalize_seasonal_intensity")(
                 fields["seasonal_mechanics_intensity"]
             )
     if not fields:

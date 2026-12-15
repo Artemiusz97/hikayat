@@ -77,6 +77,8 @@ def _scrub_session_extra_origin_ids(sess: dict[str, Any], *, mark_imported: bool
     if not isinstance(ex_obj, dict):
         ex_obj = {}
     ex_obj.pop("_origin_session_ids", None)
+    ex_obj.pop("_birthday_gift_turn_rows", None)
+    ex_obj.pop("_festival_phone_turn_rows", None)
     if mark_imported:
         ex_obj["_imported_bundle"] = True
     else:
@@ -1887,6 +1889,10 @@ def _sanitize_calendar_state_json(raw_val: Any) -> str:
             obs_fday = _bounded_cal_int(last_obs.get("observed_festival_day"), 1, _MAX_IMPORT_DAYS)
             if obs_fday is not None:
                 clean_obs["observed_festival_day"] = obs_fday
+        if last_obs.get("observed_player_birthday_day") is not None:
+            obs_pbday = _bounded_cal_int(last_obs.get("observed_player_birthday_day"), 1, _MAX_IMPORT_DAYS)
+            if obs_pbday is not None:
+                clean_obs["observed_player_birthday_day"] = obs_pbday
         if isinstance(last_obs.get("observed_festival_ids"), list):
             clean_fids: list[str] = []
             seen_fids: set[str] = set()
@@ -2071,6 +2077,41 @@ def _sanitize_calendar_state_json(raw_val: Any) -> str:
     if isinstance(bust_tok, str) and bust_tok.strip():
         clean["shop_cache_bust_token"] = bust_tok.strip()[:64]
 
+    from mechanics.world.calendar import sanitize_festival_memories_map, sanitize_pins_map
+
+    clean_memories = sanitize_festival_memories_map(parsed.get("festival_memories"))
+    if clean_memories:
+        clean["festival_memories"] = clean_memories
+
+    raw_bday_awarded = parsed.get("player_birthday_awarded")
+    if isinstance(raw_bday_awarded, dict):
+        clean_bday_awarded: dict[str, int] = {}
+        for k_raw, v_raw in raw_bday_awarded.items():
+            if len(clean_bday_awarded) >= 256:
+                break
+            k_str = str(k_raw or "").strip()
+            m_b = re.match(r"^(\d+):(\d+):(dm|treat|gift)$", k_str)
+            if not m_b:
+                continue
+            yr_b = _bounded_cal_int(m_b.group(1), 1, 9999)
+            uid_b = _bounded_cal_int(m_b.group(2), 1, 2_147_483_647)
+            if yr_b is None or uid_b is None:
+                continue
+            if isinstance(v_raw, bool):
+                day_b = 1 if v_raw else None
+            elif isinstance(v_raw, dict):
+                day_b = _bounded_cal_int(v_raw.get("day", 1), 1, _MAX_IMPORT_DAYS)
+            else:
+                day_b = _bounded_cal_int(v_raw, 1, _MAX_IMPORT_DAYS)
+            if day_b is not None:
+                clean_bday_awarded[f"{yr_b}:{uid_b}:{m_b.group(3)}"] = day_b
+        if clean_bday_awarded:
+            clean["player_birthday_awarded"] = clean_bday_awarded
+
+    clean_pins = sanitize_pins_map(parsed.get("pins"))
+    if clean_pins:
+        clean["pins"] = clean_pins
+
     return json.dumps(clean, default=str)
 
 
@@ -2092,12 +2133,14 @@ def _remap_calendar_state_actor_keys(
     is_imported: bool = False,
     is_solo: bool = True,
 ) -> str:
-    """Remaps `omikuji_draws` actor prefixes when loading/importing onto a new character without ID bleed."""
+    """Remap actor/user-scoped keys (`omikuji_draws`, `player_birthday_awarded`, `pins`) across save/load/import."""
+    from mechanics.system.text_bounds import CALENDAR_MAX_PINS_PER_USER
+
     try:
         parsed = json.loads(raw_cal_json) if isinstance(raw_cal_json, str) else dict(raw_cal_json or {})
     except (json.JSONDecodeError, TypeError, ValueError):
         return raw_cal_json
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("omikuji_draws"), dict):
+    if not isinstance(parsed, dict):
         return raw_cal_json
 
     try:
@@ -2117,43 +2160,98 @@ def _remap_calendar_state_actor_keys(
     except (TypeError, ValueError):
         new_uid = None
 
-    if not new_cid:
-        return raw_cal_json
+    changed = False
+    same_actor = (
+        (old_cid is None or old_cid == new_cid)
+        and (old_uid is None or new_uid is None or old_uid == new_uid)
+        and not is_imported
+    )
 
-    raw_draws = parsed["omikuji_draws"]
-    remapped: dict[str, Any] = {}
-    same_actor = (old_cid is None or old_cid == new_cid) and (old_uid is None or new_uid is None or old_uid == new_uid) and not is_imported
-    for k_raw, v_raw in raw_draws.items():
-        if not isinstance(v_raw, dict):
-            continue
-        k = str(k_raw or "").strip()
-        if ":" not in k:
-            continue
-        prefix, day_part = k.split(":", 1)
-        target_key = k
+    if isinstance(parsed.get("omikuji_draws"), dict) and new_cid:
+        raw_draws = parsed["omikuji_draws"]
+        remapped_draws: dict[str, Any] = {}
+        for k_raw, v_raw in raw_draws.items():
+            if not isinstance(v_raw, dict):
+                continue
+            k = str(k_raw or "").strip()
+            if ":" not in k:
+                continue
+            prefix, day_part = k.split(":", 1)
+            target_key = k
 
-        if prefix.startswith("char_"):
-            try:
-                key_cid = int(prefix[5:])
-            except (TypeError, ValueError):
-                key_cid = None
-            if old_cid is not None and key_cid == old_cid and old_cid != new_cid:
-                target_key = f"char_{new_cid}:{day_part}"
-            elif is_imported and is_solo and key_cid != new_cid:
-                # Exported solo bundle may carry another character's ID; bind cleanly to target character.
-                target_key = f"char_{new_cid}:{day_part}"
-        elif prefix.isdigit():
-            key_uid = int(prefix)
-            if not same_actor:
-                if (old_uid is not None and key_uid == old_uid) or (old_cid is not None and old_cid != new_cid):
+            if prefix.startswith("char_"):
+                try:
+                    key_cid = int(prefix[5:])
+                except (TypeError, ValueError):
+                    key_cid = None
+                if old_cid is not None and key_cid == old_cid and old_cid != new_cid:
                     target_key = f"char_{new_cid}:{day_part}"
-                elif is_imported and is_solo:
+                elif is_imported and is_solo and key_cid != new_cid:
                     target_key = f"char_{new_cid}:{day_part}"
+            elif prefix.isdigit():
+                key_uid = int(prefix)
+                if not same_actor:
+                    if (old_uid is not None and key_uid == old_uid) or (old_cid is not None and old_cid != new_cid):
+                        target_key = f"char_{new_cid}:{day_part}"
+                    elif is_imported and is_solo:
+                        target_key = f"char_{new_cid}:{day_part}"
 
-        remapped[target_key] = _merge_omikuji_entry(remapped.get(target_key), v_raw)
+            remapped_draws[target_key] = _merge_omikuji_entry(remapped_draws.get(target_key), v_raw)
 
-    parsed["omikuji_draws"] = remapped
-    return json.dumps(parsed, default=str)
+        parsed["omikuji_draws"] = remapped_draws
+        changed = True
+
+    if isinstance(parsed.get("player_birthday_awarded"), dict) and new_uid:
+        raw_awards = parsed["player_birthday_awarded"]
+        remapped_awards: dict[str, Any] = {}
+        for k_raw, v_raw in raw_awards.items():
+            k_str = str(k_raw or "").strip()
+            m_b = re.match(r"^(\d+):(\d+):(dm|treat|gift)$", k_str)
+            if not m_b:
+                continue
+            yr_s, key_uid_s, ch_s = m_b.group(1), m_b.group(2), m_b.group(3)
+            key_uid = int(key_uid_s)
+            tgt_uid = key_uid
+            if old_uid is not None and key_uid == old_uid and old_uid != new_uid:
+                tgt_uid = new_uid
+            elif is_imported and is_solo:
+                tgt_uid = new_uid
+            remapped_awards[f"{yr_s}:{tgt_uid}:{ch_s}"] = v_raw
+        parsed["player_birthday_awarded"] = remapped_awards
+        changed = True
+
+    if isinstance(parsed.get("pins"), dict) and new_uid:
+        raw_pins = parsed["pins"]
+        remapped_pins: dict[str, list[dict[str, Any]]] = {}
+        seen_ids_by_uid: dict[str, set[str]] = {}
+        for uid_k, plist in raw_pins.items():
+            uid_clean = str(uid_k or "").strip()
+            if not uid_clean.isdigit() or not isinstance(plist, list):
+                continue
+            key_uid = int(uid_clean)
+            if old_uid is not None and key_uid == old_uid and old_uid != new_uid:
+                tgt_uid_s = str(new_uid)
+            elif is_imported and is_solo:
+                tgt_uid_s = str(new_uid)
+            else:
+                tgt_uid_s = str(key_uid)
+            bucket = remapped_pins.setdefault(tgt_uid_s, [])
+            seen_ids = seen_ids_by_uid.setdefault(tgt_uid_s, set())
+            for pin_item in plist:
+                if len(bucket) >= CALENDAR_MAX_PINS_PER_USER:
+                    break
+                if not isinstance(pin_item, dict):
+                    continue
+                pid = str(pin_item.get("id") or "").strip()
+                if pid and pid in seen_ids:
+                    continue
+                if pid:
+                    seen_ids.add(pid)
+                bucket.append(dict(pin_item))
+        parsed["pins"] = remapped_pins
+        changed = True
+
+    return json.dumps(parsed, default=str) if changed else raw_cal_json
 
 
 def _enrich_save_row_summary(

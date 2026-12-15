@@ -1,0 +1,282 @@
+[
+  {
+    "id": "isekai_market_status",
+    "title": "Capital Market Awakening",
+    "teaser": "Exotic fruit stalls bustle beneath a sunlit fountain while a translucent status window hovers right before your eyes.",
+    "locales": {
+      "pl": {
+        "title": "Przebudzenie na Rynku Stolicy",
+        "teaser": "Stragany z egzotycznymi owocami tętnią życiem przy fontannie, a przed twoimi oczami unosi się okno statusu."
+      },
+      "ms": {
+        "title": "Kebangkitan di Pasar Ibu Kota",
+        "teaser": "Gerai buah eksotik riuh di tepi air pancut sementara tetingkap status bercahaya terapung di hadapan matamu."
+      },
+      "de": {
+        "title": "Erwachen auf dem Hauptstadtmarkt",
+        "teaser": "Exotische Marktstände summen vor einem sonnigen Brunnen, während ein schwebendes Statusfenster vor deinen Augen leuchtet."
+      },
+      "zh": {
+        "title": "王都集市觉醒",
+        "teaser": "阳光下的喷泉广场摊贩云集，一道半透明蓝色属性面板正静静悬浮在你眼前。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "starting_minute": 660,
+    "hook": "at 11:00 AM in the middle of a bustling fantasy capital marketplace as your glowing status window hovers before your eyes and merchants hawk strange fruits",
+    "suggested_location": "{session_kingdom} ➔ Cobblestone Market Plaza ➔ Central Fountain & Street Stalls",
+    "directive": "Open Hub Exploration: Modern protagonist in a vibrant fantasy hub, evaluating status screen, talking to curious locals, checking guild boards, and exploring.",
+    "focal_point": "Sitting on the stone rim of the goddess fountain reading your floating blue status window",
+    "scheduled_roles": [
+      "Curious Fruit Vendor",
+      "Rookie Adventurer"
+    ],
+    "initial_physical_state": {
+      "posture": "sitting",
+      "posture_qualifier": "on the fountain rim",
+      "holding": "glowing appraisal screen",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Otherworlder Status Plate",
+      "item_type": "tool",
+      "effect": "A magical slate that displays detailed stat breakdowns and skill trees visible only to its bearer"
+    },
+    "visual_cues": "bright fantasy midday sun, sparkling fountain spray, floating translucent blue holographic status window, fantasy market bustle"
+  },
+  {
+    "id": "isekai_guild_banquet",
+    "title": "Adventurer Guild Feast",
+    "teaser": "Lively companions crowd long oak benches over colossal roasted monster platters and rookie quest ledgers.",
+    "locales": {
+      "pl": {
+        "title": "Uczta w Gildii Poszukiwaczy",
+        "teaser": "Gwarni towarzysze tłoczą się przy ławach nad pieczystym z potworów i tablicą pierwszych zleceń."
+      },
+      "ms": {
+        "title": "Jamuan Persatuan Pengembara",
+        "teaser": "Rakan seperjuangan memenuhi bangku kayu panjang dengan hidangan daging raksasa panggang dan senarai misi pemula."
+      },
+      "de": {
+        "title": "Festmahl der Abenteurergilde",
+        "teaser": "Lebhafte Gefährten drängen sich an langen Bänken über riesigen Braten und den Anschlägen für Neulinge."
+      },
+      "zh": {
+        "title": "冒险者公会盛宴",
+        "teaser": "喧闹的公会大厅里摆满巨兽烤肉拼盘，各族冒险者正围坐畅谈地城八卦与新手任务。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "starting_minute": 780,
+    "hook": "at 01:00 PM seated inside the lively royal adventurer guild feast hall as seasoned companions tackle colossal roasted dragon-fowl and swap dungeon gossip",
+    "suggested_location": "{session_kingdom} ➔ Adventurers' Guild Hall ➔ Guild Underground Tavern",
+    "directive": "Open Hub Exploration: Lively isekai guild tavern atmosphere, eccentric companions, overflowing feast platters, and rookie mission bulletin choices.",
+    "focal_point": "At a corner table marveling at gigantic grilled monster steaks and fantasy drinks",
+    "scheduled_roles": [
+      "Guild Receptionist Elf",
+      "Beastfolk Mercenary"
+    ],
+    "initial_physical_state": {
+      "posture": "sitting",
+      "posture_qualifier": "at the crowded banquet bench",
+      "holding": "carved wooden fork",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Beginner Guild Registration Token",
+      "item_type": "misc",
+      "effect": "An official bronze adventurer medal entitling bearer to guild lodging and rookie quest contracts"
+    },
+    "visual_cues": "lively fantasy guild hall, massive roast meats, cheerful beastfolk and elf adventurers, colorful potion bottles behind bar"
+  },
+  {
+    "id": "isekai_summoning_fracture",
+    "title": "Fractured Summoning Circle",
+    "teaser": "Arcane lightning snaps across a marble dais as your summoning ritual destabilizes and court mages scramble.",
+    "locales": {
+      "pl": {
+        "title": "Pęknięty Krąg Przywołania",
+        "teaser": "Magiczne błyskawice strzelają nad marmurowym podestem, gdy rytuał przywołania wymyka się spod kontroli."
+      },
+      "ms": {
+        "title": "Bulatan Seruan Retak",
+        "teaser": "Kilat arkana menyambar pelantar marmar apabila ritual seruan menjadi tidak stabil dan ahli sihir istana cemas."
+      },
+      "de": {
+        "title": "Geborstener Beschwörungskreis",
+        "teaser": "Arkane Blitze zucken über ein Marmorpodest, als dein Beschwörungsritual zerreißt und Hofmagier in Panik geraten."
+      },
+      "zh": {
+        "title": "崩裂的召唤法阵",
+        "teaser": "失控的奥术闪电在白色大理石祭坛上狂舞，惊慌的宫廷法师正紧急撑起防护结界。"
+      }
+    },
+    "archetype": "in_media_res",
+    "starting_minute": 930,
+    "hook": "at 03:30 PM in a radiant summoning chamber as an unstable magic circle fractures and alarmed court mages scramble for protective wards",
+    "suggested_location": "{session_kingdom} ➔ Royal Summoning Cathedral ➔ Hero's Astral Summoning Sanctum",
+    "directive": "In Media Res: Sudden summoning malfunction, glowing magical discharge, shocked royal guards, and tactical cheat-skill/reflex choices.",
+    "focal_point": "Shielding your eyes as the blinding summoning circle fractures and court mages panic",
+    "scheduled_roles": [
+      "Court Archmage",
+      "Royal Knight Captain"
+    ],
+    "initial_physical_state": {
+      "posture": "kneeling",
+      "posture_qualifier": "in the center of the smoking summoning rune",
+      "holding": "cheat skill activation ring",
+      "stance": "Combat Ready",
+      "composure": "tense",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Cheat Skill Activation Ring",
+      "item_type": "tool",
+      "effect": "A ring granted upon summoning that momentarily triples mana flow during emergencies"
+    },
+    "visual_cues": "shattered marble dais glowing with white arcane lightning, shocked court nobles, floating magical runes, smoking robes"
+  },
+  {
+    "id": "isekai_boar_stampede",
+    "title": "Forest Drop & Stampede",
+    "teaser": "You materialize amid golden woodland shadows just as horned dire-boars thunder straight through the clearing.",
+    "locales": {
+      "pl": {
+        "title": "Zrzut w Las i Szarża Dzików",
+        "teaser": "Pojawiasz się wśród leśnych cieni dokładnie w chwili, gdy przez polanę pędzi stado rogatych dzików."
+      },
+      "ms": {
+        "title": "Terjahan Hutan & Rempuhan",
+        "teaser": "Kamu muncul di tengah bayangan hutan tepat ketika kawanan babi hutan bertanduk merempuh padang."
+      },
+      "de": {
+        "title": "Waldankunft & Keileransturm",
+        "teaser": "Du materialisierst dich im goldenen Waldlicht, genau als eine Herde gehörnter Schreckenskeiler durch die Lichtung donnert."
+      },
+      "zh": {
+        "title": "异界林地兽群冲锋",
+        "teaser": "刚降临到林间空地便迎面撞上震天动地的长角凶猪群，碎叶与尘土迎面扑来。"
+      }
+    },
+    "archetype": "in_media_res",
+    "starting_minute": 990,
+    "hook": "at 04:30 PM materialized directly into an overgrown forest clearing as the ground shakes and a stampede of horned dire-boars crashes through the foliage",
+    "suggested_location": "{session_forest} ➔ Hunter's Ranger Outpost ➔ Trailhead Clearing & Campfire",
+    "directive": "In Media Res: Sudden isekai wilderness drop, thundering monster herd, flying timber, and rapid cheat-power or evasion choices.",
+    "focal_point": "Hiding behind a colossal mossy stump as a herd of horned boars thunders through",
+    "scheduled_roles": [
+      "Panicked Carriage Driver"
+    ],
+    "initial_physical_state": {
+      "posture": "crouching",
+      "posture_qualifier": "behind an uprooted ancient oak",
+      "holding": "modern smartphone with 100% battery",
+      "stance": "Combat Ready",
+      "composure": "adrenaline_spiked",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Infinite-Battery Smartphone",
+      "item_type": "tool",
+      "effect": "Your modern smartphone transported with you; its battery never drains and its camera captures magical traces"
+    },
+    "visual_cues": "dust clouds, massive charging horned fantasy beasts, flying leaves and branches, golden late afternoon forest light"
+  },
+  {
+    "id": "isekai_primeval_appraisal",
+    "title": "Primeval Forest Threshold",
+    "teaser": "Giant bioluminescent flora pulse beneath emerald sunbeams as your newly awakened appraisal instinct stirs.",
+    "locales": {
+      "pl": {
+        "title": "Skraj Prastarego Lasu",
+        "teaser": "Ogromna bioluminescencyjna flora pulsuje w porannych promieniach, a twój nowy zmysł wyceny budzi się do życia."
+      },
+      "ms": {
+        "title": "Ambang Hutan Purba",
+        "teaser": "Flora raksasa bercahaya berdenyut di bawah sinar mentari pagi apabila deria penilaian baharumu mula aktif."
+      },
+      "de": {
+        "title": "Schwelle des Urwalds",
+        "teaser": "Riesige biolumineszente Pflanzen pulsieren im Morgenlicht, während dein neu erwachter Abschätzungsinstinkt anspringt."
+      },
+      "zh": {
+        "title": "太古森林初探",
+        "teaser": "巨大的发光菌类在晨光穿过的翡翠林间脉动，你新觉醒的鉴定之力正悄然触发。"
+      }
+    },
+    "archetype": "delve_threshold",
+    "starting_minute": 480,
+    "hook": "at 08:00 AM at the edge of an enchanted primeval forest where giant glowing flora pulse and your newly unlocked cheat appraisal skill triggers",
+    "suggested_location": "{session_ancient_forest} ➔ Elven World-Tree Sanctuary ➔ Sacred Spirit Moonwell",
+    "directive": "Delve Threshold: First steps into an unknown fantasy wilderness, testing skills, harvesting strange materials, and scouting ahead.",
+    "focal_point": "Kneeling by a patch of glowing rainbow mushrooms as your appraisal skill activates",
+    "scheduled_roles": [
+      "Herb-Gathering Villager"
+    ],
+    "initial_physical_state": {
+      "posture": "kneeling",
+      "posture_qualifier": "on soft moss beside glowing toadstools",
+      "holding": "appraisal monocle",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Appraisal Eye Monocle",
+      "item_type": "tool",
+      "effect": "A crystal lens that overlays target rarity levels, elemental affinities, and alchemical traits"
+    },
+    "visual_cues": "enchanted fantasy forest, giant glowing flora, morning sun shafts through emerald leaves, floating status text boxes"
+  },
+  {
+    "id": "isekai_slime_cavern",
+    "title": "Rookie Slime Cavern",
+    "teaser": "Soft cyan phosphorescence spills from a mossy cave mouth where harmless slimes bounce near the threshold.",
+    "locales": {
+      "pl": {
+        "title": "Jaskinia Szlamów dla Początkujących",
+        "teaser": "Błękitna poświata bije z omszałego wejścia do jaskini, w której beztrosko podskakują pierwsze szlamy."
+      },
+      "ms": {
+        "title": "Gua Lendir Pemula",
+        "teaser": "Cahaya sian lembut memancar dari mulut gua berlumut tempat lendir jinak melantun di ambang masuk."
+      },
+      "de": {
+        "title": "Anfänger-Schleimhöhle",
+        "teaser": "Sanftes cyanfarbenes Leuchten dringt aus einer moosigen Höhle, an deren Schwelle harmlose Schleime hüpfen."
+      },
+      "zh": {
+        "title": "新手史莱姆洞窟",
+        "teaser": "柔和的青色荧光从长满青苔的洞口透出，几只半透明史莱姆正在入口旁蹦跳。"
+      }
+    },
+    "archetype": "delve_threshold",
+    "starting_minute": 1020,
+    "hook": "at 05:00 PM before the bioluminescent entrance of the Rookie Slime Cavern as translucent slimes bounce harmlessly near the threshold and your starter quest log updates",
+    "suggested_location": "{session_forest} ➔ Lumbermill & Beginner Fields ➔ Timber Yard & Slime Meadows",
+    "directive": "Delve Threshold: Rookie dungeon threshold, checking beginner equipment, reviewing basic spell slots, and stepping into the glowing cave.",
+    "focal_point": "Standing before the softly glowing cave mouth holding a starter wooden buckler",
+    "scheduled_roles": [
+      "Veteran Guide",
+      "Novice Healer"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "before the cave entrance arch",
+      "holding": "starter wooden staff",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Novice Magic Staff & Spellbook",
+      "item_type": "tool",
+      "effect": "A simple oak wand accompanied by a beginner spellbook detailing basic elemental cantrips"
+    },
+    "visual_cues": "dusk glow outside, cave mouth radiating gentle cyan phosphorescence, translucent bouncing slimes visible within"
+  }
+]

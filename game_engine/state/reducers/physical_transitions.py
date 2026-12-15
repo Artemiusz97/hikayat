@@ -250,9 +250,10 @@ def merge_and_ground_scene_actors(pctx: _PhysicalReductionContext) -> None:
         if _is_actor_soiled_snapshot(v) and str(k).strip().lower() not in pctx.pre_soiled_names
     }
 
-    # 3. Handle NPC departures: remove departed characters from active scene actors
+    # 3. Handle NPC departures: remove departed characters from active scene actors (never inside Room of Desires)
     departures = pctx.outcome.get("npc_departures") or []
-    if departures and isinstance(departures, list) and isinstance(pctx.updated_phys.get("actors"), dict):
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+    if departures and isinstance(departures, list) and isinstance(pctx.updated_phys.get("actors"), dict) and not is_session_in_desire_room(pctx.session):
         dep_names_lower = {str(d).strip().lower() for d in departures if d}
         pctx.updated_phys["actors"] = {
             k: v for k, v in pctx.updated_phys["actors"].items()

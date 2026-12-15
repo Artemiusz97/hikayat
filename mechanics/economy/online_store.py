@@ -757,6 +757,7 @@ def build_phone_store_catalog(
     currency: str = "Credits",
     season: str | None = None,
     active_festival_ids: Sequence[str] | None = None,
+    eve_festival_ids: Sequence[str] | None = None,
     is_furry: bool | None = None,
     lang: str = "en",
     shop_cache_bust_token: str = "",
@@ -803,9 +804,11 @@ def build_phone_store_catalog(
         season or resolve_calendar_date(eff_day, season_length=eff_slen, calendar_state=eff_cal_st).get("season") or "spring"
     ).strip().lower()
     eff_fests = [str(f).strip() for f in (active_festival_ids or ()) if str(f).strip()]
+    eff_eve_fests = [str(f).strip() for f in (eve_festival_ids or ()) if str(f).strip()]
     seasonal_bundle = build_seasonal_and_festival_shop_items(
         season=eff_season,
         active_festival_ids=eff_fests,
+        eve_festival_ids=eff_eve_fests,
         scenario_key=scen_key,
         party_level=max(1, int(player_level or 1)),
         store_kind=mode,

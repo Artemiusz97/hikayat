@@ -1,5 +1,6 @@
 from __future__ import annotations
 import random
+import re
 from typing import Dict, Any, List, Optional
 
 from mechanics.items.tags import derive_weapon_tags, is_narrative_item, make_narrative_metadata
@@ -2181,81 +2182,529 @@ def roll_tier() -> int:
     if r < 0.30: return 2
     return 3
 
-def deduce_weapon_archetype(name: str, pool_dict: Dict[str, Any] | None = None) -> str:
-    """Deduces the most suitable weapon archetype key from a weapon name."""
-    if not name:
-        return "sword"
-    name_lower = name.lower()
-    
-    # Priority keyword mapping: longer / more specific matches first
-    checks = [
-        (["greatsword", "claymore", "zweihander"], "greatsword"),
-        (["machete", "shortsword", "gladius"], "shortsword"),
-        (["baseball bat", "wooden bat", "spiked bat", "billiard cue", "skateboard", "guitar case"], "bat"),
-        (["kendo sword", "bokken", "shinai"], "katana"),
-        (["submachinegun", "submachine gun", "smg", "machine pistol", "pdw"], "submachinegun"),
-        (["pipe rifle", "sniper rifle", "hunting rifle", "carbine", "rifle"], "rifle"),
-        (["shotgun", "scattergun", "scatterer"], "shotgun"),
-        (["revolver", "six-shooter", "derringer"], "revolver"),
-        (["fountain pen"], "fountain_pen"),
-        (["mechanical pencil"], "mechanical_pencil"),
-        (["wooden ruler"], "wooden_ruler"),
-        (["tennis racket"], "tennis_racket"),
-        (["smart stylus"], "smart_stylus"),
-        (["acoustic guitar"], "acoustic_guitar"),
-        (["lacrosse stick"], "lacrosse_stick"),
-        (["heavy camera", "camera"], "camera"),
-        (["textbook", "sketchbook"], "sketchbook"),
-        (["pepper spray"], "improvised"),
-        (["candelabra"], "improvised"),
-        (["lead-pipe", "lead pipe", "pipe baton", "u-lock", "stun flashlight", "briefcase", "blackjack"], "baton"),
-        (["sledgehammer", "heavy spanner", "spanner", "wrench", "skillet", "maul"], "warhammer"),
-        (["kunai set", "kunai", "throwing knife", "shuriken"], "throwing"),
-        (["needlegun", "flechette pistol", "plasma torch", "utility cutter", "stun projector"], "pistol"),
-        (["bayoneted musket", "musket"], "musket"),
-        (["harpoon", "steam harpoon"], "spear"),
-        (["railgun"], "railgun"),
-        (["flamethrower"], "flamethrower"),
-        (["machinegun", "minigun"], "machinegun"),
-        (["naginata", "polearm", "halberd", "glaive", "lance", "pike"], "spear"),
-        (["warhammer", "hammer"], "warhammer"),
-        (["crossbow"], "crossbow"),
-        (["katana", "nodachi", "wakizashi", "tanto"], "katana"),
-        (["rapier", "estoc", "epee", "foil"], "rapier"),
-        (["cleaver"], "cleaver"),
-        (["baton", "nightstick", "truncheon"], "baton"),
-        (["whip"], "whip"),
-        (["fist", "knuckle", "claws", "cestus", "boxing wraps", "sparring mitts"], "fist_weapon"),
-        (["dagger", "stiletto", "knife", "dirk", "vajra", "combat blade"], "dagger"),
-        (["spear", "javelin"], "spear"),
-        (["mace", "morningstar", "club", "flail"], "mace"),
-        (["staff", "rod", "stave", "monopod"], "staff"),
-        (["wand"], "wand"),
-        (["bow", "shortbow", "longbow"], "bow"),
-        (["pistol", "blaster", "handgun", "sidearm"], "pistol"),
-        (["axe", "hatchet", "tomahawk", "chopper"], "axe"),
-        (["sword", "blade", "longsword", "scimitar", "saber", "broadsword"], "sword"),
-        (["umbrella", "parasol"], "umbrella"),
-        (["pen"], "fountain_pen"),
-        (["pencil"], "mechanical_pencil"),
-        (["ruler"], "wooden_ruler"),
-        (["bat"], "bat"),
-    ]
-    for keywords, arch_key in checks:
-        if any(k in name_lower for k in keywords):
+def _compile_wb_pattern(keywords: tuple[str, ...] | list[str]) -> re.Pattern[str]:
+    """Compile a case-insensitive word-boundary regex for keyword matching."""
+    ordered = sorted({str(k).strip().lower() for k in keywords if str(k).strip()}, key=len, reverse=True)
+    return re.compile(r"\b(?:" + "|".join(re.escape(k) for k in ordered) + r")\b", re.IGNORECASE)
+
+
+_ARCHETYPE_KEYWORD_CHECKS: list[tuple[re.Pattern[str], str]] = [
+    (_compile_wb_pattern(["bayoneted musket", "flintlock musket", "rifle-musket", "musket", "muskets", "arquebus", "matchlock"]), "musket"),
+    (_compile_wb_pattern(["greatsword", "greatswords", "great sword", "claymore", "claymores", "zweihander", "flamberge", "kriegsmesser", "buster sword", "executioner's blade", "ultra greatsword"]), "greatsword"),
+    (_compile_wb_pattern(["machete", "machetes", "shortsword", "shortswords", "short sword", "shortblade", "short blade", "gladius", "cutlass", "seax", "spatha", "kopis", "kukri"]), "shortsword"),
+    (_compile_wb_pattern(["submachinegun", "submachine gun", "submachine-gun", "sub-machine gun", "smg", "machine pistol", "pdw", "smart-pdw", "auto-pistol", "microuzi", "uzi"]), "submachinegun"),
+    (_compile_wb_pattern(["railgun", "railguns", "rail gun", "rail-gun", "coilgun", "coil gun", "gauss cannon", "mass driver", "electromagnetic cannon"]), "railgun"),
+    (_compile_wb_pattern(["flamethrower", "flamethrowers", "flame thrower", "flame-thrower", "pyro projector", "incinerator", "napalm projector"]), "flamethrower"),
+    (_compile_wb_pattern(["pipe rifle", "sniper rifle", "hunting rifle", "assault rifle", "battle rifle", "marksman rifle", "precision rifle", "pulse rifle", "laser rifle", "plasma rifle", "gauss rifle", "sniper", "dmr", "carbine", "carbines", "rifle", "rifles", "long-gun", "long gun"]), "rifle"),
+    (_compile_wb_pattern(["shotgun", "shotguns", "scattergun", "scatterer", "pump-action", "double-barrel", "sawed-off", "sawn-off", "blunderbuss"]), "shotgun"),
+    (_compile_wb_pattern(["machinegun", "machine gun", "machine-gun", "minigun", "gatling", "lmg", "hmg", "autocannon", "rotary cannon", "squad automatic"]), "machinegun"),
+    (_compile_wb_pattern(["explosive", "explosives", "grenade", "grenades", "grenade launcher", "rocket launcher", "rpg", "bomb", "bombs", "dynamite", "satchel charge", "molotov", "c4", "detonator", "mortar", "landmine", "trip mine", "proximity mine"]), "explosive"),
+    (_compile_wb_pattern(["chainsaw", "chainsaws", "chain-saw", "sawblade", "sawblades", "saw-blade", "bone-saw", "bonesaw", "chainblade", "cleaver", "cleavers", "meat cleaver"]), "cleaver"),
+    (_compile_wb_pattern(["kendo sword", "bokken", "shinai", "katana", "katanas", "odachi", "nodachi", "wakizashi", "tanto", "tachi", "nagamaki", "chokuto", "uchigatana", "plasma katana", "beam katana", "vibro-katana"]), "katana"),
+    (_compile_wb_pattern(["polearm", "polearms", "poleaxe", "pole axe", "scythe", "scythes", "war scythe", "halberd", "halberds", "naginata", "glaive", "glaives", "pike", "pikes", "bardiche", "billhook", "guandao", "partisan", "voulge", "guisarme", "bec de corbin"]), "polearm"),
+    (_compile_wb_pattern(["fountain pen"]), "fountain_pen"),
+    (_compile_wb_pattern(["mechanical pencil"]), "mechanical_pencil"),
+    (_compile_wb_pattern(["wooden ruler"]), "wooden_ruler"),
+    (_compile_wb_pattern(["tennis racket"]), "tennis_racket"),
+    (_compile_wb_pattern(["smart stylus", "stylus"]), "smart_stylus"),
+    (_compile_wb_pattern(["acoustic guitar", "guitar"]), "acoustic_guitar"),
+    (_compile_wb_pattern(["lacrosse stick"]), "lacrosse_stick"),
+    (_compile_wb_pattern(["heavy camera", "camera"]), "camera"),
+    (_compile_wb_pattern(["textbook", "sketchbook"]), "sketchbook"),
+    (_compile_wb_pattern(["baseball bat", "wooden bat", "spiked bat", "cricket bat", "aluminum bat", "billiard cue", "skateboard", "guitar case"]), "bat"),
+    (_compile_wb_pattern(["pepper spray", "candelabra"]), "improvised"),
+    (_compile_wb_pattern(["stun baton", "stun-baton", "shock baton", "taser", "tasers", "stun gun", "tonfa", "baton", "batons", "nightstick", "truncheon", "lead-pipe", "lead pipe", "pipe baton", "stun flashlight", "blackjack", "enforcer rod", "cattle prod"]), "baton"),
+    (_compile_wb_pattern(["u-lock", "cocktail shaker", "espresso tamper"]), "mace"),
+    (_compile_wb_pattern(["sledgehammer", "heavy spanner", "spanner", "wrench", "skillet", "warhammer", "warhammers", "war hammer", "hammer", "hammers", "maul", "mauls", "ram-hammer", "lucerne hammer"]), "warhammer"),
+    (_compile_wb_pattern(["chakram", "chakrams", "shuriken", "kunai set", "kunai", "throwing knife", "throwing knives", "throwing dagger", "throwing axe", "throwing star", "dart", "darts", "boomerang", "bolas", "slingshot"]), "throwing"),
+    (_compile_wb_pattern(["revolver", "revolvers", "six-shooter", "six shooter", "derringer", "flintlock", "handcannon", "hand cannon", "hand-cannon", "magnum", "snub-revolver", "wheellock"]), "revolver"),
+    (_compile_wb_pattern(["needlegun", "needle gun", "flechette pistol", "plasma torch", "utility cutter", "stun projector", "pistol", "pistols", "blaster", "blasters", "handgun", "handguns", "sidearm", "sidearms", "pulse pistol", "laser pistol", "plasma pistol", "flare launcher", "flare gun", "pepper-gel projector"]), "pistol"),
+    (_compile_wb_pattern(["harpoon", "steam harpoon", "spear", "spears", "javelin", "javelins", "trident", "tridents", "lance", "lances", "pilum", "yari"]), "spear"),
+    (_compile_wb_pattern(["crossbow", "crossbows", "arbalest", "hand crossbow", "bolt thrower"]), "crossbow"),
+    (_compile_wb_pattern(["rapier", "rapiers", "estoc", "epee", "duelling foil", "foil", "colichemarde", "cane sword"]), "rapier"),
+    (_compile_wb_pattern(["whip", "whips", "bullwhip", "chain whip", "razor whip", "monowhip", "mono-whip", "kusarigama", "lash"]), "whip"),
+    (_compile_wb_pattern(["fist_weapon", "fist weapon", "fists", "fist", "katar", "katars", "knuckle", "knuckles", "brass knuckles", "knuckle duster", "claw", "claws", "gauntlet", "gauntlets", "cestus", "caestus", "boxing wraps", "sparring mitts", "punch dagger", "power fist", "hand wraps"]), "fist_weapon"),
+    (_compile_wb_pattern(["dagger", "daggers", "stiletto", "stilettos", "knife", "knives", "dirk", "dirks", "vajra", "karambit", "kris", "combat blade", "trench knife", "boot knife", "switchblade", "push dagger", "balisong", "misericorde", "poniard", "rondel"]), "dagger"),
+    (_compile_wb_pattern(["mace", "maces", "morningstar", "morning star", "club", "clubs", "flail", "flails", "bludgeon", "warmace"]), "mace"),
+    (_compile_wb_pattern(["grimoire", "grimoires", "tome", "tomes", "spellbook", "orb", "orbs", "catalyst", "catalysts", "arcane focus", "spell focus", "wand", "wands", "athame", "censer"]), "wand"),
+    (_compile_wb_pattern(["staff", "staves", "quarterstaff", "rod", "rods", "stave", "scepter", "sceptre", "crozier", "monopod", "mic stand"]), "staff"),
+    (_compile_wb_pattern(["bow", "bows", "shortbow", "shortbows", "longbow", "longbows", "recurve", "compound bow", "greatbow", "yumi", "flatbow"]), "bow"),
+    (_compile_wb_pattern(["greataxe", "greataxes", "great axe", "great-axe", "battleaxe", "battle axe", "hatchet", "hatchets", "tomahawk", "tomahawks", "chopper", "axe", "axes", "crash axe", "francisca", "tabar", "labrys"]), "axe"),
+    (_compile_wb_pattern(["plasma blade", "beam saber", "beam sabre", "energy blade", "lightsaber", "light saber", "laser sword", "runeblade", "rune blade", "sword", "swords", "blade", "blades", "longsword", "longswords", "scimitar", "scimitars", "saber", "sabers", "sabre", "sabres", "broadsword", "broadswords", "falchion", "shamshir", "talwar", "jian"]), "sword"),
+    (_compile_wb_pattern(["improvised", "crowbar", "prybar", "frying pan", "shovel", "spade", "broom", "mop", "thermos", "briefcase", "toolbox", "broken bottle"]), "improvised"),
+    (_compile_wb_pattern(["umbrella", "parasol"]), "umbrella"),
+    (_compile_wb_pattern(["pen"]), "fountain_pen"),
+    (_compile_wb_pattern(["pencil"]), "mechanical_pencil"),
+    (_compile_wb_pattern(["ruler"]), "wooden_ruler"),
+    (_compile_wb_pattern(["bat", "bats"]), "bat"),
+]
+
+_HANDEDNESS_2H_EXPLICIT_RE = _compile_wb_pattern([
+    "two-handed", "two handed", "2h",
+])
+_HANDEDNESS_1H_EXPLICIT_RE = _compile_wb_pattern([
+    "one-handed", "one handed", "1h",
+])
+_HANDEDNESS_2H_HEAVY_RE = _compile_wb_pattern([
+    "greataxe", "great axe", "great-axe", "greataxes",
+    "odachi", "nodachi", "zweihander", "claymore", "greatsword", "great sword",
+    "heavy", "massive", "oversized", "colossal",
+])
+_HANDEDNESS_1H_LIGHT_RE = _compile_wb_pattern([
+    "compact", "concealed", "light", "lightweight", "ultralight",
+    "featherweight", "pocket", "snub", "sawed-off", "sawn-off",
+])
+
+_ELEMENT_CUE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("fire", _compile_wb_pattern([
+        "fire", "flame", "flames", "flaming", "ember", "embers", "inferno", "infernal",
+        "pyre", "blaze", "blazing", "scorch", "scorching", "molten", "magma",
+        "incendiary", "thermokinetic", "pyro",
+    ])),
+    ("ice", _compile_wb_pattern([
+        "ice", "icy", "frost", "frostbite", "frozen", "glacial", "glacier",
+        "cryo", "blizzard", "rime", "hoarfrost", "subzero", "sub-zero", "zero-kelvin",
+    ])),
+    ("shock", _compile_wb_pattern([
+        "shock", "shocking", "lightning", "thunder", "thunderous", "volt", "voltage",
+        "voltaic", "electric", "electrical", "electro", "static", "arc", "spark",
+        "storm", "tempest", "tesla", "fulminating",
+    ])),
+    ("poison", _compile_wb_pattern([
+        "poison", "poisoned", "poisonous", "venom", "venomous", "toxic", "toxin",
+        "acid", "acidic", "corrosive", "blight", "plague", "miasma", "septic",
+    ])),
+    ("energy", _compile_wb_pattern([
+        "energy", "plasma", "laser", "photon", "ion", "particle", "coherent",
+        "disruptor", "tachyon", "beam",
+    ])),
+    ("holy", _compile_wb_pattern([
+        "holy", "sacred", "blessed", "divine", "radiant", "consecrated", "hallowed",
+        "sanctified", "seraphic", "celestial", "angelic", "ofuda", "purifying",
+        "sun-blessed",
+    ])),
+    ("dark", _compile_wb_pattern([
+        "dark", "darkness", "shadow", "shadowy", "void", "abyssal", "umbral",
+        "necrotic", "cursed", "dread", "eclipse", "nether", "oblivion", "unholy", "grim",
+    ])),
+]
+
+_TRAIT_SUPPRESSED_RE = _compile_wb_pattern([
+    "suppressed", "silenced", "silencer", "suppressor", "subsonic", "muffled",
+])
+_TRAIT_SILVERED_RE = _compile_wb_pattern([
+    "silvered", "silver-plated", "silver-edged", "silver-inlaid", "silver-core", "silver-tipped", "silver",
+])
+_TRAIT_BAYONET_RE = _compile_wb_pattern([
+    "bayonet", "bayoneted", "bayonet-equipped", "underbarrel blade", "under-barrel blade",
+])
+_AP_HIGH_RE = _compile_wb_pattern([
+    "monomolecular", "mono-molecular", "mono-wire", "monowire",
+    "armor-piercing", "armor piercing", "vibro", "vibro-edged",
+    "flechette", "depleted-uranium", "nanite-honed",
+])
+_AP_MED_RE = _compile_wb_pattern([
+    "piercing", "bodkin", "needle-point", "needlepoint",
+    "armor-cracking", "spike-studded",
+])
+
+_ARCHETYPE_LABELS: Dict[str, str] = {
+    "fist_weapon": "Fist Weapon",
+    "submachinegun": "Submachinegun",
+    "machinegun": "Machinegun",
+}
+
+
+def _match_archetype_in_text(text: str, pool_dict: Dict[str, Any] | None = None) -> Optional[str]:
+    clean = str(text or "").strip()
+    if not clean:
+        return None
+    for pat, arch_key in _ARCHETYPE_KEYWORD_CHECKS:
+        if pat.search(clean):
             if pool_dict is None or arch_key in pool_dict or arch_key in WEAPON_ARCHETYPES:
                 return arch_key
-            
-    # Check if any archetype key is substring
     if pool_dict:
         for k in pool_dict:
-            if k in name_lower or k.replace("_", " ") in name_lower:
+            k_pat = _compile_wb_pattern([k, k.replace("_", " ")])
+            if k_pat.search(clean):
                 return k
-        for k in WEAPON_ARCHETYPES:
-            if k in name_lower or k.replace("_", " ") in name_lower:
+    for k in WEAPON_ARCHETYPES:
+        k_pat = _compile_wb_pattern([k, k.replace("_", " ")])
+        if k_pat.search(clean):
+            if pool_dict is None or k in pool_dict or k in WEAPON_ARCHETYPES:
                 return k
+    return None
+
+
+def deduce_weapon_archetype(
+    name: str,
+    pool_dict: Dict[str, Any] | None = None,
+    description: str = "",
+) -> str:
+    """Deduces the most suitable weapon archetype key using word-boundary matching,
+    prioritizing the weapon name before inspecting its description."""
+    matched = _match_archetype_in_text(name, pool_dict=pool_dict)
+    if matched:
+        return matched
+    if description:
+        matched_desc = _match_archetype_in_text(description, pool_dict=pool_dict)
+        if matched_desc:
+            return matched_desc
+    if pool_dict:
         return list(pool_dict.keys())[0]
     return "sword"
+
+
+def _is_non_combat_weapon_scenario(scenario: str) -> bool:
+    scen_key = normalize_weapon_scenario(scenario)
+    try:
+        from mechanics.items.anomalous_gear import is_anomalous_scenario
+        if is_anomalous_scenario(scenario):
+            return False
+    except Exception:
+        pass
+    try:
+        from content.scenario_data import is_non_combat_scenario
+        return bool(is_non_combat_scenario(scenario) or scen_key == "high_school")
+    except Exception:
+        return scen_key == "high_school"
+
+
+def _sanitize_custom_weapon_name(raw_name: str, fallback: str = "Custom Weapon") -> str:
+    from mechanics.system.input_sanitizer import _strip_reserved_tokens
+    cleaned = _strip_reserved_tokens(raw_name or "")
+    cleaned = re.sub(r"[\[\]<>\r\n\t]+", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if len(cleaned) > 80:
+        cleaned = cleaned[:80].rstrip()
+    return cleaned if cleaned else fallback
+
+
+def classify_custom_weapon(
+    name: str,
+    description: str = "",
+    scenario: str = "fantasy",
+    archetype_override: str | None = None,
+) -> Dict[str, Any]:
+    """Deterministically classifies a custom weapon's archetype, handedness, mass,
+    bounded elemental affinity, capped starter armor penetration, and starter traits."""
+    use_non_combat = _is_non_combat_weapon_scenario(scenario)
+    pool_dict = NON_COMBAT_WEAPON_ARCHETYPES if use_non_combat else WEAPON_ARCHETYPES
+
+    ov_clean = str(archetype_override or "").strip().lower().replace(" ", "_")
+    inferred_from_override = False
+    if ov_clean and ov_clean != "auto" and (
+        ov_clean in WEAPON_ARCHETYPES or (use_non_combat and ov_clean in NON_COMBAT_WEAPON_ARCHETYPES)
+    ):
+        arch = ov_clean
+        inferred_from_override = True
+    else:
+        arch = deduce_weapon_archetype(name, pool_dict=pool_dict, description=description)
+
+    base_data = (
+        (NON_COMBAT_WEAPON_ARCHETYPES.get(arch) if use_non_combat else None)
+        or WEAPON_ARCHETYPES.get(arch)
+        or NON_COMBAT_WEAPON_ARCHETYPES.get(arch)
+        or WEAPON_ARCHETYPES["sword"]
+    )
+    handedness = str(base_data.get("handedness", "1H"))
+    mass = str(base_data.get("mass", "medium"))
+
+    name_txt = str(name or "").strip()
+    desc_txt = str(description or "").strip()
+    combined_txt = f"{name_txt} {desc_txt}".strip()
+
+    # Handedness & mass cues (explicit 2H/1H takes priority over light/heavy modifiers)
+    if _HANDEDNESS_2H_EXPLICIT_RE.search(combined_txt):
+        handedness = "2H"
+        if _HANDEDNESS_2H_HEAVY_RE.search(combined_txt):
+            mass = "heavy"
+    elif _HANDEDNESS_1H_EXPLICIT_RE.search(combined_txt):
+        handedness = "1H"
+        if _HANDEDNESS_1H_LIGHT_RE.search(combined_txt):
+            mass = "light"
+    elif _HANDEDNESS_1H_LIGHT_RE.search(combined_txt) and not _HANDEDNESS_2H_HEAVY_RE.search(combined_txt):
+        handedness = "1H"
+        mass = "light"
+    elif _HANDEDNESS_2H_HEAVY_RE.search(combined_txt):
+        handedness = "2H"
+        mass = "heavy"
+
+    # Elemental cues (prioritize name over description)
+    element: Optional[str] = None
+    if not use_non_combat:
+        for elem_key, elem_pat in _ELEMENT_CUE_PATTERNS:
+            if name_txt and elem_pat.search(name_txt):
+                element = elem_key
+                break
+        if element is None and desc_txt:
+            for elem_key, elem_pat in _ELEMENT_CUE_PATTERNS:
+                if elem_pat.search(desc_txt):
+                    element = elem_key
+                    break
+
+    # Bounded starter traits
+    special_traits: List[str] = list(base_data.get("special_traits", []))
+    if _TRAIT_SUPPRESSED_RE.search(combined_txt) and "suppressed" not in special_traits:
+        special_traits.append("suppressed")
+    if _TRAIT_SILVERED_RE.search(combined_txt) and "silvered" not in special_traits:
+        special_traits.append("silvered")
+    if _TRAIT_BAYONET_RE.search(combined_txt) and "bayonet_equipped" not in special_traits:
+        special_traits.append("bayonet_equipped")
+
+    # Capped starter armor penetration (<= 0.15)
+    ap_val = 0.0
+    if not use_non_combat:
+        if _AP_HIGH_RE.search(combined_txt):
+            ap_val = 0.15
+        elif _AP_MED_RE.search(combined_txt):
+            ap_val = 0.10
+        ap_val = round(min(0.15, ap_val), 2)
+        if ap_val > 0 and "armor_piercing" not in special_traits:
+            special_traits.append("armor_piercing")
+
+    return {
+        "archetype": arch,
+        "handedness": handedness,
+        "mass": mass,
+        "element": element,
+        "armor_penetration": ap_val,
+        "special_traits": special_traits,
+        "inferred_from_override": inferred_from_override,
+    }
+
+
+def build_custom_weapon_item(
+    name: str,
+    description: str = "",
+    scenario: str = "fantasy",
+    archetype_override: str | None = None,
+    tier: int = 3,
+    preserve_exact_name: bool = True,
+) -> Dict[str, Any]:
+    """Builds a balanced Tier-3 starter custom weapon item from player-supplied text.
+
+    Strictly clamps custom starter weapons to tier=3, quality_tier="regular",
+    enchantment_tier="none", canonical archetype stats, bounded elemental splits,
+    and preserves exact custom names in Anomalous scenarios when preserve_exact_name=True.
+    """
+    from mechanics.system.input_sanitizer import sanitize_prompt_lore
+    from mechanics.system.text_bounds import WEAPON_DESC_MAX
+
+    clean_name = _sanitize_custom_weapon_name(name, fallback="Custom Weapon")
+    clean_desc = sanitize_prompt_lore(description, max_len=WEAPON_DESC_MAX)
+
+    use_non_combat = _is_non_combat_weapon_scenario(scenario)
+    try:
+        from mechanics.items.anomalous_gear import is_anomalous_scenario, apply_anomalous_incursions_gear_rules
+        is_anom_scen = is_anomalous_scenario(scenario)
+    except Exception:
+        is_anom_scen = False
+        apply_anomalous_incursions_gear_rules = None  # type: ignore[assignment]
+
+    cls_info = classify_custom_weapon(
+        clean_name,
+        description=clean_desc,
+        scenario=scenario,
+        archetype_override=archetype_override,
+    )
+    arch = cls_info["archetype"]
+    base_data = (
+        (NON_COMBAT_WEAPON_ARCHETYPES.get(arch) if use_non_combat else None)
+        or WEAPON_ARCHETYPES.get(arch)
+        or NON_COMBAT_WEAPON_ARCHETYPES.get(arch)
+        or WEAPON_ARCHETYPES["sword"]
+    )
+
+    clamped_tier = 3
+    handedness = cls_info["handedness"]
+    mass = cls_info["mass"]
+    active_element = cls_info["element"]
+    ap_val = cls_info["armor_penetration"]
+    special_traits = list(cls_info["special_traits"])
+
+    attack_types = list(base_data.get("attack_types", ["slash"]))
+    atk_profiles = {k: dict(v) for k, v in (base_data.get("attack_profiles") or {}).items()}
+    dmg_types = dict(base_data.get("default_damage", {"physical": 1.0}))
+    stat_mods: Dict[str, Any] = {}
+
+    if "base_acc" in base_data and base_data["base_acc"]:
+        stat_mods["acc"] = int(base_data["base_acc"])
+    if "base_macc" in base_data and base_data["base_macc"]:
+        stat_mods["macc"] = int(base_data["base_macc"])
+    if "base_eva" in base_data and base_data["base_eva"]:
+        stat_mods["eva"] = int(base_data["base_eva"])
+
+    if ap_val > 0 and not use_non_combat:
+        stat_mods["armor_penetration"] = ap_val
+
+    elem_convert_type: Optional[str] = None
+    elem_convert_pct: float = 0.0
+    if active_element and not use_non_combat:
+        if arch in ("wand", "staff"):
+            dmg_types = {active_element: 1.0}
+            elem_convert_type = active_element
+            elem_convert_pct = 1.0
+            for p_v in atk_profiles.values():
+                p_v["damage_type"] = active_element
+        else:
+            base_dmg_key = list(base_data.get("default_damage", {"physical": 1.0}).keys())[0]
+            if base_dmg_key == active_element:
+                dmg_types = {active_element: 1.0}
+            else:
+                dmg_types = {base_dmg_key: 0.70, active_element: 0.30}
+                elem_convert_type = active_element
+                elem_convert_pct = 0.30
+                stat_mods[f"{active_element}_convert"] = 0.30
+        if "elemental" not in special_traits:
+            special_traits.append("elemental")
+        elem_tag = f"elem_{active_element}"
+        if elem_tag not in special_traits:
+            special_traits.append(elem_tag)
+
+    tags_dict = derive_weapon_tags(
+        archetype=arch,
+        handedness=handedness,
+        mass=mass,
+        attack_types=attack_types,
+        damage_types=list(dmg_types.keys()),
+        special_traits=special_traits,
+        projectile_type=base_data.get("projectile_type"),
+    )
+
+    metadata: Dict[str, Any] = {
+        "name": clean_name,
+        "description": clean_desc,
+        "tier": clamped_tier,
+        "quality_tier": "regular",
+        "enchantment_tier": "none",
+        "quality_name": "Standard",
+        "enchantment_name": "Mundane",
+        "tier_name": "Standard",
+        "slot": "Weapon",
+        "item_type": "Weapon",
+        "archetype": arch,
+        "mass": mass,
+        "handedness": handedness,
+        "multiplier": float(base_data.get("multiplier", 1.0)),
+        "crit_bonus": int(base_data.get("crit_bonus", 0)),
+        "base_acc": int(base_data.get("base_acc", 0)),
+        "base_macc": int(base_data.get("base_macc", 0)),
+        "base_eva": int(base_data.get("base_eva", 0)),
+        "attack_types": attack_types,
+        "attack_profiles": atk_profiles,
+        "damage_types": dmg_types,
+        "tags": tags_dict,
+        "stat_modifiers": stat_mods,
+        "is_custom_weapon": True,
+    }
+    if active_element and not use_non_combat:
+        metadata["element"] = active_element
+        if elem_convert_type:
+            metadata["elem_convert_type"] = elem_convert_type
+            metadata["elem_convert_pct"] = elem_convert_pct
+    if ap_val > 0 and not use_non_combat:
+        metadata["armor_penetration"] = ap_val
+    if "projectile_type" in base_data:
+        metadata["projectile_type"] = base_data["projectile_type"]
+    if is_anom_scen and preserve_exact_name:
+        metadata["is_anomalous"] = False
+
+    if use_non_combat:
+        metadata = make_narrative_metadata(metadata)
+        metadata["description"] = clean_desc
+        metadata["tier"] = clamped_tier
+        metadata["quality_tier"] = "regular"
+        metadata["enchantment_tier"] = "none"
+
+    res_item: Dict[str, Any] = {
+        "name": metadata["name"],
+        "item_type": "Weapon",
+        "slot": "Weapon",
+        "description": clean_desc,
+        "effect": serialize_item(metadata),
+        "metadata": metadata,
+        "slot_cost": 1,
+    }
+
+    if is_anom_scen and not preserve_exact_name and apply_anomalous_incursions_gear_rules is not None:
+        res_item = apply_anomalous_incursions_gear_rules(
+            res_item,
+            scenario=scenario,
+            slot="Weapon",
+            tier=clamped_tier,
+        )
+        res_item["metadata"]["tier"] = clamped_tier
+        res_item["metadata"]["quality_tier"] = "regular"
+        res_item["metadata"]["enchantment_tier"] = "none"
+        res_item["metadata"]["description"] = clean_desc
+        res_item["description"] = clean_desc
+        res_item["effect"] = serialize_item(res_item["metadata"])
+
+    return res_item
+
+
+def get_weapon_archetype_options() -> List[Dict[str, str]]:
+    """Returns canonical weapon archetype options for UI dropdown selectors."""
+    options: List[Dict[str, str]] = []
+    for key, data in WEAPON_ARCHETYPES.items():
+        options.append({
+            "key": key,
+            "label": _ARCHETYPE_LABELS.get(key) or key.replace("_", " ").title(),
+            "handedness": str(data.get("handedness", "1H")),
+            "mass": str(data.get("mass", "medium")),
+        })
+    return options
+
+
+def summarize_weapon_profile(item_or_meta: Dict[str, Any] | None) -> Dict[str, Any]:
+    """Summarizes weapon metadata/item dicts into a compact UI preview payload."""
+    from mechanics.items.tags import get_flat_tag_list
+    from mechanics.items.envelope import parse_item
+
+    meta: Dict[str, Any] = {}
+    if isinstance(item_or_meta, dict):
+        if isinstance(item_or_meta.get("metadata"), dict):
+            meta = dict(item_or_meta["metadata"])
+        elif isinstance(item_or_meta.get("effect"), str):
+            parsed = parse_item(item_or_meta["effect"])
+            meta = dict(parsed) if isinstance(parsed, dict) else dict(item_or_meta)
+        else:
+            meta = dict(item_or_meta)
+
+    arch = str(meta.get("archetype") or "sword")
+    base_data = WEAPON_ARCHETYPES.get(arch) or NON_COMBAT_WEAPON_ARCHETYPES.get(arch) or WEAPON_ARCHETYPES["sword"]
+    arch_label = _ARCHETYPE_LABELS.get(arch) or arch.replace("_", " ").title()
+    handedness = str(meta.get("handedness") or base_data.get("handedness", "1H"))
+    mass = str(meta.get("mass") or base_data.get("mass", "medium"))
+    attack_types = list(meta.get("attack_types") or base_data.get("attack_types", ["slash"]))
+    damage_types = dict(meta.get("damage_types") or base_data.get("default_damage", {"physical": 1.0}))
+    multiplier = float(meta["multiplier"] if meta.get("multiplier") is not None else base_data.get("multiplier", 1.0))
+    crit_bonus = int(meta["crit_bonus"] if meta.get("crit_bonus") is not None else base_data.get("crit_bonus", 0))
+    element = meta.get("element") or meta.get("elem_convert_type") or None
+
+    raw_tags = meta.get("tags")
+    if isinstance(raw_tags, dict):
+        special_traits = list(raw_tags.get("special_traits") or [])
+    else:
+        special_traits = list(meta.get("special_traits") or [])
+    if meta.get("armor_penetration") and "armor_piercing" not in special_traits:
+        special_traits.append("armor_piercing")
+
+    flat_tags = list(dict.fromkeys(str(t) for t in get_flat_tag_list(meta) if t))
+    return {
+        "archetype": arch,
+        "archetype_label": arch_label,
+        "handedness": handedness,
+        "mass": mass,
+        "attack_types": attack_types,
+        "damage_types": damage_types,
+        "multiplier": multiplier,
+        "crit_bonus": crit_bonus,
+        "element": element,
+        "tags": flat_tags,
+        "special_traits": special_traits,
+    }
 
 def generate_random_equipment(
     scenario: str = "fantasy",

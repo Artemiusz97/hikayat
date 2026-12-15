@@ -3,6 +3,7 @@ from __future__ import annotations
 from mechanics.items.weapons import (
     WEAPON_ARCHETYPES,
     NON_COMBAT_WEAPON_ARCHETYPES,
+    build_custom_weapon_item,
     generate_random_equipment as _gen_weapon,
     format_equipment_card as _fmt_weapon,
 )
@@ -418,6 +419,26 @@ def _infer_class_archetype_profile(char_class: str, class_description: str = "",
     return profile
 
 
+def _is_preset_starting_weapon(weapon_name: str) -> bool:
+    clean = str(weapon_name or "").strip().lower()
+    if not clean:
+        return False
+    try:
+        from content.character_data import get_all_starting_weapons, get_all_class_templates
+        if clean in {str(w).strip().lower() for w in get_all_starting_weapons()}:
+            return True
+        for cls_spec in get_all_class_templates().values():
+            if isinstance(cls_spec, dict):
+                w_entry = (cls_spec.get("starter_gear") or {}).get("Weapon")
+                if isinstance(w_entry, (list, tuple)) and w_entry and str(w_entry[0]).strip().lower() == clean:
+                    return True
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    return False
+
+
 def generate_starter_equipment_loadout(
     scenario: str = "fantasy",
     char_class: str = "",
@@ -429,13 +450,16 @@ def generate_starter_equipment_loadout(
     starting_faction: str = "",
     is_nsfw: bool = False,
     allow_revealing: bool = False,
+    class_description: str = "",
+    weapon_description: str = "",
+    weapon_archetype_override: str = "",
 ) -> dict:
     """Generates a complete starting equipment loadout based on the new equipment generation system.
 
     When *archetype_profile* is provided (a dict from _infer_class_archetype_profile or
     converted from an LLM-generated loadout), each slot respects the requested archetypes
     so the full set is thematically cohesive.  Without it, a profile is automatically
-    inferred from char_class and scenario.
+    inferred from char_class, class_description, and scenario.
 
     Returns a dict mapping slot -> item_dict, where each item_dict is a full item structure
     with name, item_type, slot, effect ([ITEM_JSON]), metadata, and slot_cost.
@@ -447,7 +471,7 @@ def generate_starter_equipment_loadout(
 
     # Resolve archetype profile (auto-infer if not supplied)
     if archetype_profile is None:
-        archetype_profile = _infer_class_archetype_profile(char_class, "", scenario)
+        archetype_profile = _infer_class_archetype_profile(char_class, class_description, scenario)
 
     from content.scenario_data import is_non_combat_scenario
     from content.character_data import is_tailed_race
@@ -455,14 +479,34 @@ def generate_starter_equipment_loadout(
     is_school = is_non_combat and any(x in str(scenario).lower() for x in ("school", "academy"))
     has_tail = is_tailed_race(race)
 
+    clean_w_name = str(weapon_name or "").strip()
+    clean_w_desc = str(weapon_description or "").strip()
+    clean_w_arch = str(weapon_archetype_override or "").strip()
+    has_arch_override = bool(clean_w_arch and clean_w_arch.lower() != "auto")
+    use_custom_weapon = bool(
+        clean_w_desc
+        or has_arch_override
+        or (clean_w_name and not _is_preset_starting_weapon(clean_w_name))
+    )
+
     # 1. Weapon
     is_2h = False
-    if is_non_combat and not weapon_name:
+    if is_non_combat and not clean_w_name and not clean_w_desc and not has_arch_override:
         # Non-combat: omit starting weapon slot unless explicitly named
         pass
     else:
-        if weapon_name:
-            weapon = _gen_weapon(scenario, "Weapon", tier=tier, name=weapon_name)
+        if use_custom_weapon:
+            eff_w_name = clean_w_name or (clean_w_arch.replace("_", " ").title() if has_arch_override else "Custom Weapon")
+            weapon = build_custom_weapon_item(
+                eff_w_name,
+                description=clean_w_desc,
+                scenario=scenario,
+                archetype_override=clean_w_arch or None,
+                tier=3,
+                preserve_exact_name=True,
+            )
+        elif clean_w_name:
+            weapon = _gen_weapon(scenario, "Weapon", tier=tier, name=clean_w_name)
         else:
             weapon = _gen_weapon(scenario, "Weapon", tier=tier)
         loadout["Weapon"] = weapon
@@ -597,6 +641,7 @@ def generate_starter_equipment_loadout(
 
     if is_anomalous_scenario(scenario):
         resolved_fac = starting_faction or infer_anomalous_faction_from_class(char_class) or "public_agency"
+        saved_custom_weapon = loadout.get("Weapon") if use_custom_weapon else None
         loadout = apply_anomalous_faction_starter_theme(
             loadout,
             scenario=scenario,
@@ -606,6 +651,8 @@ def generate_starter_equipment_loadout(
             char_class=char_class,
             starting_weapon=weapon_name,
         )
+        if saved_custom_weapon is not None:
+            loadout["Weapon"] = saved_custom_weapon
 
     return loadout
 

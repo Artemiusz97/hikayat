@@ -202,7 +202,7 @@ def get_session_clues(
             d["is_consumed"] = bool(d.get("is_consumed")) or (d["id"] in consumed_ids)
             results.append(d)
         if session_id:
-            uow_cache_set(cache_key, uow_fast_copy(results), conn=conn)
+            uow_cache_set(cache_key, results, conn=conn, copy_value=True)
         return results
 
 

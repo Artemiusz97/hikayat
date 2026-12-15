@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, ChevronRight, Compass, Crosshair, MapPin, Navigation, Search, X } from 'lucide-react';
+import { ArrowRight, ChevronRight, CloudRain, Compass, Crosshair, MapPin, Navigation, Search, X } from 'lucide-react';
 import { formatMarkerObjective, getQuestBadgeMeta } from './useWorldMapModel';
 
 const WorldMapZoneList = ({
@@ -136,7 +136,7 @@ const WorldMapZoneList = ({
                           {z.is_current ? '🧭' : (z.emoji || '📍')}
                         </span>
                         <span className={`${useTwoColumnDrawer ? 'text-[13px]' : 'text-[15px]'} font-semibold text-gray-100 leading-snug break-words`}>
-                          {z.zone_name}
+                          {z.display_name || z.zone_name}
                         </span>
                       </div>
                       {isCompact && (
@@ -150,8 +150,28 @@ const WorldMapZoneList = ({
                           {t('atlas.here', 'Here')}
                         </span>
                       ) : z.travel_tag ? (
-                        <span className="text-gray-300 font-mono">
-                          ⏱ {z.travel_tag}
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          <span className="text-gray-300 font-mono">
+                            ⏱ {z.travel_tag}
+                          </span>
+                          {Number(z.weather_delay_minutes || 0) > 0 && (
+                            <span
+                              data-testid="worldmap-weather-delay-badge"
+                              title={t('atlas.weather_delay_tooltip', {
+                                minutes: Number(z.weather_delay_minutes),
+                                defaultValue: `Includes +${Number(z.weather_delay_minutes)}m outdoor weather delay`,
+                              })}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] bg-sky-500/15 text-sky-200 border border-sky-400/35 font-semibold leading-snug"
+                            >
+                              <CloudRain size={10} className="text-sky-300 shrink-0" aria-hidden="true" />
+                              <span className="tabular-nums">
+                                {t('atlas.weather_delay_badge', {
+                                  minutes: Number(z.weather_delay_minutes),
+                                  defaultValue: `+${Number(z.weather_delay_minutes)}m weather`,
+                                })}
+                              </span>
+                            </span>
+                          )}
                         </span>
                       ) : null}
 
@@ -271,9 +291,10 @@ const WorldMapZoneList = ({
           filteredQuests.map((qd, idx) => {
             const badge = getQuestBadgeMeta(qd.quest_kind || qd.quest_tag || qd.marker, t);
             const isAtTarget = Boolean(qd.is_current_room || (qd.is_current_place && !qd.sub_name));
-            const destHeading = qd.sub_name ? qd.sub_name : qd.place_name;
+            const placeDisplay = qd.place_display_name || qd.place_name;
+            const destHeading = qd.sub_name ? qd.sub_name : placeDisplay;
             const destContext = qd.sub_name
-              ? `${qd.place_name} · ${qd.zone_name}`
+              ? `${placeDisplay} · ${qd.zone_name}`
               : qd.zone_name;
 
             return (
@@ -290,8 +311,28 @@ const WorldMapZoneList = ({
                       {t('atlas.here', 'Here')}
                     </span>
                   ) : qd.travel_tag && qd.travel_tag !== 'Here' ? (
-                    <span className="text-xs font-mono text-gray-300">
-                      ⏱ {qd.travel_tag}
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-mono text-gray-300">
+                        ⏱ {qd.travel_tag}
+                      </span>
+                      {Number(qd.weather_delay_minutes || 0) > 0 && (
+                        <span
+                          data-testid="worldmap-weather-delay-badge"
+                          title={t('atlas.weather_delay_tooltip', {
+                            minutes: Number(qd.weather_delay_minutes),
+                            defaultValue: `Includes +${Number(qd.weather_delay_minutes)}m outdoor weather delay`,
+                          })}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] bg-sky-500/15 text-sky-200 border border-sky-400/35 font-semibold leading-snug"
+                        >
+                          <CloudRain size={10} className="text-sky-300 shrink-0" aria-hidden="true" />
+                          <span className="tabular-nums">
+                            {t('atlas.weather_delay_badge', {
+                              minutes: Number(qd.weather_delay_minutes),
+                              defaultValue: `+${Number(qd.weather_delay_minutes)}m weather`,
+                            })}
+                          </span>
+                        </span>
+                      )}
                     </span>
                   ) : null}
                 </div>

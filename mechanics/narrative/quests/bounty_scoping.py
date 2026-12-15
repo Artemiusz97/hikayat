@@ -145,47 +145,89 @@ def _collect_anomalous_bounty_candidate_locations(
     ex_arch = str(exclude_faction_arch or "").strip().lower()
     candidates: list[str] = []
     if session_id:
-        try:
-            from mechanics.world.locations.realms import get_node_realm_id_in_memory
-            curr_realm_id = _get_session_curr_realm_id(session_id)
-            nodes = db.get_session_world_nodes(session_id) or []
-            if nodes:
-                node_map = {n["node_id"]: n for n in nodes}
-                rooms_by_parent: dict[str, list[dict]] = {}
-                for n in nodes:
-                    if n.get("node_type") == "ROOM" and n.get("parent_id"):
-                        rooms_by_parent.setdefault(str(n["parent_id"]), []).append(n)
-                for n in nodes:
-                    if n.get("node_type") != "FACILITY":
-                        continue
-                    nid = str(n.get("node_id") or "")
-                    if curr_realm_id and get_node_realm_id_in_memory(nid, node_map) != curr_realm_id:
-                        continue
-                    if curr_realm_id == "realm_veiled_spirit_world" and str(n.get("parent_id") or "") not in (
-                        "zone_spirit_wilds",
-                        "zone_spirit_peaks",
-                        "zone_spirit_mire",
-                        "zone_spirit_boneyard",
-                    ):
-                        continue
-                    if ex_arch == "cult_faction" and nid == "loc_cult_sanctum_hq":
-                        continue
-                    if ex_arch == "clandestine_faction" and nid == "loc_clandestine_syndicate_hq":
-                        continue
-                    from mechanics.world.locations.residences import is_excluded_from_random_incursions
-                    if nid in _ANOMALOUS_SAFE_HQ_FACILITY_IDS or nid.startswith("loc_hq_") or is_excluded_from_random_incursions(session_id, node_id=nid, parent_id=str(n.get("parent_id") or "")):
-                        continue
-                    parent = node_map.get(n.get("parent_id"))
-                    z_name = (parent["name"] if parent and str(parent.get("node_type") or "").upper() != "REALM" else "Metropolitan Grid")
-                    if nid in _ANOMALOUS_CONSOLIDATED_COMPLEX_IDS:
-                        for w in rooms_by_parent.get(nid, []):
-                            if w.get("name"):
-                                candidates.append(f"{z_name} ➔ {n['name']} ➔ {w['name']}")
-                    elif n.get("name"):
-                        candidates.append(f"{z_name} ➔ {n['name']}")
-        except Exception:
-            pass
-    if not candidates:
+        from mechanics.world.locations.residences import is_excluded_from_random_incursions
+        sess: dict[str, Any] = {}
+        player_props: list[dict[str, Any]] = []
+        with db.ReadUnitOfWork():
+            sess = db.get_session_meta(session_id) or {}
+            player_props = db.get_player_properties(session_id) or []
+            try:
+                from mechanics.world.locations.realms import get_node_realm_id_in_memory
+                curr_realm_id = _get_session_curr_realm_id(session_id)
+                nodes = db.get_session_world_nodes(session_id) or []
+                if nodes:
+                    node_map = {n["node_id"]: n for n in nodes}
+                    rooms_by_parent: dict[str, list[dict]] = {}
+                    for n in nodes:
+                        if n.get("node_type") == "ROOM" and n.get("parent_id"):
+                            rooms_by_parent.setdefault(str(n["parent_id"]), []).append(n)
+                    for n in nodes:
+                        if n.get("node_type") != "FACILITY":
+                            continue
+                        nid = str(n.get("node_id") or "")
+                        if curr_realm_id and get_node_realm_id_in_memory(nid, node_map) != curr_realm_id:
+                            continue
+                        if curr_realm_id == "realm_veiled_spirit_world" and str(n.get("parent_id") or "") not in (
+                            "zone_spirit_wilds",
+                            "zone_spirit_peaks",
+                            "zone_spirit_mire",
+                            "zone_spirit_boneyard",
+                        ):
+                            continue
+                        if ex_arch == "cult_faction" and nid == "loc_cult_sanctum_hq":
+                            continue
+                        if ex_arch == "clandestine_faction" and nid == "loc_clandestine_syndicate_hq":
+                            continue
+                        if (
+                            nid in _ANOMALOUS_SAFE_HQ_FACILITY_IDS
+                            or nid.startswith("loc_hq_")
+                            or is_excluded_from_random_incursions(
+                                session_id,
+                                node_id=nid,
+                                parent_id=str(n.get("parent_id") or ""),
+                                session=sess,
+                                world_node=n,
+                                world_node_loaded=True,
+                                player_properties=player_props,
+                            )
+                        ):
+                            continue
+                        parent = node_map.get(n.get("parent_id"))
+                        z_name = (parent["name"] if parent and str(parent.get("node_type") or "").upper() != "REALM" else "Metropolitan Grid")
+                        if nid in _ANOMALOUS_CONSOLIDATED_COMPLEX_IDS:
+                            for w in rooms_by_parent.get(nid, []):
+                                if w.get("name"):
+                                    candidates.append(f"{z_name} ➔ {n['name']} ➔ {w['name']}")
+                        elif n.get("name"):
+                            candidates.append(f"{z_name} ➔ {n['name']}")
+            except Exception:
+                pass
+        if not candidates:
+            try:
+                from mechanics.world.locations import get_discovered_primary_locations
+                # Keep lazy seeding outside ReadUnitOfWork (ensure_session_locations_seeded writes when world_nodes is empty).
+                zones_dict = get_discovered_primary_locations(session_id, scen_key) or {}
+                with db.ReadUnitOfWork():
+                    sess = db.get_session_meta(session_id) or sess
+                    for z, prims in zones_dict.items():
+                        for p in prims:
+                            p_low = p.lower()
+                            if "lobby" in p_low or "bedroom" in p_low or "hq" in p_low:
+                                continue
+                            loc_full = f"{z} ➔ {p}"
+                            resolved_nid = db.resolve_node_id_from_location(session_id, loc_full, prefer_facility=True)
+                            if is_excluded_from_random_incursions(
+                                session_id,
+                                node_id=resolved_nid or "",
+                                location_str=loc_full,
+                                session=sess,
+                                player_properties=player_props,
+                            ):
+                                continue
+                            candidates.append(loc_full)
+            except Exception:
+                pass
+    if not candidates and not session_id:
         try:
             from mechanics.world.locations import get_discovered_primary_locations
             from mechanics.world.locations.residences import is_excluded_from_random_incursions
@@ -196,8 +238,7 @@ def _collect_anomalous_bounty_candidate_locations(
                     if "lobby" in p_low or "bedroom" in p_low or "hq" in p_low:
                         continue
                     loc_full = f"{z} ➔ {p}"
-                    resolved_nid = db.resolve_node_id_from_location(session_id, loc_full, prefer_facility=True) if session_id else None
-                    if is_excluded_from_random_incursions(session_id, node_id=resolved_nid or "", location_str=loc_full):
+                    if is_excluded_from_random_incursions(session_id, node_id="", location_str=loc_full):
                         continue
                     candidates.append(loc_full)
         except Exception:

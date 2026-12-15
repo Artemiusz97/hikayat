@@ -22,13 +22,6 @@ export default function ScenarioStep({
   startingFaction,
   setStartingFaction,
   factionFieldId,
-  templates,
-  attribute,
-  setAttribute,
-  combatArchetype,
-  setCombatArchetype,
-  abilityMedium,
-  setAbilityMedium,
 }) {
   const { t } = useTranslation();
 
@@ -86,11 +79,13 @@ export default function ScenarioStep({
 
   return (
     <section className="hk-flat-section space-y-3">
-      <h3 className="text-xs uppercase tracking-wider font-bold text-gray-100 mb-2">{t('embark.origin_realm', '1. Origin Realm')}</h3>
+      <h3 className="text-xs uppercase tracking-wider font-bold text-gray-100 mb-2">
+        {t('embark.origin_realm', 'Origin Realm')}
+      </h3>
       <select
         value={activeFamily}
         onChange={(e) => setScenario(e.target.value)}
-        aria-label={t('embark.origin_realm', '1. Origin Realm')}
+        aria-label={t('embark.origin_realm', 'Origin Realm')}
         className="w-full bg-fantasy-dark border border-fantasy-border p-2.5 rounded text-sm text-gray-100"
       >
         {familyRoots.map((s) => {
@@ -127,7 +122,7 @@ export default function ScenarioStep({
                       : 'bg-black/40 border-fantasy-border/70 text-gray-300 hover:border-gray-500'
                   }`}
                 >
-                  <div className="text-xs font-bold flex items-center gap-1.5">
+                  <div className="text-xs font-bold flex items-center gap-1.5 leading-snug">
                     <span aria-hidden="true">{v.emoji}</span>
                     <span>{v.variant_label || v.display_name || v.name}</span>
                   </div>
@@ -150,7 +145,7 @@ export default function ScenarioStep({
       {scenario === 'custom' && (
         <div className="space-y-3 pt-2">
           <div>
-            <div className="text-[11px] uppercase tracking-wider font-bold text-gray-300 mb-1.5 flex items-center gap-1.5">
+            <div className="text-[11px] uppercase tracking-wider font-bold text-gray-300 mb-1.5 flex flex-wrap items-center gap-1.5">
               <span>{t('embark.genres', 'Genres')}</span>
               <span className="text-[10px] text-gray-400 font-normal">{t('embark.select_genres_sub', '(select one or more)')}</span>
             </div>
@@ -179,7 +174,7 @@ export default function ScenarioStep({
           </div>
 
           <div>
-            <div className="text-[11px] uppercase tracking-wider font-bold text-gray-300 mb-1.5 flex items-center gap-1.5">
+            <div className="text-[11px] uppercase tracking-wider font-bold text-gray-300 mb-1.5 flex flex-wrap items-center gap-1.5">
               <span>{t('embark.tone_and_modifiers', 'Tone & Modifiers')}</span>
               <span className="text-[10px] text-gray-400 font-normal">{t('embark.tone_modifiers_sub', '(optional tone & rule toggles)')}</span>
             </div>
@@ -212,16 +207,11 @@ export default function ScenarioStep({
 
       {isAnomalousHighSchool && (
         <div className="pt-3 mt-2 border-t border-indigo-800/40 bg-indigo-950/20 rounded-lg p-3 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] uppercase tracking-wider font-bold text-indigo-300 flex items-center gap-1.5">
-              <span aria-hidden="true">🎒</span>
-              <span>{t('embark.origin_mode_title', 'Operative Protocol & Background')}</span>
-            </span>
-            <span className="text-[10px] text-indigo-200/80">
-              {originMode === 'student' ? t('embark.origin_student_tag', 'Student Special Agent (Campus & Freelance)') : t('embark.origin_adult_tag', 'Adult Agency Agent (Full Agency Operative)')}
-            </span>
+          <div className="text-[11px] uppercase tracking-wider font-bold text-indigo-300 flex items-center gap-1.5">
+            <span aria-hidden="true">🎒</span>
+            <span>{t('embark.origin_mode_title', 'Operative Protocol')}</span>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => setOriginMode('student')}
@@ -232,8 +222,8 @@ export default function ScenarioStep({
               }`}
             >
               <span className="text-base" aria-hidden="true">🎒</span>
-              <div>
-                <div className="text-xs font-bold">{t('embark.origin_student_label', 'Student Operative')}</div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold leading-snug">{t('embark.origin_student_label', 'Student Operative')}</div>
                 <div className="text-[10px] text-gray-400 leading-tight">{t('embark.origin_student_hint', 'School classes & clubs by day, anomaly hunting by night')}</div>
               </div>
             </button>
@@ -247,8 +237,8 @@ export default function ScenarioStep({
               }`}
             >
               <span className="text-base" aria-hidden="true">🪪</span>
-              <div>
-                <div className="text-xs font-bold">{t('embark.origin_adult_label', 'Adult Field Agent')}</div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold leading-snug">{t('embark.origin_adult_label', 'Adult Field Agent')}</div>
                 <div className="text-[10px] text-gray-400 leading-tight">{t('embark.origin_adult_hint', 'Full agency enlistment with adult protocols & clearance')}</div>
               </div>
             </button>
@@ -259,7 +249,7 @@ export default function ScenarioStep({
               <label className="block text-[10px] uppercase tracking-wider font-bold text-indigo-300 mb-1">
                 {t('embark.student_grade_label', 'Academic Grade Year')}
               </label>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {['Freshman', 'Sophomore', 'Junior', 'Senior'].map((gr) => (
                   <button
                     key={gr}
@@ -280,134 +270,57 @@ export default function ScenarioStep({
         </div>
       )}
 
-      {isAnomalousIncursions && (
+      {isAnomalousIncursions && (!isAnomalousHighSchool || originMode === 'adult') && (
         <fieldset className="pt-3 mt-2 border-t border-fantasy-border/60 space-y-2">
-          {(!isAnomalousHighSchool || originMode === 'adult') && (
-            <>
-              <legend className="text-[11px] uppercase tracking-wider font-bold text-fantasy-accent mb-0.5 flex items-center gap-1.5">
-                <Shield size={13} aria-hidden="true" />
-                <span>{t('embark.starting_faction_legend', 'Starting Faction Affiliation')}</span>
-              </legend>
-              <p className="text-[11px] text-gray-400 leading-snug">
-                {t('embark.starting_faction_hint', 'Shapes your starting HQ, uniform loadout, daily mandates, merchant perks, and agent clearance.')}
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                {anomalousFactionOptions.map((fac) => {
-                  const optId = `${factionFieldId}-${fac.id}`;
-                  const descId = `${factionFieldId}-${fac.id}-desc`;
-                  const isSelected = startingFaction === fac.id;
-                  const FacIcon = fac.Icon;
-                  return (
-                    <label
-                      key={fac.id}
-                      htmlFor={optId}
-                      className={`min-h-[52px] p-3 rounded-lg border cursor-pointer flex items-start gap-2.5 transition-all has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-fantasy-accent ${
-                        isSelected
-                          ? 'bg-fantasy-accent/15 border-fantasy-accent shadow-sm'
-                          : 'bg-black/40 border-fantasy-border/70 hover:border-gray-500'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        id={optId}
-                        name="starting_faction"
-                        value={fac.id}
-                        checked={isSelected}
-                        onChange={() => setStartingFaction(fac.id)}
-                        aria-describedby={descId}
-                        className="mt-1 accent-amber-500 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <FacIcon size={13} aria-hidden="true" className={isSelected ? 'text-fantasy-accent shrink-0' : 'text-gray-400 shrink-0'} />
-                          <span className={`text-xs font-bold ${isSelected ? 'text-amber-200' : 'text-gray-200'}`}>
-                            {fac.name}
-                          </span>
-                          {fac.isDefault && (
-                            <span className="px-1.5 py-0.5 rounded bg-fantasy-accent/20 border border-fantasy-accent/40 text-fantasy-accent text-[9px] uppercase font-mono">
-                              {t('embark.default_badge', 'Default')}
-                            </span>
-                          )}
-                        </div>
-                        <p id={descId} className="text-[10px] text-gray-400 leading-relaxed mt-1">
-                          {fac.desc}
-                        </p>
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          <div className="pt-3 mt-2 border-t border-cyan-800/40 bg-cyan-950/15 rounded-lg p-3 space-y-2.5">
-            <div className="flex items-center justify-between flex-wrap gap-1">
-              <span className="text-[11px] uppercase tracking-wider font-bold text-cyan-300 flex items-center gap-1.5">
-                <span aria-hidden="true">🧬</span>
-                <span>{t('awakened.section_title', 'Awakened Resonance Attunement')}</span>
-              </span>
-              <span id={`${factionFieldId}-res-sub`} className="text-[10px] text-cyan-200/80">
-                {t('awakened.section_subtitle', 'Lock your innate Attribute, Combat Archetype, and Ability Medium (5-Skill Kit)')}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div>
-                <label htmlFor={`${factionFieldId}-attr`} className="block text-[10px] uppercase tracking-wider font-bold text-gray-300 mb-1">
-                  {t('awakened.attribute_label', 'Resonance Attribute (9)')}
-                </label>
-                <select
-                  id={`${factionFieldId}-attr`}
-                  aria-describedby={`${factionFieldId}-res-sub`}
-                  value={attribute}
-                  onChange={(e) => setAttribute(e.target.value)}
-                  className="w-full bg-fantasy-dark border border-cyan-800/60 p-2 rounded text-xs text-gray-100 focus:outline-none focus:border-cyan-400"
+          <legend className="text-[11px] uppercase tracking-wider font-bold text-fantasy-accent mb-0.5 flex items-center gap-1.5">
+            <Shield size={13} aria-hidden="true" />
+            <span>{t('embark.starting_faction_legend', 'Starting Faction Affiliation')}</span>
+          </legend>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            {anomalousFactionOptions.map((fac) => {
+              const optId = `${factionFieldId}-${fac.id}`;
+              const descId = `${factionFieldId}-${fac.id}-desc`;
+              const isSelected = startingFaction === fac.id;
+              const FacIcon = fac.Icon;
+              return (
+                <label
+                  key={fac.id}
+                  htmlFor={optId}
+                  className={`min-h-[52px] p-3 rounded-lg border cursor-pointer flex items-start gap-2.5 transition-all has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-fantasy-accent ${
+                    isSelected
+                      ? 'bg-fantasy-accent/15 border-fantasy-accent shadow-sm'
+                      : 'bg-black/40 border-fantasy-border/70 hover:border-gray-500'
+                  }`}
                 >
-                  {(templates?.anomalous_attributes?.length ? templates.anomalous_attributes : ['fire', 'water', 'wind', 'earth', 'ice', 'electric', 'bio', 'physical', 'aether']).map((attrKey) => (
-                    <option key={attrKey} value={attrKey}>
-                      {t(`awakened.attrs.${attrKey}`, attrKey.toUpperCase())}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor={`${factionFieldId}-arch`} className="block text-[10px] uppercase tracking-wider font-bold text-gray-300 mb-1">
-                  {t('awakened.archetype_label', 'Combat Archetype (4)')}
+                  <input
+                    type="radio"
+                    id={optId}
+                    name="starting_faction"
+                    value={fac.id}
+                    checked={isSelected}
+                    onChange={() => setStartingFaction(fac.id)}
+                    aria-describedby={descId}
+                    className="mt-1 accent-amber-500 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <FacIcon size={13} aria-hidden="true" className={isSelected ? 'text-fantasy-accent shrink-0' : 'text-gray-400 shrink-0'} />
+                      <span className={`text-xs font-bold leading-snug ${isSelected ? 'text-amber-200' : 'text-gray-200'}`}>
+                        {fac.name}
+                      </span>
+                      {fac.isDefault && (
+                        <span className="px-1.5 py-0.5 rounded bg-fantasy-accent/20 border border-fantasy-accent/40 text-fantasy-accent text-[9px] uppercase font-mono">
+                          {t('embark.default_badge', 'Default')}
+                        </span>
+                      )}
+                    </div>
+                    <p id={descId} className="text-[10px] text-gray-400 leading-relaxed mt-1">
+                      {fac.desc}
+                    </p>
+                  </div>
                 </label>
-                <select
-                  id={`${factionFieldId}-arch`}
-                  aria-describedby={`${factionFieldId}-res-sub`}
-                  value={combatArchetype}
-                  onChange={(e) => setCombatArchetype(e.target.value)}
-                  className="w-full bg-fantasy-dark border border-cyan-800/60 p-2 rounded text-xs text-gray-100 focus:outline-none focus:border-cyan-400"
-                >
-                  {(templates?.combat_archetypes?.length ? templates.combat_archetypes : ['vanguard', 'catalyst', 'breaker', 'warden']).map((archKey) => (
-                    <option key={archKey} value={archKey}>
-                      {t(`awakened.archetypes.${archKey}`, archKey.toUpperCase())}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor={`${factionFieldId}-med`} className="block text-[10px] uppercase tracking-wider font-bold text-gray-300 mb-1">
-                  {t('awakened.medium_label', 'Ability Medium (4)')}
-                </label>
-                <select
-                  id={`${factionFieldId}-med`}
-                  aria-describedby={`${factionFieldId}-res-sub`}
-                  value={abilityMedium}
-                  onChange={(e) => setAbilityMedium(e.target.value)}
-                  className="w-full bg-fantasy-dark border border-cyan-800/60 p-2 rounded text-xs text-gray-100 focus:outline-none focus:border-cyan-400"
-                >
-                  {(templates?.ability_mediums?.length ? templates.ability_mediums : ['direct_manifestation', 'ordnance_imbuement', 'somatic_overdrive', 'autonomous_construct']).map((medKey) => (
-                    <option key={medKey} value={medKey}>
-                      {t(`awakened.mediums.${medKey}`, medKey)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+              );
+            })}
           </div>
         </fieldset>
       )}

@@ -2125,8 +2125,14 @@ def normalize_appearance(
                 result["desires_and_kinks"] = curr_desires
                 result["turn_ons"] = curr_desires
 
+        _explicit_no_dislikes = bool(app_dict.get("zero_intimate_dislikes")) or bool(
+            custom_dislikes and custom_dislikes.lower() in ("none", "no dislikes")
+        )
         result["act_likes"] = custom_likes if is_valid_persona_attribute_string(custom_likes) else dyn_intimate["act_likes"]
-        result["act_dislikes"] = custom_dislikes if is_valid_persona_attribute_string(custom_dislikes) else dyn_intimate["act_dislikes"]
+        if _explicit_no_dislikes:
+            result["act_dislikes"] = ""
+        else:
+            result["act_dislikes"] = custom_dislikes if is_valid_persona_attribute_string(custom_dislikes) else dyn_intimate["act_dislikes"]
 
         # Undergarments (Bra & Underwear)
         def _clean_under_color(text: Any) -> str:
@@ -2189,7 +2195,7 @@ def normalize_appearance(
             _existing_dislikes.extend(_h_seeded.get("body_dislikes") or [])
             _existing_likes, _existing_dislikes = normalize_body_preferences(_existing_likes, _existing_dislikes)
         result["body_likes"] = _existing_likes
-        result["body_dislikes"] = _existing_dislikes
+        result["body_dislikes"] = [] if app_dict.get("zero_intimate_dislikes") else _existing_dislikes
         result["height_pref_seeded"] = True
 
     # Preserve all revealed flags and metadata state from input dictionary
@@ -2212,6 +2218,7 @@ def normalize_appearance(
     for _fk in (
         "tail_count", "tails_description", "ears", "fur_coat", "skin_tone",
         "build", "body_type", "outfit_summary", "humanoid_outfit", "kitsune_form",
+        "zero_intimate_dislikes",
     ):
         if _fk in app_dict:
             result[_fk] = app_dict[_fk]

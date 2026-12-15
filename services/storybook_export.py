@@ -314,6 +314,8 @@ def build_chronicle_payload_from_session(
             continue
         if not isinstance(entry, dict):
             continue
+        if entry.get("is_combat_sim") or entry.get("is_desire_room"):
+            continue
 
         entry_type = str(entry.get("type") or "action").strip().lower()
         outcome_raw = entry.get("outcome")
@@ -496,6 +498,8 @@ def _group_chronicle_chapters(chronicle: dict[str, Any]) -> list[dict[str, Any]]
 
     for entry in history:
         if not isinstance(entry, dict):
+            continue
+        if entry.get("is_combat_sim") or entry.get("is_desire_room"):
             continue
         s_title = str(entry.get("scene_title") or "").strip()
         sub_parts: list[str] = []

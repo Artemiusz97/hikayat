@@ -29,11 +29,9 @@ You MUST NOT change the mechanical outcome of the turn. The facts provided in th
 - PROTAGONIST GENDER & PRONOUN FIDELITY: Never misgender the protagonist. If the protagonist is male, always use he/him/his (never she/her). If female, always use she/her/hers. When NPCs flirt or banter with the protagonist, ensure their romantic dialogue targets the protagonist's canon gender (e.g. female NPCs flirting with a male protagonist ask what he looks for in a woman/girl/partner, NEVER invert attraction to ask what he looks for in a guy).
 - CANON RELATIONSHIP & VIRGINITY INTEGRITY: NPCs asked about their past romance, boyfriends, dating suitors, or sexual experience must speak the truth according to their profile. A virgin character with no past relationship history (empty ex_partners) must NEVER claim to have had past boyfriends, suitors, or practice juggling partners on their schedule.
 - SPECIES & BIOLOGY FIDELITY: Strictly adhere to the protagonist's canonical race and biology. If the character is human, NEVER narrate animal traits such as animal ears twitching, tail wagging, purring, scales, or fur.
-- ANTHROPOMORPHIC & BEASTFOLK SPECIES DIVERSITY: In beastfolk and furry scenarios, ensure rich and varied species distribution across students, staff, and club members. Do NOT over-index on rabbits or mice; actively incorporate avians/birds, felines (cats, tigers, cheetahs, lions), canines (wolves, foxes, fennecs), bears, and reptiles.
 - STRICT PHYSICAL PRESENCE: ONLY depict characters physically present in the room according to the frozen state. DO NOT introduce or narrate physical actions for characters who are stationed elsewhere.
 - PROTAGONIST TITLE EXCLUSIVITY: Refer to the protagonist only as "you" or by name, never by their class/role title, and never describe an NPC using the protagonist's own class/role title.
 - NO PHANTOM COMBAT WHEN NEARBY_ENEMIES IS EMPTY: If `Enemies present in the scene` is omitted/empty in the frozen state, do NOT narrate active physical combat, hostile entities lunging to attack, or weapon exchanges; keep any anomalies strictly atmospheric or investigative.
-- CANON UNDERGARMENT & COMMANDO FIDELITY: Strictly adhere to each character's canonical undergarment state. If a character is wearing NO underwear / panties (Commando) or NO bra (Bra-less), when their skirt, dress, pants, or shirt is lifted, parted, or removed, they are completely bare underneath! Third-person narration and dialogue MUST NEVER narrate peeling back, sliding aside, snapping, or removing phantom panties, bras, or underwear when the character is commando or bra-less.
 - NARRATOR RESTRAINT ON UNREVEALED INTIMATE TRAITS: Never describe an NPC's hidden intimate traits (such as underwear styles, secret erogenous spots, or intimate anatomy) before they have been revealed through player action, clothing removal, or intimacy progression.
 - FORWARD TEMPORAL MOMENTUM: Start immediately from the player's new action and move the clock forward. NEVER write a summary or recap paragraph of earlier conversation turns.
 - Strictly obey the active Narrative Style, Pacing, and Dialogue Style directives.
@@ -41,6 +39,48 @@ You MUST NOT change the mechanical outcome of the turn. The facts provided in th
 - If an item was gained, mention it naturally in the prose.
 - Output raw prose under `@@OUTCOME` and `@@NEXT` with NO JSON braces or markdown code blocks.
 """
+
+_NARRATION_BEASTFOLK_RULE = (
+    "- ANTHROPOMORPHIC & BEASTFOLK SPECIES DIVERSITY: In beastfolk and furry scenarios, ensure rich and varied "
+    "species distribution across students, staff, and club members. Do NOT over-index on rabbits or mice; actively "
+    "incorporate avians/birds, felines (cats, tigers, cheetahs, lions), canines (wolves, foxes, fennecs), bears, and reptiles."
+)
+
+_NARRATION_NSFW_UNDERGARMENT_RULE = (
+    "- CANON UNDERGARMENT & COMMANDO FIDELITY: Strictly adhere to each character's canonical undergarment state. "
+    "If a character is wearing NO underwear / panties (Commando) or NO bra (Bra-less), when their skirt, dress, pants, "
+    "or shirt is lifted, parted, or removed, they are completely bare underneath! Third-person narration and dialogue "
+    "MUST NEVER narrate peeling back, sliding aside, snapping, or removing phantom panties, bras, or underwear when the "
+    "character is commando or bra-less."
+)
+
+
+def _build_narration_system_prompt(
+    session: dict,
+    *,
+    is_combat_retry: bool,
+    has_child_romance_block: bool,
+) -> str:
+    """Assemble the narration retry system prompt, scoping beastfolk/undergarment rules to matching scenarios."""
+    if is_combat_retry:
+        return COMBAT_NARRATION_SYSTEM_PROMPT
+    from content import scenario_data
+
+    raw_scen = session.get("scenario") if isinstance(session, dict) else ""
+    scen_tags = {str(t).lower() for t in (scenario_data.get_scenario_tags(raw_scen) or [])}
+    scen_low = str(raw_scen or "").lower()
+    is_furry = bool(
+        (scen_tags & {"furry", "beastfolk", "anthro"})
+        or "furry" in scen_low
+        or "beastfolk" in scen_low
+    )
+    is_nsfw_eff = (not has_child_romance_block) and is_nsfw_scenario(raw_scen)
+    parts = [NARRATION_SYSTEM_PROMPT.rstrip()]
+    if is_furry:
+        parts.append(_NARRATION_BEASTFOLK_RULE)
+    if is_nsfw_eff:
+        parts.append(_NARRATION_NSFW_UNDERGARMENT_RULE)
+    return "\n".join(parts) + "\n"
 
 COMBAT_NARRATION_SYSTEM_PROMPT = """You are a highly skilled interactive fiction engine (the "Narrator") in active COMBAT ENCOUNTER mode.
 Your ONLY job right now is to regenerate the battle prose (the immediate combat exchange and aftermath) strictly matching the FROZEN STATE block.
@@ -211,20 +251,71 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         action_lines.append(f"[{tier_label}] {a.get('label')}")
     actions_text = "\n".join(action_lines)
 
+    from game_engine.prompts import prompt_layout
     from mechanics.characters.genealogy import build_topic_aware_npc_context
-    from mechanics.characters.physical_state import build_physical_prompt_block
+    from mechanics.characters.physical_state import build_physical_prompt_block, is_erotic_intimate_contact
+    from mechanics.system.memory.budget import DynamicTokenBudget, _is_intimate_turn
 
-    present_npcs = snapshot.get("applied", {}).get("npcs_present", []) or session.get("current_npcs", [])
-    is_combat_retry = bool(snapshot.get("applied", {}).get("nearby_enemies"))
+    applied_snap = snapshot.get("applied", {}) if isinstance(snapshot.get("applied"), dict) else {}
+    frozen_present = list(applied_snap.get("npcs_present") or session.get("current_npcs") or [])
+    present_npcs = frozen_present
+    is_combat_retry = bool(applied_snap.get("nearby_enemies"))
+    frozen_partners = list(
+        applied_snap.get("dialogue_partners")
+        if "dialogue_partners" in applied_snap
+        else ([applied_snap["dialogue_partner"]] if applied_snap.get("dialogue_partner") else [])
+    )
+    _has_child_romance_block = any(
+        isinstance(a, dict) and a.get("_child_romance_blocked")
+        for a in (actions or [])
+    )
+    retry_lang = str(session.get("narration_language") or session.get("language") or "en")
+    retry_in_stealth = prompt_layout.is_turn_in_stealth(session, actions)
+    _retry_phys_state = (
+        applied_snap.get("_physical_state")
+        if isinstance(applied_snap.get("_physical_state"), dict)
+        else (session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {})
+    )
+    retry_in_intimate = (
+        not _has_child_romance_block
+        and (
+            is_erotic_intimate_contact(str((_retry_phys_state or {}).get("intimate_contact") or ""))
+            or _is_intimate_turn(actions)
+        )
+    )
+    if is_combat_retry:
+        retry_scene_mode = "combat"
+    elif retry_in_intimate:
+        retry_scene_mode = "nsfw_intimate"
+    elif frozen_partners:
+        retry_scene_mode = "dialogue"
+    else:
+        retry_scene_mode = "exploration"
 
-    def _build_retry_db_context() -> tuple[str, str, str, str, str, str, str]:
+    _lead_char_hint = actions[0].get("char") if actions and isinstance(actions[0], dict) else None
+    _retry_budget_party = [(_lead_char_hint, [])] if isinstance(_lead_char_hint, dict) else []
+    retry_budget = DynamicTokenBudget.from_session(
+        session,
+        _retry_budget_party,
+        actions,
+        mode_override=retry_scene_mode,
+    )
+
+    def _build_retry_db_context() -> tuple[str, str, str, str, str, str, str, str]:
         with db.UnitOfWork():
-            h_str = game_engine._history_text(effective_history, session_id=session_id)
+            h_str = game_engine._history_text(
+                effective_history,
+                session_id=session_id,
+                budget=retry_budget,
+                session=session,
+            )
             kw_str = game_engine._known_world_text(
                 session_id,
                 session.get("current_location", ""),
                 current_npcs=session.get("current_npcs", []),
+                session=session,
             )
+            kw_str = retry_budget.trim(kw_str, "lore")
             all_contacts_map = {
                 str(c.get("name") or "").strip().lower(): c
                 for c in (db.get_contacts(session_id, ensure_scene=False) or [])
@@ -252,12 +343,18 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                         line += "\n" + topic_ctx
                     c_lines.append(line)
             c_block = "\n\nKNOWN CHARACTER CONTEXT & RELATIONSHIPS:\n" + "\n".join(c_lines) if c_lines else ""
+            if c_block:
+                if retry_budget.chars_for("dialogue") > 0:
+                    c_block = retry_budget.trim(c_block, "dialogue")
+                else:
+                    from mechanics.system.memory.budget import _trim_text_head
+
+                    c_block = _trim_text_head(
+                        c_block,
+                        min(1200, retry_budget.chars_for("lore") or 1200),
+                    )
 
             p_block_str = ""
-            _retry_child_blocked = any(
-                isinstance(a, dict) and a.get("_child_romance_blocked")
-                for a in (actions or [])
-            )
             try:
                 lead_char_obj = actions[0].get("char") if actions and isinstance(actions[0], dict) else None
                 party_for_phys = [(lead_char_obj, [])] if isinstance(lead_char_obj, dict) else []
@@ -265,7 +362,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                     session,
                     party_for_phys,
                     is_combat=is_combat_retry,
-                    is_nsfw=(False if _retry_child_blocked else is_nsfw_scenario(session.get("scenario"))),
+                    is_nsfw=(False if _has_child_romance_block else is_nsfw_scenario(session.get("scenario"))),
                     actions=actions,
                 )
                 if phys_block:
@@ -300,9 +397,9 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                         inv = db.get_inventory(int(inv_uid))
                     except Exception:
                         inv = []
-                ch_sheet_str = f"\n\nPROTAGONIST CHARACTER SHEET:\n{game_engine._character_sheet_text(lead_char_obj, inv, session=session)}"
+                ch_sheet_str = f"\n\nPROTAGONIST CHARACTER SHEET:\n{game_engine._character_sheet_text(lead_char_obj, inv, session=session, static_only=True)}"
 
-            applied_ctx = snapshot.get("applied", {}) if isinstance(snapshot.get("applied"), dict) else {}
+            applied_ctx = applied_snap
             t_info_ctx = applied_ctx.get("time_info") if isinstance(applied_ctx.get("time_info"), dict) else {}
             eff_day_ctx = int(t_info_ctx.get("day") or session.get("current_day") or 1)
             raw_min_ctx = t_info_ctx.get("minute") if t_info_ctx.get("minute") is not None else session.get("current_minute")
@@ -356,6 +453,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                 realm_id=realm_id_ctx,
                 is_temporal_stasis=is_stasis_ctx,
                 is_indoor=is_indoor_ctx,
+                lang=retry_lang,
             )
             sess_time_ctx = dict(session)
             sess_time_ctx["current_day"] = eff_day_ctx
@@ -365,23 +463,36 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                 sess_time_ctx["current_node_id"] = eff_nid_ctx
             if isinstance(curr_node_ctx, dict):
                 sess_time_ctx["current_world_node"] = curr_node_ctx
-            _retry_strip_nsfw_cal = _retry_child_blocked or has_child_npc_in_scene(
+            _retry_strip_nsfw_cal = _has_child_romance_block or has_child_npc_in_scene(
                 present_npcs,
                 contacts=list(all_contacts_map.values()),
                 scen_key=scen_ctx,
             )
+            from mechanics.system.calendar_context import build_session_festival_callback_cues
+
             fest_ctx_r = resolve_session_festival_context(
                 int(session_id or 0),
                 sess_time_ctx,
                 current_day=eff_day_ctx,
-                lang=str(session.get("narration_language") or session.get("language") or "en"),
+                lang=retry_lang,
                 contacts=list(all_contacts_map.values()),
+                characters=None,
                 strip_nsfw=_retry_strip_nsfw_cal,
                 include_birthdays=True,
+                include_player_birthdays=True,
                 is_temporal_stasis=is_stasis_ctx,
                 calendar_state=cal_state_ctx,
             )
             cal_date_ctx = fest_ctx_r["calendar_date"]
+            retry_cb_cues = build_session_festival_callback_cues(
+                int(session_id or 0),
+                cal_state_ctx,
+                cal_date_ctx,
+                fest_ctx_r.get("festival_bundle"),
+                contacts=list(all_contacts_map.values()),
+                lang=retry_lang,
+                is_temporal_stasis=is_stasis_ctx,
+            )
             time_weather_str = format_llm_time_context(
                 eff_day_ctx,
                 eff_min_ctx,
@@ -393,8 +504,16 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                 transition_cue="",
                 active_festivals=fest_ctx_r.get("festival_bundle"),
                 active_birthdays=fest_ctx_r.get("active_birthdays"),
+                active_player_birthdays=fest_ctx_r.get("active_player_birthdays"),
+                festival_callback_cues=retry_cb_cues,
                 has_child_romance_block=_retry_strip_nsfw_cal,
+                scene_mode=retry_scene_mode,
+                lang=retry_lang,
             )
+            retry_sensory_cue = str(
+                ((weather_ctx or {}).get("active") or {}).get("llm_indoor_cue" if is_indoor_ctx else "llm_outdoor_cue")
+                or ""
+            ).strip()
             retry_seasonal_cue = ""
             try:
                 _sc_retry = resolve_session_seasonal_mechanics_context(
@@ -405,18 +524,24 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                     weather_payload=weather_ctx,
                     festival_ctx=fest_ctx_r,
                     is_indoor=is_indoor_ctx,
+                    in_combat=is_combat_retry,
+                    in_stealth=retry_in_stealth,
+                    ambush_triggered=bool(applied_ctx.get("ambush_triggered")),
                     contacts=list(all_contacts_map.values()),
-                    lang=str(session.get("narration_language") or session.get("language") or "en"),
+                    lang=retry_lang,
                 )
                 retry_seasonal_cue = build_seasonal_turn_prose_cue(
                     _sc_retry,
                     scene_npcs=list(present_npcs or ()),
                     physical_state=(
-                        session.get("physical_state")
-                        if isinstance(session.get("physical_state"), dict)
+                        _retry_phys_state
+                        if (_retry_phys_state or isinstance(applied_snap.get("_physical_state"), dict))
                         else (db.get_session_physical_state(int(session_id)) if session_id else None)
                     ),
+                    sensory_cue=retry_sensory_cue,
                 )
+                if retry_seasonal_cue:
+                    retry_seasonal_cue = retry_budget.trim(retry_seasonal_cue, "seasonal")
             except (NameError, UnboundLocalError, ImportError):
                 raise
             except Exception:
@@ -426,22 +551,16 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
 
     history_str, known_world_str, contact_block, phys_block_str, char_sheet_str, resolved_lead_gender, time_weather_block, retry_seasonal_cue = await db.adb(_build_retry_db_context)
 
-    context_str = f"{known_world_str}{char_sheet_str}{contact_block}{phys_block_str}\n\nRECENT HISTORY:\n{history_str}"
-    
+    digest_part, history_part, commitments_part = prompt_layout.split_history_and_digest(history_str)
+    trimmed_history_str = "\n\n".join(p for p in (digest_part, history_part, commitments_part) if p)
+
     # 3. Build frozen state text + D13 frozen deterministic stage plan
     frozen_state_text = _build_frozen_state_text(snapshot)
-    applied_snap = snapshot.get("applied", {})
-    frozen_present = list(applied_snap.get("npcs_present") or session.get("current_npcs") or [])
-    frozen_partners = list(
-        applied_snap.get("dialogue_partners")
-        if "dialogue_partners" in applied_snap
-        else ([applied_snap["dialogue_partner"]] if applied_snap.get("dialogue_partner") else [])
-    )
     from game_engine.npcs.cast_planner import CastPlan, render_stage_plan
     partner_lows = {str(p).strip().lower() for p in frozen_partners if p}
     frozen_bystanders = [
         (n.get("name") if isinstance(n, dict) else str(n)).strip()
-        for n in frozen_present
+        for n in present_npcs
         if n and (n.get("name") if isinstance(n, dict) else str(n)).strip().lower() not in partner_lows
     ]
     any_stealth_ok = any(
@@ -451,7 +570,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         for a in actions
     )
     frozen_cast_plan = CastPlan(
-        present_npcs=[n if isinstance(n, dict) else {"name": str(n)} for n in frozen_present if n],
+        present_npcs=[n if isinstance(n, dict) else {"name": str(n)} for n in present_npcs if n],
         dialogue_partners=frozen_partners,
         bystander_npcs=frozen_bystanders,
         departing_npcs=[],
@@ -464,7 +583,11 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     stage_plan_block = render_stage_plan(frozen_cast_plan)
     frozen_state_text = f"{frozen_state_text}\n\n{stage_plan_block}"
 
-    active_narration_prompt = COMBAT_NARRATION_SYSTEM_PROMPT if is_combat_retry else NARRATION_SYSTEM_PROMPT
+    active_narration_prompt = _build_narration_system_prompt(
+        session,
+        is_combat_retry=is_combat_retry,
+        has_child_romance_block=_has_child_romance_block,
+    )
     narration_core_zone = f"{GM_SHARED_RULES}\n\n{active_narration_prompt}"
 
     # Ensure lead character gender is populated if available
@@ -474,8 +597,6 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             session["lead_character_gender"] = lead_char_obj.get("gender", "male")
         elif resolved_lead_gender:
             session["lead_character_gender"] = resolved_lead_gender
-
-    from game_engine.prompts import prompt_layout
 
     session_zone = prompt_layout.build_session_zone(session, kind="turn")
     sys_zones = tuple(z for z in (narration_core_zone, session_zone) if z)
@@ -495,14 +616,13 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             "- In `@@CHOICES`, generate OPEN EXPLORATION, room inspection, or travel choices. DO NOT generate active dialogue choices."
         )
 
-    _child_blocked_npcs = [
-        str(a.get("_child_romance_blocked_npc") or "a child character").strip()
-        for a in (actions or [])
-        if isinstance(a, dict) and a.get("_child_romance_blocked")
-    ]
-    _has_child_romance_block = bool(_child_blocked_npcs)
     child_block_directive = ""
     if _has_child_romance_block:
+        _child_blocked_npcs = [
+            str(a.get("_child_romance_blocked_npc") or "a child character").strip()
+            for a in (actions or [])
+            if isinstance(a, dict) and a.get("_child_romance_blocked")
+        ]
         _blocked_names = ", ".join(dict.fromkeys(_child_blocked_npcs))
         child_block_directive = (
             f"\n\n[PRE-TURN CHILD SAFETY BLOCK]: The player's romantic or intimate advance involving a child character ({_blocked_names}) "
@@ -511,17 +631,10 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         )
 
     retry_cal_cue = str(applied_snap.get("calendar_transition_cue") or "").strip()
-    retry_cal_block = f"{time_weather_block}\n" if time_weather_block else ""
-    if retry_cal_cue:
-        retry_cal_block += f"[SEASONAL / WEATHER TRANSITION]: {retry_cal_cue}\n\n"
-    if retry_seasonal_cue:
-        retry_cal_block += f"[SEASONAL ATMOSPHERE & COMFORT]: {retry_seasonal_cue}\n\n"
-
-    frozen_block = (
-        f"## FROZEN STATE (Authoritative Facts)\n"
-        f"{retry_cal_block}"
-        f"The player took the following action(s):\n{actions_text}\n\n"
-        f"The engine already resolved the outcome and these are the unchangeable facts:\n{frozen_state_text}\n\n"
+    retry_seasonal_note = (
+        f"[SEASONAL ATMOSPHERE & COMFORT]: {retry_seasonal_cue}\n\n"
+        if retry_seasonal_cue
+        else ""
     )
     anatomy_dir = str(snapshot.get("anatomy_correction_directive") or "").strip() if isinstance(snapshot, dict) else ""
     anatomy_directive = (
@@ -529,12 +642,80 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         if anatomy_dir
         else ""
     )
-
     closing_tail = game_engine.build_closing_reminder(session)
-    user_prompt = (
-        f"Context & Lore:\n{context_str}\n\n{frozen_block}"
-        f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}{child_block_directive}{anatomy_directive}\n\n"
-        f"{closing_tail}"
+
+    def _assemble_retry_user_prompt(
+        kw_s: str,
+        c_s: str,
+        hist_s: str,
+        seas_note_s: str,
+    ) -> str:
+        ctx_str = f"{kw_s}{char_sheet_str}{c_s}{phys_block_str}\n\nRECENT HISTORY:\n{hist_s}"
+        cal_blk = f"{time_weather_block}\n" if time_weather_block else ""
+        if retry_cal_cue:
+            cal_blk += f"[SEASONAL / WEATHER TRANSITION]: {retry_cal_cue}\n\n"
+        if str(seas_note_s or "").strip():
+            cal_blk += f"{seas_note_s.rstrip()}\n\n"
+        frz_blk = (
+            f"## FROZEN STATE (Authoritative Facts)\n"
+            f"{cal_blk}"
+            f"The player took the following action(s):\n{actions_text}\n\n"
+            f"The engine already resolved the outcome and these are the unchangeable facts:\n{frozen_state_text}\n\n"
+        )
+        return (
+            f"Context & Lore:\n{ctx_str}\n\n{frz_blk}"
+            f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}{child_block_directive}{anatomy_directive}\n\n"
+            f"{closing_tail}"
+        )
+
+    user_prompt = _assemble_retry_user_prompt(
+        known_world_str,
+        contact_block,
+        trimmed_history_str,
+        retry_seasonal_note,
+    )
+    shed_r_sections: list[str] = []
+    if getattr(retry_budget, "max_prompt_chars", 0) > 0:
+        retry_sheddable = {
+            "lore": known_world_str,
+            "digest": digest_part,
+            "seasonal": retry_seasonal_note,
+            "dialogue": contact_block,
+            "history": history_part,
+        }
+        total_retry_chars = len(sys_prompt) + len(user_prompt)
+        if total_retry_chars > retry_budget.max_prompt_chars:
+            fixed_retry_chars = max(0, total_retry_chars - sum(len(v) for v in retry_sheddable.values()))
+            shed_r_out, shed_r_sections = retry_budget.apply_global_ceiling(
+                retry_sheddable, fixed_chars=fixed_retry_chars
+            )
+            if shed_r_sections:
+                rebuilt_r_hist = "\n\n".join(
+                    p for p in (shed_r_out["digest"], shed_r_out["history"], commitments_part) if p
+                )
+                user_prompt = _assemble_retry_user_prompt(
+                    shed_r_out["lore"],
+                    shed_r_out["dialogue"],
+                    rebuilt_r_hist,
+                    shed_r_out["seasonal"],
+                )
+                log.debug(
+                    "Retry narration pass applied ceiling (%s/%s chars); shed=%s",
+                    len(sys_prompt) + len(user_prompt),
+                    retry_budget.max_prompt_chars,
+                    shed_r_sections,
+                )
+
+    retry_total_chars = len(sys_prompt) + len(user_prompt)
+    retry_est_tokens = retry_budget.estimate_tokens(retry_total_chars)
+    log.debug(
+        "retry_prompt_budget profile=%s mode=%s lang=%s total_chars=%d est_tokens=%d shed=%s",
+        retry_budget.prompt_profile,
+        retry_budget.mode.value if hasattr(retry_budget.mode, "value") else str(retry_budget.mode),
+        retry_budget.lang,
+        retry_total_chars,
+        retry_est_tokens,
+        shed_r_sections,
     )
 
     is_nsfw = False if _has_child_romance_block else uses_nsfw_model(session.get("scenario"))
@@ -544,28 +725,34 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
 
     retry_schema = DeterministicCombatNarration if bool(snapshot.get("applied", {}).get("nearby_enemies")) else DeterministicTurnNarration
 
-    with llm_client.narration_sampling_context(session, is_nsfw=is_nsfw):
-        if stream_callback:
-            result = await call_llm_json_stream(
-                system_prompt=sys_prompt,
-                user_prompt=user_prompt,
-                on_narrative_token=stream_callback,
-                temperature=retry_temp,
-                is_nsfw=is_nsfw,
-                timeout=LLM_STREAM_TOTAL_DEADLINE,
-                response_model=retry_schema,
-                system_zones=sys_zones,
-            )
-        else:
-            result = await call_llm_json(
-                system_prompt=sys_prompt,
-                user_prompt=user_prompt,
-                temperature=retry_temp,
-                is_nsfw=is_nsfw,
-                timeout=LLM_PASS2_TIMEOUT,
-                response_model=retry_schema,
-                system_zones=sys_zones,
-            )
+    llm_client.record_prompt_budget_metrics(
+        retry_budget.prompt_profile, retry_est_tokens, shed_r_sections
+    )
+    try:
+        with llm_client.narration_sampling_context(session, is_nsfw=is_nsfw):
+            if stream_callback:
+                result = await call_llm_json_stream(
+                    system_prompt=sys_prompt,
+                    user_prompt=user_prompt,
+                    on_narrative_token=stream_callback,
+                    temperature=retry_temp,
+                    is_nsfw=is_nsfw,
+                    timeout=LLM_STREAM_TOTAL_DEADLINE,
+                    response_model=retry_schema,
+                    system_zones=sys_zones,
+                )
+            else:
+                result = await call_llm_json(
+                    system_prompt=sys_prompt,
+                    user_prompt=user_prompt,
+                    temperature=retry_temp,
+                    is_nsfw=is_nsfw,
+                    timeout=LLM_PASS2_TIMEOUT,
+                    response_model=retry_schema,
+                    system_zones=sys_zones,
+                )
+    finally:
+        llm_client.clear_prompt_budget_metrics()
     
     # Convert NarrationOutcome to dict
     raw_dict = dict(result) if hasattr(result, "keys") else (result.model_dump() if hasattr(result, "model_dump") else {})

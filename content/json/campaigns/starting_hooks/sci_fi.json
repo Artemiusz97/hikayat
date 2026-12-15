@@ -1,0 +1,284 @@
+[
+  {
+    "id": "scifi_spaceport_concourse",
+    "title": "Planetary Spaceport Concourse",
+    "teaser": "Alien merchants, cargo haulers, and glowing holographic flight boards fill a sweeping orbital promenade.",
+    "locales": {
+      "pl": {
+        "title": "Pasaż Portu Kosmicznego",
+        "teaser": "Obcy handlarze, tragarze i holograficzne tablice lotów wypełniają rozległą promenadę orbitalną."
+      },
+      "ms": {
+        "title": "Balai Pelabuhan Angkasa",
+        "teaser": "Pedagang asing, pengangkut kargo, dan papan penerbangan holografik memenuhi ruang legar stesen orbit yang luas."
+      },
+      "de": {
+        "title": "Raumhafen-Promenade",
+        "teaser": "Außerirdische Händler, Frachtpiloten und holografische Flugtafeln füllen eine weite Orbitalpromenade."
+      },
+      "zh": {
+        "title": "星港中央大厅",
+        "teaser": "外星商贩、货运领航员与悬浮全息航班屏挤满了视野开阔的轨道星港长廊。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "starting_minute": 600,
+    "hook": "at 10:00 AM in a crowded planetary spaceport concourse surrounded by alien traders, holographic flight boards, and cargo haulers",
+    "suggested_location": "{session_station} ➔ Station Central Promenade ➔ Customs Concourse & Security Arch",
+    "directive": "Open Hub Exploration: Establish vibrant starport atmosphere, alien merchants, job bulletin terminal, and open choices.",
+    "focal_point": "Curved observation deck railing looking out at the starfield",
+    "scheduled_roles": [
+      "Alien Merchant",
+      "Station Customs Officer"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "at the observation deck railing",
+      "holding": "digital boarding pass",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Universal Transit Pass",
+      "item_type": "tool",
+      "effect": "An encrypted orbital transit card clearing checkpoints across civilian space docks"
+    },
+    "visual_cues": "vast observation viewport showing starfield and nebulae, sleek white station architecture, alien travelers, glowing holographic flight boards"
+  },
+  {
+    "id": "scifi_hydroponics_dome",
+    "title": "Orbital Biosphere Dome",
+    "teaser": "Cool nutrient mist drifts through lush alien greenery while off-duty pilots swap sector coordinates nearby.",
+    "locales": {
+      "pl": {
+        "title": "Kopuła Biosfery Orbitalnej",
+        "teaser": "Chłodna mgiełka odżywcza unosi się wśród bujnej obcej flory, a piloci po służbie wymieniają współrzędne sektorów."
+      },
+      "ms": {
+        "title": "Kubah Biosfera Orbit",
+        "teaser": "Kabus nutrien sejuk berarak merentasi flora asing yang subur sementara juruterbang rehat bertukar koordinat sektor."
+      },
+      "de": {
+        "title": "Orbitale Biosphärenkuppel",
+        "teaser": "Kühler Nährnebel zieht durch üppiges außerirdisches Grün, während dienstfreie Piloten Sektorkoordinaten tauschen."
+      },
+      "zh": {
+        "title": "轨道生态温室穹顶",
+        "teaser": "清凉的营养水雾在繁茂的外星植物间飘散，休班飞行员们正低声交换星区航标。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "starting_minute": 840,
+    "hook": "at 02:00 PM inside the orbital station hydroponics biosphere as artificial mist cools lush alien flora and off-duty pilots exchange sector coordinates",
+    "suggested_location": "The Vanguard Starship ➔ Crew Habitation & Medbay Deck ➔ Crew Recreation Lounge & Galley",
+    "directive": "Open Hub Exploration: Relaxed station biosphere atmosphere, botanical researchers, flight crew rumors, and supply trade opportunities.",
+    "focal_point": "Seated on a bio-luminescent stone bench beside nutrient mist towers",
+    "scheduled_roles": [
+      "Station Botanist",
+      "Off-Duty Pilot"
+    ],
+    "initial_physical_state": {
+      "posture": "sitting",
+      "posture_qualifier": "on an arboretum bench",
+      "holding": "chilled nutrient pouch",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Handheld Bio-Scanner",
+      "item_type": "tool",
+      "effect": "A compact scanner for assessing xenobiological toxicity and plant nutritional purity"
+    },
+    "visual_cues": "lush verdant indoor garden dome, soft teal bioluminescence, misting irrigation, orbital station framework visible through glass ceiling"
+  },
+  {
+    "id": "scifi_airlock_decompression",
+    "title": "Cargo Bay Decompression",
+    "teaser": "Red-alert strobes slice through rushing fog as an automated cargo airlock cycles toward vacuum.",
+    "locales": {
+      "pl": {
+        "title": "Dekompresja Ładowni",
+        "teaser": "Czerwone stroboskopy tną pędzącą mgłę, gdy automatyczna śluza towarowa otwiera się ku próżni."
+      },
+      "ms": {
+        "title": "Penyahmampatan Ruang Kargo",
+        "teaser": "Lampu amaran merah membelah kabus yang menderu apabila pintu kedap udara kargo mula terbuka ke vakum."
+      },
+      "de": {
+        "title": "Dekompression im Frachtraum",
+        "teaser": "Rote Warnblinker durchschneiden zischenden Nebel, als eine automatische Luftschleuse ins Vakuum öffnet."
+      },
+      "zh": {
+        "title": "货舱失压警报",
+        "teaser": "刺眼的红色警报灯穿透翻涌白雾，货舱自动气闸正在倒计时向太空泄压。"
+      }
+    },
+    "archetype": "in_media_res",
+    "starting_minute": 855,
+    "hook": "at 02:15 PM inside a starship cargo bay as a red-alert siren blares and an automated airlock seal begins decompression",
+    "suggested_location": "The Vanguard Starship ➔ Engineering & Hangar Deck ➔ Docking Airlock & Cargo Hold",
+    "directive": "In Media Res: Immediate hull breach crisis, blinking emergency lights, and urgent tactical choices (override terminal, seal bulkhead, magnetic grapple, evacuate crew).",
+    "focal_point": "Clinging to the emergency mag-rail beside the cycling outer airlock",
+    "scheduled_roles": [
+      "Station Quartermaster",
+      "EVA Technician"
+    ],
+    "initial_physical_state": {
+      "posture": "crouching",
+      "posture_qualifier": "gripping the yellow magnetic handrail",
+      "holding": "emergency decompression seal clamp",
+      "stance": "Combat Ready",
+      "composure": "adrenaline_spiked",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Magnetic Anchor Boots",
+      "item_type": "tool",
+      "effect": "High-powered electromagnets integrated into boots that latch securely to metal deck plates in zero-G"
+    },
+    "visual_cues": "flashing red alarm strobes, rushing decompression fog, floating cargo canisters, airlock bulkhead closing"
+  },
+  {
+    "id": "scifi_reactor_drones",
+    "title": "Coolant Wing Breach",
+    "teaser": "Scalding coolant vapor hisses from ruptured conduits while rogue combat drones force the blast gate.",
+    "locales": {
+      "pl": {
+        "title": "Przełamanie w Sekcji Chłodzenia",
+        "teaser": "Gorąca para chłodziwa syczy z pękniętych przewodów, gdy zbuntowane drony bojowe forsują gródź."
+      },
+      "ms": {
+        "title": "Pencerobohan Sayap Penyejuk",
+        "teaser": "Wap penyejuk panas mendesis dari saluran pecah ketika dron tempur liar merempuh pintu letupan."
+      },
+      "de": {
+        "title": "Drohnenangriff im Reaktortrakt",
+        "teaser": "Heißer Kühldampf zischt aus geborstenen Leitungen, während abtrünnige Kampfdrohnen das Schott durchbrechen."
+      },
+      "zh": {
+        "title": "冷却区无人机突袭",
+        "teaser": "破裂的管道喷出滚烫冷却白雾，失控战斗无人机正强行突破防爆闸门。"
+      }
+    },
+    "archetype": "in_media_res",
+    "starting_minute": 1350,
+    "hook": "at 10:30 PM inside the station secondary engineering wing as coolant conduits rupture and rogue combat drones breach the blast gate",
+    "suggested_location": "The Vanguard Starship ➔ Engineering & Hangar Deck ➔ Hyperdrive Engineering Bay",
+    "directive": "In Media Res: Reactor corridor skirmish, scalding coolant mist, charging automated drones, and rapid defensive choices.",
+    "focal_point": "Bracing behind a reinforced steel manifold pillar as sparks shower down",
+    "scheduled_roles": [
+      "Chief Engineer",
+      "Security Android"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "behind an insulated coolant pipe",
+      "holding": "plasma arc cutter",
+      "stance": "Combat Ready",
+      "composure": "tense",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Thermal Induction Torch",
+      "item_type": "tool",
+      "effect": "An engineering torch that cuts through reinforced bulkheads and cauterizes ruptured pipe joints"
+    },
+    "visual_cues": "sparking electrical conduits, cyan reactor glow, scalding coolant mist, sirens blaring, emergency blast doors closing"
+  },
+  {
+    "id": "scifi_derelict_airlock",
+    "title": "Derelict Alien Docking Port",
+    "teaser": "Suit lamps cut through deep-space darkness onto an unpowered alien hull pulsing with faint radio echoes.",
+    "locales": {
+      "pl": {
+        "title": "Śluza Opuszczonego Wraku Obcych",
+        "teaser": "Światła skafandra tną kosmiczną czerń przed wygaszonym kadłubem obcego statku nadającego dziwne echa."
+      },
+      "ms": {
+        "title": "Pintu Kapal Asing Terbiar",
+        "teaser": "Lampu sut menembusi kegelapan angkasa ke arah badan kapal asing yang sunyi namun berdenyut dengan gema radio aneh."
+      },
+      "de": {
+        "title": "Verlassene Alien-Schleuse",
+        "teaser": "Anzugscheinwerfer schneiden durch tiefschwarzes All auf einen stromlosen Alienrumpf voller seltsamer Funkechos."
+      },
+      "zh": {
+        "title": "漂流外星残骸气闸",
+        "teaser": "宇航服探照灯划破深空死寂，照亮一艘毫无电力却回响着诡异无线电脉冲的外星弃舰。"
+      }
+    },
+    "archetype": "delve_threshold",
+    "starting_minute": 1260,
+    "hook": "at 09:00 PM outside the unpowered docking port of a derelict alien vessel drifting in deep orbit as anomalous radio echoes pulse through your comms",
+    "suggested_location": "Asteroid Belt Mining Colony ➔ Contested Ore-Claim & Corsair Wreck ➔ Gutted Pirate Corvette Hull",
+    "directive": "Delve Threshold: Deep-space derelict investigation, docking seal alignment, checking oxygen reserve, and entering the silent alien hull.",
+    "focal_point": "Standing on the docking umbilical clamp examining the unpowered alien portal",
+    "scheduled_roles": [
+      "Xeno-Archaeologist",
+      "Salvage Drone Operator"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "at the pressurized umbilical seal",
+      "holding": "high-intensity EVA halogen lantern",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Encrypted Alien Data Core",
+      "item_type": "tool",
+      "effect": "A recovered crystalline data cube containing fragmented schematics of the derelict vessel"
+    },
+    "visual_cues": "pitch black space, harsh suit lights reflecting off biomechanical alien hull, unpowered jagged airlock, floating stardust"
+  },
+  {
+    "id": "scifi_uncharted_ramp",
+    "title": "Uncharted Jungle Touchdown",
+    "teaser": "Thruster steam hisses across strange crystalline foliage as your shuttle ramp lowers beneath dual suns.",
+    "locales": {
+      "pl": {
+        "title": "Lądowanie na Niezbadanej Planecie",
+        "teaser": "Para silników syczy nad dziwną krystaliczną dżunglą, gdy rampa promu opada w blasku dwóch słońc."
+      },
+      "ms": {
+        "title": "Pendaratan Planet Rimba Asing",
+        "teaser": "Wap pendorong mendesis di atas tumbuhan kristal aneh ketika tanjakan pesawat turun di bawah dua matahari."
+      },
+      "de": {
+        "title": "Landung im fremden Dschungel",
+        "teaser": "Triebwerksdampf zischt über seltsame Kristallpflanzen, als sich die Rampe deines Shuttles unter zwei Sonnen senkt."
+      },
+      "zh": {
+        "title": "未知星林降落坡道",
+        "teaser": "双日初升下，穿梭机液压跳板缓缓放落，推进器余汽拂过奇异的晶质丛林。"
+      }
+    },
+    "archetype": "delve_threshold",
+    "starting_minute": 420,
+    "hook": "at 07:00 AM on the lowered hydraulic landing ramp of an expedition shuttle touching down on an uncharted jungle planet under dual suns",
+    "suggested_location": "Bioluminescent Jungle Planet ➔ Canopy Research Platform ➔ Suspended Treetop Walkway & Lift",
+    "directive": "Delve Threshold: Stage the planetary surface descent, analyzing atmospheric readings, prepping environmental suits, and stepping into the alien wild.",
+    "focal_point": "Poised at the edge of the lowered hydraulic ramp scanning strange planetary soil",
+    "scheduled_roles": [
+      "Shuttle Pilot",
+      "Field Surveyor"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "at the threshold of the open cargo ramp",
+      "holding": "spectrometer scanner tablet",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Handheld Atmospheric Spectrometer",
+      "item_type": "tool",
+      "effect": "A ruggedized planetary scanner capable of analyzing air breathable ratios and hazardous gas pockets"
+    },
+    "visual_cues": "alien planetary sunrise, dual suns in pale purple sky, steam hissing from shuttle thrusters, bizarre crystal vegetation"
+  }
+]

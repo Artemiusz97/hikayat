@@ -1,0 +1,283 @@
+[
+  {
+    "id": "sol_coffee_roastery",
+    "title": "Rainy Arcade Coffee Booth",
+    "teaser": "Warm pour-over aroma fills a sunlit window booth along the shopping arcade as neighborhood regulars trade morning gossip.",
+    "locales": {
+      "pl": {
+        "title": "Kawiarnia w Pasażu",
+        "teaser": "Aromat świeżej kawy wypełnia okienny stolik w pasażu handlowym, gdy stali bywalcy dzielą się porannymi plotkami."
+      },
+      "ms": {
+        "title": "Sudut Kopi Arked Hujan",
+        "teaser": "Aroma kopi segar memenuhi meja tingkap di arked beli-belah ketika pelanggan tetap bertukar cerita pagi."
+      },
+      "de": {
+        "title": "Kaffeerösterei in der Passage",
+        "teaser": "Duft nach frischem Filterkaffee erfüllt eine gemütliche Fensternische, während Stammgäste Morgenneues austauschen."
+      },
+      "zh": {
+        "title": "商店街雨景咖啡馆",
+        "teaser": "雨点轻叩玻璃窗，温暖的商店街手冲咖啡馆靠窗卡座里，街坊熟客正闲话家常。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "starting_minute": 510,
+    "hook": "at 08:30 AM at a sunlit window booth inside an artisanal coffee roastery along the covered shopping arcade as rain patters against the glass and neighborhood regulars trade local gossip",
+    "suggested_location": "Downtown Shopping Arcade & Café Row ➔ Roastery & Artisanal Café ➔ Main Pour-Over Bar & Window Booths",
+    "directive": "Open Hub Exploration: Warm urban neighborhood hub, friendly regulars, community bulletin board with local gigs/notices, café menu choices, and relaxed social interactions.",
+    "focal_point": "Seated at a small wooden window table watching raindrops trace down the glass",
+    "scheduled_roles": [
+      "Café Barista",
+      "Neighborhood Regular"
+    ],
+    "initial_physical_state": {
+      "posture": "sitting",
+      "posture_qualifier": "in the wooden window booth",
+      "holding": "ceramic coffee mug",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Artisanal Coffee Mug & Local Paper",
+      "item_type": "misc",
+      "effect": "A steaming porcelain mug of house-roast coffee and today's folded neighborhood gazette"
+    },
+    "visual_cues": "warm cozy café interior, rain pattering on windowpane, steam rising from ceramic coffee cup, gentle morning street life outside"
+  },
+  {
+    "id": "sol_willow_greenway",
+    "title": "River Greenway Bench",
+    "teaser": "Weeping willow branches sway in the afternoon sun above a riverside path alive with cyclists and dog walkers.",
+    "locales": {
+      "pl": {
+        "title": "Ławka nad Zielonym Bulwarem",
+        "teaser": "Gałęzie płaczącej wierzby kołyszą się w popołudniowym słońcu nad nadrzeczną ścieżką pełną rowerzystów."
+      },
+      "ms": {
+        "title": "Bangku Taman Sungai",
+        "teaser": "Dahan dedalu berbuai di bawah mentari petang di sepanjang laluan sungai yang meriah dengan penunggang basikal."
+      },
+      "de": {
+        "title": "Parkbank am Flussweg",
+        "teaser": "Trauerweiden wiegen sich in der Nachmittagssonne über dem belebten Flussuferweg voller Radfahrer und Spaziergänger."
+      },
+      "zh": {
+        "title": "河畔垂柳长椅",
+        "teaser": "午后阳光洒在波光粼粼的河面，垂柳下木长椅旁骑行者与遛狗的邻里络绎不绝。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "starting_minute": 840,
+    "hook": "at 02:00 PM lounging on a wooden park bench under a weeping willow along the municipal river greenway as cyclists coast past and sunlight glints off the water",
+    "suggested_location": "Residential Neighborhood & Apartments ➔ Local Hilltop Shrine & Park ➔ Panoramic City Overlook Terrace",
+    "directive": "Open Hub Exploration: Gentle urban park atmosphere, passing dog-walkers, community events banner, and leisurely afternoon choices.",
+    "focal_point": "Lounging on a wooden park bench under a flowering willow tree",
+    "scheduled_roles": [
+      "Jogging Neighbor",
+      "Bookstore Clerk"
+    ],
+    "initial_physical_state": {
+      "posture": "sitting",
+      "posture_qualifier": "reclined on the wooden slat bench",
+      "holding": "paperback novel with bookmark",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Well-Thumbed Paperback Novel",
+      "item_type": "misc",
+      "effect": "A beloved mystery novel with personal notes and a pressed flower tucked between pages"
+    },
+    "visual_cues": "sunny afternoon park, weeping willow leaves swaying, glinting river water, people walking dogs, warm gentle breeze"
+  },
+  {
+    "id": "sol_jazz_alley_dispute",
+    "title": "Neon Jazz Alley Confrontation",
+    "teaser": "Trash cans clatter under neon bar signs as rowdy street toughs corner a local shopkeeper in the damp back-alley.",
+    "locales": {
+      "pl": {
+        "title": "Starcie w Zaułku przy Jazz Barze",
+        "teaser": "Kosze na śmieci przewracają się pod neonem klubu jazzowego, gdy miejscowi chuligani osaczają sklepikarza."
+      },
+      "ms": {
+        "title": "Pertembungan Lorong Jazz Neon",
+        "teaser": "Tong sampah terbalik di bawah papan tanda neon apabila samseng jalanan menyudutkan seorang pekedai tempatan."
+      },
+      "de": {
+        "title": "Konfrontation in der Jazz-Gasse",
+        "teaser": "Mülltonnen scheppern unter Neonreklamen einer Keller-Jazzbar, als Straßenraudis einen Ladenbesitzer bedrängen."
+      },
+      "zh": {
+        "title": "霓虹爵士巷冲突",
+        "teaser": "地下爵士酒吧后的霓虹暗巷里垃圾桶翻倒，几名街头混混正围堵一名本地店主。"
+      }
+    },
+    "archetype": "in_media_res",
+    "starting_minute": 1080,
+    "hook": "at 06:00 PM in a neon-lit back-alley behind a basement jazz bar as rowdy street thugs overturn trash cans and corner a local shopkeeper over a protection dispute",
+    "suggested_location": "Nightlife & Entertainment District ➔ Neon Back-Alley ➔ Rain-Slicked Lantern Passageway",
+    "directive": "In Media Res: Immediate street-level urban confrontation, shouting thugs, cornered local resident, and urgent tactical or social de-escalation choices.",
+    "focal_point": "Stepping between shouting street toughs and an upset shopkeeper near the brick wall",
+    "scheduled_roles": [
+      "Local Shopkeeper",
+      "Neighborhood Tough"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "between the shopkeeper and the alley wall",
+      "holding": "unlocked smartphone on speed dial",
+      "stance": "Defensive",
+      "composure": "tense",
+      "is_wet": 1
+    },
+    "starting_prop": {
+      "name": "High-Decibel Personal Alarm",
+      "item_type": "tool",
+      "effect": "A compact keychain siren that emits an ear-splitting 130dB screech to deter aggressors and summon police"
+    },
+    "visual_cues": "evening twilight, wet neon-lit alley pavement, overturned trash cans, dramatic streetlamp shadows, neon bar signs"
+  },
+  {
+    "id": "sol_station_briefcase",
+    "title": "Rush-Hour Platform Spill",
+    "teaser": "Commuter chimes echo as an express train halts and a spilled briefcase scatters sensitive papers across the yellow line.",
+    "locales": {
+      "pl": {
+        "title": "Poranny Tłok na Peronie",
+        "teaser": "Dzwonki odjazdu rozbrzmiewają przy nadjeżdżającym pociągu, gdy z upuszczonej teczki sypią się ważne dokumenty."
+      },
+      "ms": {
+        "title": "Kekecohan Platform Waktu Puncak",
+        "teaser": "Bunyi tren komuter bergema apabila beg bimbit yang terjatuh menaburkan dokumen penting di atas garisan kuning."
+      },
+      "de": {
+        "title": "Berufsverkehr am Bahnsteig",
+        "teaser": "Abfahrtsignale hallen über den vollen Bahnsteig, als einem Pendler eine Aktentasche voller Papiere entgleitet."
+      },
+      "zh": {
+        "title": "早高峰站台散落文件",
+        "teaser": "通勤列车进站提示音响起，拥挤的早高峰站台上，一位长者掉落的公文包撒出大量文件。"
+      }
+    },
+    "archetype": "in_media_res",
+    "starting_minute": 525,
+    "hook": "at 08:45 AM on a crowded morning train station platform as the rush-hour express train halts and an elder commuter drops a briefcase spilling sensitive papers across the yellow line",
+    "suggested_location": "Harbor Pier & Civic Bayfront ➔ Central Transit Station Plaza ➔ Station Turnstile Concourse",
+    "directive": "In Media Res: Rush-hour station commotion, blaring departure chimes, frantic passengers, and quick choices to assist, recover documents, or navigate crowds.",
+    "focal_point": "Caught in the rush-hour bottleneck as a dropped briefcase spills documents across the yellow safety line",
+    "scheduled_roles": [
+      "Flustered Commuter",
+      "Station Attendant"
+    ],
+    "initial_physical_state": {
+      "posture": "kneeling",
+      "posture_qualifier": "beside the yellow platform safety line",
+      "holding": "handful of scattered business papers",
+      "stance": "Defensive",
+      "composure": "tense",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Loaded Transit IC Card",
+      "item_type": "tool",
+      "effect": "A contactless transit pass loaded with prepaid fare for city subway and bus lines"
+    },
+    "visual_cues": "crowded morning train station platform, silver commuter train arriving, fluttering documents, morning commuter rush"
+  },
+  {
+    "id": "sol_harbor_pier_gate",
+    "title": "Padlocked Harbor Pier",
+    "teaser": "A lone yellow lamp buzzes over a chained warehouse gate along dark bay waters where missing goods were traced.",
+    "locales": {
+      "pl": {
+        "title": "Zamknięta Brama Nabrzeża",
+        "teaser": "Samotna żółta latarnia brzęczy nad zardzewiałą kłódką bramy magazynu portowego w cichej nocnej zatoce."
+      },
+      "ms": {
+        "title": "Pintu Dermaga Terkunci",
+        "teaser": "Sebuah lampu jalan kuning berdengung di atas pagar berantai gudang pelabuhan yang menghadap perairan teluk gelap."
+      },
+      "de": {
+        "title": "Verschlossener Hafenpier",
+        "teaser": "Eine einsame gelbe Straßenlaterne summt über einem angeketteten Lagerhaustor am dunklen Hafenbecken."
+      },
+      "zh": {
+        "title": "夜锁港湾仓库门",
+        "teaser": "幽暗海湾旁，一盏孤零零的黄色路灯在铁链锁住的港口仓库铁门上方嗡嗡作响。"
+      }
+    },
+    "archetype": "delve_threshold",
+    "starting_minute": 1230,
+    "hook": "at 08:30 PM before the padlocked chain-link gate of an after-hours harbor warehouse pier while following a late-night lead from a neighborhood contact about missing local goods",
+    "suggested_location": "Harbor Pier & Civic Bayfront ➔ Container Pier & Warehouse Lot ➔ Floodlit Container Yard",
+    "directive": "Delve Threshold: Urban investigation threshold, checking the rusted padlock, scanning for night watchmen, reviewing smartphone clues, and slipping inside.",
+    "focal_point": "Examining the rusted brass padlock on the pier gate under a lone halogen lamp",
+    "scheduled_roles": [
+      "Night Watchman",
+      "Friendly Fisherman"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "before the chain-link fence gate",
+      "holding": "pocket multi-tool and penlight",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Compact Pocket Multi-Tool",
+      "item_type": "tool",
+      "effect": "A folding stainless steel multi-tool equipped with pliers, screwdrivers, and wire-cutters"
+    },
+    "visual_cues": "dark calm harbor waters at night, reflection of city lights across bay, lone buzzing yellow streetlamp, chain link gate"
+  },
+  {
+    "id": "sol_curiosity_cellar",
+    "title": "Curiosity Shop Cellar",
+    "teaser": "Dozens of antique grandfather clocks tick in eerie unison above a dark wooden staircase inside an old shop.",
+    "locales": {
+      "pl": {
+        "title": "Piwnica Antykwariatu",
+        "teaser": "Dziesiątki starych zegarów tyka w dziwnym rytmie nad ciemnymi schodami prowadzącymi do piwnicy antykwariatu."
+      },
+      "ms": {
+        "title": "Ruang Bawah Kedai Antik",
+        "teaser": "Puluhan jam datuk antik berdetik serentak di atas tangga kayu gelap di dalam kedai barang lama yang pelik."
+      },
+      "de": {
+        "title": "Keller des Kuriositätenladens",
+        "teaser": "Dutzende antike Standuhren ticken im Gleichtakt über einer dunklen Holztreppe im Inneren eines alten Ladens."
+      },
+      "zh": {
+        "title": "古董奇物店地下室",
+        "teaser": "夕阳穿过尘雾照进古怪的旧货店，数十座老式座钟竟同步滴答作响，指向漆黑木楼梯下方。"
+      }
+    },
+    "archetype": "delve_threshold",
+    "starting_minute": 990,
+    "hook": "at 04:30 PM at the foot of the dark wooden cellar staircase inside an eccentric antique curiosity shop as grandfather clocks tick in strange synchronization",
+    "suggested_location": "Downtown Shopping Arcade & Café Row ➔ Secondhand Bookstore & Vinyl Shop ➔ Front Rare-Book & Zine Stacks",
+    "directive": "Delve Threshold: Curiosity shop investigation, examining antique appraisal tags, checking basement floorboards, and deciphering strange relics.",
+    "focal_point": "Standing at the top of the creaking wooden stairs looking into the curiosities below",
+    "scheduled_roles": [
+      "Eccentric Antique Dealer"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "at the top of the dark cellar stairwell",
+      "holding": "antique brass pocket mirror",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Antique Brass Hand Mirror",
+      "item_type": "tool",
+      "effect": "A bevelled Victorian hand mirror whose polished glass catches unusual light reflections"
+    },
+    "visual_cues": "golden late afternoon sunbeam cutting through dusty air, clocks ticking on shelves, vintage gramophones, mysterious dark basement"
+  }
+]

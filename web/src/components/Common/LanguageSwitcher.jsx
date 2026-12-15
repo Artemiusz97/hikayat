@@ -40,7 +40,7 @@ export const LanguageSwitcher = ({ settingsHook, className = '' }) => {
     : `${activeUiOption.short} / ${activeNarrOption.short}`;
 
   return (
-    <div className={`relative inline-block text-left ${className}`}>
+    <div className={`relative inline-block shrink-0 text-left ${className}`}>
       <button
         ref={btnRef}
         type="button"
@@ -54,48 +54,48 @@ export const LanguageSwitcher = ({ settingsHook, className = '' }) => {
         <ChevronDown size={11} className={`text-gray-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
 
-      <AnchoredPopover anchorRef={btnRef} open={open} onClose={() => setOpen(false)} width={224} label={t('common.language_settings', 'Language Settings')}>
-        <div>
+      <AnchoredPopover anchorRef={btnRef} open={open} onClose={() => setOpen(false)} width={288} label={t('common.language_settings', 'Language Settings')}>
+        <div className="min-w-0">
           {/* Dual Toggle Tabs (only show Story tab when settings hook is active) */}
           {canEditNarration && (
-            <div className="flex border-b border-neutral-800/80 bg-black/50 p-1 gap-1">
+            <div className="grid grid-cols-2 border-b border-neutral-800/80 bg-black/50 p-1 gap-1">
               <button
                 type="button"
                 onClick={() => setActiveTab('ui')}
-                className={`flex-1 py-1 rounded text-[10px] font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1 ${
+                className={`min-w-0 px-1.5 py-1.5 rounded text-[10px] font-bold tracking-normal leading-tight transition-all flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-center ${
                   effectiveTab === 'ui'
                     ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40 font-bold'
                     : 'text-gray-400 hover:text-gray-200 border border-transparent'
                 }`}
               >
-                <Monitor size={11} />
-                <span>{t('settings.ui_tab', 'UI')}</span>
-                <span className="font-mono text-[9px] opacity-75">({activeUiOption.short})</span>
+                <Monitor size={11} className="shrink-0" />
+                <span className="min-w-0 break-words">{t('settings.ui_tab', 'UI')}</span>
+                <span className="font-mono text-[9px] opacity-75 shrink-0">({activeUiOption.short})</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('narration')}
-                className={`flex-1 py-1 rounded text-[10px] font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1 ${
+                className={`min-w-0 px-1.5 py-1.5 rounded text-[10px] font-bold tracking-normal leading-tight transition-all flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-center ${
                   effectiveTab === 'narration'
                     ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold'
                     : 'text-gray-400 hover:text-gray-200 border border-transparent'
                 }`}
               >
-                <Sparkles size={11} />
-                <span>{t('settings.narration_tab', 'Story')}</span>
-                <span className="font-mono text-[9px] opacity-75">({activeNarrOption.short})</span>
+                <Sparkles size={11} className="shrink-0" />
+                <span className="min-w-0 break-words">{t('settings.narration_tab', 'Story')}</span>
+                <span className="font-mono text-[9px] opacity-75 shrink-0">({activeNarrOption.short})</span>
               </button>
             </div>
           )}
 
           {/* Section Header (dynamically translated) */}
-          <div className="px-2.5 py-1 text-[10px] font-semibold text-gray-400 border-b border-neutral-800/80 uppercase tracking-wider flex items-center justify-between">
-            <span>
+          <div className="px-2.5 py-1 text-[10px] font-semibold text-gray-400 border-b border-neutral-800/80 uppercase tracking-wider flex items-center justify-between gap-2">
+            <span className="min-w-0 break-words">
               {effectiveTab === 'ui'
                 ? t('settings.ui_language_short', 'UI Language')
                 : t('settings.narration_language_short', 'Story Language')}
             </span>
-            <span className="font-mono text-[9px] text-fantasy-accent">
+            <span className="font-mono text-[9px] text-fantasy-accent shrink-0">
               {effectiveTab === 'ui' ? activeUiOption.short : activeNarrOption.short}
             </span>
           </div>
@@ -112,7 +112,7 @@ export const LanguageSwitcher = ({ settingsHook, className = '' }) => {
                   key={lang.code}
                   type="button"
                   onClick={() => effectiveTab === 'ui' ? handleSelectUi(lang.code) : handleSelectNarr(lang.code)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-left transition-colors ${
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-left transition-colors ${
                     isSelected
                       ? effectiveTab === 'ui'
                         ? 'bg-fantasy-accent/15 text-fantasy-accent font-semibold'
@@ -120,11 +120,11 @@ export const LanguageSwitcher = ({ settingsHook, className = '' }) => {
                       : 'text-gray-300 hover:bg-neutral-900 hover:text-white'
                   }`}
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm">{lang.flag}</span>
-                    <span>{lang.label}</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-sm shrink-0">{lang.flag}</span>
+                    <span className="min-w-0 break-words">{lang.label}</span>
                   </div>
-                  {isSelected && <Check size={12} className={effectiveTab === 'ui' ? "text-fantasy-accent" : "text-amber-400"} />}
+                  {isSelected && <Check size={12} className={`shrink-0 ${effectiveTab === 'ui' ? 'text-fantasy-accent' : 'text-amber-400'}`} />}
                 </button>
               );
             })}

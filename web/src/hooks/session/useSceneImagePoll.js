@@ -6,9 +6,10 @@ import { apiCall } from '../../api/client';
  * @returns {boolean}
  */
 export const isAutoSceneImageGen = (s) =>
-  s?.image_gen_enabled === true ||
-  Number(s?.image_gen_enabled) === 1 ||
-  String(s?.image_gen_enabled || '').trim().toLowerCase() === 'auto';
+  !s?.in_combat_sim &&
+  (s?.image_gen_enabled === true ||
+    Number(s?.image_gen_enabled) === 1 ||
+    String(s?.image_gen_enabled || '').trim().toLowerCase() === 'auto');
 
 /**
  * @param {{

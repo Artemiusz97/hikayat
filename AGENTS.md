@@ -1,6 +1,6 @@
 # Hikayat Engineering Invariants & Best Practices
 
-These architectural contracts apply to **every** code change in Hikayat (see [`DIRECTORY_MAP.md`](DIRECTORY_MAP.md) for the domain-to-module lookup index). They are enforced by `scripts/static_check.py` (crash-class & async/commit static bugs), `tests/test_codebase_contracts.py` (facade call resolution, layer boundaries, serialization, Pydantic dual-access, layout guardrails), `tests/test_agent_docs_contracts.py` (agent docs cite only real files, skills, flags, and facade functions), and `scripts/package_release.py` (personal path scan). See §5 for commands.
+These architectural contracts apply to **every** code change in Hikayat (see [`DIRECTORY_MAP.md`](DIRECTORY_MAP.md) for the domain-to-module lookup index). They are enforced by `scripts/static_check.py` (crash-class & async/commit static bugs), `tests/contracts/test_codebase_contracts.py` (facade call resolution, layer boundaries, serialization, Pydantic dual-access, layout guardrails), `tests/contracts/test_agent_docs_contracts.py` (agent docs cite only real files, skills, flags, and facade functions), and `scripts/package_release.py` (personal path scan). See §5 for commands.
 
 ## 1. Domain-Driven Modularity & Package Contracts
 - **4-Layer Separation & Import Direction**:
@@ -8,7 +8,7 @@ These architectural contracts apply to **every** code change in Hikayat (see [`D
   2. **Deterministic Mechanics & State Machines** (`mechanics/<domain>/`)
   3. **Persistence & Turn Orchestration** (`db/{core,sessions,characters,world,social,quests,dossiers}/`, `game_engine/`, `services/turn_service.py`)
   4. **Delivery Adapters** (`api/routes/`, `web/src/`)
-  Never mix static lookup catalogs, raw SQLite queries, deterministic state transitions, and LLM prompt formatting in one file. `db/` must never import `services/` or `api/`, and `mechanics/` must never import delivery frameworks (`fastapi`, `api`) — enforced with zero exceptions by `tests/test_codebase_contracts.py`.
+  Never mix static lookup catalogs, raw SQLite queries, deterministic state transitions, and LLM prompt formatting in one file. `db/` must never import `services/` or `api/`, and `mechanics/` must never import delivery frameworks (`fastapi`, `api`) — enforced with zero exceptions by `tests/contracts/test_codebase_contracts.py`.
 - **Cohesive Single-Window Modules**: Target ~300–800 lines for logic modules organized around one domain responsibility (pure static data/catalog/locale files are exempt; treat ~1,500+ lines in a logic module as a refactor trigger when responsibilities mix). Decompose by lifecycle role (`constants.py`, `repository.py`, `resolver.py`, `formatting.py`) rather than arbitrary byte caps or `import *` dumps.
 - **AST Call Resolution & Facade Contract**: Every `db.<fn>()`, `game_engine.<fn>()`, and `llm_client.<fn>()` call across the repository **must** resolve to a real callable exported at the package root (`db/__init__.py`, `game_engine/__init__.py`, `llm_client/__init__.py`). Never add or move a function in a submodule without explicitly re-exporting it at the package root, and preserve live mutable `_http_client` / `_embed_http_client` / `_nsfw_http_client` proxy bindings in `llm_client/__init__.py` so `tests/conftest.py` network blocking remains active.
 
@@ -36,8 +36,8 @@ These architectural contracts apply to **every** code change in Hikayat (see [`D
 - **After any Python edit**: `python scripts/static_check.py --changed` must report 0 new findings (keep `scripts/static_baseline.json` at `0`). Full scan: `python scripts/static_check.py`. Install the commit gate once with `python scripts/static_check.py --install-hook`.
 - **After any `web/src/` edit**: Run `npm run lint`, `npm test` (Vitest + RTL suite configured by `web/vitest.config.js`; also `npm run lint:tests` after editing `web/tests/`), and `npm run build` in `web/` (`0` ESLint errors/warnings) and commit rebuilt `web/dist/` (`server.py` serves `web/dist/` directly).
 - **Strict mode is on by default** in pytest and the fuzz simulators (`tests/strict_mode.py`): a test fails if its code path *swallowed* a `NameError`, `UnboundLocalError`, or an `ImportError` of a Hikayat module inside an `except` block. Fix the bug; don't widen the `except`. `HIKAYAT_STRICT=0` disables, `HIKAYAT_STRICT=2` also reports `TypeError`/`AttributeError`.
-- **After structural or `db/` edits**: `python scripts/run_tests.py agent tests/test_codebase_contracts.py tests/test_five_normalized_models_cutover.py`
-- **After editing `AGENTS.md` or `.agents/`**: `python scripts/run_tests.py agent tests/test_agent_docs_contracts.py`
+- **After structural or `db/` edits**: `python scripts/run_tests.py agent tests/contracts/test_codebase_contracts.py tests/contracts/test_five_normalized_models_cutover.py`
+- **After editing `AGENTS.md` or `.agents/`**: `python scripts/run_tests.py agent tests/contracts/test_agent_docs_contracts.py`
 - **Before a release**: `python scripts/package_release.py --dry-run`
 
 ## 6. Domain Skill Routing (Read Before Editing)

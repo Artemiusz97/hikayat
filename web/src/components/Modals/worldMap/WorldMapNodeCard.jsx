@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, ChevronDown, ChevronRight } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronRight, CloudRain } from 'lucide-react';
 import {
   formatMarkerObjective,
   getNonDefaultAccessBadge,
@@ -32,6 +32,7 @@ const WorldMapNodeCard = ({
   const [expandedSubNpcs, setExpandedSubNpcs] = useState({});
 
   const placeName = place.name;
+  const placeDisplayName = place.display_name || placeName;
   const placeKey = `${activeZoneObj.zone_name}::${placeName}`;
   const placeRefKey = placeKey.toLowerCase();
   const isHere = Boolean(place.is_current_place);
@@ -125,7 +126,7 @@ const WorldMapNodeCard = ({
               {place.archetype_emoji || place.emoji || '📍'}
             </span>
             <h4 className={`${useTwoColumnDrawer ? 'text-sm' : 'text-[15px]'} font-semibold text-gray-100 leading-snug break-words`}>
-              {placeName}
+              {placeDisplayName}
             </h4>
             {isHere && (
               <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-950/75 text-emerald-300 border border-emerald-600/50 font-semibold">
@@ -154,6 +155,24 @@ const WorldMapNodeCard = ({
             {!isHere && place.travel_tag && (
               <span className="font-mono text-gray-300">
                 ⏱ {place.travel_tag}
+              </span>
+            )}
+            {!isHere && Number(place.weather_delay_minutes || 0) > 0 && (
+              <span
+                data-testid="worldmap-weather-delay-badge"
+                title={t('atlas.weather_delay_tooltip', {
+                  minutes: Number(place.weather_delay_minutes),
+                  defaultValue: `Includes +${Number(place.weather_delay_minutes)}m outdoor weather delay`,
+                })}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-200 border border-sky-400/35 font-semibold leading-snug"
+              >
+                <CloudRain size={11} className="text-sky-300 shrink-0" aria-hidden="true" />
+                <span className="tabular-nums">
+                  {t('atlas.weather_delay_badge', {
+                    minutes: Number(place.weather_delay_minutes),
+                    defaultValue: `+${Number(place.weather_delay_minutes)}m weather`,
+                  })}
+                </span>
               </span>
             )}
             {place.archetype && (
@@ -409,10 +428,28 @@ const WorldMapNodeCard = ({
                       </div>
 
                       {/* Room Secondary Metadata */}
-                      {((!subHere && subEta) || subAccessPill || subTagLabels.length > 0 || (isObj && sub.anomalous_site_meta?.badge) || subKnownNpcs.length > 0) && (
+                      {((!subHere && subEta) || (!subHere && isObj && Number(sub.weather_delay_minutes || 0) > 0) || subAccessPill || subTagLabels.length > 0 || (isObj && sub.anomalous_site_meta?.badge) || subKnownNpcs.length > 0) && (
                         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-gray-400">
                           {!subHere && subEta && (
                             <span className="font-mono text-gray-300">⏱ {subEta}</span>
+                          )}
+                          {!subHere && isObj && Number(sub.weather_delay_minutes || 0) > 0 && (
+                            <span
+                              data-testid="worldmap-weather-delay-badge"
+                              title={t('atlas.weather_delay_tooltip', {
+                                minutes: Number(sub.weather_delay_minutes),
+                                defaultValue: `Includes +${Number(sub.weather_delay_minutes)}m outdoor weather delay`,
+                              })}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-200 border border-sky-400/35 font-semibold leading-snug"
+                            >
+                              <CloudRain size={11} className="text-sky-300 shrink-0" aria-hidden="true" />
+                              <span className="tabular-nums">
+                                {t('atlas.weather_delay_badge', {
+                                  minutes: Number(sub.weather_delay_minutes),
+                                  defaultValue: `+${Number(sub.weather_delay_minutes)}m weather`,
+                                })}
+                              </span>
+                            </span>
                           )}
                           {subAccessPill && (
                             <span className={`px-2 py-0.5 rounded-full border font-medium ${subAccessPill.cls}`}>

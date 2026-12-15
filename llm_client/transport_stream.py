@@ -14,9 +14,7 @@ from config import (
     LLM_REASONING_EFFORT,
     LLM_REQUEST_TIMEOUT,
     LLM_STREAM_TOTAL_DEADLINE,
-    LLM_TEMPERATURE,
     LLM_TTFT_TIMEOUT,
-    NSFW_LLM_TEMPERATURE,
 )
 from .capabilities import (
     _COT_SUPPRESS_UNSUPPORTED,
@@ -25,7 +23,9 @@ from .capabilities import (
     _REASONING_PARAM_UNSUPPORTED,
     _STREAM_USAGE_UNSUPPORTED,
     _backoff_sleep,
+    _build_candidate_extra_body,
     _effective_json_max_tokens,
+    _err_mentions_non_penalty_param,
     _is_model_overloaded_error,
     _is_non_retriable_error,
     _model_supports_json_mode,
@@ -44,7 +44,6 @@ from .parsing import (
 from .state import (
     LiveLLMBlockedError,
     _ACTIVE_LLM_HANDLER,
-    _ACTIVE_SAMPLING_PROFILE,
     _IN_STREAM_CALL,
     _append_llm_tape_entry,
     _extract_cached_tokens,
@@ -53,6 +52,7 @@ from .state import (
     increment_fallback_activations,
     log,
     record_llm_telemetry,
+    resolve_candidate_sampling_params,
     set_last_stream_metrics,
     trip_model_circuit,
 )
@@ -172,19 +172,8 @@ async def _call_llm_json_stream_live(
     output_protocol: str | None = None,
     suppress_cot: bool | None = None,
 ) -> dict:
-    sampling_profile = _ACTIVE_SAMPLING_PROFILE.get() if not use_utility else None
+    req_temperature = temperature
     set_last_stream_metrics(None)
-    if temperature is None:
-        if sampling_profile and "temperature" in sampling_profile:
-            temperature = float(sampling_profile["temperature"])
-        else:
-            temperature = NSFW_LLM_TEMPERATURE if is_nsfw else LLM_TEMPERATURE
-    stream_pres_penalty = (
-        float(sampling_profile.get("presence_penalty", 0.2)) if sampling_profile else 0.2
-    )
-    stream_freq_penalty = (
-        float(sampling_profile.get("frequency_penalty", 0.2)) if sampling_profile else 0.2
-    )
 
     is_sentinel = _is_sentinel_narration_model(response_model, output_protocol=output_protocol)
     req_timeout = (
@@ -255,13 +244,20 @@ async def _call_llm_json_stream_live(
 
                 attempt_timeout = min(float(req_timeout), max(5.0, remaining))
                 cache_key = (base_url, model_name)
+                cand_temp, stream_pres_penalty, stream_freq_penalty = resolve_candidate_sampling_params(
+                    is_nsfw=is_nsfw,
+                    use_utility=use_utility,
+                    model_name=model_name,
+                    base_url=base_url,
+                    explicit_temperature=req_temperature,
+                )
                 want_suppress_cot = (
                     _should_suppress_cot(suppress_cot, is_sentinel, use_utility, max_tokens)
                     and cache_key not in _COT_SUPPRESS_UNSUPPORTED
                 )
                 kwargs: dict[str, Any] = {
                     "model": model_name,
-                    "temperature": temperature,
+                    "temperature": cand_temp,
                     "max_tokens": _effective_json_max_tokens(
                         model_name,
                         max_tokens,
@@ -276,12 +272,16 @@ async def _call_llm_json_stream_live(
                     kwargs["frequency_penalty"] = stream_freq_penalty
                 if LLM_REASONING_EFFORT and cache_key not in _REASONING_PARAM_UNSUPPORTED:
                     kwargs["reasoning_effort"] = LLM_REASONING_EFFORT
-                if want_suppress_cot:
-                    kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
-
-                known_cap = _MODEL_CAPABILITIES.get(cache_key) or _MODEL_CAPABILITIES.get(
-                    model_name
+                extra_body = _build_candidate_extra_body(
+                    base_url,
+                    cache_key,
+                    want_suppress_cot=want_suppress_cot,
+                    use_utility=use_utility,
                 )
+                if extra_body:
+                    kwargs["extra_body"] = extra_body
+
+                known_cap = _MODEL_CAPABILITIES.get(cache_key)
                 supports_json_mode = (
                     False
                     if is_sentinel
@@ -338,14 +338,22 @@ async def _call_llm_json_stream_live(
                         },
                     )()
                     t0 = time.perf_counter()
+                    tentative_penalty_strip = False
 
                     while continuation_count <= 1:
                         response = None
                         while True:
                             try:
+                                rem_stream = total_budget - (time.perf_counter() - call_start)
+                                if rem_stream <= 0.5:
+                                    raise TimeoutError("Stream request timed out.")
+                                kwargs["timeout"] = min(float(req_timeout), max(2.0, rem_stream))
                                 response = await client.chat.completions.create(
                                     stream=True, **kwargs
                                 )
+                                if tentative_penalty_strip:
+                                    _PENALTY_PARAM_UNSUPPORTED.add(cache_key)
+                                    tentative_penalty_strip = False
                                 break
                             except (RateLimitError, APITimeoutError, TimeoutError):
                                 raise
@@ -377,7 +385,6 @@ async def _call_llm_json_stream_live(
                                         "error": None,
                                     }
                                     _MODEL_CAPABILITIES[cache_key] = cap_record
-                                    _MODEL_CAPABILITIES[model_name] = cap_record
                                     supports_json_mode = False
                                     kwargs.pop("response_format", None)
                                     stripped = True
@@ -396,14 +403,15 @@ async def _call_llm_json_stream_live(
                                         or "frequency_penalty" in kwargs
                                     )
                                     and not _is_non_retriable_error(bad_req_err)
+                                    and not _err_mentions_non_penalty_param(bad_req_err)
                                 ):
                                     log.info(
-                                        "Model '%s' rejected streaming BadRequestError; retrying without presence/frequency penalties and caching bypass.",
+                                        "Model '%s' rejected streaming BadRequestError; retrying without presence/frequency penalties.",
                                         model_name,
                                     )
-                                    _PENALTY_PARAM_UNSUPPORTED.add(cache_key)
                                     kwargs.pop("presence_penalty", None)
                                     kwargs.pop("frequency_penalty", None)
+                                    tentative_penalty_strip = True
                                     stripped = True
                                 if not stripped:
                                     raise
@@ -431,7 +439,6 @@ async def _call_llm_json_stream_live(
                                         "error": None,
                                     }
                                     _MODEL_CAPABILITIES[cache_key] = cap_record
-                                    _MODEL_CAPABILITIES[model_name] = cap_record
                                     supports_json_mode = False
                                     kwargs.pop("response_format", None)
                                     stripped = True
@@ -443,16 +450,18 @@ async def _call_llm_json_stream_live(
                                     _STREAM_USAGE_UNSUPPORTED.add(cache_key)
                                     kwargs.pop("stream_options", None)
                                     stripped = True
-                                if not stripped and (
-                                    "presence_penalty" in kwargs or "frequency_penalty" in kwargs
+                                if (
+                                    not stripped
+                                    and ("presence_penalty" in kwargs or "frequency_penalty" in kwargs)
+                                    and not _err_mentions_non_penalty_param(init_err)
                                 ):
                                     log.info(
-                                        "Model '%s' rejected streaming request; retrying without presence/frequency penalties and caching bypass.",
+                                        "Model '%s' rejected streaming request; retrying without presence/frequency penalties.",
                                         model_name,
                                     )
-                                    _PENALTY_PARAM_UNSUPPORTED.add(cache_key)
                                     kwargs.pop("presence_penalty", None)
                                     kwargs.pop("frequency_penalty", None)
+                                    tentative_penalty_strip = True
                                     stripped = True
                                 if not stripped:
                                     raise
@@ -774,7 +783,6 @@ async def _call_llm_json_stream_live(
                             "error": None,
                         }
                         _MODEL_CAPABILITIES[cache_key] = cap_record
-                        _MODEL_CAPABILITIES[model_name] = cap_record
                         supports_json_mode = False
                     else:
                         log.warning(
@@ -818,7 +826,7 @@ async def _call_llm_json_stream_live(
     return await call_llm_json(
         system_prompt=system_prompt,
         user_prompt=user_prompt,
-        temperature=temperature,
+        temperature=req_temperature,
         max_tokens=max_tokens,
         retries=0,
         is_nsfw=is_nsfw,

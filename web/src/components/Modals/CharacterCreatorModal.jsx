@@ -11,6 +11,11 @@ import {
   healPhysiqueForSelection,
   rollClientBuild,
 } from '../../utils/anatomyOptions';
+import {
+  SEASONS_ORDER,
+  formatSeasonLabel,
+  normalizeSeasonLength,
+} from '../../utils/calendarFormat';
 
 const STAT_KEYS = [
   { key: 'str', code: 'STR', label: 'Strength', emoji: '💪' },
@@ -37,7 +42,8 @@ const RACE_OPTIONS = [
 
 const DEFAULT_STATS = { str: 1, per: 1, end: 1, cha: 1, int: 1, agi: 1, luk: 1 };
 
-const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
+const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter, seasonLength = 21 }) => {
+  const safeSeasonLength = normalizeSeasonLength(seasonLength);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
@@ -50,6 +56,8 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
   const [ageGroup, setAgeGroup] = useState('young_adult');
   const [stature, setStature] = useState('');
   const [physique, setPhysique] = useState('');
+  const [birthdaySeason, setBirthdaySeason] = useState('');
+  const [birthdayDay, setBirthdayDay] = useState('');
 
   const { t } = useTranslation();
   const creatorResId = useId();
@@ -68,6 +76,8 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
     setAgeGroup('young_adult');
     setStature('');
     setPhysique('');
+    setBirthdaySeason('');
+    setBirthdayDay('');
     setStats({ ...DEFAULT_STATS });
   }, []);
 
@@ -134,6 +144,13 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
         age_group: ageGroup,
         ...(stature ? { stature } : {}),
         ...(physique ? { physique } : {}),
+        ...(birthdaySeason && birthdayDay
+          ? {
+              birthday_season: birthdaySeason,
+              birthday_day: Number(birthdayDay),
+              birthday_origin_season_length: safeSeasonLength,
+            }
+          : {}),
         str: stats.str,
         per: stats.per,
         end: stats.end,
@@ -350,6 +367,58 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div data-testid="creator-birthday-section" className="pt-1 space-y-2">
+                <span className="block text-[10px] uppercase tracking-[0.14em] font-semibold text-gray-500">
+                  {t('creator.birthday_heading', 'Birthday (Optional)')}
+                </span>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor={`${creatorResId}-bday-season`} className={labelCls}>
+                      {t('creator.birthday_season_label', 'Birthday Season')}
+                    </label>
+                    <select
+                      id={`${creatorResId}-bday-season`}
+                      name="birthday_season"
+                      value={birthdaySeason}
+                      onChange={(e) => {
+                        const nextSeason = e.target.value;
+                        setBirthdaySeason(nextSeason);
+                        if (!nextSeason) setBirthdayDay('');
+                        else if (!birthdayDay) setBirthdayDay('1');
+                      }}
+                      className={fieldCls}
+                    >
+                      <option value="">{t('creator.birthday_unset', 'Unset (Optional)')}</option>
+                      {SEASONS_ORDER.map((s) => (
+                        <option key={s} value={s}>
+                          {formatSeasonLabel(s, t)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor={`${creatorResId}-bday-day`} className={labelCls}>
+                      {t('creator.birthday_day_label', 'Birthday Day')}
+                    </label>
+                    <select
+                      id={`${creatorResId}-bday-day`}
+                      name="birthday_day"
+                      value={birthdayDay}
+                      disabled={!birthdaySeason}
+                      onChange={(e) => setBirthdayDay(e.target.value)}
+                      className={`${fieldCls} disabled:opacity-50`}
+                    >
+                      <option value="">{t('creator.birthday_day_unset', 'Day')}</option>
+                      {Array.from({ length: safeSeasonLength }, (_, idx) => idx + 1).map((d) => (
+                        <option key={d} value={String(d)}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
               </div>
 
               <div className="pt-1 space-y-2">

@@ -37,6 +37,7 @@ from ..deps import (
     distributed_session_lock,
     logger,
     manager,
+    strip_personal_calendar_from_session,
     SettingsUpdateRequest,
     DebugUpdateRequest,
 )
@@ -147,11 +148,20 @@ async def _finalize_debug_session_update(
         read_only=True,
         **({"debug_reveal_all": True} if eff_dbg_reveal else {}),
     )
-    ws_session = (
-        await adb(enrich_session_for_client, updated_raw, user_id, read_only=True)
-        if (eff_dbg_reveal and _is_multiplayer_session(updated_raw))
-        else updated_session
-    )
+    if _is_multiplayer_session(updated_raw):
+        ws_session = (
+            await adb(
+                enrich_session_for_client,
+                updated_raw,
+                user_id,
+                read_only=True,
+                include_personal_calendar=False,
+            )
+            if eff_dbg_reveal
+            else strip_personal_calendar_from_session(updated_session)
+        )
+    else:
+        ws_session = updated_session
     await manager.broadcast(debug_sid, {"type": "SESSION_UPDATED", "session": ws_session})
     return updated_session
 
@@ -272,11 +282,20 @@ async def save_settings(user_id: int, req: SettingsUpdateRequest, request: Reque
                         **({"debug_reveal_all": True} if is_dbg_reveal else {}),
                     )
                     if is_host_or_solo:
-                        ws_sess = (
-                            await adb(enrich_session_for_client, dict(active_sess), user_id, read_only=True)
-                            if (is_dbg_reveal and _is_multiplayer_session(active_sess))
-                            else enriched_sess
-                        )
+                        if _is_multiplayer_session(active_sess):
+                            ws_sess = (
+                                await adb(
+                                    enrich_session_for_client,
+                                    dict(active_sess),
+                                    user_id,
+                                    read_only=True,
+                                    include_personal_calendar=False,
+                                )
+                                if is_dbg_reveal
+                                else strip_personal_calendar_from_session(enriched_sess)
+                            )
+                        else:
+                            ws_sess = enriched_sess
                         await manager.broadcast(
                             active_sid,
                             {"type": "SESSION_UPDATED", "session": ws_sess},

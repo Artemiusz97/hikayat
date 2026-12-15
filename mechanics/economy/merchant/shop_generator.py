@@ -71,8 +71,10 @@ def _resolve_shop_calendar_context(
     cal_state = parse_calendar_state(sess.get("calendar_state") or sess.get("calendar_state_json"))
     bust_token = str(cal_state.get("shop_cache_bust_token") or "")
     fest_ids: List[str] = []
+    eve_fest_ids: List[str] = []
     season = "spring"
     is_stasis = False
+    f_ctx: Optional[Dict[str, Any]] = None
 
     if sid:
         try:
@@ -87,15 +89,42 @@ def _resolve_shop_calendar_context(
                 calendar_state=cal_state,
             )
             is_stasis = bool(f_ctx.get("is_temporal_stasis"))
-            season = str((f_ctx.get("calendar_date") or {}).get("season") or "spring")
+            cdate_ctx = f_ctx.get("calendar_date") or {}
+            season = str(cdate_ctx.get("season") or "spring")
             bundle = f_ctx.get("festival_bundle") or {}
             fest_ids = [
                 str(ev["id"]).strip()
                 for ev in (bundle.get("all_events") or ())
                 if isinstance(ev, dict) and ev.get("id") and not ev.get("is_masked_omen")
             ]
+            if not is_stasis:
+                slen_ctx = normalize_season_length(cdate_ctx.get("season_length") or sess.get("season_length"))
+                tomorrow_date = resolve_calendar_date(cur_day + 1, season_length=slen_ctx, calendar_state=cal_state)
+                same_year = int(tomorrow_date.get("year") or 1) == int(cdate_ctx.get("year") or 1)
+                tom_bundle = resolve_festivals_for_date(
+                    tomorrow_date,
+                    scen_key,
+                    is_adult_ahs=bool(f_ctx.get("is_adult_ahs")),
+                    discovered_omens=f_ctx.get("discovered_omens"),
+                    discovered_villages=f_ctx.get("discovered_villages"),
+                    spirit_realm_discovered=bool(f_ctx.get("spirit_realm_discovered")),
+                    lang=lang,
+                    year_plan=f_ctx.get("year_plan") if same_year else None,
+                )
+                active_set = set(fest_ids)
+                seen_eve: set[str] = set()
+                for ev in (tom_bundle.get("all_events") or ()):
+                    if not isinstance(ev, dict) or ev.get("is_masked_omen"):
+                        continue
+                    if ev.get("kind") not in ("landmark", "occult"):
+                        continue
+                    eid = str(ev.get("id") or "").strip()
+                    if eid and eid not in active_set and eid not in seen_eve:
+                        seen_eve.add(eid)
+                        eve_fest_ids.append(eid)
         except Exception:
             fest_ids = []
+            eve_fest_ids = []
     if not sid:
         slen = normalize_season_length(sess.get("season_length"))
         cdate = resolve_calendar_date(cur_day, season_length=slen, calendar_state=cal_state)
@@ -106,6 +135,27 @@ def _resolve_shop_calendar_context(
             for ev in (f_b.get("all_events") or ())
             if isinstance(ev, dict) and ev.get("id") and not ev.get("is_masked_omen")
         ]
+        active_set = set(fest_ids)
+        if isinstance(sess.get("eve_festival_ids"), list):
+            seen_eve = set()
+            for raw_eid in sess["eve_festival_ids"]:
+                eid = str(raw_eid or "").strip()
+                if eid and eid not in active_set and eid not in seen_eve:
+                    seen_eve.add(eid)
+                    eve_fest_ids.append(eid)
+        elif not (isinstance(sess.get("active_festivals"), list) and sess.get("active_festivals")):
+            tomorrow_date = resolve_calendar_date(cur_day + 1, season_length=slen, calendar_state=cal_state)
+            tom_bundle = resolve_festivals_for_date(tomorrow_date, scen_key)
+            seen_eve = set()
+            for ev in (tom_bundle.get("all_events") or ()):
+                if not isinstance(ev, dict) or ev.get("is_masked_omen"):
+                    continue
+                if ev.get("kind") not in ("landmark", "occult"):
+                    continue
+                eid = str(ev.get("id") or "").strip()
+                if eid and eid not in active_set and eid not in seen_eve:
+                    seen_eve.add(eid)
+                    eve_fest_ids.append(eid)
 
     if isinstance(sess.get("active_festivals"), list) and not fest_ids:
         fest_ids = [
@@ -113,6 +163,9 @@ def _resolve_shop_calendar_context(
             for ev in sess["active_festivals"]
             if (ev.get("id") if isinstance(ev, dict) else ev)
         ]
+        if eve_fest_ids:
+            active_set = set(fest_ids)
+            eve_fest_ids = [eid for eid in eve_fest_ids if eid not in active_set]
 
     clean_store = str(store_kind or "merchant").strip().lower() or "merchant"
     is_nsfw = False if (clean_store == "school_mart" or is_child_player) else bool(scenario_data.is_nsfw_scenario(scen_key))
@@ -123,6 +176,7 @@ def _resolve_shop_calendar_context(
         season=season,
         day=cur_day,
         active_festival_ids=fest_ids,
+        eve_festival_ids=eve_fest_ids,
         scenario_key=scen_key,
         is_nsfw=is_nsfw,
         is_furry=is_furry,
@@ -142,6 +196,7 @@ def _resolve_shop_calendar_context(
         "lang": lang,
         "party_level": p_lvl,
         "active_festival_ids": fest_ids,
+        "eve_festival_ids": eve_fest_ids,
         "is_stasis": is_stasis,
         "is_nsfw": is_nsfw,
         "is_child_player": is_child_player,
@@ -442,6 +497,7 @@ async def generate_merchant_shop(
                 currency=cur_meta.get("name", "Credits"),
                 season=cal_shop_ctx["season"],
                 active_festival_ids=cal_shop_ctx["active_festival_ids"],
+                eve_festival_ids=cal_shop_ctx.get("eve_festival_ids") or (),
                 is_furry=cal_shop_ctx["is_furry"],
                 lang=cal_shop_ctx["lang"],
                 shop_cache_bust_token=cal_shop_ctx["shop_cache_bust_token"],
@@ -954,6 +1010,7 @@ async def generate_merchant_shop(
         s_res = build_seasonal_and_festival_shop_items(
             season=cal_shop_ctx["season"],
             active_festival_ids=cal_shop_ctx["active_festival_ids"],
+            eve_festival_ids=cal_shop_ctx.get("eve_festival_ids") or (),
             scenario_key=scen_key,
             party_level=cal_shop_ctx["party_level"],
             store_kind="merchant",

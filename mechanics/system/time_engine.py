@@ -15,7 +15,7 @@ import json
 import logging
 import random
 import re
-from typing import Dict, Any, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import db
 from mechanics.world.calendar import (
@@ -422,7 +422,12 @@ def calculate_action_time_cost(
     new_loc: str = "",
     is_dialogue: bool = False,
     is_combat: bool = False,
-    session_id: int = 0
+    session_id: int = 0,
+    *,
+    session: Optional[Mapping[str, Any]] = None,
+    travel_weather_ctx: Optional[Mapping[str, Any]] = None,
+    origin_node_id: str = "",
+    dest_node_id: str = "",
 ) -> int:
     raw_lbl = action.get("label") if isinstance(action, dict) else action
     lbl = str(raw_lbl or "").lower().strip()
@@ -498,9 +503,46 @@ def calculate_action_time_cost(
     try:
         if old_loc and new_loc and old_loc != new_loc:
             from mechanics.world.venues.mobility import calculate_route_travel_time
-            return _apply_pact_transit_compression(
-                calculate_route_travel_time(old_loc, new_loc, scen_key=scen_key, session_id=session_id)
-            )
+            base_travel = calculate_route_travel_time(old_loc, new_loc, scen_key=scen_key, session_id=session_id)
+            weather_delay = 0
+            if base_travel > 0 and (session_id or session is not None or travel_weather_ctx is not None):
+                try:
+                    from mechanics.system.seasonal_context import (
+                        evaluate_travel_weather_delay_from_context,
+                        resolve_session_outdoor_travel_weather_delay,
+                    )
+
+                    act_uid_w = (
+                        int(action.get("user_id") or (action.get("char") or {}).get("user_id") or 0)
+                        if isinstance(action, dict)
+                        else 0
+                    )
+                    if travel_weather_ctx is not None:
+                        w_res = evaluate_travel_weather_delay_from_context(
+                            travel_weather_ctx,
+                            old_loc=old_loc,
+                            new_loc=new_loc,
+                            origin_node_id=origin_node_id,
+                            dest_node_id=dest_node_id,
+                        )
+                    else:
+                        w_res = resolve_session_outdoor_travel_weather_delay(
+                            int(session_id or 0),
+                            session,
+                            old_loc=old_loc,
+                            new_loc=new_loc,
+                            origin_node_id=origin_node_id,
+                            dest_node_id=dest_node_id,
+                            user_id=act_uid_w or None,
+                        )
+                    weather_delay = int(w_res.get("delay_minutes") or 0)
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    weather_delay = 0
+            return _apply_pact_transit_compression(base_travel + weather_delay)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
     except Exception:
         pass
 
@@ -509,7 +551,48 @@ def calculate_action_time_cost(
     if any(tv in lbl for tv in travel_verbs):
         is_modern = is_modern_setting(scen_key)
         if any(kw in lbl for kw in ["district", "downtown", "suburb", "city", "zone", "station", "valley", "mountains", "forest"]):
-            return _apply_pact_transit_compression(25 if is_modern else 120)
+            base_fb = 25 if is_modern else 120
+            fb_delay = 0
+            if session_id or session is not None or travel_weather_ctx is not None:
+                try:
+                    from mechanics.system.seasonal_context import (
+                        evaluate_travel_weather_delay_from_context,
+                        resolve_session_outdoor_travel_weather_delay,
+                    )
+
+                    act_uid_fb = (
+                        int(action.get("user_id") or (action.get("char") or {}).get("user_id") or 0)
+                        if isinstance(action, dict)
+                        else 0
+                    )
+                    if travel_weather_ctx is not None:
+                        w_fb = evaluate_travel_weather_delay_from_context(
+                            travel_weather_ctx,
+                            is_inter_zone=True,
+                            is_same_building=False,
+                            is_origin_enclosed=False,
+                            is_dest_enclosed=False,
+                            origin_is_transit_hub=False,
+                            dest_is_transit_hub=False,
+                        )
+                    else:
+                        w_fb = resolve_session_outdoor_travel_weather_delay(
+                            int(session_id or 0),
+                            session,
+                            user_id=act_uid_fb or None,
+                            is_inter_zone=True,
+                            is_same_building=False,
+                            is_origin_enclosed=False,
+                            is_dest_enclosed=False,
+                            origin_is_transit_hub=False,
+                            dest_is_transit_hub=False,
+                        )
+                    fb_delay = int(w_fb.get("delay_minutes") or 0)
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    fb_delay = 0
+            return _apply_pact_transit_compression(base_fb + fb_delay)
         return _apply_pact_transit_compression(5 if is_modern else 15)
 
     # 4. Dialogue / Social Turn
@@ -550,6 +633,7 @@ def run_boundary_autonomy_and_epistemic_tick(
     if n_day == o_day and old_block == new_block:
         return {"boundary_crossed": False}
 
+    from mechanics.phone.branding import get_phone_branding, scenario_has_smartphone
     from mechanics.social.relationships import relationship_graph as rg
     from mechanics.social.epistemic.epistemic_engine import tick_epistemic_boundary_propagation
     from mechanics.world.presence.npc_autonomy import compute_boundary_autonomy_deltas
@@ -560,7 +644,14 @@ def run_boundary_autonomy_and_epistemic_tick(
 
     session = db.get_session(sid) or {}
     scen_key = str(session.get("scenario") or "fantasy").strip().lower()
-    turn_no = int(db.get_effective_session_turn(sid) or 0)
+    turn_no = int(db.get_effective_session_turn(sid, sess=session) or 0)
+    eff_lang = str(session.get("ui_language") or session.get("language") or "en").strip().lower()[:2] or "en"
+    world_nodes = db.get_session_world_nodes(sid) or []
+    nodes_by_id = {
+        str(n["node_id"]): n
+        for n in world_nodes
+        if isinstance(n, Mapping) and n.get("node_id")
+    }
     roster_rows = db.get_world_roster(sid, include_legacy_rosters=False) or []
     contacts = db.get_contacts(sid) or []
     active_events = db.get_world_events(sid, include_hidden=True, statuses=("active", "escalating")) or []
@@ -613,6 +704,9 @@ def run_boundary_autonomy_and_epistemic_tick(
         party_keys=frozenset(party_key_set),
         active_events=active_events,
         turn_number=turn_no,
+        session=session,
+        nodes_by_id=nodes_by_id,
+        lang=eff_lang,
     )
 
     epistemic_res: Dict[str, Any] = {}
@@ -674,12 +768,15 @@ def run_boundary_autonomy_and_epistemic_tick(
         )
 
     raw_gossip = deltas.get("gossip_posts") or []
-    if raw_gossip:
+    if raw_gossip and scenario_has_smartphone(scen_key):
         try:
+            branding = get_phone_branding(scen_key, session=session, language=eff_lang)
+            default_feed = str(branding.get("feed_app_name") or "PeerPulse").strip() or "PeerPulse"
+            default_handle = f"@{re.sub(r'[^a-z0-9]+', '', default_feed.lower()) or 'peerpulse'}"
             formatted_posts = [
                 {
-                    "author_name": str(gp.get("author_name") or "Campus Pulse"),
-                    "author_handle": str(gp.get("author_handle") or "@campuspulse"),
+                    "author_name": str(gp.get("author_name") or default_feed),
+                    "author_handle": str(gp.get("author_handle") or default_handle),
                     "content": str(gp.get("summary") or gp.get("content") or "").strip(),
                     "tag": str(gp.get("tag") or "#Gossip"),
                     "clue_hook": str(gp.get("clue_hook") or ""),
@@ -761,6 +858,8 @@ def advance_time(
     *,
     is_outdoor_travel: bool = False,
     travel_fatigue_delta: Optional[int] = None,
+    session_meta: Optional[Dict[str, Any]] = None,
+    current_realm_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Advances session time by delta_minutes.
@@ -778,6 +877,7 @@ def advance_time(
             "days_elapsed": 0,
             "minutes_elapsed": 0,
             "day_rolled_over": False,
+            "consecutive_days_awake": sess.get("consecutive_days_awake", 0),
             "fatigue_applied": []
         }
 
@@ -798,11 +898,18 @@ def advance_time(
             consecutive_days_awake=consecutive_awake + days_elapsed
         )
 
-    # Check rendezvous appointment reminders & stand-up expirations via unified commitments_ledger
+    # Check rendezvous appointment reminders, proactive storm relocations & stand-up expirations
     weather_rainchecks: List[Dict[str, Any]] = []
+    storm_relocations: List[Dict[str, Any]] = []
     try:
         from mechanics.system.commitments_engine import audit_and_expire_commitments
-        _audited_adv = audit_and_expire_commitments(session_id, new_day, new_minute)
+        _audited_adv = audit_and_expire_commitments(
+            session_id,
+            new_day,
+            new_minute,
+            session_meta=session_meta,
+            proactive_events_out=storm_relocations,
+        )
         weather_rainchecks = [e for e in (_audited_adv or []) if isinstance(e, dict) and e.get("weather_raincheck")]
     except Exception as e:
         log.warning("Failed processing commitments audit/expiration for session %s: %s", session_id, e)
@@ -894,27 +1001,21 @@ def advance_time(
         import inspect
         from mechanics.world.events.engine import advance_world_pulse
         _awp_sig = inspect.signature(advance_world_pulse)
-        _awp_accepts_defer = (
-            "defer_pity_write" in _awp_sig.parameters
-            or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in _awp_sig.parameters.values())
-        )
-        if _awp_accepts_defer:
-            advance_world_pulse(
-                session_id=session_id,
-                delta_minutes=delta_minutes,
-                current_day=new_day,
-                current_minute=new_minute,
-                is_sleep_skip=False,
-                defer_pity_write=_deferred_pity,
-            )
-        else:
-            advance_world_pulse(
-                session_id=session_id,
-                delta_minutes=delta_minutes,
-                current_day=new_day,
-                current_minute=new_minute,
-                is_sleep_skip=False,
-            )
+        _awp_has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in _awp_sig.parameters.values())
+        _awp_kw: Dict[str, Any] = {
+            "session_id": session_id,
+            "delta_minutes": delta_minutes,
+            "current_day": new_day,
+            "current_minute": new_minute,
+            "is_sleep_skip": False,
+        }
+        if _awp_has_var_kw or "defer_pity_write" in _awp_sig.parameters:
+            _awp_kw["defer_pity_write"] = _deferred_pity
+        if session_meta is not None and (_awp_has_var_kw or "session_meta" in _awp_sig.parameters):
+            _awp_kw["session_meta"] = session_meta
+        if current_realm_id is not None and (_awp_has_var_kw or "current_realm_id" in _awp_sig.parameters):
+            _awp_kw["current_realm_id"] = current_realm_id
+        advance_world_pulse(**_awp_kw)
     except Exception as e:
         log.warning("Failed advancing world pulse for session %s: %s", session_id, e)
 
@@ -958,10 +1059,12 @@ def advance_time(
         "days_elapsed": days_elapsed,
         "minutes_elapsed": delta_minutes,
         "day_rolled_over": day_rolled,
+        "consecutive_days_awake": consecutive_awake + days_elapsed,
         "fatigue_applied": fatigue_notices,
         "travel_fatigue_applied": eff_travel_fatigue > 0,
         "travel_fatigue_delta": eff_travel_fatigue,
         "weather_rainchecks": weather_rainchecks,
+        "storm_relocations": storm_relocations,
         "threat_clock_tick": threat_clock_tick,
         "boundary_tick": boundary_tick,
     }
@@ -1022,10 +1125,17 @@ def apply_sleep_rest(
     )
 
     weather_rainchecks: List[Dict[str, Any]] = []
+    storm_relocations: List[Dict[str, Any]] = []
     if clock_advanced:
         try:
             from mechanics.system.commitments_engine import audit_and_expire_commitments
-            _audited_sl = audit_and_expire_commitments(session_id, new_day, new_minute)
+            _audited_sl = audit_and_expire_commitments(
+                session_id,
+                new_day,
+                new_minute,
+                session_meta=session,
+                proactive_events_out=storm_relocations,
+            )
             weather_rainchecks = [e for e in (_audited_sl or []) if isinstance(e, dict) and e.get("weather_raincheck")]
         except Exception as e:
             log.warning("Failed processing commitments audit/expiration on sleep for session %s: %s", session_id, e)
@@ -1336,6 +1446,7 @@ def apply_sleep_rest(
         "surface_label": surface_label,
         "morning_npcs": morning_npcs,
         "weather_rainchecks": weather_rainchecks,
+        "storm_relocations": storm_relocations,
         "threat_clock_tick": sleep_clock_tick,
         "boundary_tick": sleep_boundary_tick,
     }
@@ -1350,6 +1461,7 @@ def apply_nap_rest(
     freeze_clock: bool = False,
     clock_minutes: Optional[int] = None,
     cozy_recovery_bonus: Optional[float] = None,
+    session: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Advances time by eff_clock_mins (or freezes when freeze_clock=True) and restores proportional HP/MP."""
     curr_day, curr_min, _ = db.get_session_time(session_id)
@@ -1360,12 +1472,20 @@ def apply_nap_rest(
     new_day = curr_day + (new_total // 1440)
     new_min = new_total % 1440
     weather_rainchecks: List[Dict[str, Any]] = []
+    storm_relocations: List[Dict[str, Any]] = []
     if eff_clock_mins > 0:
         db.update_session_time(session_id=session_id, current_day=new_day, current_minute=new_min)
 
         try:
             from mechanics.system.commitments_engine import audit_and_expire_commitments
-            _audited_nap = audit_and_expire_commitments(session_id, new_day, new_min)
+            eff_sess_meta = session if isinstance(session, dict) else (db.get_session_meta(session_id) or {})
+            _audited_nap = audit_and_expire_commitments(
+                session_id,
+                new_day,
+                new_min,
+                session_meta=eff_sess_meta,
+                proactive_events_out=storm_relocations,
+            )
             weather_rainchecks = [e for e in (_audited_nap or []) if isinstance(e, dict) and e.get("weather_raincheck")]
         except Exception as e:
             log.warning("Failed processing commitments audit/expiration on nap for session %s: %s", session_id, e)
@@ -1447,6 +1567,7 @@ def apply_nap_rest(
         "cozy_recovery_bonus": eff_cozy_bonus,
         "surface_label": surface_label,
         "weather_rainchecks": weather_rainchecks,
+        "storm_relocations": storm_relocations,
         "boundary_tick": nap_boundary_tick,
     }
 
@@ -1522,7 +1643,11 @@ def format_llm_time_context(
     transition_cue: str = "",
     active_festivals: Any = None,
     active_birthdays: Optional[Sequence[Dict[str, Any]]] = None,
+    active_player_birthdays: Optional[Sequence[Dict[str, Any]]] = None,
+    festival_callback_cues: Optional[Sequence[str]] = None,
     has_child_romance_block: bool = False,
+    scene_mode: str = "exploration",
+    lang: Optional[str] = None,
 ) -> str:
     """
     Formats the time block, seasonal calendar/weather state, and World Schedule state
@@ -1619,6 +1744,7 @@ def format_llm_time_context(
             realm_id=realm_id,
         )
     )
+    eff_lang = str(lang or sess_dict.get("narration_language") or sess_dict.get("language") or "en").strip().lower().split("-")[0]
     if isinstance(weather_state, dict):
         eff_weather = weather_state
     else:
@@ -1632,6 +1758,7 @@ def format_llm_time_context(
             realm_id=realm_id,
             is_temporal_stasis=is_stasis,
             is_indoor=eff_indoor,
+            lang=eff_lang,
         )
     eff_festivals = active_festivals
     eff_birthdays = active_birthdays
@@ -1645,7 +1772,7 @@ def format_llm_time_context(
                     sid_t,
                     sess_dict,
                     current_day=int(eff_cal.get("total_day") or current_day or 1),
-                    lang=str(sess_dict.get("narration_language") or sess_dict.get("language") or "en"),
+                    lang=eff_lang,
                     strip_nsfw=bool(has_child_romance_block),
                     include_birthdays=(eff_birthdays is None),
                     is_temporal_stasis=is_stasis,
@@ -1662,7 +1789,7 @@ def format_llm_time_context(
                 eff_festivals = resolve_festivals_for_date(
                     eff_cal,
                     str(scen_key or "fantasy"),
-                    lang=str(sess_dict.get("narration_language") or sess_dict.get("language") or "en"),
+                    lang=eff_lang,
                     strip_nsfw=bool(has_child_romance_block),
                 )
         except (NameError, UnboundLocalError, ImportError):
@@ -1677,7 +1804,11 @@ def format_llm_time_context(
         transition_cue=transition_cue,
         active_festivals=eff_festivals,
         active_birthdays=eff_birthdays,
+        active_player_birthdays=active_player_birthdays,
+        festival_callback_cues=festival_callback_cues,
         has_child_romance_block=has_child_romance_block,
+        scene_mode=scene_mode,
+        lang=eff_lang,
     ).rstrip()
     if cal_block:
         context_lines.append(cal_block)

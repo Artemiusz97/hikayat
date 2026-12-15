@@ -916,6 +916,15 @@ def apply_outcome(
     with db.UnitOfWork() as uow_conn:
         party_uids = [char["user_id"] for char, _ in party]
         session = db.get_session(session_id)
+        _apply_realm_id: Optional[str] = None
+        if session_id and isinstance(session, dict):
+            _ar_nid = str(session.get("current_node_id") or "").strip()
+            if _ar_nid:
+                try:
+                    from mechanics.world.locations.realms import get_node_realm_id as _core_get_node_realm_id
+                    _apply_realm_id = str(_core_get_node_realm_id(int(session_id), _ar_nid) or "").strip()
+                except Exception:
+                    _apply_realm_id = None
         _TRACKED_SESS_KEYS = (
             "previous_node_id",
             "waiting_outside_companions",
@@ -1035,6 +1044,7 @@ def apply_outcome(
                             surface_label=str(t_op.get("surface_label") or "Bed"),
                             freeze_clock=bool(t_op.get("freeze_clock")),
                             clock_minutes=t_op.get("clock_minutes"),
+                            session=session,
                         )
                         outcome["_sleep_info"] = np_info
                         _merge_time_fields_from_db(include_npcs=False)
@@ -1046,14 +1056,34 @@ def apply_outcome(
                             for c, inv in party
                         ]
                     elif op_kind == "advance":
+                        import inspect as _core_inspect
+                        _at_sig = _core_inspect.signature(advance_time)
+                        _at_has_var_kw = any(p.kind == _core_inspect.Parameter.VAR_KEYWORD for p in _at_sig.parameters.values())
+                        _at_extra_kw: dict[str, Any] = {}
+                        if _at_has_var_kw or "session_meta" in _at_sig.parameters:
+                            _at_extra_kw["session_meta"] = session if isinstance(session, dict) else None
+                        if _at_has_var_kw or "current_realm_id" in _at_sig.parameters:
+                            _at_extra_kw["current_realm_id"] = _apply_realm_id
                         tm_info = advance_time(
                             session_id,
                             int(t_op.get("delta_minutes", 0) or 0),
                             party_uids=t_uids,
                             is_outdoor_travel=bool(t_op.get("is_outdoor_travel")),
+                            **_at_extra_kw,
                         )
                         outcome["_time_info"] = tm_info
-                        _merge_time_fields_from_db(include_npcs=False, include_physical=False)
+                        if (
+                            isinstance(tm_info, dict)
+                            and isinstance(session, dict)
+                            and "new_day" in tm_info
+                            and "new_minute" in tm_info
+                            and "consecutive_days_awake" in tm_info
+                        ):
+                            session["current_day"] = tm_info["new_day"]
+                            session["current_minute"] = tm_info["new_minute"]
+                            session["consecutive_days_awake"] = tm_info["consecutive_days_awake"]
+                        else:
+                            _merge_time_fields_from_db(include_npcs=False, include_physical=False)
             except Exception as _tm_e:
                 log.warning("Failed committing staged time op (%s): %s", op_kind, _tm_e)
 
@@ -1232,7 +1262,32 @@ def apply_outcome(
                 except Exception as _rlm_err:
                     log.warning("Failed committing staged realm ops: %s", _rlm_err)
 
-        if isinstance(outcome, dict) and isinstance(outcome.get("_staged_folklore_ops"), dict) and session_id:
+        from mechanics.combat.simulation_room import COMBAT_SIM_INTENT, is_session_in_combat_sim
+        from mechanics.intimacy.desire_room import DESIRE_ROOM_INTENT, get_desire_room_state, is_session_in_desire_room
+        _sim_acts = [
+            a for a in (actions or [])
+            if isinstance(a, dict) and str(a.get("intent") or "").strip().lower() == COMBAT_SIM_INTENT
+        ]
+        _is_sim_exit_turn = any(str(a.get("sub_intent") or "").strip().lower() == "combat_sim_exit" for a in _sim_acts)
+        _in_sim_turn = bool(is_session_in_combat_sim(session) or _sim_acts)
+
+        _des_acts = [
+            a for a in (actions or [])
+            if isinstance(a, dict) and str(a.get("intent") or "").strip().lower() == DESIRE_ROOM_INTENT
+        ]
+        _is_des_exit_turn = any(str(a.get("sub_intent") or "").strip().lower() == "desire_room_exit" for a in _des_acts)
+        _in_des_turn = bool(is_session_in_desire_room(session) or _des_acts)
+
+        if _in_des_turn and not _is_des_exit_turn and isinstance(outcome, dict) and isinstance(outcome.get("npc_departures"), list):
+            _des_st_core = get_desire_room_state(int(session_id or 0), session=session)
+            _des_p_lows = {str(pn).strip().lower() for pn in (_des_st_core.get("partner_names") or []) if str(pn).strip()}
+            if _des_p_lows:
+                outcome["npc_departures"] = [
+                    d for d in outcome["npc_departures"]
+                    if str((d.get("name") if isinstance(d, dict) else d) or "").strip().lower() not in _des_p_lows
+                ]
+
+        if not _in_sim_turn and not _in_des_turn and isinstance(outcome, dict) and isinstance(outcome.get("_staged_folklore_ops"), dict) and session_id:
             try:
                 with db.savepoint(uow_conn, "sp_apply_folklore_ops"):
                     from mechanics.characters.rosters.folklore_roster import commit_staged_folklore_ops
@@ -1383,6 +1438,12 @@ def apply_outcome(
                                 current_day=_new_rday,
                                 is_temporal_stasis=_r_stasis,
                                 calendar_state=_r_cal_state,
+                                characters=[
+                                    p[0] if isinstance(p, (tuple, list)) and isinstance(p[0], dict) else p
+                                    for p in (party or ())
+                                    if (isinstance(p, (tuple, list)) and p and isinstance(p[0], dict)) or isinstance(p, dict)
+                                ],
+                                include_player_birthdays=True,
                             )
                             _r_cal_date = _r_fest_ctx["calendar_date"]
                             _r_trans = detect_calendar_and_weather_transitions(
@@ -1391,6 +1452,7 @@ def apply_outcome(
                                 _r_cal_state,
                                 active_festivals=_r_fest_ctx.get("festival_bundle"),
                                 active_birthdays=_r_fest_ctx.get("active_birthdays"),
+                                active_player_birthdays=_r_fest_ctx.get("active_player_birthdays"),
                             )
                             if isinstance(_r_trans.get("next_last_observed"), dict):
                                 outcome["_pending_calendar_last_observed"] = dict(_r_trans["next_last_observed"])
@@ -1541,176 +1603,183 @@ def apply_outcome(
             game_engine._sanitize_outcome_person_names(outcome, session_id, scen_key_curr)
 
         items_gained_by_user: dict = {}
-        _reduce_quests_and_waypoints(session_id, session, party_uids, outcome, actions, items_gained_by_user, ctx=ctx)
+        if not _in_sim_turn and not _in_des_turn:
+            _reduce_quests_and_waypoints(session_id, session, party_uids, outcome, actions, items_gained_by_user, ctx=ctx)
         scen_key = session.get("scenario", "fantasy") if session else "fantasy"
 
         is_combat = bool(outcome and (outcome.get("_combat_log") or outcome.get("_enemy_attack_notice") or game_engine.get_active_enemies(outcome)))
         first_char_id = party[0][0]["id"] if party else 0
         first_char_name = party[0][0].get("name", "Player") if party else "Player"
-        _reduce_vitals_and_inventory(session_id, session, party, outcome, mp_already_spent, scen_key, is_combat, items_gained_by_user, actions=actions, deferred_regen_targets=_deferred_regen_targets, deferred_tail_writes=deferred_tail_writes)
-        if isinstance(outcome, dict) and isinstance(outcome.get("_site_items_gained"), dict):
+        if not _is_sim_exit_turn and not _is_des_exit_turn:
+            _reduce_vitals_and_inventory(session_id, session, party, outcome, mp_already_spent, scen_key, is_combat, items_gained_by_user, actions=actions, deferred_regen_targets=_deferred_regen_targets, deferred_tail_writes=deferred_tail_writes)
+        if not _in_sim_turn and not _in_des_turn and isinstance(outcome, dict) and isinstance(outcome.get("_site_items_gained"), dict):
             for _suid, _sitems in outcome["_site_items_gained"].items():
                 if _sitems:
                     items_gained_by_user.setdefault(int(_suid), []).extend(str(x) for x in _sitems if x)
 
         # ── Entity Contracts Post-Turn Toll, Lethal Overdraw, Breaches & Exorcisms ──
-        try:
-            with db.savepoint(uow_conn, "sp_apply_pact_costs"):
-                from content import scenario_data as _pact_sd
-                if session_id and _pact_sd.is_anomalous_incursions_scenario(scen_key):
-                    from mechanics.magic.pacts import evaluate_post_turn_pact_costs_and_breaches
-                    _eff_pact_turn = resolve_target_turn(ctx, session, outcome)
-                    evaluate_post_turn_pact_costs_and_breaches(
-                        int(session_id),
-                        session if isinstance(session, dict) else {},
-                        party,
-                        outcome if isinstance(outcome, dict) else {},
-                        actions,
-                        turn_number=_eff_pact_turn,
-                    )
-        except Exception as _pact_err:
-            log.warning("Failed evaluating post-turn Entity Contracts: %s", _pact_err)
+        if not _in_sim_turn and not _in_des_turn:
+            try:
+                with db.savepoint(uow_conn, "sp_apply_pact_costs"):
+                    from content import scenario_data as _pact_sd
+                    if session_id and _pact_sd.is_anomalous_incursions_scenario(scen_key):
+                        from mechanics.magic.pacts import evaluate_post_turn_pact_costs_and_breaches
+                        _eff_pact_turn = resolve_target_turn(ctx, session, outcome)
+                        evaluate_post_turn_pact_costs_and_breaches(
+                            int(session_id),
+                            session if isinstance(session, dict) else {},
+                            party,
+                            outcome if isinstance(outcome, dict) else {},
+                            actions,
+                            turn_number=_eff_pact_turn,
+                        )
+            except Exception as _pact_err:
+                log.warning("Failed evaluating post-turn Entity Contracts: %s", _pact_err)
 
         # ── 0-HP Recovery: Anomalous Extraction OR D8 Non-Combat Hazard Knockout ──
-        try:
-            with db.savepoint(uow_conn, "sp_apply_zero_hp_recovery"):
-                from content import scenario_data
-                _recovery_chars_by_uid: dict[int, dict] = {}
-                def _load_recovery_char(uid_val: Any) -> Optional[dict]:
-                    u_int = int(uid_val)
-                    ch = _recovery_chars_by_uid.get(u_int)
-                    if ch is None:
-                        ch = db.get_character(u_int, session_id=session_id)
-                        if isinstance(ch, dict):
-                            _recovery_chars_by_uid[u_int] = ch
-                    return ch
+        if not _in_sim_turn and not _in_des_turn:
+            try:
+                with db.savepoint(uow_conn, "sp_apply_zero_hp_recovery"):
+                    from content import scenario_data
+                    _recovery_chars_by_uid: dict[int, dict] = {}
+                    def _load_recovery_char(uid_val: Any) -> Optional[dict]:
+                        u_int = int(uid_val)
+                        ch = _recovery_chars_by_uid.get(u_int)
+                        if ch is None:
+                            ch = db.get_character(u_int, session_id=session_id)
+                            if isinstance(ch, dict):
+                                _recovery_chars_by_uid[u_int] = ch
+                        return ch
 
-                if party_uids and session_id and (
-                    scenario_data.is_anomalous_incursions_scenario(scen_key)
-                    or (not is_combat and not scenario_data.is_non_combat_scenario(scen_key))
-                ):
-                    if not scenario_data.is_anomalous_incursions_scenario(scen_key):
-                        for _pm_e in (party or ()):
-                            _pc_e = _pm_e[0] if isinstance(_pm_e, (tuple, list)) and _pm_e else _pm_e
-                            if isinstance(_pc_e, dict) and _pc_e.get("user_id") is not None:
-                                _recovery_chars_by_uid[int(_pc_e["user_id"])] = _pc_e
-                    if scenario_data.is_anomalous_incursions_scenario(scen_key) or any(
-                        int(_pu) not in _recovery_chars_by_uid for _pu in party_uids
+                    if party_uids and session_id and (
+                        scenario_data.is_anomalous_incursions_scenario(scen_key)
+                        or (not is_combat and not scenario_data.is_non_combat_scenario(scen_key))
                     ):
-                        for _sc in (db.get_session_characters(session_id) or []):
-                            if isinstance(_sc, dict) and _sc.get("user_id") is not None:
-                                _recovery_chars_by_uid[int(_sc["user_id"])] = _sc
+                        if not scenario_data.is_anomalous_incursions_scenario(scen_key):
+                            for _pm_e in (party or ()):
+                                _pc_e = _pm_e[0] if isinstance(_pm_e, (tuple, list)) and _pm_e else _pm_e
+                                if isinstance(_pc_e, dict) and _pc_e.get("user_id") is not None:
+                                    _recovery_chars_by_uid[int(_pc_e["user_id"])] = _pc_e
+                        if scenario_data.is_anomalous_incursions_scenario(scen_key) or any(
+                            int(_pu) not in _recovery_chars_by_uid for _pu in party_uids
+                        ):
+                            for _sc in (db.get_session_characters(session_id) or []):
+                                if isinstance(_sc, dict) and _sc.get("user_id") is not None:
+                                    _recovery_chars_by_uid[int(_sc["user_id"])] = _sc
 
-                if scenario_data.is_anomalous_incursions_scenario(scen_key) and party_uids and not (isinstance(outcome, dict) and outcome.get("_anomalous_extracted")):
-                    downed_uids = [
-                        u for u in party_uids
-                        if int((_load_recovery_char(u) or {}).get("hp", 1) or 0) <= 0
-                    ]
-                    if downed_uids:
-                        from mechanics.world.events.anomalous import resolve_anomalous_emergency_extraction
-                        primary_downed_uid = downed_uids[0]
-                        ext_res = resolve_anomalous_emergency_extraction(session_id, primary_downed_uid)
-                        for extra_uid in downed_uids[1:]:
-                            p_ch = _load_recovery_char(extra_uid)
-                            if p_ch and int(p_ch.get("hp", 1) or 0) <= 0:
-                                t_hp = max(1, int(p_ch.get("max_hp", 20) or 20) // 2)
-                                t_mp = max(1, int(p_ch.get("max_mp", 10) or 10) // 2)
-                                db.apply_hp_mp_delta(
-                                    extra_uid,
-                                    hp_delta=max(0, t_hp - int(p_ch.get("hp", 0) or 0)),
-                                    mp_delta=max(0, t_mp - int(p_ch.get("mp", 0) or 0)),
-                                )
-                        if ext_res.get("extracted") and isinstance(outcome, dict):
-                            outcome["_anomalous_extracted"] = True
-                            outcome["location"] = ext_res["destination_location"]
-                            outcome["current_node_id"] = ext_res["destination_node_id"]
-                            outcome["focal_point"] = None
-                            outcome["nearby_enemies"] = []
-                            outcome["npcs_present"] = []
-                            ext_note = ext_res.get("narrative", "")
-                            if ext_note:
-                                outcome["outcome_narrative"] = f"{outcome.get('outcome_narrative', '')}\n\n{ext_note}".strip()
-                            rec_choices = [
-                                {"label": "Check medical telemetry and stabilize your psychic resonance", "stat": "END", "requirement": 4, "mp_cost": 0, "_server_stamped": True},
-                                {"label": "Review field logs and inspect your tactical loadout", "stat": "PER", "requirement": 4, "mp_cost": 0, "_server_stamped": True},
-                                {"label": "Debrief with triage staff before redeploying to the breach", "stat": "CHA", "requirement": 4, "mp_cost": 0, "_server_stamped": True},
+                    if scenario_data.is_anomalous_incursions_scenario(scen_key) and party_uids and not (isinstance(outcome, dict) and outcome.get("_anomalous_extracted")):
+                        downed_uids = [
+                            u for u in party_uids
+                            if int((_load_recovery_char(u) or {}).get("hp", 1) or 0) <= 0
+                        ]
+                        if downed_uids:
+                            from mechanics.world.events.anomalous import resolve_anomalous_emergency_extraction
+                            primary_downed_uid = downed_uids[0]
+                            ext_res = resolve_anomalous_emergency_extraction(session_id, primary_downed_uid)
+                            for extra_uid in downed_uids[1:]:
+                                p_ch = _load_recovery_char(extra_uid)
+                                if p_ch and int(p_ch.get("hp", 1) or 0) <= 0:
+                                    t_hp = max(1, int(p_ch.get("max_hp", 20) or 20) // 2)
+                                    t_mp = max(1, int(p_ch.get("max_mp", 10) or 10) // 2)
+                                    db.apply_hp_mp_delta(
+                                        extra_uid,
+                                        hp_delta=max(0, t_hp - int(p_ch.get("hp", 0) or 0)),
+                                        mp_delta=max(0, t_mp - int(p_ch.get("mp", 0) or 0)),
+                                    )
+                            if ext_res.get("extracted") and isinstance(outcome, dict):
+                                outcome["_anomalous_extracted"] = True
+                                outcome["location"] = ext_res["destination_location"]
+                                outcome["current_node_id"] = ext_res["destination_node_id"]
+                                outcome["focal_point"] = None
+                                outcome["nearby_enemies"] = []
+                                outcome["npcs_present"] = []
+                                ext_note = ext_res.get("narrative", "")
+                                if ext_note:
+                                    outcome["outcome_narrative"] = f"{outcome.get('outcome_narrative', '')}\n\n{ext_note}".strip()
+                                rec_choices = [
+                                    {"label": "Check medical telemetry and stabilize your psychic resonance", "stat": "END", "requirement": 4, "mp_cost": 0, "_server_stamped": True},
+                                    {"label": "Review field logs and inspect your tactical loadout", "stat": "PER", "requirement": 4, "mp_cost": 0, "_server_stamped": True},
+                                    {"label": "Debrief with triage staff before redeploying to the breach", "stat": "CHA", "requirement": 4, "mp_cost": 0, "_server_stamped": True},
+                                ]
+                                outcome.pop("_hybrid_choices_built", None)
+                                outcome["choices"] = rec_choices
+                                outcome["next_choices"] = rec_choices
+                                session = db.get_session(session_id) or session
+                    elif (
+                        not is_combat
+                        and not scenario_data.is_non_combat_scenario(scen_key)
+                        and party_uids
+                        and isinstance(outcome, dict)
+                        and not outcome.get("_party_defeated_notice")
+                    ):
+                        downed_chars = []
+                        for p_uid in party_uids:
+                            f_ch = _load_recovery_char(p_uid)
+                            if f_ch and int(f_ch.get("hp", 1) or 0) <= 0:
+                                downed_chars.append(f_ch)
+                        if downed_chars:
+                            for d_ch in downed_chars:
+                                d_uid = d_ch["user_id"]
+                                d_max_hp = max(1, int(d_ch.get("max_hp", 30) or 30))
+                                revive_hp = max(1, d_max_hp // 2)
+                                cur_hp = int(d_ch.get("hp", 0) or 0)
+                                db.apply_hp_mp_delta(d_uid, hp_delta=max(1, revive_hp - cur_hp))
+                                cur_effs = db.get_status_effects(d_uid)
+                                if "Exhausted / Recovering" not in cur_effs:
+                                    cur_effs.append("Exhausted / Recovering")
+                                db.set_status_effects(d_uid, cur_effs)
+                            if session_id:
+                                from mechanics.system.time_engine import advance_time
+                                ko_time = advance_time(session_id, 60, party_uids=party_uids)
+                                outcome["_time_info"] = ko_time
+                                session = db.get_session(session_id) or session
+                            outcome["_party_defeated_notice"] = (
+                                "💀 **Knocked Out!** Overwhelmed by severe physical hazards, you collapsed unconscious—awakening an hour later, battered and stabilized."
+                            )
+                            ko_choices = [
+                                {"label": "Rest and recuperate from your injuries", "stat": "END", "requirement": 4, "mp_cost": 0, "_server_stamped": True},
+                                {"label": "Assess your surroundings and check equipment", "stat": "PER", "requirement": 4, "mp_cost": 0, "_server_stamped": True},
+                                {"label": "Consult with companions about what happened", "stat": "CHA", "requirement": 4, "mp_cost": 0, "_server_stamped": True},
                             ]
                             outcome.pop("_hybrid_choices_built", None)
-                            outcome["choices"] = rec_choices
-                            outcome["next_choices"] = rec_choices
-                            session = db.get_session(session_id) or session
-                elif (
-                    not is_combat
-                    and not scenario_data.is_non_combat_scenario(scen_key)
-                    and party_uids
-                    and isinstance(outcome, dict)
-                    and not outcome.get("_party_defeated_notice")
-                ):
-                    downed_chars = []
-                    for p_uid in party_uids:
-                        f_ch = _load_recovery_char(p_uid)
-                        if f_ch and int(f_ch.get("hp", 1) or 0) <= 0:
-                            downed_chars.append(f_ch)
-                    if downed_chars:
-                        for d_ch in downed_chars:
-                            d_uid = d_ch["user_id"]
-                            d_max_hp = max(1, int(d_ch.get("max_hp", 30) or 30))
-                            revive_hp = max(1, d_max_hp // 2)
-                            cur_hp = int(d_ch.get("hp", 0) or 0)
-                            db.apply_hp_mp_delta(d_uid, hp_delta=max(1, revive_hp - cur_hp))
-                            cur_effs = db.get_status_effects(d_uid)
-                            if "Exhausted / Recovering" not in cur_effs:
-                                cur_effs.append("Exhausted / Recovering")
-                            db.set_status_effects(d_uid, cur_effs)
-                        if session_id:
-                            from mechanics.system.time_engine import advance_time
-                            ko_time = advance_time(session_id, 60, party_uids=party_uids)
-                            outcome["_time_info"] = ko_time
-                            session = db.get_session(session_id) or session
-                        outcome["_party_defeated_notice"] = (
-                            "💀 **Knocked Out!** Overwhelmed by severe physical hazards, you collapsed unconscious—awakening an hour later, battered and stabilized."
-                        )
-                        ko_choices = [
-                            {"label": "Rest and recuperate from your injuries", "stat": "END", "requirement": 4, "mp_cost": 0, "_server_stamped": True},
-                            {"label": "Assess your surroundings and check equipment", "stat": "PER", "requirement": 4, "mp_cost": 0, "_server_stamped": True},
-                            {"label": "Consult with companions about what happened", "stat": "CHA", "requirement": 4, "mp_cost": 0, "_server_stamped": True},
-                        ]
-                        outcome.pop("_hybrid_choices_built", None)
-                        outcome["choices"] = ko_choices
-                        outcome["next_choices"] = ko_choices
-        except Exception as e:
-            log.warning("Failed 0-HP recovery check: %s", e)
+                            outcome["choices"] = ko_choices
+                            outcome["next_choices"] = ko_choices
+            except Exception as e:
+                log.warning("Failed 0-HP recovery check: %s", e)
 
-        _reduce_media_capture(session_id, session, party, outcome, actions, scen_key, items_gained_by_user)
-        _reduce_entities_and_gifts(session_id, session, outcome, party, actions, is_combat, scen_key, deferred_regen_targets=_deferred_regen_targets)
-        _reduce_social_and_milestones(
-            session_id,
-            session,
-            party,
-            outcome,
-            actions,
-            scen_key,
-            items_gained_by_user,
-            first_char_id,
-            first_char_name,
-            snapshot_db=False,
-            deferred_tail_writes=deferred_tail_writes,
-        )
-        _reduce_factions(session_id, session, outcome, party, first_char_id)
-
-        _reduce_deterministic_waypoints(session_id, session, outcome, party_uids, actions, ctx=ctx)
-        if isinstance(outcome, dict) and session_id:
-            _raw_adv = list(outcome.get("_quests_advanced_this_turn") or [])
-            if ctx is not None:
-                _raw_adv.extend(ctx.world_stage.just_advanced_quest_ids)
-            _just_adv_qids = list(dict.fromkeys(str(q) for q in _raw_adv if q))
-            if ctx is not None:
-                ctx.world_stage.just_advanced_quest_ids = list(_just_adv_qids)
-            if isinstance(session, dict):
-                session["_just_advanced_quest_ids"] = _just_adv_qids
-            _adv_q_dump = json.dumps(_just_adv_qids, sort_keys=True, default=str)
-            if _adv_q_dump != _orig_sess_dumps.get("_just_advanced_quest_ids"):
-                _deferred_apply_extra["_just_advanced_quest_ids"] = _just_adv_qids
+        if not _in_sim_turn:
+            if not _in_des_turn:
+                _reduce_media_capture(session_id, session, party, outcome, actions, scen_key, items_gained_by_user)
+                _reduce_entities_and_gifts(session_id, session, outcome, party, actions, is_combat, scen_key, deferred_regen_targets=_deferred_regen_targets)
+            if not _is_des_exit_turn:
+                _reduce_social_and_milestones(
+                    session_id,
+                    session,
+                    party,
+                    outcome,
+                    actions,
+                    scen_key,
+                    items_gained_by_user,
+                    first_char_id,
+                    first_char_name,
+                    snapshot_db=False,
+                    deferred_tail_writes=deferred_tail_writes,
+                )
+            if not _in_des_turn:
+                _reduce_factions(session_id, session, outcome, party, first_char_id)
+                _reduce_deterministic_waypoints(session_id, session, outcome, party_uids, actions, ctx=ctx)
+                if isinstance(outcome, dict) and session_id:
+                    _raw_adv = list(outcome.get("_quests_advanced_this_turn") or [])
+                    if ctx is not None:
+                        _raw_adv.extend(ctx.world_stage.just_advanced_quest_ids)
+                    _just_adv_qids = list(dict.fromkeys(str(q) for q in _raw_adv if q))
+                    if ctx is not None:
+                        ctx.world_stage.just_advanced_quest_ids = list(_just_adv_qids)
+                    if isinstance(session, dict):
+                        session["_just_advanced_quest_ids"] = _just_adv_qids
+                    _adv_q_dump = json.dumps(_just_adv_qids, sort_keys=True, default=str)
+                    if _adv_q_dump != _orig_sess_dumps.get("_just_advanced_quest_ids"):
+                        _deferred_apply_extra["_just_advanced_quest_ids"] = _just_adv_qids
         _reduce_physical_state_and_memories(session_id, session, outcome, party, scen_key, actions, ctx=ctx, deferred_tail_writes=deferred_tail_writes)
         if session_id and isinstance(session, dict):
             try:

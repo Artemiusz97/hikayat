@@ -2,6 +2,13 @@
 
 Belongs here: re-exports from world subpackages (`locations/`, `presence/`, `events/`, `anomalies/`, `folklore/`, `venues/`, `waypoints/`). Does not belong here: loose root domain `.py` files, SQLite graph CRUD (`db/world/`), or delivery routes (`api/`).
 """
+from .presence.calendar_schedule_ctx import (
+    CalendarScheduleContext,
+    build_calendar_schedule_context,
+    build_day_operational_flags,
+    build_year_operational_flags,
+    resolve_today_and_tomorrow_operational_flags,
+)
 from .presence.world_schedule import (
     SCENARIO_WORLD_SCHEDULES,
     is_weekend,
@@ -48,6 +55,11 @@ from .presence.routine_disclosure import (
 )
 
 __all__ = [
+    "CalendarScheduleContext",
+    "build_calendar_schedule_context",
+    "build_day_operational_flags",
+    "build_year_operational_flags",
+    "resolve_today_and_tomorrow_operational_flags",
     "SCENARIO_WORLD_SCHEDULES",
     "is_weekend",
     "get_day_type",

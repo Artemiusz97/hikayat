@@ -321,6 +321,23 @@ def plan_pre_turn(
                 seen_names.add(name_val)
                 new_current_npcs.append(n)
         current_npcs = new_current_npcs
+    elif stage_info and stage_info.get("stage_npcs"):
+        departed_stage_low = {
+            game_engine._get_npc_name(sn).strip().lower()
+            for sn in (stage_info.get("schedule_departed_npcs") or [])
+            if game_engine._get_npc_name(sn)
+        }
+        existing_low = {
+            game_engine._get_npc_name(n).strip().lower()
+            for n in current_npcs
+            if game_engine._get_npc_name(n)
+        }
+        for sn in (stage_info.get("stage_npcs") or []):
+            sn_obj = dict(sn) if isinstance(sn, dict) else {"name": str(sn)}
+            sn_low = game_engine._get_npc_name(sn_obj).strip().lower()
+            if sn_low and sn_low not in existing_low and sn_low not in departed_stage_low:
+                current_npcs.append(sn_obj)
+                existing_low.add(sn_low)
 
     # Private Room Shield & Crowd Suppression (Decision 4)
     # When entering or situated in a private/restricted/discreet room, filter out non-eligible ambient bystanders.
@@ -878,6 +895,7 @@ def _is_closed_world_record_scheduled_here(
     staff_low = str(rec.get("staff_status") or "active").lower()
     if origin_low not in ("", "legacy_adapter") and staff_low == "active":
         try:
+            from mechanics.world.presence.schedule_blocks import get_time_block_key
             a_map = resolve_anchor_fn(
                 rec,
                 current_day=eff_day,
@@ -888,7 +906,11 @@ def _is_closed_world_record_scheduled_here(
             on_shift, work_nid = on_shift_fn(
                 rec, eff_min, current_day=eff_day, scen_key=scen_key, session_id=sess_id
             )
-            sched_nid = str((a_map or {}).get(curr_block) or "").strip()
+            sched_nid = str(
+                (a_map or {}).get(curr_block)
+                or (a_map or {}).get(get_time_block_key(eff_min))
+                or ""
+            ).strip()
             for cand_nid in (work_nid if on_shift else "", sched_nid):
                 if cand_nid and curr_node and (
                     cand_nid == curr_node
@@ -1193,9 +1215,9 @@ def apply_cast_events(
 
     from mechanics.world.presence.npc_schedule import get_npc_scheduled_location
     from mechanics.world import resolve_anchor_schedule_nodes, is_npc_on_active_shift
-    from mechanics.world.presence.schedule_blocks import get_time_block_key
+    from mechanics.world.presence.schedule_blocks import get_detailed_npc_time_phase
 
-    curr_block = get_time_block_key(eff_min)
+    curr_block = get_detailed_npc_time_phase(eff_min, current_day=eff_day, scen_key=scen_key)
 
     for ev in cast_events:
         if not isinstance(ev, dict):

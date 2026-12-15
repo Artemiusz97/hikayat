@@ -511,8 +511,9 @@ def preload_epistemic_matrix(
             by_fact.setdefault(fk, {})[hk] = k
         uow_cache_set(
             cache_key,
-            uow_fast_copy((facts_by_key, knowledge_rows, all_by_holder, by_fact)),
+            (facts_by_key, knowledge_rows, all_by_holder, by_fact),
             conn=c,
+            copy_value=True,
         )
         return _build_res(facts_by_key, knowledge_rows, all_by_holder, by_fact)
 

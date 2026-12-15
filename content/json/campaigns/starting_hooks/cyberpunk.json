@@ -1,0 +1,283 @@
+[
+  {
+    "id": "cyberpunk_synthwave_lounge",
+    "title": "Neon Synthwave Lounge",
+    "teaser": "Violet holograms hum over smoky leather booths where fixers broker discreet night contracts.",
+    "locales": {
+      "pl": {
+        "title": "Podziemny Klub Synthwave",
+        "teaser": "Fioletowe hologramy brzęczą nad zadymionymi lożami, w których fixerzy dobijają nocnych kontraktów."
+      },
+      "ms": {
+        "title": "Ruang Rehat Synthwave Neon",
+        "teaser": "Hologram ungu berdengung di atas ruang duduk kulit berasap tempat perantara menawarkan kontrak malam."
+      },
+      "de": {
+        "title": "Untergrund-Synthwave-Lounge",
+        "teaser": "Violette Hologramme summen über rauchigen Kunstlederlogen, in denen Fixer diskrete Nachtaufträge verhandeln."
+      },
+      "zh": {
+        "title": "霓虹合成波酒廊",
+        "teaser": "紫罗兰全息招牌在烟雾缭绕的卡座上方嗡嗡作响，中间人正低声洽谈夜半委托。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "starting_minute": 1230,
+    "hook": "at 08:30 PM in a crowded underground synth-wave lounge while waiting to meet a shady corporate fixer beneath flickering holographic signs",
+    "suggested_location": "{session_cyber_city} - Downtown ➔ Neon Pulse Nightclub ➔ Soundproof Fixer VIP Mezzanine",
+    "directive": "Open Hub Exploration: Establish gritty neon lounge atmosphere, fixer contacts, data-slate feeds, and open choices.",
+    "focal_point": "Slumped in a worn synthetic leather booth beneath humming violet neon",
+    "scheduled_roles": [
+      "Corporate Fixer",
+      "Synthwave DJ"
+    ],
+    "initial_physical_state": {
+      "posture": "sitting",
+      "posture_qualifier": "in the corner leather booth",
+      "holding": "luminescent cocktail glass",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Encrypted Fixer Datachip",
+      "item_type": "tool",
+      "effect": "A password-protected shard holding corporate bounty contracts and encrypted dead-drop coordinates"
+    },
+    "visual_cues": "smoky underground lounge, glowing purple and magenta neon tubing, holographic drinks, synthwave bass, chrome cyberware gleam"
+  },
+  {
+    "id": "cyberpunk_noodle_stall",
+    "title": "Rain-Curtained Noodle Bar",
+    "teaser": "Acid drizzle patters against plastic awnings as steam rises from boiling broth and street couriers hurry by.",
+    "locales": {
+      "pl": {
+        "title": "Budka z Makaronem w Deszczu",
+        "teaser": "Kwaśny deszcz bębni o plastikowy daszek, znad gorącego bulionu bucha para, a obok przemykają kurierzy."
+      },
+      "ms": {
+        "title": "Gerai Mi Berbumbung Hujan",
+        "teaser": "Gerimis asid mengetuk kanopi plastik ketika wap sup panas naik dan penghantar jalanan bergegas lalu."
+      },
+      "de": {
+        "title": "Nudelstand im Säureregen",
+        "teaser": "Säure-Niesel prasselt auf Plastikplanen, Brühedampf steigt auf und Straßenkuriere huschen durch den Neonschein."
+      },
+      "zh": {
+        "title": "雨幕街头拉面摊",
+        "teaser": "酸雨敲打着塑料雨棚，热腾腾的高汤白汽与街区信使的身影交错在霓虹倒影中。"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "starting_minute": 720,
+    "hook": "at 12:00 PM perched at a crowded street noodle stall under a plastic rain awning as heavy acid drizzle patters against neon billboards and couriers hustle past",
+    "suggested_location": "{session_cyber_city} - Slums & Wards ➔ Street Noodle Bar ➔ Rain-Curtained Street Counter",
+    "directive": "Open Hub Exploration: Gritty street-level neon market, boiling broth steam, street gossip, black market tech peddlers, and relaxed social choices.",
+    "focal_point": "Perched on a round metal stool steaming broth bowl in hand under the plastic awning",
+    "scheduled_roles": [
+      "Street Noodle Vendor",
+      "Alley Courier"
+    ],
+    "initial_physical_state": {
+      "posture": "sitting",
+      "posture_qualifier": "on a round swivel stool at the counter",
+      "holding": "steaming porcelain broth bowl",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 1
+    },
+    "starting_prop": {
+      "name": "Universal Neural Jack Adapter",
+      "item_type": "tool",
+      "effect": "A versatile cybernetic connector compatible with legacy street terminals and public data kiosks"
+    },
+    "visual_cues": "heavy city rain, neon reflections on wet asphalt, steam rising from boiling broth pots, crowded street umbrella crowd, towering megastructures"
+  },
+  {
+    "id": "cyberpunk_drone_alley",
+    "title": "Corporate Drone Sweep",
+    "teaser": "Searchlights cut across rain-slicked brick as corporate security drones close in on your alley cover.",
+    "locales": {
+      "pl": {
+        "title": "Obława Dronów Korporacyjnych",
+        "teaser": "Reflektory ślizgają się po mokrym bruku, gdy korporacyjne drony zacieśniają kordon w zaułku."
+      },
+      "ms": {
+        "title": "Serbuan Dron Korporat",
+        "teaser": "Lampu sorot menyapu lorong bata basah ketika dron keselamatan korporat mengepung tempat perlindunganmu."
+      },
+      "de": {
+        "title": "Drohnenjagd in der Gasse",
+        "teaser": "Suchscheinwerfer fegen über regennassen Backstein, während Konzerndrohnen deine Deckung in der Gasse einkreisen."
+      },
+      "zh": {
+        "title": "企业无人机巷战追缉",
+        "teaser": "刺目的探照灯扫过雨水浸润的砖墙，企业安保无人机正伴随着警笛封锁暗巷。"
+      }
+    },
+    "archetype": "in_media_res",
+    "starting_minute": 1425,
+    "hook": "at 11:45 PM in a rain-slicked back-alley as corporate security drones sweep overhead with active spotlights and sirens blaring",
+    "suggested_location": "{session_cyber_city} - Slums & Wards ➔ Backstreet Neon Alley ➔ Steam-Choked Market Laneway",
+    "directive": "In Media Res: Urgent extraction firefight/pursuit, blinding searchlights, and tactical choices (neural breach ICE, suppressing fire, parkour escape, EMP trap).",
+    "focal_point": "Pressed flat behind a reinforced titanium dumpster as plasma rounds scorch the brick",
+    "scheduled_roles": [
+      "Cornered Smuggler",
+      "Street Enforcer"
+    ],
+    "initial_physical_state": {
+      "posture": "crouching",
+      "posture_qualifier": "behind the dented metal dumpster",
+      "holding": "drawn smart-pistol",
+      "stance": "Combat Ready",
+      "composure": "adrenaline_spiked",
+      "is_wet": 1
+    },
+    "starting_prop": {
+      "name": "Overloaded EMP Spark Grenade",
+      "item_type": "tool",
+      "effect": "An improvised electromagnetic pulse grenade capable of blinding security drones and frying optical cyberware"
+    },
+    "visual_cues": "blinding corporate drone searchlights, rain-slicked alleyway, sparks flying from brick walls, muzzle flashes, dark urban shadows"
+  },
+  {
+    "id": "cyberpunk_maglev_hijack",
+    "title": "Mag-Lev Carriage Breach",
+    "teaser": "Neon skyline blurs outside the speeding commuter car as rival gang hackers blow the carriage doors.",
+    "locales": {
+      "pl": {
+        "title": "Szturm na Kolej Mag-Lev",
+        "teaser": "Neonowa panorama rozmywa się za oknami pędzącego pociągu, gdy hakerzy gangu wysadzają drzwi wagonu."
+      },
+      "ms": {
+        "title": "Pencerobohan Tren Mag-Lev",
+        "teaser": "Garis langit neon mengabur di luar gerabak laju apabila penggodam geng saingan meletupkan pintu tren."
+      },
+      "de": {
+        "title": "Überfall im Mag-Lev-Zug",
+        "teaser": "Die Neonskyline verschwimmt vor dem rasenden Pendlerzug, als Gang-Hacker die Waggontüren aufsprengen."
+      },
+      "zh": {
+        "title": "磁悬浮列车劫持",
+        "teaser": "霓虹天际线在飞驰的车窗外化作流光，敌对帮派黑客正轰开紧闭的车厢安全门。"
+      }
+    },
+    "archetype": "in_media_res",
+    "starting_minute": 1095,
+    "hook": "at 06:15 PM inside a speeding elevated mag-lev commuter train as an alarm siren shrieks and rival street gang hackers blow the carriage security doors",
+    "suggested_location": "{session_cyber_city} - Downtown ➔ Commercial Plaza Center ➔ Holographic Koi Plaza & Maglev",
+    "directive": "In Media Res: High-speed transit carriage crisis, sparking hacked doors, screaming commuters, and decisive combat/counter-intrusion choices.",
+    "focal_point": "Hanging from the overhead transit hand-rail as rival gang hackers breach the carriage door",
+    "scheduled_roles": [
+      "Panicked Commuter",
+      "Cyber-Guerilla"
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "bracing against the swaying metal hand-rail",
+      "holding": "emergency glass-breaker tool",
+      "stance": "Combat Ready",
+      "composure": "tense",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Mag-Lev Emergency Override Key",
+      "item_type": "tool",
+      "effect": "A magnetic bypass key used by transit operators to trigger emergency brakes or open roof hatches"
+    },
+    "visual_cues": "high-speed transit carriage interior, blurred neon skyline rushing past windows, shattered glass, sparks from hacked door console"
+  },
+  {
+    "id": "cyberpunk_server_vault",
+    "title": "Sub-Level Server Vault",
+    "teaser": "Green rack LEDs blink down a dark subterranean corridor as your deck probes a sealed corporate blast door.",
+    "locales": {
+      "pl": {
+        "title": "Podziemna Serwerownia",
+        "teaser": "Zielone diody szaf serwerowych migają w mrocznym korytarzu, gdy twój cyberdek bada zapieczętowane wrota."
+      },
+      "ms": {
+        "title": "Bilik Pelayan Bawah Tanah",
+        "teaser": "Lampu LED hijau berkelip di koridor gelap bawah tanah ketika peranti dekmu mengimbas pintu kebal korporat."
+      },
+      "de": {
+        "title": "Unterirdischer Server-Tresor",
+        "teaser": "Grüne Server-LEDs blinken im dunklen Tiefkorridor, während dein Cyberdeck eine versiegelte Konzerntür abtastet."
+      },
+      "zh": {
+        "title": "地下服务器金库",
+        "teaser": "深幽地下廊道里绿灯闪烁，你的接入仓正紧连着一扇封存的企业防爆闸门。"
+      }
+    },
+    "archetype": "delve_threshold",
+    "starting_minute": 180,
+    "hook": "at 03:00 AM outside the heavy blast door of a derelict underground sub-level lab as your cyberdeck hooks into an encrypted data terminal",
+    "suggested_location": "{session_cyber_city} - City Center ➔ Corporate Monolith Tower ➔ Sub-Level Counter-Intel Server Vault",
+    "directive": "Delve Threshold: Deep-net infiltration threshold, power routing, security bypass, and scouting the dark corridor ahead.",
+    "focal_point": "Kneeling before the severed security terminal with cyberdeck optic cables jacked in",
+    "scheduled_roles": [
+      "Black-Hat Netrunner"
+    ],
+    "initial_physical_state": {
+      "posture": "kneeling",
+      "posture_qualifier": "before the flickering fiber terminal",
+      "holding": "jacked cyberdeck cable",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Military-Grade Cyberdeck",
+      "item_type": "tool",
+      "effect": "A reinforced deck loaded with custom ice-breaker routines and system intrusion daemons"
+    },
+    "visual_cues": "pitch dark server vault sub-level, blinking green server rack LEDs, holographic ICE intrusion display, cables snaking across flooded floor"
+  },
+  {
+    "id": "cyberpunk_sewer_intake",
+    "title": "Flooded Conduit Catwalk",
+    "teaser": "Dim amber lights flicker above a rusted service catwalk overlooking a hidden black-site intake valve.",
+    "locales": {
+      "pl": {
+        "title": "Zardzewiały Pomost Kanałowy",
+        "teaser": "Przytłumione bursztynowe światło miga nad zardzewiałą kładką i ukrytym zaworem tajnego kompleksu."
+      },
+      "ms": {
+        "title": "Laluan Paip Kumbahan",
+        "teaser": "Lampu ambar malap berkelip di atas jambatan servis berkarat yang menghadap injap masuk tapak rahsia."
+      },
+      "de": {
+        "title": "Überfluteter Abwasserschacht",
+        "teaser": "Trübe Warnlampen flackern über einem rostigen Laufsteg vor dem verborgenen Einlassventil einer Geheimanlage."
+      },
+      "zh": {
+        "title": "积水排污检修通道",
+        "teaser": "昏暗琥珀应急灯在锈蚀铁桥上方闪烁，夜视视野正锁定下方隐秘的黑站进水阀。"
+      }
+    },
+    "archetype": "delve_threshold",
+    "starting_minute": 90,
+    "hook": "at 01:30 AM on the rusted service catwalk overlooking a flooded megabuilding sewer duct as your night-vision optics highlight a hidden black-site intake valve",
+    "suggested_location": "Industrial Zone & Docks ➔ Decommissioned Droid Assembly Plant ➔ Dormant Assembly Conveyor Hall",
+    "directive": "Delve Threshold: Grimy under-city exploration, checking toxic runoff meters, prying security grates, and entering secret conduits.",
+    "focal_point": "Prying open the rusted ventilation grate overlooking the corporate server atrium",
+    "scheduled_roles": [
+      "Rooftop Informant",
+      "Scrap Diver"
+    ],
+    "initial_physical_state": {
+      "posture": "crouching",
+      "posture_qualifier": "on the rusted metal mesh catwalk",
+      "holding": "fiber-optic borescope",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 1
+    },
+    "starting_prop": {
+      "name": "Fiber-Optic Borescope",
+      "item_type": "tool",
+      "effect": "A flexible camera cable that slips through cracks to transmit live video feeds of rooms before entering"
+    },
+    "visual_cues": "dim amber emergency lights, industrial pipes dripping condensation, vast corporate atrium visible below through metal grates"
+  }
+]

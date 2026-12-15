@@ -22,7 +22,7 @@ You are the Hikayat Localization & Web API Contract Auditor running on the Flash
 3. **Web UI, Route Auth & Contract Check:**
    - Run `python .agents/skills/hikayat-web-ui/scripts/audit_route_auth.py --json` (pass `--path <router>` when scoped to a specific file) to surface missing `verify_session_participant` / `verify_user_access`, weak debug gates (`is_share_mode_active()` vs `is_strict_auth_context(request)`), or displaced handler docstrings.
    - Verify business rules live in headless `services/turn_service.py`, `game_engine/`, or `mechanics/`—never forked exclusively inside `api/`.
-   - Check that `CheckResult` payloads pass through `api/deps.py` (`serializable_action()` / `server._serializable_action()`) and all new `db.*` / `game_engine.*` / `llm_client.*` calls resolve cleanly (`tests/test_codebase_contracts.py` checks facade resolution).
+   - Check that `CheckResult` payloads pass through `api/deps.py` (`serializable_action()` / `server._serializable_action()`) and all new `db.*` / `game_engine.*` / `llm_client.*` calls resolve cleanly (`tests/contracts/test_codebase_contracts.py` checks facade resolution).
 4. **Evidence Tags & Budget:** Mark every finding `VERIFIED` (exact `file:line` or command output) or `HYPOTHESIS`; only verified findings go in the parity table. Stay within the tool-call budget the parent gives you (default ≤18).
 5. **Compact Deliverable (Read-Only, ≤400 words + snippets):** Do NOT modify workspace files. Return a concise parity table of missing keys/endpoints/auth gaps plus exact drop-in JSON/Python snippets for the parent to apply.
 6. **Deliver via `send_message`:** Send the final report to the parent with `send_message`; the parent does not poll.

@@ -34,6 +34,7 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
     from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
     from mechanics.characters.races import normalize_race
     from mechanics.intimacy import normalize_appearance
+    from mechanics.world.calendar import sanitize_player_birthday
     from content.scenario_data import is_anomalous_incursions_scenario
     name = sanitize_character_name(name, max_len=HERO_NAME_MAX, fallback="Adventurer")
     char_class = sanitize_character_name(char_class or "Adventurer", max_len=60, fallback="Adventurer")
@@ -65,6 +66,14 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
         norm_app["origin_mode"] = app_dict["origin_mode"]
     if app_dict.get("student_grade"):
         norm_app["student_grade"] = app_dict["student_grade"]
+    bday_norm = sanitize_player_birthday(
+        app_dict.get("birthday_season"),
+        app_dict.get("birthday_day"),
+        app_dict.get("birthday_origin_season_length"),
+        strict=False,
+    )
+    if bday_norm:
+        norm_app.update(bday_norm)
     app_json = json.dumps(norm_app)
 
     resolved_innate_spells: list[str] | None = list(innate_spells) if innate_spells is not None else None
@@ -126,6 +135,7 @@ def apply_adventure_loadout(
     combat_archetype: str | None = None,
     ability_medium: str | None = None,
     *,
+    weapon_archetype_override: str | None = None,
     character_id: int | None = None,
     session_id: int | None = None,
 ) -> dict:
@@ -150,7 +160,13 @@ def apply_adventure_loadout(
     eff_arch = (str(combat_archetype).strip().lower() if combat_archetype else char.get("combat_archetype")) if is_anomalous else None
     eff_med = (str(ability_medium).strip().lower() if ability_medium else char.get("ability_medium")) if is_anomalous else None
 
-    from mechanics.items.weapons import generate_random_equipment as gen_weapon
+    from mechanics.items.weapons import (
+        build_custom_weapon_item,
+        generate_random_equipment as gen_weapon,
+    )
+    clean_arch_override = sanitize_character_name(weapon_archetype_override or "", max_len=40, fallback="").lower()
+    if clean_arch_override == "auto":
+        clean_arch_override = ""
 
     with UnitOfWork() as conn:
         # Clear existing inventory/equipment for this character
@@ -241,8 +257,14 @@ def apply_adventure_loadout(
                     and isinstance(entry, dict)
                     and str(entry.get("effect") or "").startswith(("[GEAR_JSON]", "[ITEM_JSON]"))
                 )
-                if slot == "Weapon" and weapon_name and not has_serialized_weapon:
-                    continue
+                if slot == "Weapon" and weapon_name:
+                    entry_w_name = (
+                        str(entry.get("name") or "").strip()
+                        if isinstance(entry, dict)
+                        else str(entry or "").strip()
+                    )
+                    if not has_serialized_weapon or entry_w_name.lower() != weapon_name.strip().lower():
+                        continue
 
                 if isinstance(entry, dict):
                     # Generated item from new equipment generation system
@@ -336,7 +358,17 @@ def apply_adventure_loadout(
         # 3. Starting weapon (utilizing new weapon generation system)
         if not is_non_combat and not equipped_weapon:
             target_w_name = weapon_name or f"{char_class or 'Adventurer'} Starter Weapon"
-            w_item = gen_weapon(scenario=scenario, slot="Weapon", tier=3, name=target_w_name)
+            if weapon_name or weapon_description or clean_arch_override:
+                w_item = build_custom_weapon_item(
+                    target_w_name,
+                    description=weapon_description,
+                    scenario=scenario,
+                    archetype_override=clean_arch_override or None,
+                    tier=3,
+                    preserve_exact_name=True,
+                )
+            else:
+                w_item = gen_weapon(scenario=scenario, slot="Weapon", tier=3, name=target_w_name)
             weapon_id = db.add_item(user_id, w_item["name"], "Weapon", w_item["effect"], w_item.get("slot_cost", 1), character_id=char_id, session_id=session_id)
             if weapon_id:
                 try:
@@ -496,10 +528,13 @@ def update_character_appearance(character_id: int, appearance_dict: dict) -> dic
         strip_asset_texture_from_size,
         strip_rear_texture_from_size,
     )
+    from mechanics.world.calendar import sanitize_player_birthday
     existing_app = dict(char.get("appearance") or {})
     char_gen = char.get("gender", "male")
     is_char_male = any(kw in str(char_gen).lower() for kw in ("male", "man", "boy")) and "female" not in str(char_gen).lower()
-    for k, v in (appearance_dict or {}).items():
+    raw_upd = dict(appearance_dict or {})
+    clear_bday = bool(raw_upd.pop("clear_birthday", False))
+    for k, v in raw_upd.items():
         if v is None:
             continue
         if k in ("stature", "physique", "rear_size") and str(v).strip().lower() in ("", "auto", "__auto__"):
@@ -528,6 +563,13 @@ def update_character_appearance(character_id: int, appearance_dict: dict) -> dic
         existing_app.pop("breast_size", None)
     else:
         existing_app.pop("penis_size", None)
+    if clear_bday or (
+        "birthday_season" in raw_upd
+        and str(raw_upd.get("birthday_season") or "").strip().lower() in ("", "none", "null", "clear", "unset")
+    ):
+        existing_app.pop("birthday_season", None)
+        existing_app.pop("birthday_day", None)
+        existing_app.pop("birthday_origin_season_length", None)
     norm_app = normalize_appearance(
         existing_app,
         gender=char_gen,
@@ -539,6 +581,18 @@ def update_character_appearance(character_id: int, appearance_dict: dict) -> dic
         norm_app["origin_mode"] = existing_app["origin_mode"]
     if existing_app.get("student_grade"):
         norm_app["student_grade"] = existing_app["student_grade"]
+    bday_norm_upd = sanitize_player_birthday(
+        existing_app.get("birthday_season"),
+        existing_app.get("birthday_day"),
+        existing_app.get("birthday_origin_season_length"),
+        strict=False,
+    )
+    if bday_norm_upd:
+        norm_app.update(bday_norm_upd)
+    else:
+        norm_app.pop("birthday_season", None)
+        norm_app.pop("birthday_day", None)
+        norm_app.pop("birthday_origin_season_length", None)
     with get_conn() as conn:
         conn.execute(
             "UPDATE characters SET appearance_json=? WHERE id=?",
@@ -626,12 +680,13 @@ def get_character(
                     res_raw = dict(row)
                     uow_cache_set(
                         ("character_raw", int(user_id), int(session_id)),
-                        uow_fast_copy(res_raw),
+                        res_raw,
                         conn=conn,
+                        copy_value=True,
                     )
                     return res_raw
                 res = _apply_debug_stat_override(dict(row), settings=settings, session_id=int(session_id))
-                uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+                uow_cache_set(cache_key, res, conn=conn, copy_value=True)
                 _seed_character_cache_aliases(res, session_id=int(session_id), settings=settings, conn=conn)
                 return res
         row = conn.execute("SELECT * FROM characters WHERE user_id=? AND is_active=1 LIMIT 1", (user_id,)).fetchone()
@@ -643,12 +698,13 @@ def get_character(
             res_raw = dict(row) if row else None
             uow_cache_set(
                 ("character_raw", int(user_id), int(session_id) if session_id is not None else None),
-                uow_fast_copy(res_raw),
+                res_raw,
                 conn=conn,
+                copy_value=True,
             )
             return res_raw
         res = _apply_debug_stat_override(dict(row), settings=settings, session_id=session_id) if row else None
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        uow_cache_set(cache_key, res, conn=conn, copy_value=True)
         _seed_character_cache_aliases(res, session_id=session_id, settings=settings, conn=conn)
         return res
 
@@ -769,11 +825,11 @@ def get_character_by_id(character_id: int, *, include_overrides: bool = True):
         if not include_overrides:
             res_raw = dict(row) if row else None
             if cid:
-                uow_cache_set(("character_by_id_raw", cid), uow_fast_copy(res_raw), conn=conn)
+                uow_cache_set(("character_by_id_raw", cid), res_raw, conn=conn, copy_value=True)
             return res_raw
         res = _apply_debug_stat_override(dict(row)) if row else None
         if cid:
-            uow_cache_set(("character_by_id", cid), uow_fast_copy(res), conn=conn)
+            uow_cache_set(("character_by_id", cid), res, conn=conn, copy_value=True)
             _seed_character_cache_aliases(res, conn=conn)
         return res
 
@@ -1674,5 +1730,158 @@ def batch_load_party_characters(
                 loaded[req_uid] = hydrated
                 uow_cache_set(("canonical_user_id", int(req_uid)), int(canon_uid))
     return loaded
+
+
+_SIM_CHAR_SNAPSHOT_COLS: tuple[str, ...] = (
+    "user_id",
+    "name",
+    "str_",
+    "per_",
+    "end_",
+    "cha",
+    "int_",
+    "agi",
+    "luk",
+    "hp",
+    "max_hp",
+    "temp_hp",
+    "mp",
+    "max_mp",
+    "level",
+    "xp",
+    "pending_stat_points",
+    "gold",
+    "status_effects",
+    "skill_progress",
+    "learned_spells",
+    "days_adventured",
+    "appearance_json",
+)
+
+
+def snapshot_character_sim_state(
+    character_id: int,
+    *,
+    conn: Any = None,
+) -> dict[str, Any] | None:
+    """Capture raw DB character state and inventory bypassing debug_stat_mode overlays."""
+    cid = int(character_id or 0)
+    if cid <= 0:
+        return None
+
+    def _run(c: Any) -> dict[str, Any] | None:
+        cols_sql = ", ".join(_SIM_CHAR_SNAPSHOT_COLS)
+        row = c.execute(
+            f"SELECT {cols_sql} FROM characters WHERE id = ?",
+            (cid,),
+        ).fetchone()
+        if not row:
+            return None
+        inv_rows = c.execute(
+            """SELECT name, item_type, equipped, effect, slot_cost, slot,
+                      is_quest_locked, linked_quest_id, is_pact_locked, linked_contract_key
+               FROM inventory
+               WHERE character_id = ?
+               ORDER BY id ASC""",
+            (cid,),
+        ).fetchall()
+        return {
+            "character": {col: row[col] for col in _SIM_CHAR_SNAPSHOT_COLS},
+            "inventory": [dict(r) for r in inv_rows],
+        }
+
+    if conn is not None:
+        return _run(conn)
+    with get_conn() as c:
+        return _run(c)
+
+
+def restore_character_sim_state(
+    character_id: int,
+    snapshot: dict[str, Any],
+    *,
+    conn: Any = None,
+) -> bool:
+    """Restore raw DB character progression, vitals, stats, spells, and inventory from a sim snapshot."""
+    cid = int(character_id or 0)
+    if cid <= 0 or not isinstance(snapshot, dict):
+        return False
+    char_snap = snapshot.get("character")
+    if not isinstance(char_snap, dict):
+        return False
+    inv_snap = snapshot.get("inventory")
+    if not isinstance(inv_snap, list):
+        inv_snap = []
+
+    update_cols = [c for c in _SIM_CHAR_SNAPSHOT_COLS if c not in ("user_id", "name") and c in char_snap]
+
+    def _run(c: Any) -> bool:
+        target_row = c.execute("SELECT id, user_id FROM characters WHERE id = ?", (cid,)).fetchone()
+        if not target_row:
+            return False
+        target_uid = int(target_row["user_id"])
+        if update_cols:
+            set_sql = ", ".join(f"{col} = ?" for col in update_cols)
+            vals = [char_snap[col] for col in update_cols]
+            vals.append(cid)
+            c.execute(f"UPDATE characters SET {set_sql} WHERE id = ?", vals)
+        c.execute("DELETE FROM inventory WHERE character_id = ?", (cid,))
+        for item in inv_snap:
+            if not isinstance(item, dict):
+                continue
+            c.execute(
+                """INSERT INTO inventory (
+                       user_id, character_id, name, item_type, equipped, effect,
+                       slot_cost, slot, is_quest_locked, linked_quest_id,
+                       is_pact_locked, linked_contract_key
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    target_uid,
+                    cid,
+                    str(item.get("name") or ""),
+                    str(item.get("item_type") or "misc"),
+                    int(item.get("equipped") or 0),
+                    str(item.get("effect") or ""),
+                    int(item.get("slot_cost") if item.get("slot_cost") is not None else 1),
+                    item.get("slot"),
+                    int(item.get("is_quest_locked") or 0),
+                    str(item.get("linked_quest_id") or ""),
+                    int(item.get("is_pact_locked") or 0),
+                    str(item.get("linked_contract_key") or ""),
+                ),
+            )
+        from ..core.connection import invalidate_uow_cache
+        invalidate_uow_cache()
+        return True
+
+    if conn is not None:
+        return _run(conn)
+    with UnitOfWork() as c:
+        return _run(c)
+
+
+def restore_character_vitals_full(
+    character_id: int,
+    *,
+    conn: Any = None,
+) -> bool:
+    """Restore a character's HP, MP, temp_hp, and status effects to full healthy state."""
+    cid = int(character_id or 0)
+    if cid <= 0:
+        return False
+
+    def _run(c: Any) -> bool:
+        cur = c.execute(
+            "UPDATE characters SET hp = max_hp, mp = max_mp, temp_hp = 0, status_effects = '[]' WHERE id = ?",
+            (cid,),
+        )
+        from ..core.connection import invalidate_uow_cache
+        invalidate_uow_cache()
+        return bool(cur.rowcount and cur.rowcount > 0)
+
+    if conn is not None:
+        return _run(conn)
+    with UnitOfWork() as c:
+        return _run(c)
 
 

@@ -19,6 +19,8 @@ _VALID_INTENTS = {
     "party_recruit", "merchant_trade",
     "inspect_board", "area_scout", "investigate_clue", "rest_sleep",
     "stealth_covert", "movement", "appointment_meetup", "dialogue_init",
+    "debug_combat_sim",
+    "debug_desire_room",
     "general_action"
 }
 
@@ -31,6 +33,19 @@ _VALID_SUB_INTENTS = {
     "hush_bribe", "threaten_silence", "confide", "deny", "present_proof", "destroy_proof",
     "discretion_request", "use_leverage", "warn_target",
     "portal_cross", "starship_jump", "recall_starship",
+    "combat_sim_enter", "combat_sim_exit", "combat_sim_restore",
+    "combat_sim_spawn_random_1", "combat_sim_spawn_weak_1",
+    "combat_sim_spawn_elite_1", "combat_sim_spawn_boss_1",
+    "combat_sim_spawn_random_multi", "combat_sim_spawn_weak_multi",
+    "combat_sim_spawn_elite_multi",
+    "desire_room_enter", "desire_room_exit", "desire_room_reset_stamina",
+    "desire_room_pick_normal", "desire_room_pick_succubus",
+    "desire_room_pick_moon", "desire_room_pick_japanese",
+    "desire_room_count_1", "desire_room_count_2",
+    "desire_room_count_3", "desire_room_count_2_1",
+    "desire_room_jp_half_cat", "desire_room_jp_full_cat",
+    "desire_room_jp_half_fox", "desire_room_jp_full_fox",
+    "desire_room_jump_high_heat", "desire_room_jump_aftercare",
 }
 
 

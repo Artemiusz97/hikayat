@@ -345,100 +345,132 @@ def roll_daily_anomalous_incursions(
 
     # Gather candidate Tier-2 facilities (and Tier-3 wings inside consolidated complexes)
     candidates: List[Dict[str, str]] = []
-    try:
-        nodes = db.get_session_world_nodes(session_id) or []
-        node_map = {n["node_id"]: n for n in nodes}
-        rooms_by_parent: Dict[str, List[Dict[str, Any]]] = {}
-        for n in nodes:
-            if n.get("node_type") == "ROOM" and n.get("parent_id"):
-                rooms_by_parent.setdefault(str(n["parent_id"]), []).append(n)
-        from mechanics.world.locations.realms import get_node_realm_id_in_memory
-        for n in nodes:
-            if n.get("node_type") == "FACILITY":
-                nid = str(n.get("node_id") or "")
-                if get_node_realm_id_in_memory(nid, node_map) == "realm_veiled_spirit_world":
-                    continue
-                # Skip safe Agency HQs & Player House so incursions happen out in the city
-                from mechanics.world.locations.residences import is_excluded_from_random_incursions
-                if nid in ANOMALOUS_SAFE_HQ_FACILITY_IDS or (nid.startswith("loc_hq_") and nid != "loc_hq_containment_sector") or is_excluded_from_random_incursions(session_id, node_id=nid, parent_id=str(n.get("parent_id") or "")):
-                    continue
-                if scenario_data.is_anomalous_high_school_scenario(scen_key) and (
-                    str(n.get("parent_id") or "") == "zone_school_campus"
-                    or nid.startswith("loc_school_")
-                    or nid in ("loc_main_academic", "loc_school_commons", "loc_school_athletics", "loc_school_club_annex", "loc_abandoned_school_wing", "loc_13th_stairwell")
-                ):
-                    continue
-                parent = node_map.get(n.get("parent_id"))
-                z_name = parent["name"] if parent else "Metropolitan Grid"
-                if nid in ANOMALOUS_CONSOLIDATED_COMPLEX_IDS:
-                    for w in rooms_by_parent.get(nid, []):
-                        w_id = str(w.get("node_id") or "")
-                        if not w_id:
-                            continue
-                        candidates.append({
-                            "node_id": w_id,
-                            "facility_name": w["name"],
-                            "zone_name": z_name,
-                            "full_location": f"{z_name} ➔ {n['name']} ➔ {w['name']}",
-                        })
-                else:
-                    candidates.append({
-                        "node_id": nid,
-                        "facility_name": n["name"],
-                        "zone_name": z_name,
-                        "full_location": f"{z_name} ➔ {n['name']}",
-                    })
-    except Exception:
-        pass
-
-    if not candidates:
-        from mechanics.world.locations.seeds import get_scenario_seed_data, get_session_urban_zone_name, get_session_urban_facility_name
-        from mechanics.world.locations.realty_catalog import ALL_STATIC_RESIDENTIAL_FACILITY_IDS
+    with db.ReadUnitOfWork():
         from mechanics.world.locations.residences import is_excluded_from_random_incursions
-        seed_data = get_scenario_seed_data(scen_key)
-        for z in (seed_data.get("zones") or []):
-            z_id = z.get("id", "")
-            if z_id in (
-                "zone_agency_hq",
-                "zone_spirit_kitsune",
-                "zone_spirit_bunian",
-                "zone_spirit_ghoul",
-                "zone_spirit_crossroads",
-                "zone_spirit_wilds",
-                "zone_spirit_peaks",
-                "zone_spirit_mire",
-                "zone_spirit_boneyard",
-            ) or (scenario_data.is_anomalous_high_school_scenario(scen_key) and z_id == "zone_school_campus"):
-                continue
-            z_name = get_session_urban_zone_name(session_id, z_id, z.get("name", ""), scen_key)
-            for p in (z.get("primary_locations") or []):
-                p_id = p.get("id", "")
-                if (
-                    p_id in ANOMALOUS_SAFE_HQ_FACILITY_IDS
-                    or p_id.startswith("loc_hq_")
-                    or p_id in ALL_STATIC_RESIDENTIAL_FACILITY_IDS
-                    or is_excluded_from_random_incursions(session_id, node_id=p_id)
-                ):
-                    continue
-                p_name = p.get("name", "") if p_id in ALL_STATIC_RESIDENTIAL_FACILITY_IDS else get_session_urban_facility_name(session_id, z_id, p_id, p.get("name", ""), scen_key)
-                if p_id in ANOMALOUS_CONSOLIDATED_COMPLEX_IDS:
-                    for sub in (p.get("sub_locations") or []):
-                        s_id = sub.get("id", "")
-                        s_name = sub.get("name", "")
-                        if s_id and s_name and not is_excluded_from_random_incursions(session_id, node_id=s_id, parent_id=p_id):
+        player_props = db.get_player_properties(session_id) if session_id else []
+        try:
+            nodes = db.get_session_world_nodes(session_id) or []
+            node_map = {n["node_id"]: n for n in nodes}
+            rooms_by_parent: Dict[str, List[Dict[str, Any]]] = {}
+            for n in nodes:
+                if n.get("node_type") == "ROOM" and n.get("parent_id"):
+                    rooms_by_parent.setdefault(str(n["parent_id"]), []).append(n)
+            from mechanics.world.locations.realms import get_node_realm_id_in_memory
+            for n in nodes:
+                if n.get("node_type") == "FACILITY":
+                    nid = str(n.get("node_id") or "")
+                    if get_node_realm_id_in_memory(nid, node_map) == "realm_veiled_spirit_world":
+                        continue
+                    # Skip safe Agency HQs & Player House so incursions happen out in the city
+                    if (
+                        nid in ANOMALOUS_SAFE_HQ_FACILITY_IDS
+                        or (nid.startswith("loc_hq_") and nid != "loc_hq_containment_sector")
+                        or is_excluded_from_random_incursions(
+                            session_id,
+                            node_id=nid,
+                            parent_id=str(n.get("parent_id") or ""),
+                            session=sess,
+                            world_node=n,
+                            world_node_loaded=True,
+                            player_properties=player_props,
+                        )
+                    ):
+                        continue
+                    if scenario_data.is_anomalous_high_school_scenario(scen_key) and (
+                        str(n.get("parent_id") or "") == "zone_school_campus"
+                        or nid.startswith("loc_school_")
+                        or nid in ("loc_main_academic", "loc_school_commons", "loc_school_athletics", "loc_school_club_annex", "loc_abandoned_school_wing", "loc_13th_stairwell")
+                    ):
+                        continue
+                    parent = node_map.get(n.get("parent_id"))
+                    z_name = parent["name"] if parent else "Metropolitan Grid"
+                    if nid in ANOMALOUS_CONSOLIDATED_COMPLEX_IDS:
+                        for w in rooms_by_parent.get(nid, []):
+                            w_id = str(w.get("node_id") or "")
+                            if not w_id:
+                                continue
                             candidates.append({
-                                "node_id": s_id,
-                                "facility_name": s_name,
+                                "node_id": w_id,
+                                "facility_name": w["name"],
                                 "zone_name": z_name,
-                                "full_location": f"{z_name} ➔ {p_name} ➔ {s_name}",
+                                "full_location": f"{z_name} ➔ {n['name']} ➔ {w['name']}",
                             })
-                else:
-                    candidates.append({
-                        "node_id": p_id,
-                        "facility_name": p_name,
-                        "zone_name": z_name,
-                        "full_location": f"{z_name} ➔ {p_name}",
-                    })
+                    else:
+                        candidates.append({
+                            "node_id": nid,
+                            "facility_name": n["name"],
+                            "zone_name": z_name,
+                            "full_location": f"{z_name} ➔ {n['name']}",
+                        })
+        except Exception:
+            pass
+
+        if not candidates:
+            from mechanics.world.locations.seeds import get_scenario_seed_data, get_session_urban_zone_name, get_session_urban_facility_name
+            from mechanics.world.locations.realty_catalog import ALL_STATIC_RESIDENTIAL_FACILITY_IDS
+            seed_data = get_scenario_seed_data(scen_key)
+            for z in (seed_data.get("zones") or []):
+                z_id = z.get("id", "")
+                if z_id in (
+                    "zone_agency_hq",
+                    "zone_spirit_kitsune",
+                    "zone_spirit_bunian",
+                    "zone_spirit_ghoul",
+                    "zone_spirit_crossroads",
+                    "zone_spirit_wilds",
+                    "zone_spirit_peaks",
+                    "zone_spirit_mire",
+                    "zone_spirit_boneyard",
+                ) or (scenario_data.is_anomalous_high_school_scenario(scen_key) and z_id == "zone_school_campus"):
+                    continue
+                z_name = get_session_urban_zone_name(session_id, z_id, z.get("name", ""), scen_key)
+                for p in (z.get("primary_locations") or []):
+                    p_id = p.get("id", "")
+                    if (
+                        p_id in ANOMALOUS_SAFE_HQ_FACILITY_IDS
+                        or p_id.startswith("loc_hq_")
+                        or p_id in ALL_STATIC_RESIDENTIAL_FACILITY_IDS
+                        or is_excluded_from_random_incursions(
+                            session_id,
+                            node_id=p_id,
+                            session=sess,
+                            world_node=None,
+                            world_node_loaded=True,
+                            player_properties=player_props,
+                        )
+                    ):
+                        continue
+                    p_name = p.get("name", "") if p_id in ALL_STATIC_RESIDENTIAL_FACILITY_IDS else get_session_urban_facility_name(session_id, z_id, p_id, p.get("name", ""), scen_key)
+                    if p_id in ANOMALOUS_CONSOLIDATED_COMPLEX_IDS:
+                        for sub in (p.get("sub_locations") or []):
+                            s_id = sub.get("id", "")
+                            s_name = sub.get("name", "")
+                            if (
+                                s_id
+                                and s_name
+                                and not is_excluded_from_random_incursions(
+                                    session_id,
+                                    node_id=s_id,
+                                    parent_id=p_id,
+                                    session=sess,
+                                    world_node=None,
+                                    world_node_loaded=True,
+                                    player_properties=player_props,
+                                )
+                            ):
+                                candidates.append({
+                                    "node_id": s_id,
+                                    "facility_name": s_name,
+                                    "zone_name": z_name,
+                                    "full_location": f"{z_name} ➔ {p_name} ➔ {s_name}",
+                                })
+                    else:
+                        candidates.append({
+                            "node_id": p_id,
+                            "facility_name": p_name,
+                            "zone_name": z_name,
+                            "full_location": f"{z_name} ➔ {p_name}",
+                        })
 
     rng.shuffle(candidates)
     chosen_locs = candidates[:count] if len(candidates) >= count else candidates

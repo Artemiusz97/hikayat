@@ -757,6 +757,7 @@ def get_folklore_portal_choices(
         from .folklore_veil import (
             PERMISSION_TOKEN_SLUGS,
             _has_village_companion_escort,
+            _resolve_session_season_for_veil,
             get_effective_veil_dc,
             get_village_veil_status,
             is_twilight_veil_thinning,
@@ -794,8 +795,9 @@ def get_folklore_portal_choices(
             elif not v_st.get("attuned"):
                 sess = db.get_session(session_id) or {}
                 eff_min = int(sess.get("current_minute") or 480)
-                eff_dc = get_effective_veil_dc(session_id, vk, eff_min)
-                twilight_hint = " (Twilight Veil Thinning)" if is_twilight_veil_thinning(eff_min) else ""
+                eff_season = _resolve_session_season_for_veil(session_id, session=sess)
+                eff_dc = get_effective_veil_dc(session_id, vk, eff_min, season=eff_season, session=sess)
+                twilight_hint = " (Twilight Veil Thinning)" if is_twilight_veil_thinning(eff_min, season=eff_season) else ""
                 chars = db.get_session_characters(session_id) or []
                 inv_map = db.get_inventories_for_characters(chars) if chars else {}
                 inv_str = " ".join(

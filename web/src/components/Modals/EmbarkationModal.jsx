@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import { useEmbarkationState } from './embarkation/useEmbarkationState';
 import ScenarioStep from './embarkation/ScenarioStep';
+import StartingHookPicker from './embarkation/StartingHookPicker';
 import StartingGearStep from './embarkation/StartingGearStep';
 import ToneAndRulesStep from './embarkation/ToneAndRulesStep';
 
@@ -23,6 +24,12 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
     t,
   });
 
+  const stepPills = [
+    { num: 1, label: t('embark.step_1_pill', '1. Realm & Hook') },
+    { num: 2, label: t('embark.step_2_pill', '2. Build & Loadout') },
+    { num: 3, label: t('embark.step_3_pill', '3. Mode & Launch') },
+  ];
+
   return (
     <AcrylicModal
       isOpen={isOpen}
@@ -31,28 +38,56 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
       maxWidthClass="max-w-4xl"
       zIndexClass="z-[60]"
     >
-      <div className="px-4 py-3.5 border-b border-fantasy-border/35 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="p-2 rounded-xl bg-fantasy-accent/15 border border-fantasy-accent/40 text-fantasy-accent shrink-0">
-            <Compass size={18} />
+      <div className="px-4 py-3 border-b border-fantasy-border/35 flex flex-col gap-2.5 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-fantasy-accent/15 border border-fantasy-accent/40 text-fantasy-accent shrink-0">
+              <Compass size={18} aria-hidden="true" />
+            </div>
+            <h2 className="font-rpg font-bold text-lg text-fantasy-accent leading-snug">
+              {t('embark.wizard_title', 'Embarkation Wizard')}
+            </h2>
           </div>
-          <div className="min-w-0">
-            <h2 className="font-rpg font-bold text-lg text-fantasy-accent truncate">{t('embark.wizard_title', 'Embarkation Wizard')}</h2>
-            <p className="text-xs text-gray-400">Step {state.step} of 2 • Configure Your Journey</p>
-          </div>
+          <MotionButton onClick={onClose} aria-label={t('common.close', 'Close')} className="hk-icon-btn h-8 min-w-8 shrink-0">
+            <X size={18} />
+          </MotionButton>
         </div>
-        <MotionButton onClick={onClose} aria-label={t('common.close', 'Close')} className="hk-icon-btn h-8 min-w-8 shrink-0">
-          <X size={18} />
-        </MotionButton>
+
+        <nav
+          aria-label={t('embark.step_nav_aria', 'Embarkation steps')}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {stepPills.map((pill) => {
+            const isActive = state.step === pill.num;
+            const isVisited = state.step > pill.num;
+            return (
+              <button
+                key={pill.num}
+                type="button"
+                onClick={() => state.setStep(pill.num)}
+                aria-current={isActive ? 'step' : undefined}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors leading-snug ${
+                  isActive
+                    ? 'bg-fantasy-accent text-black border-fantasy-accent shadow-sm'
+                    : isVisited
+                      ? 'bg-fantasy-accent/15 text-amber-200 border-fantasy-accent/45 hover:bg-fantasy-accent/25'
+                      : 'bg-black/40 text-gray-300 border-fantasy-border/60 hover:border-gray-400 hover:text-white'
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
       {state.error && (
         <div className="mx-4 mt-3 p-2.5 bg-red-500/15 text-red-200 border border-red-500/40 text-xs rounded-xl shrink-0">{state.error}</div>
       )}
 
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-5 py-2">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-5 py-3">
         {state.step === 1 && (
-          <div>
+          <div className="space-y-4">
             <ScenarioStep
               scenario={state.scenario}
               setScenario={state.setScenario}
@@ -73,55 +108,82 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
               startingFaction={state.startingFaction}
               setStartingFaction={state.setStartingFaction}
               factionFieldId={factionFieldId}
-              templates={state.templates}
-              attribute={state.attribute}
-              setAttribute={state.setAttribute}
-              combatArchetype={state.combatArchetype}
-              setCombatArchetype={state.setCombatArchetype}
-              abilityMedium={state.abilityMedium}
-              setAbilityMedium={state.setAbilityMedium}
             />
-            <StartingGearStep
-              character={character}
-              charClass={state.charClass}
-              setCharClass={state.setCharClass}
-              activeClassesMap={state.activeClassesMap}
-              activeClassInfo={state.activeClassInfo}
-              isNonCombat={state.isNonCombat}
-              startingWeapon={state.startingWeapon}
-              setStartingWeapon={state.setStartingWeapon}
-              weaponsList={state.weaponsList}
-              weaponsDisplayMap={state.weaponsDisplayMap}
-              displayedLoadout={state.displayedLoadout}
-              regeneratingGear={state.regeneratingGear}
-              handleRegenerateEquipment={state.handleRegenerateEquipment}
-              stats={state.stats}
-              pointsRemaining={state.pointsRemaining}
-              handleApplyPreset={state.handleApplyPreset}
-              adjustStat={state.adjustStat}
-              templates={state.templates}
-              isAnomalousIncursions={state.isAnomalousIncursions}
-              abilityMedium={state.abilityMedium}
-              isNsfw={state.isNsfw}
-              isMale={state.isMale}
-              feralRearExcluded={state.feralRearExcluded}
-              breastSize={state.breastSize}
-              setBreastSize={state.setBreastSize}
-              penisSize={state.penisSize}
-              setPenisSize={state.setPenisSize}
-              assetTexture={state.assetTexture}
-              setAssetTexture={state.setAssetTexture}
-              rearSize={state.rearSize}
-              setRearSize={state.setRearSize}
-              rearTexture={state.rearTexture}
-              setRearTexture={state.setRearTexture}
-              anatomyExpanded={state.anatomyExpanded}
-              setAnatomyExpanded={state.setAnatomyExpanded}
+            <StartingHookPicker
+              availableHooks={state.availableHooks}
+              selectedHookId={state.selectedHookId}
+              setSelectedHookId={state.setSelectedHookId}
+              hookArchetypeFilter={state.hookArchetypeFilter}
+              setHookArchetypeFilter={state.setHookArchetypeFilter}
+              isCustomScenario={state.scenario === 'custom'}
+              availableTags={availableTags}
             />
           </div>
         )}
 
         {state.step === 2 && (
+          <StartingGearStep
+            character={character}
+            classMode={state.classMode}
+            setClassMode={state.setClassMode}
+            charClass={state.charClass}
+            setCharClass={state.setCharClass}
+            customClassName={state.customClassName}
+            setCustomClassName={state.setCustomClassName}
+            customClassDesc={state.customClassDesc}
+            setCustomClassDesc={state.setCustomClassDesc}
+            activeClassesMap={state.activeClassesMap}
+            activeClassInfo={state.activeClassInfo}
+            isNonCombat={state.isNonCombat}
+            weaponMode={state.weaponMode}
+            setWeaponMode={state.setWeaponMode}
+            startingWeapon={state.startingWeapon}
+            setStartingWeapon={state.setStartingWeapon}
+            customWeaponName={state.customWeaponName}
+            setCustomWeaponName={state.setCustomWeaponName}
+            customWeaponDesc={state.customWeaponDesc}
+            setCustomWeaponDesc={state.setCustomWeaponDesc}
+            weaponArchetypeOverride={state.weaponArchetypeOverride}
+            setWeaponArchetypeOverride={state.setWeaponArchetypeOverride}
+            weaponArchetypeOptions={state.weaponArchetypeOptions}
+            weaponProfile={state.weaponProfile}
+            previewingWeapon={state.previewingWeapon}
+            weaponsList={state.weaponsList}
+            weaponsDisplayMap={state.weaponsDisplayMap}
+            displayedOutfitLoadout={state.displayedOutfitLoadout}
+            regeneratingGear={state.regeneratingGear}
+            handleRegenerateEquipment={state.handleRegenerateEquipment}
+            stats={state.stats}
+            pointsRemaining={state.pointsRemaining}
+            handleApplyPreset={state.handleApplyPreset}
+            adjustStat={state.adjustStat}
+            templates={state.templates}
+            isAnomalousIncursions={state.isAnomalousIncursions}
+            attribute={state.attribute}
+            setAttribute={state.setAttribute}
+            combatArchetype={state.combatArchetype}
+            setCombatArchetype={state.setCombatArchetype}
+            abilityMedium={state.abilityMedium}
+            setAbilityMedium={state.setAbilityMedium}
+            isNsfw={state.isNsfw}
+            isMale={state.isMale}
+            feralRearExcluded={state.feralRearExcluded}
+            breastSize={state.breastSize}
+            setBreastSize={state.setBreastSize}
+            penisSize={state.penisSize}
+            setPenisSize={state.setPenisSize}
+            assetTexture={state.assetTexture}
+            setAssetTexture={state.setAssetTexture}
+            rearSize={state.rearSize}
+            setRearSize={state.setRearSize}
+            rearTexture={state.rearTexture}
+            setRearTexture={state.setRearTexture}
+            anatomyExpanded={state.anatomyExpanded}
+            setAnatomyExpanded={state.setAnatomyExpanded}
+          />
+        )}
+
+        {state.step === 3 && (
           <ToneAndRulesStep
             mode={state.mode}
             setMode={state.setMode}
@@ -130,23 +192,34 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
             shareLink={state.shareLink}
             copied={state.copied}
             copyLink={state.copyLink}
+            realmSummaryLabel={state.realmSummaryLabel}
+            hookSummaryLabel={state.hookSummaryLabel}
+            classSummaryLabel={state.classSummaryLabel}
+            weaponSummaryLabel={state.weaponSummaryLabel}
+            modeSummaryLabel={state.modeSummaryLabel}
           />
         )}
       </div>
 
       <div className="px-4 py-3 border-t border-fantasy-border/35 flex justify-between shrink-0">
-        {state.step === 2 ? (
-          <MotionButton onClick={() => state.setStep(1)} className="px-4 py-2 border border-fantasy-border/60 text-xs rounded-lg text-gray-300 hover:bg-gray-500/10">{t('common.back', 'Back')}</MotionButton>
+        {state.step > 1 ? (
+          <MotionButton onClick={() => state.setStep(state.step - 1)} className="px-4 py-2 border border-fantasy-border/60 text-xs rounded-lg text-gray-300 hover:bg-gray-500/10">
+            {t('common.back', 'Back')}
+          </MotionButton>
         ) : (
-          <MotionButton onClick={onClose} className="px-4 py-2 border border-fantasy-border/60 text-xs rounded-lg text-gray-300 hover:bg-gray-500/10">{t('common.cancel', 'Cancel')}</MotionButton>
+          <MotionButton onClick={onClose} className="px-4 py-2 border border-fantasy-border/60 text-xs rounded-lg text-gray-300 hover:bg-gray-500/10">
+            {t('common.cancel', 'Cancel')}
+          </MotionButton>
         )}
 
-        {state.step === 1 ? (
-          <MotionButton onClick={() => state.setStep(2)} className="px-5 py-2 bg-fantasy-accent text-black font-bold text-xs uppercase rounded-lg hover:bg-amber-400 transition-colors">{t('embark.next_step', 'Next Step')}</MotionButton>
+        {state.step < 3 ? (
+          <MotionButton onClick={() => state.setStep(state.step + 1)} className="px-5 py-2 bg-fantasy-accent text-black font-bold text-xs uppercase rounded-lg hover:bg-amber-400 transition-colors">
+            {t('embark.next_step', 'Next Step')}
+          </MotionButton>
         ) : (
           <MotionButton onClick={state.submitEmbark} disabled={state.submitting} className="px-5 py-2 bg-fantasy-accent text-black font-bold text-xs uppercase rounded-lg flex items-center gap-2 hover:bg-amber-400 transition-colors">
-            <Play size={14} />
-            {state.submitting ? 'Embarking...' : 'Start Adventure'}
+            <Play size={14} aria-hidden="true" />
+            <span>{state.submitting ? t('embark.embarking_btn', 'Embarking...') : t('embark.start_adventure_btn', 'Start Adventure')}</span>
           </MotionButton>
         )}
       </div>

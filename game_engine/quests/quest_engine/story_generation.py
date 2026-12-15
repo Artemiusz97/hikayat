@@ -208,14 +208,15 @@ def create_contextual_story_quest_data(
     mm_name = str((spine.get("mastermind_profile") or {}).get("name") or feat_lt)
     target_npc = mm_name if ch_clamped == 10 else feat_lt
 
+    ent_name_sq = ""
     if scenario_data.is_anomalous_incursions_scenario(scen_key):
         try:
             from mechanics.narrative.quests.blueprints import generate_anomalous_campaign_blueprint
             bp = generate_anomalous_campaign_blueprint(session_id, sess_dict)
             anomaly = bp.get("world_ending_anomaly") or {}
-            ent_name = str(anomaly.get("name") or "")
-            if ent_name and ent_name not in title and ent_name not in objective and ch_clamped in (1, 10, 11):
-                objective = f"{objective} ({ent_name})"
+            ent_name_sq = str(anomaly.get("name") or "")
+            if ent_name_sq and ent_name_sq not in title and ent_name_sq not in objective and ch_clamped in (1, 10, 11):
+                objective = f"{objective} ({ent_name_sq})"
         except Exception:
             pass
 
@@ -246,6 +247,22 @@ def create_contextual_story_quest_data(
     chosen_roles = role_pool[:opt_count]
 
     clean_title = clean_narrative_location_arrows(resolve_session_location_tokens(session_id, title, scen_key))
+    from mechanics.narrative.quests.chapter_plan import (
+        is_generic_chapter_template_title,
+        synthesize_contextual_story_title,
+    )
+    if is_generic_chapter_template_title(clean_title):
+        hook_arch_sq = str((starting_hook_context or {}).get("archetype_title") or (starting_hook_context or {}).get("archetype") or "").strip()
+        clean_title = synthesize_contextual_story_title(
+            session_id=int(session_id or 1),
+            chapter_num=ch_clamped,
+            scen_key=scen_key,
+            venue_short="" if loc1_short == "the sector" else loc1_short,
+            antagonist_name="" if target_npc in ("the Vanguard Envoy", "adversary") else target_npc,
+            anomaly_name=ent_name_sq,
+            hook_archetype=hook_arch_sq,
+            lang=eff_lang,
+        )
     clean_obj = clean_narrative_location_arrows(resolve_session_location_tokens(session_id, objective, scen_key))
 
     sub_objs: list[dict] = [
@@ -487,6 +504,18 @@ def ensure_story_quest_exists(session: dict) -> dict | None:
             scen_key=str(session.get("scenario") or "fantasy"),
             lang=str(session.get("narration_language") or session.get("language") or "en"),
         )
+        dos_chk = db.get_quest_dossier(session_id, sq_id)
+        if dos_chk:
+            ps_chk = dict(dos_chk.get("pitch_stub") or {})
+            if str(ps_chk.get("title_source") or "").strip().lower() not in ("opening_scene", "llm", "chapter_plan"):
+                ps_chk["title_source"] = "contextual_fallback"
+                db.upsert_quest_dossier(
+                    session_id,
+                    sq_id,
+                    pitch_stub=ps_chk,
+                    is_baseline_enrichment=True,
+                    sync_projection=False,
+                )
     except Exception:
         pass
 

@@ -77,7 +77,63 @@ def _coerce_status_labels(raw_status: Any) -> list[str]:
     return [lbl for lbl in labels if lbl]
 
 
-def _character_sheet_text(char: dict, inventory: list | None = None, *, session: dict | None = None) -> str:
+def _resolve_preset_class_description(class_name: str, scenario: str = "") -> str:
+    """Resolve canonical preset class description from class templates or anomalous faction classes."""
+    target = str(class_name or "").strip()
+    if not target:
+        return ""
+    target_low = target.lower()
+    try:
+        from content import character_data as _cd
+        candidates: list[dict] = []
+        if scenario:
+            scen_map = _cd.get_class_templates(scenario)
+            if isinstance(scen_map, dict):
+                candidates.append(scen_map)
+        try:
+            from mechanics.items.anomalous_gear import get_all_anomalous_faction_classes
+            anom_map = get_all_anomalous_faction_classes()
+            if isinstance(anom_map, dict):
+                candidates.append(anom_map)
+        except Exception:
+            pass
+        all_map = _cd.get_all_class_templates()
+        if isinstance(all_map, dict):
+            candidates.append(all_map)
+        for cls_map in candidates:
+            direct = cls_map.get(target)
+            if isinstance(direct, dict) and direct.get("description"):
+                return str(direct["description"]).strip()
+            for k, v in cls_map.items():
+                if str(k).strip().lower() == target_low and isinstance(v, dict) and v.get("description"):
+                    return str(v["description"]).strip()
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    return ""
+
+
+def _sanitize_z2_inline(raw: Any, max_len: int = 120) -> str:
+    """Single-line sanitizer for untrusted Z2 character sheet values while preserving item punctuation."""
+    import re as _re
+    from mechanics.system.input_sanitizer import sanitize_prompt_lore
+
+    cleaned = sanitize_prompt_lore(str(raw or ""), max_len=max_len * 2)
+    cleaned = _re.sub(r"[\r\n\t]+", " ", cleaned)
+    cleaned = _re.sub(r"\s+", " ", cleaned).strip()
+    if max_len > 0 and len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].rstrip()
+    return cleaned
+
+
+def _character_sheet_text(
+    char: dict,
+    inventory: list | None = None,
+    *,
+    session: dict | None = None,
+    static_only: bool = False,
+) -> str:
     inventory_list = inventory if isinstance(inventory, list) else []
     equipment = {
         item["slot"]: item
@@ -91,15 +147,22 @@ def _character_sheet_text(char: dict, inventory: list | None = None, *, session:
     for slot, item in equipment.items():
         if item:
             n_tag = " [Narrative Item]" if is_narrative_item(item) else ""
-            equip_items.append(f"{slot}: {item['name']}{n_tag}")
+            safe_slot = _sanitize_z2_inline(slot, max_len=30) or "Slot"
+            safe_item_name = _sanitize_z2_inline(item.get("name"), max_len=80) or "Item"
+            equip_items.append(f"{safe_slot}: {safe_item_name}{n_tag}")
     equipped_text = "; ".join(equip_items) or "nothing"
-    carried = [i["name"] for i in inventory_list if isinstance(i, dict) and not i.get("equipped")]
+    carried = [
+        _sanitize_z2_inline(i.get("name"), max_len=80)
+        for i in inventory_list
+        if isinstance(i, dict) and not i.get("equipped") and _sanitize_z2_inline(i.get("name"), max_len=80)
+    ]
     from mechanics.system.input_sanitizer import sanitize_character_name, wrap_custom_lore
-    class_line = sanitize_character_name(char.get("char_class") or char.get("class", "Adventurer"), max_len=60, fallback="Adventurer")
+    raw_class_name = char.get("char_class") or char.get("class", "Adventurer")
+    safe_class_name = sanitize_character_name(raw_class_name, max_len=60, fallback="Adventurer")
+    class_line = safe_class_name
+    fenced_cls_desc = ""
     if char.get("class_description"):
         fenced_cls_desc = wrap_custom_lore(char["class_description"], max_len=800)
-        if fenced_cls_desc:
-            class_line += f" -- {fenced_cls_desc}"
     raw_race = char.get("race") or "human"
     race_display = format_race_display(raw_race)
     if char.get("race_description"):
@@ -109,19 +172,19 @@ def _character_sheet_text(char: dict, inventory: list | None = None, *, session:
     race_line = f" | Race: {race_display}"
     
     # Pronoun & Gender Canon
-    gender_raw = str(char.get("gender") or "Male").strip()
+    gender_raw = _sanitize_z2_inline(char.get("gender") or "Male", max_len=40) or "Male"
     is_male = is_male_gender(gender_raw)
     is_female = is_female_gender(gender_raw)
     
     if is_male:
         gender_line = f" | Gender: {gender_raw}"
-        pronoun_rule = "Pronouns: he/him/his | MANDATORY: The protagonist is strictly MALE. Refer to him as he/him/his. NEVER use she/her or female pronouns."
+        pronoun_rule = "Pronouns: he/him/his | MANDATORY: The protagonist is strictly MALE."
     elif is_female:
         gender_line = f" | Gender: {gender_raw}"
-        pronoun_rule = "Pronouns: she/her/hers | MANDATORY: The protagonist is strictly FEMALE. Refer to her as she/her/hers. NEVER use he/him or male pronouns."
+        pronoun_rule = "Pronouns: she/her/hers | MANDATORY: The protagonist is strictly FEMALE."
     else:
         gender_line = f" | Gender: {gender_raw}"
-        pronoun_rule = f"Pronouns: {gender_raw} | Use canonical pronouns for this protagonist."
+        pronoun_rule = f"Pronouns: {gender_raw} | Use canonical pronouns."
 
     # Intimate Anatomy Tracking
     app = char.get("appearance")
@@ -139,23 +202,44 @@ def _character_sheet_text(char: dict, inventory: list | None = None, *, session:
     # Species & Canonical Biology Boundaries
     r_low = str(raw_race).strip().lower()
     is_beast = any(kw in r_low for kw in ("beast", "fur", "half_beast", "hybrid", "kitsune", "neko", "cat", "fox", "wolf", "rabbit", "bunny", "bear", "tiger", "lion", "cheetah", "fennec", "mouse", "reptile", "dragon", "snake", "bird", "avian"))
+    eff_scen = (
+        session.get("scenario")
+        if isinstance(session, dict) and session.get("scenario")
+        else char.get("scenario")
+    ) or ""
+    scen_tags = {str(t).lower() for t in (scenario_data.get_scenario_tags(eff_scen) or [])}
+    scen_raw_low = str(eff_scen).lower() if isinstance(eff_scen, str) else ""
+    has_furry_scen = bool(
+        (scen_tags & {"furry", "beastfolk", "anthro"})
+        or "furry" in scen_raw_low
+        or "beastfolk" in scen_raw_low
+    )
     if not is_beast:
-        biology_rule = (
-            f"CANONICAL BIOLOGY: 100% {race_display} (Humanoid). Standard humanoid anatomy.\n"
-            f"STRICTLY FORBIDDEN: This character has NO animal ears (NO animal ears of any species), "
-            f"NO tail (NO wagging tail, NO swishing tail), NO fur, NO claws, NO whiskers, NO muzzle/snout, NO scales. "
-            f"NEVER narrate this character twitching animal ears, wagging a tail, purring, or exhibiting beastfolk traits!"
-        )
+        if has_furry_scen:
+            biology_rule = (
+                f"CANONICAL BIOLOGY: 100% {race_display} (Humanoid). Standard humanoid anatomy; "
+                f"no animal ears, tail, fur, paws, or beastfolk traits."
+            )
+        else:
+            biology_rule = f"CANONICAL BIOLOGY: 100% {race_display} (Humanoid). Standard humanoid anatomy."
     else:
-        feat_str = str(app.get("distinctive_features") or "").strip() if isinstance(app, dict) else ""
-        feat_clause = f" Canonical species anatomy: {feat_str}." if feat_str and feat_str.lower() not in ("none", "unknown") else ""
+        feat_clean = (
+            _sanitize_z2_inline(app.get("distinctive_features"), max_len=200)
+            if isinstance(app, dict)
+            else ""
+        )
+        feat_clause = (
+            f" Canonical species traits: {feat_clean}."
+            if feat_clean and feat_clean.lower() not in ("none", "unknown")
+            else ""
+        )
         biology_rule = (
-            f"CANONICAL BIOLOGY: {race_display}. Follow this specific species traits strictly; do not mix unassigned animal features.{feat_clause} "
-            f"NEVER substitute another animal species' ears or tail."
+            f"CANONICAL BIOLOGY: {race_display}.{feat_clause} "
+            f"Keep exact canonical species ears and tail; never substitute another species' traits."
         )
     
     anatomy_line = ""
-    scen_str = str(char.get("scenario") or "").strip()
+    scen_str = str(eff_scen or "").strip()
     raw_tex_val = str(app.get("asset_texture") or "").strip()
     is_nsfw_char = scenario_data.is_nsfw_scenario(scen_str) if scen_str else bool(raw_tex_val or str(app.get("rear_texture") or "").strip())
 
@@ -220,7 +304,8 @@ def _character_sheet_text(char: dict, inventory: list | None = None, *, session:
             anatomy_line = f"Anatomy: {anat_word}: {fused_desc}.{tactile_cue}{surf_txt}{rear_cue}".strip()
 
     status_labels = _coerce_status_labels(char.get("status_effects"))
-    status_str = ", ".join(status_labels) if status_labels else "None"
+    clean_statuses = [_sanitize_z2_inline(lbl, max_len=60) for lbl in status_labels]
+    status_str = ", ".join(lbl for lbl in clean_statuses if lbl) or "None"
 
     str_val = char.get("str_", 5)
     hp_line = f"HP: {char.get('hp', 70)}/{char.get('max_hp', 70)}"
@@ -268,11 +353,25 @@ def _character_sheet_text(char: dict, inventory: list | None = None, *, session:
     except Exception:
         age_stage_line = ""
 
+    vocation_lens_desc = fenced_cls_desc
+    if not vocation_lens_desc:
+        preset_cls_desc = _resolve_preset_class_description(safe_class_name, scenario=str(eff_scen or ""))
+        if preset_cls_desc:
+            vocation_lens_desc = preset_cls_desc
+    if vocation_lens_desc:
+        vocation_lens_line = f"Vocation Lens: {safe_class_name} — {vocation_lens_desc}"
+    else:
+        vocation_lens_line = (
+            f"Vocation Lens: {safe_class_name} — Draw naturally on {safe_class_name} "
+            f"trade instincts, jargon, and professional perception."
+        )
+
     safe_char_name = sanitize_character_name(char.get('name', 'Hero'), max_len=60, fallback='Hero')
     lines = [
         f"Name: {safe_char_name}{race_line} | Class: {class_line} | Level: {char.get('level', 1)}{gender_line}{age_stage_line}",
         pronoun_rule,
         biology_rule,
+        vocation_lens_line,
     ]
     if build_line:
         lines.append(build_line)
@@ -294,15 +393,20 @@ def _character_sheet_text(char: dict, inventory: list | None = None, *, session:
                 lines.append(pact_tell_line)
         except Exception:
             pass
-    lines.extend([
+    lines.append(
         f"STR {str_val} | PER {char.get('per_', 5)} | END {char.get('end_', 5)} | CHA {char.get('cha', 5)} | "
-        f"INT {char.get('int_', 5)} | AGI {char.get('agi', 5)} | LUK {char.get('luk', 5)}",
-        f"{hp_line} | MP: {char.get('mp', 30)}/{char.get('max_mp', 30)} | Gold: {char.get('gold', 50)}",
-        f"Status effects: {status_str}",
-        f"Inventory capacity: {len(inventory_list)}/{inventory_capacity(str_val)} slots",
-        f"Equipped: {equipped_text}",
-        f"Carried: {', '.join(carried) or 'nothing'}"
-    ])
+        f"INT {char.get('int_', 5)} | AGI {char.get('agi', 5)} | LUK {char.get('luk', 5)}"
+    )
+    if static_only:
+        lines.append(f"Equipped: {equipped_text}")
+    else:
+        lines.extend([
+            f"{hp_line} | MP: {char.get('mp', 30)}/{char.get('max_mp', 30)} | Gold: {char.get('gold', 50)}",
+            f"Status effects: {status_str}",
+            f"Inventory capacity: {len(inventory_list)}/{inventory_capacity(str_val)} slots",
+            f"Equipped: {equipped_text}",
+            f"Carried: {', '.join(carried) or 'nothing'}",
+        ])
     return "\n".join(lines)
 
 
@@ -361,18 +465,19 @@ def _resolve_scene_npc_age_group(
     return _rt_ctx.derive_age_group(grade=grade_h, role=role_h, scen_key=scen_key)
 
 
-def _party_sheet_text(party: list, *, session: dict | None = None) -> str:
+def _party_sheet_text(party: list, *, session: dict | None = None, static_only: bool = False) -> str:
     """party: list of (char, inventory) tuples."""
-    if len(party) == 1:
-        if session is not None:
-            return game_engine._character_sheet_text(*party[0], session=session)
-        return game_engine._character_sheet_text(*party[0])
+    kwargs: dict[str, Any] = {}
     if session is not None:
-        blocks = [f"--- {char['name']} ---\n{game_engine._character_sheet_text(char, inventory, session=session)}"
-                  for char, inventory in party]
-    else:
-        blocks = [f"--- {char['name']} ---\n{game_engine._character_sheet_text(char, inventory)}"
-                  for char, inventory in party]
+        kwargs["session"] = session
+    if static_only:
+        kwargs["static_only"] = True
+    if len(party) == 1:
+        return game_engine._character_sheet_text(*party[0], **kwargs)
+    blocks = [
+        f"--- {char['name']} ---\n{game_engine._character_sheet_text(char, inventory, **kwargs)}"
+        for char, inventory in party
+    ]
     return "\n\n".join(blocks)
 
 def _describe_tracked_entity(entity) -> str:
@@ -579,6 +684,16 @@ def _history_text(
     # ---------- Tier 1: Raw recent turns ----------
     def _format_hist_item(item, is_latest: bool = True) -> str:
         return _format_history_prompt_entry(item, is_latest=is_latest)
+
+    from mechanics.combat.simulation_room import is_session_in_combat_sim as _is_in_sim_ctx
+    from mechanics.intimacy.desire_room import is_session_in_desire_room as _is_in_desire_ctx
+    _hide_sim_history = not _is_in_sim_ctx(sess_row)
+    _hide_desire_history = not _is_in_desire_ctx(sess_row)
+    if (_hide_sim_history or _hide_desire_history) and history:
+        history = [
+            _h for _h in history
+            if not (isinstance(_h, dict) and ((_hide_sim_history and _h.get("is_combat_sim")) or (_hide_desire_history and _h.get("is_desire_room"))))
+        ]
 
     displayed_entries: list[Any] = []
     if budget:

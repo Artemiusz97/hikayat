@@ -20,8 +20,13 @@ import { MotionButton } from '../../Common/MotionPrimitives';
 
 const SettingsTelemetryTab = ({
   isOpen,
+  onClose = null,
   user,
   session,
+  character = null,
+  inCombat = false,
+  processingTurn = false,
+  onAction = null,
   onSessionUpdated,
   onRefreshCharacter,
   onRefreshCodex,
@@ -638,18 +643,128 @@ const SettingsTelemetryTab = ({
                   : t('settings.reveal_all_npc_info', '👁️ Reveal All NPC Info')}
               </span>
             </MotionButton>
-            <MotionButton
-              disabled={!session?.id || debugBusy}
-              onClick={() =>
-                handleDebugUpdate(
-                  { action: 'force_enemy', session_id: session?.id },
-                  t('settings.notice_enemy_spawned', 'Dummy enemy spawned!')
-                )
-              }
-              className="py-1.5 px-3 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              <span>{t('settings.force_enemy', '👹 Force Enemy (Spawn Dummy)')}</span>
-            </MotionButton>
+            {(() => {
+              const inCombatSim = Boolean(session?.in_combat_sim);
+              const inDesireRoom = Boolean(session?.in_desire_room);
+              const isNonCombatScenario = Boolean(
+                session?.is_non_combat ||
+                character?.is_non_combat ||
+                character?.combat_attributes?.is_non_combat
+              );
+              const isNsfwScenario = Boolean(session?.is_nsfw);
+              const hasActiveRealWorldCombat =
+                !inCombatSim &&
+                !inDesireRoom &&
+                (Boolean(inCombat) ||
+                  (Array.isArray(session?.nearby_enemies) &&
+                    session.nearby_enemies.some((e) => Number(e?.hp ?? 1) > 0)));
+              const combatSimDisabled =
+                !session?.id ||
+                debugBusy ||
+                Boolean(processingTurn) ||
+                (!inCombatSim && (inDesireRoom || isNonCombatScenario || hasActiveRealWorldCombat));
+              const combatSimTooltip = inCombatSim
+                ? undefined
+                : inDesireRoom
+                  ? t('settings.combat_sim_disabled_in_desire_room', 'Exit the Room of Desires first')
+                  : isNonCombatScenario
+                    ? t('settings.combat_sim_disabled_non_combat', 'Unavailable in non-combat scenarios')
+                    : hasActiveRealWorldCombat
+                      ? t('settings.combat_sim_disabled_in_combat', 'Finish active combat before entering the Combat Simulator')
+                      : undefined;
+              const simSubIntent = inCombatSim ? 'combat_sim_exit' : 'combat_sim_enter';
+              const simActionLabel = inCombatSim
+                ? t('combat_sim.exit_action_label', 'Leave Simulation Room')
+                : t('combat_sim.enter_action_label', 'Teleport into Combat Simulation Room');
+
+              const desireRoomDisabled =
+                !session?.id ||
+                debugBusy ||
+                Boolean(processingTurn) ||
+                (!inDesireRoom && (inCombatSim || !isNsfwScenario || hasActiveRealWorldCombat));
+              const desireRoomTooltip = inDesireRoom
+                ? undefined
+                : !isNsfwScenario
+                  ? t('settings.desire_room_disabled_sfw', 'Only available in NSFW scenarios')
+                  : inCombatSim
+                    ? t('settings.desire_room_disabled_in_combat_sim', 'Exit the Combat Simulator first')
+                    : hasActiveRealWorldCombat
+                      ? t('settings.desire_room_disabled_in_combat', 'Finish active combat before entering the Room of Desires')
+                      : undefined;
+              const desireSubIntent = inDesireRoom ? 'desire_room_exit' : 'desire_room_enter';
+              const desireActionLabel = inDesireRoom
+                ? t('desire_room.exit_action_label', 'Wake Up & Leave Room of Desires')
+                : t('desire_room.enter_action_label', 'Enter the Room of Desires');
+
+              return (
+                <>
+                  <MotionButton
+                    type="button"
+                    data-testid="combat-simulator-btn"
+                    disabled={combatSimDisabled}
+                    title={combatSimTooltip}
+                    onClick={() => {
+                      onClose?.();
+                      onAction?.({
+                        choice_index: null,
+                        intent: 'debug_combat_sim',
+                        sub_intent: simSubIntent,
+                        direct_choice: {
+                          label: simActionLabel,
+                          stat: 'NONE',
+                          requirement: 0,
+                          intent: 'debug_combat_sim',
+                          sub_intent: simSubIntent,
+                        },
+                      });
+                    }}
+                    className={`py-1.5 px-3 rounded-lg border text-xs font-semibold leading-snug text-center flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                      inCombatSim
+                        ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/50 text-cyan-200'
+                        : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300'
+                    }`}
+                  >
+                    <span>
+                      {inCombatSim
+                        ? t('settings.exit_combat_simulator', '🚪 Exit Combat Simulator')
+                        : t('settings.combat_simulator', '⚔️ Combat Simulator')}
+                    </span>
+                  </MotionButton>
+                  <MotionButton
+                    type="button"
+                    data-testid="desire-room-btn"
+                    disabled={desireRoomDisabled}
+                    title={desireRoomTooltip}
+                    onClick={() => {
+                      onClose?.();
+                      onAction?.({
+                        choice_index: null,
+                        intent: 'debug_desire_room',
+                        sub_intent: desireSubIntent,
+                        direct_choice: {
+                          label: desireActionLabel,
+                          stat: 'NONE',
+                          requirement: 0,
+                          intent: 'debug_desire_room',
+                          sub_intent: desireSubIntent,
+                        },
+                      });
+                    }}
+                    className={`col-span-2 py-1.5 px-3 rounded-lg border text-xs font-semibold leading-snug text-center flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                      inDesireRoom
+                        ? 'bg-rose-500/25 hover:bg-rose-500/35 border-rose-400/60 text-rose-200'
+                        : 'bg-pink-500/15 hover:bg-pink-500/25 border-pink-500/40 text-pink-200'
+                    }`}
+                  >
+                    <span>
+                      {inDesireRoom
+                        ? t('settings.exit_room_of_desires', '🚪 Exit Room of Desires')
+                        : t('settings.room_of_desires', '🌹 Room of Desires')}
+                    </span>
+                  </MotionButton>
+                </>
+              );
+            })()}
 
             {/* Calendar & Weather Sandbox */}
             <div className="col-span-2 rounded-xl border border-fantasy-border/35 bg-black/25 p-3 space-y-2.5">

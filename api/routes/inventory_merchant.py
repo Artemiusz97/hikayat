@@ -210,7 +210,7 @@ def _annotate_stock_items(raw_stock: list[dict], shop_ctx: dict, discount_pct: i
     for item in raw_stock or []:
         if not isinstance(item, dict) or not str(item.get("name") or "").strip() or _stock_item_qty(item) <= 0:
             continue
-        base_price = int(item.get("price", 15) or 15)
+        base_price = 0 if (item.get("is_birthday_treat") or item.get("price") == 0) else int(item.get("price", 15) or 15)
         final_price = compute_effective_shop_item_price(item, shop_ctx=shop_ctx, discount_pct=discount_pct)
         entry = dict(item)
         entry["base_price"] = base_price
@@ -230,6 +230,163 @@ def _annotate_stock_items(raw_stock: list[dict], shop_ctx: dict, discount_pct: i
                 entry["stat_badges"] = stat_list
         annotated.append(entry)
     return annotated
+
+
+def _resolve_shop_node_name(session_id: int, session: dict[str, Any]) -> str:
+    curr_nid = str(session.get("current_node_id") or "").strip()
+    if not curr_nid or not session_id:
+        return ""
+    try:
+        node = db.get_world_node(int(session_id), curr_nid)
+        if isinstance(node, dict):
+            return str(node.get("name") or "")
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return ""
+    return ""
+
+
+def _resolve_eligible_birthday_treat(
+    session_id: int,
+    session: dict[str, Any],
+    char: dict[str, Any] | None,
+    *,
+    user_id: int,
+    merchant_type: str = "",
+    location: str = "",
+    lang: str = "en",
+    is_phone_shop: bool = False,
+    is_shop_open: bool = True,
+) -> tuple[dict[str, Any], str, int, int] | None:
+    """Return `(treat_item, award_key, year, total_day)` if player is eligible for 1 free birthday treat."""
+    if is_phone_shop or not is_shop_open or not isinstance(char, dict) or not session_id:
+        return None
+    from mechanics.system.calendar_context import _detect_session_stasis
+    from mechanics.world.calendar import (
+        build_birthday_treat_item,
+        is_birthday_treat_venue,
+        make_player_birthday_award_key,
+        normalize_season_length,
+        parse_calendar_state,
+        resolve_calendar_date,
+        resolve_player_birthdays_for_date,
+    )
+
+    eff_loc = str(location or session.get("current_location") or "")
+    node_name = _resolve_shop_node_name(int(session_id), session)
+    if not is_birthday_treat_venue(merchant_type=merchant_type, location=eff_loc, node_name=node_name):
+        return None
+    if _detect_session_stasis(session):
+        return None
+    try:
+        from mechanics.world.locations.realms import get_realm_time_scale
+
+        if get_realm_time_scale(int(session_id), session.get("current_node_id")) <= 0.0:
+            return None
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+
+    meta = db.get_session_meta(int(session_id)) or {}
+    cal_state = parse_calendar_state(meta.get("calendar_state") if isinstance(meta.get("calendar_state"), dict) else session.get("calendar_state"))
+    cur_day = max(1, int(meta.get("current_day") or session.get("current_day") or 1))
+    slen = normalize_season_length(meta.get("season_length") or session.get("season_length"))
+    cal_date = resolve_calendar_date(cur_day, season_length=slen, calendar_state=cal_state)
+
+    raw_eff_uid = int(user_id or char.get("user_id") or 0)
+    eff_uid = int(db.resolve_canonical_user_id(raw_eff_uid) or raw_eff_uid) if raw_eff_uid > 0 else 0
+    if eff_uid <= 0:
+        return None
+    char_with_uid = dict(char)
+    char_with_uid["user_id"] = eff_uid
+    if not resolve_player_birthdays_for_date(cal_date, [char_with_uid]):
+        return None
+
+    curr_year = max(1, int(cal_date.get("year") or 1))
+    award_key = make_player_birthday_award_key(curr_year, eff_uid, "treat")
+    awarded_map = cal_state.get("player_birthday_awarded") if isinstance(cal_state.get("player_birthday_awarded"), dict) else {}
+    if award_key in awarded_map:
+        return None
+
+    scen_key = str(session.get("scenario") or meta.get("scenario") or "fantasy")
+    treat_item = build_birthday_treat_item(scen_key, lang=lang, year=curr_year, user_id=eff_uid)
+    return treat_item, award_key, curr_year, cur_day
+
+
+def _inspect_virtual_birthday_treat_buy(
+    session_id: int,
+    session: dict[str, Any],
+    char: dict[str, Any] | None,
+    *,
+    user_id: int,
+    item_name: str,
+    merchant_type: str = "",
+    location: str = "",
+    lang: str = "en",
+) -> tuple[str, dict[str, Any] | None, str, int, int]:
+    """Resolve virtual 0g birthday treat claim for `_execute_merchant_buy_locked` (`eligible|already_claimed|not_treat`)."""
+    target_low = str(item_name or "").strip().lower()
+    if not target_low or not isinstance(char, dict) or not session_id:
+        return "not_treat", None, "", 0, 0
+    from mechanics.system.calendar_context import _detect_session_stasis
+    from mechanics.world.calendar import (
+        build_birthday_treat_item,
+        is_birthday_treat_venue,
+        make_player_birthday_award_key,
+        normalize_season_length,
+        parse_calendar_state,
+        resolve_calendar_date,
+        resolve_player_birthdays_for_date,
+    )
+
+    eff_loc = str(location or session.get("current_location") or "")
+    node_name = _resolve_shop_node_name(int(session_id), session)
+    if not is_birthday_treat_venue(merchant_type=merchant_type, location=eff_loc, node_name=node_name):
+        return "not_treat", None, "", 0, 0
+    if _detect_session_stasis(session):
+        return "not_treat", None, "", 0, 0
+    try:
+        from mechanics.world.locations.realms import get_realm_time_scale
+
+        if get_realm_time_scale(int(session_id), session.get("current_node_id")) <= 0.0:
+            return "not_treat", None, "", 0, 0
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+
+    meta = db.get_session_meta(int(session_id)) or {}
+    cal_state = parse_calendar_state(meta.get("calendar_state") if isinstance(meta.get("calendar_state"), dict) else session.get("calendar_state"))
+    cur_day = max(1, int(meta.get("current_day") or session.get("current_day") or 1))
+    slen = normalize_season_length(meta.get("season_length") or session.get("season_length"))
+    cal_date = resolve_calendar_date(cur_day, season_length=slen, calendar_state=cal_state)
+
+    raw_eff_uid = int(user_id or char.get("user_id") or 0)
+    eff_uid = int(db.resolve_canonical_user_id(raw_eff_uid) or raw_eff_uid) if raw_eff_uid > 0 else 0
+    if eff_uid <= 0:
+        return "not_treat", None, "", 0, 0
+    char_with_uid = dict(char)
+    char_with_uid["user_id"] = eff_uid
+    if not resolve_player_birthdays_for_date(cal_date, [char_with_uid]):
+        return "not_treat", None, "", 0, 0
+
+    curr_year = max(1, int(cal_date.get("year") or 1))
+    scen_key = str(session.get("scenario") or meta.get("scenario") or "fantasy")
+    treat_item = build_birthday_treat_item(scen_key, lang=lang, year=curr_year, user_id=eff_uid)
+    valid_names = {
+        build_birthday_treat_item(scen_key, lang=l_code, year=curr_year, user_id=eff_uid)["name"].strip().lower()
+        for l_code in ("en", "pl", "ms", "zh", "de")
+    }
+    if target_low not in valid_names:
+        return "not_treat", None, "", 0, 0
+
+    award_key = make_player_birthday_award_key(curr_year, eff_uid, "treat")
+    awarded_map = cal_state.get("player_birthday_awarded") if isinstance(cal_state.get("player_birthday_awarded"), dict) else {}
+    if award_key in awarded_map:
+        return "already_claimed", treat_item, award_key, curr_year, cur_day
+    return "eligible", treat_item, award_key, curr_year, cur_day
 
 
 def _is_spellbook(item: dict) -> bool:
@@ -1105,6 +1262,7 @@ async def get_merchant_shop(
                     currency=cur_meta_fb.get("name", "Credits"),
                     season=(cal_sig_ctx or {}).get("season"),
                     active_festival_ids=(cal_sig_ctx or {}).get("active_festival_ids"),
+                    eve_festival_ids=(cal_sig_ctx or {}).get("eve_festival_ids"),
                     is_furry=(cal_sig_ctx or {}).get("is_furry"),
                     lang=str((cal_sig_ctx or {}).get("lang") or "en"),
                     shop_cache_bust_token=str((cal_sig_ctx or {}).get("shop_cache_bust_token") or ""),
@@ -1134,8 +1292,9 @@ async def get_merchant_shop(
             festival_shop_sig=fest_shop_sig,
         )
         merchant[stock_field] = catalogue.get("stock", [])
-        merchant["festival_shop_sig"] = fest_shop_sig
         if not is_phone_shop:
+            merchant["festival_shop_sig"] = fest_shop_sig
+            merchant["is_phone_shop"] = False
             merchant["is_phone_shop"] = False
             merchant["merchant_type"] = m_type
             merchant["in_person_only"] = bool(shop_data.get("in_person_only") or arch_meta.get("in_person_only"))
@@ -1159,7 +1318,7 @@ async def get_merchant_shop(
             or not merchant.get(stock_field)
             or (not is_phone_shop and bool(merchant.get("is_phone_shop")))
         )
-        sig_dirty = str(merchant.get("festival_shop_sig") or "") != fest_shop_sig
+        sig_dirty = (not is_phone_shop) and str(merchant.get("festival_shop_sig") or "") != fest_shop_sig
         was_phone_flag = False
         if needs_sync:
             merchant[stock_field] = catalogue.get("stock", [])
@@ -1181,7 +1340,8 @@ async def get_merchant_shop(
                 merchant["available"] = True
                 merchant["restock_day"] = int(catalogue.get("restock_day") or cur_day)
         if sig_dirty or needs_sync:
-            merchant["festival_shop_sig"] = fest_shop_sig
+            if not is_phone_shop:
+                merchant["festival_shop_sig"] = fest_shop_sig
             if not is_phone_shop and "restock_day" not in merchant:
                 merchant["restock_day"] = int(catalogue.get("restock_day") or cur_day)
             if switched_store or moved_store or was_phone_flag or sig_dirty:
@@ -1208,15 +1368,31 @@ async def get_merchant_shop(
     _attach_shop_pricing_multipliers(shop_ctx, merchant, catalogue, is_phone_shop=is_phone_shop)
     if not shop_ctx.get("allowed", True):
         raise HTTPException(status_code=403, detail=shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
-    raw_stock = merchant.get(stock_field) or (catalogue.get("stock", []) if catalogue else [])
+    raw_stock = list(merchant.get(stock_field) or (catalogue.get("stock", []) if catalogue else []) or ())
     if (
         shop_ctx.get("shop_faction_archetype") == "monastic_order"
         and shop_ctx.get("player_faction_archetype") == "monastic_order"
     ):
-        raw_stock = raw_stock[:3]
+        raw_stock = [dict(s_it) if isinstance(s_it, dict) else s_it for s_it in raw_stock[:3]]
         for s_it in raw_stock:
             if isinstance(s_it, dict) and int(s_it.get("quantity", 1) or 1) > 1:
                 s_it["quantity"] = 1
+    if is_shop_open and not is_phone_shop:
+        bday_treat_bundle = await adb(
+            _resolve_eligible_birthday_treat,
+            session_id,
+            session,
+            char,
+            user_id=user_id,
+            merchant_type=m_type,
+            location=loc,
+            lang=ui_lang,
+            is_phone_shop=False,
+            is_shop_open=True,
+        )
+        if bday_treat_bundle is not None:
+            treat_item, _treat_key, _treat_yr, _treat_day = bday_treat_bundle
+            raw_stock = [treat_item, *raw_stock]
     stock = _annotate_stock_items(raw_stock, shop_ctx, discount_pct) if is_shop_open else []
     if is_phone_shop:
         for st_it in stock:
@@ -1254,6 +1430,23 @@ async def get_merchant_shop(
                 "emoji": s.get("emoji", "🛍️"),
                 "description": s.get("intro_template", "")
             })
+        if isinstance(shop_avail, dict):
+            extra_archs = list(shop_avail.get("open_merchant_archetypes") or ())
+            if not extra_archs and isinstance(shop_avail.get("staff_npc"), dict):
+                extra_archs = list(((shop_avail["staff_npc"].get("basic_info") or {}).get("merchant_archetypes")) or ())
+            for st_raw in extra_archs:
+                st = str(st_raw or "").strip()
+                if not st or st in seen_types or (_is_anom_merch(scen_key) and st in ("spellbook_merchant", "magic_merchant")):
+                    continue
+                if st in MERCHANT_ARCHETYPES:
+                    arch = MERCHANT_ARCHETYPES[st]
+                    seen_types.add(st)
+                    available_stores.append({
+                        "type": st,
+                        "title": arch.get("title", st),
+                        "emoji": arch.get("emoji", "🛍️"),
+                        "description": arch.get("intro_template", ""),
+                    })
         from mechanics.world.locations.spirit_realm.folklore_spirit_realm import is_node_in_spirit_realm
         in_spirit_realm_loc = await adb(is_node_in_spirit_realm, session_id, loc_node_id) if loc_node_id else False
         is_spirit_market_loc = bool(
@@ -1413,6 +1606,16 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
         session = await adb(db.get_session, req.session_id)
         if not session:
             raise HTTPException(status_code=404, detail="Session not found")
+        from mechanics.combat.simulation_room import is_session_in_combat_sim
+        from mechanics.intimacy.desire_room import is_session_in_desire_room
+        if is_session_in_combat_sim(session):
+            from localization import get_combat_sim_text
+            _sim_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_combat_sim_text("blocked_commerce", _sim_lang))
+        if is_session_in_desire_room(session):
+            from localization import get_desire_room_text
+            _des_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_desire_room_text("blocked_commerce", _des_lang))
         await _ensure_merchant_session_member(req.session_id, req.user_id, session)
 
         char = await _get_session_character(req.user_id, req.session_id)
@@ -1539,6 +1742,16 @@ async def merchant_reveal_rumor(req: MerchantRumorRequest, request: Request = No
         session = await adb(db.get_session, req.session_id)
         if not session:
             raise HTTPException(status_code=404, detail="Session not found")
+        from mechanics.combat.simulation_room import is_session_in_combat_sim
+        from mechanics.intimacy.desire_room import is_session_in_desire_room
+        if is_session_in_combat_sim(session):
+            from localization import get_combat_sim_text
+            _sim_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_combat_sim_text("blocked_commerce", _sim_lang))
+        if is_session_in_desire_room(session):
+            from localization import get_desire_room_text
+            _des_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_desire_room_text("blocked_commerce", _des_lang))
         await _ensure_merchant_session_member(req.session_id, req.user_id, session)
 
         char = await _get_session_character(req.user_id, req.session_id)
@@ -1634,6 +1847,16 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
         session = await adb(db.get_session, req.session_id)
         if not session:
             raise HTTPException(status_code=404, detail="Session not found")
+        from mechanics.combat.simulation_room import is_session_in_combat_sim
+        from mechanics.intimacy.desire_room import is_session_in_desire_room
+        if is_session_in_combat_sim(session):
+            from localization import get_combat_sim_text
+            _sim_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_combat_sim_text("blocked_commerce", _sim_lang))
+        if is_session_in_desire_room(session):
+            from localization import get_desire_room_text
+            _des_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_desire_room_text("blocked_commerce", _des_lang))
         await _ensure_merchant_session_member(req.session_id, req.user_id, session)
 
         char = await _get_session_character(req.user_id, req.session_id)
@@ -1755,6 +1978,11 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                 detail="Seasonal shop inventory has expired. Please reload the shop before purchasing.",
             )
 
+        stock_item: dict[str, Any] = {}
+        is_virtual_birthday_treat = False
+        bday_treat_award_key = ""
+        bday_treat_year = 0
+        bday_treat_day = 0
         stock = list(merchant.get(stock_field) or [])
         target_idx = next(
             (
@@ -1767,9 +1995,40 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
             None,
         )
         if target_idx is None:
-            raise HTTPException(status_code=404, detail=f"Item '{req.item_name}' is not in stock")
-
-        stock_item = dict(stock[target_idx])
+            if not req.is_phone_shop:
+                treat_uid = int(char.get("user_id") or canonical_id or req.user_id)
+                t_set = (await adb(db.get_settings, treat_uid) or {}) if treat_uid else {}
+                treat_lang = str(
+                    (t_set or {}).get("ui_language")
+                    or (t_set or {}).get("language")
+                    or session.get("ui_language")
+                    or session.get("language")
+                    or "en"
+                )
+                eff_buy_mtype = str(req.merchant_type or merchant.get("merchant_type") or merchant.get("type") or "")
+                treat_status, virtual_treat, award_k, t_yr, t_day = await adb(
+                    _inspect_virtual_birthday_treat_buy,
+                    req.session_id,
+                    session,
+                    char,
+                    user_id=treat_uid,
+                    item_name=req.item_name,
+                    merchant_type=eff_buy_mtype,
+                    location=str(session.get("current_location") or ""),
+                    lang=treat_lang,
+                )
+                if treat_status == "already_claimed":
+                    raise HTTPException(status_code=409, detail="Complimentary birthday treat already claimed this year.")
+                if treat_status == "eligible" and isinstance(virtual_treat, dict):
+                    is_virtual_birthday_treat = True
+                    stock_item = dict(virtual_treat)
+                    bday_treat_award_key = award_k
+                    bday_treat_year = t_yr
+                    bday_treat_day = t_day
+            if not is_virtual_birthday_treat:
+                raise HTTPException(status_code=404, detail=f"Item '{req.item_name}' is not in stock")
+        else:
+            stock_item = dict(stock[target_idx])
         stock_meta = stock_item.get("metadata") if isinstance(stock_item.get("metadata"), dict) else {}
         if (stock_item.get("festival_limited") or stock_meta.get("festival_limited")) and (
             (cal_sig_ctx or {}).get("is_stasis") or not (cal_sig_ctx or {}).get("active_festival_ids")
@@ -1888,31 +2147,32 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                 public_requisition_item=bool(shop_ctx.get("is_public_discounted_shop")),
             )
 
-        # Decrement stock quantity on a working copy before atomic commit
-        stock_item["quantity"] = max(0, _stock_item_qty(stock_item) - 1)
-        if stock_item["quantity"] <= 0:
-            stock.pop(target_idx)
-        else:
-            stock[target_idx] = stock_item
-        merchant[stock_field] = stock
-
-        # Sync with active catalogue if present
-        active_key = merchant.get("active_store_key")
-        catalogues = merchant.get("catalogues")
-        if isinstance(catalogues, dict):
-            if req.is_phone_shop:
-                p_cat_key = "phone_school_mart" if buy_store_mode == STORE_MODE_SCHOOL_MART else "phone_shop"
-                if isinstance(catalogues.get(p_cat_key), dict):
-                    catalogues[p_cat_key]["stock"] = stock
+        if not is_virtual_birthday_treat:
+            # Decrement stock quantity on a working copy before atomic commit
+            stock_item["quantity"] = max(0, _stock_item_qty(stock_item) - 1)
+            if stock_item["quantity"] <= 0:
+                stock.pop(target_idx)
             else:
-                eff_cat_key = active_key or get_store_key(
-                    merchant,
-                    is_phone_shop=False,
-                    merchant_type=str(merchant.get("merchant_type") or ""),
-                    location=str(session.get("current_location") or ""),
-                )
-                if eff_cat_key and isinstance(catalogues.get(eff_cat_key), dict):
-                    catalogues[eff_cat_key]["stock"] = stock
+                stock[target_idx] = stock_item
+            merchant[stock_field] = stock
+
+            # Sync with active catalogue if present
+            active_key = merchant.get("active_store_key")
+            catalogues = merchant.get("catalogues")
+            if isinstance(catalogues, dict):
+                if req.is_phone_shop:
+                    p_cat_key = "phone_school_mart" if buy_store_mode == STORE_MODE_SCHOOL_MART else "phone_shop"
+                    if isinstance(catalogues.get(p_cat_key), dict):
+                        catalogues[p_cat_key]["stock"] = stock
+                else:
+                    eff_cat_key = active_key or get_store_key(
+                        merchant,
+                        is_phone_shop=False,
+                        merchant_type=str(merchant.get("merchant_type") or ""),
+                        location=str(session.get("current_location") or ""),
+                    )
+                    if eff_cat_key and isinstance(catalogues.get(eff_cat_key), dict):
+                        catalogues[eff_cat_key]["stock"] = stock
 
         claimed_reqs = (
             mark_vault_requisition_claimed(session, stock_item.get("name", ""))
@@ -1924,6 +2184,14 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
 
         def _commit_merchant_purchase():
             with db.UnitOfWork():
+                if is_virtual_birthday_treat and bday_treat_award_key:
+                    from mechanics.world.calendar import parse_calendar_state, prune_player_birthday_awarded
+
+                    fresh_meta = db.get_session_meta(req.session_id) or {}
+                    fresh_cal = parse_calendar_state(fresh_meta.get("calendar_state"))
+                    existing_awards = fresh_cal.get("player_birthday_awarded") if isinstance(fresh_cal.get("player_birthday_awarded"), dict) else {}
+                    if bday_treat_award_key in existing_awards:
+                        raise ValueError("__BIRTHDAY_TREAT_ALREADY_CLAIMED__")
                 bought_id = db.atomic_merchant_purchase(
                     req.user_id,
                     stock_item["name"],
@@ -1933,7 +2201,16 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                     price,
                     character_id=target_char_id,
                 )
-                if shop_ctx.get("is_monastic_free_shop"):
+                if is_virtual_birthday_treat and bday_treat_award_key:
+                    from mechanics.world.calendar import parse_calendar_state, prune_player_birthday_awarded
+
+                    fresh_meta = db.get_session_meta(req.session_id) or {}
+                    fresh_cal = parse_calendar_state(fresh_meta.get("calendar_state"))
+                    pruned = prune_player_birthday_awarded(fresh_cal.get("player_birthday_awarded"), bday_treat_year)
+                    pruned[bday_treat_award_key] = bday_treat_day
+                    fresh_cal["player_birthday_awarded"] = pruned
+                    db.update_session(req.session_id, calendar_state=fresh_cal)
+                if shop_ctx.get("is_monastic_free_shop") and not is_virtual_birthday_treat:
                     from mechanics.social.factions.factions_engine import get_anomalous_faction_state, save_anomalous_faction_state
                     a_state = get_anomalous_faction_state(req.session_id, req.user_id)
                     new_claims = int(a_state.get("shrine_free_claims_today", a_state.get("shrine_free_claimed_today", 0)) or 0) + 1
@@ -1942,7 +2219,8 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                     save_anomalous_faction_state(req.session_id, a_state, req.user_id)
                 if claimed_reqs is not None:
                     db.update_session(req.session_id, extra={"anomalous_vault_requisitions": claimed_reqs})
-                db.save_merchant_state(req.session_id, merchant)
+                if not is_virtual_birthday_treat:
+                    db.save_merchant_state(req.session_id, merchant)
                 q_upd = game_engine.evaluate_quest_state_predicates(req.session_id, req.user_id)
                 return bought_id, q_upd
 
@@ -1951,6 +2229,8 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
+            if "__BIRTHDAY_TREAT_ALREADY_CLAIMED__" in str(exc):
+                raise HTTPException(status_code=409, detail="Complimentary birthday treat already claimed this year.") from exc
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         updated_char = await _get_session_character(req.user_id, req.session_id)
@@ -1998,6 +2278,16 @@ async def _execute_merchant_sell_locked(req: MerchantSellRequest, canonical_id: 
         session = await adb(db.get_session, req.session_id)
         if not session:
             raise HTTPException(status_code=404, detail="Session not found")
+        from mechanics.combat.simulation_room import is_session_in_combat_sim
+        from mechanics.intimacy.desire_room import is_session_in_desire_room
+        if is_session_in_combat_sim(session):
+            from localization import get_combat_sim_text
+            _sim_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_combat_sim_text("blocked_commerce", _sim_lang))
+        if is_session_in_desire_room(session):
+            from localization import get_desire_room_text
+            _des_lang = str(session.get("narration_language") or session.get("language") or "en")
+            raise HTTPException(status_code=400, detail=get_desire_room_text("blocked_commerce", _des_lang))
         await _ensure_merchant_session_member(req.session_id, req.user_id, session)
 
         char = await _get_session_character(req.user_id, req.session_id)

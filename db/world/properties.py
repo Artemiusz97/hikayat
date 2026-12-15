@@ -14,16 +14,36 @@ from contextlib import nullcontext
 from typing import Any
 
 from content import character_data as cd
-from mechanics.world.locations.realty_catalog import (
-    SPARE_KEY_MIN_AFFINITY,
-    STARTER_QUARTERS_MAP,
-    compute_property_slot_bonus,
-    is_anomalous_realty_scenario,
-    resolve_realty_entry,
-    resolve_starter_quarters_spec,
-)
 
 from ..core import UnitOfWork, _conn_ctx, uow_cache_get, uow_cache_set, uow_fast_copy
+
+_REALTY_EXPORTS = frozenset({
+    "SPARE_KEY_MIN_AFFINITY",
+    "STARTER_QUARTERS_MAP",
+    "compute_property_slot_bonus",
+    "is_anomalous_realty_scenario",
+    "resolve_realty_entry",
+    "resolve_starter_quarters_spec",
+})
+
+
+def _realty_mod():
+    import mechanics.world.locations.realty_catalog as _rc
+
+    return _rc
+
+
+def _realty_attr(name: str):
+    override = globals().get(name)
+    if override is not None:
+        return override
+    return getattr(_realty_mod(), name)
+
+
+def __getattr__(name: str):
+    if name in _REALTY_EXPORTS:
+        return getattr(_realty_mod(), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _uow_ctx(conn: sqlite3.Connection | None):
@@ -145,7 +165,7 @@ def get_player_properties(
             (int(session_id),),
         ).fetchall()
         res = [_parse_property_row(r) for r in rows]
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        uow_cache_set(cache_key, res, conn=c, copy_value=True)
         return res
 
 
@@ -179,9 +199,9 @@ def grant_or_relocate_starter_quarters(
     now = time.time()
     with _uow_ctx(conn) as c:
         sess = _session_dict_from_conn(c, int(session_id))
-        if not sess or not is_anomalous_realty_scenario(str(sess.get("scenario") or "")):
+        if not sess or not _realty_attr("is_anomalous_realty_scenario")(str(sess.get("scenario") or "")):
             return {}
-        spec = resolve_starter_quarters_spec(faction_key, session_or_id=sess or session_id)
+        spec = _realty_attr("resolve_starter_quarters_spec")(faction_key, session_or_id=sess or session_id)
         is_student = False
         try:
             from mechanics.characters.rosters.origin_mode import is_student_operative
@@ -279,10 +299,10 @@ def atomic_purchase_property(
         sess = _session_dict_from_conn(conn, int(session_id))
         if not sess:
             return {"ok": False, "reason": "session_not_found"}
-        if not is_anomalous_realty_scenario(str(sess.get("scenario") or "")):
+        if not _realty_attr("is_anomalous_realty_scenario")(str(sess.get("scenario") or "")):
             return {"ok": False, "reason": "unsupported_scenario"}
 
-        entry = resolve_realty_entry(property_id, session_or_id=sess)
+        entry = _realty_attr("resolve_realty_entry")(property_id, session_or_id=sess)
         if not entry:
             return {"ok": False, "reason": "unknown_property"}
         if entry.get("is_spirit_court_grant"):
@@ -477,7 +497,7 @@ def _is_npc_eligible_for_spare_key(conn: sqlite3.Connection, session_id: int, np
             if tie_row:
                 is_romantic = True
 
-    if rel_score < SPARE_KEY_MIN_AFFINITY and not is_romantic:
+    if rel_score < _realty_attr("SPARE_KEY_MIN_AFFINITY") and not is_romantic:
         return False, canonical_id, "insufficient_affinity"
     return True, canonical_id, str(matched.get("name") or canonical_id)
 
@@ -490,7 +510,7 @@ def grant_property_spare_key(session_id: int, property_id: str, npc_id: str) -> 
     if not session_id or not property_id or not npc_id:
         return {"ok": False, "reason": "invalid_request"}
     prop_clean = str(property_id).strip()
-    if any(v["property_id"] == prop_clean for v in STARTER_QUARTERS_MAP.values()):
+    if any(v["property_id"] == prop_clean for v in _realty_attr("STARTER_QUARTERS_MAP").values()):
         return {"ok": False, "reason": "starter_quarters_disallowed"}
 
     now = time.time()
@@ -645,7 +665,7 @@ def get_session_property_slot_bonus(
                 (int(session_id),),
             ).fetchall()
             tiers = [int(r["tier"] or 0) for r in t_rows if int(r["tier"] or 0) > 0]
-            return compute_property_slot_bonus(tiers)
+            return _realty_attr("compute_property_slot_bonus")(tiers)
         except sqlite3.OperationalError:
             return 0
 

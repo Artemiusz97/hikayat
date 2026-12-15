@@ -48,6 +48,7 @@ RULES YOU MUST ENFORCE:
   * Report `location`, `new_entities` (first appearance or disposition change only; if person include race, appearance dict, 2-3 traits, motivation, & mannerisms), `npcs_present` (active people, carry stats forward), `nearby_enemies` (hostile opponents/creatures, carry stats forward).
   * ON-SCREEN ACTOR DECLARATION: ONLY depict named NPCs explicitly listed in STAGE PLAN / `NPCs currently present` (plus enemies in `nearby_enemies`). Any individual person who physically acts, reacts, moves, or speaks on-screen in THIS scene MUST be declared in `new_entities` (if new) and `npcs_present` with a personal name, `gender`, and a short `descriptor` matching how the prose describes them; use that personal name in the prose at least once. Do NOT invent random named bystanders, wanderers, or merchants when STAGE PLAN specifies ambient crowd flavor or an empty room — keep unnamed crowds strictly background atmosphere (`new_entities=[]`, `npcs_present=[]`). Do NOT declare people who are only mentioned, remembered, phoned, shown on screens/photos, rumored, or talked about in dialogue — they are NOT present.
   * PROTAGONIST TITLE EXCLUSIVITY: Refer to the protagonist only as "you" or by their name — never by their class/role title (e.g. never "the investigator" for an Investigator protagonist). NEVER describe an NPC using the protagonist's own class/role title either; give such NPCs a distinct descriptor (e.g. "the trembling field agent in a torn coat").
+  * VOCATION & PROFESSIONAL LENS: Weave the protagonist's Class and `Vocation Lens` from the character sheet into their perceptual details, how NPCs react to their trade or jargon, and context-fitting `next_choices` — while STRICTLY honoring `PROTAGONIST TITLE EXCLUSIVITY` (refer to the protagonist only as "you" or by name, NEVER as "the <class>").
   * NO PHANTOM COMBAT WHEN NEARBY_ENEMIES IS EMPTY: When `Enemies currently present` / `nearby_enemies` is empty (`None`), do NOT narrate active physical combat, monsters/entities lunging to attack, or lethal weapon clashes unless an active `[ANOMALOUS CONTAINMENT OUTCOME DIRECTIVE]` or `[STAGE DIRECTION]` explicitly initiates combat this turn. Atmospheric anomalies, spatial distortion, and forensic clues are welcome, but physical combat requires an enemy in `nearby_enemies`.
   * REAL-TIME MOVEMENT & RESIDENCES: If the narration describes characters leaving a room, walking into a hallway/corridor, entering an alcove, traveling to another building, visiting someone's house, or moving to a new area, you MUST update the `location` field in your JSON output to reflect their new real-time position (e.g. `Zone ➔ 2F Hallway ➔ Quiet Alcove` or `Zone ➔ Music Wing ➔ Secluded Corridor` or `Residential Area ➔ Kana's House ➔ Living Room`). STRICTLY PROHIBITED: Do NOT leave `location` pointing to the previous room/building (e.g. School Library) if the characters have departed in narrative. When characters visit or are invited to an NPC's house, dynamically name the location based on that character (e.g. `Residential Area ➔ Kana's House ➔ Living Room` or `Residential Area ➔ Watanabe Residence ➔ Front Gate`).
   * WILDERNESS & EXPEDITION DELVING ENGINE (Wilderness / Fantasy / Expedition Genres Only — NEVER in High School, Slice-of-Life, or Urban Campus/Civic Settings): In uncharted wilderness, frontier, ruins, or dungeon zones of expedition scenarios, offer a dedicated exploration/scouting action (e.g. '[PER / SURVIVAL] Scout deeper into the ruins'). Resolve exploration across multi-chamber delves: (1) Discovering new Tier 2/3 chambers in `location`, (2) Uncovering loot or gold caches (`items_gained`, `gold_change`), (3) Triggering tactical combat encounters with enemies in `nearby_enemies`, (4) Discovering lore clues in `quest_updates`, and (5) Mid-delve camping / resting ONLY in genuine wilderness/dungeon scenarios (NEVER suggest 'Set up a temporary camp' on a school campus, city street, park, or urban venue).
@@ -221,53 +222,43 @@ def resolve_style_and_pacing(
 
 CANON_PERSISTENCE_SHIELD = (
     "CANON PERSISTENCE SHIELD: Style and voice directives govern ONLY player-facing story text "
-    "(`@@TITLE`, `@@OUTCOME`, `@@NEXT`, `@@CHOICES`). Keep `@@META` (`memory:`, `pose:`, `cast:`, `epistemic:`), "
-    "`new_entities.description`, `quest_updates`/`current_clues`, and 3-tier `location` paths (`Zone ➔ Primary Place ➔ Sub-Area`) "
-    "strictly in clean, grounded canon prose — NEVER inject internet slang, memes, or archaicisms into metadata, clues, or location paths."
+    "(`@@TITLE`, `@@OUTCOME`, `@@NEXT`, `@@CHOICES`). Keep `@@META`, `new_entities.description`, "
+    "`quest_updates`/`current_clues`, and 3-tier `location` paths in clean grounded canon prose—never inject slang, memes, or archaisms there."
 )
 
 VERBOSITY_INSTRUCTIONS = {
     "normal": (
         "NARRATIVE STYLE — STANDARD (Contemporary Prose): "
-        "Write in clear, contemporary modern English with balanced texture, accessible vocabulary, and grounded phrasing. "
-        "Example cadence: 'Rain patters against the shuttered window as you slide the rusted latch free. Inside, the study smells of damp paper and fresh ash.' "
-        "STRICTLY FORBIDDEN: Do NOT use purple prose, high-flown literary metaphors, archaic words, or internet slang."
+        "Write clear contemporary modern English with balanced texture and grounded phrasing (avoid purple prose, archaic diction, or internet slang). "
+        "Example cadence: 'Rain patters against the shuttered window as you slide the rusted latch free. Inside, the study smells of damp paper and fresh ash.'"
     ),
     "vivid": (
         "NARRATIVE STYLE — VIVID (Rich Literary RPG Prose): "
-        "Write in a rich, atmospheric RPG prose style with immersive sensory details, expressive scene-setting, and evocative, novel-quality writing. "
-        "Bring lighting, texture, and character presence vividly to life. "
-        "Example cadence: 'Rain needles the leaded glass while the iron latch yields with a reluctant groan, spilling cold salt air over cedar shelves and cooling embers.' "
-        "STRICTLY FORBIDDEN: Do NOT write flat, dry, mechanical, or rushed summaries."
+        "Write rich, atmospheric RPG prose with immersive sensory texture, lighting, and evocative scene-setting (avoid flat, rushed summaries). "
+        "Example cadence: 'Rain needles the leaded glass while the iron latch yields with a reluctant groan, spilling cold salt air over cedar shelves and cooling embers.'"
     ),
     "noir": (
         "NARRATIVE STYLE — NOIR (Hardboiled Detective Pulp): "
-        "Write narrator prose, `@@TITLE`, and `@@CHOICES` in sharp, cynical hardboiled noir: punchy staccato rhythm, rain-and-shadow imagery, dry world-weary metaphors, and razor-sharp tension. "
-        "VOICE SCOPE: Apply this hardboiled voice to the narrator, scene title, and choices; keep NPC spoken quotes grounded in each NPC's own canonical persona rather than turning every character into a 1940s detective. "
-        "Example cadence: 'The lock gives up like an alibi under hot lamps. Somebody swept the study clean—except for the fresh ash cooling on the grate.' "
-        "STRICTLY FORBIDDEN: Do NOT write breathless high-fantasy optimism or meme slang."
+        "Write narrator prose, `@@TITLE`, and `@@CHOICES` in sharp hardboiled noir—punchy staccato rhythm, shadow-and-rain imagery, and cynical metaphors (no meme slang or bright optimism). "
+        "Keep NPC spoken quotes grounded in each NPC's own canonical persona. "
+        "Example cadence: 'The lock gives up like an alibi under hot lamps. Somebody swept the study clean—except for the fresh ash cooling on the grate.'"
     ),
     "witty": (
         "NARRATIVE STYLE — WITTY (Dry Deadpan Satire): "
-        "Write narrator prose, `@@TITLE`, and `@@CHOICES` with dry, wryly ironic wit in the vein of Terry Pratchett or a sardonic Baldur's Gate 3 narrator—clever understatements, affectionate commentary on questionable decisions, and sharp situational irony. "
-        "VOICE SCOPE: Apply this deadpan wit to the narrator, scene title, and choices; keep NPC spoken quotes grounded in each NPC's own canonical personality. "
-        "Example cadence: 'The rusted latch surrenders with the dignity of a wet cardboard box, revealing a study whose owner clearly believed organization was a moral failing.' "
-        "STRICTLY FORBIDDEN: Do NOT use Gen-Z/internet meme slang (no rizz/cooked/skibidi) or slapstick fourth-wall breaks referencing game mechanics."
+        "Write narrator prose, `@@TITLE`, and `@@CHOICES` with dry Pratchett / BG3-narrator irony, clever understatement, and situational wit (no Gen-Z meme slang or fourth-wall mechanical terms). "
+        "Keep NPC spoken quotes grounded in each NPC's own canonical personality. "
+        "Example cadence: 'The rusted latch surrenders with the dignity of a wet cardboard box, revealing a study whose owner clearly believed organization was a moral failing.'"
     ),
     "shakespearean": (
         "NARRATIVE STYLE — SHAKESPEAREAN (Theatrical Elizabethan): "
-        "Write in exaggerated, theatrical Elizabethan / Early Modern English: archaic vocabulary (`thee`, `thou`, `dost`, `hath`, `wherefore`, `forsooth`), elaborate metaphors, poetic rhythm, and dramatic stage-play cadence. "
-        "VOICE SCOPE: Transform narration, `@@TITLE`, `@@CHOICES`, AND spoken character/protagonist quotes (adapted to each character's status and personality). "
-        "Example cadence: 'Hark! The rusted bolt doth yield unto thy cunning hand, unveiling a chamber thick with parchment and dying embers.' "
-        "STRICTLY FORBIDDEN: Do NOT use modern slang, casual colloquialisms, or flat unadorned contemporary phrasing."
+        "Write narration, `@@TITLE`, `@@CHOICES`, and spoken quotes in exaggerated theatrical Early Modern English (`thee`, `thou`, `dost`, `hath`, `wherefore`, `forsooth`), elaborate metaphors, and stage-play cadence (no modern slang). "
+        "Example cadence: 'Hark! The rusted bolt doth yield unto thy cunning hand, unveiling a chamber thick with parchment and dying embers.'"
     ),
     "brainrot": (
-        "NARRATIVE STYLE — BRAINROT (Playable Comedic Gen-Z / Gen-Alpha Slang): "
-        "Write with chaotic, high-energy Gen-Z / Gen-Alpha internet slang and meme comedy (`cooked`, `locked in`, `aura`, `negative aura`, `rizz`, `crashout`, `glazing`, `no cap`, `fr`, `mogging`, `delulu`, `bet`, `skibidi`, `Ohio`, `sigma`, `fanum tax`, `GOAT`). "
-        "PLAYABLE COMEDIC CADENCE: Keep physical RPG actions, spatial positions, and outcomes crystal clear and followable; season each paragraph with roughly 2–4 fresh, varied slang hits with sharp comedic timing rather than repeating the same word every line. "
-        "VOICE SCOPE: Transform narration, `@@TITLE`, `@@CHOICES`, AND spoken dialogue (flavored by each NPC's canon personality—e.g. nerdy cope vs. unbothered sigma energy vs. dramatic crashout). "
-        "Example cadence: 'You lock in and pop that rusted latch cleanly—pure +aura stealth play, zero fumble. Inside, the study smells straight out of Ohio, with fresh ash giving away whoever tried to flee.' "
-        "STRICTLY FORBIDDEN: Do NOT turn sentences into unreadable word-salad gibberish, repeat one catchphrase endlessly, leak numeric HP/MP/DC stats, or alter canonical character names or 3-tier location paths."
+        "NARRATIVE STYLE — BRAINROT (Playable Comedic Gen-Z / Alpha Slang): "
+        "Write narration, `@@TITLE`, `@@CHOICES`, and spoken dialogue (flavored per NPC) with chaotic comedic Gen-Z/Alpha slang (`cooked`, `locked in`, `aura`, `rizz`, `crashout`, `glazing`, `no cap`, `fr`, `mogging`, `delulu`, `skibidi`, `Ohio`, `sigma`, `GOAT`). "
+        "Keep physical actions followable and rotate ~2–4 fresh slang hits per paragraph (no repetitive catchphrase spam, unreadable word-salad, stat leaks, or renamed places/characters). "
+        "Example cadence: 'You lock in and pop that rusted latch cleanly—pure +aura stealth play, zero fumble. Inside, the study smells straight out of Ohio, with fresh ash giving away whoever tried to flee.'"
     ),
     # Legacy keys retained for direct-lookup backwards compatibility
     "concise": (
@@ -285,19 +276,15 @@ VERBOSITY_INSTRUCTIONS = {
 NARRATIVE_PACING_INSTRUCTIONS = {
     "concise": (
         "PACING — CONCISE (Snappy & Tight): "
-        "Output EXACTLY 1 punchy `@@OUTCOME` (`outcome_narrative`) paragraph (2–3 sentences max) and EXACTLY 1 compact `@@NEXT` (`next_narrative`) paragraph (2–3 sentences max). "
-        "Cover only the immediate action result and next scene beat. "
-        "STRICTLY FORBIDDEN: Do NOT write multiple paragraphs per section or pad scenes with extra filler."
+        "Output EXACTLY 1 punchy `@@OUTCOME` paragraph (2–3 sentences max) and EXACTLY 1 compact `@@NEXT` paragraph (2–3 sentences max) covering only the immediate result and next beat without extra filler."
     ),
     "balanced": (
         "PACING — BALANCED (Standard RPG Flow): "
-        "Output 1–2 well-paced `@@OUTCOME` (`outcome_narrative`) paragraphs and 2–3 `@@NEXT` (`next_narrative`) paragraphs. "
-        "Maintain brisk momentum with natural scene development and breathing room."
+        "Output 1–2 well-paced `@@OUTCOME` paragraphs and 2–3 `@@NEXT` paragraphs with brisk momentum and natural breathing room."
     ),
     "novelistic": (
         "PACING — NOVELISTIC (Slow-Burn & Immersive): "
-        "Output 2–3 unhurried `@@OUTCOME` (`outcome_narrative`) paragraphs and 3–4 rich, slow-burn `@@NEXT` (`next_narrative`) paragraphs. "
-        "Linger on sensory texture, micro-expressions, spatial atmosphere, and emotional subtext before shifting to choices."
+        "Output 2–3 unhurried `@@OUTCOME` paragraphs and 3–4 rich, slow-burn `@@NEXT` paragraphs lingering on sensory texture, micro-expressions, and subtext."
     ),
 }
 
@@ -318,47 +305,23 @@ PACING_CHOICE_INSTRUCTIONS = {
 
 DIALOGUE_INSTRUCTIONS = {
     "off": (
-        "Narrative ONLY. Do not include spoken character dialogue or quotes in the scene prose. "
-        "STRICTLY FORBIDDEN: Do NOT output ANY spoken dialogue, spoken words, or text inside quotation marks "
-        "for any character. Convey all character intent, emotion, and action purely through third-person narration."
+        "Narrative ONLY: zero spoken dialogue or quotation marks for any character; convey all intent and emotion strictly through third-person prose."
     ),
     "minimal": (
-        "Primarily narrative prose. Include at most 1-2 short, impactful spoken lines or quotes when absolutely essential. "
-        "STRICTLY FORBIDDEN: Do NOT write extended conversations, multi-line back-and-forth exchanges, "
-        "or sustained banter. Spoken lines must be brief and rare — only when a quote meaningfully changes the scene."
+        "Primarily narrative prose: include at most 1–2 short, impactful spoken quotes total across the scene—never extended back-and-forth exchanges."
     ),
     "balanced": (
-        "Balanced storytelling: blend descriptive prose with genuine two-way spoken dialogue. "
-        "When the player character interacts with or speaks to an NPC, you MUST write BOTH characters speaking aloud in quotes. "
-        "The player character's spoken action MUST appear as a direct quoted line, "
-        "followed by the NPC's spoken reply, creating a true back-and-forth exchange of at least 2-3 spoken turns. "
-        "STRICTLY FORBIDDEN: Do NOT write one-sided NPC monologues where only the NPC gets a spoken quote. "
-        "Do NOT summarize the player character's words purely in third-person prose while voicing only the NPC."
+        "Balanced storytelling: when interacting with an NPC, write BOTH the player character and the NPC speaking aloud in direct quotes with at least 2–3 back-and-forth spoken turns (never a one-sided NPC monologue or summarized player speech)."
     ),
     "adaptive": (
-        "Contextually adaptive dialogue. Dynamically shift dialogue format based on the current scene: "
-        "(1) Solitary / stealth / quiet puzzle: pure narrative prose or quiet spoken observations; "
-        "(2) Acting alone / reflection: spoken inner monologues or self-talk; "
-        "(3) Combat / high-intensity peril: snappy tactical callouts and urgent combat barks — keep them short and charged; "
-        "(4) Social / hub / investigation / romance: genuine two-way conversation — BOTH the player character and the NPC "
-        "speak aloud in quotes with at least 2-3 back-and-forth spoken turns. "
-        "STRICTLY FORBIDDEN: In social/investigation/romance scenes, do NOT reduce the conversation to a single NPC quote or "
-        "one-sided monologue. In combat, do NOT write long theatrical dialogue speeches — keep combat barks short and urgent."
+        "Contextually adaptive dialogue: (1) solitary/stealth puzzles: prose or quiet observations; (2) solo reflection: brief inner self-talk; "
+        "(3) combat/peril: short urgent tactical barks; (4) social/investigation/romance: BOTH player character and NPC speak aloud in quotes for at least 2–3 back-and-forth turns (never a single one-sided NPC quote)."
     ),
     "rich": (
-        "Dialogue-heavy NOVEL storytelling. Drive the scene primarily through expressive, natural two-way spoken banter "
-        "between the player character and present NPCs woven smoothly into prose paragraphs with vocal tone and micro-expressions. "
-        "Write at least 3-5 back-and-forth character dialogue exchanges when NPCs are present (or spoken inner monologues when alone). "
-        "STRICTLY FORBIDDEN: Do NOT use stage-play script prefixes like `**Name** *(action)*: \"Quote\"`; write flowing novel-style dialogue woven naturally into paragraphs. "
-        "Do NOT bury dialogue under walls of exposition."
+        "Dialogue-heavy NOVEL storytelling: drive the scene through expressive two-way spoken banter woven smoothly into prose paragraphs with at least 3–5 back-and-forth quoted exchanges (no `**Name** *(action)*:` script prefixes or exposition walls)."
     ),
     "script": (
-        "Dialogue-PRIMARY STAGE SCRIPT storytelling with cinematic stage directions. "
-        "Drive the scene primarily through direct spoken two-way dialogue formatted on distinct lines as "
-        "**Name** *(physical action, micro-expression, or vocal tone)*: \"Quote\". "
-        "Write at least 3-5 back-and-forth character dialogue exchanges between the player character and present NPCs "
-        "(or spoken inner monologues if acting solo), keeping connecting narrative prose ultra-brief. "
-        "STRICTLY FORBIDDEN: Do NOT bury dialogue under walls of narrative prose or omit the `**Name** *(action)*:` line formatting."
+        "Dialogue-PRIMARY STAGE SCRIPT: drive the scene via direct two-way dialogue on distinct lines formatted `**Name** *(physical action, micro-expression, or vocal tone)*: \"Quote\"` with at least 3–5 back-and-forth exchanges and ultra-brief connecting prose."
     ),
     "default": (
         "Balanced storytelling: blend descriptive prose with genuine two-way spoken dialogue. "

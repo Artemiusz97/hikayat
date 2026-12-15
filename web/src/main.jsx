@@ -9,21 +9,36 @@ import { UiPreferencesProvider } from './theme/UiPreferencesProvider.jsx'
 import './index.css'
 
 // Dynamically sync visible viewport height (excluding Edge/Chrome mobile bottom address bar and toolbars)
+let lastAppHeight = 0;
+let heightSyncRaf = null;
+
 const syncAppHeight = () => {
-  const height = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-  if (height && height > 0) {
-    document.documentElement.style.setProperty('--app-height', `${height}px`);
+  const rawHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const nextHeight = Math.round(rawHeight || 0);
+  if (nextHeight <= 0 || nextHeight === lastAppHeight) return;
+  lastAppHeight = nextHeight;
+  document.documentElement.style.setProperty('--app-height', `${nextHeight}px`);
+};
+
+const scheduleSyncAppHeight = () => {
+  if (typeof window.requestAnimationFrame !== 'function') {
+    syncAppHeight();
+    return;
   }
+  if (heightSyncRaf !== null) return;
+  heightSyncRaf = window.requestAnimationFrame(() => {
+    heightSyncRaf = null;
+    syncAppHeight();
+  });
 };
 
 syncAppHeight();
-window.addEventListener('resize', syncAppHeight);
+window.addEventListener('resize', scheduleSyncAppHeight);
 window.addEventListener('orientationchange', () => {
   setTimeout(syncAppHeight, 100);
 });
 if (window.visualViewport) {
-  window.visualViewport.addEventListener('resize', syncAppHeight);
-  window.visualViewport.addEventListener('scroll', syncAppHeight);
+  window.visualViewport.addEventListener('resize', scheduleSyncAppHeight);
 }
 
 if (

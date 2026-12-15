@@ -750,6 +750,10 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
 
 def _reduce_factions(session_id: int, session: dict, outcome: dict, party: list, first_char_id: int):
     """Extracted Phase 2B Reducer for Faction Discoveries and Promotions."""
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+    if is_session_in_combat_sim(session) or is_session_in_desire_room(session):
+        return
     from content.scenario_data import is_mechanic_enabled
     _faction_scen_key = session.get("scenario", "fantasy") if session else "fantasy"
     from mechanics.social.factions.factions_engine import infer_default_hq_location

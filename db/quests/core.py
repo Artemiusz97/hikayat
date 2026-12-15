@@ -364,7 +364,7 @@ def _preload_waypoint_schedule_ctx(session_id: int) -> dict[str, Any]:
         "person_ties": person_ties,
     }
     if session_id:
-        uow_cache_set(("waypoint_sched_ctx", int(session_id)), uow_fast_copy(ctx))
+        uow_cache_set(("waypoint_sched_ctx", int(session_id)), ctx, copy_value=True)
     return ctx
 
 
@@ -680,7 +680,7 @@ def _load_raw_session_quests(session_id: int, conn: Any = None) -> list[dict[str
             (sid,),
         ).fetchall()
         res = [dict(r) for r in rows]
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        uow_cache_set(cache_key, res, conn=c, copy_value=True)
         return res
 
     if conn is not None:
@@ -725,7 +725,7 @@ def _load_raw_session_waypoints(session_id: int, conn: Any = None) -> list[dict[
             by_qid.setdefault(qid_key, []).append(wd)
         snap = uow_fast_copy(raw_list)
         uow_cache_set(cache_key, snap, conn=c)
-        uow_cache_set(("all_session_waypoints_by_qid", sid), uow_fast_copy(by_qid), conn=c)
+        uow_cache_set(("all_session_waypoints_by_qid", sid), by_qid, conn=c, copy_value=True)
         return raw_list
 
     if conn is not None:
@@ -872,7 +872,7 @@ def get_active_story_quest(session_id: int, *, resolve_schedule: bool = True) ->
         resolve_schedule=resolve_schedule,
     )
     if session_id:
-        uow_cache_set(cache_key, uow_fast_copy(res))
+        uow_cache_set(cache_key, res, copy_value=True)
     return res
 
 
@@ -1009,7 +1009,7 @@ def get_quest_by_id(session_id: int, quest_id: str) -> dict | None:
         preloaded_dossier=q_dos,
         dossier_preloaded=True,
     )
-    uow_cache_set(cache_key, uow_fast_copy(res))
+    uow_cache_set(cache_key, res, copy_value=True)
     return res
 
 
@@ -1132,5 +1132,5 @@ def get_active_quest_sub_objectives(session_id: int) -> list[list[dict[str, Any]
                 parsed.append([so for so in items if isinstance(so, dict)])
         except Exception:
             continue
-    uow_cache_set(cache_key, uow_fast_copy(parsed))
+    uow_cache_set(cache_key, parsed, copy_value=True)
     return parsed

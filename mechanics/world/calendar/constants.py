@@ -5,8 +5,10 @@ import json
 import re
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
+from mechanics.system.text_bounds import CALENDAR_MAX_PINS_PER_USER, CALENDAR_PIN_TEXT_MAX
+
 VALID_SEASON_LENGTHS: Tuple[int, ...] = (14, 21, 28)
-DEFAULT_SEASON_LENGTH: int = 14
+DEFAULT_SEASON_LENGTH: int = 21
 VALID_SEASONAL_INTENSITIES: Tuple[str, ...] = ("cozy", "balanced", "harsh")
 DEFAULT_SEASONAL_INTENSITY: str = "balanced"
 SEASONS: Tuple[str, ...] = ("spring", "summer", "autumn", "winter")
@@ -39,7 +41,7 @@ SPIRIT_REALM_ID: str = "realm_veiled_spirit_world"
 
 
 def normalize_season_length(value: Any) -> int:
-    """Coerce a raw season length into one of `(14, 21, 28)`, defaulting to `14`."""
+    """Coerce a raw season length into one of `(14, 21, 28)`, defaulting to `21`."""
     if isinstance(value, bool) or value is None:
         return DEFAULT_SEASON_LENGTH
     try:
@@ -148,6 +150,8 @@ def prune_year_keyed_map(
 
 
 __all__ = [
+    "CALENDAR_MAX_PINS_PER_USER",
+    "CALENDAR_PIN_TEXT_MAX",
     "DAYS_OF_WEEK",
     "DAYS_OF_WEEK_SHORT",
     "DEFAULT_SEASONAL_INTENSITY",

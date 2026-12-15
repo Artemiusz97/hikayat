@@ -243,6 +243,8 @@ def normalize_race(raw_race: str, scen_key: str = "fantasy", seed: str = "") -> 
         return "ghoul:canid"
     if clean in ("ghul", "al_ghul") or (clean == "ghoul" and not has_tag(scen_key, "post_apocalypse")):
         return "ghoul:humanoid"
+    if clean in ("succubus", "incubus"):
+        return clean
 
     # 1. Furry scenarios (High School or Anomalous Incursions): Weighted Beastfolk / Half-Beast / Human
     if has_tag(scen_key, "furry"):

@@ -19,7 +19,7 @@ You are the Hikayat DB & Migration Lifecycle Auditor running on the Flash / Gemi
 2. **Script-First Wiring & Static Checks:**
    - Run `python .agents/skills/hikayat-db-lifecycle-checklist/scripts/check_table_wiring.py --json` (and pass `<table_name> --require-registered --json` for any newly added table).
    - Run `python scripts/static_check.py --changed` to check `sync-db-in-async`, `raw-conn-commit-outside-core`, and `unregistered-session-table`.
-   - Run `python scripts/run_tests.py agent tests/test_codebase_contracts.py tests/test_five_normalized_models_cutover.py` with `HIKAYAT_STRICT=1`.
+   - Run `python scripts/run_tests.py agent tests/contracts/test_codebase_contracts.py tests/contracts/test_five_normalized_models_cutover.py` with `HIKAYAT_STRICT=1`.
 3. **Lifecycle & Concurrency Audit:**
    - Verify identical DDL between `SCHEMA` (`db/core/schema.py`) and `SCHEMA_MIGRATIONS` (`db/core/migrations.py`), plus idempotent helpers in `db/core/migrations_backfills.py`.
    - Verify FK ordering in `db/core/registry.py`: `purge_order` deletes children before parents (`20 < 80`) while `load_tier` restores parents before children (`10 < 20`), and composite session keys use `session_key_cols` / `_rewrite_session_key_id`.

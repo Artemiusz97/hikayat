@@ -607,6 +607,8 @@ def is_exempt_free_action(choice: dict, in_dialogue_mode: bool = False, context=
             or choice.get("_npc_speak_choice")
             or choice.get("_companion_speak_choice")
             or choice.get("_pinned_dialogue_exit")
+            or choice.get("is_combat_sim_choice")
+            or choice.get("is_desire_room_choice")
         )
         and choice.get("stat") in ("NONE", "FREE")
         and int(choice.get("requirement") or 0) <= 0

@@ -357,19 +357,73 @@ def _stage_same_location_presence(sctx: _PreTurnStageContext) -> tuple[int, Opti
     curr_node_id_val = sctx.session.get("current_node_id") or (db.resolve_node_id_from_location(sctx.sess_id, sctx.raw_curr) if sctx.sess_id else None)
     bound_info = {"crossed": False}
 
+    _joined_low = {
+        str(j or "").strip().lower()
+        for j in (
+            list(sctx.session.get("joined_activity_partners") or [])
+            + [sctx.session.get("joined_activity_npc")]
+        )
+        if j
+    }
+    base_keep_low = (
+        {p.strip().lower() for p in sctx.new_partners if p}
+        | ({str(sctx.session.get("dialogue_partner") or "").strip().lower()} if not sctx.has_exited_convo else set())
+        | sctx.build_party_names_set()
+        | {str(x).strip().lower() for x in sctx.rendezvous_participant_names if x}
+        | _joined_low
+    ) - {""}
+
     if prev_min is not None and (prev_min != curr_min or (prev_day is not None and prev_day != curr_day)):
-        from mechanics.world.presence.schedules import detect_schedule_boundary_crossed
-        bound_info = detect_schedule_boundary_crossed(prev_day or curr_day, prev_min, curr_day, curr_min, scen_key=sctx.scen_key)
+        from mechanics.world.presence.schedules import (
+            build_calendar_schedule_context,
+            detect_schedule_boundary_crossed,
+        )
+        _stg_cal_ctx = build_calendar_schedule_context(
+            sctx.sess_id,
+            sctx.scen_key,
+            curr_day,
+            curr_min,
+            session=sctx.session,
+            nodes_by_id={},
+            include_birthdays=False,
+        )
+        _stg_old_ctx = (
+            build_calendar_schedule_context(
+                sctx.sess_id,
+                sctx.scen_key,
+                int(prev_day),
+                int(prev_min),
+                session=sctx.session,
+                nodes_by_id=_stg_cal_ctx.nodes_by_id,
+                include_birthdays=False,
+            )
+            if (prev_day is not None and int(prev_day) != curr_day)
+            else _stg_cal_ctx
+        )
+        bound_info = detect_schedule_boundary_crossed(
+            prev_day or curr_day,
+            prev_min,
+            curr_day,
+            curr_min,
+            scen_key=sctx.scen_key,
+            calendar_ctx=_stg_cal_ctx,
+            old_calendar_ctx=_stg_old_ctx,
+        )
         if bound_info.get("crossed"):
             trans_lbl = bound_info.get("transition_label") or "Schedule Transition"
             sctx.stage_directives.append(
                 f"[STAGE DIRECTION — SCHEDULE TRANSITION ({trans_lbl})]: Time block shifted to {bound_info.get('new_phase')}. "
                 f"Ambient room occupants transition to their scheduled locations."
             )
-            partner_names_lower = {p.strip().lower() for p in sctx.new_partners}
             for n in list(old_npcs):
                 n_nm = _get_npc_name(n)
-                if not n_nm or n_nm.strip().lower() in partner_names_lower:
+                if not n_nm:
+                    continue
+                n_low = n_nm.strip().lower()
+                if (
+                    n_low in base_keep_low
+                    or (isinstance(n, dict) and (n.get("quest_witness") or n.get("stage_role") == "party_companion"))
+                ):
                     continue
                 from mechanics.world.presence.npc_schedule import get_npc_scheduled_node_id
                 n_target_nid = get_npc_scheduled_node_id(n, current_minute=curr_min, current_day=curr_day, scen_key=sctx.scen_key, session_id=sctx.sess_id)
@@ -442,28 +496,71 @@ def _stage_same_location_presence(sctx: _PreTurnStageContext) -> tuple[int, Opti
                 if isinstance(pn, dict) and pn.get("name")
             }
             blocked_same = apply_presence_outputs(sctx, pres_same, include_tier5=True, target_nid=curr_node_id_val)
+            overflow_names_low = {
+                str((pn.get("name") if isinstance(pn, dict) else pn) or "").strip().lower()
+                for pn in ((pres_same.get("crowd_state") or {}).get("overflow_candidates") or [])
+                if (pn.get("name") if isinstance(pn, dict) else pn)
+            } - {""}
+            valid_here_low = pres_names_low | overflow_names_low
+            keep_active_low = (
+                base_keep_low
+                | {str(x).strip().lower() for x in sctx.rendezvous_participant_names if x}
+            ) - {""}
+            if sctx.schedule_departed_npcs:
+                _keep_or_valid_low = valid_here_low | keep_active_low
+                sctx.schedule_departed_npcs = [
+                    sd for sd in sctx.schedule_departed_npcs
+                    if str(sd or "").strip().lower() not in _keep_or_valid_low
+                ]
             if _session_has_world_nodes(sctx.sess_id) and old_npcs:
-                roster_same_low = {
+                # Every NPC with a deterministic schedule record (closed-world roster AND legacy school
+                # directory students) must leave when the resolver no longer places them at this node,
+                # on ANY same-location turn (not just the single block-boundary turn).
+                scheduled_known_low = {
                     str(r.get("name") or "").strip().lower()
-                    for r in (db.get_world_roster(int(sctx.sess_id), include_legacy_rosters=False) or [])
-                    if isinstance(r, dict) and r.get("name") and str(r.get("origin") or "").lower() != "legacy_adapter"
+                    for r in (sctx.get_stage_roster() or [])
+                    if isinstance(r, dict) and r.get("name")
                 }
-                keep_active_low = (
-                    {p.strip().lower() for p in sctx.new_partners if p}
-                    | ({str(sctx.session.get("dialogue_partner") or "").strip().lower()} if not sctx.has_exited_convo else set())
-                    | sctx.build_party_names_set()
-                ) - {""}
+                old_names_low = {
+                    _get_npc_name(on).strip().lower()
+                    for on in old_npcs
+                    if isinstance(on, dict) and _get_npc_name(on)
+                }
                 pruned_same = []
+                newly_departed: list[str] = []
+                already_departed_low = {str(x).strip().lower() for x in sctx.schedule_departed_npcs}
                 for sn in sctx.stage_npcs:
-                    sn_low = _get_npc_name(sn).strip().lower()
-                    if sn_low in blocked_same and sn_low not in keep_active_low:
+                    sn_nm = _get_npc_name(sn)
+                    sn_low = sn_nm.strip().lower()
+                    is_protected = bool(
+                        sn_low in keep_active_low
+                        or (isinstance(sn, dict) and (sn.get("quest_witness") or sn.get("stage_role") == "party_companion"))
+                    )
+                    drop = False
+                    if sn_low in blocked_same and not is_protected:
+                        drop = True
+                    elif (
+                        sn_low in scheduled_known_low
+                        and sn_low not in valid_here_low
+                        and sn_low in old_names_low
+                        and not is_protected
+                    ):
+                        drop = True
+                    if drop:
                         sctx.seen_stage_names.discard(sn_low)
-                        continue
-                    if sn_low in roster_same_low and sn_low not in pres_names_low and sn_low not in keep_active_low:
-                        sctx.seen_stage_names.discard(sn_low)
+                        if sn_low in old_names_low and sn_low not in already_departed_low:
+                            sctx.schedule_departed_npcs.append(sn_nm)
+                            already_departed_low.add(sn_low)
+                            newly_departed.append(sn_nm)
                         continue
                     pruned_same.append(sn)
                 sctx.stage_npcs = pruned_same
+                if newly_departed and not bound_info.get("crossed"):
+                    sctx.stage_directives.append(
+                        "[STAGE DIRECTION — SCHEDULE DEPARTURE]: "
+                        f"{', '.join(newly_departed)} head off to their scheduled locations and are no longer in the scene. "
+                        "Do NOT depict them as present."
+                    )
         except Exception as _pres_same_err:
             log.debug("resolve_node_presence same-loc fallback (%s): %s", curr_node_id_val, _pres_same_err)
             check_rendezvous_for_stage(sctx, sctx.effective_location, curr_node_id_val)

@@ -724,6 +724,13 @@ def ensure_folklore_villager_roster(
     if isinstance(existing, list) and len(existing) >= 31 and any(e.get("folklore_village") == "ghoul" for e in existing if isinstance(e, dict)) and not player_gender and existing_bucket:
         return existing
 
+    mem_cache_key: Optional[Tuple[Any, ...]] = None
+    if not persist_db and not read_only and session_id and conn is None:
+        mem_cache_key = ("folklore_roster_mem", int(session_id), eff_scen, str(player_gender or ""))
+        hit_fr, cached_fr = db.uow_cache_get(mem_cache_key)
+        if hit_fr and isinstance(cached_fr, list):
+            return db.uow_fast_copy(cached_fr)
+
     if not player_gender and not read_only:
         try:
             if conn is not None:
@@ -788,6 +795,8 @@ def ensure_folklore_villager_roster(
                     "folklore_roster_pc_bucket": pc_bucket,
                 },
             )
+    elif mem_cache_key is not None:
+        db.uow_cache_set(mem_cache_key, db.uow_fast_copy(roster))
     return roster
 
 

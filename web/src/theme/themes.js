@@ -180,7 +180,7 @@ export const THEMES = {
     swatch: ['#fbf4e9', '#df5a3f', '#dda84b'],
   },
   sakura: {
-    labelKey: 'theme.names.sakura', label: 'Sakura', emoji: '🌸', scheme: 'light', group: 'seasonal', manualOnly: true,
+    labelKey: 'theme.names.sakura', label: 'Sakura', emoji: '🌸', scheme: 'light', group: 'signature', manualOnly: true,
     neutral: [350, 0.024], accent: [352, 1.1],
     surface: {
       bg: '0.968 0.018 355',
@@ -197,6 +197,25 @@ export const THEMES = {
     alpha: { panel: 0.78, bg: 0.90 },
     font: { display: "'Cinzel', serif", sans: "'Inter', system-ui, sans-serif" },
     swatch: ['#fdeef3', '#db4f7d', '#8c4488'],
+  },
+  sakura_night: {
+    labelKey: 'theme.names.sakura_night', label: 'Sakura Night', emoji: '🌙', scheme: 'dark', group: 'signature', manualOnly: true,
+    neutral: [324, 0.036], accent: [348, 1.24],
+    surface: {
+      bg: '0.132 0.036 318',
+      deep: '0.094 0.030 315',
+      panel: '0.172 0.048 318',
+      border: '0.36 0.088 334',
+      accent: '0.74 0.175 352',
+      accentHover: '0.81 0.16 352',
+      accent2: '0.86 0.115 86',
+      ink: '0.068 0.020 318',
+      paper: '0.965 0.016 346',
+      shadow: '0.032 0.026 314',
+    },
+    alpha: { panel: 0.90, bg: 1 },
+    font: { display: "'Cinzel', serif", sans: "'Inter', system-ui, sans-serif" },
+    swatch: ['#191024', '#f47aa8', '#f7dc9c'],
   },
   midas: {
     labelKey: 'theme.names.midas', label: 'Pimped Out', emoji: '💰', scheme: 'dark', group: 'signature', manualOnly: true,
@@ -216,6 +235,25 @@ export const THEMES = {
     alpha: { panel: 0.90, bg: 1 },
     font: { display: "'Cinzel', serif", sans: "'Inter', system-ui, sans-serif" },
     swatch: ['#0b0905', '#f5c542', '#fff7d6'],
+  },
+  royal_purple: {
+    labelKey: 'theme.names.royal_purple', label: 'Royal Purple', emoji: '👑', scheme: 'dark', group: 'signature', manualOnly: true,
+    neutral: [302, 0.034], accent: [86, 1.3],
+    surface: {
+      bg: '0.118 0.050 304',
+      deep: '0.082 0.042 304',
+      panel: '0.152 0.066 304',
+      border: '0.62 0.125 86',
+      accent: '0.84 0.16 88',
+      accentHover: '0.91 0.14 92',
+      accent2: '0.78 0.145 304',
+      ink: '0.055 0.016 304',
+      paper: '0.975 0.014 304',
+      shadow: '0.022 0.026 302',
+    },
+    alpha: { panel: 0.90, bg: 1 },
+    font: { display: "'Cinzel', serif", sans: "'Inter', system-ui, sans-serif" },
+    swatch: ['#1e0c33', '#f5c542', '#b983ff'],
   },
   crystal: {
     labelKey: 'theme.names.crystal', label: 'Liquid Crystal', emoji: '💎', scheme: 'light', group: 'signature', manualOnly: true,
@@ -325,13 +363,13 @@ export const THEME_GROUPS = [
     id: 'signature',
     labelKey: 'theme.groups.signature',
     defaultLabel: 'Signature',
-    themeIds: ['crystal', 'obsidian', 'midas'],
+    themeIds: ['crystal', 'obsidian', 'sakura', 'sakura_night', 'midas', 'royal_purple'],
   },
   {
     id: 'seasonal',
     labelKey: 'theme.groups.seasonal',
     defaultLabel: 'Seasonal',
-    themeIds: ['sakura', 'halloween', 'christmas', 'cny'],
+    themeIds: ['halloween', 'christmas', 'cny'],
   },
 ];
 

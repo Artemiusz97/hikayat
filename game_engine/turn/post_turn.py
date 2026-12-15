@@ -90,6 +90,7 @@ async def run_post_turn_phase(
     _calendar_transition_cue = str(getattr(pre_state, "calendar_transition_cue", "") or "").strip()
     _pending_discovered_omens = list(getattr(pre_state, "_pending_discovered_omens", None) or [])
     _is_silent_phase2_seed = bool(getattr(pre_state, "_is_silent_phase2_seed", False))
+    _pending_birthday_gifts = list(getattr(pre_state, "pending_birthday_gifts", None) or [])
     from game_engine.npcs.cast_planner import apply_cast_events
     from mechanics.combat import reconcile_combat_results
     from mechanics.system.time_engine import advance_time, apply_sleep_rest
@@ -205,18 +206,22 @@ async def run_post_turn_phase(
             for monster in (hostiles or ())
         )
         if _has_any_status_effects:
-            _dot_s_ctx = (
-                resolve_session_seasonal_mechanics_context(
-                    int(session.get("id") or 0),
-                    session,
-                    party=party,
-                    in_combat=True,
-                    weather_payload=session.get("weather") if isinstance(session.get("weather"), dict) else None,
-                    nodes=session.get("_world_nodes") if isinstance(session.get("_world_nodes"), list) else None,
+            _pre_sc_ctx = pre_state.get("seasonal_mechanics_ctx") if pre_state is not None else None
+            if isinstance(_pre_sc_ctx, dict) and _pre_sc_ctx:
+                _dot_s_ctx = _pre_sc_ctx
+            else:
+                _dot_s_ctx = (
+                    resolve_session_seasonal_mechanics_context(
+                        int(session.get("id") or 0),
+                        session,
+                        party=party,
+                        in_combat=True,
+                        weather_payload=session.get("weather") if isinstance(session.get("weather"), dict) else None,
+                        nodes=session.get("_world_nodes") if isinstance(session.get("_world_nodes"), list) else None,
+                    )
+                    if isinstance(session, dict)
+                    else {}
                 )
-                if isinstance(session, dict)
-                else {}
-            )
             _dot_weather_arch = (
                 ""
                 if (_dot_s_ctx.get("is_indoor") or _dot_s_ctx.get("is_temporal_stasis"))
@@ -1445,6 +1450,49 @@ async def run_post_turn_phase(
                 cur_res["_pending_discovered_omens"] = list(_pending_discovered_omens)
             if isinstance(cur_res, dict):
                 cur_res["_is_silent_phase2_seed"] = _is_silent_phase2_seed
+            if isinstance(cur_res, dict) and _pending_birthday_gifts:
+                cur_res["_pending_birthday_gifts"] = list(_pending_birthday_gifts)
+            if isinstance(cur_res, dict):
+                _fm_interacted: list[Any] = list(cur_partners or ())
+                for _fa in (actions or ()):
+                    if isinstance(_fa, dict):
+                        _ftgt = _fa.get("target_npc") or _fa.get("combat_target")
+                        if _ftgt:
+                            _fm_interacted.append(_ftgt)
+                for _fru in (cur_res.get("relationship_updates") or ()):
+                    if isinstance(_fru, dict):
+                        _fnm = _fru.get("npc_name") or _fru.get("npc") or _fru.get("name")
+                        if _fnm:
+                            _fm_interacted.append(_fnm)
+                _fm_party = list(session.get("party_npcs") or ()) + list(session.get("temporary_companions") or ())
+                _fm_gifted = [
+                    _fa.get("target_npc")
+                    for _fa in (actions or ())
+                    if isinstance(_fa, dict)
+                    and _fa.get("target_npc")
+                    and ("gift" in str(_fa.get("intent") or "").lower() or "gift" in str(_fa.get("label") or "").lower())
+                ]
+                _fm_commits = [str(aid) for aid in (cur_res.get("_completed_appointment_npc_ids") or ()) if aid]
+                _fm_bounties = [
+                    str(_fq.get("title") or _fq.get("quest_id") or "").strip()
+                    for _fq in (cur_res.get("quest_updates") or ())
+                    if isinstance(_fq, dict)
+                    and str(_fq.get("status") or "").strip().lower() == "completed"
+                    and (
+                        str(_fq.get("quest_id") or "").upper().startswith("APEX-")
+                        or "festival" in str(_fq.get("board_source") or "").lower()
+                        or "seasonal" in str(_fq.get("board_source") or "").lower()
+                    )
+                ]
+                cur_res["_festival_memory_turn_signals"] = {
+                    "interacted_npcs": _fm_interacted,
+                    "party_companions": _fm_party,
+                    "gifted_npcs": _fm_gifted,
+                    "commitment_npcs": _fm_commits,
+                    "present_npcs": list(cur_res.get("npcs_present") or session.get("current_npcs") or ()),
+                    "completed_bounties": [b for b in _fm_bounties if b],
+                    "location": str(cur_res.get("location") or session.get("current_location") or ""),
+                }
         if not is_retry:
             if isinstance(cur_res, dict) and _staged_time_op is not None:
                 cur_res["_staged_time_op"] = _staged_time_op
@@ -1985,6 +2033,25 @@ async def run_post_turn_phase(
                         cur_res["location"] = hs_turn_events["override_location"]
                     if hs_turn_events.get("override_node_id"):
                         cur_res["current_node_id"] = hs_turn_events["override_node_id"]
+                    if hs_turn_events.get("dialogue_partners") and not has_exited_convo and not cur_res.get("has_exited_convo"):
+                        _hs_post_dps = [str(p).strip() for p in hs_turn_events["dialogue_partners"] if str(p or "").strip()]
+                        if _hs_post_dps:
+                            _merged_dps = list(cur_res.get("dialogue_partners") or cur_partners or [])
+                            for _hp in _hs_post_dps:
+                                if not any(str(x).strip().lower() == _hp.lower() for x in _merged_dps):
+                                    _merged_dps.append(_hp)
+                                if not any(str(x).strip().lower() == _hp.lower() for x in cur_partners):
+                                    cur_partners.append(_hp)
+                            cur_res["dialogue_partners"] = _merged_dps
+                            cur_res["dialogue_partner"] = _merged_dps[0]
+                            _cur_npcs_list = list(cur_res.get("npcs_present") or [])
+                            for _hp in _hs_post_dps:
+                                if not any(
+                                    str((n.get("name") if isinstance(n, dict) else n) or "").strip().lower() == _hp.lower()
+                                    for n in _cur_npcs_list
+                                ):
+                                    _cur_npcs_list.append({"name": _hp, "stage_role": "active_partner"})
+                            cur_res["npcs_present"] = _cur_npcs_list
                     if hs_turn_events.get("choices"):
                         existing_hs_lbls = {str(c.get("label") or "") for c in hybrid_choices if isinstance(c, dict)}
                         hs_prep = [c for c in hs_turn_events["choices"] if c.get("label") not in existing_hs_lbls]

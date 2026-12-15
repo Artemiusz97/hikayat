@@ -78,7 +78,22 @@ const AnchoredPopover = ({
     };
     if (flip) next.bottom = vh - r.top + MARGIN;
     else next.top = r.bottom + MARGIN;
-    setStyle(next);
+    setStyle((prev) => {
+      if (
+        prev.position === next.position &&
+        prev.left === next.left &&
+        prev.width === next.width &&
+        prev.maxHeight === next.maxHeight &&
+        prev.zIndex === next.zIndex &&
+        prev.visibility === next.visibility &&
+        prev.transformOrigin === next.transformOrigin &&
+        prev.top === next.top &&
+        prev.bottom === next.bottom
+      ) {
+        return prev;
+      }
+      return next;
+    });
   }, [anchorRef, width, align, depth]);
 
   useLayoutEffect(() => {
@@ -110,7 +125,26 @@ const AnchoredPopover = ({
       e.stopPropagation();
       onCloseRef.current?.();
     };
-    const onReflow = () => place();
+    let rafId = null;
+    const onReflow = (e) => {
+      if (
+        e?.type === 'scroll' &&
+        typeof Node !== 'undefined' &&
+        e.target instanceof Node &&
+        popRef.current?.contains(e.target)
+      ) {
+        return;
+      }
+      if (typeof window.requestAnimationFrame !== 'function') {
+        place();
+        return;
+      }
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        place();
+      });
+    };
     document.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', onReflow);
@@ -118,6 +152,10 @@ const AnchoredPopover = ({
     window.visualViewport?.addEventListener('resize', onReflow);
     return () => {
       unregister();
+      if (rafId !== null && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       document.removeEventListener('pointerdown', onDown);
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', onReflow);
@@ -134,7 +172,7 @@ const AnchoredPopover = ({
       role="dialog"
       aria-label={label}
       style={style}
-      className={`hk-popover hk-acrylic overflow-y-auto overscroll-contain custom-scrollbar shadow-2xl ${className}`}
+      className={`hk-popover hk-acrylic overflow-y-auto overflow-x-hidden overscroll-contain custom-scrollbar shadow-2xl ${className}`}
     >
       <PopoverTreeContext.Provider value={treeApi}>
         {children}

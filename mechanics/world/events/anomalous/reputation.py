@@ -437,6 +437,7 @@ def bootstrap_anomalous_session(
     char_name: str = "",
     origin_mode: str = "",
     student_grade: str = "Sophomore",
+    starting_hook_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Shared Day-1 bootstrap for Anomalous Incursions for the Web API:
@@ -475,6 +476,33 @@ def bootstrap_anomalous_session(
     ensure_anomalous_agent_roster(session_id, scenario_key)
     ensure_world_ending_anomaly_blueprint(session_id)
     starter_hook_id = "hook_anom_student_hub" if starting_faction == "student_freelancer" else "hook_anom_agency_hub"
+    eff_hook_id = str(starting_hook_id or "").strip()
+    if not eff_hook_id and session_id:
+        try:
+            sess_meta = db.get_session_meta(session_id) or {}
+            eff_hook_id = str(sess_meta.get("selected_starting_hook_id") or "").strip()
+        except Exception:
+            eff_hook_id = ""
+    if eff_hook_id and eff_hook_id.lower() != "random":
+        try:
+            hook_ctx = db.call_with_supported_kwargs(
+                scenario_data.get_dynamic_starting_hook,
+                scenario_key,
+                session_id=session_id,
+                char_name=char_name,
+                faction_key=starting_faction,
+                hook_id=eff_hook_id,
+            )
+            if isinstance(hook_ctx, dict) and hook_ctx.get("is_explicit_hook") and hook_ctx.get("suggested_location"):
+                resolved_nid = db.resolve_node_id_from_location(session_id, hook_ctx["suggested_location"])
+                if resolved_nid:
+                    from mechanics.world.locations.pathfinding import format_node_hierarchy
+                    canon_loc = format_node_hierarchy(session_id, resolved_nid) or hook_ctx["suggested_location"]
+                    start_loc["node_id"] = resolved_nid
+                    start_loc["location_display"] = canon_loc
+                    starter_hook_id = str(hook_ctx.get("hook_id") or eff_hook_id)
+        except Exception:
+            pass
     db.update_session(
         session_id,
         current_node_id=start_loc["node_id"],

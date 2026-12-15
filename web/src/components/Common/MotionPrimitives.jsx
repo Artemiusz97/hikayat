@@ -143,6 +143,11 @@ const getOriginVariants = (origin, reduced) => {
   }
 };
 
+const isTouchOnlyDevice = () =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  Boolean(window.matchMedia('(hover: none) and (pointer: coarse)')?.matches);
+
 export const MotionButton = forwardRef(
   (
     {
@@ -159,6 +164,7 @@ export const MotionButton = forwardRef(
   ) => {
     const reduced = useReducedMotion();
     const interactive = !disabled && !reduced;
+    const touchOnly = isTouchOnlyDevice();
 
     return (
       <motion.button
@@ -166,7 +172,7 @@ export const MotionButton = forwardRef(
         type={type}
         disabled={disabled}
         whileTap={interactive ? (whileTap ?? { scale: 0.965 }) : undefined}
-        whileHover={interactive ? (whileHover ?? { y: -1 }) : undefined}
+        whileHover={interactive ? (whileHover ?? (touchOnly ? undefined : { y: -1 })) : undefined}
         transition={transition ?? SPRING_SNAPPY}
         className={className}
         {...rest}

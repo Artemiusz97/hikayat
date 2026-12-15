@@ -1,5 +1,6 @@
+import { useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { RefreshCw, Sparkles } from 'lucide-react';
+import { RefreshCw, Sparkles, Wand2 } from 'lucide-react';
 import {
   REAR_SIZE_OPTIONS,
   classifyAssetSizeTierClient,
@@ -19,16 +20,33 @@ import { BREAST_SIZE_LABELS, PENIS_SIZE_LABELS, STAT_KEYS } from './useEmbarkati
 
 export default function StartingGearStep({
   character,
+  classMode,
+  setClassMode,
   charClass,
   setCharClass,
+  customClassName,
+  setCustomClassName,
+  customClassDesc,
+  setCustomClassDesc,
   activeClassesMap,
   activeClassInfo,
   isNonCombat,
+  weaponMode,
+  setWeaponMode,
   startingWeapon,
   setStartingWeapon,
+  customWeaponName,
+  setCustomWeaponName,
+  customWeaponDesc,
+  setCustomWeaponDesc,
+  weaponArchetypeOverride,
+  setWeaponArchetypeOverride,
+  weaponArchetypeOptions = [],
+  weaponProfile,
+  previewingWeapon,
   weaponsList,
   weaponsDisplayMap,
-  displayedLoadout,
+  displayedOutfitLoadout,
   regeneratingGear,
   handleRegenerateEquipment,
   stats,
@@ -37,7 +55,12 @@ export default function StartingGearStep({
   adjustStat,
   templates,
   isAnomalousIncursions,
+  attribute,
+  setAttribute,
+  combatArchetype,
+  setCombatArchetype,
   abilityMedium,
+  setAbilityMedium,
   isNsfw,
   isMale,
   feralRearExcluded,
@@ -55,6 +78,7 @@ export default function StartingGearStep({
   setAnatomyExpanded,
 }) {
   const { t } = useTranslation();
+  const fieldId = useId();
 
   const embarkSizeTier = isMale
     ? classifyAssetSizeTierClient(penisSize, true)
@@ -64,92 +88,325 @@ export default function StartingGearStep({
   const allowedEmbarkRearTextures = getAllowedRearTextureOptions(embarkRearTier);
   const embarkSpeciesSurface = getSpeciesSurfaceClient(character?.race, character?.appearance?.skin_type);
 
+  const weaponProfileParts = useMemo(() => {
+    if (!weaponProfile || typeof weaponProfile !== 'object') return [];
+    const parts = [];
+    const arch = weaponProfile.archetype_label || weaponProfile.archetype;
+    if (arch) parts.push(String(arch));
+    if (weaponProfile.handedness) parts.push(String(weaponProfile.handedness));
+    const rawDmg = weaponProfile.damage_types;
+    let dmgText = '';
+    if (Array.isArray(rawDmg)) {
+      dmgText = rawDmg.filter(Boolean).join('/');
+    } else if (rawDmg && typeof rawDmg === 'object') {
+      const entries = Object.entries(rawDmg)
+        .filter(([, weight]) => Number(weight) > 0)
+        .sort((a, b) => Number(b[1]) - Number(a[1]));
+      dmgText = entries
+        .map(([k, w]) => (entries.length > 1 && Number(w) < 1 ? `${Math.round(Number(w) * 100)}% ${k}` : k))
+        .join(' / ');
+    } else if (typeof rawDmg === 'string' && rawDmg.trim()) {
+      dmgText = rawDmg.trim();
+    }
+    if (dmgText) parts.push(dmgText);
+    if (weaponProfile.multiplier !== undefined && weaponProfile.multiplier !== null && weaponProfile.multiplier !== '') {
+      parts.push(`${weaponProfile.multiplier}x`);
+    }
+    const traits = Array.isArray(weaponProfile.special_traits)
+      ? weaponProfile.special_traits.filter(Boolean)
+      : [];
+    const extraTags = Array.isArray(weaponProfile.tags)
+      ? weaponProfile.tags.filter((tg) => tg && !traits.includes(tg))
+      : [];
+    const combinedTraits = [...traits, ...extraTags].slice(0, 3);
+    if (combinedTraits.length > 0) parts.push(combinedTraits.join(', '));
+    return parts;
+  }, [weaponProfile]);
+
+  const primaryAnatomyLabel = isMale
+    ? t(PENIS_SIZE_LABELS[penisSize]?.[0] || 'character.penis_average', PENIS_SIZE_LABELS[penisSize]?.[1] || penisSize)
+    : t(BREAST_SIZE_LABELS[breastSize]?.[0] || 'character.breast_proportional', BREAST_SIZE_LABELS[breastSize]?.[1] || breastSize);
+
+  const primaryTextureLabel = assetTexture
+    ? formatAssetTexture(assetTexture, isMale, t)
+    : t('embark.anatomy_texture_auto', 'Texture auto-assigned');
+
+  const rearSummaryLabel = !feralRearExcluded
+    ? `${t('anatomy.rear_size', 'Rear')}: ${formatRearSizeLabel(rearSize, t) || rearSize} (${rearTexture ? formatRearTexture(rearTexture, t) : t('embark.anatomy_texture_auto', 'Texture auto-assigned')})`
+    : '';
+
   return (
-    <>
-      <section className="hk-flat-section grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div className="space-y-3 min-w-0">
-          <h3 className="text-xs uppercase tracking-wider font-bold text-gray-100 mb-2">{t('embark.class_and_loadout', '2. Class & Loadout')}</h3>
-          <select value={charClass} onChange={(e) => setCharClass(e.target.value)} className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-sm text-gray-100">
-            {Object.keys(activeClassesMap).map((cls) => (
-              <option key={cls} value={cls}>{activeClassesMap[cls]?.display_name || cls}</option>
-            ))}
-          </select>
-          {activeClassInfo?.description && (
-            <p className="text-[11px] text-gray-400 leading-relaxed">
-              {activeClassInfo.description}
-            </p>
-          )}
-
-          {!isNonCombat && (
-            <>
-              <label className="block text-[11px] uppercase tracking-wider font-bold text-gray-400 mt-2">{t('embark.starting_weapon', 'Starting Weapon')}</label>
-              <select value={startingWeapon} onChange={(e) => setStartingWeapon(e.target.value)} className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-xs text-gray-100">
-                {weaponsList.map((w) => <option key={w} value={w}>{weaponsDisplayMap[w] || w}</option>)}
-              </select>
-            </>
-          )}
-
-          <div className="mt-3 pt-3 border-t border-fantasy-border/50 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] uppercase tracking-wider font-bold text-gray-400">
-                Starting Equipment
-              </span>
-              <button
-                type="button"
-                onClick={handleRegenerateEquipment}
-                disabled={regeneratingGear}
-                className="px-2 py-0.5 rounded bg-fantasy-accent/15 hover:bg-fantasy-accent/25 border border-fantasy-accent/50 text-fantasy-accent text-[11px] font-semibold flex items-center gap-1 transition-colors disabled:opacity-50"
+    <div className="space-y-4">
+      {isAnomalousIncursions && (
+        <section className="rounded-xl border border-cyan-800/45 bg-cyan-950/15 p-3 space-y-2.5">
+          <div className="text-[11px] uppercase tracking-wider font-bold text-cyan-300 flex items-center gap-1.5">
+            <span aria-hidden="true">🧬</span>
+            <span>{t('embark.awakened_resonance_title', 'Awakened Resonance')}</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label htmlFor={`${fieldId}-attr`} className="block text-[10px] uppercase tracking-wider font-bold text-gray-300 mb-1">
+                {t('embark.resonance_attribute', 'Attribute')}
+              </label>
+              <select
+                id={`${fieldId}-attr`}
+                value={attribute}
+                onChange={(e) => setAttribute(e.target.value)}
+                className="w-full bg-fantasy-dark border border-cyan-800/60 p-2 rounded text-xs text-gray-100 focus:outline-none focus:border-cyan-400"
               >
-                <RefreshCw size={11} className={regeneratingGear ? 'animate-spin' : ''} />
-                <span>{regeneratingGear ? 'Rolling...' : 'Regenerate'}</span>
-              </button>
+                {(templates?.anomalous_attributes?.length ? templates.anomalous_attributes : ['fire', 'water', 'wind', 'earth', 'ice', 'electric', 'bio', 'physical', 'aether']).map((attrKey) => (
+                  <option key={attrKey} value={attrKey}>
+                    {t(`awakened.attrs.${attrKey}`, attrKey.toUpperCase())}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto custom-scrollbar pr-1">
-              {Object.entries(displayedLoadout).map(([slot, item]) => {
-                const isAnomItem = String(item?.name || '').includes('[Anomalous]');
-                const grantMatch = String(item?.description || '').match(/✨ Grants Ability[^•]*/);
-                return (
-                  <div
-                    key={slot}
-                    className={`p-2 rounded border flex flex-col justify-center ${
-                      isAnomItem
-                        ? 'bg-purple-950/30 border-purple-500/60'
-                        : 'bg-black/40 border-fantasy-border/60'
+            <div>
+              <label htmlFor={`${fieldId}-arch`} className="block text-[10px] uppercase tracking-wider font-bold text-gray-300 mb-1">
+                {t('embark.resonance_archetype', 'Archetype')}
+              </label>
+              <select
+                id={`${fieldId}-arch`}
+                value={combatArchetype}
+                onChange={(e) => setCombatArchetype(e.target.value)}
+                className="w-full bg-fantasy-dark border border-cyan-800/60 p-2 rounded text-xs text-gray-100 focus:outline-none focus:border-cyan-400"
+              >
+                {(templates?.combat_archetypes?.length ? templates.combat_archetypes : ['vanguard', 'catalyst', 'breaker', 'warden']).map((archKey) => (
+                  <option key={archKey} value={archKey}>
+                    {t(`awakened.archetypes.${archKey}`, archKey.toUpperCase())}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor={`${fieldId}-med`} className="block text-[10px] uppercase tracking-wider font-bold text-gray-300 mb-1">
+                {t('embark.resonance_medium', 'Medium')}
+              </label>
+              <select
+                id={`${fieldId}-med`}
+                value={abilityMedium}
+                onChange={(e) => setAbilityMedium(e.target.value)}
+                className="w-full bg-fantasy-dark border border-cyan-800/60 p-2 rounded text-xs text-gray-100 focus:outline-none focus:border-cyan-400"
+              >
+                {(templates?.ability_mediums?.length ? templates.ability_mediums : ['direct_manifestation', 'ordnance_imbuement', 'somatic_overdrive', 'autonomous_construct']).map((medKey) => (
+                  <option key={medKey} value={medKey}>
+                    {t(`awakened.mediums.${medKey}`, medKey)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="hk-flat-section grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="space-y-4 min-w-0">
+          {/* Class / Profession */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs uppercase tracking-wider font-bold text-gray-100">
+                {t('embark.class_and_loadout', 'Class & Profession')}
+              </h3>
+              <div
+                role="group"
+                aria-label={t('embark.class_and_loadout', 'Class & Profession')}
+                className="inline-flex rounded-lg border border-fantasy-border/60 bg-black/50 p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={classMode === 'preset'}
+                  onClick={() => setClassMode('preset')}
+                  className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors ${
+                    classMode === 'preset'
+                      ? 'bg-fantasy-accent text-black'
+                      : 'text-gray-300 hover:text-white'
+                  }`}
+                >
+                  {t('embark.mode_preset', 'Preset')}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={classMode === 'custom'}
+                  onClick={() => setClassMode('custom')}
+                  className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors ${
+                    classMode === 'custom'
+                      ? 'bg-fantasy-accent text-black'
+                      : 'text-gray-300 hover:text-white'
+                  }`}
+                >
+                  {t('embark.mode_custom', 'Custom')}
+                </button>
+              </div>
+            </div>
+
+            {classMode === 'preset' ? (
+              <>
+                <select
+                  aria-label={t('embark.class_and_loadout', 'Class & Profession')}
+                  value={charClass}
+                  onChange={(e) => setCharClass(e.target.value)}
+                  className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-sm text-gray-100"
+                >
+                  {Object.keys(activeClassesMap).map((cls) => (
+                    <option key={cls} value={cls}>{activeClassesMap[cls]?.display_name || cls}</option>
+                  ))}
+                </select>
+                {activeClassInfo?.description && (
+                  <p className="text-[11px] text-gray-400 leading-relaxed">
+                    {activeClassInfo.description}
+                  </p>
+                )}
+              </>
+            ) : (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  value={customClassName}
+                  onChange={(e) => setCustomClassName(e.target.value)}
+                  aria-label={t('embark.custom_class_name', 'Profession Name')}
+                  placeholder={t('embark.custom_class_placeholder', 'e.g. Rune Cartographer, Relic Broker...')}
+                  maxLength={60}
+                  className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-sm text-gray-100 focus:outline-none focus:border-fantasy-accent"
+                />
+                <textarea
+                  rows={2}
+                  value={customClassDesc}
+                  onChange={(e) => setCustomClassDesc(e.target.value)}
+                  aria-label={t('embark.custom_class_desc', 'Specialty / Background')}
+                  placeholder={t('embark.custom_class_desc_placeholder', 'Optional specialty, training, or background...')}
+                  maxLength={240}
+                  className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-xs text-gray-100 focus:outline-none focus:border-fantasy-accent resize-y"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Starting Weapon */}
+          {!isNonCombat && (
+            <div className="space-y-2 pt-2 border-t border-fantasy-border/40">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-[11px] uppercase tracking-wider font-bold text-gray-300">
+                  {t('embark.starting_weapon', 'Starting Weapon')}
+                </label>
+                <div
+                  role="group"
+                  aria-label={t('embark.starting_weapon', 'Starting Weapon')}
+                  className="inline-flex rounded-lg border border-fantasy-border/60 bg-black/50 p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={weaponMode === 'preset'}
+                    onClick={() => setWeaponMode('preset')}
+                    className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors ${
+                      weaponMode === 'preset'
+                        ? 'bg-fantasy-accent text-black'
+                        : 'text-gray-300 hover:text-white'
                     }`}
                   >
-                    <span className="text-[9px] uppercase tracking-wider text-gray-400 font-semibold">{slot}</span>
-                    <span
-                      className={`text-xs font-bold leading-snug break-words ${isAnomItem ? 'text-purple-200' : 'text-gray-200'}`}
-                      title={item.display_description || item.description || item.display_name || item.name}
-                    >
-                      {item.display_name || item.name}
+                    {t('embark.mode_preset', 'Preset')}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={weaponMode === 'custom'}
+                    onClick={() => setWeaponMode('custom')}
+                    className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold transition-colors ${
+                      weaponMode === 'custom'
+                        ? 'bg-fantasy-accent text-black'
+                        : 'text-gray-300 hover:text-white'
+                    }`}
+                  >
+                    {t('embark.mode_custom', 'Custom')}
+                  </button>
+                </div>
+              </div>
+
+              {weaponMode === 'preset' ? (
+                <select
+                  aria-label={t('embark.starting_weapon', 'Starting Weapon')}
+                  value={startingWeapon}
+                  onChange={(e) => setStartingWeapon(e.target.value)}
+                  className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-xs text-gray-100"
+                >
+                  {weaponsList.map((w) => <option key={w} value={w}>{weaponsDisplayMap[w] || w}</option>)}
+                </select>
+              ) : (
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={customWeaponName}
+                    onChange={(e) => setCustomWeaponName(e.target.value)}
+                    aria-label={t('embark.custom_weapon_name', 'Weapon Name')}
+                    placeholder={t('embark.custom_weapon_placeholder', 'e.g. Obsidian Halberd, Silver Pendulum...')}
+                    maxLength={60}
+                    className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-xs text-gray-100 focus:outline-none focus:border-fantasy-accent"
+                  />
+                  <input
+                    type="text"
+                    value={customWeaponDesc}
+                    onChange={(e) => setCustomWeaponDesc(e.target.value)}
+                    aria-label={t('embark.custom_weapon_desc', 'Appearance / Traits')}
+                    placeholder={t('embark.custom_weapon_desc_placeholder', 'Optional appearance, material, or traits...')}
+                    maxLength={180}
+                    className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-xs text-gray-100 focus:outline-none focus:border-fantasy-accent"
+                  />
+                  <select
+                    aria-label={t('embark.weapon_base_type', 'Base Type')}
+                    value={weaponArchetypeOverride}
+                    onChange={(e) => setWeaponArchetypeOverride(e.target.value)}
+                    className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-xs text-gray-100"
+                  >
+                    <option value="">{t('embark.weapon_auto_detect', 'Base Type: Auto-detect')}</option>
+                    {weaponArchetypeOptions.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}{opt.handedness ? ` (${opt.handedness})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {(previewingWeapon || weaponProfileParts.length > 0) && (
+                <div
+                  data-testid="weapon-profile-strip"
+                  className="px-2.5 py-1.5 rounded-lg bg-black/45 border border-fantasy-border/50 text-[11px] text-amber-200/90 flex flex-wrap items-center gap-x-2 gap-y-0.5 leading-snug"
+                >
+                  {previewingWeapon && weaponProfileParts.length === 0 ? (
+                    <span className="text-gray-400 italic">
+                      {t('embark.weapon_profile_loading', 'Analyzing weapon profile...')}
                     </span>
-                    {grantMatch && (
-                      <span className="text-[10px] text-amber-300 font-medium leading-tight mt-0.5">
-                        {grantMatch[0].trim()}
+                  ) : (
+                    weaponProfileParts.map((part, idx) => (
+                      <span key={`${part}-${idx}`} className="inline-flex items-center gap-2">
+                        {idx > 0 && <span aria-hidden="true" className="text-gray-500">•</span>}
+                        <span>{part}</span>
                       </span>
-                    )}
-                  </div>
-                );
-              })}
-              {Object.keys(displayedLoadout).length === 0 && (
-                <div className="col-span-1 sm:col-span-2 text-center text-[10px] text-gray-500 py-2 italic">
-                  Default gear will be forged upon embarkation.
+                    ))
+                  )}
                 </div>
               )}
             </div>
-          </div>
+          )}
         </div>
 
+        {/* Right Column: Stats */}
         <div className="min-w-0 md:border-l md:border-fantasy-border/35 md:pl-5">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-xs uppercase tracking-wider font-bold text-gray-100">{t('embark.free_stats', '3. Free Stats Allocation')}</h3>
-            <span className="px-2 py-0.5 bg-gray-500/15 text-fantasy-accent border border-fantasy-border/40 text-[10px] font-mono rounded-lg">{pointsRemaining} pts left</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 className="text-xs uppercase tracking-wider font-bold text-gray-100">
+              {t('embark.free_stats', 'Stats')}
+            </h3>
+            <span className="px-2 py-0.5 bg-gray-500/15 text-fantasy-accent border border-fantasy-border/40 text-[10px] font-mono rounded-lg">
+              {t('embark.pts_left', '{{count}} pts left', { count: pointsRemaining })}
+            </span>
           </div>
 
-          <button onClick={handleApplyPreset} className="w-full mb-3 py-1.5 rounded border border-fantasy-accent/50 text-fantasy-accent text-[11px] bg-fantasy-accent/10 hover:bg-fantasy-accent/20 transition-colors">
-            {t('embark.switch_to_class_rec', { className: activeClassInfo?.display_name || charClass, defaultValue: `Switch to ${activeClassInfo?.display_name || charClass} Rec` })}
+          <button
+            type="button"
+            onClick={handleApplyPreset}
+            className="w-full mb-3 py-1.5 px-2 rounded border border-fantasy-accent/50 text-fantasy-accent text-[11px] font-semibold bg-fantasy-accent/10 hover:bg-fantasy-accent/20 transition-colors"
+          >
+            {t('embark.apply_class_rec', 'Apply Class Rec')}
           </button>
 
           <div className="space-y-1.5">
@@ -163,18 +420,18 @@ export default function StartingGearStep({
               const isSynergyStat = isAnomalousIncursions && (medMap[abilityMedium] || []).includes(s.code);
               return (
                 <div key={s.key} className={`flex items-center justify-between bg-black/40 border p-1.5 rounded ${isSynergyStat ? 'border-cyan-500/60 bg-cyan-950/20' : 'border-fantasy-border/50'}`}>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-bold text-gray-300 w-10">{s.code}</span>
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span className="text-xs font-bold text-gray-300 w-10 shrink-0">{s.code}</span>
                     {isSynergyStat && (
                       <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-mono uppercase">
-                        ⚡ {t('awakened.synergy_badge', 'Medium Synergy')}
+                        ⚡ {t('embark.synergy_short', 'Synergy')}
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button onClick={() => adjustStat(s.key, -1)} disabled={stats[s.key] <= 1} className="w-6 h-6 bg-black border border-fantasy-border rounded text-gray-300">-</button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button type="button" onClick={() => adjustStat(s.key, -1)} disabled={stats[s.key] <= 1} className="w-6 h-6 bg-black border border-fantasy-border rounded text-gray-300">-</button>
                     <span className="w-4 text-center font-mono text-sm text-fantasy-accent">{stats[s.key]}</span>
-                    <button onClick={() => adjustStat(s.key, 1)} disabled={pointsRemaining <= 0 || stats[s.key] >= 10} className="w-6 h-6 bg-black border border-fantasy-border rounded text-gray-300">+</button>
+                    <button type="button" onClick={() => adjustStat(s.key, 1)} disabled={pointsRemaining <= 0 || stats[s.key] >= 10} className="w-6 h-6 bg-black border border-fantasy-border rounded text-gray-300">+</button>
                   </div>
                 </div>
               );
@@ -183,65 +440,118 @@ export default function StartingGearStep({
         </div>
       </section>
 
-      {isNsfw && (
-        <section className="hk-flat-section space-y-3">
-          <div className="flex items-center justify-between border-b border-pink-900/50 pb-2">
-            <div className="flex items-center gap-2">
-              <span className="text-base">🔞</span>
-              <h3 className="text-xs uppercase tracking-wider font-bold text-pink-300">
-                4. Intimate Anatomy &amp; Dynamic Flavor
-              </h3>
-            </div>
-            <span className="text-[10px] text-pink-400 font-medium">
-              Shapes Narrative Voice &amp; Reactions
-            </span>
+      {/* Starting Outfit & Gear (NO duplicate Weapon card) */}
+      <section className="pt-3 border-t border-fantasy-border/50 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] uppercase tracking-wider font-bold text-gray-300">
+            {t('embark.starting_outfit_gear', 'Starting Outfit & Gear')}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {classMode === 'custom' && (
+              <button
+                type="button"
+                onClick={() => handleRegenerateEquipment({ useAiCustomGear: true })}
+                disabled={regeneratingGear}
+                className="px-2.5 py-1 rounded bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/50 text-indigo-200 text-[11px] font-semibold flex items-center gap-1 transition-colors disabled:opacity-50"
+              >
+                <Wand2 size={11} aria-hidden="true" />
+                <span>{t('embark.ai_theme_gear', 'AI Theme Gear')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleRegenerateEquipment({ useAiCustomGear: false })}
+              disabled={regeneratingGear}
+              className="px-2.5 py-1 rounded bg-fantasy-accent/15 hover:bg-fantasy-accent/25 border border-fantasy-accent/50 text-fantasy-accent text-[11px] font-semibold flex items-center gap-1 transition-colors disabled:opacity-50"
+            >
+              <RefreshCw size={11} className={regeneratingGear ? 'animate-spin' : ''} aria-hidden="true" />
+              <span>{regeneratingGear ? t('embark.rolling_gear', 'Rolling...') : t('embark.regenerate_gear', 'Regenerate')}</span>
+            </button>
           </div>
-          <p className="text-[11px] text-gray-300 leading-relaxed">
-            Assets influence psychological vulnerability or confidence, tactile sensations, lingerie fit, and partner reactions across romantic encounters.
-          </p>
+        </div>
 
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {Object.entries(displayedOutfitLoadout || {}).map(([slot, item]) => {
+            const isAnomItem = String(item?.name || '').includes('[Anomalous]');
+            const grantMatch = String(item?.description || '').match(/✨ Grants Ability[^•]*/);
+            return (
+              <div
+                key={slot}
+                className={`p-2 rounded-lg border flex flex-col justify-center ${
+                  isAnomItem
+                    ? 'bg-purple-950/30 border-purple-500/60'
+                    : 'bg-black/40 border-fantasy-border/60'
+                }`}
+              >
+                <span className="text-[9px] uppercase tracking-wider text-gray-400 font-semibold">{slot}</span>
+                <span
+                  className={`text-xs font-bold leading-snug break-words ${isAnomItem ? 'text-purple-200' : 'text-gray-200'}`}
+                  title={item.display_description || item.description || item.display_name || item.name}
+                >
+                  {item.display_name || item.name}
+                </span>
+                {grantMatch && (
+                  <span className="text-[10px] text-amber-300 font-medium leading-tight mt-0.5">
+                    {grantMatch[0].trim()}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+          {Object.keys(displayedOutfitLoadout || {}).length === 0 && (
+            <div className="col-span-full text-center text-[11px] text-gray-500 py-2 italic">
+              {t('embark.default_gear_hint', 'Default gear will be forged upon embarkation.')}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {isNsfw && (
+        <section className="pt-3 border-t border-pink-900/40 space-y-2.5">
           {!anatomyExpanded ? (
-            <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-black/40 border border-pink-900/50">
-              <div className="text-xs text-gray-200 min-w-0">
-                <div className="text-[10px] uppercase tracking-wider font-bold text-pink-300 mb-0.5">
-                  {t('embark.anatomy_saved_title', 'Using your saved anatomy')}
-                </div>
-                <div className="truncate">
-                  {isMale
-                    ? t(PENIS_SIZE_LABELS[penisSize]?.[0] || 'character.penis_average', PENIS_SIZE_LABELS[penisSize]?.[1] || penisSize)
-                    : t(BREAST_SIZE_LABELS[breastSize]?.[0] || 'character.breast_proportional', BREAST_SIZE_LABELS[breastSize]?.[1] || breastSize)}
-                  {' • '}
-                  {assetTexture ? formatAssetTexture(assetTexture, isMale, t) : t('embark.anatomy_texture_auto', 'Texture auto-assigned')}
-                </div>
-                {!feralRearExcluded && (
-                  <div className="truncate text-amber-200/90 mt-0.5">
-                    {t('anatomy.rear_size', 'Rear')}:{' '}
-                    {formatRearSizeLabel(rearSize, t) || rearSize}
-                    {' • '}
-                    {rearTexture ? formatRearTexture(rearTexture, t) : t('embark.anatomy_texture_auto', 'Texture auto-assigned')}
-                  </div>
-                )}
-                {embarkSpeciesSurface && (
-                  <div className="mt-1 text-[10px] text-amber-300/90 truncate">
-                    ✨ {t('anatomy.species_surface.label', 'Auto species surface')}: {t(embarkSpeciesSurface.i18nKey, embarkSpeciesSurface.fallback)}
-                  </div>
-                )}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 rounded-lg bg-black/40 border border-pink-900/50">
+              <div className="text-xs text-gray-200 min-w-0 flex-1 leading-snug">
+                <span aria-hidden="true" className="mr-1.5">🔞</span>
+                <span className="text-[11px] font-bold text-pink-300 mr-1.5">
+                  {t('embark.anatomy_saved_prefix', 'Saved:')}
+                </span>
+                <span>
+                  {primaryAnatomyLabel} • {primaryTextureLabel}
+                  {rearSummaryLabel ? ` • ${rearSummaryLabel}` : ''}
+                  {embarkSpeciesSurface ? ` • ${t(embarkSpeciesSurface.i18nKey, embarkSpeciesSurface.fallback)}` : ''}
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => setAnatomyExpanded(true)}
-                className="shrink-0 px-3 py-1.5 rounded border border-pink-700/70 text-[11px] font-semibold text-pink-200 hover:bg-pink-900/30"
+                className="shrink-0 px-3 py-1 rounded border border-pink-700/70 text-[11px] font-semibold text-pink-200 hover:bg-pink-900/30"
               >
                 {t('embark.anatomy_customize', 'Customize')}
               </button>
             </div>
           ) : (
-            <>
+            <div className="space-y-3 p-3 rounded-lg bg-black/35 border border-pink-900/50">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-pink-900/40 pb-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-base" aria-hidden="true">🔞</span>
+                  <h3 className="text-xs uppercase tracking-wider font-bold text-pink-300">
+                    {t('embark.anatomy_section_title', 'Intimate Anatomy')}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAnatomyExpanded(false)}
+                  className="px-2.5 py-1 rounded border border-pink-700/70 text-[11px] font-semibold text-pink-200 hover:bg-pink-900/30"
+                >
+                  {t('embark.anatomy_done', 'Done')}
+                </button>
+              </div>
+
               <div>
                 {isMale ? (
                   <div>
                     <label className="block text-[11px] uppercase tracking-wider font-bold text-purple-300 mb-1">
-                      Penis Size Tier
+                      {t('character.penis_size_tier', 'Penis Size Tier')}
                     </label>
                     <select
                       value={penisSize}
@@ -263,7 +573,7 @@ export default function StartingGearStep({
                 ) : (
                   <div>
                     <label className="block text-[11px] uppercase tracking-wider font-bold text-pink-300 mb-1">
-                      Breast Size Tier
+                      {t('character.breast_size_tier', 'Breast Size Tier')}
                     </label>
                     <select
                       value={breastSize}
@@ -289,7 +599,7 @@ export default function StartingGearStep({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-[11px] uppercase tracking-wider font-bold text-gray-300">
-                    Tactile Feature &amp; Texture ({isMale ? 'Phallus' : 'Breasts'})
+                    {t('embark.anatomy_tactile_feature', 'Tactile Feature & Texture')} ({isMale ? t('embark.anatomy_phallus', 'Phallus') : t('embark.anatomy_breasts', 'Breasts')})
                   </label>
                   <button
                     type="button"
@@ -298,7 +608,7 @@ export default function StartingGearStep({
                     }}
                     className="text-[10px] text-pink-400 hover:text-pink-300 flex items-center gap-1 font-semibold"
                   >
-                    <Sparkles size={11} /> Roll Feature
+                    <Sparkles size={11} aria-hidden="true" /> {t('embark.anatomy_roll_feature', 'Roll Feature')}
                   </button>
                 </div>
                 <select
@@ -348,7 +658,7 @@ export default function StartingGearStep({
                         }}
                         className="text-[10px] text-rose-300 hover:text-rose-200 flex items-center gap-1 font-semibold"
                       >
-                        <Sparkles size={11} /> {t('character.roll_rear_feature', 'Roll Rear Feature')}
+                        <Sparkles size={11} aria-hidden="true" /> {t('character.roll_rear_feature', 'Roll Rear Feature')}
                       </button>
                     </div>
                     <select
@@ -377,10 +687,10 @@ export default function StartingGearStep({
                   <strong className="font-semibold">{t(embarkSpeciesSurface.i18nKey, embarkSpeciesSurface.fallback)}</strong>
                 </p>
               )}
-            </>
+            </div>
           )}
         </section>
       )}
-    </>
+    </div>
   );
 }

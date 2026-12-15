@@ -409,6 +409,22 @@ const HistoryCard = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {Boolean(entry?.is_combat_sim) && (
+            <span
+              data-testid="combat-sim-badge"
+              className="inline-flex items-center px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 text-[10px] font-mono font-semibold uppercase tracking-wider shrink-0"
+            >
+              {t('combat_sim.badge', 'Simulation')}
+            </span>
+          )}
+          {Boolean(entry?.is_desire_room) && (
+            <span
+              data-testid="desire-room-badge"
+              className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/40 text-rose-200 text-[10px] font-mono font-semibold uppercase tracking-wider shrink-0"
+            >
+              {t('desire_room.badge', 'Desire')}
+            </span>
+          )}
           {readAloudControls}
           {theme.key === 'free' ? (
             <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 ${theme.badgeClass}`}>

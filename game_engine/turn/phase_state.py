@@ -65,6 +65,11 @@ class PreTurnState:
     _pending_season_arrival_toast: Any = None
     _pending_discovered_omens: list[str] = field(default_factory=list)
     _is_silent_phase2_seed: bool = False
+    active_player_birthdays: list[dict[str, Any]] = field(default_factory=list)
+    festival_callback_cues: list[str] = field(default_factory=list)
+    pending_birthday_gifts: list[dict[str, Any]] = field(default_factory=list)
+    seasonal_mechanics_ctx: dict[str, Any] = field(default_factory=dict)
+    active_realm_id: str = ""
 
     def get(self, key: str, default: Any = None) -> Any:
         """Read a phase-state field by name with fallback default for dict-compatible callers."""
@@ -82,6 +87,7 @@ class PromptAssemblyState:
     result: Any = None
     schedule_stay_choice: Any = None
     schedule_transition_choice: Any = None
+    shed_sections: list[str] = field(default_factory=list)
     user_prompt: str = ""
 
     def get(self, key: str, default: Any = None) -> Any:

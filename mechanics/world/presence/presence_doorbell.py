@@ -8,14 +8,22 @@ when called with preloaded context from `resolve_node_presence`.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Mapping
 
 import db
 from mechanics.world.presence.anchor_schedule import (
     SHIFT_PROFILES,
     _effective_shift_windows,
+    _is_rest_or_off_day,
     _normalize_shift_profile,
-    resolve_anchor_schedule_nodes,
+    resolve_anchor_effective_node,
+)
+from mechanics.world.presence.calendar_schedule_ctx import (
+    build_calendar_schedule_context,
+    get_npc_morning_after_wake_shift,
+    is_npc_birthday_today,
+    is_summer_season,
 )
 from mechanics.world.locations.residence_fog import (
     SHARED_ABSTRACT_RESIDENCE_NODE,
@@ -36,7 +44,7 @@ from mechanics.world.presence.presence_graph import (
     residence_matches_node,
     slugify_key,
 )
-from mechanics.world.presence.schedule_blocks import get_time_block_key
+from mechanics.world.presence.schedule_blocks import get_detailed_npc_time_phase, get_time_block_key
 from mechanics.world.presence.world_schedule import (
     get_scenario_sleep_minute,
     get_scenario_wake_minute,
@@ -45,11 +53,11 @@ from mechanics.world.presence.world_schedule import (
 _MIN_SLEEP_DOORBELL_AFFINITY = 40
 
 
-def _resolve_sleep_doorbell_threshold(
+def _resolve_sleep_doorbell_threshold_info(
     merged: Mapping[str, Any],
     eff_contact: Mapping[str, Any] | None = None,
-) -> int:
-    """Scales sleep doorbell affinity threshold by Erotic Openness + With-You Comfort."""
+) -> tuple[int, bool]:
+    """Return `(affinity_threshold, is_prude_guarded)` scaled by Erotic Openness + With-You Comfort."""
     app: dict[str, Any] = {}
     for rec in (merged, eff_contact):
         if isinstance(rec, Mapping):
@@ -58,13 +66,13 @@ def _resolve_sleep_doorbell_threshold(
                 app.update(raw_app)
     raw_op = app.get("erotic_openness") or app.get("openness")
     if raw_op in (None, ""):
-        return _MIN_SLEEP_DOORBELL_AFFINITY
+        return _MIN_SLEEP_DOORBELL_AFFINITY, False
 
     from mechanics.intimacy import compute_with_you_comfort, normalize_openness_tier
 
     op_tier = normalize_openness_tier(raw_op)
     if op_tier in ("bold", "shameless"):
-        return 30
+        return 30, False
     if op_tier == "prude":
         score = extract_affinity(merged, eff_contact)
         rel_track = str((eff_contact or merged).get("relationship_track") or (eff_contact or merged).get("track") or "platonic")
@@ -77,33 +85,126 @@ def _resolve_sleep_doorbell_threshold(
             shared_intimate_count=sh_cnt,
             is_hostile=is_host,
         )
-        return 65 if comf["stage"] == "guarded" else _MIN_SLEEP_DOORBELL_AFFINITY
-    return _MIN_SLEEP_DOORBELL_AFFINITY
+        if comf["stage"] == "guarded":
+            return 65, True
+        return _MIN_SLEEP_DOORBELL_AFFINITY, False
+    return _MIN_SLEEP_DOORBELL_AFFINITY, False
+
+
+def _resolve_sleep_doorbell_threshold(
+    merged: Mapping[str, Any],
+    eff_contact: Mapping[str, Any] | None = None,
+) -> int:
+    """Scales sleep doorbell affinity threshold by Erotic Openness + With-You Comfort."""
+    thr, _ = _resolve_sleep_doorbell_threshold_info(merged, eff_contact)
+    return thr
 
 
 def resolve_sleep_windows(
     npc: Mapping[str, Any],
     scen_key: str,
+    *,
+    calendar_ctx: Any = None,
+    on_rest_day: bool | None = None,
 ) -> list[tuple[int, int]]:
     """
     Returns `[(start_min, end_min), ...]` daily sleep intervals for an NPC based on
-    `shift_profile` (`SHIFT_PROFILES`) and scenario wake/sleep defaults.
+    `shift_profile` (`SHIFT_PROFILES`), scenario defaults, and optional `calendar_ctx`
+    (extended festival nights, birthdays, Summer 23:00 coastal venues, Morning-After sleep-in).
     """
     basic = parse_dict(npc.get("basic_info"))
     raw_shift = str(npc.get("shift_profile") or basic.get("shift_profile") or "").strip().lower()
     has_route = bool(npc.get("roaming_route") or basic.get("roaming_route"))
+    norm_shift = _normalize_shift_profile(raw_shift, has_route=has_route) if (raw_shift or has_route) else "day"
+    is_nocturnal = bool(
+        npc.get("nocturnal")
+        or basic.get("nocturnal")
+        or npc.get("is_nocturnal_shift")
+        or basic.get("is_nocturnal_shift")
+    )
+    is_24h = bool(npc.get("is_24h_station") or basic.get("is_24h_station"))
+
+    windows: list[tuple[int, int]] = []
     if raw_shift or has_route:
-        norm_shift = _normalize_shift_profile(raw_shift, has_route=has_route)
         if norm_shift in ("night", "evening", "rotating", "pedestrian", "street_vendor"):
             profile = SHIFT_PROFILES.get(norm_shift)
             if profile:
-                _, _, windows = _effective_shift_windows(norm_shift, profile, npc)
-                if windows:
-                    return [(int(s), int(e)) for s, e in windows]
+                _, _, raw_wins = _effective_shift_windows(norm_shift, profile, npc)
+                if raw_wins:
+                    windows = [(int(s), int(e)) for s, e in raw_wins]
+    if not windows:
+        sleep_start = int(get_scenario_sleep_minute(scen_key) or 1320)
+        wake_end = int(get_scenario_wake_minute(scen_key) or 420)
+        windows = [(sleep_start, 1440), (0, wake_end)]
 
-    sleep_start = int(get_scenario_sleep_minute(scen_key) or 1320)
-    wake_end = int(get_scenario_wake_minute(scen_key) or 420)
-    return [(sleep_start, 1440), (0, wake_end)]
+    if (
+        calendar_ctx is None
+        or getattr(calendar_ctx, "is_temporal_stasis", False)
+        or norm_shift == "night"
+        or (norm_shift == "street_vendor" and is_nocturnal)
+        or is_24h
+    ):
+        return windows
+
+    wp_nid = str(npc.get("workplace_node_id") or basic.get("workplace_node_id") or "").strip().lower()
+    is_post_mid_ext = bool(
+        getattr(calendar_ctx, "post_midnight_extended", False)
+        and getattr(calendar_ctx, "extended_hours_active_now", False)
+    )
+    is_same_day_ext = bool(
+        getattr(calendar_ctx, "same_day_extended_hours", False)
+        or (getattr(calendar_ctx, "extended_hours_active_now", False) and not is_post_mid_ext)
+    )
+    until_min = min(1440, max(60, int(getattr(calendar_ctx, "extended_hours_until_minute", 0) or 60)))
+
+    # Determine rest-day status for Morning-After sleep-in check
+    eff_day = max(1, int(getattr(calendar_ctx, "current_day", 1) or 1))
+    eff_min = int(getattr(calendar_ctx, "current_minute", 480) or 480) % 1440
+    if on_rest_day is not None:
+        eff_rest = bool(on_rest_day)
+    elif norm_shift in SHIFT_PROFILES:
+        seed_key = str(npc.get("npc_key") or npc.get("npc_id") or npc.get("name") or basic.get("name") or "npc").strip().lower()
+        eff_rest = _is_rest_or_off_day(
+            npc,
+            SHIFT_PROFILES[norm_shift],
+            eff_day,
+            seed_key,
+            scen_key=scen_key,
+            calendar_ctx=calendar_ctx,
+            current_minute=eff_min,
+        )
+    else:
+        eff_rest = ((eff_day - 1) % 7) in (5, 6)
+
+    wake_shift = get_npc_morning_after_wake_shift(
+        calendar_ctx,
+        npc,
+        on_rest_day=eff_rest,
+        shift_profile=norm_shift,
+    )
+    is_bday = is_npc_birthday_today(calendar_ctx, npc)
+    in_summer_ext_venue = bool(is_summer_season(calendar_ctx) and wp_nid in ("loc_seaside_cafe", "loc_night_market"))
+
+    updated: list[tuple[int, int]] = []
+    for s_m, e_m in windows:
+        ns, ne = int(s_m), int(e_m)
+        if ns >= 1080 and ne == 1440:
+            if in_summer_ext_venue:
+                ns = max(ns, 1380)
+            if is_bday:
+                ns = max(ns, 1410)
+            if is_same_day_ext:
+                continue
+        elif ns == 0 and 0 < ne < 1080:
+            if is_post_mid_ext:
+                if until_min >= ne:
+                    continue
+                ns = max(ns, until_min)
+            if wake_shift > 0:
+                ne = min(1440, ne + wake_shift)
+        if ns < ne:
+            updated.append((ns, ne))
+    return updated
 
 
 def _in_sleep_windows(minute: int, windows: list[tuple[int, int]]) -> bool:
@@ -153,6 +254,55 @@ def is_verified_household_cohabitant(
     return bool(hh_surname and player_last_name and hh_surname == player_last_name)
 
 
+_DOORBELL_HOSTILE_TOKENS: frozenset[str] = frozenset({
+    "hostile",
+    "enemy",
+    "antagonist",
+    "antagonistic",
+    "estranged",
+    "rival",
+    "ex",
+    "ex_partner",
+    "ex_spouse",
+    "divorced",
+    "broken_up",
+})
+
+
+def _is_doorbell_hostile(
+    merged: Mapping[str, Any],
+    eff_contact: Mapping[str, Any] | None,
+    aff_score: int,
+) -> bool:
+    """Return True if the resident is hostile, estranged, a rival, an ex-partner, or negative affinity."""
+    if int(aff_score or 0) < 0:
+        return True
+    sources: list[Mapping[str, Any]] = []
+    for src in (eff_contact, merged):
+        if isinstance(src, Mapping):
+            sources.append(src)
+            b_info = src.get("basic_info")
+            if isinstance(b_info, Mapping):
+                sources.append(b_info)
+    for src in sources:
+        if bool(src.get("is_hostile")) or bool(src.get("is_estranged")) or bool(src.get("ex_partner")):
+            return True
+        for num_field in ("relationship_score", "affinity_score", "interaction_score", "affinity"):
+            raw_num = parse_int(src.get(num_field))
+            if raw_num is not None and raw_num < 0:
+                return True
+        for field in ("disposition", "status", "track", "relationship_track", "relationship_role"):
+            val = str(src.get(field) or "").strip().lower()
+            if not val:
+                continue
+            if val in _DOORBELL_HOSTILE_TOKENS:
+                return True
+            words = [w for w in re.split(r"[^a-z0-9]+", val) if w]
+            if any(w in _DOORBELL_HOSTILE_TOKENS for w in words):
+                return True
+    return False
+
+
 def check_doorbell_etiquette(
     session_id: int,
     npc: Mapping[str, Any],
@@ -179,6 +329,7 @@ def check_doorbell_etiquette(
     player_last_name: str = "",
     player_last_name_loaded: bool = False,
     autonomy_override: Mapping[str, Any] | None = None,
+    calendar_ctx: Any = None,
 ) -> dict[str, Any]:
     """
     Evaluate Tier 4 doorbell etiquette when approaching an NPC's unlocked concrete residence.
@@ -315,6 +466,28 @@ def check_doorbell_etiquette(
             home_node_id=home_nid,
         )
 
+    eff_cal_ctx = calendar_ctx
+    if eff_cal_ctx is None and sid > 0:
+        eff_contacts_arg = (
+            contacts
+            if contacts is not None
+            else ([eff_contact] if isinstance(eff_contact, Mapping) else ())
+        )
+        eff_roster_arg = [eff_roster] if isinstance(eff_roster, Mapping) else ()
+        eff_cal_ctx = build_calendar_schedule_context(
+            sid,
+            eff_scen,
+            safe_day,
+            safe_min,
+            session=eff_session,
+            nodes_by_id=local_nodes,
+            roster_rows=eff_roster_arg,
+            contacts=eff_contacts_arg,
+            characters=(),
+            person_ties=(person_ties if person_ties is not None else ()),
+            include_birthdays=True,
+        )
+
     eff_sched_nid = scheduled_node_id
     if eff_sched_nid is None:
         probe = dict(merged)
@@ -322,17 +495,19 @@ def check_doorbell_etiquette(
         probe["use_anchor_schedule"] = True
         probe["_roster_premerged"] = True
         probe["_db_hydrated"] = True
-        anchor_map = resolve_anchor_schedule_nodes(
+        anchor_map, _, _, _ = resolve_anchor_effective_node(
             probe,
             current_day=safe_day,
-            scen_key=eff_scen,
-            session_id=None,
             current_minute=safe_min,
+            scen_key=eff_scen,
+            session_id=sid or None,
+            calendar_ctx=eff_cal_ctx,
         )
         if anchor_map is not None:
-            eff_sched_nid = str(anchor_map.get(get_time_block_key(safe_min)) or "").strip()
+            phase_k = get_detailed_npc_time_phase(safe_min, current_day=safe_day, scen_key=eff_scen, calendar_ctx=eff_cal_ctx)
+            eff_sched_nid = str(anchor_map.get(phase_k) or anchor_map.get(get_time_block_key(safe_min)) or "").strip()
         else:
-            sched_sid = None if (roster_loaded and contacts_loaded) else (sid or None)
+            sched_sid = None if (roster_loaded and contacts_loaded and eff_cal_ctx is not None) else (sid or None)
             eff_sched_nid = str(
                 get_npc_scheduled_node_id(
                     probe,
@@ -340,6 +515,7 @@ def check_doorbell_etiquette(
                     scen_key=eff_scen,
                     current_day=safe_day,
                     session_id=sched_sid,
+                    calendar_ctx=eff_cal_ctx,
                 )
                 or ""
             ).strip()
@@ -378,7 +554,7 @@ def check_doorbell_etiquette(
             home_node_id=home_nid,
         )
 
-    sleep_windows = resolve_sleep_windows(merged, eff_scen)
+    sleep_windows = resolve_sleep_windows(merged, eff_scen, calendar_ctx=eff_cal_ctx)
     if not _in_sleep_windows(safe_min, sleep_windows):
         return _result(
             applicable=True,
@@ -398,7 +574,18 @@ def check_doorbell_etiquette(
             override_reason="commitment_or_crisis",
         )
 
-    if extract_affinity(merged, eff_contact) >= _resolve_sleep_doorbell_threshold(merged, eff_contact):
+    aff_score = extract_affinity(merged, eff_contact)
+    if _is_doorbell_hostile(merged, eff_contact, aff_score):
+        return _result(
+            applicable=True,
+            doorbell_status="refused_asleep",
+            allowed=False,
+            should_block_sleep=True,
+            reason="sleeping_hostile_refused",
+            home_node_id=home_nid,
+        )
+    base_thr, is_prude_guarded = _resolve_sleep_doorbell_threshold_info(merged, eff_contact)
+    if aff_score >= base_thr:
         return _result(
             applicable=True,
             doorbell_status="answered",
@@ -406,6 +593,17 @@ def check_doorbell_etiquette(
             reason="sleep_override",
             home_node_id=home_nid,
             override_reason="affinity",
+        )
+    is_storm = bool(eff_cal_ctx is not None and not getattr(eff_cal_ctx, "is_temporal_stasis", False) and getattr(eff_cal_ctx, "is_extreme_storm", False))
+    is_bday = bool(eff_cal_ctx is not None and not getattr(eff_cal_ctx, "is_temporal_stasis", False) and is_npc_birthday_today(eff_cal_ctx, merged))
+    if (is_storm or is_bday) and not is_prude_guarded and aff_score >= (base_thr - 10):
+        return _result(
+            applicable=True,
+            doorbell_status="answered",
+            allowed=True,
+            reason="sleep_override",
+            home_node_id=home_nid,
+            override_reason=("storm_shelter" if is_storm else "birthday"),
         )
 
     if is_verified_household_cohabitant(sid, merged, eff_contact, local_hh_cache, player_household_id, p_last):

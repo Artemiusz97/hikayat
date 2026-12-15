@@ -4,7 +4,13 @@ import re
 from typing import Any
 
 import db
-import llm_client
+
+def _allow_nsfw_events(is_nsfw_enabled: bool | None) -> bool:
+    if is_nsfw_enabled is not None and not is_nsfw_enabled:
+        return False
+    import llm_client as _llm_client
+
+    return bool(_llm_client.is_nsfw_configured())
 
 _STAT_LEAK_RE = re.compile(
     r"(\bDC\s*\d+\b|\b\d+\s*HP\b|\b\d+\s*MP\b|\b\d+%\b|\[ITEM_JSON\]|\[GEAR_JSON\]|\[SPELLBOOK_JSON\])",
@@ -126,7 +132,7 @@ def format_macro_events_for_z2(
     ]
     if not macros:
         return ""
-    allow_nsfw = bool(llm_client.is_nsfw_configured()) if is_nsfw_enabled is None else (bool(is_nsfw_enabled) and bool(llm_client.is_nsfw_configured()))
+    allow_nsfw = _allow_nsfw_events(is_nsfw_enabled)
 
     lines = ["ACTIVE WORLD EVENTS (Ambient regional context — weave naturally into background atmosphere):"]
     for ev in macros:
@@ -160,7 +166,7 @@ def format_rumors_for_z3(
             if bool(r.get("is_discovered")) and event_visible_in_realm(r, current_realm_id)
         ]
 
-    allow_nsfw = bool(llm_client.is_nsfw_configured()) if is_nsfw_enabled is None else (bool(is_nsfw_enabled) and bool(llm_client.is_nsfw_configured()))
+    allow_nsfw = _allow_nsfw_events(is_nsfw_enabled)
 
     blocks: list[str] = []
     if rumors:

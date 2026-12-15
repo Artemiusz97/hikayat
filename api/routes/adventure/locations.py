@@ -14,6 +14,38 @@ from ...security import verify_session_participant
 router = APIRouter()
 
 
+def _resolve_public_agency_hq_display_name(session_id: int, scen_key: str) -> str:
+    """Resolve the full Public Agency HQ display name for World Map rendering only."""
+    full_name = ""
+    if session_id:
+        fac = db.get_faction_by_hq(session_id, "loc_agency_hq")
+        if not isinstance(fac, dict) or not str(fac.get("name") or "").strip():
+            factions = db.get_factions(session_id) or []
+            fac = next(
+                (
+                    f
+                    for f in factions
+                    if isinstance(f, dict)
+                    and (
+                        str(f.get("archetype_key") or "").strip().lower() == "public_agency"
+                        or str(f.get("category") or "").strip().lower() == "public_agency"
+                    )
+                ),
+                None,
+            )
+        if isinstance(fac, dict):
+            full_name = str(fac.get("name") or "").strip()
+    if not full_name:
+        from mechanics.world.locations import get_session_agency_name
+
+        full_name = str(get_session_agency_name(session_id, scen_key) or "").strip()
+    if not full_name:
+        return ""
+    if full_name.lower().endswith(("hq", "headquarters")):
+        return full_name
+    return f"{full_name} HQ"
+
+
 def _inspect_location_seeding(
     session_id: int,
     scen_key: str,
@@ -139,7 +171,20 @@ def _inspect_location_seeding(
     return pre_sess, pre_nodes, pre_curr_nid, pre_curr_realm_id, pending_seed_targets, needs_wp_seed
 
 
-def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, char_name: str) -> dict:
+def _build_locations_payload(
+    session_id: int,
+    scen_key: str,
+    current_loc: str,
+    char_name: str,
+    *,
+    user_id: int | None = None,
+    actor_char: dict | None = None,
+) -> dict:
+    from mechanics.system.seasonal_context import (
+        build_session_travel_weather_context,
+        evaluate_travel_weather_delay_from_context,
+    )
+    from mechanics.world.calendar import SPIRIT_REALM_ID, is_scene_sheltered_or_indoor
     from mechanics.world.locations import (
         build_access_eval_context,
         build_location_occupancy_index,
@@ -192,11 +237,25 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
     )
     session = pre_sess if (not seeded_any and pre_sess is not None) else db.get_session(session_id)
     curr_node_id = session.get("current_node_id") if session else None
-    all_nodes = (
-        pre_nodes
-        if (not seeded_any and pre_nodes is not None)
-        else (db.get_session_world_nodes(session_id) if session_id else [])
-    )
+    from mechanics.combat.simulation_room import is_combat_sim_node_id
+    from mechanics.intimacy.desire_room import is_desire_room_node_id
+    all_nodes = [
+        n
+        for n in (
+            pre_nodes
+            if (not seeded_any and pre_nodes is not None)
+            else (db.get_session_world_nodes(session_id) if session_id else [])
+        )
+        if not (
+            isinstance(n, dict)
+            and (
+                is_combat_sim_node_id(n.get("node_id"))
+                or is_combat_sim_node_id(n.get("parent_id"))
+                or is_desire_room_node_id(n.get("node_id"))
+                or is_desire_room_node_id(n.get("parent_id"))
+            )
+        )
+    ]
     nodes_by_id = {str(n["node_id"]): n for n in all_nodes if isinstance(n, dict) and n.get("node_id")}
     all_edges = db.get_session_world_edges(session_id) if session_id else []
 
@@ -335,6 +394,7 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
     curr_min: int | None = None
 
     player_restrained = False
+    phys_map: dict | None = None
     if session_id:
         try:
             from mechanics.characters.physical_state import find_player_actor_key, is_actor_restrained
@@ -346,13 +406,111 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
         except Exception:
             pass
 
+    _ts_raw_map = (curr_realm_info or {}).get("time_scale", 1.0) if isinstance(curr_realm_info, dict) else 1.0
+    try:
+        is_stasis_map = (
+            float(1.0 if _ts_raw_map is None else _ts_raw_map) <= 0.0
+            or curr_realm_id == SPIRIT_REALM_ID
+        )
+    except (TypeError, ValueError):
+        is_stasis_map = curr_realm_id == SPIRIT_REALM_ID
+
+    travel_weather_ctx: dict | None = None
+    if session_id:
+        try:
+            travel_weather_ctx = build_session_travel_weather_context(
+                session_id,
+                session if isinstance(session, dict) else None,
+                user_id=user_id,
+                actor_char=actor_char,
+                physical_state=phys_map,
+                nodes=all_nodes,
+                current_node=curr_node,
+                realm_id=curr_realm_id,
+                is_temporal_stasis=is_stasis_map,
+            )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            travel_weather_ctx = None
+
+    origin_enclosed_map = is_scene_sheltered_or_indoor(
+        session if isinstance(session, dict) else {},
+        current_node=curr_node,
+        location=current_loc,
+        realm_id=curr_realm_id,
+    )
+    max_weather_delay_seen = 0
+
     from mechanics.world.waypoints.core import _classify_waypoint_marker
     seen_dest_keys: set[tuple[str, str]] = set()
+    public_agency_hq_display: str | None = None
+
+    def _get_agency_hq_display() -> str:
+        nonlocal public_agency_hq_display
+        if public_agency_hq_display is None:
+            public_agency_hq_display = _resolve_public_agency_hq_display_name(session_id, scen_key)
+        return public_agency_hq_display
+
+    def _apply_location_weather_eta(
+        target_dict: dict,
+        *,
+        base_minutes: int,
+        dest_label: str,
+        dest_node_id: str,
+        is_same_zone_loc: bool,
+        dest_is_transit: bool,
+        apply_transit_prefix: bool,
+        only_refresh_tag_on_delay: bool,
+    ) -> None:
+        nonlocal max_weather_delay_seen
+        w_delay = 0
+        if travel_weather_ctx is not None and not is_same_zone_loc and base_minutes > 0:
+            w_eval = evaluate_travel_weather_delay_from_context(
+                travel_weather_ctx,
+                old_loc=current_loc,
+                new_loc=dest_label,
+                origin_node_id=eff_curr_node_id or "",
+                dest_node_id=dest_node_id,
+                is_inter_zone=True,
+                is_same_building=False,
+                is_origin_enclosed=origin_enclosed_map,
+                origin_is_transit_hub=player_at_transit_hub,
+                dest_is_transit_hub=dest_is_transit,
+            )
+            w_delay = int(w_eval.get("delay_minutes") or 0)
+        max_weather_delay_seen = max(max_weather_delay_seen, w_delay)
+        eff_mins = base_minutes + w_delay
+        target_dict["base_travel_minutes"] = base_minutes
+        target_dict["travel_minutes"] = eff_mins
+        target_dict["weather_delay_minutes"] = w_delay
+        target_dict["weather_delayed"] = bool(w_delay > 0)
+        eta_tag = target_dict.get("travel_tag")
+        if only_refresh_tag_on_delay:
+            if w_delay > 0:
+                eta_tag = format_travel_eta_tag(eff_mins, is_same_zone=is_same_zone_loc, scen_key=scen_key, is_here=False)
+                if apply_transit_prefix and player_at_transit_hub and dest_is_transit and not is_same_zone_loc and "transit" not in eta_tag.lower():
+                    target_dict["travel_tag"] = f"Transit • {eta_tag}"
+                else:
+                    target_dict["travel_tag"] = eta_tag
+            return
+        if w_delay > 0 or not eta_tag or eta_tag in ("Travel", "Instant Local", "Inter-Zone Travel"):
+            eta_tag = format_travel_eta_tag(eff_mins, is_same_zone=is_same_zone_loc, scen_key=scen_key, is_here=False)
+        if apply_transit_prefix and player_at_transit_hub and dest_is_transit and not is_same_zone_loc and "transit" not in eta_tag.lower():
+            target_dict["travel_tag"] = f"Transit • {eta_tag}"
+        else:
+            target_dict["travel_tag"] = eta_tag
+
     enriched_zones = []
     active_quest_destinations = []
     for z in zones_summary:
         z_copy = dict(z)
         z_name = z_copy.get("zone_name", "")
+        z_node_id = str(z_copy.get("zone_id") or fac_zone_id_by_name_lower.get(z_name.strip().lower(), ""))
+        if z_node_id == "zone_agency_hq":
+            hq_disp = _get_agency_hq_display()
+            if hq_disp:
+                z_copy["display_name"] = hq_disp
         is_same_zone = bool(curr_z and curr_z.lower() == z_name.lower())
         primaries = []
         for p in z_copy.get("primary_locations", []):
@@ -389,16 +547,22 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
 
             if p_copy["is_current_place"]:
                 p_copy["travel_tag"] = "Here"
+                p_copy["base_travel_minutes"] = 0
                 p_copy["travel_minutes"] = 0
+                p_copy["weather_delay_minutes"] = 0
+                p_copy["weather_delayed"] = False
             else:
-                eta_tag = p_copy.get("travel_tag")
-                if not eta_tag or eta_tag in ("Travel", "Instant Local", "Inter-Zone Travel"):
-                    t_mins = int(p_copy.get("travel_minutes") or (4 if is_same_zone else 15))
-                    eta_tag = format_travel_eta_tag(t_mins, is_same_zone=is_same_zone, scen_key=scen_key, is_here=False)
-                if player_at_transit_hub and can_transit_travel and not is_same_zone and "transit" not in eta_tag.lower():
-                    p_copy["travel_tag"] = f"Transit • {eta_tag}"
-                else:
-                    p_copy["travel_tag"] = eta_tag
+                base_t_mins = int(p_copy.get("travel_minutes") or (4 if is_same_zone else 15))
+                _apply_location_weather_eta(
+                    p_copy,
+                    base_minutes=base_t_mins,
+                    dest_label=str(p_copy.get("value") or f"{z_name} ➔ {p_copy.get('name', '')}"),
+                    dest_node_id=str(p_node_id or ""),
+                    is_same_zone_loc=is_same_zone,
+                    dest_is_transit=can_transit_travel,
+                    apply_transit_prefix=True,
+                    only_refresh_tag_on_delay=False,
+                )
 
             has_precomputed_access = (
                 isinstance(p_copy.get("access_badge"), str)
@@ -468,6 +632,10 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
                 unmet_activity_count = 0
 
             p_copy["node_id"] = p_node_id or ""
+            if str(p_node_id or "") == "loc_agency_hq":
+                hq_disp = _get_agency_hq_display()
+                if hq_disp:
+                    p_copy["display_name"] = hq_disp
             p_copy["is_transit_hub"] = is_transit_hub
             p_copy["is_adjacent"] = is_adjacent
             p_copy["can_travel"] = can_travel
@@ -492,9 +660,39 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
 
             primaries.append(p_copy)
 
-            for sub in (p_copy.get("sub_location_details") or []):
-                if isinstance(sub, dict):
-                    sub["known_npcs_total"] = len(sub.get("known_npcs_here") or [])
+            sub_details_updated: list[dict] = []
+            for raw_sub in (p_copy.get("sub_location_details") or []):
+                if not isinstance(raw_sub, dict):
+                    sub_details_updated.append(raw_sub)
+                    continue
+                sub = dict(raw_sub)
+                sub["known_npcs_total"] = len(sub.get("known_npcs_here") or [])
+                sub_is_here = bool(sub.get("is_current_room"))
+                sub_base = 0 if sub_is_here else int(sub.get("travel_minutes", p_copy.get("base_travel_minutes", 0)) or 0)
+                sub_nid = str(sub.get("node_id") or p_node_id or "")
+                sub_is_transit = bool(
+                    sub.get("is_transit_hub")
+                    or (_is_transit_hub_in_mem(sub_nid) if sub_nid else False)
+                    or can_transit_travel
+                )
+                if sub_is_here:
+                    sub["base_travel_minutes"] = 0
+                    sub["weather_delay_minutes"] = 0
+                    sub["weather_delayed"] = False
+                    sub["travel_minutes"] = 0
+                    sub["travel_tag"] = "Here"
+                else:
+                    _apply_location_weather_eta(
+                        sub,
+                        base_minutes=sub_base,
+                        dest_label=str(sub.get("value") or f"{z_name} ➔ {p_copy.get('name', '')} ➔ {sub.get('name', '')}"),
+                        dest_node_id=sub_nid,
+                        is_same_zone_loc=is_same_zone,
+                        dest_is_transit=sub_is_transit,
+                        apply_transit_prefix=True,
+                        only_refresh_tag_on_delay=True,
+                    )
+                sub_details_updated.append(sub)
                 sub_name = sub.get("name", "")
                 sub_val = sub.get("value") or f"{z_name} ➔ {p_copy.get('name', '')} ➔ {sub_name}"
                 for qm in (sub.get("quest_markers") or []):
@@ -506,6 +704,7 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
                     active_quest_destinations.append({
                         "zone_name": z_name,
                         "place_name": p_copy.get("name", ""),
+                        "place_display_name": p_copy.get("display_name") or p_copy.get("name", ""),
                         "sub_name": sub_name,
                         "value": sub_val,
                         "marker": qm,
@@ -517,7 +716,12 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
                         "can_travel": can_travel,
                         "travel_tag": sub.get("travel_tag") or p_copy.get("travel_tag", ""),
                         "travel_minutes": sub.get("travel_minutes", p_copy.get("travel_minutes", 0)),
+                        "base_travel_minutes": sub.get("base_travel_minutes", p_copy.get("base_travel_minutes", 0)),
+                        "weather_delay_minutes": sub.get("weather_delay_minutes", p_copy.get("weather_delay_minutes", 0)),
+                        "weather_delayed": bool(sub.get("weather_delayed", p_copy.get("weather_delayed", False))),
                     })
+            if p_copy.get("sub_location_details"):
+                p_copy["sub_location_details"] = sub_details_updated
 
             direct_qms = (
                 p_copy["direct_quest_markers"]
@@ -534,6 +738,7 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
                 active_quest_destinations.append({
                     "zone_name": z_name,
                     "place_name": p_copy.get("name", ""),
+                    "place_display_name": p_copy.get("display_name") or p_copy.get("name", ""),
                     "sub_name": "",
                     "value": place_val,
                     "marker": qm,
@@ -545,6 +750,9 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
                     "can_travel": can_travel,
                     "travel_tag": p_copy.get("travel_tag", ""),
                     "travel_minutes": p_copy.get("travel_minutes", 0),
+                    "base_travel_minutes": p_copy.get("base_travel_minutes", 0),
+                    "weather_delay_minutes": p_copy.get("weather_delay_minutes", 0),
+                    "weather_delayed": bool(p_copy.get("weather_delayed", False)),
                 })
         primaries.sort(
             key=lambda item: (
@@ -554,6 +762,37 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
             )
         )
         z_copy["primary_locations"] = primaries
+        if is_same_zone:
+            z_copy["base_travel_minutes"] = 0
+            z_copy["travel_minutes"] = 0
+            z_copy["weather_delay_minutes"] = 0
+            z_copy["weather_delayed"] = False
+        else:
+            non_here_primaries = [item for item in primaries if not item.get("is_current_place")]
+            if non_here_primaries:
+                fastest_p = min(non_here_primaries, key=lambda item: int(item.get("travel_minutes") or 0))
+                z_base = int(fastest_p.get("base_travel_minutes") or fastest_p.get("travel_minutes") or 15)
+                z_delay = int(fastest_p.get("weather_delay_minutes") or 0)
+                z_eff = int(fastest_p.get("travel_minutes") or (z_base + z_delay))
+                z_copy["base_travel_minutes"] = z_base
+                z_copy["weather_delay_minutes"] = z_delay
+                z_copy["weather_delayed"] = bool(z_delay > 0)
+                z_copy["travel_minutes"] = z_eff
+                if z_delay > 0:
+                    z_copy["travel_tag"] = format_travel_eta_tag(z_eff, is_same_zone=False, scen_key=scen_key, is_here=False)
+            else:
+                z_base = int(z_copy.get("travel_minutes") or 15)
+                z_transit = _is_transit_hub_in_mem(z_node_id) if z_node_id else False
+                _apply_location_weather_eta(
+                    z_copy,
+                    base_minutes=z_base,
+                    dest_label=z_name,
+                    dest_node_id=z_node_id,
+                    is_same_zone_loc=False,
+                    dest_is_transit=z_transit,
+                    apply_transit_prefix=False,
+                    only_refresh_tag_on_delay=True,
+                )
         enriched_zones.append(z_copy)
 
     enriched_zones.sort(
@@ -662,6 +901,16 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
                     p_it["gateways"] = p_gws
                     p_it["off_realm_objective_count"] = node_obj_cnt
 
+    _tw_front = (travel_weather_ctx or {}).get("active_front") if isinstance(travel_weather_ctx, dict) else None
+    weather_travel_summary = {
+        "intensity": str((travel_weather_ctx or {}).get("intensity") or "balanced"),
+        "weather_archetype": str((travel_weather_ctx or {}).get("weather_archetype") or "clear"),
+        "active_front_id": str((_tw_front or {}).get("id") or "") if isinstance(_tw_front, dict) else "",
+        "active_front_name": str((_tw_front or {}).get("name") or "") if isinstance(_tw_front, dict) else "",
+        "max_delay_minutes": int(max_weather_delay_seen),
+        "has_weather_delays": bool(max_weather_delay_seen > 0),
+    }
+
     return {
         "session_id": session_id,
         "scenario": scen_key,
@@ -677,6 +926,7 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
         "travel_blocked_reason": "You are currently restrained and cannot fast travel." if player_restrained else "",
         "zones": enriched_zones,
         "active_quest_destinations": active_quest_destinations,
+        "weather_travel_summary": weather_travel_summary,
         "current_realm": curr_realm_info,
         "show_realm_badge": bool(realm_summary.get("show_realm_badge")),
         "visible_realm_count": int(realm_summary.get("visible_realm_count") or 0),
@@ -700,9 +950,24 @@ def _locations_seed_needed(session_id: int, scen_key: str, current_loc: str, cha
         return bool(needs_wp or pending_seeds)
 
 
-def _build_locations_payload_readonly(session_id: int, scen_key: str, current_loc: str, char_name: str) -> dict:
+def _build_locations_payload_readonly(
+    session_id: int,
+    scen_key: str,
+    current_loc: str,
+    char_name: str,
+    *,
+    user_id: int | None = None,
+    actor_char: dict | None = None,
+) -> dict:
     with db.ReadUnitOfWork():
-        return _build_locations_payload(session_id, scen_key, current_loc, char_name)
+        return _build_locations_payload(
+            session_id,
+            scen_key,
+            current_loc,
+            char_name,
+            user_id=user_id,
+            actor_char=actor_char,
+        )
 
 
 @router.get("/api/locations/{session_id}")
@@ -727,7 +992,23 @@ async def get_world_map_locations(session_id: int, user_id: int | None = None, r
 
     if await adb(_locations_seed_needed, session_id, scen_key, current_loc, char_name):
         async with distributed_session_lock(session_id):
-            payload = await adb(_build_locations_payload, session_id, scen_key, current_loc, char_name)
+            payload = await adb(
+                _build_locations_payload,
+                session_id,
+                scen_key,
+                current_loc,
+                char_name,
+                user_id=lookup_uid,
+                actor_char=char_row,
+            )
     else:
-        payload = await adb(_build_locations_payload_readonly, session_id, scen_key, current_loc, char_name)
+        payload = await adb(
+            _build_locations_payload_readonly,
+            session_id,
+            scen_key,
+            current_loc,
+            char_name,
+            user_id=lookup_uid,
+            actor_char=char_row,
+        )
     return payload

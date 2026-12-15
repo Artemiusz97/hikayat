@@ -607,7 +607,7 @@ def get_node_effective_access_info(
         schedule_locked = False
         is_trespassing = False
     elif schedule_locked:
-        if is_trespassing or sched_reason_code in ("curfew", "commercial_closed", "weekend_closed"):
+        if is_trespassing or sched_reason_code in ("curfew", "commercial_closed", "weekend_closed", "seasonal_closed"):
             curfew_active = True
             if sched_access.get("curfew_label"):
                 curfew_label = sched_access["curfew_label"]
@@ -637,11 +637,18 @@ def get_node_effective_access_info(
             sched_reason_label = anom_hq["reason_label"]
             sched_reason_code = "faction_hq_restricted"
 
-    # Anomalous High School After-Hours Campus Anomaly Breach Unlock (20:00–06:00)
+    # Anomalous After-Hours / Seasonal Anomaly Breach Unlock
     _may_have_incursions = True
     if isinstance(eval_ctx, Mapping) and isinstance(session, dict) and "daily_incursions" in session and not session.get("daily_incursions"):
         _may_have_incursions = False
-    if session_id and _may_have_incursions and not is_unlocked and (schedule_locked or curfew_active) and scenario_data.is_anomalous_high_school_scenario(scen_key):
+    _is_anom_sc = bool(
+        scenario_data.is_anomalous_high_school_scenario(scen_key)
+        or scenario_data.is_anomalous_incursions_scenario(scen_key)
+    )
+    if session_id and _may_have_incursions and not is_unlocked and (schedule_locked or curfew_active) and (
+        scenario_data.is_anomalous_high_school_scenario(scen_key)
+        or (_is_anom_sc and sched_reason_code == "seasonal_closed")
+    ):
         try:
             from mechanics.world.events.anomalous import get_active_incursion_at_location
             from mechanics.world.presence.world_schedule import is_campus_node_or_location
@@ -651,7 +658,10 @@ def get_node_effective_access_info(
                 node_id=node_id,
                 current_minute=current_minute,
             )
-            if active_inc and is_campus_node_or_location(node, fac_node, session_id=session_id, scen_key=scen_key):
+            if active_inc and (
+                sched_reason_code == "seasonal_closed"
+                or is_campus_node_or_location(node, fac_node, session_id=session_id, scen_key=scen_key)
+            ):
                 is_unlocked = True
                 curfew_active = False
                 schedule_locked = False
@@ -733,6 +743,14 @@ def get_node_effective_access_info(
             is_trespassing = False
             sched_reason_code = "quest_handover_clearance"
             sched_reason_label = "Quest Handover Clearance"
+        elif sched_reason_code == "seasonal_closed" and q_gate_acc.get("is_active_quest_room"):
+            is_unlocked = True
+            curfew_active = False
+            curfew_label = ""
+            schedule_locked = False
+            is_trespassing = False
+            sched_reason_code = "quest_waypoint_bypass"
+            sched_reason_label = "Active Quest Waypoint (Seasonal Access Bypass)"
 
     # Status Badge
     owned_badge = ""
@@ -787,7 +805,7 @@ def get_node_effective_access_info(
         status_badge = "Anomalous Breach (Unlocked)"
     elif sched_access.get("badge_override") and sched_reason_code == "theme_park_anomalous_shift":
         status_badge = sched_access["badge_override"]
-    elif schedule_locked and sched_access.get("badge_override") and sched_reason_code in ("commercial_closed", "weekend_closed", "restricted"):
+    elif schedule_locked and sched_access.get("badge_override") and sched_reason_code in ("commercial_closed", "weekend_closed", "restricted", "seasonal_closed"):
         status_badge = sched_access["badge_override"]
     elif curfew_active:
         status_badge = f"Curfew ({curfew_label})" if curfew_label else "Curfew"
@@ -795,6 +813,8 @@ def get_node_effective_access_info(
         status_badge = "Restricted"
     elif tier == "private":
         status_badge = "Private"
+    elif sched_access.get("badge_override") and sched_reason_code in ("seasonal_off_season_quiet", "twilight_veil_thinning"):
+        status_badge = sched_access["badge_override"]
     else:
         status_badge = "Open"
 
@@ -1629,6 +1649,22 @@ def evaluate_node_access_gate(
             res["prompt_directive"] = late_arrival_directive
         return res
 
+    # Seasonal rollover non-eviction: never evict a player already standing inside a venue when Winter starts
+    if access_info.get("schedule_reason_code") == "seasonal_closed" and isinstance(session, dict):
+        curr_player_nid = str(session.get("current_node_id") or "").strip()
+        if curr_player_nid:
+            in_target_venue = (
+                curr_player_nid == target_node_id
+                or (fac_node is not None and curr_player_nid == str(fac_node.get("node_id") or ""))
+                or (
+                    graph_view.is_descendant_of(curr_player_nid, target_node_id)
+                    if graph_view is not None
+                    else db.is_descendant_of(session_id, curr_player_nid, target_node_id)
+                )
+            )
+            if in_target_venue:
+                return {"gated": False, "already_inside_rollover": True}
+
     # Special Rule: Theme Park 22:00–08:00 Anomalous Shift allows nocturnal field investigation past warped turnstiles
     if access_info.get("schedule_reason_code") == "theme_park_anomalous_shift":
         return {
@@ -1804,15 +1840,28 @@ def evaluate_node_access_gate(
                     )
                 )
                 if has_anchored_schedule and roster_row is not None:
+                    from mechanics.world.presence.calendar_schedule_ctx import build_calendar_schedule_context
                     from mechanics.world.presence.npc_autonomy import resolve_autonomy_node_override
                     from mechanics.world.presence.presence_doorbell import check_doorbell_etiquette
 
+                    cal_ctx_doorbell = build_calendar_schedule_context(
+                        session_id,
+                        scen_key,
+                        curr_day,
+                        safe_min,
+                        session=session if isinstance(session, dict) else None,
+                        nodes_by_id=gv_eval_ctx.get("node_by_id") if isinstance(gv_eval_ctx, Mapping) else None,
+                        contacts=contacts,
+                        include_birthdays=True,
+                    )
                     ov = resolve_autonomy_node_override(
                         roster_row,
                         session_id=session_id,
                         day=curr_day,
                         block=get_time_block_key(safe_min),
                         scen_key=scen_key,
+                        calendar_ctx=cal_ctx_doorbell,
+                        current_minute=safe_min,
                     )
                     dbell = check_doorbell_etiquette(
                         session_id,
@@ -1822,12 +1871,14 @@ def evaluate_node_access_gate(
                         current_minute=safe_min,
                         scen_key=scen_key,
                         session=session if isinstance(session, dict) else None,
+                        nodes_by_id=gv_eval_ctx.get("node_by_id") if isinstance(gv_eval_ctx, Mapping) else None,
                         roster_row=roster_row,
                         roster_loaded=True,
                         contact_row=resident_contact,
                         contacts=contacts,
                         contacts_loaded=True,
                         autonomy_override=ov,
+                        calendar_ctx=cal_ctx_doorbell,
                     )
                     if dbell.get("applicable") and not dbell.get("allowed"):
                         if dbell.get("doorbell_status") == "not_home":
@@ -1839,7 +1890,10 @@ def evaluate_node_access_gate(
                     elif dbell.get("doorbell_status") == "unavailable":
                         intercom_reason_code = "private_intercom"
                         intercom_reason_label = f"No Answer at Intercom — {res_name or 'Resident'} Unavailable"
-                    elif is_high_bond and safe_min < 1320:
+                    elif dbell.get("applicable") and dbell.get("allowed") and (
+                        is_high_bond
+                        or dbell.get("override_reason") in ("storm_shelter", "birthday", "affinity", "cohabitant", "spare_key", "commitment_or_crisis")
+                    ):
                         if persist_db:
                             record_node_unlock(session_id, target_node_id, unlock_type="day", current_day=curr_day, reason="resident_welcome")
                             if graph_view is not None:
@@ -2040,7 +2094,7 @@ def evaluate_node_access_gate(
     if unbought_realty is not None:
         reason_code = "property_for_sale"
         reason_label = f"For Sale — {unbought_realty['price']}g"
-    elif sched_reason_code in ("commercial_closed", "weekend_closed"):
+    elif sched_reason_code in ("commercial_closed", "weekend_closed", "seasonal_closed"):
         reason_code = sched_reason_code
         reason_label = sched_reason_label
     elif curfew_active or is_trespassing:

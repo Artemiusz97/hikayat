@@ -124,6 +124,8 @@ _TOKENIZED_ROLE_RE = re.compile(
 _COLLECTIVE_ENTITY_PATTERNS = [
     r"^(?:the\s+|a\s+|an\s+)?(?:cluster|group|crowd|throng|gathering|pack|horde|mob|circle|bunch|party|roomful|flock|herd|swarm)\s+(?:of\s+)?(?:[a-z0-9_\-]+\s*)*$",
     r"^(?:the\s+)?(?:students|classmates|patrons|customers|bystanders|citizens|civilians|townsfolk|townspeople|guards|soldiers|watchmen|crowd|audience|onlookers|passersby|pedestrians|locals|regulars|clerks|villagers|adventurers|wanderers|travelers|staff|faculty|merchants|shoppers|barkeeps|waiters|waitresses|guests|members|patrols|bandits|thugs|cultists|people|everyone|all of them|both of them)$",
+    r"^(?:those|these|anyone|everyone|people)\s+nearby$",
+    r"^(?:those|these)\s+(?:people|folks|others|around\s+here)$",
 ]
 _COLLECTIVE_ENTITY_RE = [re.compile(p, re.IGNORECASE) for p in _COLLECTIVE_ENTITY_PATTERNS]
 

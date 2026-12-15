@@ -6,7 +6,6 @@ import {
   ChevronRight,
   CloudSun,
   Hourglass,
-  Sparkles,
   Sunrise,
   Sunset,
   X,
@@ -17,11 +16,12 @@ import CalendarDayDetailPanel from './CalendarDayDetailPanel';
 import { formatClockTime } from '../../utils/timeFormat';
 import {
   buildFallbackYearOverview,
+  buildPinsIndexForYear,
   computeCalendarCellDisplay,
   formatSeasonDate,
   formatSeasonLabel,
-  getFestivalBadgeMeta,
   getSeasonMeta,
+  hasPlayerBirthdayClaimedThisYear,
   isSessionTemporalStasis,
   resolveClientCalendarDate,
   resolveLocalizedFestivalTitle,
@@ -33,8 +33,12 @@ const CalendarModal = ({
   onClose,
   session,
   userId = null,
+  character = null,
   clockFormat = '24h',
   onSwitchToWeather = null,
+  onSessionPatch = null,
+  onSessionUpdated = null,
+  onRefreshCharacter = null,
 }) => {
   const { t, i18n } = useTranslation();
   const uiLang = i18n?.language || 'en';
@@ -42,26 +46,35 @@ const CalendarModal = ({
   const getDayKey = (d) => `${d?.year ?? 1}-${d?.season ?? 'spring'}-${d?.day_of_season ?? 1}`;
 
   const sid = session?.id ?? session?.session_id ?? null;
-  const seasonLen = session?.season_length ?? session?.calendar?.season_length ?? 14;
+  const seasonLen = session?.season_length ?? session?.calendar?.season_length ?? 21;
   const currDay = session?.current_day ?? session?.day ?? session?.calendar?.total_day ?? 1;
   const clientToday = useMemo(() => resolveClientCalendarDate(session), [session]);
   const clientTodayRef = useRef(clientToday);
   clientTodayRef.current = clientToday;
+  const currentYear = clientToday.year || 1;
+  const maxViewYear = currentYear + 1;
 
-  const [viewedYear, setViewedYear] = useState(() => clientToday.year || 1);
+  const [viewYear, setViewYear] = useState(currentYear);
   const [fetchedOverview, setFetchedOverview] = useState(null);
+  const [localUserPins, setLocalUserPins] = useState(null);
+  const [calendarRefreshNonce, setCalendarRefreshNonce] = useState(0);
   const [loading, setLoading] = useState(false);
   const [selectedDayKey, setSelectedDayKey] = useState(() => getDayKey(clientToday));
   const [activeFilter, setActiveFilter] = useState('all');
 
   useEffect(() => {
     setFetchedOverview(null);
+    setLocalUserPins(null);
     if (!isOpen) return;
     const snapToday = clientTodayRef.current;
-    setViewedYear(snapToday.year || 1);
+    setViewYear(snapToday.year || 1);
     setSelectedDayKey(getDayKey(snapToday));
     setActiveFilter('all');
   }, [isOpen, sid]);
+
+  useEffect(() => {
+    setViewYear((prev) => Math.max(1, Math.min(maxViewYear, Number(prev) || currentYear)));
+  }, [maxViewYear, currentYear]);
 
   const weatherArchetype = session?.weather?.active?.archetype || null;
   const weatherIsOverride = Boolean(session?.weather?.active?.is_override);
@@ -83,7 +96,7 @@ const CalendarModal = ({
     if (uid != null && uid !== '') {
       params.set('user_id', String(uid));
     }
-    params.set('year', String(viewedYear));
+    params.set('year', String(viewYear));
 
     apiCall(`/api/adventure/${sid}/calendar?${params.toString()}`, {
       signal: controller.signal,
@@ -91,6 +104,9 @@ const CalendarModal = ({
       .then((res) => {
         if (!active || !res || typeof res !== 'object') return;
         setFetchedOverview(res);
+        if (Array.isArray(res.user_pins)) {
+          setLocalUserPins(res.user_pins);
+        }
       })
       .catch(() => {
         if (active) setFetchedOverview(null);
@@ -109,24 +125,25 @@ const CalendarModal = ({
     session?.user_id,
     session?.host_user_id,
     userId,
-    viewedYear,
+    viewYear,
     seasonLen,
     currDay,
     uiLang,
     weatherArchetype,
     weatherIsOverride,
     seasonalIntensity,
+    calendarRefreshNonce,
   ]);
 
   const fallbackOverview = useMemo(
-    () => buildFallbackYearOverview(session, viewedYear, t),
-    [session, viewedYear, t]
+    () => buildFallbackYearOverview(session, viewYear, t),
+    [session, viewYear, t]
   );
 
   const overview = useMemo(() => {
     if (
       fetchedOverview &&
-      Number(fetchedOverview.year) === Number(viewedYear) &&
+      Number(fetchedOverview.year) === Number(viewYear) &&
       (!sid || String(fetchedOverview.session_id ?? '') === String(sid)) &&
       Number(fetchedOverview.season_length ?? seasonLen) === Number(seasonLen) &&
       Number(
@@ -139,7 +156,7 @@ const CalendarModal = ({
       return fetchedOverview;
     }
     return fallbackOverview;
-  }, [fetchedOverview, viewedYear, sid, seasonLen, currDay, seasonalIntensity, fallbackOverview]);
+  }, [fetchedOverview, viewYear, sid, seasonLen, currDay, seasonalIntensity, fallbackOverview]);
 
   const seasonsList = useMemo(
     () => (Array.isArray(overview?.seasons) ? overview.seasons : fallbackOverview.seasons),
@@ -185,6 +202,48 @@ const CalendarModal = ({
     () => overview?.birthdays_by_season_day || {},
     [overview?.birthdays_by_season_day]
   );
+  const playerBirthdaysByDay = useMemo(
+    () => overview?.player_birthdays_by_day || {},
+    [overview?.player_birthdays_by_day]
+  );
+  const playerBirthdaysBySeasonDay = useMemo(
+    () => overview?.player_birthdays_by_season_day || {},
+    [overview?.player_birthdays_by_season_day]
+  );
+  const festivalMemoriesByDay = useMemo(
+    () => overview?.festival_memories_by_day || {},
+    [overview?.festival_memories_by_day]
+  );
+  const festivalMemoriesBySeasonDay = useMemo(
+    () => overview?.festival_memories_by_season_day || {},
+    [overview?.festival_memories_by_season_day]
+  );
+  const operationalFlagsByDay = useMemo(
+    () => overview?.operational_flags_by_day || {},
+    [overview?.operational_flags_by_day]
+  );
+  const operationalFlagsBySeasonDay = useMemo(
+    () => overview?.operational_flags_by_season_day || {},
+    [overview?.operational_flags_by_season_day]
+  );
+  const effectiveUserPins = useMemo(() => {
+    if (Array.isArray(localUserPins)) return localUserPins;
+    if (Array.isArray(overview?.user_pins)) return overview.user_pins;
+    return null;
+  }, [localUserPins, overview?.user_pins]);
+  const computedPinsBySeasonDay = useMemo(() => {
+    if (Array.isArray(effectiveUserPins)) {
+      return buildPinsIndexForYear(effectiveUserPins, viewYear, seasonLen);
+    }
+    return overview?.pins_by_season_day || {};
+  }, [effectiveUserPins, viewYear, seasonLen, overview?.pins_by_season_day]);
+  const pinsByDay = useMemo(() => overview?.pins_by_day || {}, [overview?.pins_by_day]);
+  const totalUserPinsCount = Array.isArray(effectiveUserPins)
+    ? effectiveUserPins.length
+    : Object.values(overview?.pins_by_season_day || {}).reduce(
+        (acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0),
+        0
+      );
 
   const resolveDayBuckets = useMemo(
     () => (dayObj) => {
@@ -211,11 +270,42 @@ const CalendarModal = ({
           : dk
             ? birthdaysByDay[dk]
             : undefined;
+      const playerBirthdays =
+        sdayKey && Array.isArray(playerBirthdaysBySeasonDay[sdayKey])
+          ? playerBirthdaysBySeasonDay[sdayKey]
+          : dk && Array.isArray(playerBirthdaysByDay[dk])
+            ? playerBirthdaysByDay[dk]
+            : [];
+      const memories =
+        dk && Array.isArray(festivalMemoriesByDay[dk])
+          ? festivalMemoriesByDay[dk]
+          : sdayKey && Array.isArray(festivalMemoriesBySeasonDay[sdayKey])
+            ? festivalMemoriesBySeasonDay[sdayKey]
+            : [];
+      const pins = Array.isArray(effectiveUserPins)
+        ? (sdayKey && Array.isArray(computedPinsBySeasonDay[sdayKey])
+            ? computedPinsBySeasonDay[sdayKey]
+            : [])
+        : sdayKey && Array.isArray(computedPinsBySeasonDay[sdayKey])
+          ? computedPinsBySeasonDay[sdayKey]
+          : dk && Array.isArray(pinsByDay[dk])
+            ? pinsByDay[dk]
+            : [];
+      const operationalFlags =
+        dk && operationalFlagsByDay[dk]
+          ? operationalFlagsByDay[dk]
+          : sdayKey && operationalFlagsBySeasonDay[sdayKey]
+            ? operationalFlagsBySeasonDay[sdayKey]
+            : null;
       return {
         dk,
         festivals,
         windows,
         birthdays,
+        playerBirthdays,
+        memories,
+        pins,
+        operationalFlags,
         weather: dk ? weatherByDay[dk] || null : null,
         commitments: dk && Array.isArray(commitmentsByDay[dk]) ? commitmentsByDay[dk] : [],
         worldEvents: dk && Array.isArray(eventsByDay[dk]) ? eventsByDay[dk] : [],
@@ -227,6 +317,15 @@ const CalendarModal = ({
       birthdaysByDay,
       festivalsBySeasonDay,
       birthdaysBySeasonDay,
+      playerBirthdaysByDay,
+      playerBirthdaysBySeasonDay,
+      festivalMemoriesByDay,
+      festivalMemoriesBySeasonDay,
+      effectiveUserPins,
+      computedPinsBySeasonDay,
+      pinsByDay,
+      operationalFlagsByDay,
+      operationalFlagsBySeasonDay,
       weatherByDay,
       commitmentsByDay,
       eventsByDay,
@@ -263,7 +362,7 @@ const CalendarModal = ({
 
   const todayAnchor = overview?.today || clientToday;
   const todayTotalKey = String(todayAnchor?.total_day ?? currDay ?? 1);
-  const { activeFestivals: activeTodayFestivals, nextFestival } = resolveTodayCalendarHighlights(
+  const { nextFestival } = resolveTodayCalendarHighlights(
     overview,
     {
       lang: uiLang,
@@ -274,8 +373,6 @@ const CalendarModal = ({
   );
 
   const selBuckets = useMemo(() => resolveDayBuckets(selectedDay), [resolveDayBuckets, selectedDay]);
-  const selWeather = selBuckets.weather;
-  const selCommitments = selBuckets.commitments;
   const selEvents = selBuckets.worldEvents;
   const selCellDisplay = useMemo(
     () =>
@@ -283,11 +380,13 @@ const CalendarModal = ({
         festivals: selBuckets.festivals,
         windows: selBuckets.windows,
         birthdays: selBuckets.birthdays,
-        commitments: selCommitments,
+        playerBirthdays: selBuckets.playerBirthdays,
+        pins: selBuckets.pins,
+        commitments: selBuckets.commitments,
         worldEvents: selEvents,
         filter: 'all',
       }),
-    [selectedDay, selBuckets, selCommitments, selEvents]
+    [selectedDay, selBuckets, selEvents]
   );
 
   const selSeasonMeta = getSeasonMeta(selectedDay?.season);
@@ -345,24 +444,107 @@ const CalendarModal = ({
   const filterOptions = useMemo(() => {
     const opts = [
       { id: 'all', label: t('calendar.filter_all', 'All') },
-      { id: 'festivals', label: t('calendar.filter_festivals', 'Festivals') },
+      { id: 'festivals', label: t('calendar.filter_festivals', 'Events') },
     ];
     if (hasOccultLayer) {
       opts.push({ id: 'occult', label: t('calendar.filter_occult', 'Occult') });
     }
     opts.push({ id: 'birthdays', label: t('calendar.filter_birthdays', 'Birthdays') });
+    opts.push({ id: 'pins', label: t('calendar.filter_pins', 'Pins') });
     return opts;
   }, [hasOccultLayer, t]);
 
+  const effectiveUid = userId ?? session?.user_id ?? session?.host_user_id ?? null;
+  const canEditPins = Boolean(sid && effectiveUid != null && effectiveUid !== '');
+  const playerBirthdayClaimedThisYear = Boolean(
+    overview?.player_birthday_claimed_this_year ||
+      hasPlayerBirthdayClaimedThisYear(session, effectiveUid)
+  );
+
+  const patchCalendarPinsIntoSession = (res) => {
+    if (!res || typeof onSessionPatch !== 'function') return;
+    if (Array.isArray(res.today_pins) || Array.isArray(res.upcoming_7d_pins)) {
+      onSessionPatch({
+        calendar: {
+          ...(session?.calendar || {}),
+          ...(Array.isArray(res.today_pins) ? { today_pins: res.today_pins } : {}),
+          ...(Array.isArray(res.upcoming_7d_pins) ? { upcoming_7d_pins: res.upcoming_7d_pins } : {}),
+        },
+      });
+    }
+  };
+
+  const handleCreatePin = async (pinPayload) => {
+    if (!canEditPins) return;
+    const res = await apiCall(`/api/adventure/${sid}/calendar/pins`, {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: Number(effectiveUid),
+        ...pinPayload,
+      }),
+    });
+    if (res && Array.isArray(res.pins)) {
+      setLocalUserPins(res.pins);
+    }
+    patchCalendarPinsIntoSession(res);
+  };
+
+  const handleUpdatePin = async (pinId, patch) => {
+    if (!canEditPins) return;
+    const res = await apiCall(`/api/adventure/${sid}/calendar/pins/${encodeURIComponent(String(pinId))}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        user_id: Number(effectiveUid),
+        ...patch,
+      }),
+    });
+    if (res && Array.isArray(res.pins)) {
+      setLocalUserPins(res.pins);
+    }
+    patchCalendarPinsIntoSession(res);
+  };
+
+  const handleDeletePin = async (pinId) => {
+    if (!canEditPins) return;
+    const qs = `?user_id=${encodeURIComponent(String(effectiveUid))}`;
+    const res = await apiCall(`/api/adventure/${sid}/calendar/pins/${encodeURIComponent(String(pinId))}${qs}`, {
+      method: 'DELETE',
+    });
+    if (res && Array.isArray(res.pins)) {
+      setLocalUserPins(res.pins);
+    }
+    patchCalendarPinsIntoSession(res);
+  };
+
+  const handleSaveCharacterBirthday = async (bdayPayload) => {
+    if (!character || effectiveUid == null || effectiveUid === '') return;
+    const res = await apiCall('/api/character/appearance', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: Number(effectiveUid),
+        character_id: character.id,
+        ...bdayPayload,
+      }),
+    });
+    if (res?.session && typeof onSessionUpdated === 'function') {
+      onSessionUpdated(res.session);
+    }
+    if (typeof onRefreshCharacter === 'function') {
+      await onRefreshCharacter();
+    }
+    setCalendarRefreshNonce((prev) => prev + 1);
+  };
+
   const handleJumpToday = () => {
-    setViewedYear(todayAnchor?.year || clientToday.year || 1);
+    setViewYear(currentYear);
     setSelectedDayKey(getDayKey(todayAnchor));
   };
 
   const handleJumpNextFestival = () => {
     if (!nextFestival) return;
-    const targetYr = nextFestival.year || todayAnchor?.year || 1;
-    setViewedYear(targetYr);
+    const targetYr = Number(nextFestival.year || todayAnchor?.year || currentYear);
+    if (targetYr < 1 || targetYr > maxViewYear) return;
+    setViewYear(targetYr);
     setSelectedDayKey(
       `${targetYr}-${nextFestival.season || 'spring'}-${nextFestival.day_of_season || 1}`
     );
@@ -387,39 +569,49 @@ const CalendarModal = ({
             </h2>
             <p className="text-xs text-gray-400">
               {t('calendar.modal_subtitle', {
-                year: overview?.year || viewedYear,
-                daysPerYear: overview?.days_per_year || 56,
-                defaultValue: `Year ${overview?.year || viewedYear} • ${overview?.days_per_year || 56}-Day Cycle`,
+                year: overview?.year || currentYear,
+                daysPerYear: overview?.days_per_year || 84,
+                defaultValue: `Year ${overview?.year || currentYear} • ${overview?.days_per_year || 84}-Day Cycle`,
               })}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Year Switcher */}
-          <div className="inline-flex items-center gap-1 rounded-xl border border-fantasy-border/40 bg-fantasy-panel/70 px-1.5 py-1">
-            <MotionButton
+          {/* Year < / > Stepper (Year 1..currentYear+1) */}
+          <div
+            data-testid="calendar-year-stepper"
+            className="inline-flex items-center gap-1 rounded-xl border border-fantasy-border/45 bg-black/25 px-1.5 py-1"
+          >
+            <button
               type="button"
-              disabled={viewedYear <= 1}
-              onClick={() => setViewedYear((y) => Math.max(1, y - 1))}
+              data-testid="calendar-year-prev"
               aria-label={t('calendar.prev_year', 'Previous year')}
-              title={t('calendar.prev_year', 'Previous year')}
-              className="p-1 rounded-lg text-gray-300 hover:text-white hover:bg-gray-500/15 disabled:opacity-35 disabled:cursor-not-allowed"
+              disabled={viewYear <= 1}
+              onClick={() => setViewYear((prev) => Math.max(1, prev - 1))}
+              className="p-1 rounded-lg text-gray-200 hover:text-fantasy-accent hover:bg-white/10 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
             >
-              <ChevronLeft size={15} aria-hidden="true" />
-            </MotionButton>
-            <span className="px-2 text-xs font-semibold text-gray-100 tabular-nums whitespace-nowrap">
-              {t('calendar.year_label', { year: viewedYear, defaultValue: `Year ${viewedYear}` })}
+              <ChevronLeft size={14} aria-hidden="true" />
+            </button>
+            <span
+              data-testid="calendar-year-display"
+              className="px-1.5 text-xs font-bold text-gray-100 tabular-nums leading-snug"
+            >
+              {t('calendar.year_label', {
+                year: viewYear,
+                defaultValue: `Year ${viewYear}`,
+              })}
             </span>
-            <MotionButton
+            <button
               type="button"
-              onClick={() => setViewedYear((y) => Math.min(9999, y + 1))}
+              data-testid="calendar-year-next"
               aria-label={t('calendar.next_year', 'Next year')}
-              title={t('calendar.next_year', 'Next year')}
-              className="p-1 rounded-lg text-gray-300 hover:text-white hover:bg-gray-500/15"
+              disabled={viewYear >= maxViewYear}
+              onClick={() => setViewYear((prev) => Math.min(maxViewYear, prev + 1))}
+              className="p-1 rounded-lg text-gray-200 hover:text-fantasy-accent hover:bg-white/10 disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
             >
-              <ChevronRight size={15} aria-hidden="true" />
-            </MotionButton>
+              <ChevronRight size={14} aria-hidden="true" />
+            </button>
           </div>
 
           {typeof onSwitchToWeather === 'function' && (
@@ -469,66 +661,6 @@ const CalendarModal = ({
           </div>
         )}
 
-        {/* Active Today & Next Festival Countdown Strip */}
-        {!isStasis && (activeTodayFestivals.length > 0 || nextFestival) && (
-          <div
-            data-testid="calendar-countdown-strip"
-            className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl border border-fantasy-border/40 bg-black/25"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              {activeTodayFestivals.length > 0 && (
-                <>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300 inline-flex items-center gap-1 leading-snug">
-                    <Sparkles size={12} aria-hidden="true" />
-                    <span>{t('calendar.active_today_label', 'Active Today')}:</span>
-                  </span>
-                  {activeTodayFestivals.map((ev, idx) => {
-                    const meta = getFestivalBadgeMeta(ev);
-                    const EIcon = meta.Icon;
-                    const label = resolveLocalizedFestivalTitle(ev, uiLang, t);
-                    return (
-                      <button
-                        key={`today-fest-${ev.id || idx}`}
-                        type="button"
-                        onClick={handleJumpToday}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold leading-snug transition-opacity hover:opacity-90 ${meta.badgeClass}`}
-                      >
-                        <EIcon size={12} aria-hidden="true" />
-                        <span>{label}</span>
-                      </button>
-                    );
-                  })}
-                </>
-              )}
-            </div>
-
-            {nextFestival && (
-              <button
-                type="button"
-                onClick={handleJumpNextFestival}
-                data-testid="calendar-next-festival-btn"
-                className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-xl border border-fantasy-border/45 bg-fantasy-panel/75 hover:border-fantasy-accent/55 text-xs text-gray-200 transition-colors leading-snug"
-              >
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-                  {t('calendar.next_festival_label', 'Next Festival')}:
-                </span>
-                <span className="font-bold text-amber-200 tabular-nums">
-                  {Number(nextFestival.days_until) === 1
-                    ? t('calendar.countdown_tomorrow', 'Tomorrow')
-                    : t('calendar.countdown_in_days', {
-                        count: nextFestival.days_until,
-                        defaultValue: `In ${nextFestival.days_until} days`,
-                      })}
-                </span>
-                <span aria-hidden="true" className="opacity-45">·</span>
-                <span className="font-semibold text-gray-100">
-                  {resolveLocalizedFestivalTitle(nextFestival, uiLang, t)}
-                </span>
-              </button>
-            )}
-          </div>
-        )}
-
         {/* Wrap-Safe Filter Pills */}
         <div
           data-testid="calendar-filter-bar"
@@ -551,7 +683,9 @@ const CalendarModal = ({
                       ? 'bg-violet-500/25 border-violet-400/65 text-violet-100'
                       : opt.id === 'birthdays'
                         ? 'bg-pink-500/25 border-pink-400/65 text-pink-100'
-                        : 'bg-fantasy-accent/20 border-fantasy-accent/65 text-fantasy-accent'
+                        : opt.id === 'pins'
+                          ? 'bg-cyan-500/25 border-cyan-400/65 text-cyan-100'
+                          : 'bg-fantasy-accent/20 border-fantasy-accent/65 text-fantasy-accent'
                     : 'bg-black/25 border-fantasy-border/40 text-gray-300 hover:border-white/40 hover:text-white'
                 }`}
               >
@@ -608,11 +742,12 @@ const CalendarModal = ({
                     const dayBuckets = resolveDayBuckets(dayObj);
                     const cellKey = getDayKey(dayObj);
                     const isSelected = getDayKey(selectedDay) === cellKey;
-                    const hasWeather = Boolean(dayBuckets.weather);
                     const cellDisplay = computeCalendarCellDisplay(dayObj, {
                       festivals: dayBuckets.festivals,
                       windows: dayBuckets.windows,
                       birthdays: dayBuckets.birthdays,
+                      playerBirthdays: dayBuckets.playerBirthdays,
+                      pins: dayBuckets.pins,
                       commitments: dayBuckets.commitments,
                       worldEvents: dayBuckets.worldEvents,
                       filter: effectiveFilter,
@@ -621,6 +756,14 @@ const CalendarModal = ({
                     const cellTitles = [
                       formatSeasonDate(dayObj, t),
                       ...cellDisplay.festivals.map((f) => resolveLocalizedFestivalTitle(f, uiLang, t)),
+                      ...(cellDisplay.playerBirthdays.length > 0
+                        ? [
+                            t('calendar.player_birthday_tooltip', {
+                              names: cellDisplay.playerBirthdays.map((pb) => pb.name || 'Traveler').join(', '),
+                              defaultValue: `Happy Birthday: ${cellDisplay.playerBirthdays.map((pb) => pb.name || 'Traveler').join(', ')}`,
+                            }),
+                          ]
+                        : []),
                       ...(cellDisplay.birthdays.length > 0
                         ? [
                             t('calendar.cell_birthdays_tooltip', {
@@ -629,6 +772,7 @@ const CalendarModal = ({
                             }),
                           ]
                         : []),
+                      ...cellDisplay.pins.slice(0, 2).map((p) => `📌 ${p.text}`),
                     ]
                       .filter(Boolean)
                       .join(' • ');
@@ -662,7 +806,7 @@ const CalendarModal = ({
                         aria-pressed={isSelected}
                         data-testid={`calendar-day-${sKey}-${dayObj.day_of_season}`}
                         title={cellTitles}
-                        className={`relative overflow-hidden rounded-xl py-1.5 px-1 border text-center transition-colors flex flex-col items-center justify-between min-h-[3.25rem] ${cellClasses} ${
+                        className={`relative overflow-hidden rounded-xl py-1.5 px-1 border text-center transition-colors flex flex-col items-center justify-center gap-1 min-h-[3.1rem] ${cellClasses} ${
                           dimNonMatch ? 'opacity-45' : ''
                         }`}
                       >
@@ -688,13 +832,15 @@ const CalendarModal = ({
                                   data-testid={`calendar-cell-badge-${badge.meta.category}`}
                                   aria-hidden="true"
                                   className={`inline-flex items-center justify-center rounded-full leading-none ${
-                                    badge.kind === 'birthday' && badge.count > 1
+                                    (badge.kind === 'birthday' || badge.kind === 'player_birthday' || badge.kind === 'pin') &&
+                                    badge.count > 1
                                       ? 'h-4 px-1 gap-0.5 text-[9px] font-bold tabular-nums'
                                       : 'w-4 h-4'
                                   } ${badge.meta.badgeClass}`}
                                 >
                                   <BIcon size={10} className={badge.meta.colorClass} />
-                                  {badge.kind === 'birthday' && badge.count > 1 && (
+                                  {(badge.kind === 'birthday' || badge.kind === 'player_birthday' || badge.kind === 'pin') &&
+                                    badge.count > 1 && (
                                     <span>{badge.count}</span>
                                   )}
                                 </span>
@@ -710,18 +856,6 @@ const CalendarModal = ({
                             )}
                           </span>
                         )}
-
-                        <span className="flex items-center justify-center gap-0.5 min-h-[6px] mt-0.5">
-                          {hasWeather && effectiveFilter === 'all' && (
-                            <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-sky-400" />
-                          )}
-                          {cellDisplay.showCommitmentDot && (
-                            <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                          )}
-                          {cellDisplay.showWorldEventDot && (
-                            <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-violet-400" />
-                          )}
-                        </span>
                       </button>
                     );
                   })}
@@ -734,17 +868,35 @@ const CalendarModal = ({
         {/* Selected Day Details Panel */}
         <CalendarDayDetailPanel
           selectedDay={selectedDay}
-          selWeather={selWeather}
-          selCommitments={selCommitments}
           selEvents={selEvents}
           selFestivals={selCellDisplay.festivals}
           selWindows={selCellDisplay.windows}
           selBirthdays={selCellDisplay.birthdays}
+          selPlayerBirthdays={selCellDisplay.playerBirthdays}
+          selMemories={selBuckets.memories}
+          selPins={selCellDisplay.pins}
+          selOperationalFlags={selBuckets.operationalFlags}
+          totalUserPinsCount={totalUserPinsCount}
+          canEditPins={canEditPins}
+          onCreatePin={handleCreatePin}
+          onUpdatePin={handleUpdatePin}
+          onDeletePin={handleDeletePin}
+          character={character}
+          todayDate={todayAnchor}
+          seasonLength={seasonLen}
+          playerBirthdayClaimedThisYear={playerBirthdayClaimedThisYear}
+          onSaveCharacterBirthday={character ? handleSaveCharacterBirthday : null}
           activeConditions={activeConditions}
           isStasis={isStasis}
           hasOccultLayer={hasOccultLayer}
           activeApexContract={activeApexContract}
           festivalDiscountPct={festivalDiscountPct}
+          nextEvent={nextFestival}
+          onJumpNextEvent={handleJumpNextFestival}
+          onJumpToday={handleJumpToday}
+          currentYear={currentYear}
+          viewYear={viewYear}
+          maxViewYear={maxViewYear}
           clockFormat={clockFormat}
           loading={loading}
           lang={uiLang}

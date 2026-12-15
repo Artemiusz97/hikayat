@@ -679,7 +679,7 @@ def deal_social_deck_seeds(
         from mechanics.social.conversation.locales import get_seasonal_social_deck_cue
 
         _deck_lang = str(session.get("narration_language") or session.get("language") or "en")
-        _deck_fctx = resolve_session_festival_context(sid, session, current_day=cur_day, include_birthdays=True, lang=_deck_lang)
+        _deck_fctx = resolve_session_festival_context(sid, session, current_day=cur_day, include_birthdays=True, include_player_birthdays=False, lang=_deck_lang)
         if not _deck_fctx.get("is_temporal_stasis"):
             _cal_partner = clean_partners[rot_hash % len(clean_partners)]
             _cal_p_canon = db.canon_social_npc_id(_cal_partner)

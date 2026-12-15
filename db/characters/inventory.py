@@ -666,7 +666,7 @@ def get_inventory(user_id: int, char: dict | None = None, *, session_id: int | N
                 (char_id, user_id),
             ).fetchall()
             res = [dict(r) for r in rows]
-            uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+            uow_cache_set(cache_key, res, conn=conn, copy_value=True)
             return res
     if char is not None:
         return []
@@ -683,7 +683,7 @@ def get_inventory(user_id: int, char: dict | None = None, *, session_id: int | N
             (char_id, user_id),
         ).fetchall()
         res = [dict(r) for r in rows]
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        uow_cache_set(cache_key, res, conn=conn, copy_value=True)
         return res
 
 
@@ -1187,7 +1187,7 @@ def get_equipment(
             (char_id, user_id)).fetchall()
         by_slot = {r["slot"]: dict(r) for r in rows}
         res = {slot: by_slot.get(slot) for slot in cd.EQUIPMENT_SLOTS}
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        uow_cache_set(cache_key, res, conn=conn, copy_value=True)
         return res
 
 def used_slots(

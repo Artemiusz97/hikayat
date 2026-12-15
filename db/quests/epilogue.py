@@ -54,7 +54,7 @@ def get_session_campaign_goals(session_id: int) -> list:
             goals = val if isinstance(val, list) else []
         except Exception:
             goals = []
-    uow_cache_set(("campaign_goals", int(session_id)), uow_fast_copy(goals))
+    uow_cache_set(("campaign_goals", int(session_id)), goals, copy_value=True)
     return goals
 
 
@@ -198,7 +198,7 @@ def _get_session_waypoints_by_qid(session_id: int) -> dict[str, list[dict]] | No
     cache_key = ("all_session_waypoints_by_qid", int(session_id))
     hit, cached = uow_cache_get(cache_key)
     if hit and isinstance(cached, dict):
-        return cached
+        return uow_fast_copy(cached)
     by_qid: dict[str, list[dict]] = {}
     with get_conn() as conn:
         rows = conn.execute(
@@ -211,7 +211,7 @@ def _get_session_waypoints_by_qid(session_id: int) -> dict[str, list[dict]] | No
         hd = _hydrate_waypoint_row(r)
         if hd:
             by_qid.setdefault(str(hd.get("quest_id") or ""), []).append(hd)
-    uow_cache_set(cache_key, by_qid)
+    uow_cache_set(cache_key, by_qid, copy_value=True)
     return by_qid
 
 
@@ -239,7 +239,7 @@ def get_active_waypoint(
             ]
             cands.sort(key=lambda w: (int(w["stage_index"]) if w.get("stage_index") is not None else 0))
             res = uow_fast_copy(cands[0]) if cands else None
-            uow_cache_set(cache_key, uow_fast_copy(res))
+            uow_cache_set(cache_key, res, copy_value=True)
             return res
     with get_conn() as conn:
         if sub_obj_id is None:
@@ -267,7 +267,7 @@ def get_active_waypoint(
             ).fetchone()
         res = _hydrate_waypoint_row(row)
     if session_id and quest_id:
-        uow_cache_set(cache_key, uow_fast_copy(res))
+        uow_cache_set(cache_key, res, copy_value=True)
     return res
 
 
@@ -291,7 +291,7 @@ def get_quest_waypoints(
                 matched = [w for w in q_wps if w.get("sub_obj_id") == sub_obj_id]
             matched.sort(key=lambda w: (int(w["stage_index"]) if w.get("stage_index") is not None else 0))
             res = uow_fast_copy(matched)
-            uow_cache_set(cache_key, uow_fast_copy(res))
+            uow_cache_set(cache_key, res, copy_value=True)
             return res
     with get_conn() as conn:
         if sub_obj_id is None:
@@ -317,7 +317,7 @@ def get_quest_waypoints(
             ).fetchall()
         res = [_hydrate_waypoint_row(r) for r in rows if r]
     if session_id and quest_id:
-        uow_cache_set(cache_key, uow_fast_copy(res))
+        uow_cache_set(cache_key, res, copy_value=True)
     return res
 
 
@@ -776,9 +776,9 @@ def get_all_session_active_waypoints(
             unscheduled_result.append(d_pre)
     if session_id:
         if resolve_schedule:
-            uow_cache_set(("all_active_waypoints", int(session_id), False), uow_fast_copy(unscheduled_result))
+            uow_cache_set(("all_active_waypoints", int(session_id), False), unscheduled_result, copy_value=True)
         if cache_key is not None:
-            uow_cache_set(cache_key, uow_fast_copy(result))
+            uow_cache_set(cache_key, result, copy_value=True)
     return result
 
 
@@ -1496,3 +1496,26 @@ def batch_update_quest_waypoint_labels(updates: list[tuple[str, str, int]]) -> i
             [(str(tl), str(sl), int(wid)) for tl, sl, wid in updates],
         )
     return len(updates)
+
+
+def get_story_active_waypoints_for_schedule(session_id: int) -> list[dict[str, Any]]:
+    """Loads and UoW-caches active story-quest waypoints with non-empty target_node_id for schedule matching."""
+    if not session_id:
+        return []
+    cache_key = ("story_active_waypoints_sched", int(session_id))
+    hit, cached = uow_cache_get(cache_key)
+    if hit and isinstance(cached, list):
+        return uow_fast_copy(cached)
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT qw.target_node_id, qw.stage_label, q.objective
+               FROM quest_waypoints qw
+               JOIN quests q ON q.session_id = qw.session_id AND q.quest_id = qw.quest_id
+               WHERE qw.session_id = ? AND qw.status = 'active'
+                 AND q.status = 'Active' AND q.is_story_quest = 1
+                 AND qw.target_node_id != ''""",
+            (int(session_id),),
+        ).fetchall()
+    result = [dict(r) for r in rows]
+    uow_cache_set(cache_key, result, copy_value=True)
+    return uow_fast_copy(result)

@@ -1322,7 +1322,7 @@ def is_dialogue_exit_action(action: Any) -> bool:
 # ==============================================================================
 
 _NON_CHARACTER_NOUNS = {
-    "it", "that", "this", "them", "him", "her", "someone", "anyone", "everyone", "nobody", "one",
+    "it", "that", "this", "these", "those", "nearby", "those nearby", "them", "him", "her", "someone", "anyone", "everyone", "nobody", "one",
     "the", "a", "an", "around", "directions", "help", "permission", "advice", "information",
     "yesterday", "today", "tomorrow", "tonight", "morning", "afternoon", "evening", "night",
     "week", "month", "year", "school", "room", "town", "city", "building", "class", "door", "window",

@@ -14,6 +14,13 @@ from ..locations.residence_fog import (
     SHARED_ABSTRACT_RESIDENCE_NODE,
     can_materialize_npc_residence,
 )
+from .calendar_schedule_ctx import (
+    get_npc_morning_after_wake_shift,
+    is_summer_season,
+    is_winter_season,
+    resolve_npc_calendar_redirect,
+    resolve_winter_coastal_pivot_node,
+)
 from .schedule_blocks import get_detailed_npc_time_phase, get_time_block_key
 from .world_schedule import is_campus_node_or_location, is_high_school_setting, is_weekend
 
@@ -230,6 +237,11 @@ _CLOSES_AT_22_VENUES: FrozenSet[str] = frozenset({
     "loc_arcade",
 })
 
+_SUMMER_EXTENDED_23_VENUES: FrozenSet[str] = frozenset({
+    "loc_seaside_cafe",
+    "loc_night_market",
+})
+
 _CAMPUS_WEEKEND_ROAM_POOL: Tuple[str, ...] = (
     "loc_cafe",
     "loc_city_square",
@@ -237,6 +249,32 @@ _CAMPUS_WEEKEND_ROAM_POOL: Tuple[str, ...] = (
     "loc_local_park",
     "loc_coastal_pier",
 )
+
+_CAMPUS_ACADEMIC_BREAK_OFF_WORKPLACES: FrozenSet[str] = frozenset({
+    "loc_homeroom",
+    "loc_freshman_class",
+    "loc_sophomore_class",
+    "loc_junior_class",
+    "loc_senior_class",
+    "loc_library",
+    "loc_science_lab",
+    "loc_cafeteria",
+    "loc_staff_room",
+    "loc_school_infirmary",
+    "loc_school_rooftop",
+    "loc_entrance_foyer",
+})
+
+_OUTDOOR_MOBILE_SHIFTS: FrozenSet[str] = frozenset({"street_vendor", "roaming_merchant", "pedestrian"})
+
+
+def _is_campus_school_break(calendar_ctx: Any) -> bool:
+    return bool(
+        calendar_ctx is not None
+        and not getattr(calendar_ctx, "is_temporal_stasis", False)
+        and getattr(calendar_ctx, "campus_classes_suspended", False)
+        and not getattr(calendar_ctx, "unlock_campus_weekend", False)
+    )
 
 
 def _in_windows(minute: int, windows: List[Tuple[int, int]]) -> bool:
@@ -422,6 +460,145 @@ def _effective_shift_windows(
     )
 
 
+def _subtract_interval(windows: List[Tuple[int, int]], start_cut: int, end_cut: int) -> List[Tuple[int, int]]:
+    out: List[Tuple[int, int]] = []
+    for ws, we in windows:
+        if we <= start_cut or ws >= end_cut:
+            out.append((ws, we))
+        else:
+            if ws < start_cut:
+                out.append((ws, start_cut))
+            if we > end_cut:
+                out.append((end_cut, we))
+    return out
+
+
+def _apply_seasonal_shift_windows(
+    shift_key: str,
+    work_windows: List[Tuple[int, int]],
+    hangout_windows: List[Tuple[int, int]],
+    sleep_windows: List[Tuple[int, int]],
+    eff: Mapping[str, Any],
+    work_node: str,
+    calendar_ctx: Any = None,
+) -> Tuple[List[Tuple[int, int]], List[Tuple[int, int]], List[Tuple[int, int]]]:
+    """Extend Summer operating shifts to 23:00 (1380) for `loc_seaside_cafe` and `loc_night_market`."""
+    if not is_summer_season(calendar_ctx):
+        return work_windows, hangout_windows, sleep_windows
+    basic = eff.get("basic_info") if isinstance(eff.get("basic_info"), Mapping) else {}
+    wp = str(work_node or eff.get("workplace_node_id") or basic.get("workplace_node_id") or "").strip().lower()
+    if wp not in _SUMMER_EXTENDED_23_VENUES:
+        return work_windows, hangout_windows, sleep_windows
+    is_nocturnal_vendor = shift_key == "street_vendor" and bool(eff.get("nocturnal") or basic.get("nocturnal"))
+    if shift_key not in ("day", "evening", "rotating", "roaming_merchant", "street_vendor") or is_nocturnal_vendor:
+        return work_windows, hangout_windows, sleep_windows
+
+    new_work = list(work_windows)
+    new_hangout = list(hangout_windows)
+    new_sleep = list(sleep_windows)
+    if new_work:
+        last_s, last_e = new_work[-1]
+        if last_e < 1380:
+            new_work[-1] = (last_s, 1380)
+        ext_start = min(last_s, last_e)
+        new_hangout = _subtract_interval(new_hangout, ext_start, 1380)
+        new_sleep = _subtract_interval(new_sleep, ext_start, 1380)
+    return new_work, new_hangout, new_sleep
+
+
+def _apply_morning_after_wake_shift_windows(
+    shift_key: str,
+    work_windows: List[Tuple[int, int]],
+    hangout_windows: List[Tuple[int, int]],
+    sleep_windows: List[Tuple[int, int]],
+    eff: Mapping[str, Any],
+    wake_shift: int,
+) -> Tuple[List[Tuple[int, int]], List[Tuple[int, int]], List[Tuple[int, int]]]:
+    """Shift wake windows +90m for non-essential off-duty / weekend / break NPCs after 01:00 nights."""
+    if wake_shift <= 0:
+        return work_windows, hangout_windows, sleep_windows
+    new_work = list(work_windows)
+    new_hangout = list(hangout_windows)
+    new_sleep: List[Tuple[int, int]] = []
+    max_wake_end = 0
+    for s_m, e_m in sleep_windows:
+        if s_m == 0 and 0 < e_m < 1080:
+            new_end = min(1440, e_m + wake_shift)
+            max_wake_end = max(max_wake_end, new_end)
+            new_sleep.append((0, new_end))
+        else:
+            new_sleep.append((s_m, e_m))
+    if max_wake_end > 0:
+        new_hangout = _subtract_interval(new_hangout, 0, max_wake_end)
+        if shift_key == "pedestrian":
+            new_work = _subtract_interval(new_work, 0, max_wake_end)
+    return new_work, new_hangout, new_sleep
+
+
+def _apply_extended_festival_shift_windows(
+    shift_key: str,
+    work_windows: List[Tuple[int, int]],
+    hangout_windows: List[Tuple[int, int]],
+    sleep_windows: List[Tuple[int, int]],
+    eff: Mapping[str, Any],
+    scen_key: str,
+    work_node: str,
+    calendar_ctx: Any = None,
+    has_late_coworker: Optional[bool] = None,
+) -> Tuple[List[Tuple[int, int]], List[Tuple[int, int]], List[Tuple[int, int]]]:
+    """Extends festival-night shifts continuously to 01:00 without an 18:00-22:00 dark gap."""
+    if calendar_ctx is None or getattr(calendar_ctx, "is_temporal_stasis", False):
+        return work_windows, hangout_windows, sleep_windows
+
+    same_day_ext = bool(getattr(calendar_ctx, "same_day_extended_hours", False))
+    post_mid_ext = bool(
+        getattr(calendar_ctx, "post_midnight_extended", False)
+        and getattr(calendar_ctx, "extended_hours_active_now", False)
+    )
+    if not same_day_ext and not post_mid_ext:
+        return work_windows, hangout_windows, sleep_windows
+
+    basic = eff.get("basic_info") if isinstance(eff.get("basic_info"), Mapping) else {}
+    is_nocturnal_vendor = shift_key == "street_vendor" and bool(eff.get("nocturnal") or basic.get("nocturnal"))
+
+    eligible = shift_key in ("evening", "rotating", "roaming_merchant") or (
+        shift_key == "street_vendor" and not is_nocturnal_vendor
+    )
+    if not eligible and shift_key == "day":
+        wp = str(work_node or eff.get("workplace_node_id") or basic.get("workplace_node_id") or "").strip()
+        if wp and not is_campus_node_or_location(node_id=wp, scen_key=scen_key):
+            if has_late_coworker is not None:
+                late_coworker = bool(has_late_coworker)
+            elif getattr(calendar_ctx, "has_roster_staff_index", False):
+                late_coworker = wp.lower() in getattr(calendar_ctx, "venues_with_late_staff", ())
+            else:
+                late_coworker = not bool(eff.get("is_unique_proprietor") or basic.get("is_unique_proprietor"))
+            eligible = not late_coworker
+
+    if not eligible:
+        return work_windows, hangout_windows, sleep_windows
+
+    new_work = list(work_windows)
+    new_hangout = list(hangout_windows)
+    new_sleep = list(sleep_windows)
+    until_min = min(1440, max(0, int(getattr(calendar_ctx, "extended_hours_until_minute", 0) or 60)))
+
+    if same_day_ext and new_work:
+        last_s, last_e = new_work[-1]
+        if last_e < 1440:
+            new_work[-1] = (last_s, 1440)
+        ext_start = min(last_s, last_e)
+        new_hangout = _subtract_interval(new_hangout, ext_start, 1440)
+        new_sleep = _subtract_interval(new_sleep, ext_start, 1440)
+
+    if post_mid_ext and until_min > 0:
+        new_work.append((0, until_min))
+        new_hangout = _subtract_interval(new_hangout, 0, until_min)
+        new_sleep = _subtract_interval(new_sleep, 0, until_min)
+
+    return new_work, new_hangout, new_sleep
+
+
 def _remap_campus_node(node_id: str, scen_key: str) -> str:
     nid = str(node_id or "").strip()
     if not nid:
@@ -446,6 +623,7 @@ def _resolve_campus_seed_student_schedule(
     seed_key: str,
     work_node: str,
     hangout_node: str,
+    calendar_ctx: Any = None,
 ) -> Dict[str, str]:
     from mechanics.characters.rosters.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
 
@@ -489,7 +667,7 @@ def _resolve_campus_seed_student_schedule(
         _remap_campus_node("loc_school_rooftop", scen_key),
     }
 
-    if not is_weekend(current_day):
+    if not is_weekend(current_day) and not _is_campus_school_break(calendar_ctx):
         commute_pool = (
             _remap_campus_node("loc_school_gate", scen_key),
             _remap_campus_node("loc_entrance_foyer", scen_key),
@@ -520,6 +698,11 @@ def _resolve_campus_seed_student_schedule(
             k in f"{role_low} {club_low}"
             for k in ("swim", "track", "martial", "athletic", "kendo", "kyudo", "sport", "sprinter", "relay")
         )
+        if is_winter_season(calendar_ctx) and club_node == "loc_pool":
+            club_node = _remap_campus_node("loc_gymnasium", scen_key)
+        schedule["extracurricular"] = club_node
+        schedule["afternoon"] = club_node
+        schedule["evening"] = club_node
         if is_athlete and current_minute is not None:
             safe_min = int(current_minute) % 1440
             if 1110 <= safe_min < 1170:
@@ -527,9 +710,18 @@ def _resolve_campus_seed_student_schedule(
                     "loc_male_shower_room" if gender_low == "male" else "loc_female_shower_room",
                     scen_key,
                 )
-                schedule[get_detailed_npc_time_phase(safe_min, current_day=int(current_day or 1), scen_key=scen_key)] = shower_nid
+                schedule[
+                    get_detailed_npc_time_phase(
+                        safe_min,
+                        current_day=int(current_day or 1),
+                        scen_key=scen_key,
+                        calendar_ctx=calendar_ctx,
+                    )
+                ] = shower_nid
                 schedule[get_time_block_key(safe_min)] = shower_nid
     else:
+        if is_winter_season(calendar_ctx) and club_node == "loc_pool":
+            club_node = _remap_campus_node("loc_gymnasium", scen_key)
         is_weekend_club = ((seed_int + max(1, int(current_day or 1))) % 2 == 0) and bool(club_node) and club_node not in locked_weekend_campus
         roam_stops = [remap_town_node_for_scenario(n, scen_key) for n in _CAMPUS_WEEKEND_ROAM_POOL]
         if hangout_node and not is_campus_node_or_location(node_id=hangout_node, scen_key=scen_key) and hangout_node not in roam_stops:
@@ -560,13 +752,41 @@ def _resolve_campus_seed_student_schedule(
                 "evening": roam_eve,
                 "night": home_node,
             }
+        wake_shift = get_npc_morning_after_wake_shift(
+            calendar_ctx, eff, on_rest_day=True, shift_profile="student"
+        )
+        if wake_shift > 0 and current_minute is not None:
+            safe_min_stu = int(current_minute) % 1440
+            if safe_min_stu < (480 + wake_shift):
+                schedule[
+                    get_detailed_npc_time_phase(
+                        safe_min_stu,
+                        current_day=int(current_day or 1),
+                        scen_key=scen_key,
+                        calendar_ctx=calendar_ctx,
+                    )
+                ] = home_node
+                schedule[get_time_block_key(safe_min_stu)] = home_node
 
     if current_minute is not None and basic.get("part_time_shift"):
         safe_min = int(current_minute) % 1440
-        pt_spec = is_student_on_part_time_shift(eff, current_day, safe_min, session_id=int(session_id or 0))
+        pt_spec = is_student_on_part_time_shift(
+            eff,
+            current_day,
+            safe_min,
+            session_id=int(session_id or 0),
+            calendar_ctx=calendar_ctx,
+        )
         if pt_spec and pt_spec.get("venue_node_id"):
             pt_venue = remap_town_node_for_scenario(str(pt_spec["venue_node_id"]), scen_key)
-            schedule[get_detailed_npc_time_phase(safe_min, current_day=int(current_day or 1), scen_key=scen_key)] = pt_venue
+            schedule[
+                get_detailed_npc_time_phase(
+                    safe_min,
+                    current_day=int(current_day or 1),
+                    scen_key=scen_key,
+                    calendar_ctx=calendar_ctx,
+                )
+            ] = pt_venue
             schedule[get_time_block_key(safe_min)] = pt_venue
 
     return schedule
@@ -580,17 +800,26 @@ def _resolve_youth_peer_schedule(
     current_minute: Optional[int],
     home_node: str,
     seed_key: str,
+    calendar_ctx: Any = None,
 ) -> Dict[str, str]:
     basic = eff.get("basic_info") if isinstance(eff.get("basic_info"), Mapping) else {}
     is_truant = bool(eff.get("is_truant_peer") or basic.get("is_truant_peer"))
     away_node = "loc_rival_academy_away"
 
-    commute_node = _resolve_active_work_node(eff, current_day, seed_key, block_key="commute", shift_key="pedestrian") or home_node
-    aft_town_node = _resolve_active_work_node(eff, current_day, seed_key, block_key="afternoon", shift_key="pedestrian") or commute_node
-    extra_town_node = _resolve_active_work_node(eff, current_day, seed_key, block_key="extracurricular", shift_key="pedestrian") or aft_town_node
-    eve_town_node = _resolve_active_work_node(eff, current_day, seed_key, block_key="evening", shift_key="pedestrian") or extra_town_node
+    commute_node = _resolve_active_work_node(
+        eff, current_day, seed_key, block_key="commute", shift_key="pedestrian", calendar_ctx=calendar_ctx
+    ) or home_node
+    aft_town_node = _resolve_active_work_node(
+        eff, current_day, seed_key, block_key="afternoon", shift_key="pedestrian", calendar_ctx=calendar_ctx
+    ) or commute_node
+    extra_town_node = _resolve_active_work_node(
+        eff, current_day, seed_key, block_key="extracurricular", shift_key="pedestrian", calendar_ctx=calendar_ctx
+    ) or aft_town_node
+    eve_town_node = _resolve_active_work_node(
+        eff, current_day, seed_key, block_key="evening", shift_key="pedestrian", calendar_ctx=calendar_ctx
+    ) or extra_town_node
 
-    if not is_weekend(current_day):
+    if not is_weekend(current_day) and not _is_campus_school_break(calendar_ctx):
         schedule: Dict[str, str] = {
             "commute": commute_node,
             "morning": away_node,
@@ -603,13 +832,17 @@ def _resolve_youth_peer_schedule(
         }
         if current_minute is not None:
             safe_min = int(current_minute) % 1440
-            phase_key = get_detailed_npc_time_phase(safe_min, current_day=int(current_day or 1), scen_key=scen_key)
+            phase_key = get_detailed_npc_time_phase(
+                safe_min, current_day=int(current_day or 1), scen_key=scen_key, calendar_ctx=calendar_ctx
+            )
             canon_key = get_time_block_key(safe_min)
             if 480 <= safe_min < 780 or (780 <= safe_min < 900 and not is_truant):
                 target_now = away_node
             elif 900 <= safe_min < 1260 or (780 <= safe_min < 900 and is_truant):
                 step_blk = "afternoon" if safe_min < 900 else ("extracurricular" if safe_min < 1080 else "evening")
-                target_now = _resolve_active_work_node(eff, current_day, seed_key, block_key=step_blk, shift_key="pedestrian") or extra_town_node
+                target_now = _resolve_active_work_node(
+                    eff, current_day, seed_key, block_key=step_blk, shift_key="pedestrian", calendar_ctx=calendar_ctx
+                ) or extra_town_node
             elif 420 <= safe_min < 480:
                 target_now = commute_node
             else:
@@ -618,8 +851,12 @@ def _resolve_youth_peer_schedule(
             schedule[canon_key] = target_now
         return schedule
 
-    morn_we = _resolve_active_work_node(eff, current_day, seed_key, block_key="morning", shift_key="pedestrian") or commute_node
-    lunch_we = _resolve_active_work_node(eff, current_day, seed_key, block_key="lunch", shift_key="pedestrian") or morn_we
+    morn_we = _resolve_active_work_node(
+        eff, current_day, seed_key, block_key="morning", shift_key="pedestrian", calendar_ctx=calendar_ctx
+    ) or commute_node
+    lunch_we = _resolve_active_work_node(
+        eff, current_day, seed_key, block_key="lunch", shift_key="pedestrian", calendar_ctx=calendar_ctx
+    ) or morn_we
     schedule = {
         "commute": home_node,
         "morning": morn_we,
@@ -630,17 +867,47 @@ def _resolve_youth_peer_schedule(
         "evening": eve_town_node,
         "night": home_node,
     }
+    wake_shift_yp = get_npc_morning_after_wake_shift(
+        calendar_ctx,
+        eff,
+        on_rest_day=(is_weekend(current_day) or _is_campus_school_break(calendar_ctx)),
+        shift_profile="pedestrian",
+    )
     if current_minute is not None:
         safe_min = int(current_minute) % 1440
-        phase_key = get_detailed_npc_time_phase(safe_min, current_day=int(current_day or 1), scen_key=scen_key)
+        phase_key = get_detailed_npc_time_phase(
+            safe_min, current_day=int(current_day or 1), scen_key=scen_key, calendar_ctx=calendar_ctx
+        )
         canon_key = get_time_block_key(safe_min)
-        if 480 <= safe_min < 1260:
-            step_node = _resolve_active_work_node(eff, current_day, seed_key, block_key=canon_key, shift_key="pedestrian") or morn_we
+        if (480 + wake_shift_yp) <= safe_min < 1260:
+            step_node = _resolve_active_work_node(
+                eff, current_day, seed_key, block_key=canon_key, shift_key="pedestrian", calendar_ctx=calendar_ctx
+            ) or morn_we
         else:
             step_node = home_node
         schedule[phase_key] = step_node
         schedule[canon_key] = step_node
     return schedule
+
+
+def _maybe_pivot_winter_work_node(
+    raw_nid: str,
+    eff: Mapping[str, Any],
+    shift_key: str,
+    calendar_ctx: Any,
+) -> str:
+    nid = str(raw_nid or "").strip()
+    if nid in ("loc_seaside_cafe", "loc_pool") and is_winter_season(calendar_ctx):
+        origin_low = str(eff.get("origin") or (eff.get("basic_info") or {}).get("origin") or "").strip().lower()
+        is_merch = bool(
+            nid == "loc_seaside_cafe"
+            and shift_key != "pedestrian"
+            and origin_low != "roaming_citizen"
+        )
+        pivoted = resolve_winter_coastal_pivot_node(calendar_ctx, eff, nid, is_merchant=is_merch)
+        if pivoted:
+            return pivoted
+    return nid
 
 
 def _resolve_active_work_node(
@@ -649,35 +916,73 @@ def _resolve_active_work_node(
     seed_key: str,
     block_key: str = "",
     shift_key: str = "",
+    *,
+    calendar_ctx: Any = None,
 ) -> str:
     basic = eff.get("basic_info") if isinstance(eff.get("basic_info"), Mapping) else {}
     day_offset = max(0, int(current_day or 1) - 1)
     if shift_key == "pedestrian":
         we_route = _parse_roaming_route(eff.get("weekend_route") or basic.get("weekend_route"))
-        route = we_route if (is_weekend(current_day) and we_route) else _parse_roaming_route(eff.get("roaming_route") or basic.get("roaming_route"))
+        route = (
+            we_route
+            if ((is_weekend(current_day) or _is_campus_school_break(calendar_ctx)) and we_route)
+            else _parse_roaming_route(eff.get("roaming_route") or basic.get("roaming_route"))
+        )
         if route:
             step = _PEDESTRIAN_BLOCK_STEPS.get(block_key, 0)
             idx = (_deterministic_seed_int(seed_key) + day_offset + step) % len(route)
-            return route[idx]
+            return _maybe_pivot_winter_work_node(route[idx], eff, shift_key, calendar_ctx)
     route = _parse_roaming_route(eff.get("roaming_route") or basic.get("roaming_route"))
     if route:
         if shift_key == "street_vendor":
             half_step = 1 if block_key in ("afternoon", "extracurricular", "evening", "night") else 0
             idx = (_deterministic_seed_int(seed_key) + day_offset + half_step) % len(route)
-            return route[idx]
+            return _maybe_pivot_winter_work_node(route[idx], eff, shift_key, calendar_ctx)
         idx = (_deterministic_seed_int(seed_key) + day_offset) % len(route)
-        return route[idx]
-    return str(eff.get("workplace_node_id") or basic.get("workplace_node_id") or "").strip()
+        return _maybe_pivot_winter_work_node(route[idx], eff, shift_key, calendar_ctx)
+    raw_wp = str(eff.get("workplace_node_id") or basic.get("workplace_node_id") or "").strip()
+    return _maybe_pivot_winter_work_node(raw_wp, eff, shift_key, calendar_ctx)
 
 
-def _is_rest_or_off_day(eff: Mapping[str, Any], profile: Mapping[str, Any], current_day: int, seed_key: str) -> bool:
+def _is_rest_or_off_day(
+    eff: Mapping[str, Any],
+    profile: Mapping[str, Any],
+    current_day: int,
+    seed_key: str,
+    *,
+    scen_key: str = "",
+    calendar_ctx: Any = None,
+    current_minute: Optional[int] = None,
+) -> bool:
     if _is_24h_station(eff):
         return False
-    if bool(profile.get("weekday_only")) and is_weekend(current_day):
+    is_break = _is_campus_school_break(calendar_ctx)
+    if bool(profile.get("weekday_only")) and (is_weekend(current_day) or is_break):
         return True
+    if is_break:
+        basic = eff.get("basic_info") if isinstance(eff.get("basic_info"), Mapping) else {}
+        origin_low = str(eff.get("origin") or basic.get("origin") or "").strip().lower()
+        grade_low = str(eff.get("grade") or basic.get("grade") or "").strip().lower()
+        if origin_low == "campus_seed" and grade_low == "staff":
+            wp_raw = str(eff.get("workplace_node_id") or basic.get("workplace_node_id") or "").strip()
+            if wp_raw:
+                eff_scen = scen_key or str(getattr(calendar_ctx, "scen_key", "") or "")
+                break_off_nodes = set(_CAMPUS_ACADEMIC_BREAK_OFF_WORKPLACES)
+                if eff_scen:
+                    break_off_nodes |= {_remap_campus_node(n, eff_scen) for n in _CAMPUS_ACADEMIC_BREAK_OFF_WORKPLACES}
+                if wp_raw in break_off_nodes or wp_raw.lower() in break_off_nodes:
+                    return True
     if bool(profile.get("supports_rest_day")) and not bool(eff.get("is_unique_proprietor")):
+        eff_day = max(1, int(current_day or 1))
+        if (
+            calendar_ctx is not None
+            and getattr(calendar_ctx, "post_midnight_extended", False)
+            and current_minute is not None
+            and (int(current_minute) % 1440) < max(0, int(getattr(calendar_ctx, "extended_hours_until_minute", 0) or 60))
+        ):
+            eff_day = max(1, eff_day - 1)
         rest_seed = _deterministic_seed_int(seed_key)
-        return ((rest_seed + max(1, int(current_day or 1))) % 7) == 0
+        return ((rest_seed + eff_day) % 7) == 0
     return False
 
 
@@ -717,6 +1022,9 @@ def resolve_anchor_schedule_nodes(
     scen_key: str = "fantasy",
     session_id: Optional[int] = None,
     current_minute: Optional[int] = None,
+    *,
+    calendar_ctx: Any = None,
+    has_late_coworker: Optional[bool] = None,
 ) -> Optional[Dict[str, str]]:
     """
     Resolves canonical 8-block anchor-node schedule (morning, lunch, afternoon, evening,
@@ -736,8 +1044,28 @@ def resolve_anchor_schedule_nodes(
     shift_key = _normalize_shift_profile(eff.get("shift_profile") or basic.get("shift_profile"), has_route=bool(route))
     profile = SHIFT_PROFILES[shift_key]
 
+    work_node = _resolve_active_work_node(eff, current_day, seed_key, shift_key=shift_key, calendar_ctx=calendar_ctx)
     work_windows, hangout_windows, sleep_windows = _effective_shift_windows(shift_key, profile, eff)
-    work_node = _resolve_active_work_node(eff, current_day, seed_key, shift_key=shift_key)
+    work_windows, hangout_windows, sleep_windows = _apply_seasonal_shift_windows(
+        shift_key,
+        work_windows,
+        hangout_windows,
+        sleep_windows,
+        eff,
+        work_node,
+        calendar_ctx=calendar_ctx,
+    )
+    work_windows, hangout_windows, sleep_windows = _apply_extended_festival_shift_windows(
+        shift_key,
+        work_windows,
+        hangout_windows,
+        sleep_windows,
+        eff,
+        scen_key,
+        work_node,
+        calendar_ctx=calendar_ctx,
+        has_late_coworker=has_late_coworker,
+    )
     hangout_node = str(eff.get("hangout_node_id") or basic.get("hangout_node_id") or "").strip()
     home_node = _resolve_home_node(eff, session_id, scen_key, seed_key)
 
@@ -761,6 +1089,7 @@ def resolve_anchor_schedule_nodes(
             seed_key=seed_key,
             work_node=work_node,
             hangout_node=hangout_node,
+            calendar_ctx=calendar_ctx,
         )
 
     if grade_low == "youth peer" and shift_key == "pedestrian":
@@ -771,9 +1100,32 @@ def resolve_anchor_schedule_nodes(
             current_minute=current_minute,
             home_node=home_node,
             seed_key=seed_key,
+            calendar_ctx=calendar_ctx,
         )
 
-    off_day = _is_rest_or_off_day(eff, profile, current_day, seed_key)
+    off_day = _is_rest_or_off_day(
+        eff,
+        profile,
+        current_day,
+        seed_key,
+        scen_key=scen_key,
+        calendar_ctx=calendar_ctx,
+        current_minute=current_minute,
+    )
+    wake_shift = get_npc_morning_after_wake_shift(
+        calendar_ctx,
+        eff,
+        on_rest_day=off_day,
+        shift_profile=shift_key,
+    )
+    work_windows, hangout_windows, sleep_windows = _apply_morning_after_wake_shift_windows(
+        shift_key,
+        work_windows,
+        hangout_windows,
+        sleep_windows,
+        eff,
+        wake_shift,
+    )
     fallback_hangout = hangout_node or (work_node if shift_key in ("roaming_merchant", "street_vendor", "pedestrian") else home_node)
 
     if shift_key == "street_vendor" and bool(eff.get("nocturnal") or basic.get("nocturnal")):
@@ -788,7 +1140,9 @@ def resolve_anchor_schedule_nodes(
     pt_venue = ""
     if current_minute is not None:
         safe_min = int(current_minute) % 1440
-        phase_key = get_detailed_npc_time_phase(safe_min, current_day=int(current_day or 1), scen_key=scen_key)
+        phase_key = get_detailed_npc_time_phase(
+            safe_min, current_day=int(current_day or 1), scen_key=scen_key, calendar_ctx=calendar_ctx
+        )
         canon_key = get_time_block_key(safe_min)
         if not off_day and _in_windows(safe_min, work_windows):
             role_now = "work"
@@ -802,7 +1156,9 @@ def resolve_anchor_schedule_nodes(
         roles[canon_key] = role_now
         if basic.get("part_time_shift"):
             from mechanics.characters.rosters.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
-            pt_spec = is_student_on_part_time_shift(eff, current_day, safe_min, session_id=int(session_id or 0))
+            pt_spec = is_student_on_part_time_shift(
+                eff, current_day, safe_min, session_id=int(session_id or 0), calendar_ctx=calendar_ctx
+            )
             if pt_spec and pt_spec.get("venue_node_id"):
                 pt_venue = remap_town_node_for_scenario(str(pt_spec["venue_node_id"]), scen_key)
 
@@ -810,7 +1166,9 @@ def resolve_anchor_schedule_nodes(
     for block in _BLOCK_ORDER:
         role_b = roles[block]
         if role_b == "work":
-            blk_work = _resolve_active_work_node(eff, current_day, seed_key, block_key=block, shift_key=shift_key)
+            blk_work = _resolve_active_work_node(
+                eff, current_day, seed_key, block_key=block, shift_key=shift_key, calendar_ctx=calendar_ctx
+            )
             schedule[block] = blk_work or work_node or fallback_hangout or home_node
         elif role_b == "hangout":
             schedule[block] = fallback_hangout or home_node
@@ -818,7 +1176,11 @@ def resolve_anchor_schedule_nodes(
             schedule[block] = home_node
     if pt_venue and current_minute is not None:
         safe_min = int(current_minute) % 1440
-        schedule[get_detailed_npc_time_phase(safe_min, current_day=int(current_day or 1), scen_key=scen_key)] = pt_venue
+        schedule[
+            get_detailed_npc_time_phase(
+                safe_min, current_day=int(current_day or 1), scen_key=scen_key, calendar_ctx=calendar_ctx
+            )
+        ] = pt_venue
         schedule[get_time_block_key(safe_min)] = pt_venue
     return schedule
 
@@ -829,6 +1191,9 @@ def is_npc_on_active_shift(
     current_day: int = 1,
     scen_key: str = "fantasy",
     session_id: Optional[int] = None,
+    *,
+    calendar_ctx: Any = None,
+    has_late_coworker: Optional[bool] = None,
 ) -> Tuple[bool, str]:
     """
     Checks whether an anchor-scheduled NPC is currently working on shift at `current_minute`.
@@ -847,38 +1212,224 @@ def is_npc_on_active_shift(
     safe_min = int(current_minute) % 1440
     if basic.get("part_time_shift"):
         from mechanics.characters.rosters.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
-        pt_spec = is_student_on_part_time_shift(eff, current_day, safe_min, session_id=int(session_id or 0))
+        pt_spec = is_student_on_part_time_shift(
+            eff, current_day, safe_min, session_id=int(session_id or 0), calendar_ctx=calendar_ctx
+        )
         if pt_spec and pt_spec.get("venue_node_id"):
             return True, remap_town_node_for_scenario(str(pt_spec["venue_node_id"]), scen_key)
 
     seed_key = _canonical_seed_key(eff)
+    origin_low_shift = str(eff.get("origin") or basic.get("origin") or "").strip().lower()
+    grade_low_shift = str(eff.get("grade") or basic.get("grade") or "").strip().lower()
+    if origin_low_shift == "campus_seed" and grade_low_shift != "staff" and is_high_school_setting(scen_key):
+        # Campus students follow the granular commute/class/club phase map from
+        # `resolve_anchor_schedule_nodes`; their club room is NOT a work shift during class hours.
+        return False, ""
     route = _parse_roaming_route(eff.get("roaming_route") or basic.get("roaming_route"))
     shift_key = _normalize_shift_profile(eff.get("shift_profile") or basic.get("shift_profile"), has_route=bool(route))
     profile = SHIFT_PROFILES[shift_key]
     canon_block = get_time_block_key(safe_min)
-    work_windows, _, _ = _effective_shift_windows(shift_key, profile, eff)
-    work_node = _resolve_active_work_node(eff, current_day, seed_key, block_key=canon_block, shift_key=shift_key)
+    work_node = _resolve_active_work_node(
+        eff, current_day, seed_key, block_key=canon_block, shift_key=shift_key, calendar_ctx=calendar_ctx
+    )
     if not work_node:
         return False, ""
 
     if _is_24h_station(eff):
         return True, work_node
 
+    work_windows, hangout_windows, sleep_windows = _effective_shift_windows(shift_key, profile, eff)
+    work_windows, hangout_windows, sleep_windows = _apply_seasonal_shift_windows(
+        shift_key,
+        work_windows,
+        hangout_windows,
+        sleep_windows,
+        eff,
+        work_node,
+        calendar_ctx=calendar_ctx,
+    )
+    work_windows, _, sleep_windows = _apply_extended_festival_shift_windows(
+        shift_key,
+        work_windows,
+        hangout_windows,
+        sleep_windows,
+        eff,
+        scen_key,
+        work_node,
+        calendar_ctx=calendar_ctx,
+        has_late_coworker=has_late_coworker,
+    )
+
     grade_low = str(eff.get("grade") or basic.get("grade") or "").strip().lower()
     if grade_low == "youth peer" and shift_key == "pedestrian":
         is_truant = bool(eff.get("is_truant_peer") or basic.get("is_truant_peer"))
-        if not is_weekend(current_day):
+        is_brk_or_wknd = is_weekend(current_day) or _is_campus_school_break(calendar_ctx)
+        wake_shift_yp = get_npc_morning_after_wake_shift(
+            calendar_ctx, eff, on_rest_day=is_brk_or_wknd, shift_profile="pedestrian"
+        )
+        if not is_brk_or_wknd:
             if safe_min < 420 or safe_min >= 1260 or (480 <= safe_min < 780) or (780 <= safe_min < 900 and not is_truant):
                 return False, ""
         else:
-            if safe_min < 480 or safe_min >= 1260:
+            if safe_min < (480 + wake_shift_yp) or safe_min >= 1260:
                 return False, ""
         return True, work_node
 
-    if _is_rest_or_off_day(eff, profile, current_day, seed_key):
+    off_day_shift = _is_rest_or_off_day(
+        eff,
+        profile,
+        current_day,
+        seed_key,
+        scen_key=scen_key,
+        calendar_ctx=calendar_ctx,
+        current_minute=safe_min,
+    )
+    if off_day_shift:
         return False, ""
+
+    wake_shift_ped = get_npc_morning_after_wake_shift(
+        calendar_ctx, eff, on_rest_day=False, shift_profile=shift_key
+    )
+    if shift_key == "pedestrian" and wake_shift_ped > 0:
+        work_windows, _, _ = _apply_morning_after_wake_shift_windows(
+            shift_key, work_windows, hangout_windows, sleep_windows, eff, wake_shift_ped
+        )
 
     if _in_windows(safe_min, work_windows):
         return True, work_node
 
     return False, ""
+
+
+def resolve_anchor_effective_node(
+    npc: Mapping[str, Any],
+    current_day: int = 1,
+    current_minute: int = 480,
+    scen_key: str = "fantasy",
+    session_id: Optional[int] = None,
+    *,
+    calendar_ctx: Any = None,
+    has_late_coworker: Optional[bool] = None,
+    active_events: Any = None,
+) -> Tuple[Optional[Dict[str, str]], Tuple[bool, str], str, Optional[Dict[str, Any]]]:
+    """Resolve effective schedule, active shift, and calendar/weather redirect in one pass."""
+    if not isinstance(npc, Mapping):
+        return None, (False, ""), "", None
+
+    eff, db_row = _merge_roster_context(npc, session_id)
+    if not _is_anchor_npc(eff, db_row):
+        return None, (False, ""), "", None
+
+    eff_merged = dict(eff)
+    eff_merged["_roster_premerged"] = True
+
+    anchor_nodes = resolve_anchor_schedule_nodes(
+        eff_merged,
+        current_day=current_day,
+        scen_key=scen_key,
+        session_id=session_id,
+        current_minute=current_minute,
+        calendar_ctx=calendar_ctx,
+        has_late_coworker=has_late_coworker,
+    )
+    if anchor_nodes is None:
+        return None, (False, ""), "", None
+
+    shift_res = is_npc_on_active_shift(
+        eff_merged,
+        current_minute=current_minute,
+        current_day=current_day,
+        scen_key=scen_key,
+        session_id=session_id,
+        calendar_ctx=calendar_ctx,
+        has_late_coworker=has_late_coworker,
+    )
+    on_shift, shift_nid = bool(shift_res[0]), str(shift_res[1] or "")
+
+    if (
+        calendar_ctx is None
+        or getattr(calendar_ctx, "is_temporal_stasis", False)
+        or _is_inactive_staff(eff_merged)
+        or _is_24h_station(eff_merged)
+    ):
+        return anchor_nodes, (on_shift, shift_nid), "", None
+
+    basic = eff_merged.get("basic_info") if isinstance(eff_merged.get("basic_info"), Mapping) else {}
+    safe_min = int(current_minute if current_minute is not None else 480) % 1440
+    phase_key = get_detailed_npc_time_phase(
+        safe_min,
+        current_day=int(current_day or 1),
+        scen_key=scen_key,
+        calendar_ctx=calendar_ctx,
+    )
+    canon_key = get_time_block_key(safe_min)
+    base_nid = str(anchor_nodes.get(phase_key) or anchor_nodes.get(canon_key) or "").strip()
+
+    origin_low = str(eff_merged.get("origin") or basic.get("origin") or "").strip().lower()
+    grade_low = str(eff_merged.get("grade") or basic.get("grade") or "").strip().lower()
+    is_break = _is_campus_school_break(calendar_ctx)
+    in_mandatory_class = bool(
+        origin_low == "campus_seed"
+        and grade_low != "staff"
+        and is_high_school_setting(scen_key)
+        and not is_weekend(current_day)
+        and not is_break
+        and 480 <= safe_min < 900
+        and not on_shift
+    )
+
+    route = _parse_roaming_route(eff_merged.get("roaming_route") or basic.get("roaming_route"))
+    shift_key = _normalize_shift_profile(eff_merged.get("shift_profile") or basic.get("shift_profile"), has_route=bool(route))
+    is_outdoor_mobile = shift_key in _OUTDOOR_MOBILE_SHIFTS
+    is_stationary_on_shift = bool(on_shift and not is_outdoor_mobile)
+
+    redir_nid, ov_reason, ov_meta = resolve_npc_calendar_redirect(
+        calendar_ctx,
+        eff_merged,
+        base_nid,
+        in_mandatory_class=in_mandatory_class,
+        is_stationary_on_shift=is_stationary_on_shift,
+        is_on_shift=on_shift,
+        active_events=active_events,
+    )
+    if (not ov_reason or not redir_nid) and is_winter_season(calendar_ctx):
+        unpivoted_nodes = resolve_anchor_schedule_nodes(
+            eff_merged,
+            current_day=current_day,
+            scen_key=scen_key,
+            session_id=session_id,
+            current_minute=current_minute,
+            calendar_ctx=None,
+            has_late_coworker=has_late_coworker,
+        )
+        raw_unpivoted_nid = str(
+            (unpivoted_nodes or {}).get(phase_key) or (unpivoted_nodes or {}).get(canon_key) or ""
+        ).strip()
+        if (
+            raw_unpivoted_nid
+            and base_nid
+            and raw_unpivoted_nid != base_nid
+            and raw_unpivoted_nid in ("loc_seaside_cafe", "loc_pool")
+        ):
+            ov_reason = "winter_seasonal_pivot"
+            redir_nid = base_nid
+            ov_meta = {"keep_on_shift": bool(on_shift), "origin_node_id": raw_unpivoted_nid}
+    if not ov_reason or not redir_nid:
+        return anchor_nodes, (on_shift, shift_nid), "", None
+
+    eff_nodes = dict(anchor_nodes)
+    eff_nodes[phase_key] = redir_nid
+    eff_nodes[canon_key] = redir_nid
+
+    if ov_reason == "storm_shelter":
+        keep_on_shift = bool((ov_meta or {}).get("keep_on_shift"))
+        if keep_on_shift and shift_key in ("street_vendor", "roaming_merchant") and on_shift:
+            shift_nid = redir_nid
+        elif is_outdoor_mobile:
+            on_shift, shift_nid = False, ""
+    elif ov_reason == "winter_seasonal_pivot" and bool((ov_meta or {}).get("keep_on_shift")) and on_shift:
+        shift_nid = redir_nid
+    elif ov_reason == "festival_hub" and shift_key in ("street_vendor", "roaming_merchant") and on_shift:
+        shift_nid = redir_nid
+
+    return eff_nodes, (on_shift, shift_nid), ov_reason, ov_meta

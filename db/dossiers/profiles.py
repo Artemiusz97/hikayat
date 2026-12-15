@@ -136,7 +136,7 @@ def get_campaign_spine(session_id: int, conn: Optional[sqlite3.Connection] = Non
         row = c.execute("SELECT * FROM campaign_spines WHERE session_id = ?", (session_id,)).fetchone()
         res = _enrich_spine_dict(row)
         if session_id:
-            uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+            uow_cache_set(cache_key, res, conn=c, copy_value=True)
         return res
 
     if conn is not None:

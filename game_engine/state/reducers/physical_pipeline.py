@@ -195,6 +195,24 @@ def _apply_wardrobe_transitions_and_discoveries(pctx: _PhysicalReductionContext)
                             basic_info=_b_up,
                         )
 
+        _w_cal_ctx = None
+        if pctx.session_id or isinstance(pctx.wardrobe_session, dict):
+            from mechanics.world.presence.calendar_schedule_ctx import build_calendar_schedule_context
+
+            _w_cal_ctx = build_calendar_schedule_context(
+                int(pctx.session_id or 0),
+                str(pctx.scen_key or "fantasy"),
+                int(pctx.w_new_day or 1),
+                int(480 if pctx.w_new_min is None else pctx.w_new_min),
+                session=pctx.wardrobe_session,
+                nodes_by_id={},
+                contacts=list(pctx.all_session_contacts or ()),
+                include_birthdays=bool(
+                    pctx.all_session_contacts
+                    and 1260 <= (int(480 if pctx.w_new_min is None else pctx.w_new_min) % 1440) < 1410
+                ),
+            )
+
         _ic_now = str(pctx.updated_phys.get("intimate_contact") or "none")
         if not is_erotic_intimate_contact(_ic_now) or bool(pctx.w_sleep_mode):
             pctx.updated_phys = evaluate_turn_wardrobe_transitions(
@@ -216,6 +234,7 @@ def _apply_wardrobe_transitions_and_discoveries(pctx: _PhysicalReductionContext)
                 location_changed=(pctx.new_loc != pctx.old_loc),
                 relationships_by_name=pctx.contacts_by_name,
                 newly_soiled_actors=pctx.newly_soiled_names,
+                calendar_ctx=_w_cal_ctx,
             )
 
         for _por in _por_list:
@@ -271,6 +290,7 @@ def _apply_wardrobe_transitions_and_discoveries(pctx: _PhysicalReductionContext)
             current_day=pctx.w_new_day,
             current_minute=pctx.w_new_min,
             sleep_mode=pctx.w_sleep_mode,
+            calendar_ctx=_w_cal_ctx,
         )
 
         _w_cands = pctx.wardrobe_witness_candidates or pctx.all_session_contacts
@@ -438,4 +458,7 @@ def _reduce_physical_state_and_memories(
         pctx.ctx.world_stage.physical_state = pctx.updated_phys
 
     reconcile_post_turn_choices(pctx)
-    _commit_post_physical_commitments_and_memories(pctx)
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+    if not is_session_in_combat_sim(pctx.session) and not is_session_in_desire_room(pctx.session):
+        _commit_post_physical_commitments_and_memories(pctx)

@@ -1844,6 +1844,25 @@ def build_conversation_prompt_directive(
     tier_name = prof["tier_name"]
     score = prof["score"]
     seeds = (session or {}).get("_dealt_social_seeds") if isinstance(session, dict) else None
+    if seeds is None and isinstance(session, dict) and not session.get("_in_active_erotic_dlg"):
+        try:
+            _hist_list = session.get("history") or []
+            _last_narr = ""
+            if _hist_list and isinstance(_hist_list[-1], dict):
+                _last_narr = str(_hist_list[-1].get("next_narrative") or _hist_list[-1].get("narrative") or "")
+            seeds = deck.deal_social_deck_seeds(
+                session=session,
+                partners=clean_partners,
+                party=party,
+                current_npcs=session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [],
+                desired_count=5,
+                last_narrative=_last_narr,
+            )
+            session["_dealt_social_seeds"] = seeds
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            seeds = []
     seed_lines = ""
     if isinstance(seeds, list) and seeds:
         formatted = []
@@ -1851,8 +1870,9 @@ def build_conversation_prompt_directive(
             if not isinstance(s, dict):
                 continue
             reply_tag = " [DIRECT REPLY TO QUESTION]" if s.get("is_direct_reply") else ""
+            ability_tag = " [Class/Covert Ability]" if s.get("is_covert_ability") else ""
             formatted.append(
-                f"    * topic_id='{s.get('topic_id')}' | category='{s.get('category')}' | stat='{s.get('stat')}' | target='{s.get('target_npc')}'{reply_tag}: {s.get('prompt_cue')}"
+                f"    * topic_id='{s.get('topic_id')}' | category='{s.get('category')}' | stat='{s.get('stat')}' | target='{s.get('target_npc')}'{reply_tag}{ability_tag}: {s.get('prompt_cue')}"
             )
         if formatted:
             seed_lines = (

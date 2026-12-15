@@ -404,12 +404,25 @@ def _load_nodes_map(session_id: int) -> dict[str, dict[str, Any]]:
     return {str(r["node_id"]): dict(r) for r in rows if isinstance(r, Mapping) and r.get("node_id")}
 
 
+def _get_nodes_map_ro(session_id: int) -> dict[str, dict[str, Any]]:
+    if not session_id:
+        return {}
+    hit, cached = db.uow_cache_get(("world_nodes_by_id", int(session_id)))
+    if hit and isinstance(cached, dict):
+        return cached
+    rows = db.get_session_world_nodes(session_id) or []
+    nodes_map = {str(r["node_id"]): r for r in rows if isinstance(r, Mapping) and r.get("node_id")}
+    db.uow_cache_set(("world_nodes_by_id", int(session_id)), nodes_map)
+    return nodes_map
+
+
 def get_node_realm(session_id: int, node_id: str) -> Optional[dict[str, Any]]:
     """Returns the owning REALM node dict for a node_id in SQLite."""
     if not session_id or not node_id:
         return None
-    nodes_by_id = _load_nodes_map(session_id)
-    return get_node_realm_in_memory(node_id, nodes_by_id)
+    nodes_by_id = _get_nodes_map_ro(session_id)
+    res = get_node_realm_in_memory(node_id, nodes_by_id)
+    return dict(res) if isinstance(res, Mapping) else res
 
 
 def get_node_realm_id(session_id: int, node_id: str) -> str:

@@ -445,7 +445,7 @@ def get_all_session_commitments(
             (sid,),
         ).fetchall()
         res = [dict(r) for r in rows]
-        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        uow_cache_set(cache_key, res, conn=c, copy_value=True)
         return res
 
     if conn is not None:
@@ -461,7 +461,7 @@ def _get_all_session_rendezvous_rows(session_id: int) -> list[tuple[str, dict]]:
     cache_key = ("phone_rendezvous_all", int(session_id))
     hit, cached = uow_cache_get(cache_key)
     if hit:
-        return cached
+        return uow_fast_copy(cached)
     raw_rows = get_all_session_commitments(session_id)
     rendezvous_rows = [
         r for r in raw_rows if str(r.get("commitment_type") or "") == "rendezvous"
@@ -471,7 +471,7 @@ def _get_all_session_rendezvous_rows(session_id: int) -> list[tuple[str, dict]]:
         (str(r.get("status") or "pending").strip().lower(), _commitment_row_to_appointment_dict(r))
         for r in rendezvous_rows
     ]
-    uow_cache_set(cache_key, pairs)
+    uow_cache_set(cache_key, pairs, copy_value=True)
     return pairs
 
 

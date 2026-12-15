@@ -1,13 +1,21 @@
 """Deterministic multi-period weather Markov simulation, overlays, and indoor/stasis resolution."""
 from __future__ import annotations
 
+import functools
 import hashlib
 import random
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from content.data_paths import load_calendar_weather_catalog
+import localization
+from content.data_paths import (
+    load_calendar_weather_catalog as _canonical_load_weather_catalog,
+    register_catalog_cache_clear_hook,
+)
 
+load_calendar_weather_catalog = _canonical_load_weather_catalog
+
+from . import festival_engine as _fe_mod
 from .calendar_engine import resolve_calendar_date
 from .festival_engine import get_festival_weather_bias, has_active_landmark_festival
 from .constants import (
@@ -347,12 +355,16 @@ def _step_markov_archetype(
     min_bias_w = float((period_bias or {}).get("min_base_weight") or 0.0)
 
     weights: List[float] = []
+    respect_clear_smoothness = bool((period_bias or {}).get("respect_clear_smoothness"))
     for cand in WEATHER_ARCHETYPES:
         prior = float(season_priors.get(cand, 0.0) or 0.0)
         mult = float(overlay_mults.get(cand, 1.0) if cand in overlay_mults else 1.0)
         trans_w = float(compat.get(cand, 0.0) or 0.0)
         w = max(0.0, prior * mult * trans_w)
         if cand in pref_set:
+            if respect_clear_smoothness and prev_arch == "clear" and cand in ("blizzard", "thunderstorm"):
+                weights.append(w)
+                continue
             eff_prior = max(prior, 5.0)
             w = max(w * bias_mult, min_bias_w * max(0.3, eff_prior / 10.0))
         weights.append(w)
@@ -426,7 +438,198 @@ def _compute_period_temp_c(
     return int(base_mid + day_offset_c + arch_delta)
 
 
-def generate_day_weather_periods(
+def _materialize_front_spec(
+    raw_front: Mapping[str, Any],
+    *,
+    overlay_profile: str,
+    season_key: str,
+    year: int,
+    start_day: int,
+    duration_days: int,
+    lang: str = "en",
+) -> Dict[str, Any]:
+    fid = str(raw_front.get("id") or "").strip()
+    eff_overlay = str(overlay_profile or "standard").strip().lower() or "standard"
+    ov_map = raw_front.get("overlay_overrides") or {}
+    ovr = ov_map.get(eff_overlay) or ov_map.get("standard") or {}
+    base_name = str(ovr.get("name") or raw_front.get("name") or fid.replace("_", " ").title()).strip()
+    name_key = str(ovr.get("name_key") or f"front_{fid}_{eff_overlay}").strip()
+    loc_name = localization.get_weather_front_label(name_key, language=lang, fallback=base_name)
+    raw_pref = ovr.get("preferred_archetypes") or raw_front.get("preferred_archetypes") or []
+    pref_arches = [str(a).strip().lower() for a in raw_pref if str(a).strip() in WEATHER_ARCHETYPES]
+    temp_delta = ovr.get("temp_delta_c")
+    if temp_delta is None:
+        temp_delta = raw_front.get("temp_delta_c", 0)
+    return {
+        "id": fid,
+        "name_key": name_key,
+        "name": loc_name or base_name,
+        "short_name": str(ovr.get("short_name") or raw_front.get("short_name") or base_name).strip(),
+        "severity": str(ovr.get("severity") or raw_front.get("severity") or "moderate").strip().lower(),
+        "category": str(ovr.get("category") or raw_front.get("category") or "rain").strip().lower(),
+        "overlay_profile": eff_overlay,
+        "season": season_key,
+        "year": int(year),
+        "start_day": int(start_day),
+        "end_day": int(start_day + duration_days - 1),
+        "duration_days": int(duration_days),
+        "preferred_archetypes": pref_arches,
+        "weight_multiplier": float(ovr.get("weight_multiplier") or raw_front.get("weight_multiplier") or 4.0),
+        "min_base_weight": float(ovr.get("min_base_weight") or raw_front.get("min_base_weight") or 12.0),
+        "temp_delta_c": int(temp_delta or 0),
+        "icon_key": str(ovr.get("icon_key") or raw_front.get("icon_key") or "cloud_rain").strip(),
+        "accent_token": str(ovr.get("accent_token") or raw_front.get("accent_token") or "sky").strip(),
+        "phone_hashtag": str(ovr.get("phone_hashtag") or raw_front.get("phone_hashtag") or "#WeatherAdvisory").strip(),
+        "llm_outdoor_cue": str(ovr.get("llm_outdoor_cue") or raw_front.get("llm_outdoor_cue") or "").strip(),
+        "llm_indoor_cue": str(ovr.get("llm_indoor_cue") or raw_front.get("llm_indoor_cue") or "").strip(),
+        "sdxl_outdoor_tags": str(ovr.get("sdxl_outdoor_tags") or raw_front.get("sdxl_outdoor_tags") or "").strip(),
+        "sdxl_indoor_tags": str(ovr.get("sdxl_indoor_tags") or raw_front.get("sdxl_indoor_tags") or "").strip(),
+    }
+
+
+def _localize_front_entry(front: Mapping[str, Any], lang: str = "en") -> Dict[str, Any]:
+    out = dict(front)
+    if "preferred_archetypes" in out and isinstance(out["preferred_archetypes"], (list, tuple)):
+        out["preferred_archetypes"] = list(out["preferred_archetypes"])
+    name_key = str(out.get("name_key") or "").strip()
+    if name_key:
+        out["name"] = localization.get_weather_front_label(
+            name_key,
+            language=lang,
+            fallback=str(out.get("name") or ""),
+        )
+    return out
+
+
+def _compute_season_weather_fronts(
+    sid: int,
+    safe_year: int,
+    season_key: str,
+    slen: int,
+    scenario_key: str,
+    realm_id: str,
+) -> List[Dict[str, Any]]:
+    """Deterministically schedule 1-2 named multi-day fronts per season avoiding landmark festival days."""
+    overlay_profile = resolve_overlay_profile(scenario_key, realm_id=realm_id)
+    if overlay_profile == "spirit_realm" or str(realm_id or "").strip().lower() == SPIRIT_REALM_ID:
+        return []
+
+    catalog = load_calendar_weather_catalog()
+    pool = [
+        f
+        for f in ((catalog.get("weather_fronts") or {}).get(season_key) or [])
+        if isinstance(f, Mapping) and str(f.get("id") or "").strip()
+    ]
+    if not pool:
+        return []
+
+    rng = random.Random(_blake2b_seed(sid, safe_year, season_key, "weather_fronts", overlay_profile))
+    landmark_days = {
+        d
+        for d in range(1, slen + 1)
+        if has_active_landmark_festival(safe_year, season_key, d, slen, scenario_key)
+    }
+
+    target_count = rng.choice((1, 2))
+    pool_copy = list(pool)
+    rng.shuffle(pool_copy)
+    chosen_specs = pool_copy[: min(target_count, len(pool_copy))]
+
+    placed_spans: List[Tuple[int, int]] = []
+    scheduled: List[Dict[str, Any]] = []
+
+    def _find_valid_starts(dur_days: int, buffer_days: int) -> List[int]:
+        valid: List[int] = []
+        for s_day in range(1, slen - dur_days + 2):
+            e_day = s_day + dur_days - 1
+            if any(day in landmark_days for day in range(s_day, e_day + 1)):
+                continue
+            buf_lo = s_day - buffer_days
+            buf_hi = e_day + buffer_days
+            if any(p_start <= buf_hi and buf_lo <= p_end for p_start, p_end in placed_spans):
+                continue
+            valid.append(s_day)
+        return valid
+
+    for raw_spec in chosen_specs:
+        dur_range = raw_spec.get("duration_range") or [2, 3]
+        min_dur = max(2, min(3, int(dur_range[0])))
+        max_dur = max(min_dur, min(3, int(dur_range[-1])))
+        dur = rng.randint(min_dur, max_dur)
+
+        valid_starts = _find_valid_starts(dur, 2)
+        if not valid_starts and dur > 2:
+            dur = 2
+            valid_starts = _find_valid_starts(dur, 2)
+        if not valid_starts:
+            valid_starts = _find_valid_starts(dur, 1)
+        if not valid_starts and dur > 2:
+            dur = 2
+            valid_starts = _find_valid_starts(dur, 1)
+        if not valid_starts:
+            continue
+
+        start_day = rng.choice(valid_starts)
+        placed_spans.append((start_day, start_day + dur - 1))
+        scheduled.append(
+            _materialize_front_spec(
+                raw_spec,
+                overlay_profile=overlay_profile,
+                season_key=season_key,
+                year=safe_year,
+                start_day=start_day,
+                duration_days=dur,
+                lang="en",
+            )
+        )
+
+    scheduled.sort(key=lambda item: int(item.get("start_day") or 1))
+    return scheduled
+
+
+@functools.lru_cache(maxsize=1024)
+def _schedule_season_weather_fronts_cached(
+    sid: int,
+    safe_year: int,
+    season_key: str,
+    slen: int,
+    scenario_key: str,
+    realm_id: str,
+) -> Tuple[Dict[str, Any], ...]:
+    return tuple(_compute_season_weather_fronts(sid, safe_year, season_key, slen, scenario_key, realm_id))
+
+
+register_catalog_cache_clear_hook(_schedule_season_weather_fronts_cached.cache_clear)
+
+
+def schedule_season_weather_fronts(
+    session_id: int,
+    year: int,
+    season: str,
+    *,
+    season_length: int = DEFAULT_SEASON_LENGTH,
+    scenario_key: str = "fantasy",
+    realm_id: str = "",
+    lang: str = "en",
+) -> List[Dict[str, Any]]:
+    """Return deterministically scheduled 2-3 day named weather fronts for a season."""
+    sid = int(session_id or 0)
+    safe_year = max(1, int(year or 1))
+    season_key = normalize_season_key(season)
+    slen = normalize_season_length(season_length)
+    scen_str = str(scenario_key or "")
+    realm_str = str(realm_id or "")
+    if (
+        load_calendar_weather_catalog is _canonical_load_weather_catalog
+        and _fe_mod.load_festivals_catalog is _fe_mod._canonical_load_festivals_catalog
+    ):
+        raw_list = _schedule_season_weather_fronts_cached(sid, safe_year, season_key, slen, scen_str, realm_str)
+    else:
+        raw_list = _compute_season_weather_fronts(sid, safe_year, season_key, slen, scen_str, realm_str)
+    return [_localize_front_entry(item, lang=lang) for item in raw_list]
+
+
+def resolve_active_weather_front(
     session_id: int,
     year: int,
     season: str,
@@ -435,6 +638,108 @@ def generate_day_weather_periods(
     season_length: int = DEFAULT_SEASON_LENGTH,
     scenario_key: str = "fantasy",
     realm_id: str = "",
+    lang: str = "en",
+) -> Optional[Dict[str, Any]]:
+    """Return the active named weather front covering `(year, season, day_of_season)`, or None."""
+    slen = normalize_season_length(season_length)
+    try:
+        safe_dos = int(day_of_season)
+    except (TypeError, ValueError):
+        return None
+    if safe_dos < 1 or safe_dos > slen:
+        return None
+    fronts = schedule_season_weather_fronts(
+        session_id,
+        year,
+        season,
+        season_length=slen,
+        scenario_key=scenario_key,
+        realm_id=realm_id,
+        lang=lang,
+    )
+    for fr in fronts:
+        s_day = int(fr["start_day"])
+        e_day = int(fr["end_day"])
+        if s_day <= safe_dos <= e_day:
+            out = dict(fr)
+            out["day_index"] = (safe_dos - s_day) + 1
+            out["days_remaining"] = (e_day - safe_dos) + 1
+            return out
+    return None
+
+
+def resolve_upcoming_weather_front_advisory(
+    session_id: int,
+    current_day: int,
+    *,
+    season_length: int = DEFAULT_SEASON_LENGTH,
+    calendar_state: Mapping[str, Any] | str | None = None,
+    scenario_key: str = "fantasy",
+    realm_id: str = "",
+    advance_days: int = 2,
+    lang: str = "en",
+) -> Optional[Dict[str, Any]]:
+    """Return an advance advisory if a named weather front begins within `1..advance_days` days."""
+    overlay_profile = resolve_overlay_profile(scenario_key, realm_id=realm_id)
+    if overlay_profile == "spirit_realm" or str(realm_id or "").strip().lower() == SPIRIT_REALM_ID:
+        return None
+    slen = normalize_season_length(season_length)
+    state = parse_calendar_state(calendar_state)
+    safe_day = max(1, int(current_day or 1))
+    horizon = max(1, min(7, int(advance_days or 2)))
+
+    for offset in range(1, horizon + 1):
+        target_total_day = safe_day + offset
+        cdate = resolve_calendar_date(target_total_day, season_length=slen, calendar_state=state)
+        fronts = schedule_season_weather_fronts(
+            session_id,
+            int(cdate["year"]),
+            str(cdate["season"]),
+            season_length=slen,
+            scenario_key=scenario_key,
+            realm_id=realm_id,
+            lang=lang,
+        )
+        for fr in fronts:
+            if int(fr["start_day"]) == int(cdate["day_of_season"]):
+                front_name = str(fr.get("name") or fr.get("id") or "Weather Front")
+                return {
+                    "id": str(fr["id"]),
+                    "name_key": str(fr.get("name_key") or ""),
+                    "name": front_name,
+                    "short_name": str(fr.get("short_name") or front_name),
+                    "severity": str(fr.get("severity") or "moderate"),
+                    "category": str(fr.get("category") or "rain"),
+                    "overlay_profile": str(fr.get("overlay_profile") or overlay_profile),
+                    "season": str(fr["season"]),
+                    "year": int(fr["year"]),
+                    "start_day": int(fr["start_day"]),
+                    "end_day": int(fr["end_day"]),
+                    "duration_days": int(fr["duration_days"]),
+                    "start_total_day": int(target_total_day),
+                    "days_until": int(offset),
+                    "icon_key": str(fr.get("icon_key") or "cloud_rain"),
+                    "accent_token": str(fr.get("accent_token") or "sky"),
+                    "temp_delta_c": int(fr.get("temp_delta_c") or 0),
+                    "phone_hashtag": str(fr.get("phone_hashtag") or "#WeatherAdvisory"),
+                    "advisory_text": localization.format_weather_front_advisory(
+                        front_name,
+                        days_until=offset,
+                        audience="hud",
+                        language=lang,
+                    ),
+                }
+    return None
+
+
+def _compute_day_weather_periods(
+    sid: int,
+    safe_year: int,
+    season_key: str,
+    safe_dos: int,
+    slen: int,
+    scenario_key: str,
+    realm_id: str,
 ) -> Dict[str, Dict[str, Any]]:
     """Deterministically generate all 4 daily weather periods via BLAKE2b + isolated RNG."""
     catalog = load_calendar_weather_catalog()
@@ -442,11 +747,6 @@ def generate_day_weather_periods(
     overlays = catalog.get("genre_overlays") or {}
     transitions = catalog.get("archetype_transitions") or {}
 
-    sid = int(session_id or 0)
-    safe_year = max(1, int(year or 1))
-    season_key = normalize_season_key(season)
-    slen = normalize_season_length(season_length)
-    safe_dos = max(1, int(day_of_season or 1))
     overlay_profile = resolve_overlay_profile(scenario_key, realm_id=realm_id)
     show_temp_c = should_show_numeric_temp(scenario_key, realm_id=realm_id)
 
@@ -454,6 +754,19 @@ def generate_day_weather_periods(
     season_priors = season_spec.get("weather_priors") or {}
     overlay_spec = overlays.get(overlay_profile) or {}
     overlay_mults = overlay_spec.get("prior_multipliers") or {}
+
+    front_by_day: Dict[int, Dict[str, Any]] = {}
+    if overlay_profile != "spirit_realm" and str(realm_id or "").strip().lower() != SPIRIT_REALM_ID:
+        for fr in schedule_season_weather_fronts(
+            sid,
+            safe_year,
+            season_key,
+            season_length=slen,
+            scenario_key=scenario_key,
+            realm_id=realm_id,
+        ):
+            for fday in range(int(fr["start_day"]), int(fr["end_day"]) + 1):
+                front_by_day[fday] = fr
 
     start_d = 1 if safe_dos <= 60 else (safe_dos - 28)
     if start_d == 1:
@@ -480,10 +793,18 @@ def generate_day_weather_periods(
             if overlay_profile == "spirit_realm"
             else has_active_landmark_festival(safe_year, season_key, d, slen, scenario_key)
         )
+        active_front = None if has_landmark else front_by_day.get(d)
         prev_arch = prev_night
         chosen_by_period: Dict[str, str] = {}
         for period in WEATHER_PERIODS:
             p_bias = day_bias.get(period)
+            if p_bias is None and active_front is not None:
+                p_bias = {
+                    "preferred": active_front.get("preferred_archetypes") or (),
+                    "weight_multiplier": active_front.get("weight_multiplier") or 4.0,
+                    "min_base_weight": active_front.get("min_base_weight") or 12.0,
+                    "respect_clear_smoothness": True,
+                }
             curr_arch = _step_markov_archetype(
                 day_rng,
                 prev_arch,
@@ -505,13 +826,14 @@ def generate_day_weather_periods(
         prev_night = chosen_by_period["night"]
 
         if d == safe_dos:
+            front_temp_delta = int(active_front.get("temp_delta_c") or 0) if active_front else 0
             for period in WEATHER_PERIODS:
                 arch = chosen_by_period[period]
                 temp_c = _compute_period_temp_c(
                     period=period,
                     archetype=arch,
                     season_spec=season_spec,
-                    day_offset_c=day_temp_jitter,
+                    day_offset_c=day_temp_jitter + front_temp_delta,
                     catalog=catalog,
                 )
                 target_periods[period] = _build_period_entry(
@@ -525,6 +847,51 @@ def generate_day_weather_periods(
                 )
 
     return target_periods
+
+
+@functools.lru_cache(maxsize=2048)
+def _generate_day_weather_periods_cached(
+    sid: int,
+    safe_year: int,
+    season_key: str,
+    safe_dos: int,
+    slen: int,
+    scenario_key: str,
+    realm_id: str,
+) -> Dict[str, Dict[str, Any]]:
+    return _compute_day_weather_periods(sid, safe_year, season_key, safe_dos, slen, scenario_key, realm_id)
+
+
+register_catalog_cache_clear_hook(_generate_day_weather_periods_cached.cache_clear)
+
+
+def generate_day_weather_periods(
+    session_id: int,
+    year: int,
+    season: str,
+    day_of_season: int,
+    *,
+    season_length: int = DEFAULT_SEASON_LENGTH,
+    scenario_key: str = "fantasy",
+    realm_id: str = "",
+) -> Dict[str, Dict[str, Any]]:
+    """Deterministically generate all 4 daily weather periods via BLAKE2b + isolated RNG."""
+    sid = int(session_id or 0)
+    safe_year = max(1, int(year or 1))
+    season_key = normalize_season_key(season)
+    slen = normalize_season_length(season_length)
+    safe_dos = max(1, int(day_of_season or 1))
+    scen_str = str(scenario_key or "")
+    realm_str = str(realm_id or "")
+    if (
+        load_calendar_weather_catalog is _canonical_load_weather_catalog
+        and _fe_mod.load_festivals_catalog is _fe_mod._canonical_load_festivals_catalog
+    ):
+        cached = _generate_day_weather_periods_cached(
+            sid, safe_year, season_key, safe_dos, slen, scen_str, realm_str
+        )
+        return {p: dict(v) for p, v in cached.items()}
+    return _compute_day_weather_periods(sid, safe_year, season_key, safe_dos, slen, scen_str, realm_str)
 
 
 def _extract_valid_override(state: Mapping[str, Any]) -> Optional[str]:
@@ -571,6 +938,26 @@ def _apply_override_to_periods(
     return updated, True
 
 
+def _compact_forecast_front(front: Mapping[str, Any] | None) -> Optional[Dict[str, Any]]:
+    if not isinstance(front, Mapping):
+        return None
+    return {
+        "id": str(front.get("id") or ""),
+        "name_key": str(front.get("name_key") or ""),
+        "name": str(front.get("name") or ""),
+        "short_name": str(front.get("short_name") or ""),
+        "severity": str(front.get("severity") or "moderate"),
+        "category": str(front.get("category") or "rain"),
+        "day_index": int(front.get("day_index") or 1),
+        "duration_days": int(front.get("duration_days") or 2),
+        "start_day": int(front.get("start_day") or 1),
+        "end_day": int(front.get("end_day") or 1),
+        "icon_key": str(front.get("icon_key") or "cloud_rain"),
+        "accent_token": str(front.get("accent_token") or "sky"),
+        "temp_delta_c": int(front.get("temp_delta_c") or 0),
+    }
+
+
 def _build_forecast_7d(
     *,
     session_id: int,
@@ -579,8 +966,11 @@ def _build_forecast_7d(
     calendar_state: Mapping[str, Any],
     scenario_key: str,
     realm_id: str,
+    lang: str = "en",
 ) -> List[Dict[str, Any]]:
     catalog = load_calendar_weather_catalog()
+    overlay_profile = resolve_overlay_profile(scenario_key, realm_id=realm_id)
+    is_spirit = overlay_profile == "spirit_realm" or str(realm_id or "").strip().lower() == SPIRIT_REALM_ID
     out: List[Dict[str, Any]] = []
     for offset in range(1, 8):
         target_day = start_day + offset
@@ -593,6 +983,22 @@ def _build_forecast_7d(
             season_length=season_length,
             scenario_key=scenario_key,
             realm_id=realm_id,
+        )
+        day_front = (
+            None
+            if is_spirit
+            else _compact_forecast_front(
+                resolve_active_weather_front(
+                    session_id,
+                    int(cdate["year"]),
+                    str(cdate["season"]),
+                    int(cdate["day_of_season"]),
+                    season_length=season_length,
+                    scenario_key=scenario_key,
+                    realm_id=realm_id,
+                    lang=lang,
+                )
+            )
         )
         dominant = day_periods["afternoon"]
         temps = [int(day_periods[p]["temp_c"]) for p in WEATHER_PERIODS]
@@ -620,6 +1026,7 @@ def _build_forecast_7d(
                 "feel_min": f_min["label"],
                 "feel_max": f_max["label"],
                 "show_temp_c": bool(dominant["show_temp_c"]),
+                "weather_front": day_front,
                 "periods": {p: dict(day_periods[p]) for p in WEATHER_PERIODS},
             }
         )
@@ -637,6 +1044,8 @@ def resolve_current_weather(
     realm_id: str = "",
     is_temporal_stasis: bool = False,
     is_indoor: bool = False,
+    include_forecast: bool = True,
+    lang: str = "en",
 ) -> Dict[str, Any]:
     """Resolve current period weather, stasis paused mortal weather, 4-period timeline, and 7d forecast."""
     slen = normalize_season_length(season_length)
@@ -757,13 +1166,52 @@ def resolve_current_weather(
             "icon_key": next_item["icon_key"],
         }
 
-    forecast_7d = _build_forecast_7d(
-        session_id=session_id,
-        start_day=int(cal_date["total_day"]),
-        season_length=slen,
-        calendar_state=state,
-        scenario_key=scenario_key,
-        realm_id=forecast_realm,
+    forecast_7d = (
+        _build_forecast_7d(
+            session_id=session_id,
+            start_day=int(cal_date["total_day"]),
+            season_length=slen,
+            calendar_state=state,
+            scenario_key=scenario_key,
+            realm_id=forecast_realm,
+            lang=lang,
+        )
+        if include_forecast
+        else []
+    )
+
+    suppress_fronts = bool(
+        is_temporal_stasis
+        or active_profile == "spirit_realm"
+        or str(forecast_realm or "").strip().lower() == SPIRIT_REALM_ID
+    )
+    active_front = (
+        None
+        if suppress_fronts
+        else resolve_active_weather_front(
+            session_id,
+            int(cal_date["year"]),
+            str(cal_date["season"]),
+            int(cal_date["day_of_season"]),
+            season_length=slen,
+            scenario_key=scenario_key,
+            realm_id=forecast_realm,
+            lang=lang,
+        )
+    )
+    upcoming_front_advisory = (
+        None
+        if suppress_fronts
+        else resolve_upcoming_weather_front_advisory(
+            session_id,
+            int(cal_date["total_day"]),
+            season_length=slen,
+            calendar_state=state,
+            scenario_key=scenario_key,
+            realm_id=forecast_realm,
+            advance_days=2,
+            lang=lang,
+        )
     )
 
     return {
@@ -773,6 +1221,8 @@ def resolve_current_weather(
         "today_periods": today_periods,
         "next_period_hint": next_period_hint,
         "forecast_7d": forecast_7d,
+        "active_front": active_front,
+        "upcoming_front_advisory": upcoming_front_advisory,
         "is_override": bool(is_override),
         "is_indoor": bool(is_indoor),
         "is_temporal_stasis": bool(is_temporal_stasis),
@@ -782,7 +1232,10 @@ def resolve_current_weather(
 __all__ = [
     "generate_day_weather_periods",
     "is_scene_sheltered_or_indoor",
+    "resolve_active_weather_front",
     "resolve_current_weather",
     "resolve_overlay_profile",
+    "resolve_upcoming_weather_front_advisory",
+    "schedule_season_weather_fronts",
     "should_show_numeric_temp",
 ]
