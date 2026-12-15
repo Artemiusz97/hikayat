@@ -1217,10 +1217,10 @@ def get_equipped_clothing_affinity_bonus(
         )
         if not is_eq:
             continue
-        meta = inv_item.get("metadata") if isinstance(inv_item.get("metadata"), dict) else None
+        meta = inv_item.get("metadata") if isinstance(inv_item.get("metadata"), dict) and inv_item.get("metadata") else None
         if not meta and inv_item.get("effect"):
             try:
-                meta = extract_item_envelope(inv_item)
+                meta = extract_item_envelope(inv_item, merge_effect_and_metadata=True)
             except (TypeError, ValueError):
                 meta = None
         itype = str(inv_item.get("item_type") or (meta or {}).get("item_type") or "").strip().lower()

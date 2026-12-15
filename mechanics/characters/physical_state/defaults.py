@@ -470,7 +470,17 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
         opening_scene = opening_scene.model_dump()
 
     actors: Dict[str, Any] = {}
-    sess_row = db.get_session(session_id) if session_id else None
+    sess_row = None
+    eff_scen = scen_key
+    if session_id:
+        try:
+            sess_row = db.get_session(session_id)
+            if isinstance(sess_row, dict) and scen_key == "fantasy" and sess_row.get("scenario"):
+                eff_scen = str(sess_row["scenario"])
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            sess_row = None
 
     # Initialize party members
     for idx, entry in enumerate(party):
@@ -482,7 +492,7 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
         char_with_inv = dict(char)
         if inv and "inventory" not in char_with_inv:
             char_with_inv["inventory"] = inv
-        wardrobe = resolve_canonical_wardrobe(char_with_inv, scen_key=scen_key, session_id=session_id)
+        wardrobe = resolve_canonical_wardrobe(char_with_inv, scen_key=eff_scen, session_id=session_id)
 
         fb_outerwear = wardrobe[SLOT_OUTERWEAR]["item_name"] or "none"
         fb_top = wardrobe[SLOT_TOP]["item_name"] or "Clothed"
@@ -496,9 +506,9 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
         fb_footwear = wardrobe[SLOT_FOOTWEAR]["item_name"] if has_eq_shoes else "Worn"
         char_app = char.get("appearance") if isinstance(char.get("appearance"), dict) else {}
         is_male_char = is_male_gender(str(char.get("gender") or char_app.get("gender") or ""))
-        eff_sess_ctx = sess_row if isinstance(sess_row, dict) else {"scenario": scen_key}
+        eff_sess_ctx = sess_row if isinstance(sess_row, dict) else {"scenario": eff_scen}
         undergarments_on = is_undergarment_slots_enabled(
-            scen_key,
+            eff_scen,
             is_child=is_child_player_profile(eff_sess_ctx, char),
         )
         snap = _extract_equipped_garment_snapshot(
@@ -512,7 +522,7 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
         )
         equipped_weapon = snap["holding"] or "Empty hands"
 
-        u_top_def, u_bot_def = _infer_initial_undergarments_state(char, scen_key, session_id=session_id)
+        u_top_def, u_bot_def = _infer_initial_undergarments_state(char, eff_scen, session_id=session_id)
         existing_cloth: Dict[str, Any] = {}
         if session_id and (snap["under_top"] is None or snap["under_bottom"] is None):
             try:
@@ -586,11 +596,10 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
                         try:
                             from mechanics.characters.wardrobe.resolver import resolve_actor_wardrobe_state
 
-                            s_row = db.get_session(session_id) if session_id else None
                             rw = resolve_actor_wardrobe_state(
                                 n,
-                                session=s_row if isinstance(s_row, dict) else {"id": session_id, "scenario_key": scen_key},
-                                scen_key=scen_key,
+                                session=sess_row if isinstance(sess_row, dict) else {"id": session_id, "scenario_key": eff_scen},
+                                scen_key=eff_scen,
                                 is_colocated_with_player=True,
                             )
                             n_canon = dict(rw["clothing"])
@@ -599,8 +608,8 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
                         except Exception:
                             n_canon = None
                     if n_canon is None:
-                        npc_wardrobe = resolve_canonical_wardrobe(n, scen_key=scen_key, session_id=session_id)
-                        u_top, u_bot = _infer_initial_undergarments_state(n, scen_key, session_id=session_id)
+                        npc_wardrobe = resolve_canonical_wardrobe(n, scen_key=eff_scen, session_id=session_id)
+                        u_top, u_bot = _infer_initial_undergarments_state(n, eff_scen, session_id=session_id)
                         n_top = npc_wardrobe[SLOT_TOP]["item_name"] or "Clothed"
                         n_bot = npc_wardrobe[SLOT_BOTTOM]["item_name"] or "Clothed"
                         n_out = npc_wardrobe[SLOT_OUTERWEAR]["item_name"] or "none"
@@ -653,7 +662,7 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
     if opening_scene and isinstance(opening_scene, dict):
         phys_up = opening_scene.get("physical_updates")
         if phys_up:
-            state = merge_physical_state_updates(state, phys_up, party=party, scen_key=scen_key)
+            state = merge_physical_state_updates(state, phys_up, party=party, scen_key=eff_scen)
 
     if session_id:
         db.update_session_physical_state(session_id, state)

@@ -165,16 +165,25 @@ def _character_sheet_text(
         ((s, it) for s, it in equipment.items() if it),
         key=lambda pair: (slot_order.get(str(pair[0]), len(EQUIPMENT_SLOTS)), str(pair[0])),
     )
+    def _is_hidden_undergarment(slot_val: Any, item_obj: Any) -> bool:
+        if show_undergarments_z2:
+            return False
+        s_low = str(slot_val or "").strip().lower()
+        it_meta = _resolve_meta(item_obj) if isinstance(item_obj, dict) else {}
+        ug_k = (
+            _classify_undergarment_kind(item_obj, it_meta, _collect_tags(item_obj, it_meta))
+            if isinstance(item_obj, dict)
+            else None
+        )
+        return (
+            s_low in ("bra", "underwear")
+            or ug_k in ("bra", "underwear")
+            or (s_low == "lingerie" and ug_k != "choker")
+        )
+
     equip_items = []
     for slot, item in ordered_equipment:
-        slot_low = str(slot or "").strip().lower()
-        item_meta = _resolve_meta(item) if isinstance(item, dict) else {}
-        ug_kind = _classify_undergarment_kind(item, item_meta, _collect_tags(item, item_meta)) if isinstance(item, dict) else None
-        if not show_undergarments_z2 and (
-            slot_low in ("bra", "underwear")
-            or ug_kind in ("bra", "underwear")
-            or (slot_low == "lingerie" and ug_kind != "choker")
-        ):
+        if _is_hidden_undergarment(slot, item):
             continue
         n_tag = " [Narrative Item]" if is_narrative_item(item) else ""
         safe_slot = _sanitize_z2_inline(slot, max_len=30) or "Slot"
@@ -184,7 +193,10 @@ def _character_sheet_text(
     carried = [
         _sanitize_z2_inline(i.get("name"), max_len=80)
         for i in inventory_list
-        if isinstance(i, dict) and not i.get("equipped") and _sanitize_z2_inline(i.get("name"), max_len=80)
+        if isinstance(i, dict)
+        and not i.get("equipped")
+        and not _is_hidden_undergarment(i.get("slot"), i)
+        and _sanitize_z2_inline(i.get("name"), max_len=80)
     ]
     from mechanics.system.input_sanitizer import sanitize_character_name, wrap_custom_lore
     raw_class_name = char.get("char_class") or char.get("class", "Adventurer")
