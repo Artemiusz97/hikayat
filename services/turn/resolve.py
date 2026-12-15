@@ -1047,11 +1047,13 @@ async def _resolve_action_inner(
                                 and _pe_char.get("user_id") is not None
                                 and isinstance(_pe_inv, list)
                             ):
-                                _by_slot = {
-                                    str(_it["slot"]): dict(_it)
+                                from mechanics.combat.attributes import build_equipment_by_slot as _build_eq_by_slot
+                                _equipped_list = [
+                                    dict(_it)
                                     for _it in _pe_inv
                                     if isinstance(_it, dict) and _it.get("equipped") and _it.get("slot")
-                                }
+                                ]
+                                _by_slot = _build_eq_by_slot(_equipped_list)
                                 pre_eq_by_uid[int(_pe_char["user_id"])] = {
                                     _slot: _by_slot.get(_slot) for _slot in EQUIPMENT_SLOTS
                                 }

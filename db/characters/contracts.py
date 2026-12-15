@@ -571,8 +571,8 @@ def _bind_or_update_symbiotic_gear_in_conn(
     tier: int,
     contract_key: str,
 ) -> Tuple[Optional[int], str]:
-    """Equips or scales `[Pact-Bound]` symbiotic gear inside an active transaction, enforcing 2H/Shield locks."""
-    from mechanics.items.equipment import is_two_handed
+    """Equips or scales `[Pact-Bound]` symbiotic gear inside an active transaction, enforcing 18-slot locks."""
+    from mechanics.items.equipment.slots import normalize_slot_alias, resolve_equip_conflicts
     from mechanics.magic.pacts.appraisal import build_pact_bound_gear_spec
 
     spec = build_pact_bound_gear_spec(char, patron, tier, contract_key)
@@ -580,52 +580,52 @@ def _bind_or_update_symbiotic_gear_in_conn(
         return None, ""
 
     char_id = int(char["id"])
-    target_slot = str(spec["slot"])
+    raw_target_slot = str(spec["slot"])
+    target_slot = normalize_slot_alias(raw_target_slot, item=spec) or raw_target_slot
     existing_bound = conn.execute(
         "SELECT * FROM inventory WHERE character_id = ? AND linked_contract_key = ? LIMIT 1",
         (char_id, contract_key),
     ).fetchone()
+    existing_bound_id = int(existing_bound["id"]) if existing_bound else None
+
+    equipped_rows = conn.execute(
+        """SELECT * FROM inventory
+           WHERE (character_id = ? OR (character_id IS NULL AND user_id = ?))
+             AND equipped = 1 AND slot IS NOT NULL
+           ORDER BY id ASC""",
+        (char_id, user_id),
+    ).fetchall()
+    current_eq: Dict[str, Dict[str, Any]] = {}
+    for row in equipped_rows:
+        rd = dict(row)
+        if existing_bound_id is not None and int(rd.get("id") or -1) == existing_bound_id:
+            continue
+        r_slot = str(rd.get("slot") or "").strip()
+        if r_slot == "Shield" and str(rd.get("item_type") or "").strip().lower() == "weapon":
+            canon_r_slot = "Off-Hand Weapon"
+        else:
+            canon_r_slot = normalize_slot_alias(r_slot, item=rd) or r_slot
+        if canon_r_slot:
+            current_eq[canon_r_slot] = rd
+
+    cand_dict: Dict[str, Any] = {
+        **spec,
+        "id": existing_bound_id if existing_bound_id is not None else -1,
+        "slot": target_slot,
+        "is_pact_locked": 1,
+        "linked_contract_key": contract_key,
+    }
+    # Validate all slot & cross-slot conflicts BEFORE executing any SQL UPDATE/INSERT
+    displaced = resolve_equip_conflicts(current_eq, target_slot, cand_dict)
+    for disp_row in displaced:
+        conn.execute("UPDATE inventory SET equipped = 0, slot = NULL WHERE id = ?", (disp_row["id"],))
+
     if existing_bound:
         conn.execute(
             "UPDATE inventory SET name = ?, effect = ?, equipped = 1, slot = ?, is_pact_locked = 1 WHERE id = ?",
             (spec["name"], spec["effect"], target_slot, existing_bound["id"]),
         )
         return int(existing_bound["id"]), target_slot
-
-    # Check if ANOTHER contract already locked this slot
-    conflict = conn.execute(
-        """SELECT name, linked_contract_key FROM inventory
-           WHERE (character_id = ? OR (character_id IS NULL AND user_id = ?))
-             AND slot = ? AND equipped = 1 AND is_pact_locked = 1 AND linked_contract_key != ?""",
-        (char_id, user_id, target_slot, contract_key),
-    ).fetchone()
-    if conflict:
-        raise ValueError(
-            f"Cannot bind {spec['name']}: your '{target_slot}' slot is already fused with {conflict['name']}."
-        )
-
-    # Check 2H Weapon vs Shield cross-slot lock
-    if target_slot == "Weapon" and is_two_handed(spec):
-        shield_row = conn.execute(
-            """SELECT id, name, is_pact_locked FROM inventory
-               WHERE (character_id = ? OR (character_id IS NULL AND user_id = ?))
-                 AND slot = 'Shield' AND equipped = 1""",
-            (char_id, user_id),
-        ).fetchone()
-        if shield_row:
-            if bool(shield_row["is_pact_locked"]):
-                raise ValueError(
-                    f"Cannot bind two-handed {spec['name']} while off-hand is pact-locked with {shield_row['name']}."
-                )
-            conn.execute("UPDATE inventory SET equipped = 0, slot = NULL WHERE id = ?", (shield_row["id"],))
-
-    # Unequip normal gear in target_slot
-    conn.execute(
-        """UPDATE inventory SET equipped = 0, slot = NULL
-           WHERE (character_id = ? OR (character_id IS NULL AND user_id = ?))
-             AND slot = ? AND equipped = 1 AND is_pact_locked = 0""",
-        (char_id, user_id, target_slot),
-    )
 
     cur = conn.execute(
         """INSERT INTO inventory (

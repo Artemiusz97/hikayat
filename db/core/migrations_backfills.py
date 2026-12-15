@@ -4,6 +4,7 @@ import json
 import re
 import sqlite3
 import time
+from typing import Any, Callable, Mapping, Sequence
 
 def _migrate_narrative_pacing_values_v58(conn: sqlite3.Connection) -> None:
     """Safely backfills narrative_pacing='concise' from legacy verbosity values when both columns exist."""
@@ -1305,4 +1306,341 @@ def _migrate_upgrade_legacy_arrival_triggers_v70(
                     (json.dumps(clx, ensure_ascii=False), did),
                 )
                 stats["dossiers_upgraded"] += 1
+    return stats
+
+
+_INV_ENVELOPE_PREFIXES: tuple[str, ...] = (
+    "[ITEM_JSON]",
+    "[GEAR_JSON]",
+    "[CONSUMABLE_JSON]",
+    "[SPELLBOOK_JSON]",
+)
+
+
+def _parse_inv_effect_envelope(raw_effect: Any) -> tuple[str, dict[str, Any] | None]:
+    text = str(raw_effect or "")
+    stripped = text.strip()
+    for prefix in _INV_ENVELOPE_PREFIXES:
+        if stripped.startswith(prefix):
+            payload = stripped[len(prefix):].strip()
+            try:
+                loaded = json.loads(payload)
+                if isinstance(loaded, dict):
+                    return prefix, loaded
+            except (TypeError, ValueError, json.JSONDecodeError):
+                return prefix, None
+            return prefix, None
+    return "", None
+
+
+def _row_val(row: Any, col: str, idx: int, default: Any = None) -> Any:
+    if isinstance(row, sqlite3.Row):
+        return row[col] if col in row.keys() else default
+    if isinstance(row, Mapping):
+        return row.get(col, default)
+    return row[idx] if idx < len(row) else default
+
+
+def _remap_and_deduplicate_inventory_rows(
+    rows: Sequence[Mapping[str, Any]],
+    resolve_context_fn: Callable[[Mapping[str, Any]], tuple[str, str, bool]],
+) -> list[dict[str, Any]]:
+    """Remap legacy/canonical inventory rows to 18 slots and deduplicate collisions (highest id wins)."""
+    from mechanics.items.equipment.slots import migrate_legacy_slot_for_item
+
+    remapped: list[dict[str, Any]] = []
+    for list_idx, raw_row in enumerate(rows):
+        row = dict(raw_row)
+        scenario, gender, is_child = resolve_context_fn(row)
+        orig_equipped = 1 if row.get("equipped") else 0
+        db_slot = str(row.get("slot") or "").strip()
+        raw_effect = str(row.get("effect") or "")
+        prefix, env = _parse_inv_effect_envelope(raw_effect)
+
+        new_slot: str | None = None
+        new_equipped = 0
+        env_slot_target: str | None = None
+        env_keep_target = False
+
+        if orig_equipped:
+            probe = dict(row)
+            probe.pop("effect", None)
+            probe.pop("metadata", None)
+            if db_slot:
+                meta_copy = dict(env) if env is not None else {}
+                meta_copy["slot"] = db_slot
+                probe["slot"] = db_slot
+                probe["metadata"] = meta_copy
+            elif env is not None:
+                probe["metadata"] = dict(env)
+            migrated_slot, keep_equipped = migrate_legacy_slot_for_item(
+                probe,
+                scenario=scenario,
+                gender=gender,
+                is_child=is_child,
+            )
+            env_slot_target, env_keep_target = migrated_slot, keep_equipped
+            if keep_equipped and migrated_slot:
+                new_slot = migrated_slot
+                new_equipped = 1
+        elif env is not None:
+            uprobe = dict(row)
+            uprobe.pop("effect", None)
+            uprobe.pop("metadata", None)
+            uprobe["equipped"] = 0
+            uprobe["metadata"] = dict(env)
+            env_slot_target, env_keep_target = migrate_legacy_slot_for_item(
+                uprobe,
+                scenario=scenario,
+                gender=gender,
+                is_child=is_child,
+            )
+
+        new_effect = raw_effect
+        effect_changed = False
+        if env is not None:
+            env_new = dict(env)
+            raw_env_slot = str(env.get("slot") or "").strip()
+            raw_env_itype = str(env.get("item_type") or "").strip()
+            is_legacy_outer = (
+                raw_env_slot.lower() == "outerwear"
+                or raw_env_itype.lower() == "outerwear"
+                or db_slot.lower() == "outerwear"
+            )
+            is_legacy_lingerie = (
+                raw_env_slot.lower() == "lingerie"
+                or db_slot.lower() == "lingerie"
+                or (raw_env_itype.lower() == "lingerie" and raw_env_slot in ("", "Lingerie"))
+            )
+            if env_slot_target:
+                env_new["slot"] = env_slot_target
+                if is_legacy_outer and raw_env_itype.lower() in ("", "outerwear"):
+                    env_new["item_type"] = "Clothing"
+                if is_legacy_lingerie and env_slot_target == "Accessory 1":
+                    env_new["item_type"] = "Accessory"
+            elif not env_keep_target and (
+                is_legacy_lingerie
+                or raw_env_slot.lower() in ("bra", "underwear", "lingerie")
+                or db_slot.lower() in ("bra", "underwear", "lingerie")
+            ):
+                env_new["slot"] = ""
+            if env_new != env:
+                new_effect = f"{prefix}{json.dumps(env_new, separators=(',', ':'))}"
+                effect_changed = True
+
+        raw_id = row.get("id") if row.get("id") is not None else row.get("_orig_inventory_id")
+        try:
+            sort_id = int(raw_id) if raw_id is not None else -1
+        except (TypeError, ValueError):
+            sort_id = -1
+
+        remapped.append({
+            "row": row,
+            "list_idx": list_idx,
+            "sort_id": sort_id,
+            "orig_equipped": orig_equipped,
+            "orig_slot": db_slot if db_slot else None,
+            "new_equipped": new_equipped,
+            "new_slot": new_slot,
+            "new_effect": new_effect,
+            "effect_changed": effect_changed,
+            "deduped": False,
+        })
+
+    # Deduplicate equipped collisions deterministically: highest id (tie-break: later list index) wins
+    winners: dict[tuple[str, int, str], dict[str, Any]] = {}
+    for entry in remapped:
+        if not entry["new_equipped"] or not entry["new_slot"]:
+            continue
+        row = entry["row"]
+        cid = row.get("character_id")
+        uid = row.get("user_id")
+        if cid is not None:
+            owner_key = ("char", int(cid), str(entry["new_slot"]))
+        elif uid is not None:
+            owner_key = ("user", int(uid), str(entry["new_slot"]))
+        else:
+            continue
+        rank = (entry["sort_id"], entry["list_idx"])
+        prev = winners.get(owner_key)
+        if prev is None:
+            winners[owner_key] = entry
+        else:
+            prev_rank = (prev["sort_id"], prev["list_idx"])
+            if rank > prev_rank:
+                prev["new_equipped"] = 0
+                prev["new_slot"] = None
+                prev["deduped"] = True
+                winners[owner_key] = entry
+            else:
+                entry["new_equipped"] = 0
+                entry["new_slot"] = None
+                entry["deduped"] = True
+
+    return remapped
+
+
+def _migrate_equipment_slots_v71(conn: sqlite3.Connection) -> dict[str, int]:
+    """Idempotently backfill legacy inventory slots to the 18-slot roster and deduplicate collisions."""
+    from mechanics.characters.rosters.origin_mode import is_child_player_profile
+
+    stats = {"rows_scanned": 0, "slots_updated": 0, "deduped": 0, "effects_updated": 0}
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='inventory' LIMIT 1").fetchone():
+        return stats
+
+    inv_cols = [
+        str(_row_val(r, "name", 1, ""))
+        for r in conn.execute("PRAGMA table_info(inventory)").fetchall()
+    ]
+    if not inv_cols or "id" not in inv_cols or "slot" not in inv_cols or "equipped" not in inv_cols:
+        return stats
+
+    select_cols = [c for c in ("id", "user_id", "character_id", "name", "item_type", "equipped", "effect", "slot") if c in inv_cols]
+    raw_rows = conn.execute(f"SELECT {', '.join(select_cols)} FROM inventory ORDER BY id ASC").fetchall()
+    if not raw_rows:
+        return stats
+
+    dict_rows: list[dict[str, Any]] = []
+    for r in raw_rows:
+        dict_rows.append({col: _row_val(r, col, idx) for idx, col in enumerate(select_cols)})
+    stats["rows_scanned"] = len(dict_rows)
+
+    chars_by_id: dict[int, dict[str, Any]] = {}
+    active_char_by_uid: dict[int, dict[str, Any]] = {}
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='characters' LIMIT 1").fetchone():
+        c_cols_all = {
+            str(_row_val(r, "name", 1, ""))
+            for r in conn.execute("PRAGMA table_info(characters)").fetchall()
+        }
+        c_cols = [c for c in ("id", "user_id", "is_active", "scenario", "gender", "active_session_id", "age_group", "appearance_json") if c in c_cols_all]
+        if "id" in c_cols:
+            for cr in conn.execute(f"SELECT {', '.join(c_cols)} FROM characters ORDER BY id ASC").fetchall():
+                c_dict = {col: _row_val(cr, col, idx) for idx, col in enumerate(c_cols)}
+                cid = c_dict.get("id")
+                uid = c_dict.get("user_id")
+                if cid is not None:
+                    chars_by_id[int(cid)] = c_dict
+                if uid is not None:
+                    prev_c = active_char_by_uid.get(int(uid))
+                    if prev_c is None or bool(c_dict.get("is_active")) or not bool(prev_c.get("is_active")):
+                        active_char_by_uid[int(uid)] = c_dict
+
+    sessions_by_id: dict[int, dict[str, Any]] = {}
+    latest_session_by_char: dict[int, dict[str, Any]] = {}
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions' LIMIT 1").fetchone():
+        s_cols_all = {
+            str(_row_val(r, "name", 1, ""))
+            for r in conn.execute("PRAGMA table_info(sessions)").fetchall()
+        }
+        s_cols = [c for c in ("id", "character_id", "scenario", "status", "extra_json") if c in s_cols_all]
+        if "id" in s_cols:
+            for sr in conn.execute(f"SELECT {', '.join(s_cols)} FROM sessions ORDER BY id ASC").fetchall():
+                s_raw = {col: _row_val(sr, col, idx) for idx, col in enumerate(s_cols)}
+                s_dict = dict(s_raw)
+                raw_extra = s_raw.get("extra_json")
+                if isinstance(raw_extra, str) and raw_extra.strip().startswith("{"):
+                    try:
+                        ex = json.loads(raw_extra)
+                        if isinstance(ex, dict):
+                            for ek, ev in ex.items():
+                                s_dict.setdefault(ek, ev)
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        pass
+                sid = s_dict.get("id")
+                if sid is not None:
+                    sessions_by_id[int(sid)] = s_dict
+                s_cid = s_dict.get("character_id")
+                if s_cid is not None:
+                    prev_s = latest_session_by_char.get(int(s_cid))
+                    s_active = str(s_dict.get("status") or "").lower() in ("active", "waiting")
+                    prev_active = bool(prev_s and str(prev_s.get("status") or "").lower() in ("active", "waiting"))
+                    if prev_s is None or s_active or not prev_active:
+                        latest_session_by_char[int(s_cid)] = s_dict
+
+    def _resolve_ctx(row: Mapping[str, Any]) -> tuple[str, str, bool]:
+        cid = row.get("character_id")
+        uid = row.get("user_id")
+        c_dict = chars_by_id.get(int(cid)) if cid is not None else None
+        if c_dict is None and uid is not None:
+            c_dict = active_char_by_uid.get(int(uid))
+        c_dict = c_dict or {}
+        s_dict: dict[str, Any] = {}
+        active_sid = c_dict.get("active_session_id")
+        if active_sid is not None and int(active_sid) in sessions_by_id:
+            s_dict = sessions_by_id[int(active_sid)]
+        elif c_dict.get("id") is not None and int(c_dict["id"]) in latest_session_by_char:
+            s_dict = latest_session_by_char[int(c_dict["id"])]
+        scen = str(s_dict.get("scenario") or c_dict.get("scenario") or "fantasy")
+        gender = str(c_dict.get("gender") or "")
+        is_child = is_child_player_profile(s_dict, c_dict)
+        return scen, gender, is_child
+
+    remapped = _remap_and_deduplicate_inventory_rows(dict_rows, _resolve_ctx)
+
+    # Pass 1: unequip losers & disallowed rows (frees slots before winners move)
+    winners_to_move: list[dict[str, Any]] = []
+    effect_only_updates: list[dict[str, Any]] = []
+    for entry in remapped:
+        row_id = int(entry["row"]["id"])
+        orig_eq = entry["orig_equipped"]
+        orig_slot = entry["orig_slot"]
+        new_eq = entry["new_equipped"]
+        new_slot = entry["new_slot"]
+        eff_changed = entry["effect_changed"]
+
+        if entry["deduped"]:
+            stats["deduped"] += 1
+
+        if new_eq == 0:
+            if orig_eq != 0 or orig_slot is not None:
+                if eff_changed:
+                    conn.execute(
+                        "UPDATE inventory SET equipped = 0, slot = NULL, effect = ? WHERE id = ?",
+                        (entry["new_effect"], row_id),
+                    )
+                    stats["effects_updated"] += 1
+                else:
+                    conn.execute(
+                        "UPDATE inventory SET equipped = 0, slot = NULL WHERE id = ?",
+                        (row_id,),
+                    )
+                stats["slots_updated"] += 1
+            elif eff_changed:
+                effect_only_updates.append(entry)
+        else:
+            if orig_eq != 1 or orig_slot != new_slot:
+                winners_to_move.append(entry)
+            elif eff_changed:
+                effect_only_updates.append(entry)
+
+    # Pass 2: stage winners that are already equipped in a different slot through NULL
+    # (prevents IntegrityError if re-run when idx_inventory_char_equipped_slot already exists)
+    for entry in winners_to_move:
+        if entry["orig_equipped"] == 1 and entry["orig_slot"] is not None:
+            conn.execute("UPDATE inventory SET slot = NULL WHERE id = ?", (int(entry["row"]["id"]),))
+
+    # Pass 3: place winners into canonical slots
+    for entry in winners_to_move:
+        row_id = int(entry["row"]["id"])
+        if entry["effect_changed"]:
+            conn.execute(
+                "UPDATE inventory SET equipped = 1, slot = ?, effect = ? WHERE id = ?",
+                (entry["new_slot"], entry["new_effect"], row_id),
+            )
+            stats["effects_updated"] += 1
+        else:
+            conn.execute(
+                "UPDATE inventory SET equipped = 1, slot = ? WHERE id = ?",
+                (entry["new_slot"], row_id),
+            )
+        stats["slots_updated"] += 1
+
+    # Pass 4: effect-only envelope updates (e.g. unequipped bag items)
+    for entry in effect_only_updates:
+        conn.execute(
+            "UPDATE inventory SET effect = ? WHERE id = ?",
+            (entry["new_effect"], int(entry["row"]["id"])),
+        )
+        stats["effects_updated"] += 1
+
     return stats

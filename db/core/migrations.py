@@ -36,6 +36,7 @@ from .migrations_backfills import (
     _migrate_web_only_v4_cleanup_v66,
     _migrate_drop_result_display_v67,
     _migrate_upgrade_legacy_arrival_triggers_v70,
+    _migrate_equipment_slots_v71,
     _migrate_dynamic_social_overhaul_v50,
     _migrate_main_quest_bounty_overhaul_v51,
     _migrate_combat_evolution_v53,
@@ -1106,6 +1107,18 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        71,
+        "migrate_equipment_slots_18_v71",
+        [
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_char_equipped_slot "
+            "ON inventory(character_id, slot) "
+            "WHERE equipped = 1 AND slot IS NOT NULL AND character_id IS NOT NULL",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 
@@ -1122,6 +1135,8 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
     for version, name, statements in SCHEMA_MIGRATIONS:
         if version in applied_versions:
             continue
+        if version == 71:
+            _migrate_equipment_slots_v71(conn)
         for sql in statements:
             try:
                 conn.execute(sql)
@@ -1312,12 +1327,13 @@ def _all_migrations_recorded(conn: sqlite3.Connection) -> bool:
         return False
 
 def _exec_schema_with_legacy_fallback(conn: sqlite3.Connection) -> None:
-    """Applies SCHEMA on pre-schema_migrations legacy DBs, deferring index creation until columns exist."""
+    """Applies SCHEMA on pre-schema_migrations legacy DBs, deferring index creation until columns/dedup exist."""
     try:
         conn.executescript(SCHEMA)
         run_schema_migrations(conn)
-    except sqlite3.OperationalError as e:
-        if "no such column" not in str(e).lower():
+    except (sqlite3.OperationalError, sqlite3.IntegrityError) as e:
+        err_low = str(e).lower()
+        if "no such column" not in err_low and "unique constraint" not in err_low:
             raise
         buf: list[str] = []
         post_stmts: list[str] = []

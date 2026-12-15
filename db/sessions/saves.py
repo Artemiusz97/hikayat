@@ -1537,9 +1537,12 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             (char_id, user_id),
         )
         inv_id_map = load_ctx["inv_id_map"]
+        from ..core.migrations_backfills import _remap_and_deduplicate_inventory_rows
+        from mechanics.characters.rosters.origin_mode import is_child_player_profile
+
+        prepared_inv: list[dict[str, Any]] = []
         for item in saved_inv:
             item_dict = dict(item)
-            orig_inv_id = item_dict.pop("_orig_inventory_id", None)
             item_dict["character_id"] = char_id
             item_dict["user_id"] = user_id
             linked_ckey = str(item_dict.get("linked_contract_key") or "").strip()
@@ -1564,6 +1567,28 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
                         item_dict["effect"] = "[DIGITAL_JSON]" + json.dumps(dig_meta, separators=(",", ":"))
                 except (json.JSONDecodeError, TypeError, ValueError):
                     pass
+            prepared_inv.append(item_dict)
+
+        restored_scen = str(sess_data.get("scenario") or char.get("scenario") or "fantasy")
+        restored_gender = str(char.get("gender") or "")
+        sess_for_child = dict(sess_data)
+        if isinstance(ex_obj, dict):
+            for ek, ev in ex_obj.items():
+                sess_for_child.setdefault(ek, ev)
+        restored_is_child = is_child_player_profile(sess_for_child, char)
+
+        remapped_inv = _remap_and_deduplicate_inventory_rows(
+            prepared_inv,
+            lambda _row: (restored_scen, restored_gender, restored_is_child),
+        )
+        for entry in remapped_inv:
+            item_dict = dict(entry["row"])
+            item_dict["equipped"] = entry["new_equipped"]
+            item_dict["slot"] = entry["new_slot"]
+            if entry["effect_changed"]:
+                item_dict["effect"] = entry["new_effect"]
+            linked_ckey = str(item_dict.get("linked_contract_key") or "").strip()
+            orig_inv_id = item_dict.pop("_orig_inventory_id", None)
             item_dict = {
                 k: (json.dumps(v) if isinstance(v, (dict, list)) else v)
                 for k, v in item_dict.items()

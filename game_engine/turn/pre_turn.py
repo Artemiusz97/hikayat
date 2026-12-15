@@ -1352,11 +1352,13 @@ def _run_pre_turn_phase_impl(
                         _p_uid = int(_p_char["user_id"])
                         if _p_uid not in eq_by_uid:
                             if _p_inv is not None:
-                                _by_slot = {
-                                    str(it["slot"]): dict(it)
+                                from mechanics.combat.attributes import build_equipment_by_slot as _build_eq_by_slot
+                                _equipped_list = [
+                                    dict(it)
                                     for it in _p_inv
                                     if isinstance(it, dict) and it.get("equipped") and it.get("slot")
-                                }
+                                ]
+                                _by_slot = _build_eq_by_slot(_equipped_list)
                                 eq_by_uid[_p_uid] = {slot: _by_slot.get(slot) for slot in _cd_eq.EQUIPMENT_SLOTS}
                             else:
                                 eq_by_uid[_p_uid] = db.get_equipment(
