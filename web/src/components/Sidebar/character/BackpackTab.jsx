@@ -226,7 +226,7 @@ const BackpackTab = ({
             const cleanEffect = getCleanEffect(item);
             const inspectData = item.inspect_data || {};
             const seasonalBadges = getSeasonalBadgesList(item);
-            const statDeltaRows = getStatDeltaRows(item);
+            const statDeltaRows = getStatDeltaRows(item, null, equipment);
             const isDirectSwap =
               plan.mode === 'direct' &&
               (plan.displacedItems.length > 0 ||

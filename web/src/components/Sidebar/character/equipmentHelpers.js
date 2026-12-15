@@ -267,10 +267,138 @@ export function getSeasonalBadgesList(item) {
   return deduped;
 }
 
-export function getStatDeltaRows(item) {
-  const inspectData = item?.inspect_data || {};
-  const rawStatDeltas =
-    inspectData.stat_deltas || inspectData.comparison || inspectData.vs_equipped || {};
+function parseBadgesFallback(badges) {
+  const out = { stat_modifiers: {} };
+  if (!Array.isArray(badges)) return out;
+  for (const raw of badges) {
+    const s = String(raw || '').trim();
+    if (!s) continue;
+    let m = s.match(/^(\d+(?:\.\d+)?)x\s*DMG$/i);
+    if (m) {
+      out.multiplier = Number(m[1]);
+      continue;
+    }
+    m = s.match(/^\+?(-?\d+(?:\.\d+)?)%\s*Crit$/i);
+    if (m) {
+      out.crit_bonus = Number(m[1]);
+      continue;
+    }
+    m = s.match(/^\+?(-?\d+(?:\.\d+)?)\s*DT$/i);
+    if (m) {
+      out.base_dt = Number(m[1]);
+      continue;
+    }
+    m = s.match(/^\+?(-?\d+(?:\.\d+)?)%\s*Block$/i);
+    if (m) {
+      out.block_chance = Number(m[1]);
+      continue;
+    }
+    m = s.match(/^([+-]?\d+(?:\.\d+)?)%\s+(.+?)\s+Res$/i);
+    if (m) {
+      const chan = `${m[2].trim().toLowerCase().replace(/\s+/g, '_')}_res`;
+      out.stat_modifiers[chan] = Number(m[1]);
+      continue;
+    }
+    m = s.match(/^([+-]?\d+(?:\.\d+)?)\s+([A-Za-z_]+)$/);
+    if (m) {
+      const key = m[2].trim().toLowerCase();
+      out.stat_modifiers[key] = Number(m[1]);
+    }
+  }
+  return out;
+}
+
+function extractItemStatsMeta(item, isWeaponSlot = false) {
+  if (!item || typeof item !== 'object') return {};
+  const parsed = parseItemEffectJson(item.effect) || {};
+  const badgeFallback = parseBadgesFallback(item.inspect_data?.stat_badges);
+
+  const rawStatMods =
+    item.stat_modifiers && typeof item.stat_modifiers === 'object'
+      ? item.stat_modifiers
+      : parsed.stat_modifiers && typeof parsed.stat_modifiers === 'object'
+        ? parsed.stat_modifiers
+        : {};
+  const rawSocialMods =
+    item.social_modifiers && typeof item.social_modifiers === 'object'
+      ? item.social_modifiers
+      : parsed.social_modifiers && typeof parsed.social_modifiers === 'object'
+        ? parsed.social_modifiers
+        : {};
+
+  const mergedStatMods = { ...badgeFallback.stat_modifiers, ...rawStatMods };
+  for (const k of ['eva', 'acc']) {
+    if (item[k] !== undefined && mergedStatMods[k] === undefined) {
+      mergedStatMods[k] = item[k];
+    } else if (parsed[k] !== undefined && mergedStatMods[k] === undefined) {
+      mergedStatMods[k] = parsed[k];
+    }
+  }
+  if (!isWeaponSlot && mergedStatMods.crit_bonus === undefined && mergedStatMods.crit === undefined) {
+    if (item.crit_bonus !== undefined) {
+      mergedStatMods.crit_bonus = item.crit_bonus;
+    } else if (item.crit !== undefined) {
+      mergedStatMods.crit = item.crit;
+    } else if (parsed.crit_bonus !== undefined) {
+      mergedStatMods.crit_bonus = parsed.crit_bonus;
+    } else if (parsed.crit !== undefined) {
+      mergedStatMods.crit = parsed.crit;
+    }
+  }
+
+  return {
+    ...parsed,
+    ...item,
+    multiplier:
+      item.multiplier ??
+      item.damage_mult ??
+      parsed.multiplier ??
+      parsed.damage_mult ??
+      badgeFallback.multiplier,
+    crit_bonus:
+      item.crit_bonus ??
+      item.crit ??
+      parsed.crit_bonus ??
+      parsed.crit ??
+      badgeFallback.crit_bonus,
+    base_dt: item.base_dt ?? item.dt ?? parsed.base_dt ?? parsed.dt ?? badgeFallback.base_dt,
+    block_chance:
+      item.block_chance ?? parsed.block_chance ?? badgeFallback.block_chance,
+    stat_modifiers: mergedStatMods,
+    social_modifiers: rawSocialMods,
+  };
+}
+
+function mergeNormalizedStatModifiers(meta) {
+  if (!meta || typeof meta !== 'object') return {};
+  const statRaw =
+    meta.stat_modifiers && typeof meta.stat_modifiers === 'object' ? meta.stat_modifiers : {};
+  const socRaw =
+    meta.social_modifiers && typeof meta.social_modifiers === 'object' ? meta.social_modifiers : {};
+  const merged = { ...statRaw };
+  const isStoreOrSeasonal = Boolean(
+    meta.seasonal_tag || meta.festival_limited || meta.store_category
+  );
+  for (const [sk, sv] of Object.entries(socRaw)) {
+    if (
+      Object.prototype.hasOwnProperty.call(merged, sk) &&
+      (merged[sk] === sv || isStoreOrSeasonal)
+    ) {
+      continue;
+    }
+    const baseNum = Number(merged[sk] || 0);
+    const addNum = Number(sv);
+    merged[sk] = Number.isNaN(baseNum) || Number.isNaN(addNum) ? sv : baseNum + addNum;
+  }
+  const baseDtVal = Number(meta.base_dt || meta.dt || 0) || 0;
+  if (baseDtVal > 0) {
+    delete merged.dt;
+  }
+  return merged;
+}
+
+function parseRawStatDeltas(rawStatDeltas) {
+  if (!rawStatDeltas) return [];
   if (Array.isArray(rawStatDeltas)) {
     return rawStatDeltas
       .map((row) => ({
@@ -287,6 +415,126 @@ export function getStatDeltaRows(item) {
       display: null,
     }))
     .filter((r) => !Number.isNaN(r.num) && r.num !== 0);
+}
+
+export function getStatDeltaRows(item, selectedSlot = null, equipment = {}) {
+  if (!item || typeof item !== 'object') return [];
+  const inspectData = item.inspect_data || {};
+  const validSlots = getValidSlots(item);
+  const serverTargetSlot = inspectData.target_slot || '';
+  const effectiveServerTarget = serverTargetSlot || validSlots[0] || '';
+  const compareSlot =
+    selectedSlot && validSlots.includes(selectedSlot)
+      ? selectedSlot
+      : effectiveServerTarget;
+
+  const rawStatDeltas =
+    inspectData.stat_deltas || inspectData.comparison || inspectData.vs_equipped || null;
+  const hasServerDeltas = Array.isArray(rawStatDeltas)
+    ? rawStatDeltas.length > 0
+    : Boolean(
+        rawStatDeltas &&
+          typeof rawStatDeltas === 'object' &&
+          Object.keys(rawStatDeltas).length > 0
+      );
+
+  if (
+    hasServerDeltas &&
+    (!selectedSlot || (effectiveServerTarget && compareSlot === effectiveServerTarget))
+  ) {
+    return parseRawStatDeltas(rawStatDeltas);
+  }
+
+  if (!compareSlot) {
+    return hasServerDeltas ? parseRawStatDeltas(rawStatDeltas) : [];
+  }
+
+  const isWeaponSlot = compareSlot === 'Main Weapon' || compareSlot === 'Off-Hand Weapon';
+  const newMeta = extractItemStatsMeta(item, isWeaponSlot);
+  const newTags = getCandidateTags(item);
+  const isNarrative =
+    Boolean(newMeta.is_narrative) ||
+    newTags.has('narrative') ||
+    String(inspectData.category_label || '').toLowerCase().startsWith('narrative');
+  if (isNarrative) return [];
+
+  const curItem = equipment?.[compareSlot] || null;
+  const curMeta = curItem ? extractItemStatsMeta(curItem, isWeaponSlot) : {};
+  const rows = [];
+
+  if (isWeaponSlot) {
+    const curMult = curItem ? Number(curMeta.multiplier ?? 1.0) || 0 : 0.0;
+    const newMult = Number(newMeta.multiplier ?? 1.0) || 1.0;
+    const dMult = Math.round((newMult - curMult) * 100) / 100;
+    if (dMult !== 0) {
+      rows.push({
+        key: 'Multiplier',
+        num: dMult,
+        display: `${curMult.toFixed(2)}x → ${newMult.toFixed(2)}x`,
+      });
+    }
+    const curCrit = curItem ? Number(curMeta.crit_bonus ?? 0) || 0 : 0.0;
+    const newCrit = Number(newMeta.crit_bonus ?? 0) || 0.0;
+    const dCrit = Math.round((newCrit - curCrit) * 10) / 10;
+    if (dCrit !== 0) {
+      rows.push({
+        key: 'Crit Bonus',
+        num: dCrit,
+        display: `+${Math.trunc(curCrit)}% → +${Math.trunc(newCrit)}%`,
+      });
+    }
+  } else {
+    const curDt = curItem ? Number(curMeta.base_dt ?? 0) || 0 : 0.0;
+    const newDt = Number(newMeta.base_dt ?? 0) || 0.0;
+    if (
+      curDt ||
+      newDt ||
+      ['Armor', 'Head', 'Gloves', 'Shoes', 'Shield'].includes(compareSlot)
+    ) {
+      const dDt = Math.round((newDt - curDt) * 10) / 10;
+      if (dDt !== 0) {
+        rows.push({
+          key: 'Defense (DT)',
+          num: dDt,
+          display: `${Math.trunc(curDt)} DT → ${Math.trunc(newDt)} DT`,
+        });
+      }
+    }
+    const curBlk = curItem ? Number(curMeta.block_chance ?? 0) || 0 : 0.0;
+    const newBlk = Number(newMeta.block_chance ?? 0) || 0.0;
+    if (compareSlot === 'Shield' || curBlk || newBlk) {
+      const dBlk = Math.round((newBlk - curBlk) * 10) / 10;
+      if (dBlk !== 0) {
+        rows.push({
+          key: 'Block Chance',
+          num: dBlk,
+          display: `${Math.trunc(curBlk)}% → ${Math.trunc(newBlk)}%`,
+        });
+      }
+    }
+  }
+
+  const curMods = curItem ? mergeNormalizedStatModifiers(curMeta) : {};
+  const newMods = mergeNormalizedStatModifiers(newMeta);
+  const allKeys = Array.from(
+    new Set([...Object.keys(curMods), ...Object.keys(newMods)])
+  ).sort();
+  for (const k of allKeys) {
+    const cVal = Number(curMods[k] || 0) || 0;
+    const nVal = Number(newMods[k] || 0) || 0;
+    if (cVal === 0 && nVal === 0) continue;
+    const dVal = Math.round((nVal - cVal) * 100) / 100;
+    if (dVal !== 0) {
+      const fmt = (v) => (v > 0 ? `+${v}` : `${v}`);
+      rows.push({
+        key: k.toUpperCase(),
+        num: dVal,
+        display: `${fmt(cVal)} → ${fmt(nVal)}`,
+      });
+    }
+  }
+
+  return rows;
 }
 
 export function getWeaponHandedness(item) {
@@ -362,8 +610,7 @@ function getNewlyLockedSlotsByCandidate(targetSlot, candidateItem) {
     const fullSet = Boolean(
       candidateItem?.full_undergarment_set ??
         parsed?.full_undergarment_set ??
-        tags.has('full_undergarment_set') ??
-        tags.has('lingerie_set')
+        (tags.has('full_undergarment_set') || tags.has('lingerie_set'))
     );
     if (fullSet) return ['Underwear'];
   }

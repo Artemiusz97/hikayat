@@ -147,7 +147,7 @@ const EquippableTray = ({
             const cleanEffect = getCleanEffect(item);
             const statsSummary = item.inspect_data?.stats_summary;
             const seasonalBadges = getSeasonalBadgesList(item);
-            const statDeltaRows = getStatDeltaRows(item);
+            const statDeltaRows = getStatDeltaRows(item, selectedSlot, equipment);
 
             const isDirectSwap =
               plan.mode === 'direct' &&

@@ -50,11 +50,11 @@ const EquipmentSlotTile = ({
         onClick={handleTileClick}
         aria-pressed={isSelected}
         title={isLocked && slotState?.lock_reason ? slotState.lock_reason : equippedItem?.name || slotLabel}
-        className={`w-full h-full text-left p-2 flex flex-col justify-between gap-1 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-fantasy-accent ${
+        className={`w-full min-w-0 h-full text-left p-2 flex flex-col justify-between gap-1 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-fantasy-accent ${
           isOccupied ? 'pr-7' : ''
         }`}
       >
-        <div className="flex items-start gap-1.5 min-w-0">
+        <div className="flex items-start gap-1.5 min-w-0 w-full">
           {isLocked ? (
             <Lock size={12} className="text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
           ) : (
@@ -64,7 +64,7 @@ const EquipmentSlotTile = ({
               aria-hidden="true"
             />
           )}
-          <span className="text-[10px] font-bold uppercase tracking-wider leading-snug break-words text-gray-300">
+          <span className="min-w-0 flex-1 text-[10px] font-bold uppercase tracking-wider leading-snug break-words text-gray-300">
             {slotLabel}
           </span>
         </div>
