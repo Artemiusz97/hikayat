@@ -755,14 +755,19 @@ def _compute_player_clothing_status_from_phys(
     if not isinstance(phys_actors, dict) or not phys_actors:
         return compute_clothing_summary_badge(None, gender=gender)
     char_name = str(char_dict.get("name") or "").strip()
-    matched_key = (
-        (match_actor_key(char_name, phys_actors) if char_name else None)
-        or find_player_actor_key(
+    matched_key: str | None = None
+    if char_name:
+        cand = match_actor_key(char_name, phys_actors)
+        if cand in phys_actors:
+            matched_key = cand
+    if matched_key is None:
+        cand_player = find_player_actor_key(
             phys_actors,
             party=[(char_dict, [])] if char_dict else None,
             session_id=session_id,
         )
-    )
+        if cand_player in phys_actors:
+            matched_key = cand_player
     p_data = phys_actors.get(matched_key) if matched_key else None
     clothing_dict = p_data.get("clothing") if isinstance(p_data, dict) else None
     return compute_clothing_summary_badge(clothing_dict, gender=gender)
@@ -961,15 +966,9 @@ async def get_inventory(user_id: int, session_id: int | None = None, request: Re
     return payload
 
 
-@router.post("/api/inventory/equip")
-async def equip_item(req: EquipRequest, request: Request = None):
-    """Equips an inventory item into a slot."""
-    if req.session_id:
-        _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
-    else:
-        canonical_id = await verify_user_access(request, req.user_id)
-
-    raw_slot = str(req.slot or "").strip()
+def _validate_slot_syntax(raw_slot_val: str | None) -> str:
+    """Validate non-empty canonical or recognized legacy slot alias before acquiring session locks."""
+    raw_slot = str(raw_slot_val or "").strip()
     if not raw_slot:
         raise HTTPException(status_code=400, detail="Invalid equipment slot")
     if (
@@ -978,6 +977,133 @@ async def equip_item(req: EquipRequest, request: Request = None):
         and not normalize_slot_alias(raw_slot, scenario="nsfw_isekai_fantasy", gender="Female", is_child=False)
     ):
         raise HTTPException(status_code=400, detail="Invalid equipment slot")
+    return raw_slot
+
+
+def _resolve_char_gating_context_sync(
+    user_id: int,
+    lock_sid: int | None,
+) -> tuple[dict[str, Any] | None, str, str, bool]:
+    """Load character row and `(scenario, gender, is_child)` gating context inside an active UoW."""
+    char_row = (
+        (db.get_character(user_id, session_id=int(lock_sid)) if lock_sid else None)
+        or db.get_character(user_id)
+    )
+    sess_meta = db.get_session_meta(int(lock_sid)) if lock_sid else None
+    eff_scen = str((sess_meta or {}).get("scenario") or (char_row or {}).get("scenario") or "fantasy")
+    eff_gender = str((char_row or {}).get("gender") or "")
+    eff_child = is_child_player_profile(sess_meta, char_row)
+    return char_row, eff_scen, eff_gender, eff_child
+
+
+def _resolve_unequip_target_slot_sync(
+    raw_slot: str,
+    user_id: int,
+    lock_sid: int | None,
+) -> str:
+    """Resolve canonical or legacy slot alias for unequip inside an active UoW using real character/session context."""
+    if raw_slot in cd.EQUIPMENT_SLOTS:
+        return raw_slot
+
+    char_row, eff_scen, eff_gender, eff_child = _resolve_char_gating_context_sync(user_id, lock_sid)
+    equipment = db.get_equipment(user_id, char=char_row, session_id=lock_sid) if char_row else {}
+    raw_low = raw_slot.lower()
+
+    if raw_low == "top":
+        inner_item = equipment.get("Inner Top")
+        outer_item = equipment.get("Outer Top")
+        if inner_item:
+            return (
+                normalize_slot_alias(
+                    raw_slot,
+                    item=inner_item,
+                    scenario=eff_scen,
+                    gender=eff_gender,
+                    is_child=eff_child,
+                )
+                or "Inner Top"
+            )
+        if outer_item:
+            return (
+                normalize_slot_alias(
+                    raw_slot,
+                    item=outer_item,
+                    scenario=eff_scen,
+                    gender=eff_gender,
+                    is_child=eff_child,
+                )
+                or "Outer Top"
+            )
+        return "Inner Top"
+
+    if raw_low == "lingerie":
+        from mechanics.items.clothing import can_equip_item_in_scenario
+
+        for cand_slot in ("Bra", "Underwear"):
+            cand_item = equipment.get(cand_slot)
+            if isinstance(cand_item, dict):
+                resolved_cand = normalize_slot_alias(
+                    raw_slot,
+                    item=cand_item,
+                    scenario=eff_scen,
+                    gender=eff_gender,
+                    is_child=eff_child,
+                )
+                if resolved_cand in cd.EQUIPMENT_SLOTS:
+                    return resolved_cand
+
+        for acc_slot in ("Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4", "Accessory 5"):
+            acc_item = equipment.get(acc_slot)
+            if isinstance(acc_item, dict):
+                resolved_acc = normalize_slot_alias(
+                    raw_slot,
+                    item=acc_item,
+                    scenario=eff_scen,
+                    gender=eff_gender,
+                    is_child=eff_child,
+                )
+                if resolved_acc == "Accessory 1":
+                    return acc_slot
+
+        allowed_ling, ling_rejection = can_equip_item_in_scenario(
+            {"item_type": "Lingerie", "slot": "Lingerie"},
+            "Lingerie",
+            eff_scen,
+            gender=eff_gender,
+            is_child=eff_child,
+        )
+        if not allowed_ling:
+            raise ValueError(ling_rejection)
+        fallback_ling = normalize_slot_alias(
+            raw_slot,
+            scenario=eff_scen,
+            gender=eff_gender,
+            is_child=eff_child,
+        )
+        if not fallback_ling or fallback_ling not in cd.EQUIPMENT_SLOTS:
+            raise ValueError(f"'{raw_slot}' is not a valid equipment slot.")
+        return fallback_ling
+
+    canon = normalize_slot_alias(
+        raw_slot,
+        scenario=eff_scen,
+        gender=eff_gender,
+        is_child=eff_child,
+    )
+    if not canon or canon not in cd.EQUIPMENT_SLOTS:
+        raise ValueError(f"'{raw_slot}' is not a valid equipment slot.")
+    return canon
+
+
+@router.post("/api/inventory/equip")
+async def equip_item(req: EquipRequest, request: Request = None):
+    """Equips an inventory item into a slot."""
+    if req.session_id:
+        _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
+    else:
+        canonical_id = await verify_user_access(request, req.user_id)
+
+    raw_slot = _validate_slot_syntax(req.slot)
 
     lock_sid = req.session_id or await adb(db.get_active_session_id_for_user, req.user_id)
     async with distributed_adventure_lock(canonical_id, lock_sid):
@@ -985,19 +1111,14 @@ async def equip_item(req: EquipRequest, request: Request = None):
             with db.UnitOfWork():
                 target_slot = raw_slot
                 if target_slot not in cd.EQUIPMENT_SLOTS:
-                    char_row = (
-                        (db.get_character(req.user_id, session_id=int(lock_sid)) if lock_sid else None)
-                        or db.get_character(req.user_id)
+                    char_row, eff_scen, eff_gender, eff_child = _resolve_char_gating_context_sync(
+                        req.user_id, lock_sid
                     )
                     inv_rows = db.get_inventory(req.user_id, char=char_row, session_id=lock_sid) or []
                     cand_item = next(
                         (dict(r) for r in inv_rows if int(r.get("id") or 0) == int(req.item_id)),
                         None,
                     )
-                    sess_meta = db.get_session_meta(int(lock_sid)) if lock_sid else None
-                    eff_scen = str((sess_meta or {}).get("scenario") or (char_row or {}).get("scenario") or "fantasy")
-                    eff_gender = str((char_row or {}).get("gender") or "")
-                    eff_child = is_child_player_profile(sess_meta, char_row)
                     canon = normalize_slot_alias(
                         raw_slot,
                         item=cand_item,
@@ -1047,26 +1168,17 @@ async def unequip_slot(req: UnequipRequest, request: Request = None):
         _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
     else:
         canonical_id = await verify_user_access(request, req.user_id)
-    raw_slot = str(req.slot or "").strip()
-    if not raw_slot:
-        raise HTTPException(status_code=400, detail="Invalid equipment slot")
-    canon_slot = (
-        raw_slot
-        if raw_slot in cd.EQUIPMENT_SLOTS
-        else normalize_slot_alias(
-            raw_slot,
-            scenario="nsfw_isekai_fantasy",
-            gender="Female",
-            is_child=False,
-        )
-    )
-    if not canon_slot or canon_slot not in cd.EQUIPMENT_SLOTS:
-        raise HTTPException(status_code=400, detail="Invalid equipment slot")
+    raw_slot = _validate_slot_syntax(req.slot)
 
     lock_sid = req.session_id or await adb(db.get_active_session_id_for_user, req.user_id)
     async with distributed_adventure_lock(canonical_id, lock_sid):
+        def _unequip_sync() -> dict[str, Any] | None:
+            with db.UnitOfWork():
+                canon_slot = _resolve_unequip_target_slot_sync(raw_slot, req.user_id, lock_sid)
+                return db.unequip_slot(req.user_id, canon_slot, session_id=lock_sid)
+
         try:
-            item = await adb(db.unequip_slot, req.user_id, canon_slot, session_id=lock_sid)
+            item = await adb(_unequip_sync)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
         safe_item = serializable_action(item) if isinstance(item, dict) else item
