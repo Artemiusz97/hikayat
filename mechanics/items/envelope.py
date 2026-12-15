@@ -66,6 +66,10 @@ def _append_tag(meta: dict[str, Any], tag: str) -> None:
 def normalize_legacy_item_metadata(
     meta: Mapping[str, Any] | None,
     item: Mapping[str, Any] | None = None,
+    *,
+    scenario: str | None = None,
+    gender: str | None = None,
+    is_child: bool = False,
 ) -> dict[str, Any]:
     """Return a defensively normalized copy of parsed item metadata (self-healing legacy saves)."""
     if not isinstance(meta, Mapping):
@@ -108,28 +112,50 @@ def normalize_legacy_item_metadata(
     if social_mods_raw is not None:
         out["social_modifiers"] = social_mods
 
-    # 3. Normalize legacy un-equippable slots (`Outerwear`, `Lingerie`, unequipped passive packs)
+    # 3. Delegate slot healing to Layer-2 slot engine (lazy import prevents cycles)
     item_map = item if isinstance(item, Mapping) else {}
     raw_slot = str(out.get("slot") or item_map.get("slot") or "").strip()
     raw_itype = str(out.get("item_type") or item_map.get("item_type") or "").strip()
-    raw_name = str(out.get("name") or item_map.get("name") or "").strip().lower()
-    raw_id = str(out.get("id") or item_map.get("id") or "").strip().lower()
     tags_low = _extract_tag_set(out.get("tags")) | _extract_tag_set(item_map.get("tags"))
 
-    if raw_slot.lower() == "outerwear" or raw_itype.lower() == "outerwear":
-        out["slot"] = "Top"
+    is_legacy_outerwear = raw_slot.lower() == "outerwear" or raw_itype.lower() == "outerwear"
+    is_legacy_lingerie = raw_slot.lower() == "lingerie" or (
+        raw_itype.lower() == "lingerie" and raw_slot in ("", "Lingerie")
+    )
+    if is_legacy_outerwear:
         if raw_itype.lower() in ("", "outerwear"):
             out["item_type"] = "Clothing"
         _append_tag(out, "outerwear")
-    elif raw_slot.lower() == "lingerie" or (
-        raw_itype.lower() == "lingerie" and raw_slot in ("", "Lingerie")
-    ):
+    elif is_legacy_lingerie:
         _append_tag(out, "lingerie")
-        if "choker" in raw_name or "choker" in raw_id or "choker" in tags_low:
-            out["slot"] = "Accessory 1"
-            out["item_type"] = "Accessory"
-        else:
-            out["slot"] = "Top"
+
+    if raw_slot or raw_itype:
+        from mechanics.items.equipment.slots import migrate_legacy_slot_for_item
+
+        probe: dict[str, Any] = dict(item_map)
+        probe.pop("metadata", None)
+        probe.pop("effect", None)
+        probe.update(out)
+        if "equipped" in item_map:
+            probe["equipped"] = item_map["equipped"]
+        eff_scenario = scenario if scenario is not None else "nsfw_isekai_fantasy"
+        eff_gender = gender if gender is not None else ("Female" if scenario is None else "Male")
+        migrated_slot, keep_equipped = migrate_legacy_slot_for_item(
+            probe,
+            scenario=eff_scenario,
+            gender=eff_gender,
+            is_child=is_child,
+        )
+        if migrated_slot:
+            out["slot"] = migrated_slot
+            if is_legacy_lingerie and migrated_slot == "Accessory 1":
+                out["item_type"] = "Accessory"
+        elif not keep_equipped and (
+            is_legacy_lingerie
+            or raw_slot.lower() in ("bra", "underwear")
+            or (scenario is not None and raw_itype.lower() in ("bra", "underwear", "lingerie"))
+        ):
+            out["slot"] = ""
 
     tags_low |= _extract_tag_set(out.get("tags"))
     if tags_low & {"umbrella_passive", "parasol_passive", "warmer_passive"}:

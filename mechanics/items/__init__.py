@@ -172,6 +172,23 @@ from mechanics.items.item_registry import (
     enrich_equipment_item,
     format_clean_item_summary,
 )
+from mechanics.items.equipment.slots import (
+    COMBAT_STANCE_LABELS,
+    SLOT_GROUPS,
+    classify_item_valid_slots,
+    compute_slot_states,
+    compute_visible_slots,
+    derive_armor_coverage,
+    is_enclosed_headwear,
+    is_full_body_garment,
+    is_full_undergarment_set,
+    is_undergarment_slots_enabled,
+    migrate_legacy_slot_for_item,
+    migrate_legacy_slot_name,
+    normalize_slot_alias,
+    resolve_equip_conflicts,
+    validate_accessory_uniqueness,
+)
 
 __all__ = [
     "WEAPON_ARCHETYPES",
@@ -299,4 +316,19 @@ __all__ = [
     "format_equipment_card",
     "enrich_equipment_item",
     "format_clean_item_summary",
+    "SLOT_GROUPS",
+    "COMBAT_STANCE_LABELS",
+    "is_undergarment_slots_enabled",
+    "normalize_slot_alias",
+    "compute_visible_slots",
+    "classify_item_valid_slots",
+    "compute_slot_states",
+    "resolve_equip_conflicts",
+    "validate_accessory_uniqueness",
+    "migrate_legacy_slot_for_item",
+    "migrate_legacy_slot_name",
+    "derive_armor_coverage",
+    "is_enclosed_headwear",
+    "is_full_body_garment",
+    "is_full_undergarment_set",
 ]
