@@ -120,13 +120,13 @@ _FACEWEAR_RE = re.compile(
     re.IGNORECASE,
 )
 _HELMET_EXCLUDE_RE = re.compile(
-    r"\b(?:greathelm|armet|sallet|bascinet|helm|helmet|coif|kabuto)\b",
+    r"\b(?:greathelm|armet|sallet|bascinet|helm|helmet|coif|kabuto|cap|hat|hood|circlet|casque|iron\s+visor|sealed\s+visor)\b",
     re.IGNORECASE,
 )
 _ENCLOSED_HEAD_KEYWORDS: tuple[str, ...] = (
     "greathelm", "full helm", "full-helm", "full-face", "full face",
     "sealed helm", "sealed helmet", "visored armet", "enclosed helm",
-    "power helmet", "space helmet", "diving helmet",
+    "power helmet", "space helmet", "diving helmet", "iron visor", "sealed visor",
 )
 _FULL_BODY_EXCLUDE_RE = re.compile(
     r"\b(?:dress shirt|dress shoes|dress pants|dress trousers|dress uniform|"
@@ -463,6 +463,13 @@ def _is_facewear_item(item: Mapping[str, Any], meta: Mapping[str, Any]) -> bool:
     arch = str(meta.get("archetype") or item.get("archetype") or "").strip().lower()
     if arch and arch in _get_facewear_archetypes():
         return True
+    if arch in (
+        "full_greathelm", "open_helm", "formal_hat", "top_hat", "cloth_hood",
+        "cap", "circlet", "bonnet", "bowler_hat", "fascinator", "beanie", "beret", "bandana",
+    ):
+        return False
+    if meta.get("enclosed") is True or item.get("enclosed") is True:
+        return False
     name_low = str(meta.get("name") or item.get("name") or "").strip().lower()
     if not name_low:
         return False
@@ -770,9 +777,13 @@ def migrate_legacy_slot_for_item(
     if raw_slot_low in ("weapon", "main weapon", "main_weapon"):
         return ("Main Weapon", True)
     if raw_slot_low in ("off-hand weapon", "off_hand_weapon", "offhand weapon", "offhand"):
+        if is_equipped and _is_weapon_item(item, m) and _get_weapon_handedness(item, m) != "1H":
+            return ("Main Weapon", False)
         return ("Off-Hand Weapon", True)
     if raw_slot_low == "shield":
         if _is_weapon_item(item, m):
+            if is_equipped and _get_weapon_handedness(item, m) != "1H":
+                return ("Main Weapon", False)
             return ("Off-Hand Weapon", True)
         return ("Shield", True)
     if raw_slot_low in ("outerwear", "outer top", "outer_top"):
@@ -893,9 +904,12 @@ def normalize_slot_alias(
     is_child: bool = False,
 ) -> str:
     """Resolve a canonical or legacy slot alias to a canonical `EQUIPMENT_SLOTS` name, or '' if invalid."""
+    alias_item: Mapping[str, Any] | None = None
+    if isinstance(item, Mapping):
+        alias_item = {k: v for k, v in item.items() if k not in ("equipped", "is_equipped")}
     resolved = migrate_legacy_slot_name(
         raw_slot,
-        item=item,
+        item=alias_item,
         scenario=scenario,
         gender=gender,
         is_child=is_child,

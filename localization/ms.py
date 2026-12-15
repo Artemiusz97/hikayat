@@ -53,7 +53,7 @@ ITEM_ICON_KEYWORDS = {
     "slot_head": ("kepala", "topi"),
     "slot_face": ("muka", "wajah", "cermin mata", "topeng"),
     "slot_outer_top": ("baju luar", "pakaian luar"),
-    "slot_inner_top": ("baju dalam", "pakaian dalam atas", "baju"),
+    "slot_inner_top": ("baju dalam", "lapisan dalam", "baju"),
     "slot_bottom": ("bawah", "seluar"),
     "slot_gloves": ("sarung tangan",),
     "slot_shoes": ("kasut",),

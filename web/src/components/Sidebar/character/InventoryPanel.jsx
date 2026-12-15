@@ -327,7 +327,6 @@ const InventoryPanel = ({
             visibleSlots={effectiveVisibleSlots}
             slotStates={slotStates}
             combatStance={combatStance}
-            combatSummary={combatSummary}
             selectedSlot={selectedSlot}
             onSelectSlot={setSelectedSlot}
             onEquip={handleEquip}

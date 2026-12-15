@@ -106,10 +106,11 @@ export default function StartingGearStep({
   const { t } = useTranslation();
   const fieldId = useId();
 
-  const isChild = useMemo(
-    () => isChildAgeGroup(character?.age_group ?? character?.appearance?.age_group),
-    [character?.age_group, character?.appearance?.age_group]
-  );
+  const isChild = useMemo(() => {
+    const topAge = character?.age_group != null ? String(character.age_group).trim() : '';
+    const appAge = character?.appearance?.age_group != null ? String(character.appearance.age_group).trim() : '';
+    return isChildAgeGroup(topAge || appAge);
+  }, [character?.age_group, character?.appearance?.age_group]);
 
   const effMale = typeof isMale === 'boolean' ? isMale : isMaleGender(character?.gender);
 
@@ -120,7 +121,7 @@ export default function StartingGearStep({
         return false;
       }
       if (slot === 'Bra' || slot === 'Underwear') {
-        if (isChild || isNsfw === false) return false;
+        if (isChild || !isNsfw) return false;
         if (slot === 'Bra' && effMale) return false;
       }
       return true;

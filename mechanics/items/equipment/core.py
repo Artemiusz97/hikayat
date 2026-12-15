@@ -4,6 +4,7 @@ Procedural equipment generation, card formatting, spellbook generation, and item
 """
 import json
 import random
+import re
 from typing import Dict, Any, Optional
 
 from .tables import *
@@ -728,8 +729,27 @@ def enrich_equipment_item(item: dict, scenario: str = "fantasy") -> dict:
 
     if not slot:
         itype_low = item_type.lower()
-        outer_kws = ("jacket", "coat", "blazer", "hoodie", "cardigan", "trenchcoat", "cloak", "raincoat", "waistcoat", "tailcoat", "duster", "anorak", "shawl")
-        face_kws = ("mask", "visor", "glasses", "goggles", "monocle", "respirator", "eyewear")
+        outer_re = re.compile(
+            r"\b(?:jacket|blazer|coat|trenchcoat|overcoat|duster|hoodie|cardigan|"
+            r"cloak|cape|mantle|shawl|vest|waistcoat|tailcoat|anorak|parka|"
+            r"raincoat|poncho|haori|outerwear|letterman|windbreaker)\b",
+            re.IGNORECASE,
+        )
+        face_re = re.compile(
+            r"\b(?:ar_glasses|tech_visor|gas_mask|mask|visor|glasses|goggles|"
+            r"monocle|respirator|eyewear|spectacles|lorgnette)\b",
+            re.IGNORECASE,
+        )
+        head_helmet_re = re.compile(
+            r"\b(?:greathelm|armet|sallet|bascinet|helmet|helm|coif|kabuto|"
+            r"casque|cap|hat|hood|circlet|iron\s+visor|sealed\s+visor)\b",
+            re.IGNORECASE,
+        )
+        item_meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+        item_arch = str(item.get("archetype") or item_meta.get("archetype") or "").strip().lower()
+        is_enclosed_helm = bool(item.get("enclosed") or item_meta.get("enclosed")) or item_arch in ("full_greathelm", "open_helm")
+        is_head_helmet = is_enclosed_helm or bool(head_helmet_re.search(name_lower))
+        is_facewear_name = (not is_head_helmet) and bool(face_re.search(name_lower))
         if itype_low in ("weapon", "main weapon"):
             slot = "Main Weapon"
         elif itype_low in ("off-hand weapon", "offhand weapon"):
@@ -741,7 +761,7 @@ def enrich_equipment_item(item: dict, scenario: str = "fantasy") -> dict:
         elif itype_low in ("face", "facewear", "eyewear", "mask"):
             slot = "Face"
         elif itype_low in ("head", "headwear", "helmet"):
-            slot = "Face" if any(w in name_lower for w in face_kws) else "Head"
+            slot = "Face" if is_facewear_name else "Head"
         elif itype_low in ("gloves", "handwear", "gauntlets"):
             slot = "Gloves"
         elif itype_low in ("shoes", "footwear", "boots"):
@@ -749,7 +769,7 @@ def enrich_equipment_item(item: dict, scenario: str = "fantasy") -> dict:
         elif itype_low in ("outer top", "outerwear"):
             slot = "Outer Top"
         elif itype_low in ("inner top", "top"):
-            slot = "Outer Top" if any(w in name_lower or w in desc_lower for w in outer_kws) else "Inner Top"
+            slot = "Outer Top" if (outer_re.search(name_lower) or outer_re.search(desc_lower)) else "Inner Top"
         elif itype_low in ("bottom",):
             slot = "Bottom"
         elif itype_low in ("bra",):
@@ -759,23 +779,23 @@ def enrich_equipment_item(item: dict, scenario: str = "fantasy") -> dict:
         elif itype_low in ("clothing",):
             if any(w in name_lower or w in desc_lower for w in ["pants", "trouser", "skirt", "short", "jeans", "slack"]):
                 slot = "Bottom"
-            elif any(w in name_lower or w in desc_lower for w in outer_kws):
+            elif outer_re.search(name_lower) or outer_re.search(desc_lower):
                 slot = "Outer Top"
             else:
                 slot = "Inner Top"
         elif itype_low in ("accessory", "ring", "amulet", "necklace", "talisman", "trinket"):
             slot = "Accessory 1"
         else:
-            # Heuristics based on name keywords
+            # Heuristics based on name keywords (check helmet/cap exclusions before facewear)
             if any(w in name_lower for w in ["shield", "buckler", "aegis", "bulwark"]):
                 slot = "Shield"
                 item_type = "Shield"
-            elif any(w in name_lower for w in face_kws):
-                slot = "Face"
-                item_type = "Facewear"
-            elif any(w in name_lower for w in ["helmet", "helm", "hood", "circlet", "cap", "hat"]):
+            elif is_head_helmet:
                 slot = "Head"
                 item_type = "Headwear"
+            elif is_facewear_name:
+                slot = "Face"
+                item_type = "Facewear"
             elif any(w in name_lower for w in ["glove", "gauntlet", "mitt", "wraps"]):
                 slot = "Gloves"
                 item_type = "Gloves"
@@ -785,7 +805,7 @@ def enrich_equipment_item(item: dict, scenario: str = "fantasy") -> dict:
             elif any(w in name_lower for w in ["pants", "trouser", "skirt", "shorts", "jeans"]):
                 slot = "Bottom"
                 item_type = "Clothing"
-            elif any(w in name_lower for w in outer_kws):
+            elif outer_re.search(name_lower):
                 slot = "Outer Top"
                 item_type = "Clothing"
             elif any(w in name_lower for w in ["shirt", "blouse", "robe", "tunic", "sweater", "dress", "jumpsuit", "undershirt"]):

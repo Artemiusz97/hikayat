@@ -1209,11 +1209,11 @@ def get_equipped_clothing_affinity_bonus(
         if not isinstance(inv_item, dict):
             continue
         item_slot = str(inv_item.get("slot") or "").strip()
-        is_eq = bool(inv_item.get("equipped") or inv_item.get("is_equipped")) or bool(
-            item_slot in equippable_fashion_slots
-            and inv_item.get("equipped") is not False
-            and inv_item.get("is_equipped") is not False
-            and ("equipped" in inv_item or "is_equipped" in inv_item)
+        has_eq_key = "equipped" in inv_item or "is_equipped" in inv_item
+        is_eq = (
+            bool(inv_item.get("equipped") or inv_item.get("is_equipped"))
+            if has_eq_key
+            else (item_slot in equippable_fashion_slots)
         )
         if not is_eq:
             continue

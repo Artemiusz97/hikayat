@@ -181,7 +181,8 @@ def apply_adventure_loadout(
 
     eff_gender = str(char.get("gender") or "Male")
     eff_male = is_male_gender(eff_gender)
-    sess_meta = db.get_session_meta(int(session_id)) if session_id else None
+    eff_sid = session_id or char.get("active_session_id")
+    sess_meta = db.get_session_meta(int(eff_sid)) if eff_sid else None
     eff_is_child = bool(is_child) if is_child is not None else is_child_player_profile(sess_meta, char)
     undergarments_allowed = is_undergarment_slots_enabled(scenario, is_child=eff_is_child)
 
@@ -430,7 +431,24 @@ def apply_adventure_loadout(
                     continue
                 gear_type = sanitize_character_name(str(entry.get("item_type") or default_type), max_len=40, fallback=default_type)
                 raw_gear_eff = str(entry.get("effect") or entry.get("description") or "")
-                gear_effect = raw_gear_eff if raw_gear_eff.lstrip().startswith(("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]")) else sanitize_prompt_lore(raw_gear_eff, max_len=500)
+                if raw_gear_eff.lstrip().startswith(("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]")):
+                    gear_effect = raw_gear_eff
+                elif slot in ("Outer Top", "Inner Top", "Bottom"):
+                    raw_meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
+                    desc_clean = sanitize_prompt_lore(raw_gear_eff, max_len=500)
+                    c_payload_dict: dict[str, Any] = {
+                        **raw_meta,
+                        "name": gear_name,
+                        "item_type": gear_type,
+                        "slot": slot,
+                    }
+                    if desc_clean and not c_payload_dict.get("description"):
+                        c_payload_dict["description"] = desc_clean
+                    if is_non_combat:
+                        c_payload_dict["is_narrative"] = True
+                    gear_effect = serialize_item(c_payload_dict)
+                else:
+                    gear_effect = sanitize_prompt_lore(raw_gear_eff, max_len=500)
                 try:
                     gear_slot_cost = max(1, min(3, int(entry.get("slot_cost", 1) or 1)))
                 except (TypeError, ValueError):
@@ -451,6 +469,8 @@ def apply_adventure_loadout(
                 except (TypeError, ValueError):
                     gear_slot_cost = 1
                 if slot == "Off-Hand Weapon":
+                    if _get_weapon_handedness({"name": gear_name, "description": raw_gear_eff, "item_type": "Weapon"}) != "1H":
+                        continue
                     oh_w = gen_weapon(
                         scenario=scenario,
                         slot="Off-Hand Weapon",
@@ -493,7 +513,7 @@ def apply_adventure_loadout(
             else:
                 continue
 
-            if slot == "Off-Hand Weapon" and _get_weapon_handedness(cand_dict) == "2H":
+            if slot == "Off-Hand Weapon" and _get_weapon_handedness(cand_dict) != "1H":
                 continue
 
             if not can_equip_item_in_scenario(cand_dict, slot, scenario, gender=eff_gender, is_child=eff_is_child)[0]:

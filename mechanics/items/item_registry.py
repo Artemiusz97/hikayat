@@ -528,6 +528,14 @@ def _infer_class_archetype_profile(char_class: str, class_description: str = "",
         profile["shield"] = None
         profile["accessory"] = _rand.choice(["ring", "amulet", "bracelet"])
 
+    # Ensure procedural combat/anomalous profiles never omit both Armor and Outer Top
+    if profile.get("armor") is None and not profile.get("outer_top_archetype"):
+        if _scen("anomalous"):
+            profile["armor"] = "kevlar"
+            profile["outer_top_archetype"] = _rand.choice(["jacket", "trenchcoat"])
+        else:
+            profile["outer_top_archetype"] = _rand.choice(["jacket", "cloak"])
+
     return profile
 
 

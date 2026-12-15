@@ -148,9 +148,9 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
   const isMale = useMemo(() => isMaleGender(character?.gender), [character?.gender]);
   const feralRearExcluded = useMemo(() => isFeralRearExcluded(character?.race), [character?.race]);
   const charAgeGroup = useMemo(() => {
-    const raw = character?.age_group ?? character?.appearance?.age_group ?? '';
-    const trimmed = String(raw).trim();
-    return trimmed || undefined;
+    const topAge = character?.age_group != null ? String(character.age_group).trim() : '';
+    const appAge = character?.appearance?.age_group != null ? String(character.appearance.age_group).trim() : '';
+    return topAge || appAge || undefined;
   }, [character?.age_group, character?.appearance?.age_group]);
   const isChild = useMemo(() => isChildAgeGroup(charAgeGroup), [charAgeGroup]);
 
@@ -414,7 +414,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     } else if (classMode === 'preset') {
       const rawGear = activeClassInfo?.starter_gear || {};
       Object.entries(rawGear).forEach(([slot, entry]) => {
-        if (slot === 'Weapon' || !entry) return;
+        if (slot === 'Weapon' || slot === 'Main Weapon' || !entry) return;
         if (isNonCombat && ['Main Weapon', 'Off-Hand Weapon', 'Shield', 'Armor'].includes(slot)) return;
         if ((slot === 'Bra' || slot === 'Underwear') && (!isNsfw || isChild)) return;
         if (slot === 'Bra' && isMale) return;
@@ -440,12 +440,27 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
       delete loadout['Off-Hand Weapon'];
       delete loadout['Shield'];
       delete loadout['Armor'];
-    } else if (effectiveWeaponName && (!loadout['Weapon'] || !isAnomalousIncursions || weaponMode === 'custom')) {
-      loadout['Weapon'] = {
-        name: effectiveWeaponName,
-        display_name: weaponMode === 'custom' ? effectiveWeaponName : (weaponsDisplayMap[effectiveWeaponName] || effectiveWeaponName),
-        description: effectiveWeaponDesc || 'Starter weapon',
-      };
+    } else if (effectiveWeaponName) {
+      const existingMain = loadout['Main Weapon'];
+      const existingMainName = String(existingMain?.name || '').trim();
+      delete loadout['Weapon'];
+      if (
+        !existingMain
+        || !isAnomalousIncursions
+        || weaponMode === 'custom'
+        || (existingMainName && existingMainName !== effectiveWeaponName)
+      ) {
+        loadout['Main Weapon'] = {
+          name: effectiveWeaponName,
+          display_name: weaponMode === 'custom' ? effectiveWeaponName : (weaponsDisplayMap[effectiveWeaponName] || effectiveWeaponName),
+          description: effectiveWeaponDesc || 'Starter weapon',
+        };
+      }
+    } else {
+      if (loadout['Weapon'] && !loadout['Main Weapon']) {
+        loadout['Main Weapon'] = loadout['Weapon'];
+      }
+      delete loadout['Weapon'];
     }
     if (!isNsfw || isChild) {
       delete loadout['Bra'];
@@ -472,7 +487,8 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
   const displayedOutfitLoadout = useMemo(() => {
     const out = {};
     Object.entries(displayedLoadout || {}).forEach(([slot, item]) => {
-      if (String(slot).toLowerCase() === 'weapon') return;
+      const low = String(slot).trim().toLowerCase();
+      if (low === 'weapon' || low === 'main weapon') return;
       out[slot] = item;
     });
     return out;
@@ -719,11 +735,15 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
 
     const finalWeaponName = isNonCombat ? '' : effectiveWeaponName;
     const finalStarterLoadout = { ...(displayedLoadout || {}) };
-    if (!isNonCombat && finalWeaponName && !finalStarterLoadout['Weapon']?.effect) {
-      finalStarterLoadout['Weapon'] = {
-        name: finalWeaponName,
-        description: effectiveWeaponDesc || 'Starter weapon',
-      };
+    delete finalStarterLoadout['Weapon'];
+    if (!isNonCombat && finalWeaponName) {
+      const curMain = finalStarterLoadout['Main Weapon'];
+      if (!curMain?.effect || String(curMain?.name || '').trim() !== finalWeaponName) {
+        finalStarterLoadout['Main Weapon'] = {
+          name: finalWeaponName,
+          description: effectiveWeaponDesc || 'Starter weapon',
+        };
+      }
     }
 
     return {

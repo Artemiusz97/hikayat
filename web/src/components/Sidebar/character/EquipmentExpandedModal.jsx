@@ -84,6 +84,7 @@ const EquipmentExpandedModal = ({
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3">
         {useFeedback && (
           <div
+            role={useFeedback.type === 'error' ? 'alert' : 'status'}
             className={`p-2 rounded border text-xs flex items-start justify-between gap-2 ${
               useFeedback.type === 'error'
                 ? 'bg-red-950/60 border-red-800/70 text-red-200'

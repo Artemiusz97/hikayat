@@ -57,10 +57,13 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
 
     party_names = set()
     human_player_names = set()
+    lead_char: dict[str, Any] | None = None
     if party and isinstance(party, list):
         for entry in party:
             char = entry[0] if isinstance(entry, (tuple, list)) else entry
             if isinstance(char, dict) and char.get("name"):
+                if lead_char is None:
+                    lead_char = char
                 c_name = char["name"].strip()
                 party_names.add(c_name.lower())
                 human_player_names.add(c_name.lower())
@@ -87,6 +90,8 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                     held_parts = []
                     eq_top = None
                     eq_outer = None
+                    eq_outer_top_name: str | None = None
+                    eq_armor_item: dict[str, Any] | None = None
                     eq_bot = None
                     eq_head = None
                     eq_face = None
@@ -103,10 +108,10 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                                 held_parts.append(str(n))
                             elif s in ("Off-Hand Weapon", "Shield", "Offhand", "Off-hand", "Off Hand") and n:
                                 held_parts.append(str(n))
-                            elif s in ("Outer Top", "Outerwear", "Armor") and n:
-                                eq_outer = n
-                                if s == "Armor" and not eq_top:
-                                    eq_top = n
+                            elif s in ("Outer Top", "Outerwear") and n:
+                                eq_outer_top_name = str(n)
+                            elif s == "Armor" and n:
+                                eq_armor_item = item
                             elif s in ("Inner Top", "Top") and n:
                                 eq_top = n
                             elif s == "Bottom" and n:
@@ -117,6 +122,20 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                                 eq_face = n
                             elif s == "Gloves" and n:
                                 eq_gloves = n
+
+                    if eq_armor_item is not None:
+                        from mechanics.items.equipment.metadata import parse_equipment_metadata as _parse_eq_meta
+                        from mechanics.items.equipment.slots import derive_armor_coverage as _derive_armor_cov
+                        arm_meta = _parse_eq_meta(eq_armor_item)
+                        arm_name = str(eq_armor_item.get("name") or "")
+                        if _derive_armor_cov(eq_armor_item, arm_meta) != "concealable":
+                            eq_outer = f"{eq_outer_top_name} over {arm_name}" if eq_outer_top_name else arm_name
+                        else:
+                            eq_outer = eq_outer_top_name or arm_name
+                        if not eq_top and arm_name:
+                            eq_top = arm_name
+                    else:
+                        eq_outer = eq_outer_top_name
 
                     eq_weapon = " & ".join(held_parts) if held_parts else None
 
@@ -702,6 +721,8 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
 
     # 3. STANDARD EXPLORATION / SOCIAL MODE
     else:
+        from mechanics.characters.rosters.origin_mode import is_child_player_profile as _is_child_profile
+        is_child_prompt = _is_child_profile(session if isinstance(session, dict) else {}, lead_char)
         lines.append("### 🪑 PHYSICAL SCENE & MICRO-STATE (Internal Continuity Anchor):")
         lines.append("- Positions & Held Objects:")
         has_any_commando_or_braless = False
@@ -762,7 +783,7 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                     cloth_summary_parts.append(f"Footwear: {_fmt_outer_or_foot_label(foot)}")
                 cloth_summary = ", ".join(cloth_summary_parts)
 
-                if u_top or u_bot:
+                if (is_nsfw or has_special_under) and not is_child_prompt and (u_top or u_bot):
                     cloth_summary += f", Underwear: [Top: {u_top}, Bottom: {u_bot}]"
                 line_str += f" [Clothing: {cloth_summary}]"
 
