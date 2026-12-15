@@ -1159,10 +1159,8 @@ def _is_undergarment_exposed(slot_kind: str, physical_state: Mapping[str, Any] |
             return False
         if outer_present and outer_state not in exposed_states:
             return False
-        if _has_equipped_non_concealable_armor(inventory):
-            armor_present, armor_state = _extract_garment_layer_state(garments, "armor")
-            if not armor_present or armor_state not in exposed_states:
-                return False
+        if _has_equipped_non_concealable_armor(inventory) and (not outer_present or outer_state not in exposed_states):
+            return False
         return True
 
     if slot_kind == "underwear":
