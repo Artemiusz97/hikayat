@@ -574,7 +574,31 @@ def calculate_balanced_price(
 
     if item_type_lower in ("potion", "food", "consumable"):
         base_p = 15
-    elif item_type_lower in ("weapon", "shield", "armor", "head", "top", "bottom", "gloves", "shoes", "accessory", "clothing", "lingerie", "outerwear"):
+    elif item_type_lower in (
+        "weapon",
+        "main weapon",
+        "off-hand weapon",
+        "shield",
+        "armor",
+        "head",
+        "headwear",
+        "face",
+        "facewear",
+        "eyewear",
+        "mask",
+        "top",
+        "outer top",
+        "inner top",
+        "bottom",
+        "gloves",
+        "shoes",
+        "accessory",
+        "clothing",
+        "lingerie",
+        "bra",
+        "underwear",
+        "outerwear",
+    ):
         base_p = 40
     elif item_type_lower == "spellbook":
         base_p = 80

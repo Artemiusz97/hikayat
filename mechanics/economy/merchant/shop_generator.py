@@ -216,16 +216,55 @@ def _generate_biased_equipment(
     shop_ctx: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Generates equipment with optional faction element (+25% bias) and Faraday/stealth wearable bias."""
-    from mechanics.items import generate_random_equipment
-    from mechanics.items.anomalous_gear import apply_anomalous_incursions_gear_rules
+    from mechanics.items import generate_random_equipment, generate_random_facewear
+    from mechanics.items.anomalous_gear import apply_anomalous_incursions_gear_rules, is_anomalous_scenario
     from mechanics.items.envelope import serialize_item
+    from mechanics.items.equipment.slots import normalize_slot_alias
 
-    eq = generate_random_equipment(
-        scenario=scen_key,
-        slot=slot,
-        tier=tier,
-        private_agency_bonus=priv_bonus,
-    )
+    norm_slot = normalize_slot_alias(slot) or slot
+    if norm_slot == "Face":
+        eq = generate_random_facewear(scenario=scen_key, tier=tier)
+        if isinstance(eq, dict) and is_anomalous_scenario(scen_key):
+            eq = apply_anomalous_incursions_gear_rules(
+                eq,
+                scenario=scen_key,
+                slot="Face",
+                tier=(eq.get("metadata") or {}).get("tier", tier or 3),
+                private_agency_bonus=priv_bonus,
+            )
+    elif norm_slot in ("Main Weapon", "Off-Hand Weapon"):
+        eq = generate_random_equipment(
+            scenario=scen_key,
+            slot="Weapon",
+            tier=tier,
+            private_agency_bonus=priv_bonus,
+        )
+        if norm_slot == "Off-Hand Weapon" and isinstance(eq, dict):
+            for _ in range(8):
+                if str((eq.get("metadata") or {}).get("handedness") or "").upper() == "1H":
+                    break
+                candidate = generate_random_equipment(
+                    scenario=scen_key,
+                    slot="Weapon",
+                    tier=tier,
+                    private_agency_bonus=priv_bonus,
+                )
+                if isinstance(candidate, dict):
+                    eq = candidate
+            if str((eq.get("metadata") or {}).get("handedness") or "").upper() != "1H":
+                norm_slot = "Main Weapon"
+        if isinstance(eq, dict):
+            eq["slot"] = norm_slot
+            if isinstance(eq.get("metadata"), dict):
+                eq["metadata"]["slot"] = norm_slot
+                eq["effect"] = serialize_item(eq["metadata"])
+    else:
+        eq = generate_random_equipment(
+            scenario=scen_key,
+            slot=norm_slot,
+            tier=tier,
+            private_agency_bonus=priv_bonus,
+        )
     if not isinstance(eq, dict):
         return None
     ctx = shop_ctx or {}
@@ -235,14 +274,18 @@ def _generate_biased_equipment(
             apply_anomalous_incursions_gear_rules(
                 eq,
                 scenario=scen_key,
-                slot=slot,
+                slot=norm_slot,
                 tier=tier,
                 private_agency_bonus=priv_bonus,
                 force_anomalous=True,
                 element=random.choice(el_bias),
             )
+            if isinstance(eq.get("metadata"), dict) and norm_slot in ("Main Weapon", "Off-Hand Weapon", "Face"):
+                eq["slot"] = norm_slot
+                eq["metadata"]["slot"] = norm_slot
+                eq["effect"] = serialize_item(eq["metadata"])
         trait_bias = tuple(ctx.get("faction_trait_bias") or ())
-        if ("faraday" in trait_bias or "stealth" in trait_bias) and slot in ("Armor", "Top", "Shield", "Accessory 1") and random.random() < 0.25:
+        if ("faraday" in trait_bias or "stealth" in trait_bias) and norm_slot in ("Armor", "Outer Top", "Inner Top", "Top", "Shield", "Accessory 1", "Face") and random.random() < 0.25:
             meta = eq.get("metadata")
             if isinstance(meta, dict):
                 s_mods = meta.setdefault("stat_modifiers", {})
@@ -296,7 +339,33 @@ def _apply_anomalous_shop_overlays(
     priv_bonus = bool(shop_ctx.get("private_agency_bonus", False))
     el_bias = tuple(shop_ctx.get("faction_element_bias") or ())
 
-    equip_types = {"weapon", "armor", "shield", "head", "top", "bottom", "gloves", "shoes", "accessory", "clothing", "headwear", "lingerie", "outerwear"}
+    from mechanics.items.equipment.slots import normalize_slot_alias
+
+    equip_types = {
+        "weapon",
+        "main weapon",
+        "off-hand weapon",
+        "armor",
+        "shield",
+        "head",
+        "headwear",
+        "face",
+        "facewear",
+        "eyewear",
+        "mask",
+        "top",
+        "outer top",
+        "inner top",
+        "bottom",
+        "gloves",
+        "shoes",
+        "accessory",
+        "clothing",
+        "lingerie",
+        "bra",
+        "underwear",
+        "outerwear",
+    }
     for item in stock:
         itype = str(item.get("item_type", "")).lower()
         if not item.get("effect"):
@@ -307,10 +376,11 @@ def _apply_anomalous_shop_overlays(
                 enrich_equipment_item(item, scenario=scen_key)
                 if scenario_data.is_anomalous_incursions_scenario(scen_key):
                     chosen_el = random.choice(el_bias) if (el_bias and random.random() < 0.25) else None
+                    resolved_slot = normalize_slot_alias(item.get("slot"), item=item) or str(item.get("slot") or "Main Weapon")
                     apply_anomalous_incursions_gear_rules(
                         item,
                         scenario=scen_key,
-                        slot=item.get("slot", "Weapon"),
+                        slot=resolved_slot,
                         tier=item.get("tier", 2 if is_quartermaster else 3),
                         private_agency_bonus=priv_bonus,
                         element=chosen_el,
@@ -572,6 +642,17 @@ async def generate_merchant_shop(
 
     _is_llm_mocked = hasattr(call_llm_json, "_mock_name")
     shop_ctx = get_anomalous_shop_faction_context(session, location=session.get("current_location", ""), is_phone_shop=is_phone_shop)
+    cal_shop_ctx = _resolve_shop_calendar_context(
+        session if isinstance(session, dict) else None,
+        scen_key,
+        party,
+        store_kind=effective_store_mode or "merchant",
+    )
+    undergarments_allowed = (
+        bool(cal_shop_ctx.get("is_nsfw"))
+        and not bool(cal_shop_ctx.get("is_child_player"))
+        and effective_store_mode != "school_mart"
+    )
     priv_bonus = bool(shop_ctx.get("private_agency_bonus", False))
     tier_choices = [2, 2, 1, 2] if priv_bonus else [3, 3, 2]
 
@@ -606,26 +687,30 @@ async def generate_merchant_shop(
                 },
             ])
             if scenario_data.is_anomalous_high_school_scenario(scen_key):
-                for _courier_slot in ("Weapon", "Armor", "Accessory 1"):
-                    _c_eq = _gen_eq(
-                        scenario=scen_key,
-                        slot=_courier_slot,
-                        tier=2,
-                        private_agency_bonus=(_courier_slot == "Weapon"),
+                for _courier_slot in ("Main Weapon", "Armor", "Accessory 1"):
+                    _c_eq = _generate_biased_equipment(
+                        scen_key,
+                        _courier_slot,
+                        2,
+                        (_courier_slot == "Main Weapon"),
+                        shop_ctx,
                     )
                     if _c_eq:
-                        _c_eq["price"] = calculate_balanced_price(
-                            _c_eq.get("item_type", "Item"),
-                            _c_eq.get("name", ""),
-                            tier=_c_eq.get("tier", 2),
-                            scen_key=scen_key,
-                            metadata=_c_eq.get("metadata"),
-                        )
-                        _c_eq["quantity"] = 1
                         procedural_stock.append(_c_eq)
                 procedural_stock.append(generate_procedural_potion(tier=2, genre=scen_key))
-        elif merchant_type in ("blacksmith", "armorer", "weaponsmith", "quartermaster", "general_merchant", "weapon_merchant", "armor_merchant"):
-            slots = ["Weapon", "Weapon", "Armor", "Shield", "Top", "Accessory 1", "Gloves", "Shoes"]
+        elif merchant_type in ("weapon_merchant", "weaponsmith"):
+            for s in ("Main Weapon", "Off-Hand Weapon", "Shield", "Main Weapon"):
+                eq = _generate_biased_equipment(scen_key, s, random.choice(tier_choices), priv_bonus, shop_ctx)
+                if eq:
+                    procedural_stock.append(eq)
+        elif merchant_type in ("armor_merchant", "armorer"):
+            extra_armor_slot = random.choice(("Outer Top", "Inner Top", "Gloves", "Shoes"))
+            for s in ("Armor", "Head", "Face", extra_armor_slot):
+                eq = _generate_biased_equipment(scen_key, s, random.choice(tier_choices), priv_bonus, shop_ctx)
+                if eq:
+                    procedural_stock.append(eq)
+        elif merchant_type in ("blacksmith", "quartermaster", "general_merchant"):
+            slots = ["Main Weapon", "Off-Hand Weapon", "Armor", "Shield", "Head", "Face", "Outer Top", "Inner Top", "Accessory 1", "Gloves", "Shoes"]
             random.shuffle(slots)
             for s in slots[:4]:
                 eq = _generate_biased_equipment(scen_key, s, random.choice(tier_choices), priv_bonus, shop_ctx)
@@ -668,25 +753,30 @@ async def generate_merchant_shop(
                 },
             ])
         elif merchant_type == "clothes_merchant":
-            for s, t in (("Top", 3), ("Bottom", 3), ("Top", 2), ("Bottom", 2)):
+            for s, t in (("Inner Top", 3), ("Outer Top", 3), ("Bottom", 3), ("Outer Top", 2), ("Bottom", 2)):
                 cl = _gen_clothing(scenario=scen_key, slot=s, tier=t)
                 if cl:
                     cl["price"] = calculate_balanced_price("Clothing", cl.get("name", ""), tier=t, scen_key=scen_key, metadata=cl.get("metadata"))
                     cl["quantity"] = 1
                     procedural_stock.append(cl)
         elif merchant_type == "brand_clothes_merchant":
-            for s, t in (("Top", 2), ("Bottom", 2), ("Top", 1), ("Bottom", 1)):
+            for s, t in (("Inner Top", 2), ("Outer Top", 2), ("Bottom", 2), ("Outer Top", 1), ("Bottom", 1)):
                 cl = _gen_clothing(scenario=scen_key, slot=s, tier=t)
                 if cl:
                     cl["price"] = calculate_balanced_price("Clothing", cl.get("name", ""), tier=t, scen_key=scen_key, metadata=cl.get("metadata"))
                     cl["quantity"] = 1
                     procedural_stock.append(cl)
         elif merchant_type == "accessories_merchant":
-            for t in (3, 2, 2, 1):
-                eq = _gen_eq(scenario=scen_key, slot="Accessory 1", tier=t, private_agency_bonus=False)
+            for s, t in (("Accessory 1", 3), ("Face", 2), ("Accessory 1", 2), ("Accessory 1", 1)):
+                eq = (
+                    _generate_biased_equipment(scen_key, "Face", t, False, shop_ctx)
+                    if s == "Face"
+                    else _gen_eq(scenario=scen_key, slot="Accessory 1", tier=t, private_agency_bonus=False)
+                )
                 if eq:
-                    eq["item_type"] = "Accessory"
-                    eq["price"] = calculate_balanced_price("Accessory", eq.get("name", ""), tier=t, scen_key=scen_key, metadata=eq.get("metadata"))
+                    if s == "Accessory 1":
+                        eq["item_type"] = "Accessory"
+                    eq["price"] = calculate_balanced_price(eq.get("item_type", "Accessory"), eq.get("name", ""), tier=t, scen_key=scen_key, metadata=eq.get("metadata"))
                     eq["quantity"] = 1
                     procedural_stock.append(eq)
         elif merchant_type == "gift_merchant":
@@ -737,74 +827,119 @@ async def generate_merchant_shop(
                 generate_procedural_food(tier=2, taste_tags=["savory"], genre=scen_key),
             ])
         elif merchant_type == "adult_store_merchant":
-            lace_meta = {
-                "name": "Sheer Midnight Lace Lingerie Set",
-                "tier": 2,
-                "tier_name": "Superior",
-                "slot": "Lingerie",
-                "item_type": "Lingerie",
-                "base_dt": 0,
-                "dt": 0,
-                "type_dt": {},
-                "social_modifiers": {"cha": 1},
-                "stat_modifiers": {"cha": 1},
-                "social_affinity_bonus": 2,
-                "social_flags": ["seductive", "delicate", "intimate"],
-            }
-            corset_meta = {
-                "name": "Crimson Silk Couture Corset & Garter",
-                "tier": 1,
-                "tier_name": "Masterwork",
-                "slot": "Lingerie",
-                "item_type": "Lingerie",
-                "base_dt": 0,
-                "dt": 0,
-                "type_dt": {},
-                "social_modifiers": {"cha": 1},
-                "stat_modifiers": {"cha": 1},
-                "social_affinity_bonus": 4,
-                "social_flags": ["seductive", "luxury", "intimate"],
-            }
-            procedural_stock.extend([
-                {
-                    "name": lace_meta["name"],
-                    "item_type": "Lingerie",
-                    "slot": "Lingerie",
-                    "description": "Delicate scalloped black lace lingerie set boxed in discreet velvet tissue.",
-                    "price": 165,
-                    "quantity": 2,
+            if undergarments_allowed:
+                from mechanics.items.undergarments import generate_random_undergarment
+
+                lace_meta = {
+                    "name": "Sheer Midnight Lace Lingerie Set",
                     "tier": 2,
-                    "metadata": lace_meta,
-                    "effect": _serialize_item(lace_meta),
-                },
-                {
-                    "name": corset_meta["name"],
-                    "item_type": "Lingerie",
-                    "slot": "Lingerie",
-                    "description": "Bespoke crimson silk corset with matching satin garter straps.",
-                    "price": 520,
-                    "quantity": 1,
+                    "tier_name": "Superior",
+                    "slot": "Bra",
+                    "item_type": "Bra",
+                    "archetype": "lingerie_set",
+                    "full_undergarment_set": True,
+                    "requires_nsfw": True,
+                    "base_dt": 0,
+                    "dt": 0,
+                    "type_dt": {},
+                    "social_modifiers": {},
+                    "stat_modifiers": {},
+                    "social_affinity_bonus": 2,
+                    "social_flags": ["seductive", "delicate", "intimate", "full_undergarment_set"],
+                }
+                corset_meta = {
+                    "name": "Crimson Silk Couture Corset & Garter",
                     "tier": 1,
-                    "metadata": corset_meta,
-                    "effect": _serialize_item(corset_meta),
-                },
-                {
-                    "name": "Velvet Ribbon Wrist Cuffs",
-                    "item_type": "Accessory",
-                    "description": "Plush satin-lined cuffs secured with a quick-release silver clasp.",
-                    "price": 130,
-                    "quantity": 2,
-                    "tier": 2,
-                },
-                {
-                    "name": "Warm Jasmine Massage Oil",
-                    "item_type": "Consumable",
-                    "description": "Aromatic warming body oil bottled in dark amber glass.",
-                    "price": 65,
-                    "quantity": 3,
-                    "tier": 2,
-                },
-            ])
+                    "tier_name": "Masterwork",
+                    "slot": "Bra",
+                    "item_type": "Bra",
+                    "archetype": "corset_set",
+                    "full_undergarment_set": True,
+                    "requires_nsfw": True,
+                    "base_dt": 0,
+                    "dt": 0,
+                    "type_dt": {},
+                    "social_modifiers": {},
+                    "stat_modifiers": {},
+                    "social_affinity_bonus": 4,
+                    "social_flags": ["seductive", "luxury", "intimate", "full_undergarment_set"],
+                }
+                # Generate boutique Underwear using non-male gender if needed so NSFW male PCs can still buy gifts for NPCs
+                briefs_item = generate_random_undergarment(
+                    scenario=scen_key,
+                    slot="Underwear",
+                    tier=2,
+                    gender="Female",
+                    is_nsfw=True,
+                    is_child=False,
+                )
+                adult_items = [
+                    {
+                        "name": lace_meta["name"],
+                        "item_type": "Bra",
+                        "slot": "Bra",
+                        "description": "Delicate scalloped black lace two-piece lingerie set boxed in discreet velvet tissue.",
+                        "price": 165,
+                        "quantity": 2,
+                        "tier": 2,
+                        "requires_nsfw": True,
+                        "full_undergarment_set": True,
+                        "metadata": lace_meta,
+                        "effect": _serialize_item(lace_meta),
+                    },
+                    {
+                        "name": corset_meta["name"],
+                        "item_type": "Bra",
+                        "slot": "Bra",
+                        "description": "Bespoke crimson silk corset and matching briefs with satin garter straps.",
+                        "price": 520,
+                        "quantity": 1,
+                        "tier": 1,
+                        "requires_nsfw": True,
+                        "full_undergarment_set": True,
+                        "metadata": corset_meta,
+                        "effect": _serialize_item(corset_meta),
+                    },
+                ]
+                if isinstance(briefs_item, dict):
+                    briefs_meta = dict(briefs_item.get("metadata") or {})
+                    briefs_meta["requires_nsfw"] = True
+                    briefs_item["requires_nsfw"] = True
+                    briefs_item["metadata"] = briefs_meta
+                    briefs_item["effect"] = _serialize_item(briefs_meta)
+                    briefs_item["description"] = "Fine scalloped silk and lace briefs folded in discreet velvet wrapping."
+                    briefs_item["price"] = calculate_balanced_price(
+                        "Underwear",
+                        briefs_item.get("name", "Underwear"),
+                        tier=int(briefs_meta.get("tier") or 2),
+                        scen_key=scen_key,
+                        metadata=briefs_meta,
+                    )
+                    briefs_item["quantity"] = 2
+                    briefs_item["tier"] = int(briefs_meta.get("tier") or 2)
+                    adult_items.append(briefs_item)
+                adult_items.extend([
+                    {
+                        "name": "Velvet Ribbon Wrist Cuffs",
+                        "item_type": "Accessory",
+                        "slot": "Accessory 1",
+                        "description": "Plush satin-lined cuffs secured with a quick-release silver clasp.",
+                        "price": 130,
+                        "quantity": 2,
+                        "tier": 2,
+                        "requires_nsfw": True,
+                    },
+                    {
+                        "name": "Warm Jasmine Massage Oil",
+                        "item_type": "Consumable",
+                        "description": "Aromatic warming body oil bottled in dark amber glass.",
+                        "price": 65,
+                        "quantity": 3,
+                        "tier": 2,
+                        "requires_nsfw": True,
+                    },
+                ])
+                procedural_stock.extend(adult_items)
         elif merchant_type == "festival_stall":
             procedural_stock.extend([
                 generate_procedural_food(tier=3, taste_tags=["sweet", "savory"], genre=scen_key),
@@ -835,7 +970,7 @@ async def generate_merchant_shop(
                 },
             ])
         else:
-            slots = ["Weapon", "Accessory 1", "Top", "Shoes"]
+            slots = ["Main Weapon", "Accessory 1", "Outer Top", "Inner Top", "Shoes"]
             for s in slots[:3]:
                 eq = _generate_biased_equipment(scen_key, s, random.choice(tier_choices), priv_bonus, shop_ctx)
                 if eq:
@@ -869,11 +1004,18 @@ async def generate_merchant_shop(
             or any(item_name.lower().startswith(p) for p in ("spellbook:", "grimoire:", "tome:", "scroll:"))
         ):
             continue
+        if not undergarments_allowed and (
+            item_type.lower() in ("bra", "underwear", "lingerie")
+            or str(entry.get("slot") or "").strip().lower() in ("bra", "underwear", "lingerie")
+            or bool(entry.get("requires_nsfw"))
+            or bool((entry.get("metadata") or {}).get("requires_nsfw") if isinstance(entry.get("metadata"), dict) else False)
+        ):
+            continue
         if is_phone_like and (
             effective_store_mode == STORE_MODE_SCHOOL_MART
             or (_is_hs_scen(scen_key) and not scenario_data.is_nsfw_scenario(scen_key))
         ):
-            if item_type.lower() in ("lingerie", "weapon", "shield", "armor", "spellbook", "novelty"):
+            if item_type.lower() in ("bra", "underwear", "lingerie", "weapon", "main weapon", "off-hand weapon", "shield", "armor", "spellbook", "novelty"):
                 continue
         desc = truncate_display_text(str(entry.get("description", "")), DISPLAY_DESC_MAX_LEN)
         tier = parse_item_tier({"name": item_name, "description": desc, "item_type": item_type, "metadata": entry.get("metadata")})
@@ -895,7 +1037,7 @@ async def generate_merchant_shop(
             "quantity": quantity,
             "tier": tier,
         }
-        for keep_k in ("effect", "metadata", "slot", "slot_cost", "category", "category_label", "badges"):
+        for keep_k in ("effect", "metadata", "slot", "slot_cost", "category", "category_label", "badges", "requires_nsfw", "full_undergarment_set", "full_body"):
             if entry.get(keep_k) is not None:
                 st_entry[keep_k] = entry[keep_k]
         if is_phone_like:
@@ -1001,7 +1143,6 @@ async def generate_merchant_shop(
         is_quartermaster=False,
     )
 
-    cal_shop_ctx = _resolve_shop_calendar_context(session if isinstance(session, dict) else None, scen_key, party)
     pinned_seasonal_items: List[Dict[str, Any]] = []
     fest_discount_mult = 1.0
     if not cal_shop_ctx["is_stasis"]:
@@ -1097,7 +1238,7 @@ async def generate_merchant_shop(
     if is_phone_like:
         out_shop["store_mode"] = effective_store_mode
         out_shop["categories"] = get_eligible_phone_store_categories(
-            scen_key, store_mode=effective_store_mode
+            scen_key, store_mode=effective_store_mode, is_nsfw=bool(cal_shop_ctx.get("is_nsfw"))
         )
     if shop_ctx.get("pricing_badge"):
         out_shop["pricing_badge"] = shop_ctx["pricing_badge"]
@@ -1112,7 +1253,7 @@ async def generate_merchant_shop(
 FACTION_QUARTERMASTER_SCHEMA = """{
   "intro_narrative": "string, 1-2 sentences from the quartermaster greeting a member",
   "stock": [
-    {"name": "string", "item_type": "Weapon|Shield|Top|Bottom|Gloves|Shoes|Consumable|Item",
+    {"name": "string", "item_type": "Main Weapon|Off-Hand Weapon|Shield|Armor|Head|Face|Outer Top|Inner Top|Bottom|Gloves|Shoes|Accessory|Consumable|Item",
      "description": "short faction-themed flavor, no stats", "price": integer, "quantity": integer 1-5}
   ]
 }"""
@@ -1178,7 +1319,7 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
         result = namegen.resolve_tokens_deep(result, scenario=scen_key)
     else:
         q_stock = []
-        for slot in ["Weapon", "Armor", "Accessory 1"]:
+        for slot in ["Main Weapon", "Armor", "Accessory 1"]:
             eq = _generate_biased_equipment(scen_key, slot, 2, priv_bonus_qm, qm_ctx)
             if eq:
                 q_stock.append(eq)

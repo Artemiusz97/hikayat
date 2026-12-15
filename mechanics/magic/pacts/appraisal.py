@@ -19,6 +19,7 @@ from mechanics.items.equipment.metadata import (
     build_equipment_effect_str,
     normalize_dual_tier_metadata,
 )
+from mechanics.items.equipment.slots import normalize_slot_alias
 
 STAT_COL_MAP: Dict[str, str] = {
     "STR": "str_",
@@ -403,7 +404,10 @@ def build_pact_bound_gear_spec(
         return None
 
     lvl = max(1, int(char.get("level") or 1))
-    slot = str(gear_cfg.get("slot") or "Weapon")
+    raw_slot = str(gear_cfg.get("slot") or "Main Weapon").strip()
+    slot = normalize_slot_alias(raw_slot, item=gear_cfg) or ("Main Weapon" if raw_slot in ("", "Weapon") else raw_slot)
+    if slot == "Weapon":
+        slot = "Main Weapon"
     item_type = str(gear_cfg.get("item_type") or ("Gloves" if slot == "Gloves" else "Weapon"))
     name = str(gear_cfg.get("name") or f"[Pact-Bound] {patron.get('name', 'Symbiote')} Armament")
     handedness = str(gear_cfg.get("handedness") or "1H")
@@ -415,6 +419,7 @@ def build_pact_bound_gear_spec(
 
     metadata: Dict[str, Any] = {
         "name": name,
+        "slot": slot,
         "item_type": item_type,
         "archetype": archetype,
         "handedness": handedness,
@@ -426,7 +431,7 @@ def build_pact_bound_gear_spec(
         "damage_type": str(gear_cfg.get("damage_type") or patron.get("element") or "aether"),
         "stat_modifiers": {},
     }
-    if slot == "Weapon":
+    if slot in ("Main Weapon", "Off-Hand Weapon", "Weapon") or item_type == "Weapon":
         base_mult = float(gear_cfg.get("base_multiplier") or 1.50)
         mult = round(base_mult + tier_offset * float(gear_cfg.get("tier_bonus_mult") or 0.20) + (lvl - 1) * 0.04, 2)
         metadata["multiplier"] = mult
