@@ -1326,6 +1326,11 @@ class UnequipRequest(BaseModel):
     session_id: Optional[int] = None
 
 
+class SwapHandsRequest(BaseModel):
+    user_id: int
+    session_id: Optional[int] = None
+
+
 class ItemDropRequest(BaseModel):
     user_id: int
     item_id: int

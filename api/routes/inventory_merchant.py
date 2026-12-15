@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -40,10 +41,17 @@ from mechanics.economy.online_store import (
     is_school_mart_requested,
     normalize_phone_store_mode,
 )
+from mechanics.characters.physical_state import (
+    compute_clothing_summary_badge,
+    find_player_actor_key,
+    match_actor_key,
+)
 from mechanics.characters.rosters.origin_mode import (
     is_child_player_profile,
     resolve_player_age_profile,
 )
+from mechanics.combat import is_in_combat
+from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.items import (
     apply_item_to_target,
     is_key_item,
@@ -54,6 +62,13 @@ from mechanics.items import (
     is_hostile_or_covert_consumable,
 )
 from mechanics.items.envelope import extract_item_envelope
+from mechanics.items.equipment.slots import (
+    COMBAT_STANCE_LABELS,
+    classify_item_valid_slots,
+    compute_slot_states,
+    compute_visible_slots,
+    normalize_slot_alias,
+)
 from mechanics.items.seasonal_badges import (
     can_item_dry_wet,
     extract_seasonal_item_badges,
@@ -74,6 +89,7 @@ from services.examine_service import invalidate_examine_cache
 from ..deps import (
     EquipRequest,
     UnequipRequest,
+    SwapHandsRequest,
     ItemDropRequest,
     ItemUseRequest,
     MerchantBuyRequest,
@@ -84,6 +100,7 @@ from ..deps import (
     distributed_session_lock,
     ensure_realm_comms_available,
     run_idempotent_mutation,
+    serializable_action,
 )
 
 router = APIRouter()
@@ -223,7 +240,10 @@ def _annotate_stock_items(raw_stock: list[dict], shop_ctx: dict, discount_pct: i
         if itype_low not in ("potion", "food", "drink", "consumable", "misc", "gift", "spellbook", "key item", "quest"):
             stat_list = format_equipment_stat_badges(
                 env_meta,
-                is_weapon=(itype_low == "weapon" or str(entry.get("slot") or "").strip() == "Weapon"),
+                is_weapon=(
+                    itype_low in ("weapon", "main weapon", "off-hand weapon")
+                    or str(entry.get("slot") or "").strip() in ("Weapon", "Main Weapon", "Off-Hand Weapon")
+                ),
                 is_narrative=False,
             )
             if stat_list:
@@ -402,59 +422,36 @@ def _is_spellbook(item: dict) -> bool:
     return False
 
 
-def _resolve_valid_slots(item: dict, eq_meta: dict) -> list[str]:
+def _resolve_valid_slots(
+    item: dict,
+    eq_meta: dict | None = None,
+    *,
+    scenario: str | None = None,
+    gender: str = "Male",
+    is_child: bool = False,
+) -> list[str]:
+    """Delegate item slot classification directly to the Layer-2 Slot Engine."""
     if not item or not isinstance(item, dict):
         return []
     if is_key_item(item) or is_digital_item(item) or _is_spellbook(item):
         return []
-    if is_passive_pack_item(item, eq_meta=eq_meta) and not bool(item.get("equipped")):
-        return []
-    raw_col_type = str(item.get("item_type") or "").strip()
-    meta_type = str((eq_meta or {}).get("item_type") or "").strip()
-    it_type = (
-        meta_type
-        if (raw_col_type.lower() == "lingerie" and meta_type.lower() == "accessory")
-        else (raw_col_type or meta_type)
+    return classify_item_valid_slots(
+        item,
+        eq_meta=eq_meta,
+        scenario=scenario,
+        gender=gender,
+        is_child=is_child,
     )
-    it_type_low = it_type.lower()
-    if it_type_low in ("potion", "food", "drink", "consumable", "misc", "gift", "key item", "quest", "spellbook"):
-        return []
-
-    raw_slot = str(item.get("slot") or (eq_meta or {}).get("slot") or cd.DEFAULT_EQUIP_SLOT_FOR_ITEM_TYPE.get(it_type, "") or "").strip()
-    if it_type_low == "accessory" or raw_slot.startswith("Accessory"):
-        return ["Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4"]
-    if it_type_low == "clothing":
-        return ["Bottom"] if raw_slot == "Bottom" else ["Top"]
-    if it_type_low == "lingerie":
-        name_low = str(item.get("name") or (eq_meta or {}).get("name") or "").strip().lower()
-        if "choker" in name_low or raw_slot.startswith("Accessory"):
-            return ["Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4"]
-        return ["Top"]
-    if it_type_low == "weapon" or raw_slot == "Weapon":
-        from mechanics.items.equipment import is_two_handed
-        if is_two_handed(item) or str(eq_meta.get("handedness") or "").upper() == "2H":
-            return ["Weapon"]
-        return ["Weapon", "Shield"]
-    if it_type_low == "shield" or raw_slot == "Shield":
-        return ["Shield"]
-    if it_type_low in ("headwear", "head", "helmet", "hat") or raw_slot == "Head":
-        return ["Head"]
-    if it_type_low == "armor" or raw_slot == "Armor":
-        return ["Armor"]
-    if it_type_low == "top" or raw_slot == "Top":
-        return ["Top"]
-    if it_type_low == "bottom" or raw_slot == "Bottom":
-        return ["Bottom"]
-    if it_type_low == "gloves" or raw_slot == "Gloves":
-        return ["Gloves"]
-    if it_type_low in ("shoes", "boots", "footwear") or raw_slot == "Shoes":
-        return ["Shoes"]
-    if raw_slot in cd.EQUIPMENT_SLOTS:
-        return [raw_slot]
-    return []
 
 
-def _enrich_inventory_item(item: dict, char: dict, equipment: dict) -> dict:
+def _enrich_inventory_item(
+    item: dict,
+    char: dict,
+    equipment: dict,
+    *,
+    scenario: str | None = None,
+    is_child: bool | None = None,
+) -> dict:
     from mechanics.items.equipment import parse_equipment_metadata
     from mechanics.items import parse_digital_item_metadata, parse_item_effect
     from mechanics.magic.spells import get_spell, get_all_spells
@@ -479,9 +476,23 @@ def _enrich_inventory_item(item: dict, char: dict, equipment: dict) -> dict:
     cons_meta = parse_consumable_metadata(it)
     dig_meta = parse_digital_item_metadata(it) if dig_flag else None
 
-    valid_slots = _resolve_valid_slots(it, eq_meta)
+    eff_scenario = scenario if scenario is not None else ((char or {}).get("scenario") or None)
+    eff_gender = str((char or {}).get("gender") or "")
+    eff_is_child = bool(is_child) if is_child is not None else is_child_player_profile(None, char)
+    valid_slots = _resolve_valid_slots(
+        it,
+        eq_meta,
+        scenario=eff_scenario,
+        gender=eff_gender,
+        is_child=eff_is_child,
+    )
     it["valid_slots"] = valid_slots
-    target_slot = it.get("slot") if it.get("slot") in cd.EQUIPMENT_SLOTS else (valid_slots[0] if valid_slots else "")
+    raw_it_slot = str(it.get("slot") or "").strip()
+    if raw_it_slot in cd.EQUIPMENT_SLOTS and valid_slots and raw_it_slot in valid_slots:
+        target_slot = raw_it_slot
+    else:
+        target_slot = valid_slots[0] if valid_slots else ""
+    is_weapon_slot = any(s in ("Main Weapon", "Off-Hand Weapon") for s in valid_slots)
 
     clean_effect = raw_effect
     category_label = str(it.get("item_type") or "Item").title()
@@ -550,12 +561,12 @@ def _enrich_inventory_item(item: dict, char: dict, equipment: dict) -> dict:
     elif valid_slots:
         if item_is_narrative:
             category_label = f"Narrative Gear ({target_slot})"
-            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=("Weapon" in valid_slots), is_narrative=True))
+            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=is_weapon_slot, is_narrative=True))
             desc_from_meta = eq_meta.get("description") or ""
             clean_effect = desc_from_meta or "Cosmetic / narrative item for roleplay and social actions."
         else:
             category_label = f"Equipment ({target_slot})"
-            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=("Weapon" in valid_slots), is_narrative=False))
+            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=is_weapon_slot, is_narrative=False))
             desc_from_meta = eq_meta.get("description") or ""
             if desc_from_meta:
                 clean_effect = f"{desc_from_meta} ({', '.join(stats_badges)})" if stats_badges else desc_from_meta
@@ -563,15 +574,22 @@ def _enrich_inventory_item(item: dict, char: dict, equipment: dict) -> dict:
                 clean_effect = ", ".join(stats_badges) if stats_badges else "Standard equipment."
     else:
         for prefix in ("[GEAR_JSON]", "[ITEM_JSON]", "[SPELLBOOK_JSON]", "[CONSUMABLE_JSON]", "[DIGITAL_JSON]"):
-            if clean_effect.startswith(prefix):
-                clean_effect = eq_meta.get("description") or it.get("name") or "Item"
+            if prefix in clean_effect:
+                stripped = re.sub(
+                    r"\[(?:GEAR|ITEM|SPELLBOOK|CONSUMABLE|DIGITAL)_JSON\].*$",
+                    "",
+                    clean_effect,
+                    flags=re.DOTALL,
+                ).strip()
+                clean_effect = stripped or eq_meta.get("description") or it.get("name") or "Item"
+                break
 
     vs_equipped: list[dict] = []
     if target_slot and valid_slots and not item_is_narrative:
         cur_item = (equipment or {}).get(target_slot)
         cur_meta = parse_equipment_metadata(cur_item) if isinstance(cur_item, dict) else {}
 
-        if "Weapon" in valid_slots:
+        if is_weapon_slot:
             cur_mult = float(cur_meta.get("multiplier", 1.0) if cur_item else 0.0)
             new_mult = float(eq_meta.get("multiplier", 1.0) or 1.0)
             d_mult = round(new_mult - cur_mult, 2)
@@ -641,10 +659,16 @@ def _enrich_inventory_item(item: dict, char: dict, equipment: dict) -> dict:
         canonical_category = "Digital"
     elif sb_flag or cons_meta or raw_type_low in ("potion", "food", "drink", "consumable", "scroll", "spellbook"):
         canonical_category = "Usables"
-    elif "Weapon" in valid_slots:
+    elif is_weapon_slot:
         canonical_category = "Weapons"
-    elif any(s in valid_slots for s in ("Armor", "Shield", "Head", "Gloves", "Shoes", "Top", "Bottom")):
+    elif any(s in valid_slots for s in ("Armor", "Shield", "Head", "Face", "Gloves", "Shoes")):
         canonical_category = "Armor"
+    elif any(s in valid_slots for s in ("Inner Top", "Outer Top", "Bottom")):
+        canonical_category = "Clothing"
+    elif any(s in valid_slots for s in ("Bra", "Underwear")):
+        canonical_category = "Undergarments"
+    elif any(s.startswith("Accessory") for s in valid_slots):
+        canonical_category = "Accessories"
     else:
         canonical_category = "Misc"
 
@@ -688,11 +712,64 @@ def _enrich_inventory_item(item: dict, char: dict, equipment: dict) -> dict:
         "target_slot": target_slot,
         "vs_equipped": vs_equipped,
     }
-    return it
+    return serializable_action(it)
+
+
+_COMBAT_STANCE_SUMMARIES: dict[str, str] = {
+    "dual_wield": "+15% DMG, off-hand crit, -3 ACC, -2 EVA",
+    "weapon_and_shield": "Main weapon with Shield block & defense",
+    "two_handed": "Heavy two-handed grip; off-hand & shield locked",
+    "versatile_2h": "+15% DMG, +4% Crit, +2 ACC, -2 EVA",
+    "finesse_1h": "+2 EVA with single one-handed weapon",
+    "offhand_only": "Off-hand weapon active",
+    "shield_only": "Defensive shield block active",
+    "unarmed": "No weapons or shield equipped",
+}
+
+
+def _build_combat_stance_payload(stance_id: str, combat_attrs: dict[str, Any]) -> dict[str, str]:
+    """Build the API combat stance object `{id, label_key, summary}`."""
+    label = COMBAT_STANCE_LABELS.get(stance_id, stance_id.replace("_", " ").title())
+    summary = _COMBAT_STANCE_SUMMARIES.get(stance_id, label)
+    blk = int(combat_attrs.get("block_chance", 0) or 0)
+    if stance_id in ("weapon_and_shield", "shield_only") and blk > 0:
+        summary = f"{summary} ({blk}% Block)"
+    return {
+        "id": stance_id,
+        "label_key": f"inventory.stance_{stance_id}",
+        "summary": summary,
+    }
+
+
+def _compute_player_clothing_status_from_phys(
+    phys_st: dict[str, Any] | None,
+    char_row: dict[str, Any] | None,
+    session_id: int | None,
+) -> str:
+    """Compute the player's clothing summary badge from loaded physical state."""
+    char_dict = dict(char_row) if isinstance(char_row, dict) else {}
+    gender = str(char_dict.get("gender") or "Male")
+    if not isinstance(phys_st, dict):
+        return compute_clothing_summary_badge(None, gender=gender)
+    phys_actors = phys_st.get("actors") or {}
+    if not isinstance(phys_actors, dict) or not phys_actors:
+        return compute_clothing_summary_badge(None, gender=gender)
+    char_name = str(char_dict.get("name") or "").strip()
+    matched_key = (
+        (match_actor_key(char_name, phys_actors) if char_name else None)
+        or find_player_actor_key(
+            phys_actors,
+            party=[(char_dict, [])] if char_dict else None,
+            session_id=session_id,
+        )
+    )
+    p_data = phys_actors.get(matched_key) if matched_key else None
+    clothing_dict = p_data.get("clothing") if isinstance(p_data, dict) else None
+    return compute_clothing_summary_badge(clothing_dict, gender=gender)
 
 
 async def _resolve_live_comfort_patch(user_id: int, session_id: int | None) -> dict[str, Any]:
-    """Compute fresh session weather_comfort and active_conditions after inventory/merchant mutations."""
+    """Compute fresh weather_comfort, active_conditions, and player_clothing_status after mutations."""
     if not session_id or int(session_id or 0) <= 0:
         return {}
 
@@ -735,6 +812,11 @@ async def _resolve_live_comfort_patch(user_id: int, session_id: int | None) -> d
                 physical_state=phys_st if isinstance(phys_st, dict) else {},
                 actor_char=char_row or {},
             )
+            player_clothing_status = _compute_player_clothing_status_from_phys(
+                phys_st if isinstance(phys_st, dict) else None,
+                char_row,
+                sid_int,
+            )
             return {
                 "weather_comfort": {
                     **s3_ctx["player_comfort"],
@@ -742,6 +824,7 @@ async def _resolve_live_comfort_patch(user_id: int, session_id: int | None) -> d
                     "duo_umbrella": s3_ctx["duo_umbrella"],
                 },
                 "active_conditions": s3_ctx["active_conditions"],
+                "player_clothing_status": player_clothing_status,
             }
 
     try:
@@ -757,44 +840,125 @@ async def get_inventory(user_id: int, session_id: int | None = None, request: Re
     """Fetches user inventory items and equipped gear with rich inspection metadata."""
     if session_id is not None:
         await verify_session_participant(request, session_id, user_id)
-        active_sid = int(session_id)
+        requested_sid: int | None = int(session_id)
     else:
         await verify_user_access(request, user_id)
-        active_sid = await adb(db.get_active_session_id_for_user, user_id)
+        requested_sid = None
 
-    char = (
-        (await _get_session_character(user_id, int(active_sid)) if active_sid else None)
-        or await adb(db.get_character, user_id)
-    )
-    if not char:
+    def _load_inventory_data() -> dict[str, Any] | None:
+        with db.ReadUnitOfWork():
+            eff_sid = requested_sid or db.get_active_session_id_for_user(user_id)
+            sess_meta = db.get_session_meta(int(eff_sid)) if eff_sid else None
+            char = db.get_character(user_id, session_id=int(eff_sid)) if eff_sid else None
+            if not char:
+                char = db.get_character(user_id)
+            elif eff_sid:
+                sess_cid = int((sess_meta or {}).get("character_id") or 0)
+                if not (sess_cid and int(char.get("id") or 0) == sess_cid):
+                    bound_sid = int(char.get("active_session_id") or 0)
+                    if bound_sid and bound_sid != int(eff_sid):
+                        char = db.get_character(user_id)
+            if not char:
+                return None
+
+            char_dict = dict(char)
+            active_sid = eff_sid or char_dict.get("active_session_id")
+            if active_sid and sess_meta is None:
+                sess_meta = db.get_session_meta(int(active_sid))
+
+            items = db.get_inventory(user_id, char=char_dict, session_id=active_sid)
+            equipment = db.get_equipment(user_id, char=char_dict, session_id=active_sid)
+            capacity = db.get_character_inventory_capacity(user_id, char_dict, active_sid)
+            base_capacity = cd.inventory_capacity(char_dict["str_"])
+            property_bonus_slots = max(0, int(capacity) - int(base_capacity))
+            used_slots = db.compute_inventory_used_slots(items)
+
+            scenario = str((sess_meta or {}).get("scenario") or char_dict.get("scenario") or "fantasy")
+            gender = str(char_dict.get("gender") or "")
+            is_child = is_child_player_profile(sess_meta, char_dict)
+
+            visible_slots = compute_visible_slots(
+                scenario,
+                gender=gender,
+                is_child=is_child,
+                equipment=equipment,
+                inventory=items,
+            )
+            slot_states, stance_id = compute_slot_states(equipment, visible_slots=visible_slots)
+
+            equipped_list = [
+                eq_it for eq_it in (equipment or {}).values() if isinstance(eq_it, dict) and eq_it
+            ]
+            combat_attrs = calculate_combat_attributes(
+                char_dict,
+                equipped_list,
+                scenario=scenario,
+                session_id=int(active_sid) if active_sid else None,
+            )
+            is_non_combat = bool(scenario_data.is_non_combat_scenario(scenario))
+            combat_stance = (
+                None
+                if (is_non_combat and "Main Weapon" not in visible_slots)
+                else _build_combat_stance_payload(stance_id, combat_attrs)
+            )
+            spec_mods = (
+                combat_attrs.get("special_modifiers")
+                if isinstance(combat_attrs.get("special_modifiers"), dict)
+                else {}
+            )
+            raw_deltas = spec_mods.get("deltas") if isinstance(spec_mods.get("deltas"), dict) else {}
+            special_deltas = {str(k): int(v or 0) for k, v in raw_deltas.items()}
+            combat_summary = {
+                "atk": int(combat_attrs.get("atk", 0) or 0),
+                "matk": int(combat_attrs.get("matk", 0) or 0),
+                "base_dt": int(combat_attrs.get("base_dt", 0) or 0),
+                "eva": int(combat_attrs.get("eva", 0) or 0),
+                "acc": int(combat_attrs.get("acc", 0) or 0),
+                "crit": float(combat_attrs.get("crit_success", 0.0) or 0.0),
+                "block_chance": int(combat_attrs.get("block_chance", 0) or 0),
+                "special_deltas": special_deltas,
+            }
+
+            enriched_items = [
+                _enrich_inventory_item(
+                    dict(i),
+                    char_dict,
+                    equipment,
+                    scenario=scenario,
+                    is_child=is_child,
+                )
+                for i in (items or [])
+            ]
+            enriched_equipment: dict[str, Any] = {}
+            for slot, eq_item in (equipment or {}).items():
+                if eq_item and isinstance(eq_item, dict):
+                    enriched_equipment[slot] = _enrich_inventory_item(
+                        dict(eq_item),
+                        char_dict,
+                        equipment,
+                        scenario=scenario,
+                        is_child=is_child,
+                    )
+                else:
+                    enriched_equipment[slot] = eq_item
+
+            return {
+                "items": enriched_items,
+                "equipment": enriched_equipment,
+                "capacity": capacity,
+                "property_bonus_slots": property_bonus_slots,
+                "used_slots": used_slots,
+                "gold": char_dict.get("gold", 0),
+                "visible_slots": visible_slots,
+                "slot_states": slot_states,
+                "combat_stance": combat_stance,
+                "combat_summary": combat_summary,
+            }
+
+    payload = await adb(_load_inventory_data)
+    if payload is None:
         raise HTTPException(status_code=404, detail="Character not found")
-
-    char_dict = dict(char)
-    if not active_sid:
-        active_sid = char_dict.get("active_session_id")
-    items = await adb(db.get_inventory, user_id, char=char_dict, session_id=active_sid)
-    equipment = await adb(db.get_equipment, user_id, char=char_dict, session_id=active_sid)
-    capacity = await adb(db.get_character_inventory_capacity, user_id, char_dict, active_sid)
-    base_capacity = cd.inventory_capacity(char_dict["str_"])
-    property_bonus_slots = max(0, int(capacity) - int(base_capacity))
-    used_slots = db.compute_inventory_used_slots(items)
-
-    enriched_items = [_enrich_inventory_item(dict(i), char_dict, equipment) for i in (items or [])]
-    enriched_equipment = {}
-    for slot, eq_item in (equipment or {}).items():
-        if eq_item and isinstance(eq_item, dict):
-            enriched_equipment[slot] = _enrich_inventory_item(dict(eq_item), char_dict, equipment)
-        else:
-            enriched_equipment[slot] = eq_item
-
-    return {
-        "items": enriched_items,
-        "equipment": enriched_equipment,
-        "capacity": capacity,
-        "property_bonus_slots": property_bonus_slots,
-        "used_slots": used_slots,
-        "gold": char_dict.get("gold", 0)
-    }
+    return payload
 
 
 @router.post("/api/inventory/equip")
@@ -804,17 +968,76 @@ async def equip_item(req: EquipRequest, request: Request = None):
         _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
     else:
         canonical_id = await verify_user_access(request, req.user_id)
-    if req.slot not in cd.EQUIPMENT_SLOTS:
+
+    raw_slot = str(req.slot or "").strip()
+    if not raw_slot:
+        raise HTTPException(status_code=400, detail="Invalid equipment slot")
+    if (
+        raw_slot not in cd.EQUIPMENT_SLOTS
+        and raw_slot.lower() != "lingerie"
+        and not normalize_slot_alias(raw_slot, scenario="nsfw_isekai_fantasy", gender="Female", is_child=False)
+    ):
         raise HTTPException(status_code=400, detail="Invalid equipment slot")
 
     lock_sid = req.session_id or await adb(db.get_active_session_id_for_user, req.user_id)
     async with distributed_adventure_lock(canonical_id, lock_sid):
+        def _equip_sync() -> dict[str, Any]:
+            with db.UnitOfWork():
+                target_slot = raw_slot
+                if target_slot not in cd.EQUIPMENT_SLOTS:
+                    char_row = (
+                        (db.get_character(req.user_id, session_id=int(lock_sid)) if lock_sid else None)
+                        or db.get_character(req.user_id)
+                    )
+                    inv_rows = db.get_inventory(req.user_id, char=char_row, session_id=lock_sid) or []
+                    cand_item = next(
+                        (dict(r) for r in inv_rows if int(r.get("id") or 0) == int(req.item_id)),
+                        None,
+                    )
+                    sess_meta = db.get_session_meta(int(lock_sid)) if lock_sid else None
+                    eff_scen = str((sess_meta or {}).get("scenario") or (char_row or {}).get("scenario") or "fantasy")
+                    eff_gender = str((char_row or {}).get("gender") or "")
+                    eff_child = is_child_player_profile(sess_meta, char_row)
+                    canon = normalize_slot_alias(
+                        raw_slot,
+                        item=cand_item,
+                        scenario=eff_scen,
+                        gender=eff_gender,
+                        is_child=eff_child,
+                    )
+                    if canon in cd.EQUIPMENT_SLOTS:
+                        target_slot = canon
+                return db.equip_item(
+                    req.user_id,
+                    req.item_id,
+                    target_slot,
+                    session_id=lock_sid,
+                    return_details=True,
+                )
+
         try:
-            prev = await adb(db.equip_item, req.user_id, req.item_id, req.slot, session_id=lock_sid)
+            details = await adb(_equip_sync)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
+        unequipped_prev = (
+            serializable_action(details.get("unequipped_previous"))
+            if isinstance(details.get("unequipped_previous"), dict)
+            else details.get("unequipped_previous")
+        )
+        unequipped_items = [
+            serializable_action(it) if isinstance(it, dict) else it
+            for it in (details.get("unequipped_items") or [])
+        ]
         comfort_patch = await _resolve_live_comfort_patch(req.user_id, lock_sid)
-        return {"success": True, "unequipped_previous": prev, **comfort_patch}
+        comfort_patch.setdefault("player_clothing_status", compute_clothing_summary_badge(None))
+        return {
+            "success": True,
+            "unequipped_previous": unequipped_prev,
+            "unequipped_items": unequipped_items,
+            **comfort_patch,
+        }
 
 
 @router.post("/api/inventory/unequip")
@@ -824,14 +1047,66 @@ async def unequip_slot(req: UnequipRequest, request: Request = None):
         _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
     else:
         canonical_id = await verify_user_access(request, req.user_id)
-    if req.slot not in cd.EQUIPMENT_SLOTS:
+    raw_slot = str(req.slot or "").strip()
+    if not raw_slot:
+        raise HTTPException(status_code=400, detail="Invalid equipment slot")
+    canon_slot = (
+        raw_slot
+        if raw_slot in cd.EQUIPMENT_SLOTS
+        else normalize_slot_alias(
+            raw_slot,
+            scenario="nsfw_isekai_fantasy",
+            gender="Female",
+            is_child=False,
+        )
+    )
+    if not canon_slot or canon_slot not in cd.EQUIPMENT_SLOTS:
         raise HTTPException(status_code=400, detail="Invalid equipment slot")
 
     lock_sid = req.session_id or await adb(db.get_active_session_id_for_user, req.user_id)
     async with distributed_adventure_lock(canonical_id, lock_sid):
-        item = await adb(db.unequip_slot, req.user_id, req.slot, session_id=lock_sid)
+        try:
+            item = await adb(db.unequip_slot, req.user_id, canon_slot, session_id=lock_sid)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        safe_item = serializable_action(item) if isinstance(item, dict) else item
         comfort_patch = await _resolve_live_comfort_patch(req.user_id, lock_sid)
-        return {"success": True, "unequipped_item": item, **comfort_patch}
+        comfort_patch.setdefault("player_clothing_status", compute_clothing_summary_badge(None))
+        return {"success": True, "unequipped_item": safe_item, **comfort_patch}
+
+
+@router.post("/api/inventory/swap-hands")
+async def swap_weapon_hands(req: SwapHandsRequest, request: Request = None):
+    """Swaps Main Weapon and Off-Hand Weapon slots atomically."""
+    if req.session_id:
+        _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
+    else:
+        canonical_id = await verify_user_access(request, req.user_id)
+
+    lock_sid = req.session_id or await adb(db.get_active_session_id_for_user, req.user_id)
+    async with distributed_adventure_lock(canonical_id, lock_sid):
+        try:
+            res = await adb(db.swap_weapon_hands, req.user_id, session_id=lock_sid)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        main_weapon = (
+            serializable_action(res.get("main_weapon"))
+            if isinstance(res.get("main_weapon"), dict)
+            else res.get("main_weapon")
+        )
+        off_hand_weapon = (
+            serializable_action(res.get("off_hand_weapon"))
+            if isinstance(res.get("off_hand_weapon"), dict)
+            else res.get("off_hand_weapon")
+        )
+        comfort_patch = await _resolve_live_comfort_patch(req.user_id, lock_sid)
+        comfort_patch.setdefault("player_clothing_status", compute_clothing_summary_badge(None))
+        return {
+            "success": True,
+            "main_weapon": main_weapon,
+            "off_hand_weapon": off_hand_weapon,
+            **comfort_patch,
+        }
 
 
 @router.post("/api/inventory/drop")
