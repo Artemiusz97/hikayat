@@ -18,6 +18,7 @@ ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "base_dt": 0, "type_dt": {},
         "omni_res": 5,
         "base_eva": 2,
+        "unique_equip": True,
         "tags": {"social_flags": ["mystic"], "stat_bonuses": ["omni_res", "eva"]}
     },
     "talisman": {
@@ -26,6 +27,7 @@ ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "matk_pct": 0.04,
         "base_matk": 5,
         "holy_res": 5, "dark_res": 5,
+        "unique_equip": True,
         "tags": {"social_flags": ["arcane"], "stat_bonuses": ["matk_pct", "matk", "holy_res", "dark_res"]}
     },
     "bracelet": {
@@ -41,25 +43,22 @@ ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "slot": "Accessory 1",
         "base_dt": 0, "type_dt": {},
         "base_per": 1, "base_acc": 2,
+        "unique_equip": True,
         "tags": {"social_flags": ["steampunk", "period", "precision", "clockwork"], "stat_bonuses": ["per", "acc"]}
     },
     "cravat_pin": {
         "slot": "Accessory 1",
         "base_dt": 0, "type_dt": {},
         "base_cha": 1,
+        "unique_equip": True,
         "tags": {"social_flags": ["period_formal", "dapper", "vintage"], "stat_bonuses": ["cha"]}
     },
     "chatelaine": {
         "slot": "Accessory 3",
         "base_dt": 0, "type_dt": {},
         "base_per": 1, "physical_res": 3,
+        "unique_equip": True,
         "tags": {"social_flags": ["period", "steampunk", "utility", "tools"], "stat_bonuses": ["per", "physical_res"]}
-    },
-    "monocle": {
-        "slot": "Accessory 1",
-        "base_dt": 0, "type_dt": {},
-        "base_per": 1, "base_acc": 2,
-        "tags": {"social_flags": ["period", "aristocratic", "optics"], "stat_bonuses": ["per", "acc"]}
     },
 
     # ── Modern & Chic Accessories ───────────────────────────────────────────
@@ -73,6 +72,7 @@ ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "slot": "Accessory 4",
         "base_dt": 0, "type_dt": {},
         "base_eva": 1, "physical_res": 3,
+        "unique_equip": True,
         "tags": {"social_flags": ["rugged", "fashion", "western"], "stat_bonuses": ["eva", "physical_res"]}
     },
 
@@ -81,18 +81,21 @@ ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "slot": "Accessory 3",
         "base_dt": 0, "type_dt": {},
         "base_matk": 4, "base_macc": 4, "shock_res": 5,
+        "unique_equip": True,
         "tags": {"social_flags": ["cyberware", "interface", "tech"], "stat_bonuses": ["matk", "macc", "shock_res"]}
     },
     "holo_badge": {
         "slot": "Accessory 2",
         "base_dt": 0, "type_dt": {},
         "base_cha": 1, "base_eva": 1,
+        "unique_equip": True,
         "tags": {"social_flags": ["hologram", "tech", "flamboyant"], "stat_bonuses": ["cha", "eva"]}
     },
     "data_cuff": {
-        "slot": "Accessory 4",
+        "slot": "Accessory 5",
         "base_dt": 0, "type_dt": {},
         "base_per": 1, "base_acc": 2, "energy_res": 4,
+        "unique_equip": True,
         "tags": {"social_flags": ["tech", "sensor", "wearable"], "stat_bonuses": ["per", "acc", "energy_res"]}
     }
 }
@@ -108,12 +111,14 @@ NON_COMBAT_ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "slot": "Accessory 2",
         "base_cha": 1, "base_eva": 1,
         "base_dt": 0, "type_dt": {},
+        "unique_equip": True,
         "tags": {"social_flags": ["club", "student_council"], "stat_bonuses": ["cha", "eva"]}
     },
     "smartwatch": {
         "slot": "Accessory 3",
         "base_acc": 3, "base_eva": 1,
         "base_dt": 0, "type_dt": {},
+        "unique_equip": True,
         "tags": {"social_flags": ["tech", "modern"], "stat_bonuses": ["acc", "eva"]}
     },
     "charm_keychain": {
@@ -123,16 +128,16 @@ NON_COMBAT_ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "tags": {"social_flags": ["cute", "lucky"], "stat_bonuses": ["cha", "eva"]}
     },
     "earbuds": {
-        "slot": "Accessory 1",
+        "slot": "Accessory 5",
         "base_eva": 1, "base_cha": 1,
         "base_dt": 0, "type_dt": {},
+        "unique_equip": True,
         "tags": {"social_flags": ["music", "chill"], "stat_bonuses": ["eva", "cha"]}
     },
     # Period & modern additions to non-combat pool
     "pocket_watch": ACCESSORY_ARCHETYPES["pocket_watch"],
     "cravat_pin": ACCESSORY_ARCHETYPES["cravat_pin"],
     "chatelaine": ACCESSORY_ARCHETYPES["chatelaine"],
-    "monocle": ACCESSORY_ARCHETYPES["monocle"],
     "choker": ACCESSORY_ARCHETYPES["choker"],
     "belt_buckle": ACCESSORY_ARCHETYPES["belt_buckle"],
     "holo_badge": ACCESSORY_ARCHETYPES["holo_badge"],
@@ -149,7 +154,6 @@ SCENARIO_ACCESSORY_AFFIXES: Dict[str, Dict[str, Any]] = {
             "pocket_watch": ["Gilded Sun-Dial Pocket Locket", "Silver Moon-Phase Chronometer", "Astrologer's Pocket Sphere"],
             "cravat_pin": ["Elven Leaf Brooch", "Silver Falcon Crest Pin", "Sapphire Courtier Brooch"],
             "chatelaine": ["Healer's Charm Belt-Chain", "Scholar's Key Ring Clasp", "Alchemist's Vial Chain"],
-            "monocle": ["Gem-Cut Reading Monocle", "Sage's Discerning Lens", "Court Scribe's Eyepiece"],
             "choker": ["Velvet Ribbon Choker", "Silver Filigree Torc", "Faerie Bell Choker"],
             "belt_buckle": ["Carved Dragon Horn Clasp", "Dwarven Brass Buckle", "Silver Griffin Belt-Plate"],
             "neural_jack_plug": ["Attuned Leyline Shard", "Spiritual Focus Crystal", "Mana-Threaded Conduit Charm"],
@@ -176,7 +180,6 @@ SCENARIO_ACCESSORY_AFFIXES: Dict[str, Dict[str, Any]] = {
             "pocket_watch": ["Brass Chronometer Pocket Watch", "Tourbillon Escapement Fob", "Galvanic Stop-Clock"],
             "cravat_pin": ["Clockwork Cameo Brooch", "Ruby-Eyed Brass Owl Pin", "Steam-Guardsman Stickpin"],
             "chatelaine": ["Artificer's Tool Chatelaine", "Victorian Silver Chatelaine", "Apothecary's Vial Chain"],
-            "monocle": ["Magnifying Brass Monocle", "Aether-Tuned Scrying Loupe", "Baron's Gilded Monocle"],
             "choker": ["Black Velvet Cameo Choker", "Clockwork Cogwheel Choker", "Brass Rivet Lace Collar"],
             "belt_buckle": ["Brass Cogwheel Belt Clasp", "Steam-Pressure Gauge Buckle", "Machinist Belt Plate"],
             "neural_jack_plug": ["Galvanic Contact Plug", "Telegraph Key Charm", "Aetheric Induction Jack"],
@@ -203,7 +206,6 @@ SCENARIO_ACCESSORY_AFFIXES: Dict[str, Dict[str, Any]] = {
             "pocket_watch": ["Holo-Digital Pocket Chronometer", "Encrypted Datapad Pocket FOB", "Quantum Timestamp Locket"],
             "cravat_pin": ["Corpo Tie Clip with Fiber-Optic Tip", "Gold-Plated Syndicate Lapel Pin", "Chromed Cyber-Brooch"],
             "chatelaine": ["Netrunner Cable Chatelaine", "Hardware Hacker Utility Lanyard", "Data-Dongle Belt Chain"],
-            "monocle": ["Kiroshi Optical Monocle", "Targeting Reticle Smart-Glass", "HUD Data-Loupe"],
             "choker": ["Electroluminescent LED Choker", "Spiked Cyber-Collar", "Optic-Fiber Choker"],
             "belt_buckle": ["LED Matrix Belt Buckle", "EMP-Shielded Titanium Buckle", "Carbon-Fiber Clasp"],
             "neural_jack_plug": ["Gold-Plated Neuro-Port Dongle", "ICE-Breaker Jack Charm", "Custom Netrunner Shunt"],
@@ -230,7 +232,6 @@ SCENARIO_ACCESSORY_AFFIXES: Dict[str, Dict[str, Any]] = {
             "pocket_watch": ["Relativistic Chronometer", "Sub-Space Timekeeper Locket", "Tachyon Frequency Fob"],
             "cravat_pin": ["Fleet Service Lapel Pin", "Diplomatic Envoy Insignia", "Hard-Light Collar Crest"],
             "chatelaine": ["Zero-G Tether Lanyard", "Engineer Field-Sensor Chain", "EVA Tool Clasp"],
-            "monocle": ["Stellar Navigation Monocle", "Sub-Orbital Scanning Loupe", "Atmospheric Analyzer Lens"],
             "choker": ["Pressure-Compensating Neck Seal", "Thermal Polar Neck Band", "Bio-Telemetry Choker"],
             "belt_buckle": ["Magnetic-Lock Belt Buckle", "Personal Shield Anchor Clasp", "G-Force Restraint Buckle"],
             "neural_jack_plug": ["Sub-Dermal Quantum Key", "Positronic Core Jack", "Biometric Access Shunt"],
@@ -257,7 +258,6 @@ SCENARIO_ACCESSORY_AFFIXES: Dict[str, Dict[str, Any]] = {
             "pocket_watch": ["Stopped Pre-War Pocket Watch", "Scrap-Cased Chronometer", "Bullet-Dented Fob"],
             "cravat_pin": ["Twisted Wire Tie Pin", "Bone-Splinter Brooch", "Rifle-Primer Lapel Pin"],
             "chatelaine": ["Scavenger Lockpick Chain", "Survivor's Can-Opener Belt Clasp", "Pouch Lanyard"],
-            "monocle": ["Cracked Watch-Glass Monocle", "Welder's Eyepiece Lens", "Scrap Scrying Glass"],
             "choker": ["Recycled Fan-Belt Choker", "Barbed-Wire Neck Band", "Scrap-Linen Collar"],
             "belt_buckle": ["Recycled License-Plate Buckle", "Road-Sign Sheet Metal Buckle", "Heavy Brass Engine Clasp"],
             "neural_jack_plug": ["Corroded Old-World Circuit Plug", "Severed Wiring Trinket", "Capacitor Charm"],
@@ -284,7 +284,6 @@ SCENARIO_ACCESSORY_AFFIXES: Dict[str, Dict[str, Any]] = {
             "pocket_watch": ["Undertaker's Blackened Stop-Watch", "Coffin-Shaped Pocket Clock", "Grave-Chrono Locket"],
             "cravat_pin": ["Raven-Claw Cravat Pin", "Bloodstone Mourning Brooch", "Gothic Cameo Stickpin"],
             "chatelaine": ["Torturer's Key Chatelaine", "Grave-Digger's Bone-Ring Chain", "Inquisitor's Instrument Chain"],
-            "monocle": ["Corpse-Eye Magnifier", "Hex-Weaver's Smoky Monocle", "Sanguine Glass Eyepiece"],
             "choker": ["Black Velvet Funeral Choker", "Iron-Studded Blood Collar", "Bone-Laced Choker"],
             "belt_buckle": ["Gargoyle-Head Belt Clasp", "Wrought-Iron Skulled Buckle", "Cursed Black-Plate Clasp"],
             "neural_jack_plug": ["Soul-Syphon Bone Needle", "Cursed Blood-Vial Pendant", "Grave-Soil Fetish Token"],
@@ -312,7 +311,6 @@ SCENARIO_ACCESSORY_AFFIXES: Dict[str, Dict[str, Any]] = {
             "pocket_watch": ["Heirloom Brass Pocket Watch", "Retro Rail-Timekeeper Fob", "Grandfather's Gold Pocket Watch"],
             "cravat_pin": ["Prep School Lapel Pin", "Designer Tie Bar", "Club Captain Collar Pin"],
             "chatelaine": ["Student ID Lanyard & Key-Clip", "Locker Key Waist-Chain", "Pencil-Case Belt Lanyard"],
-            "monocle": ["Reading Magnifier Lens", "Retro Costume Monocle", "Drama Club Eyepiece"],
             "choker": ["Velvet Heart Choker", "Tattoo Ribbon Choker", "Goth Fashion Collar"],
             "belt_buckle": ["Engraved Western Belt Buckle", "Designer Chrome Buckle", "Vintage Skate Belt Clasp"],
             "neural_jack_plug": ["USB-C Audio Dongle Keychain", "Flash Drive Tech Charm", "RGB Gaming Dongle Token"],
@@ -358,6 +356,10 @@ def generate_random_equipment(
     enchantment_tier: Optional[str] = None,
     nsfw: bool = False,
 ) -> Dict[str, Any]:
+    if archetype == "monocle":
+        from mechanics.items.facewear import generate_random_equipment as _gen_facewear
+        return _gen_facewear(scenario=scenario, slot="Face", tier=tier, archetype="monocle")
+
     scen_key = normalize_accessory_scenario(scenario)
     
     try:
@@ -469,6 +471,8 @@ def generate_random_equipment(
         "tags": copy.deepcopy(base_data["tags"]),
         "stat_modifiers": stat_mods
     }
+    if base_data.get("unique_equip"):
+        metadata["unique_equip"] = True
     
     return {
         "name": name,
