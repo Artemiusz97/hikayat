@@ -37,16 +37,30 @@ ITEM_ICON_KEYWORDS = {
         "kamizelka", "mundur", "bluza", "kirys", "kimono", "haori", "kebaya", "songket"
     ),
     "shield": ("tarcza", "puklerz", "pawęż"),
+    "facewear": ("okulary", "gogle", "monokl", "przyłbica", "wizjer", "maska", "respirator"),
+    "outerwear": (
+        "kurtka", "płaszcz", "marynarka", "kardigan", "bluza z kapturem",
+        "kamizelka", "peleryna", "prochowiec", "szal", "frak"
+    ),
+    "bra": ("biustonosz", "stanik", "braletka", "komplet bielizny"),
+    "underwear": ("bielizna", "majtki", "figi", "bokserki", "slipy", "stringi", "szorty"),
 
     # 4. Slot Type Fallbacks
+    "slot_main_weapon": ("broń główna", "główna broń", "prawa ręka"),
+    "slot_off_hand_weapon": ("broń dodatkowa", "druga broń", "lewa ręka"),
     "slot_weapon": ("broń",),
     "slot_shield": ("tarcza",),
     "slot_head": ("hełm", "głowa"),
+    "slot_face": ("twarz", "okulary", "maska"),
+    "slot_outer_top": ("okrycie wierzchnie", "wierzchnia góra", "płaszcz"),
+    "slot_inner_top": ("góra wewnętrzna", "koszula", "odzież"),
     "slot_bottom": ("dół", "spodnie"),
     "slot_gloves": ("rękawice",),
     "slot_shoes": ("buty",),
     "slot_top": ("góra",),
     "slot_armor": ("zbroja",),
+    "slot_bra": ("biustonosz", "stanik"),
+    "slot_underwear": ("bielizna", "majtki", "slipy"),
 
     # 5. Consumables & Quest Items
     "boba": (),

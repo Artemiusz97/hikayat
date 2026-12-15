@@ -37,16 +37,30 @@ ITEM_ICON_KEYWORDS = {
         "tunika", "mantel", "jacke", "wams", "weste", "panzer", "kimono", "haori", "kebaya", "songket"
     ),
     "shield": ("schild", "*schild", "rundschild", "buckler", "turmschild"),
+    "facewear": ("brille", "*brille", "schutzbrille", "monokel", "visier", "maske", "*maske", "atemmaske"),
+    "outerwear": (
+        "oberbekleidung", "jacke", "*jacke", "mantel", "*mantel", "blazer",
+        "strickjacke", "kapuzenpullover", "weste", "umhang", "frack"
+    ),
+    "bra": ("bh", "büstenhalter", "bralette", "dessous-set"),
+    "underwear": ("unterwäsche", "unterhose", "slip", "boxershorts", "höschen", "string"),
 
     # 4. Slot Type Fallbacks
+    "slot_main_weapon": ("hauptwaffe", "primärwaffe", "haupthand"),
+    "slot_off_hand_weapon": ("nebenhandwaffe", "nebenwaffe", "zweitwaffe"),
     "slot_weapon": ("waffe",),
     "slot_shield": ("schild",),
     "slot_head": ("helm", "kopf"),
+    "slot_face": ("gesicht", "brille", "maske"),
+    "slot_outer_top": ("oberteil außen", "überbekleidung", "jacke"),
+    "slot_inner_top": ("oberteil innen", "unteroberteil", "kleidung"),
     "slot_bottom": ("unterteil", "hose"),
     "slot_gloves": ("handschuhe",),
     "slot_shoes": ("schuhe", "stiefel"),
     "slot_top": ("oberteil",),
     "slot_armor": ("rüstung", "harnisch"),
+    "slot_bra": ("bh", "büstenhalter"),
+    "slot_underwear": ("unterwäsche", "unterhose"),
 
     # 5. Consumables & Quest Items
     "boba": ("bubble tea",),

@@ -37,16 +37,30 @@ ITEM_ICON_KEYWORDS = {
         "pakaian seragam", "rompi", "kebaya", "songket", "baju sikap", "kimono", "haori"
     ),
     "shield": ("perisai", "perisai bulat", "perisai kayu"),
+    "facewear": ("cermin mata", "gogal", "monokel", "visor", "topeng", "penutup muka"),
+    "outerwear": (
+        "pakaian luar", "jaket", "kot", "blazer", "kardigan", "hoodie",
+        "rompi", "jubah luar", "selendang"
+    ),
+    "bra": ("coli", "bra", "bralet", "set pakaian dalam"),
+    "underwear": ("seluar dalam", "pakaian dalam", "bokser"),
 
     # 4. Slot Type Fallbacks
+    "slot_main_weapon": ("senjata utama", "tangan utama"),
+    "slot_off_hand_weapon": ("senjata kedua", "senjata sampingan", "tangan kedua"),
     "slot_weapon": ("senjata",),
     "slot_shield": ("perisai",),
     "slot_head": ("kepala", "topi"),
+    "slot_face": ("muka", "wajah", "cermin mata", "topeng"),
+    "slot_outer_top": ("baju luar", "pakaian luar"),
+    "slot_inner_top": ("baju dalam", "pakaian dalam atas", "baju"),
     "slot_bottom": ("bawah", "seluar"),
     "slot_gloves": ("sarung tangan",),
     "slot_shoes": ("kasut",),
     "slot_top": ("atas", "baju"),
     "slot_armor": ("baju perisai", "baju zirah", "baju besi", "perisai dada"),
+    "slot_bra": ("coli", "bra"),
+    "slot_underwear": ("seluar dalam", "pakaian dalam"),
 
     # 5. Consumables & Quest Items
     "boba": (),

@@ -554,51 +554,77 @@ CUSTOM_CLASS_STARTING_ITEMS = [
 GENDER_OPTIONS = ["Male", "Female"]
 
 # ------------------------------------------------------------------ equipment
-# Exactly six independent equipment slots. Each slot holds at most one item;
-# equipping a new item into an already-occupied slot automatically unequips
-# whatever was there before (see db.equip_item) -- it stays in the inventory,
-# just no longer equipped.
-#
-# EQUIPMENT IS NARRATIVE-ONLY: nothing here grants a stat, HP/MP, damage, or
-# skill-check bonus -- there is no code anywhere in db.py/skill_check.py/
-# game_engine.py that reads equipped gear to modify a number. Equipped items
-# exist purely so the LLM narrator can describe actions/combat using the
-# specific gear a character has (a "Steel Shield" gets raised to block
-# instead of a generic dodge; a custom "Rusty Meat Cleaver" gets swung
-# instead of a generic strike) -- see game_engine.SYSTEM_PROMPT's equipment
-# rule for how that's enforced on the narration side.
+# Canonical 18-slot equipment roster. Each slot holds at most one item;
+# visibility, dynamic locks, auto-swap conflicts, and legacy slot aliases are
+# governed by Layer-2 `mechanics/items/equipment/slots.py`.
 EQUIPMENT_SLOTS = [
-    "Head",         # 🪖 Headwear — helmets, hoods, visors, caps, hats, circlets
-    "Armor",        # 🛡️ Dedicated combat body armor slot (Plate, Kevlar, Cuirass, Power Armor)
-    "Top",          # 👕 Civilian clothing — shirts, blouses, jackets, uniforms, tunics
-    "Bottom",       # 👖 Civilian clothing — trousers, skirts, shorts, slacks
-    "Weapon",       # 🗡️ Main weapon
-    "Shield",       # 🛡️ Off-hand defensive shield
-    "Gloves",       # 🧤 Handwear
-    "Shoes",        # 👢 Footwear
-    "Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4"
+    "Main Weapon",      # 🗡️ Primary weapon (1H, Versatile, or 2H; or narrative prop)
+    "Off-Hand Weapon",  # ⚔️ Secondary 1H weapon for dual-wielding
+    "Shield",           # 🛡️ Off-hand defensive shield
+    "Armor",            # 🥋 Dedicated body armor slot (concealable, standard, full_suit)
+    "Head",             # 🪖 Headwear — helmets, hoods, caps, hats, crowns, circlets
+    "Face",             # 🥽 Facewear — glasses, goggles, visors, monocles, masks
+    "Outer Top",        # 🧥 Outer apparel — jackets, blazers, coats, hoodies, cloaks
+    "Inner Top",        # 👕 Inner apparel — shirts, blouses, tunics, dresses, robes
+    "Bottom",           # 👖 Lower apparel — trousers, skirts, shorts, leggings
+    "Gloves",           # 🧤 Handwear — civilian gloves and combat gauntlets
+    "Shoes",            # 👢 Footwear — shoes, boots, sandals, greaves
+    "Bra",              # 👙 NSFW-only, non-child, non-male upper undergarments & sets
+    "Underwear",        # 🩲 NSFW-only, non-child lower undergarments
+    "Accessory 1",
+    "Accessory 2",
+    "Accessory 3",
+    "Accessory 4",
+    "Accessory 5",
 ]
 
 EQUIPMENT_SLOT_EMOJI = {
-    "Head": "🪖",
+    "Main Weapon": "🗡️",
+    "Off-Hand Weapon": "⚔️",
+    "Shield": "🛡️",
     "Armor": "🥋",
-    "Top": "👕", "Bottom": "👖",
-    "Weapon": "🗡️", "Shield": "🛡️",
-    "Gloves": "🧤", "Shoes": "👢",
-    "Accessory 1": "💍", "Accessory 2": "📿",
-    "Accessory 3": "💍", "Accessory 4": "📿",
+    "Head": "🪖",
+    "Face": "🥽",
+    "Outer Top": "🧥",
+    "Inner Top": "👕",
+    "Bottom": "👖",
+    "Gloves": "🧤",
+    "Shoes": "👢",
+    "Bra": "👙",
+    "Underwear": "🩲",
+    "Accessory 1": "💍",
+    "Accessory 2": "📿",
+    "Accessory 3": "💍",
+    "Accessory 4": "📿",
+    "Accessory 5": "💍",
 }
 
 DEFAULT_EQUIP_SLOT_FOR_ITEM_TYPE = {
+    "Main Weapon": "Main Weapon",
+    "Weapon": "Main Weapon",
+    "Off-Hand Weapon": "Off-Hand Weapon",
+    "Shield": "Shield",
+    "Armor": "Armor",
     "Head": "Head",
     "Helmet": "Head",
     "Headwear": "Head",
-    "Weapon": "Weapon",
-    "Armor": "Armor",      # Combat armor → Armor slot
-    "Clothing": "Top",     # Civilian clothing → Top slot
-    "Shield": "Shield",
+    "Face": "Face",
+    "Facewear": "Face",
+    "Eyewear": "Face",
+    "Mask": "Face",
+    "Outer Top": "Outer Top",
+    "Outerwear": "Outer Top",
+    "Inner Top": "Inner Top",
+    "Clothing": "Inner Top",
+    "Top": "Inner Top",
+    "Bottom": "Bottom",
     "Gloves": "Gloves",
+    "Handwear": "Gloves",
     "Shoes": "Shoes",
+    "Footwear": "Shoes",
+    "Boots": "Shoes",
+    "Bra": "Bra",
+    "Underwear": "Underwear",
     "Accessory": "Accessory 1",
 }
 

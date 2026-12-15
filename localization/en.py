@@ -39,16 +39,30 @@ ITEM_ICON_KEYWORDS = {
         "parka", "cloak", "kimono", "haori", "kebaya", "songket", "baju sikap"
     ),
     "shield": ("shield", "aegis", "buckler"),
+    "facewear": ("facewear", "eyewear", "goggles", "glasses", "spectacles", "monocle", "visor", "mask", "respirator"),
+    "outerwear": (
+        "outerwear", "jacket", "coat", "blazer", "cardigan", "hoodie", "vest",
+        "cloak", "duster", "trenchcoat", "shawl", "parka", "tailcoat"
+    ),
+    "bra": ("bra", "brassiere", "bralette", "lingerie set"),
+    "underwear": ("underwear", "panties", "briefs", "boxers", "thong", "boyshorts", "lingerie", "underpants"),
 
     # 4. Slot Type Fallbacks
+    "slot_main_weapon": ("main weapon", "primary weapon", "main hand"),
+    "slot_off_hand_weapon": ("off-hand weapon", "offhand weapon", "off-hand", "secondary weapon"),
     "slot_weapon": ("weapon",),
     "slot_shield": ("shield",),
     "slot_head": ("head", "helmet"),
+    "slot_face": ("face", "facewear", "eyewear", "mask"),
+    "slot_outer_top": ("outer top", "outerwear", "outer layer"),
+    "slot_inner_top": ("inner top", "innerwear", "clothing", "undershirt"),
     "slot_bottom": ("bottom",),
     "slot_gloves": ("gloves",),
     "slot_shoes": ("shoes",),
     "slot_top": ("top",),
     "slot_armor": ("armor",),
+    "slot_bra": ("bra", "brassiere", "bralette"),
+    "slot_underwear": ("underwear", "undergarment", "briefs", "panties"),
 
     # 5. Consumables & Quest Items
     "boba": ("boba", "bubble tea", "milk tea"),
