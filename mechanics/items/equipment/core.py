@@ -61,8 +61,9 @@ def generate_random_equipment(
 
     item_tier = tier if tier in (1, 2, 3) else derive_legacy_tier(q_tier, e_tier)
     quality_mult = QUALITY_STAT_MULTIPLIERS.get(q_tier, 1.00)
+    out_slot = "Main Weapon" if slot == "Weapon" else ("Inner Top" if slot == "Top" else slot)
 
-    if slot == "Face":
+    if out_slot == "Face":
         from mechanics.items.facewear import generate_random_equipment as _gen_facewear
         face_item = _gen_facewear(scenario=scenario, slot="Face", tier=item_tier)
         if is_anom_scen:
@@ -77,24 +78,24 @@ def generate_random_equipment(
             )
         return face_item
 
-    if slot in ("Bra", "Underwear"):
+    if out_slot in ("Bra", "Underwear"):
         from mechanics.items.undergarments import generate_random_undergarment
         ug_item = generate_random_undergarment(
             scenario=scenario,
-            slot=slot,
+            slot=out_slot,
             tier=item_tier,
             is_nsfw=True,
             is_child=False,
         )
         if ug_item is None:
-            raise ValueError(f"Undergarment slot '{slot}' is not enabled for scenario '{scenario}'.")
+            raise ValueError(f"Undergarment slot '{out_slot}' is not enabled for scenario '{scenario}'.")
         return ug_item
 
-    if slot in ("Outer Top", "Inner Top"):
+    if out_slot in ("Outer Top", "Inner Top"):
         from mechanics.items.clothing import generate_random_clothing
         cloth_item = generate_random_clothing(
             scenario=scenario,
-            slot=slot,
+            slot=out_slot,
             tier=item_tier,
             quality_tier=quality_tier,
             enchantment_tier=enchantment_tier,
@@ -103,15 +104,13 @@ def generate_random_equipment(
             cloth_item = apply_anomalous_incursions_gear_rules(
                 cloth_item,
                 scenario=scenario,
-                slot=slot,
+                slot=out_slot,
                 tier=item_tier,
                 private_agency_bonus=private_agency_bonus,
                 force_anomalous=force_anomalous,
                 force_granted_spell=False,
             )
         return cloth_item
-
-    out_slot = "Main Weapon" if slot == "Weapon" else ("Inner Top" if slot == "Top" else slot)
 
     if is_non_combat:
         if out_slot == "Main Weapon":
@@ -202,7 +201,7 @@ def generate_random_equipment(
         archetype = random.choice(list(SHIELD_ARCHETYPES.keys()))
         base_data = SHIELD_ARCHETYPES[archetype]
         item_type = "Shield"
-    elif out_slot in ("Armor", "Inner Top", "Outer Top", "Bottom", "Gloves", "Shoes"):
+    elif out_slot in ("Armor", "Bottom", "Gloves", "Shoes"):
         combat_armor_pool = [k for k in ARMOR_ARCHETYPES.keys() if k != "clothes"]
         archetype = random.choice(combat_armor_pool)
         base_data = ARMOR_ARCHETYPES[archetype]

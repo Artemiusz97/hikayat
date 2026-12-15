@@ -415,7 +415,7 @@ def generate_random_equipment(
 
     stat_mods: Dict[str, Any] = {}
     for k, v in base_data.items():
-        if k in ("slot", "tags", "type_dt", "base_dt"):
+        if k in ("slot", "tags", "type_dt", "base_dt", "unique_equip"):
             continue
         if k.startswith("base_"):
             raw_key = k.replace("base_", "")
@@ -427,7 +427,7 @@ def generate_random_equipment(
             else:
                 scaled = int(round(v * tier_mult * quality_mult))
             stat_mods[raw_key] = scaled
-        elif isinstance(v, (int, float)):
+        elif not isinstance(v, bool) and isinstance(v, (int, float)):
             # Filter out prohibited SPECIAL stats
             if k in ("int", "luck", "str", "end", "agi"):
                 continue

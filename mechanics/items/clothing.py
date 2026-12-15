@@ -717,22 +717,12 @@ def can_equip_item_in_scenario(
     """
     from content.scenario_data import is_non_combat_scenario, is_nsfw_scenario
     from mechanics.characters.persona.core import is_male_gender
-
-    if slot in ("Bra", "Underwear"):
-        if not is_nsfw_scenario(scenario) or is_child:
-            return False, "🚫 Undergarment slots are only available in adult scenarios for non-child characters."
-        if slot == "Bra" and gender is not None and is_male_gender(gender):
-            return False, "🚫 The Bra slot is not available for male characters."
-        return True, ""
-
-    if not is_non_combat_scenario(scenario):
-        return True, ""
-
-    if slot in ("Armor", "Shield", "Off-Hand Weapon"):
-        return False, (
-            "🚫 Combat armor, shields, and off-hand weapons cannot be equipped in a slice-of-life setting.\n"
-            "Only civilian clothing (`Inner Top`/`Outer Top`/`Bottom`) and accessories can be worn here."
-        )
+    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.items.equipment.slots import (
+        _classify_undergarment_kind,
+        _collect_tags,
+        is_full_undergarment_set,
+    )
 
     if isinstance(item, (tuple, list)):
         item_dict: Dict[str, Any] = {
@@ -745,9 +735,40 @@ def can_equip_item_in_scenario(
     else:
         item_dict = {"name": str(item or ""), "effect": "", "item_type": slot}
 
-    # For Main Weapon, Head, Face, Gloves, Shoes: validate item archetype / metadata
-    from mechanics.items.equipment import parse_equipment_metadata
     meta = parse_equipment_metadata(item_dict) if item_dict else {}
+    tags = _collect_tags(item_dict, meta)
+    slot_low = str(slot or "").strip().lower()
+    item_type_low = str(meta.get("item_type") or item_dict.get("item_type") or "").strip().lower()
+
+    effective_ug_kind = _classify_undergarment_kind(item_dict, meta, tags)
+    if slot_low == "bra":
+        effective_ug_kind = "bra"
+    elif slot_low == "underwear":
+        effective_ug_kind = (
+            "bra"
+            if (item_type_low == "bra" or is_full_undergarment_set(item_dict, meta) or effective_ug_kind == "bra")
+            else "underwear"
+        )
+    elif slot_low == "lingerie" and effective_ug_kind is None:
+        effective_ug_kind = "bra"
+
+    if effective_ug_kind in ("bra", "underwear"):
+        if not is_nsfw_scenario(scenario) or is_child:
+            return False, "🚫 Undergarment slots are only available in adult scenarios for non-child characters."
+        if effective_ug_kind == "bra" and gender is not None and is_male_gender(gender):
+            return False, "🚫 The Bra slot is not available for male characters."
+        return True, ""
+
+    if not is_non_combat_scenario(scenario):
+        return True, ""
+
+    if slot in ("Armor", "Shield", "Off-Hand Weapon"):
+        return False, (
+            "🚫 Combat armor, shields, and off-hand weapons cannot be equipped in a slice-of-life setting.\n"
+            "Only civilian clothing (`Inner Top`/`Outer Top`/`Bottom`) and accessories can be worn here."
+        )
+
+    # For Main Weapon, Head, Face, Gloves, Shoes: validate item archetype / metadata
     arch = str(meta.get("archetype") or "").strip().lower()
     base_dt = meta.get("base_dt", 0) or 0
     armor_type = str(meta.get("armor_type") or "").strip().lower()
@@ -1136,10 +1157,12 @@ def _is_undergarment_exposed(slot_kind: str, physical_state: Mapping[str, Any] |
         exposed_states = {"removed", "displaced", "disheveled", "none"}
         if top_present and top_state not in exposed_states:
             return False
-        if outer_present and outer_state not in exposed_states and outer_state != "":
+        if outer_present and outer_state not in exposed_states:
             return False
-        if _has_equipped_non_concealable_armor(inventory) and (not outer_present or outer_state not in exposed_states):
-            return False
+        if _has_equipped_non_concealable_armor(inventory):
+            armor_present, armor_state = _extract_garment_layer_state(garments, "armor")
+            if not armor_present or armor_state not in exposed_states:
+                return False
         return True
 
     if slot_kind == "underwear":
@@ -1151,7 +1174,7 @@ def _is_undergarment_exposed(slot_kind: str, physical_state: Mapping[str, Any] |
             return False
         if _has_equipped_full_body_top(inventory):
             top_present, top_state = _extract_garment_layer_state(garments, "top")
-            if top_present and top_state not in exposed_lower:
+            if not top_present or top_state not in exposed_lower:
                 return False
         return True
     return False
@@ -1183,6 +1206,8 @@ def get_equipped_clothing_affinity_bonus(
         "Head", "Face", "Gloves", "Bra", "Underwear",
         "Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4", "Accessory 5", "Lingerie",
     )
+    from mechanics.items.equipment.slots import _classify_undergarment_kind, _collect_tags
+
     for inv_item in inventory:
         if not isinstance(inv_item, dict):
             continue
@@ -1203,11 +1228,16 @@ def get_equipped_clothing_affinity_bonus(
                 meta = None
         itype = str(inv_item.get("item_type") or (meta or {}).get("item_type") or "").strip().lower()
         slot_low = item_slot.lower()
-        if slot_low == "bra" or itype == "bra":
+        tags = _collect_tags(inv_item, meta or {})
+        ug_kind = _classify_undergarment_kind(inv_item, meta or {}, tags)
+        if slot_low == "bra" or itype == "bra" or ug_kind == "bra":
             if not _is_undergarment_exposed("bra", physical_state, inventory):
                 continue
-        elif slot_low == "underwear" or itype == "underwear":
+        elif slot_low == "underwear" or itype == "underwear" or ug_kind == "underwear":
             if not _is_undergarment_exposed("underwear", physical_state, inventory):
+                continue
+        elif (slot_low == "lingerie" or itype == "lingerie") and ug_kind != "choker":
+            if not _is_undergarment_exposed("bra", physical_state, inventory):
                 continue
         bonus = 0
         if isinstance(meta, dict) and meta.get("social_affinity_bonus") is not None:

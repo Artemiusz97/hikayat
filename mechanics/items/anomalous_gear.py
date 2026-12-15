@@ -599,6 +599,11 @@ def apply_anomalous_incursions_gear_rules(
     if actual_slot in _EXCLUDED_ANOMALOUS_SLOTS or item_type in _EXCLUDED_ANOMALOUS_TYPES:
         for forbidden_k in ("granted_spell", "granted_spell_id", "anomalous_passives", "is_cursed_relic", "cursed_drawback", "anomalous_curse"):
             metadata.pop(forbidden_k, None)
+        raw_eff = str(item.get("effect") or "")
+        if raw_eff.startswith("[GEAR_JSON]"):
+            item["effect"] = f"[GEAR_JSON]{json.dumps(metadata)}"
+        else:
+            item["effect"] = serialize_item(metadata)
         item["metadata"] = metadata
         return item
 
