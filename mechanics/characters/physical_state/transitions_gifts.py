@@ -355,7 +355,14 @@ def merge_physical_state_updates(current_state: dict, updates: dict, party: list
     return res
 
 
-def restore_equipped_outfit(current_state: dict, party: list, scen_key: str = "fantasy", session_id: int = 0) -> dict:
+def restore_equipped_outfit(
+    current_state: dict,
+    party: list,
+    scen_key: str = "fantasy",
+    session_id: int = 0,
+    *,
+    session: Optional[dict] = None,
+) -> dict:
     """Restores the equipped clothing layers for party members from their inventory and redresses conscious NPCs."""
     if not isinstance(current_state, dict):
         return current_state
@@ -365,17 +372,17 @@ def restore_equipped_outfit(current_state: dict, party: list, scen_key: str = "f
 
     actors = current_state.get("actors") or {}
     handled_keys = set()
-    sess_row = None
+    sess_row = session if isinstance(session, dict) else None
     eff_scen = scen_key
-    if session_id:
+    if sess_row is None and session_id:
         try:
-            sess_row = db.get_session(session_id)
-            if isinstance(sess_row, dict) and scen_key == "fantasy" and sess_row.get("scenario"):
-                eff_scen = str(sess_row["scenario"])
+            sess_row = db.get_session_meta(session_id)
         except (NameError, UnboundLocalError, ImportError):
             raise
         except Exception:
             sess_row = None
+    if isinstance(sess_row, dict) and scen_key == "fantasy" and sess_row.get("scenario"):
+        eff_scen = str(sess_row["scenario"])
 
     if party and isinstance(party, list):
         for entry in party:
@@ -696,7 +703,13 @@ def handle_location_transition(
     
     # Auto-redress upon transitioning locations
     resolved_scen = str((session or {}).get("scenario") or (session or {}).get("scenario_key") or "fantasy")
-    new_state = restore_equipped_outfit(new_state, party, scen_key=resolved_scen, session_id=session_id)
+    new_state = restore_equipped_outfit(
+        new_state,
+        party,
+        scen_key=resolved_scen,
+        session_id=session_id,
+        session=session if isinstance(session, dict) else None,
+    )
     if session is not None or new_loc or old_loc or new_node_id:
         try:
             from mechanics.characters.wardrobe.resolver import evaluate_turn_wardrobe_transitions

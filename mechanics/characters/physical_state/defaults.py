@@ -458,8 +458,15 @@ def _extract_equipped_garment_snapshot(
     }
 
 
-def init_default_physical_state(session_id: int, party: list, scen_key: str = "fantasy",
-                                opening_scene: dict = None, initial_actor_override: dict = None) -> dict:
+def init_default_physical_state(
+    session_id: int,
+    party: list,
+    scen_key: str = "fantasy",
+    opening_scene: dict = None,
+    initial_actor_override: dict = None,
+    *,
+    session: Optional[dict] = None,
+) -> dict:
     from mechanics.characters.rosters.origin_mode import is_child_player_profile
     from mechanics.items.equipment.slots import is_undergarment_slots_enabled
     from .garments_db import get_actor_physical_state
@@ -470,17 +477,17 @@ def init_default_physical_state(session_id: int, party: list, scen_key: str = "f
         opening_scene = opening_scene.model_dump()
 
     actors: Dict[str, Any] = {}
-    sess_row = None
+    sess_row = session if isinstance(session, dict) else None
     eff_scen = scen_key
-    if session_id:
+    if sess_row is None and session_id:
         try:
-            sess_row = db.get_session(session_id)
-            if isinstance(sess_row, dict) and scen_key == "fantasy" and sess_row.get("scenario"):
-                eff_scen = str(sess_row["scenario"])
+            sess_row = db.get_session_meta(session_id)
         except (NameError, UnboundLocalError, ImportError):
             raise
         except Exception:
             sess_row = None
+    if isinstance(sess_row, dict) and scen_key == "fantasy" and sess_row.get("scenario"):
+        eff_scen = str(sess_row["scenario"])
 
     # Initialize party members
     for idx, entry in enumerate(party):

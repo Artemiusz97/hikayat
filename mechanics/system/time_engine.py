@@ -1320,7 +1320,13 @@ def apply_sleep_rest(
                 for u_id in party_uids
                 if u_id and (c_obj := db.get_character(u_id, session_id=session_id))
             ]
-            phys_st = restore_equipped_outfit(phys_st, party_for_outfit, scen_key=eff_scen, session_id=session_id)
+            phys_st = restore_equipped_outfit(
+                phys_st,
+                party_for_outfit,
+                scen_key=eff_scen,
+                session_id=session_id,
+                session=session if isinstance(session, dict) else None,
+            )
             phys_st["pockets_emptied"] = preserved_pockets
             db.update_session_physical_state(session_id, phys_st)
     except Exception as e:

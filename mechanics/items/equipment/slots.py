@@ -108,7 +108,8 @@ _OUTER_TOP_RE = re.compile(
 )
 _BOTTOM_RE = re.compile(
     r"\b(?:trousers|pants|slacks|jeans|skirt|shorts|breeches|culottes|"
-    r"bloomers|sweatpants|leggings|tights|kilt|joggers)\b",
+    r"bloomers|sweatpants|leggings|tights|kilt|joggers|hakama|chinos|"
+    r"capris|bottoms|uniform\s+denim)\b",
     re.IGNORECASE,
 )
 _FACEWEAR_RE = re.compile(

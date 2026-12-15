@@ -1146,6 +1146,15 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
                     pass
                 elif version in (18, 19) and "no such table: phone_appointments" in msg:
                     pass
+                elif version == 71 and "no such column" in msg:
+                    inv_cols = {
+                        str(r["name"] if isinstance(r, sqlite3.Row) else r[1])
+                        for r in conn.execute("PRAGMA table_info(inventory)").fetchall()
+                    }
+                    if not {"character_id", "slot", "equipped"}.issubset(inv_cols):
+                        pass
+                    else:
+                        raise
                 else:
                     raise
         if version == 62:

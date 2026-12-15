@@ -2413,10 +2413,17 @@ def classify_custom_weapon(
     name_txt = str(name or "").strip()
     desc_txt = str(description or "").strip()
     combined_txt = f"{name_txt} {desc_txt}".strip()
+    is_breaching_entry_tool = any(
+        k in name_txt.lower() for k in ("breaching maul", "breaching sledgehammer")
+    )
 
     # Handedness & mass cues (explicit 2H/1H takes priority over light/heavy modifiers)
     if _HANDEDNESS_2H_EXPLICIT_RE.search(combined_txt):
         handedness = "2H"
+        if _HANDEDNESS_2H_HEAVY_RE.search(combined_txt):
+            mass = "heavy"
+    elif is_breaching_entry_tool:
+        handedness = "1H" if _HANDEDNESS_1H_EXPLICIT_RE.search(combined_txt) else "Versatile"
         if _HANDEDNESS_2H_HEAVY_RE.search(combined_txt):
             mass = "heavy"
     elif _HANDEDNESS_1H_EXPLICIT_RE.search(combined_txt):

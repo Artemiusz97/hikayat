@@ -468,7 +468,21 @@ def apply_adventure_loadout(
                     cand_dict["effect"] = gear_effect
                     cand_dict["metadata"] = oh_meta
                 else:
-                    gear_effect = raw_gear_eff if raw_gear_eff.lstrip().startswith(("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]")) else sanitize_prompt_lore(raw_gear_eff, max_len=500)
+                    if raw_gear_eff.lstrip().startswith(("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]")):
+                        gear_effect = raw_gear_eff
+                    elif slot in ("Outer Top", "Inner Top", "Bottom"):
+                        desc_clean = sanitize_prompt_lore(raw_gear_eff, max_len=500)
+                        c_payload: dict[str, Any] = {
+                            "name": gear_name,
+                            "item_type": gear_type,
+                            "slot": slot,
+                            "description": desc_clean,
+                        }
+                        if is_non_combat:
+                            c_payload["is_narrative"] = True
+                        gear_effect = serialize_item(c_payload)
+                    else:
+                        gear_effect = sanitize_prompt_lore(raw_gear_eff, max_len=500)
                     cand_dict = {
                         "name": gear_name,
                         "item_type": gear_type,

@@ -18,9 +18,9 @@ def _resolve_public_agency_hq_display_name(session_id: int, scen_key: str) -> st
     """Resolve the full Public Agency HQ display name for World Map rendering only."""
     full_name = ""
     if session_id:
-        fac = db.get_faction_by_hq(session_id, "loc_agency_hq")
+        factions = db.get_factions(session_id) or []
+        fac = db.get_faction_by_hq(session_id, "loc_agency_hq", preloaded_factions=factions)
         if not isinstance(fac, dict) or not str(fac.get("name") or "").strip():
-            factions = db.get_factions(session_id) or []
             fac = next(
                 (
                     f
