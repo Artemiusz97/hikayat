@@ -142,7 +142,8 @@ _FULL_UNDERGARMENT_SET_KEYWORDS: tuple[str, ...] = (
     "bra and panties", "bra & panties", "teddy", "babydoll", "bodysuit lingerie",
 )
 _CHOKER_RE = re.compile(r"\bchoker\b", re.IGNORECASE)
-_BRA_RE = re.compile(r"\b(?:bra|bras|bralette|bustier|bodice|bandeau|chemise|negligee)\b", re.IGNORECASE)
+_BRA_RE = re.compile(r"\b(?:bra|bras|bralette|bustier|bandeau|chemise|negligee)\b", re.IGNORECASE)
+_BODICE_RE = re.compile(r"\bbodice\b", re.IGNORECASE)
 _UNDERWEAR_RE = re.compile(
     r"\b(?:underwear|panties|panty|briefs|boxers|boxer|thong|boyshorts|knickers|underpants|g-string|g string)\b",
     re.IGNORECASE,
@@ -357,11 +358,27 @@ def _get_weapon_handedness(item: Mapping[str, Any], meta: Mapping[str, Any] | No
     arch = str(m.get("archetype") or item_map.get("archetype") or "").strip().lower()
     if any(k in name_low for k in ("breaching maul", "breaching sledgehammer")):
         return "1H"
+    if arch == "longsword" or re.search(r"\blongsword\b", name_low):
+        return "Versatile"
 
-    two_handed_arch = _load_optional_attr("localization", "TWO_HANDED_ARCHETYPES") or ()
-    two_handed_kws = _load_optional_attr("localization", "TWO_HANDED_KEYWORDS") or ()
-    if any(k in arch for k in two_handed_arch) or any(k in name_low for k in two_handed_kws):
+    two_handed_arch = {
+        str(k).strip().lower()
+        for k in (_load_optional_attr("localization", "TWO_HANDED_ARCHETYPES") or ())
+        if str(k).strip() and str(k).strip().lower() != "longsword"
+    }
+    if arch and arch in two_handed_arch:
         return "2H"
+
+    two_handed_kws = _load_optional_attr("localization", "TWO_HANDED_KEYWORDS") or ()
+    for raw_kw in two_handed_kws:
+        kw = str(raw_kw).strip().lower()
+        if not kw or kw == "longsword":
+            continue
+        if any(0x4E00 <= ord(c) <= 0x9FFF for c in kw):
+            if kw in name_low:
+                return "2H"
+        elif re.search(r"(?<!\w)" + re.escape(kw) + r"(?!\w)", name_low):
+            return "2H"
     return "1H"
 
 
@@ -409,7 +426,32 @@ def _is_bra_item(item: Mapping[str, Any], meta: Mapping[str, Any], tags: set[str
         return True
     if arch in {"bra", "bralette", "bustier", "sports_bra", "lace_bra"}:
         return True
+    if _is_lingerie_item(item, meta, tags) and _BODICE_RE.search(name_low):
+        return True
     return bool(_BRA_RE.search(name_low))
+
+
+def _classify_undergarment_kind(
+    item: Mapping[str, Any],
+    meta: Mapping[str, Any],
+    tags: set[str],
+) -> str | None:
+    """Return 'choker' | 'bra' | 'underwear' | None for an item (respecting lingerie-only bodice)."""
+    raw_slot_low = str(meta.get("slot") or item.get("slot") or "").strip().lower()
+    raw_itype_low = str(meta.get("item_type") or item.get("item_type") or "").strip().lower()
+    is_lingerie = _is_lingerie_item(item, meta, tags)
+
+    if _is_choker_item(item, meta, tags) and (
+        is_lingerie or raw_itype_low == "accessory" or raw_slot_low in ("lingerie", "top")
+    ):
+        return "choker"
+    if raw_slot_low == "bra" or raw_itype_low == "bra" or is_full_undergarment_set(item, meta) or _is_bra_item(item, meta, tags):
+        return "bra"
+    if raw_slot_low == "underwear" or raw_itype_low == "underwear" or _is_underwear_item(item, meta, tags):
+        return "underwear"
+    if is_lingerie:
+        return "bra"
+    return None
 
 
 def _is_facewear_item(item: Mapping[str, Any], meta: Mapping[str, Any]) -> bool:
@@ -704,24 +746,25 @@ def migrate_legacy_slot_for_item(
     raw_slot = str(m.get("slot") or item.get("slot") or "").strip()
     raw_slot_low = raw_slot.lower()
     raw_itype_low = str(m.get("item_type") or item.get("item_type") or "").strip().lower()
+
+    if raw_itype_low in _NON_EQUIPPABLE_TYPES:
+        return (None, False)
+
     undergarments_on = is_undergarment_slots_enabled(scenario, is_child=is_child)
     is_male = is_male_gender(gender)
+    ug_kind = _classify_undergarment_kind(item, m, tags)
 
-    def _route_undergarment() -> tuple[str | None, bool]:
-        if _is_choker_item(item, m, tags):
+    def _route_undergarment(kind: str) -> tuple[str | None, bool]:
+        if kind == "choker":
             return ("Accessory 1", True)
-        if _is_underwear_item(item, m, tags) and not is_full_undergarment_set(item, m):
+        if kind == "underwear":
             return ("Underwear", True) if undergarments_on else (None, False)
         if undergarments_on and not is_male:
             return ("Bra", True)
         return (None, False)
 
-    if raw_slot_low in ("lingerie",):
-        return _route_undergarment()
-    if raw_slot_low == "bra":
-        return ("Bra", True) if (undergarments_on and not is_male) else (None, False)
-    if raw_slot_low == "underwear":
-        return ("Underwear", True) if undergarments_on else (None, False)
+    if raw_slot_low in ("lingerie", "bra", "underwear"):
+        return _route_undergarment(ug_kind or raw_slot_low)
 
     if raw_slot_low in ("weapon", "main weapon", "main_weapon"):
         return ("Main Weapon", True)
@@ -734,18 +777,18 @@ def migrate_legacy_slot_for_item(
     if raw_slot_low in ("outerwear", "outer top", "outer_top"):
         return ("Outer Top", True)
     if raw_slot_low in ("inner top", "inner_top"):
+        if ug_kind in ("bra", "underwear"):
+            return _route_undergarment(ug_kind)
         return ("Inner Top", True)
     if raw_slot_low == "top":
-        if _is_choker_item(item, m, tags):
-            return ("Accessory 1", True)
-        if _is_lingerie_item(item, m, tags) or _is_bra_item(item, m, tags) or is_full_undergarment_set(item, m):
-            return _route_undergarment()
-        if _is_underwear_item(item, m, tags):
-            return ("Underwear", True) if undergarments_on else (None, False)
+        if ug_kind is not None:
+            return _route_undergarment(ug_kind)
         if _is_outer_top_item(item, m):
             return ("Outer Top", True)
         return ("Inner Top", True)
     if raw_slot_low == "bottom":
+        if ug_kind == "underwear":
+            return _route_undergarment(ug_kind)
         return ("Bottom", True)
     if raw_slot_low == "armor":
         return ("Armor", True)
@@ -772,12 +815,8 @@ def migrate_legacy_slot_for_item(
         return (None, False)
 
     # Empty slot fallback: classify from item_type and archetype
-    if raw_itype_low == "lingerie":
-        return _route_undergarment()
-    if raw_itype_low == "bra":
-        return ("Bra", True) if (undergarments_on and not is_male) else (None, False)
-    if raw_itype_low == "underwear":
-        return ("Underwear", True) if undergarments_on else (None, False)
+    if ug_kind is not None:
+        return _route_undergarment(ug_kind)
     if raw_itype_low in _WEAPON_TYPES:
         return ("Main Weapon", True)
     if raw_itype_low in _SHIELD_TYPES:
@@ -930,24 +969,14 @@ def classify_item_valid_slots(
     is_male = is_male_gender(gender)
 
     candidates: list[str] = []
-    if _is_choker_item(item, m, tags) and (raw_slot_low == "lingerie" or raw_itype in ("lingerie", "accessory")):
+    ug_kind = _classify_undergarment_kind(item, m, tags)
+    if ug_kind == "choker":
         candidates = list(_ACCESSORY_SLOTS)
-    elif (
-        raw_slot_low == "bra"
-        or raw_itype == "bra"
-        or (
-            _is_lingerie_item(item, m, tags)
-            and (
-                is_full_undergarment_set(item, m)
-                or _is_bra_item(item, m, tags)
-                or not _is_underwear_item(item, m, tags)
-            )
-        )
-    ):
+    elif ug_kind == "bra":
         if not (undergarments_on and not is_male):
             return []
         candidates = ["Bra"]
-    elif raw_slot_low == "underwear" or raw_itype == "underwear" or (_is_lingerie_item(item, m, tags) and _is_underwear_item(item, m, tags)):
+    elif ug_kind == "underwear":
         if not undergarments_on:
             return []
         candidates = ["Underwear"]

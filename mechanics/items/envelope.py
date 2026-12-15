@@ -130,7 +130,12 @@ def normalize_legacy_item_metadata(
         _append_tag(out, "lingerie")
 
     if raw_slot or raw_itype:
-        from mechanics.items.equipment.slots import migrate_legacy_slot_for_item
+        from mechanics.items.equipment.slots import (
+            _classify_undergarment_kind,
+            _collect_tags,
+            _resolve_meta,
+            migrate_legacy_slot_for_item,
+        )
 
         probe: dict[str, Any] = dict(item_map)
         probe.pop("metadata", None)
@@ -150,12 +155,17 @@ def normalize_legacy_item_metadata(
             out["slot"] = migrated_slot
             if is_legacy_lingerie and migrated_slot == "Accessory 1":
                 out["item_type"] = "Accessory"
-        elif not keep_equipped and (
-            is_legacy_lingerie
-            or raw_slot.lower() in ("bra", "underwear")
-            or (scenario is not None and raw_itype.lower() in ("bra", "underwear", "lingerie"))
-        ):
-            out["slot"] = ""
+        elif not keep_equipped:
+            probe_meta = _resolve_meta(probe)
+            probe_tags = _collect_tags(probe, probe_meta)
+            probe_ug_kind = _classify_undergarment_kind(probe, probe_meta, probe_tags)
+            if (
+                is_legacy_lingerie
+                or raw_slot.lower() in ("bra", "underwear", "lingerie")
+                or probe_ug_kind in ("bra", "underwear")
+                or (scenario is not None and raw_itype.lower() in ("bra", "underwear", "lingerie"))
+            ):
+                out["slot"] = ""
 
     tags_low |= _extract_tag_set(out.get("tags"))
     if tags_low & {"umbrella_passive", "parasol_passive", "warmer_passive"}:
