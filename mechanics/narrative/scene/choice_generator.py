@@ -183,7 +183,7 @@ def generate_categorized_combat_actions(
     monster_name = monster.get("name", "Enemy")
     player_luk = _get_stat_val(char, "LUK")
 
-    from mechanics.combat.attributes import calculate_combat_attributes
+    from mechanics.combat.attributes import build_equipment_by_slot, calculate_combat_attributes
     from mechanics.items.equipment import parse_equipment_metadata
 
     equipped_items = [item for item in inventory if isinstance(item, dict) and item.get("equipped")] if inventory else []
@@ -198,36 +198,9 @@ def generate_categorized_combat_actions(
     hit_pct = max(10, min(100, acc_val - m_eva))
     m_hit_pct = max(10, min(100, macc_val - m_eva))
 
-    from mechanics.items.equipment.slots import compute_slot_states, normalize_slot_alias
+    from mechanics.items.equipment.slots import compute_slot_states
 
-    equipment_by_slot: dict[str, dict] = {}
-    for item in equipped_items:
-        raw_slot = str(item.get("slot") or "").strip()
-        type_check = (item.get("item_type") or "").lower()
-        meta_check = parse_equipment_metadata(item)
-        if raw_slot == "Shield" and (
-            type_check == "weapon"
-            or "multiplier" in meta_check
-            or meta_check.get("slot") in ("Weapon", "Main Weapon", "Off-Hand Weapon")
-        ):
-            target_slot = "Off-Hand Weapon"
-        elif raw_slot == "Shield" or type_check == "shield":
-            target_slot = "Shield"
-        elif raw_slot in ("Main Weapon", "Weapon"):
-            target_slot = "Main Weapon"
-        elif raw_slot == "Off-Hand Weapon":
-            target_slot = "Off-Hand Weapon"
-        else:
-            target_slot = normalize_slot_alias(raw_slot, item=item)
-            if (
-                target_slot == "Main Weapon"
-                and "Main Weapon" in equipment_by_slot
-                and "Off-Hand Weapon" not in equipment_by_slot
-                and type_check == "weapon"
-            ):
-                target_slot = "Off-Hand Weapon"
-        if target_slot and target_slot not in equipment_by_slot:
-            equipment_by_slot[target_slot] = item
+    equipment_by_slot = build_equipment_by_slot(equipped_items, parse_equipment_metadata)
 
     _, combat_stance = compute_slot_states(equipment_by_slot)
     main_weapon_item = equipment_by_slot.get("Main Weapon")

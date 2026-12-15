@@ -92,12 +92,16 @@ def _fold_top_layer_special_deltas(
     return folded
 
 
-def _build_equipment_by_slot(
+def build_equipment_by_slot(
     equipped_items: Optional[Sequence[Mapping[str, Any]]],
-    parse_fn: Any,
+    parse_fn: Any = None,
 ) -> Dict[str, Dict[str, Any]]:
     """Map equipped item dicts into canonical slot keys with defensive legacy alias handling."""
     from mechanics.items.equipment.slots import normalize_slot_alias
+
+    if parse_fn is None:
+        from mechanics.items.equipment import parse_equipment_metadata
+        parse_fn = parse_equipment_metadata
 
     equipment_by_slot: Dict[str, Dict[str, Any]] = {}
     for raw_item in (equipped_items or ()):
@@ -725,7 +729,7 @@ def calculate_combat_attributes(
     from mechanics.items.equipment import parse_equipment_metadata
     from mechanics.items.equipment.slots import compute_slot_states
 
-    equipment_by_slot = _build_equipment_by_slot(equipped_items, parse_equipment_metadata)
+    equipment_by_slot = build_equipment_by_slot(equipped_items, parse_equipment_metadata)
     _, combat_stance = compute_slot_states(equipment_by_slot)
     main_item = equipment_by_slot.get("Main Weapon")
     offhand_item = equipment_by_slot.get("Off-Hand Weapon")

@@ -86,16 +86,32 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
         )
     equipped_list = [item for item in player_equip.values() if item] if player_equip else []
 
+    action = actions[0] if actions else {"choice_type": "MELEE_ATTACK", "label": "Attack"}
     main_weapon_item = (player_equip.get("Main Weapon") or player_equip.get("Weapon")) if player_equip else None
     offhand_weapon_item = player_equip.get("Off-Hand Weapon") if player_equip else None
-    weapon_item = main_weapon_item or offhand_weapon_item
+    use_offhand_slot = action.get("weapon_slot") == "Off-Hand Weapon" and offhand_weapon_item is not None
+    weapon_item = offhand_weapon_item if use_offhand_slot else (main_weapon_item or offhand_weapon_item)
     armor_item = player_equip.get("Armor") if player_equip else None
+
+    if use_offhand_slot and isinstance(offhand_weapon_item, dict) and isinstance(main_weapon_item, dict):
+        # Compute active-hand weapon_mult, magic_weapon_mult, and tier from the Off-Hand Weapon
+        # while keeping both weapons equipped so dual_wield synergy remains active.
+        equipped_list_for_calc = [
+            (
+                {**offhand_weapon_item, "slot": "Main Weapon"}
+                if item is offhand_weapon_item
+                else ({**main_weapon_item, "slot": "Off-Hand Weapon"} if item is main_weapon_item else item)
+            )
+            for item in equipped_list
+        ]
+    else:
+        equipped_list_for_calc = equipped_list
 
     player_weapon = parse_equipment_metadata(weapon_item) if weapon_item else {}
     player_armor = parse_equipment_metadata(armor_item) if armor_item else {}
     player_attrs = calculate_combat_attributes(
         acting_char_data,
-        equipped_list,
+        equipped_list_for_calc,
         scenario=session.get("scenario", "fantasy"),
         allow_non_combat=True,
         session_id=sess_id_cbt,
@@ -146,10 +162,6 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
         except Exception:
             pass
 
-    action = actions[0] if actions else {"choice_type": "MELEE_ATTACK", "label": "Attack"}
-    if action.get("weapon_slot") == "Off-Hand Weapon" and offhand_weapon_item is not None:
-        weapon_item = offhand_weapon_item
-        player_weapon = parse_equipment_metadata(offhand_weapon_item)
     ranged_per_delta = int(seasonal_cmods.get("ranged_per_delta") or 0) if isinstance(seasonal_cmods, dict) else 0
     if ranged_per_delta < 0 and (
         str(action.get("attack_type") or "").lower() == "ranged"
