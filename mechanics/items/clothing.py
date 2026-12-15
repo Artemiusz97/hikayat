@@ -4,7 +4,7 @@ from types import MappingProxyType
 from typing import Dict, Any, Mapping, Optional
 
 from mechanics.items.tags import derive_clothing_tags, is_narrative_item
-from mechanics.items.envelope import parse_item, serialize_item
+from mechanics.items.envelope import extract_item_envelope, serialize_item
 
 # -----------------------------------------------------------------------------
 # CIVILIAN CLOTHING ARCHETYPES
@@ -1098,17 +1098,16 @@ def _extract_garment_layer_state(garments: Mapping[str, Any], key: str) -> tuple
     """Return `(present, normalized_state)` for a garment layer key inside a physical_state map."""
     if not isinstance(garments, Mapping) or key not in garments:
         return False, ""
+    from mechanics.characters.physical_state.garments_db import normalize_garment_state
+
     entry = garments.get(key)
     if isinstance(entry, Mapping):
-        return True, str(entry.get("state") or "").strip().lower()
+        st_raw = str(entry.get("state") or "").strip().lower()
+        return True, (normalize_garment_state(st_raw) if st_raw else "")
     raw = str(entry or "").strip().lower()
     if not raw:
         return True, ""
-    if raw.startswith("worn"):
-        return True, "worn"
-    if raw.startswith("none"):
-        return True, "none"
-    return True, raw
+    return True, normalize_garment_state(raw)
 
 
 def _has_equipped_non_concealable_armor(inventory: list) -> bool:
@@ -1221,7 +1220,7 @@ def get_equipped_clothing_affinity_bonus(
         meta = inv_item.get("metadata") if isinstance(inv_item.get("metadata"), dict) else None
         if not meta and inv_item.get("effect"):
             try:
-                meta = parse_item(str(inv_item.get("effect") or ""))
+                meta = extract_item_envelope(inv_item)
             except (TypeError, ValueError):
                 meta = None
         itype = str(inv_item.get("item_type") or (meta or {}).get("item_type") or "").strip().lower()

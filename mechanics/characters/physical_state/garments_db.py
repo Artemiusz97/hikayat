@@ -16,7 +16,10 @@ from mechanics.characters.persona.core import is_male_gender
 from .defaults import (
     COMPOSURE_COMPOSED,
     SLOT_BOTTOM,
+    SLOT_FACE,
     SLOT_FOOTWEAR,
+    SLOT_GLOVES,
+    SLOT_HEAD,
     SLOT_LAYER_DEPTHS,
     SLOT_OUTERWEAR,
     SLOT_TOP,
@@ -98,9 +101,9 @@ match_actor_key = _match_actor_key
 
 def _canonical_clothing_slot(slot_name: str) -> str:
     s = str(slot_name).strip().lower().replace("-", "_").replace(" ", "_")
-    if s in ("outerwear", "outer", "cloak", "coat", "overcoat", "blazer", "cape", "robe", "cuirass", "armor_plate"):
+    if s in ("outerwear", "outer", "outer_top", "cloak", "coat", "overcoat", "blazer", "cape", "robe", "cuirass", "armor_plate"):
         return SLOT_OUTERWEAR
-    if s in ("top", "upper", "shirt", "blouse", "tunic", "chest", "torso", "sweater", "vest", "dress"):
+    if s in ("top", "inner_top", "upper", "shirt", "blouse", "tunic", "chest", "torso", "sweater", "vest", "dress"):
         return SLOT_TOP
     if s in ("bottom", "lower", "pants", "skirt", "trousers", "legs", "jeans", "breeches", "shorts"):
         return SLOT_BOTTOM
@@ -110,6 +113,12 @@ def _canonical_clothing_slot(slot_name: str) -> str:
         return SLOT_UNDER_BOTTOM
     if s in ("footwear", "feet", "shoes", "boots", "heels", "sneakers", "socks", "stockings"):
         return SLOT_FOOTWEAR
+    if s in ("head", "helmet", "headwear", "hat", "cap", "hood", "circlet"):
+        return SLOT_HEAD
+    if s in ("face", "facewear", "eyewear", "glasses", "goggles", "visor", "mask", "monocle", "respirator"):
+        return SLOT_FACE
+    if s in ("gloves", "handwear", "gauntlets", "mitts"):
+        return SLOT_GLOVES
     return s
 
 
@@ -376,6 +385,8 @@ def get_actor_physical_state(session_id: int, actor_name: str, conn: Optional[sq
             nm = g_dict.get("item_name")
             if st == STATE_WORN:
                 clothing[g_dict["slot"]] = nm if nm else STATE_WORN
+            elif st == STATE_NONE and nm and str(nm).strip().lower().startswith("none"):
+                clothing[g_dict["slot"]] = nm
             elif nm:
                 clothing[g_dict["slot"]] = f"{st} ({nm})"
             else:
@@ -486,6 +497,8 @@ def get_all_actor_physical_states(session_id: int, conn: Optional[sqlite3.Connec
                 nm = g_dict.get("item_name")
                 if st == STATE_WORN:
                     clothing[g_dict["slot"]] = nm if nm else STATE_WORN
+                elif st == STATE_NONE and nm and str(nm).strip().lower().startswith("none"):
+                    clothing[g_dict["slot"]] = nm
                 elif nm:
                     clothing[g_dict["slot"]] = f"{st} ({nm})"
                 else:
@@ -677,8 +690,11 @@ def upsert_actor_physical_state(
                 else:
                     raw_str = str(g_info or "")
                     st = normalize_garment_state(raw_str)
-                    m = re.search(r"\((.*?)\)", raw_str)
-                    item_name = m.group(1).strip() if m else ""
+                    if st == STATE_NONE and raw_str.strip().lower().startswith("none ("):
+                        item_name = raw_str.strip()
+                    else:
+                        m = re.search(r"\((.*?)\)", raw_str)
+                        item_name = m.group(1).strip() if m else ""
                     if not item_name:
                         clean_low = raw_str.lower().strip()
                         for token in ("removed", "stripped", "off", "disheveled", "unbuttoned", "displaced", "pulled aside", "pulled down", "unhooked"):

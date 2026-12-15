@@ -142,14 +142,44 @@ def _character_sheet_text(
     }
     if not equipment and not inventory_list and char.get("user_id"):
         equipment = db.get_equipment(char.get("user_id", 0), char=char)
+    eff_scen = (
+        session.get("scenario")
+        if isinstance(session, dict) and session.get("scenario")
+        else char.get("scenario")
+    ) or ""
+    eff_session_ctx = session if isinstance(session, dict) else {"scenario": eff_scen}
+    from content.character_data import EQUIPMENT_SLOTS
+    from mechanics.characters.rosters.origin_mode import is_child_player_profile
+    from mechanics.items.equipment.slots import (
+        _classify_undergarment_kind,
+        _collect_tags,
+        _resolve_meta,
+        is_undergarment_slots_enabled,
+    )
     from mechanics.items.tags import is_narrative_item
+
+    is_child_char = is_child_player_profile(eff_session_ctx, char)
+    show_undergarments_z2 = is_undergarment_slots_enabled(str(eff_scen or ""), is_child=is_child_char)
+    slot_order = {slot_name: idx for idx, slot_name in enumerate(EQUIPMENT_SLOTS)}
+    ordered_equipment = sorted(
+        ((s, it) for s, it in equipment.items() if it),
+        key=lambda pair: (slot_order.get(str(pair[0]), len(EQUIPMENT_SLOTS)), str(pair[0])),
+    )
     equip_items = []
-    for slot, item in equipment.items():
-        if item:
-            n_tag = " [Narrative Item]" if is_narrative_item(item) else ""
-            safe_slot = _sanitize_z2_inline(slot, max_len=30) or "Slot"
-            safe_item_name = _sanitize_z2_inline(item.get("name"), max_len=80) or "Item"
-            equip_items.append(f"{safe_slot}: {safe_item_name}{n_tag}")
+    for slot, item in ordered_equipment:
+        slot_low = str(slot or "").strip().lower()
+        item_meta = _resolve_meta(item) if isinstance(item, dict) else {}
+        ug_kind = _classify_undergarment_kind(item, item_meta, _collect_tags(item, item_meta)) if isinstance(item, dict) else None
+        if not show_undergarments_z2 and (
+            slot_low in ("bra", "underwear")
+            or ug_kind in ("bra", "underwear")
+            or (slot_low == "lingerie" and ug_kind != "choker")
+        ):
+            continue
+        n_tag = " [Narrative Item]" if is_narrative_item(item) else ""
+        safe_slot = _sanitize_z2_inline(slot, max_len=30) or "Slot"
+        safe_item_name = _sanitize_z2_inline(item.get("name"), max_len=80) or "Item"
+        equip_items.append(f"{safe_slot}: {safe_item_name}{n_tag}")
     equipped_text = "; ".join(equip_items) or "nothing"
     carried = [
         _sanitize_z2_inline(i.get("name"), max_len=80)
@@ -202,11 +232,6 @@ def _character_sheet_text(
     # Species & Canonical Biology Boundaries
     r_low = str(raw_race).strip().lower()
     is_beast = any(kw in r_low for kw in ("beast", "fur", "half_beast", "hybrid", "kitsune", "neko", "cat", "fox", "wolf", "rabbit", "bunny", "bear", "tiger", "lion", "cheetah", "fennec", "mouse", "reptile", "dragon", "snake", "bird", "avian"))
-    eff_scen = (
-        session.get("scenario")
-        if isinstance(session, dict) and session.get("scenario")
-        else char.get("scenario")
-    ) or ""
     scen_tags = {str(t).lower() for t in (scenario_data.get_scenario_tags(eff_scen) or [])}
     scen_raw_low = str(eff_scen).lower() if isinstance(eff_scen, str) else ""
     has_furry_scen = bool(

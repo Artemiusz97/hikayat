@@ -326,9 +326,9 @@ def resolve_canonical_wardrobe(
                 continue
             slot = str(it.get("slot") or "").lower()
             name = str(it.get("name") or "")
-            if slot in ("outerwear", "cloak", "robe"):
+            if slot in ("outerwear", "outer top", "cloak", "robe"):
                 eq_outer = name
-            elif slot in ("top", "armor"):
+            elif slot in ("top", "inner top", "armor"):
                 eq_top = name
             elif slot == "bottom":
                 eq_bot = name
@@ -448,7 +448,10 @@ def redress_actor_to_canonical(
             nm = m.group(1).strip() if m else ""
             if not nm and st == STATE_WORN and raw_s.lower() not in (STATE_WORN, "clothed"):
                 nm = raw_s
-        cloth[c_slot] = f"{st} ({nm})" if nm and st != STATE_WORN else (nm or st)
+        if st == STATE_NONE and nm and str(nm).strip().lower().startswith("none"):
+            cloth[c_slot] = nm
+        else:
+            cloth[c_slot] = f"{st} ({nm})" if nm and st != STATE_WORN else (nm or st)
 
     return cloth
 

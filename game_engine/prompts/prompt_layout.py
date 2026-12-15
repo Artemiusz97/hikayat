@@ -584,10 +584,18 @@ def _format_epoch_party_vitals(party: list | None) -> str:
 
 
 def _party_build_signature(party: list | None) -> str:
-    """Compact signature of level, stats, equipped gear, and known spells for Z2 invalidation."""
+    """Compact signature of level, stats, all 18 canonical equipment slots, and known spells for Z2 invalidation."""
+    from content.character_data import EQUIPMENT_SLOTS
+
+    slot_rank = {slot: idx for idx, slot in enumerate(EQUIPMENT_SLOTS)}
     parts: list[str] = []
     for entry in (party or []):
         char = entry[0] if isinstance(entry, (tuple, list)) and entry else entry
+        inv_list = (
+            entry[1]
+            if isinstance(entry, (tuple, list)) and len(entry) > 1 and isinstance(entry[1], list)
+            else None
+        )
         if not isinstance(char, dict) or not char.get("name"):
             continue
         lvl = char.get("level", 1)
@@ -596,11 +604,28 @@ def _party_build_signature(party: list | None) -> str:
             for k in ("str_", "per_", "end_", "cha", "int_", "agi", "luk")
         )
         eq = char.get("equipment")
-        eq_sig = (
-            ",".join(f"{k}:{v}" for k, v in sorted(eq.items()) if v)
-            if isinstance(eq, dict)
-            else f"{char.get('equipped_weapon', '')}/{char.get('equipped_armor', '')}"
-        )
+        eq_map: dict[str, Any] = {}
+        if isinstance(eq, dict):
+            eq_map = {str(k): v for k, v in eq.items() if v}
+        else:
+            src_inv = inv_list if inv_list is not None else char.get("inventory")
+            if isinstance(src_inv, list):
+                for item in src_inv:
+                    if isinstance(item, dict) and item.get("equipped") and item.get("slot"):
+                        eq_map[str(item["slot"])] = item
+        if eq_map:
+            ordered_keys = sorted(eq_map.keys(), key=lambda k: (slot_rank.get(k, len(EQUIPMENT_SLOTS)), k))
+            eq_tokens: list[str] = []
+            for slot_k in ordered_keys:
+                val = eq_map[slot_k]
+                if isinstance(val, dict):
+                    item_tok = f"{val.get('id') or ''}:{val.get('name') or ''}".strip(":")
+                else:
+                    item_tok = str(val)
+                eq_tokens.append(f"{slot_k}:{item_tok}")
+            eq_sig = ",".join(eq_tokens)
+        else:
+            eq_sig = f"{char.get('equipped_weapon', '')}/{char.get('equipped_armor', '')}"
         raw_spells = char.get("spells") or char.get("learned_spells") or []
         sp_names = ",".join(
             sorted(

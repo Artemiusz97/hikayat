@@ -6,6 +6,7 @@ Does not belong here: SQLite persistence (`db/`) or FastAPI formatting (`api/`).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 from typing import Any
 
 import db
@@ -255,7 +256,7 @@ def _resolve_player_social_impression_bonus(
     2. Active Love Hotel suite ambiance (`Mirrored Velvet Suite` +1, `Rooftop Jacuzzi Suite` +3).
     3. Active festival attire bonus and outdoor duo umbrella sharing.
     """
-    from mechanics.characters.physical_state import canonical_actor_key
+    from mechanics.characters.physical_state import canonical_actor_key, find_player_actor_key
     from mechanics.items.clothing import get_equipped_clothing_affinity_bonus
 
     total_bonus = 0
@@ -287,7 +288,36 @@ def _resolve_player_social_impression_bonus(
                 except Exception:
                     inv = []
 
-    outfit_bonus, outfit_name = get_equipped_clothing_affinity_bonus(inv)
+    player_phys: dict[str, Any] | None = None
+    if isinstance(session, dict):
+        sid_phys = int(session.get("id") or 0)
+        raw_phys = session.get("physical_state")
+        if isinstance(raw_phys, str) and raw_phys.strip().startswith("{"):
+            try:
+                raw_phys = json.loads(raw_phys)
+            except (TypeError, ValueError):
+                raw_phys = None
+        if not (isinstance(raw_phys, dict) and (raw_phys.get("actors") or raw_phys.get("clothing") or raw_phys.get("garments"))) and sid_phys > 0:
+            try:
+                raw_phys = db.get_session_physical_state(sid_phys)
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                raw_phys = None
+        if isinstance(raw_phys, dict):
+            actors_map = raw_phys.get("actors")
+            if isinstance(actors_map, dict) and actors_map:
+                p_key = find_player_actor_key(actors_map, party=party, session_id=sid_phys)
+                if p_key and isinstance(actors_map.get(p_key), dict):
+                    player_phys = dict(actors_map[p_key])
+                    player_phys["intimate_contact"] = raw_phys.get(
+                        "intimate_contact",
+                        player_phys.get("intimate_contact", "none"),
+                    )
+            elif "clothing" in raw_phys or "garments" in raw_phys or "intimate_contact" in raw_phys:
+                player_phys = dict(raw_phys)
+
+    outfit_bonus, outfit_name = get_equipped_clothing_affinity_bonus(inv, physical_state=player_phys)
     if outfit_bonus > 0:
         total_bonus += outfit_bonus
         reasons_parts.append(f"Stylish outfit: {outfit_name}")

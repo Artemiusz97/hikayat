@@ -9,10 +9,12 @@ import re
 from typing import Any, Dict, Optional
 
 import db
+from mechanics.characters.persona.core import is_male_gender
 from .defaults import (
     ALL_GARMENT_SLOTS,
     COMPOSURE_COMPOSED,
     COMPOSURE_EXHAUSTED,
+    OPTIONAL_ACCESSORY_GARMENT_SLOTS,
     SLOT_BOTTOM,
     SLOT_FOOTWEAR,
     SLOT_OUTERWEAR,
@@ -21,7 +23,9 @@ from .defaults import (
     SLOT_UNDER_TOP,
     STATE_NONE,
     STATE_REMOVED,
+    _extract_equipped_garment_snapshot,
     _infer_initial_undergarments_state,
+    _preserve_explicit_none_undergarment,
     log,
 )
 from .garments_db import (
@@ -355,9 +359,23 @@ def restore_equipped_outfit(current_state: dict, party: list, scen_key: str = "f
     """Restores the equipped clothing layers for party members from their inventory and redresses conscious NPCs."""
     if not isinstance(current_state, dict):
         return current_state
-    
+
+    from mechanics.characters.rosters.origin_mode import is_child_player_profile
+    from mechanics.items.equipment.slots import is_undergarment_slots_enabled
+
     actors = current_state.get("actors") or {}
     handled_keys = set()
+    sess_row = None
+    eff_scen = scen_key
+    if session_id:
+        try:
+            sess_row = db.get_session(session_id)
+            if isinstance(sess_row, dict) and scen_key == "fantasy" and sess_row.get("scenario"):
+                eff_scen = str(sess_row["scenario"])
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            sess_row = None
 
     if party and isinstance(party, list):
         for entry in party:
@@ -380,50 +398,86 @@ def restore_equipped_outfit(current_state: dict, party: list, scen_key: str = "f
                 continue
                 
             canon_outfit = dict(a_data.get("canonical_outfit") or {})
-            if not canon_outfit and session_id:
+            row_act: Optional[Dict[str, Any]] = None
+            if session_id:
                 try:
                     row_act = get_actor_physical_state(session_id, matched_key)
-                    if row_act and row_act.get("canonical_outfit"):
+                    if not canon_outfit and row_act and row_act.get("canonical_outfit"):
                         canon_outfit = dict(row_act["canonical_outfit"])
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
                 except Exception:
-                    pass
+                    row_act = None
             char_with_inv = dict(char)
             if inv and "inventory" not in char_with_inv:
                 char_with_inv["inventory"] = inv
-            wardrobe = resolve_canonical_wardrobe(char_with_inv, scen_key=scen_key, session_id=session_id)
+            wardrobe = resolve_canonical_wardrobe(char_with_inv, scen_key=eff_scen, session_id=session_id)
 
-            equipped_outerwear = canon_outfit.get("outerwear") or wardrobe[SLOT_OUTERWEAR]["item_name"] or "none"
-            equipped_top = canon_outfit.get("top") or wardrobe[SLOT_TOP]["item_name"] or "Clothed"
-            equipped_bottom = canon_outfit.get("bottom") or wardrobe[SLOT_BOTTOM]["item_name"] or "Clothed"
-            equipped_footwear = canon_outfit.get("footwear") or "Worn"
-            if isinstance(inv, list):
-                for item in inv:
-                    if not isinstance(item, dict):
-                        continue
-                    s = item.get("slot")
-                    n = item.get("name")
-                    if s == "Top" and n:
-                        equipped_top = n
-                    elif s == "Armor" and n:
-                        equipped_outerwear = n
-                        if equipped_top == "Clothed":
-                            equipped_top = n
-                    elif s == "Bottom" and n:
-                        equipped_bottom = n
-                    elif s in ("Shoes", "Footwear") and n:
-                        equipped_footwear = n
+            fb_outerwear = canon_outfit.get("outerwear") or wardrobe[SLOT_OUTERWEAR]["item_name"] or "none"
+            fb_top = canon_outfit.get("top") or wardrobe[SLOT_TOP]["item_name"] or "Clothed"
+            fb_bottom = canon_outfit.get("bottom") or wardrobe[SLOT_BOTTOM]["item_name"] or "Clothed"
+            fb_footwear = canon_outfit.get("footwear") or "Worn"
+            char_app = char.get("appearance") if isinstance(char.get("appearance"), dict) else {}
+            is_male_char = is_male_gender(str(char.get("gender") or char_app.get("gender") or ""))
+            eff_sess_ctx = sess_row if isinstance(sess_row, dict) else {"scenario": eff_scen}
+            undergarments_on = is_undergarment_slots_enabled(
+                eff_scen,
+                is_child=is_child_player_profile(eff_sess_ctx, char),
+            )
+            snap = _extract_equipped_garment_snapshot(
+                inv,
+                fallback_outerwear=fb_outerwear,
+                fallback_top=fb_top,
+                fallback_bottom=fb_bottom,
+                fallback_footwear=fb_footwear,
+                is_male=is_male_char,
+                undergarments_enabled=undergarments_on,
+            )
 
-            u_top, u_bot = _infer_initial_undergarments_state(char, scen_key, session_id)
+            u_top_def, u_bot_def = _infer_initial_undergarments_state(char, eff_scen, session_id)
+            cloth = a_data.get("clothing") or {}
+            row_cloth = (row_act or {}).get("clothing") if isinstance((row_act or {}).get("clothing"), dict) else {}
+
+            u_top = (
+                snap["under_top"]
+                if snap["under_top"] is not None
+                else (
+                    _preserve_explicit_none_undergarment(cloth.get(SLOT_UNDER_TOP) if isinstance(cloth, dict) else None, SLOT_UNDER_TOP, is_male=is_male_char)
+                    or _preserve_explicit_none_undergarment(canon_outfit.get(SLOT_UNDER_TOP), SLOT_UNDER_TOP, is_male=is_male_char)
+                    or _preserve_explicit_none_undergarment(row_cloth.get(SLOT_UNDER_TOP), SLOT_UNDER_TOP, is_male=is_male_char)
+                    or u_top_def
+                )
+            )
+            u_bot = (
+                snap["under_bottom"]
+                if snap["under_bottom"] is not None
+                else (
+                    _preserve_explicit_none_undergarment(cloth.get(SLOT_UNDER_BOTTOM) if isinstance(cloth, dict) else None, SLOT_UNDER_BOTTOM, is_male=is_male_char)
+                    or _preserve_explicit_none_undergarment(canon_outfit.get(SLOT_UNDER_BOTTOM), SLOT_UNDER_BOTTOM, is_male=is_male_char)
+                    or _preserve_explicit_none_undergarment(row_cloth.get(SLOT_UNDER_BOTTOM), SLOT_UNDER_BOTTOM, is_male=is_male_char)
+                    or u_bot_def
+                )
+            )
+
+            if snap["holding"]:
+                actors[matched_key]["holding"] = snap["holding"]
 
             # Restore canonical/equipped layers
-            cloth = a_data.get("clothing") or {}
             if isinstance(cloth, dict):
-                cloth["outerwear"] = equipped_outerwear
-                cloth["top"] = equipped_top
-                cloth["bottom"] = equipped_bottom
+                cloth["outerwear"] = snap["outerwear"]
+                cloth["top"] = snap["top"]
+                cloth["bottom"] = snap["bottom"]
                 cloth["under_top"] = u_top
                 cloth["under_bottom"] = u_bot
-                cloth["footwear"] = equipped_footwear
+                cloth["footwear"] = snap["footwear"]
+                has_inv_list = isinstance(inv, list) and len(inv) > 0
+                for opt_slot in OPTIONAL_ACCESSORY_GARMENT_SLOTS:
+                    if opt_slot in snap["optional"]:
+                        cloth[opt_slot] = snap["optional"][opt_slot]
+                    elif not has_inv_list and canon_outfit.get(opt_slot) and str(canon_outfit[opt_slot]).strip().lower() not in ("", "none"):
+                        cloth[opt_slot] = canon_outfit[opt_slot]
+                    elif opt_slot in cloth:
+                        cloth[opt_slot] = STATE_NONE
                 actors[matched_key]["clothing"] = cloth
             actors[matched_key]["composure"] = COMPOSURE_COMPOSED
 
@@ -510,9 +564,10 @@ def restore_equipped_outfit(current_state: dict, party: list, scen_key: str = "f
     dropped = list(current_state.get("dropped_items") or [])
     if dropped:
         cleaned_dropped = []
+        drop_slots = ALL_GARMENT_SLOTS + OPTIONAL_ACCESSORY_GARMENT_SLOTS
         for d in dropped:
             d_str = str(d).lower()
-            if any(slot in d_str for slot in ALL_GARMENT_SLOTS):
+            if any(slot in d_str for slot in drop_slots):
                 continue
             cleaned_dropped.append(d)
         current_state["dropped_items"] = cleaned_dropped
@@ -640,7 +695,7 @@ def handle_location_transition(
         new_state["excitement"] = exc_copy
     
     # Auto-redress upon transitioning locations
-    resolved_scen = str((session or {}).get("scenario_key") or "fantasy")
+    resolved_scen = str((session or {}).get("scenario") or (session or {}).get("scenario_key") or "fantasy")
     new_state = restore_equipped_outfit(new_state, party, scen_key=resolved_scen, session_id=session_id)
     if session is not None or new_loc or old_loc or new_node_id:
         try:
@@ -684,7 +739,7 @@ def classify_wearable_gift_slot(
     if not meta and it.get("effect"):
         try:
             from mechanics.items.envelope import parse_item
-            parsed = parse_item(str(it.get("effect") or ""))
+            parsed = parse_item(it)
             if isinstance(parsed, dict):
                 meta = parsed
         except Exception:
