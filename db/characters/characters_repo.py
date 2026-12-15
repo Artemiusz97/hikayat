@@ -469,7 +469,7 @@ def apply_adventure_loadout(
                 except (TypeError, ValueError):
                     gear_slot_cost = 1
                 if slot == "Off-Hand Weapon":
-                    if _get_weapon_handedness({"name": gear_name, "description": raw_gear_eff, "item_type": "Weapon"}) != "1H":
+                    if _get_weapon_handedness({"name": gear_name, "description": raw_gear_eff, "effect": raw_gear_eff, "item_type": "Weapon"}) != "1H":
                         continue
                     oh_w = gen_weapon(
                         scenario=scenario,

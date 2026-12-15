@@ -746,9 +746,11 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
             u_bot = cloth.get("under_bottom", "Worn")
             foot = cloth.get("footwear")
 
+            u_top_low = str(u_top).lower()
+            u_bot_low = str(u_bot).lower()
             has_special_under = (
-                any(k in str(u_top).lower() for k in ("none", "bra-less", "braless", "free")) or
-                any(k in str(u_bot).lower() for k in ("none", "commando", "freeball"))
+                ("n/a" not in u_top_low and any(k in u_top_low for k in ("none", "bra-less", "braless", "free"))) or
+                ("n/a" not in u_bot_low and any(k in u_bot_low for k in ("none", "commando", "freeball")))
             )
             if has_special_under:
                 has_any_commando_or_braless = True
@@ -814,7 +816,7 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
             "In `next_choices`, NEVER generate choices offering or sharing items the player does not carry in their inventory. "
             "If an actor moves, stands, or puts down an object, narrate the transition naturally and output updated states."
         )
-        if is_nsfw or has_any_commando_or_braless:
+        if (is_nsfw or has_any_commando_or_braless) and not is_child_prompt:
             lines.append(
                 "- UNDERGARMENT CONTINUITY: Strictly respect worn undergarments and commando/bra-less states. "
                 "If an actor is wearing NO underwear (e.g. None (Commando)) or NO bra (e.g. None (Bra-less)), "

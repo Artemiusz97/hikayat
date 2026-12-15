@@ -101,9 +101,10 @@ _ORNAMENTAL_ACCESSORY_ARCHETYPES: frozenset[str] = frozenset({
 })
 
 _OUTER_TOP_RE = re.compile(
-    r"\b(?:jacket|blazer|coat|trenchcoat|overcoat|duster|hoodie|cardigan|"
-    r"cloak|cape|mantle|shawl|vest|waistcoat|tailcoat|anorak|parka|"
-    r"raincoat|poncho|haori|outerwear|letterman|windbreaker)\b",
+    r"\b(?:jacket|blazer|coat|trenchcoat|overcoat|greatcoat|labcoat|"
+    r"peacoat|surcoat|duster|hoodie|cardigan|cloak|cape|mantle|shawl|"
+    r"vest|waistcoat|tailcoat|anorak|parka|raincoat|poncho|haori|"
+    r"outerwear|letterman|windbreaker)\b",
     re.IGNORECASE,
 )
 _BOTTOM_RE = re.compile(

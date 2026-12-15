@@ -730,14 +730,15 @@ def enrich_equipment_item(item: dict, scenario: str = "fantasy") -> dict:
     if not slot:
         itype_low = item_type.lower()
         outer_re = re.compile(
-            r"\b(?:jacket|blazer|coat|trenchcoat|overcoat|duster|hoodie|cardigan|"
-            r"cloak|cape|mantle|shawl|vest|waistcoat|tailcoat|anorak|parka|"
-            r"raincoat|poncho|haori|outerwear|letterman|windbreaker)\b",
+            r"\b(?:jacket|blazer|coat|trenchcoat|overcoat|greatcoat|labcoat|"
+            r"peacoat|surcoat|duster|hoodie|cardigan|cloak|cape|mantle|shawl|"
+            r"vest|waistcoat|tailcoat|anorak|parka|raincoat|poncho|haori|"
+            r"outerwear|letterman|windbreaker)\b",
             re.IGNORECASE,
         )
         face_re = re.compile(
-            r"\b(?:ar_glasses|tech_visor|gas_mask|mask|visor|glasses|goggles|"
-            r"monocle|respirator|eyewear|spectacles|lorgnette)\b",
+            r"\b(?:ar_glasses|tech_visor|gas_mask|sunglasses|eyeglasses|mask|"
+            r"visor|glasses|goggles|monocle|respirator|eyewear|spectacles|lorgnette)\b",
             re.IGNORECASE,
         )
         head_helmet_re = re.compile(
