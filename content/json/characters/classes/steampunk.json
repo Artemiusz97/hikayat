@@ -10,20 +10,28 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Brass Multilens Goggles",
-        "Intricate goggles with telescoping aether lenses.",
-        2
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Aether Musket",
         "Steam-charged long-range rifle.",
         2
       ],
-      "Top": [
+      "Off-Hand Weapon": null,
+      "Head": null,
+      "Face": [
+        "Brass Multilens Goggles",
+        "Intricate goggles with telescoping aether lenses.",
+        2
+      ],
+      "Armor": null,
+      "Outer Top": [
         "Leather Apron",
         "Heavy leather smithing apron with brass buckles.",
         2
+      ],
+      "Inner Top": [
+        "Pinstripe Poplin Work Shirt",
+        "Roll-sleeve Victorian poplin shirt worn underneath heavy aprons.",
+        1
       ],
       "Bottom": [
         "Pinstripe Trousers",
@@ -47,19 +55,9 @@
         "display_name": "Pengrajin Gear Jam",
         "description": "Tukang ulung yang membina automata mekanikal dan perkakas berkuasa wap.",
         "starter_gear": {
-          "Head": [
-            "Gogal Loyang Pelbagai Kanta",
-            "Gogal rumit berteleskop dengan kanta pengesan eter.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Musket Eter",
             "Raifal jarak jauh berkuasa stim dan cas eter.",
-            2
-          ],
-          "Top": [
-            "Apron Kulit",
-            "Apron tempaan kulit tebal dengan gesper loyang.",
             2
           ],
           "Bottom": [
@@ -76,6 +74,21 @@
             "But Kerja",
             "But kulit bertali yang kukuh.",
             1
+          ],
+          "Face": [
+            "Gogal Loyang Pelbagai Kanta",
+            "Gogal rumit berteleskop dengan kanta pengesan eter.",
+            2
+          ],
+          "Outer Top": [
+            "Apron Kulit",
+            "Apron tempaan kulit tebal dengan gesper loyang.",
+            2
+          ],
+          "Inner Top": [
+            "Kemeja Poplin Berjalur",
+            "Kemeja poplin Victoria berlengan lipat dipakai di bawah apron berat.",
+            1
           ]
         }
       },
@@ -83,19 +96,9 @@
         "display_name": "Mechaniczny rzemieślnik",
         "description": "Mistrz rzemiosła konstruujący automaty i parowe urządzenia mechaniczne.",
         "starter_gear": {
-          "Head": [
-            "Wielosoczewkowe Gogle Mosiężne",
-            "Kunsztowne gogle z wysuwanymi soczewkami eterycznymi.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Muszkiet Eteryczny",
             "Długodystansowy karabin zasilany parą i ładunkiem eteru.",
-            2
-          ],
-          "Top": [
-            "Skórzany Fartuch",
-            "Ciężki skórzany fartuch kowalski z mosiężnymi klamrami.",
             2
           ],
           "Bottom": [
@@ -111,6 +114,103 @@
           "Shoes": [
             "Trzewiki Robocze",
             "Solidne sznurowane buty skórzane.",
+            1
+          ],
+          "Face": [
+            "Wielosoczewkowe Gogle Mosiężne",
+            "Kunsztowne gogle z wysuwanymi soczewkami eterycznymi.",
+            2
+          ],
+          "Outer Top": [
+            "Skórzany Fartuch",
+            "Ciężki skórzany fartuch kowalski z mosiężnymi klamrami.",
+            2
+          ],
+          "Inner Top": [
+            "Koszula Popelinowa w Prążki",
+            "Wiktoriańska koszula robocza z podwiniętymi rękawami noszona pod fartuchem.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Uhrwerk-Konstrukteur",
+        "description": "Meisterhandwerker, der Automaten und dampfbetriebene Apparate erbaut.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Äthermuskete",
+            "Dampfgeladenes Langstreckengewehr.",
+            2
+          ],
+          "Bottom": [
+            "Nadelstreifen-Arbeitshose",
+            "Strapazierfähige viktorianische Arbeitshose.",
+            1
+          ],
+          "Gloves": [
+            "Messingbeschlagene Stulpen",
+            "Schwere mechanische Panzerhandschuhe aus Messing.",
+            1
+          ],
+          "Shoes": [
+            "Arbeitsstiefel",
+            "Robuste Schnürstiefel aus dickem Leder.",
+            1
+          ],
+          "Face": [
+            "Messing-Mehrlinsenbrille",
+            "Kunstvolle Schutzbrille mit ausziehbaren Ätherlinsen.",
+            2
+          ],
+          "Outer Top": [
+            "Lederschürze",
+            "Schwere Schmiedeschürze aus Leder mit Messingschnallen.",
+            2
+          ],
+          "Inner Top": [
+            "Popeline-Arbeitshemd mit Nadelstreifen",
+            "Viktorianisches Popeline-Hemd mit hochgekrempelten Ärmeln unter der Schürze.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "发条奇械师",
+        "description": "擅长锻造自动机偶与蒸汽驱动装置的大工匠。",
+        "starter_gear": {
+          "Main Weapon": [
+            "以太蒸汽步枪",
+            "以高压蒸汽激发以太能弹丸的远射步枪。",
+            2
+          ],
+          "Bottom": [
+            "细条纹工作长裤",
+            "耐穿耐磨的维多利亚风格条纹毛呢裤。",
+            1
+          ],
+          "Gloves": [
+            "镀铜机械手甲",
+            "关节包覆黄铜护片的沉重精密机械手套。",
+            1
+          ],
+          "Shoes": [
+            "系带皮工靴",
+            "结实耐踩的高帮牛皮系带劳作靴。",
+            1
+          ],
+          "Face": [
+            "黄铜多镜片护目镜",
+            "装有可伸缩以太观测镜筒的精密黄铜目镜。",
+            2
+          ],
+          "Outer Top": [
+            "黄铜扣厚皮围裙甲",
+            "缀满黄铜扣具的厚重机械工坊围裙外褂。",
+            2
+          ],
+          "Inner Top": [
+            "条纹府绸工坊衬衫",
+            "穿在厚皮围裙里面、袖口高高挽起的维多利亚衬衣。",
             1
           ]
         }
@@ -128,20 +228,36 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Pilot Leather Cap & Goggles",
-        "Fleece-lined leather flight cap with brass goggles.",
-        1
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Steam Revolver",
         "High-pressure brass sidearm.",
         2
       ],
-      "Top": [
+      "Off-Hand Weapon": [
+        "Brass Boarding Cutlass",
+        "Short curved brass-hilted cutlass balanced for cramped airship deck fights.",
+        1
+      ],
+      "Head": [
+        "Pilot Leather Cap",
+        "Fleece-lined leather flight cap shielding ears against high-altitude wind.",
+        1
+      ],
+      "Face": [
+        "Brass Flight Goggles",
+        "Polarized brass-framed aeronaut goggles shielding eyes from wind and glare.",
+        1
+      ],
+      "Armor": null,
+      "Outer Top": [
         "Aeronaut Coat",
         "Double-breasted leather flight coat.",
         2
+      ],
+      "Inner Top": [
+        "Bilge Cotton Henley",
+        "Breathable buttoned sailor henley worn under heavy airship coats.",
+        1
       ],
       "Bottom": [
         "Riding Breeches",
@@ -165,19 +281,9 @@
         "display_name": "Korsair Kapal Udara",
         "description": "Juruterbang berani mati yang mahir dalam pandu arah angkasa, tali cangkuk, dan pertempuran udara.",
         "starter_gear": {
-          "Head": [
-            "Topi Kulit & Gogal Juruterbang",
-            "Topi penerbangan kulit berlapis bulu dengan gogal loyang.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Revolver Wap",
             "Senjata sisi loyang bertekanan wap tinggi.",
-            2
-          ],
-          "Top": [
-            "Kot Juruterbang Udara",
-            "Kot penerbangan kulit dua baris butang.",
             2
           ],
           "Bottom": [
@@ -194,6 +300,31 @@
             "But Paras Lutut",
             "But aeronaut kulit berkilat paras lutut.",
             1
+          ],
+          "Head": [
+            "Topi Kulit Juruterbang",
+            "Topi penerbangan kulit berlapik bulu melindungi telinga daripada angin altitud tinggi.",
+            1
+          ],
+          "Outer Top": [
+            "Kot Juruterbang Udara",
+            "Kot penerbangan kulit dua baris butang.",
+            2
+          ],
+          "Inner Top": [
+            "Kemeja Henley Kapas Pelaut",
+            "Baju henley pelaut berbutang selesa dipakai di bawah kot kapal udara berat.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Pedang Lengkung Loyang",
+            "Pedang lengkung pendek berhulu loyang seimbang untuk pertempuran dek kapal udara sempit.",
+            1
+          ],
+          "Face": [
+            "Gogal Penerbangan Loyang",
+            "Gogal aeronaut berbingkai loyang terpolarisasi melindungi mata daripada angin dan silau.",
+            1
           ]
         }
       },
@@ -201,19 +332,9 @@
         "display_name": "Kaper powietrzny",
         "description": "Śmiały aeronauta wyszkolony w żegludze podniebnej, abordażu na linach i walce powietrznej.",
         "starter_gear": {
-          "Head": [
-            "Skórzana Pilotka z Goglami",
-            "Ocieplana polarem skórzana czapka lotnicza z mosiężnymi goglami.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Rewolwer Parowy",
             "Wysokociśnieniowy mosiężny rewolwer boczny.",
-            2
-          ],
-          "Top": [
-            "Płaszcz Aeronauty",
-            "Dwurzędowy skórzany płaszcz lotniczy.",
             2
           ],
           "Bottom": [
@@ -229,6 +350,133 @@
           "Shoes": [
             "Buty do Kolan",
             "Wypolerowane skórzane buty aeronauty sięgające kolan.",
+            1
+          ],
+          "Head": [
+            "Skórzana Czapka Pilota",
+            "Podszyta polarem skórzana pilotka chroniąca uszy przed wysokogórskim wiatrem.",
+            1
+          ],
+          "Outer Top": [
+            "Płaszcz Aeronauty",
+            "Dwurzędowy skórzany płaszcz lotniczy.",
+            2
+          ],
+          "Inner Top": [
+            "Bawełniana Koszula Żeglarska",
+            "Przewiewna koszula z rozpinanym dekoltem noszona pod płaszczem lotniczym.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Mosiężny Kordelas Abordażowy",
+            "Krótki zakrzywiony kordelas z mosiężnym jelcem do walk na ciasnych pokładach sterowców.",
+            1
+          ],
+          "Face": [
+            "Mosiężne Gogle Lotnicze",
+            "Polaryzowane gogle aeronauty w mosiężnej oprawie chroniące oczy przed wiatrem i blaskiem.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Luftschiff-Kaperfahrer",
+        "description": "Wagemutiger Aeronaut für Himmelsnavigation, Enterhaken und Luftgefechte.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Dampfrevolver",
+            "Hochdruck-Messingrevolver für Luftgefechte.",
+            2
+          ],
+          "Bottom": [
+            "Reithose",
+            "Zähe Segeltuch-Pilotenhose.",
+            1
+          ],
+          "Gloves": [
+            "Fliegerhandschuhe",
+            "Isolierte Stulpen aus weichem Schaffell.",
+            1
+          ],
+          "Shoes": [
+            "Kniehohe Stiefel",
+            "Polierte kniehohe Lederstiefel der Luftschiffer.",
+            1
+          ],
+          "Head": [
+            "Leder-Fliegermütze",
+            "Fleecegefütterte Leder-Fliegermütze zum Schutz der Ohren in großer Höhe.",
+            1
+          ],
+          "Outer Top": [
+            "Aeronautenmantel",
+            "Zweireihiger Leder-Fliegermantel gegen Höhenkälte.",
+            2
+          ],
+          "Inner Top": [
+            "Atmungsaktives Matrosen-Henley",
+            "Geknöpftes Baumwollhemd unter dem schweren Luftschiff-Mantel.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Messing-Entermesser",
+            "Kurzer gebogener Säbel mit Messingkorb für enge Luftschiffdecks.",
+            1
+          ],
+          "Face": [
+            "Messing-Fliegerbrille",
+            "Polarisierte Fliegerbrille im Messingrahmen gegen Höhenwind und grelles Sonnenlicht.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "飞艇私掠船长",
+        "description": "精通高空航行、钩爪接舷与双持迎敌的胆大空贼。",
+        "starter_gear": {
+          "Main Weapon": [
+            "蒸汽高压左轮",
+            "利用微型蒸汽囊加压击发的精工黄铜手枪。",
+            2
+          ],
+          "Bottom": [
+            "耐磨帆布马裤",
+            "便于甲板攀爬与绳索借力的结实帆布裤。",
+            1
+          ],
+          "Gloves": [
+            "羊皮保暖飞行手套",
+            "内衬羊羔绒以御高空严寒的加长飞行护手。",
+            1
+          ],
+          "Shoes": [
+            "高筒领航皮靴",
+            "过膝设计、擦得锃亮防风的牛皮航空长靴。",
+            1
+          ],
+          "Head": [
+            "皮质飞行帽",
+            "内衬抓绒以抵御高空刺骨强风的真皮领航员护耳帽。",
+            1
+          ],
+          "Outer Top": [
+            "飞艇领航员大衣",
+            "双排扣厚重皮革防风防寒飞艇大衣。",
+            2
+          ],
+          "Inner Top": [
+            "透气船员无领系扣衫",
+            "穿在防寒飞行大衣内侧的粗棉纽扣长袖打底衫。",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "黄铜接舷弯刀",
+            "配有护手黄铜碗的短弯刀，重心完美契合飞艇狭窄甲板肉搏。",
+            1
+          ],
+          "Face": [
+            "黄铜飞行护目镜",
+            "黄铜边框偏振镜片风镜，隔绝高空强风与云层刺眼反光。",
             1
           ]
         }
@@ -246,20 +494,28 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Heavy Spanner",
+        "Massive iron wrench turned crushing weapon.",
+        2
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Boiler-Tender Hardhat",
         "Heavy riveted brass safety helmet.",
         1
       ],
-      "Weapon": [
-        "Heavy Spanner",
-        "Massive iron wrench turned crushing weapon.",
-        2
-      ],
-      "Top": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Boiler Suit",
         "Heavy canvas overalls with heat shielding.",
         2
+      ],
+      "Inner Top": [
+        "Soot-Stained Cotton Work Shirt",
+        "Thick cotton work shirt tucked underneath heavy boiler gear.",
+        1
       ],
       "Bottom": [
         "Thick Canvas Pants",
@@ -283,19 +539,9 @@
         "display_name": "Jurutera Wap",
         "description": "Mekanik kental yang meningkatkan tekanan dandang lampau dan menghayun perkakas mekanikal berat.",
         "starter_gear": {
-          "Head": [
-            "Topi Keras Penjaga Dandang",
-            "Topi keledar keselamatan loyang berivet kukuh.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Sepana Berat",
             "Sepana besi besar yang dijadikan senjata pemukul menghancurkan.",
-            2
-          ],
-          "Top": [
-            "Sut Dandang",
-            "Overall kanvas tebal dengan perisai penebat haba.",
             2
           ],
           "Bottom": [
@@ -312,6 +558,21 @@
             "But Bertetulang",
             "But kerja tebal berhujung besi tahan hentakan.",
             1
+          ],
+          "Head": [
+            "Topi Keras Penjaga Dandang",
+            "Topi keledar keselamatan loyang berivet kukuh.",
+            1
+          ],
+          "Outer Top": [
+            "Sut Dandang",
+            "Overall kanvas tebal dengan perisai penebat haba.",
+            2
+          ],
+          "Inner Top": [
+            "Kemeja Kerja Kapas Berjelaga",
+            "Kemeja kerja kapas tebal diselit rapi di bawah pakaian dandang berat.",
+            1
           ]
         }
       },
@@ -319,19 +580,9 @@
         "display_name": "Inżynier parowy",
         "description": "Krzepki mechanik przeciążający kotły i władający ciężkimi narzędziami warsztatowymi.",
         "starter_gear": {
-          "Head": [
-            "Kask Palacza Kotłowego",
-            "Ciężki nitowany mosiężny kask ochronny.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Ciężki Klucz Francuski",
             "Masywny żelazny klucz używany jako miażdżąca broń obuchowa.",
-            2
-          ],
-          "Top": [
-            "Kombinezon Kotłowy",
-            "Gruby kombinezon płócienny z osłoną termiczną.",
             2
           ],
           "Bottom": [
@@ -347,6 +598,103 @@
           "Shoes": [
             "Wzmocnione Buty",
             "Ciężkie buty robocze z żelaznym noskiem.",
+            1
+          ],
+          "Head": [
+            "Kask Palacza Kotłowego",
+            "Ciężki nitowany mosiężny kask ochronny.",
+            1
+          ],
+          "Outer Top": [
+            "Kombinezon Kotłowy",
+            "Gruby kombinezon płócienny z osłoną termiczną.",
+            2
+          ],
+          "Inner Top": [
+            "Brudna od Sadzy Koszula Robocza",
+            "Gruba bawełniana koszula robocza wpuszczana pod odzież kotłową.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Dampf-Ingenieur",
+        "description": "Robuster Mechaniker, der Kessel überlädt und schweres Werkzeug schwingt.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Schwerer Schraubenschlüssel",
+            "Massiver Eisenschlüssel als wuchtige Schlagwaffe.",
+            2
+          ],
+          "Bottom": [
+            "Dicke Segeltuchhose",
+            "Rußbefleckte strapazierfähige Arbeitshose.",
+            1
+          ],
+          "Gloves": [
+            "Hitzeschutz-Handschuhe",
+            "Schwere feuer- und hitzefeste Arbeitshandschuhe.",
+            1
+          ],
+          "Shoes": [
+            "Verstärkte Arbeitsstiefel",
+            "Schwere Arbeitsstiefel mit eisernen Zehenkappen.",
+            1
+          ],
+          "Head": [
+            "Kesselwart-Schutzhelm",
+            "Schwerer vernieteter Messing-Schutzhelm.",
+            1
+          ],
+          "Outer Top": [
+            "Kesselanzug",
+            "Schwerer Segeltuch-Schutzanzug mit Hitzeschild.",
+            2
+          ],
+          "Inner Top": [
+            "Rußiges Baumwoll-Arbeitshemd",
+            "Dickes Arbeitshemd aus Baumwolle unter der schweren Kesselkleidung.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "蒸汽锅炉技师",
+        "description": "擅长超压运作蒸汽锅炉并挥舞沉重扳手的硬派技师。",
+        "starter_gear": {
+          "Main Weapon": [
+            "重型大扳手",
+            "既能拧紧高压阀门也能砸裂护甲的巨型铁扳手。",
+            2
+          ],
+          "Bottom": [
+            "烟渍厚帆布长裤",
+            "沾满煤灰油污却格外结实的粗帆布长裤。",
+            1
+          ],
+          "Gloves": [
+            "防烫石棉隔热手套",
+            "无惧高温管道与灼热炉火的加厚防护手套。",
+            1
+          ],
+          "Shoes": [
+            "铁头防砸工作靴",
+            "包有厚铁头的沉重锅炉房作业长靴。",
+            1
+          ],
+          "Head": [
+            "铆接黄铜安全帽",
+            "防止蒸汽爆管伤及头部的沉重铆钉黄铜工盔。",
+            1
+          ],
+          "Outer Top": [
+            "隔热锅炉工装外套",
+            "抵御锅炉灼热蒸汽的厚实帆布隔热外衣。",
+            2
+          ],
+          "Inner Top": [
+            "沾灰厚棉锅炉内衫",
+            "掖在隔热厚工装外套里面的耐洗厚棉衬衣。",
             1
           ]
         }
@@ -364,19 +712,27 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Clockwork Rapier",
+        "Spring-loaded mechanized blade.",
+        1
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Aether-Resonance Diadem",
         "Tuned copper band glowing with faint blue charge.",
         2
       ],
-      "Weapon": [
-        "Clockwork Rapier",
-        "Spring-loaded mechanized blade.",
-        1
-      ],
-      "Top": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Scholar Waistcoat",
         "Velvet waistcoat with brass pocketwatch chain.",
+        1
+      ],
+      "Inner Top": [
+        "Pleated Silk Dress Shirt",
+        "Crisp collared dress shirt suited for salon lectures and lab work.",
         1
       ],
       "Bottom": [
@@ -401,19 +757,9 @@
         "display_name": "Pakar Eter",
         "description": "Cendekiawan tenaga alkimia dan konduktor tekanan eterik mistik.",
         "starter_gear": {
-          "Head": [
-            "Tiara Resonans Eter",
-            "Gelung tembaga tertala yang bersinar dengan cas biru samar.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Rapier Gear Berpegas",
             "Bilah pedang mekanikal berpacu spring.",
-            1
-          ],
-          "Top": [
-            "Ves Sarjana",
-            "Ves baldu berantai jam poket loyang.",
             1
           ],
           "Bottom": [
@@ -430,6 +776,21 @@
             "But Berbutang",
             "But formal klasik era Victoria berkancing butang.",
             1
+          ],
+          "Head": [
+            "Tiara Resonans Eter",
+            "Gelung tembaga tertala yang bersinar dengan cas biru samar.",
+            2
+          ],
+          "Outer Top": [
+            "Ves Sarjana",
+            "Ves baldu berantai jam poket loyang.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Sutera Berlipat Kemas",
+            "Kemeja berkolar kemas sesuai untuk syarahan salon dan kerja makmal.",
+            1
           ]
         }
       },
@@ -437,19 +798,9 @@
         "display_name": "Specjalista od eteru",
         "description": "Uczony badający energię alchemiczną i eteryczne przewodniki ciśnieniowe.",
         "starter_gear": {
-          "Head": [
-            "Diadem Eterycznego Rezonansu",
-            "Dostrojona miedziana opaska jarząca się słabym błękitnym ładunkiem.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Zegarmistrzowski Rapier",
             "Sprężynowe zmechanizowane ostrze szermiercze.",
-            1
-          ],
-          "Top": [
-            "Kamizelka Uczonego",
-            "Aksamitna kamizelka z mosiężnym łańcuszkiem do zegarka kieszonkowego.",
             1
           ],
           "Bottom": [
@@ -465,6 +816,103 @@
           "Shoes": [
             "Trzewiki z Guzikami",
             "Klasyczne wiktoriańskie buty wizytowe zapinane na guziki.",
+            1
+          ],
+          "Head": [
+            "Diadem Eterycznego Rezonansu",
+            "Dostrojona miedziana opaska jarząca się słabym błękitnym ładunkiem.",
+            2
+          ],
+          "Outer Top": [
+            "Kamizelka Uczonego",
+            "Aksamitna kamizelka z mosiężnym łańcuszkiem do zegarka kieszonkowego.",
+            1
+          ],
+          "Inner Top": [
+            "Plisowana Jedwabna Koszula",
+            "Schludna koszula z kołnierzykiem idealna na wykłady i do laboratorium.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Äther-Spezialist",
+        "description": "Gelehrter für alchemistische Energie und ätherische Druckleiter.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Uhrwerk-Rapier",
+            "Federbetriebene mechanisierte Fechtklinge.",
+            1
+          ],
+          "Bottom": [
+            "Festliche Wollhose",
+            "Maßgeschneiderte Wollhose im Salon-Stil.",
+            1
+          ],
+          "Gloves": [
+            "Samthandschuhe",
+            "Feine Handschuhe für präzise alchemistische Arbeiten.",
+            1
+          ],
+          "Shoes": [
+            "Knöpfstiefel",
+            "Klassische viktorianische Herren- und Damenstiefel.",
+            1
+          ],
+          "Head": [
+            "Äther-Resonanz-Diadem",
+            "Fein abgestimmtes Kupferband mit schwachem blauem Glühen.",
+            2
+          ],
+          "Outer Top": [
+            "Gelehrtenweste",
+            "Samtweste mit goldglänzender Messing-Taschenuhrkette.",
+            1
+          ],
+          "Inner Top": [
+            "Gefälteltes Seiden-Oberhemd",
+            "Akkurates Kragenhemd für gelehrte Salons und das Alchemielabor.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "以太学者",
+        "description": "专研炼金能量与以太压力导体的学院派学者。",
+        "starter_gear": {
+          "Main Weapon": [
+            "发条机械刺剑",
+            "护手处内藏发条助推机构的精巧维多利亚礼剑。",
+            1
+          ],
+          "Bottom": [
+            "体面羊毛西裤",
+            "剪裁合体、体面大方的高级羊毛礼裤。",
+            1
+          ],
+          "Gloves": [
+            "丝绒精密手套",
+            "适合调配精致炼金溶液的细腻天鹅绒薄手套。",
+            1
+          ],
+          "Shoes": [
+            "维多利亚排扣短靴",
+            "侧排小纽扣系紧的经典复古正装短皮靴。",
+            1
+          ],
+          "Head": [
+            "以太共振铜额冠",
+            "泛着微弱幽蓝静电光晕的调谐精密紫铜头环。",
+            2
+          ],
+          "Outer Top": [
+            "学者丝绒马甲外套",
+            "胸前垂着黄铜怀表链的优雅天鹅绒学者背心。",
+            1
+          ],
+          "Inner Top": [
+            "细褶真丝领口衬衫",
+            "既体面出席沙龙讲座又方便进行实验室操作的雅致白衬衣。",
             1
           ]
         }
@@ -482,20 +930,28 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Concealed Derringer",
+        "Compact double-barrel brass pocket pistol.",
+        1
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Deerstalker Cap",
         "Classic tweed wool cap with dual ear flaps.",
         1
       ],
-      "Weapon": [
-        "Concealed Derringer",
-        "Compact double-barrel brass pocket pistol.",
-        1
-      ],
-      "Top": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Tweed Infiltration Coat",
         "Tailored woolen trench coat with hidden pockets.",
         2
+      ],
+      "Inner Top": [
+        "Pressed High-Collar Shirt",
+        "Starched Victorian cotton shirt worn beneath detective trench coats.",
+        1
       ],
       "Bottom": [
         "Pressed Woolen Trousers",
@@ -519,20 +975,10 @@
         "display_name": "Penyiasat Okult",
         "description": "Detektif pintar yang meredah lorong malap berlampu gas untuk membongkar konspirasi terlarang dan anomali purba.",
         "starter_gear": {
-          "Head": [
-            "Topi Pemburu Rusa Deerstalker",
-            "Topi bulu twid klasik dengan dua kepak penutup telinga.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Derringer Tersembunyi",
             "Pistol poket loyang dua laras kompak.",
             1
-          ],
-          "Top": [
-            "Kot Penyusup Twid",
-            "Kot parit bulu wol rekaan khas dengan saku tersembunyi.",
-            2
           ],
           "Bottom": [
             "Seluar Bulu Seterika",
@@ -548,6 +994,21 @@
             "Kasut Brogue Lorong Batu",
             "Kasut jalan kulit kukuh bertapak getah senyap.",
             1
+          ],
+          "Head": [
+            "Topi Pemburu Rusa Deerstalker",
+            "Topi bulu twid klasik dengan dua kepak penutup telinga.",
+            1
+          ],
+          "Outer Top": [
+            "Kot Penyusup Twid",
+            "Kot parit bulu wol rekaan khas dengan saku tersembunyi.",
+            2
+          ],
+          "Inner Top": [
+            "Kemeja Kolar Tinggi Seterika",
+            "Kemeja kapas Victoria berkanji dipakai di bawah kot penyiasat.",
+            1
           ]
         }
       },
@@ -555,20 +1016,10 @@
         "display_name": "Badacz okultyzmu",
         "description": "Dociekliwy detektyw przemierzający rozświetlone gazem zaułki w poszukiwaniu zakazanych spisków i koszmarnych anomalii.",
         "starter_gear": {
-          "Head": [
-            "Czapka Myśliwska Deerstalker",
-            "Klasyczna tweedowa czapka detektywistyczna z dwoma nausznikami.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Ukryty Derringer",
             "Kompaktowy dwulufowy mosiężny pistolecik kieszonkowy.",
             1
-          ],
-          "Top": [
-            "Tweedowy Płaszcz Infiltracyjny",
-            "Szyty na miarę wełniany prochowiec z ukrytymi kieszeniami.",
-            2
           ],
           "Bottom": [
             "Prasowane Spodnie Wełniane",
@@ -583,6 +1034,103 @@
           "Shoes": [
             "Broguesy na Bruk",
             "Solidne skórzane półbuty do chodzenia na bezgłośnej gumowej podeszwie.",
+            1
+          ],
+          "Head": [
+            "Czapka Myśliwska Deerstalker",
+            "Klasyczna tweedowa czapka detektywistyczna z dwoma nausznikami.",
+            1
+          ],
+          "Outer Top": [
+            "Tweedowy Płaszcz Infiltracyjny",
+            "Szyty na miarę wełniany prochowiec z ukrytymi kieszeniami.",
+            2
+          ],
+          "Inner Top": [
+            "Krochmalona Koszula z Wysokim Kołnierzem",
+            "Elegancka wiktoriańska koszula noszona pod płaszczem detektywa.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Okkulter Ermittler",
+        "description": "Wissbegieriger Detektiv in gasbeleuchteten Gassen auf der Spur verbotener Verschwörungen und Anomalien.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Versteckter Derringer",
+            "Kompakte doppelläufige Messing-Taschenpistole.",
+            1
+          ],
+          "Bottom": [
+            "Gebügelte Wollhose",
+            "Schicke, akkurat gebügelte viktorianische Hose.",
+            1
+          ],
+          "Gloves": [
+            "Ziegenleder-Spurenhandschuhe",
+            "Hauchdünne Lederhandschuhe für feinfühlige Spurensuche.",
+            1
+          ],
+          "Shoes": [
+            "Kopfsteinpflaster-Brogues",
+            "Robuste Lederschuhe mit leisen Gummisohlen für nasse Gassen.",
+            1
+          ],
+          "Head": [
+            "Deerstalker-Mütze",
+            "Klassische Tweed-Wollmütze mit doppelten Ohrenklappen.",
+            1
+          ],
+          "Outer Top": [
+            "Tweed-Infiltrationsmantel",
+            "Maßgeschneiderter Woll-Trenchcoat mit zahllosen Geheimtaschen.",
+            2
+          ],
+          "Inner Top": [
+            "Gestärktes Stehkragenhemd",
+            "Steif gebügeltes viktorianisches Baumwollhemd unter dem Ermittlermantel.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "秘闻调查员",
+        "description": "穿行于煤气灯暗巷追查禁忌阴谋与诡谲异象的敏锐侦探。",
+        "starter_gear": {
+          "Main Weapon": [
+            "袖珍双管德林加手枪",
+            "轻松藏入风衣暗袋的精巧双管黄铜迷你手枪。",
+            1
+          ],
+          "Bottom": [
+            "笔挺羊毛长裤",
+            "裤线熨烫笔挺的维多利亚都会长裤。",
+            1
+          ],
+          "Gloves": [
+            "小羊皮勘验手套",
+            "极度贴手、不妨碍指尖细腻摸索线索的软羊皮手套。",
+            1
+          ],
+          "Shoes": [
+            "静音胶底雕花皮鞋",
+            "踩在湿滑鹅卵石街道上稳健无声的结实皮鞋。",
+            1
+          ],
+          "Head": [
+            "双檐猎鹿人花呢帽",
+            "经典粗花呢侦探双檐护耳帽。",
+            1
+          ],
+          "Outer Top": [
+            "粗花呢侦查风衣",
+            "遍布隐秘证物袋的定制防风厚实花呢长大衣。",
+            2
+          ],
+          "Inner Top": [
+            "浆洗高领纯棉衬衫",
+            "穿在花呢侦探大衣里面的笔挺复古高领衬衣。",
             1
           ]
         }
@@ -600,22 +1148,29 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Runed Brass Revolver",
+        "Engraved steam-assisted revolver tuned for volatile alchemical cartridges.",
+        1
+      ],
+      "Off-Hand Weapon": [
+        "Alchemical Flintlock Pistol",
+        "Compact secondary flintlock loading pressurized frost and acid vials.",
+        1
+      ],
       "Head": [
         "Officer Peaked Cap",
         "Stiff wool peaked cap with gold wire insignia.",
         1
       ],
-      "Weapon": [
-        "Twin Brass Pistols",
-        "Matched pair of engraved, steam-assisted revolvers.",
-        2
-      ],
+      "Face": null,
       "Armor": [
         "Reinforced Leather Duster",
         "Long coat treated with fire-retardant alchemical wax.",
         2
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Linen Shirt",
         "A simple comfortable shirt.",
         1
@@ -642,25 +1197,15 @@
         "display_name": "Penembak Alkimia",
         "description": "Penembak tepat yang mengisi kelongsong alkimia khas berisi fosforus, asid, dan agen pembeku.",
         "starter_gear": {
-          "Head": [
-            "Kopiah Puncak Pegawai",
-            "Topi puncak bulu tegak dengan lencana dawai emas.",
+          "Main Weapon": [
+            "Revolver Loyang Berukun",
+            "Revolver berukir bantuan wap yang ditala untuk peluru alkimia meruap.",
             1
-          ],
-          "Weapon": [
-            "Pistol Loyang Berkembar",
-            "Sepasang revolver berukir bantuan stim yang sepadan.",
-            2
           ],
           "Armor": [
             "Kot Labuh Kulit Bertetulang",
             "Kot panjang yang dirawat dengan lilin alkimia kalis api.",
             2
-          ],
-          "Top": [
-            "Kemeja Linen",
-            "Kemeja ringkas yang selesa.",
-            1
           ],
           "Bottom": [
             "Seluar Menunggang Bersarung Pistol",
@@ -676,6 +1221,21 @@
             "But Penerbang Bertaji",
             "But tinggi dengan gesper loyang berkilat dan taji penerbangan.",
             1
+          ],
+          "Head": [
+            "Kopiah Puncak Pegawai",
+            "Topi puncak bulu tegak dengan lencana dawai emas.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Pistol Batu Api Alkimia",
+            "Pistol batu api sekunder padat memuatkan bebuli fros dan asid bertekanan.",
+            1
           ]
         }
       },
@@ -683,25 +1243,15 @@
         "display_name": "Alchemiczny rewolwerowiec",
         "description": "Wyborowy strzelec ładujący niestandardowe naboje alchemiczne wypełnione fosforem, kwasem i substancjami mrożącymi.",
         "starter_gear": {
-          "Head": [
-            "Czapka Garnizonowa Oficera",
-            "Sztywna wełniana czapka z daszkiem i dystynkcjami ze złotego galonu.",
+          "Main Weapon": [
+            "Runiczny Rewolwer Mosiężny",
+            "Grawerowany rewolwer parowy skalibrowany pod niestabilne naboje alchemiczne.",
             1
-          ],
-          "Weapon": [
-            "Bliźniacze Mosiężne Pistolety",
-            "Dobrana para grawerowanych rewolwerów ze wspomaganiem parowym.",
-            2
           ],
           "Armor": [
             "Wzmocniony Skórzany Prochowiec",
             "Długi płaszcz zaimpregnowany ogniotrwałym woskiem alchemicznym.",
             2
-          ],
-          "Top": [
-            "Lniana Koszula",
-            "Prosta, wygodna koszula.",
-            1
           ],
           "Bottom": [
             "Bryczesy do Jazdy z Kaburami",
@@ -716,6 +1266,113 @@
           "Shoes": [
             "Buty Aeronauty z Ostrogami",
             "Wysokie buty z polerowanymi mosiężnymi klamrami.",
+            1
+          ],
+          "Head": [
+            "Czapka Garnizonowa Oficera",
+            "Sztywna wełniana czapka z daszkiem i dystynkcjami ze złotego galonu.",
+            1
+          ],
+          "Inner Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Alchemiczny Pistolet Skałkowy",
+            "Kompaktowy pistolet pomocniczy ładowany ciśnieniowymi fiolkami kwasu i mrozu.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Alchemie-Revolverheld",
+        "description": "Meisterschütze mit selbstgeladenen Alchemie-Patronen voller Phosphor, Säure und Frost.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Runen-Messingrevolver",
+            "Gravierter Dampfrevolver, abgestimmt auf flüchtige Alchemiepatronen.",
+            1
+          ],
+          "Armor": [
+            "Verstärkter Leder-Staubmantel",
+            "Langer Mantel, behandelt mit feuerhemmendem Alchemiewachs.",
+            2
+          ],
+          "Bottom": [
+            "Holster-Reithose",
+            "Strapazierfähige Reithose mit doppelten Oberschenkelholstern.",
+            1
+          ],
+          "Gloves": [
+            "Fingerlose Schützenhandschuhe",
+            "Geschmeidige Lederhandschuhe mit gepolsterten Handflächen.",
+            1
+          ],
+          "Shoes": [
+            "Bespornte Aeronauten-Stiefel",
+            "Hohe Stiefel mit polierten Messingschnallen.",
+            1
+          ],
+          "Head": [
+            "Offiziers-Schirmmütze",
+            "Steife Wollschirmmütze mit goldbesticktem Rangabzeichen.",
+            1
+          ],
+          "Inner Top": [
+            "Leinenhemd",
+            "Ein schlichtes, bequemes Hemd.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Alchemistische Steinschlosspistole",
+            "Kompakte Zweitpistole für druckgefüllte Frost- und Säurephiolen.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "炼金双枪手",
+        "description": "神准枪手，装填自制磷火、酸蚀与寒霜炼金弹药迎战强敌。",
+        "starter_gear": {
+          "Main Weapon": [
+            "符文雕花黄铜左轮",
+            "专为高能炼金弹药调校的蒸汽辅助雕纹主手左轮。",
+            1
+          ],
+          "Armor": [
+            "防火蜡涂皮风衣",
+            "表面涂有阻燃炼金护蜡的耐磨长款风衣甲。",
+            2
+          ],
+          "Bottom": [
+            "双枪套骑行马裤",
+            "大腿两侧装配快拔枪套的耐穿骑行裤。",
+            1
+          ],
+          "Gloves": [
+            "露指神射手手套",
+            "掌心加垫防震且露指利索扣动扳机的软皮手套。",
+            1
+          ],
+          "Shoes": [
+            "铜扣马刺长靴",
+            "缀有抛光黄铜搭扣与精致马刺的高筒长靴。",
+            1
+          ],
+          "Head": [
+            "金丝饰章军官大檐帽",
+            "帽徽由金线绣成、版型挺括的硬呢军官帽。",
+            1
+          ],
+          "Inner Top": [
+            "亚麻衬衫",
+            "简单舒适的基础亚麻衬衣。",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "炼金燧发副手手枪",
+            "装填高压寒霜与酸蚀药剂瓶的紧凑型黄铜副手短枪。",
             1
           ]
         }

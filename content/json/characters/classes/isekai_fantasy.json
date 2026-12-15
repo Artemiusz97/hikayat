@@ -10,20 +10,28 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Cheat Sword",
+        "Unusually sharp blade gifted upon reincarnation.",
+        2
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Gilded Hero's Circlet",
         "Radiant gold circlet bestowed by the goddess.",
         2
       ],
-      "Weapon": [
-        "Cheat Sword",
-        "Unusually sharp blade gifted upon reincarnation.",
-        2
-      ],
-      "Top": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Adventurer Coat",
         "Standard beginner adventurer tunic from the guild.",
         2
+      ],
+      "Inner Top": [
+        "Traveler's Cotton Shirt",
+        "Breathable light tunic designed for long days beneath heavy cloaks.",
+        1
       ],
       "Bottom": [
         "Traveler Trousers",
@@ -51,19 +59,9 @@
         "display_name": "Wira Reinkarnasi",
         "description": "Jiwa yang dijelmakan semula dengan potensi luar biasa seperti kuasa muslihat dan daya penyesuaian tinggi.",
         "starter_gear": {
-          "Head": [
-            "Tiara Emas Sang Wira",
-            "Tiara emas bersinar yang dianugerahkan oleh sang dewi.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Pedang Sakti Luar Biasa",
             "Mata pedang luar biasa tajam yang dihadiahkan sewaktu reinkarnasi.",
-            2
-          ],
-          "Top": [
-            "Kot Pengembara",
-            "Tunik pengembara permulaan standard daripada persatuan.",
             2
           ],
           "Bottom": [
@@ -85,6 +83,21 @@
             "Perisai Pemula",
             "Perisai kayu ringkas untuk pemula.",
             2
+          ],
+          "Head": [
+            "Tiara Emas Sang Wira",
+            "Tiara emas bersinar yang dianugerahkan oleh sang dewi.",
+            2
+          ],
+          "Outer Top": [
+            "Kot Pengembara",
+            "Tunik pengembara permulaan standard daripada persatuan.",
+            2
+          ],
+          "Inner Top": [
+            "Kemeja Kapas Pengembara",
+            "Tunik kapas ringan bernafas untuk perjalanan jauh di bawah mantel berat.",
+            1
           ]
         }
       },
@@ -92,19 +105,9 @@
         "display_name": "Odrodzony bohater",
         "description": "Przeniesiona dusza obdarzona niewiarygodnym potencjałem i ogromną zdolnością adaptacji.",
         "starter_gear": {
-          "Head": [
-            "Pozłacany Diadem Bohatera",
-            "Lśniący złoty diadem podarowany przez boginię.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Miecz z Kodami",
             "Nadzwyczajnie ostra klinga podarowana przy odrodzeniu w nowym świecie.",
-            2
-          ],
-          "Top": [
-            "Płaszcz Poszukiwacza Przygód",
-            "Standardowa tunika początkującego poszukiwacza przygód z gildii.",
             2
           ],
           "Bottom": [
@@ -126,6 +129,113 @@
             "Tarcza Początkującego",
             "Prosta drewniana tarcza.",
             2
+          ],
+          "Head": [
+            "Pozłacany Diadem Bohatera",
+            "Lśniący złoty diadem podarowany przez boginię.",
+            2
+          ],
+          "Outer Top": [
+            "Płaszcz Poszukiwacza Przygód",
+            "Standardowa tunika początkującego poszukiwacza przygód z gildii.",
+            2
+          ],
+          "Inner Top": [
+            "Bawełniana Koszula Podróżna",
+            "Przewiewna lekka tunika na długie dni pod płaszczem gildii.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Wiedergeborener Held",
+        "description": "Eine wiedergeborene Seele, gesegnet mit Cheat-Potenzial und enormer Anpassungsfähigkeit.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Cheat-Schwert",
+            "Ungewöhnlich scharfe Klinge, geschenkt bei der Wiedergeburt.",
+            2
+          ],
+          "Bottom": [
+            "Reisehose",
+            "Bequeme Hose für lange Wanderungen und Reisen.",
+            1
+          ],
+          "Gloves": [
+            "Lederhandschuhe",
+            "Einfache Abenteurerhandschuhe aus festem Leder.",
+            1
+          ],
+          "Shoes": [
+            "Gildenstiefel",
+            "Robuste Lederstiefel für Rekruten der Gilde.",
+            1
+          ],
+          "Shield": [
+            "Anfängerschild",
+            "Schlichter hölzerner Rundschild.",
+            2
+          ],
+          "Head": [
+            "Vergoldeter Heldenreif",
+            "Strahlender goldener Stirnreif, verliehen von der Göttin.",
+            2
+          ],
+          "Outer Top": [
+            "Abenteurermantel",
+            "Standard-Anfängermantel der Abenteurergilde.",
+            2
+          ],
+          "Inner Top": [
+            "Leichtes Reise-Baumwollhemd",
+            "Atmungsaktive leichte Tunika für lange Märsche unter schweren Mänteln.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "转生勇者",
+        "description": "被赐予外挂般潜能与极强适应力的转生灵魂。",
+        "starter_gear": {
+          "Main Weapon": [
+            "外挂神剑",
+            "随转生一道降临、锋锐度异乎寻常的附魔长剑。",
+            2
+          ],
+          "Bottom": [
+            "旅人长裤",
+            "舒适耐走、适合长途跋涉的粗布裤装。",
+            1
+          ],
+          "Gloves": [
+            "皮质手套",
+            "保护双手的入门级冒险者软皮手套。",
+            1
+          ],
+          "Shoes": [
+            "工会制式长靴",
+            "工会配发给新晋冒险者的结实皮革短靴。",
+            1
+          ],
+          "Shield": [
+            "新手木盾",
+            "镶有一圈铁皮的朴素圆木盾牌。",
+            2
+          ],
+          "Head": [
+            "镀金勇者额环",
+            "女神亲手赐予转生者的璀璨金色加护额环。",
+            2
+          ],
+          "Outer Top": [
+            "冒险者外套",
+            "冒险者工会配发的新手制式防风外袍。",
+            2
+          ],
+          "Inner Top": [
+            "旅人棉质长袖内衫",
+            "为穿在厚外套里面长途跋涉而缝制的轻薄透气棉衬衣。",
+            1
           ]
         }
       }
@@ -142,20 +252,28 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Goddess Staff",
+        "Increases spell efficiency.",
+        1
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Witch's Star Hat",
         "Wide-brimmed pointed hat adorned with celestial stars.",
         2
       ],
-      "Weapon": [
-        "Goddess Staff",
-        "Increases spell efficiency.",
-        1
-      ],
-      "Top": [
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
         "Beginner Robe",
         "Clean robe given by the summoning temple.",
         2
+      ],
+      "Inner Top": [
+        "Apprentice Linen Tunic",
+        "Neat cream linen undershirt issued with temple apprentice attire.",
+        1
       ],
       "Bottom": [
         "Robe Bottoms",
@@ -175,20 +293,10 @@
         "display_name": "Ahli Sihir Mutlak",
         "description": "Individu dari dunia lain dengan rizab mana tanpa batas dan seruan jampi sekelip mata.",
         "starter_gear": {
-          "Head": [
-            "Topi Bintang Penyihir",
-            "Topi runcing bertepi lebar yang dihiasi taburan bintang cakerawala.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Tongkat Sang Dewi",
             "Meningkatkan kecekapan dan keberkesanan jampi sihir.",
             1
-          ],
-          "Top": [
-            "Jubah Pemula",
-            "Jubah bersih yang diberikan oleh kuil penyeruan.",
-            2
           ],
           "Bottom": [
             "Kain Bawah Jubah",
@@ -199,6 +307,21 @@
             "Kasut Kain",
             "Alas kaki kain yang ringan.",
             1
+          ],
+          "Head": [
+            "Topi Bintang Penyihir",
+            "Topi runcing bertepi lebar yang dihiasi taburan bintang cakerawala.",
+            2
+          ],
+          "Outer Top": [
+            "Jubah Pemula",
+            "Jubah bersih yang diberikan oleh kuil penyeruan.",
+            2
+          ],
+          "Inner Top": [
+            "Tunik Linen Perantis",
+            "Baju dalam linen krim kemas yang dibekalkan bersama jubah kuil.",
+            1
           ]
         }
       },
@@ -206,20 +329,10 @@
         "display_name": "Czarodziej z kodami",
         "description": "Przybysz z innego świata dysponujący niewyczerpanymi pokładami many i błyskawicznym rzucaniem czarów.",
         "starter_gear": {
-          "Head": [
-            "Gwiezdny Kapelusz Wiedźmy",
-            "Szpiczasty kapelusz z szerokim rondem ozdobiony ciałami niebieskimi.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Kostur Bogini",
             "Zwiększa skuteczność rzucanych czarów.",
             1
-          ],
-          "Top": [
-            "Szata Nowicjusza",
-            "Czysta szata ofiarowana przez świątynię przyzwań.",
-            2
           ],
           "Bottom": [
             "Dół Szaty",
@@ -229,6 +342,93 @@
           "Shoes": [
             "Płócienne Buty",
             "Lekkie tekstylne obuwie.",
+            1
+          ],
+          "Head": [
+            "Gwiezdny Kapelusz Wiedźmy",
+            "Szpiczasty kapelusz z szerokim rondem ozdobiony ciałami niebieskimi.",
+            2
+          ],
+          "Outer Top": [
+            "Szata Nowicjusza",
+            "Czysta szata ofiarowana przez świątynię przyzwań.",
+            2
+          ],
+          "Inner Top": [
+            "Lniana Tunika Ucznia",
+            "Schludna kremowa koszula spodnia wydawana z szatą świątynną.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Übermächtiger Zauberwirker",
+        "description": "Ein Andersweltlicher mit grenzenlosen Manareserven und blitzschneller Spruchwirkung.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Stab der Göttin",
+            "Verstärkt die Zaubereffizienz spürbar.",
+            1
+          ],
+          "Bottom": [
+            "Roben-Unterteil",
+            "Schlichtes Stoff-Untergewand.",
+            1
+          ],
+          "Shoes": [
+            "Stoffschuhe",
+            "Federleichte Fußbekleidung.",
+            1
+          ],
+          "Head": [
+            "Sternenhut der Hexe",
+            "Breitkrempiger Spitzhut, verziert mit silbernen Himmelssternen.",
+            2
+          ],
+          "Outer Top": [
+            "Novizenrobe",
+            "Saubere Robe aus dem Beschwörungstempel.",
+            2
+          ],
+          "Inner Top": [
+            "Cremefarbene Lehrlings-Tunika",
+            "Schlichtes cremefarbenes Leinenuntergewand zur Tempelrobe.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "外挂大魔导",
+        "description": "拥有无尽魔力储备与瞬发吟唱天赋的异界旅者。",
+        "starter_gear": {
+          "Main Weapon": [
+            "女神圣杖",
+            "蕴含神明加护、可显著提升施法效能的圣洁法杖。",
+            1
+          ],
+          "Bottom": [
+            "法袍下装",
+            "轻便柔顺的素色棉麻下袍。",
+            1
+          ],
+          "Shoes": [
+            "轻便布履",
+            "轻巧透气的常规布制软鞋。",
+            1
+          ],
+          "Head": [
+            "魔女星纹尖顶帽",
+            "缀有繁星刺绣的宽檐魔女尖顶帽。",
+            2
+          ],
+          "Outer Top": [
+            "神殿新手长袍",
+            "召唤神殿赠予的素净施法外袍。",
+            2
+          ],
+          "Inner Top": [
+            "神殿学徒亚麻内袍",
+            "随召唤神殿法袍一同配发的素雅米白亚麻内衫。",
             1
           ]
         }
@@ -246,19 +446,27 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Iron Shortsword",
+        "Standard issue self-defense blade.",
+        1
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Student Uniform Cap",
         "Familiar school cap from the world left behind.",
         1
       ],
-      "Weapon": [
-        "Iron Shortsword",
-        "Standard issue self-defense blade.",
+      "Face": null,
+      "Armor": null,
+      "Outer Top": [
+        "Tailored Academy Blazer",
+        "Slightly altered school uniform blazer fitted for overland travel.",
         1
       ],
-      "Top": [
-        "School Blazer Over Tunic",
-        "Slightly altered school uniform jacket.",
+      "Inner Top": [
+        "White Uniform Dress Shirt",
+        "Pressed collared uniform shirt kept from another world.",
         1
       ],
       "Bottom": [
@@ -283,19 +491,9 @@
         "display_name": "Pelajar Diseru",
         "description": "Bekas pelajar sekolah menengah yang terpaksa memikul peranan wira, bergantung pada kepantasan berfikir dan ilmu moden.",
         "starter_gear": {
-          "Head": [
-            "Topi Pakaian Seragam Pelajar",
-            "Topi sekolah yang dikenali dari dunia yang ditinggalkan.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Pedang Pendek Besi",
             "Bilah pertahanan diri edaran standard.",
-            1
-          ],
-          "Top": [
-            "Blazer Sekolah Atas Tunik",
-            "Jaket pakaian seragam sekolah yang diubah suai sedikit.",
             1
           ],
           "Bottom": [
@@ -312,6 +510,21 @@
             "Kasut Sarung Sekolah",
             "Kasut sekolah yang sedikit haus tapaknya.",
             1
+          ],
+          "Head": [
+            "Topi Pakaian Seragam Pelajar",
+            "Topi sekolah yang dikenali dari dunia yang ditinggalkan.",
+            1
+          ],
+          "Outer Top": [
+            "Blazer Akademi Tersuai",
+            "Jaket seragam sekolah sedikit diubah suai untuk pengembaraan luar.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Seragam Putih Terjaga",
+            "Kemeja seragam berkolar kemas yang dibawa dari dunia asal.",
+            1
           ]
         }
       },
@@ -319,19 +532,9 @@
         "display_name": "Przyzwany uczeń",
         "description": "Były licealista zmuszony do wejścia w rolę bohatera, polegający na sprycie i współczesnej wiedzy.",
         "starter_gear": {
-          "Head": [
-            "Szkolna Rogatywka Mundurkowa",
-            "Dobrze znana czapka szkolna ze świata pozostawionego za sobą.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Żelazny Krótki Miecz",
             "Standardowa broń boczna do samoobrony.",
-            1
-          ],
-          "Top": [
-            "Szkolna Marynarka na Tunice",
-            "Lekko przerobiona marynarka od szkolnego mundurka.",
             1
           ],
           "Bottom": [
@@ -347,6 +550,103 @@
           "Shoes": [
             "Szkolne Mokasyny",
             "Lekko znoszone półbuty szkolne.",
+            1
+          ],
+          "Head": [
+            "Szkolna Rogatywka Mundurkowa",
+            "Dobrze znana czapka szkolna ze świata pozostawionego za sobą.",
+            1
+          ],
+          "Outer Top": [
+            "Dopasowany Żakiet Szkolny",
+            "Lekko zmodyfikowana marynarka mundurka przystosowana do podróży.",
+            1
+          ],
+          "Inner Top": [
+            "Biała Koszula Mundurkowa",
+            "Prasowana koszula z kołnierzykiem zachowana z dawnego świata.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Beschworener Schüler",
+        "description": "Ein ehemaliger Oberschüler in der Heldenrolle, der auf schnelles Denken und modernes Wissen baut.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Eisernes Kurzschwert",
+            "Standard-Verteidigungsklinge aus geschmiedetem Eisen.",
+            1
+          ],
+          "Bottom": [
+            "Uniformhose",
+            "Robuste Hose aus der alten Schuluniform.",
+            1
+          ],
+          "Gloves": [
+            "Fingerlose Arbeitshandschuhe",
+            "Auf dem Markt der Anfangsstadt erstanden.",
+            1
+          ],
+          "Shoes": [
+            "Schul-Loafer",
+            "Leicht eingelaufene Lederschuhe vom Schulweg.",
+            1
+          ],
+          "Head": [
+            "Schüler-Schirmmütze",
+            "Vertraute Schulmütze aus der zurückgelassenen Heimatwelt.",
+            1
+          ],
+          "Outer Top": [
+            "Angepasster Akademie-Blazer",
+            "Leicht umgearbeiteter Schulblazer für weite Reisen in der neuen Welt.",
+            1
+          ],
+          "Inner Top": [
+            "Weißes Schul-Kragenhemd",
+            "Ordentliches Kragenhemd aus der zurückgelassenen Heimatwelt.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "被召唤的学生",
+        "description": "被迫肩负勇者使命的前高中生，凭借机智与现代知识破局。",
+        "starter_gear": {
+          "Main Weapon": [
+            "铁制短剑",
+            "供自卫用的标准锻铁短剑。",
+            1
+          ],
+          "Bottom": [
+            "校服长裤",
+            "结实耐穿的学生制式长裤。",
+            1
+          ],
+          "Gloves": [
+            "半指粗工手套",
+            "在起点城镇市集上买来的平价半指劳保手套。",
+            1
+          ],
+          "Shoes": [
+            "学生乐福鞋",
+            "鞋头略带磨损的日常校服皮鞋。",
+            1
+          ],
+          "Head": [
+            "原世界学生帽",
+            "从原本世界一同被召唤过来的熟悉学院制帽。",
+            1
+          ],
+          "Outer Top": [
+            "改制学院西装外套",
+            "剪裁稍作加固以便适应异世界长途冒险的深色校服西装。",
+            1
+          ],
+          "Inner Top": [
+            "旧世界白校服衬衣",
+            "随身从原本世界一并穿过来的挺括翻领白衬衫。",
             1
           ]
         }
@@ -364,22 +664,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Tamer's Whip",
+        "Flexible leather whip used to guide beasts.",
+        1
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Fur-Lined Beast Hood",
         "Pelt hood crafted from mountain wolf fur.",
         1
       ],
-      "Weapon": [
-        "Tamer's Whip",
-        "Flexible leather whip used to guide beasts.",
-        1
-      ],
+      "Face": null,
       "Armor": [
         "Fur-Trimmed Vest",
         "Warm leather vest comfortable around animals.",
         2
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Linen Shirt",
         "A simple comfortable shirt.",
         1
@@ -406,12 +709,7 @@
         "display_name": "Penenang Haiwan Ajaib",
         "description": "Pakar dalam menjalinkan ikatan jiwa dengan binatang ajaib dan raksasa.",
         "starter_gear": {
-          "Head": [
-            "Kowl Haiwan Berlapik Bulu",
-            "Kowl kulit binatang yang ditempa daripada bulu serigala gunung.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Cemeti Jinak Haiwan",
             "Cemeti kulit fleksibel yang digunakan untuk membimbing binatang buas.",
             1
@@ -420,11 +718,6 @@
             "Ves Hiasan Bulu",
             "Ves kulit hangat yang selesa dipakai di samping haiwan liar.",
             2
-          ],
-          "Top": [
-            "Kemeja Linen",
-            "Kemeja ringkas yang selesa.",
-            1
           ],
           "Bottom": [
             "Seluar Kasar Tahan Cakaran",
@@ -440,6 +733,16 @@
             "But Belantara",
             "But tahan lasak yang dibina khas untuk penjejakan di hutan belantara.",
             1
+          ],
+          "Head": [
+            "Kowl Haiwan Berlapik Bulu",
+            "Kowl kulit binatang yang ditempa daripada bulu serigala gunung.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
           ]
         }
       },
@@ -447,12 +750,7 @@
         "display_name": "Władca bestii",
         "description": "Specjalista w nawiązywaniu więzi z magicznymi bestiami i potworami.",
         "starter_gear": {
-          "Head": [
-            "Ocieplany Futrem Kaptur Bestii",
-            "Kaptur ze skóry wilka górskiego.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Bicz Poskramiacza",
             "Elastyczny skórzany bicz używany do kierowania bestiami.",
             1
@@ -461,11 +759,6 @@
             "Kamizelka z Futrzanym Obszyciem",
             "Ciepła skórzana kamizelka, w której wygodnie przebywa się ze zwierzętami.",
             2
-          ],
-          "Top": [
-            "Lniana Koszula",
-            "Prosta, wygodna koszula.",
-            1
           ],
           "Bottom": [
             "Wytrzymałe Spodnie w Teren",
@@ -480,6 +773,98 @@
           "Shoes": [
             "Buty w Dzicz",
             "Wytrzymałe buty stworzone do tropienia w głębokim lesie.",
+            1
+          ],
+          "Head": [
+            "Ocieplany Futrem Kaptur Bestii",
+            "Kaptur ze skóry wilka górskiego.",
+            1
+          ],
+          "Inner Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Bestienzähmer",
+        "description": "Spezialist im Binden und Führen magischer Bestien und Monster.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Zähmerpeitsche",
+            "Geschmeidige Lederpeitsche zum Lenken wilder Kreaturen.",
+            1
+          ],
+          "Armor": [
+            "Pelzbesetzte Lederweste",
+            "Warme Lederweste für den nahen Umgang mit Tieren.",
+            2
+          ],
+          "Bottom": [
+            "Robuste Arbeitshose",
+            "Zähe Hose, die scharfen Klauen standhält.",
+            1
+          ],
+          "Gloves": [
+            "Dicke Bestienhandschuhe",
+            "Schwere Lederstulpen gegen Kratzer und Bisse.",
+            1
+          ],
+          "Shoes": [
+            "Wildnisstiefel",
+            "Langlebige Stiefel für Fährten in tiefen Wäldern.",
+            1
+          ],
+          "Head": [
+            "Pelzbesetzte Bestienkapuze",
+            "Kapuze aus dichtem Bergwolfsfell.",
+            1
+          ],
+          "Inner Top": [
+            "Leinenhemd",
+            "Ein schlichtes, bequemes Hemd.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "魔兽驯养师",
+        "description": "专精与魔法野兽及魔物缔结契约的驯兽专家。",
+        "starter_gear": {
+          "Main Weapon": [
+            "驯兽长鞭",
+            "用来驾驭与指挥魔兽的柔韧牛皮长鞭。",
+            1
+          ],
+          "Armor": [
+            "毛领皮护甲背心",
+            "令野兽感到亲近的保暖毛边厚皮背心。",
+            2
+          ],
+          "Bottom": [
+            "耐磨兽皮长裤",
+            "足以抵挡野兽利爪抓挠的结实粗皮裤。",
+            1
+          ],
+          "Gloves": [
+            "加厚防抓手套",
+            "防止被幼兽或猛禽利爪抓伤的厚牛皮护手。",
+            1
+          ],
+          "Shoes": [
+            "荒野追踪皮靴",
+            "专为深林与山岭长途追踪打造的结实高筒靴。",
+            1
+          ],
+          "Head": [
+            "毛边驯兽兜帽",
+            "用山狼皮毛缝制、可挡寒风的皮革兜帽。",
+            1
+          ],
+          "Inner Top": [
+            "亚麻衬衫",
+            "简单舒适的基础亚麻衬衣。",
             1
           ]
         }
@@ -497,22 +882,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Divine Smithing Hammer",
+        "Enchanted lightweight warhammer that doubles as a forge tool.",
+        2
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Artisan's Leather Cap",
         "Sturdy work cap fitted with magnifying loupes.",
         1
       ],
-      "Weapon": [
-        "Divine Smithing Hammer",
-        "Enchanted lightweight warhammer that doubles as a forge tool.",
-        2
-      ],
+      "Face": null,
       "Armor": [
         "Artisan's Guild Vest",
         "Sturdy canvas vest equipped with endless utility pockets.",
         2
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Linen Shirt",
         "A simple comfortable shirt.",
         1
@@ -539,12 +927,7 @@
         "display_name": "Tukang Cipta Luar Biasa",
         "description": "Pengrajin rentas dimensi yang memanfaatkan menu pertukangan mutlak untuk menempa peralatan lagenda daripada sisa buangan.",
         "starter_gear": {
-          "Head": [
-            "Topi Kulit Tukang Cipta",
-            "Topi kerja kukuh dilengkapi kanta pembesar tukang.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Tukul Tempa Ilahi",
             "Tukul perang ringan berjampi yang juga berfungsi sebagai alatan bengkel tempa.",
             2
@@ -553,11 +936,6 @@
             "Ves Persatuan Tukang",
             "Ves kanvas kukuh yang dilengkapi saku utiliti tiada henti.",
             2
-          ],
-          "Top": [
-            "Kemeja Linen",
-            "Kemeja ringkas yang selesa.",
-            1
           ],
           "Bottom": [
             "Seluar Apron Kerja",
@@ -573,6 +951,16 @@
             "But Tukang Diperkukuh",
             "But kulit tahan lasak dengan hujung bertutup besi.",
             1
+          ],
+          "Head": [
+            "Topi Kulit Tukang Cipta",
+            "Topi kerja kukuh dilengkapi kanta pembesar tukang.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
           ]
         }
       },
@@ -580,12 +968,7 @@
         "display_name": "Rzemieślnik wytwórca",
         "description": "Przeniesiony rzemieślnik używający potężnych menu wytwarzania, by wykuwać legendarny rynsztunek ze złomu.",
         "starter_gear": {
-          "Head": [
-            "Skórzany Kaszkiet Rzemieślnika",
-            "Solidna czapka robocza wyposażona w lupy powiększające.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Boski Młot Kowalski",
             "Zaczarowany lekki młot bojowy służący jednocześnie za narzędzie kuźnicze.",
             2
@@ -594,11 +977,6 @@
             "Kamizelka Cechu Rzemieślników",
             "Mocna płócienna kamizelka z niezliczoną liczbą praktycznych kieszeni.",
             2
-          ],
-          "Top": [
-            "Lniana Koszula",
-            "Prosta, wygodna koszula.",
-            1
           ],
           "Bottom": [
             "Spodnie z Fartuchem Roboczym",
@@ -613,6 +991,98 @@
           "Shoes": [
             "Wzmocnione buty rzemieślnika",
             "Wytrzymałe skórzane buty z noskami wzmocnionymi żelazem.",
+            1
+          ],
+          "Head": [
+            "Skórzany Kaszkiet Rzemieślnika",
+            "Solidna czapka robocza wyposażona w lupy powiększające.",
+            1
+          ],
+          "Inner Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Produktions-Handwerker",
+        "description": "Übertragener Kunsthandwerker, der mit Cheat-Schmiedemenüs legendäre Ausrüstung aus Schrott fertigt.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Göttlicher Schmiedehammer",
+            "Verzauberter leichter Kriegshammer, zugleich feinstes Schmiedewerkzeug.",
+            2
+          ],
+          "Armor": [
+            "Handwerkergilden-Weste",
+            "Robuste Segeltuchweste mit zahllosen Werkzeugtaschen.",
+            2
+          ],
+          "Bottom": [
+            "Arbeitsschürzen-Hose",
+            "Schwere Segeltuch-Arbeitshose mit verstärkten Knien.",
+            1
+          ],
+          "Gloves": [
+            "Flammenfeste Schmiedehandschuhe",
+            "Verzauberte Stulpen zum Greifen glühender Erze.",
+            1
+          ],
+          "Shoes": [
+            "Verstärkte Handwerkerstiefel",
+            "Haltbare Lederstiefel mit eisenverstärkten Spitzen.",
+            1
+          ],
+          "Head": [
+            "Handwerker-Lederkappe",
+            "Robuste Arbeitskappe mit montierten Vergrößerungslupen.",
+            1
+          ],
+          "Inner Top": [
+            "Leinenhemd",
+            "Ein schlichtes, bequemes Hemd.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "生产系神匠",
+        "description": "依靠作弊级制造面板将废料锻造成传说神装的转生工匠。",
+        "starter_gear": {
+          "Main Weapon": [
+            "神匠锻造战锤",
+            "既可砸碎敌甲又能精准打铁的轻盈附魔锻锤。",
+            2
+          ],
+          "Armor": [
+            "工匠工会防具背心",
+            "浑身上下布满口袋与挂钩的耐火厚帆布护胸背心。",
+            2
+          ],
+          "Bottom": [
+            "工匠围裙长裤",
+            "膝部加厚缝线、耐磨耐火星的帆布工装裤。",
+            1
+          ],
+          "Gloves": [
+            "耐火铁匠手套",
+            "经附魔处理、可直接握持炙热矿石的厚实护手。",
+            1
+          ],
+          "Shoes": [
+            "铁头工匠长靴",
+            "鞋头镶有防砸铁包的结实牛皮工作靴。",
+            1
+          ],
+          "Head": [
+            "工匠皮帽",
+            "装有可翻折放大镜片的耐火皮质工作帽。",
+            1
+          ],
+          "Inner Top": [
+            "亚麻衬衫",
+            "简单舒适的基础亚麻衬衣。",
             1
           ]
         }
@@ -630,22 +1100,29 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
+      "Main Weapon": [
+        "Obsidian Throw-Kunai",
+        "Enchanted dark crystal kunai honed for lethal close-quarters thrusts.",
+        1
+      ],
+      "Off-Hand Weapon": [
+        "Shadow Parrying Kunai",
+        "Weighted dark crystal off-hand kunai built for deflections and silent strikes.",
+        1
+      ],
+      "Head": null,
+      "Face": [
         "Night-Stalker Mask",
         "Silk face wrap that conceals identity in darkness.",
         1
-      ],
-      "Weapon": [
-        "Obsidian Kunai Set",
-        "Throwing blades forged from enchanted dark crystal.",
-        2
       ],
       "Armor": [
         "Nightshade Bodysuit",
         "Form-fitting black leather tunic dampening kinetic noise.",
         2
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Linen Shirt",
         "A simple comfortable shirt.",
         1
@@ -672,25 +1149,15 @@
         "display_name": "Pembunuh Bayang",
         "description": "Operatif rahsia yang diseru dengan berkat halimunan, penyamaran pantas, dan tetakan maut berimpak tinggi.",
         "starter_gear": {
-          "Head": [
-            "Topeng Pemburu Malam",
-            "Kain penutup muka sutera yang menyembunyikan identiti dalam kegelapan.",
+          "Main Weapon": [
+            "Kunai Lontar Obsidian",
+            "Kunai kristal gelap tersihir yang diasah untuk tikaman maut jarak dekat.",
             1
-          ],
-          "Weapon": [
-            "Set Kunai Obsidian",
-            "Bilah lontar yang ditempa daripada kristal gelap berkuasa sihir.",
-            2
           ],
           "Armor": [
             "Baju Sendat Bayang Malam",
             "Baju kulit hitam sendat yang meredam bunyi kinetik.",
             2
-          ],
-          "Top": [
-            "Kemeja Linen",
-            "Kemeja ringkas yang selesa.",
-            1
           ],
           "Bottom": [
             "Seluar Shinobi Ninja",
@@ -706,6 +1173,21 @@
             "But Tabi Senyap",
             "But senyap berhujung terbelah untuk berlari di atas bumbung tanpa bunyi.",
             1
+          ],
+          "Face": [
+            "Topeng Pemburu Malam",
+            "Kain penutup muka sutera yang menyembunyikan identiti dalam kegelapan.",
+            1
+          ],
+          "Inner Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Kunai Penangkis Bayang",
+            "Kunai tangan kiri kristal gelap ber pemberat untuk menangkis dan serangan senyap.",
+            1
           ]
         }
       },
@@ -713,25 +1195,15 @@
         "display_name": "Zabójca cienia",
         "description": "Przyzwany agent operacyjny obdarzony błogosławieństwem kamuflażu, natychmiastowym ukryciem i zabójczymi ciosami krytycznymi.",
         "starter_gear": {
-          "Head": [
-            "Maska nocnego łowcy",
-            "Jedwabna chusta na twarz skrywająca tożsamość w mroku.",
+          "Main Weapon": [
+            "Obsydianowy Kunai Szturmowy",
+            "Zaklęty sztylet z ciemnego kryształu naostrzony do zabójczych pchnięć z bliska.",
             1
-          ],
-          "Weapon": [
-            "Zestaw obsydianowych kunai",
-            "Noże do rzucania wykute z zaklętego mrocznego kryształu.",
-            2
           ],
           "Armor": [
             "Kombinezon z psianki",
             "Dopasowana tunika z czarnej skóry tłumiąca dźwięki ruchu.",
             2
-          ],
-          "Top": [
-            "Lniana Koszula",
-            "Prosta, wygodna koszula.",
-            1
           ],
           "Bottom": [
             "Spodnie shinobi ninja",
@@ -746,6 +1218,113 @@
           "Shoes": [
             "Ciche buty tabi",
             "Buty z rozdzielonymi palcami do bezgłośnego biegania po dachach.",
+            1
+          ],
+          "Face": [
+            "Maska nocnego łowcy",
+            "Jedwabna chusta na twarz skrywająca tożsamość w mroku.",
+            1
+          ],
+          "Inner Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Cienisty Kunai Parujący",
+            "Wyważony kryształowy kunai do lewej ręki, stworzony do parowania i cichych ciosów.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Schatten-Assassine",
+        "description": "Beschworener Geheimagent mit Tarnungssegen, augenblicklicher Verbergung und tödlichen Doppeltreffern.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Obsidian-Wurfkunai",
+            "Verzaubertes Kunai aus dunklem Kristall für tödliche Stiche im Nahkampf.",
+            1
+          ],
+          "Armor": [
+            "Nachtschatten-Einteiler",
+            "Enganliegende schwarze Ledertunika, die jedes Geräusch schluckt.",
+            2
+          ],
+          "Bottom": [
+            "Shinobi-Ninjahose",
+            "Bewegliche dunkle Hose mit versteckten Klingenholstern.",
+            1
+          ],
+          "Gloves": [
+            "Schattengriff-Handschuhe",
+            "Lederhandschuhe für sicheren Halt beim Klettern an Mauern.",
+            1
+          ],
+          "Shoes": [
+            "Lautlose Tabi-Stiefel",
+            "Geteilte Schleichstiefel für geräuschlose Läufe über Dächer.",
+            1
+          ],
+          "Face": [
+            "Nachtpirscher-Maske",
+            "Seidiges Gesichtstuch, das die Identität im Schatten verbirgt.",
+            1
+          ],
+          "Inner Top": [
+            "Leinenhemd",
+            "Ein schlichtes, bequemes Hemd.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Schatten-Parierkunai",
+            "Beschwertes Linkshand-Kunai aus dunklem Kristall für Paraden und lautlose Stöße.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "暗影刺客",
+        "description": "身负隐匿祝福、擅长瞬间潜影与双持致命暴击的被召唤暗杀者。",
+        "starter_gear": {
+          "Main Weapon": [
+            "黑曜石近战苦无",
+            "以附魔暗曜石晶磨砺而成的致命近身刺杀苦无。",
+            1
+          ],
+          "Armor": [
+            "龙葵影行紧身甲",
+            "吸收摩擦声响的贴身哑光黑轻量刺客皮甲。",
+            2
+          ],
+          "Bottom": [
+            "忍者潜行长裤",
+            "裤腿暗藏苦无鞘袋的轻便弹性黑裤。",
+            1
+          ],
+          "Gloves": [
+            "影握攀爬手套",
+            "指腹带防滑纹路、便于攀爬城墙与屋檐的贴身皮手套。",
+            1
+          ],
+          "Shoes": [
+            "无声忍足袋靴",
+            "专为屋瓦无声疾驰打造的分趾软底潜行靴。",
+            1
+          ],
+          "Face": [
+            "夜行刺客面罩",
+            "能在夜色中彻底隐匿容貌的黑色丝绸半面罩。",
+            1
+          ],
+          "Inner Top": [
+            "亚麻衬衫",
+            "简单舒适的基础亚麻衬衣。",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "影舞格挡苦无",
+            "配重精良的副手黑晶苦无，兼顾招架格挡与无声补刀。",
             1
           ]
         }

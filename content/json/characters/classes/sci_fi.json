@@ -10,22 +10,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Pulse Rifle",
+        "Standard military-issue energy rifle.",
+        2
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Tactical Drop-Helmet",
         "Hardened composite combat helmet with integrated comms.",
         2
       ],
-      "Weapon": [
-        "Pulse Rifle",
-        "Standard military-issue energy rifle.",
-        2
-      ],
+      "Face": null,
       "Armor": [
         "Tactical Vest",
         "Reinforced kevlar-composite chestguard.",
         3
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Military Undershirt",
         "Standard issue military undershirt.",
         1
@@ -56,12 +59,7 @@
         "display_name": "Marin Tentera",
         "description": "Askar barisan hadapan kental yang mahir dalam pertempuran berat dan serangan taktikal.",
         "starter_gear": {
-          "Head": [
-            "Topi Keledar Terjun Taktikal",
-            "Topi keledar tempur komposit tahan lasak dengan sistem komunikasi bersepadu.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Raifal Nadi",
             "Raifal tenaga piawai keluaran tentera.",
             2
@@ -70,11 +68,6 @@
             "Ves Taktikal",
             "Pelindung dada komposit kevlar bertetulang.",
             3
-          ],
-          "Top": [
-            "Baju Dalam Tentera",
-            "Baju dalam edaran standard tentera.",
-            1
           ],
           "Bottom": [
             "Seluar Celoreng Tempur",
@@ -95,6 +88,16 @@
             "Pemancar Perisai Tenaga",
             "Modul perisai penangkis tenaga yang padat.",
             2
+          ],
+          "Head": [
+            "Topi Keledar Terjun Taktikal",
+            "Topi keledar tempur komposit tahan lasak dengan sistem komunikasi bersepadu.",
+            2
+          ],
+          "Inner Top": [
+            "Baju Dalam Tentera",
+            "Baju dalam edaran standard tentera.",
+            1
           ]
         }
       },
@@ -102,12 +105,7 @@
         "display_name": "Kosmiczny piechur morski",
         "description": "Zahartowany żołnierz pierwszej linii, wyszkolony w ciężkich walkach i szturmach taktycznych.",
         "starter_gear": {
-          "Head": [
-            "Taktyczny Hełm Desantowy",
-            "Wzmocniony hełm bojowy z kompozytu ze zintegrowanym łączem radiowym.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Karabin Pulsacyjny",
             "Standardowy wojskowy karabin energetyczny.",
             2
@@ -116,11 +114,6 @@
             "Kamizelka Taktyczna",
             "Wzmocniony napierśnik z kompozytu kevlarowego.",
             3
-          ],
-          "Top": [
-            "Wojskowy Podkoszulek",
-            "Standardowy podkoszulek z przydziału wojskowego.",
-            1
           ],
           "Bottom": [
             "Spodnie Polowe",
@@ -141,6 +134,108 @@
             "Emiter Tarczy Energetycznej",
             "Kompaktowy moduł pola odchylającego.",
             2
+          ],
+          "Head": [
+            "Taktyczny Hełm Desantowy",
+            "Wzmocniony hełm bojowy z kompozytu ze zintegrowanym łączem radiowym.",
+            2
+          ],
+          "Inner Top": [
+            "Wojskowy Podkoszulek",
+            "Standardowy podkoszulek z przydziału wojskowego.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Raum-Marine",
+        "description": "Abgebrühter Frontsoldat für schwere Gefechte und taktische Sturmangriffe.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Impulsgewehr",
+            "Standard-Energiegewehr der Streitkräfte.",
+            2
+          ],
+          "Armor": [
+            "Taktische Kampfweste",
+            "Verstärkter Brustpanzer aus Kevlar-Verbundstoff.",
+            3
+          ],
+          "Bottom": [
+            "Feldhose",
+            "Strapazierfähige Kampfhose mit geräumigen Taschen.",
+            2
+          ],
+          "Gloves": [
+            "Verstärkte Kampfstulpen",
+            "Isolierte Kampfhandschuhe mit gepanzerten Knöcheln.",
+            1
+          ],
+          "Shoes": [
+            "Magnetstiefel",
+            "Schwere Profilstiefel für Schwerelosigkeit und raues Gelände.",
+            1
+          ],
+          "Shield": [
+            "Energieschild-Emitter",
+            "Kompaktes Deflektorschild-Modul am Unterarm.",
+            2
+          ],
+          "Head": [
+            "Taktischer Landehelm",
+            "Gehärteter Verbund-Kampfhelm mit integriertem Funksystem.",
+            2
+          ],
+          "Inner Top": [
+            "Militär-Unterhemd",
+            "Standardmäßiges Unterhemd der Truppen.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "星际陆战队员",
+        "description": "久经沙场、专精重火力与战术突击的前线精锐。",
+        "starter_gear": {
+          "Main Weapon": [
+            "脉冲步枪",
+            "军方制式高能等离子脉冲步枪。",
+            2
+          ],
+          "Armor": [
+            "战术防弹胸甲",
+            "以凯夫拉复合材质强化的护胸战术背心。",
+            3
+          ],
+          "Bottom": [
+            "野战作训长裤",
+            "配有多功能携行袋的耐磨作战迷彩裤。",
+            2
+          ],
+          "Gloves": [
+            "强化作战护手",
+            "指关节带有合金护板的绝缘战术手套。",
+            1
+          ],
+          "Shoes": [
+            "磁力装甲靴",
+            "专为微重力舱段与复杂外星地形设计的重型吸附靴。",
+            1
+          ],
+          "Shield": [
+            "能量偏导盾发生器",
+            "佩于腕间的紧凑型局部偏导护盾投射器。",
+            2
+          ],
+          "Head": [
+            "战术空降头盔",
+            "内置通讯阵列的高强度复合材料陆战头盔。",
+            2
+          ],
+          "Inner Top": [
+            "军用吸汗内衫",
+            "部队配发的高透气速干作战打底衣。",
+            1
           ]
         }
       }
@@ -157,19 +252,27 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Neural Interface Visor",
-        "Lightweight HUD visor for cyber-warfare telemetry.",
-        1
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Stun Pistol",
         "Non-lethal defensive firearm.",
         1
       ],
-      "Top": [
+      "Off-Hand Weapon": null,
+      "Head": null,
+      "Face": [
+        "Neural Interface Visor",
+        "Lightweight HUD visor for cyber-warfare telemetry.",
+        1
+      ],
+      "Armor": null,
+      "Outer Top": [
         "Hooded Windbreaker",
         "Stealth jacket with wired sensor lining.",
+        1
+      ],
+      "Inner Top": [
+        "Synthetic Grid Tee",
+        "Anti-static micro-weave tee worn underneath stealth shells.",
         1
       ],
       "Bottom": [
@@ -194,19 +297,9 @@
         "display_name": "Penggodam Siber",
         "description": "Penyusup sibernetik yang memintas kawalan sistem dan menguasai teknologi musuh.",
         "starter_gear": {
-          "Head": [
-            "Pemidang Muka Antaramuka Saraf",
-            "Pemidang paparan HUD ringan untuk telemetri peperangan siber.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Pistol Pegun",
             "Senjata api pertahanan bukan maut.",
-            1
-          ],
-          "Top": [
-            "Baju Kalis Angin Bertudung",
-            "Jaket halimunan dengan lapisan pengesan berwayar.",
             1
           ],
           "Bottom": [
@@ -223,6 +316,21 @@
             "Kasut Sukan Tapak Getah",
             "Kasut getah senyap yang direka untuk serbuan menyusup.",
             1
+          ],
+          "Face": [
+            "Pemidang Muka Antaramuka Saraf",
+            "Pemidang paparan HUD ringan untuk telemetri peperangan siber.",
+            1
+          ],
+          "Outer Top": [
+            "Baju Kalis Angin Bertudung",
+            "Jaket halimunan dengan lapisan pengesan berwayar.",
+            1
+          ],
+          "Inner Top": [
+            "Baju-T Grid Sintetik",
+            "Baju-T tenunan mikro anti-statik dipakai di bawah jaket selindung.",
+            1
           ]
         }
       },
@@ -230,19 +338,9 @@
         "display_name": "Haker",
         "description": "Cybernetyczny infiltrator przejmujący systemy i kontrolujący wrogą technologię.",
         "starter_gear": {
-          "Head": [
-            "Wizjer Interfejsu Neuronowego",
-            "Lekki wizjer HUD do telemetrii cyberwojennej.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Pistolet Ogłuszający",
             "Nieśmiercionośna defensywna broń palna.",
-            1
-          ],
-          "Top": [
-            "Wiatrówka z Kapturem",
-            "Kurtka do skradania z podszewką z czujników przewodowych.",
             1
           ],
           "Bottom": [
@@ -258,6 +356,103 @@
           "Shoes": [
             "Trampki na Gumowej Podeszwie",
             "Ciche trampki stworzone do bezszelestnych włamań.",
+            1
+          ],
+          "Face": [
+            "Wizjer Interfejsu Neuronowego",
+            "Lekki wizjer HUD do telemetrii cyberwojennej.",
+            1
+          ],
+          "Outer Top": [
+            "Wiatrówka z Kapturem",
+            "Kurtka do skradania z podszewką z czujników przewodowych.",
+            1
+          ],
+          "Inner Top": [
+            "Koszulka z Siatki Antystatycznej",
+            "Antystatyczna koszulka z mikrowłókien noszona pod kurtką maskującą.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "System-Hacker",
+        "description": "Kybernetischer Infiltrator, der Systeme übernimmt und Hochtechnologie kontrolliert.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Betäubungspistole",
+            "Nicht-tödliche Verteidigungswaffe mit Elektropuls.",
+            1
+          ],
+          "Bottom": [
+            "Cargohose",
+            "Flexible Hose mit Platz für Kabel und Mikrowerkzeug.",
+            1
+          ],
+          "Gloves": [
+            "Haptik-Interface-Handschuhe",
+            "Sensorhandschuhe für blitzschnelle Codeausführung.",
+            1
+          ],
+          "Shoes": [
+            "Gummibesohlte Sneaker",
+            "Lautlose Sneaker für heimliche Infiltrationen.",
+            1
+          ],
+          "Face": [
+            "Neural-Interface-Visier",
+            "Leichtes HUD-Visier für Cyber-Kriegsführung.",
+            1
+          ],
+          "Outer Top": [
+            "Kapuzen-Windjacke",
+            "Tarnjacke mit verkabeltem Sensor-Innenfutter.",
+            1
+          ],
+          "Inner Top": [
+            "Antistatisches Gitter-T-Shirt",
+            "Mikrogewebtes Antistatik-Shirt unter leichten Tarnjacken.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "赛博骇客",
+        "description": "突破防火墙并接管各类高科技系统的电子潜行者。",
+        "starter_gear": {
+          "Main Weapon": [
+            "电击麻醉手枪",
+            "发射非致命高伏电击脉冲的自卫短枪。",
+            1
+          ],
+          "Bottom": [
+            "机能工装裤",
+            "方便随身塞满线缆与微型入侵器的宽松裤装。",
+            1
+          ],
+          "Gloves": [
+            "触觉指令交互手套",
+            "能通过手势快速输入入侵指令的传感纤维手套。",
+            1
+          ],
+          "Shoes": [
+            "静音胶底运动鞋",
+            "专为潜入安保核心区设计的消音软底跑鞋。",
+            1
+          ],
+          "Face": [
+            "神经接口全息目镜",
+            "实时投射网络战遥测数据流的轻量光学眼罩。",
+            1
+          ],
+          "Outer Top": [
+            "连帽信号隐匿风衣",
+            "内衬隐蔽传感器线缆的防静电潜行风衣。",
+            1
+          ],
+          "Inner Top": [
+            "抗静电合成纤维内衫",
+            "防电磁干扰与静电的潜行风衣内搭短袖。",
             1
           ]
         }
@@ -275,20 +470,28 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Welder's HUD Visor",
-        "Protective optical visor with schematic display.",
-        1
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Plasma Torch",
         "Heavy industrial cutter turned secondary weapon.",
         2
       ],
-      "Top": [
-        "Work Jumpsuit",
-        "Heat-resistant heavy utility coat.",
-        2
+      "Off-Hand Weapon": null,
+      "Head": null,
+      "Face": [
+        "Welder's HUD Visor",
+        "Protective optical visor with schematic display.",
+        1
+      ],
+      "Armor": null,
+      "Outer Top": [
+        "Reinforced Work Jacket",
+        "Heat-resistant padded deck jacket equipped with plasma tool loops.",
+        1
+      ],
+      "Inner Top": [
+        "Thermal Utility Undershirt",
+        "Flame-resistant compression shirt worn under shipwork jackets.",
+        1
       ],
       "Bottom": [
         "Work Trousers",
@@ -312,19 +515,9 @@
         "display_name": "Jurutera Kapal",
         "description": "Pakar kapal yang berkemampuan membaiki sistem genting dan mengubah suai kelengkapan secara darurat.",
         "starter_gear": {
-          "Head": [
-            "Pemidang HUD Pengimpal",
-            "Pemidang optik perlindungan dengan paparan skematik.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Obor Plasma",
             "Pemotong industri berat yang dijadikan senjata sampingan.",
-            2
-          ],
-          "Top": [
-            "Jumpsut Kerja",
-            "Kot utiliti berat tahan haba.",
             2
           ],
           "Bottom": [
@@ -341,6 +534,21 @@
             "But Hujung Keluli",
             "But keselamatan industri berat.",
             1
+          ],
+          "Face": [
+            "Pemidang HUD Pengimpal",
+            "Pemidang optik perlindungan dengan paparan skematik.",
+            1
+          ],
+          "Outer Top": [
+            "Jaket Kerja Diperkukuh",
+            "Jaket dek tahan panas berlapik lengkap dengan gelung alat plasma.",
+            1
+          ],
+          "Inner Top": [
+            "Baju Dalam Utiliti Termal",
+            "Baju mampatan kalis api dipakai di bawah jaket kerja kapal.",
+            1
           ]
         }
       },
@@ -348,19 +556,9 @@
         "display_name": "Inżynier",
         "description": "Specjalista okrętowy potrafiący naprawiać kluczowe systemy i improwizować sprzęt w polu.",
         "starter_gear": {
-          "Head": [
-            "Wizjer Spawalniczy z HUD",
-            "Ochronny wizjer optyczny z wyświetlaczem schematów.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Palnik Plazmowy",
             "Ciężki przecinak przemysłowy przekształcony w broń pomocniczą.",
-            2
-          ],
-          "Top": [
-            "Kombinezon Roboczy",
-            "Żaroodporny, ciężki kombinezon roboczy.",
             2
           ],
           "Bottom": [
@@ -376,6 +574,103 @@
           "Shoes": [
             "Buty z Blachą",
             "Ciężkie przemysłowe trzewiki ochronne ze stalowym noskiem.",
+            1
+          ],
+          "Face": [
+            "Wizjer Spawalniczy z HUD",
+            "Ochronny wizjer optyczny z wyświetlaczem schematów.",
+            1
+          ],
+          "Outer Top": [
+            "Wzmocniona Kurtka Robocza",
+            "Żaroodporna kurtka pokładowa z uchwytami na narzędzia plazmowe.",
+            1
+          ],
+          "Inner Top": [
+            "Termoaktywna Koszulka Robocza",
+            "Ognioodporna koszulka termiczna noszona pod kurtką inżynierską.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Schiffsingenieur",
+        "description": "Bordspezialist für kritische Schiffsreparaturen und improvisierte Technik.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Plasmaschneider",
+            "Schweres Industriewerkzeug, zweckentfremdet als Waffe.",
+            2
+          ],
+          "Bottom": [
+            "Arbeitshose",
+            "Verstärkte Segeltuchhose mit Kniepolstern.",
+            1
+          ],
+          "Gloves": [
+            "Isolierte Arbeitshandschuhe",
+            "Schützt zuverlässig vor Stromschlag und extremer Hitze.",
+            1
+          ],
+          "Shoes": [
+            "Stahlkappen-Arbeitsstiefel",
+            "Schwere industrielle Sicherheitsstiefel.",
+            1
+          ],
+          "Face": [
+            "Schweißer-HUD-Visier",
+            "Schutzvisier mit integrierter Bauplan-Anzeige.",
+            1
+          ],
+          "Outer Top": [
+            "Verstärkte Bord-Arbeitsjacke",
+            "Hitzebeständige gefütterte Arbeitsjacke mit Plasmawerkzeug-Schlaufen.",
+            1
+          ],
+          "Inner Top": [
+            "Flammfestes Thermo-Unterhemd",
+            "Feuerhemmendes Funktionsshirt unter der schweren Bordjacke.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "舰船工程师",
+        "description": "擅长抢修关键舰载系统与临时改造器材的工程专家。",
+        "starter_gear": {
+          "Main Weapon": [
+            "高温等离子焊枪",
+            "兼作近身防卫利器的重型工业切割焊枪。",
+            2
+          ],
+          "Bottom": [
+            "强化帆布工装裤",
+            "自带护膝垫的结实耐脏工程长裤。",
+            1
+          ],
+          "Gloves": [
+            "绝缘隔热作业手套",
+            "可防护高伏电流与极端高温辐射的工程手套。",
+            1
+          ],
+          "Shoes": [
+            "钢头防护工靴",
+            "保护脚趾不被重型零件砸伤的工业安全靴。",
+            1
+          ],
+          "Face": [
+            "焊接HUD护目镜",
+            "镜片直接叠加工程结构蓝图的强光防护眼罩。",
+            1
+          ],
+          "Outer Top": [
+            "强化防热工程夹克",
+            "缝有等离子焊枪挂环且抗高温火星的舰桥厚夹克。",
+            1
+          ],
+          "Inner Top": [
+            "阻燃工程隔热内衫",
+            "穿在舰船作业外壳内侧的紧身防火排汗打底衫。",
             1
           ]
         }
@@ -393,20 +688,32 @@
       ]
     ],
     "starter_gear": {
-      "Head": [
-        "Aviator Blast-Goggles",
-        "Polarized goggles worn by starfreighter runners.",
-        1
-      ],
-      "Weapon": [
+      "Main Weapon": [
         "Blaster Pistol",
         "Custom modified sidearm.",
         1
       ],
-      "Top": [
+      "Off-Hand Weapon": [
+        "Concealed Holdout Blaster",
+        "Palm-sized backup energy pistol kept ready in an off-hand quick-draw rig.",
+        1
+      ],
+      "Head": null,
+      "Face": [
+        "Aviator Blast-Goggles",
+        "Polarized goggles worn by starfreighter runners.",
+        1
+      ],
+      "Armor": null,
+      "Outer Top": [
         "Flight Jacket",
         "Stylish leather jacket with concealed holsters.",
         2
+      ],
+      "Inner Top": [
+        "Spacer Thermal Shirt",
+        "Well-worn spacer crew undershirt layered beneath a flight jacket.",
+        1
       ],
       "Bottom": [
         "Denim Trousers",
@@ -430,20 +737,10 @@
         "display_name": "Penyeludup",
         "description": "Buruan licik yang pintar meloloskan diri, penuh helah, dan pantas mencabut senjata.",
         "starter_gear": {
-          "Head": [
-            "Gogal Letupan Penerbang",
-            "Gogal berkutub yang dipakai oleh pelari kapal kargo angkasa.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Pistol Blaster",
             "Senjata sisi ubah suai khas.",
             1
-          ],
-          "Top": [
-            "Jaket Penerbangan",
-            "Jaket kulit bergaya dengan sarung senjata tersembunyi.",
-            2
           ],
           "Bottom": [
             "Seluar Denim",
@@ -459,6 +756,26 @@
             "But Juruterbang",
             "But penerbangan kulit tahan lasak.",
             1
+          ],
+          "Face": [
+            "Gogal Letupan Penerbang",
+            "Gogal berkutub yang dipakai oleh pelari kapal kargo angkasa.",
+            1
+          ],
+          "Outer Top": [
+            "Jaket Penerbangan",
+            "Jaket kulit bergaya dengan sarung senjata tersembunyi.",
+            2
+          ],
+          "Inner Top": [
+            "Baju Termal Kru Angkasa",
+            "Baju dalam kru angkasa lasak yang dilapiskan di bawah jaket penerbangan.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Blaster Sandaran Tersembunyi",
+            "Pistol tenaga saiz tapak tangan disimpan sedia dalam sarung cabutan pantas kiri.",
+            1
           ]
         }
       },
@@ -466,20 +783,10 @@
         "display_name": "Przemytnik",
         "description": "Zaradny wyjęty spod prawa mistrz uników, podstępów i szybkiego strzału.",
         "starter_gear": {
-          "Head": [
-            "Lotnicze Gogle Przeciwwybuchowe",
-            "Polaryzacyjne gogle noszone przez pilotów frachtowców.",
-            1
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Pistolet Blasterowy",
             "Niestandardowo zmodyfikowana broń boczna.",
             1
-          ],
-          "Top": [
-            "Kurtka Lotnicza",
-            "Stylowa skórzana kurtka z ukrytymi kaburami.",
-            2
           ],
           "Bottom": [
             "Spodnie Dżinsowe",
@@ -494,6 +801,118 @@
           "Shoes": [
             "Buty Pilota",
             "Wytrzymałe skórzane buty lotnicze.",
+            1
+          ],
+          "Face": [
+            "Lotnicze Gogle Przeciwwybuchowe",
+            "Polaryzacyjne gogle noszone przez pilotów frachtowców.",
+            1
+          ],
+          "Outer Top": [
+            "Kurtka Lotnicza",
+            "Stylowa skórzana kurtka z ukrytymi kaburami.",
+            2
+          ],
+          "Inner Top": [
+            "Koszulka Termiczna Przemytnika",
+            "Wygodna koszulka załogowa noszona pod kurtką lotniczą.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Ukryty Blaster Zapasowy",
+            "Kieszonkowy pistolet energetyczny w kaburze szybkiego dobycia do lewej dłoni.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Schmuggler",
+        "description": "Gerissener Gesetzloser, berüchtigt für Ausweichmanöver, Tricks und doppelte Blaster-Schnellschüsse.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Blasterpistole",
+            "Individuell modifizierte Energiewaffe.",
+            1
+          ],
+          "Bottom": [
+            "Denim-Hose",
+            "Bequeme, eingetragene Pilotenhose.",
+            1
+          ],
+          "Gloves": [
+            "Pilotenhandschuhe",
+            "Dünne Lederhandschuhe für feinfühlige Cockpitsteuerung.",
+            1
+          ],
+          "Shoes": [
+            "Pilotenstiefel",
+            "Langlebige Flugstiefel aus festem Leder.",
+            1
+          ],
+          "Face": [
+            "Flieger-Schutzbrille",
+            "Polarisierte Schutzbrille der Sternenfrachter-Piloten.",
+            1
+          ],
+          "Outer Top": [
+            "Fliegerjacke",
+            "Stilvolle Lederjacke mit versteckten Holstern.",
+            2
+          ],
+          "Inner Top": [
+            "Raumfahrer-Thermohemd",
+            "Eingetragenes Crew-Unterhemd unter der Fliegerjacke.",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "Verdeckter Reserve-Blaster",
+            "Handtellergroße Energiepistole im Schnellziehholster der Nebenhand.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "星际走私客",
+        "description": "精于闪避、骗术与双持爆能枪快射的机智法外之徒。",
+        "starter_gear": {
+          "Main Weapon": [
+            "改装爆能手枪",
+            "经过走私客私下调校射速与威力的便携激光手枪。",
+            1
+          ],
+          "Bottom": [
+            "耐磨飞行员牛仔裤",
+            "历经无数星港奔波却越穿越合身的斜纹牛仔裤。",
+            1
+          ],
+          "Gloves": [
+            "轻薄飞行手套",
+            "便于精细操纵飞船推进杆与扳机的贴合软皮手套。",
+            1
+          ],
+          "Shoes": [
+            "牛皮飞行短靴",
+            "穿脱利落、防滑耐磨的航空皮革战靴。",
+            1
+          ],
+          "Face": [
+            "太空领航护目镜",
+            "星际货运跑船手常戴的抗强光偏振风镜。",
+            1
+          ],
+          "Outer Top": [
+            "飞行员皮夹克",
+            "内襟藏有隐蔽枪套的潇洒机师皮夹克。",
+            2
+          ],
+          "Inner Top": [
+            "星港船员保暖内衫",
+            "叠穿在飞行员皮夹克内侧的舒适耐磨长袖衬衣。",
+            1
+          ],
+          "Off-Hand Weapon": [
+            "隐蔽备用爆能手枪",
+            "藏在副手快拔套里的掌心迷你爆能防身短枪。",
             1
           ]
         }
@@ -511,22 +930,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Thermal Carbine",
+        "Scoped energy rifle optimized for medium to long-range takedowns.",
+        2
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Target-Lock Full Helmet",
         "Enclosed tracking helmet with thermal sensors.",
         2
       ],
-      "Weapon": [
-        "Thermal Carbine",
-        "Scoped energy rifle optimized for medium to long-range takedowns.",
-        2
-      ],
+      "Face": null,
       "Armor": [
         "Hardened Plasteel Cuirass",
         "Modular armored vest with tactical ammo bandoliers.",
         3
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Military Undershirt",
         "Standard issue undershirt.",
         1
@@ -553,12 +975,7 @@
         "display_name": "Pemburu Ganjaran",
         "description": "Penjejak kental yang pakar memburu sasaran bernilai tinggi di pinggiran galaksi.",
         "starter_gear": {
-          "Head": [
-            "Topi Keledar Kunci Sasaran",
-            "Topi keledar penuh bertutup dengan penderia terma.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Karbin Terma",
             "Raifal tenaga berteleskop yang dioptimumkan untuk serangan jarak sederhana hingga jauh.",
             2
@@ -567,11 +984,6 @@
             "Baju Besi Plastikel Mengeras",
             "Ves berperisai modular dengan selempang peluru taktikal.",
             3
-          ],
-          "Top": [
-            "Baju Dalam Tentera",
-            "Baju dalam edaran standard tentera.",
-            1
           ],
           "Bottom": [
             "Seluar Penerbangan Bertetulang",
@@ -587,6 +999,16 @@
             "But Sauh Graviti",
             "But berat yang mampu mencengkam badan kapal angkasa.",
             1
+          ],
+          "Head": [
+            "Topi Keledar Kunci Sasaran",
+            "Topi keledar penuh bertutup dengan penderia terma.",
+            2
+          ],
+          "Inner Top": [
+            "Baju Dalam Tentera",
+            "Baju dalam edaran standard tentera.",
+            1
           ]
         }
       },
@@ -594,12 +1016,7 @@
         "display_name": "Łowca nagród",
         "description": "Nieustępliwy tropiciel specjalizujący się w chwytaniu cennych celów na rubieżach galaktyki.",
         "starter_gear": {
-          "Head": [
-            "Hełm z Blokadą Celu",
-            "Pełny hełm namierzający z czujnikami termowizyjnymi.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Karabinek Termiczny",
             "Karabin energetyczny z lunetą, zoptymalizowany do eliminacji celów na średnim i dalekim dystansie.",
             2
@@ -608,11 +1025,6 @@
             "Kirys ze Wzmocnionego Plastaloidu",
             "Modułowa kamizelka pancerna z ładownicami taktycznymi.",
             3
-          ],
-          "Top": [
-            "Wojskowy Podkoszulek",
-            "Standardowy podkoszulek z przydziału wojskowego.",
-            1
           ],
           "Bottom": [
             "Wzmocnione Spodnie Lotnicze",
@@ -627,6 +1039,98 @@
           "Shoes": [
             "Buty z Grawi-Kotwicą",
             "Ciężkie buty potrafiące magnetycznie blokować się na kadłubach okrętów.",
+            1
+          ],
+          "Head": [
+            "Hełm z Blokadą Celu",
+            "Pełny hełm namierzający z czujnikami termowizyjnymi.",
+            2
+          ],
+          "Inner Top": [
+            "Wojskowy Podkoszulek",
+            "Standardowy podkoszulek z przydziału wojskowego.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Kopfgeldjäger",
+        "description": "Unerbittlicher Verfolger für das Aufspüren hochrangiger Ziele am galaktischen Rand.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Thermo-Karabiner",
+            "Zielfernrohr-Energiewaffe für mittlere und weite Distanzen.",
+            2
+          ],
+          "Armor": [
+            "Gehärteter Plastahl-Kürass",
+            "Modulare Panzerungsweste mit Munitionsgurten.",
+            3
+          ],
+          "Bottom": [
+            "Verstärkte Flug-Kampfhose",
+            "Robuste Ballistikhose mit magnetischen Holsterpunkten.",
+            2
+          ],
+          "Gloves": [
+            "Zielsensor-Panzerhandschuhe",
+            "Kampfhandschuhe mit drahtlosem Handgelenk-HUD-Link.",
+            1
+          ],
+          "Shoes": [
+            "Schwerkraft-Ankerstiefel",
+            "Schwere Stiefel zum Einrasten auf Schiffsrümpfen.",
+            1
+          ],
+          "Head": [
+            "Vollvisier-Zielhelm",
+            "Geschlossener Tracking-Helm mit Wärmesensoren.",
+            2
+          ],
+          "Inner Top": [
+            "Militär-Unterhemd",
+            "Standardmäßiges taktisches Unterhemd.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "星海赏金猎人",
+        "description": "在银河边缘专职追捕高价值目标的无情猎手。",
+        "starter_gear": {
+          "Main Weapon": [
+            "热能卡宾步枪",
+            "装配高倍瞄准镜、专精中远距离狙杀的高温能量枪。",
+            2
+          ],
+          "Armor": [
+            "硬化塑钢胸甲",
+            "挂满能量弹匣带与战利品袋的模块化塑钢装甲。",
+            3
+          ],
+          "Bottom": [
+            "强化战术飞行裤",
+            "大腿两侧配有磁吸快拔挂点的防弹耐磨长裤。",
+            2
+          ],
+          "Gloves": [
+            "瞄准传感护手甲",
+            "手腕与头盔瞄准系统无线同步的作战护手。",
+            1
+          ],
+          "Shoes": [
+            "重力锚定战靴",
+            "可牢牢吸附在飞船外壳钢板上的重型磁锚长靴。",
+            1
+          ],
+          "Head": [
+            "锁定追踪全覆头盔",
+            "内置热成像追踪与大气密封循环的全封闭赏金猎人头盔。",
+            2
+          ],
+          "Inner Top": [
+            "军用制式内衣",
+            "合身吸汗的标准星际单兵贴身衬衣。",
             1
           ]
         }
@@ -644,22 +1148,25 @@
       ]
     ],
     "starter_gear": {
+      "Main Weapon": [
+        "Psionic Psi-Blade",
+        "Hilt focusing mental focus into a superheated plasma blade.",
+        1
+      ],
+      "Off-Hand Weapon": null,
       "Head": [
         "Psionic Focus Diadem",
         "Neural mesh headband amplifying psionic wave frequencies.",
         2
       ],
-      "Weapon": [
-        "Psionic Psi-Blade",
-        "Hilt focusing mental focus into a superheated plasma blade.",
-        1
-      ],
+      "Face": null,
       "Armor": [
         "Bio-Weave Bodysuit",
         "Form-fitting suit woven with synaptic conduits.",
         2
       ],
-      "Top": [
+      "Outer Top": null,
+      "Inner Top": [
         "Military Undershirt",
         "Standard issue undershirt.",
         1
@@ -690,12 +1197,7 @@
         "display_name": "Operatif Psionik",
         "description": "Telepatik ubah suai genetik yang menghasilkan perisai kinetik, siasatan minda, dan serangan psikik.",
         "starter_gear": {
-          "Head": [
-            "Tiara Fokus Psionik",
-            "Lilitan kepala jaringan saraf yang menggandakan frekuensi gelombang psionik.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Bilah Psi Psionik",
             "Hulu senjata yang memfokuskan tumpuan minda menjadi bilah plasma terlampau panas.",
             1
@@ -704,11 +1206,6 @@
             "Sut Tubuh Bio-Tenun",
             "Sut padan badan yang ditenun dengan konduit sinaps.",
             2
-          ],
-          "Top": [
-            "Baju Dalam Tentera",
-            "Baju dalam edaran standard tentera.",
-            1
           ],
           "Bottom": [
             "Seluar Bio-Tenun",
@@ -729,6 +1226,16 @@
             "Teras Sekatan Kinetik",
             "Pemancar tenaga yang mengunjurkan perisai penangkis telekinetik.",
             2
+          ],
+          "Head": [
+            "Tiara Fokus Psionik",
+            "Lilitan kepala jaringan saraf yang menggandakan frekuensi gelombang psionik.",
+            2
+          ],
+          "Inner Top": [
+            "Baju Dalam Tentera",
+            "Baju dalam edaran standard tentera.",
+            1
           ]
         }
       },
@@ -736,12 +1243,7 @@
         "display_name": "Agent psioniczny",
         "description": "Genetycznie ulepszony telepatia manifestujący bariery kinetyczne, sondy umysłu i ataki psychiczne.",
         "starter_gear": {
-          "Head": [
-            "Diadem Skupienia Psionicznego",
-            "Opaska z siatki neuronowej wzmacniająca fale psioniczne.",
-            2
-          ],
-          "Weapon": [
+          "Main Weapon": [
             "Psioniczne Psi-Ostrze",
             "Rękojeść skupiająca siłę woli w przegrzane ostrze plazmowe.",
             1
@@ -750,11 +1252,6 @@
             "Kombinezon Bio-Splotowy",
             "Dopasowany kombinezon tkany z przewodów synaptycznych.",
             2
-          ],
-          "Top": [
-            "Wojskowy Podkoszulek",
-            "Standardowy podkoszulek z przydziału wojskowego.",
-            1
           ],
           "Bottom": [
             "Spodnie Bio-Splotowe",
@@ -775,6 +1272,108 @@
             "Rdzeń Bariery Kinetycznej",
             "Emiter energii rzutujący telekinetyczną tarczę ochronną.",
             2
+          ],
+          "Head": [
+            "Diadem Skupienia Psionicznego",
+            "Opaska z siatki neuronowej wzmacniająca fale psioniczne.",
+            2
+          ],
+          "Inner Top": [
+            "Wojskowy Podkoszulek",
+            "Standardowy podkoszulek z przydziału wojskowego.",
+            1
+          ]
+        }
+      },
+      "de": {
+        "display_name": "Psionischer Agent",
+        "description": "Genetisch verbesserter Telepath für kinetische Barrieren, Gedankenproben und Psi-Schläge.",
+        "starter_gear": {
+          "Main Weapon": [
+            "Psionische Psi-Klinge",
+            "Heft, das Geisteskraft in eine glühende Plasmaklinge bündelt.",
+            1
+          ],
+          "Armor": [
+            "Biogewebe-Anzug",
+            "Enganliegender Anzug, durchzogen von synaptischen Leitbahnen.",
+            2
+          ],
+          "Bottom": [
+            "Biogewebe-Hose",
+            "Bewegliche, leitfähige Beinkleider.",
+            1
+          ],
+          "Gloves": [
+            "Synapsen-Interface-Handschuhe",
+            "Handschuhe mit bioelektrischen Kontaktknoten.",
+            1
+          ],
+          "Shoes": [
+            "Reibungsarme Laufschuhe",
+            "Federleichte ergonomische Schuhe für lautlose Schrittfolgen.",
+            1
+          ],
+          "Shield": [
+            "Kinetik-Barriere-Kern",
+            "Energie-Emitter für einen telekinetischen Deflektorschild.",
+            2
+          ],
+          "Head": [
+            "Psionik-Fokusdiadem",
+            "Neurales Stirnband zur Verstärkung psionischer Wellen.",
+            2
+          ],
+          "Inner Top": [
+            "Militär-Unterhemd",
+            "Standardmäßiges taktisches Unterhemd.",
+            1
+          ]
+        }
+      },
+      "zh": {
+        "display_name": "灵能特工",
+        "description": "经基因强化的心灵感应者，可释放念力护盾、精神探测与灵能斩击。",
+        "starter_gear": {
+          "Main Weapon": [
+            "灵能光刃柄",
+            "将施法者精神意念凝聚为炽热光束刀刃的精工剑柄。",
+            1
+          ],
+          "Armor": [
+            "生物织物传感战衣",
+            "织满神经突触导线的贴身高机动轻护甲。",
+            2
+          ],
+          "Bottom": [
+            "生物织物长裤",
+            "导通灵能且柔韧贴身的暗色战斗长裤。",
+            1
+          ],
+          "Gloves": [
+            "神经突触传感手套",
+            "指腹织有生物电节点的精细控制手套。",
+            1
+          ],
+          "Shoes": [
+            "低阻轻灵战靴",
+            "符合人体工学的轻量高速机动软底鞋。",
+            1
+          ],
+          "Shield": [
+            "念力屏障核心",
+            "将念力波场展开为偏导护盾的微型悬浮发生器。",
+            2
+          ],
+          "Head": [
+            "灵能聚焦额冠",
+            "内嵌神经增幅网格、放大心灵波频共振的银色头环。",
+            2
+          ],
+          "Inner Top": [
+            "军用制式内衣",
+            "合身吸汗的标准星际单兵贴身衬衣。",
+            1
           ]
         }
       }
