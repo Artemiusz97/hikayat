@@ -13,10 +13,36 @@ import {
   getSpeciesSurfaceClient,
   healRearTextureForSelection,
   healTextureForSelection,
+  isMaleGender,
   rollClientAssetTexture,
   rollClientRearTexture,
 } from '../../../utils/anatomyOptions';
-import { BREAST_SIZE_LABELS, PENIS_SIZE_LABELS, STAT_KEYS } from './useEmbarkationState';
+import { BREAST_SIZE_LABELS, PENIS_SIZE_LABELS, STAT_KEYS, isChildAgeGroup } from './useEmbarkationState';
+
+const CANONICAL_EQUIPMENT_SLOTS = [
+  'Main Weapon',
+  'Off-Hand Weapon',
+  'Shield',
+  'Armor',
+  'Head',
+  'Face',
+  'Outer Top',
+  'Inner Top',
+  'Bottom',
+  'Gloves',
+  'Shoes',
+  'Bra',
+  'Underwear',
+  'Accessory 1',
+  'Accessory 2',
+  'Accessory 3',
+  'Accessory 4',
+  'Accessory 5',
+];
+
+const CANONICAL_SLOT_INDEX = Object.fromEntries(
+  CANONICAL_EQUIPMENT_SLOTS.map((slotName, idx) => [slotName, idx])
+);
 
 export default function StartingGearStep({
   character,
@@ -79,6 +105,42 @@ export default function StartingGearStep({
 }) {
   const { t } = useTranslation();
   const fieldId = useId();
+
+  const isChild = useMemo(
+    () => isChildAgeGroup(character?.age_group ?? character?.appearance?.age_group),
+    [character?.age_group, character?.appearance?.age_group]
+  );
+
+  const effMale = typeof isMale === 'boolean' ? isMale : isMaleGender(character?.gender);
+
+  const orderedLoadoutEntries = useMemo(() => {
+    const entries = Object.entries(displayedOutfitLoadout || {}).filter(([slot, item]) => {
+      if (!item || !(item.display_name || item.name)) return false;
+      if (isNonCombat && ['Weapon', 'Main Weapon', 'Off-Hand Weapon', 'Shield', 'Armor'].includes(slot)) {
+        return false;
+      }
+      if (slot === 'Bra' || slot === 'Underwear') {
+        if (isChild || isNsfw === false) return false;
+        if (slot === 'Bra' && effMale) return false;
+      }
+      return true;
+    });
+    return entries.sort(([slotA], [slotB]) => {
+      const idxA = Object.prototype.hasOwnProperty.call(CANONICAL_SLOT_INDEX, slotA)
+        ? CANONICAL_SLOT_INDEX[slotA]
+        : Number.MAX_SAFE_INTEGER;
+      const idxB = Object.prototype.hasOwnProperty.call(CANONICAL_SLOT_INDEX, slotB)
+        ? CANONICAL_SLOT_INDEX[slotB]
+        : Number.MAX_SAFE_INTEGER;
+      if (idxA !== idxB) return idxA - idxB;
+      return slotA.localeCompare(slotB);
+    });
+  }, [displayedOutfitLoadout, isNonCombat, isChild, isNsfw, effMale]);
+
+  const formatSlotLabel = (slotName) => {
+    const key = String(slotName || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    return key ? t(`inventory.${key}`, slotName) : slotName;
+  };
 
   const embarkSizeTier = isMale
     ? classifyAssetSizeTierClient(penisSize, true)
@@ -470,8 +532,8 @@ export default function StartingGearStep({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-          {Object.entries(displayedOutfitLoadout || {}).map(([slot, item]) => {
+        <div data-testid="starting-gear-grid" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {orderedLoadoutEntries.map(([slot, item]) => {
             const isAnomItem = String(item?.name || '').includes('[Anomalous]');
             const grantMatch = String(item?.description || '').match(/✨ Grants Ability[^•]*/);
             return (
@@ -483,7 +545,9 @@ export default function StartingGearStep({
                     : 'bg-black/40 border-fantasy-border/60'
                 }`}
               >
-                <span className="text-[9px] uppercase tracking-wider text-gray-400 font-semibold">{slot}</span>
+                <span className="text-[9px] uppercase tracking-wider text-gray-400 font-semibold leading-snug">
+                  {formatSlotLabel(slot)}
+                </span>
                 <span
                   className={`text-xs font-bold leading-snug break-words ${isAnomItem ? 'text-purple-200' : 'text-gray-200'}`}
                   title={item.display_description || item.description || item.display_name || item.name}
@@ -498,7 +562,7 @@ export default function StartingGearStep({
               </div>
             );
           })}
-          {Object.keys(displayedOutfitLoadout || {}).length === 0 && (
+          {orderedLoadoutEntries.length === 0 && (
             <div className="col-span-full text-center text-[11px] text-gray-500 py-2 italic">
               {t('embark.default_gear_hint', 'Default gear will be forged upon embarkation.')}
             </div>

@@ -20,6 +20,12 @@ export const STAT_KEYS = [
   { key: 'luk', code: 'LUK', label: 'Luck' },
 ];
 
+const CHILD_AGE_GROUPS = new Set(['child', 'kid', 'juvenile', 'preteen', 'pre_teen', 'toddler']);
+
+export function isChildAgeGroup(rawAgeGroup) {
+  return CHILD_AGE_GROUPS.has(String(rawAgeGroup || '').trim().toLowerCase().replace(/[\s-]+/g, '_'));
+}
+
 export const BREAST_SIZE_LABELS = {
   flat: ['character.breast_flat', 'Flat (AA-Cup / Barely There)'],
   small: ['character.breast_petite', 'Petite / Modest (A-B Cup)'],
@@ -141,6 +147,12 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
 
   const isMale = useMemo(() => isMaleGender(character?.gender), [character?.gender]);
   const feralRearExcluded = useMemo(() => isFeralRearExcluded(character?.race), [character?.race]);
+  const charAgeGroup = useMemo(() => {
+    const raw = character?.age_group ?? character?.appearance?.age_group ?? '';
+    const trimmed = String(raw).trim();
+    return trimmed || undefined;
+  }, [character?.age_group, character?.appearance?.age_group]);
+  const isChild = useMemo(() => isChildAgeGroup(charAgeGroup), [charAgeGroup]);
 
   useEffect(() => {
     let cancelled = false;
@@ -403,7 +415,9 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
       const rawGear = activeClassInfo?.starter_gear || {};
       Object.entries(rawGear).forEach(([slot, entry]) => {
         if (slot === 'Weapon' || !entry) return;
-        if (isNonCombat && (slot === 'Shield' || slot === 'Armor')) return;
+        if (isNonCombat && ['Main Weapon', 'Off-Hand Weapon', 'Shield', 'Armor'].includes(slot)) return;
+        if ((slot === 'Bra' || slot === 'Underwear') && (!isNsfw || isChild)) return;
+        if (slot === 'Bra' && isMale) return;
         if (Array.isArray(entry) && entry.length >= 1) {
           const locSlot = locGear[slot];
           const dispName = Array.isArray(locSlot) && locSlot[0] ? resolveGenderSlashLabel(locSlot[0]) : resolveGenderSlashLabel(entry[0]);
@@ -422,6 +436,8 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
 
     if (isNonCombat) {
       delete loadout['Weapon'];
+      delete loadout['Main Weapon'];
+      delete loadout['Off-Hand Weapon'];
       delete loadout['Shield'];
       delete loadout['Armor'];
     } else if (effectiveWeaponName && (!loadout['Weapon'] || !isAnomalousIncursions || weaponMode === 'custom')) {
@@ -430,6 +446,12 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
         display_name: weaponMode === 'custom' ? effectiveWeaponName : (weaponsDisplayMap[effectiveWeaponName] || effectiveWeaponName),
         description: effectiveWeaponDesc || 'Starter weapon',
       };
+    }
+    if (!isNsfw || isChild) {
+      delete loadout['Bra'];
+      delete loadout['Underwear'];
+    } else if (isMale) {
+      delete loadout['Bra'];
     }
     return loadout;
   }, [
@@ -442,6 +464,8 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     effectiveWeaponDesc,
     weaponMode,
     isMale,
+    isNsfw,
+    isChild,
     weaponsDisplayMap,
   ]);
 
@@ -481,6 +505,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
         tags: scenario === 'custom' ? customTags : undefined,
         gender: character?.gender || 'Male',
         race: character?.race || 'Human',
+        age_group: charAgeGroup,
         starting_weapon: isNonCombat ? '' : (snapWeapon.weaponMode === 'preset' ? snapWeapon.startingWeapon : ''),
         force_dynamic: true,
         starting_faction: effectiveFaction,
@@ -519,6 +544,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     scenario,
     character?.gender,
     character?.race,
+    charAgeGroup,
     isNonCombat,
     customTags,
   ]);
@@ -555,6 +581,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
           tags: scenario === 'custom' ? customTags : undefined,
           gender: character?.gender || 'Male',
           race: character?.race || 'Human',
+          age_group: charAgeGroup,
           starting_weapon: effectiveWeaponName,
           weapon_description: effectiveWeaponDesc || undefined,
           weapon_archetype_override: effectiveWeaponArchetype || undefined,
@@ -600,6 +627,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     customTags,
     character?.gender,
     character?.race,
+    charAgeGroup,
     isAnomalousIncursions,
     isAnomalousHighSchool,
     effectiveFaction,
@@ -644,6 +672,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
           tags: scenario === 'custom' ? customTags : undefined,
           gender: character?.gender || 'Male',
           race: character?.race || 'Human',
+          age_group: charAgeGroup,
           starting_weapon: isNonCombat ? '' : effectiveWeaponName,
           weapon_description: effectiveWeaponDesc || undefined,
           weapon_archetype_override: effectiveWeaponArchetype || undefined,
@@ -890,6 +919,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     copyLink,
     isNsfw,
     isMale,
+    isChild,
     feralRearExcluded,
     isAnomalousHighSchool,
     isAnomalousIncursions,
