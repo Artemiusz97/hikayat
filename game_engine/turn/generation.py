@@ -1878,6 +1878,7 @@ async def generate_custom_starter_gear(
     from mechanics.items.clothing import can_equip_item_in_scenario, generate_random_clothing
     from mechanics.items.equipment.slots import (
         _get_weapon_handedness,
+        _is_sealed_helmet_armor,
         derive_armor_coverage,
         is_enclosed_headwear,
         is_full_body_garment,
@@ -1889,7 +1890,7 @@ async def generate_custom_starter_gear(
     from mechanics.items.headwear import generate_random_equipment as gen_headwear
     from mechanics.items.shields import generate_random_equipment as gen_shield
     from mechanics.items.shoes import generate_random_equipment as gen_shoes
-    from mechanics.items.undergarments import generate_random_undergarment
+    from mechanics.items.undergarments import BRA_ARCHETYPES, generate_random_undergarment
     from mechanics.items.weapons import WEAPON_ARCHETYPES, generate_random_equipment as gen_weapon
 
     from content.scenario_data import is_non_combat_scenario, is_school_scenario, uses_nsfw_model
@@ -2086,10 +2087,13 @@ async def generate_custom_starter_gear(
 
     if "Off-Hand Weapon" in loadout and "Shield" in loadout:
         loadout.pop("Shield", None)
-    if "Head" in loadout and is_enclosed_headwear(loadout["Head"]):
-        loadout.pop("Face", None)
     if "Armor" in loadout and derive_armor_coverage(loadout["Armor"]) == "full_suit":
         loadout.pop("Outer Top", None)
+        if _is_sealed_helmet_armor(loadout["Armor"]):
+            loadout.pop("Head", None)
+            loadout.pop("Face", None)
+    if "Head" in loadout and is_enclosed_headwear(loadout["Head"]):
+        loadout.pop("Face", None)
     if ("Inner Top" in loadout and is_full_body_garment(loadout["Inner Top"])) or (
         "Outer Top" in loadout and is_full_body_garment(loadout["Outer Top"])
     ):
@@ -2111,6 +2115,7 @@ async def generate_custom_starter_gear(
                 scenario=scenario,
                 slot="Bra",
                 tier=3,
+                archetype=random.choice(list(BRA_ARCHETYPES.keys())),
                 gender=gender_str,
                 is_nsfw=True,
                 is_child=bool(is_child),

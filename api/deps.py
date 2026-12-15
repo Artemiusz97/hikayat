@@ -1278,6 +1278,7 @@ class PreviewGearRequest(BaseModel):
     starting_faction: Optional[str] = None
     origin_mode: Optional[str] = None
     student_grade: Optional[str] = None
+    age_group: Optional[str] = Field(None, max_length=40)
 
     @field_validator(
         "char_class",
@@ -1287,6 +1288,7 @@ class PreviewGearRequest(BaseModel):
         "starting_weapon",
         "weapon_description",
         "weapon_archetype_override",
+        "age_group",
         mode="before",
     )
     @classmethod

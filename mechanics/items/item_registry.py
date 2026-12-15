@@ -26,6 +26,7 @@ from mechanics.items.clothing import (
 )
 from mechanics.items.equipment.slots import (
     _get_weapon_handedness,
+    _is_sealed_helmet_armor,
     derive_armor_coverage,
     is_enclosed_headwear,
     is_full_body_garment,
@@ -236,7 +237,7 @@ def _infer_class_archetype_profile(char_class: str, class_description: str = "",
         return profile
 
     # ── Non-Combat Slice-of-Life / Civilian Scenarios ─────────────────────
-    if _scen("slice_of_life") and _scen("non_combat"):
+    if _scen("slice_of_life"):
         profile["armor"] = None
         profile["shield"] = None
         profile["off_hand_weapon"] = None
@@ -632,6 +633,7 @@ def generate_starter_equipment_loadout(
     # 2. Combat Body Armor (for combat-eligible scenarios only; never roll "clothes")
     can_wear_combat_armor = can_equip_armor_in_scenario(scenario)
     armor_is_full_suit = False
+    armor_has_sealed_helmet = False
     if can_wear_combat_armor:
         armor_arch = archetype_profile.get("armor", "UNSET")
         if armor_arch == "clothes":
@@ -641,10 +643,12 @@ def generate_starter_equipment_loadout(
             armor_item = _gen_armor(scenario, "Armor", tier=tier, archetype=random.choice(non_clothes_archs))
             loadout["Armor"] = armor_item
             armor_is_full_suit = derive_armor_coverage(armor_item) == "full_suit"
+            armor_has_sealed_helmet = armor_is_full_suit and _is_sealed_helmet_armor(armor_item)
         elif armor_arch is not None:
             armor_item = _gen_armor(scenario, "Armor", tier=tier, archetype=armor_arch)
             loadout["Armor"] = armor_item
             armor_is_full_suit = derive_armor_coverage(armor_item) == "full_suit"
+            armor_has_sealed_helmet = armor_is_full_suit and _is_sealed_helmet_armor(armor_item)
 
     # 3. Layered Clothing: Inner Top, optional Outer Top, and Bottom
     inner_arch = archetype_profile.get("inner_top_archetype") or archetype_profile.get("top_archetype")
@@ -714,9 +718,9 @@ def generate_starter_equipment_loadout(
     if not is_full_body_garment(inner_top) and not (loadout.get("Outer Top") and is_full_body_garment(loadout["Outer Top"])):
         loadout["Bottom"] = bottom
 
-    # 4. Headwear & Facewear (omitted for high school starting characters; Face omitted if enclosed Head)
+    # 4. Headwear & Facewear (omitted for high school starting characters or sealed helmet armor; Face omitted if enclosed Head)
     head_is_enclosed = False
-    if not is_school:
+    if not is_school and not armor_has_sealed_helmet:
         head_arch = archetype_profile.get("head")
         if head_arch is not None or "head" not in archetype_profile:
             head_item = _gen_headwear(scenario, "Head", tier=tier, archetype=head_arch if head_arch else None)
@@ -805,6 +809,7 @@ def generate_starter_equipment_loadout(
                 scenario=scenario,
                 slot="Bra",
                 tier=3,
+                archetype=random.choice(list(BRA_ARCHETYPES.keys())),
                 gender=gender,
                 is_nsfw=True,
                 is_child=bool(is_child),

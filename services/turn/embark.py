@@ -147,6 +147,19 @@ async def start_adventure(
             eff_char_class = existing_char_class or safe_default_class
 
         if eff_char_class:
+            from mechanics.characters.rosters.origin_mode import is_child_player_profile
+            from mechanics.items.equipment.slots import is_undergarment_slots_enabled
+
+            merged_app_for_age = {**char_app, **(dict(appearance) if isinstance(appearance, dict) else {})}
+            char_for_age = {**dict(char), "appearance": merged_app_for_age}
+            session_stub = {
+                "scenario": scenario_key,
+                "origin_mode": eff_origin,
+                "player_age_group": user_settings.get("player_age_group") or merged_app_for_age.get("age_group"),
+            }
+            is_child_embark = is_child_player_profile(session_stub, char_for_age)
+            is_nsfw_embark = is_undergarment_slots_enabled(scenario_key, is_child=is_child_embark)
+
             clean_w_name = str(weapon_name or "").strip()
             clean_w_desc = str(weapon_description or "").strip()
             clean_w_arch = str(weapon_archetype_override or "").strip()
@@ -155,18 +168,19 @@ async def start_adventure(
             if isinstance(starter_loadout, dict) and len(starter_loadout) > 0 and callable(starter_loadout_builder):
                 loadout_input = dict(starter_loadout)
                 if clean_w_name and not scenario_data.is_non_combat_scenario(scenario_key):
-                    existing_w = loadout_input.get("Weapon")
+                    existing_w = loadout_input.get("Main Weapon") or loadout_input.get("Weapon")
                     existing_w_name = (
                         str(existing_w.get("name") or "").strip()
                         if isinstance(existing_w, dict)
                         else str(existing_w or "").strip()
                     )
                     if existing_w_name != clean_w_name or clean_w_desc or clean_w_arch:
-                        loadout_input["Weapon"] = {
+                        loadout_input["Main Weapon"] = {
                             **(dict(existing_w) if isinstance(existing_w, dict) else {}),
                             "name": clean_w_name,
                             **({"description": clean_w_desc} if clean_w_desc else {}),
                         }
+                        loadout_input.pop("Weapon", None)
                 eff_loadout = await adb(
                     db.call_with_supported_kwargs,
                     starter_loadout_builder,
@@ -180,6 +194,7 @@ async def start_adventure(
                     weapon_description=clean_w_desc,
                     weapon_archetype_override=clean_w_arch,
                     is_custom_weapon=is_custom_weapon_build,
+                    is_child=is_child_embark,
                 )
             else:
                 eff_loadout = None
@@ -197,6 +212,8 @@ async def start_adventure(
                     class_description=clean_c_desc,
                     weapon_description=clean_w_desc,
                     weapon_archetype_override=clean_w_arch,
+                    is_nsfw=is_nsfw_embark,
+                    is_child=is_child_embark,
                 )
             eff_starting_items = await adb(
                 cd.get_starting_items,
@@ -205,6 +222,7 @@ async def start_adventure(
                 chosen_starting_faction,
             )
             await adb(
+                db.call_with_supported_kwargs,
                 db.apply_adventure_loadout,
                 canonical_id,
                 scenario_key,
@@ -218,6 +236,7 @@ async def start_adventure(
                 combat_archetype,
                 ability_medium,
                 weapon_archetype_override=clean_w_arch or None,
+                is_child=is_child_embark,
             )
 
         if (

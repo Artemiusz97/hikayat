@@ -324,9 +324,11 @@ def rebuild_verified_client_starter_loadout(
     from mechanics.items.equipment import parse_equipment_metadata
     from mechanics.items.equipment.slots import (
         _get_weapon_handedness,
+        _is_sealed_helmet_armor,
         derive_armor_coverage,
         is_enclosed_headwear,
         is_full_body_garment,
+        is_full_undergarment_set,
         is_undergarment_slots_enabled,
         normalize_slot_alias,
     )
@@ -339,7 +341,7 @@ def rebuild_verified_client_starter_loadout(
     from mechanics.items.shoes import generate_random_equipment as gen_shoes
     from mechanics.items.shields import generate_random_equipment as gen_shield
     from mechanics.items.accessories import generate_random_equipment as gen_acc
-    from mechanics.items.undergarments import generate_random_undergarment
+    from mechanics.items.undergarments import BRA_ARCHETYPES, generate_random_undergarment
 
     eff_male = is_male_gender(gender)
     undergarments_allowed = is_undergarment_slots_enabled(scenario, is_child=bool(is_child))
@@ -476,10 +478,12 @@ def rebuild_verified_client_starter_loadout(
 
         if slot in ("Bra", "Underwear"):
             try:
+                ug_arch = random.choice(list(BRA_ARCHETYPES.keys())) if slot == "Bra" else None
                 cand = generate_random_undergarment(
                     scenario=scenario,
                     slot=slot,
                     tier=3,
+                    archetype=ug_arch,
                     gender=gender,
                     is_nsfw=True,
                     is_child=bool(is_child),
@@ -563,16 +567,43 @@ def rebuild_verified_client_starter_loadout(
         verified.pop("Shield", None)
     if "Off-Hand Weapon" in verified and "Shield" in verified:
         verified.pop("Shield", None)
-    if "Head" in verified and is_enclosed_headwear(verified["Head"]):
-        verified.pop("Face", None)
     if "Armor" in verified and derive_armor_coverage(verified["Armor"]) == "full_suit":
         verified.pop("Outer Top", None)
+        if _is_sealed_helmet_armor(verified["Armor"]):
+            verified.pop("Head", None)
+            verified.pop("Face", None)
+    if "Head" in verified and is_enclosed_headwear(verified["Head"]):
+        verified.pop("Face", None)
     if ("Inner Top" in verified and is_full_body_garment(verified["Inner Top"])) or (
         "Outer Top" in verified and is_full_body_garment(verified["Outer Top"])
     ):
         verified.pop("Bottom", None)
+    if "Bra" in verified and is_full_undergarment_set(verified["Bra"]):
+        verified.pop("Underwear", None)
 
     return verified
+
+
+_EQUIP_CANONICAL_ORDER = (
+    "Main Weapon",
+    "Off-Hand Weapon",
+    "Shield",
+    "Armor",
+    "Head",
+    "Face",
+    "Inner Top",
+    "Outer Top",
+    "Bottom",
+    "Gloves",
+    "Shoes",
+    "Bra",
+    "Underwear",
+    "Accessory 1",
+    "Accessory 2",
+    "Accessory 3",
+    "Accessory 4",
+    "Accessory 5",
+)
 
 
 async def _equip_starter_loadout_dict(
@@ -586,12 +617,27 @@ async def _equip_starter_loadout_dict(
 ):
     if not isinstance(loadout, dict):
         return
+    from content.scenario_data import is_non_combat_scenario, is_school_scenario
     from mechanics.characters.persona.core import is_male_gender
-    from mechanics.items.equipment.slots import is_undergarment_slots_enabled, normalize_slot_alias
+    from mechanics.items.clothing import can_equip_item_in_scenario
+    from mechanics.items.equipment.slots import (
+        _get_weapon_handedness,
+        _is_sealed_helmet_armor,
+        derive_armor_coverage,
+        is_enclosed_headwear,
+        is_full_body_garment,
+        is_full_undergarment_set,
+        is_undergarment_slots_enabled,
+        normalize_slot_alias,
+    )
 
+    eff_scen = scenario or "fantasy"
     eff_male = is_male_gender(gender)
-    ug_allowed = is_undergarment_slots_enabled(scenario, is_child=bool(is_child)) if scenario else True
+    ug_allowed = is_undergarment_slots_enabled(eff_scen, is_child=bool(is_child)) if scenario else True
+    is_non_combat = is_non_combat_scenario(eff_scen) if scenario else False
+    is_school = is_non_combat and (is_school_scenario(eff_scen) or any(k in str(eff_scen).lower() for k in ("school", "academy")))
 
+    canonical_items: dict[str, tuple[str, str, str, int, dict]] = {}
     for raw_slot, item_data in loadout.items():
         if not item_data:
             continue
@@ -605,17 +651,14 @@ async def _equip_starter_loadout_dict(
         slot = normalize_slot_alias(
             str(raw_slot or ""),
             hint,
-            scenario=scenario or "fantasy",
+            scenario=eff_scen,
             gender=gender,
             is_child=bool(is_child),
         )
         if not slot or slot not in cd.EQUIPMENT_SLOTS:
             continue
-        if skip_weapon and slot == "Main Weapon":
+        if raw_slot != slot and slot in canonical_items:
             continue
-        if scenario and slot in ("Bra", "Underwear"):
-            if not ug_allowed or (slot == "Bra" and eff_male):
-                continue
 
         canonical_type = _resolve_slot_item_type(slot)
         if isinstance(item_data, dict):
@@ -623,18 +666,74 @@ async def _equip_starter_loadout_dict(
             it_type = canonical_type
             it_effect = item_data.get("effect") or item_data.get("description") or "Starter gear"
             it_cost = int(item_data.get("slot_cost", 1) or 1)
+            cand_dict = dict(item_data)
+            cand_dict.setdefault("item_type", it_type)
+            cand_dict.setdefault("slot", slot)
         elif isinstance(item_data, (list, tuple)) and len(item_data) >= 1:
             it_name = str(item_data[0] or "").strip()
             it_type = canonical_type
             it_effect = str(item_data[1]).strip() if len(item_data) >= 2 and item_data[1] else "Starter gear"
             it_cost = int(item_data[2]) if len(item_data) >= 3 and isinstance(item_data[2], (int, float)) else 1
+            cand_dict = {"name": it_name, "item_type": it_type, "slot": slot, "effect": it_effect}
         else:
             it_name = str(item_data).strip()
             it_type = canonical_type
             it_effect = "Starter gear"
             it_cost = 1
+            cand_dict = {"name": it_name, "item_type": it_type, "slot": slot, "effect": it_effect}
         if not it_name:
             continue
+        canonical_items[slot] = (it_name, it_type, it_effect, it_cost, cand_dict)
+
+    main_is_2h = False
+    if skip_weapon:
+        try:
+            existing_eq = await adb(db.get_equipment, user_id)
+            if isinstance(existing_eq, dict) and existing_eq.get("Main Weapon"):
+                main_is_2h = _get_weapon_handedness(existing_eq["Main Weapon"]) == "2H"
+        except Exception:
+            main_is_2h = False
+
+    has_offhand_weapon = False
+    has_full_suit_armor = False
+    has_sealed_helmet_armor = False
+    has_enclosed_head = False
+    has_full_body_top = False
+    has_full_ug_set = False
+
+    for slot in _EQUIP_CANONICAL_ORDER:
+        if slot not in canonical_items:
+            continue
+        if skip_weapon and slot == "Main Weapon":
+            continue
+        if is_non_combat and slot in ("Main Weapon", "Off-Hand Weapon", "Shield", "Armor"):
+            continue
+        if is_school and slot in ("Head", "Face", "Gloves"):
+            continue
+        if scenario and slot in ("Bra", "Underwear"):
+            if not ug_allowed or (slot == "Bra" and eff_male):
+                continue
+        if slot == "Off-Hand Weapon" and main_is_2h:
+            continue
+        if slot == "Shield" and (main_is_2h or has_offhand_weapon):
+            continue
+        if slot == "Outer Top" and has_full_suit_armor:
+            continue
+        if slot == "Head" and has_sealed_helmet_armor:
+            continue
+        if slot == "Face" and (has_enclosed_head or has_sealed_helmet_armor):
+            continue
+        if slot == "Bottom" and has_full_body_top:
+            continue
+        if slot == "Underwear" and has_full_ug_set:
+            continue
+
+        it_name, it_type, it_effect, it_cost, cand_dict = canonical_items[slot]
+        if slot == "Off-Hand Weapon" and _get_weapon_handedness(cand_dict) == "2H":
+            continue
+        if not can_equip_item_in_scenario(cand_dict, slot, eff_scen, gender=gender, is_child=bool(is_child))[0]:
+            continue
+
         item_id = await adb(
             db.add_item,
             user_id,
@@ -646,8 +745,27 @@ async def _equip_starter_loadout_dict(
         )
         try:
             await adb(db.equip_item, user_id, item_id, slot)
+            if slot == "Main Weapon":
+                main_is_2h = _get_weapon_handedness(cand_dict) == "2H"
+            elif slot == "Off-Hand Weapon":
+                has_offhand_weapon = True
+            elif slot == "Armor" and derive_armor_coverage(cand_dict) == "full_suit":
+                has_full_suit_armor = True
+                if _is_sealed_helmet_armor(cand_dict):
+                    has_sealed_helmet_armor = True
+            elif slot == "Head" and is_enclosed_headwear(cand_dict):
+                has_enclosed_head = True
+            elif slot in ("Inner Top", "Outer Top") and is_full_body_garment(cand_dict):
+                has_full_body_top = True
+            elif slot == "Bra" and is_full_undergarment_set(cand_dict):
+                has_full_ug_set = True
         except ValueError as equip_err:
             logger.warning("Starter gear item %r skipped for slot %s: %s", it_name, slot, equip_err)
+            if item_id:
+                try:
+                    await adb(db.remove_item, user_id, item_id)
+                except Exception:
+                    pass
 
 
 def _build_starting_weapon_effect(weapon_name: str, weapon_desc: str, scen_key: str) -> str:
@@ -1895,17 +2013,10 @@ async def create_character(req: CharacterCreateRequest, request: Request = None)
                 )
             is_non_combat = scenario_data.is_non_combat_scenario(scen_key)
             is_anomalous_create = scenario_data.is_anomalous_incursions_scenario(scen_key)
-            skip_w = bool(req.starting_weapon) or is_non_combat
-            await _equip_starter_loadout_dict(
-                user_id,
-                starter_loadout,
-                skip_weapon=skip_w,
-                scenario=scen_key,
-                gender=clean_gender,
-                is_child=is_child_create,
+            need_override_weapon = not is_non_combat and bool(
+                req.starting_weapon or not (starter_loadout.get("Main Weapon") or starter_loadout.get("Weapon"))
             )
-
-            if not is_non_combat and (req.starting_weapon or not (starter_loadout.get("Main Weapon") or starter_loadout.get("Weapon"))):
+            if need_override_weapon:
                 clean_start_w = sanitize_character_name(req.starting_weapon or "", max_len=80, fallback="")
                 clean_start_w_desc = sanitize_prompt_lore(req.starting_weapon_description or "", max_len=WEAPON_DESC_MAX)
                 if is_anomalous_create:
@@ -1938,7 +2049,21 @@ async def create_character(req: CharacterCreateRequest, request: Request = None)
                     slot_cost=1,
                     force=True,
                 )
-                await adb(db.equip_item, user_id, weapon_id, "Main Weapon")
+                try:
+                    await adb(db.equip_item, user_id, weapon_id, "Main Weapon")
+                except ValueError as w_err:
+                    logger.warning("Custom starting weapon %r skipped: %s", w_name_final, w_err)
+                    if weapon_id:
+                        await adb(db.remove_item, user_id, weapon_id)
+
+            await _equip_starter_loadout_dict(
+                user_id,
+                starter_loadout,
+                skip_weapon=need_override_weapon or is_non_combat,
+                scenario=scen_key,
+                gender=clean_gender,
+                is_child=is_child_create,
+            )
 
             if is_anomalous_create:
                 # Ensure starting consumables & 5 Innate Special Abilities are present immediately on character creation

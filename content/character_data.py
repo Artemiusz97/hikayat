@@ -563,7 +563,8 @@ def get_starter_gear_by_class(
         gear_map["Bra"] = None
         gear_map["Underwear"] = None
     else:
-        from mechanics.items.undergarments import generate_random_undergarment
+        import random as _rand
+        from mechanics.items.undergarments import BRA_ARCHETYPES, generate_random_undergarment
         if not gear_map.get("Underwear"):
             uw = generate_random_undergarment(
                 scenario=scenario, slot="Underwear", tier=3, gender=gender, is_nsfw=True, is_child=bool(is_child)
@@ -576,8 +577,9 @@ def get_starter_gear_by_class(
         if eff_male:
             gear_map["Bra"] = None
         elif not gear_map.get("Bra"):
+            bra_arch = _rand.choice(list(BRA_ARCHETYPES.keys()))
             bra = generate_random_undergarment(
-                scenario=scenario, slot="Bra", tier=3, gender=gender, is_nsfw=True, is_child=bool(is_child)
+                scenario=scenario, slot="Bra", tier=3, archetype=bra_arch, gender=gender, is_nsfw=True, is_child=bool(is_child)
             )
             gear_map["Bra"] = (
                 (str(bra["name"]), str(bra.get("description") or "Comfortable bra."), int(bra.get("slot_cost") or 1))

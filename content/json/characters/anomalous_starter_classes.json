@@ -2463,11 +2463,15 @@
             "Low-silhouette chest rig coated in sound-deadening matte polymer.",
             2
           ],
-          "Outer Top": null,
-          "Inner Top": [
+          "Outer Top": [
             "Matte-Black Covert Operator Jacket",
             "Water-repellent dark field jacket shedding stains and chemical mist.",
             2
+          ],
+          "Inner Top": [
+            "Matte-Black Tactical Base Shirt",
+            "Breathable moisture-wicking combat tee worn underneath armor rigs and coats.",
+            1
           ],
           "Bottom": [
             "Reinforced Black Stealth Cargo Pants",
@@ -2653,12 +2657,16 @@
         [
           "Bureau Field Inspector Blazer",
           "Structured dark blazer bearing a concealed municipal clearance pin."
+        ],
+        [
+          "Charcoal Agency Trenchcoat",
+          "Weatherproof bureau trenchcoat with occult-dampening stitching."
         ]
       ],
       "Inner Top": [
         [
-          "Charcoal Agency Trenchcoat & Dress Shirt",
-          "Weatherproof bureau trenchcoat with occult-dampening stitching."
+          "Crisp Agency Dress Shirt",
+          "Standard tailored agency dress shirt worn smoothly beneath field coats and vests."
         ],
         [
           "Crisp Bureau Dress Shirt & Tie",

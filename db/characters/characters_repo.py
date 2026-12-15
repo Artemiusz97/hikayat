@@ -156,9 +156,11 @@ def apply_adventure_loadout(
     from mechanics.items.envelope import serialize_item
     from mechanics.items.equipment.slots import (
         _get_weapon_handedness,
+        _is_sealed_helmet_armor,
         derive_armor_coverage,
         is_enclosed_headwear,
         is_full_body_garment,
+        is_full_undergarment_set,
         is_undergarment_slots_enabled,
         normalize_slot_alias,
     )
@@ -388,8 +390,10 @@ def apply_adventure_loadout(
         # 3. Remaining canonical 18-slot gear with strict gates & conflict awareness
         has_offhand_weapon = False
         has_full_suit_armor = False
+        has_sealed_helmet_armor = False
         has_enclosed_head = False
         has_full_body_top = False
+        has_full_ug_set = False
         one_hand_archs = [k for k, v in WEAPON_ARCHETYPES.items() if v.get("handedness") == "1H"]
 
         for slot in _EQUIP_ORDER:
@@ -403,13 +407,17 @@ def apply_adventure_loadout(
                     continue
                 if slot == "Bra" and eff_male:
                     continue
+                if slot == "Underwear" and has_full_ug_set:
+                    continue
             if slot == "Off-Hand Weapon" and main_is_2h:
                 continue
             if slot == "Shield" and (main_is_2h or has_offhand_weapon):
                 continue
             if slot == "Outer Top" and has_full_suit_armor:
                 continue
-            if slot == "Face" and has_enclosed_head:
+            if slot == "Head" and has_sealed_helmet_armor:
+                continue
+            if slot == "Face" and (has_enclosed_head or has_sealed_helmet_armor):
                 continue
             if slot == "Bottom" and has_full_body_top:
                 continue
@@ -485,10 +493,14 @@ def apply_adventure_loadout(
                         has_offhand_weapon = True
                     elif slot == "Armor" and derive_armor_coverage(cand_dict) == "full_suit":
                         has_full_suit_armor = True
+                        if _is_sealed_helmet_armor(cand_dict):
+                            has_sealed_helmet_armor = True
                     elif slot == "Head" and is_enclosed_headwear(cand_dict):
                         has_enclosed_head = True
                     elif slot in ("Inner Top", "Outer Top") and is_full_body_garment(cand_dict):
                         has_full_body_top = True
+                    elif slot == "Bra" and is_full_undergarment_set(cand_dict):
+                        has_full_ug_set = True
                 except ValueError:
                     db.remove_item(user_id, gear_id, character_id=char_id, session_id=session_id)
 

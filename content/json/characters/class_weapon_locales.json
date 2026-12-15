@@ -7849,6 +7849,26 @@
         "Cienista Kurtka Ochronna Paktu",
         "Ciemna kurtka uliczna z wyhaftowanymi od wewnątrz runami ochronnymi."
       ]
+    },
+    "Charcoal Agency Trenchcoat": {
+      "ms": [
+        "Kot Parit Agensi Arang",
+        "Kot parit biro kalis cuaca dengan jahitan peredam ghaib."
+      ],
+      "pl": [
+        "Grafitowy Płaszcz Agencji",
+        "Wodoodporny płaszcz biura ze szwami tłumiącymi anomalie."
+      ]
+    },
+    "Crisp Agency Dress Shirt": {
+      "ms": [
+        "Kemeja Kemas Agensi",
+        "Kemeja agensi potongan rapi yang dipakai selesa di bawah kot dan ves medan."
+      ],
+      "pl": [
+        "Świeża Koszula Służbowa Agencji",
+        "Dopasowana koszula służbowa noszona gładko pod płaszczem i kamizelką."
+      ]
     }
   }
 }
