@@ -2662,6 +2662,7 @@
   },
   "odds": {
     "stat_vs_dc": "{{stat}} {{val}} 对比难度 {{dc}}",
+    "stat_hit_chance": "{{stat}} {{val}} • 命中率",
     "stealth_roll": "潜行",
     "success_chance": "成功率",
     "crit_success": "大成功",

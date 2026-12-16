@@ -53,6 +53,14 @@ _ACTIVITY_LOCALES: dict[str, dict[str, str]] = {
     "packing_up": {"en": "Packing Up", "pl": "Pakuje rzeczy", "ms": "Mengemas Barang", "de": "Packt ein", "zh": "收拾物品"},
     "waiting_for_you": {"en": "Waiting for You", "pl": "Czeka na ciebie", "ms": "Menunggu Anda", "de": "Wartet auf dich", "zh": "在等你"},
     "checking_time": {"en": "Checking Time", "pl": "Sprawdza czas", "ms": "Melihat Masa", "de": "Schaut auf die Uhr", "zh": "查看时间"},
+    "bracing_for_threat": {"en": "Bracing for Threat", "pl": "Gotowy na zagrożenie", "ms": "Bersedia Hadapi Ancaman", "de": "Macht sich gefechtsbereit", "zh": "戒备迎敌"},
+    "taking_cover": {"en": "Taking Cover", "pl": "Kryje się", "ms": "Berlindung", "de": "Geht in Deckung", "zh": "寻找掩护"},
+    "scanning_anomaly": {"en": "Scanning Anomaly", "pl": "Skanuje anomalię", "ms": "Mengimbas Anomali", "de": "Scannt Anomalie", "zh": "扫描异常"},
+    "on_high_alert": {"en": "On High Alert", "pl": "W pełnej gotowości", "ms": "Berwaspada Tinggi", "de": "In höchster Alarmbereitschaft", "zh": "高度戒备"},
+    "coordinating": {"en": "Coordinating", "pl": "Koordynuje działania", "ms": "Menyelaras Tindakan", "de": "Koordiniert", "zh": "协调行动"},
+    "keeping_watch": {"en": "Keeping Watch", "pl": "Stoi na straży", "ms": "Berkawal", "de": "Hält Wache", "zh": "放哨警戒"},
+    "investigating": {"en": "Investigating", "pl": "Bada sprawę", "ms": "Menyiasat", "de": "Ermittelt", "zh": "调查中"},
+    "commuting": {"en": "In Transit", "pl": "W drodze", "ms": "Dalam Perjalanan", "de": "Unterwegs", "zh": "通勤途中"},
     "festival_celebration": {"en": "Enjoying Festival", "pl": "Świętuje festiwal", "ms": "Menyertai Perayaan", "de": "Feiert das Fest", "zh": "欢度节庆"},
     "festival_eve_prep": {"en": "Prepping for Festival", "pl": "Przygotowania do festiwalu", "ms": "Bersiap untuk Perayaan", "de": "Bereitet Fest vor", "zh": "筹备节庆"},
     "storm_sheltering": {"en": "Sheltering from Storm", "pl": "Chroni się przed burzą", "ms": "Berteduh daripada Ribut", "de": "Sucht Schutz vor Sturm", "zh": "避雨躲避暴风"},
@@ -108,6 +116,14 @@ _ACTIVITY_SPECS: dict[str, tuple[str, int, tuple[str, ...]]] = {
     "packing_up": ("AGI", 5, ("gathering bag", "putting away items")),
     "waiting_for_you": ("CHA", 5, ("looking toward entrance", "expectant smile")),
     "checking_time": ("PER", 6, ("glancing at watch", "tapping foot")),
+    "bracing_for_threat": ("STR", 7, ("tense defensive stance", "ready for threat")),
+    "taking_cover": ("AGI", 6, ("crouching low behind cover", "shielded posture")),
+    "scanning_anomaly": ("PER", 7, ("scanning surroundings intently", "raised sensor device")),
+    "on_high_alert": ("PER", 7, ("vigilant watchful posture", "hand near weapon")),
+    "coordinating": ("INT", 6, ("consulting notes", "coordinating tactics")),
+    "keeping_watch": ("PER", 6, ("watching perimeter", "alert posture")),
+    "investigating": ("PER", 6, ("examining clues closely", "focused expression")),
+    "commuting": ("PER", 5, ("standing in transit concourse", "carrying bag")),
     "festival_celebration": ("CHA", 5, ("festive atmosphere", "smiling brightly")),
     "festival_eve_prep": ("CHA", 5, ("hanging festival banners", "bustling preparation")),
     "storm_sheltering": ("CHA", 5, ("resting indoors", "cozy shelter")),
@@ -133,8 +149,10 @@ _VENUE_CATALOGS: dict[str, dict[str, tuple[str, ...]]] = {
         "rooftop": ("gazing_out", "resting", "browsing_phone"),
         "cafeteria": ("eating", "coffee_break", "chatting"),
         "infirmary": ("resting", "reading", "tending_patients"),
-        "residence": ("cooking", "resting", "hanging_out", "studying"),
-        "general": ("chatting", "browsing_phone", "studying"),
+        "residence": ("cooking", "resting", "hanging_out", "reading"),
+        "transit": ("commuting", "checking_time", "browsing_phone", "keeping_watch"),
+        "street": ("keeping_watch", "checking_time", "browsing_phone", "chatting"),
+        "general": ("chatting", "browsing_phone", "hanging_out"),
     },
     "fantasy": {
         "tavern": ("coffee_break", "eating", "chatting"),
@@ -176,6 +194,8 @@ _VENUE_CATALOGS: dict[str, dict[str, tuple[str, ...]]] = {
         "library": ("reading", "researching", "taking_notes"),
         "rooftop": ("gazing_out", "browsing_phone", "resting"),
         "residence": ("cooking", "resting", "researching", "hanging_out"),
+        "transit": ("commuting", "checking_time", "browsing_phone", "keeping_watch"),
+        "street": ("keeping_watch", "checking_time", "browsing_phone", "investigating"),
         "general": ("browsing_phone", "chatting", "coffee_break", "checking_time", "resting"),
     },
     "folklore": {
@@ -207,8 +227,57 @@ def localize_activity_key(activity_key: str, lang: str = "en") -> str:
     return entry.get(l_code) or entry.get("en") or ""
 
 
-def _resolve_genre_bucket(scen_key: str) -> str:
+_ON_CAMPUS_TOKENS = (
+    "campus",
+    "school",
+    "academy",
+    "classroom",
+    "homeroom",
+    "dorm",
+    "quad",
+    "courtyard",
+    "locker",
+    "cafeteria",
+    "student council",
+    "art room",
+    "music room",
+    "club room",
+    "gymnasium",
+    "athletic track",
+    "principal",
+    "faculty lounge",
+)
+
+_OFF_CAMPUS_ANOMALOUS_TOKENS = (
+    "transit",
+    "metro",
+    "subway",
+    "terminal",
+    "station",
+    "concourse",
+    "cordon",
+    "market street",
+    "city center",
+    "downtown",
+    "brookside",
+    "convenience",
+    "bureau",
+    "agency",
+    "containment",
+    "hospital",
+    "residential district",
+)
+
+
+def _resolve_genre_bucket(scen_key: str, *, location: str = "", node_type: str = "") -> str:
     sk = str(scen_key or "").strip().lower()
+    probe = f"{node_type} {location}".lower()
+    if "anomalous" in sk and ("high_school" in sk or "academy" in sk or "campus" in sk):
+        if any(tok in probe for tok in _OFF_CAMPUS_ANOMALOUS_TOKENS):
+            return "anomalous"
+        if probe.strip() and not any(tok in probe for tok in _ON_CAMPUS_TOKENS):
+            return "anomalous"
+        return "campus"
     if "high_school" in sk or "academy" in sk or "campus" in sk:
         return "campus"
     if "cyberpunk" in sk:
@@ -254,9 +323,17 @@ def _resolve_venue_key(location: str, node_type: str) -> str:
         return "guildhall"
     if any(k in probe for k in ("shrine", "temple", "chapel", "sanctuary")):
         return "shrine"
-    if any(k in probe for k in ("barrack", "gate", "guard", "watch")):
+    if any(k in probe for k in ("transit", "metro", "subway", "terminal", "station", "concourse", "platform", "turnstile", "train", "rail", "airport")):
+        return "transit"
+    if any(k in probe for k in ("cordon", "street", "alley", "sidewalk", "plaza", "crosswalk", "road", "boulevard", "avenue", "junction", "checkpoint", "chain-link", "chainlink")):
+        return "street"
+    if any(k in probe for k in ("barrack", "fortress", "garrison", "watchtower")) or (
+        "gate" in probe and any(tok in probe for tok in ("guard", "watch", "fort", "castle", "camp"))
+    ):
         return "barracks"
-    if any(k in probe for k in ("market", "shop", "bazaar", "mall", "stall", "commercial")):
+    if "gate" in probe:
+        return "street"
+    if any(k in probe for k in ("market", "shop", "bazaar", "mall", "stall", "commercial", "convenience", "store")):
         return "market"
     if any(k in probe for k in ("alchemy", "apothecary", "potion")):
         return "alchemy_lab"
@@ -286,6 +363,41 @@ def _npc_role_probe(npc: Mapping[str, Any]) -> str:
     )
 
 
+def _is_eligible_for_studying(npc: Mapping[str, Any], venue: str) -> bool:
+    basic = npc.get("basic_info") if isinstance(npc.get("basic_info"), Mapping) else {}
+    age_group = str(npc.get("age_group") or basic.get("age_group") or "").strip().lower()
+    raw_age = npc.get("age") if npc.get("age") is not None else basic.get("age")
+    age_num: int | None = None
+    if raw_age is not None and str(raw_age).strip() != "":
+        try:
+            age_num = int(raw_age)
+        except (TypeError, ValueError):
+            age_num = None
+    role_probe = _npc_role_probe(npc)
+    non_student_toks = (
+        "journalist", "reporter", "correspondent", "writer", "investigator",
+        "detective", "agent", "operative", "handler", "inspector",
+        "informant", "fixer", "broker", "guard", "officer", "security",
+        "clerk", "merchant", "shopkeeper", "vendor", "cashier", "bartender",
+        "barista", "innkeeper", "doctor", "medic", "nurse", "healer",
+        "engineer", "technician", "teacher", "professor", "instructor",
+        "librarian", "archivist",
+    )
+    if any(tok in role_probe for tok in non_student_toks):
+        return False
+    if age_group in ("adult", "middle_aged", "elder", "senior"):
+        return False
+    if age_num is not None and age_num >= 22:
+        return False
+    is_explicit_student = any(
+        tok in role_probe
+        for tok in ("student", "freshman", "sophomore", "junior", "senior", "classmate", "pupil", "scholar", "apprentice")
+    )
+    if is_explicit_student:
+        return True
+    return venue in ("classroom", "library")
+
+
 def _select_role_or_venue_key(
     npc: Mapping[str, Any],
     *,
@@ -297,6 +409,7 @@ def _select_role_or_venue_key(
     day: int,
 ) -> str:
     role_probe = _npc_role_probe(npc)
+    can_study = _is_eligible_for_studying(npc, venue)
     if venue == "residence":
         choices = _VENUE_CATALOGS[genre].get("residence", ("cooking", "resting", "hanging_out"))
     elif any(k in role_probe for k in ("teacher", "professor", "instructor")) and venue == "classroom":
@@ -309,8 +422,14 @@ def _select_role_or_venue_key(
         return "tending_bar"
     elif any(k in role_probe for k in ("merchant", "shopkeeper", "vendor", "clerk")) and venue == "market":
         return "tending_stall"
+    elif any(k in role_probe for k in ("journalist", "reporter", "correspondent", "writer")) and venue not in ("residence", "tavern", "cafeteria"):
+        choices = ("taking_notes", "investigating", "browsing_phone")
+    elif any(k in role_probe for k in ("investigator", "detective", "agent", "operative", "handler", "inspector")) and venue not in ("residence", "tavern", "cafeteria"):
+        choices = ("investigating", "keeping_watch", "monitoring") if genre == "anomalous" else ("investigating", "keeping_watch", "taking_notes")
+    elif any(k in role_probe for k in ("informant", "fixer", "broker")) and venue not in ("residence", "tavern"):
+        choices = ("keeping_watch", "checking_time", "browsing_phone")
     elif any(k in role_probe for k in ("guard", "watch", "security", "officer")) and time_block != "night":
-        return "patrolling"
+        return "keeping_watch" if venue in ("transit", "street") else "patrolling"
     elif paired_with:
         return "chatting"
     else:
@@ -331,6 +450,10 @@ def _select_role_or_venue_key(
             choices = cat.get("general") or ("chatting", "resting")
         if genre == "anomalous" and classify_anomalous_npc_tag(npc) == TAG_CIVILIAN and venue == "bureau":
             choices = ("browsing_phone", "chatting", "checking_time", "coffee_break")
+
+    if not can_study and "studying" in choices:
+        filtered = tuple(c for c in choices if c != "studying")
+        choices = filtered or ("investigating", "taking_notes", "reading", "checking_time")
 
     npc_ident = str(npc.get("npc_id") or npc.get("person_key") or npc.get("name") or "npc").strip().lower()
     digest = hashlib.sha256(f"{session_id}:{day}:{time_block}:{venue}:{npc_ident}".encode("utf-8")).hexdigest()
@@ -424,6 +547,10 @@ def resolve_actor_activity_bundle(
     is_on_shift: bool = False,
     schedule_override_reason: str = "",
     suspend_school_classes: bool = False,
+    has_active_breach: bool = False,
+    has_nearby_hostiles: bool = False,
+    is_high_tension: bool = False,
+    is_companion: bool = False,
 ) -> dict[str, Any]:
     """Computes server-evaluated actor activity tag, focus DC modifier, SDXL poses, and F1 telltale gating."""
     if is_combat or is_erotic:
@@ -441,7 +568,7 @@ def resolve_actor_activity_bundle(
             "visible_tell_text": "",
         }
 
-    genre = _resolve_genre_bucket(scen_key)
+    genre = _resolve_genre_bucket(scen_key, location=location, node_type=node_type)
     venue = _resolve_venue_key(location, node_type)
     l_code = _norm_lang(lang)
 
@@ -623,8 +750,45 @@ def resolve_actor_activity_bundle(
     telltale_spotted = bool(telltale_key and int(max_party_per) >= TELLTALE_PER_DC)
     effective_key = telltale_key if telltale_spotted else base_key
 
+    # Crisis / threat / dialogue situational priority overrides (purely deterministic)
+    role_probe_now = _npc_role_probe(npc)
+    is_combat_capable = bool(
+        is_companion
+        or "companion" in str(stage_role or "").lower()
+        or classify_anomalous_npc_tag(npc) == TAG_SPECIAL_AGENT
+        or any(
+            tok in role_probe_now
+            for tok in (
+                "agent", "operative", "handler", "investigator", "detective",
+                "guard", "officer", "security", "hunter", "mercenary", "soldier",
+                "knight", "fighter", "paladin", "ranger", "mage",
+            )
+        )
+    )
+    crisis_override = False
+    if has_nearby_hostiles or has_active_breach:
+        crisis_override = True
+        if is_dialogue_partner:
+            effective_key = "coordinating"
+        elif is_combat_capable:
+            effective_key = "scanning_anomaly" if (has_active_breach and not has_nearby_hostiles) else "bracing_for_threat"
+        else:
+            effective_key = "taking_cover"
+    elif is_high_tension and not telltale_spotted:
+        crisis_override = True
+        if is_dialogue_partner:
+            effective_key = "coordinating"
+        elif is_combat_capable:
+            effective_key = "on_high_alert" if venue in ("transit", "street", "containment", "barracks") else "keeping_watch"
+        else:
+            effective_key = "on_high_alert"
+
+    if crisis_override:
+        display_tag = localize_activity_key(effective_key, l_code)
+        secondary_tag = ""
+        pose_key = effective_key
     # D7: Dialogue swaps cleanly so NPCs aren't listed as "Studying" mid-conversation unless joined.
-    if is_dialogue_partner:
+    elif is_dialogue_partner:
         talk_lbl = localize_activity_key("talking", l_code)
         base_lbl = localize_activity_key(effective_key, l_code)
         if is_joined_activity and effective_key not in ("talking", "chatting"):
@@ -644,7 +808,7 @@ def resolve_actor_activity_bundle(
     focus_dc_mod = 1 if (not is_dialogue_partner and effective_key in _DEEP_FOCUS_KEYS) else 0
 
     join_seed: dict[str, Any] | None = None
-    if not is_stealth and not is_joined_activity and stage_role in (
+    if not is_stealth and not is_joined_activity and not crisis_override and stage_role in (
         "room_bystander",
         "room_companion",
         "dialogue_partner",
@@ -657,7 +821,9 @@ def resolve_actor_activity_bundle(
             "activity_tag": localize_activity_key(effective_key, l_code),
         }
 
-    if is_dialogue_partner and is_joined_activity:
+    if crisis_override:
+        activity_mode = "crisis"
+    elif is_dialogue_partner and is_joined_activity:
         activity_mode = "joined"
     elif is_dialogue_partner:
         activity_mode = "talking"
@@ -670,21 +836,163 @@ def resolve_actor_activity_bundle(
     else:
         activity_mode = "bystander"
 
-    visible_tell_text = localize_activity_key(telltale_key, l_code) if telltale_spotted else ""
+    visible_tell_text = localize_activity_key(telltale_key, l_code) if (telltale_spotted and not crisis_override) else ""
 
     return {
-        "activity_key": "talking" if (is_dialogue_partner and not is_joined_activity) else effective_key,
+        "activity_key": (
+            effective_key
+            if crisis_override
+            else ("talking" if (is_dialogue_partner and not is_joined_activity) else effective_key)
+        ),
         "activity_tag": display_tag,
         "secondary_tag": secondary_tag,
         "focus_dc_mod": focus_dc_mod,
         "sdxl_pose_tags": poses,
         "join_activity_seed": join_seed,
-        "telltale_spotted": telltale_spotted,
+        "telltale_spotted": bool(telltale_spotted and not crisis_override),
         "activity_mode": activity_mode,
-        "activity_is_telltale": bool(telltale_spotted),
-        "telltale_revealed": bool(telltale_spotted),
+        "activity_is_telltale": bool(telltale_spotted and not crisis_override),
+        "telltale_revealed": bool(telltale_spotted and not crisis_override),
         "visible_tell_text": visible_tell_text,
     }
+
+
+def detect_scene_crisis_flags(
+    session: Mapping[str, Any] | None,
+    *,
+    location: str = "",
+    node_id: str = "",
+    extra_enemies: Any = None,
+) -> tuple[bool, bool, bool]:
+    """Detects live (has_active_breach, has_nearby_hostiles, is_high_tension) deterministically from session."""
+    sess = session if isinstance(session, Mapping) else {}
+    raw_enemies = list(extra_enemies or []) if extra_enemies else []
+    raw_enemies.extend(list(sess.get("nearby_enemies") or []))
+    enemies = [
+        e for e in raw_enemies
+        if isinstance(e, Mapping) and int(e.get("hp", 1) or 0) > 0
+    ]
+    has_nearby_hostiles = bool(enemies)
+    has_active_breach = any(
+        bool(e.get("is_anomalous_manifestation") or e.get("is_breached") or e.get("incursion_id"))
+        for e in enemies
+    )
+    if not has_active_breach and sess.get("id") and (location or node_id):
+        try:
+            from mechanics.world.events.anomalous import get_active_incursion_at_location
+
+            inc = get_active_incursion_at_location(
+                int(sess["id"]),
+                location_str=str(location or ""),
+                node_id=str(node_id or ""),
+            )
+            if isinstance(inc, Mapping) and inc.get("status", "active") in ("active", "manifested", "breached", "escalated", "ongoing", ""):
+                has_active_breach = True
+        except Exception:
+            pass
+    stage_st = sess.get("scene_stage_state") if isinstance(sess.get("scene_stage_state"), Mapping) else {}
+    is_high_tension = bool(
+        sess.get("active_alert")
+        or sess.get("stealth_alert_level")
+        or stage_st.get("active_threshold_barrier")
+        or ("stealth" in str(sess.get("player_stance") or "").lower())
+    )
+    return has_active_breach, has_nearby_hostiles, is_high_tension
+
+
+def sync_scene_npc_activities(
+    npcs: list | None,
+    *,
+    session: Mapping[str, Any] | None = None,
+    dialogue_partners: Any = None,
+    location: str = "",
+    node_id: str = "",
+    node_type: str = "",
+    scenario: str = "",
+    language: str = "",
+    has_active_breach: bool | None = None,
+    has_nearby_hostiles: bool | None = None,
+    is_high_tension: bool | None = None,
+    extra_enemies: Any = None,
+) -> list:
+    """Deterministically refreshes live activity metadata on all present NPC dicts in place."""
+    if not isinstance(npcs, list) or not npcs:
+        return npcs if isinstance(npcs, list) else []
+
+    sess = session if isinstance(session, Mapping) else {}
+    eff_loc = str(location or sess.get("current_location") or "")
+    eff_nid = str(node_id or sess.get("current_node_id") or "")
+    eff_scen = str(scenario or sess.get("scenario") or "fantasy")
+    eff_lang = _norm_lang(str(language or sess.get("narration_language") or sess.get("language") or "en"))
+    eff_sid = int(sess.get("id") or 0) if str(sess.get("id") or "").isdigit() else 0
+    eff_day = int(sess.get("current_day") or 1)
+    eff_min = int(480 if sess.get("current_minute") is None else sess.get("current_minute"))
+
+    try:
+        from mechanics.social.conversation.pacing import resolve_schedule_block
+        eff_block = str(sess.get("time_slot") or resolve_schedule_block(eff_min, current_day=eff_day, scenario=eff_scen))
+    except Exception:
+        eff_block = str(sess.get("time_slot") or "afternoon")
+
+    raw_dps = (
+        dialogue_partners
+        if dialogue_partners is not None
+        else (sess.get("dialogue_partners") or ([sess["dialogue_partner"]] if sess.get("dialogue_partner") else []))
+    )
+    dp_lows: set[str] = set()
+    if isinstance(raw_dps, str):
+        if raw_dps.strip():
+            dp_lows.add(raw_dps.strip().lower())
+    elif isinstance(raw_dps, (list, tuple, set)):
+        for p in raw_dps:
+            ps = str(p or "").strip().lower()
+            if ps:
+                dp_lows.add(ps)
+
+    comp_lows: set[str] = {
+        str(c.get("name") if isinstance(c, Mapping) else c).strip().lower()
+        for c in (list(sess.get("party_npcs") or []) + list(sess.get("temporary_companions") or []))
+        if c
+    }
+
+    det_breach, det_hostiles, det_tension = detect_scene_crisis_flags(
+        sess, location=eff_loc, node_id=eff_nid, extra_enemies=extra_enemies
+    )
+    eff_breach = det_breach if has_active_breach is None else bool(has_active_breach)
+    eff_hostiles = det_hostiles if has_nearby_hostiles is None else bool(has_nearby_hostiles)
+    eff_tension = det_tension if is_high_tension is None else bool(is_high_tension)
+    in_combat = bool(sess.get("in_combat"))
+    in_erotic = bool(sess.get("in_erotic_scene"))
+
+    for entry in npcs:
+        if not isinstance(entry, dict):
+            continue
+        nm = str(entry.get("name") or "").strip()
+        if not nm:
+            continue
+        nm_low = nm.lower()
+        bundle = resolve_actor_activity_bundle(
+            entry,
+            location=eff_loc,
+            node_type=node_type,
+            scen_key=eff_scen,
+            time_block=eff_block,
+            stage_role=str(entry.get("stage_role") or "room_bystander"),
+            is_dialogue_partner=(nm_low in dp_lows),
+            is_combat=in_combat,
+            is_erotic=in_erotic,
+            lang=eff_lang,
+            session_id=eff_sid,
+            day=eff_day,
+            is_on_shift=bool(entry.get("is_on_active_shift")),
+            schedule_override_reason=str(entry.get("schedule_override_reason") or ""),
+            has_active_breach=eff_breach,
+            has_nearby_hostiles=eff_hostiles,
+            is_high_tension=eff_tension,
+            is_companion=(nm_low in comp_lows or str(entry.get("stage_role") or "") == "party_companion"),
+        )
+        entry.update(bundle)
+    return npcs
 
 
 def get_activity_situational_dc_mod(

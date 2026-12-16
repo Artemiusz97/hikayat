@@ -556,6 +556,14 @@ def _describe_tracked_entity(entity) -> str:
         if clean_status:
             bits.append("status: " + ", ".join(clean_status))
 
+    basic_e = entity.get("basic_info") if isinstance(entity.get("basic_info"), dict) else {}
+    race_e = str(entity.get("race") or basic_e.get("race") or "").strip()
+    if race_e:
+        from game_engine.text.keywords import format_species_anatomy_guardrail
+        app_e = entity.get("appearance") if isinstance(entity.get("appearance"), dict) else {}
+        guard_e = format_species_anatomy_guardrail(race_e, desc=str(app_e.get("distinctive_features") or entity.get("description") or ""))
+        bits.append(f"{race_e} [{guard_e}]" if guard_e else race_e)
+
     intent = entity.get("intent")
     if intent:
         bits.append(f"intent: {intent}")
@@ -1213,7 +1221,7 @@ def _scene_context_text(session_id: int, current_location: str,
         for _pp in present_persons:
             _live_src = _live_npc_by_low.get(str(_pp.get("name") or "").strip().lower())
             if isinstance(_live_src, dict):
-                for _lk in ("activity_key", "activity_tag", "micro_blocking", "person_key", "npc_id", "age_group", "role", "grade", "social_role_type"):
+                for _lk in ("activity_key", "activity_tag", "micro_blocking", "person_key", "npc_id", "age_group", "role", "grade", "social_role_type", "race", "species", "gender"):
                     if _live_src.get(_lk) and not _pp.get(_lk):
                         _pp[_lk] = _live_src[_lk]
                 if isinstance(_live_src.get("basic_info"), dict):
@@ -1340,8 +1348,11 @@ def _scene_context_text(session_id: int, current_location: str,
                     rank_tag_s = ""
                 act_part = f", {act_s}" if act_s else ""
                 age_part = f"{b_age_lbl}, " if b_age_lbl else ""
+                from game_engine.text.keywords import format_species_anatomy_guardrail
+                guard_b = format_species_anatomy_guardrail(race_raw_s, desc=str(src_b.get("description") or ""))
+                race_disp_s = f"{race_s} [{guard_b}]" if guard_b else race_s
                 child_tag_s = " [Child — strictly platonic]" if b_age == "child" else ""
-                bystander_micro_cards.append(f"- {p['name']} ({role_s}; {gen_short}, {age_part}{race_s}, {cue_s}{act_part}{tell_s}){rank_tag_s}{child_tag_s}")
+                bystander_micro_cards.append(f"- {p['name']} ({role_s}; {gen_short}, {age_part}{race_disp_s}, {cue_s}{act_part}{tell_s}){rank_tag_s}{child_tag_s}")
                 continue
 
             raw_gen = str(p.get("gender") or "").strip().lower()
@@ -1423,6 +1434,11 @@ def _scene_context_text(session_id: int, current_location: str,
                 details.append(
                     "Form & Romance Guardrail: Pale near-human Al-Ghūl with subtle elongated canines, unaffected by daylight, wearing dark-tailored modern attire; keep any romance cleanly dark gothic-vampiric (velvet shadows, silver moonlight, cold night wind, intense devotion) with ZERO corpse, rotting flesh, cannibalism, or morgue-gore imagery"
                 )
+            elif race_raw:
+                from game_engine.text.keywords import format_species_anatomy_guardrail
+                spot_guard = format_species_anatomy_guardrail(race_raw, desc=str((p.get("appearance") or {}).get("distinctive_features") or p.get("description") or ""))
+                if spot_guard:
+                    details.append(f"Species & Anatomy Canon: {race_raw} [{spot_guard}]")
             if p_bi.get("secret_crush_on_pc") and str((c_data_present or {}).get("track") or "platonic").strip().lower() == "platonic":
                 details.append(
                     "Demeanor Cue: Harbors a quiet, courtly secret attraction toward the player at first sight—shows warm stolen glances, gentle poise, and shy fascination without acting like an already-confessed lover"

@@ -29,7 +29,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import NpcProfileSideCard from '../components/Sidebar/contacts/NpcProfileSideCard';
 import {
-  EpistemicWatchStrip,
   LatestOutcomeCard,
   PresentNpcsCard,
 } from '../components/Sidebar/WorldOutcomeSidebar';
@@ -1506,11 +1505,6 @@ const GameView = ({
               ) : (
                 <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
                   <div className="min-h-0 flex-initial flex flex-col gap-2 pointer-events-auto">
-                    <EpistemicWatchStrip
-                      session={session}
-                      collapsed={hud.epistemicCollapsed}
-                      onToggleCollapse={() => toggleHudField('epistemicCollapsed')}
-                    />
                     <PresentNpcsCard
                       session={session}
                       onSelectContact={ui.handleInspectSceneNpc}
@@ -1716,17 +1710,14 @@ const GameView = ({
                             onInspectLinkedNpc={(linkedName) => ui.setInspectedSceneNpc(linkedName)}
                           />
                         ) : (
-                          <>
-                            <EpistemicWatchStrip session={session} isSheet />
-                            <PresentNpcsCard
-                              session={session}
-                              onSelectContact={ui.handleInspectSceneNpc}
-                              selectedNpcName={ui.inspectedSceneNpc}
-                              onQuickAction={handleAction}
-                              isSheet
-                              className="flex-1"
-                            />
-                          </>
+                          <PresentNpcsCard
+                            session={session}
+                            onSelectContact={ui.handleInspectSceneNpc}
+                            selectedNpcName={ui.inspectedSceneNpc}
+                            onQuickAction={handleAction}
+                            isSheet
+                            className="flex-1"
+                          />
                         )}
                       </div>
                     )}

@@ -263,7 +263,7 @@ def _effective_json_max_tokens(
             return max(128, req)
         cap = 2048 if req <= 1000 else 3500
         return max(req, min(cap, int(LLM_THINKING_MAX_TOKENS)))
-    floor = LLM_THINKING_MAX_TOKENS if _is_reasoning_model(model_name) else 3500
+    floor = LLM_THINKING_MAX_TOKENS if _is_reasoning_model(model_name) else 4096
     return max(req, int(floor))
 
 

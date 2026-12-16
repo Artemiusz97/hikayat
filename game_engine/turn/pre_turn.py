@@ -182,6 +182,9 @@ def _run_pre_turn_phase_impl(
         if session_id_val:
             _sim_exit_snap = get_combat_sim_snapshot(int(session_id_val))
             _sim_exit_origin_loc = str((_sim_exit_snap or {}).get("origin_location") or "")
+            _sim_exit_origin_nid = str((_sim_exit_snap or {}).get("origin_node_id") or "")
+            if _sim_exit_origin_nid:
+                session["_sim_exit_origin_node_id"] = _sim_exit_origin_nid
     _in_combat_sim = bool(isinstance(session, dict) and (is_session_in_combat_sim(session) or _sim_is_enter))
 
     from mechanics.intimacy.desire_room import (
@@ -360,6 +363,9 @@ def _run_pre_turn_phase_impl(
         if session_id_val:
             _des_exit_snap = get_desire_room_snapshot(int(session_id_val))
             _des_exit_origin_loc = str((_des_exit_snap or {}).get("origin_location") or "")
+            _des_exit_origin_nid = str((_des_exit_snap or {}).get("origin_node_id") or "")
+            if _des_exit_origin_nid:
+                session["_des_exit_origin_node_id"] = _des_exit_origin_nid
     _in_desire_room = bool(isinstance(session, dict) and (is_session_in_desire_room(session) or _des_is_enter))
     _des_phase = str((_des_room_state or {}).get("phase") or "").strip().lower()
 
@@ -954,6 +960,22 @@ def _run_pre_turn_phase_impl(
                 if str(n).strip()
             ]
             if _des_keep_names:
+                _des_by_low: dict[str, Any] = {}
+                for _sn_d in list(session.get("current_npcs") or []) + list(stage_info.get("stage_npcs") or []):
+                    _snm_d = game_engine._get_npc_name(_sn_d).strip().lower()
+                    if _snm_d and _snm_d not in _des_by_low:
+                        _des_by_low[_snm_d] = _sn_d
+                _missing_des_names = [nm for nm in _des_keep_names if nm.strip().lower() not in _des_by_low]
+                if _missing_des_names and session_id_val:
+                    try:
+                        _des_contacts = db.get_contacts(int(session_id_val)) or []
+                    except Exception:
+                        _des_contacts = []
+                    for _dc in _des_contacts:
+                        if isinstance(_dc, dict):
+                            _dnm = str(_dc.get("name") or "").strip().lower()
+                            if _dnm and _dnm not in _des_by_low:
+                                _des_by_low[_dnm] = _dc
                 cast_plan.dialogue_partners = list(_des_keep_names)
                 stage_info["new_partners"] = list(_des_keep_names)
                 session["dialogue_partners"] = list(_des_keep_names)
@@ -963,11 +985,20 @@ def _run_pre_turn_phase_impl(
                     for sn in (stage_info.get("stage_npcs") or [])
                     if game_engine._get_npc_name(sn)
                 }
-                for _des_n_rec in (session.get("current_npcs") or []):
-                    _des_rnm = game_engine._get_npc_name(_des_n_rec)
-                    if _des_rnm and _des_rnm.strip().lower() not in _curr_stage_low:
-                        stage_info["stage_npcs"].append(_des_n_rec)
-                        _curr_stage_low.add(_des_rnm.strip().lower())
+                for _des_keep_nm in _des_keep_names:
+                    _dk_low = _des_keep_nm.strip().lower()
+                    if _dk_low not in _curr_stage_low:
+                        _healed_rec = _des_by_low.get(_dk_low) or {
+                            "name": _des_keep_nm,
+                            "npc_id": f"desire_{_dk_low.replace(' ', '_')}",
+                            "role": "Desire Room Partner",
+                            "disposition": "friendly",
+                            "is_desire_room_partner": True,
+                        }
+                        stage_info["stage_npcs"].append(_healed_rec)
+                        _curr_stage_low.add(_dk_low)
+                if _missing_des_names or not session.get("current_npcs"):
+                    session["current_npcs"] = list(stage_info["stage_npcs"])
     elif _in_desire_room and _des_is_exit:
         cast_plan.dialogue_partners = []
         stage_info["new_partners"] = []
@@ -998,6 +1029,32 @@ def _run_pre_turn_phase_impl(
                     _mb_sync["prop_focus"] = "paused_attentive"
     if cast_plan.has_exited_convo:
         has_exited_convo = True
+
+    if not _in_desire_room and not _in_combat_sim:
+        try:
+            from mechanics.social.conversation.activity_tags import sync_scene_npc_activities
+
+            sync_scene_npc_activities(
+                pre_turn_stage_npcs,
+                session=session,
+                dialogue_partners=new_partners,
+                location=effective_location,
+                node_id=str(stage_info.get("effective_node_id") or session.get("current_node_id") or ""),
+                scenario=scen_key,
+            )
+            if cast_plan is not None and isinstance(cast_plan.present_npcs, list):
+                sync_scene_npc_activities(
+                    cast_plan.present_npcs,
+                    session=session,
+                    dialogue_partners=new_partners,
+                    location=effective_location,
+                    node_id=str(stage_info.get("effective_node_id") or session.get("current_node_id") or ""),
+                    scenario=scen_key,
+                )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as _act_sync_err:
+            log.debug("Pre-turn activity sync skipped (non-fatal): %s", _act_sync_err)
 
     from mechanics.characters.physical_state import (
         build_physical_prompt_block,
@@ -1487,14 +1544,20 @@ def _run_pre_turn_phase_impl(
             f"\n[MANDATORY ROOM OF DESIRES REVEAL DIRECTIVE]: The dreamlike haze clears and the room resolves cleanly "
             f"into **{_t_name}**: {_t_spec.get('atmosphere', '')} Highlight sensory details of the room props ({_t_props}). "
             f"As the lighting settles, the player notices alluring blurred silhouettes or indistinct figure(s) very close "
-            f"beside the bed waiting for their desire to take shape. Do NOT reveal explicit species features or full dialogue yet.\n"
+            f"beside the bed waiting for their desire to take shape. Do NOT reveal explicit species features or full dialogue yet. "
+            f"Keep `@@NEXT` concise — 1 to 2 brief atmospheric sentences focusing strictly on the immediate choice ahead; "
+            f"do NOT re-explain or expand details already covered in `@@OUTCOME`.\n"
         )
     elif _des_count_pick and _des_phase == "choose_japanese_species":
         directive_note += (
-            "\n[MANDATORY JAPANESE SUITE EARS REVEAL DIRECTIVE]: Through the warm glow of paper andon lanterns and silk "
-            "shoji shadows in the Japanese-Themed Tatami Suite, the figures stepping closer beside the futon reveal an "
-            "unexpected detail: sleek, twitching animal ears atop their heads (cat or fox silhouettes shifting in the warm "
-            "amber light), with something soft swaying behind them before their true form comes fully into focus.\n"
+            "\n[MANDATORY JAPANESE SUITE EARS REVEAL DIRECTIVE]: Through the warm amber glow of paper andon lanterns and silk "
+            "shoji shadows beside the futon in the Japanese-Themed Tatami Suite, the player vaguely notices animal ears at "
+            "the top of the silhouette(s) and a softly swaying tail behind them in the shadow. "
+            "HARD CONSTRAINTS (NO PREMATURE APPEARANCE SPOILERS): The partner species has NOT been chosen yet — STRICTLY FORBID "
+            "naming cat vs. fox, half-beast vs. full beastfolk, facial features, eye/hair/fur/skin color, outfits/yukatas, "
+            "body proportions, names, or spoken dialogue. "
+            "Keep `@@NEXT` concise — 1 to 2 brief atmospheric sentences focusing strictly on the immediate choice ahead; "
+            "do NOT re-explain or expand details already covered in `@@OUTCOME`.\n"
         )
     elif _des_spawn_turn:
         _sp_theme_now = str((_des_room_state or {}).get("theme") or "normal").strip().lower()
@@ -1516,12 +1579,18 @@ def _run_pre_turn_phase_impl(
             if _sp_count_now == "2_1"
             else ""
         )
+        _sel_brevity_note = (
+            " Keep `@@NEXT` concise — 1 to 2 brief atmospheric sentences focusing strictly on the immediate moment ahead; "
+            "do NOT re-explain or expand details already covered in `@@OUTCOME`."
+            if (_des_count_pick or _des_jp_pick)
+            else ""
+        )
         directive_note += (
             f"\n[MANDATORY ROOM OF DESIRES PARTNER MATERIALIZATION DIRECTIVE ({_sp_theme_now.upper()})]: The hazy silhouettes "
             f"resolve clearly beside the bed: {_sp_summary}.{_group_note} Vividly describe their appearance, body language, "
             f"specific outfit state, and any demon horns/bat-wings/tail/fangs or animal ears/tail/fur, greeting the protagonist "
             f"with unmistakable, breathless romantic fondness. SKIP stiff introductions or casual small talk — generate 5–6 "
-            f"strictly romantic, sensual, or intimate `@@CHOICES`.\n"
+            f"strictly romantic, sensual, or intimate `@@CHOICES`.{_sel_brevity_note}\n"
         )
     elif _des_jump_kind == "high_heat":
         directive_note += (

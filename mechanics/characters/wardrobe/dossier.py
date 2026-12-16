@@ -131,6 +131,66 @@ def build_known_wardrobe_payload(
     Spec #7: Exposes `currently_wearing` ONLY when `is_colocated` is True.
     """
     sess = session if isinstance(session, Mapping) else {}
+    basic = safe_json_dict(npc.get("basic_info") or npc.get("basic_info_json"))
+    phys_preset_raw = (
+        str(phys_actor_state.get("active_outfit_preset") or "").strip()
+        if isinstance(phys_actor_state, Mapping)
+        else ""
+    )
+    phys_meta = (
+        safe_json_dict(phys_actor_state.get("wardrobe_meta"))
+        if isinstance(phys_actor_state, Mapping)
+        else {}
+    )
+    is_desire_partner = bool(
+        basic.get("is_desire_room_partner")
+        or phys_preset_raw == "desire_room_theme"
+        or phys_meta.get("desire_room_locked")
+    )
+    if is_desire_partner:
+        appearance = safe_json_dict(npc.get("appearance") or npc.get("appearance_json"))
+        desire_theme = str(basic.get("desire_room_theme") or phys_meta.get("theme") or "normal").strip().lower()
+        desire_clothing: dict[str, Any] = {}
+        if isinstance(phys_actor_state, Mapping) and isinstance(phys_actor_state.get("clothing"), Mapping):
+            desire_clothing = dict(phys_actor_state["clothing"])
+        elif desire_theme == "japanese":
+            outfit_top = str(appearance.get("outfit_style") or "loosely belted silk yukata robe").split("(")[0].strip()
+            desire_clothing = {
+                "top": outfit_top or "loosely belted silk yukata robe",
+                "bottom": "parted silk yukata hem",
+                "under_top": "None (Bra-less)",
+                "under_bottom": "None (Commando)",
+            }
+        else:
+            outfit_desc = str(appearance.get("outfit_style") or "").strip()
+            underg = safe_json_dict(appearance.get("undergarments"))
+            if outfit_desc:
+                desire_clothing["top"] = outfit_desc
+            if underg.get("bra") or appearance.get("bra"):
+                desire_clothing["under_top"] = str(underg.get("bra") or appearance.get("bra"))
+            if underg.get("underwear") or appearance.get("underwear"):
+                desire_clothing["under_bottom"] = str(underg.get("underwear") or appearance.get("underwear"))
+
+        currently_wearing_desire: dict[str, Any] | None = None
+        if is_colocated or desire_clothing:
+            summary_desire = format_wardrobe_summary(desire_clothing) or str(appearance.get("outfit_style") or "")
+            safe_desire = dict(desire_clothing)
+            if not reveal_debug:
+                safe_desire.pop("under_top", None)
+                safe_desire.pop("under_bottom", None)
+            currently_wearing_desire = {
+                "preset": "desire_room_theme",
+                "summary": summary_desire,
+                "clothing": safe_desire,
+            }
+        return {
+            "is_colocated": bool(is_colocated),
+            "currently_wearing": currently_wearing_desire,
+            "presets": {},
+            "activity_kits": {},
+            "gifted_items": [],
+        }
+
     resolved_scen = str(scen_key or sess.get("scenario_key") or npc.get("scenario_key") or "fantasy").strip()
     sess_id = int(sess.get("id") or sess.get("session_id") or npc.get("session_id") or 0)
     bundle = build_npc_wardrobe_presets(npc, scen_key=resolved_scen, session_id=sess_id)

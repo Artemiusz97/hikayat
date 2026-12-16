@@ -134,8 +134,13 @@ const matchesWordsAsTitle = (matchedText) => {
   return isMultiWordCapitalizedTitle(words);
 };
 
+const stripPronounRefMarkup = (raw) =>
+  String(raw || '')
+    .replace(/<ref\b[^>]*>([\s\S]*?)<\/ref>/gi, '$1')
+    .replace(/<\/?ref\b[^>]*$/gi, '');
+
 const pickSafeSnippet = (raw, maxLen = 140) => {
-  const str = String(raw || '').replace(/\s+/g, ' ').trim();
+  const str = stripPronounRefMarkup(raw).replace(/\s+/g, ' ').trim();
   if (!str) return '';
   if (str.length <= maxLen) return str;
   const sliced = str.slice(0, maxLen);

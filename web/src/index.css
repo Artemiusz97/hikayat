@@ -1138,10 +1138,10 @@ body {
     radial-gradient(65rem 42rem at 85% 5%, oklch(0.84 0.1 352 / 0.28), transparent 62%),
     radial-gradient(50rem 36rem at 12% 92%, oklch(0.80 0.09 325 / 0.22), transparent 62%),
     oklch(var(--bg-deep));
-  --hk-panel-pattern: url('./assets/patterns/sakura-panel-subtle.webp');
-  --hk-reading-pattern: url('./assets/patterns/sakura-reading-subtle.webp');
-  --hk-panel-pattern-vivid: url('./assets/patterns/sakura-panel-vivid.webp');
-  --hk-reading-pattern-vivid: url('./assets/patterns/sakura-reading-vivid.webp');
+  --hk-panel-pattern: url('/patterns/sakura-panel-subtle.webp');
+  --hk-reading-pattern: url('/patterns/sakura-reading-subtle.webp');
+  --hk-panel-pattern-vivid: url('/patterns/sakura-panel-vivid.webp');
+  --hk-reading-pattern-vivid: url('/patterns/sakura-reading-vivid.webp');
 }
 [data-theme='sakura'] .hk-theme-atmosphere::before {
   background:
@@ -1214,10 +1214,10 @@ body {
     radial-gradient(62rem 40rem at 86% 6%, oklch(0.74 0.175 352 / 0.16), transparent 62%),
     radial-gradient(48rem 34rem at 10% 90%, oklch(0.68 0.14 304 / 0.15), transparent 60%),
     oklch(var(--bg-deep));
-  --hk-panel-pattern: url('./assets/patterns/sakura-night-panel-subtle.webp');
-  --hk-reading-pattern: url('./assets/patterns/sakura-night-reading-subtle.webp');
-  --hk-panel-pattern-vivid: url('./assets/patterns/sakura-night-panel-vivid.webp');
-  --hk-reading-pattern-vivid: url('./assets/patterns/sakura-night-reading-vivid.webp');
+  --hk-panel-pattern: url('/patterns/sakura-night-panel-subtle.webp');
+  --hk-reading-pattern: url('/patterns/sakura-night-reading-subtle.webp');
+  --hk-panel-pattern-vivid: url('/patterns/sakura-night-panel-vivid.webp');
+  --hk-reading-pattern-vivid: url('/patterns/sakura-night-reading-vivid.webp');
 }
 [data-theme='sakura_night'] .hk-theme-atmosphere::before {
   background:
@@ -1298,10 +1298,10 @@ body {
     linear-gradient(132deg var(--in-oklab), oklch(0.97 0.06 94 / 0.08) 0%, transparent 42%, oklch(0.84 0.155 88 / 0.055) 76%, transparent 100%);
   --hk-midas-reading-sheen:
     linear-gradient(132deg var(--in-oklab), oklch(0.97 0.06 94 / 0.04) 0%, transparent 44%, oklch(0.84 0.155 88 / 0.025) 76%, transparent 100%);
-  --hk-panel-pattern: url('./assets/patterns/midas-panel-subtle.webp');
-  --hk-reading-pattern: url('./assets/patterns/midas-reading-subtle.webp');
-  --hk-panel-pattern-vivid: url('./assets/patterns/midas-panel-vivid.webp');
-  --hk-reading-pattern-vivid: url('./assets/patterns/midas-reading-vivid.webp');
+  --hk-panel-pattern: url('/patterns/midas-panel-subtle.webp');
+  --hk-reading-pattern: url('/patterns/midas-reading-subtle.webp');
+  --hk-panel-pattern-vivid: url('/patterns/midas-panel-vivid.webp');
+  --hk-reading-pattern-vivid: url('/patterns/midas-reading-vivid.webp');
 }
 [data-theme='midas'] .hk-theme-atmosphere::before {
   background:
@@ -1466,10 +1466,10 @@ body {
     linear-gradient(132deg var(--in-oklab), oklch(0.97 0.06 94 / 0.065) 0%, transparent 44%, oklch(0.84 0.155 88 / 0.045) 76%, oklch(0.72 0.14 304 / 0.03) 100%);
   --hk-royal-reading-sheen:
     linear-gradient(132deg var(--in-oklab), oklch(0.97 0.06 94 / 0.035) 0%, transparent 44%, oklch(0.84 0.155 88 / 0.02) 76%, transparent 100%);
-  --hk-panel-pattern: url('./assets/patterns/royal-purple-panel-subtle.webp');
-  --hk-reading-pattern: url('./assets/patterns/royal-purple-reading-subtle.webp');
-  --hk-panel-pattern-vivid: url('./assets/patterns/royal-purple-panel-vivid.webp');
-  --hk-reading-pattern-vivid: url('./assets/patterns/royal-purple-reading-vivid.webp');
+  --hk-panel-pattern: url('/patterns/royal-purple-panel-subtle.webp');
+  --hk-reading-pattern: url('/patterns/royal-purple-reading-subtle.webp');
+  --hk-panel-pattern-vivid: url('/patterns/royal-purple-panel-vivid.webp');
+  --hk-reading-pattern-vivid: url('/patterns/royal-purple-reading-vivid.webp');
 }
 [data-theme='royal_purple'] .hk-theme-atmosphere::before {
   background:
@@ -1736,10 +1736,10 @@ body {
     radial-gradient(58rem 38rem at 12% -8%, oklch(0.82 0.145 84 / 0.14), transparent 62%),
     radial-gradient(52rem 36rem at 92% 106%, oklch(0.64 0.21 22 / 0.14), transparent 62%),
     oklch(var(--bg-deep));
-  --hk-panel-pattern: url('./assets/patterns/christmas-panel-subtle.webp');
-  --hk-reading-pattern: url('./assets/patterns/christmas-reading-subtle.webp');
-  --hk-panel-pattern-vivid: url('./assets/patterns/christmas-panel-vivid.webp');
-  --hk-reading-pattern-vivid: url('./assets/patterns/christmas-reading-vivid.webp');
+  --hk-panel-pattern: url('/patterns/christmas-panel-subtle.webp');
+  --hk-reading-pattern: url('/patterns/christmas-reading-subtle.webp');
+  --hk-panel-pattern-vivid: url('/patterns/christmas-panel-vivid.webp');
+  --hk-reading-pattern-vivid: url('/patterns/christmas-reading-vivid.webp');
 }
 [data-theme='christmas'] .hk-theme-atmosphere::before {
   background:
@@ -1796,10 +1796,10 @@ body {
     radial-gradient(56rem 36rem at 14% -8%, oklch(0.73 0.195 44 / 0.16), transparent 62%),
     radial-gradient(50rem 36rem at 90% 106%, oklch(0.72 0.19 306 / 0.16), transparent 62%),
     oklch(var(--bg-deep));
-  --hk-panel-pattern: url('./assets/patterns/halloween-panel-subtle.webp');
-  --hk-reading-pattern: url('./assets/patterns/halloween-reading-subtle.webp');
-  --hk-panel-pattern-vivid: url('./assets/patterns/halloween-panel-vivid.webp');
-  --hk-reading-pattern-vivid: url('./assets/patterns/halloween-reading-vivid.webp');
+  --hk-panel-pattern: url('/patterns/halloween-panel-subtle.webp');
+  --hk-reading-pattern: url('/patterns/halloween-reading-subtle.webp');
+  --hk-panel-pattern-vivid: url('/patterns/halloween-panel-vivid.webp');
+  --hk-reading-pattern-vivid: url('/patterns/halloween-reading-vivid.webp');
 }
 [data-theme='halloween'] .hk-theme-atmosphere::before {
   background:
@@ -1860,10 +1860,10 @@ body {
     linear-gradient(142deg var(--in-oklab), oklch(0.95 0.07 90 / 0.08) 0%, transparent 44%, oklch(0.84 0.15 86 / 0.05) 78%, transparent 100%);
   --hk-cny-reading-sheen:
     linear-gradient(142deg var(--in-oklab), oklch(0.95 0.07 90 / 0.04) 0%, transparent 46%, oklch(0.84 0.15 86 / 0.025) 78%, transparent 100%);
-  --hk-panel-pattern: url('./assets/patterns/cny-panel-subtle.webp');
-  --hk-reading-pattern: url('./assets/patterns/cny-reading-subtle.webp');
-  --hk-panel-pattern-vivid: url('./assets/patterns/cny-panel-vivid.webp');
-  --hk-reading-pattern-vivid: url('./assets/patterns/cny-reading-vivid.webp');
+  --hk-panel-pattern: url('/patterns/cny-panel-subtle.webp');
+  --hk-reading-pattern: url('/patterns/cny-reading-subtle.webp');
+  --hk-panel-pattern-vivid: url('/patterns/cny-panel-vivid.webp');
+  --hk-reading-pattern-vivid: url('/patterns/cny-reading-vivid.webp');
 }
 [data-theme='cny'] .hk-theme-atmosphere::before {
   background:

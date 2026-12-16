@@ -131,7 +131,34 @@ class _PreTurnStageContext:
             self.cached_stage_roster = combined
         return self.cached_stage_roster
 
-    def add_stage_npc(self, npc_dict: dict) -> None:
+    _LIVE_STAGE_REFRESH_KEYS = (
+        "activity_key",
+        "activity_tag",
+        "activity_label",
+        "activity_verb",
+        "secondary_tag",
+        "activity_mode",
+        "focus_dc_mod",
+        "sdxl_pose_tags",
+        "join_activity_seed",
+        "telltale_spotted",
+        "activity_is_telltale",
+        "telltale_revealed",
+        "visible_tell_text",
+        "availability_state",
+        "availability_reason",
+        "interruptible",
+        "joinable_activity",
+        "micro_blocking",
+        "attention_ring",
+        "presence_tier",
+        "stage_role",
+        "rendezvous_state",
+        "is_on_active_shift",
+        "schedule_override_reason",
+    )
+
+    def add_stage_npc(self, npc_dict: dict, *, update_live: bool = True) -> None:
         if not isinstance(npc_dict, dict):
             return
         nm = _get_npc_name(npc_dict)
@@ -141,6 +168,25 @@ class _PreTurnStageContext:
         if nm_low not in self.seen_stage_names:
             self.seen_stage_names.add(nm_low)
             self.stage_npcs.append(dict(npc_dict))
+            return
+        if not update_live:
+            return
+        existing = next(
+            (n for n in self.stage_npcs if isinstance(n, dict) and _get_npc_name(n).strip().lower() == nm_low),
+            None,
+        )
+        if existing is None:
+            return
+        has_authoritative_activity = "activity_mode" in npc_dict
+        for lk in self._LIVE_STAGE_REFRESH_KEYS:
+            if lk not in npc_dict:
+                continue
+            val = npc_dict[lk]
+            if has_authoritative_activity or (val is not None and val != ""):
+                existing[lk] = val
+        for meta_k in ("race", "species", "gender", "age", "age_group", "role", "appearance", "basic_info", "npc_id"):
+            if not existing.get(meta_k) and npc_dict.get(meta_k):
+                existing[meta_k] = npc_dict[meta_k]
 
     def get_waiting_outside_names_low(self) -> set[str]:
         raw_wait = (

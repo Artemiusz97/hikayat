@@ -1981,17 +1981,110 @@ _ANATOMY_SPECIES_SYNONYMS: dict[str, str] = {
     "fennec": "fennec",
     "mouse": "mouse",
     "rat": "mouse",
+    "bird": "bird",
+    "avian": "bird",
+    "owl": "bird",
+    "raven": "bird",
+    "crow": "bird",
+    "eagle": "bird",
+    "hawk": "bird",
+    "falcon": "bird",
+    "reptile": "reptile",
+    "lizard": "reptile",
+    "snake": "reptile",
+    "dragon": "dragon",
 }
 
 _ANATOMY_BODY_PART_RE = re.compile(
-    r"\b(fox|kitsune|vulpine|cat|feline|kitty|neko|wolf|lupine|bunny|rabbit|bear|tiger|lion|cheetah|fennec|mouse|rat)"
-    r"\s+(?:-\s*)?(ears?|ear\s+tips?|ear\s+base|tails?|muzzles?|snouts?|paws?)\b",
+    r"\b(fox|kitsune|vulpine|cat|feline|kitty|neko|wolf|lupine|bunny|rabbit|bear|tiger|lion|cheetah|fennec|mouse|rat|bird|avian|owl|raven|crow|eagle|hawk|falcon|reptile|lizard|snake|dragon)"
+    r"(?:\s*-\s*(?:ears?|ear\s+tips?|ear\s+base|tails?|muzzles?|snouts?|paws?|beaks?|wings?|feathers?|scales?|beastfolk|kin)"
+    r"|\s+(?:ears?|ear\s+tips?|ear\s+base|tails?|muzzles?|snouts?|paws?|beaks?|wings?|feathers?|scales?))\b",
     re.IGNORECASE,
 )
 _ANATOMY_NEGATION_RE = re.compile(
-    r"(?:\b(?:no|not|never|unlike|without)\s+|\brather\s+than\s+|\binstead\s+of\s+)$",
+    r"(?:\b(?:no|not|never|unlike|without|zero)\s+|\brather\s+than\s+|\binstead\s+of\s+)$",
     re.IGNORECASE,
 )
+_CLOTHING_MATERIAL_PREFIX_RE = re.compile(
+    r"(?:\b(?:faux|lined|trimmed|trim|collar|coat|jacket|hood|parka|cloak|rug|cape|boot|scarf|gloves?)\s+)$",
+    re.IGNORECASE,
+)
+
+_AVIAN_FORBIDDEN_RE = re.compile(
+    r"\b(?:paws?|muzzles?|snouts?|fur|furred|furry|whiskers?|canine|lupine|vulpine|feline|"
+    r"fox(?:-?beastfolk)?|wolf|cat|ears?\s+(?:pinned|flat|flattened|swivel(?:s|ed|ing)?|twitch(?:es|ed|ing)?|perk(?:s|ed|ing)?)|"
+    r"bushy\s+tail|furry\s+tail|wagging\s+tail)\b",
+    re.IGNORECASE,
+)
+_REPTILE_FORBIDDEN_RE = re.compile(
+    r"\b(?:paws?|fur|furred|furry|whiskers?|beaks?|feathers?|feathered|mammal\s+ears|"
+    r"ears?\s+(?:pinned|flat|flattened|swivel(?:s|ed|ing)?|twitch(?:es|ed|ing)?))\b",
+    re.IGNORECASE,
+)
+_CANINE_FORBIDDEN_RE = re.compile(
+    r"\b(?:beaks?|feathers?|feathered|feline|cat-?like|scales?|scaly)\b",
+    re.IGNORECASE,
+)
+_FELINE_FORBIDDEN_RE = re.compile(
+    r"\b(?:beaks?|feathers?|feathered|canine|lupine|vulpine|dog-?like|wolf-?like|fox-?like)\b",
+    re.IGNORECASE,
+)
+_HUMAN_FORBIDDEN_RE = re.compile(
+    r"\b(?:paws?|muzzles?|snouts?|whiskers?|beaks?|animal\s+ears|wagging\s+tail)\b",
+    re.IGNORECASE,
+)
+
+
+def format_species_anatomy_guardrail(race: Any, desc: str = "") -> str:
+    """Return a concise prompt guardrail naming canonical anatomy and forbidden traits for *race*."""
+    race_str = str(race or "").strip()
+    if not race_str:
+        return ""
+    r_low = f"{race_str} {desc}".lower()
+    if any(k in r_low for k in ("bird", "avian", "owl", "raven", "crow", "eagle", "hawk", "falcon", "sparrow")):
+        return "feathers/beak/wings/talons; NO paws/fur/muzzle/mammal ears"
+    if any(k in r_low for k in ("fox", "kitsune", "vulpine", "wolf", "lupine", "canine", "fennec", "jackal", "hound")):
+        return "canid ears/muzzle/tail; NO bird beak/feathers"
+    if any(k in r_low for k in ("cat", "feline", "neko", "tiger", "lion", "cheetah", "panther", "lynx")):
+        return "feline ears/tail/claws; NO canine muzzle/bird beak"
+    if any(k in r_low for k in ("rabbit", "bunny", "lagomorph", "hare")):
+        return "long rabbit ears/puff tail; NO paws/canine muzzle"
+    if any(k in r_low for k in ("bear", "ursine")):
+        return "round bear ears/broad claws; NO fox tail/beak"
+    if any(k in r_low for k in ("reptile", "lizard", "snake", "serpent", "kobold")):
+        return "scales/slit pupils; NO fur/paws/mammal ears"
+    if "dragon" in r_low:
+        return "scales/horns/wings; NO fur/paws/mammal ears"
+    if "human" in r_low and "beast" not in r_low and "furry" not in r_low:
+        return "human only; NO animal ears/tail/paws/muzzle"
+    return ""
+
+
+def _classify_actor_anatomy_family(race: str, desc: str = "") -> str:
+    from mechanics.characters.persona import get_species_key_from_race, is_beast_race
+
+    r_low = str(race or "").strip().lower()
+    if not r_low:
+        return ""
+    if any(k in r_low for k in ("bird", "avian", "owl", "raven", "crow", "eagle", "hawk", "falcon", "sparrow")):
+        return "avian"
+    if any(k in r_low for k in ("reptile", "lizard", "snake", "serpent", "kobold", "dragon")):
+        return "reptile"
+    if "human" in r_low and not is_beast_race(r_low):
+        return "human"
+    if is_beast_race(race):
+        spec = get_species_key_from_race(race, desc=desc)
+        spec_low = str(spec or r_low).lower()
+        if any(k in spec_low for k in ("bird", "avian")):
+            return "avian"
+        if any(k in spec_low for k in ("reptile", "lizard", "snake", "dragon")):
+            return "reptile"
+        if any(k in spec_low for k in ("cat", "feline", "tiger", "lion", "cheetah")):
+            return "feline"
+        if any(k in spec_low for k in ("fox", "wolf", "fennec", "canine", "lupine", "vulpine")):
+            return "canine"
+        return _ANATOMY_SPECIES_SYNONYMS.get(spec_low, spec_low)
+    return ""
 
 
 def detect_beastfolk_anatomy_mismatch(
@@ -2001,7 +2094,8 @@ def detect_beastfolk_anatomy_mismatch(
 ) -> list[str]:
     """
     Detect explicit animal species ear/tail/muzzle/paw mentions in narration prose
-    that do not match any canonical beastfolk/half-beast species present in the scene.
+    that do not match canonical beastfolk/half-beast species present in the scene,
+    plus sentence-level per-actor anatomical attribution mismatches (e.g. Bird Beastfolk given paws/fur).
     """
     if not prose or not isinstance(prose, str):
         return []
@@ -2020,42 +2114,92 @@ def detect_beastfolk_anatomy_mismatch(
             if isinstance(npc, dict):
                 actors.append(npc)
 
+    actor_anatomy: list[tuple[str, re.Pattern, str, str]] = []
     for act in actors:
         basic = act.get("basic_info") if isinstance(act.get("basic_info"), dict) else {}
         race = str(act.get("race") or basic.get("race") or "").strip()
-        if not race or not is_beast_race(race):
+        if not race:
             continue
         app = act.get("appearance") if isinstance(act.get("appearance"), dict) else {}
-        desc_parts = [
+        desc_joined = " ".join([
             str(app.get("distinctive_features") or ""),
             str(act.get("description") or ""),
-        ]
-        spec = get_species_key_from_race(race, desc=" ".join(desc_parts))
-        if spec:
-            canon_spec = _ANATOMY_SPECIES_SYNONYMS.get(spec.lower(), spec.lower())
-            present_species.add(canon_spec)
-
-    if not present_species:
-        return []
+        ])
+        if is_beast_race(race):
+            spec = get_species_key_from_race(race, desc=desc_joined)
+            if spec:
+                canon_spec = _ANATOMY_SPECIES_SYNONYMS.get(spec.lower(), spec.lower())
+                present_species.add(canon_spec)
+        fam = _classify_actor_anatomy_family(race, desc=desc_joined)
+        nm = str(act.get("name") or "").strip()
+        if fam and nm:
+            toks = [re.escape(nm)]
+            first = nm.split()[0]
+            if len(first) >= 3 and first.lower() != nm.lower():
+                toks.append(re.escape(first))
+            nm_re = re.compile(r"\b(?:" + "|".join(toks) + r")(?:'s|’s)?\b", re.IGNORECASE)
+            actor_anatomy.append((nm, nm_re, fam, race))
 
     plain_prose = re.sub(r"<[^>]+>", "", prose)
+    unquoted_prose = re.sub(r'"[^"]*"|“[^”]*”', lambda m: " " * len(m.group(0)), plain_prose)
     violations: list[str] = []
     seen_phrases: set[str] = set()
-    for m in _ANATOMY_BODY_PART_RE.finditer(plain_prose):
-        prefix = plain_prose[max(0, m.start() - 24):m.start()]
-        if _ANATOMY_NEGATION_RE.search(prefix):
-            continue
-        raw_spec = m.group(1).lower()
-        canon_spec = _ANATOMY_SPECIES_SYNONYMS.get(raw_spec, raw_spec)
-        if canon_spec in present_species:
-            continue
-        phrase = m.group(0).strip()
-        phrase_k = phrase.lower()
-        if phrase_k in seen_phrases:
-            continue
-        seen_phrases.add(phrase_k)
-        violations.append(
-            f"Prose mentioned '{phrase}' ({canon_spec}), but no {canon_spec}-species character is present "
-            f"(canonical present species: {', '.join(sorted(present_species))})."
-        )
+
+    # 1. Global species-prefixed check (when beastfolk actors exist)
+    if present_species:
+        for m in _ANATOMY_BODY_PART_RE.finditer(plain_prose):
+            prefix = plain_prose[max(0, m.start() - 24):m.start()]
+            if _ANATOMY_NEGATION_RE.search(prefix):
+                continue
+            raw_spec = m.group(1).lower()
+            canon_spec = _ANATOMY_SPECIES_SYNONYMS.get(raw_spec, raw_spec)
+            if canon_spec in present_species:
+                continue
+            phrase = m.group(0).strip()
+            phrase_k = phrase.lower()
+            if phrase_k in seen_phrases:
+                continue
+            seen_phrases.add(phrase_k)
+            violations.append(
+                f"Prose mentioned '{phrase}' ({canon_spec}), but no {canon_spec}-species character is present "
+                f"(canonical present species: {', '.join(sorted(present_species))})."
+            )
+
+    # 2. Per-actor sentence-level anatomy check (prevents attributing paws/fur/canine traits to Bird Beastfolk etc.)
+    family_checks = {
+        "avian": _AVIAN_FORBIDDEN_RE,
+        "reptile": _REPTILE_FORBIDDEN_RE,
+        "canine": _CANINE_FORBIDDEN_RE,
+        "feline": _FELINE_FORBIDDEN_RE,
+        "human": _HUMAN_FORBIDDEN_RE,
+    }
+    if actor_anatomy:
+        for sent in _split_into_sentences(unquoted_prose):
+            mentions: list[tuple[int, str, str, str]] = []
+            for nm, nm_re, fam, race in actor_anatomy:
+                for mm in nm_re.finditer(sent):
+                    mentions.append((mm.start(), nm, fam, race))
+            if not mentions:
+                continue
+            mentions.sort(key=lambda x: x[0])
+            for idx, (start_pos, nm, fam, race) in enumerate(mentions):
+                forb_re = family_checks.get(fam)
+                if forb_re is None:
+                    continue
+                span_start = 0 if len(mentions) == 1 else start_pos
+                span_end = mentions[idx + 1][0] if idx + 1 < len(mentions) else len(sent)
+                span_txt = sent[span_start:span_end]
+                for bm in forb_re.finditer(span_txt):
+                    prefix = span_txt[max(0, bm.start() - 24):bm.start()]
+                    if _ANATOMY_NEGATION_RE.search(prefix) or _CLOTHING_MATERIAL_PREFIX_RE.search(prefix):
+                        continue
+                    bad_tok = bm.group(0).strip()
+                    key = f"{nm.lower()}:{bad_tok.lower()}"
+                    if key in seen_phrases:
+                        continue
+                    seen_phrases.add(key)
+                    violations.append(
+                        f"'{nm}' is canonically {race} ({fam}), so attributing '{bad_tok}' to {nm} is an anatomy mismatch."
+                    )
+
     return violations

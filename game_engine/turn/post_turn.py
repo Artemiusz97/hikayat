@@ -1051,7 +1051,7 @@ async def run_post_turn_phase(
                         from mechanics.world.locations.pathfinding import find_spatial_path
                         from mechanics.world.locations.movement import is_movement_action
                         has_move_or_quest_trigger = any(
-                            (isinstance(a, dict) and (a.get("is_quest_action") or a.get("quest_id") or a.get("target_location") or a.get("target_node_id") or is_movement_intent(a.get("intent")) or a.get("intent") == "social_invite"))
+                            (isinstance(a, dict) and (a.get("target_location") or a.get("target_node_id") or is_movement_intent(a.get("intent")) or a.get("intent") == "social_invite"))
                             or is_movement_action(a.get("label", "") if isinstance(a, dict) else str(a))
                             for a in (actions or [])
                         )
@@ -2270,6 +2270,45 @@ async def run_post_turn_phase(
                             cur_res["_staged_realm_ops"] = dict(stage_info["pending_realm_ops"])
                     if stage_info.get("schedule_departed_npcs"):
                         cur_res["schedule_departed_npcs"] = stage_info["schedule_departed_npcs"]
+
+                    try:
+                        from mechanics.social.conversation.activity_tags import sync_scene_npc_activities
+
+                        _act_loc_end = str(cur_res.get("location") or session.get("current_location") or "")
+                        _act_nid_end = str(cur_res.get("current_node_id") or session.get("current_node_id") or "")
+                        _act_dps_end = (
+                            []
+                            if cur_res.get("has_exited_convo")
+                            else (
+                                cur_res.get("dialogue_partners")
+                                if "dialogue_partners" in cur_res
+                                else session.get("dialogue_partners")
+                            )
+                        )
+                        if isinstance(cur_res.get("npcs_present"), list):
+                            sync_scene_npc_activities(
+                                cur_res["npcs_present"],
+                                session=session,
+                                dialogue_partners=_act_dps_end,
+                                location=_act_loc_end,
+                                node_id=_act_nid_end,
+                                scenario=str(session.get("scenario") or scen_key),
+                                extra_enemies=cur_res.get("nearby_enemies"),
+                            )
+                        if isinstance(session.get("current_npcs"), list):
+                            sync_scene_npc_activities(
+                                session["current_npcs"],
+                                session=session,
+                                dialogue_partners=_act_dps_end,
+                                location=_act_loc_end,
+                                node_id=_act_nid_end,
+                                scenario=str(session.get("scenario") or scen_key),
+                                extra_enemies=cur_res.get("nearby_enemies"),
+                            )
+                    except (NameError, UnboundLocalError, ImportError):
+                        raise
+                    except Exception as _post_act_err:
+                        log.debug("Post-turn activity sync skipped (non-fatal): %s", _post_act_err)
 
                     try:
                         from game_engine.text.pronoun_resolver import annotate_turn_pronouns

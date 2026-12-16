@@ -1139,6 +1139,10 @@ def evaluate_turn_wardrobe_transitions(
         return current_state
 
     sess = session if isinstance(session, Mapping) else {}
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+    if is_session_in_desire_room(sess):
+        return current_state
     scen_key = str(sess.get("scenario_key") or sess.get("scenario") or "fantasy").strip()
     loc_changed = (
         bool(location_changed)
@@ -1193,6 +1197,12 @@ def evaluate_turn_wardrobe_transitions(
 
         npc_input = npc_obj if isinstance(npc_obj, Mapping) else {"name": actor_name, "basic_info": {}}
         basic = safe_json_dict(npc_input.get("basic_info") or npc_input.get("basic_info_json"))
+        if (
+            latched_preset == "desire_room_theme"
+            or latched_meta.get("desire_room_locked")
+            or basic.get("is_desire_room_partner")
+        ):
+            continue
         home_node_id = str(npc_input.get("home_node_id") or basic.get("home_node_id") or "").strip()
         workplace_node_id = str(npc_input.get("workplace_node_id") or basic.get("workplace_node_id") or "").strip()
 
@@ -1372,6 +1382,10 @@ def sync_player_cosmetic_slice_of_life_attire(
         return state
 
     sess = session if isinstance(session, Mapping) else {}
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+    if is_session_in_desire_room(sess):
+        return state
     resolved_scen = str(scen_key or sess.get("scenario_key") or "fantasy").strip()
     loc_val = str(location_str or sess.get("current_location") or "")
     nid_val = str(node_id or sess.get("current_node_id") or "")

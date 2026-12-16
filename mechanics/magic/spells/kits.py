@@ -296,21 +296,21 @@ def format_spell_choice_label(spell: Dict[str, Any], hit_chance: int, player_mp:
     if spell.get("is_ultimate") and int(spell.get("pip_cost", 0) or 0) > 0:
         pips = int(spell.get("pip_cost", 3))
         scope = "AOE" if spell.get("target_type") == "aoe" else "ST"
-        return f"{emoji} {name} ({hit_chance}% • {pips} Pips • {scope})"
+        return f"{emoji} {name} ({pips} Pips • {scope})"
     discipline = spell.get("discipline", "attack")
     target_type = spell.get("target_type", "single")
     crit_bonus = spell.get("crit_bonus", 0.0)
 
     if discipline == "attack":
         if target_type == "chain":
-            return f"{emoji} {name} ({hit_chance}% • {mp_cost} MP • Chain)"
+            return f"{emoji} {name} ({mp_cost} MP • Chain)"
         elif target_type == "aoe":
-            return f"{emoji} {name} ({hit_chance}% • {mp_cost} MP • AOE)"
+            return f"{emoji} {name} ({mp_cost} MP • AOE)"
         elif crit_bonus >= 0.12:
             crit_pct = int(crit_bonus * 100)
-            return f"{emoji} {name} ({hit_chance}% • {mp_cost} MP • +{crit_pct}% Crit)"
+            return f"{emoji} {name} ({mp_cost} MP • +{crit_pct}% Crit)"
         else:
-            return f"{emoji} {name} ({hit_chance}% • {mp_cost} MP • ST)"
+            return f"{emoji} {name} ({mp_cost} MP • ST)"
     elif discipline == "support":
         if "heal_amount" in spell:
             return f"{emoji} {name} (+{spell['heal_amount']} HP • {mp_cost} MP)"

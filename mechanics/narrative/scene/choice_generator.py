@@ -220,7 +220,7 @@ def generate_categorized_combat_actions(
     attacks = []
     if not weapon_item:
         attacks.append({
-            "label": f"👊 Unarmed Punch ({hit_pct}% • STR)",
+            "label": "👊 Unarmed Punch",
             "stat": "STR",
             "requirement": 0,
             "hit_chance": hit_pct,
@@ -230,7 +230,7 @@ def generate_categorized_combat_actions(
             "action_category": "attack"
         })
         attacks.append({
-            "label": f"🥋 Roundhouse Kick ({max(10, hit_pct - 10)}% • AGI)",
+            "label": "🥋 Roundhouse Kick",
             "stat": "AGI",
             "requirement": 0,
             "hit_chance": max(10, hit_pct - 10),
@@ -240,7 +240,7 @@ def generate_categorized_combat_actions(
             "action_category": "attack"
         })
         attacks.append({
-            "label": f"🤼 Grapple & Takedown ({max(10, hit_pct - 5)}% • STR)",
+            "label": "🤼 Grapple & Takedown",
             "stat": "STR",
             "requirement": 0,
             "hit_chance": max(10, hit_pct - 5),
@@ -255,7 +255,7 @@ def generate_categorized_combat_actions(
 
         if main_kind == "ranged" and off_kind == "ranged":
             attacks.append({
-                "label": f"🔫 Dual Barrage with {weapon_name} & {offhand_name} ({hit_pct}% • PER)",
+                "label": f"🔫 Dual Barrage with {weapon_name} & {offhand_name}",
                 "stat": "PER",
                 "requirement": 0,
                 "hit_chance": hit_pct,
@@ -268,7 +268,7 @@ def generate_categorized_combat_actions(
                 "label_detail": f"Dual-wield barrage with {weapon_name} & {offhand_name}: +15% flurry damage",
             })
             attacks.append({
-                "label": f"🎯 Lead Shot with {weapon_name} ({min(100, hit_pct + 4)}% • PER)",
+                "label": f"🎯 Lead Shot with {weapon_name}",
                 "stat": "PER",
                 "requirement": 0,
                 "hit_chance": min(100, hit_pct + 4),
@@ -279,7 +279,7 @@ def generate_categorized_combat_actions(
                 "label_detail": f"Primary ranged shot using {weapon_name}",
             })
             attacks.append({
-                "label": f"🎯 Off-Hand Shot with {offhand_name} ({min(100, hit_pct + 4)}% • PER)",
+                "label": f"🎯 Off-Hand Shot with {offhand_name}",
                 "stat": "PER",
                 "requirement": 0,
                 "hit_chance": min(100, hit_pct + 4),
@@ -292,7 +292,7 @@ def generate_categorized_combat_actions(
             })
         elif main_kind == "melee" and off_kind == "melee":
             attacks.append({
-                "label": f"⚔️ Dual Flurry with {weapon_name} & {offhand_name} ({hit_pct}% • AGI)",
+                "label": f"⚔️ Dual Flurry with {weapon_name} & {offhand_name}",
                 "stat": "AGI",
                 "requirement": 0,
                 "hit_chance": hit_pct,
@@ -305,7 +305,7 @@ def generate_categorized_combat_actions(
                 "label_detail": f"Dual-wield flurry with {weapon_name} & {offhand_name}: +15% flurry damage",
             })
             attacks.append({
-                "label": f"🗡️ Off-Hand Strike with {offhand_name} ({min(100, hit_pct + 4)}% • AGI)",
+                "label": f"🗡️ Off-Hand Strike with {offhand_name}",
                 "stat": "AGI",
                 "requirement": 0,
                 "hit_chance": min(100, hit_pct + 4),
@@ -317,7 +317,7 @@ def generate_categorized_combat_actions(
                 "label_detail": f"Quick secondary attack using {offhand_name}",
             })
             attacks.append({
-                "label": f"🗡️ Lead Strike with {weapon_name} ({hit_pct}% • {main_stat})",
+                "label": f"🗡️ Lead Strike with {weapon_name}",
                 "stat": main_stat,
                 "requirement": 0,
                 "hit_chance": hit_pct,
@@ -330,7 +330,7 @@ def generate_categorized_combat_actions(
         else:
             flurry_stat = "PER" if main_kind == "ranged" else ("INT" if main_kind == "magic" and off_kind == "magic" else "AGI")
             attacks.append({
-                "label": f"⚔️ Dual Flurry with {weapon_name} & {offhand_name} ({hit_pct}% • {flurry_stat})",
+                "label": f"⚔️ Dual Flurry with {weapon_name} & {offhand_name}",
                 "stat": flurry_stat,
                 "requirement": 0,
                 "hit_chance": hit_pct,
@@ -345,7 +345,7 @@ def generate_categorized_combat_actions(
             lead_title = "Lead Shot" if main_kind == "ranged" else ("Lead Arcane Cast" if main_kind == "magic" else "Lead Strike")
             lead_icon = "🎯" if main_kind == "ranged" else ("🔮" if main_kind == "magic" else "🗡️")
             attacks.append({
-                "label": f"{lead_icon} {lead_title} with {weapon_name} ({hit_pct}% • {main_stat})",
+                "label": f"{lead_icon} {lead_title} with {weapon_name}",
                 "stat": main_stat,
                 "requirement": 0,
                 "hit_chance": hit_pct,
@@ -359,7 +359,7 @@ def generate_categorized_combat_actions(
             off_title = "Off-Hand Shot" if off_kind == "ranged" else ("Off-Hand Arcane Cast" if off_kind == "magic" else "Off-Hand Strike")
             off_icon = "🎯" if off_kind == "ranged" else ("🔮" if off_kind == "magic" else "🗡️")
             attacks.append({
-                "label": f"{off_icon} {off_title} with {offhand_name} ({min(100, hit_pct + 4)}% • {off_action_stat})",
+                "label": f"{off_icon} {off_title} with {offhand_name}",
                 "stat": off_action_stat,
                 "requirement": 0,
                 "hit_chance": min(100, hit_pct + 4),
@@ -383,7 +383,7 @@ def generate_categorized_combat_actions(
 
         if "slash" in attack_types:
             attacks.append({
-                "label": f"{'⚔️' if is_slot_versatile_2h else '🗡️'} Slash{grip_suffix} with {weapon_name} ({hit_pct}% • STR)",
+                "label": f"{'⚔️' if is_slot_versatile_2h else '🗡️'} Slash{grip_suffix} with {weapon_name}",
                 "stat": "STR",
                 "requirement": 0,
                 "hit_chance": hit_pct,
@@ -396,7 +396,7 @@ def generate_categorized_combat_actions(
             })
         if "thrust" in attack_types:
             attacks.append({
-                "label": f"{'⚔️' if is_slot_versatile_2h else '🔱'} Thrust{grip_suffix} with {weapon_name} ({min(100, hit_pct + 5)}% • AGI)",
+                "label": f"{'⚔️' if is_slot_versatile_2h else '🔱'} Thrust{grip_suffix} with {weapon_name}",
                 "stat": "AGI",
                 "requirement": 0,
                 "hit_chance": min(100, hit_pct + 5),
@@ -409,7 +409,7 @@ def generate_categorized_combat_actions(
             })
         if "hack" in attack_types:
             attacks.append({
-                "label": f"{'⚔️' if is_slot_versatile_2h else '🪓'} Cleave{grip_suffix if is_slot_versatile_2h else ' / Hack'} with {weapon_name} ({hit_pct}% • STR)",
+                "label": f"{'⚔️' if is_slot_versatile_2h else '🪓'} Cleave{grip_suffix if is_slot_versatile_2h else ' / Hack'} with {weapon_name}",
                 "stat": "STR",
                 "requirement": 0,
                 "hit_chance": hit_pct,
@@ -422,7 +422,7 @@ def generate_categorized_combat_actions(
             })
         if "blunt" in attack_types or "club" in attack_types:
             attacks.append({
-                "label": f"{'⚔️' if is_slot_versatile_2h else '🔨'} Strike{grip_suffix if is_slot_versatile_2h else ' / Sweep'} with {weapon_name} ({hit_pct}% • STR)",
+                "label": f"{'⚔️' if is_slot_versatile_2h else '🔨'} Strike{grip_suffix if is_slot_versatile_2h else ' / Sweep'} with {weapon_name}",
                 "stat": "STR",
                 "requirement": 0,
                 "hit_chance": hit_pct,
@@ -435,7 +435,7 @@ def generate_categorized_combat_actions(
             })
         if "magic_channel" in attack_types:
             attacks.append({
-                "label": f"🔮 Arcane Burst with {weapon_name} ({hit_pct}% • INT)",
+                "label": f"🔮 Arcane Burst with {weapon_name}",
                 "stat": "INT",
                 "requirement": 0,
                 "hit_chance": hit_pct,
@@ -447,7 +447,7 @@ def generate_categorized_combat_actions(
             })
         if "ranged" in attack_types or "firearm" in attack_types:
             attacks.append({
-                "label": f"🎯 Aimed Shot with {weapon_name} ({min(100, hit_pct + 5)}% • PER)",
+                "label": f"🎯 Aimed Shot with {weapon_name}",
                 "stat": "PER",
                 "requirement": 0,
                 "hit_chance": min(100, hit_pct + 5),
@@ -458,7 +458,7 @@ def generate_categorized_combat_actions(
                 **slot_extra,
             })
             attacks.append({
-                "label": f"⚡ Quick Shot with {weapon_name} ({max(10, hit_pct - 10)}% • AGI)",
+                "label": f"⚡ Quick Shot with {weapon_name}",
                 "stat": "AGI",
                 "requirement": 0,
                 "hit_chance": max(10, hit_pct - 10),
@@ -471,7 +471,7 @@ def generate_categorized_combat_actions(
 
         if len(attacks) < 2:
             attacks.append({
-                "label": f"💥 Heavy Power Strike ({max(10, hit_pct - 10)}% • STR)",
+                "label": "💥 Heavy Power Strike",
                 "stat": "STR",
                 "requirement": 0,
                 "hit_chance": max(10, hit_pct - 10),
@@ -492,7 +492,7 @@ def generate_categorized_combat_actions(
     )
     if is_vanished:
         attacks.insert(0, {
-            "label": f"🗡️ Flanking Backstab / Critical Snipe ({min(100, hit_pct + 15)}% • AGI)",
+            "label": "🗡️ Flanking Backstab / Critical Snipe",
             "stat": "AGI",
             "requirement": 0,
             "hit_chance": min(100, hit_pct + 15),
@@ -528,7 +528,7 @@ def generate_categorized_combat_actions(
         attacks.insert(
             0,
             {
-                "label": f"{basic_strike['emoji']} {basic_strike['name']} ({hit_pct}% • 0 MP • +1 Pip)",
+                "label": f"{basic_strike['emoji']} {basic_strike['name']} (0 MP • +1 Pip)",
                 "stat": basic_stat,
                 "requirement": 0,
                 "hit_chance": hit_pct,
@@ -628,7 +628,7 @@ def generate_categorized_combat_actions(
             filled = min(pip_cost_val, max(0, ult_pips))
             dots = ("●" * filled) + ("○" * max(0, pip_cost_val - filled))
             pip_status = "3/3 Pips • READY" if can_afford else f"{dots} {ult_pips}/{pip_cost_val} Pips"
-            label = f"{spell.get('emoji', '🌟')} {spell['name']} ({hit_chance}% • {pip_status} • 0 MP)"
+            label = f"{spell.get('emoji', '🌟')} {spell['name']} ({pip_status} • 0 MP)"
         else:
             mp_cost_val = int(spell.get("mp_cost", 0) or 0)
             pip_cost_val = 0
@@ -703,7 +703,7 @@ def generate_categorized_combat_actions(
                 if cost_info["charges_remaining"] >= 0:
                     toll_parts.append(f"{cost_info['charges_remaining']}/{cost_info['charges_max']} Charges")
                 overdraw_badge = " • ⚠️ LETHAL OVERDRAW" if cost_info["is_lethal_overdraw"] else ""
-                p_lbl = f"{sp_pact.get('emoji', '🩸')} {sp_pact['name']} ({p_hit}% • {' • '.join(toll_parts)}{overdraw_badge})"
+                p_lbl = f"{sp_pact.get('emoji', '🩸')} {sp_pact['name']} ({' • '.join(toll_parts)}{overdraw_badge})"
                 magic.append({
                     "label": p_lbl,
                     "stat": p_stat,
@@ -741,7 +741,7 @@ def generate_categorized_combat_actions(
     dc_per = calculate_opposed_dc(p_per, m_per, player_luk)
     pct_per = _dc_to_pct(dc_per)
     tactics.append({
-        "label": f"👁️ Scan Weakpoint ({pct_per}% • PER)",
+        "label": "👁️ Scan Weakpoint",
         "stat": "PER",
         "requirement": dc_per,
         "hit_chance": pct_per,
@@ -755,7 +755,7 @@ def generate_categorized_combat_actions(
     dc_env = calculate_opposed_dc(p_str, m_agi, player_luk)
     pct_env = _dc_to_pct(dc_env)
     tactics.append({
-        "label": f"🪑 Use Environment Hazard ({pct_env}% • STR)",
+        "label": "🪑 Use Environment Hazard",
         "stat": "STR",
         "requirement": dc_env,
         "hit_chance": pct_env,
@@ -769,7 +769,7 @@ def generate_categorized_combat_actions(
     dc_cha = calculate_opposed_dc(p_cha, m_cha, player_luk)
     pct_cha = _dc_to_pct(dc_cha)
     tactics.append({
-        "label": f"🗣️ Intimidate & Taunt ({pct_cha}% • CHA)",
+        "label": "🗣️ Intimidate & Taunt",
         "stat": "CHA",
         "requirement": dc_cha,
         "hit_chance": pct_cha,
@@ -783,7 +783,7 @@ def generate_categorized_combat_actions(
     dc_end = calculate_opposed_dc(p_end, m_str, player_luk)
     pct_end = _dc_to_pct(dc_end)
     tactics.append({
-        "label": f"🛡️ Defensive Guard & Brace ({pct_end}% • END)",
+        "label": "🛡️ Defensive Guard & Brace",
         "stat": "END",
         "requirement": dc_end,
         "hit_chance": pct_end,
@@ -797,7 +797,7 @@ def generate_categorized_combat_actions(
         dc_vanish = calculate_opposed_dc(_get_stat_val(char, "AGI"), m_per, player_luk)
         pct_vanish = _dc_to_pct(dc_vanish)
         tactics.append({
-            "label": f"💨 Vanish into Shadows ({pct_vanish}% • AGI)",
+            "label": "💨 Vanish into Shadows",
             "stat": "AGI",
             "requirement": dc_vanish,
             "hit_chance": pct_vanish,
@@ -944,7 +944,7 @@ def generate_categorized_combat_actions(
             _kin_dc = 3
             _kin_pct = min(98, _dc_to_pct(_kin_dc) + 40)
             tactics.insert(0, {
-                "label": f"👑 Invoke Patron Authority: Pacify {monster_name} ({_kin_pct}% • CHA)",
+                "label": f"👑 Invoke Patron Authority: Pacify {monster_name}",
                 "stat": "CHA",
                 "requirement": _kin_dc,
                 "hit_chance": _kin_pct,
@@ -988,7 +988,7 @@ def generate_categorized_combat_actions(
     dc_flee = calculate_opposed_dc(p_agi, m_agi, player_luk)
     pct_flee = _dc_to_pct(dc_flee)
     flee_action = {
-        "label": f"🏃 Disengage & Flee ({pct_flee}% • AGI)",
+        "label": "🏃 Disengage & Flee",
         "stat": "AGI",
         "requirement": dc_flee,
         "hit_chance": pct_flee,

@@ -214,7 +214,7 @@ def apply_presence_outputs(
             entry.setdefault("stage_role", "room_bystander")
             entry.setdefault("attention_ring", "ring_3_bystander")
             entry["scheduled_station"] = True
-        sctx.add_stage_npc(entry)
+        sctx.add_stage_npc(entry, update_live=True)
 
     if tier2_matched and sctx.sess_id:
         try:

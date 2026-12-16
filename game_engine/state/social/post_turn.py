@@ -188,6 +188,24 @@ def _commit_staged_pre_turn_social(ctx: _SocialPostTurnContext) -> None:
             except Exception as _cg_commit_err:
                 log.warning("Failed committing staged calendar gift claims: %s", _cg_commit_err)
 
+        witness_det = _pre_social.get("witness_detection") if isinstance(_pre_social, dict) else None
+        eye_mem = witness_det.get("eyewitness_memory") if isinstance(witness_det, dict) else None
+        if isinstance(eye_mem, dict) and eye_mem.get("npc_name") and eye_mem.get("memory_fact"):
+            try:
+                db.add_npc_memory(
+                    session_id,
+                    str(eye_mem["npc_name"]),
+                    turn_index=int(eye_mem.get("turn_index") or 1),
+                    memory_fact=str(eye_mem["memory_fact"]),
+                    importance=int(eye_mem.get("importance") or 3),
+                    emotional_tone=str(eye_mem.get("emotional_tone") or "shocked"),
+                    open_thread=str(eye_mem.get("open_thread") or ""),
+                )
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _eye_err:
+                log.debug("Failed persisting eyewitness memory: %s", _eye_err)
+
 
 
 def _commit_epistemic_and_sandbox_actions(ctx: _SocialPostTurnContext) -> None:

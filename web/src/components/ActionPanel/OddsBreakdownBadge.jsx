@@ -117,6 +117,7 @@ const OddsBreakdownBadge = ({ pct, oddsBreakdown = null }) => {
   const critSucc = oddsBreakdown.crit_success_pct ?? 0;
   const critFail = oddsBreakdown.crit_fail_pct ?? 0;
   const isStealth = Boolean(oddsBreakdown.is_stealth);
+  const isHitChance = Boolean(oddsBreakdown.is_hit_chance);
 
   return (
     <>
@@ -147,12 +148,18 @@ const OddsBreakdownBadge = ({ pct, oddsBreakdown = null }) => {
           >
             <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-fantasy-border/35">
               <span className="font-mono font-bold text-fantasy-accent">
-                {t('odds.stat_vs_dc', {
-                  stat: statName,
-                  val: statValue,
-                  dc: requirement,
-                  defaultValue: `${statName} ${statValue} vs DC ${requirement}`,
-                })}
+                {isHitChance
+                  ? t('odds.stat_hit_chance', {
+                      stat: statName,
+                      val: statValue,
+                      defaultValue: `${statName} ${statValue} • Hit Chance`,
+                    })
+                  : t('odds.stat_vs_dc', {
+                      stat: statName,
+                      val: statValue,
+                      dc: requirement,
+                      defaultValue: `${statName} ${statValue} vs DC ${requirement}`,
+                    })}
               </span>
               {isStealth && (
                 <span className="px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-600/50 text-[9.5px] font-bold text-emerald-200">

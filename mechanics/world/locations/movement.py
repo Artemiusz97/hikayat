@@ -881,24 +881,26 @@ def is_movement_action(action_text: str) -> bool:
         r"carry|lift|push|pull|pry|force|break|run|follow|see|find|confirm|verify|determine|assess)\b"
     )
 
+    act_unquoted = re.sub(r"'[^']*'|\"[^\"]*\"", ' obj ', act_lower)
+
     has_movement_directive = (
-        any(k in act_lower for k in override_movement_phrases)
+        any(k in act_unquoted for k in override_movement_phrases)
         or bool(
             re.search(
                 r'\b(?:move|moving|travel|traveling|head|heading|walk|walking|go|going|step|stepping|slip|slipping)'
                 r'(?:\s+(?:over|out|back|straight|down|up|quietly|quickly|briskly|together|away|forward|ahead))?'
                 r'\s+(?:to|into|toward|towards|for)\s+(?!' + _INFINITIVE_VERBS_AFTER_TO + r')',
-                act_lower,
+                act_unquoted,
             )
         )
         or bool(
             re.search(
                 r'\b(?:lead|leading|bring|bringing|take|taking|guide|guiding|steer|steering|usher|ushering|escort|escorting)'
                 r'\s+(?:[a-z]+\s+){1,3}(?:to|into|toward|towards)\s+(?!' + _INFINITIVE_VERBS_AFTER_TO + r')',
-                act_lower,
+                act_unquoted,
             )
         )
-        or bool(re.search(r'\b(?:quieter|secluded|quiet|private)\s+spot\b', act_lower))
+        or bool(re.search(r'\b(?:quieter|secluded|quiet|private)\s+spot\b', act_unquoted))
     )
 
     # Analytical and perceptual actions (inspecting, scanning, analyzing objects) are NOT movement actions
@@ -906,9 +908,17 @@ def is_movement_action(action_text: str) -> bool:
         "analyze ", "analyzing ", "inspect ", "inspecting ", "examine ", "examining ",
         "scan ", "scanning ", "check ", "checking ", "peer at ", "peering at ",
         "observe ", "observing ", "gauge ", "gauging ", "measure ", "measuring ",
-        "read ", "reading ", "test ", "testing ", "diagnose ", "diagnosing "
+        "read ", "reading ", "test ", "testing ", "diagnose ", "diagnosing ",
+        "synthesize ", "synthesizing ", "cross-reference ", "cross reference ",
+        "deduce ", "deducing ",
     )
-    if any(act_lower.startswith(anm) for anm in analytical_non_movement) and not has_movement_directive:
+    act_no_tag_prefix = re.sub(r'^(?:\[[^\]]+\]\s*)+', '', act_lower).strip()
+    if (
+        any(act_lower.startswith(anm) or act_no_tag_prefix.startswith(anm) for anm in analytical_non_movement)
+        and not has_movement_directive
+        and "[travel" not in act_lower
+        and "[move" not in act_lower
+    ):
         return False
 
     # Conversational blacklist only applies when no imperative movement verb/prefix was detected.
@@ -1000,7 +1010,7 @@ def is_movement_action(action_text: str) -> bool:
 
         "steer", "steers", "steered", "steering",
 
-        "lead", "leads", "led", "leading",
+        "lead", "led", "leading",
 
         "step", "steps", "stepped", "stepping",
 
@@ -1023,13 +1033,16 @@ def is_movement_action(action_text: str) -> bool:
         "the exit", "the door", "the bedroom", "the room", "the kitchen", "the porch", "the corridor", "the roof",
     )
 
+    scan_lower = re.sub(r'\[[^\]]*\]', ' ', act_lower)
+    scan_lower = re.sub(r"'[^']*'|\"[^\"]*\"", ' obj ', scan_lower)
+
     valid_movement_roots = []
     earliest_root_end: int | None = None
     for root in movement_roots:
-        for m_root in re.finditer(r'(?<![-a-z0-9])' + re.escape(root) + r'\b', act_lower):
+        for m_root in re.finditer(r'(?<![-a-z0-9])' + re.escape(root) + r'\b', scan_lower):
             r_start, r_end = m_root.start(), m_root.end()
-            prefix_before = act_lower[:r_start]
-            suffix_after = act_lower[r_end:]
+            prefix_before = scan_lower[:r_start]
+            suffix_after = scan_lower[r_end:]
             # Ignore infinitive 'to <verb>' when preceded by non-movement auxiliary (e.g. 'attempt to run', 'try to follow', 'strength to carry')
             if re.search(r'\bto\s+$', prefix_before) and not re.search(r'\b(?:excuse\s+(?:myself|yourself|ourselves)|decide|decided|time|ready|prepare)\s+to\s+$', prefix_before):
                 continue
@@ -1057,7 +1070,7 @@ def is_movement_action(action_text: str) -> bool:
     has_root = bool(valid_movement_roots)
     has_dir = False
     if has_root and earliest_root_end is not None:
-        tail_after_root = act_lower[earliest_root_end:]
+        tail_after_root = scan_lower[earliest_root_end:]
         if any(dp in tail_after_root for dp in directional_preps):
             has_dir = True
         elif re.search(r'\bto\s+(?!' + _INFINITIVE_VERBS_AFTER_TO + r')[a-z0-9]', tail_after_root):
@@ -2387,12 +2400,10 @@ def resolve_hybrid_sublocation_or_focal_point(
                                 sub_name = prop
                                 kind = "architectural_room"
                                 break
-                            is_relocate = any(kw in act_low for kw in ("step into", "slip into", "head into", "move to", "walk to", "go to", "for privacy"))
-                            new_loc = format_tiered_location_string(pz_curr, pp_curr, prop) if is_relocate else current_location
                             return {
                                 "matched": True,
                                 "kind": "focal_point",
-                                "location": new_loc,
+                                "location": current_location,
                                 "node_id": current_node_id,
                                 "focal_point": prop,
                             }

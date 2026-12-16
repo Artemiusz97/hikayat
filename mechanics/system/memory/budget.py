@@ -455,6 +455,22 @@ class DynamicTokenBudget:
             if max_prompt_tokens is not None
             else getattr(config, "LLM_MAX_PROMPT_TOKENS", 0)
         )
+        # In long late-stage sessions (turn >= 15), tighten prompt section allowances to preserve output headroom
+        if isinstance(session, Mapping) and eff_profile == "standard":
+            turn_n = int(session.get("turn_count") or 0)
+            hist_n = len(session.get("history") or [])
+            if turn_n >= 15 or hist_n >= 15:
+                late_caps = {
+                    "dialogue": 8500,
+                    "history": 1200,
+                    "lore": 1400,
+                    "digest": 900,
+                    "quest": 1300,
+                    "caseboard": 450,
+                }
+                for lk, lv in late_caps.items():
+                    if lk in budgets and budgets[lk] > lv:
+                        budgets[lk] = lv
         try:
             tok_override = max(0, int(raw_tok or 0))
         except (TypeError, ValueError):

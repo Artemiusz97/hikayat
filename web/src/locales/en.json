@@ -2662,6 +2662,7 @@
   },
   "odds": {
     "stat_vs_dc": "{{stat}} {{val}} vs DC {{dc}}",
+    "stat_hit_chance": "{{stat}} {{val}} • Hit Chance",
     "stealth_roll": "Stealth",
     "success_chance": "Success",
     "crit_success": "Crit Success",

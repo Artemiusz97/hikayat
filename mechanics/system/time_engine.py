@@ -13,7 +13,6 @@ Provides:
 """
 import json
 import logging
-import random
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -635,7 +634,6 @@ def run_boundary_autonomy_and_epistemic_tick(
 
     from mechanics.phone.branding import get_phone_branding, scenario_has_smartphone
     from mechanics.social.relationships import relationship_graph as rg
-    from mechanics.social.epistemic.epistemic_engine import tick_epistemic_boundary_propagation
     from mechanics.world.presence.npc_autonomy import compute_boundary_autonomy_deltas
 
     sid = int(session_id or 0)
@@ -667,30 +665,20 @@ def run_boundary_autonomy_and_epistemic_tick(
     def _key_of(row: Dict[str, Any]) -> str:
         return str(row.get("person_key") or row.get("npc_id") or row.get("name") or "").strip().lower().replace(" ", "_")
 
-    roster_map: Dict[str, Dict[str, Any]] = {}
-    hh_groups: Dict[int, List[str]] = {}
     party_key_set: set[str] = set()
     for row in roster_rows:
         rk = _key_of(row)
         if not rk:
             continue
-        roster_map[rk] = row
         if row.get("is_companion"):
             party_key_set.add(rk)
-        hh_id = row.get("household_id")
-        if hh_id:
-            hh_groups.setdefault(int(hh_id), []).append(rk)
     for c_row in contacts:
         ck = _key_of(c_row)
         if not ck:
             continue
         if c_row.get("in_party") or c_row.get("is_companion"):
             party_key_set.add(ck)
-        c_hh = c_row.get("household_id")
-        if c_hh and ck not in hh_groups.get(int(c_hh), ()):
-            hh_groups.setdefault(int(c_hh), []).append(ck)
 
-    households = [{"household_id": hid, "members": mkeys} for hid, mkeys in hh_groups.items() if mkeys]
     deltas = compute_boundary_autonomy_deltas(
         sid,
         old_day=o_day,
@@ -751,21 +739,6 @@ def run_boundary_autonomy_and_epistemic_tick(
         r_muts = deltas.get("roster_mutations") or []
         if r_muts:
             db.apply_world_roster_autonomy_mutations(sid, r_muts, turn_number=turn_no, conn=conn)
-
-        rng_seed = random.Random(f"{sid}:{n_day}:{new_block}:{turn_no}")
-        epistemic_res = tick_epistemic_boundary_propagation(
-            sid,
-            session,
-            day=n_day,
-            bell_slot=new_block,
-            roster_map=roster_map,
-            social_ties=all_ties,
-            households=households,
-            rng=rng_seed,
-            turn=turn_no,
-            contacts=contacts,
-            conn=conn,
-        )
 
     raw_gossip = deltas.get("gossip_posts") or []
     if raw_gossip and scenario_has_smartphone(scen_key):

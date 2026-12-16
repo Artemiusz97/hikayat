@@ -428,12 +428,14 @@ def _enrich_session_for_client_body(
     # Flag turns where prose is unusually brief (< 180 chars with <= 1 sentence)
     # or ended abruptly without terminal punctuation, on turns with prior history.
     narr_clean = str(session.get("narrative") or "").strip()
+    narr_plain = re.sub(r"<ref\b[^>]*>([\s\S]*?)</ref>", r"\1", narr_clean, flags=re.IGNORECASE).strip()
+    narr_plain = re.sub(r"</?ref\b[^>]*$", "", narr_plain, flags=re.IGNORECASE).strip()
     is_truncated = False
-    if narr_clean and len(hist) > 0 and not session["is_fallback_generation"]:
-        sentences = [s for s in re.split(r'[.!?]+', narr_clean) if s.strip()]
-        if len(narr_clean) < 180 and len(sentences) <= 1:
+    if narr_plain and len(hist) > 0 and not session["is_fallback_generation"]:
+        sentences = [s for s in re.split(r'[.!?。！？]+', narr_plain) if s.strip()]
+        if len(narr_plain) < 140 and len(sentences) <= 1 and narr_plain[-1] not in ('.', '!', '?', '…', '"', "'", '”', '’', '*', ')', ']', '。', '！', '？'):
             is_truncated = True
-        elif len(narr_clean) >= 20 and narr_clean[-1] not in ('.', '!', '?', '"', "'", '”', '’'):
+        elif len(narr_plain) >= 20 and narr_plain[-1] not in ('.', '!', '?', '…', '"', "'", '”', '’', '*', ')', ']', '。', '！', '？'):
             is_truncated = True
     session["is_truncated_generation"] = bool(session.get("is_truncated_generation") or is_truncated)
 
@@ -1248,6 +1250,8 @@ def _enrich_session_for_client_body(
             # F1 Server-Side Fog-of-War: never serialize internal/unrevealed telltale tags or hidden secrets
             n_dict.pop("telltale_tag", None)
             n_dict.pop("cover_tag", None)
+            n_dict.pop("epistemic_tag", None)
+            n_dict.pop("spotted_fact_key", None)
             if not bool(n_dict.get("telltale_revealed")):
                 n_dict.pop("visible_tell_text", None)
             if not bool(n_dict.get("hidden_secret_revealed")):
@@ -1367,11 +1371,8 @@ def _enrich_session_for_client_body(
         except Exception as e_rl:
             logger.debug(f"Could not enrich realty for session: {e_rl}")
 
-        # B7 Epistemic Fog-of-War HUD (strictly excludes player_aware == 0 secrets/hops)
-        try:
-            session["epistemic_hud"] = db.build_player_fog_of_war_summary(int(session["id"]))
-        except Exception as e_ep:
-            logger.debug(f"Could not enrich epistemic_hud for session: {e_ep}")
+        # Epistemic Watch HUD disabled (replaced by lightweight eyewitness memories & gossip feed)
+        session["epistemic_hud"] = None
 
         # Realm HUD (only surfaces badge when 2+ visible realms or player is outside primary realm)
         try:

@@ -2662,6 +2662,7 @@
   },
   "odds": {
     "stat_vs_dc": "{{stat}} {{val}} vs PT {{dc}}",
+    "stat_hit_chance": "{{stat}} {{val}} • Szansa trafienia",
     "stealth_roll": "Skradanie",
     "success_chance": "Sukces",
     "crit_success": "Kryt. sukces",

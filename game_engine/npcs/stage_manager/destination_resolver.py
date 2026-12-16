@@ -42,7 +42,6 @@ _ALLOWED_FREEFORM_MOVE_INTENTS = (
     "social_invite",
     "accompanied_travel",
     "dialogue_init",
-    "investigate_clue",
 )
 
 
@@ -235,6 +234,14 @@ def _scan_actions_and_match_destination(
         for a in sctx.actions:
             lbl = a.get("label", "") if isinstance(a, dict) else str(a)
             a_int = str(a.get("intent") or "").strip().lower() if isinstance(a, dict) else ""
+            a_sub = str(a.get("sub_intent") or "").strip().lower() if isinstance(a, dict) else ""
+            if (
+                isinstance(a, dict)
+                and (a_sub == "deduce_clues" or a.get("clue_pair_ids"))
+                and not a.get("target_node_id")
+                and not a.get("target_location")
+            ):
+                continue
             if a_int not in _ALLOWED_FREEFORM_MOVE_INTENTS:
                 continue
             matched_nid = match_freeform_spatial_destination(
@@ -360,21 +367,6 @@ def _scan_actions_and_match_destination(
                     sctx.anchored_actor_keys.add(sctx.lead_act_key)
                     if _prev_a_p.get("anchor_prop_slug") != _new_slug_p or _prev_a_p.get("focal_point") != _new_fp_p:
                         sctx.lead_anchor_shifted = True
-                    if hybrid_probe.get("location") and hybrid_probe["location"] != sctx.raw_curr:
-                        sctx.effective_location = hybrid_probe["location"]
-                        sctx.movement_dest_str = sctx.effective_location
-                        sctx.session["current_location"] = sctx.effective_location
-                        sctx.is_movement = True
-                        if mstate.is_privacy_action and mstate.privacy_check_passed and mstate.privacy_partner_name:
-                            p_low = mstate.privacy_partner_name.lower().strip()
-                            existing_comp_names = {_get_npc_name(c).lower() for c in sctx.traveling_companions if _get_npc_name(c)}
-                            if p_low not in existing_comp_names:
-                                p_npc = next((n for n in (sctx.session.get("current_npcs") or []) if _get_npc_name(n).lower() == p_low), None)
-                                if p_npc:
-                                    sctx.traveling_companions.append(p_npc)
-                                else:
-                                    sctx.traveling_companions.append({"name": mstate.privacy_partner_name, "role": "Dialogue Partner", "status_effects": ["Present"]})
-                                existing_comp_names.add(p_low)
                 elif hybrid_probe.get("kind") == "architectural_room":
                     mstate.target_nid = hybrid_probe.get("node_id")
                     if hybrid_probe.get("location"):
@@ -1144,22 +1136,10 @@ def _resolve_non_movement_micro_positioning(
                         or (isinstance(_act_obj, dict) and (_act_obj.get("is_stealth") or _act_obj.get("stance") == "stealth"))
                         or any(k in _act_lbl_low for k in ("hide", "sneak", "duck", "crouch", "step back", "back away", "retreat", "walk away"))
                     )
-                    if _upd_anchor.get("location") and _upd_anchor["location"] != sctx.raw_curr:
-                        sctx.effective_location = _upd_anchor["location"]
-                        sctx.movement_dest_str = sctx.effective_location
-                        sctx.session["current_location"] = sctx.effective_location
-                        sctx.is_movement = True
-                        if mstate.is_privacy_action and mstate.privacy_check_passed and mstate.privacy_partner_name:
-                            p_low = mstate.privacy_partner_name.lower().strip()
-                            existing_comp_names = {_get_npc_name(c).lower() for c in sctx.traveling_companions if _get_npc_name(c)}
-                            if p_low not in existing_comp_names:
-                                p_npc = next((n for n in (sctx.session.get("current_npcs") or []) if _get_npc_name(n).lower() == p_low), None)
-                                if p_npc:
-                                    sctx.traveling_companions.append(p_npc)
-                                else:
-                                    sctx.traveling_companions.append({"name": mstate.privacy_partner_name, "role": "Dialogue Partner", "status_effects": ["Present"]})
-                                existing_comp_names.add(p_low)
-                    sctx.stage_directives.append(f"[STAGE DIRECTION — MICRO-POSITIONING]: Player moved to focal position '{sctx.focal_point}' within {sctx.effective_location}.")
+                    sctx.stage_directives.append(
+                        f"[STAGE DIRECTION — MICRO-POSITIONING]: Player stays inside {sctx.effective_location} "
+                        f"and shifts focus to '{sctx.focal_point}'. Do NOT move the player to another building or room."
+                    )
             elif _upd_anchor.get("kind") == "architectural_room" and _act_idx == 0:
                 sctx.is_movement = True
                 sctx.effective_location = _upd_anchor["location"]
