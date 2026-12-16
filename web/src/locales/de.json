@@ -2662,6 +2662,7 @@
   },
   "odds": {
     "stat_vs_dc": "{{stat}} {{val}} vs SG {{dc}}",
+    "stat_hit_chance": "{{stat}} {{val}} • Trefferchance",
     "stealth_roll": "Heimlich",
     "success_chance": "Erfolg",
     "crit_success": "Krit. Erfolg",

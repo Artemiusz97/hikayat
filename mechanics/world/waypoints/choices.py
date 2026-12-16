@@ -934,7 +934,7 @@ def _strip_unverified_quest_flags(raw_choices: list) -> list:
         c_copy["stage_index"] = None
         c_copy["contract_type"] = ""
         lbl = str(c_copy.get("label", ""))
-        lbl_clean = re.sub(r"^[⭐🎯⚡🔹\s\[\]]+(?:bounty|story quest|story climax|quest)?\]?\s*", "", lbl, flags=re.IGNORECASE).strip()
+        lbl_clean = re.sub(r"^(?:[⭐🎯⚡🔹\s]+|\[(?:bounty|story quest|story climax|quest)\]\s*)+", "", lbl, flags=re.IGNORECASE).strip()
         if lbl_clean:
             c_copy["label"] = lbl_clean
         cleaned.append(c_copy)
@@ -2269,7 +2269,7 @@ def tag_and_enrich_quest_choices(
                 c["contract_type"] = ""
                 raw_lbl = str(c.get("label", ""))
                 if any(k in raw_lbl.lower() for k in ("[bounty]", "[story quest]", "[story climax]", "[quest]", "🎯", "⭐", "⚡")):
-                    clean_lbl = re.sub(r"^[⭐🎯⚡🔹\s\[\]]+(?:bounty|story quest|story climax|quest)?\]?\s*", "", raw_lbl, flags=re.IGNORECASE).strip()
+                    clean_lbl = re.sub(r"^(?:[⭐🎯⚡🔹\s]+|\[(?:bounty|story quest|story climax|quest)\]\s*)+", "", raw_lbl, flags=re.IGNORECASE).strip()
                     if clean_lbl:
                         c["label"] = clean_lbl
 

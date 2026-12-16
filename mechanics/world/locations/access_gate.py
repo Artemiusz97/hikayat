@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import random
 import re
 from typing import Any, Mapping
 
@@ -2022,32 +2021,21 @@ def evaluate_node_access_gate(
                         "attention_ring": "ring_1_primary",
                         "status_effects": ["Alerted"],
                     }
-                    if persist_db:
-                        from mechanics.social.epistemic.epistemic_engine import detect_scene_witnesses
-
-                        witness_rec = dict(chosen)
-                        witness_rec["stage_role"] = "patrol_authority"
-                        witness_rec["in_party"] = False
-                        sess_dict = session if isinstance(session, dict) else {}
-                        turn_num = int(sess_dict.get("turn_count") or len(sess_dict.get("history") or []) + 1)
-                        detect_scene_witnesses(
-                            int(session_id),
-                            sess_dict,
-                            present_npcs=[witness_rec],
-                            nearby_npcs=[],
-                            act_payload={
-                                "intent": "stealth_covert",
-                                "category": "crime",
-                                "is_crime": True,
-                                "is_secret_deed": True,
-                                "force_spotted": True,
-                                "location_node_id": target_node_id,
-                                "summary": f"Caught attempting unauthorized breach of {display_name}",
-                                "turn": turn_num,
-                            },
-                            rng=random,
-                            turn=turn_num,
-                        )
+                    if persist_db and chosen.get("name"):
+                        try:
+                            sess_dict = session if isinstance(session, dict) else {}
+                            turn_num = int(sess_dict.get("turn_count") or len(sess_dict.get("history") or []) + 1)
+                            db.add_npc_memory(
+                                int(session_id),
+                                str(chosen["name"]),
+                                turn_index=turn_num,
+                                memory_fact=f"Caught someone attempting unauthorized entry into {display_name}.",
+                                importance=3,
+                                emotional_tone="suspicious",
+                                open_thread="trespass_breach",
+                            )
+                        except Exception:
+                            pass
                 else:
                     s_idx = int(hashlib.md5(f"patrol_{session_id}_{target_node_id}_{curr_day}".encode()).hexdigest(), 16) % len(PATROL_OFFICER_POOL)
                     chosen_officer = PATROL_OFFICER_POOL[s_idx]

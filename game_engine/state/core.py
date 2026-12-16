@@ -90,11 +90,13 @@ def get_combined_narrative(outcome: dict) -> str:
     """Canonical helper to extract and combine all narrative fields from an outcome dict."""
     if not outcome or not isinstance(outcome, dict):
         return ""
-    return (
+    raw_joined = (
         str(outcome.get("outcome_narrative") or "") + " " +
         str(outcome.get("next_narrative") or "") + " " +
         str(outcome.get("narrative") or "")
     ).strip()
+    cleaned = re.sub(r"<ref\b[^>]*>([\s\S]*?)</ref>", r"\1", raw_joined, flags=re.IGNORECASE)
+    return re.sub(r"</?ref\b[^>]*$", "", cleaned, flags=re.IGNORECASE)
 
 def is_check_success(check_obj, default_if_none: bool = True) -> bool:
     """Canonical evaluator for stat/skill check success across all engine structures.
@@ -1908,40 +1910,6 @@ def apply_outcome(
                         mode=_wipe_mode or "skill",
                     )
                     outcome["_b17_neutralized"] = True
-        if outcome.get("epistemic_signal"):
-            from mechanics.social.epistemic.epistemic_engine import resolve_fenced_epistemic_signal
-            _lead_party_uid = (
-                party[0][0].get("user_id")
-                if party and isinstance(party[0], (tuple, list)) and party[0] and isinstance(party[0][0], dict)
-                else 0
-            )
-            _uid = int(session.get("user_id") or session.get("host_user_id") or _lead_party_uid or 0)
-            _inv = db.get_inventory(_uid) if _uid else []
-            _held_ids = [
-                str(it.get("id") or it.get("item_id") or "")
-                for it in (_inv or [])
-                if isinstance(it, dict) and (it.get("id") or it.get("item_id"))
-            ]
-            _clues = db.get_session_clues(session_id) if session_id else []
-            _clue_ids = [
-                str(cl.get("id") or "")
-                for cl in (_clues or [])
-                if isinstance(cl, dict) and cl.get("id")
-            ]
-            _ep_present_npcs = (
-                outcome.get("npcs_present")
-                or session.get("current_npcs")
-                or session.get("npcs")
-                or []
-            )
-            resolve_fenced_epistemic_signal(
-                session_id,
-                outcome["epistemic_signal"],
-                present_npcs=_ep_present_npcs,
-                held_item_ids=_held_ids,
-                clue_ids=_clue_ids,
-                turn=int(session.get("turn_count") or 0),
-            )
 
         # ── D16 Atomic Commit: Stealth Persistence, Spatial Reset & 100% Escalation ──
         try:

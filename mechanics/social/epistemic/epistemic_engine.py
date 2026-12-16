@@ -59,7 +59,6 @@ __all__ = [
 
 _SECRET_INTENTS: frozenset[str] = frozenset({
     "intimate_act", "affection_touch", "romantic_confession", "stealth_covert",
-    "disclosure_inquiry", "epistemic_containment",
 })
 _LAWFUL_TRAITS: tuple[str, ...] = (
     "lawful", "paladin", "disciplinary", "inspector", "monitor", "righteous", "knight", "strict",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 __all__ = [
@@ -157,9 +158,9 @@ def get_combined_narrative(outcome: Any) -> str:
 
     if not parts:
         return ""
-    if len(parts) == 1:
-        return parts[0]
-    return " ".join(parts)
+    raw_joined = parts[0] if len(parts) == 1 else " ".join(parts)
+    cleaned = re.sub(r"<ref\b[^>]*>([\s\S]*?)</ref>", r"\1", raw_joined, flags=re.IGNORECASE)
+    return re.sub(r"</?ref\b[^>]*$", "", cleaned, flags=re.IGNORECASE)
 
 
 def extract_scene_fields(

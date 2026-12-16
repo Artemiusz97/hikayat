@@ -2662,6 +2662,7 @@
   },
   "odds": {
     "stat_vs_dc": "{{stat}} {{val}} lwn DC {{dc}}",
+    "stat_hit_chance": "{{stat}} {{val}} • Peluang Kena",
     "stealth_roll": "Senyap",
     "success_chance": "Berjaya",
     "crit_success": "Kejayaan Kritikal",

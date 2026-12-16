@@ -19,7 +19,6 @@ from typing import Any, Mapping
 import db
 from content import scenario_data
 from mechanics.narrative.quests.campaign_spine import _PLACEHOLDER_ACTOR_RE
-from mechanics.social.conversation.activity_tags import resolve_actor_activity_bundle
 from mechanics.intimacy.ledger import normalize_gender
 from mechanics.characters.rosters.population_seeder import (
     collect_session_species_coat_counts,
@@ -1550,6 +1549,12 @@ def resolve_node_presence(
     mins_left = _minutes_to_next_bell(ctx.safe_min, ctx.block_key)
     in_combat = bool(ctx.session_dict.get("in_combat"))
     in_erotic = bool(ctx.session_dict.get("in_erotic_scene"))
+    from mechanics.social.conversation.activity_tags import detect_scene_crisis_flags, resolve_actor_activity_bundle
+    has_active_breach, has_nearby_hostiles, is_high_tension = detect_scene_crisis_flags(
+        ctx.session_dict,
+        location=ctx.eff_loc or str((ctx.target_node or {}).get("name") or ""),
+        node_id=ctx.eff_node_id or str((ctx.target_node or {}).get("node_id") or ""),
+    )
     node_type_val = str((ctx.target_node or {}).get("node_type") or "")
     joined_partner_low = str(ctx.session_dict.get("joined_activity_npc") or "").strip().lower()
     joined_partners_set: set[str] = {joined_partner_low} if joined_partner_low else set()
@@ -1624,6 +1629,10 @@ def resolve_node_presence(
             is_on_shift=bool(npc_entry.get("is_on_active_shift")),
             schedule_override_reason=str(npc_entry.get("schedule_override_reason") or ""),
             suspend_school_classes=suspend_cls_act,
+            has_active_breach=has_active_breach,
+            has_nearby_hostiles=has_nearby_hostiles,
+            is_high_tension=is_high_tension,
+            is_companion=(int(npc_entry.get("presence_tier") or 5) == 1 or str(npc_entry.get("stage_role") or "") == "party_companion"),
         )
         npc_entry.update(bundle)
 

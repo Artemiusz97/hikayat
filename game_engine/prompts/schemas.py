@@ -77,14 +77,13 @@ NARRATIVE_SENTINEL_FORMAT = """Respond using these exact section headers in plai
 <Raw prose paragraphs establishing the subsequent scene aftermath, environmental atmosphere, NPC reactions/dialogue, and forward tension. Do NOT re-hash @@OUTCOME.>
 
 @@CHOICES
-- <STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE> | <0-12> | [optional: topic_id=<id> | category=<cat> | ends_dialogue=true | target=<Exact NPC Name> | target_prop_slug=<prop_slug> | prop_action=<move|hide|search|interact>] | <contextual action label matching active PACING word count>
-(Provide 2-5 genuinely meaningful choices grounded strictly in the immediate room and present NPCs. Free actions use NONE | 0.)
+- STAT | DC | optional_meta | contextual action label matching active PACING word count
+(Example: `- INT | 6 | Sweep the stairwell's packet trail`. Provide 2-5 meaningful choices grounded strictly in the immediate room and present NPCs. Free actions use `NONE | 0`. Write STAT as plain uppercase letters `STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE` and DC as plain `0-12` — NEVER wrap STAT or DC in `< >` angle brackets!)
 
 @@META
 memory: <1 concise sentence of notable personal fact/promise an active NPC remembers, or none>
 pose: <Character Name> | <posture> | <held item or Empty hands> | [optional: anchor_prop=<prop_slug_or_spot> | proximity=<across_room|conversational_distance|side_by_side|personal_space>]
 cast: <arrive|depart|engage> | <Exact NPC Name> | <male|female> | <short physical descriptor> | <brief reason>
-epistemic: <Target NPC> | <fact_key> | <1-line summary> | <proof_ref>
 (Omit any @@META line that does not apply this turn.)"""
 
 COMBAT_SENTINEL_FORMAT = """Respond using these exact section headers in plain text (NO JSON braces, NO markdown code fences, NO backslash-escaped quotes, NO @@CHOICES section):

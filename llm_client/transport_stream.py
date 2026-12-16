@@ -340,7 +340,7 @@ async def _call_llm_json_stream_live(
                     t0 = time.perf_counter()
                     tentative_penalty_strip = False
 
-                    while continuation_count <= 1:
+                    while continuation_count <= 2:
                         response = None
                         while True:
                             try:
@@ -604,7 +604,7 @@ async def _call_llm_json_stream_live(
                             await extractor.finish()
                             break
 
-                        if continuation_count >= 1:
+                        if continuation_count >= 2:
                             log.warning(
                                 "Max auto-continuations reached in stream, returning potentially truncated output."
                             )

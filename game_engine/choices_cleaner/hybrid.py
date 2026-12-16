@@ -604,16 +604,56 @@ def _build_hybrid_turn_choices_impl(
         session=session,
     )
 
+    _is_exiting_desire = any(
+        isinstance(a, dict) and str(a.get("sub_intent") or "").strip().lower() == "desire_room_exit"
+        for a in (actions or [])
+    )
+    _is_exiting_sim = any(
+        isinstance(a, dict) and str(a.get("sub_intent") or "").strip().lower() == "combat_sim_exit"
+        for a in (actions or [])
+    )
+
+    from mechanics.combat.simulation_room import (
+        COMBAT_SIM_INTENT,
+        COMBAT_SIM_SUB_INTENTS,
+        is_session_in_combat_sim,
+    )
     from mechanics.intimacy.desire_room import (
         DESIRE_ROOM_INTENT,
         DESIRE_ROOM_SETUP_PHASES,
+        DESIRE_ROOM_SUB_INTENTS,
         build_desire_room_prelude_fallbacks,
         build_desire_room_setup_choices,
         build_desire_room_utility_choices,
         get_desire_room_state,
         is_session_in_desire_room,
     )
-    if is_session_in_desire_room(session, session_id=session_id):
+    _in_desire_hybrid = (not _is_exiting_desire) and is_session_in_desire_room(session, session_id=session_id)
+    _in_sim_hybrid = (not _is_exiting_sim) and is_session_in_combat_sim(session, session_id=session_id)
+
+    def _strip_hybrid_room_debug_choices(items: list) -> list:
+        out: list = []
+        for it in (items or []):
+            if not isinstance(it, dict):
+                continue
+            _it_int = str(it.get("intent") or "").strip().lower()
+            _it_sub = str(it.get("sub_intent") or "").strip().lower()
+            if not _in_desire_hybrid and (
+                it.get("is_desire_room_choice")
+                or _it_int == DESIRE_ROOM_INTENT
+                or _it_sub in DESIRE_ROOM_SUB_INTENTS
+            ):
+                continue
+            if not _in_sim_hybrid and (
+                it.get("is_combat_sim_choice")
+                or _it_int == COMBAT_SIM_INTENT
+                or _it_sub in COMBAT_SIM_SUB_INTENTS
+            ):
+                continue
+            out.append(it)
+        return out
+
+    if _in_desire_hybrid:
         _des_st_h = get_desire_room_state(int(session_id or 0), session=session)
         _des_ph_h = str((_des_st_h or {}).get("phase") or "choose_room").strip().lower()
         _des_lang_h = str((session or {}).get("narration_language") or (session or {}).get("language") or "en")
@@ -826,4 +866,5 @@ def _build_hybrid_turn_choices_impl(
         merged_choices,
         in_dialogue=in_active_dialogue_turn,
     )
+    merged_choices = _strip_hybrid_room_debug_choices(merged_choices)
     return _sanitize_choice_labels(merged_choices)

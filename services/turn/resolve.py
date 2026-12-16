@@ -2106,6 +2106,57 @@ async def _resolve_action_inner(
                     xp_l_gained = total_xp
                     lvls_l_gained = list(lvls or [])
 
+        def _refresh_post_exit_room_choices(target_sess: Any) -> None:
+            if not isinstance(outcome, dict):
+                return
+            from mechanics.combat.simulation_room import COMBAT_SIM_INTENT, COMBAT_SIM_SUB_INTENTS
+            from mechanics.intimacy.desire_room import DESIRE_ROOM_INTENT, DESIRE_ROOM_SUB_INTENTS
+
+            def _keep_real_choice(ch: Any) -> bool:
+                if not isinstance(ch, dict):
+                    return False
+                ch_int = str(ch.get("intent") or "").strip().lower()
+                ch_sub = str(ch.get("sub_intent") or "").strip().lower()
+                return not (
+                    ch.get("is_combat_sim_choice")
+                    or ch.get("is_desire_room_choice")
+                    or ch_int in (COMBAT_SIM_INTENT, DESIRE_ROOM_INTENT)
+                    or ch_sub in COMBAT_SIM_SUB_INTENTS
+                    or ch_sub in DESIRE_ROOM_SUB_INTENTS
+                )
+
+            raw_exit_c = outcome.get("next_choices") if outcome.get("next_choices") is not None else outcome.get("choices")
+            filtered_c = [ch for ch in (raw_exit_c or []) if _keep_real_choice(ch)]
+            if filtered_c:
+                outcome["choices"] = filtered_c
+                outcome["next_choices"] = list(filtered_c)
+                outcome.pop("_hybrid_choices_built", None)
+                return
+
+            eff_sess = target_sess if isinstance(target_sess, dict) else session
+            restored_c = [
+                ch for ch in ((eff_sess or {}).get("choices") or []) if _keep_real_choice(ch)
+            ]
+            if not restored_c and hasattr(game_engine, "build_hybrid_turn_choices"):
+                try:
+                    rebuilt = game_engine.build_hybrid_turn_choices(
+                        [],
+                        session=eff_sess,
+                        party=party,
+                        result=outcome,
+                    )
+                    restored_c = [ch for ch in (rebuilt or []) if _keep_real_choice(ch)]
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception as _exit_rb_err:
+                    log.debug("Post-exit choice rebuild failed (non-fatal): %s", _exit_rb_err)
+            outcome["choices"] = restored_c
+            outcome["next_choices"] = list(restored_c)
+            if restored_c:
+                outcome["_hybrid_choices_built"] = True
+            else:
+                outcome.pop("_hybrid_choices_built", None)
+
         if _is_sim_exit_res and _is_in_sim_res(session):
             _exit_sim_out = _exit_sim_room_res(session_id, conn=uow_conn)
             _reloaded_after_sim = db.get_session(session_id)
@@ -2115,6 +2166,9 @@ async def _resolve_action_inner(
                     session["current_node_id"] = _reloaded_after_sim.get("current_node_id", "")
                     session["current_location"] = _reloaded_after_sim.get("current_location", "")
                     session["in_combat_sim"] = False
+                    if isinstance(session.get("extra"), dict):
+                        session["extra"]["in_combat_sim"] = False
+                        session["extra"]["combat_sim_entered_turn"] = None
             if isinstance(outcome, dict):
                 outcome["location"] = _exit_sim_out.get("origin_location") or ""
                 outcome["current_node_id"] = _exit_sim_out.get("origin_node_id") or ""
@@ -2125,7 +2179,7 @@ async def _resolve_action_inner(
                 outcome["dialogue_partner"] = (f_sess or {}).get("dialogue_partner")
                 outcome["combat_threat_ledger"] = {}
                 outcome["combat_boss_telegraph"] = {}
-                outcome.pop("_hybrid_choices_built", None)
+                _refresh_post_exit_room_choices(f_sess)
             for _drop_k in (
                 "nearby_enemies",
                 "current_npcs",
@@ -2156,6 +2210,11 @@ async def _resolve_action_inner(
                     session["current_minute"] = _reloaded_after_des.get("current_minute", session.get("current_minute", 480))
                     session["scene_image_url"] = _reloaded_after_des.get("scene_image_url")
                     session["in_desire_room"] = False
+                    session["desire_room_state"] = None
+                    if isinstance(session.get("extra"), dict):
+                        session["extra"]["in_desire_room"] = False
+                        session["extra"]["desire_room_entered_turn"] = None
+                        session["extra"]["desire_room_state"] = None
             if isinstance(outcome, dict):
                 outcome["location"] = _exit_des_out.get("origin_location") or ""
                 outcome["current_node_id"] = _exit_des_out.get("origin_node_id") or ""
@@ -2165,7 +2224,7 @@ async def _resolve_action_inner(
                 outcome["dialogue_partners"] = (f_sess or {}).get("dialogue_partners") or []
                 outcome["dialogue_partner"] = (f_sess or {}).get("dialogue_partner")
                 outcome["_skip_auto_scene_image"] = True
-                outcome.pop("_hybrid_choices_built", None)
+                _refresh_post_exit_room_choices(f_sess)
             for _drop_k in (
                 "nearby_enemies",
                 "current_npcs",
@@ -2365,7 +2424,7 @@ async def _resolve_action_inner(
             history_entry["threat_clock_tick"] = outcome["threat_clock_tick"]
 
         has_dialogue = bool(outcome.get("dialogue_partners") or outcome.get("dialogue_partner"))
-        dyn_limit = 12 if has_dialogue else 4
+        dyn_limit = 6 if has_dialogue else 4
         built_hist = game_engine.push_history(raw_hist_pre, history_entry, limit=dyn_limit)
         _epoch_to_save = outcome.pop("_prompt_epoch", None) if isinstance(outcome, dict) else None
         _pending_cal_obs = outcome.pop("_pending_calendar_last_observed", None) if isinstance(outcome, dict) else None
@@ -3145,6 +3204,7 @@ async def retry_narration(
 
         applied_state = dict(snapshot.get("applied", {}))
         merged = dict(applied_state)
+        merged.pop("_hybrid_choices_built", None)
         for k in ("outcome_narrative", "next_narrative", "scene_title", "next_choices", "choices", "_is_fallback_narrative"):
             if k in new_outcome:
                 merged[k] = new_outcome[k]
@@ -3152,7 +3212,38 @@ async def retry_narration(
             if frozen_k in applied_state:
                 merged[frozen_k] = applied_state[frozen_k]
 
-        raw_retry_choices = merged.get("next_choices") or merged.get("choices") or []
+        from mechanics.combat.simulation_room import (
+            COMBAT_SIM_INTENT,
+            COMBAT_SIM_SUB_INTENTS,
+            is_session_in_combat_sim as _is_in_sim_retry,
+        )
+        from mechanics.intimacy.desire_room import (
+            DESIRE_ROOM_INTENT,
+            DESIRE_ROOM_SUB_INTENTS,
+            is_session_in_desire_room as _is_in_des_retry,
+        )
+        _in_sim_r = _is_in_sim_retry(fresh_s)
+        _in_des_r = _is_in_des_retry(fresh_s)
+
+        def _strip_inactive_retry_choices(items: list) -> list:
+            out_r = []
+            for ch in (items or []):
+                if not isinstance(ch, dict):
+                    continue
+                ch_i = str(ch.get("intent") or "").strip().lower()
+                ch_s = str(ch.get("sub_intent") or "").strip().lower()
+                if not _in_sim_r and (ch.get("is_combat_sim_choice") or ch_i == COMBAT_SIM_INTENT or ch_s in COMBAT_SIM_SUB_INTENTS):
+                    continue
+                if not _in_des_r and (ch.get("is_desire_room_choice") or ch_i == DESIRE_ROOM_INTENT or ch_s in DESIRE_ROOM_SUB_INTENTS):
+                    continue
+                out_r.append(ch)
+            return out_r
+
+        raw_retry_choices = _strip_inactive_retry_choices(
+            list(merged.get("next_choices") or merged.get("choices") or [])
+        )
+        merged["next_choices"] = list(raw_retry_choices)
+        merged["choices"] = list(raw_retry_choices)
         if raw_retry_choices and hasattr(game_engine, "build_hybrid_turn_choices"):
             try:
                 retry_party = [(dict(n_char), [])] if isinstance(n_char, dict) and n_char else None
@@ -3163,6 +3254,7 @@ async def retry_narration(
                     party=retry_party,
                     result=merged,
                 )
+                rebuilt_choices = _strip_inactive_retry_choices(list(rebuilt_choices or []))
                 if rebuilt_choices:
                     merged["next_choices"] = rebuilt_choices
                     merged["choices"] = rebuilt_choices

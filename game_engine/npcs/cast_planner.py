@@ -783,6 +783,20 @@ def render_stage_plan(plan: CastPlan) -> str:
         "- SILENT ROOM BYSTANDERS MUST NOT initiate conversation, interrogate, or speak aloud with the player this turn.",
         "- If Active Dialogue Partners is 'None', EVERY character present in the scene MUST STOP talking with the player.",
     ]
+    from game_engine.text.keywords import format_species_anatomy_guardrail
+    species_canon_bits: list[str] = []
+    for pn_sp in (plan.present_npcs or []):
+        if not isinstance(pn_sp, dict):
+            continue
+        p_nm_sp = game_engine._get_npc_name(pn_sp).strip()
+        p_bi_sp = pn_sp.get("basic_info") if isinstance(pn_sp.get("basic_info"), dict) else {}
+        p_race_sp = str(pn_sp.get("race") or p_bi_sp.get("race") or "").strip()
+        if p_nm_sp and p_race_sp:
+            p_app_sp = pn_sp.get("appearance") if isinstance(pn_sp.get("appearance"), dict) else {}
+            g_sp = format_species_anatomy_guardrail(p_race_sp, desc=str(p_app_sp.get("distinctive_features") or pn_sp.get("description") or ""))
+            species_canon_bits.append(f"{p_nm_sp}={p_race_sp} ({g_sp})" if g_sp else f"{p_nm_sp}={p_race_sp}")
+    if species_canon_bits:
+        lines.append(f"- CANONICAL SPECIES & ANATOMY: {'; '.join(species_canon_bits)}")
     if getattr(plan, "closed_world", False):
         lines.extend([
             "- CLOSED-WORLD CAST LOCK: ONLY characters explicitly listed under PRESENT CHARACTERS IN IMMEDIATE SCENE are physically in this room right now.",
@@ -1376,7 +1390,29 @@ def apply_cast_events(
         elif ev_type == "depart":
             resolved_depart = _resolve_present_npc_name(npc_name, updated_present, party_names) or npc_name
             dep_low = resolved_depart.lower()
-            if npc_low in party_names or dep_low in party_names:
+            from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+            _in_desire_cast = bool(is_session_in_desire_room(session) or str(curr_node or "").strip() == "room_desires")
+            _is_desire_partner_cast = any(
+                (
+                    isinstance(pn, dict)
+                    and str(pn.get("name") or "").strip().lower() == dep_low
+                    and (
+                        pn.get("is_desire_room_partner")
+                        or str(pn.get("npc_id") or "").startswith("desire_")
+                    )
+                )
+                for pn in updated_present
+            )
+            if _in_desire_cast or _is_desire_partner_cast:
+                rej = {
+                    "type": "depart",
+                    "npc": npc_name,
+                    "reason": f"Desire Room companion '{npc_name}' cannot depart the sealed room.",
+                }
+                rejections.append(rej)
+                logger.warning("[CastPlanner] Rejected cast event depart in Room of Desires: %s", rej)
+            elif npc_low in party_names or dep_low in party_names:
                 rej = {
                     "type": "depart",
                     "npc": npc_name,

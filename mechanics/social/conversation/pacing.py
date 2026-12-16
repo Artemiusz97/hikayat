@@ -263,6 +263,7 @@ def apply_composure_delta(
     outcome_tier: str = "",
     is_quest_stationed_here: bool = False,
     is_party_member: bool = False,
+    cannot_walk_away: bool = False,
     turn_updated: int = 0,
 ) -> dict[str, Any]:
     synced = sync_and_get_composure(
@@ -288,22 +289,25 @@ def apply_composure_delta(
     lock_min = int(synced.get("lockout_until_minute") or 0)
 
     if new_c <= 0:
-        if tier in ("crit_fail", "critical_failure"):
-            lock_day = cur_d + 1
-            lock_min = 420
-            clear_req = True
-            clear_reason = clear_reason or "crit_fail_walkaway"
-        else:
-            d_off, b_min = next_schedule_boundary_minute(cur_m)
-            lock_day = cur_d + d_off
-            lock_min = b_min
-
-        if is_quest_stationed_here:
+        if cannot_walk_away:
             new_state = "cold_shoulder"
-        elif is_party_member:
-            new_state = "focus_on_road"
         else:
-            new_state = "walked_away"
+            if tier in ("crit_fail", "critical_failure"):
+                lock_day = cur_d + 1
+                lock_min = 420
+                clear_req = True
+                clear_reason = clear_reason or "crit_fail_walkaway"
+            else:
+                d_off, b_min = next_schedule_boundary_minute(cur_m)
+                lock_day = cur_d + d_off
+                lock_min = b_min
+
+            if is_quest_stationed_here:
+                new_state = "cold_shoulder"
+            elif is_party_member:
+                new_state = "focus_on_road"
+            else:
+                new_state = "walked_away"
     else:
         new_state = "strained" if new_c <= (max_c // 2) else "composed"
 

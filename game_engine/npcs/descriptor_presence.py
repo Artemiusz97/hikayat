@@ -99,7 +99,7 @@ _POSSESSIVE_SUFFIX_RE = re.compile(r"(?:'s|’s)$")
 _DETERMINERS = r"(?:a|an|another|one|some|the|that|this|your)"
 _NON_MODIFIER_WORDS = r"(?:he|she|him|her|his|hers|they|them|their|you|your|it|its|and|but|or|as|while|when|who|which|that|is|was|are|were|to|of|in|on|at|with|from)"
 _UNNAMED_PERSON_RE = re.compile(
-    rf"\b(?P<det>{_DETERMINERS})\s+(?:(?!{_NON_MODIFIER_WORDS}\b)[A-Za-z'’-]+\s+){{0,3}}?"
+    rf"\b(?P<det>{_DETERMINERS})\s+(?:(?!{_NON_MODIFIER_WORDS}\b)[A-Za-z'’-]+[,;]?\s+){{0,4}}?"
     rf"(?P<noun>{'|'.join(sorted((re.escape(n) for n in ALL_PERSON_NOUNS), key=len, reverse=True))})\b(?!['’]s\s+(?:rail|post))",
     re.IGNORECASE,
 )

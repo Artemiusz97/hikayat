@@ -134,6 +134,9 @@ def _extract_role_and_affiliation_from_text(
     name_clean = (name or "").strip()
     if not name_clean:
         return out
+    if scene_narrative and isinstance(scene_narrative, str):
+        scene_narrative = re.sub(r"<ref\b[^>]*>([\s\S]*?)</ref>", r"\1", scene_narrative, flags=re.IGNORECASE)
+        scene_narrative = re.sub(r"</?ref\b[^>]*$", "", scene_narrative, flags=re.IGNORECASE)
 
     p_paren_re, p_app_re, p_pre_re, p_cop_re, p_obj_re = _compiled_role_patterns(name_clean)
 

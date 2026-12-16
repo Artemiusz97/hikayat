@@ -973,30 +973,44 @@ def enrich_choices_with_odds(
 
         if char:
             stat_val = char.get(db.STAT_COLUMN.get(stat, "str_"), 1)
-            is_free_choice = stat in ("NONE", "FREE", "ITEM") or req_int <= 0
+            raw_hit = c.get("hit_chance")
+            hit_override: int | None = None
+            if raw_hit is not None:
+                try:
+                    hit_override = max(0, min(100, int(round(float(raw_hit)))))
+                except (TypeError, ValueError):
+                    hit_override = None
+
+            is_free_choice = stat in ("NONE", "FREE", "ITEM") or (req_int <= 0 and hit_override is None)
             if is_free_choice:
-                pct = 100
+                pct = hit_override if hit_override is not None else 100
                 choice_copy.pop("odds_breakdown", None)
             else:
-                stealth_pct = (
-                    compute_choice_stealth_odds(
-                        session,
-                        char,
-                        choice_copy,
-                        equipped_items=inv,
-                        user_id=user_id,
-                    )
-                    if isinstance(session, dict) and check_mode in ("off", "", None)
-                    else None
-                )
-                is_stealth_odds = stealth_pct is not None
-                if is_stealth_odds:
-                    pct = int(stealth_pct)
-                    agi_col = db.STAT_COLUMN.get("AGI", "agi")
-                    stat_val = char.get(agi_col, char.get("agi_", stat_val))
+                is_hit_chance = hit_override is not None
+                stealth_pct = None
+                if is_hit_chance:
+                    pct = hit_override
+                    is_stealth_odds = False
                 else:
-                    rate = skill_check.success_chance(stat_val, req_int, check_mode=check_mode)
-                    pct = int(round(rate))
+                    stealth_pct = (
+                        compute_choice_stealth_odds(
+                            session,
+                            char,
+                            choice_copy,
+                            equipped_items=inv,
+                            user_id=user_id,
+                        )
+                        if isinstance(session, dict) and check_mode in ("off", "", None)
+                        else None
+                    )
+                    is_stealth_odds = stealth_pct is not None
+                    if is_stealth_odds:
+                        pct = int(stealth_pct)
+                        agi_col = db.STAT_COLUMN.get("AGI", "agi")
+                        stat_val = char.get(agi_col, char.get("agi_", stat_val))
+                    else:
+                        rate = skill_check.success_chance(stat_val, req_int, check_mode=check_mode)
+                        pct = int(round(rate))
 
                 crit_succ_pct, crit_fail_pct = skill_check.compute_effective_crit_slivers(
                     pct, luck_val, check_mode=check_mode
@@ -1014,6 +1028,7 @@ def enrich_choices_with_odds(
                     "crit_fail_pct": round(float(crit_fail_pct), 1),
                     "is_stealth": is_stealth_odds,
                     "stealth_pct": int(stealth_pct) if is_stealth_odds else None,
+                    "is_hit_chance": is_hit_chance,
                 }
             choice_copy["success_pct"] = pct
             choice_copy["chance"] = pct

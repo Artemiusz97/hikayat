@@ -23,7 +23,7 @@ import { computeTurnOutcomesList } from './outcomeHelpers';
 export const PresentNpcsCard = ({
   session,
   onSelectContact,
-  onQuickAction,
+  onQuickAction: _onQuickAction,
   selectedNpcName = null,
   collapsed = false,
   onToggleCollapse,
@@ -618,13 +618,9 @@ export const PresentNpcsCard = ({
                     );
                   })()}
 
-                {/* Row 3.5: Activity, Epistemic, Tell & Join Activity */}
+                {/* Row 3.5: Activity & Visible Tell */}
                 {(npc?.activity_tag ||
-                  npc?.epistemic_tag ||
-                  (npc?.telltale_revealed && npc?.visible_tell_text) ||
-                  (npc?.joinable_activity &&
-                    npc?.activity_mode !== 'joined' &&
-                    typeof onQuickAction === 'function')) && (
+                  (npc?.telltale_revealed && npc?.visible_tell_text)) && (
                   <div className="flex flex-wrap items-center gap-1 text-[10px]">
                     {npc?.activity_tag &&
                       (() => {
@@ -649,19 +645,6 @@ export const PresentNpcsCard = ({
                           </span>
                         );
                       })()}
-                    {npc?.epistemic_tag && (
-                      <span
-                        className="hk-chip bg-rose-500/25 text-rose-200 font-semibold"
-                        title={t('scene.epistemic_watch', 'Epistemic Watch')}
-                      >
-                        <span aria-hidden="true">⚠️</span>
-                        <span>
-                          {npc.epistemic_tag === 'spotted_you'
-                            ? t('scene.spotted_you_badge', 'Spotted You!')
-                            : npc.epistemic_tag}
-                        </span>
-                      </span>
-                    )}
                     {npc?.telltale_revealed && npc?.visible_tell_text && (
                       <span
                         className="hk-chip bg-purple-500/20 text-purple-200"
@@ -674,36 +657,6 @@ export const PresentNpcsCard = ({
                         <span>{npc.visible_tell_text}</span>
                       </span>
                     )}
-                    {npc?.joinable_activity &&
-                      npc?.activity_mode !== 'joined' &&
-                      typeof onQuickAction === 'function' && (
-                        <MotionButton
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onQuickAction({
-                              intent: 'join_activity',
-                              direct_choice: {
-                                intent: 'join_activity',
-                                target_npc: npc.name || npc.npc_id || '',
-                                activity_key:
-                                  npc?.join_activity_seed?.activity_key ||
-                                  npc?.activity_key ||
-                                  '',
-                                label: `${t(
-                                  'scene.join_activity_btn',
-                                  'Join Activity'
-                                )}: ${npc.name || ''}`.trim(),
-                              },
-                            });
-                          }}
-                          className="hk-chip hk-chip-accent hover:bg-fantasy-accent/30 cursor-pointer font-semibold"
-                        >
-                          <span aria-hidden="true">🤝</span>
-                          <span>
-                            {t('scene.join_activity_btn', 'Join Activity')}
-                          </span>
-                        </MotionButton>
-                      )}
                   </div>
                 )}
 

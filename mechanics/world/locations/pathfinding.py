@@ -1198,7 +1198,7 @@ def match_freeform_spatial_destination(
     norm_intent = str(intent or "").strip().lower()
     if norm_intent and norm_intent not in (
         "movement", "travel", "fast_travel", "move", "general_action",
-        "social_invite", "accompanied_travel", "dialogue_init", "investigate_clue",
+        "social_invite", "accompanied_travel", "dialogue_init",
     ):
         return None
     from mechanics.world.locations.movement import is_movement_action

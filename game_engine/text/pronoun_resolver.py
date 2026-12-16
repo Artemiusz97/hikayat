@@ -274,10 +274,35 @@ def _find_unnamed_mentions_for_lang(sentence: str, eff_lang: str) -> List[Tuple[
 
 
 def strip_pronoun_tags(text: str) -> str:
-    """Removes all <ref> markup, returning clean raw prose."""
+    """Removes all complete or truncated <ref> markup, returning clean raw prose."""
     if not text:
         return ""
-    return REF_TAG_REGEX.sub(r"\1", str(text))
+    stripped = REF_TAG_REGEX.sub(r"\1", str(text))
+    return re.sub(r"</?ref\b[^>]*$", "", stripped, flags=re.IGNORECASE)
+
+
+_MONSTER_BLOCKER_FEMALE = frozenset({"churel", "banshee", "woman-thing", "girl-thing", "lady-thing"})
+_MONSTER_BLOCKER_MALE = frozenset({"man-thing"})
+_BASE_MONSTER_NOUNS = (
+    "churel", "woman-thing", "man-thing", "girl-thing", "lady-thing",
+    "banshee", "phantom", "wraith", "specter", "spectre", "apparition",
+    "entity", "creature", "monstrosity", "fiend", "daemon", "manifestation",
+)
+
+
+def _build_monster_blocker_regex(session: Optional[dict] = None) -> re.Pattern:
+    tokens = list(_BASE_MONSTER_NOUNS)
+    if isinstance(session, dict):
+        for enm in (session.get("nearby_enemies") or []):
+            if isinstance(enm, dict):
+                ename = str(enm.get("name") or "").strip().lower()
+                if ename and len(ename) >= 3:
+                    tokens.append(ename)
+                    for part in re.findall(r"[a-z]{4,}", ename):
+                        if part not in ("the", "from", "with", "that", "this"):
+                            tokens.append(part)
+    uniq = sorted(set(tokens), key=len, reverse=True)
+    return re.compile(r"\b(?:" + "|".join(re.escape(t) for t in uniq) + r")(?:'s|’s)?\b", re.IGNORECASE)
 
 
 def format_pronouns_for_prompt(text: str) -> str:
@@ -335,7 +360,18 @@ def build_actor_registry(
                         "is_player": True,
                     })
 
-    # 2. Dialogue partner (if specified)
+    # 2. Present NPCs (from npcs_present or session.current_npcs)
+    raw_npcs = npcs_present if npcs_present is not None else (session.get("current_npcs") if isinstance(session, dict) else [])
+    present_names_low: Set[str] = set()
+    for npc in raw_npcs or []:
+        _rn = npc.get("name") or npc.get("npc_name") if isinstance(npc, dict) else npc
+        _rns = str(_rn or "").strip().lower()
+        if _rns and _rns != "none":
+            if isinstance(npc, dict) and str(npc.get("presence") or "").strip().lower() in ("elsewhere", "offscene"):
+                continue
+            present_names_low.add(_rns)
+
+    # Dialogue partner (if specified); mark off-scene if explicitly excluded from npcs_present
     dp_name = str(dialogue_partner or (session.get("dialogue_partner") if isinstance(session, dict) else "") or "").strip()
     dp_actor = None
     if dp_name and dp_name.lower() != "none":
@@ -345,27 +381,29 @@ def build_actor_registry(
         if c_info:
             dp_gender = str(c_info.get("gender") or (c_info.get("basic_info") or {}).get("gender") or "female").lower()
             dp_role = str(c_info.get("role") or (c_info.get("basic_info") or {}).get("role") or "")
+        dp_is_offscene = bool(npcs_present is not None and dp_name.lower() not in present_names_low)
         dp_actor = {
             "name": dp_name,
             "gender": dp_gender,
             "role": dp_role,
             "is_dialogue_partner": True,
+            **({"is_offscene": True} if dp_is_offscene else {}),
         }
         if dp_name.lower() not in seen_names:
             seen_names.add(dp_name.lower())
             actors.append(dp_actor)
 
-    # 3. Present NPCs (from npcs_present or session.current_npcs)
-    raw_npcs = npcs_present if npcs_present is not None else (session.get("current_npcs") if isinstance(session, dict) else [])
     for npc in raw_npcs or []:
         n_nm = ""
         n_gender = ""
         n_role = ""
+        n_offscene = False
         n_desc_meta: Dict[str, Any] = {}
         if isinstance(npc, dict):
             n_nm = str(npc.get("name") or npc.get("npc_name") or "").strip()
             n_gender = str(npc.get("gender") or "").strip().lower()
             n_role = str(npc.get("role") or "").strip()
+            n_offscene = str(npc.get("presence") or "").strip().lower() in ("elsewhere", "offscene")
             for meta_key in ("descriptor", "occupation", "description"):
                 meta_val = npc.get(meta_key)
                 if isinstance(meta_val, str) and meta_val.strip():
@@ -385,6 +423,8 @@ def build_actor_registry(
                         ex["role"] = n_role
                     if not ex.get("gender") and n_gender:
                         ex["gender"] = n_gender
+                    if n_offscene:
+                        ex["is_offscene"] = True
                     for meta_key, meta_val in n_desc_meta.items():
                         ex.setdefault(meta_key, meta_val)
             continue
@@ -406,22 +446,23 @@ def build_actor_registry(
             "gender": n_gender,
             "role": n_role,
             "is_npc": True,
+            **({"is_offscene": True} if n_offscene else {}),
             **n_desc_meta,
         })
 
-    # Pick default female and male focal actors
-    female_cands = [a for a in actors if a.get("gender") == "female"]
-    male_cands = [a for a in actors if a.get("gender") == "male"]
+    # Pick default female and male focal actors strictly from physically present actors
+    female_cands = [a for a in actors if a.get("gender") == "female" and not a.get("is_offscene")]
+    male_cands = [a for a in actors if a.get("gender") == "male" and not a.get("is_offscene")]
 
-    # If dialogue partner exists, they are the natural default for their gender
+    # If dialogue partner exists and is physically present, they are the natural default for their gender
     default_female = None
-    if dp_actor and dp_actor.get("gender") == "female":
+    if dp_actor and dp_actor.get("gender") == "female" and not dp_actor.get("is_offscene"):
         default_female = dp_actor
     elif female_cands:
         default_female = female_cands[0]
 
     default_male = None
-    if dp_actor and dp_actor.get("gender") == "male":
+    if dp_actor and dp_actor.get("gender") == "male" and not dp_actor.get("is_offscene"):
         default_male = dp_actor
     elif male_cands:
         # Prefer player for male default if player is male, else first male NPC
@@ -455,6 +496,36 @@ def tag_narrative_pronouns(
     actors, default_female, default_male = build_actor_registry(
         session=session, party=party, npcs_present=npcs_present, dialogue_partner=dialogue_partner
     )
+    monster_blocker_re = _build_monster_blocker_regex(session)
+
+    # Also allow explicitly-named off-scene roster contacts (e.g. phone callers) to match AFTER their name appears,
+    # while never acting as pre-mention defaults.
+    sid_for_off = session.get("id") if isinstance(session, dict) else None
+    seen_actor_lows = {a["name"].lower() for a in actors if a.get("name")}
+    if sid_for_off:
+        try:
+            for c_off in db.get_contacts(sid_for_off) or []:
+                c_off_nm = str(c_off.get("name") or "").strip()
+                if not c_off_nm or c_off_nm.lower() in seen_actor_lows:
+                    continue
+                first_tok = c_off_nm.split()[0]
+                if re.search(rf"\b{re.escape(c_off_nm)}\b", clean_text, re.IGNORECASE) or (
+                    len(first_tok) >= 4 and re.search(rf"\b{re.escape(first_tok)}\b", clean_text, re.IGNORECASE)
+                ):
+                    c_off_g = str(c_off.get("gender") or (c_off.get("basic_info") or {}).get("gender") or "").strip().lower()
+                    if not c_off_g:
+                        from mechanics.characters.persona import infer_contact_gender
+                        c_off_g = infer_contact_gender(c_off) or "female"
+                    actors.append({
+                        "name": c_off_nm,
+                        "gender": c_off_g,
+                        "role": str(c_off.get("role") or (c_off.get("basic_info") or {}).get("role") or ""),
+                        "is_npc": True,
+                        "is_offscene": True,
+                    })
+                    seen_actor_lows.add(c_off_nm.lower())
+        except Exception:
+            pass
 
     if not actors:
         return clean_text
@@ -560,6 +631,10 @@ def tag_narrative_pronouns(
                     if not _ms_in_quotes(u_start):
                         events.append((u_start, u_end, "unnamed", {"gender": u_gender, "indef": u_indef}, u_text))
 
+                for mm in monster_blocker_re.finditer(sentence):
+                    if not _ms_in_quotes(mm.start()):
+                        events.append((mm.start(), mm.end(), "monster_blocker", {}, mm.group(0)))
+
                 events.sort(key=lambda x: (x[0], 0 if x[2] == "actor" else 1))
 
                 out_parts = []
@@ -595,6 +670,9 @@ def tag_narrative_pronouns(
                             current_neutral = matched_actor if len(sentence_3p_seen) == 1 else None
                         else:
                             current_neutral = unnamed_focus
+                        out_parts.append(tok_text)
+                    elif ev_type == "monster_blocker":
+                        current_neutral = unnamed_focus
                         out_parts.append(tok_text)
                     elif ev_type == "pronoun":
                         target_actor = current_neutral
@@ -661,6 +739,10 @@ def tag_narrative_pronouns(
                 if not _in_quotes(u_start):
                     events.append((u_start, u_end, "unnamed", {"gender": u_gender, "indef": u_indef}, u_text))
 
+            for mm in monster_blocker_re.finditer(sentence):
+                if not _in_quotes(mm.start()):
+                    events.append((mm.start(), mm.end(), "monster_blocker", {}, mm.group(0)))
+
             events.sort(key=lambda x: (x[0], 0 if x[2] == "actor" else 1))
 
             # Left-to-right sequential discourse attribution:
@@ -713,12 +795,29 @@ def tag_narrative_pronouns(
                         elif g_key == "female" and _should_refocus(current_female):
                             current_female = new_focus
                     out_parts.append(tok_text)
+                elif ev_type == "monster_blocker":
+                    m_tok = re.sub(r"(?:'s|’s)$", "", tok_text.lower()).strip()
+                    if m_tok in _MONSTER_BLOCKER_FEMALE:
+                        current_female = unnamed_focus
+                    elif m_tok in _MONSTER_BLOCKER_MALE:
+                        current_male = unnamed_focus
+                    else:
+                        if current_female is None or current_female.get("is_offscene") or not current_female.get("is_unnamed"):
+                            current_female = unnamed_focus
+                        if current_male is None or current_male.get("is_offscene") or not current_male.get("is_unnamed"):
+                            current_male = unnamed_focus
+                    out_parts.append(tok_text)
                 elif ev_type == "pronoun":
                     w_low = tok_text.lower()
                     target_actor = current_female if w_low in active_fem_set else current_male
 
                     if target_actor and target_actor.get("is_player") and has_2nd_person:
-                        alt_cands = [a for a in actors if a.get("gender") == target_actor.get("gender") and not a.get("is_player")]
+                        alt_cands = [
+                            a for a in actors
+                            if a.get("gender") == target_actor.get("gender")
+                            and not a.get("is_player")
+                            and not a.get("is_offscene")
+                        ]
                         target_actor = alt_cands[0] if alt_cands else None
 
                     if target_actor and target_actor.get("name"):

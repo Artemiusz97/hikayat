@@ -958,6 +958,7 @@ def spawn_desire_room_partners(
                         conn=c_ev,
                     )
 
+        robe_layers = copy.deepcopy(prof["clothing_layers"])
         phys_actors[p_name] = {
             "actor_type": "npc",
             "posture": "kneeling close on the bed" if idx == 0 else "lounging beside the bed",
@@ -970,8 +971,14 @@ def spawn_desire_room_partners(
             "in_refractory": False,
             "tether_type": "none",
             "tether_partner": "",
-            "clothing": copy.deepcopy(prof["clothing_layers"]),
-            "canonical_outfit": prof["outfit_style"],
+            "active_outfit_preset": "desire_room_theme",
+            "wardrobe_meta": {
+                "base_preset": "desire_room_theme",
+                "desire_room_locked": True,
+                "theme": theme,
+            },
+            "clothing": copy.deepcopy(robe_layers),
+            "canonical_outfit": robe_layers,
         }
 
         spawned.append(

@@ -1015,15 +1015,25 @@ def evaluate_pre_turn_witness_detection(
         any(kw in act_low for kw in ("steal", "pick lock", "pickpocket", "sabotage", "trespass", "break in", "pry open", "sneak into", "plant evidence"))
         or fa_sub in ("lockpick", "pickpocket", "sabotage", "tamper", "steal")
     )
-    is_overt_crime = is_illicit or (
-        fa_intent in ("combat_hostile", "combat_attack", "hostile_action", "sabotage")
-        or any(kw in act_low for kw in ("attack ", "shoot ", "firearm", "gunshot", "rob ", "assault ", "vandalize", "mug ", "smash ", "breach ", "open fire"))
+    is_monster_or_breach_combat = bool(
+        session.get("nearby_enemies")
+        or fa_sub in ("attack", "spell", "flee", "combat_flee")
+        or any(tok in act_low for tok in ("anomaly", "anomalous", "breach", "monster", "entity", "hostile", "ferryman", "churel", "phantom", "ghoul"))
     )
-    is_romantic_or_intimate = any(kw in act_low for kw in (
-        "kiss", "caress", "undress", "touch", "embrace", "cuddle", "grope", "stroke",
-        "intimate", "thrust", "penetrat", "oral", "handjob", "blowjob", "sex", "make out",
-        "strip", "fingering", "fondle"
-    ))
+    is_overt_crime = is_illicit or (
+        not is_monster_or_breach_combat
+        and (
+            fa_intent in ("combat_hostile", "combat_attack", "hostile_action", "sabotage")
+            or any(kw in act_low for kw in ("attack ", "shoot ", "firearm", "gunshot", "rob ", "assault ", "vandalize", "mug ", "smash ", "open fire"))
+        )
+    )
+    _intimate_act_re = re.compile(
+        r"\b(?:kiss|kissing|caress|caressing|undress|undressing|embrace|cuddle|grope|groping|"
+        r"intimate|thrust|penetrat\w*|oral|handjob|blowjob|sex|make out|"
+        r"strip\s+(?:off|naked|down)|fingering|fondle|fondling)\b",
+        re.IGNORECASE,
+    )
+    is_romantic_or_intimate = bool(_intimate_act_re.search(act_low))
 
     session_id = session.get("id") or 0
     loc_display = str(location_str or session.get("current_location", "")).strip()
@@ -1293,60 +1303,60 @@ def evaluate_pre_turn_witness_detection(
         exclude_lowers,
     ) if (session_id and not candidate_pool and not occluded_colocated_only and (is_illicit or is_romantic_or_intimate or is_public_exposure)) else []
 
-    if session_id and (candidate_pool or nearby_pool):
-        from mechanics.social.epistemic.epistemic_engine import detect_scene_witnesses
-        from mechanics.social.epistemic.epistemic_propagation import extract_player_concealment_garments
+    eyewitness_memory: dict | None = None
+    if (candidate_pool or nearby_pool):
+        from mechanics.social.epistemic.epistemic_propagation import _is_face_concealed, extract_player_concealment_garments
+        from mechanics.stealth.alert_tracker import ALERT_DETECTED, get_alert_stage
+
+        stealth_val = session.get("stealth_alert_level")
+        stealth_undetected = (
+            is_overt_crime
+            and stealth_val is not None
+            and get_alert_stage(int(stealth_val)) != ALERT_DETECTED
+            and not via_sightline
+        )
         act_ctx = {
-            "intent": "stealth_covert" if is_overt_crime else ("intimate_act" if is_romantic_or_intimate else "general_action"),
-            "category": "crime" if is_overt_crime else ("affair" if event_kind == "secret_affair" else "secret"),
             "location_node_id": curr_node_id or loc_display,
             "summary": action_str or f"Observed {event_kind} scene at {loc_display}",
-            "is_illicit": bool(event_kind == "secret_affair" or is_overt_crime),
-            "is_crime": is_overt_crime,
-            "is_secret_deed": True,
-            "is_private_venue": bool(is_discreet_spot),
-            "force_spotted": bool(is_public_exposure or via_sightline or (bool(candidate_pool) and not is_discreet_spot)),
-            "turn": len(session.get("history") or []) + 1,
-            "dialogue_partners": [],
             "actor_garments": session.get("actor_garments") or extract_player_concealment_garments(
                 session,
                 session_id=int(session_id or 0),
                 phys_state=phys_st if isinstance(phys_st, dict) else None,
             ),
         }
-        detected_events = detect_scene_witnesses(
-            int(session_id),
-            session,
-            candidate_pool,
-            nearby_pool,
-            act_ctx,
-            random,
-            turn=act_ctx["turn"],
-        )
-        active_spots = [
-            ev for ev in detected_events
-            if ev.get("containment_state") not in ("co_conspirator", "hushed", "wiped", "incapacitated")
-            and ev.get("holder_actor_key")
-        ]
-        if active_spots:
-            first_ev = active_spots[0]
-            culprit_unknown = (str(first_ev.get("culprit_actor_key") or "") == "unknown")
-            hkey = str(first_ev["holder_actor_key"]).strip().lower()
-            combined_pool = list(candidate_pool) + list(nearby_pool)
-            matched_obj = next(
-                (
-                    n for n in combined_pool
-                    if hkey in {
-                        str(n.get(f) or "").strip().lower()
-                        for f in ("person_key", "npc_id", "npc_key", "name")
-                    }
-                ),
-                None,
+        culprit_unknown = _is_face_concealed(session, act_ctx)
+        if not stealth_undetected:
+            all_witness_cands = [(npc, True) for npc in (candidate_pool or ())] + [(npc, False) for npc in (nearby_pool or ())]
+            for w_npc, is_pres in all_witness_cands:
+                if not isinstance(w_npc, dict) or not w_npc.get("name"):
+                    continue
+                if bool(w_npc.get("in_party")) or str(w_npc.get("stage_role") or "").strip().lower() == "party_companion":
+                    continue
+                focus_mod = max(0, int(w_npc.get("focus_dc_mod") or 0))
+                base_prob = 0.85 if is_pres else (0.08 if is_discreet_spot else 0.35)
+                spot_prob = max(0.05, min(0.98, base_prob - 0.28 * focus_mod))
+                if is_public_exposure or via_sightline or (is_pres and not is_discreet_spot) or random.random() < spot_prob:
+                    witness_name = str(w_npc["name"]).strip()
+                    break
+        if witness_name and not culprit_unknown and session_id:
+            turn_idx_mem = len(session.get("history") or []) + 1
+            mem_fact = (
+                f"Saw {player_name} visibly {exposure_type} in public at {loc_display or 'the scene'}."
+                if is_public_exposure
+                else (
+                    f"Spotted {player_name} and {target_npc or 'someone'} in a secret affair at {loc_display or 'the scene'}."
+                    if event_kind == "secret_affair"
+                    else f"Witnessed {player_name} during {action_str or event_kind} at {loc_display or 'the scene'}."
+                )
             )
-            witness_name = str((matched_obj or {}).get("name") or first_ev["holder_actor_key"]).strip()
-    elif (candidate_pool or nearby_pool) and is_public_exposure:
-        fallback_obj = (candidate_pool or nearby_pool)[0]
-        witness_name = str(fallback_obj.get("name") or "").strip()
+            eyewitness_memory = {
+                "npc_name": witness_name,
+                "turn_index": turn_idx_mem,
+                "memory_fact": mem_fact[:240],
+                "importance": 4 if (is_public_exposure or event_kind == "secret_affair") else 3,
+                "emotional_tone": "shocked",
+                "open_thread": f"{event_kind}_witnessed",
+            }
 
     if not witness_name:
         if pending_sightline_warning is not None:
@@ -1360,9 +1370,8 @@ def evaluate_pre_turn_witness_detection(
         stage_st_w.pop("sightline_warning_turn", None)
         stage_st_w.pop("sightline_warning_meta", None)
 
-    # B3: Respect spotted_window — do NOT broadcast #SecretAffair feed gossip if still inside containment window or culprit masked
     post = None
-    uncontained_exists = bool(active_spots) if detected_events else bool(is_public_exposure)
+    uncontained_exists = bool(witness_name)
     if uncontained_exists and not culprit_unknown:
         post = queue_witness_gossip_post(
             session_id=session_id,
@@ -1430,6 +1439,7 @@ def evaluate_pre_turn_witness_detection(
         "via_sightline": via_sightline,
         "sightline_origin_node_id": sightline_origin_node_id,
         "affair_confrontation_triggered": affair_confrontation_triggered,
+        "eyewitness_memory": eyewitness_memory,
         "post": post,
         "directive": directive,
     }

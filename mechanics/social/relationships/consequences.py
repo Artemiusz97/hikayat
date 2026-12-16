@@ -9,6 +9,7 @@ Handles:
 4. Fog-of-War `"???"` Dossier fact selection, Gift preference auto-unmasking, and co-op earshot fan-out.
 """
 
+import json
 import logging
 import re
 from typing import Any
@@ -1676,6 +1677,22 @@ def apply_v50_social_turn_for_npc(
         or any(n_low in str(q).lower() for q in (db.get_quests(session_id, status="active") or []))
     )
 
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+    _t_npc_basic = (target_scene_npc or {}).get("basic_info")
+    if isinstance(_t_npc_basic, str):
+        try:
+            _t_npc_basic = json.loads(_t_npc_basic)
+        except Exception:
+            _t_npc_basic = {}
+    in_desire_room_now = bool(is_session_in_desire_room(sess))
+    is_desire_partner = bool(
+        (target_scene_npc or {}).get("is_desire_room_partner")
+        or (isinstance(_t_npc_basic, dict) and _t_npc_basic.get("is_desire_room_partner"))
+        or str((target_scene_npc or {}).get("npc_id") or "").startswith("desire_")
+    )
+    cannot_walk_away = bool(in_desire_room_now or is_desire_partner)
+
     c_drain = 0 if (is_gift and final_delta >= 0) else pacing.compute_turn_composure_delta(
         outcome_tier=tier,
         category=cat,
@@ -1693,6 +1710,7 @@ def apply_v50_social_turn_for_npc(
         outcome_tier=tier,
         is_quest_stationed_here=is_quest_stationed_here,
         is_party_member=is_party_member,
+        cannot_walk_away=cannot_walk_away,
         turn_updated=turn_number,
     )
 
@@ -1706,7 +1724,7 @@ def apply_v50_social_turn_for_npc(
             pills.append(
                 locales.build_turn_feedback_pill_payload("focus_on_road", detail=npc_name, lang=lang, tone="warning")
             )
-        elif c_st == "walked_away":
+        elif c_st == "walked_away" and not cannot_walk_away:
             cur_dps = list(outcome.get("dialogue_partners") or sess.get("dialogue_partners") or [])
             rem_dps = [p for p in cur_dps if str(p).strip().lower() != n_low]
             outcome["dialogue_partners"] = rem_dps

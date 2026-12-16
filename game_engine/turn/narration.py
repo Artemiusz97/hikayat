@@ -22,7 +22,7 @@ You MUST NOT change the mechanical outcome of the turn. The facts provided in th
 1. `@@TITLE: <2-5 word title>`: A short evocative title for the current situation.
 2. `@@OUTCOME`: Describe the immediate result of the NEW player action(s) based strictly on the frozen mechanics. NEVER repeat, re-state, or re-quote dialogue or events from previous turns.
 3. `@@NEXT`: Describe the current state of the scene right after the action resolves (environment, who is still here, immediate atmosphere).
-4. `@@CHOICES`: Propose 2-5 logical, contextual actions as `- <STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE> | <0-12> | [optional: topic_id=<id> | category=<cat> | ends_dialogue=true | target=<Exact NPC Name> | target_prop_slug=<prop_slug> | prop_action=<move|hide|search|interact>] | <label>` lines (when in active conversation with an NPC, keep choices in-conversation and include 1 `NONE | 0 | ends_dialogue=true | ...` exit option).
+4. `@@CHOICES`: Propose 2-5 logical, contextual actions as `- STAT | DC | optional_meta | action text` lines (for example `- INT | 6 | Inspect the stairwell's packet trail`). Write STAT as plain uppercase letters (`STR`, `PER`, `END`, `CHA`, `INT`, `AGI`, `LUK`, `ITEM`, or `NONE`) and DC as a plain integer (`0`–`12`) — NEVER wrap STAT or DC in `< >` angle brackets! Optional metadata keys: `topic_id=<id> | category=<cat> | ends_dialogue=true | target=<Exact NPC Name> | target_prop_slug=<prop_slug> | prop_action=<move|hide|search|interact>`. When in active conversation with an NPC, keep choices in-conversation and include one `NONE | 0 | ends_dialogue=true | ...` exit option.
 5. `@@META` (optional): Emit `pose: <Actor Name> | <posture> | <holding> | [optional: anchor_prop=<slug_or_spot> | proximity=<tier>]` or `memory: <1-sentence NPC memory fact>` lines only when warranted.
 
 ## GUIDELINES
@@ -784,7 +784,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     try:
         from game_engine.text.pronoun_resolver import tag_narrative_pronouns
         retry_npcs = applied.get("npcs_present") or session.get("current_npcs")
-        retry_dp = applied.get("dialogue_partner") or session.get("dialogue_partner")
+        retry_dp = None if applied.get("has_exited_convo") else (applied.get("dialogue_partner") or session.get("dialogue_partner"))
         for _p_key in ("outcome_narrative", "next_narrative"):
             if out.get(_p_key) and isinstance(out[_p_key], str):
                 out[_p_key] = tag_narrative_pronouns(

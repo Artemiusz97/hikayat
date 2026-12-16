@@ -302,7 +302,7 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
         lbl = _strip_wrapping_quotes(parts[0])
         return {"label": lbl, "stat": "NONE", "requirement": 0} if lbl else None
 
-    seg0 = parts[0].upper().strip("[] ")
+    seg0 = parts[0].upper().strip("[]<> ")
     if seg0 not in _SENTINEL_STAT_SET:
         lbl = _strip_wrapping_quotes(" | ".join(parts))
         return {"label": lbl, "stat": "NONE", "requirement": 0} if lbl else None
@@ -311,7 +311,7 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
     req = 0 if stat in ("NONE", "ITEM") else 6
     opt_start = 1
     dc_m = re.match(
-        r"^(?:(?:DC|REQ|REQUIREMENT)\s*[:=]?\s*)?(\d{1,2})$", parts[1].strip("[] "), re.IGNORECASE
+        r"^(?:(?:DC|REQ|REQUIREMENT)\s*[:=]?\s*)?(\d{1,2})$", parts[1].strip("[]<> "), re.IGNORECASE
     )
     if dc_m:
         req = max(0, min(15, int(dc_m.group(1))))
@@ -404,7 +404,18 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
     label = _strip_wrapping_quotes(" | ".join(label_parts))
     if not label:
         return None
-    choice_obj["label"] = label
+    clean_lbl = re.sub(
+        r"^(?:[\[<]?\s*(?:STR|PER|END|CHA|INT|AGI|LUK|WIS|VIT|ITEM|NONE|FREE)\s*[\]>]?\s*\|\s*(?:[\[<]?\s*(?:(?:DC|REQ|REQUIREMENT)\s*[:=]?\s*)?\d{1,2}\s*[\]>]?\s*\|\s*)?)+",
+        "",
+        label,
+        flags=re.IGNORECASE,
+    ).strip()
+    if clean_lbl and "[" not in clean_lbl and clean_lbl.endswith("]"):
+        clean_lbl = clean_lbl[:-1].rstrip()
+    final_lbl = clean_lbl or label
+    if not final_lbl:
+        return None
+    choice_obj["label"] = final_lbl
     return choice_obj
 
 
@@ -686,9 +697,26 @@ def _is_sentinel_complete(
         return _is_response_complete(raw_text, finish_reason, response_model=response_model)
     if finish_reason != "length":
         return True
-    # Hit token limit: complete if @@CHOICES / @@META already arrived, or combat @@NEXT ended cleanly
+    # Hit token limit: complete if @@META already arrived, or @@CHOICES has valid non-truncated choices, or combat @@NEXT ended cleanly
     headers = [m.group(1).upper() for m in _SENTINEL_HEADER_RE.finditer(cleaned)]
-    if any(h in ("CHOICES", "NEXT_CHOICES", "META") for h in headers):
+    if "META" in headers:
+        return True
+    if any(h in ("CHOICES", "NEXT_CHOICES") for h in headers):
+        if re.search(r"(?:\|\s*$|<[^>]*$)", cleaned):
+            return False
+        parsed_chk = _parse_sentinel_narration(cleaned) or {}
+        parsed_choices = parsed_chk.get("next_choices") or []
+        if not parsed_choices or len(parsed_choices) < 2:
+            return False
+        last_lbl = str(parsed_choices[-1].get("label") or "").strip()
+        if not last_lbl:
+            return False
+        if re.search(
+            r"\b(?:the|a|an|to|of|in|on|at|by|for|from|into|with|and|or|as|your|their|his|her|its)\s*$",
+            last_lbl,
+            re.IGNORECASE,
+        ):
+            return False
         return True
     if getattr(response_model, "__name__", "") == "DeterministicCombatNarration" and any(
         h in ("NEXT", "NEXT_NARRATIVE") for h in headers

@@ -635,43 +635,6 @@ def deal_social_deck_seeds(
                 if tie_gossip_added and sandbox_added:
                     break
 
-            # 3c. B6 Symmetric NPC Secret Leverage / Discretion Seeds
-            try:
-                ep_mat = db.preload_epistemic_matrix(sid, actor_keys=["player"])
-            except Exception:
-                ep_mat = {}
-            player_held = (ep_mat.get("by_holder") or {}).get("player") or {}
-            facts_by_key = ep_mat.get("facts_by_key") or {}
-            for _fk, _kr in player_held.items():
-                if str(_kr.get("containment_state") or "active") not in ("active", "spotted_window"):
-                    continue
-                _fact = facts_by_key.get(_fk) or {}
-                if str(_fact.get("status") or "active") != "active":
-                    continue
-                if str(_fact.get("category") or "") != "npc_secret":
-                    continue
-                _culp = str(_fact.get("culprit_actor_key") or "").strip().lower()
-                _subj = str(_fact.get("subject_actor_key") or "").strip().lower()
-                if p_canon in (_culp, _subj):
-                    ep_sub = "use_leverage" if p_canon == _culp else "warn_target"
-                    seed_pool.append({
-                        "topic_id": f"epistemic_containment:{ep_sub}_{_fk}",
-                        "category": "friendly_situational",
-                        "intent": "epistemic_containment",
-                        "sub_intent": ep_sub,
-                        "fact_key": _fk,
-                        "stat": "CHA",
-                        "dc": _clamp_dc((6 if ep_sub == "use_leverage" else 5) + dc_mod_fb),
-                        "target_npc": g_partner,
-                        "is_direct_reply": False,
-                        "prompt_cue": (
-                            f"Quietly bring up what you know about {g_partner}'s secret and negotiate discretion"
-                            if ep_sub == "use_leverage"
-                            else f"Quietly warn {g_partner} about the secret you uncovered concerning them"
-                        ),
-                    })
-                    break
-
     # 3d. Contextual SFW Calendar / Festival / Weather / Birthday Social Card (<= 1 card)
     try:
         from mechanics.system.calendar_context import resolve_session_festival_context

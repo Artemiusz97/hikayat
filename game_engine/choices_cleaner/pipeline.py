@@ -41,14 +41,17 @@ _ABSENT_TOKEN_STOPWORDS = frozenset({
 })
 
 _LEADING_CHOICE_STAT_PREFIX_RE = re.compile(
-    r"^(?:\[?\s*(?:STR|PER|END|CHA|INT|AGI|LUK|WIS|VIT|ITEM|NONE|FREE)\s*\]?\s*\|\s*(?:(?:(?:DC|REQ|REQUIREMENT)\s*[:=]?\s*)?\d{1,2}\s*\|\s*)?)+",
+    r"^(?:[\[<]?\s*(?:STR|PER|END|CHA|INT|AGI|LUK|WIS|VIT|ITEM|NONE|FREE)\s*[\]>]?\s*\|\s*(?:[\[<]?\s*(?:(?:DC|REQ|REQUIREMENT)\s*[:=]?\s*)?\d{1,2}\s*[\]>]?\s*\|\s*)?)+",
     re.IGNORECASE,
 )
 
 
 def _strip_leading_choice_stat_prefix(label: str) -> str:
-    """Strip any leaked leading `STAT | [DC |]` prefix from a choice label."""
-    return _LEADING_CHOICE_STAT_PREFIX_RE.sub("", label).strip()
+    """Strip any leaked leading `STAT | [DC |]` prefix or stray unmatched trailing `]` from a choice label."""
+    out = _LEADING_CHOICE_STAT_PREFIX_RE.sub("", str(label or "")).strip()
+    if out and "[" not in out and out.endswith("]"):
+        out = out[:-1].rstrip()
+    return out
 
 _PRESERVED_EXTRA_CHOICE_KEYS = (
     "hit_chance",
@@ -207,15 +210,25 @@ def _parse_and_normalize_raw_choices(
                 continue
 
             raw_label = c.get("label") or c.get("text") or c.get("action")
-            label_str = (
-                _strip_leading_choice_stat_prefix(
-                    game_engine.sanitize_internal_tags_and_raw_stats(str(raw_label).strip()).strip()
-                )
+            raw_lbl_str = (
+                game_engine.sanitize_internal_tags_and_raw_stats(str(raw_label).strip()).strip()
                 if raw_label is not None
                 else ""
             )
+            leaked_m = re.match(
+                r"^[\[<]?\s*(STR|PER|END|CHA|INT|AGI|LUK|WIS|VIT|ITEM|NONE|FREE)\s*[\]>]?\s*\|\s*(?:[\[<]?\s*(?:(?:DC|REQ|REQUIREMENT)\s*[:=]?\s*)?(\d{1,2})\s*[\]>]?\s*\|\s*)?",
+                raw_lbl_str,
+                re.IGNORECASE,
+            )
+            label_str = _strip_leading_choice_stat_prefix(raw_lbl_str) if raw_lbl_str else ""
             if not label_str or is_malformed_choice_label(label_str):
                 continue
+            if leaked_m and str(c.get("stat") or "").upper() in ("", "NONE", "FREE"):
+                c = dict(c)
+                parsed_st = leaked_m.group(1).upper()
+                c["stat"] = "NONE" if parsed_st == "FREE" else parsed_st
+                if leaked_m.group(2) is not None and int(c.get("requirement") or 0) <= 0:
+                    c["requirement"] = 0 if c["stat"] in ("NONE", "ITEM") else max(0, min(15, int(leaked_m.group(2))))
             if _is_generic_examine_choice(c, label_str):
                 continue
             label_lower = label_str.lower()
@@ -2017,11 +2030,14 @@ def clean_choices_impl(
         choices = cls if isinstance(cls, list) else []
         cls = None
     from mechanics.combat.simulation_room import (
+        COMBAT_SIM_INTENT,
+        COMBAT_SIM_SUB_INTENTS,
         build_combat_sim_console_choices,
         is_session_in_combat_sim,
     )
     _sim_sess_obj = session if isinstance(session, dict) else (db.get_session_meta(session_id) if session_id else None)
-    if isinstance(_sim_sess_obj, dict) and is_session_in_combat_sim(_sim_sess_obj):
+    _in_sim_now = bool(isinstance(_sim_sess_obj, dict) and is_session_in_combat_sim(_sim_sess_obj))
+    if _in_sim_now:
         _sim_active_enemies = [
             e for e in (_sim_sess_obj.get("nearby_enemies") or [])
             if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0
@@ -2030,12 +2046,15 @@ def clean_choices_impl(
             _sim_lang = str(_sim_sess_obj.get("narration_language") or _sim_sess_obj.get("language") or "en")
             return build_combat_sim_console_choices(language=_sim_lang)
     from mechanics.intimacy.desire_room import (
+        DESIRE_ROOM_INTENT,
         DESIRE_ROOM_SETUP_PHASES,
+        DESIRE_ROOM_SUB_INTENTS,
         build_desire_room_setup_choices,
         get_desire_room_state,
         is_session_in_desire_room,
     )
-    if isinstance(_sim_sess_obj, dict) and is_session_in_desire_room(_sim_sess_obj):
+    _in_des_now = bool(isinstance(_sim_sess_obj, dict) and is_session_in_desire_room(_sim_sess_obj))
+    if _in_des_now:
         _des_st_p = get_desire_room_state(int(_sim_sess_obj.get("id") or session_id or 0), session=_sim_sess_obj)
         _des_ph_p = str((_des_st_p or {}).get("phase") or "choose_room").strip().lower()
         if _des_ph_p in DESIRE_ROOM_SETUP_PHASES:
@@ -2046,6 +2065,29 @@ def clean_choices_impl(
                 player_gender=_des_pg_p,
                 language=_des_lang_p,
             )
+
+    def _strip_inactive_room_choices(items: list) -> list:
+        out = []
+        for it in (items or []):
+            if isinstance(it, dict):
+                _it_int = str(it.get("intent") or "").strip().lower()
+                _it_sub = str(it.get("sub_intent") or "").strip().lower()
+                if not _in_sim_now and (
+                    it.get("is_combat_sim_choice")
+                    or _it_int == COMBAT_SIM_INTENT
+                    or _it_sub in COMBAT_SIM_SUB_INTENTS
+                ):
+                    continue
+                if not _in_des_now and (
+                    it.get("is_desire_room_choice")
+                    or _it_int == DESIRE_ROOM_INTENT
+                    or _it_sub in DESIRE_ROOM_SUB_INTENTS
+                ):
+                    continue
+            out.append(it)
+        return out
+
+    choices = _strip_inactive_room_choices(list(choices or []))
     is_non_combat = (
         scenario_data.is_non_combat_scenario(scenario)
         or scenario_data.has_tag(scenario, "non_combat")
@@ -2108,7 +2150,7 @@ def clean_choices_impl(
         session_id=session_id,
     )
 
-    return _finalize_post_enrichment_filters(
+    finalized = _finalize_post_enrichment_filters(
         cleaned,
         scenario=scenario,
         location=location,
@@ -2122,6 +2164,7 @@ def clean_choices_impl(
         intimate_ctx=intimate_ctx,
         session=session,
     )
+    return _strip_inactive_room_choices(finalized)
 
 
 def sanitize_and_diversify_choices(

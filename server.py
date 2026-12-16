@@ -397,7 +397,7 @@ class SafeStaticFiles(StaticFiles):
             response.headers["Cache-Control"] = "no-cache"
         elif norm.startswith("/assets/"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        elif norm.startswith("/backgrounds/"):
+        elif norm.startswith(("/backgrounds/", "/phone-wallpapers/", "/patterns/")):
             response.headers["Cache-Control"] = "public, max-age=86400"
         elif self.default_cache_control and response.status_code < 400:
             response.headers["Cache-Control"] = self.default_cache_control
@@ -510,7 +510,7 @@ app.mount(
     name="generated_images",
 )
 
-# Serve scenario backgrounds and phone wallpapers directly from web/public
+# Serve scenario backgrounds, phone wallpapers, and theme patterns directly from web/public
 # (Vite uses build.copyPublicDir = false to avoid duplicating WebP assets into web/dist)
 app.mount(
     "/backgrounds",
@@ -529,6 +529,15 @@ app.mount(
         default_cache_control="public, max-age=86400",
     ),
     name="phone_wallpapers",
+)
+app.mount(
+    "/patterns",
+    SafeStaticFiles(
+        directory="web/public/patterns",
+        check_dir=False,
+        default_cache_control="public, max-age=86400",
+    ),
+    name="patterns",
 )
 
 # Serve web frontend static bundle
