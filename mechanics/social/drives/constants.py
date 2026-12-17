@@ -350,6 +350,25 @@ COMPANION_ROAD_KEYWORDS: tuple[str, ...] = (
     "on the march",
 )
 
+def compile_keyword_boundary_regex(tokens: tuple[str, ...]) -> re.Pattern[str]:
+    """Compile a case-insensitive boundary regex matching tokens across spaces, hyphens, and underscores."""
+    parts: list[str] = []
+    for tok in tokens:
+        words = [re.escape(part) for part in re.split(r"[\s_-]+", tok.strip()) if part]
+        if words:
+            parts.append(r"[\s_-]+".join(words))
+    joined = "|".join(parts)
+    return re.compile(rf"(?:^|[^a-z0-9])(?:{joined})(?:$|[^a-z0-9])", re.IGNORECASE)
+
+
+KIN_TABOO_ROLE_RE: re.Pattern[str] = compile_keyword_boundary_regex(KIN_TABOO_ROLE_TOKENS)
+NON_FLIRT_ROLE_RE: re.Pattern[str] = compile_keyword_boundary_regex(NON_FLIRT_ROLE_TOKENS)
+COMPANION_SAFE_HAVEN_RE: re.Pattern[str] = compile_keyword_boundary_regex(COMPANION_SAFE_HAVEN_KEYWORDS)
+COMPANION_HAZARD_RE: re.Pattern[str] = compile_keyword_boundary_regex(COMPANION_HAZARD_KEYWORDS)
+COMPANION_HAZARD_CAMP_RE: re.Pattern[str] = compile_keyword_boundary_regex(COMPANION_HAZARD_CAMP_KEYWORDS)
+COMPANION_ROAD_RE: re.Pattern[str] = compile_keyword_boundary_regex(COMPANION_ROAD_KEYWORDS)
+COMPANION_URGENT_RE: re.Pattern[str] = compile_keyword_boundary_regex(("urgent",))
+
 # ---------------------------------------------------------------------------
 # Natural-Language Triggers: `ask_partner_desire` & `player_yielded`
 # ---------------------------------------------------------------------------

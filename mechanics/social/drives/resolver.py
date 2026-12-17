@@ -24,10 +24,11 @@ from mechanics.social.relationships.relationships_engine import is_contact_eligi
 from mechanics.world.events.anomalous import is_anomalous_scene_entity
 
 from .constants import (
-    COMPANION_HAZARD_CAMP_KEYWORDS,
-    COMPANION_HAZARD_KEYWORDS,
-    COMPANION_ROAD_KEYWORDS,
-    COMPANION_SAFE_HAVEN_KEYWORDS,
+    COMPANION_HAZARD_CAMP_RE,
+    COMPANION_HAZARD_RE,
+    COMPANION_ROAD_RE,
+    COMPANION_SAFE_HAVEN_RE,
+    COMPANION_URGENT_RE,
     CONFESSION_BID_MIN_AFFINITY,
     CONFESSION_DECLINE_COMPOSURE_DIP,
     CONFESSION_DECLINE_COOLDOWN_DAYS,
@@ -41,9 +42,9 @@ from .constants import (
     EAGER_LUSTFUL_DYNAMIC_IDS,
     EAGER_LUSTFUL_OPENNESS_TIERS,
     HOUSEHOLD_KIN_ROLES,
-    KIN_TABOO_ROLE_TOKENS,
+    KIN_TABOO_ROLE_RE,
     KIN_TABOO_TIE_TYPES,
-    NON_FLIRT_ROLE_TOKENS,
+    NON_FLIRT_ROLE_RE,
     OPENNESS_ARRIVAL_BASE,
     PHONE_PRIME_ARRIVAL_BONUS,
     ROMANTIC_TRACK_ALIASES,
@@ -164,7 +165,7 @@ def _is_kin_to_player(
         txt = str(raw_k or "").strip().lower()
         if not txt or txt in ("spouse", "husband", "wife"):
             continue
-        if any(tok in txt for tok in KIN_TABOO_ROLE_TOKENS):
+        if KIN_TABOO_ROLE_RE.search(txt):
             return True
 
     if session_id and person_key:
@@ -246,20 +247,20 @@ def _is_companion_suppressed_by_context(
     loc_low = f"{loc_str} {node_id}".lower().strip()
     if not loc_low:
         return False
-    if "urgent" in loc_low:
+    if COMPANION_URGENT_RE.search(loc_low):
         return True
-    if any(kw in loc_low for kw in COMPANION_HAZARD_CAMP_KEYWORDS):
+    if COMPANION_HAZARD_CAMP_RE.search(loc_low):
         return True
-    if any(kw in loc_low for kw in COMPANION_HAZARD_KEYWORDS):
+    if COMPANION_HAZARD_RE.search(loc_low):
         return True
     if (
         is_private_venue_now
         or is_private_venue(loc_str)
         or (node_id and is_discreet_venue(loc_str, node_id))
-        or any(kw in loc_low for kw in COMPANION_SAFE_HAVEN_KEYWORDS)
+        or COMPANION_SAFE_HAVEN_RE.search(loc_low)
     ):
         return False
-    if any(kw in loc_low for kw in COMPANION_ROAD_KEYWORDS):
+    if COMPANION_ROAD_RE.search(loc_low):
         return True
     return False
 
@@ -333,7 +334,7 @@ def _role_allows_romantic_confession(
         str(basic.get("grade") or ""),
     ]
     joined_role = " ".join(p for p in role_parts if p).strip().lower()
-    if any(tok in joined_role for tok in NON_FLIRT_ROLE_TOKENS):
+    if NON_FLIRT_ROLE_RE.search(joined_role):
         return False
     target_ref: str | dict[str, Any] = dict(contact) if contact.get("name") else str(contact.get("npc_id") or "")
     return bool(
@@ -754,12 +755,21 @@ def resolve_or_seed_npc_drive(
         if state == "afterglow" and not elig["allow_afterglow"]:
             state = "neutral"
 
+        if state == "neutral":
+            resolved_heat = (
+                min(heat, 30)
+                if state != prev_state
+                else min(heat, DRIVE_WANTS_ROMANCE_HEAT_THRESHOLD - 1)
+            )
+        else:
+            resolved_heat = heat
+
         resolved = {
             "state": state,
             "s0_drive": s0_drive,
             "day": cur_day,
             "block_key": cur_block,
-            "heat": heat if state != "neutral" else min(heat, 30),
+            "heat": resolved_heat,
             "cooldown_until_block": cool_block,
             "confession_cooldown_until_day": conf_cool_day,
             "phone_prime": prime_kind if prime_day else "none",
@@ -770,6 +780,7 @@ def resolve_or_seed_npc_drive(
         changed = (
             resolved["state"] != prev_state
             or resolved["s0_drive"] != str(existing.get("s0_drive") or "none")
+            or resolved["heat"] != heat
         )
         if changed and persist and sid > 0 and npc_id and not db.is_in_readonly_uow():
             db.upsert_npc_drive_state(
@@ -786,6 +797,7 @@ def resolve_or_seed_npc_drive(
     )
     cool_block = str(existing.get("cooldown_until_block") or "") if same_block_seeded else ""
 
+    arrival_roll_ran = False
     if elig["hard_excluded"] or elig["fidelity_blocked"] or elig["companion_suppressed"] or elig["combat_suppressed"]:
         seeded_state = "neutral"
         seeded_heat = 0
@@ -793,6 +805,7 @@ def resolve_or_seed_npc_drive(
         seeded_state = "neutral"
         seeded_heat = 10
     else:
+        arrival_roll_ran = True
         p_wants, p_lust = _compute_arrival_probabilities(
             elig,
             phone_prime=eff_prime,
@@ -825,7 +838,9 @@ def resolve_or_seed_npc_drive(
         "confession_cooldown_until_day": conf_cool_day,
         "phone_prime": prime_kind if prime_day else "none",
         "phone_prime_day": prime_day,
-        "phone_prime_consumed": prime_token if prime_active else str(existing.get("phone_prime_consumed") or ""),
+        "phone_prime_consumed": (
+            prime_token if (prime_active and arrival_roll_ran) else str(existing.get("phone_prime_consumed") or "")
+        ),
         "last_bid_turn": last_bid_turn,
     }
     if persist and sid > 0 and npc_id and not db.is_in_readonly_uow():
