@@ -23,6 +23,7 @@ from content import scenario_data
 from mechanics.social.conversation import deck, pacing
 from mechanics.social.conversation.band_fallbacks import (
     _is_similar_to_recent,
+    build_s0_s2_romantic_ladder_choices,
     generate_band1_quest_and_rumor_fallbacks as _gen_b1_impl,
     generate_band2_social_choices as _gen_b2_impl,
     resolve_partner_pronouns,
@@ -747,6 +748,16 @@ def is_choice_allowed_for_partner_profile(
     if c_dict.get("_pinned_dialogue_exit") or c_dict.get("intent") == "dialogue_exit" or c_dict.get("ends_dialogue"):
         return True
 
+    sub_l = str(c_dict.get("sub_intent") or "").strip().lower()
+    if (
+        c_dict.get("_accept_active_bid")
+        or c_dict.get("accept_active_bid")
+        or c_dict.get("_free_bid")
+        or c_dict.get("free_bid")
+        or sub_l in ("ask_partner_desire", "ask_desire", "partner_desire", "slow_down", "player_yielded", "let_partner_lead", "partner_lead", "yield_lead")
+    ):
+        return True
+
     if is_convince_stay_action(c_dict):
         return bool(allow_convince_stay and c_dict.get("_convince_stay"))
 
@@ -922,6 +933,15 @@ def _classify_choice_band(c: Dict[str, Any]) -> int:
         return 1
     if c.get("_pinned_dialogue_exit") or c.get("intent") == "dialogue_exit" or c.get("ends_dialogue"):
         return 4
+    sub_l = str(c.get("sub_intent") or "").strip().lower()
+    if (
+        c.get("_accept_active_bid")
+        or c.get("accept_active_bid")
+        or c.get("_free_bid")
+        or c.get("free_bid")
+        or sub_l in ("ask_partner_desire", "ask_desire", "partner_desire", "slow_down", "player_yielded")
+    ):
+        return 2
     if _is_pre_exit_utility_choice(c):
         return 3
     if _is_verified_quest_choice(c):
@@ -944,6 +964,42 @@ def _normalize_band2_stat_and_dc(
     lbl = str(out.get("label") or "")
     st_u = str(out.get("stat") or "NONE").upper()
     req_u = int(out.get("requirement") or 0)
+    sub_l = str(out.get("sub_intent") or "").strip().lower()
+
+    is_exempt_bid = bool(
+        out.get("_free_bid")
+        or out.get("free_bid")
+        or (
+            (out.get("_accept_active_bid") or out.get("accept_active_bid"))
+            and st_u in ("NONE", "FREE")
+            and req_u <= 0
+        )
+        or sub_l
+        in (
+            "ask_partner_desire",
+            "ask_desire",
+            "partner_desire",
+            "slow_down",
+            "player_yielded",
+            "let_partner_lead",
+            "partner_lead",
+            "yield_lead",
+        )
+    )
+    if not is_exempt_bid and not out.get("is_quest_action") and st_u in ("NONE", "FREE") and req_u <= 0:
+        from mechanics.social.drives import detect_ask_partner_desire
+
+        lbl_low = lbl.lower()
+        if detect_ask_partner_desire(lbl, sub_l) or any(
+            k in lbl_low for k in ("slow down", "keep the pace gentle", "ease the pace", "pull back the pace")
+        ):
+            is_exempt_bid = True
+
+    if is_exempt_bid:
+        out["stat"] = "FREE" if st_u == "FREE" else "NONE"
+        out["requirement"] = 0
+        out["mp_cost"] = 0
+        return out
 
     if out.get("_server_stamped") and str(out.get("intent") or "").lower() == "party_recruit" and st_u == "NONE":
         out["stat"] = "NONE"
@@ -1277,6 +1333,24 @@ def enforce_conversation_choice_bands(
         and pacing.is_composure_locked_out(comp_row, curr_day, curr_min)
     )
     comp_state = str((comp_row or {}).get("composure_state") or "")
+    pace_ctx = deck.extract_romantic_pacing_context(
+        sess,
+        lead_partner,
+        composure_row=comp_row,
+        contact_obj=lead_profile.get("contact"),
+    )
+    allows_flirt = deck._npc_allows_flirt(
+        lead_partner,
+        lead_profile.get("scene_npc"),
+        lead_profile.get("contact"),
+        str(sess.get("scenario") or "fantasy"),
+        session=sess,
+        session_id=int(sess_id or 0),
+    )
+    exempt_social_budget = bool(
+        (pace_ctx["stage"] in ("S1", "S2") or pace_ctx["romantic_engaged"])
+        and not comp_locked
+    )
 
     combined_raw: List[Dict[str, Any]] = []
     seen_lbls: Set[str] = set()
@@ -1300,7 +1374,15 @@ def enforce_conversation_choice_bands(
 
         is_quest_c = _is_verified_quest_choice(src)
         is_util_c = _is_pre_exit_utility_choice(src)
-        if not is_quest_c and not is_util_c:
+        is_pinned_bid_or_pacing = bool(
+            src.get("_accept_active_bid")
+            or src.get("accept_active_bid")
+            or src.get("_free_bid")
+            or src.get("free_bid")
+            or str(src.get("sub_intent") or "").strip().lower()
+            in ("ask_partner_desire", "ask_desire", "partner_desire", "slow_down", "player_yielded")
+        )
+        if not is_quest_c and not is_util_c and not is_pinned_bid_or_pacing:
             if _is_similar_to_recent(lbl, recent_labels):
                 continue
             sig_c = str(src.get("_topic_sig") or _extract_topic_signature(lbl, src) or "")
@@ -1409,7 +1491,7 @@ def enforce_conversation_choice_bands(
     if comp_locked and comp_state in ("focus_on_road", "walked_away"):
         return band1 + [pinned_exit]
 
-    if remaining_budget <= 0:
+    if remaining_budget <= 0 and not exempt_social_budget:
         out_b1 = [c if c.get("_quest_dialogue_handoff") else _apply_stage1_hurry_gate(c) for c in band1] if (in_stage_1 and urg_profile) else band1
         # Structural utilities survive budget exhaustion (they never spend budget); privacy
         # nudges are dropped because moving somewhere quieter implies more small talk.
@@ -1480,9 +1562,22 @@ def enforce_conversation_choice_bands(
             if len(band2) >= desired_max_b2:
                 break
 
-    if remaining_budget == 1:
+    if pace_ctx["stage"] in ("S1", "S2") or pace_ctx["active_bid"] is not None or pace_ctx["romantic_engaged"]:
+        band2 = build_s0_s2_romantic_ladder_choices(
+            profile=lead_profile,
+            session=sess,
+            pace_ctx=pace_ctx,
+            existing_band2=band2,
+            desired_min_b2=desired_min_b2,
+            desired_max_b2=desired_max_b2,
+            lead_char=lead_char,
+            allows_flirt=allows_flirt,
+        )
+        band2 = [_normalize_band2_stat_and_dc(b2, lead_profile, char=lead_char) for b2 in band2]
+
+    if not exempt_social_budget and remaining_budget == 1:
         band2 = band2[:min(2, desired_max_b2)]
-    elif remaining_budget == 2:
+    elif not exempt_social_budget and remaining_budget == 2:
         band2 = band2[:min(3, desired_max_b2)]
     else:
         band2 = band2[:desired_max_b2]
@@ -1705,6 +1800,11 @@ def build_conversation_prompt_directive(
             if preloaded_profile is not None
             else resolve_partner_conversation_profile(session, clean_partners[0], party=party)
         )
+        pace_ctx = deck.extract_romantic_pacing_context(
+            session,
+            clean_partners[0],
+            contact_obj=prof.get("contact"),
+        )
         if isinstance(session, dict) and scenario_data.is_anomalous_incursions_scenario(str(session.get("scenario") or "")):
             from mechanics.world.events.anomalous import is_anomalous_scene_entity
             if is_anomalous_scene_entity(clean_partners[0], session=session):
@@ -1757,6 +1857,16 @@ def build_conversation_prompt_directive(
                 + "\n"
             )
 
+    stage_hint = ""
+    if pace_ctx["stage"] in ("S1", "S2") or pace_ctx["active_bid"] is not None or pace_ctx["romantic_engaged"]:
+        bid_note = ""
+        if isinstance(pace_ctx["active_bid"], dict) and pace_ctx["active_bid"].get("want_label"):
+            bid_note = f" (Slot 1 reflects {partner}'s current bid: '{pace_ctx['active_bid']['want_label']}')"
+        stage_hint = (
+            f"  - [STAGED ROMANTIC CADENCE — {pace_ctx['stage']}]: Keep Band 2 focused on warm chemistry, gentle escalation, "
+            f"or asking {partner} what they want{bid_note}, alongside Band 1 quests and Band 4 exit.\n"
+        )
+
     return (
         "\n[CONVERSATION CHOICE ARCHITECTURE — 4-BAND PYTHON-ENFORCED]:\n"
         f"- Active Dialogue Partner(s): {', '.join(clean_partners)} ({partner}: '{tier_name}', score={score})\n"
@@ -1764,5 +1874,6 @@ def build_conversation_prompt_directive(
         "  1. QUEST / INVESTIGATION (0-2 slots ONLY if an active quest, bounty, or discovered rumor genuinely applies).\n"
         "  2. DYNAMIC SOCIAL SUITE (4-6 slots across `STR, PER, END, CHA, INT, AGI, LUK`): Contextual Sims-style get-to-know, situational props, banter, early/warm flirt gambles, rivalry pushback, callbacks, or casual local event gossip. Never treat student/personality tropes ('Class Clown', 'Delinquent') as paid jobs.\n"
         f"{seed_lines}"
+        f"{stage_hint}"
         "  3. PRE-EXIT UTILITIES & LEAVE: Do NOT generate 'Convince ... to stay' unless instructed by [URGENT SCHEDULE DEPARTURE]. Python pins structural utilities and 'Leave conversation...' last.\n"
     )

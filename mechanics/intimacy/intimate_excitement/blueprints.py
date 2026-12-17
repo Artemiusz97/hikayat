@@ -40,7 +40,27 @@ def _stamp_intimate_choice(
     """Stamps intent, sub_intent, ends_dialogue, and target_npc onto a generated choice blueprint."""
     lbl = c.get("label", "")
     lbl_low = lbl.lower()
-    if c.get("stat") in ("NONE", "FREE") or lbl == ex_lbl:
+    sub_existing = str(c.get("sub_intent") or "").strip().lower()
+    if sub_existing in ("ask_partner_desire", "slow_down", "player_yielded"):
+        c["intent"] = c.get("intent") or "affection_touch"
+        c["ends_dialogue"] = False
+        c.setdefault("target_npc", default_partner)
+        return c
+    if c.get("_accept_active_bid") or c.get("accept_active_bid") or c.get("_free_bid") or c.get("free_bid"):
+        c["intent"] = c.get("intent") or "intimate_act"
+        c["ends_dialogue"] = bool(c.get("ends_dialogue", False))
+        c.setdefault("target_npc", default_partner)
+        return c
+    if sub_existing == "round_two" or c.get("round_two"):
+        c["intent"] = "intimate_act"
+        c["ends_dialogue"] = False
+        c["sub_intent"] = "round_two"
+        c.setdefault("target_npc", default_partner)
+        return c
+    if lbl == ex_lbl or c.get("ends_dialogue") or (
+        c.get("stat") in ("NONE", "FREE")
+        and any(kw in lbl_low for kw in ("ease back", "step back", "withdraw", "catch your breath", "rest together", "leave"))
+    ):
         c["intent"] = "dialogue_exit"
         c["ends_dialogue"] = True
         c["sub_intent"] = "aftercare" if "aftercare" in lbl_low else ""
@@ -786,6 +806,266 @@ def _build_single_partner_blueprints(
     }
 
 
+def target_intimate_slots(
+    stage: str = "S3",
+    partner_count: int = 1,
+    has_round_two: bool = False,
+    unlocked_variations: int | bool | list | tuple | set | dict = 0,
+) -> int:
+    """Returns context-adaptive S3-S6 intimate choice slot count (4-5 for 1-on-1, up to 6 for multi-partner / Round 2 / branched variations)."""
+    stage_norm = str(stage or "S3").strip().upper()
+    p_cnt = max(1, int(partner_count or 1))
+    if isinstance(unlocked_variations, bool):
+        n_var = 2 if unlocked_variations else 0
+    elif isinstance(unlocked_variations, (list, tuple, set, dict)):
+        n_var = len(unlocked_variations)
+    else:
+        try:
+            n_var = max(0, int(unlocked_variations or 0))
+        except (TypeError, ValueError):
+            n_var = 0
+
+    slots = 4
+    if stage_norm in ("S4", "S5") or n_var >= 1:
+        slots = 5
+    if p_cnt >= 2 or has_round_two or n_var >= 2:
+        slots = 6
+    return max(4, min(6, slots))
+
+
+def _enrich_and_scale_intimate_choices(
+    base_res: Dict[str, Any],
+    *,
+    p_name: str,
+    act_norm: str,
+    spot_phrase: str,
+    player_climaxed: bool,
+    premature_finish: bool,
+    partner_actors: Optional[List[Dict[str, Any]]],
+    partner_gender: str,
+    stage: str,
+    active_bid: Optional[Dict[str, Any]],
+    current_want: Optional[Dict[str, Any]],
+    allow_round_two: bool,
+    unlocked_variations: Any,
+) -> Dict[str, Any]:
+    """Applies S3-S6 context-adaptive 4-6 slot ladder (Slot 1 bid/want, Round 2, Ask Partner, variations) without breaking legacy 4-slot callers."""
+    raw_choices = [dict(c) for c in (base_res.get("choices") or [])]
+    exit_label = str(base_res.get("exit_label") or "")
+    if not raw_choices:
+        return base_res
+
+    stage_u = str(stage or "").strip().upper()
+    if stage_u not in ("S3", "S4", "S5", "S6"):
+        if player_climaxed and not premature_finish:
+            stage_u = "S6"
+        elif act_norm in ("penetrative", "anal_give", "anal_receive"):
+            stage_u = "S5"
+        elif act_norm in ("oral_give", "oral_receive", "oral_mutual", "manual_give", "manual_receive"):
+            stage_u = "S4"
+        else:
+            stage_u = "S3"
+
+    multi_p = bool(partner_actors and len(partner_actors) >= 2)
+    p_count = len(partner_actors) if multi_p else 1
+    slot_target = target_intimate_slots(
+        stage_u,
+        partner_count=p_count,
+        has_round_two=bool(allow_round_two),
+        unlocked_variations=unlocked_variations,
+    )
+
+    p_gender_low = str(partner_gender or "Female").lower()
+    if "male" in p_gender_low and "female" not in p_gender_low:
+        p_subj, p_obj, p_poss = "he", "him", "his"
+    else:
+        p_subj, p_obj, p_poss = "she", "her", "her"
+
+    all_p_names = [str(pa.get("name")).strip() for pa in (partner_actors or []) if pa.get("name")]
+    if multi_p and len(all_p_names) >= 2:
+        ask_target_label = f"{all_p_names[0]} and {all_p_names[1]}" if len(all_p_names) == 2 else ", ".join(all_p_names)
+        ask_choice = {
+            "label": f"Ask {ask_target_label} what they want next",
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "is_fallback": False,
+            "sub_intent": "ask_partner_desire",
+            "intent": "affection_touch",
+            "ends_dialogue": False,
+        }
+    else:
+        ask_choice = {
+            "label": f"Ask {p_name} what {p_subj} wants next",
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "is_fallback": False,
+            "sub_intent": "ask_partner_desire",
+            "intent": "affection_touch",
+            "ends_dialogue": False,
+        }
+
+    exit_choice = dict(raw_choices[-1])
+    body_choices = [dict(c) for c in raw_choices[:-1]]
+
+    # Slot 1: Direct response to active_bid or current_want
+    slot1: Optional[Dict[str, Any]] = None
+    if isinstance(active_bid, dict) and (active_bid.get("want_label") or active_bid.get("want_id") or active_bid.get("bid_type")):
+        bid_lbl = str(active_bid.get("want_label") or "").strip() or f"Follow {p_name}'s lead right now"
+        is_free_bid = bool(
+            active_bid.get("bid_type") in ("ask_partner_desire", "player_yielded", "aftercare")
+            or stage_u == "S6"
+        )
+        slot1 = {
+            "label": bid_lbl,
+            "stat": "NONE" if is_free_bid else "CHA",
+            "requirement": 0 if is_free_bid else 5,
+            "mp_cost": 0,
+            "is_fallback": False,
+            "_accept_active_bid": True,
+            "accept_active_bid": True,
+            "_free_bid": is_free_bid,
+            "free_bid": is_free_bid,
+            "bid_type": str(active_bid.get("bid_type") or ""),
+            "stage_target": str(active_bid.get("stage_target") or ""),
+            "want_id": str(active_bid.get("want_id") or ""),
+            "want_category": str(active_bid.get("want_category") or ""),
+            "intent": "intimate_act",
+            "ends_dialogue": False,
+        }
+    elif isinstance(current_want, dict) and str(current_want.get("want_label") or "").strip():
+        slot1 = {
+            "label": str(current_want["want_label"]).strip(),
+            "stat": "CHA",
+            "requirement": 5,
+            "mp_cost": 0,
+            "is_fallback": False,
+            "want_id": str(current_want.get("want_id") or ""),
+            "want_category": str(current_want.get("want_category") or ""),
+            "intent": "intimate_act",
+            "ends_dialogue": False,
+        }
+
+    # Remove duplicate labels vs slot1 / ask_choice
+    seen_low = set()
+    if slot1:
+        seen_low.add(slot1["label"].strip().lower())
+    seen_low.add(ask_choice["label"].strip().lower())
+    filtered_body: List[Dict[str, Any]] = []
+    for bc in body_choices:
+        lk = str(bc.get("label") or "").strip().lower()
+        if lk and lk not in seen_low:
+            seen_low.add(lk)
+            filtered_body.append(bc)
+
+    # Round 2 spark option in S6 when allow_round_two is enabled
+    round_two_choice: Optional[Dict[str, Any]] = None
+    if allow_round_two and (stage_u == "S6" or (player_climaxed and not premature_finish)):
+        round_two_choice = {
+            "label": f"Ignite a second wind and pull {p_name} back in for Round 2",
+            "stat": "END",
+            "requirement": 6,
+            "mp_cost": 0,
+            "is_fallback": False,
+            "round_two": True,
+            "sub_intent": "round_two",
+            "intent": "intimate_act",
+            "ends_dialogue": False,
+        }
+        seen_low.add(round_two_choice["label"].strip().lower())
+
+    # Extra stage/partner variations when scaling to 5-6 slots
+    extra_vars: List[Dict[str, Any]] = []
+    if multi_p and len(all_p_names) >= 2:
+        pA_n, pB_n = all_p_names[0], all_p_names[1]
+        extra_vars.extend([
+            {
+                "label": f"Keep both {pA_n} and {pB_n} trembling in sync with alternating caresses",
+                "stat": "AGI",
+                "requirement": 6,
+                "mp_cost": 0,
+                "is_fallback": False,
+            },
+            {
+                "label": f"Pull {pB_n} close while guiding {pA_n}'s rhythm beside you",
+                "stat": "CHA",
+                "requirement": 6,
+                "mp_cost": 0,
+                "is_fallback": False,
+            },
+        ])
+    elif stage_u == "S6":
+        extra_vars.append({
+            "label": f"Murmur warm affection against {p_name}'s skin while {p_poss} pulse slows",
+            "stat": "CHA",
+            "requirement": 5,
+            "mp_cost": 0,
+            "is_fallback": False,
+            "sub_intent": "aftercare",
+        })
+    elif stage_u == "S5":
+        extra_vars.append({
+            "label": f"Shift your hips for a closer angle and watch {p_name}'s breath hitch",
+            "stat": "AGI",
+            "requirement": 6,
+            "mp_cost": 0,
+            "is_fallback": False,
+        })
+    elif stage_u == "S4":
+        extra_vars.append({
+            "label": f"Vary your pace along {p_name}'s {spot_phrase} to build aching tension",
+            "stat": "PER",
+            "requirement": 6,
+            "mp_cost": 0,
+            "is_fallback": False,
+        })
+    else:
+        extra_vars.append({
+            "label": f"Trace {p_name}'s {spot_phrase} slowly to tease {p_obj} into wanting more",
+            "stat": "PER",
+            "requirement": 6,
+            "mp_cost": 0,
+            "is_fallback": False,
+        })
+
+    for ev in extra_vars:
+        ek = str(ev.get("label") or "").strip().lower()
+        if ek and ek not in seen_low:
+            seen_low.add(ek)
+            filtered_body.append(ev)
+
+    reserved_tail = ([round_two_choice] if round_two_choice else []) + [ask_choice, exit_choice]
+    middle_budget = max(1, slot_target - (1 if slot1 else 0) - len(reserved_tail))
+    assembled: List[Dict[str, Any]] = []
+    if slot1:
+        assembled.append(slot1)
+    assembled.extend(filtered_body[:middle_budget])
+    assembled.extend(reserved_tail)
+    assembled = assembled[:slot_target]
+
+    default_target = " and ".join(all_p_names) if (multi_p and all_p_names) else p_name
+    for c in assembled:
+        _stamp_intimate_choice(c, default_target, act_norm, exit_label, partner_actors=partner_actors)
+
+    guide_lines = list((base_res.get("guide_lines") or [])[:2])
+    if not guide_lines:
+        guide_lines = [
+            "- HYBRID CHOICE BLUEPRINTS (Adapt to the exact intimate act, partner reactions, and postures for `next_choices`):"
+        ]
+    else:
+        guide_lines = [guide_lines[0]]
+    for idx, c in enumerate(assembled, 1):
+        stat_tag = "FREE" if c.get("stat") in ("NONE", "FREE") else c.get("stat", "CHA")
+        guide_lines.append(f"  {idx}. [{stat_tag}] \"{c['label']}\"")
+
+    return {
+        "choices": assembled,
+        "exit_label": exit_label,
+        "guide_lines": guide_lines,
+    }
+
+
 def build_intimate_choice_blueprints(
     partner_name: str,
     last_act: str = "foreplay_nongenital",
@@ -802,6 +1082,12 @@ def build_intimate_choice_blueprints(
     partner_gender: str = "Female",
     discovered_intimate: Optional[Dict[str, Any]] = None,
     openness_profile: Optional[Dict[str, Any]] = None,
+    *,
+    stage: str = "",
+    active_bid: Optional[Dict[str, Any]] = None,
+    current_want: Optional[Dict[str, Any]] = None,
+    allow_round_two: bool = False,
+    unlocked_variations: Any = 0,
 ) -> Dict[str, Any]:
     """
     Builds Act-, Posture-, Sensitive-Spot-, Preference-, and Meter-Aware choice blueprints for the
@@ -827,7 +1113,7 @@ def build_intimate_choice_blueprints(
     first_desire_cue = disc_desires[0].lower() if disc_desires else ""
 
     if partner_actors and len(partner_actors) >= 2:
-        return _build_multipartner_blueprints(
+        res = _build_multipartner_blueprints(
             p_name=p_name,
             act_norm=act_norm,
             player_meter=player_meter,
@@ -837,27 +1123,52 @@ def build_intimate_choice_blueprints(
             partner_actors=partner_actors,
             partner_gender=partner_gender,
         )
+    else:
+        res = _build_single_partner_blueprints(
+            p_name=p_name,
+            act_norm=act_norm,
+            spot_phrase=spot_phrase,
+            high_excitement=high_excitement,
+            player_meter=player_meter,
+            partner_meter=partner_meter,
+            partner_climaxed=partner_climaxed,
+            player_climaxed=player_climaxed,
+            premature_finish=premature_finish,
+            partner_demanded=partner_demanded,
+            partner_actors=partner_actors,
+            partner_gender=partner_gender,
+            disc=disc,
+            disc_likes_low=disc_likes_low,
+            disc_dislikes_low=disc_dislikes_low,
+            prefers_receiving_oral=prefers_receiving_oral,
+            dislikes_receiving_oral=dislikes_receiving_oral,
+            prefers_slow=prefers_slow,
+            dislikes_rough=dislikes_rough,
+            first_desire_cue=first_desire_cue,
+            openness_profile=openness_profile,
+        )
 
-    return _build_single_partner_blueprints(
-        p_name=p_name,
-        act_norm=act_norm,
-        spot_phrase=spot_phrase,
-        high_excitement=high_excitement,
-        player_meter=player_meter,
-        partner_meter=partner_meter,
-        partner_climaxed=partner_climaxed,
-        player_climaxed=player_climaxed,
-        premature_finish=premature_finish,
-        partner_demanded=partner_demanded,
-        partner_actors=partner_actors,
-        partner_gender=partner_gender,
-        disc=disc,
-        disc_likes_low=disc_likes_low,
-        disc_dislikes_low=disc_dislikes_low,
-        prefers_receiving_oral=prefers_receiving_oral,
-        dislikes_receiving_oral=dislikes_receiving_oral,
-        prefers_slow=prefers_slow,
-        dislikes_rough=dislikes_rough,
-        first_desire_cue=first_desire_cue,
-        openness_profile=openness_profile,
-    )
+    stage_u = str(stage or "").strip().upper()
+    if (
+        stage_u in ("S3", "S4", "S5", "S6")
+        or active_bid is not None
+        or current_want is not None
+        or allow_round_two
+        or unlocked_variations
+    ):
+        return _enrich_and_scale_intimate_choices(
+            res,
+            p_name=p_name,
+            act_norm=act_norm,
+            spot_phrase=spot_phrase,
+            player_climaxed=player_climaxed,
+            premature_finish=premature_finish,
+            partner_actors=partner_actors,
+            partner_gender=partner_gender,
+            stage=stage_u,
+            active_bid=active_bid,
+            current_want=current_want,
+            allow_round_two=allow_round_two,
+            unlocked_variations=unlocked_variations,
+        )
+    return res

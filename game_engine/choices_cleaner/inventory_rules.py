@@ -609,15 +609,58 @@ def is_exempt_free_action(choice: dict, in_dialogue_mode: bool = False, context=
             or choice.get("_pinned_dialogue_exit")
             or choice.get("is_combat_sim_choice")
             or choice.get("is_desire_room_choice")
+            or choice.get("_free_bid")
+            or choice.get("free_bid")
+            or choice.get("_accept_active_bid")
+            or choice.get("accept_active_bid")
         )
-        and choice.get("stat") in ("NONE", "FREE")
+        and str(choice.get("stat") or "NONE").upper() in ("NONE", "FREE", "")
         and int(choice.get("requirement") or 0) <= 0
         and not choice.get("is_quest_action")
     ):
         return True
 
+    sub_int = str(choice.get("sub_intent") or "").strip().lower()
+    if (
+        sub_int
+        in (
+            "ask_partner_desire",
+            "ask_desire",
+            "partner_desire",
+            "slow_down",
+            "player_yielded",
+            "let_partner_lead",
+            "partner_lead",
+            "yield_lead",
+        )
+        and not choice.get("is_quest_action")
+        and (
+            str(choice.get("stat") or "NONE").upper() in ("NONE", "FREE", "")
+            or int(choice.get("requirement") or 0) <= 0
+        )
+    ):
+        return True
+
     raw_label = str(choice.get("label") or choice.get("text") or choice.get("action") or "").strip()
     lbl = raw_label.lower()
+
+    if (
+        not choice.get("is_quest_action")
+        and str(choice.get("stat") or "NONE").upper() in ("NONE", "FREE", "")
+        and int(choice.get("requirement") or 0) <= 0
+    ):
+        from mechanics.social.drives import detect_ask_partner_desire
+
+        if detect_ask_partner_desire(raw_label, sub_int) or any(
+            k in lbl
+            for k in (
+                "slow down",
+                "keep the pace gentle",
+                "ease the pace",
+                "pull back the pace",
+            )
+        ):
+            return True
 
     from mechanics.narrative.scene.intent import (
         IntentCategory,

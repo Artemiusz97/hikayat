@@ -27,6 +27,7 @@ from mechanics.intimacy.intimate_excitement import (
     has_state_contradiction_in_choice,
     is_in_dialogue_movement,
     reconcile_flow_on_redress_or_move,
+    target_intimate_slots,
 )
 from mechanics.narrative.scene.events import LocationChangedEvent, bus
 from mechanics.world.venues.mobility import get_session_dialogue_partners
@@ -683,23 +684,59 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                         if _cm:
                             _single_p_gender = _cm.get("gender") or (_cm.get("appearance") or {}).get("gender") or "Female"
 
+                    _flow_now = (
+                        pctx.updated_phys.get("intimacy_flow")
+                        if isinstance(pctx.updated_phys.get("intimacy_flow"), dict)
+                        else {}
+                    )
+                    _stage_now = str(_flow_now.get("stage") or ("S6" if _is_aftercare_now else "S3")).strip().upper()
+                    _allow_r2 = bool(_climax_st_now.get("allow_round_two", False)) if isinstance(_climax_st_now, dict) else False
+                    _unlk_vars = int(
+                        (_climax_st_now.get("unlocked_variations") if isinstance(_climax_st_now, dict) else 0)
+                        or pctx.updated_phys.get("unlocked_variations")
+                        or 0
+                    )
+                    _target_ac_slots = target_intimate_slots(
+                        _stage_now if _stage_now in ("S3", "S4", "S5", "S6") else "S6",
+                        partner_count=max(1, len(_ac_partner_actors) if len(_ac_partner_actors) >= 2 else len(pctx.dps)),
+                        has_round_two=_allow_r2,
+                        unlocked_variations=_unlk_vars,
+                    )
                     _ac_bp = build_intimate_choice_blueprints(
                         partner_name=_ac_partner or "Partner",
                         player_climaxed=True,
                         premature_finish=False,
                         partner_actors=_ac_partner_actors if len(_ac_partner_actors) >= 2 else None,
                         partner_gender=_single_p_gender,
+                        stage=_stage_now if _stage_now in ("S3", "S4", "S5", "S6") else "S6",
+                        active_bid=_flow_now.get("active_bid") if isinstance(_flow_now.get("active_bid"), dict) else None,
+                        allow_round_two=_allow_r2,
+                        unlocked_variations=_unlk_vars,
                     )
                     _existing_lbls = {
                         str(c.get("label", "")).lower()
                         for c in _filtered
                         if isinstance(c, dict)
                     }
+                    _exit_idx = next(
+                        (
+                            idx
+                            for idx, x in enumerate(_filtered)
+                            if isinstance(x, dict)
+                            and (x.get("ends_dialogue") or str(x.get("intent") or "").lower() == "dialogue_exit")
+                        ),
+                        None,
+                    )
                     for _fb_c in _ac_bp.get("choices", []):
-                        if len(_filtered) >= 4:
+                        if len(_filtered) >= _target_ac_slots:
                             break
                         if _fb_c["label"].lower() not in _existing_lbls:
-                            _filtered.append(dict(_fb_c))
+                            _new_c = dict(_fb_c)
+                            if _exit_idx is not None and not _new_c.get("ends_dialogue"):
+                                _filtered.insert(_exit_idx, _new_c)
+                                _exit_idx += 1
+                            else:
+                                _filtered.append(_new_c)
                             _existing_lbls.add(_fb_c["label"].lower())
 
                 _undressed_kws = ("removed", "none", "naked", "nude", "stripped", "disheveled", "undone", "unbuttoned", "pulled aside")

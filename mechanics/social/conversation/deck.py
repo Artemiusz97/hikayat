@@ -14,6 +14,7 @@ across 6 Sims categories + ambient world-event gossip, enforcing:
 """
 
 import hashlib
+import json
 import re
 from typing import Any
 
@@ -152,6 +153,104 @@ def _ends_with_npc_question_or_challenge(last_narrative: str) -> bool:
         return True
     last_sent = re.split(r"(?<=[.!?])\s+", tail)[-1].strip()
     return last_sent.endswith("?")
+
+
+def _parse_drive_state(
+    composure_row: dict[str, Any] | None,
+    session_id: int = 0,
+    partner_name: str = "",
+    session: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Extracts partner NPC drive state from preloaded composure, session cache, or DB."""
+    if isinstance(composure_row, dict):
+        raw = composure_row.get("drive_state_json")
+        if isinstance(raw, dict):
+            return dict(raw)
+        if isinstance(raw, str) and raw.strip():
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    return parsed
+            except Exception:
+                pass
+    if isinstance(session, dict) and isinstance(session.get("npc_drives"), dict) and partner_name:
+        p_low = partner_name.strip().lower()
+        for k, v in session["npc_drives"].items():
+            if str(k or "").strip().lower() == p_low and isinstance(v, dict):
+                return dict(v)
+    if session_id > 0 and partner_name:
+        try:
+            d = db.get_npc_drive_state(int(session_id), partner_name)
+            if isinstance(d, dict):
+                return d
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+    return {}
+
+
+def extract_romantic_pacing_context(
+    session: dict[str, Any] | None,
+    partner_name: str = "",
+    *,
+    composure_row: dict[str, Any] | None = None,
+    contact_obj: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Computes S0-S6 stage, matched active_bid, partner drive state, and romantic engagement."""
+    sess = session if isinstance(session, dict) else {}
+    phys = sess.get("physical_state")
+    if isinstance(phys, str) and phys.strip():
+        try:
+            phys = json.loads(phys)
+        except Exception:
+            phys = {}
+    if not isinstance(phys, dict):
+        phys = {}
+
+    flow = phys.get("intimacy_flow") if isinstance(phys.get("intimacy_flow"), dict) else {}
+    flow_stage = str(flow.get("stage") or "S0").strip().upper() or "S0"
+    if flow_stage not in ("S0", "S1", "S2", "S3", "S4", "S5", "S6"):
+        flow_stage = "S0"
+    romantic_heat = int(flow.get("romantic_heat") or 0)
+
+    raw_bid = flow.get("active_bid") if isinstance(flow.get("active_bid"), dict) else None
+    matched_bid: dict[str, Any] | None = None
+    p_low = str(partner_name or "").strip().lower()
+    if raw_bid:
+        bid_npc = str(raw_bid.get("npc_name") or "").strip().lower()
+        if not p_low or not bid_npc or bid_npc == p_low:
+            matched_bid = dict(raw_bid)
+
+    sid = int(sess.get("id") or 0)
+    drive_state = _parse_drive_state(composure_row, session_id=sid, partner_name=partner_name, session=sess)
+    partner_drive = str(drive_state.get("state") or "neutral").strip().lower()
+    s0_drive = str(drive_state.get("s0_drive") or "none").strip().lower()
+    drive_heat = int(drive_state.get("heat") or 0)
+    track = str((contact_obj or {}).get("track") or "").strip().lower()
+
+    romantic_engaged = bool(
+        flow_stage in ("S1", "S2")
+        or (
+            partner_drive in ("wants_romance", "lustful")
+            and (
+                romantic_heat > 0
+                or matched_bid is not None
+                or track == "romantic"
+                or s0_drive == "romantic_spark"
+                or drive_heat > 0
+            )
+        )
+    )
+    return {
+        "stage": flow_stage,
+        "romantic_heat": romantic_heat,
+        "active_bid": matched_bid,
+        "drive_state": drive_state,
+        "partner_drive": partner_drive,
+        "s0_drive": s0_drive,
+        "romantic_engaged": romantic_engaged,
+    }
 
 
 def _npc_allows_flirt(
@@ -614,10 +713,16 @@ def deal_social_deck_seeds(
 
                     if sub_intent:
                         sb_id = f"{sb_cat}:sandbox_{sub_intent}_{other_key}"
+                        _sb_pace = extract_romantic_pacing_context(
+                            session, g_partner, composure_row=p_comp, contact_obj=p_contact
+                        )
                         if pacing.is_topic_available(
                             sid, char_id, g_partner, sb_id, category=sb_cat,
                             current_day=cur_day, current_minute=cur_min, venue_leaf=venue_leaf,
                             relationship_score=p_score, preloaded_states=topics_by_canon.get(p_canon),
+                            intimacy_stage=_sb_pace["stage"],
+                            partner_drive=_sb_pace["partner_drive"],
+                            romantic_engaged=_sb_pace["romantic_engaged"],
                         ):
                             seed_pool.append({
                                 "topic_id": sb_id,
@@ -717,7 +822,26 @@ def deal_social_deck_seeds(
         pass
 
     # 4. Build candidates across the 6 Sims-style categories, round-robin across present partners
-    for cat_idx, cat_def in enumerate(CATEGORY_TEMPLATES):
+    primary_pace_ctx = extract_romantic_pacing_context(
+        session,
+        primary_partner,
+        composure_row=primary_comp,
+        contact_obj=contacts_by_canon.get(primary_canon),
+    )
+    any_romantic_active = any(
+        extract_romantic_pacing_context(
+            session,
+            pn,
+            composure_row=composure_by_canon.get(db.canon_social_npc_id(pn)),
+            contact_obj=contacts_by_canon.get(db.canon_social_npc_id(pn)),
+        )["romantic_engaged"]
+        for pn in clean_partners
+    )
+    ordered_cat_templates = list(CATEGORY_TEMPLATES)
+    if any_romantic_active or primary_pace_ctx["stage"] in ("S1", "S2"):
+        ordered_cat_templates.sort(key=lambda cd: (0 if str(cd.get("category")) == "flirt_chemistry" else 1))
+
+    for cat_idx, cat_def in enumerate(ordered_cat_templates):
         cat_name = str(cat_def["category"])
         partner_name = clean_partners[(cat_idx + rot_hash) % len(clean_partners)]
         p_canon = db.canon_social_npc_id(partner_name)
@@ -725,6 +849,9 @@ def deal_social_deck_seeds(
         p_contact = contacts_by_canon.get(p_canon)
         p_comp = composure_by_canon.get(p_canon)
         p_score = int((p_contact or {}).get("relationship_score") or 0)
+        p_pace_ctx = extract_romantic_pacing_context(
+            session, partner_name, composure_row=p_comp, contact_obj=p_contact
+        )
 
         if cat_name == "flirt_chemistry" and not _npc_allows_flirt(partner_name, p_npc, p_contact, scen_key, session=session, session_id=sid):
             continue
@@ -747,6 +874,9 @@ def deal_social_deck_seeds(
                 venue_leaf=venue_leaf,
                 relationship_score=p_score,
                 preloaded_states=topics_by_canon.get(p_canon),
+                intimacy_stage=p_pace_ctx["stage"],
+                partner_drive=p_pace_ctx["partner_drive"],
+                romantic_engaged=p_pace_ctx["romantic_engaged"],
             ):
                 continue
             picked_sub = (t_id, sub_stat, base_dc, cue)
@@ -830,10 +960,19 @@ def deal_social_deck_seeds(
                 )
                 present_targets.add(p_name)
 
-    # 7. Guarantee >= 1 wildcard slot using the player's highest non-CHA SPECIAL stat (without clobbering covert ability)
+    # 7. Guarantee >= 1 wildcard slot using the player's highest non-CHA SPECIAL stat (without clobbering covert ability or lone flirt_chemistry seed during romantic engagement)
     if not any(s["stat"] == top_non_cha for s in dealt):
         wc_cat, wc_cue = WILDCARD_STAT_ANGLES.get(top_non_cha, ("friendly_situational", "Respond using your natural strengths"))
-        rep_idx = next((i for i in range(len(dealt) - 1, -1, -1) if not dealt[i].get("is_covert_ability")), len(dealt) - 1)
+        flirt_count = sum(1 for s in dealt if s.get("category") == "flirt_chemistry")
+        rep_idx = next(
+            (
+                i
+                for i in range(len(dealt) - 1, -1, -1)
+                if not dealt[i].get("is_covert_ability")
+                and not ((any_romantic_active or primary_pace_ctx["stage"] in ("S1", "S2")) and flirt_count <= 1 and dealt[i].get("category") == "flirt_chemistry")
+            ),
+            len(dealt) - 1,
+        )
         rep_target = dealt[rep_idx]["target_npc"]
         dealt[rep_idx] = dict(
             dealt[rep_idx],

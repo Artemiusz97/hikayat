@@ -17,7 +17,7 @@ from . import (
     pre_turn as _pre_turn_mod,
     refractory_display as _refractory_display_mod,
 )
-from .blueprints import build_intimate_choice_blueprints
+from .blueprints import build_intimate_choice_blueprints, target_intimate_slots
 from .choice_guards import (
     INTIMATE_CHOICE_KEYWORDS,
     INTIMATE_EXIT_KEYWORDS,
@@ -203,5 +203,6 @@ __all__ = [
     "roll_partner_demand",
     "sanitize_scunthorpe_text",
     "scope_text_to_partner",
+    "target_intimate_slots",
     "transition_intimacy_stage",
 ]

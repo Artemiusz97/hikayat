@@ -123,6 +123,21 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "sub_intent",
     "is_combat_sim_choice",
     "is_desire_room_choice",
+    "_free_bid",
+    "free_bid",
+    "_accept_active_bid",
+    "accept_active_bid",
+    "_is_bid_decline",
+    "want_id",
+    "want_category",
+    "bid_type",
+    "stage_target",
+    "round_two",
+    "finish_me",
+    "target_node_id",
+    "target_location",
+    "guaranteed_consent",
+    "target_npc",
 )
 
 
