@@ -281,6 +281,7 @@ def apply_npc_milestones_persistence_and_ripples(
             current_score=raw_contact_score,
         )
         confession_too_early = bool(app_dict.pop("_confession_too_early", False))
+        accepted_bid_rom = bool(app_dict.pop("_accepted_bid_romantic_promotion", False))
         resolved_milestone_ev = str(app_dict.pop("_resolved_milestone_event", "") or "").strip()
         if confession_too_early:
             delta = 2
@@ -290,14 +291,15 @@ def apply_npc_milestones_persistence_and_ripples(
         elif delta_boost and delta == 0:
             delta = delta_boost
 
-        # Strict romance track guard (D6): Only an explicit, successful romantic confession
-        # or romantic date targeting this NPC with pre-turn score >= 100 can promote to romantic.
+        # Strict romance track guard (D6): Cold player confessions/dates require pre-turn score >= 100;
+        # accepting an NPC's proactive confession/date bid unlocks romantic track at score >= 80.
         if track == "romantic" and existing_track != "romantic":
             has_rom_promotion = (
                 (is_player_confession_action and is_confession_target_npc and overall_check_success)
                 or (resolved_milestone_ev in ("confession", "date") and overall_check_success)
             )
-            if confession_too_early or not has_rom_promotion or raw_contact_score < 100:
+            min_rom_score = 80 if (accepted_bid_rom and not is_child_target) else 100
+            if confession_too_early or not has_rom_promotion or raw_contact_score < min_rom_score:
                 track = existing_track
 
         app_dict["intercourse_experience"] = current_intercourse
@@ -813,6 +815,7 @@ def scan_active_contacts_for_milestones(ctx: _SocialPostTurnContext) -> None:
                 )
 
                 scan_confession_early = bool(app_dict.pop("_confession_too_early", False))
+                accepted_bid_rom_scan = bool(app_dict.pop("_accepted_bid_romantic_promotion", False))
                 resolved_scan_ev = str(app_dict.pop("_resolved_milestone_event", "") or "").strip()
                 scan_delta = 2 if scan_confession_early else 0
                 if scan_confession_early:
@@ -825,7 +828,9 @@ def scan_active_contacts_for_milestones(ctx: _SocialPostTurnContext) -> None:
                         (is_player_confession_action and is_conf_target and overall_check_success)
                         or (resolved_scan_ev in ("confession", "date") and overall_check_success)
                     )
-                    if scan_confession_early or not has_rom_scan or raw_c_score < 100:
+                    scan_is_child = _is_child_npc_for_social(contact=c, scen_key=scen_key)
+                    min_rom_score = 80 if (accepted_bid_rom_scan and not scan_is_child) else 100
+                    if scan_confession_early or not has_rom_scan or raw_c_score < min_rom_score:
                         track = orig_track
 
                 app_dict["intercourse_experience"] = current_intercourse
