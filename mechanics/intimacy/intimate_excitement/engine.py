@@ -26,6 +26,7 @@ from .constants import (
     BASE_DECAY_PER_TURN,
     DEMAND_BASE_RATES,
     INTIMATE_DECAY_GRACE_TURNS,
+    LEGACY_DEMAND_BASE_RATES,
     OPENNESS_MODIFIERS,
     SENSUAL_MAINTENANCE_KEYWORDS,
     matches_boundary,
@@ -106,6 +107,7 @@ def roll_partner_demand(
     from mechanics.intimacy.constants import OPENNESS_HIDDEN_FIRE_DEMAND_BONUS
     from mechanics.intimacy.logic import (
         compute_with_you_comfort,
+        normalize_dynamic_id,
         normalize_openness_tier,
         resolve_openness_contrast,
     )
@@ -115,12 +117,15 @@ def roll_partner_demand(
     openness = str(appr.get("erotic_openness") or appr.get("openness") or "").lower()
     op_tier = normalize_openness_tier(openness or "moderate")
 
-    # Determine base chance
-    base_rate = 0.30
-    for k, rate in DEMAND_BASE_RATES.items():
-        if k in dyn:
-            base_rate = rate
-            break
+    # Determine base chance via canonical ID first, falling back to legacy substring aliases
+    dyn_id = normalize_dynamic_id(dyn, default="")
+    base_rate = DEMAND_BASE_RATES.get(dyn_id) if dyn_id else None
+    if base_rate is None:
+        base_rate = 0.30
+        for k, rate in LEGACY_DEMAND_BASE_RATES.items():
+            if k in dyn:
+                base_rate = rate
+                break
 
     # Determine openness modifier
     mod = OPENNESS_MODIFIERS.get(op_tier, 0.0)

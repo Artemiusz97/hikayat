@@ -1830,6 +1830,8 @@ def normalize_appearance(
             dynamic=result["intimate_dynamic"],
             openness=result["erotic_openness"],
             traits=effective_traits,
+            act_likes_override=clean_attribute_list_string(app_dict.get("act_likes") or app_dict.get("preferred_acts")),
+            fetishes_override=clean_attribute_list_string(app_dict.get("fetishes") or app_dict.get("kinks")),
         )
 
         # Rear / Ass anatomy (all humanoids & anthropomorphic beastfolk; skipped for feral myobu_fox)

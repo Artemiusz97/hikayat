@@ -54,10 +54,8 @@ from mechanics.intimacy.appearance import (
     roll_dynamic_stature,
 )
 from mechanics.intimacy.constants import (
-    EROTIC_OPENNESS_TEMPLATES,
     EROTIC_OPENNESS_TIERS,
-    INTIMATE_DEMEANOR_FEMALE_TEMPLATES,
-    INTIMATE_DEMEANOR_MALE_TEMPLATES,
+    INTIMATE_DEMEANOR_TEMPLATES,
     INTIMATE_DYNAMIC_TEMPLATES,
     REAR_SIZE_LABELS,
 )
@@ -69,7 +67,13 @@ from mechanics.intimacy.generation import (
     generate_dynamic_turn_ons_and_spots,
 )
 from mechanics.intimacy.ledger import record_intimate_event
-from mechanics.intimacy.logic import sanitize_sensitive_spots_for_species
+from mechanics.intimacy.logic import (
+    format_demeanor_display,
+    format_dynamic_display,
+    format_openness_display,
+    normalize_dynamic_id,
+    sanitize_sensitive_spots_for_species,
+)
 
 from .constants import DESIRE_ROOM_JP_SPECIES_MAP
 
@@ -374,7 +378,7 @@ def _generate_partner_profile(
 ) -> dict[str, Any]:
     is_female = is_female_gender(gender)
     is_male = is_male_gender(gender)
-    dem_pool = INTIMATE_DEMEANOR_MALE_TEMPLATES if is_male else INTIMATE_DEMEANOR_FEMALE_TEMPLATES
+    dem_pool = INTIMATE_DEMEANOR_TEMPLATES
 
     hair_color = rng.choice(sorted(HAIR_COLORS))
     hair_style = rng.choice(DIVERSE_MALE_HAIR_STYLES if is_male else DIVERSE_FEMALE_HAIR_STYLES)
@@ -391,8 +395,8 @@ def _generate_partner_profile(
         if stature not in STATURE_TIERS:
             stature = "average"
         physique = roll_dynamic_physique(gender=gender, stature=stature, race=race, seed=hash_val)
-        dynamic = rng.choice(INTIMATE_DYNAMIC_TEMPLATES)
-        demeanor = rng.choice(dem_pool)
+        dynamic = format_dynamic_display(rng.choice(INTIMATE_DYNAMIC_TEMPLATES))
+        demeanor = format_demeanor_display(rng.choice(dem_pool))
         openness = rng.choice(EROTIC_OPENNESS_TIERS)
         if is_female:
             breast_size = roll_dynamic_breast_size(physique=physique, hash_val=hash_val)
@@ -405,7 +409,7 @@ def _generate_partner_profile(
             hash_val=hash_val,
             race=race,
             gender=gender,
-            dynamic=dynamic,
+            dynamic=normalize_dynamic_id(dynamic),
             openness=openness,
         )
         clothing_layers, outfit_style = _pick_normal_clothing(scenario, is_female, rng)
@@ -438,14 +442,16 @@ def _generate_partner_profile(
             penis_size = rng.choice(_SUCCUBUS_MALE_PP)
             rear_size = REAR_SIZE_LABELS["average"]
 
-        dynamic = rng.choice(
-            (
-                INTIMATE_DYNAMIC_TEMPLATES[0],  # Boldly Proactive & Dominant
-                INTIMATE_DYNAMIC_TEMPLATES[1],  # Playful Switch / Teasing Brat
-                INTIMATE_DYNAMIC_TEMPLATES[3],  # Insatiable / Hidden High-Drive
+        dynamic = format_dynamic_display(
+            rng.choice(
+                (
+                    INTIMATE_DYNAMIC_TEMPLATES[0],  # Commanding
+                    INTIMATE_DYNAMIC_TEMPLATES[1],  # Provocateur
+                    INTIMATE_DYNAMIC_TEMPLATES[3],  # Voracious
+                )
             )
         )
-        demeanor = rng.choice((dem_pool[0], dem_pool[3]))  # Playful & Bantering / Passionate & Vocal
+        demeanor = format_demeanor_display(rng.choice((dem_pool[0], dem_pool[3], dem_pool[6])))  # Witty / Ardent / Sultry
         openness = "shameless"
 
         phys_spots, _ = generate_dynamic_turn_ons_and_spots(hash_val, race=f"{race} demon winged horned", dynamic=dynamic)
@@ -526,14 +532,16 @@ def _generate_partner_profile(
             breast_size = ""
             penis_size = rng.choice(_MOON_MALE_PP)
         rear_size = roll_dynamic_rear_size(physique=physique, gender=gender, race="human", hash_val=hash_val)
-        dynamic = rng.choice(
-            (
-                INTIMATE_DYNAMIC_TEMPLATES[2],  # Eagerly Receptive / Surrenders Control
-                INTIMATE_DYNAMIC_TEMPLATES[4],  # Gentle & Yielding
-                INTIMATE_DYNAMIC_TEMPLATES[5],  # Attentive Service-Oriented
+        dynamic = format_dynamic_display(
+            rng.choice(
+                (
+                    INTIMATE_DYNAMIC_TEMPLATES[2],  # Surrendering
+                    INTIMATE_DYNAMIC_TEMPLATES[4],  # Unhurried
+                    INTIMATE_DYNAMIC_TEMPLATES[5],  # Devoted
+                )
             )
         )
-        demeanor = rng.choice((dem_pool[1], dem_pool[2], dem_pool[5]))  # Affectionate / Poised / Hesitant
+        demeanor = format_demeanor_display(rng.choice((dem_pool[1], dem_pool[2], dem_pool[5])))  # Tender / Composed / Bashful
         openness = rng.choice(("prude", "moderate"))
         attrs = generate_dynamic_intimate_attributes(
             hash_val=hash_val,
@@ -615,8 +623,8 @@ def _generate_partner_profile(
             breast_size = ""
             penis_size = rng.choice(_JP_MALE_PP)
         rear_size = roll_dynamic_rear_size(physique=physique, gender=gender, race=race, hash_val=hash_val)
-        dynamic = rng.choice(INTIMATE_DYNAMIC_TEMPLATES)
-        demeanor = rng.choice(dem_pool)
+        dynamic = format_dynamic_display(rng.choice(INTIMATE_DYNAMIC_TEMPLATES))
+        demeanor = format_demeanor_display(rng.choice(dem_pool))
         openness = rng.choice(("moderate", "bold"))
         attrs = generate_dynamic_intimate_attributes(
             hash_val=hash_val,
@@ -703,11 +711,11 @@ def _generate_partner_profile(
         "act_likes": str(attrs.get("act_likes") or ""),
         "act_dislikes": "" if theme == "succubus" else str(attrs.get("act_dislikes") or ""),
         "turn_offs": "None" if theme == "succubus" else str(attrs.get("turn_offs") or ""),
-        "intimate_demeanor": demeanor,
-        "intimate_dynamic": dynamic,
+        "intimate_demeanor": format_demeanor_display(demeanor),
+        "intimate_dynamic": format_dynamic_display(dynamic),
         "erotic_openness": openness,
         "openness": openness,
-        "openness_label": EROTIC_OPENNESS_TEMPLATES.get(openness, openness),
+        "openness_label": format_openness_display(openness),
         "predetermined_intercourse": str(attrs.get("intercourse") or "virgin"),
         "intercourse_experience": str(attrs.get("intercourse") or "virgin"),
         "oral_experience": str(attrs.get("oral") or "inexperienced"),
@@ -731,8 +739,8 @@ def _generate_partner_profile(
         "act_dislikes": appearance["act_dislikes"],
         "turn_offs": appearance["turn_offs"],
         **({"zero_intimate_dislikes": True} if theme == "succubus" else {}),
-        "intimate_demeanor": demeanor,
-        "intimate_dynamic": dynamic,
+        "intimate_demeanor": format_demeanor_display(demeanor),
+        "intimate_dynamic": format_dynamic_display(dynamic),
         "erotic_openness": openness,
         "undergarments": copy.deepcopy(undergarments),
         "bra": undergarments.get("bra", ""),

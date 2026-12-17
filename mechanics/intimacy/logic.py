@@ -415,54 +415,52 @@ def merge_anal_states(existing_anal: str, incoming_anal: str, gender: str = "") 
 def infer_intimate_demeanor_from_traits(desc: Any = "", race: str = "human", gender: str = "female", traits: List[str] = None, role: str = "") -> str:
     """Infers an authentic intimate demeanor (voice, emotional tone, communication style) correlated to character traits, role, and description.
     Uses a weighted probability distribution: characters fitting an archetype have a 25% chance of receiving their stereotypical demeanor,
-    while the remaining 75% is evenly distributed across the other 5 demeanors (15% each) for organic character diversity.
+    while the remaining 75% is evenly distributed across the other 6 demeanors for organic character diversity.
     """
     if isinstance(desc, dict):
         desc = " ".join(str(v) for v in desc.values() if v)
     combined = (str(desc or "") + " " + str(role or "") + " " + " ".join(str(t) for t in (traits or []))).lower()
-    raw_g = str(gender or "female").strip().lower()
-    is_male = is_male_gender(raw_g)
-    templates = INTIMATE_DEMEANOR_MALE_TEMPLATES if is_male else INTIMATE_DEMEANOR_FEMALE_TEMPLATES
+    templates = INTIMATE_DEMEANOR_TEMPLATES
 
     seed_str = (str(desc or "") + "_" + str(race or "") + "_" + str(gender or "") + "_" + " ".join(str(t) for t in (traits or [])) + "_" + str(role or "")).encode("utf-8")
     hash_val = int(hashlib.md5(seed_str).hexdigest(), 16) if seed_str else 0
     roll = hash_val % 100
 
     preferred_idx = None
-    # 1. Athletic, competitive, direct personalities -> Blunt & Teasing (index 4)
-    if any(kw in combined for kw in ("athlete", "athletic", "track", "captain", "competitive", "warrior", "leader", "bold", "confident", "fighter", "swimmer", "runner", "martial")):
+    # 7. Hypnotic / Seductive / Sultry archetypes -> Sultry (index 6)
+    if any(kw in combined for kw in ("sultry", "seduct", "hypnot", "succub", "incub", "tempt", "enchant", "allur", "magnetic", "siren")):
+        preferred_idx = 6
+    # 5. Athletic, competitive, direct personalities -> Candid (index 4)
+    elif any(kw in combined for kw in ("athlete", "athletic", "track", "captain", "competitive", "warrior", "leader", "bold", "confident", "fighter", "swimmer", "runner", "martial", "candid", "direct")):
         preferred_idx = 4
-    # 2. Rogues, mischievous characters, kitsune, sly rivals -> Playful & Bantering (index 0)
-    elif any(kw in combined for kw in ("teas", "rogue", "mischiev", "kitsune", "sly", "brat", "prank", "flirt", "playful", "cunning")):
+    # 1. Rogues, mischievous characters, kitsune, sly rivals -> Witty (index 0)
+    elif any(kw in combined for kw in ("teas", "rogue", "mischiev", "kitsune", "sly", "brat", "prank", "flirt", "playful", "cunning", "witty")):
         preferred_idx = 0
-    # 3. Passionate & Intense / Vocal (Passionate, artistic, uninhibited, fierce, dancer) -> Passionate & Vocal (index 3)
-    elif any(kw in combined for kw in ("passion", "intense", "fiery", "artistic", "uninhibited", "wild", "dancer", "expressive")):
+    # 4. Passionate, artistic, uninhibited, fierce -> Ardent (index 3)
+    elif any(kw in combined for kw in ("passion", "intense", "fiery", "artistic", "uninhibited", "wild", "dancer", "expressive", "ardent", "fervent")):
         preferred_idx = 3
-    # 4. Poised & Sensually Confident (Scholars, nobles, mages, disciplined councilors) -> Poised & Articulate (index 2)
-    elif any(kw in combined for kw in ("scholar", "mage", "noble", "disciplined", "composed", "president", "council", "intellectual", "calculating", "perfectionist", "mature", "dignified")):
+    # 3. Scholars, nobles, mages, disciplined councilors -> Composed (index 2)
+    elif any(kw in combined for kw in ("scholar", "mage", "noble", "disciplined", "composed", "president", "council", "intellectual", "calculating", "perfectionist", "mature", "dignified", "poised")):
         preferred_idx = 2
-    # 5. Gentle & Loving / Protective (Healers, kind, sweet, warm, nurturing) -> Soft & Deeply Affectionate (index 1)
-    elif any(kw in combined for kw in ("gentle", "nurtur", "healer", "kind", "caring", "soft", "sweet", "protective", "warm")):
+    # 2. Healers, kind, sweet, warm, nurturing -> Tender (index 1)
+    elif any(kw in combined for kw in ("gentle", "nurtur", "healer", "kind", "caring", "soft", "sweet", "protective", "warm", "tender")):
         preferred_idx = 1
-    # 6. Flustered / Shy (Strictly reserved for characters with shy/timid/anxious traits) -> Hesitant & Flustered (index 5)
-    elif any(kw in combined for kw in ("shy", "timid", "anxious", "nervous", "inexperienced", "bookworm", "flustered", "introvert", "sheltered")):
+    # 6. Shy/timid/anxious traits -> Bashful (index 5)
+    elif any(kw in combined for kw in ("shy", "timid", "anxious", "nervous", "inexperienced", "bookworm", "flustered", "introvert", "sheltered", "bashful")):
         preferred_idx = 5
 
     if preferred_idx is not None:
-        # Archetypal stereotypical demeanor has a 25% probability weight
         if roll < 25:
             return templates[preferred_idx]
-        # Remaining 75% is evenly distributed across the other 5 templates (15% each)
         other_indices = [i for i in range(len(templates)) if i != preferred_idx]
         rem_idx = (roll - 25) % len(other_indices)
         return templates[other_indices[rem_idx]]
 
-    # Hash-based procedural fallback evenly across templates when no archetype keywords match
     return templates[hash_val % len(templates)]
 
 def infer_intimate_dynamic_from_traits(desc: Any = "", race: str = "human", gender: str = "female", traits: List[str] = None, role: str = "") -> str:
     """
-    Infers an intimate dynamic (proactivity, power balance, drive) for a character.
+    Infers an intimate dynamic (proactivity, power balance, drive) across the 7 canonical dynamics.
     Balances daytime trait context with diverse contrast ('gap moe' opportunities capped at 25%).
     """
     seed_str = (str(desc or "") + "_" + str(race or "") + "_" + str(gender or "") + "_" + " ".join(str(t) for t in (traits or [])) + "_" + str(role or "")).encode("utf-8")
@@ -470,49 +468,63 @@ def infer_intimate_dynamic_from_traits(desc: Any = "", race: str = "human", gend
     roll = hash_val % 100
     combined = (str(desc or "") + " " + str(role or "") + " " + " ".join(str(t) for t in (traits or []))).lower()
 
-    # 1. Leaders / Competitive / Athletic (45% Dominant, 25% Receptive gap moe, 20% Switch, 10% High-Drive)
+    # 1. Leaders / Competitive / Athletic
     if any(kw in combined for kw in ("athlete", "athletic", "track", "captain", "competitive", "leader", "warrior", "fighter", "runner")):
         if roll < 25:
-            return INTIMATE_DYNAMIC_TEMPLATES[2]  # Eagerly Receptive / Surrenders Control (25% Gap Moe)
-        elif roll < 70:
-            return INTIMATE_DYNAMIC_TEMPLATES[0]  # Boldly Proactive & Dominant (45%)
-        elif roll < 90:
-            return INTIMATE_DYNAMIC_TEMPLATES[1]  # Playful Switch / Teasing Brat (20%)
-        else:
-            return INTIMATE_DYNAMIC_TEMPLATES[3]  # Insatiable / Hidden High-Drive (10%)
+            return INTIMATE_DYNAMIC_TEMPLATES[2]  # Surrendering (25% Gap Moe)
+        if roll < 65:
+            return INTIMATE_DYNAMIC_TEMPLATES[0]  # Commanding (40%)
+        if roll < 80:
+            return INTIMATE_DYNAMIC_TEMPLATES[1]  # Provocateur (15%)
+        if roll < 90:
+            return INTIMATE_DYNAMIC_TEMPLATES[6]  # Reciprocal (10%)
+        return INTIMATE_DYNAMIC_TEMPLATES[3]      # Voracious (10%)
 
-    # 2. Healers / Nurturing / Shrine Maidens / Demure (40% Gentle Yielding, 25% Service, 25% High-Drive gap moe, 10% Switch)
+    # 2. Healers / Nurturing / Shrine Maidens / Demure
     if any(kw in combined for kw in ("healer", "nurtur", "kind", "shrine", "priest", "pure", "innocent", "sweet", "caring")):
         if roll < 25:
-            return INTIMATE_DYNAMIC_TEMPLATES[3]  # Insatiable / Hidden High-Drive (25% Gap Moe)
-        elif roll < 65:
-            return INTIMATE_DYNAMIC_TEMPLATES[4]  # Gentle & Yielding (40%)
-        elif roll < 90:
-            return INTIMATE_DYNAMIC_TEMPLATES[5]  # Attentive Service-Oriented (25%)
-        else:
-            return INTIMATE_DYNAMIC_TEMPLATES[1]  # Playful Switch / Teasing Brat (10%)
+            return INTIMATE_DYNAMIC_TEMPLATES[3]  # Voracious (25% Gap Moe)
+        if roll < 60:
+            return INTIMATE_DYNAMIC_TEMPLATES[4]  # Unhurried (35%)
+        if roll < 85:
+            return INTIMATE_DYNAMIC_TEMPLATES[5]  # Devoted (25%)
+        if roll < 95:
+            return INTIMATE_DYNAMIC_TEMPLATES[6]  # Reciprocal (10%)
+        return INTIMATE_DYNAMIC_TEMPLATES[1]      # Provocateur (5%)
 
-    # 3. Scholars / Disciplined / Council Presidents (45% Dominant, 25% Receptive gap moe, 20% Switch, 10% Service)
+    # 3. Scholars / Disciplined / Council Presidents
     if any(kw in combined for kw in ("scholar", "mage", "council", "president", "disciplined", "intellectual", "composed", "strict")):
         if roll < 25:
-            return INTIMATE_DYNAMIC_TEMPLATES[2]  # Eagerly Receptive / Surrenders Control (25% Gap Moe)
-        elif roll < 70:
-            return INTIMATE_DYNAMIC_TEMPLATES[0]  # Boldly Proactive & Dominant (45%)
-        elif roll < 90:
-            return INTIMATE_DYNAMIC_TEMPLATES[1]  # Playful Switch (20%)
-        else:
-            return INTIMATE_DYNAMIC_TEMPLATES[5]  # Attentive Service-Oriented (10%)
+            return INTIMATE_DYNAMIC_TEMPLATES[2]  # Surrendering (25% Gap Moe)
+        if roll < 65:
+            return INTIMATE_DYNAMIC_TEMPLATES[0]  # Commanding (40%)
+        if roll < 80:
+            return INTIMATE_DYNAMIC_TEMPLATES[1]  # Provocateur (15%)
+        if roll < 90:
+            return INTIMATE_DYNAMIC_TEMPLATES[6]  # Reciprocal (10%)
+        return INTIMATE_DYNAMIC_TEMPLATES[5]      # Devoted (10%)
 
-    # 4. Rogues / Sly / Kitsune / Mischievous (50% Playful Switch, 25% Dominant, 25% Receptive)
+    # 4. Rogues / Sly / Kitsune / Mischievous
     if any(kw in combined for kw in ("rogue", "kitsune", "mischiev", "sly", "brat", "flirt", "prank")):
-        if roll < 50:
-            return INTIMATE_DYNAMIC_TEMPLATES[1]  # Playful Switch / Teasing Brat (50%)
-        elif roll < 75:
-            return INTIMATE_DYNAMIC_TEMPLATES[0]  # Boldly Proactive & Dominant (25%)
-        else:
-            return INTIMATE_DYNAMIC_TEMPLATES[2]  # Eagerly Receptive / Surrenders Control (25%)
+        if roll < 45:
+            return INTIMATE_DYNAMIC_TEMPLATES[1]  # Provocateur (45%)
+        if roll < 70:
+            return INTIMATE_DYNAMIC_TEMPLATES[0]  # Commanding (25%)
+        if roll < 85:
+            return INTIMATE_DYNAMIC_TEMPLATES[2]  # Surrendering (15%)
+        return INTIMATE_DYNAMIC_TEMPLATES[6]      # Reciprocal (15%)
 
-    # 5. General distribution fallback
+    # 5. Balanced / Cooperative / Egalitarian / Partner-minded
+    if any(kw in combined for kw in ("balanced", "fair", "equal", "partner", "cooperative", "adaptable", "versatile", "reciproc", "harmon")):
+        if roll < 45:
+            return INTIMATE_DYNAMIC_TEMPLATES[6]  # Reciprocal (45%)
+        if roll < 65:
+            return INTIMATE_DYNAMIC_TEMPLATES[4]  # Unhurried (20%)
+        if roll < 85:
+            return INTIMATE_DYNAMIC_TEMPLATES[5]  # Devoted (20%)
+        return INTIMATE_DYNAMIC_TEMPLATES[1]      # Provocateur (15%)
+
+    # 6. General distribution fallback across all 7 dynamics
     return INTIMATE_DYNAMIC_TEMPLATES[hash_val % len(INTIMATE_DYNAMIC_TEMPLATES)]
 
 def infer_erotic_openness_from_traits(desc: Any = "", race: str = "human", gender: str = "female", traits: List[str] = None, role: str = "") -> str:
@@ -620,6 +632,99 @@ def get_erotic_openness_label(tier_or_text: Any) -> str:
     return EROTIC_OPENNESS_TEMPLATES.get(tier, EROTIC_OPENNESS_TEMPLATES["moderate"])
 
 
+def format_openness_display(raw: Any) -> str:
+    """Formats a raw or legacy openness value into its canonical 'Title — description' display string."""
+    return get_erotic_openness_label(raw)
+
+
+def normalize_demeanor_id(raw: Any, default: str = "tender") -> str:
+    """Normalizes canonical or legacy intimate demeanor strings into one of the 7 canonical IDs."""
+    if raw is None or isinstance(raw, bool):
+        return default
+    s = str(raw).strip().lower()
+    if not s:
+        return default
+    head = re.split(r"\s*(?:—|--|\(|,)\s*", s, maxsplit=1)[0].strip()
+    if head in INTIMATE_DEMEANOR_IDS:
+        return head
+    if any(k in s for k in ("witty", "playful", "bantering", "banter")):
+        return "witty"
+    if any(k in s for k in ("composed", "poised", "articulate")):
+        return "composed"
+    if any(k in s for k in ("sultry", "seductive", "husky")):
+        return "sultry"
+    if any(k in s for k in ("ardent", "passionate", "vocal", "fervent")):
+        return "ardent"
+    if any(k in s for k in ("candid", "blunt", "direct")):
+        return "candid"
+    if any(k in s for k in ("bashful", "hesitant", "flustered", "shy", "stammer")):
+        return "bashful"
+    if any(k in s for k in ("tender", "affectionate", "soft")):
+        return "tender"
+    if "calm" in s:
+        return "composed"
+    if "teas" in s:
+        return "witty"
+    return default
+
+
+def normalize_dynamic_id(raw: Any, default: str = "reciprocal") -> str:
+    """Normalizes canonical or legacy intimate dynamic strings into one of the 7 canonical IDs."""
+    if raw is None or isinstance(raw, bool):
+        return default
+    s = str(raw).strip().lower()
+    if not s:
+        return default
+    head = re.split(r"\s*(?:—|--|\()\s*", s, maxsplit=1)[0].strip()
+    if head in INTIMATE_DYNAMIC_IDS:
+        return head
+    if any(k in s for k in ("provocateur", "brat")):
+        return "provocateur"
+    if any(k in s for k in ("reciprocal", "switch")):
+        return "reciprocal"
+    if any(k in s for k in ("voracious", "insatiable", "high-drive", "high drive")):
+        return "voracious"
+    if any(k in s for k in ("devoted", "service")):
+        return "devoted"
+    if any(k in s for k in ("eagerly receptive", "surrenders control", "receptive", "submissive")):
+        return "surrendering"
+    if any(k in s for k in ("unhurried", "gentle")):
+        return "unhurried"
+    if "surrender" in s:
+        return "surrendering"
+    if "yielding" in s:
+        return "unhurried"
+    if any(k in s for k in ("commanding", "dominant", "proactive", "assertive")):
+        return "commanding"
+    return default
+
+
+def format_demeanor_display(raw: Any) -> str:
+    """Formats a raw or legacy demeanor string into its canonical 'Title — description' display string."""
+    if raw is None or isinstance(raw, bool):
+        return ""
+    text = str(raw).strip()
+    if not text:
+        return ""
+    dem_id = normalize_demeanor_id(text, default="")
+    if dem_id and dem_id in INTIMATE_DEMEANOR_LABELS:
+        return INTIMATE_DEMEANOR_LABELS[dem_id]
+    return text
+
+
+def format_dynamic_display(raw: Any) -> str:
+    """Formats a raw or legacy dynamic string into its canonical 'Title — description' display string."""
+    if raw is None or isinstance(raw, bool):
+        return ""
+    text = str(raw).strip()
+    if not text:
+        return ""
+    dyn_id = normalize_dynamic_id(text, default="")
+    if dyn_id and dyn_id in INTIMATE_DYNAMIC_LABELS:
+        return INTIMATE_DYNAMIC_LABELS[dyn_id]
+    return text
+
+
 def compute_with_you_comfort(
     openness_raw: Any,
     *,
@@ -694,6 +799,8 @@ def resolve_openness_contrast(
 ) -> Dict[str, Any]:
     """Derives natural Gap-Moe contrast archetypes ('hidden_fire' or 'all_talk_tease') with zero generation bias."""
     tier = normalize_openness_tier(openness_raw)
+    dem_id = normalize_demeanor_id(demeanor_raw, default="")
+    dyn_id = normalize_dynamic_id(dynamic_raw, default="")
     dem_low = str(demeanor_raw or "").lower()
     dyn_low = str(dynamic_raw or "").lower()
     shared = max(0, int(shared_intimate_count or 0))
@@ -702,9 +809,16 @@ def resolve_openness_contrast(
 
     if (
         tier == "prude"
-        and any(k in dyn_low for k in ("insatiable", "high-drive", "dominant", "proactive", "service", "devoted"))
+        and (
+            dyn_id in ("voracious", "commanding", "devoted")
+            or any(k in dyn_low for k in ("insatiable", "high-drive", "dominant", "proactive", "service", "devoted"))
+        )
     ) or (
-        tier == "moderate" and any(k in dyn_low for k in ("insatiable", "high-drive"))
+        tier == "moderate"
+        and (
+            dyn_id == "voracious"
+            or any(k in dyn_low for k in ("insatiable", "high-drive"))
+        )
     ):
         return {
             "archetype": "hidden_fire",
@@ -716,8 +830,10 @@ def resolve_openness_contrast(
         }
 
     if tier in ("bold", "shameless") and (
-        any(k in dem_low for k in ("hesitant", "flustered", "shy", "stammer"))
-        or any(k in dyn_low for k in ("gentle", "yielding"))
+        dem_id == "bashful"
+        or any(k in dem_low for k in ("hesitant", "flustered", "shy", "stammer", "bashful"))
+        or dyn_id in ("unhurried", "surrendering")
+        or any(k in dyn_low for k in ("gentle", "yielding", "unhurried", "surrender", "receptive"))
     ):
         if started_virgin is False:
             bluff_crack = False
@@ -1165,7 +1281,7 @@ def calculate_intimate_action_dc_modifier(
                 elif is_gentle_pace:
                     misc_mod -= 1
             else:
-                misc_mod -= 3
+                misc_mod -= 4
         elif op_tier == "bold":
             if contrast["archetype"] == "all_talk_tease" and contrast["bluff_crack_active"] and is_explicit_physical:
                 is_heavy_esc = is_rushed_pace or any(k in lbl for k in ("undress", "strip", "naked", "oral", "intercourse", "penetrat", "thrust", "inside", "anal"))

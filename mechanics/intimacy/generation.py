@@ -1,8 +1,28 @@
 from __future__ import annotations
 from .constants import *
+from .logic import normalize_dynamic_id
 import re
 from typing import Dict, Any, List, Optional
 from mechanics.characters.persona.core import *
+
+
+def _classify_dynamic_bucket(dynamic: str) -> str:
+    """Maps canonical or legacy intimate dynamic labels to a synergy bucket."""
+    dyn_id = normalize_dynamic_id(dynamic, default="")
+    if dyn_id:
+        return dyn_id
+    dyn_l = str(dynamic or "").lower()
+    if any(kw in dyn_l for kw in ("receptive", "surrender", "yielding", "submissive")):
+        return "surrendering"
+    if any(kw in dyn_l for kw in ("dominant", "proactive")):
+        return "commanding"
+    if any(kw in dyn_l for kw in ("insatiable", "high-drive", "voracious")):
+        return "voracious"
+    if any(kw in dyn_l for kw in ("switch", "brat")):
+        return "provocateur"
+    if "service" in dyn_l:
+        return "devoted"
+    return ""
 
 def generate_dynamic_turn_ons_and_spots(hash_val: int, race: str = "", dynamic: str = "") -> tuple[str, str]:
     """Dynamically generates separate Sensitive Spots (Physical) and Turn-Ons (Action)."""
@@ -32,15 +52,16 @@ def generate_dynamic_turn_ons_and_spots(hash_val: int, race: str = "", dynamic: 
     act_count = 1 + ((hash_val // 29) % 2)  # 1 to 2
     act_pool = list(TURN_ON_ACTION_ITEMS)
     synergistic_turns = []
-    if any(kw in dyn_l for kw in ("receptive", "surrender", "yielding", "submissive")):
+    dyn_bucket = _classify_dynamic_bucket(dynamic)
+    if dyn_bucket in ("surrendering", "unhurried"):
         synergistic_turns = ["Being pinned gently", "Dominant whispers", "Hair stroking & gentle pulling", "Breath against sensitive skin"]
-    elif any(kw in dyn_l for kw in ("dominant", "proactive")):
+    elif dyn_bucket == "commanding":
         synergistic_turns = ["Soft breathless moans", "Passionate urgency", "Gentle physical worship", "Playful teasing"]
-    elif any(kw in dyn_l for kw in ("insatiable", "high-drive", "voracious")):
+    elif dyn_bucket == "voracious":
         synergistic_turns = ["Passionate urgency", "Breath against sensitive skin", "Sudden warm embraces", "Intimate eye contact"]
-    elif any(kw in dyn_l for kw in ("switch", "brat")):
+    elif dyn_bucket in ("provocateur", "reciprocal"):
         synergistic_turns = ["Playful teasing", "Light nails along skin", "Gentle nibbling & biting", "Teasing kisses on collarbone"]
-    elif any(kw in dyn_l for kw in ("service")):
+    elif dyn_bucket == "devoted":
         synergistic_turns = ["Gentle physical worship", "Intimate eye contact", "Slow undressing"]
 
     for st in reversed(synergistic_turns):
@@ -188,15 +209,16 @@ def generate_dynamic_fetish(
             pool.insert(0, "Petplay & ear/tail caressing")
 
     synergistic_fets = []
-    if any(kw in dyn_l for kw in ("receptive", "surrender", "yielding", "submissive")):
+    dyn_bucket = _classify_dynamic_bucket(dynamic)
+    if dyn_bucket in ("surrendering", "unhurried"):
         synergistic_fets = ["Gentle dominance / submission", "Light silk restraints", "Praise kink & verbal validation", "Overstimulation & gentle edging"]
-    elif any(kw in dyn_l for kw in ("dominant", "proactive")):
+    elif dyn_bucket == "commanding":
         synergistic_fets = ["Gentle dominance / submission", "Audio stimulation / dirty talk", "Biting & marking", "Collaring & leashes", "Impact play & gentle spanking"]
-    elif any(kw in dyn_l for kw in ("insatiable", "high-drive", "voracious")):
+    elif dyn_bucket == "voracious":
         synergistic_fets = ["Overstimulation & gentle edging", "Aftercare obsession", "Public thrill & risk of being caught", "Biting & marking"]
-    elif any(kw in dyn_l for kw in ("switch", "brat")):
+    elif dyn_bucket in ("provocateur", "reciprocal"):
         synergistic_fets = ["Costume / uniform roleplay", "Temperature play (ice & warmth)", "Biting & marking", "Mirror observation & exhibition"]
-    elif "service" in dyn_l:
+    elif dyn_bucket == "devoted":
         synergistic_fets = ["Massage oils & tactile worship", "Aftercare obsession", "Praise kink & verbal validation"]
 
     eligible_syn = [f for f in synergistic_fets if f in pool]
@@ -236,13 +258,14 @@ def generate_dynamic_turn_offs(
     pool = [item for item in TURN_OFF_ITEMS if item not in blocked_turn_offs] or list(TURN_OFF_ITEMS)
     favored = []
 
-    if any(kw in dyn_l for kw in ("receptive", "surrender", "yielding", "submissive")):
+    dyn_bucket = _classify_dynamic_bucket(dynamic)
+    if dyn_bucket in ("surrendering", "unhurried"):
         favored += ["Clumsy / careless rough handling", "Crude degradation & insults", "Overly aggressive biting or pinching"]
-    elif any(kw in dyn_l for kw in ("dominant", "proactive")):
+    elif dyn_bucket == "commanding":
         favored += ["Unearned bossiness & arrogance", "Limp passivity & lack of effort"]
-    elif "service" in dyn_l:
+    elif dyn_bucket == "devoted":
         favored += ["Dead silence & emotional detachment", "Purely transactional feeling", "Mocking or laughing at vulnerability"]
-    elif any(kw in dyn_l for kw in ("switch", "brat")):
+    elif dyn_bucket in ("provocateur", "reciprocal"):
         favored += ["Rushed impatience & entitlement", "Dead silence & emotional detachment", "Unearned bossiness & arrogance"]
 
     if "prude" in open_l or "modest" in open_l:
@@ -337,15 +360,16 @@ def generate_dynamic_act_preferences(
     favored_likes = []
     favored_dislikes = []
 
-    if any(kw in dyn_l for kw in ("receptive", "surrender", "yielding", "submissive")):
+    dyn_bucket = _classify_dynamic_bucket(dynamic)
+    if dyn_bucket in ("surrendering", "unhurried"):
         favored_likes += ["receiving_oral", "missionary", "slow_sensual", "spooning"]
         favored_dislikes += ["taking_charge", "rough_handling", "fast_urgent"]
-    elif any(kw in dyn_l for kw in ("dominant", "proactive")):
+    elif dyn_bucket == "commanding":
         favored_likes += ["taking_charge", "cowgirl_riding", "from_behind", "fast_urgent"]
         favored_dislikes += ["spooning"]
-    elif any(kw in dyn_l for kw in ("insatiable", "high-drive", "voracious")):
+    elif dyn_bucket == "voracious":
         favored_likes += ["swallowing", "cowgirl_riding", "fast_urgent", "prolonged_teasing"]
-    elif "service" in dyn_l:
+    elif dyn_bucket == "devoted":
         favored_likes += ["giving_oral", "slow_sensual", "swallowing"]
 
     if "prude" in open_l or "modest" in open_l:
@@ -462,8 +486,8 @@ def _roll_openness_base_experience(hash_val: int, openness: str = "moderate") ->
     """Determines `(has_any_experience, intercourse_state, tier)` grounded in openness tier."""
     h_int = abs(int(hash_val or 0))
     tier = _openness_tier(openness)
-    any_rates = {"prude": 13, "moderate": 30, "bold": 60, "shameless": 82}
-    ic_shares = {"prude": 77, "moderate": 80, "bold": 85, "shameless": 90}
+    any_rates = {"prude": 13, "moderate": 30, "bold": 30, "shameless": 80}
+    ic_shares = {"prude": 77, "moderate": 80, "bold": 80, "shameless": 90}
     has_any = (h_int % 100) < any_rates.get(tier, 30)
     if not has_any:
         return (False, "virgin", tier)
@@ -492,14 +516,13 @@ def generate_dynamic_intimate_experience(
     h_int = abs(int(hash_val or 0))
     base_has_exp, base_ic, tier = _roll_openness_base_experience(h_int, openness)
 
-    anal_rates = {"prude": 3, "moderate": 9, "bold": 18, "shameless": 28}
-    anal_rate = anal_rates.get(tier, 9)
+    anal_rates = {"prude": 3, "moderate": 10, "bold": 10, "shameless": 28}
+    anal_rate = anal_rates.get(tier, 10)
 
     liked_ids = _act_tokens_to_ids(act_likes)
     disliked_ids = _act_tokens_to_ids(act_dislikes)
     to_l = str(turn_offs or "").lower()
-    dyn_l = str(dynamic or "").lower()
-    is_service = "service" in dyn_l
+    is_service = _classify_dynamic_bucket(dynamic) == "devoted"
     is_female = _is_female_gender(gender)
 
     likes_oral_give = bool(liked_ids & {"giving_oral", "swallowing"})
@@ -875,11 +898,28 @@ def generate_dynamic_body_preferences(
     return {"body_likes": likes, "body_dislikes": dislikes}
 
 
-def generate_dynamic_intimate_attributes(hash_val: int, race: str = "", gender: str = "", dynamic: str = "", openness: str = "moderate", traits: List[str] = None) -> Dict[str, Any]:
+def generate_dynamic_intimate_attributes(
+    hash_val: int,
+    race: str = "",
+    gender: str = "",
+    dynamic: str = "",
+    openness: str = "moderate",
+    traits: List[str] = None,
+    *,
+    act_likes_override: str = "",
+    fetishes_override: str = "",
+) -> Dict[str, Any]:
     """Dynamically generates coherent sensitive spots, desires & kinks, turn-offs, symmetrical act preferences, 4-track experience, body preferences, and undergarments."""
     has_any_exp, intercourse_val, _ = _roll_openness_base_experience(hash_val, openness)
 
-    turn_offs_str = generate_dynamic_turn_offs(hash_val, dynamic=dynamic, openness=openness, traits=traits)
+    turn_offs_str = generate_dynamic_turn_offs(
+        hash_val,
+        dynamic=dynamic,
+        openness=openness,
+        traits=traits,
+        fetishes=fetishes_override,
+        act_likes=act_likes_override,
+    )
     fetish_str = generate_dynamic_fetish(hash_val, race=race, dynamic=dynamic, openness=openness, turn_offs=turn_offs_str)
     act_prefs = generate_dynamic_act_preferences(
         hash_val,
@@ -1013,8 +1053,8 @@ def generate_past_intimate_history(
 ) -> Optional[Dict[str, Any]]:
     """
     Generates a structured past intimate history record with 4-tier scaling across
-    Prude (1-2 partners, 1-3 times), Moderate (1-2 partners, 1-4 times),
-    Bold (1-4 partners, 3-8 times), and Shameless (2-5 partners, 5-15+ times + affair chance).
+    Prude (1 partner, 1-4 times), Moderate (1-3 partners, 2-6 times),
+    Bold (1-3 partners, 4-10 times), and Shameless (3-6 partners, 6-18 times + affair chance).
     STRICT SAFEGUARD: If purely virgin and inexperienced across all tracks, returns None.
     """
     i_state = (intercourse or "virgin").strip().lower()
@@ -1045,13 +1085,13 @@ def generate_past_intimate_history(
         partner_count = 1
         base_enc_min, base_enc_max = 1, 4
     elif is_shameless:
-        partner_count = 2 + ((h_int // 19) % 4)  # 2 to 5
-        base_enc_min, base_enc_max = 5, 15
+        partner_count = 3 + ((h_int // 19) % 4)  # 3 to 6
+        base_enc_min, base_enc_max = 6, 18
     elif is_bold:
-        partner_count = 1 + ((h_int // 19) % 4)  # 1 to 4
-        base_enc_min, base_enc_max = 3, 9
+        partner_count = 1 + ((h_int // 19) % 3)  # 1 to 3
+        base_enc_min, base_enc_max = 4, 10
     else:
-        partner_count = 1 + ((h_int // 19) % 2)  # 1 to 2
+        partner_count = 1 + ((h_int // 19) % 3)  # 1 to 3
         base_enc_min, base_enc_max = 2, 6
 
     # Secret affair ONLY when NPC actually has an existing partner
@@ -1111,11 +1151,11 @@ def generate_past_intimate_history(
                     partner_context = "ex_partner"
                     romantic_ex_assigned += 1
         elif is_bold:
-            if p_idx == 0 and has_existing_partner and ((p_hash // 41) % 100) < 40:
+            if p_idx == 0 and has_existing_partner and ((p_hash // 41) % 100) < 50:
                 partner_context = "current_partner"
             else:
                 ctx_roll = (p_hash // 29) % 100
-                if ctx_roll < 50 or romantic_ex_assigned >= 2:
+                if ctx_roll < 32 or romantic_ex_assigned >= 2:
                     partner_context = "fwb" if ((p_hash // 13) % 2 == 0) else "casual_hookup"
                 else:
                     partner_context = "ex_partner"
