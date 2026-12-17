@@ -17,7 +17,12 @@ from . import (
     pre_turn as _pre_turn_mod,
     refractory_display as _refractory_display_mod,
 )
-from .blueprints import build_intimate_choice_blueprints, target_intimate_slots
+from .blueprints import (
+    build_intimate_choice_blueprints,
+    merge_intimate_substantive_with_blueprints,
+    resolve_live_intimate_ladder_flags,
+    target_intimate_slots,
+)
 from .choice_guards import (
     INTIMATE_CHOICE_KEYWORDS,
     INTIMATE_EXIT_KEYWORDS,
@@ -198,7 +203,9 @@ __all__ = [
     "is_name_in_turn",
     "log",
     "matches_boundary",
+    "merge_intimate_substantive_with_blueprints",
     "reconcile_flow_on_redress_or_move",
+    "resolve_live_intimate_ladder_flags",
     "resolve_pre_turn_intimacy_and_clothing",
     "roll_partner_demand",
     "sanitize_scunthorpe_text",

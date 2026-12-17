@@ -9,7 +9,7 @@ from content import namegen
 from content import scenario_data
 from game_engine.text.matching import matches_keyword_boundary
 from mechanics.world.venues.mobility import is_dialogue_partner as _is_dialogue_partner
-from .inventory_rules import infer_choice_stat_and_dc, is_exempt_free_action
+from .inventory_rules import infer_choice_stat_and_dc, is_dialogue_exit_action, is_exempt_free_action
 from .stems import _RECRUIT_CHOICE_KEYWORDS
 
 
@@ -25,6 +25,7 @@ def _hydrate_intimate_scene_state(
         build_intimate_choice_blueprints,
         infer_last_act_from_state,
         is_in_refractory_cooldown,
+        resolve_live_intimate_ladder_flags,
         target_intimate_slots,
     )
     from mechanics.characters.physical_state import _match_actor_key, is_erotic_intimate_contact
@@ -51,10 +52,13 @@ def _hydrate_intimate_scene_state(
     ic_str = ""
     climax_st: Dict[str, Any] = {}
     phys_st = None
+    flow_st: Dict[str, Any] = {}
     flow_stage = "S0"
     active_bid: Optional[Dict[str, Any]] = None
     allow_round_two = False
-    unlocked_variations = 0
+    unlocked_variations: List[str] = []
+    var_count_hint = 0
+    discovered_intimate_payload: Dict[str, Any] = {}
     primary_partner = partners_list[0] if partners_list else ""
 
     if partners_list:
@@ -70,12 +74,6 @@ def _hydrate_intimate_scene_state(
                     raw_stage = str(flow_st.get("stage") or "S0").strip().upper()
                     flow_stage = raw_stage if raw_stage in ("S0", "S1", "S2", "S3", "S4", "S5", "S6") else "S0"
                     active_bid = dict(flow_st["active_bid"]) if isinstance(flow_st.get("active_bid"), dict) else None
-                    allow_round_two = bool(climax_st.get("allow_round_two", False)) if isinstance(climax_st, dict) else False
-                    unlocked_variations = int(
-                        (climax_st.get("unlocked_variations") if isinstance(climax_st, dict) else 0)
-                        or phys_st.get("unlocked_variations")
-                        or 0
-                    )
                     raw_pc_map = (
                         climax_st.get("partner_climaxes") if isinstance(climax_st, dict) else None
                     )
@@ -310,6 +308,19 @@ def _hydrate_intimate_scene_state(
                 )
                 break
 
+        allow_round_two, unlocked_variations, var_count_hint, discovered_intimate_payload = (
+            resolve_live_intimate_ladder_flags(
+                phys_st=phys_st,
+                climax_st=climax_st,
+                flow_st=flow_st,
+                active_bid=active_bid,
+                partners_list=partners_list,
+                contacts_list=contacts_list,
+                session_id=int(session_id or 0),
+                player_in_refractory=bool(player_in_refr_cooldown),
+            )
+        )
+        eff_variations = unlocked_variations if unlocked_variations else var_count_hint
         staged_s3_plus = flow_stage if flow_stage in ("S3", "S4", "S5", "S6") else ""
         bp = build_intimate_choice_blueprints(
             partner_name=primary_partner,
@@ -325,10 +336,11 @@ def _hydrate_intimate_scene_state(
             sensitive_spots=sensitive_spots,
             partner_actors=partner_actors_list if len(partner_actors_list) >= 2 else None,
             partner_gender=primary_gender,
+            discovered_intimate=discovered_intimate_payload or None,
             stage=staged_s3_plus,
             active_bid=active_bid if staged_s3_plus else None,
             allow_round_two=allow_round_two,
-            unlocked_variations=unlocked_variations,
+            unlocked_variations=eff_variations,
         )
         if raw_choices_empty and bp and isinstance(bp.get("choices"), list):
             for fb_c in bp["choices"]:
@@ -340,7 +352,7 @@ def _hydrate_intimate_scene_state(
         slot_target_stage,
         partner_count=p_count_eff,
         has_round_two=allow_round_two,
-        unlocked_variations=unlocked_variations,
+        unlocked_variations=unlocked_variations if unlocked_variations else var_count_hint,
     )
 
     return {
@@ -384,8 +396,21 @@ def _is_non_exit_free_pacing_action(c: Dict[str, Any], clean_lbl: str = "") -> b
         c.get("_free_bid")
         or c.get("free_bid")
         or ((c.get("_accept_active_bid") or c.get("accept_active_bid")) and st_u in ("NONE", "FREE") and req_v <= 0)
-        or sub_l in ("ask_partner_desire", "ask_desire", "partner_desire", "slow_down", "player_yielded", "let_partner_lead", "partner_lead", "yield_lead", "round_two")
-        or c.get("round_two")
+        or c.get("_is_bid_decline")
+        or sub_l
+        in (
+            "ask_partner_desire",
+            "ask_desire",
+            "partner_desire",
+            "slow_down",
+            "player_yielded",
+            "let_partner_lead",
+            "partner_lead",
+            "yield_lead",
+            "keep_friendly",
+            "decline_bid",
+            "decline_relocate",
+        )
     ):
         return True
     lbl_text = clean_lbl or str(c.get("label") or "")
@@ -394,79 +419,28 @@ def _is_non_exit_free_pacing_action(c: Dict[str, Any], clean_lbl: str = "") -> b
         from mechanics.social.drives import detect_ask_partner_desire
 
         if detect_ask_partner_desire(lbl_text, sub_l) or any(
-            k in lbl_low for k in ("slow down", "keep the pace gentle", "ease the pace", "pull back the pace")
+            k in lbl_low
+            for k in (
+                "slow down",
+                "keep the pace gentle",
+                "ease the pace",
+                "pull back the pace",
+                "keep things friendly",
+            )
         ):
             return True
     return False
 
 
 def _is_genuine_dialogue_exit(c: Dict[str, Any]) -> bool:
-    """Returns True only for genuine exit / withdrawal choices, excluding interactive FREE bids/asks/slow-down."""
+    """Returns True only for genuine exit / withdrawal choices, excluding interactive FREE bids/asks/slow-down and rolled Round Two."""
     if not isinstance(c, dict):
+        return False
+    if c.get("round_two") or str(c.get("sub_intent") or "").strip().lower() == "round_two":
         return False
     if _is_non_exit_free_pacing_action(c):
         return False
-    if c.get("ends_dialogue") or c.get("_pinned_dialogue_exit") or str(c.get("intent") or "").lower() == "dialogue_exit":
-        return True
-    return is_exempt_free_action(c, in_dialogue_mode=True)
-
-
-def _merge_intimate_substantive_with_blueprints(
-    substantive_choices: List[Dict[str, Any]],
-    bp_body: List[Dict[str, Any]],
-    target_sub_slots: int,
-) -> List[Dict[str, Any]]:
-    """Merges LLM substantive choices with blueprint Slot 1 bid, Round 2, and Ask Partner anchors inside target_sub_slots."""
-    eff_sub = max(3, int(target_sub_slots or 3))
-
-    def _is_tail_anchor(x: Dict[str, Any]) -> bool:
-        sub_l = str(x.get("sub_intent") or "").strip().lower()
-        return bool(x.get("round_two") or sub_l in ("round_two", "ask_partner_desire"))
-
-    slot1: Optional[Dict[str, Any]] = None
-    for src in substantive_choices:
-        if src.get("_accept_active_bid") or src.get("accept_active_bid"):
-            slot1 = dict(src)
-            break
-    if slot1 is None:
-        for fb in bp_body:
-            if fb.get("_accept_active_bid") or fb.get("accept_active_bid"):
-                slot1 = dict(fb)
-                break
-
-    tail_anchors: List[Dict[str, Any]] = []
-    seen_tail_kinds: set[str] = set()
-    for src in list(substantive_choices) + list(bp_body):
-        if not _is_tail_anchor(src):
-            continue
-        sub_l = str(src.get("sub_intent") or "").strip().lower()
-        kind = "round_two" if (src.get("round_two") or sub_l == "round_two") else "ask_partner_desire"
-        if kind not in seen_tail_kinds:
-            seen_tail_kinds.add(kind)
-            tail_anchors.append(dict(src))
-
-    reserved_labels = {
-        str(x.get("label") or "").strip().lower()
-        for x in (([slot1] if slot1 else []) + tail_anchors)
-        if str(x.get("label") or "").strip()
-    }
-    middle: List[Dict[str, Any]] = []
-    seen_mid = set(reserved_labels)
-    for src in list(substantive_choices) + list(bp_body):
-        if _is_tail_anchor(src) or src.get("_accept_active_bid") or src.get("accept_active_bid"):
-            continue
-        lk = str(src.get("label") or "").strip().lower()
-        if lk and lk not in seen_mid:
-            seen_mid.add(lk)
-            middle.append(dict(src))
-
-    mid_budget = max(0, eff_sub - (1 if slot1 else 0) - len(tail_anchors))
-    out: List[Dict[str, Any]] = []
-    if slot1:
-        out.append(slot1)
-    out.extend(middle[:mid_budget])
-    out.extend(tail_anchors)
-    return out[:eff_sub]
+    return is_dialogue_exit_action(c)
 
 
 def _is_off_scene_quest_or_utility(c: Dict[str, Any]) -> bool:
@@ -514,6 +488,7 @@ def _filter_and_enrich_dialogue_choices(
         INTIMATE_EXIT_KEYWORDS,
         has_state_contradiction_in_choice,
         matches_boundary,
+        merge_intimate_substantive_with_blueprints,
         sanitize_scunthorpe_text,
     )
     from mechanics.social.relationships.relationships_engine import (
@@ -617,12 +592,13 @@ def _filter_and_enrich_dialogue_choices(
             intent_cat = classify_action_intent(clean_lbl).category
 
         is_non_exit_free = _is_non_exit_free_pacing_action(c, clean_lbl)
-        is_intimate_exit_lbl = (not is_non_exit_free) and any(k in lbl for k in INTIMATE_EXIT_KEYWORDS)
-        is_exit = (not c.get("_quest_dialogue_handoff")) and (not is_non_exit_free) and (
+        is_round_two_c = bool(c.get("round_two") or str(c.get("sub_intent") or "").strip().lower() == "round_two")
+        is_intimate_exit_lbl = (not is_non_exit_free) and (not is_round_two_c) and any(k in lbl for k in INTIMATE_EXIT_KEYWORDS)
+        is_exit = (not c.get("_quest_dialogue_handoff")) and (not is_non_exit_free) and (not is_round_two_c) and (
             bool(c.get("ends_dialogue"))
             or is_intimate_exit_lbl
             or intent_cat == IntentCategory.DIALOGUE_EXIT
-            or is_exempt_free_action(c, in_dialogue_mode=True)
+            or is_dialogue_exit_action(c)
             or (
                 is_conversational_exit(clean_lbl)
                 and (c["stat"] in ("NONE", "FREE") or c.get("requirement", 0) <= 0)
@@ -792,24 +768,18 @@ def _filter_and_enrich_dialogue_choices(
 
     # Hybrid Guided Intimate System (Layer 2 — strictly scoped to S3+ or active erotic/aftercare scenes)
     flow_stage_ctx = str(intimate_ctx.get("flow_stage") or "S0").strip().upper()
+    explicit_erotic_or_aftercare = bool(is_active_intimate or "aftercare" in ic_str)
     in_s3_plus_stage = flow_stage_ctx in ("S3", "S4", "S5", "S6")
-    in_s1_s2_stage = flow_stage_ctx in ("S0", "S1", "S2") and not (
-        is_active_intimate
-        or in_refr_cooldown
-        or player_spent_and_finished
-        or "aftercare" in ic_str
-        or (climax_st and (climax_st.get("player_climaxed") or climax_st.get("partner_climaxed")))
-    )
+    in_s0_s2_non_erotic = flow_stage_ctx in ("S0", "S1", "S2") and not explicit_erotic_or_aftercare
     is_filtering_intimate = bool(
         (
             in_s3_plus_stage
-            or is_active_intimate
+            or explicit_erotic_or_aftercare
             or in_refr_cooldown
             or player_spent_and_finished
-            or "aftercare" in ic_str
             or (climax_st and (climax_st.get("player_climaxed") or climax_st.get("partner_climaxed")))
         )
-        and not in_s1_s2_stage
+        and not in_s0_s2_non_erotic
     )
     if is_filtering_intimate:
         player_is_spent = bool(player_spent_and_finished or player_in_refr_cooldown)
@@ -842,6 +812,27 @@ def _filter_and_enrich_dialogue_choices(
                 non_contradictory.append(c)
                 continue
             if _is_off_scene_quest_or_utility(c):
+                continue
+            c_lbl_san = sanitize_scunthorpe_text(str(c.get("label") or "").lower())
+            c_int_low = str(c.get("intent") or "").strip().lower()
+            c_sub_low = str(c.get("sub_intent") or "").strip().lower()
+            is_scene_relevant = bool(
+                _is_non_exit_free_pacing_action(c)
+                or c.get("round_two")
+                or c_int_low in ("intimate_act", "affection_touch", "romantic_move")
+                or c_sub_low in ("round_two", "aftercare", "redress", "kiss", "foreplay")
+                or matches_boundary(c_lbl_san, INTIMATE_CHOICE_KEYWORDS)
+                or matches_boundary(
+                    str(c.get("label") or "").lower(),
+                    (
+                        "aftercare", "cuddle", "hold", "kiss", "caress", "hair", "tender",
+                        "warmth", "breath", "rest", "whisper", "pillow", "blanket", "water",
+                        "dress", "redress", "apologiz", "finger", "fingers", "tongue", "mouth",
+                        "lick", "pleasure", "climax", "edge", "stroke", "touch",
+                    ),
+                )
+            )
+            if not is_scene_relevant:
                 continue
             if has_state_contradiction_in_choice(
                 c.get("label", ""),
@@ -900,7 +891,7 @@ def _filter_and_enrich_dialogue_choices(
             elif bp:
                 bp_body = [dict(fb_c) for fb_c in bp["choices"] if not _is_genuine_dialogue_exit(fb_c)]
                 target_sub_count = max(target_sub_slots, len(bp_body))
-                dialogue_filtered = _merge_intimate_substantive_with_blueprints(
+                dialogue_filtered = merge_intimate_substantive_with_blueprints(
                     substantive_choices, bp_body, target_sub_count
                 ) + exit_choices
         elif (player_spent_and_finished or player_in_refr_cooldown) and not premature_finish:
@@ -935,7 +926,7 @@ def _filter_and_enrich_dialogue_choices(
             elif bp:
                 bp_body = [dict(fb_c) for fb_c in bp["choices"] if not _is_genuine_dialogue_exit(fb_c)]
                 target_sub_count = max(target_sub_slots, len(bp_body))
-                dialogue_filtered = _merge_intimate_substantive_with_blueprints(
+                dialogue_filtered = merge_intimate_substantive_with_blueprints(
                     substantive_choices, bp_body, target_sub_count
                 ) + exit_choices
         elif bp:
@@ -949,7 +940,7 @@ def _filter_and_enrich_dialogue_choices(
             if not has_valid_intimate:
                 dialogue_filtered = bp_body[:target_sub_slots] + exit_choices
             else:
-                dialogue_filtered = _merge_intimate_substantive_with_blueprints(
+                dialogue_filtered = merge_intimate_substantive_with_blueprints(
                     substantive_choices, bp_body, target_sub_slots
                 ) + exit_choices
 
@@ -981,20 +972,21 @@ def _filter_and_enrich_dialogue_choices(
                 c for c in dialogue_filtered if not _is_genuine_dialogue_exit(c)
             ]
             if len(sub_now) < target_sub_slots and bp and isinstance(bp.get("choices"), list):
-                existing_lbls = {c.get("label", "").lower() for c in dialogue_filtered}
                 exit_items = [
                     c for c in dialogue_filtered if _is_genuine_dialogue_exit(c)
                 ]
-                bp_non_exit = [fb_c for fb_c in bp["choices"] if not _is_genuine_dialogue_exit(fb_c)]
-                for fb_c in bp_non_exit:
-                    if fb_c["label"].lower() not in existing_lbls and not any(
+                bp_non_exit = [
+                    dict(fb_c)
+                    for fb_c in bp["choices"]
+                    if not _is_genuine_dialogue_exit(fb_c)
+                    and not any(
                         kw in fb_c["label"].lower()
                         for kw in ("aftercare", "post-coital", "post-climax")
-                    ):
-                        sub_now.append(dict(fb_c))
-                        existing_lbls.add(fb_c["label"].lower())
-                        if len(sub_now) >= target_sub_slots:
-                            break
+                    )
+                ]
+                sub_now = merge_intimate_substantive_with_blueprints(
+                    sub_now, bp_non_exit, target_sub_slots
+                )
                 dialogue_filtered = sub_now + exit_items
 
         for _ic_choice in dialogue_filtered:

@@ -26,7 +26,10 @@ from mechanics.intimacy.intimate_excitement import (
     build_intimate_choice_blueprints,
     has_state_contradiction_in_choice,
     is_in_dialogue_movement,
+    is_in_refractory_cooldown,
+    merge_intimate_substantive_with_blueprints,
     reconcile_flow_on_redress_or_move,
+    resolve_live_intimate_ladder_flags,
     target_intimate_slots,
 )
 from mechanics.narrative.scene.events import LocationChangedEvent, bus
@@ -690,17 +693,29 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                         else {}
                     )
                     _stage_now = str(_flow_now.get("stage") or ("S6" if _is_aftercare_now else "S3")).strip().upper()
-                    _allow_r2 = bool(_climax_st_now.get("allow_round_two", False)) if isinstance(_climax_st_now, dict) else False
-                    _unlk_vars = int(
-                        (_climax_st_now.get("unlocked_variations") if isinstance(_climax_st_now, dict) else 0)
-                        or pctx.updated_phys.get("unlocked_variations")
-                        or 0
+                    _exc_st_now = pctx.updated_phys.get("excitement", {}) or {}
+                    _in_refr_now, _ = is_in_refractory_cooldown(pctx.session, pctx.updated_phys)
+                    _player_in_refr_now = bool(
+                        _exc_st_now.get("player_in_refractory")
+                        if _exc_st_now.get("player_in_refractory") is not None
+                        else _in_refr_now
                     )
+                    _allow_r2, _unlk_vars, _var_count_hint, _disc_payload = resolve_live_intimate_ladder_flags(
+                        phys_st=pctx.updated_phys,
+                        climax_st=_climax_st_now if isinstance(_climax_st_now, dict) else {},
+                        flow_st=_flow_now,
+                        active_bid=_flow_now.get("active_bid") if isinstance(_flow_now.get("active_bid"), dict) else None,
+                        partners_list=list(pctx.dps or ([_ac_partner] if _ac_partner else [])),
+                        contacts_list=_contacts_pool,
+                        session_id=int(pctx.session_id or 0),
+                        player_in_refractory=_player_in_refr_now,
+                    )
+                    _eff_vars = _unlk_vars if _unlk_vars else _var_count_hint
                     _target_ac_slots = target_intimate_slots(
                         _stage_now if _stage_now in ("S3", "S4", "S5", "S6") else "S6",
                         partner_count=max(1, len(_ac_partner_actors) if len(_ac_partner_actors) >= 2 else len(pctx.dps)),
                         has_round_two=_allow_r2,
-                        unlocked_variations=_unlk_vars,
+                        unlocked_variations=_eff_vars,
                     )
                     _ac_bp = build_intimate_choice_blueprints(
                         partner_name=_ac_partner or "Partner",
@@ -708,36 +723,40 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                         premature_finish=False,
                         partner_actors=_ac_partner_actors if len(_ac_partner_actors) >= 2 else None,
                         partner_gender=_single_p_gender,
+                        discovered_intimate=_disc_payload or None,
                         stage=_stage_now if _stage_now in ("S3", "S4", "S5", "S6") else "S6",
                         active_bid=_flow_now.get("active_bid") if isinstance(_flow_now.get("active_bid"), dict) else None,
                         allow_round_two=_allow_r2,
-                        unlocked_variations=_unlk_vars,
+                        unlocked_variations=_eff_vars,
                     )
-                    _existing_lbls = {
-                        str(c.get("label", "")).lower()
+                    _bp_all = [dict(x) for x in (_ac_bp.get("choices") or []) if isinstance(x, dict)]
+                    _bp_exits = [
+                        x
+                        for x in _bp_all
+                        if x.get("ends_dialogue") or str(x.get("intent") or "").lower() == "dialogue_exit"
+                    ]
+                    _bp_non_exits = [
+                        x
+                        for x in _bp_all
+                        if not (x.get("ends_dialogue") or str(x.get("intent") or "").lower() == "dialogue_exit")
+                    ]
+                    _existing_exits = [
+                        c
                         for c in _filtered
                         if isinstance(c, dict)
-                    }
-                    _exit_idx = next(
-                        (
-                            idx
-                            for idx, x in enumerate(_filtered)
-                            if isinstance(x, dict)
-                            and (x.get("ends_dialogue") or str(x.get("intent") or "").lower() == "dialogue_exit")
-                        ),
-                        None,
+                        and (c.get("ends_dialogue") or str(c.get("intent") or "").lower() == "dialogue_exit")
+                    ]
+                    _existing_sub = [
+                        c
+                        for c in _filtered
+                        if isinstance(c, dict)
+                        and not (c.get("ends_dialogue") or str(c.get("intent") or "").lower() == "dialogue_exit")
+                    ]
+                    _target_sub_slots = max(3, _target_ac_slots - max(1, len(_existing_exits)))
+                    _merged_sub = merge_intimate_substantive_with_blueprints(
+                        _existing_sub, _bp_non_exits, _target_sub_slots
                     )
-                    for _fb_c in _ac_bp.get("choices", []):
-                        if len(_filtered) >= _target_ac_slots:
-                            break
-                        if _fb_c["label"].lower() not in _existing_lbls:
-                            _new_c = dict(_fb_c)
-                            if _exit_idx is not None and not _new_c.get("ends_dialogue"):
-                                _filtered.insert(_exit_idx, _new_c)
-                                _exit_idx += 1
-                            else:
-                                _filtered.append(_new_c)
-                            _existing_lbls.add(_fb_c["label"].lower())
+                    _filtered = _merged_sub + (_existing_exits[:1] if _existing_exits else _bp_exits[:1])
 
                 _undressed_kws = ("removed", "none", "naked", "nude", "stripped", "disheveled", "undone", "unbuttoned", "pulled aside")
                 _actors_now = pctx.updated_phys.get("actors", {}) or {}

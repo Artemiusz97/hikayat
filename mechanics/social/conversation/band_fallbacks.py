@@ -1086,6 +1086,12 @@ def build_s0_s2_romantic_ladder_choices(
             }
 
     # Filter out duplicates / anchor choices from incoming Band 2 so slots stay clean and ordered
+    from mechanics.social.drives import detect_ask_partner_desire, detect_player_yielding
+
+    existing_ask: Optional[Dict[str, Any]] = None
+    existing_yield: Optional[Dict[str, Any]] = None
+    existing_slow: Optional[Dict[str, Any]] = None
+    existing_decline: Optional[Dict[str, Any]] = None
     middle: List[Dict[str, Any]] = []
     seen_low: Set[str] = {slot1["label"].strip().lower()} if slot1 else set()
     for c in existing_band2:
@@ -1101,7 +1107,21 @@ def build_s0_s2_romantic_ladder_choices(
                 slot1 = dict(c)
                 seen_low.add(lk)
             continue
-        if sub_l in ("ask_partner_desire", "slow_down", "player_yielded"):
+        if sub_l in ("ask_partner_desire", "ask_desire", "partner_desire") or detect_ask_partner_desire(lbl, sub_l):
+            if existing_ask is None:
+                existing_ask = dict(c)
+            continue
+        if sub_l in ("player_yielded", "let_partner_lead", "partner_lead", "yield_lead") or detect_player_yielding(lbl, sub_l):
+            if existing_yield is None:
+                existing_yield = dict(c)
+            continue
+        if sub_l == "slow_down" or any(k in lk for k in ("slow down", "keep the pace gentle", "ease the pace")):
+            if existing_slow is None:
+                existing_slow = dict(c)
+            continue
+        if c.get("_is_bid_decline") or sub_l in ("keep_friendly", "decline_bid", "decline_relocate"):
+            if existing_decline is None:
+                existing_decline = dict(c)
             continue
         seen_low.add(lk)
         middle.append(dict(c))
@@ -1214,30 +1234,63 @@ def build_s0_s2_romantic_ladder_choices(
                     "target_npc": partner,
                 }
 
-    # Anchors: Ask Partner / Yield (FREE) and Slow down (FREE in S1-S2 or escalation bid)
-    anchors: List[Dict[str, Any]] = [
-        {
-            "label": f"Ask {partner} what {subj} {want_verb} next",
+    # Anchors: S0 romantic_confession decline, Ask Partner, Player Yield, and Slow down (all FREE)
+    ask_choice = existing_ask or {
+        "label": f"Ask {partner} what {subj} {want_verb} next",
+        "stat": "NONE",
+        "requirement": 0,
+        "mp_cost": 0,
+        "_band": 2,
+        "sub_intent": "ask_partner_desire",
+        "target_npc": partner,
+    }
+    yield_choice = existing_yield or {
+        "label": f"Let {partner} take the lead",
+        "stat": "NONE",
+        "requirement": 0,
+        "mp_cost": 0,
+        "_band": 2,
+        "sub_intent": "player_yielded",
+        "target_npc": partner,
+    }
+    slow_choice = existing_slow or {
+        "label": f"Slow down and keep the pace gentle with {partner}",
+        "stat": "NONE",
+        "requirement": 0,
+        "mp_cost": 0,
+        "_band": 2,
+        "sub_intent": "slow_down",
+        "target_npc": partner,
+    }
+
+    anchors: List[Dict[str, Any]] = []
+    bid_type_now = str(active_bid.get("bid_type") or "").strip().lower() if active_bid else ""
+    if flow_stage == "S0" and bid_type_now == "romantic_confession":
+        decline_choice = existing_decline or {
+            "label": "Keep things friendly for now",
             "stat": "NONE",
             "requirement": 0,
             "mp_cost": 0,
             "_band": 2,
-            "sub_intent": "ask_partner_desire",
+            "sub_intent": "keep_friendly",
+            "_is_bid_decline": True,
             "target_npc": partner,
         }
-    ]
-    if flow_stage in ("S1", "S2") or (active_bid and str(active_bid.get("bid_type") or "").startswith("escalate")):
-        anchors.append(
-            {
-                "label": f"Slow down and keep the pace gentle with {partner}",
-                "stat": "NONE",
-                "requirement": 0,
-                "mp_cost": 0,
-                "_band": 2,
-                "sub_intent": "slow_down",
-                "target_npc": partner,
-            }
-        )
+        anchors.append(decline_choice)
+        anchors.append(ask_choice)
+    elif flow_stage in ("S1", "S2"):
+        if eff_max >= 5:
+            anchors.extend([ask_choice, yield_choice, slow_choice])
+        elif existing_yield is not None:
+            anchors.extend([yield_choice, slow_choice])
+        else:
+            anchors.extend([ask_choice, slow_choice])
+    else:
+        anchors.append(ask_choice)
+        if existing_yield is not None and eff_max >= 5:
+            anchors.append(yield_choice)
+        if active_bid and bid_type_now.startswith("escalate"):
+            anchors.append(slow_choice)
 
     # Assemble [slot1, same-stage..., step_up, anchors] within [eff_min, eff_max]
     reserved = (1 if slot1 else 0) + len(anchors)

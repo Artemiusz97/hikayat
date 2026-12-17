@@ -754,7 +754,21 @@ def is_choice_allowed_for_partner_profile(
         or c_dict.get("accept_active_bid")
         or c_dict.get("_free_bid")
         or c_dict.get("free_bid")
-        or sub_l in ("ask_partner_desire", "ask_desire", "partner_desire", "slow_down", "player_yielded", "let_partner_lead", "partner_lead", "yield_lead")
+        or c_dict.get("_is_bid_decline")
+        or sub_l
+        in (
+            "ask_partner_desire",
+            "ask_desire",
+            "partner_desire",
+            "slow_down",
+            "player_yielded",
+            "let_partner_lead",
+            "partner_lead",
+            "yield_lead",
+            "keep_friendly",
+            "decline_bid",
+            "decline_relocate",
+        )
     ):
         return True
 
@@ -939,7 +953,18 @@ def _classify_choice_band(c: Dict[str, Any]) -> int:
         or c.get("accept_active_bid")
         or c.get("_free_bid")
         or c.get("free_bid")
-        or sub_l in ("ask_partner_desire", "ask_desire", "partner_desire", "slow_down", "player_yielded")
+        or c.get("_is_bid_decline")
+        or sub_l
+        in (
+            "ask_partner_desire",
+            "ask_desire",
+            "partner_desire",
+            "slow_down",
+            "player_yielded",
+            "keep_friendly",
+            "decline_bid",
+            "decline_relocate",
+        )
     ):
         return 2
     if _is_pre_exit_utility_choice(c):
@@ -969,6 +994,7 @@ def _normalize_band2_stat_and_dc(
     is_exempt_bid = bool(
         out.get("_free_bid")
         or out.get("free_bid")
+        or out.get("_is_bid_decline")
         or (
             (out.get("_accept_active_bid") or out.get("accept_active_bid"))
             and st_u in ("NONE", "FREE")
@@ -984,6 +1010,9 @@ def _normalize_band2_stat_and_dc(
             "let_partner_lead",
             "partner_lead",
             "yield_lead",
+            "keep_friendly",
+            "decline_bid",
+            "decline_relocate",
         )
     )
     if not is_exempt_bid and not out.get("is_quest_action") and st_u in ("NONE", "FREE") and req_u <= 0:
@@ -991,7 +1020,14 @@ def _normalize_band2_stat_and_dc(
 
         lbl_low = lbl.lower()
         if detect_ask_partner_desire(lbl, sub_l) or any(
-            k in lbl_low for k in ("slow down", "keep the pace gentle", "ease the pace", "pull back the pace")
+            k in lbl_low
+            for k in (
+                "slow down",
+                "keep the pace gentle",
+                "ease the pace",
+                "pull back the pace",
+                "keep things friendly",
+            )
         ):
             is_exempt_bid = True
 
@@ -1379,8 +1415,21 @@ def enforce_conversation_choice_bands(
             or src.get("accept_active_bid")
             or src.get("_free_bid")
             or src.get("free_bid")
+            or src.get("_is_bid_decline")
             or str(src.get("sub_intent") or "").strip().lower()
-            in ("ask_partner_desire", "ask_desire", "partner_desire", "slow_down", "player_yielded")
+            in (
+                "ask_partner_desire",
+                "ask_desire",
+                "partner_desire",
+                "slow_down",
+                "player_yielded",
+                "let_partner_lead",
+                "partner_lead",
+                "yield_lead",
+                "keep_friendly",
+                "decline_bid",
+                "decline_relocate",
+            )
         )
         if not is_quest_c and not is_util_c and not is_pinned_bid_or_pacing:
             if _is_similar_to_recent(lbl, recent_labels):

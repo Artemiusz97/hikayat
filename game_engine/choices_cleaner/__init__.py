@@ -24,6 +24,7 @@ from .inventory_rules import (
     _is_exempt_offering,
     _is_item_in_inventory,
     infer_choice_stat_and_dc,
+    is_dialogue_exit_action,
     is_exempt_free_action,
     is_malformed_choice_label,
 )
@@ -110,6 +111,7 @@ __all__ = [
     "deduplicate_redundant_choices",
     "game_engine",
     "infer_choice_stat_and_dc",
+    "is_dialogue_exit_action",
     "is_exempt_free_action",
     "is_malformed_choice_label",
     "order_choices_canonically",

@@ -558,9 +558,31 @@ def _build_hybrid_turn_choices_impl(
     result["_physical_state"] = phys
     actors = phys.get("actors", {}) if isinstance(phys, dict) else {}
     ic_str = str(phys.get("intimate_contact", "") if isinstance(phys, dict) else "")
+    flow_st = phys.get("intimacy_flow") if isinstance(phys, dict) and isinstance(phys.get("intimacy_flow"), dict) else {}
+    flow_stage = str(flow_st.get("stage") or "S0").strip().upper()
+    non_slowdown_actions = [
+        a
+        for a in (actions or [])
+        if not (
+            isinstance(a, dict)
+            and not a.get("ends_dialogue")
+            and str(
+                (a.get("resolved_intent") or {}).get("sub_intent")
+                if isinstance(a.get("resolved_intent"), dict)
+                else a.get("sub_intent") or ""
+            )
+            .strip()
+            .lower()
+            == "slow_down"
+        )
+    ]
     in_active_intimate_turn = bool(
-        not detect_intimate_disengagement(actions or [])
-        and (is_erotic_intimate_contact(ic_str) or "aftercare" in ic_str.lower())
+        not detect_intimate_disengagement(non_slowdown_actions)
+        and (
+            flow_stage in ("S3", "S4", "S5", "S6")
+            or is_erotic_intimate_contact(ic_str)
+            or "aftercare" in ic_str.lower()
+        )
     )
     in_active_dialogue_turn = bool(new_partners)
 

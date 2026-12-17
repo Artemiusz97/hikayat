@@ -19,6 +19,7 @@ from .inventory_rules import (
     _is_exempt_offering,
     _is_item_in_inventory,
     infer_choice_stat_and_dc,
+    is_dialogue_exit_action,
     is_exempt_free_action,
     is_malformed_choice_label,
 )
@@ -1758,8 +1759,8 @@ def _finalize_post_enrichment_filters(
             partner_profile = None
 
     in_dlg = bool(partners_list)
-    substantive_now = [c for c in cleaned if not is_exempt_free_action(c, in_dialogue_mode=in_dlg)]
-    exit_now = [c for c in cleaned if is_exempt_free_action(c, in_dialogue_mode=in_dlg)]
+    substantive_now = [c for c in cleaned if not is_dialogue_exit_action(c)]
+    exit_now = [c for c in cleaned if is_dialogue_exit_action(c)]
 
     if in_dlg and not exit_now and partners_list:
         if len(partners_list) == 1:
@@ -1776,16 +1777,27 @@ def _finalize_post_enrichment_filters(
                 "mp_cost": 0,
                 "is_fallback": False,
                 "intent": "dialogue_exit",
+                "ends_dialogue": True,
             }
         )
         cleaned = substantive_now + exit_now
 
-    needs_replenishment = (len(substantive_now) < 3) if in_dlg else (len(cleaned) < 4)
+    flow_stage_ctx = str((intimate_ctx or {}).get("flow_stage") or "S0").strip().upper()
+    is_staged_intimate_ctx = bool(is_active_intimate or flow_stage_ctx in ("S3", "S4", "S5", "S6"))
+    eff_target_slots = (
+        max(4, min(6, int((intimate_ctx or {}).get("target_slots") or 4)))
+        if is_staged_intimate_ctx
+        else 5
+    )
+    target_sub_cap = max(3, eff_target_slots - max(1, len(exit_now))) if is_staged_intimate_ctx else 4
+    needs_replenishment = (
+        (len(substantive_now) < min(3, target_sub_cap)) if in_dlg else (len(cleaned) < 4)
+    )
     if needs_replenishment:
         existing_labels = {str(c.get("label", "")).strip().lower() for c in cleaned}
         if partners_list:
             primary_partner = partners_list[0]
-            if is_active_intimate and bp:
+            if is_staged_intimate_ctx and bp:
                 dialogue_fallbacks = [dict(fb_c) for fb_c in bp["choices"]]
             else:
                 bystanders = [
@@ -1811,15 +1823,20 @@ def _finalize_post_enrichment_filters(
             for fb in dialogue_fallbacks:
                 fb_label = str(fb.get("label", "")).strip().lower()
                 if fb_label not in existing_labels:
-                    if is_exempt_free_action(fb, in_dialogue_mode=True):
-                        if not any(ex.get("stat") in ("NONE", "FREE") for ex in exit_now):
+                    if is_dialogue_exit_action(fb):
+                        if not exit_now:
                             exit_now.append(fb)
                     else:
-                        substantive_now.append(fb)
+                        if fb.get("_accept_active_bid") and not any(
+                            x.get("_accept_active_bid") for x in substantive_now
+                        ):
+                            substantive_now.insert(0, fb)
+                        else:
+                            substantive_now.append(fb)
                     existing_labels.add(fb_label)
-                    if len(substantive_now) >= 4:
+                    if len(substantive_now) >= target_sub_cap:
                         break
-            cleaned = substantive_now + exit_now
+            cleaned = substantive_now[:target_sub_cap] + exit_now
         else:
             fallbacks = generate_procedural_scene_choices(scenario, location, char)
             for fb in fallbacks:

@@ -582,10 +582,111 @@ def infer_choice_stat_and_dc(
     return stat, dc
 
 
+_NON_EXIT_PACING_SUB_INTENTS = frozenset(
+    {
+        "ask_partner_desire",
+        "ask_desire",
+        "partner_desire",
+        "slow_down",
+        "player_yielded",
+        "let_partner_lead",
+        "partner_lead",
+        "yield_lead",
+        "keep_friendly",
+        "decline_bid",
+        "decline_relocate",
+    }
+)
+
+
+def _is_non_exit_bid_or_pacing(choice: dict[str, Any]) -> bool:
+    """Returns True for FREE interactive bid/pacing options that must never partition as dialogue exits."""
+    if not isinstance(choice, dict):
+        return False
+    sub_int = str(choice.get("sub_intent") or "").strip().lower()
+    return bool(
+        choice.get("_free_bid")
+        or choice.get("free_bid")
+        or choice.get("_accept_active_bid")
+        or choice.get("accept_active_bid")
+        or choice.get("_is_bid_decline")
+        or sub_int in _NON_EXIT_PACING_SUB_INTENTS
+        or choice.get("round_two")
+        or sub_int == "round_two"
+    )
+
+
+def _matches_genuine_exit_criteria(
+    choice: dict[str, Any],
+    raw_label: str,
+    parsed_intent: Any,
+    intimate_exit_keywords: tuple[str, ...],
+    is_conv_exit_fn: Any,
+    dialogue_exit_cat: Any,
+) -> bool:
+    """Checks explicit flags and conversational/intimate exit phrases without touching non-exit FREE actions."""
+    lbl = raw_label.lower()
+    if (
+        choice.get("_pinned_dialogue_exit")
+        or str(choice.get("intent") or "").strip().lower() == "dialogue_exit"
+        or bool(choice.get("ends_dialogue"))
+        or is_conv_exit_fn(raw_label)
+        or parsed_intent.category == dialogue_exit_cat
+    ):
+        return True
+    if any(k in lbl for k in intimate_exit_keywords):
+        return True
+    if any(
+        k in lbl
+        for k in (
+            "gently withdraw",
+            "ease back gently",
+            "step back gently",
+            "in aftercare",
+            "pause to catch your breath",
+        )
+    ) and (str(choice.get("stat") or "NONE").upper() in ("NONE", "FREE", "") or int(choice.get("requirement") or 0) <= 0):
+        return True
+    return False
+
+
+def is_dialogue_exit_action(choice: dict[str, Any], context: Any = None) -> bool:
+    """Returns True ONLY for genuine dialogue or intimate exit actions, partitioning non-exit FREE bids separately."""
+    if not isinstance(choice, dict):
+        return False
+    if _is_non_exit_bid_or_pacing(choice):
+        return False
+
+    raw_label = str(choice.get("label") or choice.get("text") or choice.get("action") or "").strip()
+    if not raw_label and not (
+        choice.get("ends_dialogue")
+        or choice.get("_pinned_dialogue_exit")
+        or str(choice.get("intent") or "").strip().lower() == "dialogue_exit"
+    ):
+        return False
+
+    from mechanics.narrative.scene.intent import (
+        IntentCategory,
+        classify_action_intent,
+        is_conversational_exit,
+    )
+    from mechanics.intimacy.intimate_excitement import INTIMATE_EXIT_KEYWORDS
+
+    parsed_intent = classify_action_intent(raw_label, context)
+    return _matches_genuine_exit_criteria(
+        choice,
+        raw_label,
+        parsed_intent,
+        INTIMATE_EXIT_KEYWORDS,
+        is_conversational_exit,
+        IntentCategory.DIALOGUE_EXIT,
+    )
+
+
 def is_exempt_free_action(choice: dict, in_dialogue_mode: bool = False, context=None) -> bool:
     """
-    Determines if a choice is an exempt Free Action (stat="NONE", requirement=0, mp_cost=0).
-    In dialogue mode: ONLY the dedicated exit choice is exempt!
+    Determines if a choice is an exempt Free Action (stat="NONE"/"FREE", requirement=0, mp_cost=0).
+    In dialogue mode: ONLY genuine exits and consented FREE bid/decline/ask/yield/slow-down actions are exempt!
     In free exploration: The 9 explicit non-skill-check categories are exempt, while quest actions
     and substantive challenges must require skill checks.
     """
@@ -613,6 +714,7 @@ def is_exempt_free_action(choice: dict, in_dialogue_mode: bool = False, context=
             or choice.get("free_bid")
             or choice.get("_accept_active_bid")
             or choice.get("accept_active_bid")
+            or choice.get("_is_bid_decline")
         )
         and str(choice.get("stat") or "NONE").upper() in ("NONE", "FREE", "")
         and int(choice.get("requirement") or 0) <= 0
@@ -622,17 +724,7 @@ def is_exempt_free_action(choice: dict, in_dialogue_mode: bool = False, context=
 
     sub_int = str(choice.get("sub_intent") or "").strip().lower()
     if (
-        sub_int
-        in (
-            "ask_partner_desire",
-            "ask_desire",
-            "partner_desire",
-            "slow_down",
-            "player_yielded",
-            "let_partner_lead",
-            "partner_lead",
-            "yield_lead",
-        )
+        sub_int in _NON_EXIT_PACING_SUB_INTENTS
         and not choice.get("is_quest_action")
         and (
             str(choice.get("stat") or "NONE").upper() in ("NONE", "FREE", "")
@@ -658,6 +750,7 @@ def is_exempt_free_action(choice: dict, in_dialogue_mode: bool = False, context=
                 "keep the pace gentle",
                 "ease the pace",
                 "pull back the pace",
+                "keep things friendly",
             )
         ):
             return True
@@ -672,24 +765,14 @@ def is_exempt_free_action(choice: dict, in_dialogue_mode: bool = False, context=
     parsed_intent = classify_action_intent(raw_label, context)
 
     # 1. Conversational or Intimate Pause/Exit
-    if (
-        choice.get("ends_dialogue")
-        or is_conversational_exit(raw_label)
-        or parsed_intent.category == IntentCategory.DIALOGUE_EXIT
+    if _matches_genuine_exit_criteria(
+        choice,
+        raw_label,
+        parsed_intent,
+        INTIMATE_EXIT_KEYWORDS,
+        is_conversational_exit,
+        IntentCategory.DIALOGUE_EXIT,
     ):
-        return True
-    if any(k in lbl for k in INTIMATE_EXIT_KEYWORDS):
-        return True
-    if any(
-        k in lbl
-        for k in (
-            "gently withdraw",
-            "ease back gently",
-            "step back gently",
-            "in aftercare",
-            "pause to catch your breath",
-        )
-    ) and (choice.get("stat") in ("NONE", "FREE", None, "") or choice.get("requirement", 0) <= 0):
         return True
 
     # IN DIALOGUE MODE: NO other choices may ever be free!
