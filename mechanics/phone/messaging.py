@@ -46,6 +46,7 @@ from .player_dm import generate_player_chat_message  # static-check: ignore[unus
 from .dm_outcomes import (
     handle_dm_over_limit,
     persist_dm_media_items_and_milestone,
+    record_successful_dm_drive_prime,
 )
 
 from .media_captions import (
@@ -1002,23 +1003,23 @@ async def generate_contact_dm_reply(
     if is_prude and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy"):
         if check_result.succeeded:
             intent_guidelines += (
-                "- EROTIC OPENNESS (Prude / Modest — Shy Trusting Exception): "
+                "- EROTIC OPENNESS (Modest — Shy Trusting Exception): "
                 "You normally guard strict modesty, yet *'only because it's you'* you shyly grant this request! "
                 "Write a bashful, vulnerable, and deeply flustered reply faithful to your Demeanor, and attach the vivid custom description as requested.\n"
             )
         else:
             intent_guidelines += (
-                "- EROTIC OPENNESS (Prude / Modest): You uphold strong modesty and personal decorum. "
+                "- EROTIC OPENNESS (Modest): You uphold strong modesty and personal decorum. "
                 "You decline the spicy photo/video request in a way matching your Demeanor and traits, without attaching media.\n"
             )
     elif is_shameless and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy"):
         intent_guidelines += (
-            "- EROTIC OPENNESS (Shameless / Lewd): You have zero modesty barrier and love teasing the player with bold, spicy remarks! "
+            "- EROTIC OPENNESS (Shameless): You have zero modesty barrier and love teasing the player with bold, spicy remarks! "
             "If check succeeded, enthusiastically send the photo/video with playful, sultry confidence.\n"
         )
     elif is_bold and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy"):
         intent_guidelines += (
-            "- EROTIC OPENNESS (Bold / Uninhibited): You are sex-positive and confident without shameless crudeness. "
+            "- EROTIC OPENNESS (Bold): You are sex-positive and confident without shameless crudeness. "
             "If check succeeded, respond with witty, flirtatious assurance and warmly share the photo/video.\n"
         )
 
@@ -1606,6 +1607,20 @@ async def generate_contact_dm_reply(
                 new_memory=meet_mem
             )
             log.info(f"[phone] Appointment saved: {contact_name} @ {resolved_rendezvous} for session {session_id}")
+        if (not is_child_contact) and check_result.succeeded and not is_autonomy_ping_decline:
+            await db.adb(
+                record_successful_dm_drive_prime,
+                session=session,
+                session_id=session_id,
+                npc_id=npc_id,
+                contact=contact,
+                player_char=player_char,
+                intent="meetup",
+                current_day=current_day,
+                resolved_rendezvous=resolved_rendezvous,
+                is_romantic=is_romantic,
+                turn_updated=dm_turn_idx,
+            )
 
     if is_autonomy_ping_reply or is_autonomy_ping_decline:
         try:
@@ -1618,7 +1633,20 @@ async def generate_contact_dm_reply(
         except Exception as _ping_clr_err:
             log.warning(f"[phone] Failed to clear pending_hangout_ping for {npc_id}: {_ping_clr_err}")
 
-    # Record memorable flirtation milestone
+    # Record memorable flirtation milestone & one-way Phone -> Scene flirt prime
+    if (not is_child_contact) and intent == "flirt" and check_result.succeeded and not is_autonomy_ping_decline:
+        await db.adb(
+            record_successful_dm_drive_prime,
+            session=session,
+            session_id=session_id,
+            npc_id=npc_id,
+            contact=contact,
+            player_char=player_char,
+            intent="flirt",
+            current_day=current_day,
+            is_romantic=is_romantic,
+            turn_updated=dm_turn_idx,
+        )
     if (not is_child_contact) and intent == "flirt" and check_result.succeeded and affinity_delta >= 2:
         flirt_mem = f"Shared playful, affectionate flirtation via DM with {contact_name}"
         await db.adb(
@@ -1735,6 +1763,23 @@ async def generate_contact_dm_reply(
         digital_item_id = media_persist_res.get("digital_item_id")
         digital_item_ids = list(media_persist_res.get("digital_item_ids") or [])
         media_type_created = media_persist_res.get("media_type_created")
+        if (
+            (not is_child_contact)
+            and not is_autonomy_ping_decline
+            and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy", "spicy_send", "send_spicy", "nsfw_send")
+        ):
+            await db.adb(
+                record_successful_dm_drive_prime,
+                session=session,
+                session_id=session_id,
+                npc_id=npc_id,
+                contact=contact,
+                player_char=player_char,
+                intent=intent,
+                current_day=current_day,
+                is_romantic=is_romantic,
+                turn_updated=dm_turn_idx,
+            )
 
     # Progressive NSFW DM Dossier Discoveries (spicy media undergarments + inquiry/kink unlocks)
     from content.scenario_data import is_nsfw_scenario as _is_nsfw_dm_rec

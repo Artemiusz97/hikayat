@@ -8,8 +8,11 @@ import db
 import mechanics.phone
 from content import scenario_data
 from game_engine.prompts.prompt_layout import build_side_channel_language_directive
-from mechanics.social.relationships.relationships_engine import clamp_score, is_contact_eligible
+from mechanics.characters.physical_state.venues_barriers import is_discreet_venue, is_private_venue
+from mechanics.characters.rosters.origin_mode import is_child_player_profile
 from mechanics.characters.rosters.roster_tags import is_child_record
+from mechanics.social.drives import PHONE_PRIME_PRIORITY, evaluate_drive_eligibility
+from mechanics.social.relationships.relationships_engine import clamp_score, is_contact_eligible
 
 log = logging.getLogger("hikayat.phone")
 
@@ -256,12 +259,15 @@ def persist_dm_media_items_and_milestone(
 
     digital_item_ids: list[int] = []
     media_types_created: list[str] = []
+    has_nsfw_media = False
     p_uid = player_char.get("user_id") or session.get("user_id") or session.get("owner_id")
     turn_dm = max(1, len((session or {}).get("history") or []))
 
     for media_type, media_caption in parsed_attachments:
         if is_child_contact and ("nsfw" in media_type.lower() or "intimate" in media_type.lower()):
             continue
+        if media_type in ("nsfw_video", "intimate_video", "nsfw_photo", "intimate_photo"):
+            has_nsfw_media = True
         if p_uid:
             created_id = create_digital_media_item(
                 user_id=p_uid,
@@ -323,12 +329,109 @@ def persist_dm_media_items_and_milestone(
             except Exception as _dm_med_err:
                 log.warning(f"[phone] Failed to record DM media milestone: {_dm_med_err}")
 
+    if has_nsfw_media and not is_child_contact:
+        record_successful_dm_drive_prime(
+            session=session,
+            session_id=session_id,
+            npc_id=npc_id,
+            contact=contact,
+            player_char=player_char,
+            intent="nsfw_photo",
+            current_day=current_day,
+            turn_updated=turn_dm,
+        )
+
     return {
         "digital_item_id": digital_item_ids[0] if digital_item_ids else None,
         "digital_item_ids": digital_item_ids,
         "media_type_created": media_types_created[0] if media_types_created else (parsed_attachments[0][0] if parsed_attachments else None),
         "media_types_created": media_types_created,
     }
+
+
+def record_successful_dm_drive_prime(
+    *,
+    session: dict[str, Any] | None,
+    session_id: int,
+    npc_id: str,
+    contact: dict[str, Any] | None,
+    player_char: dict[str, Any] | None,
+    intent: str,
+    current_day: int,
+    resolved_rendezvous: str = "",
+    is_romantic: bool = False,
+    turn_updated: int = 0,
+    conn: Any = None,
+) -> str:
+    """Stamp one-way Phone -> Scene drive priming (`flirt` | `spicy` | `meetup`) on eligible non-child threads."""
+    sid = int(session_id or 0)
+    clean_nid = str(npc_id or "").strip()
+    if not sid or not clean_nid:
+        return ""
+
+    sess = dict(session) if isinstance(session, dict) else {}
+    scen_key = str(sess.get("scenario") or "")
+    c_dict = dict(contact) if isinstance(contact, dict) else {"npc_id": clean_nid, "name": clean_nid}
+    basic = c_dict.get("basic_info") if isinstance(c_dict.get("basic_info"), dict) else {}
+    contact_name = str(c_dict.get("name") or clean_nid)
+    role = str(basic.get("role") or basic.get("occupation") or c_dict.get("role") or "")
+
+    if is_child_record(c_dict, scen_key=scen_key) or is_child_player_profile(sess, player_char):
+        return ""
+    if not is_contact_eligible(
+        c_dict if c_dict.get("name") else contact_name,
+        role=role,
+        scenario=scen_key,
+        session_id=sid,
+        preloaded_session=sess,
+        skip_session_lookup=True,
+    ):
+        return ""
+
+    comp_row = db.get_npc_social_composure(sid, clean_nid, conn=conn)
+    elig = evaluate_drive_eligibility(
+        c_dict,
+        player_char=player_char or {},
+        session={**sess, "id": sid},
+        composure_row=comp_row,
+        conn=conn,
+    )
+    if elig.get("hard_excluded") or elig.get("fidelity_blocked"):
+        return ""
+
+    int_low = str(intent or "").strip().lower()
+    if int_low in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy", "spicy_send", "send_spicy", "nsfw_send"):
+        prime_kind = "spicy"
+    elif int_low == "meetup" and resolved_rendezvous:
+        is_private_or_romantic = bool(
+            is_romantic
+            or is_private_venue(resolved_rendezvous)
+            or is_discreet_venue(resolved_rendezvous, session_id=0 if conn is not None else sid)
+        )
+        if not is_private_or_romantic:
+            return ""
+        prime_kind = "meetup"
+    elif int_low == "flirt":
+        prime_kind = "flirt"
+    else:
+        return ""
+
+    cur_day = max(1, int(current_day or 1))
+    existing = db.get_npc_drive_state(sid, clean_nid, conn=conn) or {}
+    ex_prime = str(existing.get("phone_prime") or "none").strip().lower()
+    ex_day = int(existing.get("phone_prime_day") or 0)
+    if ex_day == cur_day and PHONE_PRIME_PRIORITY.get(ex_prime, 0) > PHONE_PRIME_PRIORITY.get(prime_kind, 0):
+        return ex_prime
+
+    db.stamp_npc_phone_drive_prime(
+        sid,
+        clean_nid,
+        prime_kind,
+        cur_day,
+        turn_updated=int(turn_updated or 0),
+        conn=conn,
+    )
+    return prime_kind
 
 
 def persist_dm_media_item_and_milestone(
