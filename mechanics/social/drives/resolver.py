@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import hashlib
-import json
 import sqlite3
 from typing import Any
 
@@ -51,29 +50,11 @@ from .constants import (
     S0_SOCIAL_DRIVES,
     SUPPRESSING_COMPOSURE_STATES,
     VISIBLE_DRIVE_STATES,
+    is_combat_or_live_enemies as _is_combat_or_live_enemies,
+    parse_json_mapping as _parse_json_mapping,
+    safe_int as _safe_int,
 )
-
-
-def _parse_json_mapping(raw: Any) -> dict[str, Any]:
-    if isinstance(raw, Mapping):
-        return dict(raw)
-    if isinstance(raw, str) and raw.strip():
-        try:
-            parsed = json.loads(raw)
-            if isinstance(parsed, Mapping):
-                return dict(parsed)
-        except (TypeError, ValueError, json.JSONDecodeError):
-            return {}
-    return {}
-
-
-def _safe_int(val: Any, default: int = 0) -> int:
-    try:
-        if val is None or isinstance(val, bool):
-            return default
-        return int(val)
-    except (TypeError, ValueError):
-        return default
+from .initiative import resolve_npc_initiative, select_spotlight_partner
 
 
 def _resolve_player_identity(
@@ -209,20 +190,6 @@ def _is_party_companion(contact: Mapping[str, Any], session: Mapping[str, Any]) 
             es = str(ev or "").strip().lower()
             if es and (es in c_names or db.canon_social_npc_id(es) in c_names):
                 return True
-    return False
-
-
-def _is_combat_or_live_enemies(session: Mapping[str, Any]) -> bool:
-    if bool(session.get("in_combat")):
-        return True
-    for enemy in (session.get("nearby_enemies") or []):
-        if not isinstance(enemy, Mapping):
-            if str(enemy or "").strip():
-                return True
-            continue
-        hp_val = enemy.get("hp", 1)
-        if _safe_int(hp_val, default=1) > 0:
-            return True
     return False
 
 
@@ -995,3 +962,15 @@ def get_visible_drive_tag(
     if st in VISIBLE_DRIVE_STATES:
         return st
     return None
+
+
+__all__ = [
+    "advance_npc_drive_mid_scene",
+    "apply_npc_drive_decline",
+    "evaluate_drive_eligibility",
+    "get_confession_decline_composure_dip",
+    "get_visible_drive_tag",
+    "resolve_npc_initiative",
+    "resolve_or_seed_npc_drive",
+    "select_spotlight_partner",
+]

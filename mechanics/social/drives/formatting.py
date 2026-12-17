@@ -1,0 +1,177 @@
+"""Zone 3 prompt directives and Option A visible drive label formatting (zero stat/enum leaks)."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+import re
+from typing import Any
+
+from mechanics.intimacy import normalize_demeanor_id, normalize_dynamic_id
+
+from .constants import DEMEANOR_Z3_VOICES, DYNAMIC_Z3_STANCES, VISIBLE_DRIVE_STATES
+
+_FORBIDDEN_Z3_TOKEN_RE = re.compile(
+    r"\b(?:S[0-6]|wants_romance|lustful|afterglow|s0_drive|social_s0|relocate_private|"
+    r"date_invite|romantic_confession|finish_me|round_two|direct_escalate|bluff_crack|DC)\b"
+    r"|\b\d+(?:\.\d+)?%?",
+    re.IGNORECASE,
+)
+
+_VISIBLE_DRIVE_FALLBACK_LABELS: dict[str, str] = {
+    "wants_romance": "Wants Romance",
+    "lustful": "Lustful",
+    "afterglow": "Afterglow",
+}
+
+_S0_NATURAL_INTENT: dict[str, str] = {
+    "curiosity": "strikes up curious conversation and asks a personal question about your past or thoughts",
+    "companionship": "shares easy camaraderie, trading a warm remark or lighthearted anecdote about the day",
+    "confiding": "lowers their guard slightly and confides a quiet worry or personal matter on their mind",
+    "restless_activity": "gestures around with restless energy and suggests grabbing refreshments or doing something nearby together",
+    "romantic_spark": "tests the waters with subtle, charged teasing and lingers noticeably closer than usual",
+}
+
+
+def _sanitize_z3_fragment(text: Any) -> str:
+    cleaned = _FORBIDDEN_Z3_TOKEN_RE.sub("", str(text or ""))
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" :-,;.")
+    return cleaned
+
+
+def format_visible_drive_label(drive_state: Mapping[str, Any] | str | None) -> str:
+    """Return UI Option-A pill label for visible romantic/intimate drives, or '' when hidden/neutral."""
+    if isinstance(drive_state, Mapping):
+        raw = str(drive_state.get("state") or "").strip().lower()
+    else:
+        raw = str(drive_state or "").strip().lower()
+    if raw not in VISIBLE_DRIVE_STATES:
+        return ""
+    return _VISIBLE_DRIVE_FALLBACK_LABELS.get(raw, "")
+
+
+def format_stage_direction_z3(
+    npc_name: str,
+    *,
+    stage_target: str,
+    mode: str,
+    want_label: str = "",
+) -> str:
+    """Format a plain-prose [STAGE DIRECTION] cue when pre-turn initiative physically shifts scene closeness."""
+    if mode != "direct_escalate":
+        return ""
+    safe_name = _sanitize_z3_fragment(npc_name) or "They"
+    safe_want = _sanitize_z3_fragment(want_label)
+    stage_key = str(stage_target or "").strip().upper()
+    if stage_key == "S5":
+        beat = (
+            f"{safe_name} has already crossed the threshold into intimate union with mutual readiness; "
+            "narrate that physical transition as having taken place right now while honoring player consent on the next turn."
+        )
+    elif stage_key in ("S3", "S4"):
+        beat = (
+            f"{safe_name} has already taken physical initiative—closing distance, loosening layers, and guiding contact directly; "
+            "narrate the physical shift clearly in the present moment."
+        )
+    else:
+        beat = (
+            f"{safe_name} closes the distance first with unmistakable romantic warmth and physical touch; "
+            "depict the shift directly in the present scene."
+        )
+    if safe_want:
+        beat = f"{beat} Concrete focus: {safe_want}."
+    return f"[STAGE DIRECTION]: {beat}"
+
+
+def format_drive_and_initiative_z3_directive(
+    initiative_res: dict[str, Any],
+    contact: dict[str, Any],
+    *,
+    stage: str,
+    demeanor_id: str,
+    dynamic_id: str,
+) -> str:
+    """Format strictly Zone-3 natural prose framing using Demeanor voice, physical beat, and concrete want."""
+    res = dict(initiative_res) if isinstance(initiative_res, Mapping) else {}
+    c_dict = dict(contact) if isinstance(contact, Mapping) else {}
+    npc_name = _sanitize_z3_fragment(c_dict.get("name") or "Partner") or "Partner"
+
+    mode = str(res.get("mode") or "none").strip().lower()
+    bid_type = str(res.get("bid_type") or "").strip().lower()
+    bluff_crack = bool(res.get("bluff_crack_triggered"))
+    want = res.get("want") if isinstance(res.get("want"), Mapping) else {}
+    want_label = _sanitize_z3_fragment(want.get("want_label") or "")
+
+    if mode == "none" and not bluff_crack and not want_label:
+        return ""
+
+    dem = normalize_demeanor_id(demeanor_id or "tender", default="tender")
+    dyn = normalize_dynamic_id(dynamic_id or "reciprocal", default="reciprocal")
+    voice_phrase = DEMEANOR_Z3_VOICES.get(dem, DEMEANOR_Z3_VOICES["tender"])
+    stance_phrase = DYNAMIC_Z3_STANCES.get(dyn, DYNAMIC_Z3_STANCES["reciprocal"])
+
+    target_loc = _sanitize_z3_fragment(res.get("target_location") or "")
+    s0_key = str(res.get("s0_drive") or "").strip().lower()
+
+    if mode == "direct_escalate":
+        action_line = (
+            f"{npc_name} takes decisive physical initiative right now—{stance_phrase}, "
+            f"voiced through {voice_phrase}."
+        )
+    elif bid_type == "relocate_private":
+        dest = target_loc or "a quiet private room nearby"
+        action_line = (
+            f"{npc_name} draws close and invites you to slip away together to {dest} for privacy, "
+            f"speaking with {voice_phrase}."
+        )
+    elif bid_type == "date_invite":
+        action_line = (
+            f"{npc_name} warmly invites you out for dedicated one-on-one time together, "
+            f"expressed through {voice_phrase}."
+        )
+    elif bid_type == "romantic_confession":
+        action_line = (
+            f"{npc_name} earnestly confesses growing romantic feelings and opens the door for you to reciprocate, "
+            f"conveyed with {voice_phrase}."
+        )
+    elif bid_type == "finish_me":
+        action_line = (
+            f"{npc_name} stays breathless and eager for their own release, guiding your hands, lips, or attention "
+            f"while {stance_phrase} with {voice_phrase}."
+        )
+    elif bid_type == "round_two":
+        action_line = (
+            f"Still flushed from closeness, {npc_name} pulls back against you and hints at going again, "
+            f"voiced with {voice_phrase}."
+        )
+    elif bid_type == "social_s0":
+        natural_s0 = _S0_NATURAL_INTENT.get(s0_key, _S0_NATURAL_INTENT["companionship"])
+        action_line = f"{npc_name} {natural_s0}, colored by {voice_phrase}."
+    elif mode == "bid":
+        action_line = (
+            f"{npc_name} makes an unmistakable romantic or intimate invitation—{stance_phrase}, "
+            f"expressed through {voice_phrase}."
+        )
+    else:
+        action_line = f"{npc_name} reacts closely in the moment with {voice_phrase}."
+
+    lines: list[str] = [f"[NPC DRIVE & INITIATIVE DIRECTIVE]: {action_line}"]
+
+    if bluff_crack:
+        lines.append(
+            f"Under your direct response, {npc_name}'s bold bravado cracks into a hot blush and shy, flustered hesitation; "
+            "soften their tempo into gentle, step-by-step closeness."
+        )
+
+    if mode == "direct_escalate":
+        stage_dir = format_stage_direction_z3(
+            npc_name,
+            stage_target=str(res.get("stage_target") or stage),
+            mode=mode,
+            want_label=want_label,
+        )
+        if stage_dir:
+            lines.append(stage_dir)
+
+    if want_label:
+        lines.append(f"[PARTNER CURRENT WANT]: {npc_name} — {want_label}")
+
+    return "\n".join(lines)

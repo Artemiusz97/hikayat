@@ -1,7 +1,10 @@
 """Constants, thresholds, axis weights, and natural-language cues for the Layer-2 NPC Drive Engine."""
 from __future__ import annotations
 
+from collections.abc import Mapping
+import json
 import re
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # 7-Stage Progression State Machine (S0-S6)
@@ -377,12 +380,13 @@ ASK_PARTNER_DESIRE_PATTERNS: tuple[str, ...] = (
     r"\bwhat\s+do\s+you\s+(?:want|crave|desire|like)(?:\s+me\s+to\s+do(?:\s+to\s+you)?)?\b",
     r"\bwhat\s+would\s+you\s+(?:like|love|want)(?:\s+me\s+to\s+do)?\b",
     r"\bwhat\s+(?:are\s+you|r\s+u)\s+in\s+the\s+mood\s+for\b",
+    r"\bwhat\s+(?:she|he|they)\s+(?:'s|is|are|'re)\s+in\s+the\s+mood\s+for\b",
     r"\bhow\s+do\s+you\s+want\s+(?:me|this|it)\b",
-    r"\btell\s+me\s+what\s+you\s+(?:like|want|crave|need)\b",
+    r"\btell\s+me\s+what\s+you\s+(?:like|want|crave|need|desire)\b",
     r"\bwhat\s+turns\s+you\s+on\b",
     r"\bwhat\s+feels\s+(?:best|good)\s+(?:to|for)\s+you\b",
     r"\bwhere\s+do\s+you\s+want\s+(?:my\s+)?(?:hands?|lips?|mouth|touch)\b",
-    r"\bask\s+(?:[a-z]+\s+)?what\s+(?:she|he|they|[a-z]+)\s+want(?:s)?(?:\s+(?:me\s+to\s+do(?:\s+to\s+(?:her|him|them))?|next))?\b",
+    r"\bask\s+(?:[a-z]+\s+)?what\s+(?:she|he|they|[a-z]+)\s+(?:want(?:s)?|crave(?:s)?|desire(?:s)?|like(?:s)?)(?:\s+(?:me\s+to\s+do(?:\s+to\s+(?:her|him|them))?|next))?\b",
 )
 
 ASK_PARTNER_DESIRE_RE: re.Pattern[str] = re.compile(
@@ -406,3 +410,88 @@ PLAYER_YIELDED_RE: re.Pattern[str] = re.compile(
     "|".join(f"(?:{pat})" for pat in PLAYER_YIELDED_PATTERNS),
     re.IGNORECASE,
 )
+
+BENIGN_ASK_OR_YIELD_RE: re.Pattern[str] = re.compile(
+    r"\b(?:"
+    r"to\s+(?:buy|sell|trade|eat|drink|wear|cook|craft)"
+    r"|for\s+(?:the\s+(?:[a-z]+\s+)?(?:sword|weapon|armor|item|quest|caravan|meal|bill|price|loot)|breakfast|lunch|dinner)"
+    r"|(?:down|through|across|along|toward|towards|into|out\s+of|onto)\s+the\s+(?:[a-z]+\s+)?(?:corridor|hall|road|trail|stairs|alley|dungeon|cave|crypt|cavern|mine|ruins|forest|tunnel|passage|street|path|market|square)"
+    r"|of\s+the\s+(?:[a-z]+\s+)?(?:wagon|ship|airship|carriage|helm|boat|cart|squad|patrol|expedition)"
+    r"|in\s+(?:combat|battle|the\s+card\s+game|the\s+match|the\s+fight)"
+    r"|the\s+(?:map|wares|quest\s+board|loot|menu)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+ASK_PARTNER_DESIRE_SUB_INTENTS: frozenset[str] = frozenset(
+    {"ask_partner_desire", "ask_desire", "partner_desire"}
+)
+
+PLAYER_YIELDED_SUB_INTENTS: frozenset[str] = frozenset(
+    {"player_yielded", "yield_lead", "let_partner_lead", "partner_lead"}
+)
+
+DISCREET_EXCEPTION_OPENNESS: frozenset[str] = frozenset({"shameless"})
+PUBLIC_S2_OPENNESS: frozenset[str] = frozenset({"bold", "shameless"})
+S5_SHAMELESS_BYPASS_OPENNESS: str = "shameless"
+
+URGENT_QUEST_RE: re.Pattern[str] = re.compile(r"\burgent\b|\bemergency\b|\bimminent\b", re.IGNORECASE)
+MOOD_SUPPRESSING_S0: frozenset[str] = frozenset({"upset", "drained"})
+
+DEMEANOR_Z3_VOICES: dict[str, str] = {
+    "witty": "lighthearted banter, quick smiles, and playful warmth",
+    "tender": "soft whispers, lingering affection, and gentle emotional closeness",
+    "composed": "calm, poised restraint and deliberate, low-voiced delivery",
+    "ardent": "breathless fervor, warm gasps, and unguarded vocal passion",
+    "candid": "plainspoken, honest directness that names what they feel clearly",
+    "bashful": "endearing shyness, warm blushes, and earnest pauses",
+    "sultry": "slow, husky allure with heavy-lidded, magnetic poise",
+}
+
+DYNAMIC_Z3_STANCES: dict[str, str] = {
+    "commanding": "taking confident physical initiative and setting the pace",
+    "provocateur": "stirring charged tension with daring, playful challenges",
+    "surrendering": "inviting you to take charge through soft, yielding cues",
+    "voracious": "pressing close with hungry urgency and eager closeness",
+    "unhurried": "savoring slow, unforced warmth and lingering contact",
+    "devoted": "centering your pleasure with attentive, tender devotion",
+    "reciprocal": "matching your rhythm with fluid, mutual give-and-take",
+}
+
+
+def parse_json_mapping(raw: Any) -> dict[str, Any]:
+    """Coerce a Mapping or JSON object string into a shallow dict, returning {} on invalid input."""
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, Mapping):
+                return dict(parsed)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return {}
+    return {}
+
+
+def safe_int(val: Any, default: int = 0) -> int:
+    """Safely convert numeric values to int while guarding against bools and non-numeric strings."""
+    try:
+        if val is None or isinstance(val, bool):
+            return default
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def is_combat_or_live_enemies(session: Mapping[str, Any]) -> bool:
+    """Return True when session is in active combat or has live nearby enemies (HP > 0)."""
+    if bool(session.get("in_combat")):
+        return True
+    for enemy in (session.get("nearby_enemies") or []):
+        if not isinstance(enemy, Mapping):
+            if str(enemy or "").strip():
+                return True
+            continue
+        if safe_int(enemy.get("hp", 1), default=1) > 0:
+            return True
+    return False
