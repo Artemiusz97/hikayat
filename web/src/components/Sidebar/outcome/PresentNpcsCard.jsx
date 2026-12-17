@@ -12,7 +12,24 @@ import {
   deriveExcitementStatusKey,
   formatExcitementDelta,
   getExcitementDisplayText,
+  getIntimacyStageLabel,
+  resolveIntimacyStageKey,
 } from '../../../utils/excitementMeter';
+
+const DRIVE_TAG_META = {
+  wants_romance: {
+    fallback: 'Wants Romance',
+    pillClass: 'bg-rose-500/15 text-rose-200 border border-rose-400/35',
+  },
+  lustful: {
+    fallback: 'Lustful',
+    pillClass: 'bg-amber-500/20 text-amber-200 border border-rose-400/40',
+  },
+  afterglow: {
+    fallback: 'Afterglow',
+    pillClass: 'bg-violet-500/20 text-violet-200 border border-violet-400/35',
+  },
+};
 import {
   AcrylicPanel,
   CollapsibleSection,
@@ -179,18 +196,37 @@ export const PresentNpcsCard = ({
                 'object'
                 ? session.physical_state.climax_state.partner_climaxes
                 : {};
-            let actorExc =
-              npc?.excitement_meter !== undefined &&
-              npc?.excitement_meter !== null
-                ? {
-                    meter: Number(npc.excitement_meter),
-                    delta: npc.excitement_delta,
-                    status: npc.excitement_status,
-                    statusKey: npc.excitement_status_key,
-                    climaxed: npc.excitement_climaxed,
-                    active: npc.excitement_active,
-                  }
-                : null;
+            const npcStageKey =
+              typeof npc === 'object' && npc !== null
+                ? resolveIntimacyStageKey(
+                    npc?.excitement_stage_key || npc?.excitement_stage
+                  )
+                : '';
+            const npcHasOwnExc =
+              typeof npc === 'object' &&
+              npc !== null &&
+              ((npc?.excitement_meter !== undefined &&
+                npc?.excitement_meter !== null) ||
+                Boolean(npc?.excitement_bar_visible) ||
+                Boolean(npc?.excitement_active) ||
+                Boolean(npcStageKey));
+            let actorExc = npcHasOwnExc
+              ? {
+                  meter:
+                    npc?.excitement_meter !== undefined &&
+                    npc?.excitement_meter !== null
+                      ? Number(npc.excitement_meter)
+                      : 0,
+                  delta: npc?.excitement_delta,
+                  status: npc?.excitement_status,
+                  statusKey: npc?.excitement_status_key,
+                  climaxed: Boolean(npc?.excitement_climaxed),
+                  active: Boolean(npc?.excitement_active),
+                  barVisible: Boolean(npc?.excitement_bar_visible),
+                  stage: npc?.excitement_stage || '',
+                  stageKey: npcStageKey,
+                }
+              : null;
 
             if (!actorExc && physActors) {
               const cleanN = name.toLowerCase().trim();
@@ -233,7 +269,10 @@ export const PresentNpcsCard = ({
             if (!actorExc) {
               const latestTurn = turnOutcomes[0];
               const intUp = latestTurn?.intimateUpdate;
-              if (intUp?.active) {
+              const intUpStageKey = resolveIntimacyStageKey(
+                intUp?.stage_key || intUp?.stage
+              );
+              if (intUp?.active || intUp?.bar_visible || intUpStageKey) {
                 const cleanN = name.toLowerCase().trim();
                 const pMatch = (intUp.partner_meters || []).find((pm) => {
                   const pName = String(pm?.name || '').toLowerCase().trim();
@@ -245,30 +284,82 @@ export const PresentNpcsCard = ({
                   );
                 });
                 if (pMatch) {
-                  actorExc = pMatch;
-                } else if (intUp.partner_meter !== undefined && isPartner) {
                   actorExc = {
-                    meter: intUp.partner_meter,
+                    ...pMatch,
+                    barVisible: Boolean(intUp.bar_visible || intUp.active),
+                    stage: intUp.stage || '',
+                    stageKey: intUpStageKey,
+                  };
+                } else if (
+                  (intUp.partner_meter !== undefined || intUp.bar_visible) &&
+                  isPartner
+                ) {
+                  actorExc = {
+                    meter: Number(intUp.partner_meter ?? 0),
                     delta: intUp.partner_delta,
                     status: intUp.partner_status || '',
                     statusKey: intUp.partner_status_key || '',
                     climaxed: Boolean(intUp.partner_climaxed),
+                    active: Boolean(intUp.active),
+                    barVisible: Boolean(intUp.bar_visible || intUp.active),
+                    stage: intUp.stage || '',
+                    stageKey: intUpStageKey,
                   };
                 }
               }
             }
 
+            const hasExplicitBarFlag =
+              typeof npc === 'object' &&
+              npc !== null &&
+              Object.prototype.hasOwnProperty.call(
+                npc,
+                'excitement_bar_visible'
+              );
+            const resolvedStageKey = resolveIntimacyStageKey(
+              actorExc?.stageKey ||
+                actorExc?.stage ||
+                (typeof npc === 'object'
+                  ? npc?.excitement_stage_key || npc?.excitement_stage
+                  : '') ||
+                (actorExc || isPartner
+                  ? physExc?.stage_key || physExc?.stage
+                  : '')
+            );
             const excMeter =
               actorExc?.meter !== undefined && actorExc?.meter !== null
                 ? Number(actorExc.meter)
-                : null;
+                : resolvedStageKey && (actorExc || isPartner)
+                  ? 0
+                  : null;
             const isExcActive = Boolean(
               actorExc?.active ||
-                physExc?.active ||
-                (excMeter !== null && excMeter > 0)
+                (typeof npc === 'object' && npc?.excitement_active) ||
+                ((actorExc || isPartner) && physExc?.active)
             );
+            const isBarVisible = hasExplicitBarFlag
+              ? Boolean(
+                  npc.excitement_bar_visible ||
+                    npc.excitement_active ||
+                    resolvedStageKey ||
+                    (excMeter !== null && excMeter > 0)
+                )
+              : Boolean(
+                  actorExc?.barVisible ||
+                    isExcActive ||
+                    Boolean(resolvedStageKey) ||
+                    (isPartner && physExc?.bar_visible) ||
+                    (excMeter !== null && excMeter > 0)
+                );
             const showExcitement =
-              !isAnomaly && isExcActive && excMeter !== null;
+              !isAnomaly && isBarVisible && excMeter !== null;
+            const visibleDriveKey =
+              !isAnomaly && typeof npc === 'object' && npc !== null
+                ? String(npc?.visible_drive_state || '')
+                    .trim()
+                    .toLowerCase()
+                : '';
+            const visibleDriveMeta = DRIVE_TAG_META[visibleDriveKey] || null;
             const demographics =
               !isAnomaly && typeof npc === 'object'
                 ? resolveNpcDemographics(npc, t)
@@ -413,7 +504,7 @@ export const PresentNpcsCard = ({
                     <span className="truncate">{name}</span>
                   </button>
 
-                  <div className="flex flex-wrap items-center gap-1 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1 min-w-0">
                     {isAnomaly && (npc?.is_disguised || npc?.uncanny_presence) && (
                       <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 font-bold">
                         🎭 {t('scene.uncanny_presence', 'Uncanny Presence')}
@@ -459,6 +550,17 @@ export const PresentNpcsCard = ({
                           `social.moods.${npc.dialogue_mood.mood_key}`,
                           npc.dialogue_mood.mood_label ||
                             npc.dialogue_mood.mood_key
+                        )}
+                      </span>
+                    )}
+                    {visibleDriveMeta && (
+                      <span
+                        data-testid={`npc-drive-pill-${visibleDriveKey}`}
+                        className={`text-[9px] px-1.5 py-0.5 rounded font-semibold leading-snug ${visibleDriveMeta.pillClass}`}
+                      >
+                        {t(
+                          `social.drives.${visibleDriveKey}`,
+                          visibleDriveMeta.fallback
                         )}
                       </span>
                     )}
@@ -561,24 +663,62 @@ export const PresentNpcsCard = ({
                       mode: excitementMeterMode,
                       t,
                     });
+                    const stageLabel = getIntimacyStageLabel(
+                      resolvedStageKey,
+                      t
+                    );
+                    const isWarmupStage =
+                      resolvedStageKey === 'soft_romance' ||
+                      resolvedStageKey === 'charged';
+                    const isAftercareStage = resolvedStageKey === 'aftercare';
                     const deltaText = !isQualitative
                       ? formatExcitementDelta(actorExc?.delta)
                       : '';
                     const isTurnOff =
                       resolvedStatusKey === 'turned_off_recoiling';
+                    const stageBadgeClass = isTurnOff
+                      ? 'bg-amber-500/20 text-amber-200 border border-amber-400/35'
+                      : isAftercareStage
+                        ? 'bg-violet-500/20 text-violet-200 border border-violet-400/35'
+                        : isWarmupStage
+                          ? 'bg-rose-500/15 text-rose-200 border border-rose-400/30'
+                          : 'bg-pink-500/20 text-pink-200 border border-pink-400/35';
+                    const barGradient = isTurnOff
+                      ? 'from-amber-500 to-red-500'
+                      : isAftercareStage
+                        ? 'from-violet-400 via-purple-400 to-rose-400'
+                        : isWarmupStage
+                          ? 'from-pink-400 via-rose-400 to-rose-500'
+                          : 'from-rose-500 via-pink-500 to-red-500';
+                    const titleTone = isAftercareStage
+                      ? 'text-violet-300'
+                      : 'text-rose-300';
                     return (
                       <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-1.5 text-[10px]">
-                          <span className="font-semibold text-rose-300 flex items-center gap-1 min-w-0 truncate">
-                            <span>💋</span>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+                          <span
+                            className={`font-semibold ${titleTone} flex flex-wrap items-center gap-1 min-w-0`}
+                          >
+                            <span>{isAftercareStage ? '🌙' : '💋'}</span>
                             <span>{t('scene.excitement', 'Excitement')}</span>
+                            {stageLabel && (
+                              <span
+                                className={`text-[9px] px-1.5 py-0.5 rounded font-medium leading-snug ${stageBadgeClass}`}
+                              >
+                                {stageLabel}
+                              </span>
+                            )}
                             {actorExc?.climaxed && (
                               <span className="text-amber-300 font-bold">💥</span>
                             )}
                             {statusLabel && (
                               <span
-                                className={`text-[9px] font-mono font-normal truncate ${
-                                  isTurnOff ? 'text-amber-300' : 'text-rose-400'
+                                className={`text-[9px] font-mono font-normal leading-snug ${
+                                  isTurnOff
+                                    ? 'text-amber-300'
+                                    : isAftercareStage
+                                      ? 'text-violet-300/90'
+                                      : 'text-rose-400'
                                 }`}
                               >
                                 ({statusLabel})
@@ -598,17 +738,13 @@ export const PresentNpcsCard = ({
                                   {deltaText}
                                 </span>
                               )}
-                              <span className="text-rose-300">{excMeter}%</span>
+                              <span className={titleTone}>{excMeter}%</span>
                             </span>
                           )}
                         </div>
                         <div className="h-1 w-full bg-gray-500/20 rounded-full overflow-hidden">
                           <div
-                            className={`h-full rounded-full transition-all duration-500 bg-gradient-to-r ${
-                              isTurnOff
-                                ? 'from-amber-500 to-red-500'
-                                : 'from-rose-500 via-pink-500 to-red-500'
-                            } ${excMeter >= 80 ? 'animate-pulse' : ''}`}
+                            className={`h-full rounded-full transition-all duration-500 bg-gradient-to-r ${barGradient} ${excMeter >= 80 ? 'animate-pulse' : ''}`}
                             style={{
                               width: `${Math.min(100, Math.max(0, excMeter))}%`,
                             }}

@@ -7,7 +7,9 @@ import {
   deriveExcitementStatusKey,
   formatExcitementDelta,
   getExcitementDisplayText,
+  getIntimacyStageLabel,
   getLocalizedActTypeLabel,
+  resolveIntimacyStageKey,
 } from '../../../utils/excitementMeter';
 import { formatSocialFeedbackPill } from './outcomeHelpers';
 
@@ -190,11 +192,22 @@ export const OutcomeDetailsBlock = ({ item, session }) => {
       )}
 
       {item.intimateUpdate &&
-        (item.intimateUpdate.active ||
-          item.intimateUpdate.turn_off_triggered ||
-          item.intimateUpdate.turn_off_terminated) &&
         (() => {
           const intUp = item.intimateUpdate;
+          const stageKey = resolveIntimacyStageKey(
+            intUp.stage_key || intUp.stage
+          );
+          const isWarmupOrAftercare =
+            stageKey === 'soft_romance' ||
+            stageKey === 'charged' ||
+            stageKey === 'aftercare';
+          const hasTurnOffEvent = Boolean(
+            intUp.turn_off_triggered || intUp.turn_off_terminated
+          );
+          if (!hasTurnOffEvent && (!intUp.active || isWarmupOrAftercare)) {
+            return null;
+          }
+          const stageLabel = getIntimacyStageLabel(stageKey, t);
           const playerMeter = Number(intUp.player_meter ?? 0);
           const playerDelta = formatExcitementDelta(intUp.player_delta);
           const playerRawStatus = intUp.player_status || '';
@@ -254,7 +267,7 @@ export const OutcomeDetailsBlock = ({ item, session }) => {
 
           return (
             <div className="pt-2 border-t border-fantasy-border/25 space-y-1.5">
-              <div className="flex items-center justify-between font-semibold text-pink-300 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 font-semibold text-pink-300 text-[11px]">
                 <span className="flex items-center gap-1">
                   <span>💋</span>
                   <span>
@@ -264,11 +277,18 @@ export const OutcomeDetailsBlock = ({ item, session }) => {
                     )}
                   </span>
                 </span>
-                {intUp.act_type && (
-                  <span className="hk-chip bg-pink-500/20 text-pink-200 text-[9px] uppercase font-mono">
-                    {getLocalizedActTypeLabel(intUp.act_type, t)}
-                  </span>
-                )}
+                <div className="flex flex-wrap items-center gap-1">
+                  {stageLabel && (
+                    <span className="hk-chip bg-rose-500/20 text-rose-200 text-[9px] uppercase font-mono">
+                      {stageLabel}
+                    </span>
+                  )}
+                  {intUp.act_type && (
+                    <span className="hk-chip bg-pink-500/20 text-pink-200 text-[9px] uppercase font-mono">
+                      {getLocalizedActTypeLabel(intUp.act_type, t)}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="space-y-0.5 text-[10px]">
@@ -423,7 +443,7 @@ export const OutcomeDetailsBlock = ({ item, session }) => {
                 )
               )}
 
-              {intUp.premature_finish && (
+              {intUp.premature_finish && !isWarmupOrAftercare && (
                 <div className="text-[10px] px-2 py-1 rounded bg-amber-500/15 border border-amber-400/35 text-amber-200 space-y-0.5">
                   <div className="font-semibold">
                     ⚡{' '}

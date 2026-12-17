@@ -33,6 +33,137 @@ const FIRST_TRACK_LABELS = {
   anal: { key: 'contacts.track_anal_short', fallback: 'Anal' },
 };
 
+const OPENNESS_AXIS_FALLBACKS = {
+  modest: 'Modest — High modesty barrier; strictly romance-focused until deep private trust is earned',
+  reserved: 'Reserved — Values private timing; naturally comfortable once mutual romance builds',
+  bold: 'Bold — Openly flirtatious and uninhibited in attitude, regardless of past experience',
+  shameless: 'Shameless — Zero verbal filter around desire; candidly provocative and eager',
+};
+
+const DEMEANOR_AXIS_FALLBACKS = {
+  witty: 'Witty — Lighthearted banter, quick smiles, and warm humor between touches',
+  tender: 'Tender — Soft whispers, lingering warmth, and deep emotional closeness',
+  composed: 'Composed — Calm, poised restraint with deliberate, low-voiced delivery',
+  ardent: 'Ardent — Breathless, expressive fervor and unguarded vocal passion',
+  candid: 'Candid — Direct, plainspoken honesty that names what they feel and want',
+  bashful: 'Bashful — Earnest, easily flustered pauses and endearing shyness',
+  sultry: 'Sultry — Slow, husky allure with heavy-lidded, magnetic poise',
+};
+
+const DYNAMIC_AXIS_FALLBACKS = {
+  commanding: 'Commanding — Takes physical initiative, claims control, and sets the rhythm',
+  provocateur: 'Provocateur — Challenges boundaries, stirs tension, and tests whether you keep up',
+  surrendering: 'Surrendering — Craves yielding control to a confident partner who leads the pace',
+  voracious: 'Voracious — Relentless private hunger seeking deep stamina and repeat closeness',
+  unhurried: 'Unhurried — Savors slow, unforced buildup, lingering affection, and gentle pacing',
+  devoted: "Devoted — Thrives on attentive giving and centering their partner's pleasure",
+  reciprocal: 'Reciprocal — Balanced give-and-take that fluidly alternates leading and yielding',
+};
+
+const AXIS_FALLBACK_TABLES = {
+  openness: OPENNESS_AXIS_FALLBACKS,
+  demeanor: DEMEANOR_AXIS_FALLBACKS,
+  dynamic: DYNAMIC_AXIS_FALLBACKS,
+};
+
+const isMaskedAxisValue = (val) => {
+  const s = String(val || '').trim().toLowerCase();
+  return !s || s === '???' || s === '*unknown*' || s === 'unknown' || s === 'none' || s === 'null' || s.includes('???');
+};
+
+const extractSectionAxisValue = (lines, header) => {
+  if (!Array.isArray(lines)) return '';
+  const needle = `**${header}**`;
+  for (const rawLine of lines) {
+    const line = String(rawLine || '');
+    if (line.includes(needle) && line.includes(':')) {
+      let val = line.split(/:(.*)/s)[1]?.trim() || '';
+      if (val.includes('• **')) {
+        val = val.split('• **')[0].trim();
+      }
+      return val;
+    }
+  }
+  return '';
+};
+
+const normalizeOpennessLocaleKey = (raw) => {
+  if (raw === null || raw === undefined || typeof raw === 'boolean') return '';
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    if (raw < 35) return 'modest';
+    if (raw < 65) return 'reserved';
+    if (raw < 85) return 'bold';
+    return 'shameless';
+  }
+  const s = String(raw).trim().toLowerCase();
+  if (!s || isMaskedAxisValue(s)) return '';
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const num = Number(s);
+    if (num < 35) return 'modest';
+    if (num < 65) return 'reserved';
+    if (num < 85) return 'bold';
+    return 'shameless';
+  }
+  const head = s.split(/\s*(?:—|--|\(|,)\s*/)[0].trim();
+  if (head === 'prude' || head === 'modest') return 'modest';
+  if (head === 'moderate' || head === 'reserved') return 'reserved';
+  if (head === 'bold' || head === 'shameless') return head;
+  if (s.includes('shameless') || s.includes('uninhibited') || s.includes('provocative')) return 'shameless';
+  if (s.includes('bold') || s.includes('flirtatious')) return 'bold';
+  if (s.includes('prude') || s.includes('modest') || s.includes('guarded') || s.includes('conservative')) return 'modest';
+  if (s.includes('moderate') || s.includes('reserved') || s.includes('private timing')) return 'reserved';
+  return '';
+};
+
+const normalizeDemeanorLocaleKey = (raw) => {
+  if (!raw || typeof raw === 'boolean') return '';
+  const s = String(raw).trim().toLowerCase();
+  if (!s || isMaskedAxisValue(s)) return '';
+  const head = s.split(/\s*(?:—|--|\(|,)\s*/)[0].trim();
+  if (DEMEANOR_AXIS_FALLBACKS[head]) return head;
+  if (['witty', 'playful', 'bantering', 'banter'].some((k) => s.includes(k))) return 'witty';
+  if (['composed', 'poised', 'articulate', 'calm'].some((k) => s.includes(k))) return 'composed';
+  if (['sultry', 'seductive', 'husky'].some((k) => s.includes(k))) return 'sultry';
+  if (['ardent', 'passionate', 'vocal', 'fervent'].some((k) => s.includes(k))) return 'ardent';
+  if (['candid', 'blunt', 'direct'].some((k) => s.includes(k))) return 'candid';
+  if (['bashful', 'hesitant', 'flustered', 'shy', 'stammer'].some((k) => s.includes(k))) return 'bashful';
+  if (['tender', 'affectionate', 'soft'].some((k) => s.includes(k))) return 'tender';
+  return '';
+};
+
+const normalizeDynamicLocaleKey = (raw) => {
+  if (!raw || typeof raw === 'boolean') return '';
+  const s = String(raw).trim().toLowerCase();
+  if (!s || isMaskedAxisValue(s)) return '';
+  const head = s.split(/\s*(?:—|--|\(|,)\s*/)[0].trim();
+  if (DYNAMIC_AXIS_FALLBACKS[head]) return head;
+  if (['provocateur', 'brat'].some((k) => s.includes(k))) return 'provocateur';
+  if (['commanding', 'dominant', 'proactive'].some((k) => s.includes(k))) return 'commanding';
+  if (['voracious', 'insatiable', 'high-drive'].some((k) => s.includes(k))) return 'voracious';
+  if (['devoted', 'service'].some((k) => s.includes(k))) return 'devoted';
+  if (['surrendering', 'receptive', 'surrender', 'submissive'].some((k) => s.includes(k))) return 'surrendering';
+  if (['unhurried', 'gentle', 'yielding'].some((k) => s.includes(k))) return 'unhurried';
+  if (['reciprocal', 'switch'].some((k) => s.includes(k))) return 'reciprocal';
+  return '';
+};
+
+const resolveAxisDisplay = (rawValue, axisId, axisKind, t) => {
+  const normalizer =
+    axisKind === 'openness'
+      ? normalizeOpennessLocaleKey
+      : axisKind === 'demeanor'
+        ? normalizeDemeanorLocaleKey
+        : normalizeDynamicLocaleKey;
+  const key = normalizer(axisId) || normalizer(rawValue);
+  const table = AXIS_FALLBACK_TABLES[axisKind] || {};
+  if (key && table[key]) {
+    return typeof t === 'function'
+      ? t(`intimacy.axes.${axisKind}.${key}`, table[key])
+      : table[key];
+  }
+  return String(rawValue || '').trim();
+};
+
 const PillList = ({ items = [], pillClass = '', t, renderExtra = null }) => {
   if (!items || items.length === 0) return null;
   const maskedLabel = t('social.masked_slot', '???');
@@ -276,64 +407,98 @@ const IntimateDossierPanel = ({
           const contrastObj = structured?.openness_contrast || null;
           const comfortText = comfortObj?.badge_key ? (comfortBadgeMap[comfortObj.badge_key] || comfortObj.badge_label) : '';
           const contrastText = contrastObj?.archetype ? (contrastLabelMap[contrastObj.archetype] || contrastObj.label) : '';
-          const opennessRevealed =
-            isDebugRevealed ||
-            Boolean(appearance.openness_revealed) ||
-            Boolean(structured?.openness && structured.openness.masked === false);
+
+          const dynSecLines = hasSections && Array.isArray(intSec.dynamic) ? intSec.dynamic : [];
+          const rawDemSec = extractSectionAxisValue(dynSecLines, 'Demeanor');
+          const rawDynSec = extractSectionAxisValue(dynSecLines, 'Dynamic');
+          const rawOpenSec = extractSectionAxisValue(dynSecLines, 'Openness');
+
+          const demMasked = !isDebugRevealed && (Boolean(structured?.demeanor?.masked) || rawDemSec === '???');
+          const demRaw =
+            (structured?.demeanor && !structured.demeanor.masked && (structured.demeanor.label || structured.demeanor.id)) ||
+            appearance.intimate_demeanor ||
+            (!isMaskedAxisValue(rawDemSec) ? rawDemSec : '') ||
+            '';
+          const demId = !demMasked ? (structured?.demeanor?.id || npc?.demeanor_id || '') : '';
+          const demRevealed =
+            !demMasked &&
+            (isDebugRevealed ||
+              Boolean(appearance.demeanor_revealed) ||
+              Boolean(structured?.demeanor && !structured.demeanor.masked) ||
+              Boolean(npc?.demeanor_id) ||
+              Boolean(demRaw && !isMaskedAxisValue(demRaw)));
+          const demDisplay = demRevealed ? resolveAxisDisplay(demRaw, demId, 'demeanor', t) : '';
+
+          const dynMasked = !isDebugRevealed && (Boolean(structured?.dynamic?.masked) || rawDynSec === '???');
+          const dynRaw =
+            (structured?.dynamic && !structured.dynamic.masked && (structured.dynamic.label || structured.dynamic.id)) ||
+            appearance.intimate_dynamic ||
+            appearance.dynamic ||
+            (!isMaskedAxisValue(rawDynSec) ? rawDynSec : '') ||
+            '';
+          const dynId = !dynMasked ? (structured?.dynamic?.id || npc?.dynamic_id || '') : '';
+          const dynRevealed =
+            !dynMasked &&
+            (isDebugRevealed ||
+              Boolean(appearance.dynamic_revealed) ||
+              Boolean(structured?.dynamic && !structured.dynamic.masked) ||
+              Boolean(npc?.dynamic_id) ||
+              Boolean(dynRaw && !isMaskedAxisValue(dynRaw)));
+          const dynDisplay = dynRevealed ? resolveAxisDisplay(dynRaw, dynId, 'dynamic', t) : '';
+
+          const openMasked = !isDebugRevealed && (Boolean(structured?.openness?.masked) || rawOpenSec === '???');
           const rawOpennessDisplay =
-            (structured?.openness && !structured.openness.masked && structured.openness.label) ||
+            (structured?.openness && !structured.openness.masked && (structured.openness.label || structured.openness.tier || structured.openness.id)) ||
             appearance.erotic_openness ||
             appearance.openness ||
+            (!isMaskedAxisValue(rawOpenSec) ? rawOpenSec : '') ||
             '';
+          const openId = !openMasked ? (structured?.openness?.tier || structured?.openness?.id || npc?.openness_id || '') : '';
+          const opennessRevealed =
+            !openMasked &&
+            (isDebugRevealed ||
+              Boolean(appearance.openness_revealed) ||
+              Boolean(structured?.openness && structured.openness.masked === false) ||
+              Boolean(npc?.openness_id) ||
+              Boolean(rawOpennessDisplay && !isMaskedAxisValue(rawOpennessDisplay)));
+          const opennessDisplay = opennessRevealed ? resolveAxisDisplay(rawOpennessDisplay, openId, 'openness', t) : '';
 
-          const renderStructuredOpennessRow = () => (
-            <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-gray-300 leading-relaxed">
-              <span>
-                • <strong className="text-gray-100">{t('contacts.openness', 'Openness')}</strong>:{' '}
-                {opennessRevealed && rawOpennessDisplay
-                  ? rawOpennessDisplay
-                  : <span className="text-gray-500 italic">{structured?.openness?.masked ? t('social.masked_slot', '???') : t('common.unknown', 'Unknown')}</span>}
-              </span>
-              {opennessRevealed && comfortText && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-emerald-950/60 text-emerald-200 border border-emerald-500/35">
-                  {comfortText}
-                </span>
-              )}
-              {opennessRevealed && contrastText && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-fuchsia-950/60 text-fuchsia-200 border border-fuchsia-500/35">
-                  {contrastText}
-                </span>
-              )}
-            </div>
-          );
-
-          if (hasSections && intSec.dynamic) {
-            const baseDynamicLines = structured?.openness
-              ? intSec.dynamic.filter((line) => !String(line || '').includes('**Openness**'))
-              : intSec.dynamic;
-            return (
-              <div className="space-y-1">
-                {baseDynamicLines.length > 0 && renderBulletPoints(baseDynamicLines, t)}
-                {structured?.openness && renderStructuredOpennessRow()}
-              </div>
-            );
-          }
+          const extraDynamicLines = dynSecLines.filter((line) => {
+            const s = String(line || '');
+            return !s.includes('**Demeanor**') && !s.includes('**Dynamic**') && !s.includes('**Openness**');
+          });
 
           return (
             <div className="space-y-1 text-gray-300 leading-relaxed">
-              <div>
-                • <strong className="text-gray-100">{t('contacts.demeanor', 'Demeanor')}</strong>:{' '}
-                {(isDebugRevealed || Boolean(appearance.demeanor_revealed)) && appearance.intimate_demeanor
-                  ? appearance.intimate_demeanor
-                  : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
+              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                <span>• <strong className="text-gray-100">{t('contacts.demeanor', 'Demeanor')}</strong>:</span>
+                {demDisplay
+                  ? <span>{demDisplay}</span>
+                  : <span className="text-gray-500 italic">{demMasked ? t('social.masked_slot', '???') : t('common.unknown', 'Unknown')}</span>}
               </div>
-              <div>
-                • <strong className="text-gray-100">{t('contacts.dynamic', 'Dynamic')}</strong>:{' '}
-                {(isDebugRevealed || Boolean(appearance.dynamic_revealed)) && appearance.intimate_dynamic
-                  ? appearance.intimate_dynamic
-                  : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
+              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                <span>• <strong className="text-gray-100">{t('contacts.dynamic', 'Dynamic')}</strong>:</span>
+                {dynDisplay
+                  ? <span>{dynDisplay}</span>
+                  : <span className="text-gray-500 italic">{dynMasked ? t('social.masked_slot', '???') : t('common.unknown', 'Unknown')}</span>}
               </div>
-              {renderStructuredOpennessRow()}
+              <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-gray-300 leading-relaxed">
+                <span>• <strong className="text-gray-100">{t('contacts.openness', 'Openness')}</strong>:</span>
+                {opennessDisplay
+                  ? <span>{opennessDisplay}</span>
+                  : <span className="text-gray-500 italic">{openMasked ? t('social.masked_slot', '???') : t('common.unknown', 'Unknown')}</span>}
+                {opennessRevealed && comfortText && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-emerald-950/60 text-emerald-200 border border-emerald-500/35">
+                    {comfortText}
+                  </span>
+                )}
+                {opennessRevealed && contrastText && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-fuchsia-950/60 text-fuchsia-200 border border-fuchsia-500/35">
+                    {contrastText}
+                  </span>
+                )}
+              </div>
+              {extraDynamicLines.length > 0 && renderBulletPoints(extraDynamicLines, t)}
             </div>
           );
         })()}
