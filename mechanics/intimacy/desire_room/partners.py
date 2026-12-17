@@ -74,6 +74,7 @@ from mechanics.intimacy.logic import (
     normalize_dynamic_id,
     sanitize_sensitive_spots_for_species,
 )
+from mechanics.world.presence.schedule_blocks import get_time_block_key
 
 from .constants import DESIRE_ROOM_JP_SPECIES_MAP
 
@@ -1002,11 +1003,40 @@ def spawn_desire_room_partners(
                 "is_desire_room_partner": True,
                 "desire_room_theme": theme,
                 "is_same_gender_group_member": is_same,
+                "visible_drive_state": "lustful",
             }
         )
 
     phys_state["actors"] = phys_actors
     with db.get_conn() if conn is None else _null_ctx(conn) as c_sync:
+        sess_time_row = c_sync.execute(
+            "SELECT current_day, current_minute FROM sessions WHERE id = ?",
+            (eff_sid,),
+        ).fetchone()
+        curr_day = int((sess_time_row["current_day"] if sess_time_row else 1) or 1)
+        curr_min_raw = sess_time_row["current_minute"] if sess_time_row else 480
+        curr_min = int(480 if curr_min_raw is None else curr_min_raw)
+        block_key = get_time_block_key(curr_min)
+        for p_entry in spawned:
+            lust_drive = {
+                "state": "lustful",
+                "s0_drive": "none",
+                "day": curr_day,
+                "block_key": block_key,
+                "heat": 75,
+                "cooldown_until_block": "",
+                "confession_cooldown_until_day": 0,
+                "phone_prime": "none",
+                "phone_prime_day": 0,
+                "last_bid_turn": 0,
+            }
+            db.upsert_npc_drive_state(
+                eff_sid,
+                str(p_entry["npc_id"]),
+                lust_drive,
+                turn_updated=turn_number,
+                conn=c_sync,
+            )
         sync_state_dict_to_db(eff_sid, phys_state, conn=c_sync)
     db.uow_cache_set(("phys_state", eff_sid), phys_state)
 

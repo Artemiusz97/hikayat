@@ -5,6 +5,7 @@ Does not belong here: venue privacy predicates (`venues_barriers.py`) or prompt 
 """
 from __future__ import annotations
 
+import copy
 import re
 from typing import Any, Dict, Optional
 
@@ -90,6 +91,8 @@ def merge_physical_state_updates(current_state: dict, updates: dict, party: list
             res["climax_state"] = current_state["climax_state"]
         if "excitement" in current_state:
             res["excitement"] = current_state["excitement"]
+        if "intimacy_flow" in current_state and isinstance(current_state["intimacy_flow"], dict):
+            res["intimacy_flow"] = copy.deepcopy(current_state["intimacy_flow"])
         if "dropped_item_meta" in current_state:
             res["dropped_item_meta"] = current_state["dropped_item_meta"]
         if "pockets_emptied" in current_state:
@@ -333,6 +336,10 @@ def merge_physical_state_updates(current_state: dict, updates: dict, party: list
         res["excitement"] = current_state["excitement"]
     if isinstance(updates, dict) and "excitement" in updates:
         res["excitement"] = updates["excitement"]
+    if "intimacy_flow" in current_state and isinstance(current_state["intimacy_flow"], dict):
+        res["intimacy_flow"] = copy.deepcopy(current_state["intimacy_flow"])
+    if isinstance(updates, dict) and isinstance(updates.get("intimacy_flow"), dict):
+        res["intimacy_flow"] = copy.deepcopy(updates["intimacy_flow"])
     if "dropped_item_meta" in current_state and isinstance(current_state["dropped_item_meta"], dict):
         res["dropped_item_meta"] = dict(current_state["dropped_item_meta"])
     if isinstance(updates, dict) and isinstance(updates.get("dropped_item_meta"), dict):
@@ -700,6 +707,45 @@ def handle_location_transition(
         exc_copy["simultaneous_partner_climax"] = False
         exc_copy["mutual_group_climax"] = False
         new_state["excitement"] = exc_copy
+
+    if isinstance(current_state.get("intimacy_flow"), dict):
+        from mechanics.social.drives.constants import STAGE_KEY_MAP
+        from mechanics.social.drives.wants import normalize_stage_code
+
+        flow_copy = copy.deepcopy(current_state["intimacy_flow"])
+        dp_single = (session or {}).get("dialogue_partner")
+        dp_list = (session or {}).get("dialogue_partners")
+        has_active_dlg = bool(
+            (isinstance(dp_single, str) and dp_single.strip() and dp_single.strip().lower() != "none")
+            or (isinstance(dp_single, (list, tuple)) and any(str(x or "").strip() for x in dp_single))
+            or (isinstance(dp_list, (list, tuple)) and any(str(x or "").strip() for x in dp_list))
+        )
+        cur_flow_stage = normalize_stage_code(flow_copy.get("stage"), default="S0")
+        if cur_flow_stage in ("S3", "S4", "S5", "S6"):
+            next_flow_stage = "S2" if has_active_dlg else "S0"
+            flow_copy["stage"] = next_flow_stage
+            flow_copy["stage_key"] = STAGE_KEY_MAP[next_flow_stage]
+            if next_flow_stage == "S0":
+                flow_copy["romantic_heat"] = 0
+                flow_copy["active_bid"] = None
+        elif cur_flow_stage in ("S1", "S2"):
+            if has_active_dlg:
+                flow_copy["stage"] = cur_flow_stage
+                flow_copy["stage_key"] = STAGE_KEY_MAP[cur_flow_stage]
+            else:
+                flow_copy["stage"] = "S0"
+                flow_copy["stage_key"] = STAGE_KEY_MAP["S0"]
+                flow_copy["romantic_heat"] = 0
+                flow_copy["active_bid"] = None
+        else:
+            flow_copy["stage"] = cur_flow_stage
+            flow_copy["stage_key"] = STAGE_KEY_MAP.get(cur_flow_stage, "social")
+
+        if "excitement" in new_state and isinstance(new_state["excitement"], dict):
+            new_state["excitement"]["bar_visible"] = flow_copy["stage"] in ("S1", "S2")
+            new_state["excitement"]["stage"] = flow_copy["stage"]
+            new_state["excitement"]["stage_key"] = flow_copy["stage_key"]
+        new_state["intimacy_flow"] = flow_copy
     
     # Auto-redress upon transitioning locations
     resolved_scen = str((session or {}).get("scenario") or (session or {}).get("scenario_key") or "fantasy")

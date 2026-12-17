@@ -73,8 +73,12 @@ from .constants import (
 from .engine import (
     calculate_refractory_duration,
     compute_excitement_step,
+    compute_stage_warmup_delta,
+    default_intimacy_flow,
     derive_excitement_status_key,
+    infer_stage_from_action,
     roll_partner_demand,
+    transition_intimacy_stage,
 )
 from .modifiers import (
     _clean_anatomy_raw,
@@ -169,7 +173,9 @@ __all__ = [
     "check_and_resolve_refractory_clock",
     "classify_intimate_act",
     "compute_excitement_step",
+    "compute_stage_warmup_delta",
     "db",
+    "default_intimacy_flow",
     "derive_excitement_status_key",
     "detect_targeted_anatomy_parts",
     "evaluate_anatomy_excitement_modifiers",
@@ -180,6 +186,7 @@ __all__ = [
     "get_boundary_pattern",
     "has_state_contradiction_in_choice",
     "infer_last_act_from_state",
+    "infer_stage_from_action",
     "is_actively_targeted_in_action",
     "is_in_refractory_cooldown",
     "is_intimate_action_label",
@@ -190,4 +197,5 @@ __all__ = [
     "roll_partner_demand",
     "sanitize_scunthorpe_text",
     "scope_text_to_partner",
+    "transition_intimacy_stage",
 ]

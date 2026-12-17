@@ -16,12 +16,16 @@ from mechanics.characters.physical_state import (
     materialize_session_physical_state,
     sync_state_dict_to_db,
 )
-from mechanics.intimacy.intimate_excitement.engine import calculate_refractory_duration
+from mechanics.intimacy.intimate_excitement.engine import (
+    calculate_refractory_duration,
+    default_intimacy_flow,
+)
 from mechanics.intimacy.intimate_excitement.refractory_display import (
     format_partner_recovery_status_tag,
     format_refractory_status_tag,
 )
 from mechanics.characters.persona.core import is_female_gender
+from mechanics.world.presence.schedule_blocks import get_time_block_key
 
 from .constants import (
     DESIRE_ROOM_DEFAULT_NAME,
@@ -211,6 +215,33 @@ def _collect_party_char_ids(session_id: int, sess: dict[str, Any], conn: Any = N
                     seen.add(cid)
                     ids.append(cid)
     return ids
+
+
+def _sync_desire_partner_drives(
+    session_id: int,
+    partner_npc_ids: list[str],
+    partner_names: list[str],
+    *,
+    target_state: str,
+    heat: int,
+    sess: dict[str, Any],
+    turn_updated: int = 0,
+    conn: Any,
+) -> None:
+    curr_day = int((sess or {}).get("current_day") or 1)
+    curr_min = int(480 if (sess or {}).get("current_minute") is None else (sess or {}).get("current_minute"))
+    block_key = get_time_block_key(curr_min)
+    targets = [str(x).strip() for x in (partner_npc_ids or []) if str(x).strip()]
+    if not targets:
+        targets = [f"desire_{canonical_actor_key(n)}" for n in (partner_names or []) if str(n).strip()]
+    for nid in targets:
+        cur_ds = db.get_npc_drive_state(session_id, nid, conn=conn) or {}
+        cur_ds["state"] = target_state
+        cur_ds["s0_drive"] = "none"
+        cur_ds["day"] = curr_day
+        cur_ds["block_key"] = block_key
+        cur_ds["heat"] = heat
+        db.upsert_npc_drive_state(session_id, nid, cur_ds, turn_updated=turn_updated, conn=conn)
 
 
 def _persist_phys_state_full(
@@ -407,7 +438,8 @@ def enter_desire_room(
         next_phys["actors"] = kept_actors
         next_phys["props"] = {"Plush Bed": "intact"}
         next_phys["intimate_contact"] = "none"
-        next_phys["excitement"] = {"active": False, "actors": {}}
+        next_phys["intimacy_flow"] = default_intimacy_flow()
+        next_phys["excitement"] = {"bar_visible": False, "active": False, "stage": "S0", "stage_key": "social", "actors": {}}
         next_phys["climax_state"] = {"player_climaxed": False, "partner_climaxed": False, "partner_climaxes": {}}
         _persist_phys_state_full(eff_sid, next_phys, conn=c)
 
@@ -545,6 +577,28 @@ def activate_desire_room_partners(
         d_state["partner_npc_ids"] = p_ids
         save_desire_room_state(eff_sid, d_state, conn=c)
 
+        phys_after = materialize_session_physical_state(eff_sid, conn=c)
+        if not isinstance(phys_after, dict):
+            phys_after = {}
+        phys_after["intimate_contact"] = "none"
+        phys_after["intimacy_flow"] = {
+            "stage": "S2",
+            "stage_key": "charged",
+            "romantic_heat": 65,
+            "round_number": 1,
+            "last_spotlight_npc": "",
+            "last_s0_bid_turn": 0,
+            "active_bid": None,
+        }
+        exc_after = dict(phys_after.get("excitement") or {})
+        exc_after["bar_visible"] = True
+        exc_after["active"] = False
+        exc_after["stage"] = "S2"
+        exc_after["stage_key"] = "charged"
+        exc_after.setdefault("actors", {})
+        phys_after["excitement"] = exc_after
+        _persist_phys_state_full(eff_sid, phys_after, conn=c)
+
         db.update_session(
             eff_sid,
             current_npcs=spawned,
@@ -644,7 +698,21 @@ def apply_desire_room_phase_jump(
             phys["intimate_contact"] = (
                 f"active intimacy with {', '.join(partner_names)}" if partner_names else "active intimacy"
             )
+            flow_prev = dict(phys.get("intimacy_flow") or {})
+            phys["intimacy_flow"] = {
+                **flow_prev,
+                "stage": "S5",
+                "stage_key": "intercourse",
+                "romantic_heat": 95,
+                "round_number": int(flow_prev.get("round_number") or 1),
+                "last_spotlight_npc": "",
+                "last_s0_bid_turn": 0,
+                "active_bid": None,
+            }
+            exc["bar_visible"] = True
             exc["active"] = True
+            exc["stage"] = "S5"
+            exc["stage_key"] = "intercourse"
             exc["grace_turns"] = 2
             exc["current_partners"] = list(partner_names)
             exc["premature_finish"] = False
@@ -673,6 +741,16 @@ def apply_desire_room_phase_jump(
                     av["in_refractory"] = False
                     av["is_wet"] = True
             _clear_refractory_badges_on_party(eff_sid, sess, pc, conn=c)
+            _sync_desire_partner_drives(
+                eff_sid,
+                list(d_state.get("partner_npc_ids") or []),
+                partner_names,
+                target_state="lustful",
+                heat=85,
+                sess=sess,
+                turn_updated=int(sess.get("turn_count") or 0),
+                conn=c,
+            )
 
         else:  # "aftercare" -> Mutually Satisfied Aftercare
             curr_day = int(sess.get("current_day") or 1)
@@ -692,7 +770,20 @@ def apply_desire_room_phase_jump(
                 if partner_names
                 else "post-intimate aftercare"
             )
+            flow_prev = dict(phys.get("intimacy_flow") or {})
+            phys["intimacy_flow"] = {
+                **flow_prev,
+                "stage": "S6",
+                "stage_key": "aftercare",
+                "round_number": int(flow_prev.get("round_number") or 1),
+                "last_spotlight_npc": "",
+                "last_s0_bid_turn": 0,
+                "active_bid": None,
+            }
+            exc["bar_visible"] = True
             exc["active"] = False
+            exc["stage"] = "S6"
+            exc["stage_key"] = "aftercare"
             exc["current_partners"] = list(partner_names)
             exc["premature_finish"] = False
             exc["partner_demanded"] = False
@@ -762,6 +853,16 @@ def apply_desire_room_phase_jump(
                 else:
                     updated_curr.append(npc)
             db.update_session(eff_sid, current_npcs=updated_curr)
+            _sync_desire_partner_drives(
+                eff_sid,
+                list(d_state.get("partner_npc_ids") or []),
+                partner_names,
+                target_state="afterglow",
+                heat=20,
+                sess=sess,
+                turn_updated=int(sess.get("turn_count") or 0),
+                conn=c,
+            )
 
         exc["actors"] = exc_actors
         phys["actors"] = actors
@@ -851,7 +952,21 @@ def reset_desire_room_stamina(session_id: int, *, conn: Any = None) -> dict[str,
             phys = {}
 
         exc = dict(phys.get("excitement") or {})
+        flow_prev = dict(phys.get("intimacy_flow") or {})
+        phys["intimacy_flow"] = {
+            **flow_prev,
+            "stage": "S2",
+            "stage_key": "charged",
+            "romantic_heat": 65,
+            "round_number": int(flow_prev.get("round_number") or 1),
+            "last_spotlight_npc": "",
+            "last_s0_bid_turn": 0,
+            "active_bid": None,
+        }
+        exc["bar_visible"] = True
         exc["active"] = False
+        exc["stage"] = "S2"
+        exc["stage_key"] = "charged"
         exc["refractory_until_minute"] = None
         exc["refractory_until_turn"] = 0
         exc["player_in_refractory"] = False
@@ -881,6 +996,17 @@ def reset_desire_room_stamina(session_id: int, *, conn: Any = None) -> dict[str,
         phys["actors"] = actors
 
         _clear_refractory_badges_on_party(eff_sid, sess, None, conn=c)
+        d_state = get_desire_room_state(eff_sid, session=sess, conn=c)
+        _sync_desire_partner_drives(
+            eff_sid,
+            list(d_state.get("partner_npc_ids") or []),
+            list(d_state.get("partner_names") or []),
+            target_state="lustful",
+            heat=75,
+            sess=sess,
+            turn_updated=int(sess.get("turn_count") or 0),
+            conn=c,
+        )
         _persist_phys_state_full(eff_sid, phys, conn=c)
         return phys
 

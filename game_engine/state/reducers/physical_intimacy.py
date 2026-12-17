@@ -27,8 +27,13 @@ from mechanics.intimacy.intimate_excitement import (
     compute_excitement_step,
     format_partner_recovery_status_tag,
     format_refractory_status_tag,
+    infer_stage_from_action,
     is_in_refractory_cooldown,
+    transition_intimacy_stage,
 )
+from mechanics.social.drives.constants import STAGE_KEY_MAP, STAGE_ORDER
+from mechanics.social.drives.wants import normalize_stage_code
+from mechanics.world.presence.schedule_blocks import get_time_block_key
 from mechanics.world.venues.mobility import get_session_dialogue_partners
 
 from ..helpers import is_check_success
@@ -496,7 +501,20 @@ def _resolve_intimacy_actors_and_disengagement(
         or {}
     )
 
-    is_disengagement = detect_intimate_disengagement(pctx.actions)
+    is_slow_down_act = _extract_action_sub_intent(pctx.actions) == "slow_down"
+    is_disengagement = False if is_slow_down_act else detect_intimate_disengagement(pctx.actions)
+    if is_slow_down_act and isinstance(pctx.updated_phys.get("intimacy_flow"), dict):
+        sd_flow = transition_intimacy_stage(pctx.updated_phys["intimacy_flow"], "slow_down")
+        pctx.updated_phys["intimacy_flow"] = sd_flow
+        sd_stage = sd_flow["stage"]
+        if sd_stage in ("S0", "S1", "S2"):
+            pctx.updated_phys["intimate_contact"] = "none"
+        exc_sd = pctx.updated_phys.setdefault("excitement", {})
+        if isinstance(exc_sd, dict):
+            exc_sd["bar_visible"] = sd_stage in ("S1", "S2", "S3", "S4", "S5", "S6")
+            exc_sd["active"] = sd_stage in ("S3", "S4", "S5")
+            exc_sd["stage"] = sd_stage
+            exc_sd["stage_key"] = sd_flow["stage_key"]
     act_text_raw = " ".join(((a.get("label") or "") if isinstance(a, dict) else str(a)).lower() for a in (pctx.actions or []))
     is_explicit_withdrawal = any(
         k in act_text_raw
@@ -722,6 +740,63 @@ def _pre_infer_milestone_and_resolve_partners(
     return partner_contacts, partner_contact
 
 
+def _extract_action_sub_intent(actions: list[Any] | None) -> str:
+    for a in (actions or []):
+        if isinstance(a, dict):
+            r_int = a.get("resolved_intent") if isinstance(a.get("resolved_intent"), dict) else {}
+            sub = str(r_int.get("sub_intent") or a.get("sub_intent") or "").strip().lower()
+            if sub:
+                return sub
+    return ""
+
+
+def _enter_s6_aftercare_and_afterglow(
+    pctx: _PhysicalReductionContext,
+    sess_dict: dict[str, Any],
+    partner_contacts: list[dict[str, Any]],
+    partner_contact: Optional[dict[str, Any]],
+) -> None:
+    """Transition intimacy_flow to S6 Aftercare and persist partner Afterglow drive states."""
+    if isinstance(pctx.updated_phys.get("intimacy_flow"), dict):
+        pctx.updated_phys["intimacy_flow"] = transition_intimacy_stage(
+            pctx.updated_phys["intimacy_flow"],
+            "S6",
+        )
+    exc = pctx.updated_phys.setdefault("excitement", {})
+    if isinstance(exc, dict):
+        exc["bar_visible"] = True
+        exc["active"] = False
+        exc["stage"] = "S6"
+        exc["stage_key"] = STAGE_KEY_MAP["S6"]
+    if isinstance(pctx.outcome.get("intimate_update"), dict):
+        pctx.outcome["intimate_update"]["bar_visible"] = True
+        pctx.outcome["intimate_update"]["active"] = False
+        pctx.outcome["intimate_update"]["stage"] = "S6"
+        pctx.outcome["intimate_update"]["stage_key"] = STAGE_KEY_MAP["S6"]
+
+    if not pctx.session_id:
+        return
+    curr_day = int((sess_dict or {}).get("current_day") or 1)
+    curr_min = int(480 if (sess_dict or {}).get("current_minute") is None else (sess_dict or {}).get("current_minute"))
+    block_key = str((sess_dict or {}).get("block_key") or get_time_block_key(curr_min) or "afternoon")
+    turn_num = int((sess_dict or {}).get("turn_count") or 0)
+    for pc_item in (partner_contacts or ([partner_contact] if partner_contact else [])):
+        if not isinstance(pc_item, dict):
+            continue
+        raw_id = pc_item.get("npc_id") or pc_item.get("npc_key") or pc_item.get("name") or ""
+        nid = db.canon_social_npc_id(str(raw_id))
+        if not nid:
+            continue
+        try:
+            cur_ds = db.get_npc_drive_state(pctx.session_id, nid) or {}
+            cur_ds["state"] = "afterglow"
+            cur_ds["day"] = int(cur_ds.get("day") or curr_day)
+            cur_ds["block_key"] = str(cur_ds.get("block_key") or block_key)
+            db.upsert_npc_drive_state(pctx.session_id, nid, cur_ds, turn_updated=turn_num)
+        except sqlite3.Error as exc_err:
+            log.debug("Could not persist afterglow drive state for %s: %s", nid, exc_err)
+
+
 def _apply_aftercare_transition(
     pctx: _PhysicalReductionContext,
     sess_dict: dict[str, Any],
@@ -738,6 +813,7 @@ def _apply_aftercare_transition(
         unsat_partners_ac.add(str(pctx.updated_phys["excitement"]["unsatisfied_partner"]).lower().strip())
     if "excitement" in pctx.updated_phys and isinstance(pctx.updated_phys["excitement"], dict):
         _clear_active_excitement_flags(pctx.updated_phys, clear_group_flags=False)
+    _enter_s6_aftercare_and_afterglow(pctx, sess_dict, partner_contacts, partner_contact)
     try:
         climax_st_ac = pctx.updated_phys.get("climax_state") or {}
         pl_clim_ac = bool(climax_st_ac.get("player_climaxed", False))
@@ -903,6 +979,7 @@ def _sync_excitement_arousal_statuses(
 ) -> None:
     is_stimulating_turn = bool(
         excitement_res
+        and excitement_res.get("active", True)
         and (
             excitement_res.get("player_stimulated")
             or excitement_res.get("any_partner_stimulated")
@@ -1135,6 +1212,8 @@ def _apply_climax_primacy_and_postures(
                 pctx.updated_phys["climax_state"]["partner_climaxes"] = dict(excitement_res["partner_climaxes"])
             if "excitement" in pctx.updated_phys:
                 _clear_active_excitement_flags(pctx.updated_phys, clear_group_flags=False)
+            if all_partners_climaxed:
+                _enter_s6_aftercare_and_afterglow(pctx, sess_dict, partner_contacts, partner_contact)
             try:
                 p_end_mc = int(player_dict.get("end_") or player_dict.get("endurance") or 10) if isinstance(player_dict, dict) else 10
                 in_refr, refr_mins = _ensure_refractory_clock_active(sess_dict, pctx.updated_phys, p_end_mc)
@@ -1304,6 +1383,10 @@ def _resolve_active_intimacy_turn(
         or (action_succeeded and "promise to make it up to" in act_text)
     )
 
+    act_sub_intent = _extract_action_sub_intent(pctx.actions)
+    if act_sub_intent == "slow_down":
+        return
+
     if is_aftercare_transition:
         _apply_aftercare_transition(pctx, sess_dict, partner_contacts, partner_contact, player_dict, is_female_player, target_p)
     else:
@@ -1338,12 +1421,39 @@ def _resolve_active_intimacy_turn(
             act_class["act_type"] not in ("none", "foreplay_nongenital")
             and (was_erotic or is_erotic or action_succeeded)
         )
-        prev_exc_active = bool((pctx.updated_phys.get("excitement") or {}).get("active", False))
-        should_run_excitement = (was_erotic or is_erotic or is_genital_act or prev_exc_active) and partner_contact
+        has_flow = isinstance(pctx.updated_phys.get("intimacy_flow"), dict)
+        flow_stage = normalize_stage_code(pctx.updated_phys["intimacy_flow"].get("stage"), default="S0") if has_flow else "S0"
+        if has_flow and action_succeeded:
+            inferred_st = infer_stage_from_action(
+                act_class["act_type"],
+                act_text,
+                act_sub_intent,
+                current_stage=flow_stage,
+            )
+            if STAGE_ORDER.get(inferred_st, 0) > STAGE_ORDER.get(flow_stage, 0):
+                pctx.updated_phys["intimacy_flow"] = transition_intimacy_stage(
+                    pctx.updated_phys["intimacy_flow"],
+                    inferred_st,
+                    reason="custom_action",
+                )
+                flow_stage = pctx.updated_phys["intimacy_flow"]["stage"]
+
+        in_s1_s2_warmup = bool(has_flow and flow_stage in ("S1", "S2") and not is_genital_act)
+        prev_exc_dict = pctx.updated_phys.get("excitement") or {}
+        prev_exc_active = bool(prev_exc_dict.get("active", False))
+        prev_bar_visible = bool(prev_exc_dict.get("bar_visible", False))
+        should_run_excitement = (
+            was_erotic
+            or is_erotic
+            or is_genital_act
+            or prev_exc_active
+            or prev_bar_visible
+            or (has_flow and flow_stage in ("S1", "S2", "S3", "S4", "S5"))
+        ) and partner_contact
 
         act_label = "intercourse" if act_class["act_type"] == "penetrative" else act_class["act_type"].replace("_", " ")
-        # Invariant 9 (A4): Auto-displace blocking garments when physical genital/chest intimacy succeeds
-        if action_succeeded and (
+        # Invariant 9 (A4): Auto-displace blocking garments when physical genital/chest intimacy succeeds (never in S1-S2)
+        if not in_s1_s2_warmup and action_succeeded and (
             is_genital_act
             or any(k in act_text for k in ("suck breast", "fondle breast", "grope breast", "kiss breast", "lick nipple", "suck nipple", "tease nipple"))
         ):
@@ -1351,7 +1461,9 @@ def _resolve_active_intimacy_turn(
             _enforce_intimacy_garment_barriers(pctx, partner_contacts, barrier_cue, include_player=is_genital_act)
 
         prev_ic_low = str(prev_ic).lower()
-        if is_genital_act and (
+        if in_s1_s2_warmup:
+            pctx.updated_phys["intimate_contact"] = "none"
+        elif is_genital_act and (
             pctx.updated_phys.get("intimate_contact") in ("none", "", None)
             or any(k in str(pctx.updated_phys.get("intimate_contact", "")).lower() for k in ("kissing", "cuddling", "holding hands"))
             or (
@@ -1407,12 +1519,23 @@ def _resolve_active_intimacy_turn(
                 session=sess_dict,
                 narrative_str=narrative_text,
                 partner_contacts=partner_contacts,
+                sub_intent=act_sub_intent or None,
                 action_check_margin=_int_check_margin,
                 has_bystanders=_red_has_bystanders,
             )
 
         if excitement_res:
             pctx.outcome["intimate_update"] = excitement_res
+            if has_flow and excitement_res.get("stage"):
+                res_st = normalize_stage_code(excitement_res["stage"], default=flow_stage)
+                if STAGE_ORDER.get(res_st, 0) > STAGE_ORDER.get(flow_stage, 0):
+                    pctx.updated_phys["intimacy_flow"] = transition_intimacy_stage(
+                        pctx.updated_phys["intimacy_flow"],
+                        res_st,
+                        reason="custom_action",
+                    )
+                    flow_stage = pctx.updated_phys["intimacy_flow"]["stage"]
+                    in_s1_s2_warmup = bool(flow_stage in ("S1", "S2") and not is_genital_act)
             if excitement_res.get("turn_off_terminated"):
                 pctx.updated_phys["intimate_contact"] = "none"
                 if isinstance(pctx.updated_phys.get("excitement"), dict):
@@ -1426,6 +1549,7 @@ def _resolve_active_intimacy_turn(
             ):
                 act_class["act_type"] = excitement_res["act_type"]
                 is_genital_act = True
+                in_s1_s2_warmup = False
                 act_label = "intercourse" if act_class["act_type"] == "penetrative" else act_class["act_type"].replace("_", " ")
                 # Invariant 9 (A4): Auto-displace blocking garments if excitement_res upgraded act_type
                 if action_succeeded:
@@ -1448,7 +1572,10 @@ def _resolve_active_intimacy_turn(
             player_dict, is_female_player, target_p, prev_ic, was_erotic, is_erotic, is_genital_act,
         )
 
-    _apply_non_genital_contact_fallback(pctx, action_succeeded)
+    post_flow = pctx.updated_phys.get("intimacy_flow")
+    post_stage = normalize_stage_code(post_flow.get("stage"), default="S0") if isinstance(post_flow, dict) else "S0"
+    if not (isinstance(post_flow, dict) and post_stage in ("S1", "S2", "S6")):
+        _apply_non_genital_contact_fallback(pctx, action_succeeded)
 
 
 def reduce_physical_intimacy_step(pctx: _PhysicalReductionContext) -> None:
