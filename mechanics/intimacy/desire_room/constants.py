@@ -164,6 +164,7 @@ def _desire_choice(
         "_priority_slot": True,
         "is_desire_room_choice": True,
         "action_lens": "room",
+        "_server_stamped": True,
     }
     if extra_fields:
         d.update(extra_fields)
@@ -300,6 +301,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
                 "intent": "affection_touch",
                 "sub_intent": "kiss",
                 "target_npc": p1,
+                "_server_stamped": True,
             },
             {
                 "label": f"Whisper something shamelessly sweet to {group_ref} and invite everyone closer onto the bed",
@@ -309,6 +311,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
                 "intent": "affection_touch",
                 "sub_intent": "foreplay",
                 "target_npc": p1,
+                "_server_stamped": True,
             },
             {
                 "label": f"Trace lingering fingertips along {p1}'s collarbone and slide your other hand around {p2}'s waist",
@@ -318,6 +321,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
                 "intent": "intimate_act",
                 "sub_intent": "foreplay",
                 "target_npc": p1,
+                "_server_stamped": True,
             },
             {
                 "label": f"Lean in to pepper warm, teasing kisses along {p1}'s neck and jawline",
@@ -327,6 +331,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
                 "intent": "intimate_act",
                 "sub_intent": "foreplay",
                 "target_npc": p1,
+                "_server_stamped": True,
             },
             {
                 "label": f"Slide your hands tenderly over {group_ref}, letting heated glances spark between every touch",
@@ -336,6 +341,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
                 "intent": "intimate_act",
                 "sub_intent": "foreplay",
                 "target_npc": p1,
+                "_server_stamped": True,
             },
         ]
 
@@ -348,6 +354,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
             "intent": "affection_touch",
             "sub_intent": "kiss",
             "target_npc": p1,
+            "_server_stamped": True,
         },
         {
             "label": f"Cup {p1}'s cheek, lock eyes, and murmur how irresistible they look right now",
@@ -357,6 +364,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
             "intent": "affection_touch",
             "sub_intent": "foreplay",
             "target_npc": p1,
+            "_server_stamped": True,
         },
         {
             "label": f"Guide {p1} closer onto the bed and let your palms glide slowly down their back",
@@ -366,6 +374,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
             "intent": "intimate_act",
             "sub_intent": "foreplay",
             "target_npc": p1,
+            "_server_stamped": True,
         },
         {
             "label": f"Brush your lips tenderly along {p1}'s neck and collarbone",
@@ -375,6 +384,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
             "intent": "intimate_act",
             "sub_intent": "foreplay",
             "target_npc": p1,
+            "_server_stamped": True,
         },
         {
             "label": f"Tease along {p1}'s inner thigh with unhurried, attentive touches",
@@ -384,5 +394,6 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
             "intent": "intimate_act",
             "sub_intent": "foreplay",
             "target_npc": p1,
+            "_server_stamped": True,
         },
     ]

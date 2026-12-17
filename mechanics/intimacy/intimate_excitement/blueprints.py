@@ -41,6 +41,7 @@ def _stamp_intimate_choice(
     partner_actors: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Stamps intent, sub_intent, ends_dialogue, and target_npc onto a generated choice blueprint."""
+    c["_server_stamped"] = True
     lbl = c.get("label", "")
     lbl_low = lbl.lower()
     sub_existing = str(c.get("sub_intent") or "").strip().lower()

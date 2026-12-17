@@ -787,6 +787,7 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                                         "requirement": 0,
                                         "category": "action",
                                         "action_category": "general_action",
+                                        "_server_stamped": True,
                                     })
                                 break
                 if _filtered:

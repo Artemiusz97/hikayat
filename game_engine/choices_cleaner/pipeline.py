@@ -124,6 +124,9 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "sub_intent",
     "is_combat_sim_choice",
     "is_desire_room_choice",
+)
+
+_SERVER_STAMPED_EXTRA_CHOICE_KEYS = (
     "_free_bid",
     "free_bid",
     "_accept_active_bid",
@@ -520,6 +523,10 @@ def _parse_and_normalize_raw_choices(
                     if _extra_k in ("topic_id", "category") and isinstance(val_extra, str):
                         val_extra = _strip_wrapping_quotes(val_extra)
                     entry_dict[_extra_k] = val_extra
+            if _is_server_stamped or not session_id:
+                for _extra_k in _SERVER_STAMPED_EXTRA_CHOICE_KEYS:
+                    if _extra_k in c and c[_extra_k] is not None:
+                        entry_dict[_extra_k] = c[_extra_k]
             cleaned.append(entry_dict)
 
     if not partners_list and session_id:

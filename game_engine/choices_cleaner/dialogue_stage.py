@@ -1015,6 +1015,7 @@ def _filter_and_enrich_dialogue_choices(
                 "requirement": 0,
                 "mp_cost": 0,
                 "is_fallback": False,
+                "_server_stamped": True,
             }
         )
 
@@ -1220,6 +1221,7 @@ def _filter_and_enrich_dialogue_choices(
                             "mp_cost": 0,
                             "intent": "party_recruit",
                             "target_npc": p_name,
+                            "_server_stamped": True,
                             "is_fallback": False,
                         }
                         if (
@@ -1286,6 +1288,7 @@ def _filter_and_enrich_dialogue_choices(
                         "is_fallback": False,
                         "intent": "romantic_confession",
                         "target_npc": p_name,
+                        "_server_stamped": True,
                     }
                     if len(dialogue_filtered) > 1 and dialogue_filtered[-1].get("stat") == "NONE":
                         dialogue_filtered.insert(len(dialogue_filtered) - 1, confession_choice)

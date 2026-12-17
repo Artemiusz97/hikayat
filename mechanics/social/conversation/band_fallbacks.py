@@ -810,6 +810,7 @@ def generate_band1_quest_and_rumor_fallbacks(
                     "is_fallback": False,
                     "_deterministic_supplement": True,
                     "_band": 1,
+                    "_server_stamped": True,
                 })
                 candidates.append({
                     "label": secondary_lbl,
@@ -823,6 +824,7 @@ def generate_band1_quest_and_rumor_fallbacks(
                     "is_fallback": False,
                     "_deterministic_supplement": True,
                     "_band": 1,
+                    "_server_stamped": True,
                 })
         except Exception:
             pass
@@ -856,6 +858,7 @@ def generate_band1_quest_and_rumor_fallbacks(
                         "is_fallback": False,
                         "_deterministic_supplement": True,
                         "_band": 1,
+                        "_server_stamped": True,
                     }
                     if _rm_qid:
                         _cand_rm["quest_id"] = _rm_qid
@@ -875,6 +878,7 @@ def generate_band1_quest_and_rumor_fallbacks(
                         "is_fallback": False,
                         "_deterministic_supplement": True,
                         "_band": 1,
+                        "_server_stamped": True,
                     })
         except Exception:
             pass
@@ -905,6 +909,7 @@ def generate_band1_quest_and_rumor_fallbacks(
                             "is_fallback": False,
                             "_deterministic_supplement": True,
                             "_band": 1,
+                            "_server_stamped": True,
                         })
                         break
         except Exception:
@@ -941,6 +946,7 @@ def generate_band1_quest_and_rumor_fallbacks(
             "is_fallback": False,
             "_deterministic_supplement": True,
             "_band": 1,
+            "_server_stamped": True,
         })
 
     return [c for c in candidates if not _is_similar_to_recent(c["label"], recent)]
@@ -1045,6 +1051,7 @@ def build_s0_s2_romantic_ladder_choices(
             "guaranteed_consent": bool(active_bid.get("guaranteed_consent", True)),
             "target_npc": bid_npc,
             "category": "flirt_chemistry" if allows_flirt else "friendly_situational",
+            "_server_stamped": True,
         }
     elif allows_flirt and (flow_stage in ("S1", "S2") or romantic_engaged):
         try:
@@ -1083,6 +1090,7 @@ def build_s0_s2_romantic_ladder_choices(
                 "want_category": str(cur_want.get("want_category") or ""),
                 "target_npc": partner,
                 "category": "flirt_chemistry",
+                "_server_stamped": True,
             }
 
     # Filter out duplicates / anchor choices from incoming Band 2 so slots stay clean and ordered
@@ -1243,6 +1251,7 @@ def build_s0_s2_romantic_ladder_choices(
         "_band": 2,
         "sub_intent": "ask_partner_desire",
         "target_npc": partner,
+        "_server_stamped": True,
     }
     yield_choice = existing_yield or {
         "label": f"Let {partner} take the lead",
@@ -1252,6 +1261,7 @@ def build_s0_s2_romantic_ladder_choices(
         "_band": 2,
         "sub_intent": "player_yielded",
         "target_npc": partner,
+        "_server_stamped": True,
     }
     slow_choice = existing_slow or {
         "label": f"Slow down and keep the pace gentle with {partner}",
@@ -1261,6 +1271,7 @@ def build_s0_s2_romantic_ladder_choices(
         "_band": 2,
         "sub_intent": "slow_down",
         "target_npc": partner,
+        "_server_stamped": True,
     }
 
     anchors: List[Dict[str, Any]] = []
@@ -1275,6 +1286,7 @@ def build_s0_s2_romantic_ladder_choices(
             "sub_intent": "keep_friendly",
             "_is_bid_decline": True,
             "target_npc": partner,
+            "_server_stamped": True,
         }
         anchors.append(decline_choice)
         anchors.append(ask_choice)
