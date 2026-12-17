@@ -352,12 +352,19 @@ def _enrich_session_for_client_body(
     session["shop_closed_message"] = str(merch_ui["shop_closed_message"])
     session["staff_keeper"] = staff_keeper_name
 
-    day = int(session.get("current_day", 1) or 1)
+    _raw_day = session.get("current_day")
+    if _raw_day is None or (isinstance(_raw_day, str) and not _raw_day.strip()):
+        _raw_day = session.get("day", 1)
+    day = int(_raw_day or 1)
     _raw_min = session.get("current_minute")
+    if _raw_min is None or (isinstance(_raw_min, str) and not _raw_min.strip()):
+        _raw_min = session.get("minute_of_day")
     try:
         minute = 480 if (_raw_min is None or (isinstance(_raw_min, str) and not _raw_min.strip())) else int(_raw_min)
     except (TypeError, ValueError):
         minute = 480
+    from mechanics.world.presence.schedule_blocks import get_time_block_key
+    _cur_drive_block = get_time_block_key(minute)
     try:
         from mechanics.system.time_engine import get_day_of_week, get_time_of_day_phase, resolve_session_season_key
         from mechanics.world.presence.world_schedule import is_weekend
@@ -1048,6 +1055,15 @@ def _enrich_session_for_client_body(
             exc_actors = exc_root.get("actors") or {}
             matched_exc_key = match_actor_key(n_name, exc_actors) if exc_actors else ""
             exc_data = exc_actors.get(matched_exc_key) or {}
+            _live_sess_stage = normalize_stage_code(
+                exc_root.get("stage") or flow_root.get("stage"),
+                default="",
+            )
+            _explicit_s0_cleared = bool(
+                _live_sess_stage == "S0"
+                and not exc_root.get("bar_visible")
+                and not exc_root.get("active")
+            )
 
             climax_st = (phys_st.get("climax_state") or {}) if isinstance(phys_st, dict) else {}
             partner_climaxes_map = (
@@ -1061,38 +1077,39 @@ def _enrich_session_for_client_body(
             partner_meter_data = None
             hist_entries = session.get("history") or []
             last_intimate = None
-            for h_entry in reversed(hist_entries[-3:]):
-                if isinstance(h_entry, dict):
-                    cand_iu = h_entry.get("intimate_update") or (
-                        (h_entry.get("outcome") or {}).get("intimate_update")
-                        if isinstance(h_entry.get("outcome"), dict)
-                        else None
-                    )
-                    if isinstance(cand_iu, dict):
-                        last_intimate = cand_iu
-                        break
+            if not _explicit_s0_cleared:
+                for h_entry in reversed(hist_entries[-3:]):
+                    if isinstance(h_entry, dict):
+                        cand_iu = h_entry.get("intimate_update") or (
+                            (h_entry.get("outcome") or {}).get("intimate_update")
+                            if isinstance(h_entry.get("outcome"), dict)
+                            else None
+                        )
+                        if isinstance(cand_iu, dict):
+                            last_intimate = cand_iu
+                            break
 
-            if isinstance(last_intimate, dict) and (
-                last_intimate.get("active")
-                or last_intimate.get("bar_visible")
-                or last_intimate.get("turn_off_triggered")
-                or last_intimate.get("turn_off_terminated")
-            ):
-                p_meters = last_intimate.get("partner_meters") or []
-                for pm in p_meters:
-                    if isinstance(pm, dict) and match_actor_key(n_name, {pm.get("name", ""): pm}):
-                        partner_meter_data = pm
-                        break
-                if not partner_meter_data and last_intimate.get("partner_meter") is not None:
-                    p_name = last_intimate.get("partner_name") or session.get("dialogue_partner") or ""
-                    if match_actor_key(n_name, {p_name: True}):
-                        partner_meter_data = {
-                            "meter": last_intimate.get("partner_meter", 0),
-                            "delta": last_intimate.get("partner_delta", 0),
-                            "status": last_intimate.get("partner_status") or "",
-                            "status_key": last_intimate.get("partner_status_key") or "",
-                            "climaxed": bool(last_intimate.get("partner_climaxed", False)),
-                        }
+                if isinstance(last_intimate, dict) and (
+                    last_intimate.get("active")
+                    or last_intimate.get("bar_visible")
+                    or last_intimate.get("turn_off_triggered")
+                    or last_intimate.get("turn_off_terminated")
+                ):
+                    p_meters = last_intimate.get("partner_meters") or []
+                    for pm in p_meters:
+                        if isinstance(pm, dict) and match_actor_key(n_name, {pm.get("name", ""): pm}):
+                            partner_meter_data = pm
+                            break
+                    if not partner_meter_data and last_intimate.get("partner_meter") is not None:
+                        p_name = last_intimate.get("partner_name") or session.get("dialogue_partner") or ""
+                        if match_actor_key(n_name, {p_name: True}):
+                            partner_meter_data = {
+                                "meter": last_intimate.get("partner_meter", 0),
+                                "delta": last_intimate.get("partner_delta", 0),
+                                "status": last_intimate.get("partner_status") or "",
+                                "status_key": last_intimate.get("partner_status_key") or "",
+                                "climaxed": bool(last_intimate.get("partner_climaxed", False)),
+                            }
 
             exc_meter = None
             exc_delta = 0
@@ -1143,49 +1160,59 @@ def _enrich_session_for_client_body(
             if not resolved_stage and _raw_skey_cand:
                 resolved_stage = STAGE_KEY_TO_CODE.get(str(_raw_skey_cand).strip().lower(), "")
 
-            is_exc_participant = bool(
-                exc_data
-                or partner_meter_data
-                or (_is_dp_for_exc and resolved_stage in ("S1", "S2", "S3", "S4", "S5", "S6"))
-            )
-            exc_stage: str | None = resolved_stage if (is_exc_participant and resolved_stage) else None
-            exc_stage_key: str | None = STAGE_KEY_MAP.get(exc_stage) if exc_stage in STAGE_KEY_MAP else None
-
-            if not is_exc_participant:
+            if _explicit_s0_cleared:
+                is_exc_participant = False
+                exc_stage = None
+                exc_stage_key = None
                 exc_active = False
                 exc_bar_visible = False
             else:
-                if exc_stage in ("S0", "S1", "S2", "S6"):
+                is_exc_participant = bool(
+                    exc_data
+                    or partner_meter_data
+                    or (_is_dp_for_exc and resolved_stage in ("S1", "S2", "S3", "S4", "S5", "S6"))
+                )
+                exc_stage = resolved_stage if (is_exc_participant and resolved_stage) else None
+                exc_stage_key = STAGE_KEY_MAP.get(exc_stage) if exc_stage in STAGE_KEY_MAP else None
+
+                if not is_exc_participant:
                     exc_active = False
-                elif exc_stage in ("S3", "S4", "S5"):
-                    if exc_root.get("turn_off_terminated"):
-                        exc_active = False
-                    elif ("active" in exc_root) and (exc_root.get("active") is False) and (exc_root.get("bar_visible") is True):
-                        exc_active = False
-                    else:
-                        exc_active = True
+                    exc_bar_visible = False
                 else:
-                    if "active" in exc_root:
-                        exc_active = bool(exc_root.get("active"))
-                    elif partner_meter_data and isinstance(last_intimate, dict) and ("active" in last_intimate):
-                        exc_active = bool(last_intimate.get("active"))
-                    elif (exc_meter or 0) > 0:
-                        if exc_root.get("bar_visible") is False:
+                    if exc_stage in ("S0", "S1", "S2", "S6"):
+                        exc_active = False
+                    elif exc_stage in ("S3", "S4", "S5"):
+                        if exc_root.get("turn_off_terminated"):
                             exc_active = False
-                        elif exc_root.get("bar_visible") is True and not exc_root.get("active"):
+                        elif ("active" in exc_root) and (exc_root.get("active") is False) and (exc_root.get("bar_visible") is True):
                             exc_active = False
                         else:
                             exc_active = True
                     else:
-                        exc_active = False
+                        if "active" in exc_root:
+                            exc_active = bool(exc_root.get("active"))
+                        elif partner_meter_data and isinstance(last_intimate, dict) and ("active" in last_intimate):
+                            exc_active = bool(last_intimate.get("active"))
+                        elif (exc_meter or 0) > 0:
+                            if exc_root.get("bar_visible") is False:
+                                exc_active = False
+                            elif exc_root.get("bar_visible") is True and not exc_root.get("active"):
+                                exc_active = False
+                            else:
+                                exc_active = True
+                        else:
+                            exc_active = False
 
-                exc_bar_visible = bool(
-                    exc_root.get("bar_visible", False)
-                    or (exc_stage in ("S1", "S2", "S3", "S4", "S5", "S6"))
-                    or exc_active
-                    or ((exc_meter or 0) > 0)
-                    or (isinstance(last_intimate, dict) and bool(last_intimate.get("bar_visible")))
-                )
+                    exc_bar_visible = bool(
+                        exc_root.get("bar_visible", False)
+                        or (exc_stage in ("S1", "S2", "S3", "S4", "S5", "S6"))
+                        or exc_active
+                        or ((exc_meter or 0) > 0)
+                        or (isinstance(last_intimate, dict) and bool(last_intimate.get("bar_visible")))
+                    )
+                    if exc_stage == "S0" and not exc_bar_visible and not exc_active:
+                        exc_stage = None
+                        exc_stage_key = None
 
             n_dict["excitement_bar_visible"] = bool(exc_bar_visible)
             n_dict["excitement_active"] = bool(exc_active)
@@ -1398,8 +1425,20 @@ def _enrich_session_for_client_body(
                 or _drive_cta
                 or _drive_comp_st in ("cold_shoulder", "walked_away")
             )
-            _drive_src = _persisted_drive
-            if _drive_src is None and n_dict.get("visible_drive_state") is not None:
+            _drive_is_current = True
+            if isinstance(_persisted_drive, dict):
+                _pd_day_raw = _persisted_drive.get("day")
+                _pd_block_raw = str(_persisted_drive.get("block_key") or "").strip().lower()
+                try:
+                    _pd_day = int(_pd_day_raw) if _pd_day_raw not in (None, "") else 0
+                except (TypeError, ValueError):
+                    _pd_day = 0
+                if _pd_day > 0 and _pd_day != day:
+                    _drive_is_current = False
+                elif _pd_block_raw and _pd_block_raw != _cur_drive_block:
+                    _drive_is_current = False
+            _drive_src = _persisted_drive if (_persisted_drive is not None and _drive_is_current) else None
+            if _persisted_drive is None and n_dict.get("visible_drive_state") is not None:
                 _drive_src = {"state": n_dict.get("visible_drive_state")}
             n_dict["visible_drive_state"] = get_visible_drive_tag(
                 _drive_src,
@@ -1470,7 +1509,6 @@ def _enrich_session_for_client_body(
 
     # Normalize history intimate_update payloads so turnOutcomes[].intimateUpdate always exposes bar_visible, active (S3-S5 only), stage, stage_key
     if isinstance(session.get("history"), list):
-        _hist_flow = (phys_st.get("intimacy_flow") or {}) if isinstance(phys_st, dict) else {}
         _norm_hist = []
         for _h_raw in session["history"]:
             if not isinstance(_h_raw, dict):
@@ -1507,8 +1545,7 @@ def _enrich_session_for_client_body(
                         else:
                             _iu_stage = "S3"
                     elif _iu.get("bar_visible") is True:
-                        _flow_st_fb = normalize_stage_code(_hist_flow.get("stage"), default="")
-                        _iu_stage = _flow_st_fb if _flow_st_fb in ("S1", "S2", "S6") else "S1"
+                        _iu_stage = "S1"
                     else:
                         _iu_stage = "S0"
                 _iu_stage_key = STAGE_KEY_MAP.get(_iu_stage, "social")

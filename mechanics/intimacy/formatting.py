@@ -1541,7 +1541,7 @@ def format_intimate_profile_sections(
     )
     eff_shared_cnt = max(0, int(shared_intimate_count or 0))
     eff_ic_exp = str(app_dict.get("intercourse_experience") or app_dict.get("predetermined_intercourse") or "").strip().lower()
-    _open_tier = normalize_openness_tier(openness) if openness else ""
+    _open_tier = normalize_openness_tier(openness, default="") if openness else ""
     _pre_comfort = compute_with_you_comfort(
         openness or "moderate",
         relationship_score=relationship_score,
@@ -2095,7 +2095,7 @@ def normalize_contact_axis_fields(contact: Dict[str, Any]) -> Dict[str, Any]:
         raw_op = _extract_section_axis(dyn_lines, "Openness")
     openness_id: Optional[str] = None
     if raw_op and not _is_masked_text(raw_op):
-        openness_id = normalize_openness_tier(raw_op)
+        openness_id = normalize_openness_tier(raw_op, default="") or None
         op_disp = format_openness_display(raw_op)
         if app is not None:
             if "erotic_openness" in app:
@@ -2103,8 +2103,8 @@ def normalize_contact_axis_fields(contact: Dict[str, Any]) -> Dict[str, Any]:
             if "openness" in app:
                 app["openness"] = op_disp
         if int_st is not None and isinstance(int_st.get("openness"), dict) and not int_st["openness"].get("masked"):
-            int_st["openness"]["tier"] = openness_id
-            int_st["openness"]["id"] = openness_id
+            int_st["openness"]["tier"] = openness_id or ""
+            int_st["openness"]["id"] = openness_id or ""
             int_st["openness"]["label"] = op_disp
 
     contact["openness_id"] = openness_id
@@ -2128,7 +2128,7 @@ def normalize_contact_axis_fields(contact: Dict[str, Any]) -> Dict[str, Any]:
                     dbg_app["dynamic"] = _dbg_dyn_disp
             if dbg_app.get("erotic_openness") or dbg_app.get("openness"):
                 _dbg_op_raw = dbg_app.get("erotic_openness") or dbg_app.get("openness")
-                dbg_prof["openness_id"] = normalize_openness_tier(_dbg_op_raw)
+                dbg_prof["openness_id"] = normalize_openness_tier(_dbg_op_raw, default="") or None
                 _dbg_op_disp = format_openness_display(_dbg_op_raw)
                 if "erotic_openness" in dbg_app:
                     dbg_app["erotic_openness"] = _dbg_op_disp
