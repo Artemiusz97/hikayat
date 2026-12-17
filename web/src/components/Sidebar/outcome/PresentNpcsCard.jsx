@@ -316,33 +316,40 @@ export const PresentNpcsCard = ({
                 npc,
                 'excitement_bar_visible'
               );
+            const explicitNpcHidden = Boolean(
+              hasExplicitBarFlag &&
+                npc.excitement_bar_visible === false &&
+                !npc.excitement_active &&
+                !npcStageKey
+            );
+            const allowPhysFallback = !explicitNpcHidden;
             const resolvedStageKey = resolveIntimacyStageKey(
               actorExc?.stageKey ||
                 actorExc?.stage ||
-                (typeof npc === 'object'
-                  ? npc?.excitement_stage_key || npc?.excitement_stage
-                  : '') ||
-                (actorExc || isPartner
+                npcStageKey ||
+                (allowPhysFallback && (actorExc || isPartner)
                   ? physExc?.stage_key || physExc?.stage
                   : '')
             );
             const excMeter =
               actorExc?.meter !== undefined && actorExc?.meter !== null
                 ? Number(actorExc.meter)
-                : resolvedStageKey && (actorExc || isPartner)
+                : resolvedStageKey && (actorExc || (isPartner && allowPhysFallback))
                   ? 0
                   : null;
             const isExcActive = Boolean(
               actorExc?.active ||
                 (typeof npc === 'object' && npc?.excitement_active) ||
-                ((actorExc || isPartner) && physExc?.active)
+                (allowPhysFallback && (actorExc || isPartner) && physExc?.active)
             );
             const isBarVisible = hasExplicitBarFlag
               ? Boolean(
                   npc.excitement_bar_visible ||
                     npc.excitement_active ||
-                    resolvedStageKey ||
-                    (excMeter !== null && excMeter > 0)
+                    npcStageKey ||
+                    actorExc?.barVisible ||
+                    actorExc?.active ||
+                    (actorExc && Number(actorExc.meter || 0) > 0)
                 )
               : Boolean(
                   actorExc?.barVisible ||

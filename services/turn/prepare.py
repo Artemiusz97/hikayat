@@ -17,6 +17,36 @@ from typing import Any, Dict, List, Optional
 from .models import _get_turn_service, get_active_turn_timer, log, logger
 
 
+_ROMANTIC_CHILD_GUARD_INTENTS = frozenset({
+    "date_invite",
+    "romantic_confession",
+    "affection_touch",
+    "intimate_act",
+})
+_ROMANTIC_CHILD_GUARD_CATS = frozenset({
+    "date_invite",
+    "romantic_confession",
+    "affection",
+    "affection_touch",
+    "intimate_act",
+})
+_ROMANTIC_CHILD_GUARD_SUB_INTENTS = frozenset({
+    "kiss", "foreplay", "manual_give", "manual_receive", "manual_mutual",
+    "oral_give", "oral_receive", "oral_mutual", "intercourse",
+    "anal_give", "anal_receive", "anal_mutual", "date", "confession",
+    "date_invite", "romantic_confession",
+})
+
+
+def _is_romantic_child_guard_trigger(intent: Any, category: Any, sub_intent: Any) -> bool:
+    """Return True when an action's intent, category, or sub_intent denotes romantic/intimate pursuit."""
+    return (
+        str(intent or "").strip().lower() in _ROMANTIC_CHILD_GUARD_INTENTS
+        or str(category or "").strip().lower() in _ROMANTIC_CHILD_GUARD_CATS
+        or str(sub_intent or "").strip().lower() in _ROMANTIC_CHILD_GUARD_SUB_INTENTS
+    )
+
+
 def _safe_minute(val: Any, default: int = 480) -> int:
     """Safely parses a minute value, preserving `0` (midnight) while handling None or empty strings."""
     if val is None or (isinstance(val, str) and not val.strip()):
@@ -2267,15 +2297,8 @@ async def prepare_and_roll_action(
     target_candidates = [explicit_target] if explicit_target else list(sess_dp)
     _chosen_intent_pre = str(chosen.get("intent") or (classification.get("intent") if is_custom else "") or "").strip().lower()
     _chosen_sub_pre = str(chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or "").strip().lower()
-    _rom_sub_intents = {
-        "kiss", "foreplay", "manual_give", "manual_receive", "manual_mutual",
-        "oral_give", "oral_receive", "oral_mutual", "intercourse",
-        "anal_give", "anal_receive", "anal_mutual", "date", "confession",
-    }
     is_romantic_attempt = (
-        act_cat in ("romantic_confession", "affection", "affection_touch", "intimate_act")
-        or _chosen_intent_pre in ("romantic_confession", "affection_touch", "intimate_act")
-        or _chosen_sub_pre in _rom_sub_intents
+        _is_romantic_child_guard_trigger(_chosen_intent_pre, act_cat, _chosen_sub_pre)
         or any(
             kw in label_text.lower()
             for kw in ("confess", "kiss", "flirt", "seduc", "intimate", "make out", "ask out", "romantic")
@@ -3259,11 +3282,7 @@ async def prepare_and_roll_action(
     if act_intent == "dialogue_exit":
         act_ends_dialogue = True
 
-    if not child_romance_blocked and (
-        act_intent in ("romantic_confession", "affection_touch", "intimate_act")
-        or act_cat in ("romantic_confession", "affection", "affection_touch", "intimate_act")
-        or str(act_sub_intent or "").strip().lower() in _rom_sub_intents
-    ):
+    if not child_romance_blocked and _is_romantic_child_guard_trigger(act_intent, act_cat, act_sub_intent):
         _post_named = _named_scene_npcs_in_label()
         if act_target:
             _post_cands = [act_target]

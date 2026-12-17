@@ -329,9 +329,49 @@ def _commit_scene_in_active_uow(
     if _hybrid_built:
         choices_local = list(raw_choices)
     else:
+        _det_server_markers = (
+            "is_desire_room_choice",
+            "is_combat_sim_choice",
+            "_seed_reconciled",
+            "_deterministic_supplement",
+            "is_phase2_choice",
+            "_npc_speak_choice",
+            "_companion_speak_choice",
+            "_pinned_dialogue_exit",
+            "_quest_dialogue_handoff",
+            "_access_barrier",
+            "_stealth_injected",
+            "_tactical_cover_choice",
+            "_intimate_scene_choice",
+        )
+        _untrusted_llm_choice_keys = (
+            "_server_stamped",
+            "_priority_slot",
+            "_python_verified_quest",
+            "_free_bid",
+            "free_bid",
+            "_accept_active_bid",
+            "accept_active_bid",
+            "_is_bid_decline",
+            "want_id",
+            "want_category",
+            "bid_type",
+            "stage_target",
+            "round_two",
+            "finish_me",
+            "guaranteed_consent",
+        )
+        scrubbed_raw_choices = []
+        for _rc_item in (raw_choices or []):
+            if isinstance(_rc_item, dict) and not any(_rc_item.get(_mk) for _mk in _det_server_markers):
+                scrubbed_raw_choices.append(
+                    {k: v for k, v in _rc_item.items() if k not in _untrusted_llm_choice_keys}
+                )
+            else:
+                scrubbed_raw_choices.append(_rc_item)
         choices_local = list(
             game_engine.sanitize_and_diversify_choices(
-                raw_choices,
+                scrubbed_raw_choices,
                 scenario=sess_dict.get("scenario", "fantasy"),
                 location=_loc_arg,
                 char=_lead_char_dict,

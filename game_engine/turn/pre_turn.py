@@ -447,9 +447,17 @@ def _apply_pre_turn_direct_escalate_state(
             entry["posture"] = "kneeling" if (tgt == "S4" and ak == n_key and "oral" in sub_hint) else ("straddling" if ak == n_key else "supine")
             apply_s3_garment_loosening(cloth)
             for slot in ("bottom", "under_bottom"):
-                cur_val = str(cloth.get(slot, "") or "").strip().lower()
-                if cur_val and not any(k in cur_val for k in ("none", "commando", "off", "removed", "stripped", "displaced")):
-                    cloth[slot] = "Displaced"
+                raw_slot = cloth.get(slot)
+                if isinstance(raw_slot, dict):
+                    cur_s = str(raw_slot.get("state") or "").strip().lower()
+                    if (cur_s or raw_slot.get("item") or raw_slot.get("name")) and not any(
+                        k in cur_s for k in ("none", "n/a", "commando", "off", "removed", "stripped", "displaced")
+                    ):
+                        cloth[slot] = {**raw_slot, "state": "displaced"}
+                elif isinstance(raw_slot, str) and raw_slot.strip():
+                    cur_val = raw_slot.strip().lower()
+                    if not any(k in cur_val for k in ("none", "n/a", "commando", "off", "removed", "stripped", "displaced")):
+                        cloth[slot] = "Displaced"
         if session_id:
             try:
                 upsert_actor_physical_state(session_id, ak, entry)
@@ -725,6 +733,8 @@ def _resolve_pre_turn_drives_and_initiative(
         partner_contacts: list[dict[str, Any]] = []
         drive_states_by_npc: dict[str, dict[str, Any]] = {}
         elig_by_npc: dict[str, dict[str, Any]] = {}
+        drive_states_by_low: dict[str, dict[str, Any]] = {}
+        elig_by_low: dict[str, dict[str, Any]] = {}
 
         for nm in candidate_names:
             c_rec = contacts_by_low.get(nm.lower())
@@ -819,8 +829,15 @@ def _resolve_pre_turn_drives_and_initiative(
             c_rec["_resolved_demeanor_id"] = dem_id
             c_rec["_resolved_dynamic_id"] = dyn_id
             partner_contacts.append(c_rec)
+            nm_low = nm.strip().lower()
             drive_states_by_npc[nm] = d_state
             elig_by_npc[nm] = elig
+            drive_states_by_low[nm_low] = d_state
+            elig_by_low[nm_low] = elig
+            c_rec_low = str(c_rec.get("name") or "").strip().lower()
+            if c_rec_low and c_rec_low != nm_low:
+                drive_states_by_low[c_rec_low] = d_state
+                elig_by_low[c_rec_low] = elig
 
         if turn_mode in ("bid_accepted", "player_declined"):
             flow["active_bid"] = None
@@ -840,9 +857,10 @@ def _resolve_pre_turn_drives_and_initiative(
 
         if isinstance(spot_contact, dict) and spot_contact.get("name"):
             spot_name = str(spot_contact["name"]).strip()
+            spot_low = spot_name.lower()
             spot_canon = db.canon_social_npc_id(str(spot_contact.get("npc_id") or spot_name))
-            spot_drive = drive_states_by_npc.get(spot_name, {})
-            spot_elig = elig_by_npc.get(spot_name, {})
+            spot_drive = drive_states_by_low.get(spot_low, drive_states_by_npc.get(spot_name, {}))
+            spot_elig = elig_by_low.get(spot_low, elig_by_npc.get(spot_name, {}))
             init_res = resolve_npc_initiative(
                 session,
                 spot_contact,
@@ -924,6 +942,10 @@ def _resolve_pre_turn_drives_and_initiative(
                     if init_res.get("s0_drive"):
                         spot_drive["s0_drive"] = str(init_res["s0_drive"])
                     drive_states_by_npc[spot_name] = spot_drive
+                    for _k_ds in list(drive_states_by_npc.keys()):
+                        if str(_k_ds).strip().lower() == spot_low:
+                            drive_states_by_npc[_k_ds] = spot_drive
+                    drive_states_by_low[spot_low] = spot_drive
                     if sid:
                         db.upsert_npc_drive_state(sid, spot_canon, spot_drive, turn_updated=target_turn)
 
@@ -932,6 +954,11 @@ def _resolve_pre_turn_drives_and_initiative(
                 sid
                 and lead_char_id
                 and isinstance(want, dict)
+                and not (
+                    mode == "bid"
+                    and str(init_res.get("bid_type") or "").strip().lower()
+                    in ("date_invite", "romantic_confession")
+                )
                 and want.get("discovery_fact_category")
                 and want.get("discovery_fact_key")
                 and want.get("discovery_fact_value")

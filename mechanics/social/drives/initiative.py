@@ -1,7 +1,7 @@
 """Multi-partner spotlight rotation and hybrid NPC initiative resolver (Layer 2)."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 import hashlib
 from typing import Any
@@ -108,7 +108,12 @@ class _InitiativeContext:
             has_careless_exposure_turn_off=self.has_careless_exposure,
         )
 
-    def pick_want(self, target_stage: str) -> dict[str, Any]:
+    def pick_want(
+        self,
+        target_stage: str,
+        *,
+        exclude_acts: Iterable[str] | None = None,
+    ) -> dict[str, Any]:
         """Select a concrete stage-matched want payload for this partner."""
         return select_current_want(
             self.contact,
@@ -119,6 +124,7 @@ class _InitiativeContext:
             turn_number=self.turn_number,
             is_private_venue_now=self.is_private_venue_now,
             recent_want_ids=list(self.drive_state.get("recent_want_ids") or []),
+            exclude_acts=exclude_acts,
         )
 
     def pick_safe_s0_want(self, safe_s0_drive: str) -> dict[str, Any]:
@@ -482,7 +488,7 @@ def _resolve_player_yielded(ctx: _InitiativeContext) -> dict[str, Any]:
             mode="bid",
             bid_type="finish_me",
             stage_target="S4",
-            want=ctx.pick_want("S4"),
+            want=ctx.pick_want("S4", exclude_acts={"giving_oral"}),
             guaranteed_consent=True,
             finish_me=True,
             s0_drive=ctx.s0_drive,
@@ -612,7 +618,7 @@ def _resolve_post_climax_or_s6(ctx: _InitiativeContext) -> dict[str, Any] | None
                 mode="bid",
                 bid_type="finish_me",
                 stage_target="S4",
-                want=ctx.pick_want("S4"),
+                want=ctx.pick_want("S4", exclude_acts={"giving_oral"}),
                 guaranteed_consent=True,
                 finish_me=True,
                 s0_drive=ctx.s0_drive,
@@ -674,7 +680,7 @@ def _resolve_proactive_milestone_bid(ctx: _InitiativeContext) -> dict[str, Any] 
         mode="bid",
         bid_type=chosen_bid,
         stage_target="S1" if ctx.stage_code == "S0" else ctx.stage_code,
-        want=ctx.pick_want("S1"),
+        want=None,
         guaranteed_consent=True,
         s0_drive=ctx.s0_drive,
     )

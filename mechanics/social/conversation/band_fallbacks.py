@@ -1021,16 +1021,17 @@ def build_s0_s2_romantic_ladder_choices(
     if active_bid:
         bid_npc = str(active_bid.get("npc_name") or partner).strip() or partner
         bid_type = str(active_bid.get("bid_type") or "").strip().lower()
-        want_lbl = str(active_bid.get("want_label") or "").strip()
-        if not want_lbl:
-            if bid_type == "date_invite":
-                want_lbl = f"Accept {bid_npc}'s invitation to spend time together"
-            elif bid_type == "relocate_private":
-                want_lbl = f"Go somewhere quiet and private with {bid_npc}"
-            elif bid_type == "romantic_confession":
-                want_lbl = f"Hear {bid_npc} out and lean into {poss} feelings"
-            else:
-                want_lbl = f"Meet {bid_npc} halfway and lean into what {subj} started"
+        if bid_type == "date_invite":
+            want_lbl = f"Accept {bid_npc}'s invitation to spend time together"
+        elif bid_type == "romantic_confession":
+            want_lbl = f"Hear {bid_npc} out and lean into {poss} feelings"
+        else:
+            want_lbl = str(active_bid.get("want_label") or "").strip()
+            if not want_lbl:
+                if bid_type == "relocate_private":
+                    want_lbl = f"Go somewhere quiet and private with {bid_npc}"
+                else:
+                    want_lbl = f"Meet {bid_npc} halfway and lean into what {subj} started"
         is_free = bool(active_bid.get("guaranteed_consent", True) or flow_stage in ("S0", "S1", "S2"))
         slot1 = {
             "label": want_lbl,

@@ -1,7 +1,7 @@
 """Deterministic `current_want` selector, natural turn-mode detectors, and granular dossier discovery payloads."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 import hashlib
 import re
 from typing import Any
@@ -422,6 +422,7 @@ def select_current_want(
     turn_number: int,
     is_private_venue_now: bool = False,
     recent_want_ids: list[str] | None = None,
+    exclude_acts: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Select one concrete, stage-matched want grounded in profile items with single-item dossier metadata."""
     c_dict = dict(contact) if isinstance(contact, Mapping) else {}
@@ -461,6 +462,10 @@ def select_current_want(
     excluded_acts, excluded_fets, blocked_terms = _extract_excluded_act_ids_and_terms(
         app, npc_gender=npc_gender, player_char=p_char, openness=openness
     )
+    if exclude_acts:
+        excluded_acts = set(excluded_acts) | {
+            str(a).strip().lower() for a in exclude_acts if str(a or "").strip()
+        }
 
     candidates: list[dict[str, Any]] = []
 
