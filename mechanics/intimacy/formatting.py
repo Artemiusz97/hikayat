@@ -1939,9 +1939,27 @@ def format_intimate_profile_sections(
 
     structured_payload: Dict[str, Any] = {
         "openness": (
-            {"tier": _open_tier, "label": format_openness_display(openness), "masked": False}
+            {"tier": _open_tier, "id": _open_tier, "label": format_openness_display(openness), "masked": False}
             if (openness_revealed and openness)
-            else {"tier": "", "label": "???", "masked": True}
+            else {"tier": "", "id": "", "label": "???", "masked": True}
+        ),
+        "demeanor": (
+            {
+                "id": normalize_demeanor_id(demeanor, default=""),
+                "label": format_demeanor_display(demeanor),
+                "masked": False,
+            }
+            if (demeanor_revealed and demeanor)
+            else {"id": "", "label": "???", "masked": True}
+        ),
+        "dynamic": (
+            {
+                "id": normalize_dynamic_id(dynamic, default=""),
+                "label": format_dynamic_display(dynamic),
+                "masked": False,
+            }
+            if (dynamic_revealed and dynamic)
+            else {"id": "", "label": "???", "masked": True}
         ),
         "with_you_comfort": (
             {
@@ -1998,6 +2016,126 @@ def format_intimate_profile_lines(app_dict: Dict[str, Any], gender: str = "", ra
         discovered_body_prefs=discovered_body_prefs,
     )
     return sec["anatomy"] + sec["dynamic"] + sec["undergarments"] + sec["sensitivities"] + sec["act_preferences"]
+
+
+def normalize_contact_axis_fields(contact: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalizes revealed contact intimate axes to 'Title — description' and attaches canonical IDs without bypassing FoW."""
+    if not isinstance(contact, dict):
+        return contact
+    if not contact.get("is_nsfw"):
+        contact["openness_id"] = None
+        contact["demeanor_id"] = None
+        contact["dynamic_id"] = None
+        return contact
+
+    def _is_masked_text(val: Any) -> bool:
+        s = str(val or "").strip().lower()
+        return not s or s in ("???", "*unknown*", "unknown", "none", "null") or "???" in s
+
+    def _extract_section_axis(lines: Any, header: str) -> str:
+        if not isinstance(lines, list):
+            return ""
+        needle = f"**{header}**"
+        for raw_ln in lines:
+            ln = str(raw_ln or "")
+            if needle in ln and ":" in ln:
+                val = ln.split(":", 1)[1].strip()
+                if " • **" in val:
+                    val = val.split(" • **", 1)[0].strip()
+                if not _is_masked_text(val):
+                    return val
+        return ""
+
+    app = contact.get("appearance") if isinstance(contact.get("appearance"), dict) else None
+    int_sec = contact.get("intimate_sections") if isinstance(contact.get("intimate_sections"), dict) else {}
+    int_st = contact.get("intimate_structured") if isinstance(contact.get("intimate_structured"), dict) else None
+    dyn_lines = int_sec.get("dynamic")
+
+    # 1. Demeanor
+    raw_dem = (app.get("intimate_demeanor") if app else None) or _extract_section_axis(dyn_lines, "Demeanor")
+    if (not raw_dem or _is_masked_text(raw_dem)) and int_st and isinstance(int_st.get("demeanor"), dict) and not int_st["demeanor"].get("masked"):
+        raw_dem = int_st["demeanor"].get("label") or int_st["demeanor"].get("id")
+    demeanor_id: Optional[str] = None
+    if raw_dem and not _is_masked_text(raw_dem):
+        demeanor_id = normalize_demeanor_id(raw_dem, default="") or None
+        dem_disp = format_demeanor_display(raw_dem)
+        if app is not None and "intimate_demeanor" in app:
+            app["intimate_demeanor"] = dem_disp
+        if int_st is not None:
+            int_st["demeanor"] = {"id": demeanor_id or "", "label": dem_disp, "masked": False}
+    elif int_st is not None:
+        int_st["demeanor"] = {"id": "", "label": "???", "masked": True}
+
+    # 2. Dynamic
+    raw_dyn = (
+        (app.get("intimate_dynamic") or app.get("dynamic") if app else None)
+        or _extract_section_axis(dyn_lines, "Dynamic")
+    )
+    if (not raw_dyn or _is_masked_text(raw_dyn)) and int_st and isinstance(int_st.get("dynamic"), dict) and not int_st["dynamic"].get("masked"):
+        raw_dyn = int_st["dynamic"].get("label") or int_st["dynamic"].get("id")
+    dynamic_id: Optional[str] = None
+    if raw_dyn and not _is_masked_text(raw_dyn):
+        dynamic_id = normalize_dynamic_id(raw_dyn, default="") or None
+        dyn_disp = format_dynamic_display(raw_dyn)
+        if app is not None:
+            if "intimate_dynamic" in app:
+                app["intimate_dynamic"] = dyn_disp
+            if "dynamic" in app:
+                app["dynamic"] = dyn_disp
+        if int_st is not None:
+            int_st["dynamic"] = {"id": dynamic_id or "", "label": dyn_disp, "masked": False}
+    elif int_st is not None:
+        int_st["dynamic"] = {"id": "", "label": "???", "masked": True}
+
+    # 3. Openness
+    raw_op = app.get("erotic_openness") or app.get("openness") if app else None
+    if (not raw_op or _is_masked_text(raw_op)) and int_st and isinstance(int_st.get("openness"), dict) and not int_st["openness"].get("masked"):
+        raw_op = int_st["openness"].get("tier") or int_st["openness"].get("id") or int_st["openness"].get("label")
+    if not raw_op or _is_masked_text(raw_op):
+        raw_op = _extract_section_axis(dyn_lines, "Openness")
+    openness_id: Optional[str] = None
+    if raw_op and not _is_masked_text(raw_op):
+        openness_id = normalize_openness_tier(raw_op)
+        op_disp = format_openness_display(raw_op)
+        if app is not None:
+            if "erotic_openness" in app:
+                app["erotic_openness"] = op_disp
+            if "openness" in app:
+                app["openness"] = op_disp
+        if int_st is not None and isinstance(int_st.get("openness"), dict) and not int_st["openness"].get("masked"):
+            int_st["openness"]["tier"] = openness_id
+            int_st["openness"]["id"] = openness_id
+            int_st["openness"]["label"] = op_disp
+
+    contact["openness_id"] = openness_id
+    contact["demeanor_id"] = demeanor_id
+    contact["dynamic_id"] = dynamic_id
+
+    dbg_prof = contact.get("debug_profile")
+    if isinstance(dbg_prof, dict):
+        dbg_app = dbg_prof.get("appearance")
+        if isinstance(dbg_app, dict):
+            if dbg_app.get("intimate_demeanor"):
+                dbg_prof["demeanor_id"] = normalize_demeanor_id(dbg_app["intimate_demeanor"], default="") or None
+                dbg_app["intimate_demeanor"] = format_demeanor_display(dbg_app["intimate_demeanor"])
+            if dbg_app.get("intimate_dynamic") or dbg_app.get("dynamic"):
+                _dbg_dyn_raw = dbg_app.get("intimate_dynamic") or dbg_app.get("dynamic")
+                dbg_prof["dynamic_id"] = normalize_dynamic_id(_dbg_dyn_raw, default="") or None
+                _dbg_dyn_disp = format_dynamic_display(_dbg_dyn_raw)
+                if "intimate_dynamic" in dbg_app:
+                    dbg_app["intimate_dynamic"] = _dbg_dyn_disp
+                if "dynamic" in dbg_app:
+                    dbg_app["dynamic"] = _dbg_dyn_disp
+            if dbg_app.get("erotic_openness") or dbg_app.get("openness"):
+                _dbg_op_raw = dbg_app.get("erotic_openness") or dbg_app.get("openness")
+                dbg_prof["openness_id"] = normalize_openness_tier(_dbg_op_raw)
+                _dbg_op_disp = format_openness_display(_dbg_op_raw)
+                if "erotic_openness" in dbg_app:
+                    dbg_app["erotic_openness"] = _dbg_op_disp
+                if "openness" in dbg_app:
+                    dbg_app["openness"] = _dbg_op_disp
+
+    return contact
 
 
 from .logic import (

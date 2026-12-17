@@ -1228,6 +1228,14 @@
       "manual_receive": "Manual (Receiving)",
       "anal_give": "Anal (Giving)",
       "anal_receive": "Anal (Receiving)"
+    },
+    "intimacy_stages": {
+      "soft_romance": "Soft Romance",
+      "charged": "Charged",
+      "early_intimacy": "Early Intimacy",
+      "foreplay": "Foreplay",
+      "intercourse": "Intercourse",
+      "aftercare": "Aftercare"
     }
   },
   "actions": {
@@ -2409,7 +2417,12 @@
     "wardrobe_casual": "Casual",
     "wardrobe_sleepwear": "Sleepwear",
     "wardrobe_gifted": "Gifted",
-    "wardrobe_unlock_hint": "Meet them at work, off-duty, or at home to witness their outfits."
+    "wardrobe_unlock_hint": "Meet them at work, off-duty, or at home to witness their outfits.",
+    "drives": {
+      "wants_romance": "Wants Romance",
+      "lustful": "Lustful",
+      "afterglow": "Afterglow"
+    }
   },
   "contracts": {
     "nav_label": "Contracts",
@@ -3083,5 +3096,33 @@
     "badge": "Desire",
     "enter_action_label": "Enter the Room of Desires",
     "exit_action_label": "Wake Up & Leave Room of Desires"
+  },
+  "intimacy": {
+    "axes": {
+      "openness": {
+        "modest": "Modest — High modesty barrier; strictly romance-focused until deep private trust is earned",
+        "reserved": "Reserved — Values private timing; naturally comfortable once mutual romance builds",
+        "bold": "Bold — Openly flirtatious and uninhibited in attitude, regardless of past experience",
+        "shameless": "Shameless — Zero verbal filter around desire; candidly provocative and eager"
+      },
+      "demeanor": {
+        "witty": "Witty — Lighthearted banter, quick smiles, and warm humor between touches",
+        "tender": "Tender — Soft whispers, lingering warmth, and deep emotional closeness",
+        "composed": "Composed — Calm, poised restraint with deliberate, low-voiced delivery",
+        "ardent": "Ardent — Breathless, expressive fervor and unguarded vocal passion",
+        "candid": "Candid — Direct, plainspoken honesty that names what they feel and want",
+        "bashful": "Bashful — Earnest, easily flustered pauses and endearing shyness",
+        "sultry": "Sultry — Slow, husky allure with heavy-lidded, magnetic poise"
+      },
+      "dynamic": {
+        "commanding": "Commanding — Takes physical initiative, claims control, and sets the rhythm",
+        "provocateur": "Provocateur — Challenges boundaries, stirs tension, and tests whether you keep up",
+        "surrendering": "Surrendering — Craves yielding control to a confident partner who leads the pace",
+        "voracious": "Voracious — Relentless private hunger seeking deep stamina and repeat closeness",
+        "unhurried": "Unhurried — Savors slow, unforced buildup, lingering affection, and gentle pacing",
+        "devoted": "Devoted — Thrives on attentive giving and centering their partner's pleasure",
+        "reciprocal": "Reciprocal — Balanced give-and-take that fluidly alternates leading and yielding"
+      }
+    }
   }
 }

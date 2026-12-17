@@ -535,3 +535,45 @@ CALENDAR_PASS_C2_LABELS = {
     "winter_off_season_pool_reason": "Basen Zamknięty (Zimowa przerwa sezonowa)",
     "winter_off_season_quiet_reason": "Zimowa przerwa sezonowa (Cicho)",
 }
+
+NPC_DRIVE_LABELS = {
+    "wants_romance": "Pragnie romansu",
+    "lustful": "Rozpalone pożądanie",
+    "afterglow": "Błoga poświata",
+}
+
+INTIMACY_STAGE_LABELS = {
+    "soft_romance": "Delikatny romans",
+    "charged": "Napięcie zmysłowe",
+    "early_intimacy": "Początek zbliżenia",
+    "foreplay": "Gra wstępna",
+    "intercourse": "Stosunek",
+    "aftercare": "Czułość po zbliżeniu",
+}
+
+INTIMATE_AXIS_LABELS = {
+    "openness": {
+        "modest": "Skromność — Wysoka bariera wstydu; wyłącznie romantyczna więź do czasu głębokiego zaufania",
+        "reserved": "Powściągliwość — Ceni odpowiedni moment na osobności; swobodna, gdy rozkwitnie wzajemne uczucie",
+        "bold": "Śmiałość — Otwarcie flirtuje i nie kryje swobody w podejściu, niezależnie od przeszłych doświadczeń",
+        "shameless": "Bezwstydność — Brak jakichkolwiek hamulców w słowach; prowokująca, bezpośrednia i spragniona",
+    },
+    "demeanor": {
+        "witty": "Dowcipna — Lekkie przekomarzanie, szybkie uśmiechy i ciepły humor między dotykami",
+        "tender": "Czuła — Ciche szepty, kojące ciepło i głęboka bliskość emocjonalna",
+        "composed": "Opanowana — Spokojna, pewna siebie powściągliwość i wyważony, niski ton głosu",
+        "ardent": "Żarliwa — Bez tchu, pełna ekspresji i nieukrywanej namiętności w głosie",
+        "candid": "Szczera — Prosta, bezpośrednia otwartość nazywająca wprost uczucia i pragnienia",
+        "bashful": "Nieśmiała — Ujmująca, łatwo się płoszy i z wdziękiem milknie przed wyznaniem",
+        "sultry": "Zmysłowa — Powolny, ochrypły urok i magnetyczna pewność siebie spod przymrużonych powiek",
+    },
+    "dynamic": {
+        "commanding": "Dominująca — Przejmuje fizyczną inicjatywę, obejmuje kontrolę i narzuca rytm",
+        "provocateur": "Prowokująca — Przekracza granice, podsyca napięcie i sprawdza, czy dotrzymasz jej kroku",
+        "surrendering": "Uległa — Pragnie oddać kontrolę pewnemu siebie partnerowi, który poprowadzi tempo",
+        "voracious": "Nienasycona — Niesłabnący głód w zaciszu, pragnący długiej wytrzymałości i kolejnych zbliżeń",
+        "unhurried": "Niespieszna — Delektuje się powolnym budowaniem napięcia, czułością i łagodnym tempem",
+        "devoted": "Oddana — Rozkwita w uważnym dawaniu i stawianiu rozkoszy partnera na pierwszym miejscu",
+        "reciprocal": "Wzajemna — Zharmonizowana wymiana, płynnie przechodząca między prowadzeniem a poddawaniem się",
+    },
+}

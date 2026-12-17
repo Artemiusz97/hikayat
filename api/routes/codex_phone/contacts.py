@@ -527,8 +527,10 @@ def _enrich_contact_record(
             calendar_ctx=_ctx_map.get("calendar_ctx"),
         )
 
+    from mechanics.intimacy import normalize_contact_axis_fields
+
     apply_known_routine_to_contact(res, known_routine, lang=fow_lang)
-    return res
+    return normalize_contact_axis_fields(res)
 
 
 def _build_acquaintance_input_dict(

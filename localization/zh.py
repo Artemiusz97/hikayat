@@ -527,3 +527,45 @@ CALENDAR_PASS_C2_LABELS = {
     "winter_off_season_pool_reason": "游泳馆关闭（冬季休业期）",
     "winter_off_season_quiet_reason": "冬季休业期（安静）",
 }
+
+NPC_DRIVE_LABELS = {
+    "wants_romance": "渴望浪漫",
+    "lustful": "情欲炽盛",
+    "afterglow": "欢愉余韵",
+}
+
+INTIMACY_STAGE_LABELS = {
+    "soft_romance": "轻柔浪漫",
+    "charged": "暗流涌动",
+    "early_intimacy": "初涉亲密",
+    "foreplay": "前戏缠绵",
+    "intercourse": "深度交融",
+    "aftercare": "事后温存",
+}
+
+INTIMATE_AXIS_LABELS = {
+    "openness": {
+        "modest": "矜持 — 羞耻心壁垒较高；在建立深厚私密信任前严格偏向浪漫情感",
+        "reserved": "含蓄 — 注重私密时机；当彼此爱意升温后会自然放开",
+        "bold": "大胆 — 无论过往经验如何，姿态上都主动调情且毫不拘束",
+        "shameless": "放纵 — 对欲望毫无言语遮掩；直白挑逗且迫切渴望",
+    },
+    "demeanor": {
+        "witty": "机敏 — 轻快打趣、灵动微笑，以及在触碰间隙流露的温暖幽默",
+        "tender": "温柔 — 轻声呢喃、绵长暖意，以及深挚的情感依恋",
+        "composed": "沉稳 — 冷静从容的克制，伴有克制低沉的语调",
+        "ardent": "炽热 — 呼吸急促、情感奔放，毫不掩饰倾泻而出的声息热情",
+        "candid": "坦率 — 直截了当的诚实，坦然道出内心感受与渴望",
+        "bashful": "羞怯 — 真挚恳切、容易慌乱停顿，带着惹人怜爱的害羞",
+        "sultry": "妩媚 — 慵懒沙哑的诱惑力，眼波流转间自带摄人心魄的从容",
+    },
+    "dynamic": {
+        "commanding": "主导 — 率先采取肢体主动、掌控局面并设定节奏",
+        "provocateur": "挑衅 — 试探边界、撩拨张力，考验你能否跟上节奏",
+        "surrendering": "顺从 — 渴望将掌控权交给自信的伴侣，由对方主导节奏",
+        "voracious": "贪欢 — 私下里永不满足的渴望，追求持久耐力与反复亲密",
+        "unhurried": "舒缓 — 细细品味循序渐进的铺垫、绵长爱抚与轻柔步调",
+        "devoted": "奉献 — 热衷于细致入微的付出，将伴侣的欢愉置于首位",
+        "reciprocal": "互融 — 讲究有来有往的平衡，在主导与顺从间流畅切换",
+    },
+}

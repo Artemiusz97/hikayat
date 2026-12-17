@@ -1228,6 +1228,14 @@
       "manual_receive": "Rangsangan Tangan (Menerima)",
       "anal_give": "Anal (Memberi)",
       "anal_receive": "Anal (Menerima)"
+    },
+    "intimacy_stages": {
+      "soft_romance": "Romansa Lembut",
+      "charged": "Sarat Nafas Berahi",
+      "early_intimacy": "Keintiman Awal",
+      "foreplay": "Pemanasan",
+      "intercourse": "Persetubuhan",
+      "aftercare": "Belaian Selepas"
     }
   },
   "actions": {
@@ -2409,7 +2417,12 @@
     "wardrobe_casual": "Kasual",
     "wardrobe_sleepwear": "Pakaian Tidur",
     "wardrobe_gifted": "Hadiah",
-    "wardrobe_unlock_hint": "Temui mereka di tempat kerja, waktu santai, atau di rumah untuk melihat pakaian mereka."
+    "wardrobe_unlock_hint": "Temui mereka di tempat kerja, waktu santai, atau di rumah untuk melihat pakaian mereka.",
+    "drives": {
+      "wants_romance": "Mendambakan Romansa",
+      "lustful": "Ghairah",
+      "afterglow": "Rona Kepuasan"
+    }
   },
   "contracts": {
     "nav_label": "Perjanjian",
@@ -3083,5 +3096,33 @@
     "badge": "Keinginan",
     "enter_action_label": "Masuk ke Bilik Keinginan",
     "exit_action_label": "Bangun & Tinggalkan Bilik Keinginan"
+  },
+  "intimacy": {
+    "axes": {
+      "openness": {
+        "modest": "Sopan — Batas malu yang tinggi; hanya fokus kepada romansa sehingga kepercayaan peribadi terbina",
+        "reserved": "Terpelihara — Menghargai masa peribadi; selesa secara semula jadi apabila kasih sayang berputik",
+        "bold": "Berani — Terbuka menggoda dan bersikap bebas tanpa segan, tanpa mengira pengalaman lalu",
+        "shameless": "Tiada Batas — Langsung tiada tapisan kata terhadap keinginan; menggoda secara terang dan penuh ghairah"
+      },
+      "demeanor": {
+        "witty": "Jenaka — Gurau senda ringan, senyuman pantas, dan kemesraan ceria di celah sentuhan",
+        "tender": "Lembut — Bisikan halus, kehangatan berpanjangan, dan keakraban emosi yang mendalam",
+        "composed": "Tenang — Ketenangan penuh kawalan dengan tutur kata rendah dan teratur",
+        "ardent": "Berkobar — Ekspresi penuh ghairah yang tercungap-cungap dan luahan berahi tanpa selindung",
+        "candid": "Terus Terang — Kejujuran polos yang menyatakan perasaan serta keinginan dengan jelas",
+        "bashful": "Pemalu — Jeda yang tulus, mudah tersipu malu, dan keseganan yang menawan",
+        "sultry": "Menggoda — Pesona perlahan bersuara serak dengan gaya memikat penuh keyakinan"
+      },
+      "dynamic": {
+        "commanding": "Memimpin — Mengambil langkah fizikal dahulu, memegang kendali, dan menentukan rentak",
+        "provocateur": "Pencabar — Menguji batas, membangkitkan debaran, dan mencabar keupayaan anda menyaingi",
+        "surrendering": "Menyerah — Mendambakan penyerahan kendali kepada pasangan yakin yang memimpin rentak",
+        "voracious": "Rakus — Kelaparan batin yang berterusan mendambakan stamina mendalam dan keintiman berulang",
+        "unhurried": "Santai — Menikmati pemanasan perlahan tanpa paksaan, belaian berpanjangan, dan rentak lembut",
+        "devoted": "Berbakti — Mekar melalui pemberian penuh perhatian dan mengutamakan kepuasan pasangan",
+        "reciprocal": "Timbal Balik — Memberi dan menerima secara seimbang, bersilih ganti memimpin dan menurut"
+      }
+    }
   }
 }

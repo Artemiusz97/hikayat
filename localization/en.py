@@ -521,3 +521,45 @@ CALENDAR_PASS_C2_LABELS = {
     "winter_off_season_pool_reason": "Swimming Pool Facility Closed (Winter Off-Season)",
     "winter_off_season_quiet_reason": "Winter Off-Season (Quiet)",
 }
+
+NPC_DRIVE_LABELS = {
+    "wants_romance": "Wants Romance",
+    "lustful": "Lustful",
+    "afterglow": "Afterglow",
+}
+
+INTIMACY_STAGE_LABELS = {
+    "soft_romance": "Soft Romance",
+    "charged": "Charged",
+    "early_intimacy": "Early Intimacy",
+    "foreplay": "Foreplay",
+    "intercourse": "Intercourse",
+    "aftercare": "Aftercare",
+}
+
+INTIMATE_AXIS_LABELS = {
+    "openness": {
+        "modest": "Modest — High modesty barrier; strictly romance-focused until deep private trust is earned",
+        "reserved": "Reserved — Values private timing; naturally comfortable once mutual romance builds",
+        "bold": "Bold — Openly flirtatious and uninhibited in attitude, regardless of past experience",
+        "shameless": "Shameless — Zero verbal filter around desire; candidly provocative and eager",
+    },
+    "demeanor": {
+        "witty": "Witty — Lighthearted banter, quick smiles, and warm humor between touches",
+        "tender": "Tender — Soft whispers, lingering warmth, and deep emotional closeness",
+        "composed": "Composed — Calm, poised restraint with deliberate, low-voiced delivery",
+        "ardent": "Ardent — Breathless, expressive fervor and unguarded vocal passion",
+        "candid": "Candid — Direct, plainspoken honesty that names what they feel and want",
+        "bashful": "Bashful — Earnest, easily flustered pauses and endearing shyness",
+        "sultry": "Sultry — Slow, husky allure with heavy-lidded, magnetic poise",
+    },
+    "dynamic": {
+        "commanding": "Commanding — Takes physical initiative, claims control, and sets the rhythm",
+        "provocateur": "Provocateur — Challenges boundaries, stirs tension, and tests whether you keep up",
+        "surrendering": "Surrendering — Craves yielding control to a confident partner who leads the pace",
+        "voracious": "Voracious — Relentless private hunger seeking deep stamina and repeat closeness",
+        "unhurried": "Unhurried — Savors slow, unforced buildup, lingering affection, and gentle pacing",
+        "devoted": "Devoted — Thrives on attentive giving and centering their partner's pleasure",
+        "reciprocal": "Reciprocal — Balanced give-and-take that fluidly alternates leading and yielding",
+    },
+}

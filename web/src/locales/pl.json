@@ -1228,6 +1228,14 @@
       "manual_receive": "Pieszczoty dłonią (Otrzymywanie)",
       "anal_give": "Anal (Dawanie)",
       "anal_receive": "Anal (Otrzymywanie)"
+    },
+    "intimacy_stages": {
+      "soft_romance": "Delikatny romans",
+      "charged": "Napięcie zmysłowe",
+      "early_intimacy": "Początek zbliżenia",
+      "foreplay": "Gra wstępna",
+      "intercourse": "Stosunek",
+      "aftercare": "Czułość po zbliżeniu"
     }
   },
   "actions": {
@@ -2409,7 +2417,12 @@
     "wardrobe_casual": "Codzienny",
     "wardrobe_sleepwear": "Strój nocny",
     "wardrobe_gifted": "Podarowane",
-    "wardrobe_unlock_hint": "Spotkaj postać w pracy, po godzinach lub w domu, aby poznać jej garderobę."
+    "wardrobe_unlock_hint": "Spotkaj postać w pracy, po godzinach lub w domu, aby poznać jej garderobę.",
+    "drives": {
+      "wants_romance": "Pragnie romansu",
+      "lustful": "Rozpalone pożądanie",
+      "afterglow": "Błoga poświata"
+    }
   },
   "contracts": {
     "nav_label": "Pakty",
@@ -3083,5 +3096,33 @@
     "badge": "Pragnienie",
     "enter_action_label": "Wejdź do Komnaty Pragnień",
     "exit_action_label": "Obudź się i opuść Komnatę Pragnień"
+  },
+  "intimacy": {
+    "axes": {
+      "openness": {
+        "modest": "Skromność — Wysoka bariera wstydu; wyłącznie romantyczna więź do czasu głębokiego zaufania",
+        "reserved": "Powściągliwość — Ceni odpowiedni moment na osobności; swobodna, gdy rozkwitnie wzajemne uczucie",
+        "bold": "Śmiałość — Otwarcie flirtuje i nie kryje swobody w podejściu, niezależnie od przeszłych doświadczeń",
+        "shameless": "Bezwstydność — Brak jakichkolwiek hamulców w słowach; prowokująca, bezpośrednia i spragniona"
+      },
+      "demeanor": {
+        "witty": "Dowcipna — Lekkie przekomarzanie, szybkie uśmiechy i ciepły humor między dotykami",
+        "tender": "Czuła — Ciche szepty, kojące ciepło i głęboka bliskość emocjonalna",
+        "composed": "Opanowana — Spokojna, pewna siebie powściągliwość i wyważony, niski ton głosu",
+        "ardent": "Żarliwa — Bez tchu, pełna ekspresji i nieukrywanej namiętności w głosie",
+        "candid": "Szczera — Prosta, bezpośrednia otwartość nazywająca wprost uczucia i pragnienia",
+        "bashful": "Nieśmiała — Ujmująca, łatwo się płoszy i z wdziękiem milknie przed wyznaniem",
+        "sultry": "Zmysłowa — Powolny, ochrypły urok i magnetyczna pewność siebie spod przymrużonych powiek"
+      },
+      "dynamic": {
+        "commanding": "Dominująca — Przejmuje fizyczną inicjatywę, obejmuje kontrolę i narzuca rytm",
+        "provocateur": "Prowokująca — Przekracza granice, podsyca napięcie i sprawdza, czy dotrzymasz jej kroku",
+        "surrendering": "Uległa — Pragnie oddać kontrolę pewnemu siebie partnerowi, który poprowadzi tempo",
+        "voracious": "Nienasycona — Niesłabnący głód w zaciszu, pragnący długiej wytrzymałości i kolejnych zbliżeń",
+        "unhurried": "Niespieszna — Delektuje się powolnym budowaniem napięcia, czułością i łagodnym tempem",
+        "devoted": "Oddana — Rozkwita w uważnym dawaniu i stawianiu rozkoszy partnera na pierwszym miejscu",
+        "reciprocal": "Wzajemna — Zharmonizowana wymiana, płynnie przechodząca między prowadzeniem a poddawaniem się"
+      }
+    }
   }
 }

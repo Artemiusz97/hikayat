@@ -535,3 +535,45 @@ CALENDAR_PASS_C2_LABELS = {
     "winter_off_season_pool_reason": "Kemudahan Kolam Renang Ditutup (Luar Musim Sejuk)",
     "winter_off_season_quiet_reason": "Luar Musim Sejuk (Sunyi)",
 }
+
+NPC_DRIVE_LABELS = {
+    "wants_romance": "Mendambakan Romansa",
+    "lustful": "Ghairah",
+    "afterglow": "Rona Kepuasan",
+}
+
+INTIMACY_STAGE_LABELS = {
+    "soft_romance": "Romansa Lembut",
+    "charged": "Sarat Nafas Berahi",
+    "early_intimacy": "Keintiman Awal",
+    "foreplay": "Pemanasan",
+    "intercourse": "Persetubuhan",
+    "aftercare": "Belaian Selepas",
+}
+
+INTIMATE_AXIS_LABELS = {
+    "openness": {
+        "modest": "Sopan — Batas malu yang tinggi; hanya fokus kepada romansa sehingga kepercayaan peribadi terbina",
+        "reserved": "Terpelihara — Menghargai masa peribadi; selesa secara semula jadi apabila kasih sayang berputik",
+        "bold": "Berani — Terbuka menggoda dan bersikap bebas tanpa segan, tanpa mengira pengalaman lalu",
+        "shameless": "Tiada Batas — Langsung tiada tapisan kata terhadap keinginan; menggoda secara terang dan penuh ghairah",
+    },
+    "demeanor": {
+        "witty": "Jenaka — Gurau senda ringan, senyuman pantas, dan kemesraan ceria di celah sentuhan",
+        "tender": "Lembut — Bisikan halus, kehangatan berpanjangan, dan keakraban emosi yang mendalam",
+        "composed": "Tenang — Ketenangan penuh kawalan dengan tutur kata rendah dan teratur",
+        "ardent": "Berkobar — Ekspresi penuh ghairah yang tercungap-cungap dan luahan berahi tanpa selindung",
+        "candid": "Terus Terang — Kejujuran polos yang menyatakan perasaan serta keinginan dengan jelas",
+        "bashful": "Pemalu — Jeda yang tulus, mudah tersipu malu, dan keseganan yang menawan",
+        "sultry": "Menggoda — Pesona perlahan bersuara serak dengan gaya memikat penuh keyakinan",
+    },
+    "dynamic": {
+        "commanding": "Memimpin — Mengambil langkah fizikal dahulu, memegang kendali, dan menentukan rentak",
+        "provocateur": "Pencabar — Menguji batas, membangkitkan debaran, dan mencabar keupayaan anda menyaingi",
+        "surrendering": "Menyerah — Mendambakan penyerahan kendali kepada pasangan yakin yang memimpin rentak",
+        "voracious": "Rakus — Kelaparan batin yang berterusan mendambakan stamina mendalam dan keintiman berulang",
+        "unhurried": "Santai — Menikmati pemanasan perlahan tanpa paksaan, belaian berpanjangan, dan rentak lembut",
+        "devoted": "Berbakti — Mekar melalui pemberian penuh perhatian dan mengutamakan kepuasan pasangan",
+        "reciprocal": "Timbal Balik — Memberi dan menerima secara seimbang, bersilih ganti memimpin dan menurut",
+    },
+}

@@ -533,3 +533,45 @@ CALENDAR_PASS_C2_LABELS = {
     "winter_off_season_pool_reason": "Schwimmbad geschlossen (Winter-Nebensaison)",
     "winter_off_season_quiet_reason": "Winter-Nebensaison (Ruhig)",
 }
+
+NPC_DRIVE_LABELS = {
+    "wants_romance": "Sehnt sich nach Romantik",
+    "lustful": "Lustvoll",
+    "afterglow": "Nachglühen",
+}
+
+INTIMACY_STAGE_LABELS = {
+    "soft_romance": "Zarte Romantik",
+    "charged": "Geladene Spannung",
+    "early_intimacy": "Frühe Intimität",
+    "foreplay": "Vorspiel",
+    "intercourse": "Geschlechtsverkehr",
+    "aftercare": "Nachsorge",
+}
+
+INTIMATE_AXIS_LABELS = {
+    "openness": {
+        "modest": "Zurückhaltend — Hohe Schamgrenze; rein romantisch geprägt, bis tiefes Vertrauen im Privaten entsteht",
+        "reserved": "Diskret — Schätzt den richtigen privaten Moment; taut natürlich auf, sobald gegenseitige Zuneigung wächst",
+        "bold": "Kühn — Offen flirtend und ungehemmt in der Haltung, unabhängig von früherer Erfahrung",
+        "shameless": "Schamlos — Keinerlei verbaler Filter bei Verlangen; unverblümt provokant und begierig",
+    },
+    "demeanor": {
+        "witty": "Geistreich — Unbeschwertes Geplänkel, schnelle Lächeln und warmer Humor zwischen Berührungen",
+        "tender": "Zärtlich — Sanftes Flüstern, bleibende Wärme und tiefe emotionale Nähe",
+        "composed": "Gefasst — Ruhige, souveräne Beherrschung mit bedachter, tiefer Stimme",
+        "ardent": "Inbrünstig — Atemlose, ausdrucksstarke Glut und ungezügelte Leidenschaft in der Stimme",
+        "candid": "Unverblümt — Direkte, klare Ehrlichkeit, die Gefühle und Wünsche beim Namen nennt",
+        "bashful": "Verschämt — Aufrichtige, leicht verlegene Pausen und liebenswerte Schüchternheit",
+        "sultry": "Schwül — Langsame, rauchige Verführung mit schwerem Blick und magnetischer Ausstrahlung",
+    },
+    "dynamic": {
+        "commanding": "Bestimmend — Ergreift körperlich die Initiative, übernimmt die Führung und gibt den Takt vor",
+        "provocateur": "Provokant — Reizt Grenzen aus, schürt Spannung und testet, ob du mithalten kannst",
+        "surrendering": "Hingebungsvoll — Sehnt sich danach, einem selbstsicheren Partner die Führung zu überlassen",
+        "voracious": "Unersättlich — Unermüdlicher privater Hunger nach tiefer Ausdauer und wiederholter Nähe",
+        "unhurried": "Gemächlich — Genießt langsamen, ungezwungenen Aufbau, anhaltende Zärtlichkeit und sanftes Tempo",
+        "devoted": "Aufopfernd — Blüht im aufmerksamen Verwöhnen auf und stellt die Lust des Partners in den Mittelpunkt",
+        "reciprocal": "Ausgewogen — Harmonisches Geben und Nehmen, das fließend zwischen Führen und Nachgeben wechselt",
+    },
+}
