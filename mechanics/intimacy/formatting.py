@@ -137,7 +137,12 @@ def format_demeanor_prompt_directive(partner_name: str, demeanor_val: str) -> st
         f"In romantic, flirtatious, or intimate moments, {partner_name}'s spoken quotes, vocal cadence, and emotional reactions strictly embody this demeanor ({disp_val})."
     )
 
-def format_dynamic_prompt_directive(partner_name: str, dynamic_val: str) -> str:
+def format_dynamic_prompt_directive(
+    partner_name: str,
+    dynamic_val: str,
+    *,
+    direct_escalated: bool = False,
+) -> str:
     """Formats an autonomous behavioral prompt directive for an NPC based on their intimate dynamic.
     Supports canonical 7-axis templates as well as legacy and custom dynamic strings.
     """
@@ -146,6 +151,12 @@ def format_dynamic_prompt_directive(partner_name: str, dynamic_val: str) -> str:
     dyn_id = normalize_dynamic_id(dynamic_val, default="")
     d_low = dynamic_val.lower()
     disp_val = format_dynamic_display(dynamic_val)
+    esc_auth = (
+        f" PRE-TURN INITIATIVE AUTHORIZED: {partner_name} already moved forward physically pre-turn (with posture and clothing states updated); "
+        f"narrate their proactive step directly as having taken place without waiting for permission, while keeping next-turn player response choices clear."
+        if direct_escalated
+        else ""
+    )
 
     # 1. Provocateur (Challenges boundaries, stirs tension, tests limits)
     if dyn_id == "provocateur" or (not dyn_id and any(kw in d_low for kw in ("brat", "teasing brat", "wrestle"))):
@@ -154,7 +165,7 @@ def format_dynamic_prompt_directive(partner_name: str, dynamic_val: str) -> str:
             f"In romantic, flirtatious, or intimate encounters, {partner_name} plays a charged game of boundary-testing and dares! "
             f"They playfully challenge the player, stir tension, dare them to keep up, or playfully contest control. "
             f"WHEN CLIMAXING: If {partner_name} reaches climax first, intercourse DOES NOT stop! They breathlessly tease or taunt through their contractions, challenging the player to see how long they can last or finish. "
-            f"Format next_choices as ways the player can match their dare, assert control, or lean into the tension."
+            f"Format next_choices as ways the player can match their dare, assert control, or lean into the tension.{esc_auth}"
         )
 
     # 2. Commanding (Takes physical initiative, claims control, sets the rhythm)
@@ -171,7 +182,7 @@ def format_dynamic_prompt_directive(partner_name: str, dynamic_val: str) -> str:
             f"In romantic, flirtatious, or intimate moments, THEY MAKE THE PHYSICAL MOVE FIRST "
             f"(e.g. stepping close into your personal space, pulling your collar/tie, guiding you against a wall/bed, or initiating a kiss) without waiting for the player to ask! "
             f"WHEN CLIMAXING: If {partner_name} reaches climax first, intercourse DOES NOT stop! They gasp through their peak, then with a flushed smirk tighten their grip, praising or commanding the player to take their own release. "
-            f"Format next_choices as the player's active reactions/responses to what {partner_name} is actively doing to them."
+            f"Format next_choices as the player's active reactions/responses to what {partner_name} is actively doing to them.{esc_auth}"
         )
 
     # 3. Voracious (Relentless private hunger seeking deep stamina and repeat closeness)
@@ -182,7 +193,7 @@ def format_dynamic_prompt_directive(partner_name: str, dynamic_val: str) -> str:
             f"{partner_name} AUTONOMOUSLY grabs, clings, pulls you close onto the bed/seat, or urges deeper physical contact without waiting to be prompted! "
             f"They cannot keep their hands off the player. "
             f"WHEN CLIMAXING: If {partner_name} reaches climax first, intercourse DOES NOT stop! Shivering and flushed, they cling tight and beg the player not to stop, craving to feel the player finish inside them and stay hungry for more. "
-            f"Format next_choices reacting to {partner_name}'s eager, relentless hunger."
+            f"Format next_choices reacting to {partner_name}'s eager, relentless hunger.{esc_auth}"
         )
 
     # 4. Devoted (Thrives on attentive giving and centering their partner's pleasure)
@@ -193,7 +204,7 @@ def format_dynamic_prompt_directive(partner_name: str, dynamic_val: str) -> str:
             f"(e.g. softly unbuttoning your jacket, massaging your shoulders/neck, kneeling to attend to your pleasure, or kissing your hands). "
             f"Their peak joy comes from centering and satisfying you. "
             f"WHEN CLIMAXING: If {partner_name} reaches climax first, intercourse DOES NOT stop! They immediately redirect their trembling energy toward bringing the player to climax, coaxing and tending the player to their release. "
-            f"Format next_choices as how the player receives or directs their attentive devotion."
+            f"Format next_choices as how the player receives or directs their attentive devotion.{esc_auth}"
         )
 
     # 5a. Unhurried (Savors slow, unforced buildup, lingering affection, and gentle pacing)
@@ -209,7 +220,7 @@ def format_dynamic_prompt_directive(partner_name: str, dynamic_val: str) -> str:
             f"{partner_name} thrives on unhurried warmth, lingering affection, and slow, unforced buildup. In intimate moments, they AUTONOMOUSLY nestle closer, "
             f"lace fingers through yours, lean into lingering caresses, and melt at soft whispered praise rather than sudden haste. "
             f"WHEN CLIMAXING: If {partner_name} reaches climax first, intercourse DOES NOT stop! Shivering softly, they cling close to your warmth and whisper tenderly as your rhythm continues. "
-            f"Format next_choices around tender affection, steady reassurance, and unhurried closeness."
+            f"Format next_choices around tender affection, steady reassurance, and unhurried closeness.{esc_auth}"
         )
 
     # 5b. Surrendering (Craves yielding control to a confident partner who leads the pace)
@@ -219,7 +230,7 @@ def format_dynamic_prompt_directive(partner_name: str, dynamic_val: str) -> str:
             f"{partner_name} craves the player taking firm, decisive charge and guiding every beat. In intimate moments, they AUTONOMOUSLY display inviting bodily surrender: "
             f"arching eagerly into the player's hold, placing the player's hands where they ache to be led, tilting their head to expose their neck, or trembling with breathless anticipation. "
             f"WHEN CLIMAXING: If {partner_name} reaches climax first, intercourse DOES NOT stop! Trembling from heightened overstimulation, they whimper breathlessly and yield completely to the player's leading rhythm. "
-            f"Format next_choices as the player leading and guiding the encounter."
+            f"Format next_choices as the player leading and guiding the encounter.{esc_auth}"
         )
 
     # 6. Reciprocal (Balanced give-and-take that fluidly alternates leading and yielding)
@@ -229,14 +240,14 @@ def format_dynamic_prompt_directive(partner_name: str, dynamic_val: str) -> str:
             f"In romantic, flirtatious, or intimate encounters, {partner_name} thrives on balanced give-and-take, fluidly alternating between leading and yielding to match the player's energy! "
             f"They initiate warm touches or gladly follow when the player takes charge, creating an effortless mutual rhythm. "
             f"WHEN CLIMAXING: If {partner_name} reaches climax first, intercourse DOES NOT stop! Flushed and deeply connected, they keep moving in sync and invite the player toward shared release. "
-            f"Format next_choices as balanced ways to trade the lead, mirror their touch, or deepen mutual rhythm."
+            f"Format next_choices as balanced ways to trade the lead, mirror their touch, or deepen mutual rhythm.{esc_auth}"
         )
 
     # 7. Dynamic Fallback for Custom/LLM-generated strings
     return (
         f"  * AUTONOMOUS INTIMATE DYNAMIC ({partner_name}: {disp_val}): "
         f"In romantic, flirtatious, or intimate encounters, {partner_name} actively expresses their dynamic ({disp_val}) through characterful physical initiative and presence. "
-        f"WHEN CLIMAXING: If {partner_name} reaches climax first, intercourse DOES NOT stop—they react authentically while the player continues their rhythm toward their own release."
+        f"WHEN CLIMAXING: If {partner_name} reaches climax first, intercourse DOES NOT stop—they react authentically while the player continues their rhythm toward their own release.{esc_auth}"
     )
 
 def format_openness_prompt_directive(

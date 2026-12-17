@@ -713,6 +713,11 @@ async def _resolve_action_inner(
             "_deferred_dossier_discoveries": list(a.get("_deferred_dossier_discoveries") or []),
             "_child_romance_blocked": bool(a.get("_child_romance_blocked", False)),
             "_child_romance_blocked_npc": str(a.get("_child_romance_blocked_npc") or ""),
+            "_accept_active_bid": bool(a.get("_accept_active_bid") or a.get("accept_active_bid", False)),
+            "accept_active_bid": bool(a.get("_accept_active_bid") or a.get("accept_active_bid", False)),
+            "_free_bid": bool(a.get("_free_bid") or a.get("free_bid", False)),
+            "_bid_performance_tier": str(a.get("_bid_performance_tier") or ""),
+            "_bid_performance_multiplier": float(a.get("_bid_performance_multiplier", 1.0) or 1.0),
             "is_stealth": a.get("is_stealth", False),
             "stance": a.get("stance", "normal"),
             "stealth_state": a.get("stealth_state"),
@@ -1009,6 +1014,11 @@ async def _resolve_action_inner(
                 _, _pre_ps_room_json = db.uow_cache_get(
                     ("session_physical_state_json", int(session_id)), conn=uow_conn
                 )
+                try:
+                    db.snapshot_session_social_state_for_turn(session_id, pt_count_local, conn=uow_conn)
+                    _social_snap_preloaded = True
+                except Exception:
+                    _social_snap_preloaded = False
 
                 sess_local["_target_turn"] = meta_local["target_turn"]
                 sess_local["_just_advanced_quest_ids"] = []
@@ -1114,7 +1124,8 @@ async def _resolve_action_inner(
                     ):
                         _spt_kw["preloaded_room_meta_json"] = _pre_ps_room_json
                     db.snapshot_session_physical_state_for_turn(session_id, pt_count_local, **_spt_kw)
-                    db.snapshot_session_social_state_for_turn(session_id, pt_count_local)
+                    if not _social_snap_preloaded:
+                        db.snapshot_session_social_state_for_turn(session_id, pt_count_local)
                 except Exception as _ps_pre_err:
                     log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
                 if isinstance(snap_obj_local.get("pre_turn"), dict) and session_id:

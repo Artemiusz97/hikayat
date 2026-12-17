@@ -426,11 +426,17 @@ async def assemble_and_call_turn_llm(
             if str(dlg_str or "").strip()
             else ""
         )
+        z3_drive_dir = str((session or {}).get("_pre_turn_drive_directive") or "").strip() if isinstance(session, dict) else ""
+        eff_drive_note = (
+            f"{z3_drive_dir}\n\n"
+            if (z3_drive_dir and z3_drive_dir not in (directive_note or ""))
+            else ""
+        )
         return (
             f"{prefix_str}"
             f"{cal_transition_note}"
             f"{eff_seas}"
-            f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n\n"
+            f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n{eff_drive_note}\n"
             f"{eff_dlg}"
             f"{ambush_req_note}"
             f"{closing_reminder_str}"

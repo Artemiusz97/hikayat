@@ -263,9 +263,21 @@ def _resolve_partner_affinity_and_disclosures(
                 pass
         if (
             is_target
+            and not npc_action.get("is_cruel")
+            and (
+                _pre_sub_low in ("slow_down", "decline_bid", "decline_relocate", "keep_friendly")
+                or bool(npc_action.get("_is_bid_decline"))
+            )
+            and delta < 0
+        ):
+            delta = 0
+        if (
+            is_target
             and int(_pre_bstate.get("remaining_budget", 3)) <= 0
             and _pre_is_nq_social(npc_action, was_already_partner=True)
-            and _pre_intent_low not in ("romantic_confession", "phone_contact_exchange", "gift_offer", "intimate_act")
+            and _pre_intent_low not in ("romantic_confession", "date_invite", "phone_contact_exchange", "gift_offer", "intimate_act")
+            and _pre_sub_low not in ("ask_partner_desire", "player_yielded", "relocate_private", "date_invite", "slow_down")
+            and not bool(npc_action.get("_accept_active_bid") or npc_action.get("accept_active_bid"))
         ):
             npc_action["_post_budget_zero_affinity"] = True
             if delta > 0:
@@ -274,14 +286,16 @@ def _resolve_partner_affinity_and_disclosures(
                 f"[STAGE DIRECTION — CONVERSATION WRAPPING UP]: {npc_name} replies politely and briefly while naturally signaling they need to get back to what they were doing."
             )
 
-        # D6: Score < 100 Confession / Romantic Date Gate
+        # D6: Score < 100 Confession / Romantic Date Gate (cold player >= 100; accepted NPC bid >= 80)
         npc_intent = str(npc_action.get("intent") or "").lower().strip()
         npc_sub = str(npc_action.get("sub_intent") or "").lower().strip()
+        is_accepted_bid_pre = bool(npc_action.get("_accept_active_bid") or npc_action.get("accept_active_bid"))
         is_rom_gate_act = (
-            npc_intent == "romantic_confession"
-            or npc_sub in ("confession", "date")
+            npc_intent in ("romantic_confession", "date_invite")
+            or npc_sub in ("confession", "romantic_confession", "date", "date_invite")
             or is_romantic_confession_intent(npc_act_label)
         )
+        min_rom_gate_score = 80 if is_accepted_bid_pre else 100
         c_track = str(contact.get("track") or "platonic").strip().lower()
         c_score = int(contact.get("relationship_score", contact.get("score", 0)) or 0)
         is_child_pre = _is_child_npc_for_social(contact=contact, scen_key=str(session.get("scenario") or "fantasy"))
@@ -290,10 +304,14 @@ def _resolve_partner_affinity_and_disclosures(
             directives.append(
                 f"[STAGE DIRECTION — STRICTLY PLATONIC BOUNDARY]: {npc_name} is a child; keep the interaction completely friendly, wholesome, and strictly platonic."
             )
-        elif is_target and npc_act_success and is_rom_gate_act and c_track != "romantic" and c_score < 100:
+        elif is_target and npc_act_success and is_rom_gate_act and c_track != "romantic" and c_score < min_rom_gate_score:
             delta = 2
             directives.append(
                 f"[STAGE DIRECTION — CONFESSION TOO EARLY]: {npc_name} is genuinely flattered by {player_name}'s romantic feelings (+2 platonic affinity), gently explains they aren't ready to start dating yet, and remains on the platonic track."
+            )
+        elif is_target and npc_act_success and is_rom_gate_act and is_accepted_bid_pre and c_track != "romantic" and c_score >= 80:
+            directives.append(
+                f"[STAGE DIRECTION — MUTUAL ROMANTIC CONFESSION]: {npc_name} warmly receives {player_name}'s acceptance and embraces taking things into a real romance together."
             )
 
         try:
@@ -369,7 +387,9 @@ def _resolve_partner_affinity_and_disclosures(
 
             if npc_mentioned:
                 revealed_for_npc = []
-                if not is_child_pre:
+                from mechanics.social.drives import detect_ask_partner_desire as _pre_detect_ask_desire
+                _is_single_want_ask = _pre_detect_ask_desire(npc_act_label, _pre_sub_low)
+                if not is_child_pre and not _is_single_want_ask:
                     _asked_spots = any(kw in npc_act_low for kw in ("sensitive spot", "erogenous", "touch where", "tickle"))
                     _asked_turnons = any(kw in npc_act_low for kw in ("turn on", "turn-on", "turns her on", "turns him on", "arousal trigger", "desires"))
                     _asked_fetishes = any(kw in npc_act_low for kw in ("fetish", "kink", "fantasy", "roleplay in bed", "bondage"))

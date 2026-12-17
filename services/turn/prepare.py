@@ -391,6 +391,12 @@ async def _reconcile_client_direct_choice(
         "prop_action",
         "sub_intent",
         "_etiquette_eval",
+        "_accept_active_bid",
+        "accept_active_bid",
+        "_free_bid",
+        "free_bid",
+        "_bid_performance_tier",
+        "_bid_performance_multiplier",
     ):
         cleaned.pop(_strip_k, None)
 
@@ -1917,6 +1923,99 @@ async def prepare_and_roll_action(
     _urg_dc_delta = 0
     _sc_stat_bonus = 0
 
+    _FREE_BID_TYPES_AND_SUBS = frozenset({
+        "s0_drive", "social_s0", "relocate_private", "date_invite", "romantic_confession", "aftercare", "s6"
+    })
+    _FREE_BID_STAGES = frozenset({"S0", "S1", "S2", "S6"})
+    _EROTIC_S3_PLUS_SUBS = frozenset({
+        "intercourse", "oral_give", "oral_receive", "oral_mutual",
+        "manual_give", "manual_receive", "manual_mutual",
+        "anal_give", "anal_receive", "anal_mutual", "foreplay",
+    })
+    _phys_bid_ctx: Dict[str, Any] = {}
+    if isinstance(session, dict) and isinstance(session.get("physical_state"), dict):
+        _phys_bid_ctx = session["physical_state"]
+    elif session_id:
+        try:
+            _phys_bid_ctx = (await adb(db.get_session_physical_state, session_id)) or {}
+        except Exception:
+            _phys_bid_ctx = {}
+    _flow_bid_ctx = _phys_bid_ctx.get("intimacy_flow") if isinstance(_phys_bid_ctx.get("intimacy_flow"), dict) else {}
+    _active_bid_ctx = _flow_bid_ctx.get("active_bid") if isinstance(_flow_bid_ctx.get("active_bid"), dict) else None
+    _accept_active_bid = bool(chosen.get("_accept_active_bid") or chosen.get("accept_active_bid"))
+    _free_bid = bool(chosen.get("_free_bid") or chosen.get("free_bid"))
+    if not _accept_active_bid and isinstance(_active_bid_ctx, dict):
+        _raw_accept_req = bool(raw_pick.get("_accept_active_bid") or raw_pick.get("accept_active_bid"))
+        _lbl_low_bid = str(label_text or "").strip().lower()
+        _is_bid_decline_lbl = any(
+            k in _lbl_low_bid
+            for k in ("not now", "not right now", "not yet", "slow down", "keep things friendly", "decline", "pass", "rather not")
+        )
+        _is_bid_accept_lbl = bool(
+            is_custom
+            and not _is_bid_decline_lbl
+            and any(
+                re.search(pat, _lbl_low_bid)
+                for pat in (
+                    r"\b(?:yes|yeah|sure|okay|alright|gladly)\b",
+                    r"\b(?:i accept|accept (?:their|her|his)|follow (?:them|her|him)|go with (?:them|her|him)|take me|let'?s go|i feel the same)\b",
+                )
+            )
+        )
+        if _raw_accept_req or _is_bid_accept_lbl:
+            _accept_active_bid = True
+            if not chosen.get("target_npc") and _active_bid_ctx.get("npc_name"):
+                chosen["target_npc"] = str(_active_bid_ctx["npc_name"])
+            if not chosen.get("sub_intent") and _active_bid_ctx.get("bid_type"):
+                chosen["sub_intent"] = str(_active_bid_ctx["bid_type"])
+
+    _bid_sub_now = str(
+        chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or ""
+    ).strip().lower()
+    _bid_int_now = str(
+        req_intent or chosen.get("intent") or (classification.get("intent") if is_custom else "") or ""
+    ).strip().lower()
+    _active_bid_type = str((_active_bid_ctx or {}).get("bid_type") or "").strip().lower()
+    _active_bid_stage = str((_active_bid_ctx or {}).get("stage_target") or "").strip().upper()
+    if _accept_active_bid and isinstance(_active_bid_ctx, dict):
+        if _active_bid_type == "relocate_private" or _bid_sub_now == "relocate_private":
+            if not chosen.get("target_node_id") and _active_bid_ctx.get("target_node_id"):
+                chosen["target_node_id"] = str(_active_bid_ctx["target_node_id"])
+            if not chosen.get("target_location") and _active_bid_ctx.get("target_location"):
+                chosen["target_location"] = str(_active_bid_ctx["target_location"])
+            if not chosen.get("target_npc") and _active_bid_ctx.get("npc_name"):
+                chosen["target_npc"] = str(_active_bid_ctx["npc_name"])
+            if not chosen.get("sub_intent"):
+                chosen["sub_intent"] = "relocate_private"
+                _bid_sub_now = "relocate_private"
+
+    _is_guaranteed_free_bid = bool(
+        (_accept_active_bid or _free_bid)
+        and (
+            _free_bid
+            or _active_bid_type in _FREE_BID_TYPES_AND_SUBS
+            or _bid_sub_now in (_FREE_BID_TYPES_AND_SUBS | {"date", "confession", "kiss", "flirt", "flirt_chemistry", "romantic_warm"})
+            or _bid_int_now in ("date_invite", "romantic_confession")
+            or (_active_bid_stage in _FREE_BID_STAGES and _bid_sub_now not in _EROTIC_S3_PLUS_SUBS)
+        )
+    )
+    if _is_guaranteed_free_bid:
+        _free_bid = True
+        _accept_active_bid = True
+        stat = "FREE"
+        req_val = 0
+        mp_cost = 0
+        mp_spent = 0
+        chosen["stat"] = "FREE"
+        chosen["requirement"] = 0
+        chosen["mp_cost"] = 0
+    if _accept_active_bid:
+        chosen["_accept_active_bid"] = True
+        chosen["accept_active_bid"] = True
+        chosen["_free_bid"] = bool(_free_bid)
+    _bid_perf_tier = "success"
+    _bid_perf_mult = 1.0
+
     # ── Invariant 12 (A4): Restraint Hard-Gate on Travel / Movement ──────
     if session_id:
         try:
@@ -2191,6 +2290,8 @@ async def prepare_and_roll_action(
             act_cat = "dialogue"
             stat = "NONE"
             req_val = 0
+            _accept_active_bid = False
+            _free_bid = False
     fetched_contacts_by_low: Dict[str, Optional[Dict[str, Any]]] = {}
     _should_fetch_contacts = bool(
         not child_romance_blocked
@@ -2338,7 +2439,44 @@ async def prepare_and_roll_action(
                             _t_lows = {str(t or "").strip().lower() for t in target_candidates if t}
                             _pl_low_nm = str(char.get("name") or "").strip().lower()
                             from mechanics.characters.physical_state import is_erotic_intimate_contact
-                            _is_active_int = bool(_exc_s.get("active")) or is_erotic_intimate_contact(str(_phys_s.get("intimate_contact") or ""))
+                            _chosen_sub = str(chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or "").strip()
+                            _chosen_sub_low = _chosen_sub.lower()
+                            _flow_st_prep = str((_phys_s.get("intimacy_flow") or {}).get("stage") or _exc_s.get("stage") or "").strip().upper()
+                            _is_genital_or_s3_act = (
+                                _chosen_sub_low in (
+                                    "intercourse", "oral_give", "oral_receive", "oral_mutual",
+                                    "manual_give", "manual_receive", "manual_mutual",
+                                    "anal_give", "anal_receive", "anal_mutual", "foreplay",
+                                )
+                                or any(
+                                    k in label_text.lower()
+                                    for k in (
+                                        "undress", "strip", "naked", "nude", "oral", "intercourse",
+                                        "penetrat", "fuck", "fondle", "grope", "squeeze breast",
+                                        "squeeze ass", "finger",
+                                    )
+                                )
+                            )
+                            _is_s1_s2_warmup_only = (
+                                (
+                                    _flow_st_prep in ("S1", "S2")
+                                    or _chosen_sub_low in (
+                                        "kiss", "flirt", "flirt_chemistry", "romantic_warm",
+                                        "date", "date_invite", "confession", "romantic_confession",
+                                        "ask_partner_desire", "player_yielded", "relocate_private",
+                                    )
+                                )
+                                and not _is_genital_or_s3_act
+                            )
+                            _is_s1_s2_stage_inactive = (_flow_st_prep in ("S1", "S2") and not bool(_exc_s.get("active")))
+                            _is_active_int = bool(
+                                not _is_s1_s2_warmup_only
+                                and (
+                                    bool(_exc_s.get("active"))
+                                    or _flow_st_prep in ("S3", "S4", "S5")
+                                    or (is_erotic_intimate_contact(str(_phys_s.get("intimate_contact") or "")) and not _is_s1_s2_stage_inactive)
+                                )
+                            )
                             _co_partner_lows = set(_t_lows)
                             if _is_active_int:
                                 for _cp_n in (_exc_s.get("current_partners") or []):
@@ -2352,7 +2490,6 @@ async def prepare_and_roll_action(
                                 or (isinstance(rn, str) and rn.strip().lower() not in _co_partner_lows and rn.strip().lower() != _pl_low_nm)
                                 for rn in (_room_npcs if isinstance(_room_npcs, list) else [])
                             )
-                            _chosen_sub = str(chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or "").strip()
                             _c_shared_cnt = len(c_rec.get("gameplay_intimate_events") or [])
                             _c_rel_score = int(c_rec.get("relationship_score", c_rec.get("score", 0)) or 0)
                             _c_rel_track = str(c_rec.get("relationship_track") or c_rec.get("track") or "platonic")
@@ -2364,8 +2501,8 @@ async def prepare_and_roll_action(
                                 player_appearance=_pl_app_dict,
                                 partner_excitement=_p_exc_val,
                                 player_is_bloodied=_player_bloodied,
-                                has_bystanders=_has_bystanders,
-                                intent_category=act_cat,
+                                has_bystanders=(_has_bystanders if (_is_active_int or _is_genital_or_s3_act) else False),
+                                intent_category=("affection_touch" if (_is_s1_s2_warmup_only and act_cat == "intimate_act") else act_cat),
                                 is_active_intimacy=_is_active_int,
                                 sub_intent=_chosen_sub,
                                 relationship_score=_c_rel_score,
@@ -2763,13 +2900,13 @@ async def prepare_and_roll_action(
                 if not dp_st:
                     continue
                 stg = str(dp_st.get("stage") or "")
-                if stg == "stage_2_ultimatum" and is_custom:
+                if stg == "stage_2_ultimatum" and is_custom and not _free_bid:
                     stage2_custom_auto_fail = True
                     if stat in ("NONE", "FREE", ""):
                         stat = "CHA"
                     req_val = max(12, req_val)
                     break
-                elif stg == "stage_1_warning" and is_custom and not is_conversational_exit(label_text):
+                elif stg == "stage_1_warning" and is_custom and not _free_bid and not is_conversational_exit(label_text):
                     if is_convince_stay_action(label_text):
                         stat = "CHA"
                         req_val = max(6, req_val or 9)
@@ -3023,6 +3160,24 @@ async def prepare_and_roll_action(
         _bd_crit_succ, _bd_crit_fail = skill_check.compute_effective_crit_slivers(
             res.chance, _bd_luck, check_mode=check_mode
         )
+
+    if _accept_active_bid and not _free_bid:
+        _bid_perf_tier = str(getattr(res, "tier", "success") or "success").strip().lower()
+        if _bid_perf_tier in ("fail", "crit_fail"):
+            _bid_perf_mult = 0.85
+        elif _bid_perf_tier == "crit_success":
+            _bid_perf_mult = 1.20
+        else:
+            _bid_perf_mult = 1.0
+        if not bool(getattr(res, "succeeded", True)):
+            res = skill_check.CheckResult(
+                chance=int(getattr(res, "chance", rate) or rate),
+                roll=float(getattr(res, "roll", 50.0) or 50.0),
+                tier=_bid_perf_tier,
+                tier_label=str(getattr(res, "tier_label", "Success") or "Success"),
+                succeeded=True,
+                requirement=int(getattr(res, "requirement", req_val) or 0),
+            )
 
     # ── Intent & Category Normalization ──────────────────────────────────
     act_intent = req_intent or chosen.get("intent") or (classification.get("intent") if is_custom else None)
@@ -3479,6 +3634,11 @@ async def prepare_and_roll_action(
         "_child_romance_blocked_npc": child_blocked_npc,
         "_combat_sim_travel_blocked": bool(chosen.get("_combat_sim_travel_blocked")),
         "_desire_room_travel_blocked": bool(chosen.get("_desire_room_travel_blocked")),
+        "_accept_active_bid": bool(_accept_active_bid),
+        "accept_active_bid": bool(_accept_active_bid),
+        "_free_bid": bool(_free_bid),
+        "_bid_performance_tier": str(_bid_perf_tier),
+        "_bid_performance_multiplier": float(_bid_perf_mult),
     })
     if isinstance(_etiquette_eval, dict):
         action["_etiquette_eval"] = dict(_etiquette_eval)

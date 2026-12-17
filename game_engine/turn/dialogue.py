@@ -1117,11 +1117,19 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                             f"`@@CHOICES` MUST provide active choices grounded in the current act/posture to continue, transition, or push toward the player's own climax!"
                         )
                     elif not player_peaked:
-                        act_pace_note = (
-                            "Intercourse continues with active rhythm and intimate contact. "
-                            if is_penetrative_act
-                            else f"Maintain the current intimate act ({act_display}) and postures without assuming penetrative intercourse unless the player explicitly transitions to it. "
-                        )
+                        _esc_meta = session.get("_pre_turn_direct_escalate") if isinstance(session, dict) else None
+                        _esc_npc_low = str((_esc_meta or {}).get("npc_name") or "").strip().lower()
+                        _is_pre_esc_partner = bool(_esc_npc_low and (_esc_npc_low == p_low or _esc_npc_low in p_low or p_low in _esc_npc_low))
+                        _esc_stage_tgt = str((_esc_meta or {}).get("stage_target") or "").strip().upper()
+                        if _is_pre_esc_partner:
+                            act_pace_note = (
+                                f"PRE-TURN INITIATIVE RESOLVED: {p} proactively moved into this physical closeness ({act_display}) with postures and garments updated pre-turn. "
+                                f"Narrate {p}'s proactive shift directly as having occurred without hesitating or asking for prior permission, while keeping player-agency choices clear in `@@CHOICES`. "
+                            )
+                        elif is_penetrative_act or _esc_stage_tgt == "S5":
+                            act_pace_note = "Intercourse continues with active rhythm and intimate contact. "
+                        else:
+                            act_pace_note = f"Maintain the current intimate act ({act_display}) and postures without assuming penetrative intercourse unless the player explicitly transitions to it. "
                         intimate_dynamic_openness_blocks.append(
                             f"  * [INTIMATE ENCOUNTER PACING & PLAYER PRIMACY ({p})]: You and {p} are engaged in intimate contact ({curr_ic}).{gauge_str} "
                             f"If {p} reaches climax during this turn, their orgasm is a mid-act milestone—IT DOES NOT END THE SESSION! "
@@ -1197,7 +1205,8 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         _dlg_cur_min = int(session.get("current_minute", 480) or 480)
         _dlg_scen_key = session.get("scenario", "fantasy")
         _dlg_time_slot = session.get("time_slot") or get_time_block_key(_dlg_cur_min)
-        _stall_note = "" if (_in_active_erotic_dlg or _in_desire_dlg) else _fmt_initiative(
+        _has_pre_turn_drive_dir = bool(isinstance(session, dict) and session.get("_pre_turn_drive_directive"))
+        _stall_note = "" if (_in_active_erotic_dlg or _in_desire_dlg or _has_pre_turn_drive_dir) else _fmt_initiative(
             linger_turns=_stall_count,
             npc=_partner_stage_npc,
             current_location=_dlg_cur_loc,
