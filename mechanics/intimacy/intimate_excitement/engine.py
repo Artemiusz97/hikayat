@@ -273,6 +273,89 @@ def compute_stage_warmup_delta(
     return max(0, min(cap - cur, raw_delta))
 
 
+def apply_s3_garment_loosening(cloth: Dict[str, Any]) -> None:
+    """Loosen outerwear and top layers for S3 Early Intimacy while keeping lower garments intact."""
+    if not isinstance(cloth, dict):
+        return
+    for slot, target_s in (("outerwear", "Removed"), ("top", "Disheveled")):
+        raw_slot = cloth.get(slot)
+        if isinstance(raw_slot, dict):
+            cur_s = str(raw_slot.get("state") or "").strip().lower()
+            if cur_s and cur_s not in ("none", "removed", "stripped", "disheveled", "displaced"):
+                raw_slot["state"] = target_s.lower()
+        elif isinstance(raw_slot, str) and raw_slot.strip():
+            cur_s = raw_slot.strip().lower()
+            if not any(k in cur_s for k in ("none", "n/a", "off", "removed", "stripped", "displaced", "disheveled")):
+                cloth[slot] = target_s
+
+
+def is_in_dialogue_movement(
+    actions: Optional[List[Any]],
+    has_active_dialogue: bool,
+) -> bool:
+    """Return True when actions represent movement while staying in active dialogue without redressing/ending dialogue."""
+    if not has_active_dialogue or not actions:
+        return False
+    is_move = False
+    for a in actions:
+        if not isinstance(a, dict):
+            continue
+        r_int = a.get("resolved_intent") if isinstance(a.get("resolved_intent"), dict) else {}
+        s_int = str(r_int.get("sub_intent") or a.get("sub_intent") or "").strip().lower()
+        m_int = str(r_int.get("intent") or a.get("intent") or "").strip().lower()
+        if (
+            a.get("ends_dialogue")
+            or r_int.get("ends_dialogue")
+            or s_int in ("redress", "aftercare")
+            or m_int in ("redress", "dialogue_exit")
+        ):
+            return False
+        act_text = f"{a.get('label', '')} {a.get('action', '')} {a.get('text', '')}".lower()
+        if any(
+            w in act_text
+            for w in (
+                "redress", "get dressed", "put on clothes", "don clothes",
+                "withdraw", "pull away", "step back", "step away",
+                "break contact", "break away", "leave the bed", "leave the room",
+                "part ways", "goodbye", "farewell", "walk away", "turn away",
+            )
+        ):
+            return False
+        if m_int in ("movement", "travel"):
+            is_move = True
+    return is_move
+
+
+def reconcile_flow_on_redress_or_move(
+    phys_state: Dict[str, Any],
+    *,
+    preserve_warm_stage: bool,
+) -> None:
+    """Preserve S1/S2 (stepping S3-S6 -> S2) on in-dialogue movement, or reset intimacy_flow to S0 otherwise."""
+    if not isinstance(phys_state, dict):
+        return
+    flow_raw = phys_state.get("intimacy_flow")
+    if isinstance(flow_raw, dict):
+        cur_st = normalize_stage_code(flow_raw.get("stage"), default="S0")
+        if preserve_warm_stage:
+            target_st = "S2" if cur_st in ("S3", "S4", "S5", "S6") else (cur_st if cur_st in ("S1", "S2") else "S0")
+        else:
+            target_st = "S0"
+        next_flow = transition_intimacy_stage(flow_raw, target_st)
+        if target_st == "S0":
+            next_flow["romantic_heat"] = 0
+            next_flow["active_bid"] = None
+        phys_state["intimacy_flow"] = next_flow
+        exc = phys_state.get("excitement")
+        if isinstance(exc, dict):
+            exc["active"] = False
+            exc["bar_visible"] = target_st in ("S1", "S2")
+            exc["stage"] = target_st
+            exc["stage_key"] = next_flow["stage_key"]
+    elif isinstance(phys_state.get("excitement"), dict):
+        phys_state["excitement"]["active"] = False
+
+
 def infer_stage_from_action(
     act_type: str,
     action_str: str,
@@ -285,7 +368,16 @@ def infer_stage_from_action(
     cur_code = normalize_stage_code(current_stage, default="S0")
     sub_low = str(sub_intent or "").strip().lower()
     act_low = str(action_str or "").strip().lower()
-    if sub_low in ("slow_down", "aftercare", "redress", "none", "talk", "small_talk"):
+    if sub_low in (
+        "slow_down",
+        "aftercare",
+        "redress",
+        "none",
+        "talk",
+        "small_talk",
+        "ask_partner_desire",
+        "player_yielded",
+    ):
         return cur_code
     if act_type in ("penetrative", "anal_give", "anal_receive") and not refractory_soft_gated:
         return "S5"
@@ -585,6 +677,8 @@ def _classify_turn_partners(
             "flirt": "foreplay_nongenital",
             "flirt_chemistry": "foreplay_nongenital",
             "romantic_warm": "foreplay_nongenital",
+            "ask_partner_desire": "none",
+            "player_yielded": "none",
             "slow_down": "none",
             "aftercare": "none",
             "redress": "none",
@@ -1309,11 +1403,11 @@ def compute_excitement_step(
         and flow_stage in ("S1", "S2", "S3", "S4")
         and action_succeeded
         and not is_genital_act
-        and sub_low_step not in ("aftercare", "redress", "slow_down", "none", "talk", "small_talk")
+        and sub_low_step not in ("aftercare", "redress", "slow_down", "none", "talk", "small_talk", "ask_partner_desire", "player_yielded")
         and (
             act_type == "foreplay_nongenital"
             or is_sensual_action
-            or sub_low_step in ("flirt", "flirt_chemistry", "kiss", "foreplay", "romantic_warm", "ask_partner_desire", "player_yielded", "bid_accepted")
+            or sub_low_step in ("flirt", "flirt_chemistry", "kiss", "foreplay", "romantic_warm", "bid_accepted")
         )
     )
 
@@ -1604,7 +1698,7 @@ def compute_excitement_step(
     curr_excitement["turn_off_terminated"] = any_turn_off_terminated
     ret_active = (
         bool(curr_excitement.get("active", False)) and not any_turn_off_terminated
-        if has_flow and eff_stage != "S0"
+        if has_flow
         else (not any_turn_off_terminated)
     )
 

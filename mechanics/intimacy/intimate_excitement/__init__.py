@@ -71,12 +71,15 @@ from .constants import (
     sanitize_scunthorpe_text,
 )
 from .engine import (
+    apply_s3_garment_loosening,
     calculate_refractory_duration,
     compute_excitement_step,
     compute_stage_warmup_delta,
     default_intimacy_flow,
     derive_excitement_status_key,
     infer_stage_from_action,
+    is_in_dialogue_movement,
+    reconcile_flow_on_redress_or_move,
     roll_partner_demand,
     transition_intimacy_stage,
 )
@@ -130,6 +133,7 @@ _install_submodule_proxy(
 )
 
 __all__ = [
+    "apply_s3_garment_loosening",
     "ALL_GENITAL_KEYWORDS",
     "ANAL_DETECTION_KEYWORDS",
     "ANAL_PENETRATIVE_KEYWORDS",
@@ -188,11 +192,13 @@ __all__ = [
     "infer_last_act_from_state",
     "infer_stage_from_action",
     "is_actively_targeted_in_action",
+    "is_in_dialogue_movement",
     "is_in_refractory_cooldown",
     "is_intimate_action_label",
     "is_name_in_turn",
     "log",
     "matches_boundary",
+    "reconcile_flow_on_redress_or_move",
     "resolve_pre_turn_intimacy_and_clothing",
     "roll_partner_demand",
     "sanitize_scunthorpe_text",

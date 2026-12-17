@@ -708,13 +708,18 @@ def handle_location_transition(
         exc_copy["mutual_group_climax"] = False
         new_state["excitement"] = exc_copy
 
+    eff_session = (
+        session
+        if isinstance(session, dict)
+        else ((db.get_session(session_id) if session_id and session_id > 0 else None) or {})
+    )
     if isinstance(current_state.get("intimacy_flow"), dict):
         from mechanics.social.drives.constants import STAGE_KEY_MAP
         from mechanics.social.drives.wants import normalize_stage_code
 
         flow_copy = copy.deepcopy(current_state["intimacy_flow"])
-        dp_single = (session or {}).get("dialogue_partner")
-        dp_list = (session or {}).get("dialogue_partners")
+        dp_single = eff_session.get("dialogue_partner")
+        dp_list = eff_session.get("dialogue_partners")
         has_active_dlg = bool(
             (isinstance(dp_single, str) and dp_single.strip() and dp_single.strip().lower() != "none")
             or (isinstance(dp_single, (list, tuple)) and any(str(x or "").strip() for x in dp_single))
@@ -748,7 +753,7 @@ def handle_location_transition(
         new_state["intimacy_flow"] = flow_copy
     
     # Auto-redress upon transitioning locations
-    resolved_scen = str((session or {}).get("scenario") or (session or {}).get("scenario_key") or "fantasy")
+    resolved_scen = str(eff_session.get("scenario") or eff_session.get("scenario_key") or "fantasy")
     new_state = restore_equipped_outfit(
         new_state,
         party,

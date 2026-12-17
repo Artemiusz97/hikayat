@@ -21,6 +21,7 @@ from mechanics.characters.physical_state import (
     match_actor_key,
 )
 from mechanics.intimacy.intimate_excitement import (
+    apply_s3_garment_loosening,
     calculate_refractory_duration,
     check_and_resolve_refractory_clock,
     classify_intimate_act,
@@ -28,7 +29,9 @@ from mechanics.intimacy.intimate_excitement import (
     format_partner_recovery_status_tag,
     format_refractory_status_tag,
     infer_stage_from_action,
+    is_in_dialogue_movement,
     is_in_refractory_cooldown,
+    reconcile_flow_on_redress_or_move,
     transition_intimacy_stage,
 )
 from mechanics.social.drives.constants import STAGE_KEY_MAP, STAGE_ORDER
@@ -237,6 +240,7 @@ def _clear_intimate_contact_with_refractory(
     fallback_targets: List[str],
     *,
     clear_group_flags: bool,
+    preserve_warm_stage: bool = False,
 ) -> None:
     pctx.updated_phys["intimate_contact"] = "none"
     exc = pctx.updated_phys.get("excitement")
@@ -255,6 +259,7 @@ def _clear_intimate_contact_with_refractory(
         if exc.get("refractory_until_minute"):
             _populate_refractory_partners(pctx.updated_phys, prev_climax, fallback_targets)
         _clear_active_excitement_flags(pctx.updated_phys, clear_group_flags=clear_group_flags)
+    reconcile_flow_on_redress_or_move(pctx.updated_phys, preserve_warm_stage=preserve_warm_stage)
     pctx.updated_phys["climax_state"] = {"partner_climaxed": False, "player_climaxed": False, "partner_climaxes": {}}
 
 
@@ -501,9 +506,20 @@ def _resolve_intimacy_actors_and_disengagement(
         or {}
     )
 
-    is_slow_down_act = _extract_action_sub_intent(pctx.actions) == "slow_down"
+    act_sub_intent_res = _extract_action_sub_intent(pctx.actions)
+    is_slow_down_act = act_sub_intent_res == "slow_down"
+    flow_marker_pre = (
+        bool(pctx.updated_phys["intimacy_flow"].pop("_pre_turn_slow_down_applied", False))
+        if isinstance(pctx.updated_phys.get("intimacy_flow"), dict)
+        else False
+    )
+    pre_slow_applied = bool(
+        (isinstance(pctx.pre_intimate_dict, dict) and pctx.pre_intimate_dict.get("slow_down_applied"))
+        or any(isinstance(a, dict) and a.get("_pre_turn_slow_down_applied") for a in (pctx.actions or []))
+        or flow_marker_pre
+    )
     is_disengagement = False if is_slow_down_act else detect_intimate_disengagement(pctx.actions)
-    if is_slow_down_act and isinstance(pctx.updated_phys.get("intimacy_flow"), dict):
+    if is_slow_down_act and not pre_slow_applied and isinstance(pctx.updated_phys.get("intimacy_flow"), dict):
         sd_flow = transition_intimacy_stage(pctx.updated_phys["intimacy_flow"], "slow_down")
         pctx.updated_phys["intimacy_flow"] = sd_flow
         sd_stage = sd_flow["stage"]
@@ -524,17 +540,31 @@ def _resolve_intimacy_actors_and_disengagement(
             "part ways", "goodbye", "farewell", "walk away", "turn away",
         )
     )
-    is_aftercare_act = any(
-        k in act_text_raw
-        for k in (
-            "aftercare", "post-climax warmth", "quiet post-climax",
-            "wrapped securely in your arms", "catch your breath against",
-            "promise to make it up to",
+    is_aftercare_act = (
+        act_sub_intent_res == "aftercare"
+        or (
+            any(
+                k in act_text_raw
+                for k in (
+                    "aftercare", "post-climax warmth", "quiet post-climax",
+                    "wrapped securely in your arms", "catch your breath against",
+                    "promise to make it up to",
+                )
+            )
+            and not is_explicit_withdrawal
         )
-    ) and not is_explicit_withdrawal
+    )
 
     if is_disengagement and not is_aftercare_act:
-        _clear_intimate_contact_with_refractory(pctx, p_char, prev_climax_on_disengage, [partner] if partner else [], clear_group_flags=True)
+        preserve_warm = is_in_dialogue_movement(pctx.actions, bool(get_session_dialogue_partners(pctx.session)))
+        _clear_intimate_contact_with_refractory(
+            pctx,
+            p_char,
+            prev_climax_on_disengage,
+            [partner] if partner else [],
+            clear_group_flags=True,
+            preserve_warm_stage=preserve_warm,
+        )
 
     # Collect in-person phone acknowledgment names (flushed at end of reduce_physical_intimacy_step so UoW cache stays warm)
     pending_in_person_ts_npcs: list[str] = []
@@ -790,8 +820,9 @@ def _enter_s6_aftercare_and_afterglow(
         try:
             cur_ds = db.get_npc_drive_state(pctx.session_id, nid) or {}
             cur_ds["state"] = "afterglow"
-            cur_ds["day"] = int(cur_ds.get("day") or curr_day)
-            cur_ds["block_key"] = str(cur_ds.get("block_key") or block_key)
+            cur_ds["day"] = curr_day
+            cur_ds["block_key"] = block_key
+            cur_ds["heat"] = min(int(cur_ds.get("heat") or 0), 20)
             db.upsert_npc_drive_state(pctx.session_id, nid, cur_ds, turn_updated=turn_num)
         except sqlite3.Error as exc_err:
             log.debug("Could not persist afterglow drive state for %s: %s", nid, exc_err)
@@ -1451,6 +1482,13 @@ def _resolve_active_intimacy_turn(
             or (has_flow and flow_stage in ("S1", "S2", "S3", "S4", "S5"))
         ) and partner_contact
 
+        is_s3_physical_act = bool(
+            has_flow
+            and flow_stage == "S3"
+            and not is_genital_act
+            and act_class["act_type"] not in ("none", "")
+            and act_sub_intent not in ("ask_partner_desire", "player_yielded", "none", "talk", "small_talk", "slow_down", "aftercare", "redress")
+        )
         act_label = "intercourse" if act_class["act_type"] == "penetrative" else act_class["act_type"].replace("_", " ")
         # Invariant 9 (A4): Auto-displace blocking garments when physical genital/chest intimacy succeeds (never in S1-S2)
         if not in_s1_s2_warmup and action_succeeded and (
@@ -1459,6 +1497,25 @@ def _resolve_active_intimacy_turn(
         ):
             barrier_cue = f"{act_label} {act_text}".strip()
             _enforce_intimacy_garment_barriers(pctx, partner_contacts, barrier_cue, include_player=is_genital_act)
+        elif is_s3_physical_act and action_succeeded and not in_s1_s2_warmup:
+            actors_s3 = pctx.updated_phys.get("actors") if isinstance(pctx.updated_phys.get("actors"), dict) else {}
+            if actors_s3:
+                p_k_s3 = find_player_actor_key(actors_s3, party=pctx.party, session_id=pctx.session_id) or match_actor_key(pctx.player_name, actors_s3)
+                s3_keys = [p_k_s3] if p_k_s3 else []
+                for pc_s3 in (partner_contacts or ([partner_contact] if partner_contact else [])):
+                    pn_s3 = str(pc_s3.get("name") or "").strip() if isinstance(pc_s3, dict) else ""
+                    if pn_s3:
+                        mk_s3 = match_actor_key(pn_s3, actors_s3)
+                        if mk_s3 and mk_s3 not in s3_keys:
+                            s3_keys.append(mk_s3)
+                if not s3_keys and target_p:
+                    mk_fb = match_actor_key(target_p, actors_s3)
+                    if mk_fb:
+                        s3_keys.append(mk_fb)
+                for ak_s3 in s3_keys:
+                    adata_s3 = actors_s3.get(ak_s3)
+                    if isinstance(adata_s3, dict) and isinstance(adata_s3.get("clothing"), dict):
+                        apply_s3_garment_loosening(adata_s3["clothing"])
 
         prev_ic_low = str(prev_ic).lower()
         if in_s1_s2_warmup:
@@ -1481,6 +1538,9 @@ def _resolve_active_intimacy_turn(
         ):
             target_label = (" and ".join(c.get("name", "") for c in partner_contacts if c.get("name"))) if (partner_contacts and len(partner_contacts) >= 2) else target_p
             pctx.updated_phys["intimate_contact"] = f"Intimate encounter with {target_label} ({act_label})"
+        elif is_s3_physical_act and action_succeeded and pctx.updated_phys.get("intimate_contact") in ("none", "", None):
+            target_label = (" and ".join(c.get("name", "") for c in partner_contacts if c.get("name"))) if (partner_contacts and len(partner_contacts) >= 2) else target_p
+            pctx.updated_phys["intimate_contact"] = f"Foreplay with {target_label}"
 
         _int_check_margin = None
         for _act_m in (pctx.actions or []):
@@ -1574,7 +1634,11 @@ def _resolve_active_intimacy_turn(
 
     post_flow = pctx.updated_phys.get("intimacy_flow")
     post_stage = normalize_stage_code(post_flow.get("stage"), default="S0") if isinstance(post_flow, dict) else "S0"
-    if not (isinstance(post_flow, dict) and post_stage in ("S1", "S2", "S6")):
+    _skip_ng_fallback = (
+        (isinstance(post_flow, dict) and post_stage in ("S1", "S2", "S6"))
+        or act_sub_intent in ("ask_partner_desire", "player_yielded")
+    )
+    if not _skip_ng_fallback:
         _apply_non_genital_contact_fallback(pctx, action_succeeded)
 
 

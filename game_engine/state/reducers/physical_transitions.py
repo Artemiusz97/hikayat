@@ -25,6 +25,8 @@ from mechanics.characters.wardrobe.resolver import resolve_actor_wardrobe_state
 from mechanics.intimacy.intimate_excitement import (
     build_intimate_choice_blueprints,
     has_state_contradiction_in_choice,
+    is_in_dialogue_movement,
+    reconcile_flow_on_redress_or_move,
 )
 from mechanics.narrative.scene.events import LocationChangedEvent, bus
 from mechanics.world.venues.mobility import get_session_dialogue_partners
@@ -219,6 +221,7 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
             party=pctx.party,
             retained_names=retained,
             session_id=pctx.session_id,
+            session=pctx.session,
         )
         party_uids = [
             (char["user_id"] if isinstance(char, dict) else char[0]["user_id"])
@@ -410,8 +413,9 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
             props_dict[target_k] = "Dropped on the floor"
         pctx.updated_phys["dropped_items"] = []
 
-    # 10. Handle explicit Redress action (Decision A2 & EC1)
-    is_redressing = False
+    # 10. Handle explicit Redress / dialogue-end vs in-dialogue movement (Decision A2 & EC1)
+    explicit_redress_or_end = False
+    is_movement = False
     for a in pctx.actions:
         if isinstance(a, dict):
             r_intent = a.get("resolved_intent") if isinstance(a.get("resolved_intent"), dict) else {}
@@ -422,20 +426,25 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
                 or r_intent.get("intent") == "redress"
                 or a.get("ends_dialogue")
                 or r_intent.get("ends_dialogue")
-                or a.get("intent") in ("movement", "travel")
+            ):
+                explicit_redress_or_end = True
+            if (
+                a.get("intent") in ("movement", "travel")
                 or r_intent.get("intent") in ("movement", "travel")
             ):
-                is_redressing = True
-                break
+                is_movement = True
             act_text = f"{a.get('label', '')} {a.get('action', '')} {a.get('text', '')}".lower()
             if any(w in act_text for w in ("redress", "get dressed", "put on clothes", "don clothes")):
-                is_redressing = True
+                explicit_redress_or_end = True
+            if explicit_redress_or_end:
                 break
+    is_redressing = explicit_redress_or_end or is_movement
     if is_redressing:
         pctx.updated_phys = restore_equipped_outfit(pctx.updated_phys, pctx.party, scen_key=pctx.scen_key, session_id=pctx.session_id)
         pctx.updated_phys["intimate_contact"] = "none"
-        if isinstance(pctx.updated_phys.get("excitement"), dict):
-            pctx.updated_phys["excitement"]["active"] = False
+        has_active_dlg_pt = bool(get_session_dialogue_partners(pctx.session))
+        in_dialogue_movement = (not explicit_redress_or_end) and is_in_dialogue_movement(pctx.actions, has_active_dlg_pt)
+        reconcile_flow_on_redress_or_move(pctx.updated_phys, preserve_warm_stage=in_dialogue_movement)
 
     # 11. Handle putting down carried burden or breaking free from physical restraint
     pctx.lead_char = pctx.party[0][0] if pctx.party and isinstance(pctx.party[0], (tuple, list)) else (pctx.party[0] if pctx.party and isinstance(pctx.party[0], dict) else None)
