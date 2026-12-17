@@ -135,10 +135,7 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "stage_target",
     "round_two",
     "finish_me",
-    "target_node_id",
-    "target_location",
     "guaranteed_consent",
-    "target_npc",
 )
 
 
