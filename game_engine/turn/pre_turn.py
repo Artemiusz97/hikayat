@@ -361,8 +361,9 @@ def _apply_pre_turn_direct_escalate_state(
     spot_contact: dict[str, Any],
     target_stage: str,
     want: dict[str, Any] | None,
-) -> None:
-    """Apply pre-LLM stage transition, posture, garment loosening/displacement, and warmup excitement for `direct_escalate`."""
+    prior_excitement_res: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Apply pre-LLM stage transition, posture, garments, and warmup excitement, returning synced `excitement_res`."""
     from mechanics.characters.physical_state import (
         canonical_actor_key,
         find_player_actor_key,
@@ -372,6 +373,7 @@ def _apply_pre_turn_direct_escalate_state(
     from mechanics.intimacy.intimate_excitement import (
         apply_s3_garment_loosening,
         compute_stage_warmup_delta,
+        derive_excitement_status_key,
         transition_intimacy_stage,
     )
     from mechanics.social.drives import STAGE_KEY_MAP, STAGE_ORDER, normalize_stage_code
@@ -388,12 +390,17 @@ def _apply_pre_turn_direct_escalate_state(
 
     if tgt == "S5":
         physical_state["intimate_contact"] = f"intercourse with {partner_name}"
+        eff_act_type = "penetrative"
     elif tgt == "S4":
         physical_state["intimate_contact"] = f"{sub_hint or 'foreplay'} with {partner_name}"
+        eff_act_type = sub_hint if sub_hint in ("oral_give", "oral_receive", "oral_mutual", "manual_give", "manual_receive") else "foreplay_nongenital"
     elif tgt == "S3":
         physical_state["intimate_contact"] = f"Foreplay with {partner_name}"
-    elif tgt in ("S1", "S2"):
-        physical_state["intimate_contact"] = "none"
+        eff_act_type = "foreplay_nongenital"
+    else:
+        if tgt in ("S1", "S2"):
+            physical_state["intimate_contact"] = "none"
+        eff_act_type = "foreplay_nongenital" if tgt in ("S1", "S2") else "none"
 
     actors_dict = physical_state.setdefault("actors", {})
     p_key = (
@@ -454,24 +461,110 @@ def _apply_pre_turn_direct_escalate_state(
     exc["stage_key"] = STAGE_KEY_MAP.get(tgt, "social")
     exc["bar_visible"] = tgt in ("S1", "S2", "S3", "S4", "S5", "S6")
     exc["active"] = tgt in ("S3", "S4", "S5")
+    exc["last_act"] = eff_act_type
     exc["current_partner"] = partner_name
     exc["current_partners"] = [partner_name]
     exc_actors = exc.setdefault("actors", {})
+
+    prior_p_delta = int((prior_excitement_res or {}).get("player_delta") or 0) if isinstance(prior_excitement_res, dict) else 0
+    prior_n_delta = int((prior_excitement_res or {}).get("partner_delta") or 0) if isinstance(prior_excitement_res, dict) else 0
+
     for a_nm in (player_name, partner_name):
         a_ex = exc_actors.setdefault(a_nm, {"meter": 0, "delta": 0, "idle_turns": 0, "endurance": 6})
+        prior_d = prior_p_delta if a_nm == player_name else prior_n_delta
         if STAGE_ORDER.get(tgt, 0) >= 1 and tgt != "S6":
             cur_m = int(a_ex.get("meter", 0) or 0)
-            w_delta = compute_stage_warmup_delta(
-                "S4" if tgt == "S5" else tgt,
-                cur_m,
-                sensitive_spot_matched=bool(want and want.get("want_category") == "sensitive_spot"),
-                desire_matched=bool(want and want.get("want_category") in ("desire", "kink", "act_pref")),
-                is_genital=tgt in ("S4", "S5"),
+            w_delta = int(
+                compute_stage_warmup_delta(
+                    "S4" if tgt == "S5" else tgt,
+                    cur_m,
+                    sensitive_spot_matched=bool(want and want.get("want_category") == "sensitive_spot"),
+                    desire_matched=bool(want and want.get("want_category") in ("desire", "kink", "act_pref")),
+                    is_genital=tgt in ("S4", "S5"),
+                )
             )
-            a_ex["delta"] = int(w_delta)
-            a_ex["meter"] = max(0, min(100, cur_m + int(w_delta)))
+            new_m = max(0, min(100, cur_m + w_delta))
+            actual_w_delta = new_m - cur_m
+            net_turn_delta = max(0, prior_d + actual_w_delta)
+            a_ex["delta"] = net_turn_delta
+            a_ex["meter"] = new_m
             a_ex["idle_turns"] = 0
             a_ex["aroused_turns"] = 3
+        new_meter_val = int(a_ex.get("meter", 0) or 0)
+        st_lbl = (
+            "Climax Reached" if new_meter_val >= 100
+            else ("On the Brink" if new_meter_val >= 75
+                  else ("Deepening Pleasure" if new_meter_val >= 50
+                        else ("Arousal Building" if new_meter_val > 0 else "Warming Up")))
+        )
+        a_ex["status"] = st_lbl
+        a_ex["status_key"] = derive_excitement_status_key(st_lbl, new_meter_val)
+
+    p_act = exc_actors.get(player_name, {"meter": 0, "delta": 0, "status": "Warming Up", "status_key": "warming_up", "idle_turns": 0})
+    n_act = exc_actors.get(partner_name, {"meter": 0, "delta": 0, "status": "Warming Up", "status_key": "warming_up", "idle_turns": 0})
+    climax_st = physical_state.get("climax_state") if isinstance(physical_state.get("climax_state"), dict) else {}
+    partner_climaxes = dict(climax_st.get("partner_climaxes") or {})
+    partner_climaxes.setdefault(partner_name, False)
+    partner_meters_list = [
+        {
+            "name": partner_name,
+            "meter": int(n_act.get("meter", 0) or 0),
+            "delta": int(n_act.get("delta", 0) or 0),
+            "status": n_act.get("status", "Warming Up"),
+            "status_key": n_act.get("status_key", "warming_up"),
+            "climaxed": bool(partner_climaxes.get(partner_name, False)),
+            "turn_off_triggered": False,
+            "idle_turns": int(n_act.get("idle_turns", 0) or 0),
+        }
+    ]
+    return {
+        "active": bool(exc["active"]),
+        "bar_visible": bool(exc["bar_visible"]),
+        "stage": tgt,
+        "stage_key": exc["stage_key"],
+        "act_type": eff_act_type,
+        "player_meter": int(p_act.get("meter", 0) or 0),
+        "player_delta": int(p_act.get("delta", 0) or 0),
+        "player_status": p_act.get("status", "Warming Up"),
+        "player_status_key": p_act.get("status_key", "warming_up"),
+        "partner_meter": int(n_act.get("meter", 0) or 0),
+        "partner_delta": int(n_act.get("delta", 0) or 0),
+        "partner_status": n_act.get("status", "Warming Up"),
+        "partner_status_key": n_act.get("status_key", "warming_up"),
+        "sensitive_spot_matched": bool(want and want.get("want_category") == "sensitive_spot"),
+        "matched_spot": str(want.get("discovery_fact_value") or "") if (want and want.get("want_category") == "sensitive_spot") else None,
+        "partner_climaxed": bool(climax_st.get("partner_climaxed", False)),
+        "player_climaxed": bool(climax_st.get("player_climaxed", False)),
+        "premature_finish": bool(exc.get("premature_finish", False)),
+        "partner_demanded": bool(exc.get("partner_demanded", False)),
+        "unsatisfied_partner": str(exc.get("unsatisfied_partner") or ""),
+        "unsatisfied_partners": list(exc.get("unsatisfied_partners") or []),
+        "player_name": player_name,
+        "partner_name": partner_name,
+        "actors": exc_actors,
+        "partner_meters": partner_meters_list,
+        "partner_climaxes": partner_climaxes,
+        "all_partners_climaxed": bool(exc.get("all_partners_climaxed", False)),
+        "player_in_refractory": bool(exc.get("player_in_refractory", False)),
+        "refractory_partners": dict(exc.get("refractory_partners") or {}),
+        "simultaneous_partner_climax": False,
+        "mutual_group_climax": False,
+        "all_cooled_down": False,
+        "player_idle_turns": int(p_act.get("idle_turns", 0) or 0),
+        "player_stimulated": bool(tgt in ("S4", "S5") and int(p_act.get("delta", 0) or 0) > 0),
+        "is_sensual_action": True,
+        "any_partner_stimulated": bool(int(n_act.get("delta", 0) or 0) > 0),
+        "refractory_downgraded": False,
+        "effective_sub_intent": sub_hint,
+        "anatomy_modifiers": {},
+        "preference_modifiers": {},
+        "triggered_body_preferences": [],
+        "triggered_intimate_discoveries": [],
+        "turn_off_triggered": False,
+        "turn_off_partners": [],
+        "turn_off_terminated": False,
+        "hypersensitive_recoil": False,
+    }
 
 
 def _resolve_pre_turn_drives_and_initiative(
@@ -489,7 +582,8 @@ def _resolve_pre_turn_drives_and_initiative(
     directive_note: str,
     in_combat_sim: bool,
     in_desire_room: bool,
-) -> str:
+    pre_intimate_res: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any] | None]:
     """Resolve drives, `current_want`, single spotlight initiative, pre-LLM `direct_escalate`, and Zone-3 directives."""
     from mechanics.characters.physical_state import is_discreet_venue, is_private_intimate_venue
     from mechanics.combat import is_in_combat
@@ -518,9 +612,9 @@ def _resolve_pre_turn_drives_and_initiative(
     session.pop("_pre_turn_drive_directive", None)
 
     if is_in_combat(session) or in_combat_sim or in_desire_room:
-        return directive_note
+        return directive_note, pre_intimate_res
     if session.get("_has_child_romance_block"):
-        return directive_note
+        return directive_note, pre_intimate_res
 
     sid = int(session.get("id") or 0)
     lead_char: dict[str, Any] = {}
@@ -551,7 +645,7 @@ def _resolve_pre_turn_drives_and_initiative(
                     seen_low.add(tgt.lower())
                     candidate_names.append(tgt)
     if not candidate_names:
-        return directive_note
+        return directive_note, pre_intimate_res
 
     phys = session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {}
     if not phys and sid:
@@ -611,15 +705,6 @@ def _resolve_pre_turn_drives_and_initiative(
         ]
         comp_batch = db.get_npc_social_composure_batch(sid, npc_ids_needed) if (sid and npc_ids_needed) else {}
 
-        existing_romantic = next(
-            (
-                str(c.get("name") or "")
-                for c in all_contacts
-                if isinstance(c, dict) and str(c.get("track") or "").strip().lower() == "romantic"
-            ),
-            "",
-        )
-
         # Compute scene heat delta from player's turn behavior
         first_act = actions[0] if actions and isinstance(actions[0], dict) else {}
         first_sub = str(first_act.get("sub_intent") or "").strip().lower()
@@ -661,13 +746,12 @@ def _resolve_pre_turn_drives_and_initiative(
             if isinstance(comp_row, dict) and comp_row.get("clear_the_air_required") is not None:
                 c_rec["clear_the_air_required"] = comp_row["clear_the_air_required"]
 
-            ex_p = existing_romantic if (existing_romantic and existing_romantic.lower() != nm.lower()) else ""
             elig = evaluate_drive_eligibility(
                 c_rec,
                 player_char=lead_char,
                 session=session,
                 composure_row=comp_row,
-                existing_partner_name=ex_p,
+                existing_partner_name="",
             )
             d_state = resolve_or_seed_npc_drive(
                 sid,
@@ -677,7 +761,7 @@ def _resolve_pre_turn_drives_and_initiative(
                 current_day=current_day,
                 block_key=block_key,
                 composure_row=comp_row,
-                existing_partner_name=ex_p,
+                existing_partner_name="",
                 is_private_venue_now=is_priv_now,
                 persist=False,
             )
@@ -686,8 +770,19 @@ def _resolve_pre_turn_drives_and_initiative(
             dyn_id = normalize_dynamic_id(app.get("intimate_dynamic") or app.get("dynamic") or "reciprocal", default="reciprocal")
             dem_id = normalize_demeanor_id(app.get("intimate_demeanor") or app.get("demeanor") or "tender", default="tender")
 
-            if turn_mode == "player_declined" and isinstance(active_bid, dict):
-                decl_kind = str(active_bid.get("bid_type") or "intimacy_bid").strip().lower()
+            if turn_mode == "player_declined":
+                if isinstance(active_bid, dict) and active_bid.get("bid_type"):
+                    decl_kind = str(active_bid["bid_type"]).strip().lower()
+                elif first_sub in ("romantic_confession", "confession"):
+                    decl_kind = "romantic_confession"
+                elif first_sub in ("date_invite", "date"):
+                    decl_kind = "date_invite"
+                elif first_sub == "decline_relocate":
+                    decl_kind = "relocate_private"
+                elif curr_stage in ("S1", "S2", "S3", "S4", "S5") or str(d_state.get("state") or "").lower() in ("wants_romance", "lustful"):
+                    decl_kind = "intimacy_bid"
+                else:
+                    decl_kind = "social_s0"
                 d_state = apply_npc_drive_decline(
                     d_state,
                     decline_kind=decl_kind,
@@ -770,14 +865,36 @@ def _resolve_pre_turn_drives_and_initiative(
 
             if mode == "direct_escalate":
                 tgt_st = normalize_stage_code(init_res.get("stage_target"), default=curr_stage)
-                _apply_pre_turn_direct_escalate_state(
+                prior_exc_res = (
+                    pre_intimate_res.get("excitement_res")
+                    if isinstance(pre_intimate_res, dict) and isinstance(pre_intimate_res.get("excitement_res"), dict)
+                    else (session.get("_pre_turn_excitement_res") if isinstance(session.get("_pre_turn_excitement_res"), dict) else None)
+                )
+                esc_exc_res = _apply_pre_turn_direct_escalate_state(
                     sid,
                     phys,
                     lead_char,
                     spot_contact,
                     tgt_st,
                     want,
+                    prior_excitement_res=prior_exc_res,
                 )
+                session["_pre_turn_excitement_res"] = esc_exc_res
+                if isinstance(pre_intimate_res, dict):
+                    pre_intimate_res["excitement_res"] = esc_exc_res
+                    pre_intimate_res["physical_state"] = phys
+                else:
+                    pre_intimate_res = {
+                        "action_classified": {
+                            "act_type": esc_exc_res.get("act_type", "foreplay_nongenital"),
+                            "player_stimulated": bool(esc_exc_res.get("player_stimulated")),
+                            "partner_stimulated": bool(esc_exc_res.get("any_partner_stimulated")),
+                            "target_partner": spot_name,
+                        },
+                        "excitement_res": esc_exc_res,
+                        "physical_state": phys,
+                        "directives": [],
+                    }
                 curr_stage = tgt_st
                 flow["last_spotlight_npc"] = spot_name
                 session["_pre_turn_direct_escalate"] = {
@@ -853,6 +970,8 @@ def _resolve_pre_turn_drives_and_initiative(
                     directive_note = f"{directive_note}\n{z3_dir}\n" if directive_note else f"\n{z3_dir}\n"
 
         # Expose live visible drive & excitement stage hints on present NPC dicts (never leaking s0_drive/heat)
+        drive_states_by_low = {str(k).strip().lower(): v for k, v in drive_states_by_npc.items()}
+        elig_by_low = {str(k).strip().lower(): v for k, v in elig_by_npc.items()}
         exc_now_post = phys.get("excitement") if isinstance(phys.get("excitement"), dict) else {}
         eff_stage_post = normalize_stage_code(flow.get("stage"), default=curr_stage)
         eff_stage_key_post = STAGE_KEY_MAP.get(eff_stage_post, "social")
@@ -862,13 +981,13 @@ def _resolve_pre_turn_drives_and_initiative(
             for npc_entry in container:
                 if not isinstance(npc_entry, dict):
                     continue
-                nm_e = str(npc_entry.get("name") or "").strip()
-                if nm_e in drive_states_by_npc:
-                    el = elig_by_npc.get(nm_e, {})
+                nm_e_low = str(npc_entry.get("name") or "").strip().lower()
+                if nm_e_low in drive_states_by_low:
+                    el = elig_by_low.get(nm_e_low, {})
                     el_ok = bool(el.get("allow_wants_romance") or el.get("allow_lustful") or el.get("allow_afterglow"))
                     npc_entry["visible_drive_state"] = get_visible_drive_tag(
-                        drive_states_by_npc[nm_e],
-                        eligibility_ok=el_ok and eff_stage_post != "S0",
+                        drive_states_by_low[nm_e_low],
+                        eligibility_ok=el_ok,
                     )
                     npc_entry["excitement_bar_visible"] = eff_bar_vis
                     npc_entry["excitement_active"] = eff_exc_active
@@ -878,7 +997,7 @@ def _resolve_pre_turn_drives_and_initiative(
         if sid:
             db.update_session_physical_state(sid, phys)
 
-    return directive_note
+    return directive_note, pre_intimate_res
 
 
 def _label_mentions_npc(npc_name: str, text_lbl: str, *, peer_names: Any = None) -> bool:
@@ -2763,7 +2882,7 @@ def _run_pre_turn_phase_impl(
             if i_dir and i_dir not in directive_note:
                 directive_note += f"\n{i_dir}\n"
 
-    directive_note = _resolve_pre_turn_drives_and_initiative(
+    directive_note, pre_intimate_res = _resolve_pre_turn_drives_and_initiative(
         session,
         party,
         actions,
@@ -2777,6 +2896,7 @@ def _run_pre_turn_phase_impl(
         directive_note=directive_note,
         in_combat_sim=_in_combat_sim,
         in_desire_room=_in_desire_room,
+        pre_intimate_res=pre_intimate_res,
     )
     if session.get("_pre_turn_direct_escalate") and not _in_intimate_for_core:
         _esc_st_post = str((session.get("_pre_turn_direct_escalate") or {}).get("stage_target") or "").upper()

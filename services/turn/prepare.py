@@ -1945,14 +1945,21 @@ async def prepare_and_roll_action(
     _accept_active_bid = bool(chosen.get("_accept_active_bid") or chosen.get("accept_active_bid"))
     _free_bid = bool(chosen.get("_free_bid") or chosen.get("free_bid"))
     if not _accept_active_bid and isinstance(_active_bid_ctx, dict):
-        _raw_accept_req = bool(raw_pick.get("_accept_active_bid") or raw_pick.get("accept_active_bid"))
+        _raw_accept_req = bool(
+            not _untrusted_pick
+            and (raw_pick.get("_accept_active_bid") or raw_pick.get("accept_active_bid"))
+        )
         _lbl_low_bid = str(label_text or "").strip().lower()
         _is_bid_decline_lbl = any(
             k in _lbl_low_bid
             for k in ("not now", "not right now", "not yet", "slow down", "keep things friendly", "decline", "pass", "rather not")
         )
+        _bid_npc_low = str(_active_bid_ctx.get("npc_name") or "").strip().lower()
+        _req_tgt_low = str(req_target_npc or chosen.get("target_npc") or "").strip().lower()
+        _tgt_compatible = (not _req_tgt_low) or (not _bid_npc_low) or (_req_tgt_low == _bid_npc_low) or (_bid_npc_low in _req_tgt_low)
         _is_bid_accept_lbl = bool(
             is_custom
+            and _tgt_compatible
             and not _is_bid_decline_lbl
             and any(
                 re.search(pat, _lbl_low_bid)
