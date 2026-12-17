@@ -862,6 +862,7 @@ def resolve_live_intimate_ladder_flags(
     contacts_list: Optional[List[Dict[str, Any]]] = None,
     drive_states_by_npc: Optional[Dict[str, Dict[str, Any]]] = None,
     session_id: int = 0,
+    character_id: int = 0,
     player_in_refractory: bool = False,
     allow_round_two_override: Optional[bool] = None,
     unlocked_variations_override: Any = None,
@@ -913,8 +914,26 @@ def resolve_live_intimate_ladder_flags(
                     ip = c_rec.get("intimate_profile") if isinstance(c_rec.get("intimate_profile"), dict) else {}
                     app = c_rec.get("appearance") if isinstance(c_rec.get("appearance"), dict) else {}
                     basic = c_rec.get("basic_info") if isinstance(c_rec.get("basic_info"), dict) else {}
-                    dyn_raw = ip.get("dynamic") or app.get("dynamic") or basic.get("dynamic") or c_rec.get("dynamic")
-                    open_raw = ip.get("openness") or app.get("openness") or basic.get("openness") or c_rec.get("openness")
+                    dyn_raw = (
+                        ip.get("intimate_dynamic")
+                        or app.get("intimate_dynamic")
+                        or basic.get("intimate_dynamic")
+                        or c_rec.get("intimate_dynamic")
+                        or ip.get("dynamic")
+                        or app.get("dynamic")
+                        or basic.get("dynamic")
+                        or c_rec.get("dynamic")
+                    )
+                    open_raw = (
+                        ip.get("erotic_openness")
+                        or app.get("erotic_openness")
+                        or basic.get("erotic_openness")
+                        or c_rec.get("erotic_openness")
+                        or ip.get("openness")
+                        or app.get("openness")
+                        or basic.get("openness")
+                        or c_rec.get("openness")
+                    )
                     if normalize_dynamic_id(dyn_raw, default="") == "voracious" or normalize_openness_tier(open_raw, default="moderate") == "shameless":
                         allow_round_two = True
                         break
@@ -922,8 +941,11 @@ def resolve_live_intimate_ladder_flags(
     vars_list: List[str] = []
     seen_vars: set[str] = set()
     disc_kinks: List[str] = []
+    seen_kinks: set[str] = set()
     disc_likes: List[str] = []
+    seen_likes: set[str] = set()
     disc_desires: List[str] = []
+    seen_desires: set[str] = set()
 
     if unlocked_variations_override is not None:
         if isinstance(unlocked_variations_override, (list, tuple, set)):
@@ -937,15 +959,15 @@ def resolve_live_intimate_ladder_flags(
             # 1. Explicit known_kinks & revealed_preferences on contact / intimate_profile
             for raw_k in (c_rec.get("known_kinks"), ip.get("known_kinks")):
                 _append_unique_tokens(raw_k, vars_list, seen_vars)
-                _append_unique_tokens(raw_k, disc_kinks, set(x.lower() for x in disc_kinks))
+                _append_unique_tokens(raw_k, disc_kinks, seen_kinks)
 
             for rp_src in (c_rec.get("revealed_preferences"), ip.get("revealed_preferences")):
                 if isinstance(rp_src, dict):
                     for rk_name in ("kinks", "fetishes", "desires", "act_likes", "turn_ons", "sensitive_spots"):
                         _append_unique_tokens(rp_src.get(rk_name), vars_list, seen_vars)
-                    _append_unique_tokens(rp_src.get("act_likes"), disc_likes, set(x.lower() for x in disc_likes))
-                    _append_unique_tokens(rp_src.get("desires") or rp_src.get("turn_ons"), disc_desires, set(x.lower() for x in disc_desires))
-                    _append_unique_tokens(rp_src.get("kinks") or rp_src.get("fetishes"), disc_kinks, set(x.lower() for x in disc_kinks))
+                    _append_unique_tokens(rp_src.get("act_likes"), disc_likes, seen_likes)
+                    _append_unique_tokens(rp_src.get("desires") or rp_src.get("turn_ons"), disc_desires, seen_desires)
+                    _append_unique_tokens(rp_src.get("kinks") or rp_src.get("fetishes"), disc_kinks, seen_kinks)
                 elif rp_src:
                     _append_unique_tokens(rp_src, vars_list, seen_vars)
 
@@ -953,26 +975,39 @@ def resolve_live_intimate_ladder_flags(
             intimate_unlocked = bool(ip.get("intimate_unlocked") or app.get("intimate_unlocked"))
             if intimate_unlocked or disc_flags.get("fetishes_revealed") or app.get("fetishes_revealed"):
                 _append_unique_tokens(app.get("fetishes") or ip.get("fetishes"), vars_list, seen_vars)
-                _append_unique_tokens(app.get("fetishes") or ip.get("fetishes"), disc_kinks, set(x.lower() for x in disc_kinks))
+                _append_unique_tokens(app.get("fetishes") or ip.get("fetishes"), disc_kinks, seen_kinks)
             if intimate_unlocked or disc_flags.get("turn_ons_revealed") or app.get("turn_ons_revealed"):
                 _append_unique_tokens(app.get("turn_ons") or app.get("desires_and_kinks") or ip.get("desires"), vars_list, seen_vars)
-                _append_unique_tokens(app.get("turn_ons") or app.get("desires_and_kinks") or ip.get("desires"), disc_desires, set(x.lower() for x in disc_desires))
+                _append_unique_tokens(app.get("turn_ons") or app.get("desires_and_kinks") or ip.get("desires"), disc_desires, seen_desires)
             if intimate_unlocked or disc_flags.get("act_likes_revealed") or app.get("act_likes_revealed"):
                 _append_unique_tokens(ip.get("act_likes") or app.get("act_likes"), vars_list, seen_vars)
-                _append_unique_tokens(ip.get("act_likes") or app.get("act_likes"), disc_likes, set(x.lower() for x in disc_likes))
+                _append_unique_tokens(ip.get("act_likes") or app.get("act_likes"), disc_likes, seen_likes)
 
         if session_id > 0 and partners:
             try:
-                disc_batch = db.get_contact_dossier_discoveries_batch(int(session_id), partners)
+                disc_batch = db.get_contact_dossier_discoveries_batch(
+                    int(session_id),
+                    int(character_id or 0),
+                    npc_ids=partners,
+                )
                 if isinstance(disc_batch, dict):
-                    for d_map in disc_batch.values():
-                        if not isinstance(d_map, dict):
+                    for row_list in disc_batch.values():
+                        if not isinstance(row_list, list):
                             continue
-                        for d_cat in ("kink", "desire", "act_pref"):
-                            _append_unique_tokens(d_map.get(d_cat), vars_list, seen_vars)
-                        _append_unique_tokens(d_map.get("kink"), disc_kinks, set(x.lower() for x in disc_kinks))
-                        _append_unique_tokens(d_map.get("desire"), disc_desires, set(x.lower() for x in disc_desires))
-                        _append_unique_tokens(d_map.get("act_pref"), disc_likes, set(x.lower() for x in disc_likes))
+                        for row in row_list:
+                            if not isinstance(row, dict):
+                                continue
+                            f_cat = str(row.get("fact_category") or "").strip().lower()
+                            f_val = row.get("fact_value")
+                            if f_cat in ("kink", "kinks", "fetish", "fetishes"):
+                                _append_unique_tokens(f_val, vars_list, seen_vars)
+                                _append_unique_tokens(f_val, disc_kinks, seen_kinks)
+                            elif f_cat in ("desire", "desires", "turn_on", "turn_ons"):
+                                _append_unique_tokens(f_val, vars_list, seen_vars)
+                                _append_unique_tokens(f_val, disc_desires, seen_desires)
+                            elif f_cat in ("act_pref", "act_prefs", "act_like", "act_likes", "intimacy"):
+                                _append_unique_tokens(f_val, vars_list, seen_vars)
+                                _append_unique_tokens(f_val, disc_likes, seen_likes)
             except (NameError, UnboundLocalError, ImportError):
                 raise
             except Exception:

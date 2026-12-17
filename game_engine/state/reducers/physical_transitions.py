@@ -700,6 +700,13 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                         if _exc_st_now.get("player_in_refractory") is not None
                         else _in_refr_now
                     )
+                    _eff_cid = int(
+                        (pctx.lead_char or {}).get("id")
+                        or pctx.first_char_id
+                        or pctx.lead_char_pk
+                        or (pctx.session.get("character_id") if isinstance(pctx.session, dict) else 0)
+                        or 0
+                    )
                     _allow_r2, _unlk_vars, _var_count_hint, _disc_payload = resolve_live_intimate_ladder_flags(
                         phys_st=pctx.updated_phys,
                         climax_st=_climax_st_now if isinstance(_climax_st_now, dict) else {},
@@ -708,6 +715,7 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                         partners_list=list(pctx.dps or ([_ac_partner] if _ac_partner else [])),
                         contacts_list=_contacts_pool,
                         session_id=int(pctx.session_id or 0),
+                        character_id=_eff_cid,
                         player_in_refractory=_player_in_refr_now,
                     )
                     _eff_vars = _unlk_vars if _unlk_vars else _var_count_hint

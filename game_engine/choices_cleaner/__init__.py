@@ -27,6 +27,7 @@ from .inventory_rules import (
     is_dialogue_exit_action,
     is_exempt_free_action,
     is_malformed_choice_label,
+    is_non_exit_pacing_action,
 )
 from .ordering import _sanitize_choice_labels, order_choices_canonically
 from .pipeline import clean_choices_impl, sanitize_and_diversify_choices
@@ -114,6 +115,7 @@ __all__ = [
     "is_dialogue_exit_action",
     "is_exempt_free_action",
     "is_malformed_choice_label",
+    "is_non_exit_pacing_action",
     "order_choices_canonically",
     "sanitize_and_diversify_choices",
     "truncate_choice_label",

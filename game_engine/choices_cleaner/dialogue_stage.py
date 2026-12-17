@@ -9,7 +9,12 @@ from content import namegen
 from content import scenario_data
 from game_engine.text.matching import matches_keyword_boundary
 from mechanics.world.venues.mobility import is_dialogue_partner as _is_dialogue_partner
-from .inventory_rules import infer_choice_stat_and_dc, is_dialogue_exit_action, is_exempt_free_action
+from .inventory_rules import (
+    infer_choice_stat_and_dc,
+    is_dialogue_exit_action,
+    is_exempt_free_action,
+    is_non_exit_pacing_action,
+)
 from .stems import _RECRUIT_CHOICE_KEYWORDS
 
 
@@ -59,6 +64,7 @@ def _hydrate_intimate_scene_state(
     unlocked_variations: List[str] = []
     var_count_hint = 0
     discovered_intimate_payload: Dict[str, Any] = {}
+    sess: Dict[str, Any] = {}
     primary_partner = partners_list[0] if partners_list else ""
 
     if partners_list:
@@ -308,6 +314,11 @@ def _hydrate_intimate_scene_state(
                 )
                 break
 
+        eff_cid = int(
+            (char.get("id") if isinstance(char, dict) else None)
+            or (sess.get("character_id") if isinstance(sess, dict) else None)
+            or 0
+        )
         allow_round_two, unlocked_variations, var_count_hint, discovered_intimate_payload = (
             resolve_live_intimate_ladder_flags(
                 phys_st=phys_st,
@@ -317,6 +328,7 @@ def _hydrate_intimate_scene_state(
                 partners_list=partners_list,
                 contacts_list=contacts_list,
                 session_id=int(session_id or 0),
+                character_id=eff_cid,
                 player_in_refractory=bool(player_in_refr_cooldown),
             )
         )
@@ -383,62 +395,13 @@ def _hydrate_intimate_scene_state(
     }
 
 
-def _is_non_exit_free_pacing_action(c: Dict[str, Any], clean_lbl: str = "") -> bool:
-    """Returns True for FREE interactive social/intimate pacing choices that must NOT be collapsed into exit."""
-    if not isinstance(c, dict):
-        return False
-    if c.get("ends_dialogue") or c.get("_pinned_dialogue_exit") or str(c.get("intent") or "").lower() == "dialogue_exit":
-        return False
-    sub_l = str(c.get("sub_intent") or "").strip().lower()
-    st_u = str(c.get("stat") or "NONE").strip().upper()
-    req_v = int(c.get("requirement") or 0)
-    if (
-        c.get("_free_bid")
-        or c.get("free_bid")
-        or ((c.get("_accept_active_bid") or c.get("accept_active_bid")) and st_u in ("NONE", "FREE") and req_v <= 0)
-        or c.get("_is_bid_decline")
-        or sub_l
-        in (
-            "ask_partner_desire",
-            "ask_desire",
-            "partner_desire",
-            "slow_down",
-            "player_yielded",
-            "let_partner_lead",
-            "partner_lead",
-            "yield_lead",
-            "keep_friendly",
-            "decline_bid",
-            "decline_relocate",
-        )
-    ):
-        return True
-    lbl_text = clean_lbl or str(c.get("label") or "")
-    lbl_low = lbl_text.lower()
-    if not c.get("is_quest_action") and st_u in ("NONE", "FREE", "") and req_v <= 0:
-        from mechanics.social.drives import detect_ask_partner_desire
-
-        if detect_ask_partner_desire(lbl_text, sub_l) or any(
-            k in lbl_low
-            for k in (
-                "slow down",
-                "keep the pace gentle",
-                "ease the pace",
-                "pull back the pace",
-                "keep things friendly",
-            )
-        ):
-            return True
-    return False
-
-
 def _is_genuine_dialogue_exit(c: Dict[str, Any]) -> bool:
     """Returns True only for genuine exit / withdrawal choices, excluding interactive FREE bids/asks/slow-down and rolled Round Two."""
     if not isinstance(c, dict):
         return False
     if c.get("round_two") or str(c.get("sub_intent") or "").strip().lower() == "round_two":
         return False
-    if _is_non_exit_free_pacing_action(c):
+    if is_non_exit_pacing_action(c):
         return False
     return is_dialogue_exit_action(c)
 
@@ -513,6 +476,7 @@ def _filter_and_enrich_dialogue_choices(
     ic_str = str(intimate_ctx["ic_str"] or "")
     climax_st = intimate_ctx["climax_st"] or {}
     phys_st = intimate_ctx["phys_st"]
+    sess: Dict[str, Any] = {}
     primary_partner = partners_list[0] if partners_list else ""
     player_has_climaxed = False
 
@@ -591,7 +555,7 @@ def _filter_and_enrich_dialogue_choices(
         else:
             intent_cat = classify_action_intent(clean_lbl).category
 
-        is_non_exit_free = _is_non_exit_free_pacing_action(c, clean_lbl)
+        is_non_exit_free = is_non_exit_pacing_action(c, clean_lbl)
         is_round_two_c = bool(c.get("round_two") or str(c.get("sub_intent") or "").strip().lower() == "round_two")
         is_intimate_exit_lbl = (not is_non_exit_free) and (not is_round_two_c) and any(k in lbl for k in INTIMATE_EXIT_KEYWORDS)
         is_exit = (not c.get("_quest_dialogue_handoff")) and (not is_non_exit_free) and (not is_round_two_c) and (
@@ -817,7 +781,7 @@ def _filter_and_enrich_dialogue_choices(
             c_int_low = str(c.get("intent") or "").strip().lower()
             c_sub_low = str(c.get("sub_intent") or "").strip().lower()
             is_scene_relevant = bool(
-                _is_non_exit_free_pacing_action(c)
+                is_non_exit_pacing_action(c)
                 or c.get("round_two")
                 or c_int_low in ("intimate_act", "affection_touch", "romantic_move")
                 or c_sub_low in ("round_two", "aftercare", "redress", "kiss", "foreplay")
@@ -1055,7 +1019,7 @@ def _filter_and_enrich_dialogue_choices(
         )
 
     # Party Companion Recruitment Auto-Injector
-    if is_non_combat:
+    if is_non_combat or is_filtering_intimate:
         dialogue_filtered = [
             c
             for c in dialogue_filtered
@@ -1067,6 +1031,7 @@ def _filter_and_enrich_dialogue_choices(
     elif (
         not _in_desire_dlg_stage
         and not is_active_intimate
+        and not is_filtering_intimate
         and not is_non_combat
         and scenario_data.is_mechanic_enabled(scenario, "tactical_combat")
         and session_id
