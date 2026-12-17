@@ -10,6 +10,7 @@ from ..core import (
     ensure_table_group_once,
     get_conn,
     is_in_rollback_savepoint,
+    is_in_uow,
     uow_cache_get,
     uow_cache_set,
     uow_fast_copy,
@@ -134,14 +135,50 @@ def canon_social_npc_id(npc_id: str) -> str:
         return raw.lower().replace("-", "_").replace(" ", "_")
 
 
-def _ensure_social_v50_tables(conn: sqlite3.Connection) -> None:
-    """Self-healing DDL guard for isolated unit tests that bypass full migrations."""
-    def _is_query_only(c: sqlite3.Connection) -> bool:
-        try:
-            row = c.execute("PRAGMA query_only").fetchone()
-            return bool(row and int(row[0] or 0) == 1)
-        except sqlite3.Error:
-            return False
+def _is_query_only(c: sqlite3.Connection) -> bool:
+    try:
+        row = c.execute("PRAGMA query_only").fetchone()
+        return bool(row and int(row[0] or 0) == 1)
+    except sqlite3.Error:
+        return False
+
+
+def _inspect_social_v50_schema(c: sqlite3.Connection) -> tuple[bool, bool]:
+    has_comp = c.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='npc_social_composure' LIMIT 1"
+    ).fetchone()
+    has_snaps = c.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='social_turn_snapshots' LIMIT 1"
+    ).fetchone()
+    if not has_comp:
+        return False, False
+    comp_cols = {
+        str(r["name"] if isinstance(r, sqlite3.Row) else r[1])
+        for r in c.execute("PRAGMA table_info(npc_social_composure)").fetchall()
+    }
+    has_drive = "drive_state_json" in comp_cols
+    return bool(has_comp and has_snaps and has_drive), has_drive
+
+
+def _ensure_social_v50_tables(conn: sqlite3.Connection) -> bool:
+    """Self-healing DDL guard for isolated unit tests that bypass full migrations.
+
+    Returns ``True`` when the full v50+v72 social schema (including
+    ``npc_social_composure.drive_state_json``) is verified present; returns
+    ``False`` without executing DDL or caching verification when called inside
+    an active UoW, rollback savepoint, or read-only connection on an un-migrated
+    database.
+    """
+    if is_in_uow() or is_in_rollback_savepoint() or _is_query_only(conn):
+        hit, cached = uow_cache_get(("__social_v50_schema_ok",), conn=conn)
+        if hit and cached is True:
+            return True
+        schema_ok, _has_drive = _inspect_social_v50_schema(conn)
+        if schema_ok:
+            ensure_table_group_once(conn, "social_v50", lambda _c: None)
+            uow_cache_set(("__social_v50_schema_ok",), True, conn=conn)
+            return True
+        return False
 
     def _check(c: sqlite3.Connection) -> None:
         has_comp = c.execute(
@@ -151,8 +188,6 @@ def _ensure_social_v50_tables(conn: sqlite3.Connection) -> None:
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='social_turn_snapshots' LIMIT 1"
         ).fetchone()
         if not (has_comp and has_snaps):
-            if is_in_rollback_savepoint() or _is_query_only(c):
-                return
             for sql in SOCIAL_V50_DDL_STATEMENTS:
                 c.execute(sql)
         comp_cols = {
@@ -160,8 +195,6 @@ def _ensure_social_v50_tables(conn: sqlite3.Connection) -> None:
             for r in c.execute("PRAGMA table_info(npc_social_composure)").fetchall()
         }
         if comp_cols and "drive_state_json" not in comp_cols:
-            if is_in_rollback_savepoint() or _is_query_only(c):
-                return
             try:
                 c.execute(
                     "ALTER TABLE npc_social_composure ADD COLUMN drive_state_json TEXT NOT NULL DEFAULT '{}'"
@@ -171,6 +204,7 @@ def _ensure_social_v50_tables(conn: sqlite3.Connection) -> None:
                     raise
 
     ensure_table_group_once(conn, "social_v50", _check)
+    return True
 
 
 def get_npc_social_composure(
@@ -257,6 +291,17 @@ def upsert_npc_social_composure(
     now = time.time()
 
     def _run(c: sqlite3.Connection) -> dict[str, Any]:
+        schema_ok = _ensure_social_v50_tables(c)
+        has_drive_col = schema_ok
+        if not has_drive_col:
+            comp_cols = {
+                str(r["name"] if isinstance(r, sqlite3.Row) else r[1])
+                for r in c.execute("PRAGMA table_info(npc_social_composure)").fetchall()
+            }
+            has_drive_col = "drive_state_json" in comp_cols
+        if not has_drive_col and drive_state_json is not None:
+            raise sqlite3.OperationalError("table npc_social_composure has no column named drive_state_json")
+
         existing = get_npc_social_composure(sid, nid, conn=c) or {}
         eff_max = int(max_composure if max_composure is not None else existing.get("max_composure", 100))
         eff_max = max(20, eff_max)
@@ -276,48 +321,52 @@ def upsert_npc_social_composure(
         eff_drive = str(raw_drive) if raw_drive is not None and str(raw_drive).strip() else "{}"
         eff_turn = int(turn_updated if turn_updated is not None else existing.get("turn_updated", 0))
 
+        cols = [
+            "session_id",
+            "npc_id",
+            "current_composure",
+            "max_composure",
+            "composure_state",
+            "mood",
+            "mood_dc_mod",
+            "last_schedule_block",
+            "last_interaction_day",
+            "last_interaction_minute",
+            "lockout_until_day",
+            "lockout_until_minute",
+            "clear_the_air_required",
+            "clear_the_air_reason",
+        ]
+        vals: list[Any] = [
+            sid,
+            nid,
+            eff_cur,
+            eff_max,
+            eff_state,
+            eff_mood,
+            eff_dc_mod,
+            eff_block,
+            eff_day,
+            eff_min,
+            eff_lock_day,
+            eff_lock_min,
+            eff_cta,
+            eff_cta_reason,
+        ]
+        if has_drive_col:
+            cols.append("drive_state_json")
+            vals.append(eff_drive)
+        cols.extend(["turn_updated", "updated_at"])
+        vals.extend([eff_turn, now])
+
+        col_sql = ", ".join(cols)
+        qmarks = ", ".join("?" * len(cols))
+        update_sql = ", ".join(f"{col} = excluded.{col}" for col in cols[2:])
         c.execute(
-            """INSERT INTO npc_social_composure (
-                   session_id, npc_id, current_composure, max_composure, composure_state,
-                   mood, mood_dc_mod, last_schedule_block, last_interaction_day, last_interaction_minute,
-                   lockout_until_day, lockout_until_minute, clear_the_air_required, clear_the_air_reason,
-                   drive_state_json, turn_updated, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT(session_id, npc_id) DO UPDATE SET
-                   current_composure = excluded.current_composure,
-                   max_composure = excluded.max_composure,
-                   composure_state = excluded.composure_state,
-                   mood = excluded.mood,
-                   mood_dc_mod = excluded.mood_dc_mod,
-                   last_schedule_block = excluded.last_schedule_block,
-                   last_interaction_day = excluded.last_interaction_day,
-                   last_interaction_minute = excluded.last_interaction_minute,
-                   lockout_until_day = excluded.lockout_until_day,
-                   lockout_until_minute = excluded.lockout_until_minute,
-                   clear_the_air_required = excluded.clear_the_air_required,
-                   clear_the_air_reason = excluded.clear_the_air_reason,
-                   drive_state_json = excluded.drive_state_json,
-                   turn_updated = excluded.turn_updated,
-                   updated_at = excluded.updated_at""",
-            (
-                sid,
-                nid,
-                eff_cur,
-                eff_max,
-                eff_state,
-                eff_mood,
-                eff_dc_mod,
-                eff_block,
-                eff_day,
-                eff_min,
-                eff_lock_day,
-                eff_lock_min,
-                eff_cta,
-                eff_cta_reason,
-                eff_drive,
-                eff_turn,
-                now,
-            ),
+            f"""INSERT INTO npc_social_composure ({col_sql})
+                VALUES ({qmarks})
+                ON CONFLICT(session_id, npc_id) DO UPDATE SET {update_sql}""",
+            vals,
         )
         return get_npc_social_composure(sid, nid, conn=c) or {}
 
