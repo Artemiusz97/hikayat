@@ -1119,6 +1119,16 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        72,
+        "npc_in_scene_drives_v72",
+        [
+            "ALTER TABLE npc_social_composure ADD COLUMN drive_state_json TEXT NOT NULL DEFAULT '{}'",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 
@@ -1137,6 +1147,18 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
             continue
         if version == 71:
             _migrate_equipment_slots_v71(conn)
+        if version == 72:
+            comp_cols = {
+                str(r["name"] if isinstance(r, sqlite3.Row) else r[1])
+                for r in conn.execute("PRAGMA table_info(npc_social_composure)").fetchall()
+            }
+            if not comp_cols or "drive_state_json" in comp_cols:
+                conn.execute(
+                    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+                    (version, name, time.time()),
+                )
+                newly_applied.append(version)
+                continue
         for sql in statements:
             try:
                 conn.execute(sql)

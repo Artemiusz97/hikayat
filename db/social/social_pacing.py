@@ -5,7 +5,15 @@ import sqlite3
 import time
 from typing import Any, Callable, Iterable
 
-from ..core import _restore_session_table_rows, get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
+from ..core import (
+    _restore_session_table_rows,
+    ensure_table_group_once,
+    get_conn,
+    is_in_rollback_savepoint,
+    uow_cache_get,
+    uow_cache_set,
+    uow_fast_copy,
+)
 
 SOCIAL_V50_DDL_STATEMENTS: tuple[str, ...] = (
     """CREATE TABLE IF NOT EXISTS npc_social_composure (
@@ -26,6 +34,7 @@ SOCIAL_V50_DDL_STATEMENTS: tuple[str, ...] = (
         clear_the_air_reason    TEXT NOT NULL DEFAULT '',
         turn_updated            INTEGER NOT NULL DEFAULT 0,
         updated_at              REAL NOT NULL,
+        drive_state_json        TEXT NOT NULL DEFAULT '{}',
         UNIQUE(session_id, npc_id)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_npc_social_composure_sess ON npc_social_composure(session_id, npc_id)",
@@ -127,6 +136,13 @@ def canon_social_npc_id(npc_id: str) -> str:
 
 def _ensure_social_v50_tables(conn: sqlite3.Connection) -> None:
     """Self-healing DDL guard for isolated unit tests that bypass full migrations."""
+    def _is_query_only(c: sqlite3.Connection) -> bool:
+        try:
+            row = c.execute("PRAGMA query_only").fetchone()
+            return bool(row and int(row[0] or 0) == 1)
+        except sqlite3.Error:
+            return False
+
     def _check(c: sqlite3.Connection) -> None:
         has_comp = c.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='npc_social_composure' LIMIT 1"
@@ -134,12 +150,26 @@ def _ensure_social_v50_tables(conn: sqlite3.Connection) -> None:
         has_snaps = c.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='social_turn_snapshots' LIMIT 1"
         ).fetchone()
-        if has_comp and has_snaps:
-            return
-        for sql in SOCIAL_V50_DDL_STATEMENTS:
-            c.execute(sql)
+        if not (has_comp and has_snaps):
+            if is_in_rollback_savepoint() or _is_query_only(c):
+                return
+            for sql in SOCIAL_V50_DDL_STATEMENTS:
+                c.execute(sql)
+        comp_cols = {
+            str(r["name"] if isinstance(r, sqlite3.Row) else r[1])
+            for r in c.execute("PRAGMA table_info(npc_social_composure)").fetchall()
+        }
+        if comp_cols and "drive_state_json" not in comp_cols:
+            if is_in_rollback_savepoint() or _is_query_only(c):
+                return
+            try:
+                c.execute(
+                    "ALTER TABLE npc_social_composure ADD COLUMN drive_state_json TEXT NOT NULL DEFAULT '{}'"
+                )
+            except sqlite3.OperationalError as exc:
+                if "duplicate column name" not in str(exc).lower():
+                    raise
 
-    from ..core import ensure_table_group_once
     ensure_table_group_once(conn, "social_v50", _check)
 
 
@@ -218,6 +248,7 @@ def upsert_npc_social_composure(
     lockout_until_minute: int | None = None,
     clear_the_air_required: int | bool | None = None,
     clear_the_air_reason: str | None = None,
+    drive_state_json: str | None = None,
     turn_updated: int | None = None,
     conn: sqlite3.Connection | None = None,
 ) -> dict[str, Any]:
@@ -241,6 +272,8 @@ def upsert_npc_social_composure(
         eff_lock_min = int(lockout_until_minute if lockout_until_minute is not None else existing.get("lockout_until_minute", 0))
         eff_cta = int(bool(clear_the_air_required)) if clear_the_air_required is not None else int(existing.get("clear_the_air_required", 0))
         eff_cta_reason = str(clear_the_air_reason if clear_the_air_reason is not None else existing.get("clear_the_air_reason", ""))
+        raw_drive = drive_state_json if drive_state_json is not None else existing.get("drive_state_json", "{}")
+        eff_drive = str(raw_drive) if raw_drive is not None and str(raw_drive).strip() else "{}"
         eff_turn = int(turn_updated if turn_updated is not None else existing.get("turn_updated", 0))
 
         c.execute(
@@ -248,8 +281,8 @@ def upsert_npc_social_composure(
                    session_id, npc_id, current_composure, max_composure, composure_state,
                    mood, mood_dc_mod, last_schedule_block, last_interaction_day, last_interaction_minute,
                    lockout_until_day, lockout_until_minute, clear_the_air_required, clear_the_air_reason,
-                   turn_updated, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   drive_state_json, turn_updated, updated_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(session_id, npc_id) DO UPDATE SET
                    current_composure = excluded.current_composure,
                    max_composure = excluded.max_composure,
@@ -263,6 +296,7 @@ def upsert_npc_social_composure(
                    lockout_until_minute = excluded.lockout_until_minute,
                    clear_the_air_required = excluded.clear_the_air_required,
                    clear_the_air_reason = excluded.clear_the_air_reason,
+                   drive_state_json = excluded.drive_state_json,
                    turn_updated = excluded.turn_updated,
                    updated_at = excluded.updated_at""",
             (
@@ -280,11 +314,115 @@ def upsert_npc_social_composure(
                 eff_lock_min,
                 eff_cta,
                 eff_cta_reason,
+                eff_drive,
                 eff_turn,
                 now,
             ),
         )
         return get_npc_social_composure(sid, nid, conn=c) or {}
+
+    if conn is not None:
+        return _run(conn)
+    with get_conn() as c:
+        return _run(c)
+
+
+def _parse_drive_state_json(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return uow_fast_copy(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            return {}
+    return {}
+
+
+def get_npc_drive_state(
+    session_id: int,
+    npc_id: str,
+    conn: sqlite3.Connection | None = None,
+) -> dict[str, Any]:
+    """Read and parse `npc_social_composure.drive_state_json` for `(session_id, npc_id)`."""
+    if not session_id or not npc_id:
+        return {}
+    nid = canon_social_npc_id(npc_id)
+    if not nid:
+        return {}
+
+    def _run(c: sqlite3.Connection) -> dict[str, Any]:
+        cache_key = ("npc_drive_state", int(session_id), nid)
+        hit, cached = uow_cache_get(cache_key, conn=c)
+        if hit and isinstance(cached, dict):
+            return uow_fast_copy(cached)
+        row = get_npc_social_composure(int(session_id), nid, conn=c)
+        parsed = _parse_drive_state_json(row.get("drive_state_json") if row else None)
+        uow_cache_set(cache_key, parsed, conn=c, copy_value=True)
+        return uow_fast_copy(parsed)
+
+    if conn is not None:
+        return _run(conn)
+    with get_conn() as c:
+        return _run(c)
+
+
+def upsert_npc_drive_state(
+    session_id: int,
+    npc_id: str,
+    drive_state: dict[str, Any],
+    *,
+    turn_updated: int = 0,
+    conn: sqlite3.Connection | None = None,
+) -> dict[str, Any]:
+    """Persist `drive_state` dict into `npc_social_composure.drive_state_json` while preserving composure fields."""
+    if not session_id or not npc_id:
+        return {}
+    nid = canon_social_npc_id(npc_id)
+    if not nid:
+        return {}
+    payload = dict(drive_state) if isinstance(drive_state, dict) else {}
+    encoded = json.dumps(payload, default=str)
+    row = upsert_npc_social_composure(
+        int(session_id),
+        nid,
+        drive_state_json=encoded,
+        turn_updated=int(turn_updated) if turn_updated else None,
+        conn=conn,
+    )
+    return _parse_drive_state_json(row.get("drive_state_json") if row else encoded)
+
+
+def stamp_npc_phone_drive_prime(
+    session_id: int,
+    npc_id: str,
+    prime_kind: str,
+    current_day: int,
+    *,
+    turn_updated: int = 0,
+    conn: sqlite3.Connection | None = None,
+) -> dict[str, Any]:
+    """Stamp one-way Phone -> Scene priming (`phone_prime`, `phone_prime_day`) into `drive_state_json`."""
+    if not session_id or not npc_id:
+        return {}
+    nid = canon_social_npc_id(npc_id)
+    if not nid:
+        return {}
+    clean_kind = str(prime_kind or "none").strip().lower() or "none"
+    day_val = int(current_day or 0)
+
+    def _run(c: sqlite3.Connection) -> dict[str, Any]:
+        state = get_npc_drive_state(int(session_id), nid, conn=c)
+        state["phone_prime"] = clean_kind
+        state["phone_prime_day"] = day_val
+        return upsert_npc_drive_state(
+            int(session_id),
+            nid,
+            state,
+            turn_updated=turn_updated,
+            conn=c,
+        )
 
     if conn is not None:
         return _run(conn)

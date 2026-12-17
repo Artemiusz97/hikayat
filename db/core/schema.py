@@ -870,6 +870,7 @@ CREATE TABLE IF NOT EXISTS npc_social_composure (
     clear_the_air_reason    TEXT NOT NULL DEFAULT '',
     turn_updated            INTEGER NOT NULL DEFAULT 0,
     updated_at              REAL NOT NULL,
+    drive_state_json        TEXT NOT NULL DEFAULT '{}',
     UNIQUE(session_id, npc_id)
 );
 CREATE INDEX IF NOT EXISTS idx_npc_social_composure_sess ON npc_social_composure(session_id, npc_id);
