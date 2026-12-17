@@ -19,6 +19,7 @@ from mechanics.intimacy import (
     sanitize_sensitive_spots_for_species,
     strip_internal_item_tags,
 )
+from mechanics.intimacy.generation import _turn_off_matches_key
 from mechanics.intimacy.logic import partition_sensitivities_and_turn_ons
 
 from .constants import (
@@ -261,16 +262,12 @@ def _extract_excluded_act_ids_and_terms(
                 excluded_act_ids.add(aid)
 
     for to_name, conflict_ids in TURN_OFF_VS_ACT_LIKE_CONFLICTS.items():
-        tn_l = to_name.lower()
-        key_words = [w for w in re.split(r"[\s/&,\-]+", tn_l) if len(w) >= 5 and w not in ("during", "intimacy")]
-        if tn_l in turn_offs_blob or any(re.search(rf"\b{re.escape(w)}\b", turn_offs_blob) for w in key_words):
+        if _turn_off_matches_key(to_name, turn_offs_blob):
             excluded_act_ids.update(conflict_ids)
 
     excluded_fetishes: set[str] = set()
     for to_name, f_set in TURN_OFF_VS_FETISH_CONFLICTS.items():
-        tn_l = to_name.lower()
-        key_words = [w for w in re.split(r"[\s/&,\-]+", tn_l) if len(w) >= 5 and w not in ("during", "intimacy")]
-        if tn_l in turn_offs_blob or any(re.search(rf"\b{re.escape(w)}\b", turn_offs_blob) for w in key_words):
+        if _turn_off_matches_key(to_name, turn_offs_blob):
             excluded_fetishes.update(f.lower() for f in f_set)
 
     blocked_terms: set[str] = set()
@@ -480,29 +477,48 @@ def select_current_want(
 
     effective_stage = "S1" if (stage_code == "S0" and drive in ("wants_romance", "lustful")) else stage_code
 
-    # 1. Sensitive Spots (sanitized to biological species & stage privacy)
-    raw_spots_list = _split_clean_list(app.get("sensitive_spots") or app.get("erogenous_zones"))
-    sanitized_spots_str = sanitize_sensitive_spots_for_species(
-        ", ".join(raw_spots_list), race=npc_race, distinctive_features=distinctive
-    )
-    for spot_clean in _split_clean_list(sanitized_spots_str):
-        if _is_term_blocked(spot_clean, blocked_terms):
-            continue
-        if not _spot_allowed_for_stage(spot_clean, effective_stage, is_private_venue_now=is_private_venue_now):
-            continue
-        tgt = effective_stage if effective_stage in ("S1", "S2", "S3", "S4") else "S4"
-        sub = "kiss" if effective_stage == "S2" else ("foreplay" if STAGE_ORDER[effective_stage] >= 3 else "")
+    def _make_kink_candidate(k_reg: Mapping[str, Any]) -> dict[str, Any] | None:
+        k_stages, k_tgt, k_sub = _KINK_STAGE_SPEC.get(k_reg["id"], (("S3", "S4"), "S3", "foreplay"))
+        if effective_stage not in k_stages:
+            return None
+        tgt_st = effective_stage if (effective_stage == "S6" or STAGE_ORDER[effective_stage] >= 3) else k_tgt
+        sub_int = "aftercare" if tgt_st == "S6" else k_sub
         c_item = _build_want_payload(
-            want_id=f"spot_{_slugify(spot_clean)}",
-            want_category="sensitive_spot",
-            want_label=f"Trace slow touches and kisses along their {spot_clean.lower()}",
-            target_stage=tgt,
-            sub_intent=sub,
-            discovery_fact_category="sensitive_spot",
-            discovery_fact_value=spot_clean,
+            want_id=f"kink_{k_reg['id']}",
+            want_category="kink",
+            want_label=k_reg["name"],
+            target_stage=tgt_st,
+            sub_intent=sub_int,
+            discovery_fact_category="kink",
+            discovery_fact_value=k_reg["name"],
         )
-        c_item["_base_score"] = 14.0 if effective_stage in ("S1", "S2", "S3") else 11.5
-        candidates.append(c_item)
+        c_item["_base_score"] = 13.5
+        return c_item
+
+    # 1. Sensitive Spots (sanitized to biological species & stage privacy; never leaked into S6 Aftercare)
+    if effective_stage != "S6":
+        raw_spots_list = _split_clean_list(app.get("sensitive_spots") or app.get("erogenous_zones"))
+        sanitized_spots_str = sanitize_sensitive_spots_for_species(
+            ", ".join(raw_spots_list), race=npc_race, distinctive_features=distinctive
+        )
+        for spot_clean in _split_clean_list(sanitized_spots_str):
+            if _is_term_blocked(spot_clean, blocked_terms):
+                continue
+            if not _spot_allowed_for_stage(spot_clean, effective_stage, is_private_venue_now=is_private_venue_now):
+                continue
+            tgt = effective_stage if effective_stage in ("S1", "S2", "S3", "S4") else "S4"
+            sub = "kiss" if effective_stage == "S2" else ("foreplay" if STAGE_ORDER[effective_stage] >= 3 else "")
+            c_item = _build_want_payload(
+                want_id=f"spot_{_slugify(spot_clean)}",
+                want_category="sensitive_spot",
+                want_label=f"Trace slow touches and kisses along their {spot_clean.lower()}",
+                target_stage=tgt,
+                sub_intent=sub,
+                discovery_fact_category="sensitive_spot",
+                discovery_fact_value=spot_clean,
+            )
+            c_item["_base_score"] = 14.0 if effective_stage in ("S1", "S2", "S3") else 11.5
+            candidates.append(c_item)
 
     # 2. Desires & Turn-Ons (partitioned cleanly from physical spots)
     raw_desires = _split_clean_list(app.get("desires_and_kinks") or app.get("turn_ons"))
@@ -516,21 +532,9 @@ def select_current_want(
         if _is_term_blocked(d_clean, blocked_terms) or d_low in excluded_fets:
             continue
         if d_low in kink_by_name:
-            # Handle kinks placed inside desires_and_kinks cleanly
-            k_reg = kink_by_name[d_low]
-            k_stages, k_tgt, k_sub = _KINK_STAGE_SPEC.get(k_reg["id"], (("S3", "S4"), "S3", "foreplay"))
-            if effective_stage in k_stages:
-                c_item = _build_want_payload(
-                    want_id=f"kink_{k_reg['id']}",
-                    want_category="kink",
-                    want_label=k_reg["name"],
-                    target_stage=k_tgt,
-                    sub_intent=k_sub,
-                    discovery_fact_category="kink",
-                    discovery_fact_value=k_reg["name"],
-                )
-                c_item["_base_score"] = 13.5
-                candidates.append(c_item)
+            k_cand = _make_kink_candidate(kink_by_name[d_low])
+            if k_cand is not None:
+                candidates.append(k_cand)
             continue
 
         d_reg = desire_by_name.get(d_low)
@@ -548,12 +552,14 @@ def select_current_want(
             d_sub = "foreplay" if STAGE_ORDER[effective_stage] >= 3 else ""
             d_val = d_clean
 
+        tgt_st = effective_stage if effective_stage in ("S1", "S2", "S3", "S4", "S5", "S6") else d_tgt
+        sub_int = "aftercare" if tgt_st == "S6" else d_sub
         c_item = _build_want_payload(
             want_id=d_id,
             want_category="desire",
             want_label=d_val,
-            target_stage=effective_stage if effective_stage in ("S1", "S2", "S3", "S4", "S5", "S6") else d_tgt,
-            sub_intent=d_sub,
+            target_stage=tgt_st,
+            sub_intent=sub_int,
             discovery_fact_category="desire",
             discovery_fact_value=d_val,
         )
@@ -567,26 +573,20 @@ def select_current_want(
             continue
         k_reg = kink_by_name.get(k_low)
         if k_reg:
-            k_stages, k_tgt, k_sub = _KINK_STAGE_SPEC.get(k_reg["id"], (("S3", "S4"), "S3", "foreplay"))
-            if effective_stage not in k_stages:
-                continue
-            k_id = f"kink_{k_reg['id']}"
-            k_val = k_reg["name"]
-        else:
-            if effective_stage not in ("S3", "S4"):
-                continue
-            k_id = f"kink_{_slugify(k_clean)}"
-            k_tgt = effective_stage
-            k_sub = "foreplay"
-            k_val = k_clean
+            k_cand = _make_kink_candidate(k_reg)
+            if k_cand is not None:
+                candidates.append(k_cand)
+            continue
+        if effective_stage not in ("S3", "S4"):
+            continue
         c_item = _build_want_payload(
-            want_id=k_id,
+            want_id=f"kink_{_slugify(k_clean)}",
             want_category="kink",
-            want_label=k_val,
-            target_stage=effective_stage if STAGE_ORDER[effective_stage] >= 3 else k_tgt,
-            sub_intent=k_sub,
+            want_label=k_clean,
+            target_stage=effective_stage,
+            sub_intent="foreplay",
             discovery_fact_category="kink",
-            discovery_fact_value=k_val,
+            discovery_fact_value=k_clean,
         )
         c_item["_base_score"] = 13.5
         candidates.append(c_item)

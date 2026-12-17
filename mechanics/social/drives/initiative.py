@@ -83,6 +83,7 @@ class _InitiativeContext:
     has_careless_exposure: bool
     has_public_thrill: bool
     hard_excluded: bool
+    blocked_ctx: bool
     allow_wants: bool
     allow_lust: bool
     allow_romantic_or_intimate: bool
@@ -113,6 +114,22 @@ class _InitiativeContext:
             self.contact,
             stage=target_stage,
             drive_state=self.drive_state,
+            player_char=self.player_char,
+            session_id=self.sid,
+            turn_number=self.turn_number,
+            is_private_venue_now=self.is_private_venue_now,
+            recent_want_ids=list(self.drive_state.get("recent_want_ids") or []),
+        )
+
+    def pick_safe_s0_want(self, safe_s0_drive: str) -> dict[str, Any]:
+        """Select a strictly non-romantic S0 social want even when incoming drive_state carried stale romantic heat."""
+        safe_ds = dict(self.drive_state)
+        safe_ds["state"] = "neutral"
+        safe_ds["s0_drive"] = safe_s0_drive
+        return select_current_want(
+            self.contact,
+            stage="S0",
+            drive_state=safe_ds,
             player_char=self.player_char,
             session_id=self.sid,
             turn_number=self.turn_number,
@@ -385,18 +402,30 @@ def _s5_direct_allowed(ctx: _InitiativeContext) -> bool:
     return (not ctx.is_virgin) or (ctx.openness == S5_SHAMELESS_BYPASS_OPENNESS and ctx.drive == "lustful")
 
 
+def _safe_s0_drive(ctx: _InitiativeContext, *, default: str = "companionship") -> str:
+    raw = ctx.s0_drive if ctx.s0_drive in S0_SOCIAL_DRIVES else default
+    if raw == "romantic_spark" and (
+        ctx.blocked_ctx
+        or not ctx.allow_romantic_or_intimate
+        or ctx.in_block_cooldown
+        or not ctx.elig.get("allow_s0_romantic_spark")
+    ):
+        return "curiosity" if default == "curiosity" else "companionship"
+    return raw
+
+
 def _resolve_ask_partner_desire(ctx: _InitiativeContext) -> dict[str, Any]:
-    if ctx.hard_excluded or str(ctx.contact.get("disposition") or "").strip().lower() == "hostile":
+    if ctx.hard_excluded:
         return _build_initiative_result(s0_drive="none")
-    if ctx.stage_code == "S0" and not ctx.allow_romantic_or_intimate:
-        if _is_s0_suppressed_by_context(ctx):
-            return _build_initiative_result(s0_drive="none")
-        eff_s0 = ctx.s0_drive if ctx.s0_drive in S0_SOCIAL_DRIVES else "curiosity"
+    if ctx.blocked_ctx or not ctx.allow_romantic_or_intimate:
+        if ctx.stage_code != "S0" or _is_s0_suppressed_by_context(ctx):
+            return _build_initiative_result(mode="none", stage_target=ctx.stage_code, s0_drive="none")
+        eff_s0 = _safe_s0_drive(ctx, default="curiosity")
         return _build_initiative_result(
             mode="bid",
             bid_type="social_s0",
             stage_target="S0",
-            want=ctx.pick_want("S0"),
+            want=ctx.pick_safe_s0_want(eff_s0),
             guaranteed_consent=True,
             s0_drive=eff_s0,
         )
@@ -413,18 +442,19 @@ def _resolve_ask_partner_desire(ctx: _InitiativeContext) -> dict[str, Any]:
 
 
 def _resolve_player_yielded(ctx: _InitiativeContext) -> dict[str, Any]:
-    if not ctx.allow_romantic_or_intimate:
-        if ctx.stage_code == "S0" and not _is_s0_suppressed_by_context(ctx):
-            eff_s0 = ctx.s0_drive if ctx.s0_drive in S0_SOCIAL_DRIVES else "companionship"
+    if ctx.blocked_ctx or not ctx.allow_romantic_or_intimate:
+        if ctx.stage_code == "S0" and not ctx.hard_excluded and not _is_s0_suppressed_by_context(ctx):
+            eff_s0 = _safe_s0_drive(ctx, default="companionship")
             return _build_initiative_result(
                 mode="bid",
                 bid_type="social_s0",
                 stage_target="S0",
-                want=ctx.pick_want("S0"),
+                want=ctx.pick_safe_s0_want(eff_s0),
                 guaranteed_consent=True,
                 s0_drive=eff_s0,
             )
-        return _build_initiative_result(s0_drive=ctx.s0_drive)
+        safe_s0 = "none" if ctx.blocked_ctx else _safe_s0_drive(ctx, default="none")
+        return _build_initiative_result(mode="none", stage_target=ctx.stage_code, s0_drive=safe_s0)
 
     if ctx.stage_code == "S6":
         r2_capable = (ctx.dynamic == "voracious" or ctx.openness == "shameless") and ctx.allow_lust and not ctx.player_in_refractory
@@ -571,7 +601,7 @@ def _resolve_escalated_pacing(ctx: _InitiativeContext) -> dict[str, Any]:
         mode="none",
         stage_target=ctx.stage_code,
         bluff_crack_triggered=ctx.bluff_cracked_now,
-        s0_drive=ctx.s0_drive,
+        s0_drive=("none" if ctx.blocked_ctx else _safe_s0_drive(ctx, default="none")),
     )
 
 
@@ -606,7 +636,11 @@ def _resolve_post_climax_or_s6(ctx: _InitiativeContext) -> dict[str, Any] | None
                     round_two=True,
                     s0_drive=ctx.s0_drive,
                 )
-        return _build_initiative_result(mode="none", stage_target="S6", s0_drive=ctx.s0_drive)
+        return _build_initiative_result(
+            mode="none",
+            stage_target="S6",
+            s0_drive=("none" if ctx.blocked_ctx else _safe_s0_drive(ctx, default="none")),
+        )
     return None
 
 
@@ -700,9 +734,10 @@ def _resolve_active_drive_step(ctx: _InitiativeContext) -> dict[str, Any] | None
 
 
 def _resolve_s0_cadence_bid(ctx: _InitiativeContext, last_s0_bid_turn: int) -> dict[str, Any] | None:
-    if ctx.stage_code != "S0" or _is_s0_suppressed_by_context(ctx):
+    if ctx.stage_code != "S0" or ctx.hard_excluded or _is_s0_suppressed_by_context(ctx):
         return None
-    if ctx.s0_drive not in S0_SOCIAL_DRIVES:
+    eff_s0 = _safe_s0_drive(ctx, default="none")
+    if eff_s0 not in S0_SOCIAL_DRIVES:
         return None
     turns_since = ctx.turn_number - max(0, safe_int(last_s0_bid_turn, 0))
     if turns_since < S0_DRIVE_CADENCE_MIN_TURNS:
@@ -715,13 +750,14 @@ def _resolve_s0_cadence_bid(ctx: _InitiativeContext, last_s0_bid_turn: int) -> d
     )
     if turns_since < target_cadence:
         return None
+    want_obj = ctx.pick_want("S0") if eff_s0 == "romantic_spark" else ctx.pick_safe_s0_want(eff_s0)
     return _build_initiative_result(
         mode="bid",
         bid_type="social_s0",
         stage_target="S0",
-        want=ctx.pick_want("S0"),
+        want=want_obj,
         guaranteed_consent=True,
-        s0_drive=ctx.s0_drive,
+        s0_drive=eff_s0,
     )
 
 
@@ -774,21 +810,37 @@ def _build_initiative_context(
             shared_intimate_count=safe_int(elig.get("shared_intimate_count"), 0),
             comfort_stage=str(elig.get("comfort_stage") or "guarded"),
         )
-    bluff_active = bool(contrast.get("archetype") == "all_talk_tease" and contrast.get("bluff_crack_active"))
+    turn_offs_low = str(app.get("turn_offs") or app.get("aversions") or app.get("dislikes_intimate") or "").lower()
+    fetishes_low = str(app.get("fetishes") or app.get("kinks") or "").lower()
+    disposition = str(c_dict.get("disposition") or "").strip().lower()
+    clear_air = safe_int(c_dict.get("clear_the_air_required"), 0) == 1
+    comp_state = str(c_dict.get("composure_state") or "").strip().lower()
+    hard_excl = (
+        bool(elig.get("hard_excluded"))
+        or (disposition == "hostile")
+        or clear_air
+        or (comp_state in SUPPRESSING_COMPOSURE_STATES)
+    )
+    blocked_ctx = (
+        hard_excl
+        or bool(elig.get("fidelity_blocked"))
+        or bool(elig.get("companion_suppressed"))
+        or bool(elig.get("combat_suppressed"))
+        or is_combat_or_live_enemies(sess)
+    )
+    allow_wants = bool(elig.get("allow_wants_romance")) and not blocked_ctx
+    allow_lust = bool(elig.get("allow_lustful")) and not blocked_ctx
+
+    bluff_active = bool(contrast.get("archetype") == "all_talk_tease" and contrast.get("bluff_crack_active")) and not blocked_ctx
     bluff_now = bool(
         bluff_active
+        and not blocked_ctx
+        and not hard_excl
         and (
             bool(d_state.get("bluff_cracked"))
             or (stage_code in ("S1", "S2", "S3") and turn_mode in ("bid_accepted", "player_escalated", "player_yielded", "ask_partner_desire"))
         )
     )
-
-    turn_offs_low = str(app.get("turn_offs") or app.get("aversions") or app.get("dislikes_intimate") or "").lower()
-    fetishes_low = str(app.get("fetishes") or app.get("kinks") or "").lower()
-    hard_excl = bool(elig.get("hard_excluded"))
-    blocked_ctx = hard_excl or bool(elig.get("fidelity_blocked")) or bool(elig.get("companion_suppressed")) or bool(elig.get("combat_suppressed")) or is_combat_or_live_enemies(sess)
-    allow_wants = bool(elig.get("allow_wants_romance")) and not blocked_ctx
-    allow_lust = bool(elig.get("allow_lustful")) and not blocked_ctx
 
     ex_dict = sess.get("excitement") if isinstance(sess.get("excitement"), Mapping) else {}
     ex_actors = ex_dict.get("actors") if isinstance(ex_dict.get("actors"), Mapping) else {}
@@ -834,6 +886,7 @@ def _build_initiative_context(
         has_careless_exposure=("careless exposure" in turn_offs_low or "lack of discretion" in turn_offs_low or "careless_exposure" in turn_offs_low),
         has_public_thrill=("public thrill" in fetishes_low or "public_thrill" in fetishes_low or "risk of being caught" in fetishes_low),
         hard_excluded=hard_excl,
+        blocked_ctx=blocked_ctx,
         allow_wants=allow_wants,
         allow_lust=allow_lust,
         allow_romantic_or_intimate=allow_wants or allow_lust,
@@ -883,14 +936,15 @@ def resolve_npc_initiative(
 
     if is_combat_or_live_enemies(ctx.sess) or ctx.elig.get("combat_suppressed"):
         return _build_initiative_result(s0_drive="none")
+    safe_s0 = "none" if ctx.blocked_ctx else _safe_s0_drive(ctx, default="none")
     if ctx.turn_mode == "player_declined":
-        return _build_initiative_result(s0_drive=ctx.s0_drive)
+        return _build_initiative_result(s0_drive=safe_s0)
     if ctx.turn_mode == "bid_accepted":
         return _build_initiative_result(
             mode="none",
             stage_target=ctx.stage_code,
             bluff_crack_triggered=ctx.bluff_cracked_now,
-            s0_drive=ctx.s0_drive,
+            s0_drive=safe_s0,
         )
     if ctx.turn_mode == "ask_partner_desire":
         return _resolve_ask_partner_desire(ctx)
@@ -916,5 +970,5 @@ def resolve_npc_initiative(
         mode="none",
         stage_target=ctx.stage_code,
         bluff_crack_triggered=ctx.bluff_cracked_now,
-        s0_drive=ctx.s0_drive,
+        s0_drive=("none" if ctx.blocked_ctx else _safe_s0_drive(ctx, default="none")),
     )
