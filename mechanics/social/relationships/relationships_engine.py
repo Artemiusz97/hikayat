@@ -1861,7 +1861,7 @@ def calculate_contact_exchange_dc(target_npc_data: dict, scenario: str = "defaul
             base_dc += 2
 
     # Intimate openness modifier (canonical tier + With-You Comfort)
-    from mechanics.intimacy import compute_with_you_comfort, normalize_openness_tier
+    from mechanics.intimacy import compute_with_you_comfort, normalize_demeanor_id, normalize_openness_tier
 
     raw_open = app.get("erotic_openness") or app.get("openness") or ""
     if raw_open not in ("", None):
@@ -1895,10 +1895,18 @@ def calculate_contact_exchange_dc(target_npc_data: dict, scenario: str = "defaul
             else:
                 base_dc += 3
 
-    demeanor = str(app.get("intimate_demeanor") or app.get("demeanor") or "").lower()
-    if any(k in demeanor for k in ("playful", "bantering", "blunt", "teasing", "passionate", "vocal", "forward", "bold", "shameless")):
+    raw_dem = app.get("intimate_demeanor") or app.get("demeanor") or ""
+    dem_id = normalize_demeanor_id(raw_dem, default="")
+    demeanor = str(raw_dem).lower()
+    if dem_id in ("witty", "candid", "ardent", "sultry") or (
+        not dem_id
+        and any(k in demeanor for k in ("forward", "bold", "shameless", "playful", "bantering", "blunt", "teasing", "passionate", "vocal"))
+    ):
         base_dc -= 1
-    elif any(k in demeanor for k in ("hesitant", "flustered", "poised", "articulate", "tsundere", "haughty", "guarded", "defensive", "cold")):
+    elif dem_id in ("bashful", "composed") or (
+        not dem_id
+        and any(k in demeanor for k in ("tsundere", "haughty", "guarded", "defensive", "cold", "hesitant", "flustered", "poised", "articulate"))
+    ):
         base_dc += 1
 
     return max(min_dc, min(max_dc, base_dc))

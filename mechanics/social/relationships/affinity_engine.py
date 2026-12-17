@@ -30,6 +30,60 @@ from game_engine.text.matching import matches_keyword_boundary
 
 logger = logging.getLogger("hikayat.mechanics.social.relationships.affinity_engine")
 
+_DEMEANOR_RESONANCE: Dict[str, Tuple[Tuple[str, ...], str]] = {
+    "witty": (
+        ("playfully", "challenge", "tease", "banter", "laugh", "witty", "wink", "humor", "joke"),
+        "Resonates with Witty demeanor (+1)",
+    ),
+    "composed": (
+        ("articulate", "composed", "polite", "courteous", "respectful", "poised", "calm"),
+        "Resonates with Composed demeanor (+1)",
+    ),
+    "candid": (
+        ("direct", "honest", "candid", "straightforward", "banter", "tease", "casual", "plainspoken"),
+        "Resonates with Candid demeanor (+1)",
+    ),
+    "tender": (
+        ("tender", "gentle", "praise", "warm", "loving", "sincere", "comfort", "whisper"),
+        "Resonates with Tender demeanor (+1)",
+    ),
+    "ardent": (
+        ("passionate", "intense", "fervent", "ardent", "whisper", "vocal", "breathless", "eager"),
+        "Resonates with Ardent demeanor (+1)",
+    ),
+    "sultry": (
+        ("sultry", "seductive", "linger", "draw close", "eye contact", "murmur", "husky", "alluring", "lean in", "tease"),
+        "Resonates with Sultry demeanor (+1)",
+    ),
+}
+
+_DYNAMIC_RESONANCE: Dict[str, Tuple[Tuple[str, ...], str]] = {
+    "surrendering": (
+        ("take charge", "guide", "confident", "lead", "firm", "assertive", "lean in close", "command"),
+        "Matches dynamic: appreciates partner taking charge (+1)",
+    ),
+    "voracious": (
+        ("intense", "fervent", "deepen", "eager", "hungry", "embrace tightly", "voracious", "relentless"),
+        "Matches dynamic: matches voracious drive (+1)",
+    ),
+    "unhurried": (
+        ("gentle", "tender", "soft", "slow", "caress", "hold", "unhurried", "linger"),
+        "Matches dynamic: appreciates gentle care (+1)",
+    ),
+    "devoted": (
+        ("relax", "receive", "enjoy", "let her pamper", "let him pamper", "praise devotion", "comfort", "devoted", "appreciate"),
+        "Matches dynamic: accepts attentive devotion (+1)",
+    ),
+    "provocateur": (
+        ("counter", "challenge", "play along", "tease back", "wrestle", "pin playfully", "dare", "provoke"),
+        "Matches dynamic: engages with provocateur energy (+1)",
+    ),
+    "reciprocal": (
+        ("mutual", "together", "alternate", "mirror", "share", "give and take", "match", "take turns", "play along", "tease back"),
+        "Matches dynamic: thrives on reciprocal give-and-take (+1)",
+    ),
+}
+
 # Keywords for classifying free/ambient dialogue tone when no check was rolled
 WARM_DIALOGUE_KEYWORDS = (
     "compliment", "praise", "thank", "smile", "warmly", "gentle", "reassure",
@@ -539,6 +593,16 @@ def calculate_social_affinity_delta(
     breakdown["preferences_delta"] = prefs_delta
     breakdown["hit_disliked_gift"] = bool(hit_disliked_gift)
 
+    from mechanics.intimacy import (
+        evaluate_environmental_turn_offs,
+        is_turn_off_triggered,
+        match_act_preferences,
+        match_desires_and_kinks,
+        match_sensitive_spots,
+        normalize_demeanor_id,
+        normalize_dynamic_id,
+    )
+
     # -------------------------------------------------------------------------
     # 4. CRITERION C: INTIMATE DEMEANOR & DYNAMICS ALIGNMENT
     # -------------------------------------------------------------------------
@@ -546,72 +610,69 @@ def calculate_social_affinity_delta(
     dem_low = intimate_demeanor.lower()
     dyn_low = intimate_dynamic.lower()
 
-    # Demeanor evaluation
-    if "playful" in dem_low or "bantering" in dem_low:
-        if matches_keyword_boundary(act_low, ("playfully", "challenge", "tease", "banter", "laugh", "witty", "wink"), allow_negated=False):
-            bonus = 1
-            dem_dyn_delta += bonus
-            reasons.append("Resonates with Playful & Bantering demeanor (+1)")
-    elif "hesitant" in dem_low or "flustered" in dem_low:
+    # Demeanor evaluation (canonical 7 IDs with legacy substring fallback)
+    dem_id = normalize_demeanor_id(intimate_demeanor, default="")
+    if not dem_id and dem_low:
+        if "playful" in dem_low or "bantering" in dem_low:
+            dem_id = "witty"
+        elif "hesitant" in dem_low or "flustered" in dem_low:
+            dem_id = "bashful"
+        elif "poised" in dem_low or "articulate" in dem_low:
+            dem_id = "composed"
+        elif "blunt" in dem_low or "direct" in dem_low:
+            dem_id = "candid"
+        elif "soft" in dem_low or "affectionate" in dem_low:
+            dem_id = "tender"
+        elif "passionate" in dem_low or "vocal" in dem_low:
+            dem_id = "ardent"
+        elif any(k in dem_low for k in ("sultry", "seductive", "husky")):
+            dem_id = "sultry"
+
+    if dem_id == "bashful":
         if matches_keyword_boundary(act_low, ("reassure", "slowly", "softly", "gently", "patient"), allow_negated=False):
             dem_dyn_delta += 1
-            reasons.append("Resonates with Hesitant & Flustered demeanor (+1)")
+            reasons.append("Resonates with Bashful demeanor (+1)")
         elif matches_keyword_boundary(act_low, PRYING_INQUIRY_KEYWORDS, allow_negated=False):
             dem_dyn_delta -= 1
-            reasons.append("Pressures Hesitant & Flustered demeanor (-1)")
-    elif "poised" in dem_low or "articulate" in dem_low:
-        if matches_keyword_boundary(act_low, ("articulate", "composed", "polite", "courteous", "respectful"), allow_negated=False):
+            reasons.append("Pressures Bashful demeanor (-1)")
+    elif dem_id in _DEMEANOR_RESONANCE:
+        dem_kws, dem_reason = _DEMEANOR_RESONANCE[dem_id]
+        if matches_keyword_boundary(act_low, dem_kws, allow_negated=False):
             dem_dyn_delta += 1
-            reasons.append("Resonates with Poised demeanor (+1)")
-    elif "blunt" in dem_low or "direct" in dem_low:
-        if matches_keyword_boundary(act_low, ("direct", "honest", "candid", "straightforward", "banter", "tease", "casual"), allow_negated=False):
-            dem_dyn_delta += 1
-            reasons.append("Resonates with Blunt & Teasing demeanor (+1)")
-    elif "soft" in dem_low or "affectionate" in dem_low:
-        if matches_keyword_boundary(act_low, ("tender", "gentle", "praise", "warm", "loving", "sincere", "comfort"), allow_negated=False):
-            dem_dyn_delta += 1
-            reasons.append("Resonates with Soft & Affectionate demeanor (+1)")
-    elif "passionate" in dem_low or "vocal" in dem_low:
-        if matches_keyword_boundary(act_low, ("passionate", "intense", "fervent", "ardent", "whisper", "vocal"), allow_negated=False):
-            dem_dyn_delta += 1
-            reasons.append("Resonates with Passionate demeanor (+1)")
+            reasons.append(dem_reason)
 
-    # Dynamic evaluation
-    if "surrenders control" in dyn_low or "eagerly receptive" in dyn_low:
-        # Craves partner taking charge
-        if matches_keyword_boundary(act_low, ("take charge", "guide", "confident", "lead", "firm", "assertive", "lean in close"), allow_negated=False):
-            if succeeded:
-                dem_dyn_delta += 1
-                reasons.append("Matches dynamic: appreciates partner taking charge (+1)")
-    elif "dominant" in dyn_low or "boldly proactive" in dyn_low:
-        # Proactive/dominant partner
-        if matches_keyword_boundary(act_low, ("yield", "surrender", "receptive", "let her lead", "let him lead"), allow_negated=False):
+    # Dynamic evaluation (canonical 7 IDs first so Surrendering never falls through to Unhurried)
+    dyn_id = normalize_dynamic_id(intimate_dynamic, default="")
+    if not dyn_id and dyn_low:
+        if "surrenders control" in dyn_low or "eagerly receptive" in dyn_low:
+            dyn_id = "surrendering"
+        elif "dominant" in dyn_low or "boldly proactive" in dyn_low:
+            dyn_id = "commanding"
+        elif "insatiable" in dyn_low or "high-drive" in dyn_low:
+            dyn_id = "voracious"
+        elif "yielding" in dyn_low or "gentle" in dyn_low:
+            dyn_id = "unhurried"
+        elif "service" in dyn_low or "pamper" in dyn_low:
+            dyn_id = "devoted"
+        elif "brat" in dyn_low:
+            dyn_id = "provocateur"
+        elif "switch" in dyn_low:
+            dyn_id = "reciprocal"
+
+    if dyn_id == "commanding":
+        if matches_keyword_boundary(act_low, ("yield", "surrender", "receptive", "let her lead", "let him lead", "follow lead", "let them lead"), allow_negated=False):
             if succeeded:
                 dem_dyn_delta += 1
                 reasons.append("Matches dynamic: receptive to their lead (+1)")
         elif not succeeded and matches_keyword_boundary(act_low, ("command", "force", "overpower"), allow_negated=False):
             dem_dyn_delta -= 1
-            reasons.append("Clashes with dominant dynamic on failed check (-1)")
-    elif "insatiable" in dyn_low or "high-drive" in dyn_low:
-        if matches_keyword_boundary(act_low, ("intense", "fervent", "deepen", "eager", "hungry", "embrace tightly"), allow_negated=False):
+            reasons.append("Clashes with commanding dynamic on failed check (-1)")
+    elif dyn_id in _DYNAMIC_RESONANCE:
+        dyn_kws, dyn_reason = _DYNAMIC_RESONANCE[dyn_id]
+        if matches_keyword_boundary(act_low, dyn_kws, allow_negated=False):
             if succeeded:
                 dem_dyn_delta += 1
-                reasons.append("Matches dynamic: matches insatiable drive (+1)")
-    elif "yielding" in dyn_low or "gentle" in dyn_low:
-        if matches_keyword_boundary(act_low, ("gentle", "tender", "soft", "slow", "caress", "hold"), allow_negated=False):
-            if succeeded:
-                dem_dyn_delta += 1
-                reasons.append("Matches dynamic: appreciates gentle care (+1)")
-    elif "service" in dyn_low or "pamper" in dyn_low:
-        if matches_keyword_boundary(act_low, ("relax", "receive", "enjoy", "let her pamper", "let him pamper", "praise devotion", "comfort"), allow_negated=False):
-            if succeeded:
-                dem_dyn_delta += 1
-                reasons.append("Matches dynamic: accepts attentive service (+1)")
-    elif "switch" in dyn_low or "brat" in dyn_low:
-        if matches_keyword_boundary(act_low, ("counter", "challenge", "play along", "tease back", "wrestle", "pin playfully"), allow_negated=False):
-            if succeeded:
-                dem_dyn_delta += 1
-                reasons.append("Matches dynamic: engages with playful switch (+1)")
+                reasons.append(dyn_reason)
 
     breakdown["demeanor_dynamic_delta"] = dem_dyn_delta
 
@@ -619,13 +680,6 @@ def calculate_social_affinity_delta(
     # 5. CRITERION D: SENSITIVE SPOTS, DESIRES & KINKS, & TURN-OFFS
     # -------------------------------------------------------------------------
     to_delta = 0
-    from mechanics.intimacy import (
-        evaluate_environmental_turn_offs,
-        is_turn_off_triggered,
-        match_act_preferences,
-        match_desires_and_kinks,
-        match_sensitive_spots,
-    )
 
     m_spots = match_sensitive_spots(act_low, sensitive_spots)
     m_desires, m_kinks = match_desires_and_kinks(act_low, turn_ons, fetishes)

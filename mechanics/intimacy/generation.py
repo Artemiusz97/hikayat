@@ -27,7 +27,6 @@ def _classify_dynamic_bucket(dynamic: str) -> str:
 def generate_dynamic_turn_ons_and_spots(hash_val: int, race: str = "", dynamic: str = "") -> tuple[str, str]:
     """Dynamically generates separate Sensitive Spots (Physical) and Turn-Ons (Action)."""
     race_l = str(race or "").lower()
-    dyn_l = str(dynamic or "").lower()
 
     # 1. Physical Spots Pool
     phys_pool = list(TURN_ON_PHYSICAL_HUMANOID_ITEMS)
@@ -201,7 +200,6 @@ def generate_dynamic_fetish(
         return "None (Vanilla)"
 
     race_l = str(race or "").lower()
-    dyn_l = str(dynamic or "").lower()
 
     if any(kw in race_l for kw in ("fox", "beast", "wolf", "cat", "neko", "kitsune", "anthro")):
         if "Petplay & ear/tail caressing" in pool:
@@ -239,7 +237,6 @@ def generate_dynamic_turn_offs(
     act_likes: str = "",
 ) -> str:
     """Dynamically generates 1-2 character-appropriate Turn-Offs (mood-killers / aversions), avoiding direct self-contradictions."""
-    dyn_l = str(dynamic or "").lower()
     open_l = str(openness or "").lower()
     traits_l = [str(t).lower() for t in (traits or [])]
 
@@ -334,7 +331,6 @@ def generate_dynamic_act_preferences(
     turn_offs: str = "",
 ) -> Dict[str, str]:
     """Dynamically generates 1-2 Likes and 1-2 Dislikes enforcing biological gender, prude-virgin, Turn-Off, and mutual-exclusion guards."""
-    dyn_l = str(dynamic or "").lower()
     open_l = str(openness or "").lower()
     o_tier = _openness_tier(openness)
     is_female = _is_female_gender(gender)
@@ -1155,7 +1151,7 @@ def generate_past_intimate_history(
                 partner_context = "current_partner"
             else:
                 ctx_roll = (p_hash // 29) % 100
-                if ctx_roll < 32 or romantic_ex_assigned >= 2:
+                if ctx_roll < 32:
                     partner_context = "fwb" if ((p_hash // 13) % 2 == 0) else "casual_hookup"
                 else:
                     partner_context = "ex_partner"
