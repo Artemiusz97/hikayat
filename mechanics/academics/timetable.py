@@ -1,6 +1,7 @@
 """Deterministic high school class timetable and live faculty/room resolution."""
 from __future__ import annotations
 
+import sqlite3
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import db
@@ -54,25 +55,25 @@ def _resolve_faculty_for_role(
                 resolve_relations=False,
                 ensure_scene=False,
             )
-            for contact in contacts:
-                if _match_faculty_role(_extract_contact_role(contact), faculty_role):
-                    matched_name = str(contact.get("name") or "").strip()
-                    raw_id = contact.get("id")
-                    matched_contact_id = int(raw_id) if raw_id else None
-                    if matched_name:
-                        return matched_name, matched_contact_id
-        except Exception:
-            pass
+        except sqlite3.OperationalError:
+            contacts = []
+        for contact in contacts:
+            if _match_faculty_role(_extract_contact_role(contact), faculty_role):
+                matched_name = str(contact.get("name") or "").strip()
+                raw_id = contact.get("id")
+                matched_contact_id = int(raw_id) if raw_id else None
+                if matched_name:
+                    return matched_name, matched_contact_id
 
         try:
             roster = db.get_school_roster(sid)
-            for entry in roster:
-                if _match_faculty_role(str(entry.get("role") or ""), faculty_role):
-                    matched_name = str(entry.get("name") or "").strip()
-                    if matched_name:
-                        return matched_name, matched_contact_id
-        except Exception:
-            pass
+        except sqlite3.OperationalError:
+            roster = []
+        for entry in roster:
+            if _match_faculty_role(str(entry.get("role") or ""), faculty_role):
+                matched_name = str(entry.get("name") or "").strip()
+                if matched_name:
+                    return matched_name, matched_contact_id
 
     # Pure deterministic fallback from school_roster faculty templates when session roster is absent
     for idx, tmpl in enumerate(school_roster.FACULTY_TEMPLATES):

@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from contextlib import nullcontext
 from typing import Any, Dict, List, Mapping, Optional
 
 import db
+
+log = logging.getLogger(__name__)
 
 _STATUS_BY_EVENT_TYPE: Dict[str, str] = {
     "attend_extra": "attended_extra",
@@ -240,6 +243,7 @@ def rollback_academic_state_after_turn(
         ]
         has_state_snap = any(isinstance(meta.get("state_snapshot"), Mapping) for _, meta in parsed_events)
 
+        initial_state_updated_turn: Optional[int] = None
         if existing_state is not None:
             needs_state_reset = has_state_snap or int(existing_state.get("updated_turn") or 0) > t_num
             if needs_state_reset:
@@ -256,6 +260,7 @@ def rollback_academic_state_after_turn(
                     "updated_turn": 0,
                 }
             else:
+                initial_state_updated_turn = int(existing_state.get("updated_turn") or 0)
                 state_buf = {
                     "is_active": int(existing_state.get("is_active", 1)),
                     "school_year_number": int(existing_state.get("school_year_number") or 1),
@@ -266,7 +271,7 @@ def rollback_academic_state_after_turn(
                     "rolled_arc_ids_json": str(existing_state.get("rolled_arc_ids_json") or "[]"),
                     "arc_outcomes_json": str(existing_state.get("arc_outcomes_json") or "{}"),
                     "past_years_json": str(existing_state.get("past_years_json") or "[]"),
-                    "updated_turn": int(existing_state.get("updated_turn") or 0),
+                    "updated_turn": initial_state_updated_turn,
                 }
         else:
             state_buf = {
@@ -307,7 +312,7 @@ def rollback_academic_state_after_turn(
             state_snap = meta.get("state_snapshot")
             if isinstance(state_snap, Mapping):
                 _apply_state_snapshot(state_buf, state_snap)
-            else:
+            elif initial_state_updated_turn is None or ev_turn > initial_state_updated_turn:
                 if ev_type in ("year_rollover", "new_year"):
                     state_buf["school_year_number"] = int(
                         meta.get("school_year_number") or (int(state_buf["school_year_number"]) + 1)
@@ -404,15 +409,42 @@ def rollback_academic_state_after_turn(
         elif existing_ranks:
             needs_rank_reset = t_num == 0 or any(int(r.get("updated_turn") or 0) > t_num for r in existing_ranks)
             if needs_rank_reset:
+                if t_num > 0:
+                    log.warning(
+                        "Academic rollback for session %s to turn %s found rank mutations after target turn "
+                        "without a surviving ranks_snapshot; resetting leaderboard uniformly from baseline and "
+                        "surviving student event scores.",
+                        sid,
+                        t_num,
+                    )
                 rebuilt_ranks: List[Dict[str, Any]] = []
                 for r in existing_ranks:
                     rk = dict(r)
-                    if t_num == 0 or int(rk.get("updated_turn") or 0) > t_num:
-                        rk["current_score"] = float(rk.get("baseline_aptitude") or 72.0)
-                        rk["prev_rank"] = 0 if t_num == 0 else int(rk.get("prev_rank") or 0)
-                        rk["updated_turn"] = 0 if t_num == 0 else min(int(rk.get("updated_turn") or 0), t_num)
+                    akey_r = str(rk.get("actor_key") or "")
+                    baseline = float(rk.get("baseline_aptitude") or 72.0)
+                    stu_replayed = students_map.get(akey_r)
+                    # Reconstruct uniformly from baseline (and surviving replayed student scores when t_num > 0)
+                    # so Turn-0 baselines and unlogged Turn-t_num mutations are never mixed.
+                    if t_num > 0 and stu_replayed is not None and int(stu_replayed.get("updated_turn") or 0) > 0:
+                        if stu_replayed.get("final_grade_score") is not None:
+                            rk["current_score"] = float(stu_replayed["final_grade_score"])
+                        else:
+                            cur_term_key = str(max(1, int(state_buf.get("current_term") or 1)))
+                            t_bucket = (stu_replayed.get("term_scores") or {}).get(cur_term_key) or {}
+                            delta_sum = float(t_bucket.get("attendance_pts") or 0.0) + float(
+                                t_bucket.get("study_pts") or 0.0
+                            )
+                            rk["current_score"] = round(max(0.0, min(100.0, baseline + delta_sum)), 4)
+                        rk["prev_rank"] = 0
+                        rk["updated_turn"] = int(stu_replayed.get("updated_turn") or 0)
+                    else:
+                        rk["current_score"] = baseline
+                        rk["prev_rank"] = 0
+                        rk["updated_turn"] = 0
                     rebuilt_ranks.append(rk)
-                rebuilt_ranks.sort(key=lambda item: (-float(item.get("current_score") or 0.0), str(item.get("actor_key") or "")))
+                rebuilt_ranks.sort(
+                    key=lambda item: (-float(item.get("current_score") or 0.0), str(item.get("actor_key") or ""))
+                )
                 for idx, item in enumerate(rebuilt_ranks, start=1):
                     item["current_rank"] = idx
                 saved_ranks = db.replace_academic_ranks(sid, rebuilt_ranks, conn=c)
