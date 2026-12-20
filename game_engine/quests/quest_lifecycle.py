@@ -2252,11 +2252,20 @@ def resolve_chapter_transition(
         or 0
     )
 
-    # Idempotency guard: prevent duplicate chapter transitions in the same turn or for an already-advanced chapter
+    # Idempotency guard: prevent duplicate chapter transitions in the same turn, for an already-advanced chapter,
+    # or across later turns while paused at a seasonal High School term-boundary idle gate.
     if qid and sess.get("_last_transition_quest_id") == qid and int(sess.get("_last_transition_turn") or -1) == eff_turn:
         return {"chapter": cur_ch, "already_transitioned": True}
     if quest_ch > 0 and cur_ch > quest_ch:
         return {"chapter": cur_ch, "already_transitioned": True}
+    if is_seasonal_hs and (
+        (qid and sess.get("_last_transition_quest_id") == qid)
+        or (
+            bool(sess.get("semester_arc_idle"))
+            and int(sess.get("semester_arc_idle_term") or 0) == ((max(1, cur_ch) - 1) // 3) + 1
+        )
+    ):
+        return {"chapter": cur_ch, "already_transitioned": True, "semester_arc_idle": True}
 
     # Evaluate selectively threatened Optionals (standard Optionals have zero skip penalty)
     threatened_fallout: List[Dict[str, Any]] = []
@@ -2390,10 +2399,11 @@ def resolve_chapter_transition(
     # 2. Chapters 1-10 Advance (Completed OR Fail-Forward, including Playable Fallen-World Ch. 11 on Ch. 10 Defeat!)
     world_scar_ev: Optional[Dict[str, Any]] = None
     is_ch10_fallen = bool(not is_seasonal_hs and cur_ch == 10 and status == "Failed")
+    is_seasonal_term_boundary = bool(is_seasonal_hs and cur_ch in SEASONAL_HS_PEAK_CHAPTERS)
     peak_set = SEASONAL_HS_PEAK_CHAPTERS if is_seasonal_hs else (3, 6, 8, 9, 10)
     threat_clk = dict(climax_spec.get("threat_clock") or {})
     clock_scar_pending = bool(threat_clk.get("world_scar_pending"))
-    if status == "Failed" or clock_scar_pending:
+    if (status == "Failed" or clock_scar_pending) and not (is_seasonal_term_boundary and status == "Failed"):
         eng = str((dossier or {}).get("engine") or quest.get("engine") or "CRISIS_DEFENSE")
         venue = str(climax_spec.get("location") or sess.get("current_location") or "Central District")
         scar_tier = "peak" if cur_ch in peak_set else "buildup"
@@ -2423,8 +2433,8 @@ def resolve_chapter_transition(
             turn_number=eff_turn,
         )
 
-    # Seasonal High School term-boundary idle gate (completing Term T Ch. 3 at cur_ch in 3, 6, 9, 12)
-    if is_seasonal_hs and cur_ch in SEASONAL_HS_PEAK_CHAPTERS:
+    # Seasonal High School term-boundary idle gate (completing or failing Term T Ch. 3 at cur_ch in 3, 6, 9, 12)
+    if is_seasonal_term_boundary:
         term_idx = cur_ch // 3
         term_key = str(term_idx)
         final_q_status = "Failed" if status == "Failed" else "Completed"
@@ -2443,39 +2453,55 @@ def resolve_chapter_transition(
 
         ch_bp_term = (spine.get("chapters_blueprint") or {}).get(str(cur_ch)) or {}
         outcome_entry: Dict[str, Any] = {}
-        try:
-            hs_acad = db.get_academic_state(session_id)
-            outcomes = _parse_json_dict((hs_acad or {}).get("arc_outcomes_json"))
-            rolled = _parse_json_list((hs_acad or {}).get("rolled_arc_ids_json"))
-            prev_term_entry = outcomes.get(term_key)
-            outcome_entry = dict(prev_term_entry) if isinstance(prev_term_entry, Mapping) else {}
-            fallback_arc_id = str(rolled[term_idx - 1]) if len(rolled) >= term_idx else ""
-            outcome_entry["arc_id"] = str(outcome_entry.get("arc_id") or ch_bp_term.get("arc_id") or fallback_arc_id)
-            outcome_entry["title"] = str(outcome_entry.get("title") or ch_bp_term.get("arc_title") or outcome_entry["arc_id"])
-            outcome_entry["term"] = term_idx
-            outcome_entry["status"] = "ignored_scar" if status == "Failed" else "completed"
-            outcome_entry["completed_chapter"] = cur_ch
-            outcome_entry["turn_number"] = eff_turn
-            outcomes[term_key] = outcome_entry
-            if isinstance(outcomes.get("active_arc"), Mapping):
-                act_arc = outcomes["active_arc"]
-                if str(act_arc.get("arc_id") or "") == outcome_entry["arc_id"] or int(act_arc.get("term") or 0) == term_idx:
-                    outcomes.pop("active_arc", None)
-            if hs_acad is not None:
-                db.upsert_academic_state(
-                    session_id,
-                    arc_outcomes=outcomes,
-                    updated_turn=eff_turn,
-                )
-        except sqlite3.OperationalError:
-            outcome_entry = {
-                "arc_id": str(ch_bp_term.get("arc_id") or ""),
-                "title": str(ch_bp_term.get("arc_title") or ""),
-                "term": term_idx,
-                "status": "ignored_scar" if status == "Failed" else "completed",
-                "completed_chapter": cur_ch,
-                "turn_number": eff_turn,
-            }
+        if status == "Failed":
+            from mechanics.academics.semester_arcs import expire_and_scar_term_arc
+
+            scar_res = expire_and_scar_term_arc(
+                session_id,
+                term=term_idx,
+                turn_number=eff_turn,
+                activate_next_term=False,
+            )
+            if isinstance(scar_res.get("outcome"), Mapping):
+                outcome_entry = dict(scar_res["outcome"])
+            if scar_res.get("event_key"):
+                world_scar_ev = db.get_world_event_by_key(session_id, str(scar_res["event_key"])) or scar_res
+            else:
+                world_scar_ev = scar_res if not scar_res.get("skipped") else None
+        else:
+            try:
+                hs_acad = db.get_academic_state(session_id)
+                outcomes = _parse_json_dict((hs_acad or {}).get("arc_outcomes_json"))
+                rolled = _parse_json_list((hs_acad or {}).get("rolled_arc_ids_json"))
+                prev_term_entry = outcomes.get(term_key)
+                outcome_entry = dict(prev_term_entry) if isinstance(prev_term_entry, Mapping) else {}
+                fallback_arc_id = str(rolled[term_idx - 1]) if len(rolled) >= term_idx else ""
+                outcome_entry["arc_id"] = str(outcome_entry.get("arc_id") or ch_bp_term.get("arc_id") or fallback_arc_id)
+                outcome_entry["title"] = str(outcome_entry.get("title") or ch_bp_term.get("arc_title") or outcome_entry["arc_id"])
+                outcome_entry["term"] = term_idx
+                outcome_entry["status"] = "completed"
+                outcome_entry["completed_chapter"] = cur_ch
+                outcome_entry["turn_number"] = eff_turn
+                outcomes[term_key] = outcome_entry
+                if isinstance(outcomes.get("active_arc"), Mapping):
+                    act_arc = outcomes["active_arc"]
+                    if str(act_arc.get("arc_id") or "") == outcome_entry["arc_id"] or int(act_arc.get("term") or 0) == term_idx:
+                        outcomes.pop("active_arc", None)
+                if hs_acad is not None:
+                    db.upsert_academic_state(
+                        session_id,
+                        arc_outcomes=outcomes,
+                        updated_turn=eff_turn,
+                    )
+            except sqlite3.OperationalError:
+                outcome_entry = {
+                    "arc_id": str(ch_bp_term.get("arc_id") or ""),
+                    "title": str(ch_bp_term.get("arc_title") or ""),
+                    "term": term_idx,
+                    "status": "completed",
+                    "completed_chapter": cur_ch,
+                    "turn_number": eff_turn,
+                }
 
         db.update_session(
             session_id,

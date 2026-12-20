@@ -11,9 +11,11 @@ from db.social.roster_adapters import slugify_npc_id
 from mechanics.combat import enemies as combat_enemies
 from mechanics.narrative.quests.campaign_spine import (
     PEAK_CHAPTERS,
+    SEASONAL_HS_PEAK_CHAPTERS,
     _PLACEHOLDER_ACTOR_RE,
     compile_or_get_campaign_spine,
     compute_chapter_10_world_scar_buffs,
+    is_seasonal_high_school_spine,
 )
 from mechanics.narrative.quests.quest_engines import (
     build_engine_lead_approaches,
@@ -2076,24 +2078,26 @@ def compile_quest_dossier(
     lead_tmpls = ((catalog.get("engines") or {}).get(engine) or {}).get("lead_templates") or []
 
     spine = compile_or_get_campaign_spine(session_id, scen_key=eff_scen, lang=eff_lang) if (session_id and eff_family == "story") else (db.get_campaign_spine(session_id) if session_id else None)
+    is_seasonal_hs = is_seasonal_high_school_spine(spine)
+    active_peak_chapters = SEASONAL_HS_PEAK_CHAPTERS if is_seasonal_hs else PEAK_CHAPTERS
     hb = (spine or {}).get("hidden_bible") or {}
     tri_cfg = hb.get("faction_triangle") or {}
     order_slug = str((tri_cfg.get("order") or {}).get("slug") or "order_pillar")
     reform_slug = str((tri_cfg.get("reform") or {}).get("slug") or "reform_pillar")
     shadow_slug = str((tri_cfg.get("shadow") or {}).get("slug") or "shadow_pillar")
 
-    is_peak_story = bool(eff_family == "story" and eff_chapter in PEAK_CHAPTERS)
+    is_peak_story = bool(eff_family == "story" and eff_chapter in active_peak_chapters)
     main_stage_count = (4 if is_peak_story else 3) if eff_family == "story" else (3 if is_peak_story else 2)
-    inner_ally = _pick_inner_circle_ally(session_id) if (eff_family == "story" and eff_chapter in (6, 9)) else ""
+    inner_ally = _pick_inner_circle_ally(session_id) if (eff_family == "story" and not is_seasonal_hs and eff_chapter in (6, 9)) else ""
 
     # Determine Optional Objective count:
     # - `dispatch` / `rumor` / `minor` / `micro` (`RMR-`, `MNR-`, `MAND-`): 1 Optional
-    # - Peak Story (`Ch. 3, 6, 8, 9, 10`): 2..3 Optionals
+    # - Peak Story (`Ch. 3, 6, 8, 9, 10` universal; `Ch. 3, 6, 9, 12` seasonal HS): 2..3 Optionals
     # - Buildup Story / Full Bounty / Companion Loyalty (`CLR-`): 1..3 Optionals
     qid_up = str(quest_id or "").strip().upper()
     if eff_family in ("dispatch", "rumor", "minor", "micro") or qid_up.startswith(("RMR-", "MNR-", "MAND-")):
         opt_count = 1
-    elif eff_family == "story" and eff_chapter == 11:
+    elif eff_family == "story" and not is_seasonal_hs and eff_chapter == 11:
         opt_count = 1 + _det_int(f"opt_cnt:{session_id}:{quest_id}", 2)  # 1..2
     elif is_peak_story:
         opt_count = 2 + _det_int(f"opt_cnt:{session_id}:{quest_id}", 2)  # 2..3
@@ -2101,13 +2105,15 @@ def compile_quest_dossier(
         opt_count = 1 + _det_int(f"opt_cnt:{session_id}:{quest_id}", 3)  # 1..3
 
     # Select typed Optional roles (`aid`, `bypass`, `alternative`, `threatened`)
+    threatened_chs = SEASONAL_HS_PEAK_CHAPTERS if is_seasonal_hs else (3, 8, 9)
+    final_threatened_ch = (12,) if is_seasonal_hs else (9,)
     use_threatened = bool(
-        (eff_family == "story" and eff_chapter in (3, 8, 9))
+        (eff_family == "story" and eff_chapter in threatened_chs)
         or (engine == "CRISIS_DEFENSE" and eff_danger >= 3 and opt_count >= 2)
     )
     role_plan: List[str] = []
     if opt_count == 1:
-        role_plan = ["threatened" if (eff_family == "story" and eff_chapter == 9) else ("aid" if _det_int(f"r1:{quest_id}", 2) == 0 else "bypass")]
+        role_plan = ["threatened" if (eff_family == "story" and eff_chapter in final_threatened_ch) else ("aid" if _det_int(f"r1:{quest_id}", 2) == 0 else "bypass")]
     elif opt_count == 2:
         if use_threatened:
             role_plan = ["threatened", "alternative" if engine != "INTIMATE_LIAISON" else "aid"]
@@ -2474,7 +2480,7 @@ def compile_quest_dossier(
         "true_culprit": true_culprit,
         "innocent_suspect": innocent_suspect,
         "is_elimination_strict": bool(eng_info["is_elimination_strict"]),
-        "is_final_chapter_boss": bool(eff_family == "story" and eff_chapter == 10 and boss_sheet is not None),
+        "is_final_chapter_boss": bool(eff_family == "story" and not is_seasonal_hs and eff_chapter == 10 and boss_sheet is not None),
         "boss_sheet": boss_sheet,
         "aid_dc_reduction": 0,
         "aid_ally_striker": "",
@@ -2482,7 +2488,7 @@ def compile_quest_dossier(
         "reinforcements": [],
         # Investigative/social engines keep the boss on reserve for escalation only (outside the Ch.10 finale)
         "boss_escalation_only": bool(
-            engine in _INVESTIGATIVE_ENGINES and not (eff_family == "story" and eff_chapter == 10)
+            engine in _INVESTIGATIVE_ENGINES and not (eff_family == "story" and not is_seasonal_hs and eff_chapter == 10)
         ),
         "escalated": False,
         "rush_un_nerfed_buffs": {"bonus_dt": 4, "reinforce_from_uncleared_leads": True} if gate_mode == "open" else {},
@@ -2538,7 +2544,7 @@ def compile_quest_dossier(
             "world_scar": scar_spec,
             "companion_arc_scarred": bool(eff_family == "loyalty"),
             "triggers_hard_game_over": False,
-            "routes_to_fallen_world_epilogue": bool(eff_family == "story" and eff_chapter == 10),
+            "routes_to_fallen_world_epilogue": bool(eff_family == "story" and not is_seasonal_hs and eff_chapter == 10),
         },
     }
 

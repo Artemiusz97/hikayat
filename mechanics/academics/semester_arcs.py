@@ -397,6 +397,7 @@ def expire_and_scar_term_arc(
     day_number: Optional[int] = None,
     party_contact_ids: Optional[Set[str] | Sequence[str]] = None,
     romantic_contact_ids: Optional[Set[str] | Sequence[str]] = None,
+    activate_next_term: bool = True,
 ) -> Dict[str, Any]:
     """
     Expire an unfinished semester arc chapter at term rollover (including Term 4):
@@ -422,7 +423,11 @@ def expire_and_scar_term_arc(
     if isinstance(existing, Mapping):
         existing_status = str(existing.get("status") or "").strip().lower()
         if existing_status in ("completed", "resolved", "ignored_scar", "expired"):
-            next_act = activate_next_semester_arc_chapter(sid, safe_term, turn_number=t_num) if safe_term < 4 else None
+            next_act = (
+                activate_next_semester_arc_chapter(sid, safe_term, turn_number=t_num)
+                if (activate_next_term and safe_term < 4)
+                else None
+            )
             return {
                 "ok": True,
                 "skipped": True,
@@ -594,17 +599,20 @@ def expire_and_scar_term_arc(
         content=pp_content,
     )
 
-    outcome_entry: Dict[str, Any] = {
-        "arc_id": arc_id,
-        "title": arc_title,
-        "term": safe_term,
-        "status": "ignored_scar",
-        "scar_type": scar_type,
-        "scar_key": scar_type,
-        "event_key": scar_event_key,
-        "expired_chapter": expired_chapter,
-        "turn_number": t_num,
-    }
+    outcome_entry: Dict[str, Any] = dict(existing) if isinstance(existing, Mapping) else {}
+    outcome_entry.update(
+        {
+            "arc_id": arc_id,
+            "title": arc_title,
+            "term": safe_term,
+            "status": "ignored_scar",
+            "scar_type": scar_type,
+            "scar_key": scar_type,
+            "event_key": scar_event_key,
+            "expired_chapter": expired_chapter,
+            "turn_number": t_num,
+        }
+    )
     if suspended_info is not None:
         outcome_entry["suspended_actor_key"] = suspended_info["actor_key"]
         outcome_entry["suspended_name"] = suspended_info["display_name"]
@@ -621,7 +629,11 @@ def expire_and_scar_term_arc(
         updated_turn=t_num,
     )
 
-    next_act = activate_next_semester_arc_chapter(sid, safe_term, turn_number=t_num) if safe_term < 4 else None
+    next_act = (
+        activate_next_semester_arc_chapter(sid, safe_term, turn_number=t_num)
+        if (activate_next_term and safe_term < 4)
+        else None
+    )
 
     return {
         "ok": True,
