@@ -41,6 +41,73 @@ def _build_staged_merchant_cue(scene_npcs: list | None) -> str:
     )
 
 
+def _format_prose_name_list(names: list[str]) -> str:
+    cleaned = [str(n).strip() for n in (names or []) if str(n).strip()][:3]
+    if not cleaned:
+        return ""
+    if len(cleaned) == 1:
+        return cleaned[0]
+    if len(cleaned) == 2:
+        return f"{cleaned[0]} and {cleaned[1]}"
+    return f"{cleaned[0]}, {cleaned[1]}, and {cleaned[2]}"
+
+
+def build_classroom_scene_directive(acad_result: dict | None) -> str:
+    """Build a compact zero-stat-leakage `[CLASSROOM_SCENE_DIRECTIVE]` (or study cue) from an academic result."""
+    if not isinstance(acad_result, dict) or not acad_result.get("ok"):
+        return ""
+    kind = str(acad_result.get("kind") or ("study" if "study_pts_gained" in acad_result and "subject" not in acad_result else "class")).strip().lower()
+    if kind == "study":
+        raw_loc = str(acad_result.get("location_name") or "a quiet study table").strip()
+        clean_loc = " ".join(part for part in raw_loc.split("➔")[-1].strip().split() if not any(ch.isdigit() for ch in part)) or "the quiet study area"
+        chk = acad_result.get("check_result") if isinstance(acad_result.get("check_result"), dict) else {}
+        tier = str(chk.get("tier") or "success").strip().lower()
+        if tier == "crit_success":
+            mood = "sharp insight clicks effortlessly together while reviewing notes"
+        elif tier == "success":
+            mood = "steady, quiet focus carries the study session forward"
+        else:
+            mood = "heavy concentration pays off slowly despite scattered thoughts"
+        return (
+            f"\n[CLASSROOM_SCENE_DIRECTIVE]: Focused independent study at {clean_loc}; {mood}. "
+            "Keep prose grounded and atmospheric with zero numerical scores, grades, or stat references.\n"
+        )
+
+    effort = str(acad_result.get("effort") or "regular").strip().lower()
+    teacher = str(acad_result.get("teacher_name") or "the homeroom teacher").strip()
+    subject = str(acad_result.get("subject") or "the scheduled lesson").strip()
+    # Strip digits from teacher/subject/classmates only if embedded as numeric tags; keep normal words intact
+    classmates_list = [str(n).strip() for n in (acad_result.get("present_classmates") or []) if str(n).strip()][:3]
+    classmates_str = _format_prose_name_list(classmates_list)
+    peer_clause = f" Present classmates nearby include {classmates_str}." if classmates_str else ""
+    slot_phrase = "morning" if str(acad_result.get("session_slot") or "morning") in ("1", "morning") else "afternoon"
+
+    if effort == "excused":
+        return (
+            f"\n[CLASSROOM_SCENE_DIRECTIVE]: Excused absence for {subject} taught by {teacher}.{peer_clause} "
+            f"The {slot_phrase} period passes quietly off the seating chart on official grounds, ending as the {slot_phrase} dismissal bell rings.\n"
+        )
+
+    if acad_result.get("is_late"):
+        arrival_phrase = "rushed, late arrival slipping in after the opening bell"
+    elif acad_result.get("needs_travel"):
+        arrival_phrase = "hurried transit from off-campus, sliding into a seat just before the bell settles"
+    else:
+        arrival_phrase = "punctual arrival settled cleanly before the lesson begins"
+
+    effort_moods = {
+        "extra": "deeply attentive, leaning in with earnest effort and careful notes",
+        "regular": "steady, composed participation keeping pace with the lecture",
+        "daydream": "quietly daydreaming by the window, letting mind and body rest through the lecture",
+    }
+    mood_phrase = effort_moods.get(effort, effort_moods["regular"])
+    return (
+        f"\n[CLASSROOM_SCENE_DIRECTIVE]: {subject} led by {teacher}; {arrival_phrase}.{peer_clause} "
+        f"Effort mood: {mood_phrase}. Wrap up the scene naturally as the {slot_phrase} dismissal bell rings. "
+        "Describe only vivid classroom moments — never cite grades, points, timers, stats, or mechanics.\n"
+    )
+
+
 async def assemble_and_call_turn_llm(
     session: dict,
     party: list,
@@ -225,6 +292,16 @@ async def assemble_and_call_turn_llm(
     merchant_cue = _build_staged_merchant_cue(scene_npcs_for_prompt)
     if merchant_cue:
         directive_note += merchant_cue
+
+    _acad_scene_res_pa = getattr(pre_state, "academic_scene_result", None)
+    if not isinstance(_acad_scene_res_pa, dict):
+        for _aa_pa in (actions or ()):
+            if isinstance(_aa_pa, dict) and isinstance(_aa_pa.get("_academic_resolved"), dict) and _aa_pa["_academic_resolved"].get("ok"):
+                _acad_scene_res_pa = _aa_pa["_academic_resolved"]
+                break
+    _acad_directive_pa = build_classroom_scene_directive(_acad_scene_res_pa)
+    if _acad_directive_pa:
+        directive_note += _acad_directive_pa
 
     # Urgent Schedule Departure State Machine & 3-Band Conversation Prompt Directive
     schedule_transition_choice = None

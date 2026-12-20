@@ -21,6 +21,8 @@ _VALID_INTENTS = {
     "stealth_covert", "movement", "appointment_meetup", "dialogue_init",
     "debug_combat_sim",
     "debug_desire_room",
+    "attend_class",
+    "take_term_exam",
     "general_action"
 }
 
@@ -50,6 +52,8 @@ _VALID_SUB_INTENTS = {
     "desire_room_jump_high_heat", "desire_room_jump_aftercare",
     "round_two", "relocate_private", "decline_relocate",
     "ask_partner_desire", "player_yielded", "slow_down",
+    "class_extra_effort", "class_regular", "class_daydream", "class_excused_pass",
+    "exam_focus", "exam_steady", "exam_gamble", "academic_study",
 }
 
 

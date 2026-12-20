@@ -33,6 +33,120 @@ from .models import (
 )
 
 
+def _resolve_sync_academic_picks_batch(
+    session_id: int,
+    fallback_user_id: int,
+    session: Dict[str, Any],
+    party: list,
+    actions: List[Any],
+    target_turn: int,
+) -> Optional[Dict[str, Any]]:
+    """Evaluate all co-op `sync` academic picks against the pre-jump clock, then jump the shared clock once."""
+    acad_acts = [
+        a for a in (actions or ())
+        if isinstance(a, dict)
+        and (
+            str(a.get("intent") or "").strip().lower() == "attend_class"
+            or str(a.get("sub_intent") or "").strip().lower() == "academic_study"
+        )
+        and not isinstance(a.get("_academic_resolved"), dict)
+    ]
+    if not acad_acts:
+        return None
+
+    from mechanics.academics import attendance as _acad_att_sync
+    from mechanics.academics import grading as _acad_grad_sync
+
+    pre_day, pre_min, pre_awake = db.get_session_time(session_id)
+    acted_actor_keys = {
+        f"player:{int(a.get('user_id') or (a.get('char') or {}).get('user_id') or fallback_user_id)}"
+        for a in acad_acts
+    }
+    max_abs_min = pre_day * 1440 + pre_min
+    any_jumped = False
+    class_loc: Optional[str] = None
+    class_node_id: Optional[str] = None
+
+    with db.UnitOfWork():
+        for act in acad_acts:
+            uid = int(act.get("user_id") or (act.get("char") or {}).get("user_id") or fallback_user_id)
+            intent_low = str(act.get("intent") or "").strip().lower()
+            sub_low = str(act.get("sub_intent") or "").strip().lower()
+            # Reset shared clock to pre-jump snapshot before evaluating each sync pick
+            db.update_session_time(session_id, pre_day, pre_min, pre_awake)
+            if intent_low == "attend_class":
+                raw_slot = act.get("session_slot")
+                slot_val = int(raw_slot) if str(raw_slot or "").isdigit() and int(raw_slot) in (1, 2) else 0
+                if slot_val not in (1, 2):
+                    prompt_info = _acad_att_sync.build_school_class_prompt(session, uid, pre_min, in_combat=False)
+                    if isinstance(prompt_info, dict) and prompt_info.get("session_slot") in (1, 2):
+                        slot_val = int(prompt_info["session_slot"])
+                    else:
+                        slot_val = 1 if 420 <= (pre_min % 1440) <= 510 else 2
+                res = _acad_att_sync.resolve_attend_class(
+                    session_id,
+                    uid,
+                    sub_low or "class_regular",
+                    slot_val,
+                    target_turn,
+                    coop_mode="sync",
+                    acted_actor_keys=acted_actor_keys,
+                )
+                if isinstance(res, dict) and res.get("ok"):
+                    res["kind"] = "class"
+                    res["_clock_already_jumped"] = True
+                    any_jumped = True
+                    cand_abs = int(res.get("day") or pre_day) * 1440 + int(res.get("new_minute") or pre_min)
+                    if cand_abs > max_abs_min:
+                        max_abs_min = cand_abs
+                    if res.get("effort") != "excused" and res.get("target_location"):
+                        class_loc = str(res["target_location"])
+                        fresh_m = db.get_session_meta(session_id) or {}
+                        class_node_id = str(fresh_m.get("current_node_id") or "") or None
+                act["_academic_resolved"] = res
+            elif sub_low == "academic_study":
+                char_row = db.get_character(uid, session_id=session_id) or {}
+                stats_map = {
+                    "STR": char_row.get("str_", char_row.get("str", 5)),
+                    "PER": char_row.get("per_", char_row.get("per", 5)),
+                    "END": char_row.get("end_", char_row.get("end", 5)),
+                    "CHA": char_row.get("cha", 5),
+                    "INT": char_row.get("int_", char_row.get("int", 5)),
+                    "AGI": char_row.get("agi", 5),
+                    "LUK": char_row.get("luk", 5),
+                }
+                res_s = _acad_grad_sync.resolve_study(
+                    session_id,
+                    uid,
+                    f"player:{uid}",
+                    stats_map,
+                    str(session.get("current_location") or ""),
+                    pre_day,
+                    pre_min,
+                    target_turn,
+                )
+                if isinstance(res_s, dict) and res_s.get("ok"):
+                    res_s["kind"] = "study"
+                    res_s["_clock_already_jumped"] = True
+                    any_jumped = True
+                    cand_abs = pre_day * 1440 + int(res_s.get("new_minute") or (pre_min + 60))
+                    if cand_abs > max_abs_min:
+                        max_abs_min = cand_abs
+                act["_academic_resolved"] = res_s
+
+        final_day, final_min = divmod(max_abs_min, 1440)
+        db.update_session_time(session_id, final_day, final_min, pre_awake)
+        if class_loc:
+            db.update_session(session_id, current_location=class_loc, current_node_id=class_node_id)
+    return {
+        "any_jumped": any_jumped,
+        "day": final_day,
+        "minute": final_min,
+        "location": class_loc,
+        "node_id": class_node_id,
+    }
+
+
 def _resolve_action_serialized_targets(act: dict) -> tuple[Any, Any, Any]:
     """Return `(target_name, target_npc, combat_target)` while stripping location strings on movement actions."""
     intent_low = str(act.get("intent") or "").strip().lower()
@@ -714,6 +828,8 @@ async def _resolve_action_inner(
             "check_breakdown": check_breakdown,
             "item_name": a.get("item_name"),
             "intent": a.get("intent"),
+            "session_slot": a.get("session_slot"),
+            "is_academic_choice": bool(a.get("is_academic_choice", False)),
             "property_id": a.get("property_id") or "",
             "price": a.get("price") or 0,
             "sub_intent": a.get("sub_intent"),
@@ -1334,6 +1450,23 @@ async def _resolve_action_inner(
         pre_turn_had_threat_ledger = isinstance(session, dict) and "combat_threat_ledger" in session
         pre_turn_had_boss_telegraph = isinstance(session, dict) and "combat_boss_telegraph" in session
 
+        _sync_acad_res = await adb(
+            _resolve_sync_academic_picks_batch,
+            session_id,
+            user_id,
+            session,
+            party,
+            actions,
+            target_turn,
+        )
+        if isinstance(_sync_acad_res, dict) and _sync_acad_res.get("any_jumped") and isinstance(session, dict):
+            session["current_day"] = int(_sync_acad_res["day"])
+            session["current_minute"] = int(_sync_acad_res["minute"])
+            if _sync_acad_res.get("location"):
+                session["current_location"] = str(_sync_acad_res["location"])
+            if _sync_acad_res.get("node_id"):
+                session["current_node_id"] = str(_sync_acad_res["node_id"])
+
     async def _rollback_turn_failure(err: BaseException) -> None:
         if isinstance(session, dict):
             session.pop("_target_turn", None)
@@ -1702,6 +1835,40 @@ async def _resolve_action_inner(
                     outcome["quest_directives"] = existing_qd + tc_dirs
 
             turn_ctx.notices.sync_from_outcome(outcome)
+
+        if not _is_sim_turn_res and not _is_des_turn_res and session_id:
+            _acad_pre_day = int(snapshot["pre_turn"].get("current_day") or 1)
+            _acad_pre_min = int(480 if snapshot["pre_turn"].get("current_minute") is None else snapshot["pre_turn"].get("current_minute"))
+            _acad_post_day, _acad_post_min, _ = db.get_session_time(session_id)
+            if (_acad_post_day, _acad_post_min) > (_acad_pre_day, _acad_pre_min):
+                try:
+                    from mechanics.academics import attendance as _acad_att_res
+                    _acad_in_combat = bool(
+                        game_engine.get_active_enemies(outcome if isinstance(outcome, dict) else session)
+                        or game_engine.get_active_enemies(session)
+                    )
+                    _acad_skip_keys = {
+                        f"player:{int(_aa.get('user_id') or user_id)}"
+                        for _aa in (actions or ())
+                        if isinstance(_aa, dict)
+                        and str(_aa.get("intent") or "").strip().lower() in ("attend_class", "take_term_exam")
+                    }
+                    _missed_res = _acad_att_res.detect_and_apply_missed_sessions(
+                        session_id,
+                        _acad_pre_day,
+                        _acad_pre_min,
+                        _acad_post_day,
+                        _acad_post_min,
+                        turn_number=target_turn,
+                        in_combat=_acad_in_combat,
+                        skip_actor_keys=_acad_skip_keys or None,
+                    )
+                    if isinstance(outcome, dict) and isinstance(_missed_res, dict) and _missed_res.get("notices"):
+                        outcome["_academic_missed_notices"] = list(_missed_res["notices"])
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception as _acad_miss_err:
+                    log.warning("detect_and_apply_missed_sessions failed (non-fatal): %s", _acad_miss_err)
 
         # Re-tag quest choices now that arrival/skill_check waypoint progression has unlocked next stages
         from mechanics.characters.physical_state import is_erotic_intimate_contact as _ts_is_erotic

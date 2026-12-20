@@ -320,6 +320,81 @@ async def _load_room_props_for_validation(
     ]
 
 
+_ACADEMIC_CLASS_SUB_INTENTS = frozenset({
+    "class_extra_effort",
+    "class_regular",
+    "class_daydream",
+    "class_excused_pass",
+})
+_ACADEMIC_EXAM_SUB_INTENTS = frozenset({
+    "exam_focus",
+    "exam_steady",
+    "exam_gamble",
+})
+_ACADEMIC_STUDY_SUB_INTENT = "academic_study"
+_ACADEMIC_DEFAULT_LABELS = {
+    "class_extra_effort": "Attend Class (Extra Effort)",
+    "class_regular": "Attend Class (Regular)",
+    "class_daydream": "Attend Class (Daydream)",
+    "class_excused_pass": "Use Excused Pass",
+    "exam_focus": "Take Term Exam (Focus)",
+    "exam_steady": "Take Term Exam (Steady)",
+    "exam_gamble": "Take Term Exam (Gamble)",
+    "academic_study": "Study for Term Exams",
+}
+
+
+def _coerce_academic_direct_choice(raw_dc: Dict[str, Any], raw_lbl: str = "") -> Optional[Dict[str, Any]]:
+    """Validate and lock authoritative academic `direct_choice` payloads (`attend_class`, `take_term_exam`, `academic_study`)."""
+    intent = str(raw_dc.get("intent") or "").strip().lower()
+    sub = str(raw_dc.get("sub_intent") or "").strip().lower()
+    if intent == "attend_class":
+        eff_sub = sub or "class_regular"
+        if eff_sub not in _ACADEMIC_CLASS_SUB_INTENTS:
+            raise ValueError(f"Invalid attend_class sub_intent: {eff_sub}")
+        slot_val = _safe_int(raw_dc.get("session_slot"), 0)
+        locked: Dict[str, Any] = {
+            "label": raw_lbl or _ACADEMIC_DEFAULT_LABELS[eff_sub],
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "intent": "attend_class",
+            "sub_intent": eff_sub,
+            "is_academic_choice": True,
+        }
+        if slot_val in (1, 2):
+            locked["session_slot"] = slot_val
+        return locked
+    if intent == "take_term_exam":
+        eff_sub = sub or "exam_steady"
+        if eff_sub not in _ACADEMIC_EXAM_SUB_INTENTS:
+            raise ValueError(f"Invalid take_term_exam sub_intent: {eff_sub}")
+        slot_val = _safe_int(raw_dc.get("session_slot"), 0)
+        locked = {
+            "label": raw_lbl or _ACADEMIC_DEFAULT_LABELS[eff_sub],
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "intent": "take_term_exam",
+            "sub_intent": eff_sub,
+            "is_academic_choice": True,
+        }
+        if slot_val in (1, 2):
+            locked["session_slot"] = slot_val
+        return locked
+    if sub == _ACADEMIC_STUDY_SUB_INTENT:
+        return {
+            "label": raw_lbl or _ACADEMIC_DEFAULT_LABELS[_ACADEMIC_STUDY_SUB_INTENT],
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "intent": "general_action",
+            "sub_intent": _ACADEMIC_STUDY_SUB_INTENT,
+            "is_academic_choice": True,
+        }
+    return None
+
+
 async def _reconcile_client_direct_choice(
     session_id: int,
     user_id: int,
@@ -379,6 +454,10 @@ async def _reconcile_client_direct_choice(
                 "sub_intent": _des_sub,
                 "is_desire_room_choice": True,
             }
+
+    _acad_dc = _coerce_academic_direct_choice(raw_dc, raw_lbl=raw_lbl)
+    if _acad_dc is not None:
+        return _acad_dc
 
     # Strip client mechanical overrides & privileged quest/spoofing keys
     for _strip_k in (
@@ -1905,6 +1984,27 @@ async def prepare_and_roll_action(
         chosen["sub_intent"] = _sim_sub_cand
         chosen["is_desire_room_choice"] = True
         req_intent = DESIRE_ROOM_INTENT
+    elif (
+        _sim_intent_cand in ("attend_class", "take_term_exam")
+        or _sim_sub_cand == _ACADEMIC_STUDY_SUB_INTENT
+    ):
+        _acad_locked = _coerce_academic_direct_choice(
+            {
+                **chosen,
+                "intent": _sim_intent_cand,
+                "sub_intent": _sim_sub_cand,
+                "session_slot": chosen.get("session_slot") if chosen.get("session_slot") is not None else raw_pick.get("session_slot"),
+            },
+            raw_lbl=label_text,
+        )
+        if _acad_locked is not None:
+            stat = "NONE"
+            req_val = 0
+            mp_cost = 0
+            mp_spent = 0
+            chosen.update(_acad_locked)
+            label_text = str(_acad_locked["label"])
+            req_intent = str(_acad_locked["intent"])
     elif _sim_in_room_now and is_custom:
         from mechanics.world.locations.movement import is_movement_action as _sim_is_move_act
         if (

@@ -228,6 +228,70 @@ def _normalize_participants(
 # Creation & Ingestion
 # ---------------------------------------------------------------------------
 
+_NPC_PROPOSED_ORIGINS = frozenset({
+    "npc_invite", "npc_proposal", "npc_message", "npc_sms", "phone_npc",
+})
+
+
+def avoid_school_class_hours(minute: int, is_school_day: bool) -> int:
+    """Steer weekday school-block minutes (`480..599`, `780..899`) to free midday (`600`) or after-school (`900`)."""
+    m = int(minute)
+    if not is_school_day:
+        return m
+    if 480 <= m < 600:
+        return 600
+    if 780 <= m < 900:
+        return 900
+    return m
+
+
+def _is_session_school_day(
+    session_id: int,
+    day_number: int,
+    conn: Optional[sqlite3.Connection] = None,
+) -> bool:
+    """Return True when `session_id` has active student academics and `day_number` is a school/exam weekday."""
+    if not session_id:
+        return False
+    try:
+        acad_state = db.get_academic_state(int(session_id), conn=conn) if hasattr(db, "get_academic_state") else None
+        if not acad_state or int(acad_state.get("is_active", 0) or 0) == 0:
+            return False
+        if int(acad_state.get("permanent_school_break") or 0) == 1:
+            return False
+        sess = db.get_session_meta(int(session_id)) or {}
+        scen_key = str(sess.get("scenario") or "")
+        extra_raw = sess.get("extra") if sess.get("extra") is not None else sess.get("extra_json")
+        extra_dict = json.loads(extra_raw) if isinstance(extra_raw, str) and extra_raw.strip().startswith("{") else (extra_raw if isinstance(extra_raw, dict) else {})
+        origin_mode = str(sess.get("origin_mode") or extra_dict.get("origin_mode") or "")
+        from content import scenario_data as _scen_cm
+        if not _scen_cm.is_student_academic_session(scen_key, origin_mode):
+            return False
+        cal_raw = sess.get("calendar_state") if sess.get("calendar_state") is not None else sess.get("calendar_state_json")
+        cal_state = json.loads(cal_raw) if isinstance(cal_raw, str) and cal_raw.strip().startswith("{") else (dict(cal_raw) if isinstance(cal_raw, dict) else {})
+        if not isinstance(cal_state.get("anchor"), dict):
+            cal_state["anchor"] = {"anchor_day": 1, "year": 1, "season_index": 2, "day_of_season": 1}
+        season_len = int(sess.get("season_length") or cal_state.get("season_length") or 21)
+        from mechanics.world.calendar.calendar_engine import resolve_calendar_date as _res_cal_cm
+        from mechanics.academics.calendar_terms import (
+            is_regular_school_day as _is_reg_cm,
+            is_term_exam_day as _is_exam_cm,
+        )
+        cal_d = _res_cal_cm(max(1, int(day_number or 1)), season_length=season_len, calendar_state=cal_state)
+        yr = int(cal_d["year"])
+        sn = str(cal_d["season"])
+        dos = int(cal_d["day_of_season"])
+        slen = int(cal_d["season_length"])
+        return bool(
+            _is_reg_cm(yr, sn, dos, slen, scenario_key=scen_key)
+            or _is_exam_cm(yr, sn, dos, slen, scenario_key=scen_key)
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except (sqlite3.OperationalError, TypeError, ValueError, json.JSONDecodeError):
+        return False
+
+
 def create_rendezvous(
     session_id: int,
     organizer: str = "player",
@@ -312,6 +376,21 @@ def create_rendezvous(
     meta.setdefault("reminder_sent", False)
     if purpose:
         meta["purpose"] = purpose
+
+    _is_npc_prop = (
+        org_canon != "player"
+        or bool(meta.get("npc_proposed"))
+        or eff_origin.lower() in _NPC_PROPOSED_ORIGINS
+    )
+    if _is_npc_prop and _is_session_school_day(session_id, s_day, conn=conn):
+        _steered_s_min = avoid_school_class_hours(s_min, is_school_day=True)
+        if _steered_s_min != s_min:
+            _dur_min = max(0, (resolved_end_day - s_day) * 1440 + e_min - s_min)
+            s_min = _steered_s_min
+            _extra_d, e_min = divmod(s_min + _dur_min, 1440)
+            resolved_end_day = s_day + _extra_d
+            meta["steered_around_class"] = True
+
     is_rom = bool(meta.get("is_romantic") or meta.get("romantic") or purpose == "date" or is_confidential)
 
     # Invariant 1: Incest Guard - strictly prevent romantic rendezvous between household family members

@@ -1098,6 +1098,205 @@ def _label_mentions_npc(npc_name: str, text_lbl: str, *, peer_names: Any = None)
     return False
 
 
+def _pick_present_classmates(acad_res: dict[str, Any], session_id: int) -> list[str]:
+    """Select 2-3 classmate display names for classroom narration prose."""
+    picked: list[str] = []
+    seen_low: set[str] = set()
+
+    def _add(raw_name: Any) -> None:
+        clean = str(raw_name or "").strip()
+        if not clean or len(picked) >= 3:
+            return
+        low = clean.lower()
+        if low in seen_low:
+            return
+        seen_low.add(low)
+        picked.append(clean)
+
+    for row in (acad_res.get("ranks") or ()):
+        if isinstance(row, dict) and int(row.get("is_player") or 0) == 0:
+            _add(row.get("display_name") or row.get("name"))
+            if len(picked) >= 3:
+                return picked
+    for npc in (acad_res.get("seated_party_npcs") or ()):
+        if isinstance(npc, dict):
+            _add(npc.get("name") or npc.get("display_name"))
+            if len(picked) >= 3:
+                return picked
+    if session_id and len(picked) < 2:
+        try:
+            for row in (db.get_school_roster(int(session_id)) or ()):
+                if isinstance(row, dict):
+                    _add(row.get("name"))
+                    if len(picked) >= 3:
+                        break
+        except Exception:
+            pass
+    return picked
+
+
+def _resolve_pre_turn_academic_action(
+    session: dict,
+    party: list,
+    actions: list,
+    *,
+    session_id_val: Any,
+    prev_day: int,
+    prev_min: int,
+    is_retry: bool,
+) -> tuple[dict[str, Any] | None, bool, bool]:
+    """Execute `attend_class` / `academic_study` (and guard `take_term_exam`) before stage/clock logic.
+
+    Returns `(academic_scene_result, skip_clock_staging, stage_study_clock)`.
+    """
+    if not isinstance(session, dict) or not session_id_val:
+        return None, False, False
+    sid = int(session_id_val)
+    target_turn = int(session.get("_target_turn") or (int(session.get("turn_count") or 0) + 1))
+
+    target_act: dict[str, Any] | None = None
+    act_kind = ""
+    for _act in (actions or ()):
+        if not isinstance(_act, dict):
+            continue
+        _ai = str(_act.get("intent") or "").strip().lower()
+        _as = str(_act.get("sub_intent") or "").strip().lower()
+        if _ai == "attend_class":
+            target_act, act_kind = _act, "class"
+            break
+        if _as == "academic_study":
+            target_act, act_kind = _act, "study"
+            break
+        if _ai == "take_term_exam":
+            target_act, act_kind = _act, "exam"
+            break
+    if target_act is None:
+        return None, False, False
+
+    existing_res = target_act.get("_academic_resolved")
+    if isinstance(existing_res, dict):
+        if existing_res.get("ok") and act_kind == "class":
+            existing_res.setdefault("kind", "class")
+            if not existing_res.get("present_classmates"):
+                existing_res["present_classmates"] = _pick_present_classmates(existing_res, sid)
+            session["current_day"] = int(existing_res.get("day") or prev_day)
+            session["current_minute"] = int(existing_res.get("new_minute") or prev_min)
+            if existing_res.get("effort") != "excused" and existing_res.get("target_location"):
+                session["current_location"] = str(existing_res["target_location"])
+                fresh_m = db.get_session_meta(sid) or {}
+                if fresh_m.get("current_node_id"):
+                    session["current_node_id"] = fresh_m["current_node_id"]
+                session["dialogue_partner"] = None
+                session["dialogue_partners"] = []
+            return existing_res, bool(existing_res.get("_clock_already_jumped", True)), False
+        if existing_res.get("ok") and act_kind == "study":
+            existing_res.setdefault("kind", "study")
+            if existing_res.get("_clock_already_jumped"):
+                session["current_minute"] = int(existing_res.get("new_minute") or prev_min)
+                return existing_res, True, False
+            return existing_res, False, True
+        return existing_res, False, False
+
+    if is_retry:
+        return None, False, False
+
+    lead_char = (
+        party[0][0]
+        if party and isinstance(party[0], (tuple, list)) and party[0] and isinstance(party[0][0], dict)
+        else (party[0] if party and isinstance(party[0], dict) else {})
+    )
+    uid = int(target_act.get("user_id") or lead_char.get("user_id") or 0)
+    if uid <= 0:
+        return None, False, False
+
+    def _refresh_party_char(target_uid: int) -> None:
+        fresh_c = db.get_character(target_uid, session_id=sid)
+        if not isinstance(fresh_c, dict):
+            return
+        for _pi, _pe in enumerate(party or ()):
+            if isinstance(_pe, (tuple, list)) and _pe and isinstance(_pe[0], dict) and int(_pe[0].get("user_id") or 0) == target_uid:
+                _pe[0].update(fresh_c)
+                break
+            if isinstance(_pe, dict) and int(_pe.get("user_id") or 0) == target_uid:
+                _pe.update(fresh_c)
+                break
+
+    if act_kind == "exam":
+        res_ex: dict[str, Any] = {"ok": False, "kind": "exam", "reason": "exam_resolver_unavailable"}
+        target_act["_academic_resolved"] = res_ex
+        return res_ex, False, False
+
+    from mechanics.academics import attendance as _acad_att_pt
+    from mechanics.academics import grading as _acad_grad_pt
+
+    if act_kind == "class":
+        sub_int = str(target_act.get("sub_intent") or "class_regular").strip().lower() or "class_regular"
+        raw_slot = target_act.get("session_slot")
+        slot_val = int(raw_slot) if str(raw_slot or "").isdigit() and int(raw_slot) in (1, 2) else 0
+        if slot_val not in (1, 2):
+            prompt_info = _acad_att_pt.build_school_class_prompt(session, uid, prev_min, in_combat=False)
+            if isinstance(prompt_info, dict) and prompt_info.get("session_slot") in (1, 2):
+                slot_val = int(prompt_info["session_slot"])
+            else:
+                m_day = int(prev_min) % 1440
+                slot_val = 1 if 420 <= m_day <= 510 else (2 if 720 <= m_day <= 810 else 1)
+        coop_mode = str(session.get("mode") or "solo").strip().lower()
+        res_cls = _acad_att_pt.resolve_attend_class(
+            sid,
+            uid,
+            sub_int,
+            slot_val,
+            target_turn,
+            coop_mode=coop_mode,
+        )
+        if isinstance(res_cls, dict) and res_cls.get("ok"):
+            res_cls["kind"] = "class"
+            res_cls["present_classmates"] = _pick_present_classmates(res_cls, sid)
+            session["current_day"] = int(res_cls.get("day") or prev_day)
+            session["current_minute"] = int(res_cls.get("new_minute") or prev_min)
+            if res_cls.get("effort") != "excused" and res_cls.get("target_location"):
+                session["current_location"] = str(res_cls["target_location"])
+                fresh_m = db.get_session_meta(sid) or {}
+                if fresh_m.get("current_node_id"):
+                    session["current_node_id"] = fresh_m["current_node_id"]
+                session["dialogue_partner"] = None
+                session["dialogue_partners"] = []
+            _refresh_party_char(uid)
+            target_act["_academic_resolved"] = res_cls
+            return res_cls, True, False
+        target_act["_academic_resolved"] = res_cls if isinstance(res_cls, dict) else {"ok": False, "reason": "attend_failed"}
+        return target_act["_academic_resolved"], False, False
+
+    # act_kind == "study"
+    char_obj = db.get_character(uid, session_id=sid) or lead_char or {}
+    stats_map = {
+        "STR": char_obj.get("str_", char_obj.get("str", 5)),
+        "PER": char_obj.get("per_", char_obj.get("per", 5)),
+        "END": char_obj.get("end_", char_obj.get("end", 5)),
+        "CHA": char_obj.get("cha", 5),
+        "INT": char_obj.get("int_", char_obj.get("int", 5)),
+        "AGI": char_obj.get("agi", 5),
+        "LUK": char_obj.get("luk", 5),
+    }
+    res_st = _acad_grad_pt.resolve_study(
+        sid,
+        uid,
+        f"player:{uid}",
+        stats_map,
+        str(session.get("current_location") or ""),
+        prev_day,
+        prev_min,
+        target_turn,
+    )
+    if isinstance(res_st, dict) and res_st.get("ok"):
+        res_st["kind"] = "study"
+        _refresh_party_char(uid)
+        target_act["_academic_resolved"] = res_st
+        return res_st, False, True
+    target_act["_academic_resolved"] = res_st if isinstance(res_st, dict) else {"ok": False, "reason": "study_failed"}
+    return target_act["_academic_resolved"], False, False
+
+
 async def run_pre_turn_phase(
     session: dict,
     party: list,
@@ -1466,6 +1665,9 @@ def _run_pre_turn_phase_impl(
     _orig_loc_before_stage = str(session.get("current_location") or "") if isinstance(session, dict) else ""
     _orig_nid_before_stage = str(session.get("current_node_id") or "").strip() if isinstance(session, dict) else ""
     _pre_turn_weather_travel_cue = ""
+    _academic_scene_result: dict[str, Any] | None = None
+    _acad_skip_clock = False
+    _acad_stage_study_clock = False
     party_uids: list = []
     if not is_retry:
         if session_id_val:
@@ -1489,6 +1691,54 @@ def _run_pre_turn_phase_impl(
                 party_uids.append(char["user_id"])
             elif isinstance(char, (tuple, list)) and char and isinstance(char[0], dict) and "user_id" in char[0]:
                 party_uids.append(char[0]["user_id"])
+
+        if not _in_combat_sim and not _in_desire_room:
+            _academic_scene_result, _acad_skip_clock, _acad_stage_study_clock = _resolve_pre_turn_academic_action(
+                session,
+                party,
+                actions,
+                session_id_val=session_id_val,
+                prev_day=prev_day,
+                prev_min=prev_min,
+                is_retry=is_retry,
+            )
+            if _acad_skip_clock and isinstance(_academic_scene_result, dict):
+                _acad_new_day = int(_academic_scene_result.get("day") or prev_day)
+                _acad_new_min = int(_academic_scene_result.get("new_minute") or prev_min)
+                _pre_turn_time_info = {
+                    "session_id": session_id_val,
+                    "old_day": prev_day,
+                    "new_day": _acad_new_day,
+                    "old_minute": prev_min,
+                    "new_minute": _acad_new_min,
+                    "days_elapsed": max(0, _acad_new_day - prev_day),
+                    "minutes_elapsed": max(0, (_acad_new_day - prev_day) * 1440 + _acad_new_min - prev_min),
+                    "day_rolled_over": _acad_new_day > prev_day,
+                    "fatigue_applied": [],
+                }
+                _staged_time_op = None
+                session["_staged_time_op"] = None
+                ctx.clock.staged_time_op = None
+            elif _acad_stage_study_clock and isinstance(_academic_scene_result, dict):
+                _study_mins = int(_academic_scene_result.get("minutes_spent") or 60)
+                _staged_time_op = {"op": "advance", "delta_minutes": _study_mins, "party_uids": party_uids}
+                _study_new_day = prev_day + ((prev_min + _study_mins) // 1440)
+                _study_new_min = (prev_min + _study_mins) % 1440
+                _pre_turn_time_info = {
+                    "session_id": session_id_val,
+                    "old_day": prev_day,
+                    "new_day": _study_new_day,
+                    "old_minute": prev_min,
+                    "new_minute": _study_new_min,
+                    "days_elapsed": _study_new_day - prev_day,
+                    "minutes_elapsed": _study_mins,
+                    "day_rolled_over": _study_new_day > prev_day,
+                    "fatigue_applied": [],
+                }
+                session["current_day"] = _study_new_day
+                session["current_minute"] = _study_new_min
+                session["_staged_time_op"] = _staged_time_op
+                ctx.clock.staged_time_op = _staged_time_op
 
         def _stage_clock_after_movement(
             is_movement: bool = False,
@@ -1961,6 +2211,8 @@ def _run_pre_turn_phase_impl(
             if _staged_time_op is not None:
                 session["_staged_time_op"] = _staged_time_op
                 ctx.clock.staged_time_op = _staged_time_op
+        if _acad_skip_clock or _acad_stage_study_clock:
+            _stage_clock_after_movement = None
     else:
         _stage_clock_after_movement = None
 
@@ -2014,6 +2266,17 @@ def _run_pre_turn_phase_impl(
         return _st, _cp
 
     stage_info, cast_plan = _run_pre_turn_stage_and_cast_bundle()
+    if (
+        isinstance(_academic_scene_result, dict)
+        and _academic_scene_result.get("ok")
+        and _academic_scene_result.get("kind") == "class"
+        and _academic_scene_result.get("effort") != "excused"
+        and _academic_scene_result.get("target_location")
+    ):
+        stage_info["effective_location"] = str(_academic_scene_result["target_location"])
+        stage_info["is_movement"] = True
+        if cast_plan is not None:
+            cast_plan.dialogue_partners = []
     _des_theme_disp = str((_des_room_state or {}).get("theme") or "").strip().lower()
     if _relocate_partner_name and not _in_combat_sim and (not _in_desire_room or (_des_theme_disp == "lounge" and _des_phase == "active")):
         _reloc_low = _relocate_partner_name.lower()
@@ -4389,4 +4652,5 @@ def _run_pre_turn_phase_impl(
         pending_birthday_gifts=_pending_birthday_gifts,
         seasonal_mechanics_ctx=dict(_sc_pre) if isinstance(_sc_pre, dict) else {},
         active_realm_id=str(_curr_realm_cal or ""),
+        academic_scene_result=_academic_scene_result,
     )

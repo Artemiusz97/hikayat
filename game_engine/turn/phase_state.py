@@ -70,6 +70,7 @@ class PreTurnState:
     pending_birthday_gifts: list[dict[str, Any]] = field(default_factory=list)
     seasonal_mechanics_ctx: dict[str, Any] = field(default_factory=dict)
     active_realm_id: str = ""
+    academic_scene_result: Any = None
 
     def get(self, key: str, default: Any = None) -> Any:
         """Read a phase-state field by name with fallback default for dict-compatible callers."""
