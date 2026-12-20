@@ -11,6 +11,7 @@ import { MotionButton } from '../components/Common/MotionPrimitives';
 
 const WorldMapModal = lazy(() => import('../components/Modals/WorldMapModal'));
 const EntityContractsModal = lazy(() => import('../components/Modals/EntityContractsModal'));
+const AcademicsTab = lazy(() => import('../components/Sidebar/academics/AcademicsTab'));
 
 const GameLeftDrawerContent = ({
   leftPanel,
@@ -94,6 +95,16 @@ const GameLeftDrawerContent = ({
 
   const renderUtilityContent = () => {
     switch (activeUtilityTab) {
+      case 'academics':
+        return (
+          <Suspense fallback={<div className="p-4 text-xs text-gray-400">{t('common.loading', 'Loading...')}</div>}>
+            <AcademicsTab
+              sessionId={session?.id}
+              userId={user?.user_id}
+              session={session}
+            />
+          </Suspense>
+        );
       case 'contracts':
         return (
           <Suspense fallback={<div className="p-4 text-xs text-gray-400">{t('common.loading', 'Loading...')}</div>}>

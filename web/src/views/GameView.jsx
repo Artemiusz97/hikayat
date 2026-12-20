@@ -11,6 +11,7 @@ import {
   FlagOff,
   Flame,
   Focus,
+  GraduationCap,
   History,
   LogOut,
   Package,
@@ -436,11 +437,15 @@ const GameView = ({
       .length || null;
 
   const isAnomalous = isAnomalousScenarioKey(session?.scenario);
+  const hasAcademics = Boolean(session?.academics_hud?.is_active);
   useEffect(() => {
     if (!isAnomalous && ui.activeUtilityTab === 'contracts') {
       ui.setActiveUtilityTab('hero');
     }
-  }, [isAnomalous, ui]);
+    if (!hasAcademics && ui.activeUtilityTab === 'academics') {
+      ui.setActiveUtilityTab('hero');
+    }
+  }, [isAnomalous, hasAcademics, ui]);
 
   const contractsBadge = session?.contracts_hud?.has_breach
     ? '!'
@@ -500,6 +505,19 @@ const GameView = ({
             icon: Flame,
             badge: contractsBadge,
             alert: Boolean(session?.contracts_hud?.has_breach),
+          },
+        ]
+      : []),
+    ...(hasAcademics
+      ? [
+          {
+            id: 'academics',
+            label: t('nav.academics', 'Academics'),
+            icon: GraduationCap,
+            badge: session?.academics_hud?.is_exam_day
+              ? '!'
+              : session?.academics_hud?.player_letter || null,
+            alert: Boolean(session?.academics_hud?.is_exam_day),
           },
         ]
       : []),
