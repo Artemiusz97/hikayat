@@ -1228,6 +1228,16 @@ def _resolve_pre_turn_academic_action(
                 session["current_minute"] = int(_st_new_min if _st_new_min is not None else prev_min)
                 return existing_res, True, False
             return existing_res, False, True
+        if existing_res.get("ok") and act_kind == "exam":
+            existing_res.setdefault("kind", "exam")
+            session["current_day"] = int(existing_res.get("_sync_final_day") or existing_res.get("day") or prev_day)
+            _ex_new_min = (
+                existing_res["_sync_final_minute"]
+                if existing_res.get("_sync_final_minute") is not None
+                else existing_res.get("new_minute")
+            )
+            session["current_minute"] = int(_ex_new_min if _ex_new_min is not None else prev_min)
+            return existing_res, bool(existing_res.get("_clock_already_jumped", True)), False
         return existing_res, False, False
 
     if is_retry:
@@ -1242,13 +1252,65 @@ def _resolve_pre_turn_academic_action(
     if uid <= 0:
         return None, False, False
 
-    if act_kind == "exam":
-        res_ex: dict[str, Any] = {"ok": False, "kind": "exam", "reason": "exam_resolver_unavailable"}
-        target_act["_academic_resolved"] = res_ex
-        return res_ex, False, False
-
     from mechanics.academics import attendance as _acad_att_pt
+    from mechanics.academics import exams as _acad_ex_pt
     from mechanics.academics import grading as _acad_grad_pt
+
+    if act_kind == "exam":
+        approach = str(target_act.get("sub_intent") or "exam_steady").strip().lower() or "exam_steady"
+        raw_slot = target_act.get("session_slot")
+        slot_val = int(raw_slot) if str(raw_slot or "").isdigit() and int(raw_slot) in (1, 2) else 0
+        if slot_val not in (1, 2):
+            prompt_info = _acad_att_pt.build_school_class_prompt(session, uid, prev_min, in_combat=False)
+            if isinstance(prompt_info, dict) and prompt_info.get("session_slot") in (1, 2):
+                slot_val = int(prompt_info["session_slot"])
+            else:
+                m_day = int(prev_min) % 1440
+                slot_val = 1 if m_day <= 600 else 2
+        char_obj_ex = db.get_character(uid, session_id=sid) or lead_char or {}
+        stats_map_ex = {
+            "STR": char_obj_ex.get("str_", char_obj_ex.get("str", 5)),
+            "PER": char_obj_ex.get("per_", char_obj_ex.get("per", 5)),
+            "END": char_obj_ex.get("end_", char_obj_ex.get("end", 5)),
+            "CHA": char_obj_ex.get("cha", 5),
+            "INT": char_obj_ex.get("int_", char_obj_ex.get("int", 5)),
+            "AGI": char_obj_ex.get("agi", 5),
+            "LUK": char_obj_ex.get("luk", 5),
+        }
+        raw_effects_ex = char_obj_ex.get("status_effects")
+        if isinstance(raw_effects_ex, str) and raw_effects_ex.strip():
+            try:
+                parsed_fx = json.loads(raw_effects_ex)
+                effects_ex = parsed_fx if isinstance(parsed_fx, list) else [raw_effects_ex]
+            except (TypeError, ValueError, json.JSONDecodeError):
+                effects_ex = [raw_effects_ex]
+        elif isinstance(raw_effects_ex, list):
+            effects_ex = list(raw_effects_ex)
+        else:
+            effects_ex = []
+        res_ex = _acad_ex_pt.resolve_term_exam(
+            sid,
+            uid,
+            slot_val,
+            approach,
+            target_turn,
+            character_stats=stats_map_ex,
+            status_effects=effects_ex,
+        )
+        if isinstance(res_ex, dict) and res_ex.get("ok"):
+            res_ex["kind"] = "exam"
+            res_ex["exam_slot_resolved"] = True
+            res_ex["_pre_jump_day"] = prev_day
+            res_ex["_pre_jump_minute"] = prev_min
+            session["current_day"] = int(res_ex.get("day") or prev_day)
+            session["current_minute"] = int(res_ex.get("new_minute") or prev_min)
+            _refresh_party_char(uid)
+            target_act["_academic_resolved"] = res_ex
+            return res_ex, True, False
+        target_act["_academic_resolved"] = (
+            res_ex if isinstance(res_ex, dict) else {"ok": False, "kind": "exam", "reason": "exam_failed", "exam_slot_resolved": False}
+        )
+        return target_act["_academic_resolved"], False, False
 
     if act_kind == "class":
         sub_int = str(target_act.get("sub_intent") or "class_regular").strip().lower() or "class_regular"

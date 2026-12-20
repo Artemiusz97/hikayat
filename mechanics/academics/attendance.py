@@ -727,6 +727,10 @@ def build_academics_hud(session: dict, user_id: int) -> dict | None:
         and int(stu.get("studied_today") or 0) != 0
     )
 
+    from .exams import _has_active_semester_arc
+
+    has_active_arc = _has_active_semester_arc(sid, acad_state)
+
     return {
         "is_active": True,
         "term": term,
@@ -737,6 +741,8 @@ def build_academics_hud(session: dict, user_id: int) -> dict | None:
         "is_exam_day": is_exam_day,
         "permanent_school_break": permanent_break,
         "anomaly_defeated": anomaly_defeated,
+        "final_exam_completed": final_exam_completed,
+        "has_active_arc": has_active_arc,
         "can_fast_forward_exam_week": bool(
             (not permanent_break)
             and (days_until_exam > 1 or (anomaly_defeated and not final_exam_completed))
@@ -1158,6 +1164,7 @@ def detect_and_apply_missed_sessions(
         "notices": [],
         "conduct_crackdown": False,
         "ranks": [],
+        "finalized_exams": [],
     }
     if sid <= 0 or n_day < p_day or (n_day == p_day and n_min <= p_min):
         return empty_res
@@ -1192,12 +1199,25 @@ def detect_and_apply_missed_sessions(
         excluded_keys = set(skip_actor_keys or ())
 
         crossed_windows: List[Tuple[int, int, int, int, int]] = []
+        crossed_exam_days: List[Tuple[int, int]] = []
         for day_num in range(p_day, n_day + 1):
             cal_d = _resolve_calendar_for_day(day_num, season_length, cal_state)
             d_year = int(cal_d["year"])
             d_season = str(cal_d["season"])
             d_dos = int(cal_d["day_of_season"])
             d_slen = int(cal_d["season_length"])
+            d_term = get_term_for_season(d_season)
+            if is_term_exam_day(
+                d_year,
+                d_season,
+                d_dos,
+                d_slen,
+                scenario_key=scenario_key,
+                permanent_school_break=False,
+            ):
+                if day_num < n_day or (day_num == n_day and n_min > SESSION_WINDOWS[2][2]):
+                    crossed_exam_days.append((day_num, d_term))
+                continue
             if not is_regular_school_day(
                 d_year,
                 d_season,
@@ -1207,7 +1227,6 @@ def detect_and_apply_missed_sessions(
                 permanent_school_break=False,
             ):
                 continue
-            d_term = get_term_for_season(d_season)
             d_reg_days = max(1, count_regular_days_in_term(d_year, d_season, d_slen, scenario_key=scenario_key))
             for slot in (1, 2):
                 cutoff = SESSION_WINDOWS[slot][2]
@@ -1393,10 +1412,11 @@ def detect_and_apply_missed_sessions(
         updated_state = acad_state
         ranks_out: List[Dict[str, Any]] = []
         if any_mutated or n_day > p_day:
+            preserved_term = max(int(acad_state.get("current_term") or 1), end_term)
             updated_state = db.upsert_academic_state(
                 sid,
                 school_year_number=end_year,
-                current_term=end_term,
+                current_term=preserved_term,
                 today_day=max(int(acad_state.get("today_day") or 1), n_day),
                 updated_turn=int(turn_number),
                 conn=conn,
@@ -1447,6 +1467,33 @@ def detect_and_apply_missed_sessions(
                     conn=conn,
                 )
 
+        finalized_exams: List[Dict[str, Any]] = []
+        if crossed_exam_days and not in_combat:
+            from .exams import finalize_missed_exam_day
+
+            all_student_keys = {
+                str(s.get("actor_key") or "").strip()
+                for s in students
+                if str(s.get("actor_key") or "").strip()
+            }
+            all_covered_same_day = bool(all_student_keys) and all_student_keys.issubset(excluded_keys)
+            for ex_day_num, ex_term in crossed_exam_days:
+                if ex_day_num == n_day and all_covered_same_day:
+                    continue
+                ex_res = finalize_missed_exam_day(sid, ex_term, ex_day_num, int(turn_number))
+                if ex_res.get("ok") and not ex_res.get("already_finalized"):
+                    finalized_exams.append(ex_res)
+                    ranks_out = ex_res.get("ranks") or ranks_out
+                    notices.append(
+                        {
+                            "actor_key": "homeroom",
+                            "day": ex_day_num,
+                            "term": ex_term,
+                            "status": "missed_exam_finalized",
+                            "trigger_epilogue": bool(ex_res.get("trigger_epilogue")),
+                        }
+                    )
+
     return {
         "ok": True,
         "skipped": skipped_list,
@@ -1454,6 +1501,7 @@ def detect_and_apply_missed_sessions(
         "notices": notices,
         "conduct_crackdown": has_crackdown,
         "ranks": ranks_out,
+        "finalized_exams": finalized_exams,
     }
 
 

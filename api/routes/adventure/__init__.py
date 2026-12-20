@@ -140,7 +140,7 @@ from .desire_room import (
     switch_desire_venue_endpoint,
     tune_desire_partner_endpoint,
 )
-from .routes_academics import get_session_academics
+from .routes_academics import fast_forward_session_academics, get_session_academics
 
 router = APIRouter()
 router.include_router(_mod_routes_session.router)
@@ -224,6 +224,7 @@ __all__ = [
     "examine_adventure_scene",
     "execute_action",
     "fail_or_broadcast_error",
+    "fast_forward_session_academics",
     "game_engine",
     "get_active_session",
     "get_character_sessions_endpoint",

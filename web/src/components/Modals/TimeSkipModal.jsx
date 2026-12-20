@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BedDouble,
   Clock,
+  FastForward,
   GraduationCap,
   Hourglass,
   Minus,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import AnalogClockDial from './AnalogClockDial';
+import { apiCall, formatApiErrorDetail } from '../../api/client';
 import { useUiPreferences } from '../../theme/UiPreferencesProvider';
 import {
   formatClockTime,
@@ -104,6 +106,8 @@ const TimeSkipModal = ({
   phoneHook,
   onAction,
   processing,
+  userId = null,
+  onSessionPatch = null,
 }) => {
   const { t, i18n } = useTranslation();
   const uiLang = i18n?.language || 'en';
@@ -147,12 +151,19 @@ const TimeSkipModal = ({
 
   const [skipMinutes, setSkipMinutes] = useState(120);
   const [mode, setMode] = useState(() => (canSleep ? 'rest' : 'wait'));
+  const [ffRunning, setFfRunning] = useState(false);
+  const [ffStatus, setFfStatus] = useState(null);
+  const [ffError, setFfError] = useState(null);
 
   useEffect(() => {
     setMode((prev) => {
       if (!canSleep) return 'wait';
       return isOpen ? 'rest' : prev;
     });
+    if (isOpen) {
+      setFfStatus(null);
+      setFfError(null);
+    }
   }, [canSleep, isOpen]);
 
   const effectiveAction = useMemo(() => {
@@ -279,6 +290,62 @@ const TimeSkipModal = ({
     Boolean(academicsHud?.is_active) &&
     !academicsHud?.permanent_school_break &&
     !isTemporalStasis;
+  const sessionId = session?.id;
+  const effUserId = userId ?? character?.user_id ?? session?.host_user_id ?? null;
+  const showNextExamBtn =
+    isSchoolActive &&
+    Boolean(sessionId && effUserId) &&
+    !academicsHud?.is_exam_day &&
+    Number(academicsHud?.days_until_exam || 0) > 0 &&
+    !academicsHud?.final_exam_completed;
+  const showFinalExamWeekBtn =
+    isSchoolActive &&
+    Boolean(sessionId && effUserId) &&
+    Boolean(academicsHud?.anomaly_defeated) &&
+    !academicsHud?.final_exam_completed;
+  const hasActiveArc = Boolean(
+    academicsHud?.has_active_arc || session?.academics?.active_arc?.status === 'active'
+  );
+
+  const handleAcademicFastForward = async (target) => {
+    if (ffRunning || processing || !sessionId || !effUserId) return;
+    setFfRunning(true);
+    setFfStatus(null);
+    setFfError(null);
+    try {
+      const res = await apiCall(`/api/adventure/academics/${sessionId}/fast-forward`, {
+        method: 'POST',
+        body: JSON.stringify({ target, user_id: Number(effUserId) }),
+      });
+      if (typeof onSessionPatch === 'function' && res && typeof res === 'object') {
+        onSessionPatch({
+          current_day: res.landed_day ?? currentDay,
+          current_minute: Number(res.days_advanced || 0) > 0 ? 480 : currentMinute,
+          ...(res.academics_hud ? { academics_hud: res.academics_hud } : {}),
+        });
+      }
+      if (res?.stopped_early) {
+        const reasonText = res.stopped_reason_label || res.stopped_reason || 'event';
+        setFfStatus(
+          t('time_skip.fast_forward_stopped', {
+            reason: reasonText,
+            defaultValue: 'Fast-forward stopped early: {{reason}}',
+          })
+        );
+      } else {
+        setFfStatus(
+          t('time_skip.fast_forward_done', {
+            days: Number(res?.days_advanced ?? 0),
+            defaultValue: 'Fast-forwarded {{days}} day(s).',
+          })
+        );
+      }
+    } catch (err) {
+      setFfError(formatApiErrorDetail(err?.detail || err?.message, 'Fast-forward failed.'));
+    } finally {
+      setFfRunning(false);
+    }
+  };
 
   const nextSchoolClassPreset = useMemo(() => {
     if (!isSchoolActive) return null;
@@ -1141,6 +1208,77 @@ const TimeSkipModal = ({
             </div>
           )}
         </div>
+
+        {/* Academic Fast-Forward Controls (HS & AHS student) */}
+        {(showNextExamBtn || showFinalExamWeekBtn || ffStatus || ffError) && (
+          <div
+            data-testid="timeskip-academic-fast-forward"
+            className="rounded-xl px-3 py-2.5 border border-cyan-400/35 bg-cyan-500/10 text-xs space-y-2"
+          >
+            {hasActiveArc && (showNextExamBtn || showFinalExamWeekBtn) && (
+              <div
+                data-testid="timeskip-ff-arc-warning"
+                className="flex items-start gap-2 text-amber-200 leading-snug"
+              >
+                <AlertTriangle size={14} className="text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <span className="break-words">
+                  {t(
+                    'time_skip.fast_forward_arc_warning',
+                    'Active semester arc is unfinished — fast-forwarding may trigger permanent fallout on Exam Day.'
+                  )}
+                </span>
+              </div>
+            )}
+
+            {(showNextExamBtn || showFinalExamWeekBtn) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {showNextExamBtn && (
+                  <button
+                    type="button"
+                    data-testid="timeskip-ff-next-exam"
+                    disabled={ffRunning || processing}
+                    onClick={() => handleAcademicFastForward('next_exam')}
+                    className="px-2.5 py-1.5 rounded-xl border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-100 font-semibold inline-flex items-center gap-1.5 leading-snug transition-colors disabled:opacity-50"
+                  >
+                    <FastForward size={13} className="shrink-0" aria-hidden="true" />
+                    <span className="break-words">
+                      {ffRunning
+                        ? t('time_skip.fast_forward_running', 'Fast-forwarding...')
+                        : t('time_skip.fast_forward_next_exam', 'Fast-Forward to Next Exam')}
+                    </span>
+                  </button>
+                )}
+                {showFinalExamWeekBtn && (
+                  <button
+                    type="button"
+                    data-testid="timeskip-ff-final-exam-week"
+                    disabled={ffRunning || processing}
+                    onClick={() => handleAcademicFastForward('final_exam_week')}
+                    className="px-2.5 py-1.5 rounded-xl border border-fantasy-accent/55 bg-fantasy-accent/15 hover:bg-fantasy-accent/25 text-amber-100 font-semibold inline-flex items-center gap-1.5 leading-snug transition-colors disabled:opacity-50"
+                  >
+                    <GraduationCap size={13} className="shrink-0" aria-hidden="true" />
+                    <span className="break-words">
+                      {ffRunning
+                        ? t('time_skip.fast_forward_running', 'Fast-forwarding...')
+                        : t('time_skip.skip_final_exam_week', 'Skip to Final Exam Week')}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {ffStatus && (
+              <div data-testid="timeskip-ff-status" className="text-cyan-100 leading-snug break-words">
+                {ffStatus}
+              </div>
+            )}
+            {ffError && (
+              <div data-testid="timeskip-ff-error" className="text-rose-200 leading-snug break-words">
+                {ffError}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* School-Day Class / Exam Skip Warning */}
         {schoolSkipWarnings.length > 0 && (

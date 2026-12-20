@@ -169,6 +169,7 @@ def process_anomalous_daily_rollover(
     session_id: int,
     new_day: int,
     party_uids: Optional[List[int]] = None,
+    is_fast_forward: bool = False,
 ) -> Dict[str, Any]:
     """
     Executes the daily rollover routine for Anomalous Incursions when the day advances:
@@ -177,6 +178,10 @@ def process_anomalous_daily_rollover(
     3. Resets Monastic Shrine daily free claim counter (`shrine_free_claims_today = 0`).
     4. Auto-dispatches today's Mandatory Daily Bounty via Morning SMS into Active Quests.
     5. Rolls 2-3 new optional Daily Anomalous Incursions (expiring yesterday's with 0 penalty).
+
+    When `anomaly_defeated == 1` or `is_fast_forward=True`, Mandatory Daily Dispatches,
+    -15 Rep penalties, and new daily breach spawns are suppressed, and multi-week
+    `STUDENT_DAILY_ALLOWANCE_GOLD` farming is prevented (0G in fast-forward, capped at 1 day otherwise).
     """
     from mechanics.social.factions.factions_engine import (
         get_anomalous_faction_state,
@@ -190,17 +195,30 @@ def process_anomalous_daily_rollover(
     if not scenario_data.is_anomalous_incursions_scenario(scen_key):
         return {"processed": False}
 
+    acad_state = db.get_academic_state(session_id) if session_id else None
+    anomaly_defeated = bool(acad_state and int(acad_state.get("anomaly_defeated") or 0) == 1)
+    suppress_dispatches = bool(anomaly_defeated or is_fast_forward)
+
     host_uid = (party_uids[0] if party_uids else None) or sess.get("host_user_id")
     state = get_anomalous_faction_state(session_id, user_id=host_uid)
     last_rollover = int(state.get("last_rollover_day", 1) or 1)
-    if int(new_day) <= last_rollover and (sess.get("daily_incursions") or sess.get("daily_breaches")):
-        return {"processed": False, "state": state}
+    if (
+        int(new_day) <= last_rollover
+        and (sess.get("daily_incursions") or sess.get("daily_breaches") or suppress_dispatches)
+    ):
+        return {
+            "processed": False,
+            "dispatches_paused": suppress_dispatches,
+            "salary_paid": 0,
+            "allowance_paid": 0,
+            "state": state,
+        }
 
     notices: List[str] = []
     arch = str(state.get("faction_archetype_key") or "public_agency")
 
-    # 1. Audit yesterday's Mandatory Daily Bounty (only if advancing from a previous active day)
-    if int(new_day) > last_rollover and arch not in ("freelancer", "student_freelancer"):
+    # 1. Audit yesterday's Mandatory Daily Bounty (paused when anomaly defeated or fast-forwarding)
+    if not suppress_dispatches and int(new_day) > last_rollover and arch not in ("freelancer", "student_freelancer"):
         if (
             not state.get("mandatory_bounty_completed_today", False)
             and not state.get("mandatory_bounty_penalized_today", False)
@@ -217,10 +235,10 @@ def process_anomalous_daily_rollover(
             if audit_res.get("message"):
                 notices.append(audit_res["message"])
 
-    # 2. Public Agency Daily Salary Payout (50G - 300G by Tier)
+    # 2. Public Agency Daily Salary Payout (50G - 300G by Tier; suppressed during fast-forward)
     salary_paid = 0
     days_elapsed = max(1, int(new_day) - last_rollover) if int(new_day) > last_rollover else 1
-    if arch == "public_agency":
+    if not is_fast_forward and arch == "public_agency":
         if state.get("salary_ration_suspended", False):
             notices.append("⚠️ Public Agency Daily Salary SUSPENDED (0 Rep Disciplinary Hold — complete today's Mandatory Dispatch to restore).")
         else:
@@ -232,14 +250,16 @@ def process_anomalous_daily_rollover(
                     db.apply_hp_mp_delta(uid, gold_delta=salary_paid)
             notices.append(f"💳 Direct Deposit: +{salary_paid}G Public Agency Daily Salary ({t_info['title']}).")
 
+    allowance_paid = 0
     from mechanics.characters.rosters.origin_mode import is_student_operative, STUDENT_DAILY_ALLOWANCE_GOLD
-    if scenario_data.is_anomalous_high_school_scenario(scen_key) and is_student_operative(sess):
-        allowance = STUDENT_DAILY_ALLOWANCE_GOLD * days_elapsed
+    if not is_fast_forward and scenario_data.is_anomalous_high_school_scenario(scen_key) and is_student_operative(sess):
+        # Cap daily allowance payout to 1 day to prevent multi-week farming across large day jumps.
+        allowance_paid = STUDENT_DAILY_ALLOWANCE_GOLD
         target_uids = party_uids if party_uids else ([host_uid] if host_uid else [])
         for uid in target_uids:
             if uid:
-                db.apply_hp_mp_delta(uid, gold_delta=allowance)
-        notices.append(f"💵 Daily Parent Allowance: +{allowance}G pocket money received.")
+                db.apply_hp_mp_delta(uid, gold_delta=allowance_paid)
+        notices.append(f"💵 Daily Parent Allowance: +{allowance_paid}G pocket money received.")
 
     # 3. Reset daily counters
     state["shrine_free_claims_today"] = 0
@@ -248,9 +268,9 @@ def process_anomalous_daily_rollover(
     state["mandatory_bounty_penalized_today"] = False
     state["last_rollover_day"] = int(new_day)
 
-    # 4. Auto-dispatch Today's Mandatory Daily Bounty via Morning SMS (for faction members)
+    # 4. Auto-dispatch Today's Mandatory Daily Bounty via Morning SMS (paused when anomaly defeated or fast-forwarding)
     mandatory_quest = None
-    if arch not in ("freelancer", "student_freelancer"):
+    if not suppress_dispatches and arch not in ("freelancer", "student_freelancer"):
         try:
             from mechanics.narrative.quests.bounty import dispatch_anomalous_mandatory_daily_bounty
             fac_disp_name = state.get("joined_faction_name", "Agency")
@@ -277,28 +297,33 @@ def process_anomalous_daily_rollover(
 
     save_anomalous_faction_state(session_id, state, user_id=host_uid)
 
-    # 5. Roll 2-3 Optional Daily Anomalous Incursions (first clearing yesterday's expired breaches out of the scene)
-    try:
-        prune_expired_incursion_anomalies_from_scene(
-            session_id, list(sess.get("daily_incursions") or sess.get("daily_breaches") or []), session=sess
-        )
-    except Exception:
-        pass
-    inc_res = roll_daily_anomalous_incursions(session_id, int(new_day), scen_key=scen_key)
-    if inc_res.get("broadcast_sms"):
-        notices.append(inc_res["broadcast_sms"])
+    # 5. Roll 2-3 Optional Daily Anomalous Incursions (paused when anomaly defeated or fast-forwarding)
+    inc_list: List[Dict[str, Any]] = []
+    if not suppress_dispatches:
         try:
-            db.save_phone_message(session_id, "Metropolitan Anomaly Watch", "npc", inc_res["broadcast_sms"], intent="quest_comms")
+            prune_expired_incursion_anomalies_from_scene(
+                session_id, list(sess.get("daily_incursions") or sess.get("daily_breaches") or []), session=sess
+            )
         except Exception:
             pass
+        inc_res = roll_daily_anomalous_incursions(session_id, int(new_day), scen_key=scen_key)
+        inc_list = list(inc_res.get("incursions", []))
+        if inc_res.get("broadcast_sms"):
+            notices.append(inc_res["broadcast_sms"])
+            try:
+                db.save_phone_message(session_id, "Metropolitan Anomaly Watch", "npc", inc_res["broadcast_sms"], intent="quest_comms")
+            except Exception:
+                pass
 
     return {
         "processed": True,
         "day": int(new_day),
+        "dispatches_paused": suppress_dispatches,
         "salary_paid": salary_paid,
+        "allowance_paid": allowance_paid,
         "mandatory_bounty": mandatory_quest,
-        "daily_incursions": inc_res.get("incursions", []),
-        "daily_breaches": inc_res.get("incursions", []),
+        "daily_incursions": inc_list,
+        "daily_breaches": inc_list,
         "notices": notices,
         "state": state,
     }

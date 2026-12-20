@@ -29,6 +29,12 @@ from .constants import (
     TERM_TO_SEASON,
     TOP_RANK_HONOR_GOLD,
 )
+from .exams import (
+    fast_forward_academics,
+    finalize_missed_exam_day,
+    register_term_arc_rollover_hook,
+    resolve_term_exam,
+)
 from .grading import (
     compute_term_score,
     compute_year_final_grade,
@@ -59,6 +65,8 @@ __all__ = [
     "compute_year_final_grade",
     "count_regular_days_in_term",
     "detect_and_apply_missed_sessions",
+    "fast_forward_academics",
+    "finalize_missed_exam_day",
     "get_days_until_exam",
     "get_term_exam_day",
     "get_term_for_season",
@@ -66,9 +74,11 @@ __all__ = [
     "is_regular_school_day",
     "is_term_exam_day",
     "recompute_ranks_and_honor_rewards",
+    "register_term_arc_rollover_hook",
     "resolve_attend_class",
     "resolve_class_slot",
     "resolve_study",
+    "resolve_term_exam",
     "rollback_academic_state_after_turn",
     "score_to_letter",
     "seed_homeroom_ranks",

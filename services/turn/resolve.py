@@ -46,7 +46,7 @@ def _resolve_sync_academic_picks_batch(
         a for a in (actions or ())
         if isinstance(a, dict)
         and (
-            str(a.get("intent") or "").strip().lower() == "attend_class"
+            str(a.get("intent") or "").strip().lower() in ("attend_class", "take_term_exam")
             or str(a.get("sub_intent") or "").strip().lower() == "academic_study"
         )
         and not isinstance(a.get("_academic_resolved"), dict)
@@ -55,6 +55,7 @@ def _resolve_sync_academic_picks_batch(
         return None
 
     from mechanics.academics import attendance as _acad_att_sync
+    from mechanics.academics import exams as _acad_ex_sync
     from mechanics.academics import grading as _acad_grad_sync
 
     pre_day, pre_min, pre_awake = db.get_session_time(session_id)
@@ -109,6 +110,60 @@ def _resolve_sync_academic_picks_batch(
                             fresh_m = db.get_session_meta(session_id) or {}
                             class_node_id = str(fresh_m.get("current_node_id") or "") or None
                 act["_academic_resolved"] = res
+            elif intent_low == "take_term_exam":
+                db.update_session_time(session_id, pre_day, pre_min, pre_awake)
+                raw_slot = act.get("session_slot")
+                slot_val = int(raw_slot) if str(raw_slot or "").isdigit() and int(raw_slot) in (1, 2) else 0
+                if slot_val not in (1, 2):
+                    prompt_info = _acad_att_sync.build_school_class_prompt(session, uid, pre_min, in_combat=False)
+                    if isinstance(prompt_info, dict) and prompt_info.get("session_slot") in (1, 2):
+                        slot_val = int(prompt_info["session_slot"])
+                    else:
+                        slot_val = 1 if (pre_min % 1440) <= 600 else 2
+                char_row_ex = db.get_character(uid, session_id=session_id) or {}
+                stats_map_ex = {
+                    "STR": char_row_ex.get("str_", char_row_ex.get("str", 5)),
+                    "PER": char_row_ex.get("per_", char_row_ex.get("per", 5)),
+                    "END": char_row_ex.get("end_", char_row_ex.get("end", 5)),
+                    "CHA": char_row_ex.get("cha", 5),
+                    "INT": char_row_ex.get("int_", char_row_ex.get("int", 5)),
+                    "AGI": char_row_ex.get("agi", 5),
+                    "LUK": char_row_ex.get("luk", 5),
+                }
+                raw_fx = char_row_ex.get("status_effects")
+                if isinstance(raw_fx, str) and raw_fx.strip():
+                    try:
+                        parsed_fx = json.loads(raw_fx)
+                        fx_list = parsed_fx if isinstance(parsed_fx, list) else [raw_fx]
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        fx_list = [raw_fx]
+                elif isinstance(raw_fx, list):
+                    fx_list = list(raw_fx)
+                else:
+                    fx_list = []
+                res_ex = _acad_ex_sync.resolve_term_exam(
+                    session_id,
+                    uid,
+                    slot_val,
+                    sub_low or "exam_steady",
+                    target_turn,
+                    character_stats=stats_map_ex,
+                    status_effects=fx_list,
+                )
+                if isinstance(res_ex, dict):
+                    res_ex["_pre_jump_day"] = pre_day
+                    res_ex["_pre_jump_minute"] = pre_min
+                    if res_ex.get("ok"):
+                        res_ex["kind"] = "exam"
+                        res_ex["exam_slot_resolved"] = True
+                        res_ex["_clock_already_jumped"] = True
+                        any_jumped = True
+                        cand_abs = int(res_ex.get("day") or pre_day) * 1440 + int(
+                            res_ex["new_minute"] if res_ex.get("new_minute") is not None else pre_min
+                        )
+                        if cand_abs > max_abs_min:
+                            max_abs_min = cand_abs
+                act["_academic_resolved"] = res_ex
             elif sub_low == "academic_study":
                 char_row = db.get_character(uid, session_id=session_id) or {}
                 stats_map = {

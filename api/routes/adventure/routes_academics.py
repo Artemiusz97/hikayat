@@ -5,7 +5,8 @@ import json
 import sqlite3
 from typing import Any, Mapping, Optional
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
 
 import db
 from content.scenario_data import (
@@ -18,6 +19,7 @@ from mechanics.academics import (
     EXCUSED_PASSES_HS_TERM,
     build_academics_hud,
     build_school_class_prompt,
+    fast_forward_academics,
     get_days_until_exam,
     get_term_for_season,
     is_regular_school_day,
@@ -30,6 +32,11 @@ from mechanics.world.calendar.calendar_engine import resolve_calendar_date
 from ...security import verify_session_participant
 
 router = APIRouter()
+
+
+class FastForwardAcademicsRequest(BaseModel):
+    target: str = "next_exam"
+    user_id: Optional[int] = None
 
 _AUTUMN_DEFAULT_ANCHOR: dict[str, int] = {
     "anchor_day": 1,
@@ -380,3 +387,34 @@ async def get_session_academics(
             }
 
     return await adb(_load_academics_payload)
+
+
+@router.post("/api/adventure/academics/{session_id}/fast-forward")
+async def fast_forward_session_academics(
+    session_id: int,
+    payload: FastForwardAcademicsRequest,
+    user_id: Optional[int] = None,
+    request: Request = None,
+) -> dict[str, Any]:
+    """Fast-forwards academic calendar days to the next exam or Term 4 final exam week with 0G allowance/honor payout."""
+    req_uid = user_id if user_id is not None else payload.user_id
+    _, eff_uid = await verify_session_participant(request, session_id, user_id=req_uid)
+
+    def _run_fast_forward() -> dict[str, Any]:
+        eff_player_uid = int(eff_uid or 0)
+        if eff_player_uid <= 0:
+            sess = db.get_session_meta(session_id) or {}
+            eff_player_uid = int(sess.get("host_user_id") or 0)
+        result = fast_forward_academics(session_id, eff_player_uid, payload.target)
+        if result.get("ok"):
+            sess_fresh = db.get_session_meta(session_id) or {}
+            result["academics_hud"] = build_academics_hud(sess_fresh, eff_player_uid)
+        return result
+
+    ff_res = await adb(_run_fast_forward)
+    if not ff_res.get("ok"):
+        raise HTTPException(
+            status_code=400,
+            detail=str(ff_res.get("reason") or "fast_forward_failed"),
+        )
+    return ff_res
