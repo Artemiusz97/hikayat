@@ -284,6 +284,116 @@ const SettingsPreferencesTab = ({
             );
           })}
         </div>
+
+        {(settings.image_gen_enabled ?? 0) > 0 && (
+          <div className="pt-2.5 mt-2 border-t border-fantasy-border/30 space-y-3">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-purple-300/90">
+              {t('settings.sdxl_intimate_heading', 'Intimate Scene Illustration Style')}
+            </div>
+
+            <div className="space-y-1.5">
+              <div>
+                <div className="text-xs font-semibold text-gray-200">
+                  {t('settings.sdxl_explicitness_label', 'Explicitness Level')}
+                </div>
+                <p className="text-[11px] text-gray-400">
+                  {t(
+                    'settings.sdxl_explicitness_desc',
+                    'Applies only to adult intimate scenes in NSFW scenarios and Room of Desires.'
+                  )}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {[
+                  {
+                    id: 'explicit',
+                    label: t('settings.sdxl_explicitness_explicit', 'Explicit'),
+                    desc: t('settings.sdxl_explicitness_explicit_desc', 'Direct Danbooru act & clothing tags'),
+                  },
+                  {
+                    id: 'suggestive',
+                    label: t('settings.sdxl_explicitness_suggestive', 'Suggestive'),
+                    desc: t('settings.sdxl_explicitness_suggestive_desc', 'Tasteful, shadowed romantic framing'),
+                  },
+                ].map((opt) => {
+                  const isSelected = (settings.sdxl_intimate_explicitness || 'explicit') === opt.id;
+                  return (
+                    <MotionButton
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={async () => {
+                        try {
+                          await updateSettings({ sdxl_intimate_explicitness: opt.id });
+                        } catch {}
+                      }}
+                      disabled={saving}
+                      className={`p-2 rounded-xl text-left transition-all border ${
+                        isSelected
+                          ? 'bg-purple-500/20 border-purple-500/80 text-purple-200'
+                          : 'bg-gray-500/10 border-fantasy-border/40 text-gray-300 hover:text-gray-100 hover:border-fantasy-border'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold leading-snug">{opt.label}</div>
+                      <div className="text-[10px] text-gray-400 mt-0.5 leading-snug">{opt.desc}</div>
+                    </MotionButton>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div>
+                <div className="text-xs font-semibold text-gray-200">
+                  {t('settings.sdxl_framing_label', '1-on-1 Intimate Framing')}
+                </div>
+                <p className="text-[11px] text-gray-400">
+                  {t(
+                    'settings.sdxl_framing_desc',
+                    'Choose first-person partner focus or wide framing showing both characters.'
+                  )}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {[
+                  {
+                    id: 'pov',
+                    label: t('settings.sdxl_framing_pov', 'POV Focus'),
+                    desc: t('settings.sdxl_framing_pov_desc', 'First-person portrait centered on partner'),
+                  },
+                  {
+                    id: 'duo',
+                    label: t('settings.sdxl_framing_duo', 'Duo Framing'),
+                    desc: t('settings.sdxl_framing_duo_desc', 'Wide shot showing you and partner together'),
+                  },
+                ].map((opt) => {
+                  const isSelected = (settings.sdxl_intimate_framing || 'pov') === opt.id;
+                  return (
+                    <MotionButton
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={async () => {
+                        try {
+                          await updateSettings({ sdxl_intimate_framing: opt.id });
+                        } catch {}
+                      }}
+                      disabled={saving}
+                      className={`p-2 rounded-xl text-left transition-all border ${
+                        isSelected
+                          ? 'bg-purple-500/20 border-purple-500/80 text-purple-200'
+                          : 'bg-gray-500/10 border-fantasy-border/40 text-gray-300 hover:text-gray-100 hover:border-fantasy-border'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold leading-snug">{opt.label}</div>
+                      <div className="text-[10px] text-gray-400 mt-0.5 leading-snug">{opt.desc}</div>
+                    </MotionButton>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Section 2: Reading Mode & Time Display */}

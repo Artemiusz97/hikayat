@@ -1602,6 +1602,8 @@ class SettingsUpdateRequest(BaseModel):
     image_model: Optional[str] = None
     season_length: Optional[int] = None
     seasonal_mechanics_intensity: Optional[str] = None
+    sdxl_intimate_explicitness: Optional[str] = None
+    sdxl_intimate_framing: Optional[str] = None
 
     @field_validator("season_length", mode="before")
     @classmethod
@@ -1629,6 +1631,30 @@ class SettingsUpdateRequest(BaseModel):
         clean = value.strip().lower()
         if clean not in ("cozy", "balanced", "harsh"):
             raise ValueError("seasonal_mechanics_intensity must be 'cozy', 'balanced', or 'harsh'")
+        return clean
+
+    @field_validator("sdxl_intimate_explicitness", mode="before")
+    @classmethod
+    def _validate_sdxl_intimate_explicitness(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("sdxl_intimate_explicitness must be 'explicit' or 'suggestive'")
+        clean = value.strip().lower()
+        if clean not in ("explicit", "suggestive"):
+            raise ValueError("sdxl_intimate_explicitness must be 'explicit' or 'suggestive'")
+        return clean
+
+    @field_validator("sdxl_intimate_framing", mode="before")
+    @classmethod
+    def _validate_sdxl_intimate_framing(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("sdxl_intimate_framing must be 'pov' or 'duo'")
+        clean = value.strip().lower()
+        if clean not in ("pov", "duo"):
+            raise ValueError("sdxl_intimate_framing must be 'pov' or 'duo'")
         return clean
 
 

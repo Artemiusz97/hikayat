@@ -17,6 +17,17 @@ from mechanics.characters.races import roll_scenario_npc_race
 from mechanics.world import resolve_scene_merchant_ui_state
 from mechanics.characters.rosters.origin_mode import is_child_player_profile
 from mechanics.characters.rosters.roster_tags import is_child_record
+from mechanics.characters.physical_state import (
+    compute_clothing_summary_badge,
+    find_player_actor_key,
+    match_actor_key,
+)
+from mechanics.intimacy.intimate_excitement import (
+    derive_excitement_status_key,
+    extract_worn_garment_summary,
+    has_blocking_lower_garment,
+    is_in_refractory_cooldown,
+)
 from mechanics.social.drives import (
     STAGE_KEY_MAP,
     STAGE_KEY_TO_CODE,
@@ -720,7 +731,6 @@ def _enrich_session_for_client_body(
     # Dynamic Clothing Status & Present NPC Enrichment
     phys_st: dict | None = preloaded_physical_state if isinstance(preloaded_physical_state, dict) else None
     try:
-        from mechanics.characters.physical_state import compute_clothing_summary_badge, match_actor_key, find_player_actor_key
         phys_st = (
             preloaded_physical_state
             if preloaded_physical_state is not None
@@ -1059,7 +1069,6 @@ def _enrich_session_for_client_body(
             n_dict["track"] = (c_rec.get("track") if isinstance(c_rec, dict) else None) or n_dict.get("track", "platonic")
 
             # 3. Synchronize intimate excitement meter (when applicable)
-            from mechanics.intimacy.intimate_excitement import derive_excitement_status_key
             flow_root = (phys_st.get("intimacy_flow") or {}) if isinstance(phys_st, dict) else {}
             exc_root = (phys_st.get("excitement") or {}) if isinstance(phys_st, dict) else {}
             exc_actors = exc_root.get("actors") or {}
@@ -1581,6 +1590,253 @@ def _enrich_session_for_client_body(
                     _h_copy["outcome"] = _out_copy
             _norm_hist.append(_h_copy)
         session["history"] = _norm_hist
+
+    # Player Excitement HUD & Intimate Micro-State Strip Enrichment (strictly child-safe & combat-gated)
+    session["player_excitement"] = None
+    session["intimate_micro_state"] = None
+    try:
+        _hud_phys = phys_st if isinstance(phys_st, dict) else {}
+        _hud_actors = _hud_phys.get("actors") if isinstance(_hud_phys.get("actors"), dict) else {}
+        _hud_exc = _hud_phys.get("excitement") if isinstance(_hud_phys.get("excitement"), dict) else {}
+        _hud_flow = _hud_phys.get("intimacy_flow") if isinstance(_hud_phys.get("intimacy_flow"), dict) else {}
+        _hud_climax = _hud_phys.get("climax_state") if isinstance(_hud_phys.get("climax_state"), dict) else {}
+
+        _hud_dps_low = {
+            str(x).strip().lower()
+            for x in ([session.get("dialogue_partner")] + list(session.get("dialogue_partners") or []))
+            if x and str(x).strip().lower() != "none"
+        }
+        _hud_char = dict(char) if isinstance(char, dict) else (
+            dict(session["character"]) if isinstance(session.get("character"), dict) else {}
+        )
+        _hud_child_blocked = bool(is_child_player_profile(session, _hud_char))
+        if not _hud_child_blocked:
+            for _cn in (session.get("current_npcs") or []):
+                if not isinstance(_cn, dict):
+                    continue
+                _cn_nm = str(_cn.get("name") or "").strip().lower()
+                if _cn_nm and (not _hud_dps_low or _cn_nm in _hud_dps_low):
+                    if _cn.get("age_group") == "child" or is_child_record(_cn, scen_key=str(session.get("scenario") or "")):
+                        _hud_child_blocked = True
+                        break
+
+        if not _hud_child_blocked and not in_combat:
+            _hud_p_name = str(_hud_char.get("name") or "").strip()
+            _hud_p_key = (
+                find_player_actor_key(
+                    dict(_hud_actors),
+                    party=[(_hud_char, [])] if _hud_char else [],
+                    session_id=session.get("id"),
+                )
+                if _hud_actors
+                else ""
+            )
+            if _hud_p_key not in _hud_actors and _hud_p_name:
+                _hud_p_key = match_actor_key(_hud_p_name, _hud_actors)
+            _hud_p_act = _hud_actors.get(_hud_p_key) if (_hud_p_key and isinstance(_hud_actors.get(_hud_p_key), dict)) else {}
+
+            _hud_exc_actors = _hud_exc.get("actors") if isinstance(_hud_exc.get("actors"), dict) else {}
+            _hud_p_exc: dict[str, Any] = {}
+            for _cand_pk in (_hud_p_key, _hud_p_name, "player", "you"):
+                if _cand_pk and isinstance(_hud_exc_actors.get(_cand_pk), dict):
+                    _hud_p_exc = _hud_exc_actors[_cand_pk]
+                    break
+            if not _hud_p_exc and _hud_p_name and _hud_exc_actors:
+                _m_exc_pk = match_actor_key(_hud_p_name, _hud_exc_actors)
+                if _m_exc_pk and isinstance(_hud_exc_actors.get(_m_exc_pk), dict):
+                    _hud_p_exc = _hud_exc_actors[_m_exc_pk]
+
+            _hud_last_iu: dict[str, Any] | None = None
+            _hud_raw_hist = session.get("history") or []
+            for _h_i in reversed(_hud_raw_hist[-3:]):
+                if isinstance(_h_i, dict):
+                    _c_iu = _h_i.get("intimate_update") or (
+                        (_h_i.get("outcome") or {}).get("intimate_update")
+                        if isinstance(_h_i.get("outcome"), dict)
+                        else None
+                    )
+                    if isinstance(_c_iu, dict):
+                        _hud_last_iu = _c_iu
+                        break
+
+            _in_refr_hud, _refr_mins_hud = is_in_refractory_cooldown(session, _hud_phys)
+            _p_in_refr_hud = bool(_in_refr_hud and _hud_exc.get("player_in_refractory") is not False)
+
+            _raw_hud_stage = (
+                _hud_exc.get("stage")
+                or _hud_flow.get("stage")
+                or (_hud_last_iu.get("stage") if isinstance(_hud_last_iu, dict) else "")
+            )
+            _hud_stage = normalize_stage_code(_raw_hud_stage, default="") if _raw_hud_stage else ""
+            if not _hud_stage:
+                _raw_hud_sk = (
+                    _hud_exc.get("stage_key")
+                    or _hud_flow.get("stage_key")
+                    or (_hud_last_iu.get("stage_key") if isinstance(_hud_last_iu, dict) else "")
+                )
+                if _raw_hud_sk:
+                    _hud_stage = STAGE_KEY_TO_CODE.get(str(_raw_hud_sk).strip().lower(), "")
+            _hud_stage_key = STAGE_KEY_MAP.get(_hud_stage, "") if _hud_stage in STAGE_KEY_MAP else ""
+
+            _p_s0_cleared = bool(
+                _hud_stage == "S0"
+                and not _hud_exc.get("bar_visible")
+                and not _hud_exc.get("active")
+                and not _p_in_refr_hud
+            )
+            if _p_s0_cleared:
+                _hud_last_iu = None
+
+            _raw_p_meter = (
+                _hud_p_exc.get("meter")
+                if _hud_p_exc.get("meter") is not None
+                else (_hud_last_iu.get("player_meter") if isinstance(_hud_last_iu, dict) else 0)
+            )
+            _raw_p_delta = (
+                _hud_p_exc.get("delta")
+                if _hud_p_exc.get("delta") is not None
+                else (_hud_last_iu.get("player_delta") if isinstance(_hud_last_iu, dict) else 0)
+            )
+            _p_meter_val = max(0, min(100, int(_raw_p_meter or 0)))
+            _p_delta_val = int(_raw_p_delta or 0)
+            _p_status_val = str(
+                _hud_p_exc.get("status")
+                or (_hud_last_iu.get("player_status") if isinstance(_hud_last_iu, dict) else "")
+                or ""
+            ).strip()
+            _p_status_key = (
+                str(
+                    _hud_p_exc.get("status_key")
+                    or (_hud_last_iu.get("player_status_key") if isinstance(_hud_last_iu, dict) else "")
+                    or ""
+                ).strip()
+                or derive_excitement_status_key(_p_status_val, _p_meter_val)
+            )
+            _p_climaxed_val = bool(
+                _hud_climax.get("player_climaxed")
+                or _hud_p_exc.get("climaxed")
+                or int(_hud_p_exc.get("climaxes_count", 0) or 0) > 0
+                or (isinstance(_hud_last_iu, dict) and _hud_last_iu.get("player_climaxed"))
+            )
+            _p_exc_visible = bool(
+                not _p_s0_cleared
+                and (
+                    _hud_stage in ("S1", "S2", "S3", "S4", "S5", "S6")
+                    or _p_meter_val > 0
+                    or _p_in_refr_hud
+                    or _p_climaxed_val
+                    or bool(_hud_exc.get("bar_visible"))
+                )
+            )
+
+            if _p_exc_visible:
+                _p_cloth_d = _hud_p_act.get("clothing") if isinstance(_hud_p_act.get("clothing"), dict) else {}
+                _p_canon_d = _hud_p_act.get("canonical_outfit") if isinstance(_hud_p_act.get("canonical_outfit"), dict) else {}
+                _p_gender_s = str(_hud_char.get("gender") or _hud_p_act.get("gender") or "Male")
+                _p_ubot_s = str(_p_cloth_d.get("under_bottom") or "").lower()
+                _p_utop_s = str(_p_cloth_d.get("under_top") or "").lower()
+                session["player_excitement"] = {
+                    "visible": True,
+                    "active": bool(_hud_stage in ("S3", "S4", "S5") and not _hud_exc.get("turn_off_terminated")),
+                    "actor_name": _hud_p_name or "You",
+                    "meter": _p_meter_val,
+                    "delta": _p_delta_val,
+                    "status": _p_status_val,
+                    "status_key": _p_status_key,
+                    "climaxed": _p_climaxed_val,
+                    "stage": _hud_stage,
+                    "stage_key": _hud_stage_key,
+                    "in_refractory": _p_in_refr_hud,
+                    "refractory_remaining_minutes": int(_refr_mins_hud if _p_in_refr_hud else 0),
+                    "posture": str(_hud_p_act.get("posture") or "").strip(),
+                    "clothing_summary": compute_clothing_summary_badge(_p_cloth_d, gender=_p_gender_s) if _p_cloth_d else "",
+                    "clothing_slots": extract_worn_garment_summary(_p_cloth_d, _p_canon_d),
+                    "bottom_worn": has_blocking_lower_garment(_p_cloth_d, _p_canon_d),
+                    "commando": ("commando" in _p_ubot_s),
+                    "braless": ("bra-less" in _p_utop_s or "braless" in _p_utop_s),
+                }
+
+            _micro_visible = bool(
+                not _hud_exc.get("turn_off_terminated")
+                and (_hud_stage in ("S3", "S4", "S5", "S6") or bool(_hud_exc.get("active")))
+            )
+            if _micro_visible:
+                _ms_actors: list[dict[str, Any]] = []
+                _p_cloth_m = _hud_p_act.get("clothing") if isinstance(_hud_p_act.get("clothing"), dict) else {}
+                _p_canon_m = _hud_p_act.get("canonical_outfit") if isinstance(_hud_p_act.get("canonical_outfit"), dict) else {}
+                _p_gender_m = str(_hud_char.get("gender") or _hud_p_act.get("gender") or "Male")
+                _p_worn_m = extract_worn_garment_summary(_p_cloth_m, _p_canon_m)
+                _ms_actors.append(
+                    {
+                        "name": _hud_p_name or "You",
+                        "is_player": True,
+                        "posture": str(_hud_p_act.get("posture") or "").strip(),
+                        "clothing_summary": compute_clothing_summary_badge(_p_cloth_m, gender=_p_gender_m) if _p_cloth_m else "",
+                        "worn_garments": list(_p_worn_m.values()),
+                        "bottom_worn": has_blocking_lower_garment(_p_cloth_m, _p_canon_m),
+                        "commando": ("commando" in str(_p_cloth_m.get("under_bottom") or "").lower()),
+                        "braless": (
+                            "bra-less" in str(_p_cloth_m.get("under_top") or "").lower()
+                            or "braless" in str(_p_cloth_m.get("under_top") or "").lower()
+                        ),
+                    }
+                )
+                _raw_ms_dps = session.get("dialogue_partners")
+                if isinstance(_raw_ms_dps, list) and _raw_ms_dps:
+                    _ms_dp_list = [str(p).strip() for p in _raw_ms_dps if str(p).strip() and str(p).strip().lower() != "none"]
+                else:
+                    _single_ms_dp = str(session.get("dialogue_partner") or "").strip()
+                    _ms_dp_list = [_single_ms_dp] if _single_ms_dp and _single_ms_dp.lower() != "none" else []
+                _seen_ms_names: set[str] = {_hud_p_name.lower()} if _hud_p_name else set()
+                _curr_npcs_by_low = {
+                    str(n.get("name") or "").strip().lower(): n
+                    for n in (session.get("current_npcs") or [])
+                    if isinstance(n, dict) and str(n.get("name") or "").strip()
+                }
+                for _dp_m in _ms_dp_list:
+                    _dp_low_m = _dp_m.lower()
+                    if _dp_low_m in _seen_ms_names:
+                        continue
+                    _seen_ms_names.add(_dp_low_m)
+                    _dp_key_m = match_actor_key(_dp_m, _hud_actors) if _hud_actors else ""
+                    _dp_act_m = _hud_actors.get(_dp_key_m) if (_dp_key_m and isinstance(_hud_actors.get(_dp_key_m), dict)) else {}
+                    _dp_npc_m = _curr_npcs_by_low.get(_dp_low_m) or {}
+                    _dp_cloth_m = _dp_act_m.get("clothing") if isinstance(_dp_act_m.get("clothing"), dict) else {}
+                    _dp_canon_m = _dp_act_m.get("canonical_outfit") if isinstance(_dp_act_m.get("canonical_outfit"), dict) else {}
+                    _dp_gender_m = str(_dp_npc_m.get("gender") or _dp_act_m.get("gender") or "Female")
+                    _dp_worn_m = extract_worn_garment_summary(_dp_cloth_m, _dp_canon_m)
+                    _ms_actors.append(
+                        {
+                            "name": _dp_m,
+                            "is_player": False,
+                            "posture": str(_dp_act_m.get("posture") or "").strip(),
+                            "clothing_summary": (
+                                compute_clothing_summary_badge(_dp_cloth_m, gender=_dp_gender_m)
+                                if _dp_cloth_m
+                                else str(_dp_npc_m.get("clothing_status") or "")
+                            ),
+                            "worn_garments": list(_dp_worn_m.values()),
+                            "bottom_worn": has_blocking_lower_garment(_dp_cloth_m, _dp_canon_m),
+                            "commando": ("commando" in str(_dp_cloth_m.get("under_bottom") or "").lower()),
+                            "braless": (
+                                "bra-less" in str(_dp_cloth_m.get("under_top") or "").lower()
+                                or "braless" in str(_dp_cloth_m.get("under_top") or "").lower()
+                            ),
+                        }
+                    )
+                session["intimate_micro_state"] = {
+                    "visible": True,
+                    "stage": _hud_stage,
+                    "stage_key": _hud_stage_key,
+                    "act_type": str(_hud_flow.get("last_act") or _hud_exc.get("last_act") or _hud_exc.get("act_type") or "").strip(),
+                    "scene_position": str(_hud_phys.get("scene_position") or _hud_flow.get("scene_position") or "").strip(),
+                    "contact_surface": str(_hud_phys.get("contact_surface") or _hud_flow.get("contact_surface") or "").strip(),
+                    "actors": _ms_actors,
+                }
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as _hud_exc_err:
+        logger.debug(f"Could not enrich player_excitement/intimate_micro_state: {_hud_exc_err}")
 
     # Active Dialogue Mood Enrichment (qualitative only; paused during combat or S3+ active erotic scenes)
     session["active_dialogue_mood"] = None
@@ -2166,8 +2422,22 @@ async def _trigger_scene_image_broadcast(
         if not force and is_session_in_combat_sim(sess):
             return None
 
+        # Fetch user settings before composing so SDXL intimate explicitness/framing preferences apply
+        user_settings: dict[str, Any] = {}
+        model_override = None
+        if sess.get("host_user_id"):
+            fetched_settings = await adb(db.get_settings, sess["host_user_id"])
+            if isinstance(fetched_settings, dict):
+                user_settings = fetched_settings
+            model_override = user_settings.get("image_model") or None
+
         # Deterministically compose Danbooru / SDXL / Illustrious prompt and target aspect ratio
-        composed = compose_turn_image_prompt(sess, outcome=outcome, action=action)
+        composed = compose_turn_image_prompt(
+            sess,
+            outcome=outcome,
+            action=action,
+            user_settings=user_settings,
+        )
         prompt = (image_prompt.strip() if image_prompt and "masterpiece" in image_prompt else composed.prompt)
         if image_prompt and "masterpiece" in image_prompt:
             from media.image_prompt_composer import _CHILD_NEGATIVE_EXTRA, _strip_child_nsfw_tags
@@ -2176,11 +2446,6 @@ async def _trigger_scene_image_broadcast(
                 prompt = _strip_child_nsfw_tags(prompt)
         target_size = composed.size
         negative_prompt = composed.negative_prompt
-
-        model_override = None
-        if sess.get("host_user_id"):
-            user_settings = await adb(db.get_settings, sess["host_user_id"])
-            model_override = user_settings.get("image_model") or None
 
         image_url = await image_client.generate_scene_image(
             prompt,

@@ -9,6 +9,16 @@ from typing import Any, Dict, List, Optional
 
 import db
 
+from .choice_guards import (
+    apply_layered_undress_action,
+    determine_clothing_exposure_roles,
+    extract_blocking_garment_label,
+    format_clothing_barrier_directive,
+    format_micro_spatial_transition_directive,
+    infer_last_act_from_state,
+    resolve_contact_surface,
+    resolve_scene_position,
+)
 from .classifier import classify_intimate_act
 from .engine import (
     apply_s3_garment_loosening,
@@ -311,6 +321,8 @@ def resolve_pre_turn_intimacy_and_clothing(
             "slow_down": "none",
             "aftercare": "none",
             "redress": "none",
+            "undress_partner": "undress_partner",
+            "undress_self": "undress_self",
             "none": "none",
         }
         act_type = _ACT_MAP.get(sub_intent, "foreplay_nongenital")
@@ -329,6 +341,20 @@ def resolve_pre_turn_intimacy_and_clothing(
             partner_contact=primary_contact,
         )
         act_type = act_class.get("act_type", "none")
+
+    _UNDRESS_ACTION_VERBS = ("undress", "unfasten", "pull down", "slip off", "untie", "unbutton", "unzip", "remove her", "remove his", "remove your", "strip")
+    is_dedicated_undress = bool(
+        sub_intent in ("undress_partner", "undress_self")
+        or act_type in ("undress_partner", "undress_self")
+        or (
+            act_type in ("none", "foreplay_nongenital")
+            and any(uv in str(action_str or "").lower() for uv in _UNDRESS_ACTION_VERBS)
+        )
+    )
+    if is_dedicated_undress and act_type in ("none", "foreplay_nongenital"):
+        _act_low_u = str(action_str or "").lower()
+        act_type = "undress_self" if any(k in _act_low_u for k in ("your ", "my ", "own ")) and not any(k in _act_low_u for k in ("her ", "his ", "their ", partner_name.lower())) else "undress_partner"
+        act_class["act_type"] = act_type
 
     is_genital_or_escalated = act_type in (
         "oral_give", "oral_receive", "oral_mutual", "manual_give",
@@ -361,16 +387,81 @@ def resolve_pre_turn_intimacy_and_clothing(
             )
             flow_stage = physical_state["intimacy_flow"]["stage"]
 
-    in_s1_s2_warmup = bool(has_flow and flow_stage in ("S1", "S2") and not is_genital_or_escalated)
+    # Snapshot previous act, spatial state, and actor postures before mutating state for transition detection
+    _prev_exc = physical_state.get("excitement") if isinstance(physical_state.get("excitement"), dict) else {}
+    _prev_active = bool(_prev_exc.get("active"))
+    _prev_ic_str = str(physical_state.get("intimate_contact") or "")
+    _prev_act = str(_prev_exc.get("last_act") or "").strip().lower()
+    if (not _prev_act or _prev_act in ("none", "foreplay_nongenital")) and _prev_ic_str.lower() not in ("", "none"):
+        _prev_act = infer_last_act_from_state(physical_state)
+    _prev_scene_pos = str(
+        physical_state.get("scene_position")
+        or (physical_state.get("intimacy_flow") or {}).get("scene_position")
+        or ""
+    )
+    _prev_surface = str(
+        physical_state.get("contact_surface")
+        or (physical_state.get("intimacy_flow") or {}).get("contact_surface")
+        or ""
+    )
+    _prev_actors = physical_state.get("actors") if isinstance(physical_state.get("actors"), dict) else {}
+    _prev_player_posture = ""
+    _prev_partner_posture = ""
+    for _ak_p, _av_p in _prev_actors.items():
+        if not isinstance(_av_p, dict):
+            continue
+        _ak_l = str(_ak_p).lower()
+        if player_name and (player_name.lower() in _ak_l or _ak_l in player_name.lower()):
+            _prev_player_posture = str(_av_p.get("posture") or "")
+        elif partner_name and (partner_name.lower() in _ak_l or _ak_l in partner_name.lower()):
+            _prev_partner_posture = str(_av_p.get("posture") or "")
 
-    # Displace clothing for participating actors when check succeeds (strictly suppressed in S1-S2)
-    if (is_genital_or_escalated or (has_flow and flow_stage == "S3" and act_type not in ("none", ""))) and is_check_success and not in_s1_s2_warmup:
+    in_s1_s2_warmup = bool(has_flow and flow_stage in ("S1", "S2") and not is_genital_or_escalated and not is_dedicated_undress)
+
+    # Displace clothing for participating actors when check succeeds (strictly suppressed in S1-S2 unless explicit undress)
+    newly_displaced_by_actor: Dict[str, List[str]] = {}
+    if is_dedicated_undress and is_check_success and not is_explicit_disengage:
+        if has_flow and flow_stage in ("S0", "S1", "S2"):
+            physical_state["intimacy_flow"] = transition_intimacy_stage(
+                physical_state["intimacy_flow"], "S3", reason="undress_action"
+            )
+            flow_stage = physical_state["intimacy_flow"]["stage"]
+        actors_dict_u = physical_state.setdefault("actors", {})
+        _act_u_low = str(action_str or "").lower()
+        if "both" in _act_u_low or "each other" in _act_u_low:
+            _undress_targets = [player_name, partner_name]
+        elif act_type == "undress_self":
+            _undress_targets = [player_name]
+        else:
+            _undress_targets = [t.strip() for t in target_npc.split(",") if t.strip()] if target_npc else [partner_name]
+        for u_name in _undress_targets:
+            if not u_name:
+                continue
+            u_key = next(
+                (ak for ak in actors_dict_u.keys() if u_name.lower() in ak.lower() or ak.lower() in u_name.lower()),
+                None,
+            )
+            if not u_key:
+                continue
+            u_data = actors_dict_u[u_key]
+            u_cloth = u_data.setdefault("clothing", {
+                "top": "Clothed", "bottom": "Clothed", "under_top": "Worn", "under_bottom": "Worn"
+            })
+            u_canon = u_data.get("canonical_outfit") if isinstance(u_data.get("canonical_outfit"), dict) else None
+            peeled = apply_layered_undress_action(u_cloth, u_canon, action_str)
+            if peeled:
+                newly_displaced_by_actor.setdefault(u_key, []).extend(peeled)
+    elif (is_genital_or_escalated or (has_flow and flow_stage == "S3" and act_type not in ("none", ""))) and is_check_success and not in_s1_s2_warmup:
         actors_dict = physical_state.setdefault("actors", {})
         if target_npc:
             target_list = [t.strip() for t in target_npc.split(",") if t.strip()]
             participating_names = [player_name] + target_list
         else:
             participating_names = [player_name, partner_name]
+
+        expose_player_lower, expose_partner_lower = determine_clothing_exposure_roles(act_type)
+        if is_genital_or_escalated and not (expose_player_lower or expose_partner_lower):
+            expose_player_lower, expose_partner_lower = (True, True)
 
         for p_n in participating_names:
             if not p_n:
@@ -385,15 +476,24 @@ def resolve_pre_turn_intimacy_and_clothing(
                     "clothing": {"top": "Clothed", "bottom": "Clothed", "under_top": "Worn", "under_bottom": "Worn"}
                 }
             actor_data = actors_dict[matched_k]
+            is_player_actor = bool(
+                (player_name and p_n.lower() == player_name.lower())
+                or str(actor_data.get("actor_type") or "").lower() in ("pc", "player")
+            )
             cloth = actor_data.setdefault("clothing", {
                 "top": "Clothed", "bottom": "Clothed", "under_top": "Worn", "under_bottom": "Worn"
             })
             if is_genital_or_escalated:
-                for slot in ("bottom", "under_bottom"):
-                    curr_val = str(cloth.get(slot, "")).strip().lower()
-                    if not curr_val or any(k in curr_val for k in ("none", "commando", "off", "removed", "stripped", "displaced")):
-                        continue
-                    cloth[slot] = "Displaced"
+                actor_data["posture_qualifier"] = ""
+                should_expose_lower = expose_player_lower if is_player_actor else expose_partner_lower
+                if should_expose_lower:
+                    canon_outfit = actor_data.get("canonical_outfit") if isinstance(actor_data.get("canonical_outfit"), dict) else None
+                    for slot in ("bottom", "under_bottom"):
+                        blocking_lbl = extract_blocking_garment_label(cloth.get(slot), slot, canon_outfit)
+                        if blocking_lbl is None:
+                            continue
+                        newly_displaced_by_actor.setdefault(matched_k, []).append(blocking_lbl)
+                        cloth[slot] = "Displaced"
                 if act_type in ("penetrative", "anal_give", "anal_receive", "oral_mutual"):
                     for slot in ("top", "under_top"):
                         curr_val = str(cloth.get(slot, "")).strip().lower()
@@ -404,11 +504,43 @@ def resolve_pre_turn_intimacy_and_clothing(
                 # S3 Early Intimacy: loosen outerwear/top only, keep bottom/under_bottom intact
                 apply_s3_garment_loosening(cloth)
 
+    if newly_displaced_by_actor:
+        _barrier_dir = format_clothing_barrier_directive(newly_displaced_by_actor)
+        if _barrier_dir:
+            directives.append(_barrier_dir)
+
+    _SPECIFIC_ACTS = {
+        "oral_give", "oral_receive", "oral_mutual",
+        "manual_give", "manual_receive",
+        "penetrative", "anal_give", "anal_receive",
+    }
+    if (
+        is_check_success
+        and _prev_act in _SPECIFIC_ACTS
+        and act_type in _SPECIFIC_ACTS
+        and act_type != _prev_act
+        and (_prev_active or _prev_ic_str.lower() not in ("", "none"))
+    ):
+        directives.append(
+            format_micro_spatial_transition_directive(
+                _prev_act,
+                act_type,
+                player_name,
+                partner_name,
+                _prev_player_posture,
+                _prev_partner_posture,
+            )
+        )
+
     if sub_intent == "redress":
         from mechanics.characters.physical_state import redress_actor_to_canonical
         physical_state["intimate_contact"] = "none"
+        physical_state["scene_position"] = ""
+        physical_state["contact_surface"] = ""
         if has_flow:
             physical_state["intimacy_flow"] = transition_intimacy_stage(physical_state["intimacy_flow"], "S0")
+            physical_state["intimacy_flow"]["scene_position"] = ""
+            physical_state["intimacy_flow"]["contact_surface"] = ""
             flow_stage = "S0"
         if isinstance(physical_state.get("excitement"), dict):
             physical_state["excitement"]["active"] = False
@@ -423,9 +555,24 @@ def resolve_pre_turn_intimacy_and_clothing(
         physical_state["dropped_clothing"] = []
     elif is_explicit_disengage:
         physical_state["intimate_contact"] = "none"
+        if sub_intent == "aftercare":
+            new_pos = "aftercare_cuddle"
+            new_surf = resolve_contact_surface(
+                str(session.get("current_location") or ""),
+                str(session.get("focal_point") or ""),
+                physical_state.get("props") if isinstance(physical_state.get("props"), dict) else None,
+                prev_surface=_prev_surface,
+            )
+            physical_state["scene_position"] = new_pos
+            physical_state["contact_surface"] = new_surf
+        else:
+            physical_state["scene_position"] = ""
+            physical_state["contact_surface"] = ""
         if has_flow:
             target_dis_st = "S6" if sub_intent == "aftercare" else "S0"
             physical_state["intimacy_flow"] = transition_intimacy_stage(physical_state["intimacy_flow"], target_dis_st)
+            physical_state["intimacy_flow"]["scene_position"] = physical_state["scene_position"]
+            physical_state["intimacy_flow"]["contact_surface"] = physical_state["contact_surface"]
             flow_stage = target_dis_st
         if isinstance(physical_state.get("excitement"), dict):
             physical_state["excitement"]["active"] = False
@@ -443,6 +590,23 @@ def resolve_pre_turn_intimacy_and_clothing(
         physical_state["intimate_contact"] = f"Foreplay with {t_str}"
     elif not is_check_success and not was_already_erotic:
         physical_state["intimate_contact"] = "none"
+
+    if not is_explicit_disengage and sub_intent != "redress" and is_check_success and (is_genital_or_escalated or is_dedicated_undress or act_type == "foreplay_nongenital"):
+        resolved_pos = resolve_scene_position(act_type, action_str, prev_position=_prev_scene_pos)
+        resolved_surf = resolve_contact_surface(
+            str(session.get("current_location") or ""),
+            str(session.get("focal_point") or ""),
+            physical_state.get("props") if isinstance(physical_state.get("props"), dict) else None,
+            prev_surface=_prev_surface,
+        )
+        if resolved_pos:
+            physical_state["scene_position"] = resolved_pos
+            if has_flow:
+                physical_state["intimacy_flow"]["scene_position"] = resolved_pos
+        if resolved_surf:
+            physical_state["contact_surface"] = resolved_surf
+            if has_flow:
+                physical_state["intimacy_flow"]["contact_surface"] = resolved_surf
 
     is_erotic = (
         is_erotic_intimate_contact(physical_state.get("intimate_contact", ""))
@@ -624,4 +788,5 @@ def resolve_pre_turn_intimacy_and_clothing(
         "excitement_res": excitement_res,
         "physical_state": physical_state,
         "directives": directives,
+        "newly_displaced_garments": newly_displaced_by_actor,
     }

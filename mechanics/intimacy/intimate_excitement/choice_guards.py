@@ -98,6 +98,372 @@ def _clean_spot_phrase(sensitive_spots: Any, is_kneeling: bool = False) -> str:
     return "hips and thighs" if is_kneeling else "neck and shoulders"
 
 
+_GENERIC_GARMENT_LABELS = frozenset({
+    "clothed", "worn", "on", "dressed", "yes", "true", "default",
+    "disheveled", "rumpled", "messy", "loosened",
+})
+
+_UNBLOCKED_GARMENT_STATES = (
+    "none", "n/a", "commando", "bra-less", "braless", "free", "bare", "naked",
+    "off", "removed", "stripped", "displaced", "pulled down", "pulled aside",
+    "pushed aside", "aside", "lowered",
+)
+
+_ACT_READABLE_DESC: Dict[str, str] = {
+    "oral_give": "player giving oral to partner",
+    "oral_receive": "partner giving oral to player",
+    "oral_mutual": "mutual oral intimacy",
+    "manual_give": "player stimulating partner by hand",
+    "manual_receive": "partner stimulating player by hand",
+    "manual_mutual": "mutual manual intimacy",
+    "penetrative": "penetrative intercourse",
+    "intercourse": "penetrative intercourse",
+    "anal_give": "player giving anal intimacy",
+    "anal_receive": "partner giving anal intimacy to player",
+    "anal_mutual": "mutual anal intimacy",
+}
+
+_POSITION_TRANSITION_VERBS = (
+    "rise", "sit up", "pull back", "trade places", "switch", "swap", "shift",
+    "lean back", "guide her head", "guide his head", "guide their head",
+    "draw her up", "draw him up", "lift ", "move ", "reposition", "climb",
+    "roll ", "turn ",
+)
+
+
+def determine_clothing_exposure_roles(act_type: str) -> tuple[bool, bool]:
+    """Return `(expose_player_lower, expose_partner_lower)` for an intimate act code."""
+    act_norm = str(act_type or "").strip().lower()
+    if act_norm in ("oral_give", "manual_give"):
+        return (False, True)
+    if act_norm in ("oral_receive", "manual_receive"):
+        return (True, False)
+    if act_norm in (
+        "penetrative", "intercourse", "anal_give", "anal_receive",
+        "anal_mutual", "oral_mutual", "manual_mutual",
+    ):
+        return (True, True)
+    return (False, False)
+
+
+def _strip_worn_wrapper(label: str) -> str:
+    txt = str(label or "").strip()
+    m = re.match(r"^(?:worn|clothed|on)\s*\((.+)\)\s*$", txt, flags=re.I)
+    if m:
+        return m.group(1).strip()
+    return txt
+
+
+def extract_blocking_garment_label(
+    raw_val: Any,
+    slot: str,
+    canonical_outfit: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """Return the human-readable blocking garment name if `slot` is still worn, else `None`."""
+    item_name = ""
+    state_str = ""
+    if isinstance(raw_val, dict):
+        state_str = str(raw_val.get("state") or "").strip().lower()
+        item_name = str(raw_val.get("item_name") or raw_val.get("item") or raw_val.get("name") or "").strip()
+        if state_str and any(tok in state_str for tok in _UNBLOCKED_GARMENT_STATES):
+            return None
+        if not state_str and not item_name:
+            return None
+        raw_check = state_str or item_name.lower()
+    elif isinstance(raw_val, str):
+        stripped = raw_val.strip()
+        if not stripped:
+            return None
+        raw_check = stripped.lower()
+        item_name = stripped
+    else:
+        return None
+
+    if any(tok in raw_check for tok in _UNBLOCKED_GARMENT_STATES):
+        return None
+
+    clean_name = _strip_worn_wrapper(item_name)
+    if not clean_name or clean_name.lower() in _GENERIC_GARMENT_LABELS:
+        canon_val = ""
+        if isinstance(canonical_outfit, dict):
+            raw_canon = canonical_outfit.get(slot)
+            if isinstance(raw_canon, dict):
+                canon_val = str(raw_canon.get("item_name") or raw_canon.get("item") or raw_canon.get("name") or "").strip()
+            elif isinstance(raw_canon, str):
+                canon_val = raw_canon.strip()
+        canon_clean = _strip_worn_wrapper(canon_val)
+        if (
+            canon_clean
+            and canon_clean.lower() not in _GENERIC_GARMENT_LABELS
+            and not any(tok in canon_clean.lower() for tok in _UNBLOCKED_GARMENT_STATES)
+        ):
+            return canon_clean
+        return {
+            "outerwear": "outerwear",
+            "top": "top",
+            "under_top": "bra",
+            "bottom": "pants/bottoms",
+            "under_bottom": "underwear",
+        }.get(slot, "clothing")
+
+    if any(tok in clean_name.lower() for tok in _UNBLOCKED_GARMENT_STATES):
+        return None
+    return clean_name
+
+
+def has_blocking_lower_garment(
+    clothing: Optional[Dict[str, Any]],
+    canonical_outfit: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """Return True if an actor still has a worn `bottom` or `under_bottom` garment."""
+    if not isinstance(clothing, dict):
+        return False
+    return bool(
+        extract_blocking_garment_label(clothing.get("bottom"), "bottom", canonical_outfit)
+        or extract_blocking_garment_label(clothing.get("under_bottom"), "under_bottom", canonical_outfit)
+    )
+
+
+def format_clothing_barrier_directive(newly_displaced_by_actor: Dict[str, List[str]]) -> str:
+    """Build a Zone-3 directive mandating narration of newly displaced garments before bare contact."""
+    parts: List[str] = []
+    for actor_name, items in (newly_displaced_by_actor or {}).items():
+        clean_items = [str(it).strip() for it in (items or []) if str(it).strip()]
+        if actor_name and clean_items:
+            parts.append(f"{actor_name}: {', '.join(clean_items)}")
+    if not parts:
+        return ""
+    return (
+        "[CLOTHING BARRIER & UNDRESSING DIRECTIVE]: The following garments were STILL WORN prior to this action "
+        f"({'; '.join(parts)}). You MUST explicitly narrate unfastening, pulling down, lifting, pushing aside, or removing "
+        "these specific garments FIRST before any bare-skin, oral, manual-genital, or penetrative contact occurs. "
+        "Never skip straight to bare contact as if they were already off, and never invent underwear for any actor who is Commando or bare."
+    )
+
+
+def format_micro_spatial_transition_directive(
+    prev_act: str,
+    new_act: str,
+    player_name: str,
+    partner_name: str,
+    prev_player_posture: str = "",
+    prev_partner_posture: str = "",
+) -> str:
+    """Build a Zone-3 directive requiring explicit physical repositioning when intimate acts switch."""
+    prev_desc = _ACT_READABLE_DESC.get(str(prev_act or "").strip().lower(), str(prev_act or "").replace("_", " "))
+    new_desc = _ACT_READABLE_DESC.get(str(new_act or "").strip().lower(), str(new_act or "").replace("_", " "))
+    posture_bits: List[str] = []
+    if prev_player_posture:
+        posture_bits.append(f"{player_name} was {prev_player_posture}")
+    if prev_partner_posture:
+        posture_bits.append(f"{partner_name} was {prev_partner_posture}")
+    posture_ctx = f" ({'; '.join(posture_bits)})" if posture_bits else ""
+    return (
+        f"[MICRO-SPATIAL & POSTURE TRANSITION DIRECTIVE]: The scene is shifting from '{prev_desc}'{posture_ctx} "
+        f"to '{new_desc}'. You MUST narrate the intermediate physical repositioning step-by-step "
+        "(lifting up, pulling back, rolling, or trading who is kneeling vs reclining) BEFORE beginning the new act. "
+        "Do NOT instantaneously teleport characters between giving/receiving roles or opposite positions."
+    )
+
+
+_SURFACE_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("silk futon", "silk futon"),
+    ("futon", "futon"),
+    ("canopy bed", "canopy bed"),
+    ("plush bed", "plush bed"),
+    ("bed", "bed"),
+    ("banquette", "velvet banquette"),
+    ("chaise", "velvet chaise"),
+    ("bath", "steaming bath edge"),
+    ("onsen", "steaming bath edge"),
+    ("tatami", "tatami"),
+    ("couch", "couch"),
+    ("sofa", "sofa"),
+    ("desk", "desk"),
+    ("bench", "bench"),
+    ("table", "table"),
+    ("wall", "wall"),
+)
+
+_OUTER_UNDRESS_WORDS = ("coat", "jacket", "cardigan", "obi", "robe", "haori", "blazer", "sweater", "cloak", "hoodie", "outerwear")
+_TOP_UNDRESS_WORDS = ("shirt", "blouse", "top", "yukata", "dress", "tunic", "kimono", "bodice", "camisole", "tank")
+_UNDER_TOP_UNDRESS_WORDS = ("bra", "bustier", "corset", "bralette")
+_BOTTOM_UNDRESS_WORDS = ("pants", "slacks", "trousers", "skirt", "shorts", "jeans", "bottoms", "leggings", "hakama")
+_UNDER_BOTTOM_UNDRESS_WORDS = ("panties", "briefs", "underwear", "boxers", "thong", "knickers", "lingerie")
+_FULL_STRIP_PHRASES = ("strip everything", "strip completely", "strip bare", "strip naked", "all clothes", "undress completely", "naked", "nude")
+
+
+def resolve_scene_position(
+    act_type: str,
+    action_str: str = "",
+    prev_position: str = "",
+) -> str:
+    """Resolve a canonical micro-spatial `scene_position` key from act type and action text."""
+    act_norm = str(act_type or "").strip().lower()
+    txt = str(action_str or "").strip().lower()
+    if any(k in txt for k in ("69", "mutual oral")):
+        return "oral_69"
+    if act_norm == "oral_mutual":
+        return "oral_69"
+    if act_norm == "oral_give":
+        return "oral_give_kneeling"
+    if act_norm == "oral_receive":
+        return "oral_receive_kneeling"
+    if act_norm == "manual_give":
+        return "manual_give"
+    if act_norm == "manual_receive":
+        return "manual_receive"
+    if act_norm in ("anal_give", "anal_receive"):
+        return "anal_from_behind" if ("behind" in txt or "doggy" in txt or not prev_position) else prev_position
+    if act_norm in ("penetrative", "intercourse"):
+        if any(k in txt for k in ("cowgirl", "ride", "riding", "on top", "above you")):
+            return "cowgirl"
+        if any(k in txt for k in ("from behind", "doggy", "hands and knees", "bent over")):
+            return "from_behind"
+        if any(k in txt for k in ("spoon", "from the side", "on your side")):
+            return "spooning"
+        if any(k in txt for k in ("missionary", "chest-to-chest", "chest to chest", "between her thighs", "between his thighs")):
+            return "missionary"
+        if prev_position in ("missionary", "cowgirl", "from_behind", "spooning"):
+            return prev_position
+        return "missionary"
+    if act_norm in ("aftercare", "cuddle"):
+        return "aftercare_cuddle"
+    if any(k in txt for k in ("onto your lap", "into your lap", "in your lap", "straddl")):
+        return "seated_lap"
+    if any(k in txt for k in ("lie back", "lay down", "on the bed", "on the futon", "supine", "reclin")):
+        return "reclining_foreplay"
+    if act_norm == "foreplay_nongenital":
+        if prev_position in ("seated_lap", "reclining_foreplay", "embrace_standing"):
+            return prev_position
+        return "embrace_standing"
+    return str(prev_position or "")
+
+
+def resolve_contact_surface(
+    location: str = "",
+    focal_point: str = "",
+    props: Optional[Dict[str, Any]] = None,
+    prev_surface: str = "",
+) -> str:
+    """Resolve a concise grounded contact surface label from scene location, focal point, or props."""
+    primary_hay = f"{focal_point or ''} {location or ''}".lower()
+    for needle, label in _SURFACE_PATTERNS:
+        if needle in primary_hay:
+            return label
+    if isinstance(props, dict) and props:
+        prop_hay = " ".join(str(k or "") for k in props.keys()).lower()
+        for needle, label in _SURFACE_PATTERNS:
+            if needle in prop_hay:
+                return label
+    return str(prev_surface or "")
+
+
+def extract_worn_garment_summary(
+    clothing: Optional[Dict[str, Any]],
+    canonical_outfit: Optional[Dict[str, Any]] = None,
+) -> Dict[str, str]:
+    """Return `{slot: readable_garment_name}` for still-worn layers (omitting Commando/Bra-less/Removed/Displaced)."""
+    out: Dict[str, str] = {}
+    if not isinstance(clothing, dict):
+        return out
+    for slot in ("outerwear", "top", "bottom", "under_top", "under_bottom"):
+        lbl = extract_blocking_garment_label(clothing.get(slot), slot, canonical_outfit)
+        if lbl:
+            out[slot] = lbl
+    return out
+
+
+def _set_garment_slot_state(clothing: Dict[str, Any], slot: str, target_state: str) -> None:
+    raw = clothing.get(slot)
+    if isinstance(raw, dict):
+        clothing[slot] = {**raw, "state": target_state.lower()}
+    else:
+        clothing[slot] = target_state
+
+
+def apply_layered_undress_action(
+    clothing: Dict[str, Any],
+    canonical_outfit: Optional[Dict[str, Any]],
+    action_str: str,
+) -> List[str]:
+    """Apply smart layer-aware undressing onto `clothing`, returning exact garment labels changed."""
+    if not isinstance(clothing, dict):
+        return []
+    txt = str(action_str or "").strip().lower()
+    changed: List[str] = []
+
+    def _peel_slot(slot: str, state: str = "Removed") -> bool:
+        lbl = extract_blocking_garment_label(clothing.get(slot), slot, canonical_outfit)
+        if not lbl:
+            return False
+        _set_garment_slot_state(clothing, slot, state)
+        changed.append(lbl)
+        return True
+
+    if any(p in txt for p in _FULL_STRIP_PHRASES):
+        for s_name, s_state in (
+            ("outerwear", "Removed"),
+            ("top", "Removed"),
+            ("under_top", "Removed"),
+            ("bottom", "Removed"),
+            ("under_bottom", "Removed"),
+        ):
+            _peel_slot(s_name, s_state)
+        return changed
+
+    names_both = any(k in txt for k in ("both", "layers", "and underwear", "and panties", "and briefs", "and bra"))
+    names_outer = any(k in txt for k in _OUTER_UNDRESS_WORDS)
+    names_top = any(k in txt for k in _TOP_UNDRESS_WORDS)
+    names_under_top = any(k in txt for k in _UNDER_TOP_UNDRESS_WORDS)
+    names_bottom = any(k in txt for k in _BOTTOM_UNDRESS_WORDS)
+    names_under_bottom = any(k in txt for k in _UNDER_BOTTOM_UNDRESS_WORDS)
+
+    if names_outer and not (names_bottom or names_under_bottom):
+        if not _peel_slot("outerwear", "Removed"):
+            _peel_slot("top", "Removed")
+        if names_both or names_under_top:
+            _peel_slot("under_top", "Removed")
+        return changed
+
+    if names_top or names_under_top:
+        if names_top or not extract_blocking_garment_label(clothing.get("under_top"), "under_top", canonical_outfit):
+            peeled_top = _peel_slot("top", "Removed")
+            if not peeled_top and names_under_top:
+                _peel_slot("under_top", "Removed")
+            elif peeled_top and (names_both or names_under_top):
+                _peel_slot("under_top", "Removed")
+        else:
+            _peel_slot("under_top", "Removed")
+        if names_bottom or names_under_bottom:
+            _peel_slot("bottom", "Displaced")
+            if names_both or names_under_bottom:
+                _peel_slot("under_bottom", "Displaced")
+        return changed
+
+    if names_bottom or names_under_bottom:
+        bottom_worn = extract_blocking_garment_label(clothing.get("bottom"), "bottom", canonical_outfit)
+        if bottom_worn:
+            _peel_slot("bottom", "Displaced")
+            if names_both or names_under_bottom:
+                _peel_slot("under_bottom", "Displaced")
+        else:
+            _peel_slot("under_bottom", "Displaced")
+        return changed
+
+    # Default outer-to-inner peel: 1 outermost blocking layer so lingerie/underwear is revealed first
+    for s_name, s_state in (
+        ("outerwear", "Removed"),
+        ("top", "Removed"),
+        ("bottom", "Displaced"),
+        ("under_top", "Removed"),
+        ("under_bottom", "Displaced"),
+    ):
+        if _peel_slot(s_name, s_state):
+            break
+    return changed
+
+
 def has_state_contradiction_in_choice(
     label: str,
     last_act: str = "",
@@ -289,6 +655,52 @@ def has_state_contradiction_in_choice(
         )
     ):
         return True
+
+    # 6. Contradiction: Self-contradictory act label mixing opposing oral directions
+    _says_receiving_oral_lbl = "receiving oral" in lbl
+    _says_giving_oral_lbl = "giving oral" in lbl
+    _has_player_giving_oral_cue = any(
+        p in lbl
+        for p in (
+            "your lips and tongue", "go down on her", "go down on him", "go down on them",
+            "taste her", "taste him", "taste them", "lick her", "lick him", "lick them",
+        )
+    )
+    _has_player_receiving_oral_cue = any(
+        p in lbl
+        for p in (
+            "her mouth on you", "his mouth on you", "their mouth on you",
+            "suck you", "go down on you", "her mouth around you", "his mouth around you",
+        )
+    )
+    if (_says_receiving_oral_lbl and _has_player_giving_oral_cue) or (
+        _says_giving_oral_lbl and _has_player_receiving_oral_cue
+    ):
+        return True
+
+    # 7. Contradiction: Unmediated oral directionality teleport without a physical transition verb
+    has_transition_verb = any(tv in lbl for tv in _POSITION_TRANSITION_VERBS)
+    if not has_transition_verb:
+        if act_norm == "oral_give" and any(
+            p in lbl
+            for p in (
+                "receiving oral", "her mouth around you", "his mouth around you",
+                "their mouth around you", "her tongue working you", "his tongue working you",
+                "keep thrusting into her mouth", "keep thrusting into his mouth",
+                "feel her mouth working you", "feel his mouth working you",
+            )
+        ):
+            return True
+        if act_norm == "oral_receive" and any(
+            p in lbl
+            for p in (
+                "keep licking her", "keep licking him", "keep licking them",
+                "continue tasting her", "continue tasting him", "continue tasting them",
+                "keep working her with your tongue", "keep working him with your tongue",
+                "between her thighs", "between his thighs",
+            )
+        ):
+            return True
 
     return False
 

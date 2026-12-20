@@ -415,6 +415,79 @@ def _commit_post_physical_commitments_and_memories(pctx: _PhysicalReductionConte
                     db.update_contact_open_thread(session_id=pctx.session_id, npc_id=n_name, open_thread=thrd, emotional_tone=emo)
 
 
+def _apply_guarded_meta_clothing_updates(pctx: _PhysicalReductionContext) -> None:
+    """Apply validated `@@META cloth:` updates only in NSFW active intimate scenes, respecting Commando/Bra-less."""
+    raw_updates = pctx.outcome.get("actor_clothing_updates") if isinstance(pctx.outcome, dict) else None
+    if not isinstance(raw_updates, dict) or not raw_updates:
+        return
+    try:
+        from content import scenario_data
+        from mechanics.characters.rosters.origin_mode import is_child_player_profile
+        from mechanics.intimacy.intimate_excitement import extract_blocking_garment_label
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    if not scenario_data.is_nsfw_scenario(str(pctx.scen_key or "")):
+        return
+    lead_char = (
+        (pctx.party[0][0] if isinstance(pctx.party[0], (tuple, list)) and pctx.party[0] else pctx.party[0])
+        if (pctx.party and isinstance(pctx.party, list) and pctx.party[0])
+        else {}
+    )
+    if is_child_player_profile(pctx.session if isinstance(pctx.session, dict) else {}, lead_char):
+        return
+    phys = pctx.updated_phys if isinstance(pctx.updated_phys, dict) else {}
+    flow = phys.get("intimacy_flow") if isinstance(phys.get("intimacy_flow"), dict) else {}
+    flow_stage = str(flow.get("stage") or "").strip().upper()
+    if flow_stage not in ("S3", "S4", "S5", "S6") and not is_erotic_intimate_contact(phys.get("intimate_contact", "")):
+        return
+    actors = phys.get("actors") if isinstance(phys.get("actors"), dict) else None
+    if not actors:
+        return
+
+    valid_slots = {"outerwear", "top", "bottom", "under_top", "under_bottom"}
+    state_map = {"disheveled": "Disheveled", "displaced": "Displaced", "removed": "Removed"}
+    for actor_raw, patch in raw_updates.items():
+        if not isinstance(patch, dict) or not str(actor_raw or "").strip():
+            continue
+        matched_k = match_actor_key(str(actor_raw).strip(), actors)
+        if not matched_k or matched_k not in actors or not isinstance(actors[matched_k], dict):
+            continue
+        a_entry = actors[matched_k]
+        if str(a_entry.get("age_group") or "").strip().lower() == "child":
+            continue
+        cloth = a_entry.get("clothing")
+        if not isinstance(cloth, dict):
+            continue
+        canon = a_entry.get("canonical_outfit") if isinstance(a_entry.get("canonical_outfit"), dict) else {}
+        for raw_slot, raw_st in patch.items():
+            slot_k = str(raw_slot or "").strip().lower()
+            st_k = str(raw_st or "").strip().lower()
+            if slot_k not in valid_slots:
+                continue
+            cur_val = cloth.get(slot_k)
+            cur_low = (
+                str(cur_val.get("state") or "").strip().lower()
+                if isinstance(cur_val, dict)
+                else str(cur_val or "").strip().lower()
+            )
+            if any(tok in cur_low for tok in ("none", "n/a", "commando", "bra-less", "braless")):
+                continue
+            if st_k in state_map:
+                if extract_blocking_garment_label(cur_val, slot_k, canon) is None and st_k == "disheveled":
+                    continue
+                target_lbl = state_map[st_k]
+                if isinstance(cur_val, dict):
+                    cloth[slot_k] = {**cur_val, "state": st_k}
+                else:
+                    cloth[slot_k] = target_lbl
+            elif st_k == "worn":
+                canon_val = canon.get(slot_k)
+                if isinstance(canon_val, str) and canon_val.strip() and not any(
+                    tok in canon_val.lower() for tok in ("none", "n/a", "commando", "bra-less", "braless")
+                ):
+                    cloth[slot_k] = canon_val.strip()
+
+
 def _reduce_physical_state_and_memories(
     session_id: int,
     session: dict,
@@ -437,6 +510,7 @@ def _reduce_physical_state_and_memories(
     )
     apply_location_and_wardrobe_setup(pctx)
     merge_and_ground_scene_actors(pctx)
+    _apply_guarded_meta_clothing_updates(pctx)
     apply_combat_focus_exclusion(pctx)
     pctx.defer_in_person_ts = True
     reduce_physical_intimacy_step(pctx)

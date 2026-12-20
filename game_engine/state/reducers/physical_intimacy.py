@@ -170,6 +170,7 @@ def _enforce_intimacy_garment_barriers(
     barrier_cue: str,
     *,
     include_player: bool,
+    include_partner: bool = True,
 ) -> None:
     if not isinstance(pctx.updated_phys.get("actors"), dict):
         return
@@ -181,13 +182,14 @@ def _enforce_intimacy_garment_barriers(
                 p_cl = actors[p_bar_k].get("clothing") or {}
                 if isinstance(p_cl, dict):
                     actors[p_bar_k]["clothing"] = enforce_anatomical_barriers_on_act(p_cl, barrier_cue)
-        target_partner_names = [c.get("name") for c in (partner_contacts or []) if isinstance(c, dict) and c.get("name")] or ([pctx.partner] if pctx.partner else [])
-        for tp_nm in target_partner_names:
-            tp_k = match_actor_key(tp_nm, actors)
-            if tp_k and tp_k in actors and isinstance(actors[tp_k], dict):
-                tp_cl = actors[tp_k].get("clothing") or {}
-                if isinstance(tp_cl, dict):
-                    actors[tp_k]["clothing"] = enforce_anatomical_barriers_on_act(tp_cl, barrier_cue)
+        if include_partner:
+            target_partner_names = [c.get("name") for c in (partner_contacts or []) if isinstance(c, dict) and c.get("name")] or ([pctx.partner] if pctx.partner else [])
+            for tp_nm in target_partner_names:
+                tp_k = match_actor_key(tp_nm, actors)
+                if tp_k and tp_k in actors and isinstance(actors[tp_k], dict):
+                    tp_cl = actors[tp_k].get("clothing") or {}
+                    if isinstance(tp_cl, dict):
+                        actors[tp_k]["clothing"] = enforce_anatomical_barriers_on_act(tp_cl, barrier_cue)
     except Exception:
         pass
 
@@ -1495,8 +1497,22 @@ def _resolve_active_intimacy_turn(
             is_genital_act
             or any(k in act_text for k in ("suck breast", "fondle breast", "grope breast", "kiss breast", "lick nipple", "suck nipple", "tease nipple"))
         ):
+            from mechanics.intimacy.intimate_excitement import determine_clothing_exposure_roles
+
             barrier_cue = f"{act_label} {act_text}".strip()
-            _enforce_intimacy_garment_barriers(pctx, partner_contacts, barrier_cue, include_player=is_genital_act)
+            if is_genital_act:
+                expose_p, expose_n = determine_clothing_exposure_roles(act_class.get("act_type", ""))
+                if not (expose_p or expose_n):
+                    expose_p, expose_n = (True, True)
+            else:
+                expose_p, expose_n = (False, True)
+            _enforce_intimacy_garment_barriers(
+                pctx,
+                partner_contacts,
+                barrier_cue,
+                include_player=expose_p,
+                include_partner=expose_n,
+            )
         elif is_s3_physical_act and action_succeeded and not in_s1_s2_warmup:
             actors_s3 = pctx.updated_phys.get("actors") if isinstance(pctx.updated_phys.get("actors"), dict) else {}
             if actors_s3:

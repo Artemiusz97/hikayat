@@ -987,6 +987,11 @@ def materialize_session_physical_state(session_id: int, conn: Optional[sqlite3.C
             res["excitement"] = existing_data["excitement"]
         if "intimacy_flow" in existing_data and isinstance(existing_data["intimacy_flow"], dict):
             res["intimacy_flow"] = copy.deepcopy(existing_data["intimacy_flow"])
+        _flow_meta = res.get("intimacy_flow") if isinstance(res.get("intimacy_flow"), dict) else {}
+        if existing_data.get("scene_position") or _flow_meta.get("scene_position"):
+            res["scene_position"] = str(existing_data.get("scene_position") or _flow_meta.get("scene_position") or "")
+        if existing_data.get("contact_surface") or _flow_meta.get("contact_surface"):
+            res["contact_surface"] = str(existing_data.get("contact_surface") or _flow_meta.get("contact_surface") or "")
         if "room_layout" in existing_data:
             res["room_layout"] = existing_data["room_layout"]
         if "dropped_item_meta" in existing_data and isinstance(existing_data["dropped_item_meta"], dict):

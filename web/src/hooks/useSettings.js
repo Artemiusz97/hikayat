@@ -12,6 +12,8 @@ export const useSettings = (userId) => {
     show_enemy_hp: 1,
     show_enemy_intent: 1,
     image_gen_enabled: 0,
+    sdxl_intimate_explicitness: 'explicit',
+    sdxl_intimate_framing: 'pov',
     language: 'en',
     season_length: 21,
     seasonal_mechanics_intensity: 'balanced'

@@ -163,6 +163,222 @@ _WANT_DESC_BY_ACT: dict[str, str] = {
     "receiving_anal": "Open up slowly to deep, patient backdoor intimacy",
 }
 
+_BROKEN_ACT_PREFIX_RE = re.compile(
+    r"^(?:receiving|giving)\s+(?:oral|anal)\s+intimacy\s*[—–-]\s*",
+    re.I,
+)
+
+
+def _partner_pronouns(gender_or_contact: Any) -> tuple[str, str, str]:
+    """Return `(subj, obj, poss)` pronouns for a partner gender string or contact mapping."""
+    if isinstance(gender_or_contact, Mapping):
+        raw = str(
+            gender_or_contact.get("gender")
+            or (gender_or_contact.get("basic_info") or {}).get("gender")
+            or (gender_or_contact.get("appearance") or {}).get("gender")
+            or ""
+        )
+    else:
+        raw = str(gender_or_contact or "")
+    low = raw.strip().lower()
+    if "male" in low and "female" not in low:
+        return ("he", "him", "his")
+    if "female" in low or "woman" in low or "girl" in low:
+        return ("she", "her", "her")
+    return ("they", "them", "their")
+
+
+def _build_npc_perspective_act_want_label(
+    act_id: str,
+    act_name: str,
+    *,
+    obj_p: str,
+    poss_p: str,
+) -> str:
+    """Return an unambiguous NPC-perspective description for Z3 `[PARTNER CURRENT WANT]`."""
+    templates: dict[str, str] = {
+        "giving_oral": f"Wants to go down on you and take {poss_p} time savoring every reaction",
+        "receiving_oral": f"Wants you to go down on {obj_p} — feel your lips and tongue teasing {obj_p} slowly",
+        "swallowing": f"Wants to take every drop of your release on {poss_p} tongue",
+        "facial": f"Wants to feel your warm finish across {poss_p} flushed skin",
+        "missionary": "Wants to lock eyes chest-to-chest in deep, intimate closeness",
+        "cowgirl_riding": f"Wants to climb into your lap and set {poss_p} own rhythm above you",
+        "from_behind": f"Wants to arch {poss_p} back and feel you hold {poss_p} hips from behind",
+        "spooning": "Wants to curl tight against your chest in warm, wrapped closeness",
+        "taking_charge": "Wants to take firm physical control and guide every beat",
+        "slow_sensual": "Wants to keep every touch slow, deep, and unhurried",
+        "fast_urgent": "Wants to pick up a breathless, urgent rhythm together",
+        "prolonged_teasing": "Wants to draw out the teasing buildup right to the edge",
+        "rough_handling": f"Wants to feel firm, gripping hands holding {obj_p} tight",
+        "giving_anal": "Wants to take the lead in slow, deep backdoor intimacy",
+        "receiving_anal": "Wants to open up slowly to deep, patient backdoor intimacy",
+    }
+    if act_id in templates:
+        return templates[act_id]
+    desc_lbl = _WANT_DESC_BY_ACT.get(act_id) or act_name
+    return desc_lbl
+
+
+def _adapt_neutral_pronouns(text: str, subj_p: str, obj_p: str, poss_p: str) -> str:
+    """Replace generic `their`/`them` placeholders when a partner's gender is known."""
+    if not text or subj_p == "they":
+        return text
+    out = re.sub(r"\btheir\b", poss_p, text)
+    out = re.sub(r"\bTheir\b", poss_p.capitalize(), out)
+    out = re.sub(r"\bthem\b", obj_p, out)
+    out = re.sub(r"\bThem\b", obj_p.capitalize(), out)
+    return out
+
+
+def infer_want_sub_intent(want: Mapping[str, Any] | None) -> str:
+    """Resolve the player-perspective `sub_intent` for a want or `active_bid` dict."""
+    if not isinstance(want, Mapping):
+        return ""
+    explicit = str(want.get("sub_intent") or "").strip().lower()
+    if explicit:
+        return explicit
+    wid = str(want.get("want_id") or "").strip().lower()
+    if wid.startswith("act_"):
+        aid = wid[4:]
+        spec = _ACT_STAGE_SPEC.get(aid)
+        if spec:
+            return spec[2]
+    raw_lbl = str(want.get("want_label") or "").strip().lower()
+    if raw_lbl.startswith("receiving oral intimacy"):
+        return "oral_give"
+    if raw_lbl.startswith("giving oral intimacy"):
+        return "oral_receive"
+    if raw_lbl.startswith("receiving anal intimacy"):
+        return "anal_give"
+    if raw_lbl.startswith("giving anal intimacy"):
+        return "anal_receive"
+    return ""
+
+
+def format_want_choice_label(
+    want: Mapping[str, Any] | None,
+    partner_name: str,
+    *,
+    partner_gender: str = "",
+    last_act: str = "",
+    player_bottom_worn: bool = False,
+    partner_bottom_worn: bool = False,
+) -> str:
+    """Format a want or `active_bid` dict into an unambiguous, player-perspective choice label."""
+    if not isinstance(want, Mapping):
+        return f"Follow {partner_name or 'your partner'}'s lead right now"
+    p_name = str(partner_name or want.get("npc_name") or "your partner").strip() or "your partner"
+    subj_p, obj_p, poss_p = _partner_pronouns(partner_gender)
+    act_norm = str(last_act or "").strip().lower()
+    wid = str(want.get("want_id") or "").strip().lower()
+    raw_lbl = str(want.get("want_label") or "").strip()
+
+    act_id = wid[4:] if wid.startswith("act_") else ""
+    if not act_id and raw_lbl:
+        raw_low = raw_lbl.lower()
+        if raw_low.startswith("receiving oral intimacy"):
+            act_id = "receiving_oral"
+        elif raw_low.startswith("giving oral intimacy"):
+            act_id = "giving_oral"
+        elif raw_low.startswith("receiving anal intimacy"):
+            act_id = "receiving_anal"
+        elif raw_low.startswith("giving anal intimacy"):
+            act_id = "giving_anal"
+
+    if act_id == "receiving_oral":
+        if act_norm == "oral_receive":
+            base = f"Rise back, trade places with {p_name}, and lower your lips and tongue to {obj_p}"
+        elif act_norm == "oral_give":
+            base = f"Keep teasing {p_name} slowly with your lips and tongue"
+        else:
+            base = f"Go down on {p_name} and tease {obj_p} slowly with your lips and tongue"
+        if partner_bottom_worn and act_norm != "oral_give":
+            return f"Pull aside {p_name}'s lower garments and {base[0].lower() + base[1:]}"
+        return base
+
+    if act_id == "giving_oral":
+        if act_norm == "oral_give":
+            if player_bottom_worn:
+                return f"Rise from between {p_name}'s thighs, trade places, and let {obj_p} pull down your bottoms to take you in {poss_p} mouth"
+            return f"Rise from between {p_name}'s thighs, lean back, and let {obj_p} take you in {poss_p} mouth"
+        if act_norm == "oral_receive":
+            return f"Lean back and let {p_name} keep pleasing you with {poss_p} mouth"
+        if player_bottom_worn:
+            return f"Let {p_name} pull down your bottoms and go down on you"
+        return f"Lean back and let {p_name} go down on you"
+
+    if act_id == "swallowing":
+        if act_norm == "oral_give":
+            return f"Shift places with {p_name} and let {obj_p} take your release in {poss_p} mouth"
+        return f"Let {p_name} stay close and take your release in {poss_p} mouth"
+
+    if act_id == "facial":
+        if act_norm == "oral_give":
+            return f"Shift places with {p_name} and finish across {poss_p} flushed face"
+        return f"Let {p_name} draw close so you can finish across {poss_p} flushed face"
+
+    if act_id == "missionary":
+        if act_norm in ("oral_give", "oral_receive"):
+            base = f"Rise up, settle between {p_name}'s thighs chest-to-chest, and guide yourself in slowly"
+        elif act_norm in ("penetrative", "intercourse"):
+            return f"Stay chest-to-chest with {p_name}, locking eyes in a deep, steady rhythm"
+        else:
+            base = f"Ease between {p_name}'s thighs chest-to-chest and guide yourself in slowly"
+        if player_bottom_worn or partner_bottom_worn:
+            return f"Pull aside blocking lower clothes, then {base[0].lower() + base[1:]}"
+        return base
+
+    if act_id == "cowgirl_riding":
+        if act_norm in ("oral_give", "oral_receive"):
+            base = f"Sit back and pull {p_name} onto your lap to ride you and set {poss_p} rhythm"
+        else:
+            base = f"Guide {p_name} into your lap to climb above you and set {poss_p} own rhythm"
+        if player_bottom_worn or partner_bottom_worn:
+            return f"Pull down blocking lower clothes and {base[0].lower() + base[1:]}"
+        return base
+
+    if act_id == "from_behind":
+        if act_norm in ("oral_give", "oral_receive"):
+            base = f"Help {p_name} turn onto {poss_p} hands and knees, hold {poss_p} hips, and ease in from behind"
+        else:
+            base = f"Turn {p_name} gently, hold {poss_p} hips, and take {obj_p} from behind"
+        if player_bottom_worn or partner_bottom_worn:
+            return f"Pull aside blocking lower clothes, then {base[0].lower() + base[1:]}"
+        return base
+
+    if act_id == "spooning":
+        return f"Pull {p_name} flush against your chest on your sides and hold {obj_p} close"
+
+    if act_id == "giving_anal":
+        if player_bottom_worn:
+            return f"Pull down your bottoms and let {p_name} take the lead in slow, deep backdoor intimacy"
+        return f"Let {p_name} take the lead in slow, deep backdoor intimacy"
+
+    if act_id == "receiving_anal":
+        if partner_bottom_worn or player_bottom_worn:
+            return f"Pull aside blocking lower clothes and ease {p_name} gently into slow, deep backdoor intimacy"
+        return f"Ease {p_name} gently into slow, deep backdoor intimacy"
+
+    if act_id == "rough_handling":
+        return f"Take a firmer grip on {p_name} and hold {obj_p} tight against you"
+    if act_id == "taking_charge":
+        return f"Let {p_name} take firm physical control and guide the pace"
+    if act_id == "slow_sensual":
+        return f"Keep every touch on {p_name} slow, deep, and unhurried"
+    if act_id == "fast_urgent":
+        return f"Pick up a breathless, urgent rhythm with {p_name}"
+    if act_id == "prolonged_teasing":
+        return f"Draw out the teasing buildup with {p_name} right to the edge"
+
+    explicit_choice = str(want.get("choice_label") or "").strip()
+    if explicit_choice:
+        return _adapt_neutral_pronouns(explicit_choice, subj_p, obj_p, poss_p)
+
+    cleaned = _BROKEN_ACT_PREFIX_RE.sub("", raw_lbl).strip()
+    if cleaned:
+        return _adapt_neutral_pronouns(cleaned, subj_p, obj_p, poss_p)
+    return f"Follow {p_name}'s lead right now"
+
 
 # ---------------------------------------------------------------------------
 # Public Turn-Mode Detectors
@@ -346,11 +562,12 @@ def _build_want_payload(
     sub_intent: str,
     discovery_fact_category: str = "",
     discovery_fact_value: str = "",
+    choice_label: str = "",
 ) -> dict[str, Any]:
     cat = str(discovery_fact_category or "").strip().lower()
     val = str(discovery_fact_value or "").strip()
     key = f"{cat}:{val.lower()}" if (cat and val) else ""
-    return {
+    payload = {
         "want_id": want_id,
         "want_category": want_category,
         "want_label": want_label,
@@ -360,6 +577,9 @@ def _build_want_payload(
         "discovery_fact_key": key,
         "discovery_fact_value": val,
     }
+    if choice_label:
+        payload["choice_label"] = choice_label
+    return payload
 
 
 def _score_candidate(
@@ -423,6 +643,11 @@ def select_current_want(
     is_private_venue_now: bool = False,
     recent_want_ids: list[str] | None = None,
     exclude_acts: Iterable[str] | None = None,
+    last_act: str = "",
+    partner_meter: int = 0,
+    player_meter: int = 0,
+    player_bottom_worn: bool = False,
+    partner_bottom_worn: bool = False,
 ) -> dict[str, Any]:
     """Select one concrete, stage-matched want grounded in profile items with single-item dossier metadata."""
     c_dict = dict(contact) if isinstance(contact, Mapping) else {}
@@ -440,6 +665,7 @@ def select_current_want(
     npc_name = str(c_dict.get("name") or "Partner").strip()
     npc_key = _slugify(str(c_dict.get("npc_id") or c_dict.get("npc_key") or npc_name)) or "partner"
     npc_gender = str(c_dict.get("gender") or basic.get("gender") or app.get("gender") or "").strip()
+    subj_p, obj_p, poss_p = _partner_pronouns(npc_gender)
     npc_race = str(c_dict.get("race") or basic.get("race") or app.get("race") or "human").strip()
     distinctive = str(app.get("distinctive_features") or c_dict.get("distinctive_features") or "").strip()
 
@@ -482,6 +708,24 @@ def select_current_want(
 
     effective_stage = "S1" if (stage_code == "S0" and drive in ("wants_romance", "lustful")) else stage_code
 
+    # Arousal-aware momentum: at >=75% during a partner-stimulating act, lock onto finishing instead of switching positions
+    _act_norm_m = str(last_act or "").strip().lower()
+    if (
+        effective_stage in ("S4", "S5")
+        and int(partner_meter or 0) >= 75
+        and _act_norm_m in ("oral_give", "manual_give", "penetrative", "intercourse", "anal_give", "oral_mutual")
+        and not disposition == "hostile"
+    ):
+        _mom_sub = "intercourse" if _act_norm_m == "penetrative" else _act_norm_m
+        return _build_want_payload(
+            want_id=f"momentum_{_act_norm_m}",
+            want_category="momentum",
+            want_label=f"Begs you not to stop — keep going right like that to push {obj_p} over the edge",
+            target_stage=effective_stage,
+            sub_intent=_mom_sub,
+            choice_label=f"Keep your rhythm steady on {npc_name} and push {obj_p} over the edge",
+        )
+
     def _make_kink_candidate(k_reg: Mapping[str, Any]) -> dict[str, Any] | None:
         k_stages, k_tgt, k_sub = _KINK_STAGE_SPEC.get(k_reg["id"], (("S3", "S4"), "S3", "foreplay"))
         if effective_stage not in k_stages:
@@ -516,11 +760,12 @@ def select_current_want(
             c_item = _build_want_payload(
                 want_id=f"spot_{_slugify(spot_clean)}",
                 want_category="sensitive_spot",
-                want_label=f"Trace slow touches and kisses along their {spot_clean.lower()}",
+                want_label=f"Trace slow touches and kisses along {poss_p} {spot_clean.lower()}",
                 target_stage=tgt,
                 sub_intent=sub,
                 discovery_fact_category="sensitive_spot",
                 discovery_fact_value=spot_clean,
+                choice_label=f"Trace slow touches and kisses along {poss_p} {spot_clean.lower()}",
             )
             c_item["_base_score"] = 14.0 if effective_stage in ("S1", "S2", "S3") else 11.5
             candidates.append(c_item)
@@ -619,15 +864,27 @@ def select_current_want(
         eff_sub = "aftercare" if tgt_st == "S6" else ("kiss" if tgt_st == "S2" else a_sub)
         if aid in ("slow_sensual", "fast_urgent", "taking_charge", "rough_handling") and tgt_st == "S5":
             eff_sub = "intercourse"
-        desc_lbl = _WANT_DESC_BY_ACT.get(aid) or a_reg["name"]
+        if aid == "giving_oral" and player_bottom_worn:
+            want_lbl = "Wants to unfasten and pull down your bottoms to go down on you"
+        else:
+            want_lbl = _build_npc_perspective_act_want_label(aid, a_reg["name"], obj_p=obj_p, poss_p=poss_p)
+        choice_lbl = format_want_choice_label(
+            {"want_id": f"act_{aid}", "want_label": want_lbl, "sub_intent": eff_sub},
+            npc_name,
+            partner_gender=npc_gender,
+            last_act=_act_norm_m,
+            player_bottom_worn=player_bottom_worn,
+            partner_bottom_worn=partner_bottom_worn,
+        )
         c_item = _build_want_payload(
             want_id=f"act_{aid}",
             want_category="act_pref",
-            want_label=f"{a_reg['name']} — {desc_lbl}",
+            want_label=want_lbl,
             target_stage=tgt_st,
             sub_intent=eff_sub,
             discovery_fact_category="act_pref",
             discovery_fact_value=a_reg["name"],
+            choice_label=choice_lbl,
         )
         c_item["_base_score"] = 16.0 if effective_stage in ("S4", "S5") else 13.0
         candidates.append(c_item)
@@ -660,4 +917,5 @@ def select_current_want(
         want_label=fb_lbl,
         target_stage=effective_stage,
         sub_intent=fb_sub,
+        choice_label=_adapt_neutral_pronouns(fb_lbl, subj_p, obj_p, poss_p),
     )

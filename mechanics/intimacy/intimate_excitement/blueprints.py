@@ -9,7 +9,11 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
-from mechanics.intimacy.logic import normalize_dynamic_id, normalize_openness_tier
+from mechanics.intimacy.logic import (
+    normalize_demeanor_id,
+    normalize_dynamic_id,
+    normalize_openness_tier,
+)
 
 from .choice_guards import _clean_spot_phrase
 
@@ -45,8 +49,8 @@ def _stamp_intimate_choice(
     lbl = c.get("label", "")
     lbl_low = lbl.lower()
     sub_existing = str(c.get("sub_intent") or "").strip().lower()
-    if sub_existing in ("ask_partner_desire", "slow_down", "player_yielded"):
-        c["intent"] = c.get("intent") or "affection_touch"
+    if sub_existing in ("ask_partner_desire", "slow_down", "player_yielded", "undress_partner", "undress_self"):
+        c["intent"] = c.get("intent") or ("intimate_act" if sub_existing in ("undress_partner", "undress_self") else "affection_touch")
         c["ends_dialogue"] = False
         c.setdefault("target_npc", default_partner)
         return c
@@ -54,6 +58,16 @@ def _stamp_intimate_choice(
         c["intent"] = c.get("intent") or "intimate_act"
         c["ends_dialogue"] = bool(c.get("ends_dialogue", False))
         c.setdefault("target_npc", default_partner)
+        if not sub_existing:
+            if any(w in lbl_low for w in ("anal", "pegging", "rear", "anus")):
+                c["sub_intent"] = "anal_receive" if any(w in lbl_low for w in ("pegs", "takes you", "into your rear")) else "anal_give"
+            elif any(w in lbl_low for w in ("oral", "tongue", "lick", "suck", "mouth")):
+                if any(p in lbl_low for p in ("mouth around", "pleasures you with", "go down on you", "take you in", "in her mouth", "in his mouth", "in their mouth")):
+                    c["sub_intent"] = "oral_receive"
+                elif act_nm == "oral_mutual":
+                    c["sub_intent"] = "oral_mutual"
+                else:
+                    c["sub_intent"] = "oral_give"
         return c
     if sub_existing == "round_two" or c.get("round_two"):
         c["intent"] = "intimate_act"
@@ -440,6 +454,15 @@ def _build_single_partner_blueprints(
     dislikes_rough: bool,
     first_desire_cue: str,
     openness_profile: Optional[Dict[str, Any]],
+    player_bottom_worn: bool = False,
+    partner_bottom_worn: bool = False,
+    demeanor: str = "",
+    dynamic: str = "",
+    scene_position: str = "",
+    contact_surface: str = "",
+    player_worn_garments: Optional[Dict[str, str]] = None,
+    partner_worn_garments: Optional[Dict[str, str]] = None,
+    recent_choice_labels: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Builds choice blueprints for single-partner (1-on-1) intimate encounters."""
     p_gender_low = str(partner_gender or "Female").lower()
@@ -560,11 +583,12 @@ def _build_single_partner_blueprints(
         ]
     # 2. Oral Give (Player kneeling / performing oral on partner)
     elif act_norm == "oral_give":
-        slot1_lbl = (
-            f"Hold {p_name} steady by the hips and lick tenderly through {p_poss} trembling aftershocks"
-            if partner_climaxed
-            else f"Hold {p_name} by the hips and deepen the teasing rhythm of your tongue"
-        )
+        if partner_climaxed:
+            slot1_lbl = f"Hold {p_name} steady by the hips and lick tenderly through {p_poss} trembling aftershocks"
+        elif partner_bottom_worn:
+            slot1_lbl = f"Pull aside {p_name}'s lower garments and deepen the teasing rhythm of your tongue"
+        else:
+            slot1_lbl = f"Hold {p_name} by the hips and deepen the teasing rhythm of your tongue"
         slot2_lbl = f"Caress {p_name}'s {spot_phrase} while maintaining steady oral stimulation"
         if partner_meter >= 70:
             slot3 = {
@@ -591,7 +615,11 @@ def _build_single_partner_blueprints(
         ]
     # 3. Oral Receive (Partner performing oral on player)
     elif act_norm == "oral_receive":
-        slot1_lbl = f"Steady your breathing and guide {p_name}'s head as {p_subj} deepens {p_poss} oral pace"
+        slot1_lbl = (
+            f"Unfasten and pull down your bottoms, letting {p_name} deepen {p_poss} oral pace"
+            if player_bottom_worn
+            else f"Steady your breathing and guide {p_name}'s head as {p_subj} deepens {p_poss} oral pace"
+        )
         slot2_lbl = f"Caress {p_name}'s {spot_phrase} and whisper breathless praise as {p_subj} pleasures you with {p_poss} mouth"
         if player_meter >= 70:
             slot3 = {
@@ -657,11 +685,12 @@ def _build_single_partner_blueprints(
         ]
     # 5. Manual Give (Player stimulating partner with fingers/hands)
     elif act_norm == "manual_give":
-        slot1_lbl = (
-            f"Stroke {p_name} gently with your fingers through {p_poss} trembling aftershocks"
-            if partner_climaxed
-            else f"Curl your fingers with a steady, attentive pace to build {p_name}'s pleasure"
-        )
+        if partner_climaxed:
+            slot1_lbl = f"Stroke {p_name} gently with your fingers through {p_poss} trembling aftershocks"
+        elif partner_bottom_worn:
+            slot1_lbl = f"Slide {p_name}'s lower garments aside and curl your fingers with a steady, attentive pace"
+        else:
+            slot1_lbl = f"Curl your fingers with a steady, attentive pace to build {p_name}'s pleasure"
         slot2_lbl = f"Kiss and caress {p_name}'s {spot_phrase} while teasing {p_obj} with your hand"
         if partner_meter >= 70:
             slot3 = {
@@ -688,7 +717,11 @@ def _build_single_partner_blueprints(
         ]
     # 6. Manual Receive (Partner stimulating player with hands/fingers)
     elif act_norm == "manual_receive":
-        slot1_lbl = f"Hold {p_name}'s gaze and lean into the steady rhythm of {p_poss} hand"
+        slot1_lbl = (
+            f"Pull down your bottoms and lean into the steady rhythm of {p_name}'s hand"
+            if player_bottom_worn
+            else f"Hold {p_name}'s gaze and lean into the steady rhythm of {p_poss} hand"
+        )
         slot2_lbl = f"Caress {p_name}'s {spot_phrase} and whisper encouragement as {p_subj} strokes you"
         if player_meter >= 70:
             slot3 = {
@@ -715,15 +748,16 @@ def _build_single_partner_blueprints(
         ]
     # 7. Penetrative Intercourse (Vaginal or Anal)
     elif act_norm in ("penetrative", "anal_give", "anal_receive"):
-        slot1_lbl = (
-            (
+        if partner_climaxed:
+            slot1_lbl = (
                 f"Hold {p_name} close as {p_subj} catches {p_poss} breath through {p_poss} climax aftershocks"
                 if is_male_p
                 else f"Maintain a steady, deep rhythm and hold {p_name} through {p_poss} climax aftershocks"
             )
-            if partner_climaxed
-            else f"Maintain a steady, deep rhythm and lock eyes with {p_name}"
-        )
+        elif player_bottom_worn or partner_bottom_worn:
+            slot1_lbl = f"Pull aside blocking lower clothes, maintain a steady rhythm, and lock eyes with {p_name}"
+        else:
+            slot1_lbl = f"Maintain a steady, deep rhythm and lock eyes with {p_name}"
         slot2_lbl = f"Caress {p_name}'s {spot_phrase} and whisper breathless praise as you quicken your pace"
         if partner_climaxed:
             if is_male_p and act_norm != "anal_give":
@@ -785,23 +819,93 @@ def _build_single_partner_blueprints(
             if "tongue" in _c["label"].lower() and "edge" in _c["label"].lower():
                 _c["label"] = f"Use gentle, attentive fingers along {p_name}'s {spot_phrase} to bring {p_obj} closer"
 
-    guide_lines = [
-        "- HYBRID CHOICE BLUEPRINTS (Adapt these situational archetypes to the exact intimate act, partner reactions, and postures for `next_choices` — NEVER mix in quest objectives, clues, or investigation props, and NEVER prefix with ⭐, 🎯, or ⚡):"
-    ]
-    if disc:
-        cue_parts = []
-        if first_desire_cue:
-            cue_parts.append(f"discovered desires/kinks ({first_desire_cue})")
-        if disc_likes_low:
-            cue_parts.append(f"liked acts ({disc_likes_low})")
-        if disc_dislikes_low:
-            cue_parts.append(f"EXCLUDE disliked acts ({disc_dislikes_low})")
-        if cue_parts:
-            guide_lines.append("  * Discovered Preference Guidance: " + "; ".join(cue_parts) + ".")
-    for idx, c in enumerate(choices, 1):
+    # Personality & soft DC alignment across all S3-S6 branches
+    dem_id = normalize_demeanor_id(demeanor, default="") if demeanor else ""
+    dyn_id = normalize_dynamic_id(dynamic, default="") if dynamic else ""
+    op_prof_all = openness_profile if isinstance(openness_profile, dict) else {}
+    op_tier_all = str(op_prof_all.get("tier") or "").lower()
+    is_bluff_cracked_all = bool(op_prof_all.get("bluff_crack_active"))
+    for _c in choices:
+        if _c.get("stat") in ("NONE", "FREE") or int(_c.get("requirement") or 0) <= 0:
+            continue
+        _cl = str(_c.get("label") or "").lower()
+        dc_val = int(_c.get("requirement") or 6)
+        if (op_tier_all in ("prude", "shy") or dem_id in ("bashful", "coy", "reserved") or is_bluff_cracked_all) and any(
+            k in _cl for k in ("gentle", "softly", "tender", "unhurried", "reassur", "slow")
+        ):
+            dc_val -= 1
+        elif dyn_id in ("commanding", "voracious") and any(
+            k in _cl for k in ("yield", "lead", "guide your", "control", "surrender")
+        ):
+            dc_val -= 1
+        elif dem_id in ("sultry", "teasing", "playful") and any(
+            k in _cl for k in ("teas", "edge", "play", "whisper", "praise")
+        ):
+            dc_val -= 1
+        _c["requirement"] = max(4, min(9, dc_val))
+
+    def _build_dynamic_slot_guide() -> List[str]:
+        g_lines = [
+            "- HYBRID CHOICE BLUEPRINTS (Dynamic-First Slot Intent Contracts — author 3-4 vivid, scene-specific choices in `next_choices`; NEVER copy boilerplate verbatim, NEVER mix in quest objectives/clues/investigation props, and NEVER prefix with ⭐, 🎯, or ⚡):"
+        ]
+        ctx_bits = [f"act={act_norm}"]
+        if scene_position:
+            ctx_bits.append(f"position={scene_position}")
+        if contact_surface:
+            ctx_bits.append(f"surface={contact_surface}")
+        if dem_id or dyn_id:
+            ctx_bits.append(f"personality={dem_id or 'balanced'}/{dyn_id or 'reciprocal'}")
+        p_worn = partner_worn_garments if isinstance(partner_worn_garments, dict) else {}
+        pc_worn = player_worn_garments if isinstance(player_worn_garments, dict) else {}
+        if p_worn:
+            ctx_bits.append(f"{p_name}_worn={', '.join(p_worn.values())}")
+        if pc_worn:
+            ctx_bits.append(f"player_worn={', '.join(pc_worn.values())}")
+        g_lines.append("  * Live Spatial & Clothing State: " + " | ".join(ctx_bits))
+        if disc:
+            cue_parts = []
+            if first_desire_cue:
+                cue_parts.append(f"discovered desires/kinks ({first_desire_cue})")
+            if disc_likes_low:
+                cue_parts.append(f"liked acts ({disc_likes_low})")
+            if disc_dislikes_low:
+                cue_parts.append(f"EXCLUDE disliked acts ({disc_dislikes_low})")
+            if cue_parts:
+                g_lines.append("  * Discovered Preference Guidance: " + "; ".join(cue_parts) + ".")
+        exc_band = "low buildup/teasing" if max(player_meter, partner_meter) < 40 else (
+            "deepening rhythm" if max(player_meter, partner_meter) < 75 else "near brink/finishing"
+        )
+        g_lines.append(f"  * Slot 1 (Direct Beat Response): Respond directly to {p_name}'s last reaction or bid using current posture and clothing.")
+        g_lines.append(f"  * Slot 2 (Deepen/Vary Current Act — {exc_band}): Stay inside {act_norm}; incorporate {spot_phrase}{' on the ' + contact_surface if contact_surface else ''}.")
+        if p_worn or pc_worn or partner_bottom_worn or player_bottom_worn:
+            sample_item = next(iter(p_worn.values()), next(iter(pc_worn.values()), "blocking clothes"))
+            g_lines.append(f"  * Slot 3 (Tactile Undress or Transition): Name and remove/pull aside '{sample_item}' (sub_intent='undress_partner'/'undress_self') OR bundle pulling it down before switching acts with an explicit transition verb.")
+        else:
+            g_lines.append("  * Slot 3 (Explicit Position Shift): Use a clear repositioning verb (rise, roll, turn, trade places) to shift position cleanly — never teleport.")
+        pers_hint = (
+            f"let {p_name} take control/yield"
+            if dyn_id in ("commanding", "voracious")
+            else (
+                f"gentle coaxing/reassurance past {p_poss} blush"
+                if (op_tier_all in ("prude", "shy") or dem_id in ("bashful", "coy") or is_bluff_cracked_all)
+                else (
+                    f"playful teasing/edging to make {p_obj} ask"
+                    if dem_id in ("sultry", "teasing", "playful")
+                    else f"tender praise and attentive guidance matching {p_poss} mood"
+                )
+            )
+        )
+        g_lines.append(f"  * Slot 4 (Personality-Colored Move): Tone matches {p_name}'s demeanor ({pers_hint}).")
+        g_lines.append("  * Slot 5 [FREE] (Pacing/Exit Anchor): 1 natural pause, check-in, or ease-back choice (`NONE | 0`).")
+        if recent_choice_labels:
+            trimmed = [str(r).strip() for r in recent_choice_labels[-2:] if str(r).strip()]
+            if trimmed:
+                g_lines.append("  * Avoid repeating recent choices: " + " | ".join(f'"{r[:60]}"' for r in trimmed))
+        return g_lines
+
+    for c in choices:
         _stamp_intimate_choice(c, p_name, act_norm, exit_label, partner_actors=partner_actors)
-        stat_tag = "FREE" if c["stat"] in ("NONE", "FREE") else c["stat"]
-        guide_lines.append(f"  {idx}. [{stat_tag}] \"{c['label']}\"")
+    guide_lines = _build_dynamic_slot_guide()
 
     return {
         "choices": choices,
@@ -1077,7 +1181,21 @@ def merge_intimate_substantive_with_blueprints(
             found_anchors[kind] = dict(src)
 
     tail_order = ("round_two", "ask_partner_desire", "slow_down")
-    tail_anchors = [found_anchors[k] for k in tail_order if k in found_anchors]
+    if len(substantive_choices) >= 2:
+        # Dynamic-first merging: preserve 3-4 fresh LLM choices while keeping Round 2 and Ask Partner whenever budget allows
+        tail_anchors = []
+        if "round_two" in found_anchors:
+            tail_anchors.append(found_anchors["round_two"])
+        if "ask_partner_desire" in found_anchors:
+            rem_after_ask = eff_sub - (1 if slot1 else 0) - (len(tail_anchors) + 1)
+            if (
+                len(substantive_choices) < 3
+                or any(_tail_kind(x) == "ask_partner_desire" for x in substantive_choices)
+                or rem_after_ask >= min(len(substantive_choices), 3)
+            ):
+                tail_anchors.append(found_anchors["ask_partner_desire"])
+    else:
+        tail_anchors = [found_anchors[k] for k in tail_order if k in found_anchors]
 
     reserved_labels = {
         str(x.get("label") or "").strip().lower()
@@ -1118,6 +1236,16 @@ def _enrich_and_scale_intimate_choices(
     current_want: Optional[Dict[str, Any]],
     allow_round_two: bool,
     unlocked_variations: Any,
+    player_bottom_worn: bool = False,
+    partner_bottom_worn: bool = False,
+    demeanor: str = "",
+    dynamic: str = "",
+    scene_position: str = "",
+    contact_surface: str = "",
+    player_worn_garments: Optional[Dict[str, str]] = None,
+    partner_worn_garments: Optional[Dict[str, str]] = None,
+    recent_choice_labels: Optional[List[str]] = None,
+    openness_profile: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Applies S3-S6 context-adaptive 4-6 slot ladder (Slot 1 bid/want, Round 2, Ask Partner, variations) without breaking legacy 4-slot callers."""
     raw_choices = [dict(c) for c in (base_res.get("choices") or [])]
@@ -1179,10 +1307,33 @@ def _enrich_and_scale_intimate_choices(
     exit_choice = dict(raw_choices[-1])
     body_choices = [dict(c) for c in raw_choices[:-1]]
 
+    from mechanics.social.drives.wants import format_want_choice_label, infer_want_sub_intent
+
     # Slot 1: Direct response to active_bid or current_want
     slot1: Optional[Dict[str, Any]] = None
-    if isinstance(active_bid, dict) and (active_bid.get("want_label") or active_bid.get("want_id") or active_bid.get("bid_type")):
-        bid_lbl = str(active_bid.get("want_label") or "").strip() or f"Follow {p_name}'s lead right now"
+    if isinstance(active_bid, dict) and (active_bid.get("want_label") or active_bid.get("choice_label") or active_bid.get("want_id") or active_bid.get("bid_type")):
+        bid_wid = str(active_bid.get("want_id") or "").strip().lower()
+        bid_raw_lbl = str(active_bid.get("want_label") or "").strip()
+        bid_sub_intent = infer_want_sub_intent(active_bid)
+        needs_reformat = bool(
+            bid_wid.startswith("act_")
+            or active_bid.get("choice_label")
+            or bid_raw_lbl.lower().startswith((
+                "receiving oral intimacy", "giving oral intimacy",
+                "receiving anal intimacy", "giving anal intimacy",
+            ))
+        )
+        if needs_reformat:
+            bid_lbl = format_want_choice_label(
+                active_bid,
+                p_name,
+                partner_gender=partner_gender,
+                last_act=act_norm,
+                player_bottom_worn=player_bottom_worn,
+                partner_bottom_worn=partner_bottom_worn,
+            )
+        else:
+            bid_lbl = bid_raw_lbl or f"Follow {p_name}'s lead right now"
         is_free_bid = bool(
             active_bid.get("bid_type") in ("ask_partner_desire", "player_yielded", "aftercare")
             or stage_u == "S6"
@@ -1201,18 +1352,43 @@ def _enrich_and_scale_intimate_choices(
             "stage_target": str(active_bid.get("stage_target") or ""),
             "want_id": str(active_bid.get("want_id") or ""),
             "want_category": str(active_bid.get("want_category") or ""),
+            "sub_intent": bid_sub_intent,
             "intent": "intimate_act",
             "ends_dialogue": False,
         }
-    elif isinstance(current_want, dict) and str(current_want.get("want_label") or "").strip():
+    elif isinstance(current_want, dict) and str(current_want.get("choice_label") or current_want.get("want_label") or "").strip():
+        cw_wid = str(current_want.get("want_id") or "").strip().lower()
+        cw_raw_lbl = str(current_want.get("want_label") or "").strip()
+        cw_sub_intent = infer_want_sub_intent(current_want)
+        cw_needs_reformat = bool(
+            cw_wid.startswith("act_")
+            or current_want.get("choice_label")
+            or cw_raw_lbl.lower().startswith((
+                "receiving oral intimacy", "giving oral intimacy",
+                "receiving anal intimacy", "giving anal intimacy",
+            ))
+        )
+        cw_lbl = (
+            format_want_choice_label(
+                current_want,
+                p_name,
+                partner_gender=partner_gender,
+                last_act=act_norm,
+                player_bottom_worn=player_bottom_worn,
+                partner_bottom_worn=partner_bottom_worn,
+            )
+            if cw_needs_reformat
+            else cw_raw_lbl
+        )
         slot1 = {
-            "label": str(current_want["want_label"]).strip(),
+            "label": cw_lbl,
             "stat": "CHA",
             "requirement": 5,
             "mp_cost": 0,
             "is_fallback": False,
             "want_id": str(current_want.get("want_id") or ""),
             "want_category": str(current_want.get("want_category") or ""),
+            "sub_intent": cw_sub_intent,
             "intent": "intimate_act",
             "ends_dialogue": False,
         }
@@ -1283,6 +1459,34 @@ def _enrich_and_scale_intimate_choices(
             "is_fallback": False,
         })
     elif stage_u == "S4":
+        if act_norm == "oral_give":
+            swap_lbl = (
+                f"Rise from between {p_name}'s thighs, trade places, and let {p_obj} pull down your bottoms to take you in {p_poss} mouth"
+                if player_bottom_worn
+                else f"Rise from between {p_name}'s thighs, lean back, and let {p_obj} take you in {p_poss} mouth"
+            )
+            extra_vars.append({
+                "label": swap_lbl,
+                "stat": "CHA",
+                "requirement": 6,
+                "mp_cost": 0,
+                "is_fallback": False,
+                "sub_intent": "oral_receive",
+            })
+        elif act_norm == "oral_receive":
+            swap_lbl = (
+                f"Pull back gently, pull aside {p_name}'s lower garments, and trade places to go down on {p_obj}"
+                if partner_bottom_worn
+                else f"Pull back gently, trade places with {p_name}, and lower your lips and tongue to {p_obj}"
+            )
+            extra_vars.append({
+                "label": swap_lbl,
+                "stat": "CHA",
+                "requirement": 6,
+                "mp_cost": 0,
+                "is_fallback": False,
+                "sub_intent": "oral_give",
+            })
         extra_vars.append({
             "label": f"Vary your pace along {p_name}'s {spot_phrase} to build aching tension",
             "stat": "PER",
@@ -1298,6 +1502,60 @@ def _enrich_and_scale_intimate_choices(
             "mp_cost": 0,
             "is_fallback": False,
         })
+
+    if not multi_p:
+        dem_id_e = normalize_demeanor_id(demeanor, default="") if demeanor else ""
+        dyn_id_e = normalize_dynamic_id(dynamic, default="") if dynamic else ""
+        op_prof_e = openness_profile if isinstance(openness_profile, dict) else {}
+        op_tier_e = str(op_prof_e.get("tier") or "").lower()
+        p_worn_map = partner_worn_garments if isinstance(partner_worn_garments, dict) else {}
+        pc_worn_map = player_worn_garments if isinstance(player_worn_garments, dict) else {}
+        if stage_u in ("S3", "S4") and p_worn_map:
+            _p_slot_k, _p_item = next(iter(p_worn_map.items()))
+            extra_vars.append({
+                "label": f"Slip off {p_name}'s {_p_item} slowly and kiss the skin underneath",
+                "stat": "AGI",
+                "requirement": 5,
+                "mp_cost": 0,
+                "is_fallback": False,
+                "sub_intent": "undress_partner",
+            })
+        elif stage_u in ("S3", "S4") and pc_worn_map and player_bottom_worn:
+            _pc_item = pc_worn_map.get("bottom") or pc_worn_map.get("under_bottom") or "bottoms"
+            extra_vars.append({
+                "label": f"Unfasten and slide off your {_pc_item} while holding {p_name}'s gaze",
+                "stat": "CHA",
+                "requirement": 5,
+                "mp_cost": 0,
+                "is_fallback": False,
+                "sub_intent": "undress_self",
+            })
+        if stage_u in ("S3", "S4", "S5"):
+            if dyn_id_e in ("commanding", "voracious"):
+                extra_vars.append({
+                    "label": f"Yield control and let {p_name} guide your pace and position",
+                    "stat": "CHA",
+                    "requirement": 4,
+                    "mp_cost": 0,
+                    "is_fallback": False,
+                    "sub_intent": "player_yielded",
+                })
+            elif op_tier_e in ("prude", "shy") or dem_id_e in ("bashful", "coy") or bool(op_prof_e.get("bluff_crack_active")):
+                extra_vars.append({
+                    "label": f"Hold {p_name}'s gaze and coax {p_obj} softly past {p_poss} blush",
+                    "stat": "CHA",
+                    "requirement": 4,
+                    "mp_cost": 0,
+                    "is_fallback": False,
+                })
+            elif dem_id_e in ("sultry", "teasing", "playful"):
+                extra_vars.append({
+                    "label": f"Tease {p_name} right up to the edge and make {p_obj} ask for more",
+                    "stat": "CHA",
+                    "requirement": 5,
+                    "mp_cost": 0,
+                    "is_fallback": False,
+                })
 
     for ev in extra_vars:
         ek = str(ev.get("label") or "").strip().lower()
@@ -1338,16 +1596,13 @@ def _enrich_and_scale_intimate_choices(
     for c in assembled:
         _stamp_intimate_choice(c, default_target, act_norm, exit_label, partner_actors=partner_actors)
 
-    guide_lines = list((base_res.get("guide_lines") or [])[:2])
+    guide_lines = list(base_res.get("guide_lines") or [])
     if not guide_lines:
         guide_lines = [
-            "- HYBRID CHOICE BLUEPRINTS (Adapt to the exact intimate act, partner reactions, and postures for `next_choices`):"
+            "- HYBRID CHOICE BLUEPRINTS (Dynamic-First Slot Intent Contracts — adapt to the exact intimate act, partner reactions, clothing, and postures for `next_choices`):"
         ]
-    else:
-        guide_lines = [guide_lines[0]]
-    for idx, c in enumerate(assembled, 1):
-        stat_tag = "FREE" if c.get("stat") in ("NONE", "FREE") else c.get("stat", "CHA")
-        guide_lines.append(f"  {idx}. [{stat_tag}] \"{c['label']}\"")
+    if slot1:
+        guide_lines.insert(1, f"  * Active Bid (Slot 1): \"{slot1['label']}\"")
 
     return {
         "choices": assembled,
@@ -1378,6 +1633,15 @@ def build_intimate_choice_blueprints(
     current_want: Optional[Dict[str, Any]] = None,
     allow_round_two: bool = False,
     unlocked_variations: Any = 0,
+    player_bottom_worn: bool = False,
+    partner_bottom_worn: bool = False,
+    demeanor: str = "",
+    dynamic: str = "",
+    scene_position: str = "",
+    contact_surface: str = "",
+    player_worn_garments: Optional[Dict[str, str]] = None,
+    partner_worn_garments: Optional[Dict[str, str]] = None,
+    recent_choice_labels: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
     Builds Act-, Posture-, Sensitive-Spot-, Preference-, and Meter-Aware choice blueprints for the
@@ -1436,6 +1700,15 @@ def build_intimate_choice_blueprints(
             dislikes_rough=dislikes_rough,
             first_desire_cue=first_desire_cue,
             openness_profile=openness_profile,
+            player_bottom_worn=player_bottom_worn,
+            partner_bottom_worn=partner_bottom_worn,
+            demeanor=demeanor,
+            dynamic=dynamic,
+            scene_position=scene_position,
+            contact_surface=contact_surface,
+            player_worn_garments=player_worn_garments,
+            partner_worn_garments=partner_worn_garments,
+            recent_choice_labels=recent_choice_labels,
         )
 
     stage_u = str(stage or "").strip().upper()
@@ -1460,5 +1733,15 @@ def build_intimate_choice_blueprints(
             current_want=current_want,
             allow_round_two=allow_round_two,
             unlocked_variations=unlocked_variations,
+            player_bottom_worn=player_bottom_worn,
+            partner_bottom_worn=partner_bottom_worn,
+            demeanor=demeanor,
+            dynamic=dynamic,
+            scene_position=scene_position,
+            contact_surface=contact_surface,
+            player_worn_garments=player_worn_garments,
+            partner_worn_garments=partner_worn_garments,
+            recent_choice_labels=recent_choice_labels,
+            openness_profile=openness_profile,
         )
     return res

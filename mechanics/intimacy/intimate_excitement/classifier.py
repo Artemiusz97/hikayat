@@ -465,6 +465,25 @@ def classify_intimate_act(
         ):
             # Determine directionality: oral_give vs oral_receive vs oral_mutual
             # Prioritize explicit player action intent first before checking narrative prose
+            _partner_mouth_on_player = bool(
+                re.search(
+                    r"\b(?:her|his|their)\s+(?:lips|mouth|tongue)\b.{0,30}\b(?:on|around|over|along|working)\s+(?:you|your)\b",
+                    act_only,
+                )
+            )
+            _player_mouth_on_partner = bool(
+                act_only
+                and re.search(
+                    r"\byour\s+(?:lips|mouth|tongue)(?:\s+and\s+(?:lips|mouth|tongue))?\b",
+                    act_only,
+                )
+                and re.search(
+                    r"\b(?:her|him|them|teas\w*|lick\w*|suck\w*|tast\w*|fold\w*|clit\w*|slit|center|shaft|cock|pussy|thigh\w*|core)\b",
+                    act_only,
+                )
+                and not _partner_mouth_on_player
+                and not re.search(r"\byour\s+(?:lips|mouth|tongue)\b.{0,15}\baround\s+your\b", act_only)
+            )
             if (
                 "69" in act_lbl
                 or "mutual" in act_lbl
@@ -478,7 +497,10 @@ def classify_intimate_act(
                 res["act_type"] = "oral_mutual"
                 res["player_stimulated"] = True
                 res["partner_stimulated"] = True
-            elif act_only and matches_boundary(act_only, ORAL_GIVE_INDICATORS) and not matches_boundary(act_only, ORAL_RECEIVE_INDICATORS):
+            elif (
+                (act_only and matches_boundary(act_only, ORAL_GIVE_INDICATORS) and not matches_boundary(act_only, ORAL_RECEIVE_INDICATORS))
+                or (_player_mouth_on_partner and not (act_only and matches_boundary(act_only, ORAL_RECEIVE_INDICATORS)))
+            ):
                 res["act_type"] = "oral_give"
                 res["player_stimulated"] = False
                 res["partner_stimulated"] = True
@@ -499,6 +521,20 @@ def classify_intimate_act(
                 res["player_stimulated"] = False
                 res["partner_stimulated"] = True
             else:
+                _ic_suggests_oral_give = (
+                    any(
+                        k in ic_low
+                        for k in (
+                            "oral_give", "oral give", "cunnilingus",
+                            "between her thighs", "between his thighs", "between their thighs",
+                        )
+                    )
+                    and not any(k in ic_low for k in ("oral_receive", "oral receive"))
+                )
+                _player_oral_cue = (
+                    any(k in act_only for k in ("your tongue", "your lips", "your mouth"))
+                    and not _partner_mouth_on_player
+                )
                 if (
                     f"on {partner_low}" in act_lbl
                     or f"taste {partner_low}" in act_lbl
@@ -508,9 +544,10 @@ def classify_intimate_act(
                     or f"licking {partner_low}" in act_lbl
                     or "her out" in act_lbl
                     or "him out" in act_lbl
+                    or "them out" in act_lbl
                     or "into your mouth" in act_lbl
-                    or "oral give" in ic_low
-                    or "cunnilingus" in ic_low
+                    or _ic_suggests_oral_give
+                    or _player_oral_cue
                 ):
                     res["act_type"] = "oral_give"
                     res["player_stimulated"] = False

@@ -17,6 +17,7 @@ import {
 import CombatDeckGrid from './CombatDeckGrid';
 import ChoiceList from './ChoiceList';
 import DesireRoomControlBar from './DesireRoomControlBar';
+import IntimateMicroStateStrip from './IntimateMicroStateStrip';
 import SchoolClassBanner from './SchoolClassBanner';
 import ActionPanelToolbar from './ActionPanelToolbar';
 
@@ -544,6 +545,7 @@ const ActionPanel = forwardRef(({
                   }}
                 />
               )}
+              <IntimateMicroStateStrip session={session} />
               <ChoiceList
                 session={session}
                 choices={choices}

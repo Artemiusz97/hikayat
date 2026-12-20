@@ -497,6 +497,28 @@ def _parse_sentinel_meta_line(line: str, meta_out: dict[str, Any]) -> None:
                 meta_out.setdefault("actor_poses", {})[actor] = pose_dict
         return
 
+    if k_low in ("cloth", "clothing"):
+        parts = [p.strip() for p in v_str.split("|", 1)]
+        if len(parts) < 2:
+            return
+        actor = _strip_wrapping_quotes(parts[0])
+        if not actor or actor.lower() in ("none", "null", "n/a"):
+            return
+        valid_slots = {"outerwear", "top", "bottom", "under_top", "under_bottom"}
+        valid_states = {"worn", "disheveled", "displaced", "removed"}
+        cloth_patch: dict[str, str] = {}
+        for item in re.split(r"[,;|]", parts[1]):
+            kv = re.match(r"^\s*([a-z_]+)\s*=\s*([a-z_ ]+)\s*$", item.strip(), re.IGNORECASE)
+            if not kv:
+                continue
+            slot_k = kv.group(1).strip().lower()
+            st_v = kv.group(2).strip().lower()
+            if slot_k in valid_slots and st_v in valid_states:
+                cloth_patch[slot_k] = st_v
+        if cloth_patch:
+            meta_out.setdefault("actor_clothing_updates", {})[actor] = cloth_patch
+        return
+
     if k_low in ("cast", "cast_event"):
         parts = [p.strip() for p in v_str.split("|")]
         if len(parts) < 2:
@@ -571,6 +593,7 @@ def _parse_sentinel_narration(text: str) -> dict[str, Any] | None:
     meta_out: dict[str, Any] = {
         "episodic_memory": None,
         "actor_poses": {},
+        "actor_clothing_updates": {},
         "cast_events": [],
         "epistemic_signal": [],
     }
@@ -636,6 +659,7 @@ def _parse_sentinel_narration(text: str) -> dict[str, Any] | None:
         "next_choices": choices_list,
         "cast_events": meta_out["cast_events"],
         "actor_poses": meta_out["actor_poses"],
+        "actor_clothing_updates": meta_out["actor_clothing_updates"],
         "episodic_memory": meta_out["episodic_memory"],
         "epistemic_signal": meta_out["epistemic_signal"],
     }
@@ -676,6 +700,7 @@ def _extract_sentinel_or_json(raw: str, response_model: Type[BaseModel] | None =
         "next_choices": [],
         "cast_events": [],
         "actor_poses": {},
+        "actor_clothing_updates": {},
         "episodic_memory": None,
         "epistemic_signal": [],
     }

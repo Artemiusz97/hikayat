@@ -96,6 +96,11 @@ class _InitiativeContext:
     partner_unfulfilled: bool
     player_in_refractory: bool
     desire_room_mode: bool = False
+    last_act: str = ""
+    partner_meter: int = 0
+    player_meter: int = 0
+    player_bottom_worn: bool = False
+    partner_bottom_worn: bool = False
 
     def privacy_ok(self, target_stage: str) -> bool:
         """Return True when target_stage meets public/discreet/private venue rules."""
@@ -126,6 +131,11 @@ class _InitiativeContext:
             is_private_venue_now=self.is_private_venue_now,
             recent_want_ids=list(self.drive_state.get("recent_want_ids") or []),
             exclude_acts=exclude_acts,
+            last_act=self.last_act,
+            partner_meter=self.partner_meter,
+            player_meter=self.player_meter,
+            player_bottom_worn=self.player_bottom_worn,
+            partner_bottom_worn=self.partner_bottom_worn,
         )
 
     def pick_safe_s0_want(self, safe_s0_drive: str) -> dict[str, Any]:
@@ -869,6 +879,9 @@ def _build_initiative_context(
     )
 
     ex_dict = sess.get("excitement") if isinstance(sess.get("excitement"), Mapping) else {}
+    phys_s = sess.get("physical_state") if isinstance(sess.get("physical_state"), Mapping) else {}
+    if not ex_dict and isinstance(phys_s.get("excitement"), Mapping):
+        ex_dict = phys_s["excitement"]
     ex_actors = ex_dict.get("actors") if isinstance(ex_dict.get("actors"), Mapping) else {}
     p_name_low = str(p_char.get("name") or sess.get("player_name") or "").strip().lower()
     p_actor = ex_actors.get(p_char.get("name") or "") or next(
@@ -876,6 +889,28 @@ def _build_initiative_context(
         {},
     )
     npc_ex = _lookup_partner_entry(ex_actors, c_dict)
+    _ctx_last_act = str(ex_dict.get("last_act") or "").strip().lower()
+    _ctx_p_meter = safe_int(p_actor.get("meter") if isinstance(p_actor, Mapping) else 0, 0)
+    _ctx_n_meter = safe_int(npc_ex.get("meter") if isinstance(npc_ex, Mapping) else 0, 0)
+    _ctx_p_bot_worn = False
+    _ctx_n_bot_worn = False
+    _phys_acts = phys_s.get("actors") if isinstance(phys_s.get("actors"), Mapping) else {}
+    if _phys_acts:
+        try:
+            from mechanics.intimacy.intimate_excitement import has_blocking_lower_garment
+            _npc_nm_low = str(c_dict.get("name") or "").strip().lower()
+            for _ak_i, _av_i in _phys_acts.items():
+                if not isinstance(_av_i, Mapping):
+                    continue
+                _ak_low = str(_ak_i).strip().lower()
+                _cl_i = _av_i.get("clothing") if isinstance(_av_i.get("clothing"), dict) else None
+                _co_i = _av_i.get("canonical_outfit") if isinstance(_av_i.get("canonical_outfit"), dict) else None
+                if (p_name_low and _ak_low == p_name_low) or str(_av_i.get("actor_type") or "").lower() in ("pc", "player"):
+                    _ctx_p_bot_worn = has_blocking_lower_garment(_cl_i, _co_i)
+                elif _npc_nm_low and (_ak_low == _npc_nm_low or _npc_nm_low in _ak_low or _ak_low in _npc_nm_low):
+                    _ctx_n_bot_worn = has_blocking_lower_garment(_cl_i, _co_i)
+        except Exception:
+            pass
     p_climaxed = bool(sess.get("player_climaxed") or (isinstance(p_actor, Mapping) and safe_int(p_actor.get("climaxes_count"), 0) > 0))
     partner_unfulfilled = bool(
         sess.get("partner_unfulfilled")
@@ -925,6 +960,11 @@ def _build_initiative_context(
         partner_unfulfilled=partner_unfulfilled,
         player_in_refractory=in_refractory,
         desire_room_mode=desire_room_mode,
+        last_act=_ctx_last_act,
+        partner_meter=_ctx_n_meter,
+        player_meter=_ctx_p_meter,
+        player_bottom_worn=_ctx_p_bot_worn,
+        partner_bottom_worn=_ctx_n_bot_worn,
     )
 
 
