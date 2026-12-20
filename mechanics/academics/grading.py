@@ -9,16 +9,7 @@ import db
 from mechanics.system.skill_check import resolve_check
 
 from .calendar_terms import count_regular_days_in_term, is_regular_school_day
-from .constants import ACADEMIC_XP, TERM_TO_SEASON, TOP_RANK_HONOR_GOLD
-
-_GRADE_THRESHOLDS: Tuple[Tuple[float, str], ...] = (
-    (95.0, "S"),
-    (85.0, "A"),
-    (75.0, "B"),
-    (60.0, "C"),
-    (50.0, "D"),
-    (0.0, "F"),
-)
+from .constants import ACADEMIC_XP, GRADE_SCALE, TERM_TO_SEASON, TOP_RANK_HONOR_GOLD
 
 _STUDY_ELIGIBLE_ROOMS: Tuple[str, ...] = (
     "school library",
@@ -160,7 +151,7 @@ def _resolve_season_length(session_id: int) -> int:
 def score_to_letter(score: float) -> str:
     """Map numeric 0–100 academic score to S/A/B/C/D/F grade letter."""
     val = float(score if score is not None else 0.0)
-    for threshold, letter in _GRADE_THRESHOLDS:
+    for threshold, letter in GRADE_SCALE:
         if val >= threshold:
             return letter
     return "F"
@@ -335,11 +326,15 @@ def _compute_player_leaderboard_score(
         return round(baseline, 2)
 
     pace_reg_days = max(1, prior_reg_days + (1 if (today_is_reg and resolved_today > 0) else 0))
-    pace_max_session_pts = max(4.5, float(max(1, expected_sessions)) * 4.5)
     full_max_study_pts = max(6.0, float(reg_days) * 1.5)
     pace_max_study_pts = min(full_max_study_pts, max(3.0, float(pace_reg_days) * 1.5))
 
-    class_pct = _clamp((att_pts / pace_max_session_pts) * 100.0, 0.0, 100.0)
+    if expected_sessions <= 0 and att_pts == 0.0:
+        class_pct = _clamp(baseline, 0.0, 100.0)
+    else:
+        pace_max_session_pts = max(4.5, float(max(1, expected_sessions)) * 4.5)
+        class_pct = _clamp((att_pts / pace_max_session_pts) * 100.0, 0.0, 100.0)
+
     study_pct = _clamp((stu_pts / pace_max_study_pts) * 100.0, 0.0, 100.0)
     live_score = _clamp((0.55 * class_pct + 0.15 * study_pct) / 0.70, 0.0, 100.0)
     return round(live_score, 2)
@@ -556,6 +551,25 @@ def recompute_ranks_and_honor_rewards(
                                 turn_number=int(turn_number),
                                 conn=conn,
                             )
+
+        if grant_honor_gold and not honor_recipients and int(turn_number) > 0:
+            db.append_academic_event(
+                sid,
+                "homeroom",
+                term,
+                today_day,
+                0,
+                "rank_recompute",
+                points_delta=0.0,
+                is_late=0,
+                metadata={
+                    "school_year_number": year,
+                    "is_fast_forward": bool(is_fast_forward),
+                    "ranks_snapshot": saved_ranks,
+                },
+                turn_number=int(turn_number),
+                conn=conn,
+            )
 
     return {
         "ranks": saved_ranks,

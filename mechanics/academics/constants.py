@@ -46,18 +46,11 @@ TOP_RANK_HONOR_GOLD: int = 10
 
 # Canonical descending (minimum_score, letter_grade) scale
 GRADE_SCALE: Tuple[Tuple[float, str], ...] = (
-    (97.0, "A+"),
-    (93.0, "A"),
-    (90.0, "A-"),
-    (87.0, "B+"),
-    (83.0, "B"),
-    (80.0, "B-"),
-    (77.0, "C+"),
-    (73.0, "C"),
-    (70.0, "C-"),
-    (67.0, "D+"),
-    (63.0, "D"),
-    (60.0, "D-"),
+    (95.0, "S"),
+    (85.0, "A"),
+    (75.0, "B"),
+    (60.0, "C"),
+    (50.0, "D"),
     (0.0, "F"),
 )
 
