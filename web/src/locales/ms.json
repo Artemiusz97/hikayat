@@ -54,7 +54,8 @@
     "reading_mode": "Paparan Bacaan",
     "reading_scene": "Adegan Semasa",
     "reading_continuous": "Suapan Berterusan",
-    "smartphone": "Telefon Pintar"
+    "smartphone": "Telefon Pintar",
+    "academics": "Akademik"
   },
   "stats": {
     "str": "Kekuatan",
@@ -382,7 +383,9 @@
     "campaign_arc_progress": "Kemajuan Kempen",
     "fallen_world_ch10_desc": "Dalang kempen berjaya menakluki kemuncak Bab 10. Muatkan titik simpanan terdahulu atau mulakan legenda baharu.",
     "campaign_end_goals": "Matlamat Akhir Kempen",
-    "chronicle_digest": "Ringkasan Kronik (Kisah Setakat Ini)"
+    "chronicle_digest": "Ringkasan Kronik (Kisah Setakat Ini)",
+    "academic_main_badge": "Misi Utama Akademik",
+    "academic_year_title": "Tahun Akademik"
   },
   "quest": {
     "threat_clock": {
@@ -2051,7 +2054,11 @@
     "smart_festival_evening": "Petang Festival (18:00)",
     "smart_festival_extended": "Waktu Lanjutan (22:00)",
     "smart_festival_dawn": "Subuh Festival (07:30)",
-    "smart_birthday_dawn": "Subuh Hari Jadi (07:30)"
+    "smart_birthday_dawn": "Subuh Hari Jadi (07:30)",
+    "until_next_class": "Hingga Kelas Seterusnya ({{time}})",
+    "skips_exam_notice": "⚠️ Melangkau Kertas Peperiksaan {{paper}} ({{time}}) · Penalti peperiksaan",
+    "skips_morning_class": "⚠️ Melangkau Kelas Pagi ({{time}}) · -{{pts}} mata",
+    "skips_afternoon_class": "⚠️ Melangkau Kelas Petang ({{time}}) · -{{pts}} mata"
   },
   "gift": {
     "title": "Beri Hadiah / Barangan",
@@ -3195,5 +3202,77 @@
         "reciprocal": "Timbal Balik — Memberi dan menerima secara seimbang, bersilih ganti memimpin dan menurut"
       }
     }
+  },
+  "time_skip": {
+    "fast_forward_next_exam": "Lompat ke Peperiksaan Seterusnya",
+    "skip_final_exam_week": "Langkau ke Minggu Peperiksaan Akhir",
+    "fast_forward_arc_warning": "Arka semester aktif belum selesai — langkau pantas mungkin mencetuskan kesan kekal pada Hari Peperiksaan.",
+    "fast_forward_running": "Sedang melangkau masa...",
+    "fast_forward_stopped": "Langkau pantas berhenti awal: {{reason}}",
+    "fast_forward_done": "Dilangkau sebanyak {{days}} hari."
+  },
+  "school_banner": {
+    "someone": "Seseorang",
+    "conflict_warning": "Bertembung dengan {{name}} pada {{time}}",
+    "study_button": "Ulang Kaji Penggal ({{minutes}}m)",
+    "study_header": "Ulang Kaji Kendiri",
+    "paper_morning": "Kertas Teras Pagi",
+    "paper_afternoon": "Kertas Amali Petang",
+    "exam_focus": "Fokus",
+    "exam_steady": "Tenang",
+    "exam_gamble": "Pertaruh",
+    "paper_n": "Kertas {{number}}",
+    "final_exam": "Peperiksaan Akhir",
+    "late_penalty": "Lewat (-1 mata)",
+    "on_time": "Tepat Masa",
+    "minutes_left": "{{minutes}}m lagi",
+    "off_campus_rush": "Di luar kampus — Bergegas ke Kampus",
+    "extra_effort": "Usaha Lebih",
+    "regular_effort": "Usaha Biasa",
+    "daydream": "Mengelamun",
+    "period_n": "Sesi {{slot}}",
+    "conduct_crackdown": "Kawalan Disiplin Ketat",
+    "excused_pass": "Guna Pas Pengecualian"
+  },
+  "academics": {
+    "slot_extra": "Usaha Lebih",
+    "slot_attended": "Hadir",
+    "slot_daydream": "Mengelamun",
+    "slot_excused": "Dikecualikan",
+    "slot_skipped": "Ponteng",
+    "slot_waived": "Diketepikan",
+    "slot_pending": "Menunggu",
+    "load_error": "Tidak dapat memuatkan rekod akademik.",
+    "loading": "Memuatkan rekod akademik...",
+    "unavailable": "Rekod akademik tidak tersedia untuk sesi ini.",
+    "morning_slot": "Kelas Pagi",
+    "afternoon_slot": "Kelas Petang",
+    "exam_paper_n": "Kertas {{number}}",
+    "year_n": "Tahun {{year}}",
+    "term_n": "Penggal {{term}}",
+    "school_break": "Cuti Sekolah",
+    "exam_day_now": "Hari Peperiksaan",
+    "days_to_exam": "Peperiksaan dlm {{days}}h",
+    "studied_today": "Sudah Mengulang Kaji Hari Ini",
+    "not_studied_today": "Belum Mengulang Kaji Hari Ini",
+    "excused_passes": "Pas Pengecualian: {{count}}",
+    "att_on_time": "Tepat Masa",
+    "att_late": "Lewat",
+    "att_excused": "Dikecualikan",
+    "att_skipped": "Ponteng",
+    "timetable_heading": "Jadual Hari Ini",
+    "exam_schedule_badge": "Jadual Peperiksaan",
+    "terms_heading": "Penggal Akademik",
+    "term_short": "P{{term}}",
+    "active_arc": "Arka Semester Aktif",
+    "campus_scars": "Parut Kampus",
+    "past_years": "Transkrip Tahun Lalu",
+    "leaderboard_heading": "Papan Kedudukan Kelas",
+    "student_count": "{{count}} pelajar",
+    "rank_up": "Kedudukan naik",
+    "rank_down": "Kedudukan turun",
+    "rank_steady": "Kedudukan kekal",
+    "you": "Anda",
+    "status_suspended": "Digantung"
   }
 }

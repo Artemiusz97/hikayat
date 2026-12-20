@@ -54,7 +54,8 @@
     "reading_mode": "Leseansicht",
     "reading_scene": "Aktuelle Szene",
     "reading_continuous": "Fortlaufender Verlauf",
-    "smartphone": "Smartphone"
+    "smartphone": "Smartphone",
+    "academics": "Akademisches"
   },
   "stats": {
     "str": "Stärke",
@@ -382,7 +383,9 @@
     "campaign_arc_progress": "Kampagnenfortschritt",
     "fallen_world_ch10_desc": "Der Drahtzieher der Kampagne triumphierte im Finale von Kapitel 10. Lade einen früheren Speicherpunkt oder beginne eine neue Legende.",
     "campaign_end_goals": "Endziele der Kampagne",
-    "chronicle_digest": "Chronik-Übersicht (Bisherige Handlung)"
+    "chronicle_digest": "Chronik-Übersicht (Bisherige Handlung)",
+    "academic_main_badge": "Akademische Hauptquest",
+    "academic_year_title": "Schuljahr"
   },
   "quest": {
     "threat_clock": {
@@ -2051,7 +2054,11 @@
     "smart_festival_evening": "Festivalabend (18:00)",
     "smart_festival_extended": "Verlängerte Öffnung (22:00)",
     "smart_festival_dawn": "Festivalmorgen (07:30)",
-    "smart_birthday_dawn": "Geburtstagsmorgen (07:30)"
+    "smart_birthday_dawn": "Geburtstagsmorgen (07:30)",
+    "until_next_class": "Bis zum nächsten Unterricht ({{time}})",
+    "skips_exam_notice": "⚠️ Überspringt Prüfungsteil {{paper}} ({{time}}) · Prüfungsabzug",
+    "skips_morning_class": "⚠️ Überspringt Vormittagsunterricht ({{time}}) · -{{pts}} Pkt.",
+    "skips_afternoon_class": "⚠️ Überspringt Nachmittagsunterricht ({{time}}) · -{{pts}} Pkt."
   },
   "gift": {
     "title": "Geschenk / Gegenstand überreichen",
@@ -3195,5 +3202,77 @@
         "reciprocal": "Ausgewogen — Harmonisches Geben und Nehmen, das fließend zwischen Führen und Nachgeben wechselt"
       }
     }
+  },
+  "time_skip": {
+    "fast_forward_next_exam": "Zur nächsten Prüfung vorspulen",
+    "skip_final_exam_week": "Zur Abschlussprüfungswoche springen",
+    "fast_forward_arc_warning": "Der aktive Semester-Handlungsbogen ist unvollendet — Vorspulen kann am Prüfungstag dauerhafte Folgen auslösen.",
+    "fast_forward_running": "Spule vor...",
+    "fast_forward_stopped": "Vorspulen vorzeitig gestoppt: {{reason}}",
+    "fast_forward_done": "{{days}} Tag(e) vorgespult."
+  },
+  "school_banner": {
+    "someone": "Jemand",
+    "conflict_warning": "Überschneidet sich mit {{name}} um {{time}}",
+    "study_button": "Für Trimester lernen ({{minutes}}m)",
+    "study_header": "Selbststudium",
+    "paper_morning": "Vormittags-Kernprüfung",
+    "paper_afternoon": "Nachmittags-Praxisprüfung",
+    "exam_focus": "Fokus",
+    "exam_steady": "Ruhig",
+    "exam_gamble": "Risiko",
+    "paper_n": "Prüfungsteil {{number}}",
+    "final_exam": "Abschlussprüfung",
+    "late_penalty": "Verspätet (-1 Pkt.)",
+    "on_time": "Pünktlich",
+    "minutes_left": "Noch {{minutes}}m",
+    "off_campus_rush": "Außerhalb des Campus — Schnell zum Campus",
+    "extra_effort": "Voller Einsatz",
+    "regular_effort": "Normaler Einsatz",
+    "daydream": "Tagträumen",
+    "period_n": "Stunde {{slot}}",
+    "conduct_crackdown": "Strenge Disziplinarkontrolle",
+    "excused_pass": "Entschuldigungspass nutzen"
+  },
+  "academics": {
+    "slot_extra": "Voller Einsatz",
+    "slot_attended": "Teilgenommen",
+    "slot_daydream": "Geträumt",
+    "slot_excused": "Entschuldigt",
+    "slot_skipped": "Geschwänzt",
+    "slot_waived": "Entfallen",
+    "slot_pending": "Ausstehend",
+    "load_error": "Schulakte konnte nicht geladen werden.",
+    "loading": "Schulakte wird geladen...",
+    "unavailable": "Schulakte ist für diese Sitzung nicht verfügbar.",
+    "morning_slot": "Vormittagsunterricht",
+    "afternoon_slot": "Nachmittagsunterricht",
+    "exam_paper_n": "Prüfungsteil {{number}}",
+    "year_n": "Jahr {{year}}",
+    "term_n": "Trimester {{term}}",
+    "school_break": "Schulferien",
+    "exam_day_now": "Prüfungstag",
+    "days_to_exam": "Prüfung in {{days}}T",
+    "studied_today": "Heute gelernt",
+    "not_studied_today": "Heute nicht gelernt",
+    "excused_passes": "Entschuldigungen: {{count}}",
+    "att_on_time": "Pünktlich",
+    "att_late": "Verspätet",
+    "att_excused": "Entschuldigt",
+    "att_skipped": "Geschwänzt",
+    "timetable_heading": "Heutiger Stundenplan",
+    "exam_schedule_badge": "Prüfungsplan",
+    "terms_heading": "Schulabschnitte",
+    "term_short": "T{{term}}",
+    "active_arc": "Aktiver Semester-Bogen",
+    "campus_scars": "Campus-Narben",
+    "past_years": "Zeugnisse früherer Jahre",
+    "leaderboard_heading": "Klassen-Bestenliste",
+    "student_count": "{{count}} Schüler",
+    "rank_up": "Aufgestiegen",
+    "rank_down": "Abgestiegen",
+    "rank_steady": "Unverändert",
+    "you": "Du",
+    "status_suspended": "Suspendiert"
   }
 }

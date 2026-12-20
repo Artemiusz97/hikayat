@@ -54,7 +54,8 @@
     "reading_mode": "阅读视图",
     "reading_scene": "当前场景",
     "reading_continuous": "连续记录",
-    "smartphone": "智能手机"
+    "smartphone": "智能手机",
+    "academics": "学业"
   },
   "stats": {
     "str": "力量",
@@ -382,7 +383,9 @@
     "campaign_arc_progress": "战役主线进度",
     "fallen_world_ch10_desc": "战役幕后黑手在第10章终局中取得了胜利。请载入先前的存档或开启新的传奇。",
     "campaign_end_goals": "战役终极目标",
-    "chronicle_digest": "编年史摘要（前情提要）"
+    "chronicle_digest": "编年史摘要（前情提要）",
+    "academic_main_badge": "学业主线",
+    "academic_year_title": "学年历程"
   },
   "quest": {
     "threat_clock": {
@@ -2051,7 +2054,11 @@
     "smart_festival_evening": "节日傍晚（18:00）",
     "smart_festival_extended": "延长营业（22:00）",
     "smart_festival_dawn": "节日清晨（07:30）",
-    "smart_birthday_dawn": "生日清晨（07:30）"
+    "smart_birthday_dawn": "生日清晨（07:30）",
+    "until_next_class": "跳至下节课 ({{time}})",
+    "skips_exam_notice": "⚠️ 将跳过第 {{paper}} 场考试 ({{time}}) · 考试扣分",
+    "skips_morning_class": "⚠️ 将跳过上午课程 ({{time}}) · -{{pts}} 分",
+    "skips_afternoon_class": "⚠️ 将跳过下午课程 ({{time}}) · -{{pts}} 分"
   },
   "gift": {
     "title": "赠送礼物 / 物品",
@@ -3195,5 +3202,77 @@
         "reciprocal": "互融 — 讲究有来有往的平衡，在主导与顺从间流畅切换"
       }
     }
+  },
+  "time_skip": {
+    "fast_forward_next_exam": "快进至下次考试",
+    "skip_final_exam_week": "跳至期末考试周",
+    "fast_forward_arc_warning": "当前学期事件线尚未完成——快速跳过可能会在考试日触发永久性后果。",
+    "fast_forward_running": "正在快进……",
+    "fast_forward_stopped": "快进提前中止：{{reason}}",
+    "fast_forward_done": "已快进 {{days}} 天。"
+  },
+  "school_banner": {
+    "someone": "某人",
+    "conflict_warning": "与 {{name}} 在 {{time}} 的约定冲突",
+    "study_button": "学期自习 ({{minutes}}分钟)",
+    "study_header": "自主学习",
+    "paper_morning": "上午核心考卷",
+    "paper_afternoon": "下午实操考卷",
+    "exam_focus": "专注作答",
+    "exam_steady": "稳健作答",
+    "exam_gamble": "放手一搏",
+    "paper_n": "第 {{number}} 卷",
+    "final_exam": "期末大考",
+    "late_penalty": "迟到 (-1 分)",
+    "on_time": "准时",
+    "minutes_left": "剩余 {{minutes}} 分钟",
+    "off_campus_rush": "不在校园内 — 赶往校园",
+    "extra_effort": "全力听讲",
+    "regular_effort": "正常听讲",
+    "daydream": "走神发呆",
+    "period_n": "第 {{slot}} 节",
+    "conduct_crackdown": "纪律整顿",
+    "excused_pass": "使用请假条"
+  },
+  "academics": {
+    "slot_extra": "全力听讲",
+    "slot_attended": "已出勤",
+    "slot_daydream": "课堂走神",
+    "slot_excused": "已请假",
+    "slot_skipped": "旷课",
+    "slot_waived": "免修停课",
+    "slot_pending": "待上课",
+    "load_error": "无法加载学业档案。",
+    "loading": "正在加载学业记录...",
+    "unavailable": "当前存档暂无学业记录。",
+    "morning_slot": "上午课程",
+    "afternoon_slot": "下午课程",
+    "exam_paper_n": "第 {{number}} 卷",
+    "year_n": "第 {{year}} 学年",
+    "term_n": "第 {{term}} 学期",
+    "school_break": "假期休课",
+    "exam_day_now": "考试日",
+    "days_to_exam": "距考试 {{days}} 天",
+    "studied_today": "今日已自习",
+    "not_studied_today": "今日未自习",
+    "excused_passes": "请假条：{{count}}",
+    "att_on_time": "准时",
+    "att_late": "迟到",
+    "att_excused": "请假",
+    "att_skipped": "旷课",
+    "timetable_heading": "今日课表",
+    "exam_schedule_badge": "考试日程",
+    "terms_heading": "各学期成绩",
+    "term_short": "第{{term}}期",
+    "active_arc": "当前学期事件线",
+    "campus_scars": "校园余波",
+    "past_years": "往年成绩单",
+    "leaderboard_heading": "本班成绩榜",
+    "student_count": "{{count}} 名学生",
+    "rank_up": "排名上升",
+    "rank_down": "排名下降",
+    "rank_steady": "排名不变",
+    "you": "你",
+    "status_suspended": "停学中"
   }
 }

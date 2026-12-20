@@ -54,7 +54,8 @@
     "reading_mode": "Widok czytania",
     "reading_scene": "Bieżąca scena",
     "reading_continuous": "Ciągły dziennik",
-    "smartphone": "Smartfon"
+    "smartphone": "Smartfon",
+    "academics": "Nauka"
   },
   "stats": {
     "str": "Siła",
@@ -382,7 +383,9 @@
     "campaign_arc_progress": "Postęp Kampanii",
     "fallen_world_ch10_desc": "Architekt kampanii zatriumfował w finale Rozdziału 10. Wczytaj wcześniejszy zapis lub rozpocznij nową legendę.",
     "campaign_end_goals": "Cele Finałowe Kampanii",
-    "chronicle_digest": "Kronika Wydarzeń (Dotychczasowa Historia)"
+    "chronicle_digest": "Kronika Wydarzeń (Dotychczasowa Historia)",
+    "academic_main_badge": "Główny Wątek Szkolny",
+    "academic_year_title": "Rok Szkolny"
   },
   "quest": {
     "threat_clock": {
@@ -2051,7 +2054,11 @@
     "smart_festival_evening": "Wieczór festiwalowy (18:00)",
     "smart_festival_extended": "Przedłużone godziny (22:00)",
     "smart_festival_dawn": "Świt festiwalu (07:30)",
-    "smart_birthday_dawn": "Urodzinowy świt (07:30)"
+    "smart_birthday_dawn": "Urodzinowy świt (07:30)",
+    "until_next_class": "Do następnej lekcji ({{time}})",
+    "skips_exam_notice": "⚠️ Pominie arkusz egzaminacyjny {{paper}} ({{time}}) · Kara egzaminacyjna",
+    "skips_morning_class": "⚠️ Pominie poranne zajęcia ({{time}}) · -{{pts}} pkt",
+    "skips_afternoon_class": "⚠️ Pominie popołudniowe zajęcia ({{time}}) · -{{pts}} pkt"
   },
   "gift": {
     "title": "Podaruj Przedmiot / Prezent",
@@ -3195,5 +3202,77 @@
         "reciprocal": "Wzajemna — Zharmonizowana wymiana, płynnie przechodząca między prowadzeniem a poddawaniem się"
       }
     }
+  },
+  "time_skip": {
+    "fast_forward_next_exam": "Przewiń do kolejnego egzaminu",
+    "skip_final_exam_week": "Przejdź do tygodnia egzaminów końcowych",
+    "fast_forward_arc_warning": "Aktywny wątek semestru jest niedokończony — szybkie przewinięcie może wywołać trwałe konsekwencje w dniu egzaminu.",
+    "fast_forward_running": "Przewijanie czasu...",
+    "fast_forward_stopped": "Przewijanie zatrzymane wcześniej: {{reason}}",
+    "fast_forward_done": "Przewinięto {{days}} dni."
+  },
+  "school_banner": {
+    "someone": "Ktoś",
+    "conflict_warning": "Koliduje ze spotkaniem z {{name}} o {{time}}",
+    "study_button": "Nauka do semestru ({{minutes}}m)",
+    "study_header": "Samodzielna nauka",
+    "paper_morning": "Poranny arkusz główny",
+    "paper_afternoon": "Popołudniowy arkusz praktyczny",
+    "exam_focus": "Skupienie",
+    "exam_steady": "Spokojne tempo",
+    "exam_gamble": "Ryzyko",
+    "paper_n": "Arkusz {{number}}",
+    "final_exam": "Egzamin końcowy",
+    "late_penalty": "Spóźnienie (-1 pkt)",
+    "on_time": "Na czas",
+    "minutes_left": "Zostało {{minutes}}m",
+    "off_campus_rush": "Poza kampusem — pędź na teren szkoły",
+    "extra_effort": "Dodatkowy wysiłek",
+    "regular_effort": "Zwykłe zaangażowanie",
+    "daydream": "Bujanie w obłokach",
+    "period_n": "Blok {{slot}}",
+    "conduct_crackdown": "Zaostrzona dyscyplina",
+    "excused_pass": "Użyj zwolnienia"
+  },
+  "academics": {
+    "slot_extra": "Dodatkowy wysiłek",
+    "slot_attended": "Obecność",
+    "slot_daydream": "Rozkojarzenie",
+    "slot_excused": "Usprawiedliwione",
+    "slot_skipped": "Opuszczone",
+    "slot_waived": "Zwolnione",
+    "slot_pending": "Oczekujące",
+    "load_error": "Nie udało się wczytać dziennika ocen.",
+    "loading": "Wczytywanie akt szkolnych...",
+    "unavailable": "Akta szkolne są niedostępne w tej sesji.",
+    "morning_slot": "Poranne zajęcia",
+    "afternoon_slot": "Popołudniowe zajęcia",
+    "exam_paper_n": "Arkusz {{number}}",
+    "year_n": "Rok {{year}}",
+    "term_n": "Semestr {{term}}",
+    "school_break": "Przerwa szkolna",
+    "exam_day_now": "Dzień egzaminu",
+    "days_to_exam": "Egzamin za {{days}} dn.",
+    "studied_today": "Dzisiaj powtarzano materiał",
+    "not_studied_today": "Brak nauki dzisiaj",
+    "excused_passes": "Zwolnienia: {{count}}",
+    "att_on_time": "Na czas",
+    "att_late": "Spóźnienia",
+    "att_excused": "Usprawiedl.",
+    "att_skipped": "Wagary",
+    "timetable_heading": "Dzisiejszy plan zajęć",
+    "exam_schedule_badge": "Harmonogram egzaminów",
+    "terms_heading": "Semestry",
+    "term_short": "S{{term}}",
+    "active_arc": "Aktywny wątek semestru",
+    "campus_scars": "Piętna kampusu",
+    "past_years": "Świadectwa z ubiegłych lat",
+    "leaderboard_heading": "Ranking klasy wychowawczej",
+    "student_count": "{{count}} uczniów",
+    "rank_up": "Awans w rankingu",
+    "rank_down": "Spadek w rankingu",
+    "rank_steady": "Bez zmian w rankingu",
+    "you": "Ty",
+    "status_suspended": "Zawieszenie"
   }
 }

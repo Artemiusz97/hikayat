@@ -660,6 +660,46 @@ def get_intimate_axis_label(axis: str, key: str, language: str = "en") -> str:
     return str(val).strip()
 
 
+def get_academic_string(key: str, language: str = "en", **kwargs: Any) -> str:
+    """Return a localized Academics/PeerPulse UI string with English fallback."""
+    norm = str(key or "").strip()
+    if not norm:
+        return ""
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang_code, en)
+    strings = getattr(mod, "ACADEMIC_STRINGS", {}) or {}
+    tmpl = strings.get(norm)
+    if tmpl is None or not str(tmpl).strip():
+        tmpl = (getattr(en, "ACADEMIC_STRINGS", {}) or {}).get(norm, norm)
+    text = str(tmpl)
+    if kwargs:
+        try:
+            text = text.format(**kwargs)
+        except (KeyError, ValueError, IndexError):
+            pass
+    return text
+
+
+def get_school_banner_string(key: str, language: str = "en", **kwargs: Any) -> str:
+    """Return a localized School Class Banner UI string with English fallback."""
+    norm = str(key or "").strip()
+    if not norm:
+        return ""
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang_code, en)
+    strings = getattr(mod, "SCHOOL_BANNER_STRINGS", {}) or {}
+    tmpl = strings.get(norm)
+    if tmpl is None or not str(tmpl).strip():
+        tmpl = (getattr(en, "SCHOOL_BANNER_STRINGS", {}) or {}).get(norm, norm)
+    text = str(tmpl)
+    if kwargs:
+        try:
+            text = text.format(**kwargs)
+        except (KeyError, ValueError, IndexError):
+            pass
+    return text
+
+
 __all__ = [
     "SUPPORTED_LOCALES",
     "LOCALES",
@@ -714,6 +754,8 @@ __all__ = [
     "get_npc_drive_label",
     "get_intimacy_stage_label",
     "get_intimate_axis_label",
+    "get_academic_string",
+    "get_school_banner_string",
     "en",
     "pl",
     "ms",
