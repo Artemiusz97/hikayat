@@ -17,6 +17,7 @@ import {
 import CombatDeckGrid from './CombatDeckGrid';
 import ChoiceList from './ChoiceList';
 import DesireRoomControlBar from './DesireRoomControlBar';
+import SchoolClassBanner from './SchoolClassBanner';
 import ActionPanelToolbar from './ActionPanelToolbar';
 
 const ActionPanel = forwardRef(({
@@ -523,6 +524,24 @@ const ActionPanel = forwardRef(({
                   processing={processing || isBusy}
                   onAction={onAction}
                   onSessionUpdate={onSessionUpdate}
+                />
+              )}
+              {Boolean(session?.school_class_prompt) && (
+                <SchoolClassBanner
+                  prompt={session.school_class_prompt}
+                  disabled={isBusy}
+                  onSubmit={(choicePayload) => {
+                    if (!onAction || isBusy) return;
+                    unlockAudio();
+                    playSfx('choiceClick');
+                    onAction({
+                      intent: choicePayload.intent,
+                      sub_intent: choicePayload.sub_intent,
+                      session_slot: choicePayload.session_slot,
+                      label: choicePayload.label,
+                      direct_choice: choicePayload,
+                    });
+                  }}
                 />
               )}
               <ChoiceList

@@ -11,6 +11,7 @@ import {
   Coins,
   Compass,
   FileSearch,
+  GraduationCap,
   MapPin,
   ShieldAlert,
   Sparkles,
@@ -81,6 +82,7 @@ const QuestLogPanel = ({
   const [busyAction, setBusyAction] = useState(null);
   const [feedback, setFeedback] = useState(null);
   const [isStoryExpanded, setIsStoryExpanded] = useState(true);
+  const [isAcademicExpanded, setIsAcademicExpanded] = useState(true);
   const [expandedSideQuests, setExpandedSideQuests] = useState({});
   const [expandedBounties, setExpandedBounties] = useState({});
   const [tapestryModalOpen, setTapestryModalOpen] = useState(false);
@@ -129,6 +131,12 @@ const QuestLogPanel = ({
   };
 
   // Group quests by type/status
+  const academicMainQuest =
+    (quests || []).find((q) => {
+      const qType = (q?.quest_type || '').toLowerCase();
+      return qType === 'academic main quest' && q?.status === 'Active';
+    }) || null;
+
   const sideQuests = (quests || []).filter((q) => {
     const qType = (q.quest_type || '').toLowerCase();
     const isStory =
@@ -136,8 +144,13 @@ const QuestLogPanel = ({
       qType === 'story' ||
       qType === 'story quest' ||
       (activeStoryQuest && q.quest_id === activeStoryQuest.quest_id);
-    return !isStory && q.status === 'Active';
+    const isAcademicMain = qType === 'academic main quest';
+    return !isStory && !isAcademicMain && q.status === 'Active';
   });
+
+  const academicsHud = session?.academics_hud && session.academics_hud.is_active ? session.academics_hud : null;
+  const academicSubObjectives = academicMainQuest?.sub_objectives || academicMainQuest?.stages || [];
+  const completedAcademicSubs = academicSubObjectives.filter((so) => so.completed || so.done).length;
 
   const archivedQuests = (quests || []).filter((q) =>
     ['Completed', 'Failed', 'Abandoned'].includes(q.status)
@@ -438,7 +451,7 @@ const QuestLogPanel = ({
             </h3>
           </div>
           <span className="text-[10.5px] font-mono font-bold text-fantasy-accent bg-black/50 px-2 py-0.5 rounded-full border border-fantasy-border/70 shrink-0">
-            {(activeStoryQuest ? 1 : 0) + sideQuests.length} {t('quests.active', 'Active')}
+            {(activeStoryQuest ? 1 : 0) + (academicMainQuest ? 1 : 0) + sideQuests.length} {t('quests.active', 'Active')}
           </span>
         </div>
 
@@ -755,9 +768,93 @@ const QuestLogPanel = ({
                     </div>
                   )}
                 </div>
-              ) : (
+              ) : !academicMainQuest ? (
                 <div className="p-4 bg-black/25 rounded-xl border border-dashed border-fantasy-border text-center text-gray-400 text-xs italic">
                   {t('quests.no_quests', 'No active quests recorded.')}
+                </div>
+              ) : null}
+
+              {/* Co-Primary Academic Main Quest */}
+              {academicMainQuest && (
+                <div
+                  data-testid="academic-main-quest-card"
+                  className="bg-cyan-950/20 border border-cyan-500/40 rounded-xl overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setIsAcademicExpanded((prev) => !prev)}
+                    aria-expanded={isAcademicExpanded}
+                    className="w-full px-3 py-2.5 text-left flex justify-between items-start gap-2 group cursor-pointer"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 bg-cyan-500/20 text-cyan-200 font-bold uppercase rounded border border-cyan-400/40 tracking-wider leading-snug">
+                          <GraduationCap size={11} className="shrink-0" aria-hidden="true" />
+                          <span>{t('quests.academic_main_badge', 'Academic Main Quest')}</span>
+                        </span>
+                        {(academicMainQuest.progress || academicsHud?.term_label) && (
+                          <span className="text-[10.5px] text-cyan-100/90 font-mono leading-snug">
+                            {academicsHud?.term_label || academicMainQuest.progress}
+                          </span>
+                        )}
+                        {academicsHud?.player_letter && (
+                          <span className="text-[10px] font-mono text-amber-200 bg-black/50 px-1.5 py-0.5 rounded border border-amber-500/40">
+                            {academicsHud.player_letter}
+                            {academicsHud.player_rank && academicsHud.total_students
+                              ? ` · #${academicsHud.player_rank}/${academicsHud.total_students}`
+                              : ''}
+                          </span>
+                        )}
+                        {academicSubObjectives.length > 0 && (
+                          <span className="text-[10px] font-mono text-cyan-200 bg-black/50 px-1.5 py-0.5 rounded border border-cyan-700/50">
+                            {completedAcademicSubs}/{academicSubObjectives.length}{' '}
+                            {t('quests.completed_label', 'Completed')}
+                          </span>
+                        )}
+                      </div>
+                      <h4 className="font-rpg font-bold text-[14px] leading-snug text-gray-50 group-hover:text-cyan-200 transition-colors">
+                        {cleanProseLocations(academicMainQuest.title || t('quests.academic_year_title', 'Academic Year'))}
+                      </h4>
+                    </div>
+
+                    <span className="p-1 rounded-md text-gray-400 group-hover:text-cyan-200 transition-colors shrink-0 mt-0.5">
+                      {isAcademicExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                    </span>
+                  </button>
+
+                  {isAcademicExpanded && (
+                    <div>
+                      {academicMainQuest.objective && (
+                        <p className="px-3 py-2.5 border-t border-white/[0.07] text-[12.5px] text-gray-200 leading-[1.5] hk-quest-prose">
+                          {cleanProseLocations(academicMainQuest.objective)}
+                        </p>
+                      )}
+
+                      <LegacySubObjectives
+                        subObjectives={academicSubObjectives}
+                        onOpenWorldMap={onOpenWorldMap}
+                        t={t}
+                      />
+
+                      {(academicMainQuest.reward_xp || academicMainQuest.reward_gold) && (
+                        <div className="px-3 py-2 border-t border-white/[0.07] bg-black/20 flex items-center gap-3 text-[11px] font-mono text-gray-300 flex-wrap">
+                          <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider">
+                            {t('quests.rewards', 'Rewards:')}
+                          </span>
+                          {academicMainQuest.reward_gold && (
+                            <span className="flex items-center gap-1 text-amber-300 tabular-nums">
+                              <Coins size={12} className="text-amber-400" />+{formatScenarioCurrency(academicMainQuest.reward_gold, effScenario)}
+                            </span>
+                          )}
+                          {academicMainQuest.reward_xp && (
+                            <span className="flex items-center gap-1 text-purple-300">
+                              <Sparkles size={12} className="text-purple-400" />+{academicMainQuest.reward_xp} XP
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
