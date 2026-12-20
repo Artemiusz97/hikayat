@@ -60,6 +60,7 @@ from . import (
     enrichment as _mod_enrichment,
     in_flight as _mod_in_flight,
     locations as _mod_locations,
+    routes_academics as _mod_routes_academics,
     routes_session as _mod_routes_session,
     routes_turn as _mod_routes_turn,
 )
@@ -139,12 +140,14 @@ from .desire_room import (
     switch_desire_venue_endpoint,
     tune_desire_partner_endpoint,
 )
+from .routes_academics import get_session_academics
 
 router = APIRouter()
 router.include_router(_mod_routes_session.router)
 router.include_router(_mod_routes_turn.router)
 router.include_router(_mod_locations.router)
 router.include_router(_mod_desire_room.router)
+router.include_router(_mod_routes_academics.router)
 
 _SUBMODULES = (
     _mod_in_flight,
@@ -153,9 +156,10 @@ _SUBMODULES = (
     _mod_routes_turn,
     _mod_locations,
     _mod_desire_room,
+    _mod_routes_academics,
 )
 _SUBMODULE_NAMES = frozenset(
-    {"in_flight", "enrichment", "routes_session", "routes_turn", "locations", "desire_room"}
+    {"in_flight", "enrichment", "routes_session", "routes_turn", "locations", "desire_room", "routes_academics"}
 )
 
 from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
@@ -224,6 +228,7 @@ __all__ = [
     "get_active_session",
     "get_character_sessions_endpoint",
     "get_eligible_desire_contacts",
+    "get_session_academics",
     "get_session_calendar",
     "get_session_image",
     "get_session_turn_outcomes_endpoint",

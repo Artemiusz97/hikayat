@@ -2115,6 +2115,26 @@ def _enrich_session_for_client_body(
         session["desire_tune"] = {} if _in_des_enrich else None
     session["is_non_combat"] = bool(scenario_data.is_non_combat_scenario(session.get("scenario")))
 
+    from mechanics.academics import build_academics_hud, build_school_class_prompt
+    _raw_acad_min = session.get("current_minute")
+    try:
+        _acad_min = int(minute if _raw_acad_min is None else _raw_acad_min) % 1440
+    except (TypeError, ValueError):
+        _acad_min = int(minute) % 1440
+    try:
+        session["academics_hud"] = build_academics_hud(session, uid) if uid else None
+        session["school_class_prompt"] = (
+            build_school_class_prompt(session, uid, _acad_min, in_combat)
+            if uid
+            else None
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as e_acad:
+        logger.debug(f"Could not enrich academics state for session: {e_acad}")
+        session["academics_hud"] = None
+        session["school_class_prompt"] = None
+
     return session
 
 
