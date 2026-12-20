@@ -41,6 +41,7 @@ DYNAMIC_REALM_TEMPLATES_PATH: Path = LOCATIONS_DIR / "dynamic_realm_templates.js
 QUEST_ENGINES_PATH: Path = NARRATIVE_DIR / "quest_engines.json"
 CAMPAIGN_STORYLETS_PATH: Path = NARRATIVE_DIR / "campaign_storylets.json"
 WORLD_EVENTS_PATH: Path = NARRATIVE_DIR / "world_events.json"
+HIGH_SCHOOL_SEMESTER_ARCS_PATH: Path = NARRATIVE_DIR / "high_school_semester_arcs.json"
 
 # World
 CALENDAR_WEATHER_PATH: Path = WORLD_DIR / "calendar_weather.json"
@@ -76,6 +77,7 @@ ALL_CATALOG_PATHS: Dict[str, Path] = {
     "quest_engines": QUEST_ENGINES_PATH,
     "campaign_storylets": CAMPAIGN_STORYLETS_PATH,
     "world_events": WORLD_EVENTS_PATH,
+    "high_school_semester_arcs": HIGH_SCHOOL_SEMESTER_ARCS_PATH,
     "calendar_weather": CALENDAR_WEATHER_PATH,
     "festivals": FESTIVALS_PATH,
     "seasonal_mechanics": SEASONAL_MECHANICS_PATH,
@@ -247,6 +249,12 @@ def load_seasonal_mechanics_catalog() -> Dict[str, Any]:
 
 
 @functools.lru_cache(maxsize=1)
+def load_high_school_semester_arcs_catalog() -> Dict[str, Any]:
+    """Load and cache the static 8-plot high school semester arcs catalog."""
+    return _read_json_file(HIGH_SCHOOL_SEMESTER_ARCS_PATH)
+
+
+@functools.lru_cache(maxsize=1)
 def load_starting_hooks_catalog() -> Dict[str, List[Dict[str, Any]]]:
     """Load and cache the assembled starting hooks catalog from `content/json/campaigns/starting_hooks/`."""
     if not STARTING_HOOKS_DIR.is_dir():
@@ -359,6 +367,7 @@ def clear_catalog_caches() -> None:
     load_calendar_weather_catalog.cache_clear()
     load_festivals_catalog.cache_clear()
     load_seasonal_mechanics_catalog.cache_clear()
+    load_high_school_semester_arcs_catalog.cache_clear()
     load_starting_hooks_catalog.cache_clear()
     for hook in list(_CATALOG_CLEAR_HOOKS):
         try:
@@ -387,6 +396,7 @@ __all__ = [
     "FOLKLORE_CODEX_DIR",
     "FOLKLORE_VILLAGES_PATH",
     "GENRES_PATH",
+    "HIGH_SCHOOL_SEMESTER_ARCS_PATH",
     "JSON_DIR",
     "LOCATIONS_DIR",
     "LOCATIONS_SEED_DIR",
@@ -408,6 +418,7 @@ __all__ = [
     "load_class_templates_catalog",
     "load_festivals_catalog",
     "load_folklore_codex_catalog",
+    "load_high_school_semester_arcs_catalog",
     "load_locations_seed_catalog",
     "load_seasonal_mechanics_catalog",
     "load_starting_hooks_catalog",

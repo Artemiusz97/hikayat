@@ -694,6 +694,10 @@ def resolve_term_exam(
             _update_academic_main_quest(sid, next_term=state_current_term, completed=False)
             arc_rollover = _call_term_arc_rollover_hook(sid, term=term, day_number=current_day, turn_number=int(turn_number))
 
+        if arc_rollover is not None:
+            updated_state = db.get_academic_state(sid, conn=conn) or updated_state
+            ranks_out = db.list_academic_ranks(sid, conn=conn) or ranks_out
+
         check_dict: Dict[str, Any] = {
             "chance": int(check_res.chance),
             "roll": float(check_res.roll),
@@ -996,6 +1000,9 @@ def finalize_missed_exam_day(
             day_number=day_num,
             turn_number=int(turn_number),
         )
+        if arc_rollover is not None:
+            updated_state = db.get_academic_state(sid, conn=conn) or updated_state
+            ranks_out = db.list_academic_ranks(sid, conn=conn) or ranks_out
 
         if not pending_events:
             db.append_academic_event(

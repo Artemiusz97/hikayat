@@ -44,6 +44,12 @@ from .grading import (
     seed_homeroom_ranks,
 )
 from .rollback import rollback_academic_state_after_turn
+from .semester_arcs import (
+    clear_year_campus_scars,
+    draw_semester_arcs,
+    expire_and_scar_term_arc,
+    select_framed_classmate,
+)
 from .timetable import TIMETABLE_SUBJECTS, resolve_class_slot
 
 __all__ = [
@@ -61,10 +67,13 @@ __all__ = [
     "TOP_RANK_HONOR_GOLD",
     "build_academics_hud",
     "build_school_class_prompt",
+    "clear_year_campus_scars",
     "compute_term_score",
     "compute_year_final_grade",
     "count_regular_days_in_term",
     "detect_and_apply_missed_sessions",
+    "draw_semester_arcs",
+    "expire_and_scar_term_arc",
     "fast_forward_academics",
     "finalize_missed_exam_day",
     "get_days_until_exam",
@@ -82,4 +91,5 @@ __all__ = [
     "rollback_academic_state_after_turn",
     "score_to_letter",
     "seed_homeroom_ranks",
+    "select_framed_classmate",
 ]

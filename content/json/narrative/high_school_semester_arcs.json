@@ -1,0 +1,1074 @@
+{
+  "version": "1.0.0",
+  "locales": ["en", "pl", "ms", "de", "zh"],
+  "plot_order": [
+    "hs_arc_vandalism_sabotage",
+    "hs_arc_school_ghost",
+    "hs_arc_peerpulse_blackmail",
+    "hs_arc_club_budget_freeze",
+    "hs_arc_locker_exam_ring",
+    "hs_arc_rival_sports_sabotage",
+    "hs_arc_framed_classmate",
+    "hs_arc_heritage_time_capsule"
+  ],
+  "plots": {
+    "hs_arc_vandalism_sabotage": {
+      "id": "hs_arc_vandalism_sabotage",
+      "category": "mystery",
+      "target_node_id": "loc_science_lab",
+      "location_name": "Chemistry & Science Lab",
+      "title": {
+        "en": "Shattered Glass in the Science Wing",
+        "pl": "Rozbite szkło w skrzydle nauk ścisłych",
+        "ms": "Kaca Pecah di Sayap Sains",
+        "de": "Zerbrochenes Glas im Naturwissenschaftstrakt",
+        "zh": "理科楼的碎裂玻璃"
+      },
+      "summary": {
+        "en": "Overnight vandalism cripples laboratory gear, pointing toward a coordinated sabotage ahead of the term showcase.",
+        "pl": "Nocny akt wandalizmu niszczy sprzęt laboratoryjny i wskazuje na zaplanowany sabotaż przed pokazem semestralnym.",
+        "ms": "Vandalisme waktu malam merosakkan peralatan makmal dan menandakan sabotaj terancang sebelum pameran penggal.",
+        "de": "Nächtlicher Vandalismus beschädigt Laborausrüstung und deutet auf gezielte Sabotage vor der Semesterpräsentation hin.",
+        "zh": "夜间蓄意破坏毁损了实验器材，种种迹象指向学期展示前的一场有预谋破坏。"
+      },
+      "chapters": {
+        "1": {
+          "title": {
+            "en": "Ch. 1: Broken Beakers",
+            "pl": "Rozdz. 1: Rozbite zlewki",
+            "ms": "Bab 1: Bikar Yang Pecah",
+            "de": "Kap. 1: Zerbrochene Bechergläser",
+            "zh": "第1章：碎裂的烧杯"
+          },
+          "summary": {
+            "en": "A morning bell reveals smashed apparatus and a smudged keycard trail outside the science wing.",
+            "pl": "Poranny dzwonek odsłania rozbitą aparaturę i rozmazane ślady karty dostępu przed pracownią.",
+            "ms": "Loceng pagi mendedahkan radas yang musnah serta kesan kad akses di luar sayap sains.",
+            "de": "Mit dem ersten Gong werden zertrümmerte Geräte und verwischte Spuren an der Labortür entdeckt.",
+            "zh": "早铃响起时，理科室外被发现满地狼藉与门禁卡留下的模糊痕迹。"
+          },
+          "objective": {
+            "en": "Inspect the damaged lab bench and interview early arrivals before janitorial cleanup.",
+            "pl": "Zbadaj zniszczony stół laboratoryjny i porozmawiaj z pierwszymi świadkami przed sprzątaniem.",
+            "ms": "Periksa meja makmal yang rosak dan temu bual pelajar awal sebelum kerja pembersihan.",
+            "de": "Untersuche die beschädigte Werkbank und befrage frühe Zeugen vor den Aufräumarbeiten.",
+            "zh": "在清洁人员收拾前检查受损实验台并询问最早到校的目击者。"
+          }
+        },
+        "2": {
+          "title": {
+            "en": "Ch. 2: Borrowed Keys",
+            "pl": "Rozdz. 2: Pożyczone klucze",
+            "ms": "Bab 2: Kunci Pinjaman",
+            "de": "Kap. 2: Geliehene Schlüssel",
+            "zh": "第2章：借走的钥匙"
+          },
+          "summary": {
+            "en": "Maintenance sign-out sheets reveal the supply door was opened after dusk with an unlogged pass.",
+            "pl": "Rejestr konserwatora ujawnia, że drzwi do magazynu otwarto po zmroku bez wpisu.",
+            "ms": "Buku log penyelenggaraan mendedahkan pintu stor dibuka selepas senja tanpa rekod sah.",
+            "de": "Wartungslisten zeigen, dass der Lagerzugang nach Einbruch der Dunkelheit ohne Eintrag geöffnet wurde.",
+            "zh": "维护登记簿暴露了储藏室曾在入夜后被无记录刷开。"
+          },
+          "objective": {
+            "en": "Trace who borrowed the spare wing key and cross-check evening club sign-ins.",
+            "pl": "Ustal, kto pożyczył zapasowy klucz do skrzydła, i porównaj wieczorne listy klubów.",
+            "ms": "Jejaki siapa yang meminjam kunci pendua sayap dan semak rekod kehadiran kelab petang.",
+            "de": "Ermittle, wer den Zweitschlüssel geliehen hat, und gleiche abendliche Klublisten ab.",
+            "zh": "查明备用钥匙的去向并核对晚间社团签到记录。"
+          }
+        },
+        "3": {
+          "title": {
+            "en": "Ch. 3: Before the Condemnation Order",
+            "pl": "Rozdz. 3: Przed nakazem zamknięcia",
+            "ms": "Bab 3: Sebelum Arahan Penutupan",
+            "de": "Kap. 3: Vor der Sperrverfügung",
+            "zh": "第3章：查封令之前"
+          },
+          "summary": {
+            "en": "Administrators prepare to seal the wing permanently unless the true culprit and intent surface.",
+            "pl": "Dyrekcja szykuje się do trwałego zamknięcia skrzydła, jeśli nie ujawni się prawdziwego sprawcy.",
+            "ms": "Pihak pentadbir bersedia menutup sayap itu sepenuhnya melainkan pelaku sebenar didedahkan.",
+            "de": "Die Schulleitung will den Trakt dauerhaft sperren, sofern die wahren Verantwortlichen nicht gestellt werden.",
+            "zh": "除非查明真正主谋与动机，否则校方准备永久封闭整个理科翼楼。"
+          },
+          "objective": {
+            "en": "Confront the saboteur and deliver verified findings to faculty before term exams.",
+            "pl": "Skonfrontuj sabotażystę i przekaż sprawdzone dowody kadrze przed egzaminami.",
+            "ms": "Bersemuka dengan pensabotaj dan serahkan bukti sah kepada guru sebelum peperiksaan.",
+            "de": "Stelle die Saboteure zur Rede und übergebe gesicherte Beweise vor den Prüfungen.",
+            "zh": "在期末考试前当面质询破坏者并将确凿证据交给校方。"
+          }
+        }
+      },
+      "scar": {
+        "scar_type": "hs_scar_condemned_wing",
+        "scar_tier": "peak",
+        "modifiers": {
+          "scar_key": "hs_scar_condemned_wing",
+          "scar_type": "hs_scar_condemned_wing",
+          "is_campus_scar": true,
+          "scar_scope": "campus",
+          "lockdown_nodes": ["loc_science_lab"]
+        },
+        "title": {
+          "en": "Condemned Wing Lockdown",
+          "pl": "Zamknięcie uszkodzonego skrzydła",
+          "ms": "Penutupan Sayap Terjejas",
+          "de": "Sperrung des beschädigten Trakts",
+          "zh": "受损翼楼全面封锁"
+        },
+        "description": {
+          "en": "Heavy chains and hazard tape seal the science lab wing after unresolved sabotage leaves equipment unsafe for classes.",
+          "pl": "Łańcuchy i taśmy ostrzegawcze blokują skrzydło naukowe po niewyjaśnionym sabotażu.",
+          "ms": "Rantai berat dan pita keselamatan menutup sayap makmal selepas sabotaj yang gagal diselesaikan.",
+          "de": "Schwere Ketten und Absperrband versiegeln den Labortrakt nach ungelöster Sabotage.",
+          "zh": "由于破坏案始终未能水落石出，警示带与铁锁封死了整间理科实验室。"
+        },
+        "peerpulse": {
+          "author_name": {
+            "en": "Hallway Whispers",
+            "pl": "Szkolne Szepty",
+            "ms": "Bisikan Koridor",
+            "de": "Flurgeflüster",
+            "zh": "走廊传闻站"
+          },
+          "author_handle": "@hallway_pulse",
+          "content": {
+            "en": "Padlocks and hazard tape went up across the science wing today after the vandalism inquiry stalled.",
+            "pl": "Na skrzydle naukowym pojawiły się dziś kłódki i taśmy ostrzegawcze po utknięciu śledztwa.",
+            "ms": "Kunci dan pita keselamatan dipasang di sayap sains hari ini selepas siasatan vandalisme terhenti.",
+            "de": "Nach dem gescheiterten Ermittlungsabschluss hängen heute Vorhängeschlösser am Naturwissenschaftstrakt.",
+            "zh": "破坏调查搁浅后，理科楼今天挂上了重锁并拉起了警戒线。"
+          }
+        }
+      }
+    },
+    "hs_arc_school_ghost": {
+      "id": "hs_arc_school_ghost",
+      "category": "rumor",
+      "target_node_id": "loc_old_east_music_room",
+      "location_name": "Old East Music Room",
+      "title": {
+        "en": "The Midnight Piano of East Hall",
+        "pl": "Północne pianino wschodniego skrzydła",
+        "ms": "Piano Tengah Malam Dewan Timur",
+        "de": "Das Mitternachtsklavier im Ostflügel",
+        "zh": "东楼午夜琴声"
+      },
+      "summary": {
+        "en": "Unexplained chords echoing after dusk panic students and prompt rumors of a lingering presence inside the old music room.",
+        "pl": "Niewyjaśnione akordy po zmroku budzą niepokój uczniów i podsycają plotki o nawiedzeniu starej sali muzycznej.",
+        "ms": "Bunyi piano misteri selepas senja mencetuskan panik pelajar serta khabar angin tentang penunggu bilik muzik lama.",
+        "de": "Unerklärliche Akkorde nach Einbruch der Dunkelheit versetzen die Schülerschaft in Unruhe um den alten Musikraum.",
+        "zh": "入夜后回荡的诡异琴声让全校人心惶惶，旧音乐室闹鬼的流言愈演愈烈。"
+      },
+      "chapters": {
+        "1": {
+          "title": {
+            "en": "Ch. 1: Notes After Dusk",
+            "pl": "Rozdz. 1: Dźwięki po zmierzchu",
+            "ms": "Bab 1: Melodi Selepas Senja",
+            "de": "Kap. 1: Klänge nach der Dämmerung",
+            "zh": "第1章：暮后余音"
+          },
+          "summary": {
+            "en": "Choral members swear a scale drifts through the locked eastern corridor long after evening sweep.",
+            "pl": "Członkowie chóru przysięgają, że z zamkniętego wschodniego korytarza wieczorem dobiega gama.",
+            "ms": "Ahli koir bersumpah tangga nada kedengaran dari koridor timur yang berkunci jauh selepas waktu pulang.",
+            "de": "Chormitglieder schwören, nach dem Abendrundgang Tonleitern hinter der verschlossenen Osttür zu hören.",
+            "zh": "合唱团成员坚称晚间清校后，上锁的东走廊仍会传出清晰的音阶。"
+          },
+          "objective": {
+            "en": "Gather witness accounts near the music room and record the exact pattern of chimes.",
+            "pl": "Zbierz relacje świadków przy sali muzycznej i zanotuj powtarzający się motyw dźwięków.",
+            "ms": "Kumpulkan kenyataan saksi berhampiran bilik muzik dan catat pola bunyi yang berulang.",
+            "de": "Sammle Zeugenaussagen beim Musikraum und halte das Muster der Klänge fest.",
+            "zh": "在音乐室附近收集目击描述并记录琴声出现的规律。"
+          }
+        },
+        "2": {
+          "title": {
+            "en": "Ch. 2: Cold Drafts & Recordings",
+            "pl": "Rozdz. 2: Przeciągi i nagrania",
+            "ms": "Bab 2: Angin Dingin & Rakaman",
+            "de": "Kap. 2: Zugluft und Aufnahmen",
+            "zh": "第2章：穿堂风与录音"
+          },
+          "summary": {
+            "en": "A clipped audio memo reveals muffled footsteps paired with loose acoustic panels behind the upright piano.",
+            "pl": "Krótkie nagranie ujawnia przytłumione kroki oraz luźne panele akustyczne za pianinem.",
+            "ms": "Rakaman audio ringkas mendedahkan bunyi langkah kaki samar bersama panel akustik longgar di belakang piano.",
+            "de": "Eine Sprachmemo fängt gedämpfte Schritte und lockere Wandpaneele hinter dem Klavier ein.",
+            "zh": "一段手机录音捕捉到了立式钢琴后方的轻响脚步与松动隔音板。"
+          },
+          "objective": {
+            "en": "Investigate the backstage gap and separate prank machinery from genuine eerie echoes.",
+            "pl": "Sprawdź wnękę za sceną i odróżnij żartownisia od akustycznych ech budynku.",
+            "ms": "Siasat ruang di belakang pentas dan asingkan unsur gurauan daripada gema akustik sebenar.",
+            "de": "Prüfe den Zwischenraum hinter der Wand und entlarve die Ursache der nächtlichen Geräusche.",
+            "zh": "排查隔音板后的暗隙，查清怪声究竟是恶作剧还是另有隐情。"
+          }
+        },
+        "3": {
+          "title": {
+            "en": "Ch. 3: Silence Before Curfew",
+            "pl": "Rozdz. 3: Cisza przed godziną policyjną",
+            "ms": "Bab 3: Senyap Sebelum Perintah Berkurung",
+            "de": "Kap. 3: Stille vor der Sperrstunde",
+            "zh": "第3章：宵禁前的静默"
+          },
+          "summary": {
+            "en": "Faculty threaten an early campus lockdown unless the haunting scare stops before term exams.",
+            "pl": "Dyrekcja grozi wcześniejszą godziną zamknięcia kampusu, jeśli sprawa nie ucichnie przed egzaminami.",
+            "ms": "Guru mengancam menguatkuasakan perintah berkurung awal jika gangguan itu gagal ditamatkan sebelum peperiksaan.",
+            "de": "Die Lehrerschaft droht mit einer frühen Ausgangssperre, falls die Störung nicht vor den Prüfungen endet.",
+            "zh": "若不能在期末考前平息这场灵异风波，校方将提前实行全校宵禁。"
+          },
+          "objective": {
+            "en": "Resolve the source inside the old music room so the east corridor reopens safely.",
+            "pl": "Wyjaśnij źródło dźwięków w starej sali muzycznej, aby przywrócić spokój w korytarzu.",
+            "ms": "Selesaikan punca gangguan di bilik muzik lama agar koridor timur kembali selamat.",
+            "de": "Beende die Ursache im alten Musikraum, damit der Ostflügel wieder offen bleiben kann.",
+            "zh": "彻底解决旧音乐室里的异响源头，让东楼走廊恢复宁静。"
+          }
+        }
+      },
+      "scar": {
+        "scar_type": "hs_scar_early_curfew",
+        "scar_tier": "peak",
+        "modifiers": {
+          "scar_key": "hs_scar_early_curfew",
+          "scar_type": "hs_scar_early_curfew",
+          "is_campus_scar": true,
+          "scar_scope": "campus",
+          "extracurricular_end_min": 1020
+        },
+        "title": {
+          "en": "Early Campus Curfew",
+          "pl": "Wcześniejsza godzina zamknięcia kampusu",
+          "ms": "Perintah Berkurung Awal Kampus",
+          "de": "Vorzeitige Campus-Sperrstunde",
+          "zh": "校园提前宵禁"
+        },
+        "description": {
+          "en": "Gates lock sharply at late afternoon dusk as patrols sweep every hallway following unresolved east-wing disturbances.",
+          "pl": "Bramy zamykają się wcześnie po południu, a patrole kontrolują korytarze po niewyjaśnionych zdarzeniach.",
+          "ms": "Pintu pagar dikunci awal pada lewat petang sementara rondaan memantau koridor ekoran gangguan yang belum selesai.",
+          "de": "Die Schultore schließen bereits am späten Nachmittag, da Patrouillen nach den Vorfällen im Ostflügel kontrollieren.",
+          "zh": "由于东楼异响迟迟未解，校门在傍晚便早早落锁，巡查人员开始清理各处走廊。"
+        },
+        "peerpulse": {
+          "author_name": {
+            "en": "Campus Watch",
+            "pl": "Patrol Szkolny",
+            "ms": "Pemerhati Kampus",
+            "de": "Campus-Wache",
+            "zh": "校园守望台"
+          },
+          "author_handle": "@campus_watch",
+          "content": {
+            "en": "Gates are locking early right after late afternoon bells now—everyone is rushing out before patrol sweeps start.",
+            "pl": "Bramy zamykają się teraz wcześniej tuż po popołudniowych zajęciach — wszyscy spieszą się przed patrolem.",
+            "ms": "Pagar sekolah kini dikunci awal lewat petang—semua pelajar bergegas pulang sebelum rondaan bermula.",
+            "de": "Die Tore schließen jetzt deutlich früher am Nachmittag — alle eilen vor dem Rundgang nach Hause.",
+            "zh": "校门现在一到傍晚就准时落锁，大家纷纷赶在巡查开始前匆匆离校。"
+          }
+        }
+      }
+    },
+    "hs_arc_peerpulse_blackmail": {
+      "id": "hs_arc_peerpulse_blackmail",
+      "category": "social",
+      "target_node_id": "loc_school_hallway",
+      "location_name": "Main Hallway",
+      "title": {
+        "en": "Whispers Behind Anonymous Feeds",
+        "pl": "Szepty za anonimowymi kontami",
+        "ms": "Bisikan di Sebalik Akaun Tanpa Nama",
+        "de": "Gerüchte hinter anonymen Konten",
+        "zh": "匿名动态背后的威胁"
+      },
+      "summary": {
+        "en": "An anonymous account posts private screenshots threatening student reputations unless silence fees and favors are delivered.",
+        "pl": "Anonimowe konto publikuje prywatne zrzuty ekranu, szantażując uczniów żądaniami milczenia i przysług.",
+        "ms": "Akaun tanpa nama menyebarkan tangkapan skrin peribadi sambil mengugut pelajar demi balasan tertentu.",
+        "de": "Ein anonymes Konto veröffentlicht private Nachrichten und setzt Mitschüler unter Druck.",
+        "zh": "一个匿名账号接连曝出私人截图，暗中胁迫学生交换秘密与人情。"
+      },
+      "chapters": {
+        "1": {
+          "title": {
+            "en": "Ch. 1: Blurred Screenshots",
+            "pl": "Rozdz. 1: Rozmazane zrzuty ekranu",
+            "ms": "Bab 1: Tangkapan Skrin Kabur",
+            "de": "Kap. 1: Unscharfe Screenshots",
+            "zh": "第1章：模糊的截图"
+          },
+          "summary": {
+            "en": "Tension spikes along the lockers when a fresh rumor thread hints at leaked drafts from multiple clubs.",
+            "pl": "Wzdłuż szafek rośnie napięcie, gdy nowy wątek zapowiada wyciek prywatnych rozmów z kilku klubów.",
+            "ms": "Suasana di deretan lokar menjadi tegang apabila benang khabar angin membayangkan kebocoran perbualan kelab.",
+            "de": "Vor den Spinden kocht die Stimmung hoch, als ein Beitrag weitere Enthüllungen ankündigt.",
+            "zh": "储物柜走廊气氛骤紧，一条匿名新帖暗示多个社团的私聊即将外泄。"
+          },
+          "objective": {
+            "en": "Compare post timestamps with hallway sightings to spot the leak channel.",
+            "pl": "Porównaj godziny publikacji z obserwacjami z korytarza, aby namierzyć źródło wycieku.",
+            "ms": "Bandingkan masa hantaran dengan pemerhatian di koridor untuk mengesan saluran kebocoran.",
+            "de": "Gleiche Beitragszeiten mit Beobachtungen auf dem Flur ab, um die Quelle einzugrenzen.",
+            "zh": "比对发帖时间与走廊目击线索，找出泄露信息的渠道。"
+          }
+        },
+        "2": {
+          "title": {
+            "en": "Ch. 2: The Quiet Drop",
+            "pl": "Rozdz. 2: Cichy punkt odbioru",
+            "ms": "Bab 2: Titik Serahan Senyap",
+            "de": "Kap. 2: Die stille Übergabe",
+            "zh": "第2章：隐秘的接头处"
+          },
+          "summary": {
+            "en": "Affected students receive identical messages instructing them to leave envelopes near the stairwell notices.",
+            "pl": "Szantażowani uczniowie dostają identyczne wiadomości z poleceniem zostawienia kopert przy tablicy.",
+            "ms": "Pelajar terjejas menerima mesej seragam yang mengarahkan sampul diletakkan dekat papan notis tangga.",
+            "de": "Betroffene erhalten identische Nachrichten mit Anweisungen zur Übergabe am Treppenhaus.",
+            "zh": "受害学生收到如出一辙的私信，被要求把信封留在楼梯间的公告栏旁。"
+          },
+          "objective": {
+            "en": "Track the drop point discreetly without tipping off the anonymous operator.",
+            "pl": "Obserwuj punkt odbioru dyskretnie, aby nie spłoszyć anonimowego nadawcy.",
+            "ms": "Pantau lokasi serahan secara berhati-hati tanpa menyedarkan pengendali akaun.",
+            "de": "Beobachte den Übergabeort unauffällig, ohne den anonymen Absender zu warnen.",
+            "zh": "暗中盯住接头地点，切勿打草惊蛇。"
+          }
+        },
+        "3": {
+          "title": {
+            "en": "Ch. 3: Unmasking the Feed",
+            "pl": "Rozdz. 3: Zdemaskowanie profilu",
+            "ms": "Bab 3: Membongkar Pemilik Akaun",
+            "de": "Kap. 3: Entlarvung des Kontos",
+            "zh": "第3章：揭开匿名面具"
+          },
+          "summary": {
+            "en": "Faculty warn of sweeping hallway inspections and strict disciplinary crackdowns if the blackmail ring stays active.",
+            "pl": "Kadra zapowiada masowe kontrole na korytarzach i zaostrzenie regulaminu, jeśli szantaż nie ustanie.",
+            "ms": "Pihak sekolah memberi amaran tentang pemeriksaan ketat jika kegiatan ugutan tidak dibendung.",
+            "de": "Die Schulleitung kündigt scharfe Disziplinarmaßnahmen an, falls die Erpressung anhält.",
+            "zh": "若勒索风波继续扩散，校方将启动严厉的纪律整顿与巡查。"
+          },
+          "objective": {
+            "en": "Expose the account operator and secure peace on the social feed before term exams.",
+            "pl": "Ujawnij autora szantażu i przywróć spokój w szkolnej sieci przed egzaminami.",
+            "ms": "Dedahkan dalang akaun tersebut dan pulihkan ketenangan sebelum peperiksaan penggal.",
+            "de": "Überführe die Person hinter dem Konto und beende die Erpressung vor den Prüfungen.",
+            "zh": "在期末考前揪出幕后操作者，平息校园网络风波。"
+          }
+        }
+      },
+      "scar": {
+        "scar_type": "hs_scar_conduct_crackdown",
+        "scar_tier": "peak",
+        "modifiers": {
+          "scar_key": "hs_scar_conduct_crackdown",
+          "scar_type": "hs_scar_conduct_crackdown",
+          "is_campus_scar": true,
+          "scar_scope": "campus"
+        },
+        "title": {
+          "en": "Strict Conduct Crackdown",
+          "pl": "Zaostrzenie regulaminu szkolnego",
+          "ms": "Penguatkuasaan Disiplin Ketat",
+          "de": "Strenge Verhaltenskontrollen",
+          "zh": "严厉纪律整顿"
+        },
+        "description": {
+          "en": "Faculty monitors patrol every doorway with zero tolerance for tardiness, hallway loitering, or unexcused absences.",
+          "pl": "Nauczyciele dyżurni pilnują każdego przejścia bez tolerancji dla spóźnień i nieusprawiedliwionych nieobecności.",
+          "ms": "Guru bertugas memantau setiap koridor tanpa kompromi terhadap kelewatan atau ketidakhadiran tanpa izin.",
+          "de": "Lehrkräfte kontrollieren jeden Flur ohne Nachsicht bei Verspätungen oder unentschuldigtem Fehlen.",
+          "zh": "教师巡查组严守每处走廊入口，对迟到与旷课采取零容忍态度。"
+        },
+        "peerpulse": {
+          "author_name": {
+            "en": "Student Pulse",
+            "pl": "Puls Uczniów",
+            "ms": "Nadi Pelajar",
+            "de": "Schülerpuls",
+            "zh": "学园脉搏"
+          },
+          "author_handle": "@pulse_daily",
+          "content": {
+            "en": "Faculty kicked off strict conduct sweeps this week after the anonymous feed mess refused to die down.",
+            "pl": "W tym tygodniu ruszyły ostre kontrole dyscyplinarne po niewyjaśnionej aferze z anonimowym kontem.",
+            "ms": "Pemeriksaan disiplin ketat bermula minggu ini selepas isu akaun tanpa nama gagal ditamatkan.",
+            "de": "Diese Woche starten strenge Verhaltenskontrollen, weil die anonyme Gerüchtewelle nie gestoppt wurde.",
+            "zh": "由于匿名威胁事件迟迟未平，本周校方正式开始了严格的纪律突击检查。"
+          }
+        }
+      }
+    },
+    "hs_arc_club_budget_freeze": {
+      "id": "hs_arc_club_budget_freeze",
+      "category": "politics",
+      "target_node_id": "loc_clubroom_corridor",
+      "location_name": "General Student Clubroom Wing",
+      "title": {
+        "en": "Frozen Club Ledgers",
+        "pl": "Zamrożone budżety klubów",
+        "ms": "Pembekuan Dana Kelab",
+        "de": "Eingefrorene Klubkassen",
+        "zh": "冻结的社团账目"
+      },
+      "summary": {
+        "en": "Missing receipts trigger a campus-wide treasury freeze that threatens to shutter student clubrooms before the semester closes.",
+        "pl": "Brakujące rachunki wywołują blokadę funduszy i grożą zamknięciem pokoi klubowych przed końcem semestru.",
+        "ms": "Resit yang hilang mencetuskan pembekuan kewangan sehingga mengancam penutupan semua bilik kelab.",
+        "de": "Fehlende Belege führen zur Sperrung der Mittel und bedrohen sämtliche Klubräume vor Semesterende.",
+        "zh": "莫名失踪的报销凭证引发全校经费冻结，各社团活动室面临关门危机。"
+      },
+      "chapters": {
+        "1": {
+          "title": {
+            "en": "Ch. 1: Blank Receipts",
+            "pl": "Rozdz. 1: Puste rachunki",
+            "ms": "Bab 1: Resit Kosong",
+            "de": "Kap. 1: Fehlende Belege",
+            "zh": "第1章：空白的收据"
+          },
+          "summary": {
+            "en": "Club presidents crowd the noticeboard after every reimbursement envelope is returned unmarked.",
+            "pl": "Przewodniczący klubów tłoczą się przy tablicy po zwrocie wszystkich kopert z rozliczeniami.",
+            "ms": "Presiden kelab berkumpul di papan notis apabila setiap permohonan dana dikembalikan tanpa pengesahan.",
+            "de": "Klubvorsitzende drängen sich am schwarzen Brett, nachdem sämtliche Anträge abgewiesen wurden.",
+            "zh": "所有报销信封都被原封退回，各社团社长纷纷围在公告栏前议论纷纷。"
+          },
+          "objective": {
+            "en": "Audit the shared supply ledger with affected club leaders to locate the gap.",
+            "pl": "Przejrzyj wspólny rejestr wydatków z liderami klubów, aby odnaleźć braki.",
+            "ms": "Semak buku lejar bekalan bersama pemimpin kelab bagi mengenal pasti jurang rekod.",
+            "de": "Prüfe das gemeinsame Ausgabenbuch mit den Klubleitern, um die Lücke zu finden.",
+            "zh": "与受影响的社团负责人一同核对共用账册，查找账目缺口。"
+          }
+        },
+        "2": {
+          "title": {
+            "en": "Ch. 2: Misrouted Invoices",
+            "pl": "Rozdz. 2: Przekierowane faktury",
+            "ms": "Bab 2: Invois Tersasar",
+            "de": "Kap. 2: Umgeleitete Rechnungen",
+            "zh": "第2章：错寄的发票"
+          },
+          "summary": {
+            "en": "Duplicate vendor stamps hint that funds were quietly rerouted out of smaller clubs.",
+            "pl": "Podwójne pieczątki dostawcy sugerują, że część środków po cichu przeniesiono z mniejszych klubów.",
+            "ms": "Cop pembekal berganda membayangkan sebahagian dana dialihkan secara senyap daripada kelab kecil.",
+            "de": "Doppelte Lieferantenstempel legen nahe, dass Mittel still aus kleineren Klubs umgeleitet wurden.",
+            "zh": "重复出现的供应商印章暗示部分经费被悄然从小型社团转走。"
+          },
+          "objective": {
+            "en": "Verify delivery counts against vendor slips before the budget review closes.",
+            "pl": "Porównaj dostawy z rachunkami dostawcy przed zamknięciem przeglądu budżetu.",
+            "ms": "Sahkan jumlah penghantaran dengan slip pembekal sebelum semakan bajet ditutup.",
+            "de": "Vergleiche Liefermengen mit Belegen, bevor die Haushaltsprüfung abgeschlossen wird.",
+            "zh": "在预算复审截止前核实实际到货数量与发票明细。"
+          }
+        },
+        "3": {
+          "title": {
+            "en": "Ch. 3: Appeal to the Council",
+            "pl": "Rozdz. 3: Apel do samorządu",
+            "ms": "Bab 3: Rayuan kepada Majlis Pelajar",
+            "de": "Kap. 3: Appell an den Schülerrat",
+            "zh": "第3章：学生会听证"
+          },
+          "summary": {
+            "en": "Without balanced books, the administration will lock every club corridor over weekends and breaks.",
+            "pl": "Bez wyrównanych ksiąg dyrekcja zamknie korytarz klubowy na wszystkie weekendy i przerwy.",
+            "ms": "Tanpa penyata kewangan yang seimbang, pentadbiran akan mengunci semua bilik kelab pada hujung minggu.",
+            "de": "Ohne ausgeglichene Bücher sperrt die Verwaltung den Klubtrakt an Wochenenden und in den Ferien.",
+            "zh": "若账目无法平账，校方将在周末与假期彻底锁死所有社团活动室。"
+          },
+          "objective": {
+            "en": "Present the corrected ledger and restore fair funding before term exams.",
+            "pl": "Przedstaw poprawiony rejestr i przywróć sprawiedliwe finansowanie przed egzaminami.",
+            "ms": "Bentangkan lejar yang dibetulkan dan pulihkan dana saksama sebelum peperiksaan.",
+            "de": "Lege das bereinigte Kassenbuch vor und sichere die Klubräume vor den Prüfungen.",
+            "zh": "在期末考前提交更正后的账册并恢复各社团的正常活动经费。"
+          }
+        }
+      },
+      "scar": {
+        "scar_type": "hs_scar_club_lockout",
+        "scar_tier": "peak",
+        "modifiers": {
+          "scar_key": "hs_scar_club_lockout",
+          "scar_type": "hs_scar_club_lockout",
+          "is_campus_scar": true,
+          "scar_scope": "campus"
+        },
+        "title": {
+          "en": "Clubroom Lockout",
+          "pl": "Zamknięcie sal klubowych",
+          "ms": "Penutupan Bilik Kelab",
+          "de": "Sperrung der Klubräume",
+          "zh": "社团活动室封锁"
+        },
+        "description": {
+          "en": "Every clubroom stays bolted on weekends and breaks following the unresolved treasury dispute.",
+          "pl": "Wszystkie sale klubowe pozostają zamknięte w weekendy i przerwy po nierozwiązanym sporze budżetowym.",
+          "ms": "Semua bilik kelab dikunci sepanjang hujung minggu dan cuti sekolah ekoran pertikaian bajet yang buntu.",
+          "de": "Sämtliche Klubräume bleiben an Wochenenden und in den Ferien nach dem ungelösten Kassenstreit verriegelt.",
+          "zh": "由于账目风波未平，所有社团活动室在周末与假期均被严密上锁。"
+        },
+        "peerpulse": {
+          "author_name": {
+            "en": "Club Bulletin",
+            "pl": "Biuletyn Klubowy",
+            "ms": "Buletin Kelab",
+            "de": "Klub-Bulletin",
+            "zh": "社团快报"
+          },
+          "author_handle": "@club_desk",
+          "content": {
+            "en": "Clubrooms are locked out over weekends now after the budget audit collapsed without an answer.",
+            "pl": "Sale klubowe pozostają teraz zamknięte w weekendy po tym, jak audyt budżetu utknął w martwym punkcie.",
+            "ms": "Bilik kelab kini dikunci pada hujung minggu selepas audit bajet gagal mencapai penyelesaian.",
+            "de": "Die Klubräume bleiben am Wochenende dicht, nachdem die Kassenprüfung ergebnislos endete.",
+            "zh": "预算审计无果而终后，社团活动室周末起正式全面锁闭。"
+          }
+        }
+      }
+    },
+    "hs_arc_locker_exam_ring": {
+      "id": "hs_arc_locker_exam_ring",
+      "category": "academic",
+      "target_node_id": "loc_homeroom",
+      "location_name": "Class 2-A Homeroom",
+      "title": {
+        "en": "Envelopes in the Locker Row",
+        "pl": "Koperty w rzędzie szafek",
+        "ms": "Sampul di Barisan Lokar",
+        "de": "Umschläge in der Spindreihe",
+        "zh": "储物柜里的密信"
+      },
+      "summary": {
+        "en": "Rumors circulate of stolen review keys passing silently between lockers ahead of term examinations.",
+        "pl": "Po szkole krążą plotki o wykradzionych arkuszach powtórkowych przekazywanych cichaczem między szafkami.",
+        "ms": "Khabar angin tersebar tentang salinan jawapan curi yang bertukar tangan melalui lokar menjelang peperiksaan.",
+        "de": "Gerüchte kursieren über entwendete Prüfungsbögen, die still durch die Spindreihe gereicht werden.",
+        "zh": "考前校园悄然流传起流言：有人正通过储物柜暗中倒卖失窃的试卷答案。"
+      },
+      "chapters": {
+        "1": {
+          "title": {
+            "en": "Ch. 1: Folded Slips",
+            "pl": "Rozdz. 1: Złożone karteczki",
+            "ms": "Bab 1: Kertas Terlipat",
+            "de": "Kap. 1: Gefaltete Zettel",
+            "zh": "第1章：折起的纸条"
+          },
+          "summary": {
+            "en": "An unaddressed cipher note falls out of a study folder, pointing toward quiet afternoon locker swaps.",
+            "pl": "Z teczki wypada niezaadresowana notatka z kodem wskazującym na popołudniowe wymiany przy szafkach.",
+            "ms": "Sekeping nota berkod tercicir dari fail ulang kaji dan merujuk pertukaran rahsia di lokar waktu petang.",
+            "de": "Ein verschlüsselter Zettel fällt aus einer Mappe und verweist auf geheime Treffen an den Spinden.",
+            "zh": "一张无名暗号纸条从复习夹中滑落，指向午后储物柜旁的秘密交接。"
+          },
+          "objective": {
+            "en": "Decode the locker reference and quietly observe who stops by after classes.",
+            "pl": "Rozszyfruj wskazówkę szafki i dyskretnie sprawdź, kto zatrzymuje się tam po lekcjach.",
+            "ms": "Rungkai rujukan lokar tersebut dan perhatikan siapa yang singgah selepas tamat kelas.",
+            "de": "Entschlüssle den Spindhinweis und beobachte unauffällig, wer nach dem Unterricht anhält.",
+            "zh": "破译纸条上的柜号线索，暗中留意放学后的可疑身影。"
+          }
+        },
+        "2": {
+          "title": {
+            "en": "Ch. 2: Ink on the Copy Tray",
+            "pl": "Rozdz. 2: Tusz na podajniku",
+            "ms": "Bab 2: Dakwat di Dulang Mesin Salin",
+            "de": "Kap. 2: Tinte im Kopierfach",
+            "zh": "第2章：复印机托盘的墨迹"
+          },
+          "summary": {
+            "en": "Fresh toner smudges match a faculty prep room drawer left ajar during after-school hours.",
+            "pl": "Świeże ślady tonera pasują do szuflady w pokoju przygotowawczym zostawionej uchylonej po lekcjach.",
+            "ms": "Kesan dakwat segar sepadan dengan laci bilik persediaan guru yang terbuka selepas waktu sekolah.",
+            "de": "Frische Tonerspuren stimmen mit einer angelehnten Schublade im Vorbereitungsraum überein.",
+            "zh": "残留的新鲜墨粉与放学后虚掩的教师备课室抽屉完全吻合。"
+          },
+          "objective": {
+            "en": "Follow the paper trail carefully without falsely accusing innocent classmates.",
+            "pl": "Podążaj za śladem papierów ostrożnie, by nie oskarżyć niewinnych kolegów z klasy.",
+            "ms": "Ikuti jejak kertas dengan teliti tanpa menuduh rakan sekelas yang tidak bersalah.",
+            "de": "Folge der Papierfährte sorgfältig, ohne unschuldige Mitschüler zu belasten.",
+            "zh": "顺着纸张线索谨慎追查，避免冤枉无辜同学。"
+          }
+        },
+        "3": {
+          "title": {
+            "en": "Ch. 3: Honest Ink",
+            "pl": "Rozdz. 3: Uczciwy atrament",
+            "ms": "Bab 3: Kejujuran di Atas Kertas",
+            "de": "Kap. 3: Ehrliche Prüfung",
+            "zh": "第3章：清白的答卷"
+          },
+          "summary": {
+            "en": "Proctors warn of harsh examination oversight for everyone if the cheating ring goes unstopped.",
+            "pl": "Egzaminatorzy zapowiadają surowe kontrole dla wszystkich, jeśli grupa ściągających nie zostanie rozbita.",
+            "ms": "Pengawas peperiksaan memberi amaran tentang kawalan ketat ke atas semua jika sindiket itu gagal dibanteras.",
+            "de": "Die Prüfungsaufsicht droht allen mit verschärften Kontrollen, falls der Betrugskreis bestehen bleibt.",
+            "zh": "若作弊团伙未能及时瓦解，监考处将对全体学生实行极为严苛的考场审查。"
+          },
+          "objective": {
+            "en": "Stop the envelope ring before examinations begin and recover the missing review sheets.",
+            "pl": "Powstrzymaj wymianę kopert przed egzaminem i odzyskaj zaginione materiały.",
+            "ms": "Hentikan sindiket sampul sebelum peperiksaan bermula dan dapatkan semula helaian ulang kaji.",
+            "de": "Unterbinde den Austausch vor Prüfungsbeginn und sichere die fehlenden Unterlagen.",
+            "zh": "在考试开始前制止答案交易并追回失窃的复习原件。"
+          }
+        }
+      },
+      "scar": {
+        "scar_type": "hs_scar_harsh_proctoring",
+        "scar_tier": "peak",
+        "modifiers": {
+          "scar_key": "hs_scar_harsh_proctoring",
+          "scar_type": "hs_scar_harsh_proctoring",
+          "is_campus_scar": true,
+          "scar_scope": "campus"
+        },
+        "title": {
+          "en": "Harsh Examination Proctoring",
+          "pl": "Surowy nadzór egzaminacyjny",
+          "ms": "Pengawasan Peperiksaan Ketat",
+          "de": "Verschärfte Prüfungsaufsicht",
+          "zh": "严苛考场监考"
+        },
+        "description": {
+          "en": "Extra proctors pace between desks under glaring scrutiny, making every examination paper noticeably harder to weather.",
+          "pl": "Dodatkowi egzaminatorzy krążą między ławkami pod czujnym okiem, znacznie utrudniając każdy egzamin.",
+          "ms": "Pengawas tambahan meronda di antara meja dengan teliti, menjadikan setiap kertas peperiksaan jauh lebih menekan.",
+          "de": "Zusätzliche Aufsichten patrouillieren zwischen den Tischen und erschweren jede Prüfung spürbar.",
+          "zh": "加派的监考人员在课桌间严密巡视，令每一场考试的压力陡然攀升。"
+        },
+        "peerpulse": {
+          "author_name": {
+            "en": "Exam Desk",
+            "pl": "Biuro Egzaminacyjne",
+            "ms": "Meja Peperiksaan",
+            "de": "Prüfungsamt",
+            "zh": "考务速报"
+          },
+          "author_handle": "@exam_desk",
+          "content": {
+            "en": "Extra proctors marched into every homeroom today after the locker leak rumors never got cleared up.",
+            "pl": "Dodatkowi egzaminatorzy pojawili się dziś w każdej klasie po niewyjaśnionych plotkach z szafek.",
+            "ms": "Pengawas tambahan memasuki setiap kelas hari ini selepas khabar angin kebocoran lokar gagal diselesaikan.",
+            "de": "Heute rückten zusätzliche Aufsichten in alle Klassen ein, weil die Gerüchte um die Spinde nie geklärt wurden.",
+            "zh": "储物柜泄题风波未能水落石出，今天每间教室都加派了严厉的监考人手。"
+          }
+        }
+      }
+    },
+    "hs_arc_rival_sports_sabotage": {
+      "id": "hs_arc_rival_sports_sabotage",
+      "category": "rivalry",
+      "target_node_id": "loc_sports_field",
+      "location_name": "Athletic Track & Field",
+      "title": {
+        "en": "Splintered Hurdles on the Track",
+        "pl": "Zniszczone płotki na bieżni",
+        "ms": "Halangan Rosak di Balapan",
+        "de": "Sabotierte Hürden auf der Bahn",
+        "zh": "田径场的受损跨栏"
+      },
+      "summary": {
+        "en": "Tampered athletic gear puts the varsity squad at risk right before an inter-school meet, sparking bitter suspicion between rivals.",
+        "pl": "Uszkodzony sprzęt sportowy zagraża drużynie przed zawodami międzyszkolnymi i podsyca wzajemne podejrzenia.",
+        "ms": "Peralatan sukan yang diusik membahayakan pasukan sekolah menjelang kejohanan dan mencetuskan syak wasangka.",
+        "de": "Manipulierte Sportgeräte gefährden die Schulmannschaft kurz vor dem Wettkampf und schüren Misstrauen.",
+        "zh": "校际比赛前夕，遭人动手的训练器材令校队险象环生，两校之间猜忌骤起。"
+      },
+      "chapters": {
+        "1": {
+          "title": {
+            "en": "Ch. 1: Frayed Tape",
+            "pl": "Rozdz. 1: Przetarta taśma",
+            "ms": "Bab 1: Pita Terkoyak",
+            "de": "Kap. 1: Durchtrenntes Band",
+            "zh": "第1章：割裂的胶带"
+          },
+          "summary": {
+            "en": "Early runners stumble over loose track pins and sabotaged warm-up hurdles along the outer lane.",
+            "pl": "Pierwsi biegacze potykają się o poluzowane mocowania i uszkodzone płotki na zewnętrznym torze.",
+            "ms": "Pelari awal hampir cedera akibat pin balapan longgar dan palang latihan yang sengaja diusik.",
+            "de": "Frühe Läufer stolpern über gelockerte Bahnbefestigungen und beschädigte Hürden auf der Außenbahn.",
+            "zh": "晨练队员在外侧跑道险些被松动的地钉与动过手脚的跨栏绊倒。"
+          },
+          "objective": {
+            "en": "Examine the equipment shed and check when the track gate was last unlocked.",
+            "pl": "Obejrzyj magazyn sprzętu i sprawdź, kiedy ostatnio otwierano bramę na boisko.",
+            "ms": "Periksa stor peralatan dan semak bila pagar balapan kali terakhir dibuka.",
+            "de": "Prüfe den Geräteschuppen und kläre, wann das Sporttor zuletzt geöffnet wurde.",
+            "zh": "检查器材室状况并确认操场大门最后一次开启的时间。"
+          }
+        },
+        "2": {
+          "title": {
+            "en": "Ch. 2: Rivalry Beneath the Bleachers",
+            "pl": "Rozdz. 2: Rywalizacja pod trybunami",
+            "ms": "Bab 2: Persaingan di Bawah Tempat Duduk",
+            "de": "Kap. 2: Rivalität unter der Tribüne",
+            "zh": "第2章：看台下的较量"
+          },
+          "summary": {
+            "en": "A visiting scout's dropped scarf collides with rumors of internal resentment over starting roster spots.",
+            "pl": "Zgubiony szalik gościnnego zwiadowcy miesza się z plotkami o wewnętrznym konflikcie o miejsce w składzie.",
+            "ms": "Selendang wakil lawan yang tercicir bertembung dengan desas-desus rasa tidak puas hati dalam pasukan.",
+            "de": "Ein verlorener Schal eines gegnerischen Spähers trifft auf Gerüchte über internen Zwist um Stammplätze.",
+            "zh": "客校侦察员遗落的围巾与队内首发之争的怨言交织成扑朔迷离的疑云。"
+          },
+          "objective": {
+            "en": "Keep tempers cool while uncovering whether the culprit came from outside or within.",
+            "pl": "Ostudź emocje i ustal, czy sprawca działał z zewnątrz, czy wewnątrz drużyny.",
+            "ms": "Redakan ketegangan sambil menyiasat sama ada pelaku datang dari luar atau dalam pasukan.",
+            "de": "Beruhige die Gemüter und kläre, ob der Täter von außen oder aus den eigenen Reihen stammt.",
+            "zh": "稳住队员情绪，查清破坏者究竟是外校卧底还是队内之人。"
+          }
+        },
+        "3": {
+          "title": {
+            "en": "Ch. 3: Starting Gun",
+            "pl": "Rozdz. 3: Strzał startowy",
+            "ms": "Bab 3: Tembakan Permulaan",
+            "de": "Kap. 3: Startschuss",
+            "zh": "第3章：发令枪响"
+          },
+          "summary": {
+            "en": "Team morale hangs by a thread as administrators weigh cancelling the varsity showcase.",
+            "pl": "Morale drużyny wisi na włosku, a dyrekcja rozważa odwołanie sportowego pokazu.",
+            "ms": "Semangat pasukan semakin goyah ketika pentadbiran menimbang untuk membatalkan perlawanan persahabatan.",
+            "de": "Die Moral des Teams steht auf der Kippe, während eine Absage des Wettkampfs droht.",
+            "zh": "校方考虑取消校际赛事，整支队伍的士气岌岌可危。"
+          },
+          "objective": {
+            "en": "Settle the sabotage before race day so the squad steps onto the track united.",
+            "pl": "Wyjaśnij sabotaż przed dniem zawodów, by drużyna wyszła na bieżnię zjednoczona.",
+            "ms": "Selesaikan kes sabotaj sebelum hari perlawanan agar pasukan turun ke balapan dengan bersatu.",
+            "de": "Kläre die Sabotage rechtzeitig auf, damit die Mannschaft geschlossen antreten kann.",
+            "zh": "在比赛日前查明真相，让队员们重聚信心踏上跑道。"
+          }
+        }
+      },
+      "scar": {
+        "scar_type": "hs_scar_morale_slump",
+        "scar_tier": "peak",
+        "modifiers": {
+          "scar_key": "hs_scar_morale_slump",
+          "scar_type": "hs_scar_morale_slump",
+          "is_campus_scar": true,
+          "scar_scope": "campus"
+        },
+        "title": {
+          "en": "Campus Morale Slump",
+          "pl": "Spadek morale kampusu",
+          "ms": "Kejatuhan Semangat Kampus",
+          "de": "Tiefe Campus-Stimmung",
+          "zh": "校园士气低迷"
+        },
+        "description": {
+          "en": "Cancelled rallies and lingering distrust weigh on the track team and school spirit alike after unresolved sabotage.",
+          "pl": "Odwołane zawody i brak zaufania ciążą na drużynie oraz duchu szkoły po nierozwiązanym sabotażu.",
+          "ms": "Acara yang dibatalkan dan rasa tidak percaya terus membelenggu pasukan serta semangat sekolah.",
+          "de": "Abgesagte Feiern und Misstrauen drücken nach der ungelösten Sabotage auf den gesamten Schulgeist.",
+          "zh": "赛事取消与未散的猜忌笼罩了运动队，整个校园的气氛都显得格外低沉。"
+        },
+        "peerpulse": {
+          "author_name": {
+            "en": "Bleacher Feed",
+            "pl": "Wieści z Trybun",
+            "ms": "Suara Tribunal",
+            "de": "Tribünen-Ticker",
+            "zh": "看台动态"
+          },
+          "author_handle": "@bleacher_feed",
+          "content": {
+            "en": "Varsity practice wrapped early in dead silence today—looks like the whole track morale tanked after the meet fallout.",
+            "pl": "Trening drużyny zakończył się dziś wcześnie w zupełnej ciszy — nastroje po aferze całkowicie opadły.",
+            "ms": "Latihan pasukan tamat awal dalam suasana sepi hari ini selepas semangat semua jatuh merudum.",
+            "de": "Das Training endete heute früh in völligem Schweigen — die Stimmung auf dem Sportplatz ist im Keller.",
+            "zh": "今天的校队训练在沉寂中早早结束，整片操场的士气都跌到了谷底。"
+          }
+        }
+      }
+    },
+    "hs_arc_framed_classmate": {
+      "id": "hs_arc_framed_classmate",
+      "category": "drama",
+      "target_node_id": "loc_homeroom",
+      "location_name": "Class 2-A Homeroom",
+      "title": {
+        "en": "The Wrongful Accusation",
+        "pl": "Niesłuszne oskarżenie",
+        "ms": "Tuduhan Yang Tersasar",
+        "de": "Die falsche Anschuldigung",
+        "zh": "蒙冤的同窗"
+      },
+      "summary": {
+        "en": "Planted evidence points directly at one of your homeroom peers, risking their suspension unless someone clears their name.",
+        "pl": "Podrzucone dowody wskazują prosto na jednego z uczniów z klasy, grożąc zawieszeniem, jeśli prawda nie wyjdzie na jaw.",
+        "ms": "Bukti palsu menuding terus ke arah rakan sekelas, mengancam penggantungan melainkan namanya dibersihkan.",
+        "de": "Untergeschobene Beweise belasten ein Mitglied deiner Klasse und drohen mit einer Suspendierung.",
+        "zh": "被人栽赃的物证直指同班同学，若无人洗清冤屈，其将面临停学处分。"
+      },
+      "chapters": {
+        "1": {
+          "title": {
+            "en": "Ch. 1: Empty Desk at Roll Call",
+            "pl": "Rozdz. 1: Pusta ławka na apelu",
+            "ms": "Bab 1: Meja Kosong Semasa Kehadiran",
+            "de": "Kap. 1: Leerer Platz beim Appell",
+            "zh": "第1章：点名时的空桌"
+          },
+          "summary": {
+            "en": "Missing faculty papers turn up tucked inside a classmate's bag, pulling homeroom into stunned silence.",
+            "pl": "Zaginione dokumenty znajdują się w torbie kolegi z klasy, wprawiając wszystkich w osłupienie.",
+            "ms": "Dokumen guru yang hilang ditemui dalam beg seorang rakan sekelas, mengejutkan seluruh bilik darjah.",
+            "de": "Verschwundene Unterlagen tauchen in einer Schultasche auf und lassen die Klasse erstarren.",
+            "zh": "失踪的教师文件竟在一名同学的书包里被翻出，教室顿时鸦雀无声。"
+          },
+          "objective": {
+            "en": "Check the accused classmate's alibi before rumors turn the room against them.",
+            "pl": "Sprawdź alibi oskarżonej osoby, zanim plotki obrócą przeciwko niej całą klasę.",
+            "ms": "Semak alibi rakan yang dituduh sebelum khabar angin memburukkan keadaan.",
+            "de": "Überprüfe das Alibi der beschuldigten Person, bevor Gerüchte die Stimmung vergiften.",
+            "zh": "在流言扩散前核实被指控同学的不在场证明。"
+          }
+        },
+        "2": {
+          "title": {
+            "en": "Ch. 2: Two Sets of Prints",
+            "pl": "Rozdz. 2: Dwa ślady",
+            "ms": "Bab 2: Dua Kesan Berbeza",
+            "de": "Kap. 2: Widersprüchliche Spuren",
+            "zh": "第2章：错位的痕迹"
+          },
+          "summary": {
+            "en": "A mismatched seal and corridor camera blind spot prove the bag was tampered with during gym period.",
+            "pl": "Niezgodna pieczęć i martwy punkt kamery dowodzą, że ktoś manipulował przy torbie podczas WF-u.",
+            "ms": "Cop yang tidak sepadan dan sudut tersembunyi koridor membuktikan beg itu diusik semasa waktu pendidikan jasmani.",
+            "de": "Ein unpassendes Siegel und ein toter Winkel beweisen, dass die Tasche während des Sports manipuliert wurde.",
+            "zh": "不相符的封口与走廊监控盲区证明，书包是在体育课期间被人动了手脚。"
+          },
+          "objective": {
+            "en": "Gather corroborating witnesses to reconstruct who actually accessed the bag.",
+            "pl": "Znajdź świadków potwierdzających, kto naprawdę miał dostęp do torby.",
+            "ms": "Dapatkan saksi pengesahan untuk membina semula siapa yang benar-benar menyentuh beg tersebut.",
+            "de": "Finde verlässliche Zeugen, um zu klären, wer wirklich an der Tasche war.",
+            "zh": "寻找能够作证的目击者，还原真正接近过书包的人。"
+          }
+        },
+        "3": {
+          "title": {
+            "en": "Ch. 3: Hearing Before the Bell",
+            "pl": "Rozdz. 3: Wysłuchanie przed dzwonkiem",
+            "ms": "Bab 3: Pendengaran Sebelum Loceng",
+            "de": "Kap. 3: Anhörung vor dem Gong",
+            "zh": "第3章：钟声前的听证"
+          },
+          "summary": {
+            "en": "The disciplinary board meets before finals—silence means an innocent classmate takes the fall.",
+            "pl": "Komisja zbiera się przed egzaminami — brak obrony oznacza zawieszenie niewinnej osoby.",
+            "ms": "Lembaga disiplin bersidang sebelum peperiksaan akhir—jika berdiam diri, rakan tidak bersalah akan dihukum.",
+            "de": "Der Disziplinarausschuss tagt vor den Prüfungen — ohne Entlastung droht die Suspendierung.",
+            "zh": "纪律委员会将在期末前做出裁决，若无人站出，无辜者便要替人受过。"
+          },
+          "objective": {
+            "en": "Present the alibi and clear your classmate's record before term exams.",
+            "pl": "Przedstaw alibi i oczyść imię kolegi z klasy przed egzaminami.",
+            "ms": "Kemukakan alibi dan bersihkan nama rakan sekelas sebelum peperiksaan penggal.",
+            "de": "Präsentiere die Entlastung und schütze das Mitglied deiner Klasse vor den Prüfungen.",
+            "zh": "在期末考前提交有力证据，还同窗一个清白。"
+          }
+        }
+      },
+      "scar": {
+        "scar_type": "hs_scar_classmate_suspended",
+        "scar_tier": "peak",
+        "modifiers": {
+          "scar_key": "hs_scar_classmate_suspended",
+          "scar_type": "hs_scar_classmate_suspended",
+          "is_campus_scar": true,
+          "scar_scope": "campus"
+        },
+        "title": {
+          "en": "Classmate Suspension",
+          "pl": "Zawieszenie ucznia",
+          "ms": "Penggantungan Rakan Sekelas",
+          "de": "Suspendierung aus der Klasse",
+          "zh": "同班同学停学处分"
+        },
+        "description": {
+          "en": "An empty desk lingers in homeroom after a framed peer was handed a suspension over unresolved evidence.",
+          "pl": "W klasie stoi pusta ławka po zawieszeniu niesłusznie oskarżonej osoby z powodu niewyjaśnionych dowodów.",
+          "ms": "Sebuah meja dibiarkan kosong di bilik darjah selepas seorang rakan digantung kerana bukti yang tidak terjawab.",
+          "de": "Ein leerer Platz erinnert daran, dass jemand trotz fragwürdiger Beweise suspendiert wurde.",
+          "zh": "未能澄清的栽赃案尘埃落定，教室里多出了一张空荡荡的课桌。"
+        },
+        "peerpulse": {
+          "author_name": {
+            "en": "Homeroom Notice",
+            "pl": "Ogłoszenie Klasowe",
+            "ms": "Notis Kelas",
+            "de": "Klassennotiz",
+            "zh": "班级动态"
+          },
+          "author_handle": "@homeroom_note",
+          "content": {
+            "en": "Everyone went quiet when the suspension notice posted today—that desk in homeroom won't feel right for weeks.",
+            "pl": "Wszyscy ucichli, gdy dziś wywieszono decyzję o zawieszeniu — ta pusta ławka będzie długo ciążyć.",
+            "ms": "Semua terdiam apabila notis penggantungan ditampal hari ini—suasana kelas terasa janggal tanpa meja itu.",
+            "de": "Als die Suspendierung heute ausgehängt wurde, verstummte die Klasse — der leere Platz schmerzt spürbar.",
+            "zh": "停学通告贴出来的那一刻全班一片沉默，那张空课桌让人心里很不是滋味。"
+          }
+        }
+      }
+    },
+    "hs_arc_heritage_time_capsule": {
+      "id": "hs_arc_heritage_time_capsule",
+      "category": "heritage",
+      "target_node_id": "loc_auditorium_stage",
+      "location_name": "Auditorium Stage",
+      "title": {
+        "en": "The Sealed Auditorium Capsule",
+        "pl": "Zapieczętowana kapsuła w auli",
+        "ms": "Kapsul Masa Dewan Utama",
+        "de": "Die versiegelte Zeitkapsel der Aula",
+        "zh": "礼堂尘封的时光胶囊"
+      },
+      "summary": {
+        "en": "An aging time capsule buried beneath the auditorium stage sparks debate over whether forgotten school vows should be opened or sealed away.",
+        "pl": "Stara kapsuła czasu ukryta pod sceną auli wywołuje spór, czy zapomniane szkolne obietnice należy otworzyć, czy zostawić w ukryciu.",
+        "ms": "Kapsul masa lama di bawah pentas dewan mencetuskan perdebatan sama ada janji silam patut dibuka atau ditutup semula.",
+        "de": "Eine alte Zeitkapsel unter der Aulabühne entfacht Streit darüber, ob alte Versprechen geöffnet oder verwahrt bleiben sollen.",
+        "zh": "礼堂舞台下尘封多年的时光胶囊重见天日，关于是否启封往昔誓言的争论席卷校园。"
+      },
+      "chapters": {
+        "1": {
+          "title": {
+            "en": "Ch. 1: Floorboard Markings",
+            "pl": "Rozdz. 1: Znaki pod sceną",
+            "ms": "Bab 1: Tanda di Papan Pentas",
+            "de": "Kap. 1: Zeichen unter der Bühne",
+            "zh": "第1章：舞台木板下的印记"
+          },
+          "summary": {
+            "en": "Stage repairs uncover a brass plaque pointing to a sealed chest left behind by an earlier graduating class.",
+            "pl": "Remont sceny odsłania mosiężną tabliczkę wskazującą na zapieczętowaną skrzynię dawnych absolwentów.",
+            "ms": "Kerja pembaikan pentas mendedahkan plak tembaga yang merujuk peti berkunci milik generasi terdahulu.",
+            "de": "Reparaturen legen eine Messingplatte frei, die auf ein versiegeltes Erbe früherer Jahrgänge verweist.",
+            "zh": "舞台修缮时露出了一块黄铜铭牌，标记着前届毕业生留下的密封箱。"
+          },
+          "objective": {
+            "en": "Inspect the archive plaque and interview faculty alumni who remember the pledge.",
+            "pl": "Zbadaj tabliczkę z archiwum i porozmawiaj z nauczycielami pamiętającymi tę przysięgę.",
+            "ms": "Periksa plak arkib tersebut dan temu bual guru yang masih mengingati ikrar lama itu.",
+            "de": "Prüfe die Plakette und befrage Lehrkräfte, die sich an das alte Gelübde erinnern.",
+            "zh": "核查铜牌铭文并走访仍记得当年誓言的校友老师。"
+          }
+        },
+        "2": {
+          "title": {
+            "en": "Ch. 2: Missing Charter Pages",
+            "pl": "Rozdz. 2: Brakujące strony kroniki",
+            "ms": "Bab 2: Helaian Piagam Yang Hilang",
+            "de": "Kap. 2: Fehlende Chronikseiten",
+            "zh": "第2章：缺失的校史页"
+          },
+          "summary": {
+            "en": "Several pages were torn from the heritage chronicle just before the ceremony committee formed.",
+            "pl": "Tuż przed powołaniem komitetu rocznicowego z kroniki szkoły wyrwano kilka stron.",
+            "ms": "Beberapa muka surat dikoyakkan daripada kronik sekolah sejurus sebelum jawatankuasa ditubuhkan.",
+            "de": "Kurz vor Gründung des Komitees wurden mehrere Seiten aus der Schulchronik entfernt.",
+            "zh": "就在纪念筹委会成立前夕，校史册上的数页记录被人悄然撕去。"
+          },
+          "objective": {
+            "en": "Piece together the missing charter notes so the capsule isn't opened carelessly.",
+            "pl": "Odtwórz brakujące zapisy kroniki, aby nie otworzyć kapsuły bez przygotowania.",
+            "ms": "Kumpulkan semula catatan piagam yang hilang agar kapsul tidak dibuka secara tergesa-gesa.",
+            "de": "Rekonstruiere die fehlenden Chronikeinträge, damit die Kapsel würdevoll behandelt wird.",
+            "zh": "拼凑遗失的校史记录，防止胶囊被草率处置。"
+          }
+        },
+        "3": {
+          "title": {
+            "en": "Ch. 3: Preserve or Forget",
+            "pl": "Rozdz. 3: Zachować czy zapomnieć",
+            "ms": "Bab 3: Pelihara atau Lupakan",
+            "de": "Kap. 3: Bewahren oder Vergessen",
+            "zh": "第3章：留存或尘封"
+          },
+          "summary": {
+            "en": "Trustees move to board off the heritage hall permanently if students fail to reach consensus before exams.",
+            "pl": "Rada szkoły planuje na stałe zamknąć salę pamięci, jeśli uczniowie nie dojdą do porozumienia przed egzaminami.",
+            "ms": "Pihak lembaga bercadang menutup ruang warisan selamanya jika tiada kata sepakat dicapai sebelum peperiksaan.",
+            "de": "Das Kuratorium droht damit, die Gedenkhalle dauerhaft zu schließen, falls keine Einigung gelingt.",
+            "zh": "若学生们在期末考前仍无法达成共识，校董会将永久关闭整座校史展区。"
+          },
+          "objective": {
+            "en": "Guide the committee to a clear resolution and safeguard the auditorium's legacy.",
+            "pl": "Doprowadź komitet do jasnej decyzji i ocal dziedzictwo auli.",
+            "ms": "Bimbing jawatankuasa mencapai keputusan jelas demi memelihara warisan dewan.",
+            "de": "Führe das Komitee zu einer klaren Entscheidung und bewahre das Erbe der Aula.",
+            "zh": "促成筹委会达成明确决议，守护礼堂的历史记忆。"
+          }
+        }
+      },
+      "scar": {
+        "scar_type": "hs_scar_heritage_closure",
+        "scar_tier": "peak",
+        "modifiers": {
+          "scar_key": "hs_scar_heritage_closure",
+          "scar_type": "hs_scar_heritage_closure",
+          "is_campus_scar": true,
+          "scar_scope": "campus"
+        },
+        "title": {
+          "en": "Heritage Hall Closure",
+          "pl": "Zamknięcie sali pamięci",
+          "ms": "Penutupan Ruang Warisan",
+          "de": "Schließung der Gedenkhalle",
+          "zh": "校史纪念区关闭"
+        },
+        "description": {
+          "en": "Dust sheets and velvet ropes seal off the auditorium heritage showcase until the next academic year.",
+          "pl": "Płachty ochronne i sznury odgradzają wystawę pamięci w auli do następnego roku szkolnego.",
+          "ms": "Kain penutup dan tali penghadang menutup ruang pameran warisan dewan sehingga tahun akademik seterusnya.",
+          "de": "Abdecktücher und Absperrseile schließen den Erinnerungsbereich der Aula bis zum nächsten Schuljahr ab.",
+          "zh": "防尘布与隔离带将礼堂的校史展区封存起来，静待下一个学年再作定夺。"
+        },
+        "peerpulse": {
+          "author_name": {
+            "en": "Archive Desk",
+            "pl": "Archiwum Szkolne",
+            "ms": "Meja Arkib",
+            "de": "Archiv-Notiz",
+            "zh": "校史档案室"
+          },
+          "author_handle": "@archive_desk",
+          "content": {
+            "en": "Velvet ropes went up around the auditorium stage showcase today after the time capsule vote stalled out.",
+            "pl": "Wokół wystawy przy scenie auli pojawiły się dziś taśmy po tym, jak głosowanie nad kapsułą utknęło.",
+            "ms": "Tali penghadang dipasang di pameran pentas dewan hari ini selepas undian kapsul masa gagal dicapai.",
+            "de": "Heute wurde der Bühnenbereich der Aula abgesperrt, weil die Abstimmung über die Zeitkapsel scheiterte.",
+            "zh": "时光胶囊表决搁浅后，礼堂舞台旁的校史展区今天正式拉上了隔离带。"
+          }
+        }
+      }
+    }
+  }
+}

@@ -2132,8 +2132,23 @@ def start_ng_plus_school_year(
                         "is_ng_plus": True,
                         "turn_number": t_num,
                         "scenario_key": scen_key,
+                        "prev_year_arc_ids": prev_rolled_arcs,
                     },
                 )
+                persisted_arcs: List[str] = []
+                if isinstance(drawn_arcs_result, (list, tuple)):
+                    persisted_arcs = [str(a).strip() for a in drawn_arcs_result if str(a or "").strip()]
+                elif isinstance(drawn_arcs_result, Mapping):
+                    raw_ids = drawn_arcs_result.get("arc_ids") or drawn_arcs_result.get("rolled_arc_ids") or []
+                    if isinstance(raw_ids, (list, tuple)):
+                        persisted_arcs = [str(a).strip() for a in raw_ids if str(a or "").strip()]
+                if persisted_arcs:
+                    updated_state = db.upsert_academic_state(
+                        sid,
+                        rolled_arc_ids=persisted_arcs,
+                        updated_turn=t_num,
+                        conn=conn,
+                    )
 
         db.append_academic_event(
             sid,
