@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from content import namegen
 from content import scenario_data
@@ -853,6 +854,241 @@ def resolve_campaign_ending_archetype(
     return "golden_restoration"
 
 
+_TAPESTRY_TAG_RE = re.compile(r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON)\][^\n]*", re.IGNORECASE)
+_TAPESTRY_STAT_RE = re.compile(r"(?:\bDC\s*\d+|\b\d+\s*(?:HP|MP)\b|(?<!\w)[+-]?\d+%\s*chance\b)", re.IGNORECASE)
+
+
+def _sanitize_tapestry_prose(text: str) -> str:
+    """Strips internal JSON tags and raw HP/MP/DC stat leaks from player-facing tapestry prose."""
+    if not text:
+        return ""
+    cleaned = _TAPESTRY_TAG_RE.sub("", str(text))
+    cleaned = _TAPESTRY_STAT_RE.sub("", cleaned)
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+
+def _grade_tier_of(letter: str) -> str:
+    norm = str(letter or "").strip().upper()
+    if norm in ("S", "A"):
+        return "S/A"
+    if norm in ("B", "C"):
+        return "B/C"
+    if norm == "D":
+        return "D"
+    return "F"
+
+
+def _humanize_arc_label(arc_key: str, entry: Any) -> str:
+    raw_title = ""
+    if isinstance(entry, Mapping):
+        raw_title = str(entry.get("title") or entry.get("name") or entry.get("label") or "").strip()
+    if not raw_title:
+        raw_title = str(arc_key or "Campus Arc").replace("_", " ").strip().title()
+    return _sanitize_tapestry_prose(raw_title)
+
+
+def _build_academic_tapestry_context(
+    session_id: int,
+    sess: Mapping[str, Any],
+    scen_key: str,
+    loc: str,
+) -> Optional[Dict[str, Any]]:
+    import db
+    from mechanics.academics.grading import score_to_letter
+
+    if not session_id:
+        return None
+    acad_state = db.get_academic_state(session_id)
+    if not acad_state or int(acad_state.get("is_active", 0) or 0) == 0:
+        return None
+
+    host_uid = sess.get("host_user_id")
+    stu: Optional[Dict[str, Any]] = None
+    if host_uid is not None:
+        stu = db.get_academic_student(session_id, f"player:{int(host_uid)}")
+    if stu is None:
+        all_students = db.list_academic_students(session_id)
+        if all_students:
+            stu = all_students[0]
+
+    ranks = db.list_academic_ranks(session_id)
+    total_students = len(ranks)
+    lead_akey = str((stu or {}).get("actor_key") or (f"player:{int(host_uid)}" if host_uid is not None else ""))
+
+    raw_score = (stu or {}).get("final_grade_score")
+    grade_score: Optional[float] = float(raw_score) if raw_score is not None else None
+    grade_letter = str((stu or {}).get("final_grade_letter") or "").strip().upper()
+    if not grade_letter and grade_score is not None:
+        grade_letter = score_to_letter(grade_score)
+    grade_tier = _grade_tier_of(grade_letter) if grade_letter else ""
+
+    raw_rank = (stu or {}).get("final_rank")
+    final_rank: Optional[int] = int(raw_rank) if raw_rank is not None else None
+    if final_rank is None and ranks:
+        rank_row = next(
+            (r for r in ranks if lead_akey and str(r.get("actor_key") or "") == lead_akey),
+            next((r for r in ranks if int(r.get("is_player") or 0) == 1), None),
+        )
+        if rank_row and int(rank_row.get("current_rank") or 0) > 0:
+            final_rank = int(rank_row["current_rank"])
+
+    is_standard_hs = scenario_data.is_preset_high_school_session(scen_key)
+    raw_grade = str(sess.get("student_grade") or "").strip()
+    if not raw_grade and host_uid is not None:
+        char_row = db.get_character(int(host_uid), session_id=session_id)
+        if isinstance(char_row, Mapping):
+            raw_grade = str(char_row.get("student_grade") or "").strip()
+            if not raw_grade:
+                app_raw = char_row.get("appearance") or char_row.get("appearance_json")
+                app_map: Mapping[str, Any] = {}
+                if isinstance(app_raw, Mapping):
+                    app_map = app_raw
+                elif isinstance(app_raw, str) and app_raw.strip():
+                    try:
+                        parsed_app = json.loads(app_raw)
+                        if isinstance(parsed_app, Mapping):
+                            app_map = parsed_app
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        app_map = {}
+                raw_grade = str(app_map.get("student_grade") or "").strip()
+    eff_grade = raw_grade if raw_grade else ("Freshman" if not is_standard_hs else "Senior")
+    epilogue_frame = "graduation" if (is_standard_hs or eff_grade.lower() == "senior") else "promotion"
+    school_year_number = int(acad_state.get("school_year_number") or 1)
+
+    arc_outcomes_raw = acad_state.get("arc_outcomes_json")
+    arc_outcomes: Dict[str, Any] = {}
+    if isinstance(arc_outcomes_raw, str) and arc_outcomes_raw.strip():
+        try:
+            parsed = json.loads(arc_outcomes_raw)
+            if isinstance(parsed, dict):
+                arc_outcomes = parsed
+        except (TypeError, ValueError, json.JSONDecodeError):
+            arc_outcomes = {}
+    elif isinstance(arc_outcomes_raw, Mapping):
+        arc_outcomes = dict(arc_outcomes_raw)
+
+    term4_ignored_scar: List[Dict[str, Any]] = []
+    other_arc_labels: List[str] = []
+    for arc_key, val in arc_outcomes.items():
+        if arc_key == "active_arc":
+            continue
+        label = _humanize_arc_label(str(arc_key), val)
+        if isinstance(val, Mapping):
+            st_val = str(val.get("status") or val.get("outcome") or val.get("resolution") or "").strip().lower()
+            term_val = int(val.get("term") or 0) if str(val.get("term") or "").isdigit() else (4 if str(arc_key) == "4" else 0)
+            if st_val == "ignored_scar" and (term_val == 4 or "term_4" in str(arc_key).lower() or "term4" in str(arc_key).lower()):
+                term4_ignored_scar.append({
+                    "arc_key": str(arc_key),
+                    "title": label,
+                    "term": 4,
+                    "status": "ignored_scar",
+                    "scar_key": str(val.get("scar_key") or ""),
+                })
+            elif label:
+                other_arc_labels.append(label)
+        else:
+            st_val = str(val or "").strip().lower()
+            if st_val == "ignored_scar" and ("4" in str(arc_key).lower() or "final" in str(arc_key).lower()):
+                term4_ignored_scar.append({
+                    "arc_key": str(arc_key),
+                    "title": label,
+                    "term": 4,
+                    "status": "ignored_scar",
+                    "scar_key": "",
+                })
+            elif label:
+                other_arc_labels.append(label)
+
+    world_suffix = ""
+    if term4_ignored_scar:
+        scar_titles = ", ".join(item["title"] for item in term4_ignored_scar[:2])
+        scar_templates = {
+            "en": f"An unheeded final-term crisis ({scar_titles}) leaves a lingering shadow across the campus.",
+            "pl": f"Zignorowany kryzys ostatniego semestru ({scar_titles}) rzuca trwały cień na szkołę.",
+            "ms": f"Krisis penggal akhir yang terbiar ({scar_titles}) meninggalkan bayang berkekalan di kampus.",
+            "zh": f"末学期被搁置的危机（{scar_titles}）仍在校园上空留下挥之不去的阴影。",
+            "de": f"Eine unbeachtete Krise des letzten Semesters ({scar_titles}) hinterlässt einen bleibenden Schatten auf dem Campus.",
+        }
+        world_suffix = _sanitize_tapestry_prose(scar_templates.get(loc, scar_templates["en"]))
+
+    bonds_suffix = ""
+    if other_arc_labels:
+        joined_arcs = ", ".join(other_arc_labels[:2])
+        arc_templates = {
+            "en": f"Your classmates still recall the turning points of {joined_arcs}.",
+            "pl": f"Klasa wciąż pamięta wydarzenia związane z wątkiem: {joined_arcs}.",
+            "ms": f"Rakan sekelas masih mengingati detik penting {joined_arcs}.",
+            "zh": f"同班同学依然铭记着「{joined_arcs}」的转折。",
+            "de": f"Deine Mitschüler erinnern sich noch an die Wendepunkte von {joined_arcs}.",
+        }
+        bonds_suffix = _sanitize_tapestry_prose(arc_templates.get(loc, arc_templates["en"]))
+
+    title_suffix = ""
+    if grade_letter:
+        rank_frag = ""
+        if final_rank is not None:
+            if total_students > 0:
+                rank_frag = {
+                    "en": f", ranked #{final_rank} of {total_students}",
+                    "pl": f", miejsce #{final_rank} z {total_students}",
+                    "ms": f", kedudukan #{final_rank} daripada {total_students}",
+                    "zh": f"，年级排名 #{final_rank}/{total_students}",
+                    "de": f", Rang #{final_rank} von {total_students}",
+                }.get(loc, f", ranked #{final_rank} of {total_students}")
+            else:
+                rank_frag = {
+                    "en": f", ranked #{final_rank}",
+                    "pl": f", miejsce #{final_rank}",
+                    "ms": f", kedudukan #{final_rank}",
+                    "zh": f"，排名 #{final_rank}",
+                    "de": f", Rang #{final_rank}",
+                }.get(loc, f", ranked #{final_rank}")
+
+        if grade_letter == "F":
+            grade_templates = {
+                "en": f"Year {school_year_number} closes with Grade {grade_letter}{rank_frag}, requiring another year to redeem your standing.",
+                "pl": f"Rok {school_year_number} kończy się oceną {grade_letter}{rank_frag} i wymaga powtórzenia roku.",
+                "ms": f"Tahun {school_year_number} berakhir dengan Gred {grade_letter}{rank_frag}, memerlukan ulangan tahun.",
+                "zh": f"第{school_year_number}学年以{grade_letter}级{rank_frag}收尾，需重修本学年以挽回成绩。",
+                "de": f"Jahr {school_year_number} endet mit Note {grade_letter}{rank_frag} und erfordert eine Wiederholung.",
+            }
+        elif grade_letter in ("S", "A"):
+            grade_templates = {
+                "en": f"Year {school_year_number} closes with honors: Grade {grade_letter}{rank_frag}.",
+                "pl": f"Rok {school_year_number} kończy się z wyróżnieniem: ocena {grade_letter}{rank_frag}.",
+                "ms": f"Tahun {school_year_number} berakhir dengan cemerlang: Gred {grade_letter}{rank_frag}.",
+                "zh": f"第{school_year_number}学年以荣誉成绩收官：{grade_letter}级{rank_frag}。",
+                "de": f"Jahr {school_year_number} schließt mit Auszeichnung ab: Note {grade_letter}{rank_frag}.",
+            }
+        else:
+            grade_templates = {
+                "en": f"Year {school_year_number} closes with Grade {grade_letter}{rank_frag}.",
+                "pl": f"Rok {school_year_number} kończy się oceną {grade_letter}{rank_frag}.",
+                "ms": f"Tahun {school_year_number} berakhir dengan Gred {grade_letter}{rank_frag}.",
+                "zh": f"第{school_year_number}学年以{grade_letter}级{rank_frag}收官。",
+                "de": f"Jahr {school_year_number} endet mit Note {grade_letter}{rank_frag}.",
+            }
+        title_suffix = _sanitize_tapestry_prose(grade_templates.get(loc, grade_templates["en"]))
+
+    return {
+        "world_suffix": world_suffix,
+        "bonds_suffix": bonds_suffix,
+        "title_suffix": title_suffix,
+        "summary": {
+            "school_year_number": school_year_number,
+            "student_grade": eff_grade,
+            "epilogue_frame": epilogue_frame,
+            "final_grade_letter": grade_letter,
+            "final_grade_score": grade_score,
+            "grade_tier": grade_tier,
+            "final_rank": final_rank,
+            "total_students": total_students,
+            "arc_outcomes": arc_outcomes,
+            "term4_ignored_scar": term4_ignored_scar,
+        },
+    }
+
+
 def compile_chronicle_tapestry(
     session_id: int,
     lang: str = "en",
@@ -969,7 +1205,18 @@ def compile_chronicle_tapestry(
         "de": f"Die Chroniken führen deinen Namen unter dem Titel „{earned_title}“ ({ending_title}).",
     }
 
-    tapestry = {
+    title_body = title_templates.get(loc, title_templates["en"])
+    scen_key = str(spine.get("scenario") or sess.get("scenario") or "fantasy")
+    acad_ctx = _build_academic_tapestry_context(session_id, sess, scen_key, loc) if session_id else None
+    if acad_ctx:
+        if acad_ctx["world_suffix"]:
+            world_text = _sanitize_tapestry_prose(f"{world_text} {acad_ctx['world_suffix']}")
+        if acad_ctx["bonds_suffix"]:
+            bonds_text = _sanitize_tapestry_prose(f"{bonds_text} {acad_ctx['bonds_suffix']}")
+        if acad_ctx["title_suffix"]:
+            title_body = _sanitize_tapestry_prose(f"{title_body} {acad_ctx['title_suffix']}")
+
+    tapestry: Dict[str, Any] = {
         "ending_id": ending_key,
         "ending_archetype": ending_key,
         "ending_title": ending_title,
@@ -1002,11 +1249,13 @@ def compile_chronicle_tapestry(
                 "id": "title",
                 "slide_id": "title",
                 "heading": _loc_text(_TAPESTRY_SLIDE_HEADERS["title"], loc),
-                "body": title_templates.get(loc, title_templates["en"]),
-                "text": title_templates.get(loc, title_templates["en"]),
+                "body": title_body,
+                "text": title_body,
             },
         ],
     }
+    if acad_ctx:
+        tapestry["academic_summary"] = acad_ctx["summary"]
 
     if session_id:
         prev_tap = dict(spine.get("chronicle_tapestry") or {})
