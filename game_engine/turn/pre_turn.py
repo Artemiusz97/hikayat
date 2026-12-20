@@ -1173,14 +1173,41 @@ def _resolve_pre_turn_academic_action(
     if target_act is None:
         return None, False, False
 
+    def _refresh_party_char(target_uid: int) -> None:
+        fresh_c = db.get_character(target_uid, session_id=sid)
+        if not isinstance(fresh_c, dict):
+            return
+        for _pi, _pe in enumerate(party or ()):
+            if isinstance(_pe, (tuple, list)) and _pe and isinstance(_pe[0], dict) and int(_pe[0].get("user_id") or 0) == target_uid:
+                _pe[0].update(fresh_c)
+                break
+            if isinstance(_pe, dict) and int(_pe.get("user_id") or 0) == target_uid:
+                _pe.update(fresh_c)
+                break
+
     existing_res = target_act.get("_academic_resolved")
     if isinstance(existing_res, dict):
+        _refreshed_uids: set[int] = set()
+        for _act_r in (actions or ()):
+            if not isinstance(_act_r, dict):
+                continue
+            _ar_r = _act_r.get("_academic_resolved")
+            if isinstance(_ar_r, dict) and _ar_r.get("ok"):
+                _r_uid = int(_act_r.get("user_id") or (_act_r.get("char") or {}).get("user_id") or 0)
+                if _r_uid > 0 and _r_uid not in _refreshed_uids:
+                    _refreshed_uids.add(_r_uid)
+                    _refresh_party_char(_r_uid)
         if existing_res.get("ok") and act_kind == "class":
             existing_res.setdefault("kind", "class")
             if not existing_res.get("present_classmates"):
                 existing_res["present_classmates"] = _pick_present_classmates(existing_res, sid)
-            session["current_day"] = int(existing_res.get("day") or prev_day)
-            session["current_minute"] = int(existing_res.get("new_minute") or prev_min)
+            session["current_day"] = int(existing_res.get("_sync_final_day") or existing_res.get("day") or prev_day)
+            _cls_new_min = (
+                existing_res["_sync_final_minute"]
+                if existing_res.get("_sync_final_minute") is not None
+                else existing_res.get("new_minute")
+            )
+            session["current_minute"] = int(_cls_new_min if _cls_new_min is not None else prev_min)
             if existing_res.get("effort") != "excused" and existing_res.get("target_location"):
                 session["current_location"] = str(existing_res["target_location"])
                 fresh_m = db.get_session_meta(sid) or {}
@@ -1192,7 +1219,13 @@ def _resolve_pre_turn_academic_action(
         if existing_res.get("ok") and act_kind == "study":
             existing_res.setdefault("kind", "study")
             if existing_res.get("_clock_already_jumped"):
-                session["current_minute"] = int(existing_res.get("new_minute") or prev_min)
+                session["current_day"] = int(existing_res.get("_sync_final_day") or prev_day)
+                _st_new_min = (
+                    existing_res["_sync_final_minute"]
+                    if existing_res.get("_sync_final_minute") is not None
+                    else existing_res.get("new_minute")
+                )
+                session["current_minute"] = int(_st_new_min if _st_new_min is not None else prev_min)
                 return existing_res, True, False
             return existing_res, False, True
         return existing_res, False, False
@@ -1208,18 +1241,6 @@ def _resolve_pre_turn_academic_action(
     uid = int(target_act.get("user_id") or lead_char.get("user_id") or 0)
     if uid <= 0:
         return None, False, False
-
-    def _refresh_party_char(target_uid: int) -> None:
-        fresh_c = db.get_character(target_uid, session_id=sid)
-        if not isinstance(fresh_c, dict):
-            return
-        for _pi, _pe in enumerate(party or ()):
-            if isinstance(_pe, (tuple, list)) and _pe and isinstance(_pe[0], dict) and int(_pe[0].get("user_id") or 0) == target_uid:
-                _pe[0].update(fresh_c)
-                break
-            if isinstance(_pe, dict) and int(_pe.get("user_id") or 0) == target_uid:
-                _pe.update(fresh_c)
-                break
 
     if act_kind == "exam":
         res_ex: dict[str, Any] = {"ok": False, "kind": "exam", "reason": "exam_resolver_unavailable"}
@@ -1703,36 +1724,65 @@ def _run_pre_turn_phase_impl(
                 is_retry=is_retry,
             )
             if _acad_skip_clock and isinstance(_academic_scene_result, dict):
-                _acad_new_day = int(_academic_scene_result.get("day") or prev_day)
-                _acad_new_min = int(_academic_scene_result.get("new_minute") or prev_min)
+                _acad_old_day = int(
+                    _academic_scene_result["_pre_jump_day"]
+                    if _academic_scene_result.get("_pre_jump_day") is not None
+                    else prev_day
+                )
+                _acad_old_min = int(
+                    _academic_scene_result["_pre_jump_minute"]
+                    if _academic_scene_result.get("_pre_jump_minute") is not None
+                    else prev_min
+                )
+                _acad_new_day = int(
+                    _academic_scene_result.get("_sync_final_day")
+                    or _academic_scene_result.get("day")
+                    or prev_day
+                )
+                _raw_acad_new_min = (
+                    _academic_scene_result["_sync_final_minute"]
+                    if _academic_scene_result.get("_sync_final_minute") is not None
+                    else _academic_scene_result.get("new_minute")
+                )
+                _acad_new_min = int(_raw_acad_new_min if _raw_acad_new_min is not None else prev_min)
                 _pre_turn_time_info = {
                     "session_id": session_id_val,
-                    "old_day": prev_day,
+                    "old_day": _acad_old_day,
                     "new_day": _acad_new_day,
-                    "old_minute": prev_min,
+                    "old_minute": _acad_old_min,
                     "new_minute": _acad_new_min,
-                    "days_elapsed": max(0, _acad_new_day - prev_day),
-                    "minutes_elapsed": max(0, (_acad_new_day - prev_day) * 1440 + _acad_new_min - prev_min),
-                    "day_rolled_over": _acad_new_day > prev_day,
+                    "days_elapsed": max(0, _acad_new_day - _acad_old_day),
+                    "minutes_elapsed": max(0, (_acad_new_day - _acad_old_day) * 1440 + _acad_new_min - _acad_old_min),
+                    "day_rolled_over": _acad_new_day > _acad_old_day,
                     "fatigue_applied": [],
                 }
                 _staged_time_op = None
                 session["_staged_time_op"] = None
                 ctx.clock.staged_time_op = None
             elif _acad_stage_study_clock and isinstance(_academic_scene_result, dict):
+                _study_old_day = int(
+                    _academic_scene_result["_pre_jump_day"]
+                    if _academic_scene_result.get("_pre_jump_day") is not None
+                    else prev_day
+                )
+                _study_old_min = int(
+                    _academic_scene_result["_pre_jump_minute"]
+                    if _academic_scene_result.get("_pre_jump_minute") is not None
+                    else prev_min
+                )
                 _study_mins = int(_academic_scene_result.get("minutes_spent") or 60)
                 _staged_time_op = {"op": "advance", "delta_minutes": _study_mins, "party_uids": party_uids}
-                _study_new_day = prev_day + ((prev_min + _study_mins) // 1440)
-                _study_new_min = (prev_min + _study_mins) % 1440
+                _study_new_day = _study_old_day + ((_study_old_min + _study_mins) // 1440)
+                _study_new_min = (_study_old_min + _study_mins) % 1440
                 _pre_turn_time_info = {
                     "session_id": session_id_val,
-                    "old_day": prev_day,
+                    "old_day": _study_old_day,
                     "new_day": _study_new_day,
-                    "old_minute": prev_min,
+                    "old_minute": _study_old_min,
                     "new_minute": _study_new_min,
-                    "days_elapsed": _study_new_day - prev_day,
+                    "days_elapsed": _study_new_day - _study_old_day,
                     "minutes_elapsed": _study_mins,
-                    "day_rolled_over": _study_new_day > prev_day,
+                    "day_rolled_over": _study_new_day > _study_old_day,
                     "fatigue_applied": [],
                 }
                 session["current_day"] = _study_new_day

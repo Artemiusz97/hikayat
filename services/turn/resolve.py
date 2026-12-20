@@ -73,8 +73,8 @@ def _resolve_sync_academic_picks_batch(
             intent_low = str(act.get("intent") or "").strip().lower()
             sub_low = str(act.get("sub_intent") or "").strip().lower()
             # Reset shared clock to pre-jump snapshot before evaluating each sync pick
-            db.update_session_time(session_id, pre_day, pre_min, pre_awake)
             if intent_low == "attend_class":
+                db.update_session_time(session_id, pre_day, pre_min, pre_awake)
                 raw_slot = act.get("session_slot")
                 slot_val = int(raw_slot) if str(raw_slot or "").isdigit() and int(raw_slot) in (1, 2) else 0
                 if slot_val not in (1, 2):
@@ -92,17 +92,22 @@ def _resolve_sync_academic_picks_batch(
                     coop_mode="sync",
                     acted_actor_keys=acted_actor_keys,
                 )
-                if isinstance(res, dict) and res.get("ok"):
-                    res["kind"] = "class"
-                    res["_clock_already_jumped"] = True
-                    any_jumped = True
-                    cand_abs = int(res.get("day") or pre_day) * 1440 + int(res.get("new_minute") or pre_min)
-                    if cand_abs > max_abs_min:
-                        max_abs_min = cand_abs
-                    if res.get("effort") != "excused" and res.get("target_location"):
-                        class_loc = str(res["target_location"])
-                        fresh_m = db.get_session_meta(session_id) or {}
-                        class_node_id = str(fresh_m.get("current_node_id") or "") or None
+                if isinstance(res, dict):
+                    res["_pre_jump_day"] = pre_day
+                    res["_pre_jump_minute"] = pre_min
+                    if res.get("ok"):
+                        res["kind"] = "class"
+                        res["_clock_already_jumped"] = True
+                        any_jumped = True
+                        cand_abs = int(res.get("day") or pre_day) * 1440 + int(
+                            res["new_minute"] if res.get("new_minute") is not None else pre_min
+                        )
+                        if cand_abs > max_abs_min:
+                            max_abs_min = cand_abs
+                        if res.get("effort") != "excused" and res.get("target_location"):
+                            class_loc = str(res["target_location"])
+                            fresh_m = db.get_session_meta(session_id) or {}
+                            class_node_id = str(fresh_m.get("current_node_id") or "") or None
                 act["_academic_resolved"] = res
             elif sub_low == "academic_study":
                 char_row = db.get_character(uid, session_id=session_id) or {}
@@ -125,17 +130,27 @@ def _resolve_sync_academic_picks_batch(
                     pre_min,
                     target_turn,
                 )
-                if isinstance(res_s, dict) and res_s.get("ok"):
-                    res_s["kind"] = "study"
-                    res_s["_clock_already_jumped"] = True
-                    any_jumped = True
-                    cand_abs = pre_day * 1440 + int(res_s.get("new_minute") or (pre_min + 60))
-                    if cand_abs > max_abs_min:
-                        max_abs_min = cand_abs
+                if isinstance(res_s, dict):
+                    res_s["_pre_jump_day"] = pre_day
+                    res_s["_pre_jump_minute"] = pre_min
+                    if res_s.get("ok"):
+                        res_s["kind"] = "study"
+                        # Defer clock jump to pre_turn._staged_time_op -> apply_outcome.advance_time
+                        # so downstream commitments/fatigue/world-pulse hooks run cleanly.
+                        res_s["_clock_already_jumped"] = False
                 act["_academic_resolved"] = res_s
 
         final_day, final_min = divmod(max_abs_min, 1440)
-        db.update_session_time(session_id, final_day, final_min, pre_awake)
+        if any_jumped:
+            db.update_session_time(session_id, final_day, final_min, pre_awake)
+            for act in acad_acts:
+                _ar = act.get("_academic_resolved")
+                if isinstance(_ar, dict) and _ar.get("ok"):
+                    _ar["_sync_final_day"] = final_day
+                    _ar["_sync_final_minute"] = final_min
+                    if _ar.get("kind") == "study":
+                        # Shared clock already jumped past study end (attend_class won max_abs_min).
+                        _ar["_clock_already_jumped"] = True
         if class_loc:
             db.update_session(session_id, current_location=class_loc, current_node_id=class_node_id)
     return {
@@ -1450,22 +1465,24 @@ async def _resolve_action_inner(
         pre_turn_had_threat_ledger = isinstance(session, dict) and "combat_threat_ledger" in session
         pre_turn_had_boss_telegraph = isinstance(session, dict) and "combat_boss_telegraph" in session
 
-        _sync_acad_res = await adb(
-            _resolve_sync_academic_picks_batch,
-            session_id,
-            user_id,
-            session,
-            party,
-            actions,
-            target_turn,
-        )
-        if isinstance(_sync_acad_res, dict) and _sync_acad_res.get("any_jumped") and isinstance(session, dict):
-            session["current_day"] = int(_sync_acad_res["day"])
-            session["current_minute"] = int(_sync_acad_res["minute"])
-            if _sync_acad_res.get("location"):
-                session["current_location"] = str(_sync_acad_res["location"])
-            if _sync_acad_res.get("node_id"):
-                session["current_node_id"] = str(_sync_acad_res["node_id"])
+        _eff_sess_mode = str(session.get("mode") or "").strip().lower() if isinstance(session, dict) else ""
+        if _eff_sess_mode == "sync" and (len(party) > 1 or len(actions) > 1):
+            _sync_acad_res = await adb(
+                _resolve_sync_academic_picks_batch,
+                session_id,
+                user_id,
+                session,
+                party,
+                actions,
+                target_turn,
+            )
+            if isinstance(_sync_acad_res, dict) and _sync_acad_res.get("any_jumped") and isinstance(session, dict):
+                session["current_day"] = int(_sync_acad_res["day"])
+                session["current_minute"] = int(_sync_acad_res["minute"])
+                if _sync_acad_res.get("location"):
+                    session["current_location"] = str(_sync_acad_res["location"])
+                if _sync_acad_res.get("node_id"):
+                    session["current_node_id"] = str(_sync_acad_res["node_id"])
 
     async def _rollback_turn_failure(err: BaseException) -> None:
         if isinstance(session, dict):
@@ -1847,11 +1864,17 @@ async def _resolve_action_inner(
                         game_engine.get_active_enemies(outcome if isinstance(outcome, dict) else session)
                         or game_engine.get_active_enemies(session)
                     )
+                    # Only exempt exam actors once the exam resolver succeeded and resolved the slot;
+                    # attend_class transitions its own slot away from 'pending', so failed attempts
+                    # and secondary slots crossed by multi-slot/multi-day jumps remain detectable.
                     _acad_skip_keys = {
                         f"player:{int(_aa.get('user_id') or user_id)}"
                         for _aa in (actions or ())
                         if isinstance(_aa, dict)
-                        and str(_aa.get("intent") or "").strip().lower() in ("attend_class", "take_term_exam")
+                        and str(_aa.get("intent") or "").strip().lower() == "take_term_exam"
+                        and isinstance(_aa.get("_academic_resolved"), dict)
+                        and bool(_aa["_academic_resolved"].get("ok"))
+                        and bool(_aa["_academic_resolved"].get("exam_slot_resolved"))
                     }
                     _missed_res = _acad_att_res.detect_and_apply_missed_sessions(
                         session_id,

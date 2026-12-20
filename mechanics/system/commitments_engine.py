@@ -383,12 +383,26 @@ def create_rendezvous(
         or eff_origin.lower() in _NPC_PROPOSED_ORIGINS
     )
     if _is_npc_prop and _is_session_school_day(session_id, s_day, conn=conn):
-        _steered_s_min = avoid_school_class_hours(s_min, is_school_day=True)
+        _is_default_end = end_day is None and raw_end_min == 1439
+        _end_abs = (resolved_end_day - s_day) * 1440 + e_min
+        if _is_default_end:
+            _steered_s_min = avoid_school_class_hours(s_min, is_school_day=True)
+        elif s_min < 600 and _end_abs > 480:
+            _steered_s_min = 600
+        elif s_min < 900 and _end_abs > 780:
+            _steered_s_min = 900
+        else:
+            _steered_s_min = s_min
         if _steered_s_min != s_min:
-            _dur_min = max(0, (resolved_end_day - s_day) * 1440 + e_min - s_min)
-            s_min = _steered_s_min
-            _extra_d, e_min = divmod(s_min + _dur_min, 1440)
-            resolved_end_day = s_day + _extra_d
+            if _is_default_end:
+                s_min = _steered_s_min
+                e_min = 1439
+                resolved_end_day = s_day
+            else:
+                _dur_min = max(0, _end_abs - s_min)
+                s_min = _steered_s_min
+                _extra_d, e_min = divmod(s_min + _dur_min, 1440)
+                resolved_end_day = s_day + _extra_d
             meta["steered_around_class"] = True
 
     is_rom = bool(meta.get("is_romantic") or meta.get("romantic") or purpose == "date" or is_confidential)
