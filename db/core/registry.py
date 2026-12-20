@@ -370,7 +370,7 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
         load_tier=20,
         include_in_save_slot=True,
         rollback_mode="handler",
-        rollback_handler="db.sessions.sessions_repo.rollback_session_normalized_state_after_turn",
+        rollback_handler="mechanics.academics.rollback.rollback_academic_state_after_turn",
     ),
     SessionTableSpec(
         name="session_academic_students",
@@ -380,7 +380,7 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
         char_id_policy="none",
         row_transform_hook="remap_academic_student_actor_key",
         rollback_mode="handler",
-        rollback_handler="db.sessions.sessions_repo.rollback_session_normalized_state_after_turn",
+        rollback_handler="mechanics.academics.rollback.rollback_academic_state_after_turn",
     ),
     SessionTableSpec(
         name="session_academic_ranks",
@@ -389,7 +389,7 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
         include_in_save_slot=True,
         row_transform_hook="remap_academic_rank_actor_key",
         rollback_mode="handler",
-        rollback_handler="db.sessions.sessions_repo.rollback_session_normalized_state_after_turn",
+        rollback_handler="mechanics.academics.rollback.rollback_academic_state_after_turn",
     ),
     SessionTableSpec(
         name="session_academic_events",

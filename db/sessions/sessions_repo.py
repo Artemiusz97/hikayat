@@ -1971,6 +1971,13 @@ def rollback_session_normalized_state_after_turn(
             )
             simple_counts[spec.rollback_result_key] = int(cur_simple.rowcount or 0)
 
+        if conn.execute(
+            "SELECT 1 FROM session_academic_state WHERE session_id = ? LIMIT 1",
+            (session_id,),
+        ).fetchone() is not None:
+            from mechanics.academics.rollback import rollback_academic_state_after_turn
+            rollback_academic_state_after_turn(session_id, t_num, conn=conn)
+
         storm_rb_msg_ids: list[int] = []
         storm_meta_rows = conn.execute(
             "SELECT id, metadata_json FROM commitments_ledger WHERE session_id = ?",
