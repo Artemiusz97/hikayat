@@ -17,6 +17,7 @@ load_festivals_catalog = _canonical_load_festivals_catalog
 from .constants import (
     DEFAULT_SEASON_LENGTH,
     SEASONS,
+    WEATHER_ARCHETYPES,
     dedupe_sdxl_tag_chunks,
     normalize_season_key,
     normalize_season_length,
@@ -986,6 +987,47 @@ def get_festival_weather_bias(
     return combined
 
 
+def get_festival_weather_override(
+    year: int,
+    season: str,
+    day_of_season: int,
+    season_length: int = DEFAULT_SEASON_LENGTH,
+    scenario_key: str | Mapping[str, Any] | None = "fantasy",
+) -> Optional[Dict[str, Any]]:
+    """Return active festival weather override (`preserve_extreme_weather`, `force_weather`) across all scenarios."""
+    profile = resolve_scenario_festival_profile(scenario_key)
+    safe_year = max(1, int(year or 1))
+    s_key = normalize_season_key(season)
+    slen = normalize_season_length(season_length)
+    try:
+        dos = int(day_of_season) if day_of_season is not None and not isinstance(day_of_season, bool) else 0
+    except (TypeError, ValueError):
+        return None
+    if dos < 1 or dos > slen:
+        return None
+
+    active_by_id = _select_active_raw_events(safe_year, slen, profile)
+    preserve_extreme = False
+    forced_archetype: Optional[str] = None
+    for _eid, (_prio, ev, days) in active_by_id.items():
+        if normalize_season_key(ev.get("season")) != s_key or dos not in days:
+            continue
+        if bool(ev.get("is_masked_omen")):
+            continue
+        ovr = ev.get("schedule_overrides") if isinstance(ev.get("schedule_overrides"), Mapping) else {}
+        if bool(ev.get("preserve_extreme_weather") or ovr.get("preserve_extreme_weather")):
+            preserve_extreme = True
+        fw = ev.get("force_weather") or ovr.get("force_weather")
+        if isinstance(fw, str) and fw.strip().lower() in WEATHER_ARCHETYPES:
+            forced_archetype = fw.strip().lower()
+    if not preserve_extreme and forced_archetype is None:
+        return None
+    return {
+        "preserve_extreme_weather": preserve_extreme,
+        "force_weather": forced_archetype,
+    }
+
+
 def evaluate_holiday_or_birthday_gift_bonus(
     calendar_date: Mapping[str, Any],
     active_festivals_bundle: Mapping[str, Any] | None,
@@ -1035,6 +1077,7 @@ __all__ = [
     "build_date_festival_bundle",
     "evaluate_holiday_or_birthday_gift_bonus",
     "get_festival_weather_bias",
+    "get_festival_weather_override",
     "get_upcoming_festival_summary",
     "has_active_landmark_festival",
     "resolve_festivals_for_date",

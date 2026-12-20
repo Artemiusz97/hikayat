@@ -308,6 +308,13 @@ async def start_adventure(
         if app_update:
             await adb(db.update_character_appearance, char["id"], app_update)
 
+        eff_academic_origin = eff_origin or (chosen_starting_faction if is_anom_hs else "")
+        cal_anchor = (
+            {"anchor_day": 1, "year": 1, "season_index": 2, "day_of_season": 1}
+            if scenario_data.is_student_academic_session(scenario_key, origin_mode=eff_academic_origin)
+            else None
+        )
+
         default_cap = 1 if eff_mode == "solo" else max(2, capacity or 4)
         session_id = await adb(
             db.create_session,
@@ -329,6 +336,7 @@ async def start_adventure(
             is_public=1 if (is_public and eff_mode != "solo") else 0,
             season_length=season_length,
             seasonal_mechanics_intensity=user_settings.get("seasonal_mechanics_intensity", "balanced"),
+            calendar_anchor=cal_anchor,
         )
 
         await adb(db.add_session_member, session_id, canonical_id)

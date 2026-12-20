@@ -17,7 +17,11 @@ load_calendar_weather_catalog = _canonical_load_weather_catalog
 
 from . import festival_engine as _fe_mod
 from .calendar_engine import resolve_calendar_date
-from .festival_engine import get_festival_weather_bias, has_active_landmark_festival
+from .festival_engine import (
+    get_festival_weather_bias,
+    get_festival_weather_override,
+    has_active_landmark_festival,
+)
 from .constants import (
     DAYS_OF_WEEK,
     DAYS_OF_WEEK_SHORT,
@@ -788,6 +792,19 @@ def _compute_day_weather_periods(
             if overlay_profile == "spirit_realm"
             else get_festival_weather_bias(safe_year, season_key, d, slen, scenario_key)
         )
+        day_weather_override = (
+            None
+            if overlay_profile == "spirit_realm"
+            else get_festival_weather_override(safe_year, season_key, d, slen, scenario_key)
+        )
+        preserve_extreme = bool(day_weather_override and day_weather_override.get("preserve_extreme_weather"))
+        forced_arch = (
+            str(day_weather_override.get("force_weather") or "").strip().lower()
+            if day_weather_override
+            else ""
+        )
+        if forced_arch not in WEATHER_ARCHETYPES:
+            forced_arch = ""
         has_landmark = (
             False
             if overlay_profile == "spirit_realm"
@@ -813,7 +830,9 @@ def _compute_day_weather_periods(
                 transitions,
                 period_bias=p_bias,
             )
-            if has_landmark and curr_arch in _LANDMARK_EXTREME_DOWNGRADE:
+            if forced_arch:
+                curr_arch = forced_arch
+            if has_landmark and not preserve_extreme and curr_arch in _LANDMARK_EXTREME_DOWNGRADE:
                 pref_arches = {
                     str(a).strip().lower()
                     for a in ((p_bias or {}).get("preferred") or ())

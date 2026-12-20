@@ -1239,6 +1239,46 @@ def has_school_campus_mechanics(scenario_or_key: dict | str | None) -> bool:
     return is_anomalous_high_school_scenario(scenario_or_key) or is_school_scenario(scenario_or_key)
 
 
+PRESET_HIGH_SCHOOL_KEYS = frozenset({
+    "high_school_drama",
+    "nsfw_high_school_drama",
+    "furry_high_school_drama",
+    "nsfw_furry_high_school_drama",
+})
+
+
+def is_preset_high_school_session(scenario_or_key: dict | str | None) -> bool:
+    """Return True strictly for the 4 preset High School Drama scenarios (excluding custom/combinator/AHS)."""
+    if not scenario_or_key:
+        return False
+    if isinstance(scenario_or_key, dict):
+        if scenario_or_key.get("is_combinator") or scenario_or_key.get("combinator_genres"):
+            return False
+        raw_k = str(scenario_or_key.get("key") or scenario_or_key.get("scenario") or "").strip().lower()
+    else:
+        raw_k = str(scenario_or_key).strip().lower()
+    if not raw_k or raw_k in _NULL_SCENARIO_STRINGS or raw_k.startswith("custom"):
+        return False
+    return raw_k in PRESET_HIGH_SCHOOL_KEYS or COMMON_SCENARIO_ALIASES.get(raw_k) in PRESET_HIGH_SCHOOL_KEYS
+
+
+def is_student_academic_session(
+    scenario_or_key: dict | str | None,
+    origin_mode: str | None = None,
+) -> bool:
+    """Return True iff the session is a preset High School Drama or student-origin Anomalous High session."""
+    if is_preset_high_school_session(scenario_or_key):
+        return True
+    if not is_anomalous_high_school_scenario(scenario_or_key):
+        return False
+    from mechanics.characters.rosters.origin_mode import normalize_origin_mode
+
+    eff_origin = origin_mode
+    if not eff_origin and isinstance(scenario_or_key, dict):
+        eff_origin = scenario_or_key.get("origin_mode")
+    return normalize_origin_mode(eff_origin) == "student"
+
+
 def is_character_male(gender_or_char: Any) -> bool:
     """Returns True if the character or gender string represents a male character."""
     if not gender_or_char:

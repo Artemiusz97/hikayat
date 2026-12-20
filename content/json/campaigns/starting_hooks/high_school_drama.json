@@ -47,39 +47,39 @@
   },
   {
     "id": "hs_sakura_gates",
-    "title": "07:45 AM Sakura Gates",
-    "teaser": "Cherry blossom petals drift over streaming students and lively club recruiters outside the main school gates.",
+    "title": "07:45 AM Autumn Gates",
+    "teaser": "Golden ginkgo and crimson maple leaves drift over streaming students and lively club recruiters outside the main school gates.",
     "locales": {
       "pl": {
-        "title": "07:45 Brama pod Kwitnącą Wiśnią",
-        "teaser": "Płatki sakury opadają na tłum uczniów i przedstawicieli klubów rozdających ulotki przed główną bramą szkoły."
+        "title": "07:45 Jesienna Brama Szkoły",
+        "teaser": "Złote liście miłorzębu i szkarłatnego klonu opadają na tłum uczniów oraz przedstawicieli klubów rozdających ulotki przed główną bramą szkoły."
       },
       "ms": {
-        "title": "07:45 Pagi Gerbang Sakura",
-        "teaser": "Kelopak bunga sakura gugur di atas pelajar yang berpusu-pusu dan wakil kelab di hadapan pintu utama sekolah."
+        "title": "07:45 Pagi Gerbang Musim Luruh",
+        "teaser": "Daun ginkgo keemasan dan daun mapel merah gugur di atas pelajar yang berpusu-pusu dan wakil kelab di hadapan pintu utama sekolah."
       },
       "de": {
-        "title": "07:45 Kirschblüten-Schultor",
-        "teaser": "Kirschblütenblätter treiben über ankommende Schüler und eifrige Clubwerber vor dem Haupttor der Akademie."
+        "title": "07:45 Herbstliches Schultor",
+        "teaser": "Goldene Ginkgo- und karmesinrote Ahornblätter treiben über ankommende Schüler und eifrige Clubwerber vor dem Haupttor der Akademie."
       },
       "zh": {
-        "title": "七点四十五分樱花校门",
-        "teaser": "樱花花瓣随微风飘落，穿校服的学生川流不息，各社团代表正站在校门前派发招新传单。"
+        "title": "七点四十五分秋叶校门",
+        "teaser": "金黄银杏叶与绯红枫叶随微风飘落，穿校服的学生川流不息，各社团代表正站在校门前派发招新传单。"
       }
     },
     "archetype": "hub_launchpad",
     "starting_minute": 465,
-    "hook": "at 07:45 AM walking toward the bustling {session_school} main entrance gates and sakura-lined courtyard as commuting students stream onto campus and club representatives hand out morning flyers before the 08:00 AM bell",
+    "hook": "at 07:45 AM walking toward the bustling {session_school} main entrance gates and autumn leaf-lined courtyard as commuting students stream onto campus and club representatives hand out morning flyers before the 08:00 AM bell",
     "suggested_location": "{session_school} ➔ Main Campus Building ➔ School Main Gates",
     "directive": "Open Hub Exploration (07:45 AM Campus Arrival): Establish lively morning commute atmosphere at the school entrance before the 08:00 AM first bell, chatting with arriving classmates, club reps pitching memberships, and heading inside.",
-    "focal_point": "Standing beneath the blooming sakura trees near the main gate",
+    "focal_point": "Standing beneath the golden ginkgo and crimson maple trees near the main gate",
     "scheduled_roles": [
       "Club Representative",
       "Commuting Classmate"
     ],
     "initial_physical_state": {
       "posture": "standing",
-      "posture_qualifier": "under the cherry blossom canopy",
+      "posture_qualifier": "under the autumn foliage canopy",
       "holding": "recruitment flyer stack",
       "stance": "Relaxed",
       "composure": "composed",
@@ -90,7 +90,7 @@
       "item_type": "misc",
       "effect": "A colorful leaflet detailing campus club meeting times and faculty advisors"
     },
-    "visual_cues": "morning sunlight, cherry blossom petals drifting, iron school gates, stream of students in uniforms, lively campus entrance"
+    "visual_cues": "crisp autumn morning sunlight, golden ginkgo and crimson maple leaves drifting, iron school gates, stream of students in uniforms, lively campus entrance"
   },
   {
     "id": "hs_homeroom_bell",
