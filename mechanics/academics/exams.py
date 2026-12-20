@@ -462,7 +462,9 @@ def resolve_term_exam(
         ):
             return {"ok": False, "kind": "exam", "reason": "not_exam_day", "exam_slot_resolved": False}
 
-        term = ctx["term"]
+        # Derive exam term from calendar season on Exam Day so co-op players finishing at different
+        # times on the same Exam Day always write into the same term bucket.
+        term = get_term_for_season(ctx["season"])
         school_year = ctx["school_year"]
         current_day = ctx["current_day"]
         reg_days = ctx["regular_days_in_term"]
@@ -643,7 +645,21 @@ def resolve_term_exam(
             conn=conn,
         )
 
-        state_current_term = max(int(acad_state.get("current_term") or 1), new_term)
+        all_students_finalized = False
+        if finalized and term < 4:
+            all_students = db.list_academic_students(sid, conn=conn)
+            all_students_finalized = bool(all_students) and all(
+                bool(
+                    _parse_json_dict(
+                        _parse_json_dict(s.get("term_scores_json")).get(term_key)
+                    ).get("finalized")
+                )
+                for s in all_students
+            )
+
+        cur_state_term = int(acad_state.get("current_term") or 1)
+        target_state_term = (term + 1) if (finalized and term < 4 and all_students_finalized) else term
+        state_current_term = max(cur_state_term, target_state_term)
         updated_state = db.upsert_academic_state(
             sid,
             school_year_number=school_year,
@@ -674,7 +690,7 @@ def resolve_term_exam(
             )
             _update_academic_main_quest(sid, next_term=4, completed=True)
             arc_rollover = _call_term_arc_rollover_hook(sid, term=4, day_number=current_day, turn_number=int(turn_number))
-        elif finalized:
+        elif finalized and all_students_finalized:
             _update_academic_main_quest(sid, next_term=state_current_term, completed=False)
             arc_rollover = _call_term_arc_rollover_hook(sid, term=term, day_number=current_day, turn_number=int(turn_number))
 
@@ -800,7 +816,16 @@ def finalize_missed_exam_day(
 
         students = db.list_academic_students(sid, conn=conn)
         cur_state_term = int(acad_state.get("current_term") or safe_term)
-        if safe_term < 4 and cur_state_term > safe_term:
+        term_key = str(safe_term)
+        all_students_term_finalized = bool(students) and all(
+            bool(
+                _parse_json_dict(
+                    _parse_json_dict(s.get("term_scores_json")).get(term_key)
+                ).get("finalized")
+            )
+            for s in students
+        )
+        if safe_term < 4 and cur_state_term > safe_term and (not students or all_students_term_finalized):
             return {
                 "ok": True,
                 "already_finalized": True,
@@ -825,7 +850,6 @@ def finalize_missed_exam_day(
                 "students": students,
             }
 
-        term_key = str(safe_term)
         next_term = 4 if safe_term >= 4 else (safe_term + 1)
         trigger_epilogue = safe_term >= 4
         finalized_records: List[Dict[str, Any]] = []
@@ -838,6 +862,8 @@ def finalize_missed_exam_day(
             uid = stu.get("user_id") if stu.get("user_id") is not None else _extract_player_uid(akey)
             term_scores = _parse_json_dict(stu.get("term_scores_json"))
             term_bucket = dict(term_scores.get(term_key) or {}) if isinstance(term_scores.get(term_key), Mapping) else {}
+            if term_bucket.get("finalized") or (safe_term >= 4 and int(stu.get("final_exam_completed") or 0) == 1):
+                continue
             s1_status = str(stu.get("session1_status") or "pending").strip().lower()
             s2_status = str(stu.get("session2_status") or "pending").strip().lower()
 
@@ -1150,6 +1176,24 @@ def fast_forward_academics(
         stop_event: Optional[Dict[str, Any]] = None
         intermediate_finalized: List[Dict[str, Any]] = []
 
+        from_season_term = get_term_for_season(ctx["season"])
+        from_is_exam = is_term_exam_day(
+            ctx["cal_year"],
+            ctx["season"],
+            ctx["day_of_season"],
+            season_length,
+            scenario_key=scenario_key,
+            permanent_school_break=False,
+        )
+        if norm_target == "final_exam_week" and from_season_term < 4 and from_is_exam:
+            inter_from = finalize_missed_exam_day(
+                sid,
+                term=from_season_term,
+                day_number=from_day,
+                turn_number=turn_number,
+            )
+            intermediate_finalized.append(inter_from)
+
         for step in range(1, max_steps + 1):
             d = from_day + step
             cal_d = _resolve_calendar_for_day(d, season_length, cal_state)
@@ -1236,11 +1280,14 @@ def fast_forward_academics(
                 conn=conn,
             )
 
+        fresh_state = db.get_academic_state(sid, conn=conn) or acad_state
+        fresh_school_year = max(int(fresh_state.get("school_year_number") or 1), ctx["school_year"])
+        fresh_current_term = max(int(fresh_state.get("current_term") or 1), landed_term)
         updated_state = db.upsert_academic_state(
             sid,
-            school_year_number=ctx["school_year"],
-            current_term=max(int(acad_state.get("current_term") or 1), landed_term),
-            today_day=max(int(acad_state.get("today_day") or 1), landed_day),
+            school_year_number=fresh_school_year,
+            current_term=fresh_current_term,
+            today_day=max(int(fresh_state.get("today_day") or 1), landed_day),
             updated_turn=turn_number,
             conn=conn,
         )
@@ -1256,7 +1303,7 @@ def fast_forward_academics(
         db.append_academic_event(
             sid,
             actor_key,
-            landed_term,
+            fresh_current_term,
             landed_day,
             0,
             "fast_forward",
@@ -1270,7 +1317,7 @@ def fast_forward_academics(
                 "stopped_reason": stopped_reason,
                 "allowance_gold": 0,
                 "honor_gold": 0,
-                "school_year_number": ctx["school_year"],
+                "school_year_number": fresh_school_year,
                 "student_snapshot": updated_stu,
                 "state_snapshot": updated_state,
                 "ranks_snapshot": ranks_out,
