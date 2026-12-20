@@ -610,9 +610,12 @@ def expire_and_scar_term_arc(
 def _restore_session_and_node_scar_overrides(session_id: int) -> None:
     sess = db.get_session(session_id)
     if isinstance(sess, Mapping):
-        extra = _parse_json_dict(sess.get("extra") if sess.get("extra") is not None else sess.get("extra_json"))
+        raw_extra = sess.get("extra") if sess.get("extra") is not None else sess.get("extra_json")
+        extra = _parse_json_dict(raw_extra)
         updates: Dict[str, Any] = {}
-        curfew_val = extra.get("campus_curfew_minute")
+        curfew_val = sess.get("campus_curfew_minute")
+        if curfew_val is None:
+            curfew_val = extra.get("campus_curfew_minute")
         if curfew_val is not None:
             try:
                 if int(curfew_val) != _DEFAULT_CURFEW_MINUTE:
@@ -620,7 +623,7 @@ def _restore_session_and_node_scar_overrides(session_id: int) -> None:
             except (TypeError, ValueError):
                 updates["campus_curfew_minute"] = _DEFAULT_CURFEW_MINUTE
         for key in _SCAR_SESSION_EXTRA_KEYS_TO_CLEAR:
-            if key in extra and extra[key] is not None:
+            if (key in sess and sess[key] is not None) or (key in extra and extra[key] is not None):
                 updates[key] = None
         if updates:
             db.update_session(session_id, extra=updates)
