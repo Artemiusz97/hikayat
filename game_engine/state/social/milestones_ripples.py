@@ -281,6 +281,7 @@ def apply_npc_milestones_persistence_and_ripples(
             current_score=raw_contact_score,
         )
         confession_too_early = bool(app_dict.pop("_confession_too_early", False))
+        accepted_bid_rom = bool(app_dict.pop("_accepted_bid_romantic_promotion", False))
         resolved_milestone_ev = str(app_dict.pop("_resolved_milestone_event", "") or "").strip()
         if confession_too_early:
             delta = 2
@@ -290,14 +291,15 @@ def apply_npc_milestones_persistence_and_ripples(
         elif delta_boost and delta == 0:
             delta = delta_boost
 
-        # Strict romance track guard (D6): Only an explicit, successful romantic confession
-        # or romantic date targeting this NPC with pre-turn score >= 100 can promote to romantic.
+        # Strict romance track guard (D6): Cold player confessions/dates require pre-turn score >= 100;
+        # accepting an NPC's proactive confession/date bid unlocks romantic track at score >= 80.
         if track == "romantic" and existing_track != "romantic":
             has_rom_promotion = (
                 (is_player_confession_action and is_confession_target_npc and overall_check_success)
                 or (resolved_milestone_ev in ("confession", "date") and overall_check_success)
             )
-            if confession_too_early or not has_rom_promotion or raw_contact_score < 100:
+            min_rom_score = 80 if (accepted_bid_rom and not is_child_target) else 100
+            if confession_too_early or not has_rom_promotion or raw_contact_score < min_rom_score:
                 track = existing_track
 
         app_dict["intercourse_experience"] = current_intercourse
@@ -594,7 +596,10 @@ def apply_npc_milestones_persistence_and_ripples(
         except Exception as _led_err:
             log.warning("Failed to record intimate turn encounter for %s: %s", npc_name, _led_err)
 
-    if not is_child_target and session_id and track == "romantic" and existing_track != "romantic":
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+    _in_des_ripples = is_session_in_desire_room(session, session_id=session_id)
+    if not is_child_target and not _in_des_ripples and session_id and track == "romantic" and existing_track != "romantic":
         try:
             import mechanics.social.relationships.relationship_graph as rg
             u_dict = upserted if isinstance(upserted, dict) else {}
@@ -642,6 +647,9 @@ def apply_npc_milestones_persistence_and_ripples(
         )
 
     # Phase 2: Cross-Sibling Affinity & Milestone Ripples (Dual-Scope)
+    if _in_des_ripples:
+        return
+
     sibling_name = None
     if "school" in scen_key:
         try:
@@ -813,6 +821,7 @@ def scan_active_contacts_for_milestones(ctx: _SocialPostTurnContext) -> None:
                 )
 
                 scan_confession_early = bool(app_dict.pop("_confession_too_early", False))
+                accepted_bid_rom_scan = bool(app_dict.pop("_accepted_bid_romantic_promotion", False))
                 resolved_scan_ev = str(app_dict.pop("_resolved_milestone_event", "") or "").strip()
                 scan_delta = 2 if scan_confession_early else 0
                 if scan_confession_early:
@@ -825,7 +834,9 @@ def scan_active_contacts_for_milestones(ctx: _SocialPostTurnContext) -> None:
                         (is_player_confession_action and is_conf_target and overall_check_success)
                         or (resolved_scan_ev in ("confession", "date") and overall_check_success)
                     )
-                    if scan_confession_early or not has_rom_scan or raw_c_score < 100:
+                    scan_is_child = _is_child_npc_for_social(contact=c, scen_key=scen_key)
+                    min_rom_score = 80 if (accepted_bid_rom_scan and not scan_is_child) else 100
+                    if scan_confession_early or not has_rom_scan or raw_c_score < min_rom_score:
                         track = orig_track
 
                 app_dict["intercourse_experience"] = current_intercourse
@@ -891,8 +902,12 @@ def scan_active_contacts_for_milestones(ctx: _SocialPostTurnContext) -> None:
 
 def check_immediate_secret_affair_discovery(ctx: _SocialPostTurnContext) -> None:
     """Check immediate co-located secret affair discovery and trigger breakup penalty if caught."""
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+
     session_id = ctx.session_id
     session = ctx.session
+    if is_session_in_desire_room(session, session_id=session_id):
+        return
     outcome = ctx.outcome
     first_char_id = ctx.first_char_id
     first_char_name = ctx.first_char_name

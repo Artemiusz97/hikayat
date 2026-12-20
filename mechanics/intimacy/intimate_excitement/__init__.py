@@ -17,7 +17,12 @@ from . import (
     pre_turn as _pre_turn_mod,
     refractory_display as _refractory_display_mod,
 )
-from .blueprints import build_intimate_choice_blueprints
+from .blueprints import (
+    build_intimate_choice_blueprints,
+    merge_intimate_substantive_with_blueprints,
+    resolve_live_intimate_ladder_flags,
+    target_intimate_slots,
+)
 from .choice_guards import (
     INTIMATE_CHOICE_KEYWORDS,
     INTIMATE_EXIT_KEYWORDS,
@@ -50,6 +55,7 @@ from .constants import (
     INTIMATE_DECAY_GRACE_TURNS,
     INTIMATE_DISENGAGEMENT_KEYWORDS,
     INTIMATE_INTENT_KEYWORDS,
+    LEGACY_DEMAND_BASE_RATES,
     MANUAL_GIVE_INDICATORS,
     MANUAL_KEYWORDS,
     MANUAL_RECEIVE_INDICATORS,
@@ -70,10 +76,17 @@ from .constants import (
     sanitize_scunthorpe_text,
 )
 from .engine import (
+    apply_s3_garment_loosening,
     calculate_refractory_duration,
     compute_excitement_step,
+    compute_stage_warmup_delta,
+    default_intimacy_flow,
     derive_excitement_status_key,
+    infer_stage_from_action,
+    is_in_dialogue_movement,
+    reconcile_flow_on_redress_or_move,
     roll_partner_demand,
+    transition_intimacy_stage,
 )
 from .modifiers import (
     _clean_anatomy_raw,
@@ -125,6 +138,7 @@ _install_submodule_proxy(
 )
 
 __all__ = [
+    "apply_s3_garment_loosening",
     "ALL_GENITAL_KEYWORDS",
     "ANAL_DETECTION_KEYWORDS",
     "ANAL_PENETRATIVE_KEYWORDS",
@@ -140,6 +154,7 @@ __all__ = [
     "INTIMATE_DISENGAGEMENT_KEYWORDS",
     "INTIMATE_EXIT_KEYWORDS",
     "INTIMATE_INTENT_KEYWORDS",
+    "LEGACY_DEMAND_BASE_RATES",
     "MANUAL_GIVE_INDICATORS",
     "MANUAL_KEYWORDS",
     "MANUAL_RECEIVE_INDICATORS",
@@ -167,7 +182,9 @@ __all__ = [
     "check_and_resolve_refractory_clock",
     "classify_intimate_act",
     "compute_excitement_step",
+    "compute_stage_warmup_delta",
     "db",
+    "default_intimacy_flow",
     "derive_excitement_status_key",
     "detect_targeted_anatomy_parts",
     "evaluate_anatomy_excitement_modifiers",
@@ -178,14 +195,21 @@ __all__ = [
     "get_boundary_pattern",
     "has_state_contradiction_in_choice",
     "infer_last_act_from_state",
+    "infer_stage_from_action",
     "is_actively_targeted_in_action",
+    "is_in_dialogue_movement",
     "is_in_refractory_cooldown",
     "is_intimate_action_label",
     "is_name_in_turn",
     "log",
     "matches_boundary",
+    "merge_intimate_substantive_with_blueprints",
+    "reconcile_flow_on_redress_or_move",
+    "resolve_live_intimate_ladder_flags",
     "resolve_pre_turn_intimacy_and_clothing",
     "roll_partner_demand",
     "sanitize_scunthorpe_text",
     "scope_text_to_partner",
+    "target_intimate_slots",
+    "transition_intimacy_stage",
 ]

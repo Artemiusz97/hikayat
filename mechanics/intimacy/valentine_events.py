@@ -631,7 +631,7 @@ def evaluate_valentine_chocolate_approach(
         f"- {player_name} has already received '{choc_name}' in their inventory.\n"
         f"- End the narration right in the middle of the conversation as {giver_name} awaits {player_name}'s reaction!"
     )
-    callout = f"\n\n💝 *Received **{choc_name}** from **{giver_name}**!*"
+    callout = f"Received {choc_name} from {giver_name}!"
     return {
         "event_type": "valentine_chocolate_approach",
         "giver_name": giver_name,

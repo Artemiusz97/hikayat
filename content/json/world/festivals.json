@@ -2980,7 +2980,9 @@
       ],
       "sdxl_outdoor_tags": "red shrine banners, morning hatsumode crowd, bamboo kadomatsu",
       "sdxl_indoor_tags": "wooden table with red envelope, warm tea mug, crisp morning sunlight",
-      "schedule_overrides": {},
+      "schedule_overrides": {
+        "suspend_school_classes": true
+      },
       "hub_zone_hints": [
         "zone_eastern_sanctuary",
         "zone_city_center",
@@ -4544,7 +4546,7 @@
       "replaces_slot": null,
       "replaces_id": null,
       "twists_id": null,
-      "season": "spring",
+      "season": "autumn",
       "anchor_rule": null,
       "days_by_length": {
         "14": [
@@ -4590,7 +4592,9 @@
       ],
       "sdxl_outdoor_tags": "school courtyard club tables, painted wooden signboards, flyers, high school students",
       "sdxl_indoor_tags": "classroom chalkboard club art, painted cardboard banner, sunlit desks",
-      "schedule_overrides": {},
+      "schedule_overrides": {
+        "suspend_school_classes": true
+      },
       "hub_zone_hints": [
         "zone_school_main",
         "zone_school_campus"
@@ -4639,21 +4643,28 @@
       "twists_id": null,
       "season": "spring",
       "anchor_rule": null,
-      "days_by_length": null,
-      "span_by_length": {
+      "days_by_length": {
         "14": [
           8,
-          10
+          9
         ],
         "21": [
           8,
+          9,
+          10,
+          11,
           12
         ],
         "28": [
           8,
-          12
+          9,
+          10,
+          11,
+          12,
+          15
         ]
       },
+      "span_by_length": null,
       "min_year": 1,
       "public_visitor_campus": false,
       "occult_visibility": null,
@@ -4709,6 +4720,85 @@
         "metro_post": "School break means midday arcade and café spots are buzzing.",
         "dm_greetings": [
           "No classes today! Want to hang out somewhere off-campus while Golden Week lasts?"
+        ]
+      },
+      "genre_overlays": {},
+      "flavor_modifiers": {}
+    },
+    {
+      "id": "hs_spring_arts_day",
+      "layer": "high_school",
+      "kind": "window",
+      "slot_id": "hs_spring_arts",
+      "conflict_mode": "coexist",
+      "replaces_slot": null,
+      "replaces_id": null,
+      "twists_id": null,
+      "season": "spring",
+      "anchor_rule": null,
+      "days_by_length": {
+        "14": [],
+        "21": [],
+        "28": [
+          22
+        ]
+      },
+      "span_by_length": null,
+      "min_year": 1,
+      "public_visitor_campus": false,
+      "occult_visibility": null,
+      "reveal_village_key": null,
+      "requires_tags": [],
+      "requires_nsfw": false,
+      "requires_gore": false,
+      "icon_key": "palette",
+      "emoji": "🎨",
+      "accent_token": "rose",
+      "titles": {
+        "en": "Spring Arts & Recital Day",
+        "pl": "Wiosenny Dzień Sztuki i Koncertów",
+        "ms": "Hari Seni & Resital Musim Bunga",
+        "de": "Frühlings-Kunst- & Konzerttag",
+        "zh": "春季艺术与展演日"
+      },
+      "short_summaries": {
+        "en": "Classes pause for spring choir recitals, gallery showcases, and drama club rehearsals across campus.",
+        "pl": "Lekcje ustępują miejsca wiosennym występom chóru, wystawom plastycznym i próbom teatralnym.",
+        "ms": "Kelas ditangguhkan untuk persembahan koir musim bunga, pameran seni, dan latihan kelab drama.",
+        "de": "Der Unterricht pausiert für Frühlingskonzerte, Kunstausstellungen und Theaterproben auf dem Campus.",
+        "zh": "常规课程停课一天，校园里举办春季合唱展演、美术展览与戏剧社彩排。"
+      },
+      "llm_cue": "Regular classes are suspended for Spring Arts & Recital Day; easel displays, acoustic guitars, and rehearsal chatter fill the sunny school courtyard.",
+      "activities": [
+        "Tour student art exhibits and courtyard sketch stations",
+        "Catch music and drama club rehearsals in the auditorium"
+      ],
+      "sdxl_outdoor_tags": "sunny spring school courtyard, student art easels, acoustic music",
+      "sdxl_indoor_tags": "bright auditorium stage, choral risers, framed student paintings",
+      "schedule_overrides": {
+        "suspend_school_classes": true
+      },
+      "hub_zone_hints": [
+        "zone_school_main",
+        "zone_school_campus"
+      ],
+      "crowd_pull_pct": 30,
+      "gift_bonus": 0,
+      "gift_bonus_reason": null,
+      "arousal_multiplier": 1.0,
+      "dc_modifiers": {},
+      "suppress_random_world_events": {
+        "subtypes": [],
+        "template_keys": []
+      },
+      "weather_bias": null,
+      "bounty_templates": [],
+      "phone_buzz": {
+        "hashtag": "#SpringArtsDay",
+        "student_post": "No regular classes today!! The music wing smells like fresh paint and rosin while everyone preps for the recital.",
+        "metro_post": "Local academy holds Spring Arts & Recital Day for students.",
+        "dm_greetings": [
+          "Classes are off for Spring Arts Day — want to check out the auditorium recitals together?"
         ]
       },
       "genre_overlays": {},
@@ -5010,16 +5100,16 @@
       "days_by_length": null,
       "span_by_length": {
         "14": [
-          8,
+          10,
           14
         ],
         "21": [
-          11,
-          19
+          12,
+          21
         ],
         "28": [
-          13,
-          25
+          17,
+          28
         ]
       },
       "min_year": 1,
@@ -5181,6 +5271,171 @@
           "arousal_multiplier": 1.15
         }
       }
+    },
+    {
+      "id": "hs_autumn_break",
+      "layer": "high_school",
+      "kind": "window",
+      "slot_id": "hs_autumn_break",
+      "conflict_mode": "coexist",
+      "replaces_slot": null,
+      "replaces_id": null,
+      "twists_id": null,
+      "season": "autumn",
+      "anchor_rule": null,
+      "days_by_length": null,
+      "span_by_length": {
+        "14": [
+          8,
+          8
+        ],
+        "21": [
+          8,
+          9
+        ],
+        "28": [
+          15,
+          17
+        ]
+      },
+      "min_year": 1,
+      "public_visitor_campus": false,
+      "occult_visibility": null,
+      "reveal_village_key": null,
+      "requires_tags": [],
+      "requires_nsfw": false,
+      "requires_gore": false,
+      "icon_key": "leaf",
+      "emoji": "🍂",
+      "accent_token": "amber",
+      "titles": {
+        "en": "Autumn Mid-Term Break",
+        "pl": "Jesienna Przerwa Śródsemestralna",
+        "ms": "Cuti Pertengahan Penggal Musim Luruh",
+        "de": "Herbst-Kurzferien",
+        "zh": "秋假短休"
+      },
+      "short_summaries": {
+        "en": "Classes pause for autumn mid-term break — students unwind at cafes, parks, and downtown arcades.",
+        "pl": "Zajęcia są zawieszone na jesienną przerwę — uczniowie odpoczywają w mieście i parkach.",
+        "ms": "Kelas ditangguhkan untuk cuti pertengahan penggal musim luruh — pelajar bersantai di bandar.",
+        "de": "Der Unterricht pausiert für die Herbst-Kurzferien – perfekt für Cafés, Parks und Treffen.",
+        "zh": "秋季期中短假全校停课，学生们可以自由前往商店街、公园与咖啡馆放松。"
+      },
+      "llm_cue": "School classes are suspended for Autumn Mid-Term Break; golden ginkgo leaves drift over quiet school gates while students roam town freely.",
+      "activities": [
+        "Enjoy daytime freedom with classes suspended",
+        "Stroll autumn parks or hang out downtown with classmates"
+      ],
+      "sdxl_outdoor_tags": "golden autumn leaves, relaxed casual coats, shopping arcade stroll",
+      "sdxl_indoor_tags": "cozy neighborhood cafe, warm spiced drink, autumn sunlight",
+      "schedule_overrides": {
+        "suspend_school_classes": true
+      },
+      "hub_zone_hints": [
+        "zone_downtown",
+        "zone_sol_shopping_arcade"
+      ],
+      "crowd_pull_pct": 15,
+      "gift_bonus": 0,
+      "gift_bonus_reason": null,
+      "arousal_multiplier": 1.0,
+      "dc_modifiers": {},
+      "suppress_random_world_events": {
+        "subtypes": [],
+        "template_keys": []
+      },
+      "weather_bias": null,
+      "bounty_templates": [],
+      "phone_buzz": {
+        "hashtag": "#AutumnBreak",
+        "student_post": "Sleep-in morning!! Roasted chestnuts and coffee downtown instead of first-period roll call.",
+        "metro_post": "Autumn school break brings extra student foot traffic to afternoon cafes.",
+        "dm_greetings": [
+          "No classes today for autumn break! Want to grab warm drinks downtown?"
+        ]
+      },
+      "genre_overlays": {},
+      "flavor_modifiers": {}
+    },
+    {
+      "id": "hs_autumn_harvest_day",
+      "layer": "high_school",
+      "kind": "window",
+      "slot_id": "hs_autumn_harvest",
+      "conflict_mode": "coexist",
+      "replaces_slot": null,
+      "replaces_id": null,
+      "twists_id": null,
+      "season": "autumn",
+      "anchor_rule": null,
+      "days_by_length": {
+        "14": [],
+        "21": [],
+        "28": [
+          22
+        ]
+      },
+      "span_by_length": null,
+      "min_year": 1,
+      "public_visitor_campus": false,
+      "occult_visibility": null,
+      "reveal_village_key": null,
+      "requires_tags": [],
+      "requires_nsfw": false,
+      "requires_gore": false,
+      "icon_key": "wheat",
+      "emoji": "🍁",
+      "accent_token": "orange",
+      "titles": {
+        "en": "Autumn Harvest & Thanksgiving Holiday",
+        "pl": "Jesienne Święto Plonów",
+        "ms": "Cuti Hari Menuai Musim Luruh",
+        "de": "Herbst-Erntedank-Feiertag",
+        "zh": "秋日丰收感恩假日"
+      },
+      "short_summaries": {
+        "en": "Classes are suspended for a crisp autumn harvest holiday featuring sweet-potato roasts and shrine walks.",
+        "pl": "Szkoła ma wolne z okazji jesiennego święta plonów, pełnego pieczonych batatów i spacerów.",
+        "ms": "Kelas ditangguhkan sempena cuti menuai musim luruh dengan ubi panggang dan jalan-jalan taman.",
+        "de": "Der Unterricht fällt zum Erntedank-Feiertag aus – ideal für Herbstmärkte und Spaziergänge.",
+        "zh": "秋季丰收感恩日全校停课，街巷飘着烤红薯香气，学生们结伴出游散步。"
+      },
+      "llm_cue": "School classes are suspended for the Autumn Harvest holiday; crimson maple leaves line quiet sidewalks while sweet-potato carts and autumn stalls bustle.",
+      "activities": [
+        "Enjoy a class-free autumn holiday off-campus",
+        "Visit harvest stalls or share roasted sweet potatoes with friends"
+      ],
+      "sdxl_outdoor_tags": "crimson maple leaves, autumn street stall, roasted sweet potato, warm scarf",
+      "sdxl_indoor_tags": "warm kitchen table, baked autumn pastries, afternoon sunbeam",
+      "schedule_overrides": {
+        "suspend_school_classes": true
+      },
+      "hub_zone_hints": [
+        "zone_downtown",
+        "zone_eastern_sanctuary"
+      ],
+      "crowd_pull_pct": 20,
+      "gift_bonus": 0,
+      "gift_bonus_reason": null,
+      "arousal_multiplier": 1.0,
+      "dc_modifiers": {},
+      "suppress_random_world_events": {
+        "subtypes": [],
+        "template_keys": []
+      },
+      "weather_bias": null,
+      "bounty_templates": [],
+      "phone_buzz": {
+        "hashtag": "#AutumnHarvest",
+        "student_post": "Zero homeroom today AND the corner vendor already has hot roasted sweet potatoes out!",
+        "metro_post": "Public holiday brings families and students to autumn shrine paths and street markets.",
+        "dm_greetings": [
+          "Happy Harvest Day! Want to walk the maple path and grab street snacks?"
+        ]
+      },
+      "genre_overlays": {},
+      "flavor_modifiers": {}
     },
     {
       "id": "hs_halloween_bash",
@@ -5473,6 +5728,94 @@
       "flavor_modifiers": {}
     },
     {
+      "id": "hs_winter_snow_closure",
+      "layer": "high_school",
+      "kind": "window",
+      "slot_id": "hs_snow_closure",
+      "conflict_mode": "coexist",
+      "replaces_slot": null,
+      "replaces_id": null,
+      "twists_id": null,
+      "season": "winter",
+      "anchor_rule": null,
+      "days_by_length": {
+        "14": [
+          4,
+          5
+        ],
+        "21": [
+          4,
+          5
+        ],
+        "28": [
+          8,
+          9
+        ]
+      },
+      "span_by_length": null,
+      "min_year": 1,
+      "public_visitor_campus": false,
+      "occult_visibility": null,
+      "reveal_village_key": null,
+      "requires_tags": [],
+      "requires_nsfw": false,
+      "requires_gore": false,
+      "icon_key": "cloud-snow",
+      "emoji": "❄️",
+      "accent_token": "sky",
+      "titles": {
+        "en": "Heavy Snow School Closure",
+        "pl": "Śnieżne Zamknięcie Szkoły",
+        "ms": "Penutupan Sekolah Salji Lebat",
+        "de": "Schulfrei wegen Starkschnee",
+        "zh": "暴雪停课日"
+      },
+      "short_summaries": {
+        "en": "Overnight heavy snowfall blankets transit lines and closes the school gates for an impromptu snow day.",
+        "pl": "Obfite opady śniegu zasypują drogi i zamykają bramy szkoły, dając uczniom niespodziewany dzień wolny.",
+        "ms": "Salji lebat semalaman menimbus laluan dan menutup sekolah untuk cuti salji mengejut.",
+        "de": "Starker Schneefall legt den Schulweg lahm und beschert den Schülern überraschend schneefrei.",
+        "zh": "夜间的强降雪覆盖道路与列车线路，学校临时宣布暴雪停课。"
+      },
+      "llm_cue": "Classes are canceled due to heavy snowfall; thick white drifts blanket the neighborhood while students huddle indoors or build snowmen outside.",
+      "activities": [
+        "Enjoy an unexpected snow day with classes suspended",
+        "Stay cozy indoors or meet friends in the snow-covered park"
+      ],
+      "sdxl_outdoor_tags": "heavy snowfall, deep white snowdrifts, bundled winter coats, quiet snowbound street",
+      "sdxl_indoor_tags": "snow falling outside frosty window, warm blanket, steaming mug",
+      "schedule_overrides": {
+        "suspend_school_classes": true
+      },
+      "force_weather": "heavy_snow",
+      "preserve_extreme_weather": true,
+      "hub_zone_hints": [
+        "zone_residential",
+        "zone_downtown"
+      ],
+      "crowd_pull_pct": 10,
+      "gift_bonus": 0,
+      "gift_bonus_reason": null,
+      "arousal_multiplier": 1.0,
+      "dc_modifiers": {},
+      "suppress_random_world_events": {
+        "subtypes": [],
+        "template_keys": []
+      },
+      "weather_bias": null,
+      "bounty_templates": [],
+      "phone_buzz": {
+        "hashtag": "#SnowDay",
+        "student_post": "6:30 AM group chat just exploded — principal declared a HEAVY SNOW DAY!! Back under the blankets!",
+        "metro_post": "Heavy snow slows morning rail lines; local schools announce weather closures.",
+        "dm_greetings": [
+          "Did you see the snow closure alert?! No classes today — staying warm or heading out in the snow?"
+        ]
+      },
+      "genre_overlays": {},
+      "flavor_modifiers": {}
+    },
+    {
       "id": "hs_winter_break",
       "layer": "high_school",
       "kind": "window",
@@ -5494,7 +5837,7 @@
           21
         ],
         "28": [
-          19,
+          18,
           28
         ]
       },

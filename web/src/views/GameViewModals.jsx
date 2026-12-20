@@ -380,6 +380,8 @@ const GameViewModals = ({
           phoneHook={phone}
           onAction={handleAction}
           processing={processingTurn}
+          userId={user?.user_id}
+          onSessionPatch={onSessionPatch}
         />
       </LazyMount>
 

@@ -24,8 +24,10 @@ from .inventory_rules import (
     _is_exempt_offering,
     _is_item_in_inventory,
     infer_choice_stat_and_dc,
+    is_dialogue_exit_action,
     is_exempt_free_action,
     is_malformed_choice_label,
+    is_non_exit_pacing_action,
 )
 from .ordering import _sanitize_choice_labels, order_choices_canonically
 from .pipeline import clean_choices_impl, sanitize_and_diversify_choices
@@ -110,8 +112,10 @@ __all__ = [
     "deduplicate_redundant_choices",
     "game_engine",
     "infer_choice_stat_and_dc",
+    "is_dialogue_exit_action",
     "is_exempt_free_action",
     "is_malformed_choice_label",
+    "is_non_exit_pacing_action",
     "order_choices_canonically",
     "sanitize_and_diversify_choices",
     "truncate_choice_label",

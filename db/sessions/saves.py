@@ -1,6 +1,6 @@
 from __future__ import annotations
 from datetime import datetime, timezone
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 import db
 import json
 import logging
@@ -769,6 +769,159 @@ def _post_inv_remap_epistemic_proof_refs(load_ctx: dict[str, Any]) -> None:
     )
 
 
+def _remap_single_academic_actor_key(
+    actor_key: str,
+    *,
+    new_uid: Any,
+    old_host_uid: Any,
+    contact_id_map: Mapping[int, int],
+) -> tuple[str | None, int | None, bool]:
+    """Remap a single academic actor_key. Returns (mapped_key, mapped_uid, should_drop)."""
+    key = str(actor_key or "").strip()
+    if key.startswith("player:"):
+        raw_old_uid = key[len("player:"):].strip()
+        try:
+            old_uid_int = int(raw_old_uid)
+        except (TypeError, ValueError):
+            old_uid_int = None
+        if old_host_uid is not None and old_uid_int is not None:
+            try:
+                old_host_int = int(old_host_uid)
+            except (TypeError, ValueError):
+                old_host_int = None
+            if old_host_int is not None and old_uid_int != old_host_int:
+                return None, None, True
+            if old_host_int is not None and old_uid_int == old_host_int and new_uid is not None:
+                return f"player:{int(new_uid)}", int(new_uid), False
+        return key, None, False
+    if key.startswith("npc:"):
+        raw_cid = key[len("npc:"):].strip()
+        try:
+            old_cid_int = int(raw_cid)
+        except (TypeError, ValueError):
+            old_cid_int = None
+        if old_cid_int is not None:
+            mapped_cid = contact_id_map.get(old_cid_int)
+            if mapped_cid is not None:
+                return f"npc:{int(mapped_cid)}", None, False
+            _log.warning(
+                "Quarantining unmapped academic npc actor_key %s -> npc:legacy_%d",
+                key,
+                old_cid_int,
+            )
+            return f"npc:legacy_{old_cid_int}", None, False
+    return key, None, False
+
+
+def _hook_remap_academic_actor_key(row_dict: dict[str, Any], load_ctx: dict[str, Any]) -> dict[str, Any]:
+    """Remap host `player:<old_uid>` (dropping non-host guests) and `npc:<old_contact_id>` keys across academic tables and event metadata snapshots."""
+    new_uid = load_ctx.get("user_id")
+    sess_dict = load_ctx.get("sess_dict")
+    old_host_uid = sess_dict.get("host_user_id") if isinstance(sess_dict, dict) else None
+    contact_id_map: dict[int, int] = (load_ctx.get("id_maps") or {}).get("contacts") or {}
+
+    mapped_key, mapped_uid, should_drop = _remap_single_academic_actor_key(
+        str(row_dict.get("actor_key") or "").strip(),
+        new_uid=new_uid,
+        old_host_uid=old_host_uid,
+        contact_id_map=contact_id_map,
+    )
+    if should_drop:
+        return {}
+    if mapped_key is not None:
+        row_dict["actor_key"] = mapped_key
+    if "user_id" in row_dict and mapped_uid is not None:
+        row_dict["user_id"] = mapped_uid
+
+    if (
+        "user_id" in row_dict
+        and row_dict.get("user_id") is not None
+        and old_host_uid is not None
+        and new_uid is not None
+    ):
+        try:
+            if int(row_dict["user_id"]) == int(old_host_uid):
+                row_dict["user_id"] = int(new_uid)
+        except (TypeError, ValueError):
+            pass
+
+    if "metadata_json" in row_dict and row_dict.get("metadata_json") is not None:
+        raw_meta = row_dict["metadata_json"]
+        meta_obj: dict[str, Any] | None = None
+        if isinstance(raw_meta, dict):
+            meta_obj = dict(raw_meta)
+        elif isinstance(raw_meta, str) and raw_meta.strip():
+            try:
+                parsed = json.loads(raw_meta)
+                if isinstance(parsed, dict):
+                    meta_obj = parsed
+            except (TypeError, ValueError, json.JSONDecodeError):
+                meta_obj = None
+        if meta_obj is not None:
+            meta_changed = False
+            stu_snap = meta_obj.get("student_snapshot")
+            if isinstance(stu_snap, dict):
+                snap_copy = dict(stu_snap)
+                s_akey = str(snap_copy.get("actor_key") or "").strip()
+                if s_akey:
+                    s_mapped_key, s_mapped_uid, s_drop = _remap_single_academic_actor_key(
+                        s_akey,
+                        new_uid=new_uid,
+                        old_host_uid=old_host_uid,
+                        contact_id_map=contact_id_map,
+                    )
+                    if s_drop:
+                        meta_obj.pop("student_snapshot", None)
+                        meta_changed = True
+                    else:
+                        if s_mapped_key != s_akey:
+                            snap_copy["actor_key"] = s_mapped_key
+                            meta_changed = True
+                        if "user_id" in snap_copy and s_mapped_uid is not None:
+                            snap_copy["user_id"] = s_mapped_uid
+                            meta_changed = True
+                        elif (
+                            "user_id" in snap_copy
+                            and snap_copy.get("user_id") is not None
+                            and old_host_uid is not None
+                            and new_uid is not None
+                        ):
+                            try:
+                                if int(snap_copy["user_id"]) == int(old_host_uid):
+                                    snap_copy["user_id"] = int(new_uid)
+                                    meta_changed = True
+                            except (TypeError, ValueError):
+                                pass
+                        meta_obj["student_snapshot"] = snap_copy
+            ranks_snap = meta_obj.get("ranks_snapshot")
+            if isinstance(ranks_snap, list):
+                new_ranks: list[Any] = []
+                for entry in ranks_snap:
+                    if not isinstance(entry, dict):
+                        new_ranks.append(entry)
+                        continue
+                    r_copy = dict(entry)
+                    r_akey = str(r_copy.get("actor_key") or "").strip()
+                    if r_akey:
+                        r_mapped_key, _r_uid, r_drop = _remap_single_academic_actor_key(
+                            r_akey,
+                            new_uid=new_uid,
+                            old_host_uid=old_host_uid,
+                            contact_id_map=contact_id_map,
+                        )
+                        if r_drop:
+                            meta_changed = True
+                            continue
+                        if r_mapped_key != r_akey:
+                            r_copy["actor_key"] = r_mapped_key
+                            meta_changed = True
+                    new_ranks.append(r_copy)
+                meta_obj["ranks_snapshot"] = new_ranks
+            if meta_changed:
+                row_dict["metadata_json"] = json.dumps(meta_obj, default=str)
+    return row_dict
+
+
 _ROW_TRANSFORM_HOOKS: dict[str, Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]] = {
     "restore_contact_row": _hook_restore_contact_row,
     "remap_social_turn_snapshot_json": _hook_remap_social_turn_snapshot_json,
@@ -778,6 +931,9 @@ _ROW_TRANSFORM_HOOKS: dict[str, Callable[[dict[str, Any], dict[str, Any]], dict[
     "remap_world_event_contact_id": _hook_remap_world_event_contact_id,
     "rewrite_campaign_spine_session_keys": _hook_rewrite_campaign_spine_session_keys,
     "normalize_world_roster_row": _hook_normalize_world_roster_row,
+    "remap_academic_student_actor_key": _hook_remap_academic_actor_key,
+    "remap_academic_rank_actor_key": _hook_remap_academic_actor_key,
+    "remap_academic_event_actor_key": _hook_remap_academic_actor_key,
 }
 
 _POST_LOAD_HOOKS: dict[str, Callable[[dict[str, Any]], None]] = {
@@ -874,10 +1030,15 @@ def _build_session_snapshot_in_conn(
     session_id: int,
     *,
     mutate_anomaly_profile: bool = True,
+    preloaded_session_row: Any = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Collects an atomic session + child tables + character + inventory snapshot dict."""
     char_id = char["id"]
-    sess_row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    sess_row = (
+        preloaded_session_row
+        if preloaded_session_row is not None
+        else conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    )
     if not sess_row or sess_row["status"] != "active":
         raise ValueError("Your current adventure session is not active.")
     sess_dict = dict(sess_row)
@@ -1083,7 +1244,7 @@ def save_auto_checkpoint(
         sess_row = conn.execute("SELECT * FROM sessions WHERE id = ?", (eff_sid,)).fetchone()
         if not sess_row or sess_row["status"] != "active":
             return None
-        char = db.get_character(user_id, session_id=eff_sid)
+        char = db.get_character(user_id, session_id=eff_sid, include_overrides=False)
         if not char:
             sess_cid = dict(sess_row).get("character_id")
             if sess_cid is not None:
@@ -1092,7 +1253,7 @@ def save_auto_checkpoint(
                 if cand and int(cand.get("user_id") or 0) in (int(user_id), eff_uid):
                     char = cand
         if not char:
-            cand = db.get_character(user_id)
+            cand = db.get_character(user_id, include_overrides=False)
             if cand and (
                 session_id is None
                 or (
@@ -1111,7 +1272,14 @@ def save_auto_checkpoint(
         bounded_trigger = clean_trigger[: max(1, max_trigger_len)].strip("_") or "m"
         slot_name = f"{AUTOSAVE_SLOT_PREFIX}{bounded_trigger}_t{eff_turn}"
 
-        snapshot, sess_dict = _build_session_snapshot_in_conn(conn, user_id, char, eff_sid, mutate_anomaly_profile=True)
+        snapshot, sess_dict = _build_session_snapshot_in_conn(
+            conn,
+            user_id,
+            char,
+            eff_sid,
+            mutate_anomaly_profile=True,
+            preloaded_session_row=sess_row,
+        )
         snapshot["auto_checkpoint_trigger"] = clean_trigger
         if clean_label:
             snapshot["auto_checkpoint_label"] = clean_label

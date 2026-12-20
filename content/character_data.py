@@ -1099,6 +1099,56 @@ ATTENDANCE_STATUS_TAGS = {
     "active partner", "bystander", "none", "null", "unknown"
 }
 
+# Static layer-safe mirror of localized activity badge labels (en, pl, ms, de, zh)
+# so activity tags never duplicate as RPG status_effects badges.
+ACTIVITY_STATUS_TAGS = frozenset({
+    "studying", "uczy się", "belajar", "lernt", "学习中",
+    "taking notes", "robi notatki", "mencatat nota", "macht notizen", "做笔记",
+    "lecturing", "prowadzi wykład", "mengajar", "hält vortrag", "讲课中",
+    "grading papers", "sprawdza prace", "menyemak tugasan", "korrigiert arbeiten", "批改作业",
+    "reading", "czyta", "membaca", "liest", "阅读中",
+    "researching", "szuka informacji", "menyelidik", "recherchiert", "查阅资料",
+    "training", "trenuje", "berlatih", "trainiert", "训练中",
+    "warming up", "rozgrzewa się", "memanaskan badan", "wärmt sich auf", "热身中",
+    "sketching", "szkicuje", "melakar", "skizziert", "素描中",
+    "practicing", "ćwiczy", "probt", "排练中",
+    "eating", "je posiłek", "sedang makan", "isst", "用餐中",
+    "having a drink", "pije napój", "minum", "trinkt etwas", "小酌休息",
+    "checking phone", "sprawdza telefon", "melihat telefon", "schaut aufs handy", "看手机",
+    "looking at the sky", "patrzy w dal", "meninjau pemandangan", "blickt hinaus", "远眺",
+    "tending patients", "opiekuje się chorymi", "merawat pesakit", "versorgt patienten", "照料伤患",
+    "on patrol", "patroluje", "meronda", "patrouilliert", "巡逻中",
+    "tending counter", "obsługuje ladę", "menjaga kaunter", "bedient den tresen", "照看柜台",
+    "minding stall", "pilnuje straganu", "menjaga gerai", "führt den stand", "看守摊位",
+    "praying", "modli się", "berdoa", "betet", "祈祷中",
+    "brewing", "warzy mikstury", "membancuh ramuan", "braut", "调配中",
+    "coding at terminal", "pracuje przy terminalu", "menggodam terminal", "am terminal", "终端操作",
+    "monitoring sensors", "monitoruje odczyty", "memantau pengesan", "überwacht sensoren", "监控读数",
+    "tinkering", "majsterkuje", "membaiki peralatan", "tüftelt", "修理器械",
+    "cooking", "gotuje", "memasak", "kocht", "烹饪中",
+    "relaxing", "odpoczywa", "berehat", "ruht sich aus", "休息中",
+    "hanging out", "spędza czas", "melepak", "verbringt zeit", "闲聊聚会",
+    "chatting", "rozmawia", "berbual", "plaudert", "交谈中",
+    "talking", "bercakap", "spricht",
+    "packing up", "pakuje rzeczy", "mengemas barang", "packt ein", "收拾物品",
+    "waiting for you", "czeka na ciebie", "menunggu anda", "wartet auf dich", "在等你",
+    "checking time", "sprawdza czas", "melihat masa", "schaut auf die uhr", "查看时间",
+    "bracing for threat", "gotowy na zagrożenie", "bersedia hadapi ancaman", "macht sich gefechtsbereit", "戒备迎敌",
+    "taking cover", "kryje się", "berlindung", "geht in deckung", "寻找掩护",
+    "scanning anomaly", "skanuje anomalię", "mengimbas anomali", "scannt anomalie", "扫描异常",
+    "on high alert", "w pełnej gotowości", "berwaspada tinggi", "in höchster alarmbereitschaft", "高度戒备",
+    "coordinating", "koordynuje działania", "menyelaras tindakan", "koordiniert", "协调行动",
+    "keeping watch", "stoi na straży", "berkawal", "hält wache", "放哨警戒",
+    "investigating", "bada sprawę", "menyiasat", "ermittelt", "调查中",
+    "in transit", "w drodze", "dalam perjalanan", "unterwegs", "通勤途中",
+    "enjoying festival", "świętuje festiwal", "menyertai perayaan", "feiert das fest", "欢度节庆",
+    "prepping for festival", "przygotowania do festiwalu", "bersiap untuk perayaan", "bereitet fest vor", "筹备节庆",
+    "sheltering from storm", "chroni się przed burzą", "berteduh daripada ribut", "sucht schutz vor sturm", "避雨躲避暴风",
+    "celebrating birthday", "obchodzi urodziny", "meraikan hari jadi", "feiert geburtstag", "庆祝生日",
+})
+
+_NON_CONDITION_STATUS_TAGS = ATTENDANCE_STATUS_TAGS | ACTIVITY_STATUS_TAGS
+
 def sanitize_status_effects(effects: list, max_words: int = 3, max_count: int = 4) -> list:
     """Filters out bloated narrative status-effect logs and caps the list length.
 
@@ -1122,7 +1172,7 @@ def sanitize_status_effects(effects: list, max_words: int = 3, max_count: int = 
                 continue
             if name.endswith('.') or ',' in name or name in ("[]", "{}", '""', "''"):
                 continue
-            if name.lower() in ATTENDANCE_STATUS_TAGS:
+            if name.lower() in _NON_CONDITION_STATUS_TAGS:
                 continue
             base_s = re.sub(r"\s*\[\d+\s*(?:turns?|min)\]", "", name, flags=re.IGNORECASE).strip()
             if len([w for w in base_s.split() if w != "/"]) > max_words:
@@ -1144,8 +1194,8 @@ def sanitize_status_effects(effects: list, max_words: int = 3, max_count: int = 
         # Reject entries that end in a period (sentence) or contain a comma (list)
         if s.endswith('.') or ',' in s or s in ("[]", "{}", '""', "''"):
             continue
-        # Reject non-condition attendance or scene-presence tags
-        if s.lower() in ATTENDANCE_STATUS_TAGS:
+        # Reject non-condition attendance, scene-presence, or activity tags
+        if s.lower() in _NON_CONDITION_STATUS_TAGS:
             continue
         # Reject entries with more than max_words words (ignoring [N turns] or [N min] duration brackets)
         base_s = re.sub(r"\s*\[\d+\s*(?:turns?|min)\]", "", s, flags=re.IGNORECASE).strip()

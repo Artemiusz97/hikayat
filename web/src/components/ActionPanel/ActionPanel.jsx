@@ -16,6 +16,8 @@ import {
 } from './choiceHelpers';
 import CombatDeckGrid from './CombatDeckGrid';
 import ChoiceList from './ChoiceList';
+import DesireRoomControlBar from './DesireRoomControlBar';
+import SchoolClassBanner from './SchoolClassBanner';
 import ActionPanelToolbar from './ActionPanelToolbar';
 
 const ActionPanel = forwardRef(({
@@ -42,6 +44,7 @@ const ActionPanel = forwardRef(({
   actionError,
   clearActionError,
   onReloadSession = null,
+  onSessionUpdate = null,
   onExitToDashboard = null,
   collapsed = undefined,
   onToggleCollapse = null,
@@ -513,27 +516,56 @@ const ActionPanel = forwardRef(({
               onRetry={onRetry}
             />
           ) : (
-            <ChoiceList
-              session={session}
-              choices={choices}
-              indexedChoices={indexedChoices}
-              visibleNonCombatChoices={visibleNonCombatChoices}
-              lensCounts={lensCounts}
-              effectiveLens={effectiveLens}
-              setActiveLens={setActiveLens}
-              processing={processing}
-              isBusy={isBusy}
-              isRetryBusy={isRetryBusy}
-              isChoicePending={isChoicePending}
-              showPercentages={showPercentages}
-              merchantAvailable={merchantAvailable}
-              merchantActionLabel={merchantActionLabel}
-              merchantClosedVisible={merchantClosedVisible}
-              merchantClosedMessage={merchantClosedMessage}
-              onAction={onAction}
-              onRetry={onRetry}
-              onOpenMerchant={onOpenMerchant}
-            />
+            <>
+              {Boolean(session?.in_desire_room && session?.desire_room_state?.phase === 'active') && (
+                <DesireRoomControlBar
+                  session={session}
+                  currentUserId={currentUserId}
+                  processing={processing || isBusy}
+                  onAction={onAction}
+                  onSessionUpdate={onSessionUpdate}
+                />
+              )}
+              {Boolean(session?.school_class_prompt) && (
+                <SchoolClassBanner
+                  prompt={session.school_class_prompt}
+                  disabled={isBusy}
+                  onSubmit={(choicePayload) => {
+                    if (!onAction || isBusy) return;
+                    unlockAudio();
+                    playSfx('choiceClick');
+                    onAction({
+                      intent: choicePayload.intent,
+                      sub_intent: choicePayload.sub_intent,
+                      session_slot: choicePayload.session_slot,
+                      label: choicePayload.label,
+                      direct_choice: choicePayload,
+                    });
+                  }}
+                />
+              )}
+              <ChoiceList
+                session={session}
+                choices={choices}
+                indexedChoices={indexedChoices}
+                visibleNonCombatChoices={visibleNonCombatChoices}
+                lensCounts={lensCounts}
+                effectiveLens={effectiveLens}
+                setActiveLens={setActiveLens}
+                processing={processing}
+                isBusy={isBusy}
+                isRetryBusy={isRetryBusy}
+                isChoicePending={isChoicePending}
+                showPercentages={showPercentages}
+                merchantAvailable={merchantAvailable}
+                merchantActionLabel={merchantActionLabel}
+                merchantClosedVisible={merchantClosedVisible}
+                merchantClosedMessage={merchantClosedMessage}
+                onAction={onAction}
+                onRetry={onRetry}
+                onOpenMerchant={onOpenMerchant}
+              />
+            </>
           )}
         </CollapsibleSection>
 

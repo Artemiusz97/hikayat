@@ -212,6 +212,29 @@ def _pick_room_prop_for_npc(
     return pool[idx]
 
 
+_ACTIVITY_TO_ACTIVE_PROP: Dict[str, str] = {
+    "browsing_phone": "a smartphone",
+    "checking_time": "a wristwatch or comm-band",
+    "keeping_watch": "observing the perimeter attentively",
+    "on_high_alert": "an alert stance scanning the room",
+    "patrolling": "scanning the area on patrol",
+    "coffee_break": "a warm coffee cup",
+    "eating": "a small meal tray",
+    "taking_notes": "a pocket notebook and pen",
+    "reading": "an open book",
+    "studying": "an open textbook and notes",
+    "researching": "reference documents",
+    "sketching": "a sketchbook and pencil",
+    "tinkering": "a compact toolkit",
+    "monitoring": "a handheld sensor slate",
+    "hacking": "a portable terminal",
+    "investigating": "a field slate and inspection notes",
+    "praying": "folded hands in quiet prayer",
+    "resting": "no active prop, resting quietly",
+    "gazing_out": "looking out across the surroundings",
+}
+
+
 def derive_initial_micro_blocking(
     npc: Dict[str, Any],
     current_location: str = "",
@@ -311,6 +334,10 @@ def derive_initial_micro_blocking(
         )
         if anchor_name:
             spot = _format_spot_for_prop(anchor_name, role_low=role)
+
+    act_key_mb = str(npc.get("activity_key") or "").strip().lower()
+    if act_key_mb in _ACTIVITY_TO_ACTIVE_PROP:
+        prop = _ACTIVITY_TO_ACTIVE_PROP[act_key_mb]
 
     return {
         "spot_and_posture": spot,
@@ -812,6 +839,9 @@ def build_actor_direction_card(
 
     spot = blocking.get("spot_and_posture", "resting comfortably in the room")
     prop = blocking.get("active_prop", "personal belongings")
+    _ac_act_key = str(npc.get("activity_key") or "").strip().lower() if isinstance(npc, dict) else ""
+    if _ac_act_key in _ACTIVITY_TO_ACTIVE_PROP:
+        prop = _ACTIVITY_TO_ACTIVE_PROP[_ac_act_key]
     focus = blocking.get("prop_focus", "paused_attentive")
     prox = blocking.get("proximity", "conversational_distance")
 

@@ -10,8 +10,15 @@ from typing import Any, Dict, List, Optional
 import db
 
 from .classifier import classify_intimate_act
-from .engine import compute_excitement_step
+from .engine import (
+    apply_s3_garment_loosening,
+    compute_excitement_step,
+    infer_stage_from_action,
+    transition_intimacy_stage,
+)
 from .refractory_display import is_in_refractory_cooldown
+from mechanics.social.drives.constants import STAGE_KEY_MAP, STAGE_ORDER
+from mechanics.social.drives.wants import normalize_stage_code
 
 
 def resolve_pre_turn_intimacy_and_clothing(
@@ -48,8 +55,9 @@ def resolve_pre_turn_intimacy_and_clothing(
         "intercourse", "oral_give", "oral_receive", "oral_mutual",
         "manual_give", "manual_receive", "manual_mutual",
         "anal_give", "anal_receive", "anal_mutual",
-        "kiss", "foreplay", "aftercare", "redress",
+        "kiss", "foreplay", "aftercare", "redress", "slow_down", "round_two",
     }
+    _ROMANTIC_WARM_SUB_SET = {"flirt", "flirt_chemistry", "romantic_warm"}
     for _cand_a in (actions or []):
         if isinstance(_cand_a, dict):
             _cr = _cand_a.get("resolved_intent") if isinstance(_cand_a.get("resolved_intent"), dict) else {}
@@ -61,6 +69,17 @@ def resolve_pre_turn_intimacy_and_clothing(
                 if isinstance(_cand_a.get("char"), dict) and _cand_a["char"].get("name"):
                     player_char = _cand_a["char"]
                 break
+    if not selected_act_dict:
+        for _cand_a in (actions or []):
+            if isinstance(_cand_a, dict):
+                _cr = _cand_a.get("resolved_intent") if isinstance(_cand_a.get("resolved_intent"), dict) else {}
+                _cs = str(_cr.get("sub_intent") or _cand_a.get("sub_intent") or "").lower().strip()
+                if _cs in _ROMANTIC_WARM_SUB_SET:
+                    selected_act_dict = _cand_a
+                    action_str = str(_cand_a.get("label") or _cand_a.get("action") or "")
+                    if isinstance(_cand_a.get("char"), dict) and _cand_a["char"].get("name"):
+                        player_char = _cand_a["char"]
+                    break
     if not selected_act_dict and actions:
         first_act = actions[0]
         if isinstance(first_act, dict):
@@ -157,6 +176,119 @@ def resolve_pre_turn_intimacy_and_clothing(
             f"[STAGE DIRECTION — REFRACTORY LIMIT]: {player_name} is still in post-climax refractory recovery and cannot perform penetrative intercourse yet; narrate shifting seamlessly into tender hands/lips foreplay to pleasure {t_lbl} instead."
         )
 
+    is_round_two_act = (
+        sub_intent == "round_two"
+        or bool(selected_act_dict.get("round_two"))
+        or str(selected_act_dict.get("bid_type") or "").strip().lower() == "round_two"
+    )
+    if is_round_two_act:
+        if selected_act_dict:
+            selected_act_dict["_pre_turn_round_two_applied"] = True
+        r2_flow = transition_intimacy_stage(physical_state.get("intimacy_flow"), "round_two")
+        r2_flow["romantic_heat"] = 80
+        r2_flow["active_bid"] = None
+        r2_flow["_pre_turn_round_two_applied"] = True
+        physical_state["intimacy_flow"] = r2_flow
+        target_label = target_npc or partner_name or "your partner"
+        physical_state["climax_state"] = {
+            "player_climaxed": False,
+            "partner_climaxed": False,
+            "partner_climaxes": {str(n): False for n in (target_names or []) if str(n).strip()},
+        }
+        physical_state["refractory_until_minute"] = None
+        physical_state["refractory_until_turn"] = 0
+        physical_state["intimate_contact"] = f"early intimacy with {target_label}"
+
+        exc_r2 = physical_state.setdefault("excitement", {})
+        exc_r2["bar_visible"] = True
+        exc_r2["active"] = True
+        exc_r2["stage"] = "S3"
+        exc_r2["stage_key"] = STAGE_KEY_MAP.get("S3", "early_intimacy")
+        exc_r2["player_in_refractory"] = False
+        exc_r2["refractory_until_minute"] = None
+        exc_r2["refractory_until_turn"] = 0
+        exc_r2["refractory_partners"] = {}
+        exc_r2["cooldown_notified"] = False
+        exc_r2["premature_finish"] = False
+        exc_r2["partner_demanded"] = False
+        exc_r2["unsatisfied_partner"] = ""
+        exc_r2["unsatisfied_partners"] = []
+        exc_r2_actors = exc_r2.setdefault("actors", {})
+        for a_key in list(exc_r2_actors.keys()) + [n for n in ([player_name] + list(target_names or [])) if n]:
+            if isinstance(a_key, str) and a_key.strip():
+                exc_r2_actors[a_key] = {"meter": 30, "delta": 0, "status": "Arousal Building"}
+
+        for av in (physical_state.get("actors") or {}).values():
+            if isinstance(av, dict):
+                av["in_refractory"] = False
+                av["composure"] = "flustered"
+                av["posture"] = "pressed close on the bed"
+                if isinstance(av.get("clothing"), dict):
+                    apply_s3_garment_loosening(av["clothing"])
+
+        def _strip_refr_badges(badges: Any) -> Any:
+            if not isinstance(badges, list):
+                return badges
+            return [b for b in badges if not str(b).lower().startswith(("refractory recovery", "satisfied"))]
+
+        if isinstance(player_char, dict) and isinstance(player_char.get("status_effects"), list):
+            player_char["status_effects"] = _strip_refr_badges(player_char["status_effects"])
+        for p_item in party or []:
+            p_obj = p_item[0] if isinstance(p_item, (tuple, list)) and p_item else p_item
+            if isinstance(p_obj, dict) and isinstance(p_obj.get("status_effects"), list):
+                p_obj["status_effects"] = _strip_refr_badges(p_obj["status_effects"])
+        for n_item in (session.get("current_npcs") or []) if isinstance(session, dict) else []:
+            if isinstance(n_item, dict) and isinstance(n_item.get("status_effects"), list):
+                n_item["status_effects"] = _strip_refr_badges(n_item["status_effects"])
+
+        directives.append(
+            f"[STAGE DIRECTION — ROUND 2]: Refractory fatigue lifts as heat surges back; narrate launching eagerly into a second round of heated intimacy with {target_label}."
+        )
+        return {
+            "action_classified": {
+                "act_type": "foreplay_nongenital",
+                "player_stimulated": True,
+                "partner_stimulated": True,
+                "target_partner": target_label,
+            },
+            "excitement_res": None,
+            "physical_state": physical_state,
+            "directives": directives,
+            "round_two_applied": True,
+        }
+
+    if sub_intent == "slow_down":
+        if selected_act_dict:
+            selected_act_dict["_pre_turn_slow_down_applied"] = True
+        has_flow_sd = isinstance(physical_state.get("intimacy_flow"), dict)
+        if has_flow_sd:
+            from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+            sd_flow = transition_intimacy_stage(physical_state["intimacy_flow"], "slow_down")
+            if is_session_in_desire_room(session) and sd_flow.get("stage") == "S0":
+                sd_flow["stage"] = "S1"
+                sd_flow["stage_key"] = STAGE_KEY_MAP.get("S1", "soft_romance")
+            sd_flow["_pre_turn_slow_down_applied"] = True
+            physical_state["intimacy_flow"] = sd_flow
+            sd_stage = sd_flow["stage"]
+            if sd_stage in ("S0", "S1", "S2"):
+                physical_state["intimate_contact"] = "none"
+            exc_sd = physical_state.setdefault("excitement", {})
+            exc_sd["bar_visible"] = sd_stage in ("S1", "S2", "S3", "S4", "S5", "S6")
+            exc_sd["active"] = sd_stage in ("S3", "S4", "S5")
+            exc_sd["stage"] = sd_stage
+            exc_sd["stage_key"] = sd_flow["stage_key"]
+        return {
+            "action_classified": {"act_type": "none", "player_stimulated": False, "partner_stimulated": False, "target_partner": target_npc or partner_name},
+            "excitement_res": None,
+            "physical_state": physical_state,
+            "directives": directives,
+            "slow_down_applied": True,
+        }
+
+    if isinstance(physical_state.get("intimacy_flow"), dict):
+        physical_state["intimacy_flow"].pop("_pre_turn_slow_down_applied", None)
+
     if sub_intent:
         _ACT_MAP = {
             "intercourse": "penetrative",
@@ -171,8 +303,15 @@ def resolve_pre_turn_intimacy_and_clothing(
             "anal_mutual": "anal_give",
             "kiss": "foreplay_nongenital",
             "foreplay": "foreplay_nongenital",
+            "flirt": "foreplay_nongenital",
+            "flirt_chemistry": "foreplay_nongenital",
+            "romantic_warm": "foreplay_nongenital",
+            "ask_partner_desire": "none",
+            "player_yielded": "none",
+            "slow_down": "none",
             "aftercare": "none",
             "redress": "none",
+            "none": "none",
         }
         act_type = _ACT_MAP.get(sub_intent, "foreplay_nongenital")
         act_class = {
@@ -196,8 +335,36 @@ def resolve_pre_turn_intimacy_and_clothing(
         "manual_receive", "penetrative", "anal_give", "anal_receive"
     )
 
-    # Displace clothing for participating actors when check succeeds
-    if is_genital_or_escalated and is_check_success:
+    was_already_erotic = is_erotic_intimate_contact(physical_state.get("intimate_contact", ""))
+    is_explicit_disengage = bool(
+        selected_act_dict.get("ends_dialogue")
+        or r_intent.get("ends_dialogue")
+        or sub_intent == "aftercare"
+        or detect_intimate_disengagement(actions or [])
+    )
+
+    has_flow = isinstance(physical_state.get("intimacy_flow"), dict)
+    flow_stage = normalize_stage_code(physical_state["intimacy_flow"].get("stage"), default="S0") if has_flow else "S0"
+    if has_flow and is_check_success and not is_explicit_disengage and sub_intent not in ("aftercare", "redress", "slow_down", "ask_partner_desire", "player_yielded"):
+        inferred_target = infer_stage_from_action(
+            act_type,
+            action_str,
+            sub_intent,
+            current_stage=flow_stage,
+            refractory_soft_gated=refractory_soft_gated,
+        )
+        if STAGE_ORDER.get(inferred_target, 0) > STAGE_ORDER.get(flow_stage, 0):
+            physical_state["intimacy_flow"] = transition_intimacy_stage(
+                physical_state["intimacy_flow"],
+                inferred_target,
+                reason="custom_action",
+            )
+            flow_stage = physical_state["intimacy_flow"]["stage"]
+
+    in_s1_s2_warmup = bool(has_flow and flow_stage in ("S1", "S2") and not is_genital_or_escalated)
+
+    # Displace clothing for participating actors when check succeeds (strictly suppressed in S1-S2)
+    if (is_genital_or_escalated or (has_flow and flow_stage == "S3" and act_type not in ("none", ""))) and is_check_success and not in_s1_s2_warmup:
         actors_dict = physical_state.setdefault("actors", {})
         if target_npc:
             target_list = [t.strip() for t in target_npc.split(",") if t.strip()]
@@ -221,31 +388,34 @@ def resolve_pre_turn_intimacy_and_clothing(
             cloth = actor_data.setdefault("clothing", {
                 "top": "Clothed", "bottom": "Clothed", "under_top": "Worn", "under_bottom": "Worn"
             })
-            for slot in ("bottom", "under_bottom"):
-                curr_val = str(cloth.get(slot, "")).strip().lower()
-                if not curr_val or any(k in curr_val for k in ("none", "commando", "off", "removed", "stripped", "displaced")):
-                    continue
-                cloth[slot] = "Displaced"
-            if act_type in ("penetrative", "anal_give", "anal_receive", "oral_mutual"):
-                for slot in ("top", "under_top"):
+            if is_genital_or_escalated:
+                for slot in ("bottom", "under_bottom"):
                     curr_val = str(cloth.get(slot, "")).strip().lower()
-                    if not curr_val or any(k in curr_val for k in ("none", "n/a", "off", "removed", "stripped", "displaced")):
+                    if not curr_val or any(k in curr_val for k in ("none", "commando", "off", "removed", "stripped", "displaced")):
                         continue
-                    cloth[slot] = "Disheveled"
-
-    was_already_erotic = is_erotic_intimate_contact(physical_state.get("intimate_contact", ""))
-    is_explicit_disengage = bool(
-        selected_act_dict.get("ends_dialogue")
-        or r_intent.get("ends_dialogue")
-        or sub_intent == "aftercare"
-        or detect_intimate_disengagement(actions or [])
-    )
+                    cloth[slot] = "Displaced"
+                if act_type in ("penetrative", "anal_give", "anal_receive", "oral_mutual"):
+                    for slot in ("top", "under_top"):
+                        curr_val = str(cloth.get(slot, "")).strip().lower()
+                        if not curr_val or any(k in curr_val for k in ("none", "n/a", "off", "removed", "stripped", "displaced")):
+                            continue
+                        cloth[slot] = "Disheveled"
+            elif has_flow and flow_stage == "S3":
+                # S3 Early Intimacy: loosen outerwear/top only, keep bottom/under_bottom intact
+                apply_s3_garment_loosening(cloth)
 
     if sub_intent == "redress":
         from mechanics.characters.physical_state import redress_actor_to_canonical
         physical_state["intimate_contact"] = "none"
+        if has_flow:
+            physical_state["intimacy_flow"] = transition_intimacy_stage(physical_state["intimacy_flow"], "S0")
+            flow_stage = "S0"
         if isinstance(physical_state.get("excitement"), dict):
             physical_state["excitement"]["active"] = False
+            if has_flow:
+                physical_state["excitement"]["bar_visible"] = False
+                physical_state["excitement"]["stage"] = "S0"
+                physical_state["excitement"]["stage_key"] = STAGE_KEY_MAP["S0"]
         actors_dict = physical_state.get("actors") if isinstance(physical_state.get("actors"), dict) else {}
         for _ak, _adata in actors_dict.items():
             if isinstance(_adata, dict) and isinstance(_adata.get("clothing"), dict):
@@ -253,11 +423,24 @@ def resolve_pre_turn_intimacy_and_clothing(
         physical_state["dropped_clothing"] = []
     elif is_explicit_disengage:
         physical_state["intimate_contact"] = "none"
+        if has_flow:
+            target_dis_st = "S6" if sub_intent == "aftercare" else "S0"
+            physical_state["intimacy_flow"] = transition_intimacy_stage(physical_state["intimacy_flow"], target_dis_st)
+            flow_stage = target_dis_st
         if isinstance(physical_state.get("excitement"), dict):
             physical_state["excitement"]["active"] = False
+            if has_flow:
+                physical_state["excitement"]["bar_visible"] = flow_stage == "S6"
+                physical_state["excitement"]["stage"] = flow_stage
+                physical_state["excitement"]["stage_key"] = STAGE_KEY_MAP[flow_stage]
+    elif in_s1_s2_warmup:
+        physical_state["intimate_contact"] = "none"
     elif is_check_success and (is_genital_or_escalated or refractory_soft_gated):
         t_str = target_npc or partner_name
         physical_state["intimate_contact"] = f"{sub_intent or act_type} with {t_str}"
+    elif is_check_success and has_flow and flow_stage == "S3" and act_type not in ("none", ""):
+        t_str = target_npc or partner_name
+        physical_state["intimate_contact"] = f"Foreplay with {t_str}"
     elif not is_check_success and not was_already_erotic:
         physical_state["intimate_contact"] = "none"
 
@@ -265,9 +448,16 @@ def resolve_pre_turn_intimacy_and_clothing(
         is_erotic_intimate_contact(physical_state.get("intimate_contact", ""))
         or ((act_type not in ("none", "") or refractory_soft_gated) and is_check_success)
     )
+    should_step_excitement = is_erotic or (
+        has_flow
+        and flow_stage in ("S1", "S2", "S3", "S4", "S5")
+        and is_check_success
+        and not is_explicit_disengage
+        and sub_intent not in ("aftercare", "redress", "slow_down")
+    )
     excitement_res = None
 
-    if is_erotic:
+    if should_step_excitement:
         _pre_margin = None
         if selected_act_dict and isinstance(selected_act_dict.get("check"), dict):
             _chk_d = selected_act_dict["check"]

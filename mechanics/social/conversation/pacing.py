@@ -489,6 +489,9 @@ def is_topic_available(
     venue_leaf: str = "",
     relationship_score: int = 0,
     preloaded_states: dict[str, dict[str, Any]] | None = None,
+    intimacy_stage: str = "",
+    partner_drive: str = "",
+    romantic_engaged: bool | None = None,
 ) -> bool:
     """Checks whether a topic_id is currently unlocked and cooled down."""
     t_key = str(topic_id or "").strip()
@@ -507,6 +510,18 @@ def is_topic_available(
     cd_day = int(st.get("cooldown_until_day") or 0)
     cd_min = int(st.get("cooldown_until_minute") or 0)
 
+    stage_u = str(intimacy_stage or "").strip().upper()
+    drive_l = str(partner_drive or "").strip().lower()
+    eff_engaged = True if (romantic_engaged is None and drive_l in ("wants_romance", "lustful")) else bool(romantic_engaged)
+    flirt_stage_exempt = (
+        cat == "flirt_chemistry"
+        and last_out not in ("crit_fail", "critical_failure")
+        and (
+            stage_u in ("S1", "S2")
+            or (drive_l in ("wants_romance", "lustful") and eff_engaged)
+        )
+    )
+
     # Venue change refreshes situational / banter topics when not on a fail/crit_fail lockout
     cur_venue = str(venue_leaf or "").strip().lower()
     prev_venue = str(st.get("last_venue_leaf") or "").strip().lower()
@@ -521,11 +536,12 @@ def is_topic_available(
 
     if cd_day > 0:
         if (cur_d < cd_day) or (cur_d == cd_day and cur_m < cd_min):
-            return False
+            if not flirt_stage_exempt:
+                return False
 
     depth = int(st.get("depth_tier") or 1)
     score = int(relationship_score or 0)
-    if cat in DEEPENING_TOPIC_CATEGORIES:
+    if cat in DEEPENING_TOPIC_CATEGORIES and not flirt_stage_exempt:
         if depth >= 4:
             return False
         if depth == 2 and score < DEPTH_TIER_2_MIN_SCORE:

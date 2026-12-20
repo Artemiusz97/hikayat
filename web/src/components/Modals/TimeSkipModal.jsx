@@ -5,6 +5,8 @@ import {
   ArrowRight,
   BedDouble,
   Clock,
+  FastForward,
+  GraduationCap,
   Hourglass,
   Minus,
   Moon,
@@ -19,6 +21,7 @@ import {
 } from 'lucide-react';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import AnalogClockDial from './AnalogClockDial';
+import { apiCall, formatApiErrorDetail } from '../../api/client';
 import { useUiPreferences } from '../../theme/UiPreferencesProvider';
 import {
   formatClockTime,
@@ -62,6 +65,39 @@ const computeDiffToClockMinute = (curMin, targetClockMin) => {
   return clampSkipMinutes(diff < MIN_SKIP_MINUTES ? diff + 1440 : diff);
 };
 
+const isSchoolDayOffsetEligible = (session, cal, dayOffset) => {
+  if (!cal || typeof cal !== 'object') return false;
+  const weekdayIdx =
+    cal.weekday_index != null && Number.isFinite(Number(cal.weekday_index))
+      ? ((Math.floor(Number(cal.weekday_index)) % 7) + 7) % 7
+      : (Math.max(1, Math.floor(Number(cal.day_of_season || 1))) - 1) % 7;
+  if (weekdayIdx === 5 || weekdayIdx === 6) return false;
+
+  if (dayOffset === 0) {
+    if (session?.calendar?.today_operational_flags?.classes_suspended) return false;
+    const activeFests = Array.isArray(session?.calendar?.active_festivals)
+      ? session.calendar.active_festivals
+      : [];
+    if (activeFests.some((f) => Boolean(f?.schedule_overrides?.suspend_school_classes))) {
+      return false;
+    }
+  } else if (dayOffset === 1) {
+    if (session?.calendar?.tomorrow_operational_flags?.classes_suspended) return false;
+    const markers = Array.isArray(session?.calendar?.upcoming_7d_markers)
+      ? session.calendar.upcoming_7d_markers
+      : [];
+    const tmrwMarker = markers.find((m) => m && Number(m.offset) === 1);
+    if (
+      tmrwMarker &&
+      Array.isArray(tmrwMarker.festivals) &&
+      tmrwMarker.festivals.some((f) => Boolean(f?.schedule_overrides?.suspend_school_classes))
+    ) {
+      return false;
+    }
+  }
+  return true;
+};
+
 const TimeSkipModal = ({
   isOpen,
   onClose,
@@ -70,6 +106,8 @@ const TimeSkipModal = ({
   phoneHook,
   onAction,
   processing,
+  userId = null,
+  onSessionPatch = null,
 }) => {
   const { t, i18n } = useTranslation();
   const uiLang = i18n?.language || 'en';
@@ -113,12 +151,19 @@ const TimeSkipModal = ({
 
   const [skipMinutes, setSkipMinutes] = useState(120);
   const [mode, setMode] = useState(() => (canSleep ? 'rest' : 'wait'));
+  const [ffRunning, setFfRunning] = useState(false);
+  const [ffStatus, setFfStatus] = useState(null);
+  const [ffError, setFfError] = useState(null);
 
   useEffect(() => {
     setMode((prev) => {
       if (!canSleep) return 'wait';
       return isOpen ? 'rest' : prev;
     });
+    if (isOpen) {
+      setFfStatus(null);
+      setFfError(null);
+    }
   }, [canSleep, isOpen]);
 
   const effectiveAction = useMemo(() => {
@@ -240,6 +285,122 @@ const TimeSkipModal = ({
           }),
     [isTemporalStasis, session, currentMinute, currentDay, timeScale, canSleep, clockFormat, uiLang, t, character]
   );
+  const academicsHud = session?.academics_hud;
+  const isSchoolActive =
+    Boolean(academicsHud?.is_active) &&
+    !academicsHud?.permanent_school_break &&
+    !isTemporalStasis;
+  const sessionId = session?.id;
+  const effUserId = userId ?? character?.user_id ?? session?.host_user_id ?? null;
+  const showNextExamBtn =
+    isSchoolActive &&
+    Boolean(sessionId && effUserId) &&
+    !academicsHud?.is_exam_day &&
+    Number(academicsHud?.days_until_exam || 0) > 0 &&
+    !academicsHud?.final_exam_completed;
+  const showFinalExamWeekBtn =
+    isSchoolActive &&
+    Boolean(sessionId && effUserId) &&
+    Boolean(academicsHud?.anomaly_defeated) &&
+    !academicsHud?.final_exam_completed;
+  const hasActiveArc = Boolean(
+    academicsHud?.has_active_arc || session?.academics?.active_arc?.status === 'active'
+  );
+
+  const handleAcademicFastForward = async (target) => {
+    if (ffRunning || processing || !sessionId || !effUserId) return;
+    setFfRunning(true);
+    setFfStatus(null);
+    setFfError(null);
+    try {
+      const res = await apiCall(`/api/adventure/academics/${sessionId}/fast-forward`, {
+        method: 'POST',
+        body: JSON.stringify({ target, user_id: Number(effUserId) }),
+      });
+      if (typeof onSessionPatch === 'function' && res && typeof res === 'object') {
+        onSessionPatch({
+          current_day: res.landed_day ?? currentDay,
+          current_minute: Number(res.days_advanced || 0) > 0 ? 480 : currentMinute,
+          ...(res.academics_hud ? { academics_hud: res.academics_hud } : {}),
+        });
+      }
+      if (res?.stopped_early) {
+        const reasonText = res.stopped_reason_label || res.stopped_reason || 'event';
+        setFfStatus(
+          t('time_skip.fast_forward_stopped', {
+            reason: reasonText,
+            defaultValue: 'Fast-forward stopped early: {{reason}}',
+          })
+        );
+      } else {
+        setFfStatus(
+          t('time_skip.fast_forward_done', {
+            days: Number(res?.days_advanced ?? 0),
+            defaultValue: 'Fast-forwarded {{days}} day(s).',
+          })
+        );
+      }
+    } catch (err) {
+      setFfError(formatApiErrorDetail(err?.detail || err?.message, 'Fast-forward failed.'));
+    } finally {
+      setFfRunning(false);
+    }
+  };
+
+  const nextSchoolClassPreset = useMemo(() => {
+    if (!isSchoolActive) return null;
+    const safeScale = timeScale > 0 ? timeScale : 1;
+    const toLocal = (mortalDiff) => (isScaledTime ? Math.round(mortalDiff / safeScale) : mortalDiff);
+
+    if (isSchoolDayOffsetEligible(session, currentCal, 0)) {
+      const s1Status = String(academicsHud?.session1_status || 'pending').trim().toLowerCase();
+      if (s1Status === 'pending' && currentNormMinute < 470) {
+        const localDiff = toLocal(470 - currentNormMinute);
+        if (localDiff >= MIN_SKIP_MINUTES && localDiff <= MAX_SKIP_MINUTES) {
+          return {
+            minutes: localDiff,
+            targetMinute: 470,
+            suggestedMode: canSleep && localDiff >= 360 ? 'rest' : 'wait',
+          };
+        }
+      }
+      const s2Status = String(academicsHud?.session2_status || 'pending').trim().toLowerCase();
+      if (s2Status === 'pending' && currentNormMinute < 770) {
+        const localDiff = toLocal(770 - currentNormMinute);
+        if (localDiff >= MIN_SKIP_MINUTES && localDiff <= MAX_SKIP_MINUTES) {
+          return {
+            minutes: localDiff,
+            targetMinute: 770,
+            suggestedMode: canSleep && localDiff >= 360 ? 'rest' : 'wait',
+          };
+        }
+      }
+    }
+
+    const tomorrowCal = offsetCalendarDate(currentCal, 1);
+    if (isSchoolDayOffsetEligible(session, tomorrowCal, 1)) {
+      const localDiff = toLocal(1440 - currentNormMinute + 470);
+      if (localDiff >= MIN_SKIP_MINUTES && localDiff <= MAX_SKIP_MINUTES) {
+        return {
+          minutes: localDiff,
+          targetMinute: 470,
+          suggestedMode: canSleep && localDiff >= 360 ? 'rest' : 'wait',
+        };
+      }
+    }
+
+    return null;
+  }, [
+    isSchoolActive,
+    timeScale,
+    isScaledTime,
+    session,
+    currentCal,
+    academicsHud?.session1_status,
+    academicsHud?.session2_status,
+    currentNormMinute,
+    canSleep,
+  ]);
   const calendarAlerts = useMemo(
     () =>
       isTemporalStasis
@@ -278,6 +439,62 @@ const TimeSkipModal = ({
       : phoneHook?.appointments || [];
   const currentAbsMinute = (currentDay - 1) * 1440 + currentNormMinute;
   const targetAbsMinute = currentAbsMinute + mortalElapsedMinutes;
+
+  const schoolSkipWarnings = useMemo(() => {
+    if (!isSchoolActive || mortalElapsedMinutes <= 0) return [];
+    const warnings = [];
+    const maxOffset = Math.min(targetDayOffset, 2);
+    for (let dOffset = 0; dOffset <= maxOffset; dOffset += 1) {
+      const dayCal = offsetCalendarDate(currentCal, dOffset);
+      if (!isSchoolDayOffsetEligible(session, dayCal, dOffset)) continue;
+      const isExamForDay =
+        dOffset === 0
+          ? Boolean(academicsHud?.is_exam_day)
+          : dOffset === 1
+            ? Number(academicsHud?.days_until_exam) === 1
+            : false;
+
+      for (const slot of [1, 2]) {
+        if (dOffset === 0) {
+          const st = String(
+            slot === 1
+              ? academicsHud?.session1_status || 'pending'
+              : academicsHud?.session2_status || 'pending'
+          )
+            .trim()
+            .toLowerCase();
+          if (st !== 'pending') continue;
+        }
+        const bellMin = slot === 1 ? 480 : 780;
+        const cutoffMin = slot === 1 ? 510 : 810;
+        const slotCutoffAbs = (currentDay + dOffset - 1) * 1440 + cutoffMin;
+        if (currentAbsMinute <= slotCutoffAbs && targetAbsMinute > slotCutoffAbs) {
+          warnings.push({
+            key: `${dOffset}-${slot}`,
+            slot,
+            isExam: isExamForDay,
+            time: formatClockTime(bellMin, clockFormat),
+            pts: 4,
+          });
+        }
+      }
+    }
+    return warnings;
+  }, [
+    isSchoolActive,
+    mortalElapsedMinutes,
+    targetDayOffset,
+    currentCal,
+    session,
+    academicsHud?.is_exam_day,
+    academicsHud?.days_until_exam,
+    academicsHud?.session1_status,
+    academicsHud?.session2_status,
+    currentDay,
+    currentAbsMinute,
+    targetAbsMinute,
+    clockFormat,
+  ]);
 
   const upcomingCommitments = rawCommitments
     .map((apt) => {
@@ -920,13 +1137,48 @@ const TimeSkipModal = ({
           </div>
 
           {/* Contextual Smart Presets Row (bounded to 15m..1440m, never auto-submits) */}
-          {!isTemporalStasis && smartPresets.length > 0 && (
+          {!isTemporalStasis && (smartPresets.length > 0 || nextSchoolClassPreset) && (
             <div
               data-testid="timeskip-smart-presets"
               role="group"
               aria-label={t('timeskip.smart_presets_aria', 'Smart time targets')}
               className="flex flex-wrap items-center gap-1.5 pt-0.5"
             >
+              {nextSchoolClassPreset && (() => {
+                const safeMinutes = clampSkipMinutes(nextSchoolClassPreset.minutes);
+                const targetMode =
+                  nextSchoolClassPreset.suggestedMode === 'rest' && canSleep ? 'rest' : 'wait';
+                const active = skipMinutes === safeMinutes && mode === targetMode;
+                const classTimeStr = formatClockTime(
+                  nextSchoolClassPreset.targetMinute,
+                  clockFormat
+                );
+                return (
+                  <button
+                    key="until_next_class"
+                    type="button"
+                    data-testid="timeskip-until-next-class"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setSkipMinutes(safeMinutes);
+                      setMode(targetMode);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 leading-snug transition-colors ${
+                      active
+                        ? 'bg-cyan-500/20 border-cyan-300/65 text-cyan-100'
+                        : 'bg-cyan-500/10 border-cyan-400/35 text-cyan-100/90 hover:bg-cyan-500/20 hover:border-cyan-300/55'
+                    }`}
+                  >
+                    <GraduationCap size={12} className="text-cyan-300 shrink-0" aria-hidden="true" />
+                    <span>
+                      {t('timeskip.until_next_class', {
+                        time: classTimeStr,
+                        defaultValue: 'Until Next Class ({{time}})',
+                      })}
+                    </span>
+                  </button>
+                );
+              })()}
               {smartPresets.map((preset) => {
                 const SIcon = preset.Icon;
                 const safeMinutes = clampSkipMinutes(preset.minutes);
@@ -956,6 +1208,110 @@ const TimeSkipModal = ({
             </div>
           )}
         </div>
+
+        {/* Academic Fast-Forward Controls (HS & AHS student) */}
+        {(showNextExamBtn || showFinalExamWeekBtn || ffStatus || ffError) && (
+          <div
+            data-testid="timeskip-academic-fast-forward"
+            className="rounded-xl px-3 py-2.5 border border-cyan-400/35 bg-cyan-500/10 text-xs space-y-2"
+          >
+            {hasActiveArc && (showNextExamBtn || showFinalExamWeekBtn) && (
+              <div
+                data-testid="timeskip-ff-arc-warning"
+                className="flex items-start gap-2 text-amber-200 leading-snug"
+              >
+                <AlertTriangle size={14} className="text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <span className="break-words">
+                  {t(
+                    'time_skip.fast_forward_arc_warning',
+                    'Active semester arc is unfinished — fast-forwarding may trigger permanent fallout on Exam Day.'
+                  )}
+                </span>
+              </div>
+            )}
+
+            {(showNextExamBtn || showFinalExamWeekBtn) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {showNextExamBtn && (
+                  <button
+                    type="button"
+                    data-testid="timeskip-ff-next-exam"
+                    disabled={ffRunning || processing}
+                    onClick={() => handleAcademicFastForward('next_exam')}
+                    className="px-2.5 py-1.5 rounded-xl border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-100 font-semibold inline-flex items-center gap-1.5 leading-snug transition-colors disabled:opacity-50"
+                  >
+                    <FastForward size={13} className="shrink-0" aria-hidden="true" />
+                    <span className="break-words">
+                      {ffRunning
+                        ? t('time_skip.fast_forward_running', 'Fast-forwarding...')
+                        : t('time_skip.fast_forward_next_exam', 'Fast-Forward to Next Exam')}
+                    </span>
+                  </button>
+                )}
+                {showFinalExamWeekBtn && (
+                  <button
+                    type="button"
+                    data-testid="timeskip-ff-final-exam-week"
+                    disabled={ffRunning || processing}
+                    onClick={() => handleAcademicFastForward('final_exam_week')}
+                    className="px-2.5 py-1.5 rounded-xl border border-fantasy-accent/55 bg-fantasy-accent/15 hover:bg-fantasy-accent/25 text-amber-100 font-semibold inline-flex items-center gap-1.5 leading-snug transition-colors disabled:opacity-50"
+                  >
+                    <GraduationCap size={13} className="shrink-0" aria-hidden="true" />
+                    <span className="break-words">
+                      {ffRunning
+                        ? t('time_skip.fast_forward_running', 'Fast-forwarding...')
+                        : t('time_skip.skip_final_exam_week', 'Skip to Final Exam Week')}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {ffStatus && (
+              <div data-testid="timeskip-ff-status" className="text-cyan-100 leading-snug break-words">
+                {ffStatus}
+              </div>
+            )}
+            {ffError && (
+              <div data-testid="timeskip-ff-error" className="text-rose-200 leading-snug break-words">
+                {ffError}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* School-Day Class / Exam Skip Warning */}
+        {schoolSkipWarnings.length > 0 && (
+          <div
+            data-testid="timeskip-school-skip-warning"
+            className="rounded-xl px-3 py-2.5 bg-amber-500/12 border border-amber-400/45 text-amber-200 text-xs space-y-1"
+          >
+            {schoolSkipWarnings.map((warn) => (
+              <div key={warn.key} className="flex items-center gap-2 leading-snug">
+                <AlertTriangle size={14} className="text-amber-400 shrink-0" aria-hidden="true" />
+                <span>
+                  {warn.isExam
+                    ? t('timeskip.skips_exam_notice', {
+                        paper: warn.slot,
+                        time: warn.time,
+                        defaultValue: '⚠️ Skips Exam Paper {{paper}} ({{time}}) · Exam penalty',
+                      })
+                    : warn.slot === 1
+                      ? t('timeskip.skips_morning_class', {
+                          time: warn.time,
+                          pts: warn.pts,
+                          defaultValue: '⚠️ Skips Morning Class ({{time}}) · -{{pts}} pts',
+                        })
+                      : t('timeskip.skips_afternoon_class', {
+                          time: warn.time,
+                          pts: warn.pts,
+                          defaultValue: '⚠️ Skips Afternoon Class ({{time}}) · -{{pts}} pts',
+                        })}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Appointment Warning */}
         {upcomingAppointment && (

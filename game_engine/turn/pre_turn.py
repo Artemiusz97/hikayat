@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import random
 import re
 import db
@@ -34,6 +35,1108 @@ _AMBIGUOUS_FIRST_TOKENS = frozenset({
     "dean", "cole", "drew", "wade", "gage", "clay",
 })
 
+_DECLINE_BID_SUB_INTENTS = frozenset({
+    "slow_down",
+    "decline_bid",
+    "decline_relocate",
+    "keep_friendly",
+})
+_WARMUP_ROM_SUB_INTENTS = frozenset({
+    "kiss",
+    "foreplay",
+    "flirt",
+    "flirt_chemistry",
+    "romantic_warm",
+    "ask_partner_desire",
+    "player_yielded",
+})
+
+
+def _clone_actions_for_display_and_intimacy(actions: list | None) -> tuple[list, float, bool]:
+    """Normalize accepted S3-S5 bid checks for intimacy execution and compute performance multiplier."""
+    perf_mult = 1.0
+    has_clumsy_bid = False
+    cloned: list = []
+    for a in (actions or []):
+        if not isinstance(a, dict):
+            cloned.append(a)
+            continue
+        is_acc = bool(a.get("_accept_active_bid") or a.get("accept_active_bid"))
+        is_free = bool(a.get("_free_bid") or a.get("free_bid") or str(a.get("stat") or "").upper() in ("NONE", "FREE"))
+        m_val = a.get("_bid_performance_multiplier")
+        if is_acc and not is_free:
+            chk = a.get("check")
+            raw_tier = str(
+                a.get("_bid_performance_tier")
+                or (chk.get("tier") if isinstance(chk, dict) else getattr(chk, "tier", ""))
+                or a.get("tier")
+                or "success"
+            ).strip().lower()
+            if isinstance(m_val, (int, float)) and float(m_val) != 1.0:
+                perf_mult = float(m_val)
+            elif raw_tier in ("fail", "crit_fail"):
+                perf_mult = 0.85
+            elif raw_tier == "crit_success":
+                perf_mult = 1.20
+            if raw_tier in ("fail", "crit_fail"):
+                has_clumsy_bid = True
+                a_copy = dict(a)
+                a_copy["success"] = True
+                a_copy["tier"] = "success"
+                if isinstance(chk, dict):
+                    a_copy["check"] = {**chk, "tier": "success", "succeeded": True}
+                elif chk is not None:
+                    a_copy["check"] = {
+                        "chance": getattr(chk, "chance", 100),
+                        "roll": getattr(chk, "roll", 50.0),
+                        "tier": "success",
+                        "tier_label": "Success",
+                        "succeeded": True,
+                        "requirement": getattr(chk, "requirement", a.get("requirement", 0)),
+                    }
+                cloned.append(a_copy)
+                continue
+        cloned.append(a)
+    return cloned, perf_mult, has_clumsy_bid
+
+
+def _prepare_accepted_relocate_action_meta(
+    session: dict,
+    actions: list | None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Populate spatial relocation target fields from active_bid when player accepts relocate_private."""
+    relocate_partner = ""
+    phys = session.get("physical_state") if isinstance(session, dict) else None
+    sid = session.get("id") if isinstance(session, dict) else None
+    if (not isinstance(phys, dict) or not phys) and sid:
+        try:
+            phys = db.get_session_physical_state(int(sid)) or {}
+        except Exception:
+            phys = {}
+    flow = phys.get("intimacy_flow") if isinstance(phys, dict) and isinstance(phys.get("intimacy_flow"), dict) else {}
+    active_bid = flow.get("active_bid") if isinstance(flow.get("active_bid"), dict) else None
+    bid_type = str((active_bid or {}).get("bid_type") or "").strip().lower()
+
+    for a in (actions or []):
+        if not isinstance(a, dict):
+            continue
+        ri = a.get("resolved_intent") if isinstance(a.get("resolved_intent"), dict) else {}
+        sub = str(ri.get("sub_intent") or a.get("sub_intent") or "").strip().lower()
+        is_acc = bool(a.get("_accept_active_bid") or a.get("accept_active_bid"))
+        is_reloc_act = sub in ("relocate_private", "privacy_nudge") or (is_acc and bid_type == "relocate_private")
+        if not is_reloc_act:
+            continue
+        if isinstance(active_bid, dict) and bid_type == "relocate_private":
+            if not a.get("target_node_id") and active_bid.get("target_node_id"):
+                a["target_node_id"] = str(active_bid["target_node_id"])
+            if not a.get("target_location") and active_bid.get("target_location"):
+                a["target_location"] = str(active_bid["target_location"])
+            if not a.get("target_npc") and active_bid.get("npc_name"):
+                a["target_npc"] = str(active_bid["npc_name"])
+            if not sub:
+                a["sub_intent"] = "relocate_private"
+        if a.get("target_node_id") or a.get("target_location"):
+            a["_privacy_nudge"] = True
+            a["is_privacy_nudge"] = True
+            relocate_partner = str(
+                a.get("target_npc")
+                or (active_bid or {}).get("npc_name")
+                or session.get("dialogue_partner")
+                or ""
+            ).strip()
+            break
+    return relocate_partner, (dict(active_bid) if isinstance(active_bid, dict) else None)
+
+
+def _find_nearby_private_node(
+    session_id: int,
+    curr_node_id: str,
+    curr_loc: str,
+    *,
+    ctx: Optional[TurnExecutionContext] = None,
+) -> dict[str, Any] | None:
+    """Locate a reachable private or discreet node near the player for `relocate_private` bids."""
+    if not session_id:
+        return None
+    from mechanics.intimacy.desire_room import DESIRE_ROOM_NODE_IDS
+
+    eff_nid = str(curr_node_id or "").strip()
+    if not eff_nid and curr_loc:
+        eff_nid = str(db.resolve_node_id_from_location(int(session_id), str(curr_loc)) or "").strip()
+    in_desire_ctx = eff_nid in DESIRE_ROOM_NODE_IDS
+
+    all_nodes: list[dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
+    if ctx is not None:
+        sg = getattr(ctx, "spatial_graph", None)
+        if sg is not None and getattr(sg, "nodes_by_id", None):
+            all_nodes = [dict(v) for v in sg.nodes_by_id.values() if isinstance(v, dict)]
+    if not all_nodes:
+        all_nodes = db.get_session_world_nodes(int(session_id)) or []
+    edges = db.get_session_world_edges(int(session_id)) or []
+
+    if not all_nodes:
+        return None
+
+    adjacent_ids: set[str] = set()
+    if eff_nid:
+        for ed in edges:
+            if not isinstance(ed, dict) or ed.get("is_locked"):
+                continue
+            fn = str(ed.get("from_node_id") or "").strip()
+            tn = str(ed.get("to_node_id") or "").strip()
+            if fn == eff_nid and tn:
+                adjacent_ids.add(tn)
+            elif tn == eff_nid and fn and int(ed.get("is_bidirectional", ed.get("bidirectional", 1)) or 0) != 0:
+                adjacent_ids.add(fn)
+
+    curr_node = next((n for n in all_nodes if str(n.get("node_id") or "").strip() == eff_nid), None)
+    curr_parent = str((curr_node or {}).get("parent_id") or "").strip()
+    if in_desire_ctx and isinstance(curr_node, dict):
+        c_raw_sj = curr_node.get("state_json")
+        c_sj: dict[str, Any] = {}
+        if isinstance(c_raw_sj, dict):
+            c_sj = c_raw_sj
+        elif isinstance(c_raw_sj, str) and c_raw_sj.strip().startswith("{"):
+            try:
+                c_sj = json.loads(c_raw_sj) or {}
+            except Exception:
+                c_sj = {}
+        c_priv = str(curr_node.get("privacy_level") or c_sj.get("privacy_level") or "").strip().lower()
+        if c_priv == "private" or c_sj.get("is_private_intimate"):
+            return None
+
+    candidates: list[tuple[int, dict[str, Any]]] = []
+    for n in all_nodes:
+        if not isinstance(n, dict):
+            continue
+        nid = str(n.get("node_id") or "").strip()
+        if not nid or nid == eff_nid:
+            continue
+        if str(n.get("node_type") or "").upper() in ("REALM", "ZONE"):
+            continue
+        raw_sj = n.get("state_json")
+        sj = {}
+        if isinstance(raw_sj, dict):
+            sj = raw_sj
+        elif isinstance(raw_sj, str) and raw_sj.strip().startswith("{"):
+            try:
+                sj = json.loads(raw_sj) or {}
+            except Exception:
+                sj = {}
+        if in_desire_ctx:
+            if nid not in DESIRE_ROOM_NODE_IDS:
+                continue
+        elif n.get("is_hidden") or sj.get("is_hidden"):
+            continue
+        priv = str(n.get("privacy_level") or sj.get("privacy_level") or "").strip().lower()
+        is_discreet = bool(n.get("is_discreet") or sj.get("is_discreet"))
+        nm_low = str(n.get("name") or "").strip().lower()
+        is_priv_name = any(k in nm_low for k in ("bedroom", "private", "suite", "alcove", "dorm", "quarters"))
+        if priv not in ("private", "semi_private") and not is_discreet and not is_priv_name:
+            continue
+        score = 0
+        if priv == "private":
+            score += 20
+        elif is_discreet:
+            score += 12
+        if nid in adjacent_ids:
+            score += 10
+        if curr_parent and str(n.get("parent_id") or "").strip() == curr_parent:
+            score += 6
+        candidates.append((score, n))
+
+    if not candidates:
+        return None
+    best_node = max(candidates, key=lambda item: (item[0], str(item[1].get("node_id") or "")))[1]
+    best_nid = str(best_node.get("node_id") or "").strip()
+    formatted_loc = ""
+    try:
+        formatted_loc = str(db.format_node_tiered_location(int(session_id), best_nid) or "").strip()
+    except Exception:
+        formatted_loc = ""
+    if not formatted_loc:
+        parts = [
+            str(best_node.get("zone_name") or "").strip(),
+            str(best_node.get("primary_name") or "").strip(),
+            str(best_node.get("name") or "").strip(),
+        ]
+        formatted_loc = " ➔ ".join(p for p in parts if p)
+    return {
+        "node_id": best_nid,
+        "name": str(best_node.get("name") or "").strip(),
+        "location": formatted_loc,
+    }
+
+
+def _classify_drive_turn_mode(
+    actions: list | None,
+    *,
+    prev_stage: str,
+    curr_stage: str,
+    active_bid: dict[str, Any] | None,
+) -> tuple[str, bool]:
+    """Classify the player turn mode for `resolve_npc_initiative` without conflicting heuristics."""
+    from mechanics.social.drives import STAGE_ORDER, detect_ask_partner_desire, detect_player_yielding
+
+    player_escalated = STAGE_ORDER.get(curr_stage, 0) > STAGE_ORDER.get(prev_stage, 0)
+    is_accepted = False
+    is_ask_desire = False
+    is_yielded = False
+    is_declined = False
+
+    for a in (actions or []):
+        if not isinstance(a, dict):
+            continue
+        ri = a.get("resolved_intent") if isinstance(a.get("resolved_intent"), dict) else {}
+        sub = str(ri.get("sub_intent") or a.get("sub_intent") or "").strip().lower()
+        lbl = str(a.get("label") or a.get("text") or "").strip()
+        lbl_low = lbl.lower()
+        if bool(a.get("_accept_active_bid") or a.get("accept_active_bid")):
+            is_accepted = True
+        if detect_ask_partner_desire(lbl, sub):
+            is_ask_desire = True
+        if detect_player_yielding(lbl, sub):
+            is_yielded = True
+        if (
+            sub in _DECLINE_BID_SUB_INTENTS
+            or bool(a.get("_is_bid_decline"))
+            or (
+                isinstance(active_bid, dict)
+                and any(k in lbl_low for k in ("keep things friendly", "not right now", "not yet", "decline", "pass on that"))
+            )
+        ):
+            is_declined = True
+
+    if is_ask_desire:
+        return "ask_partner_desire", player_escalated
+    if is_yielded:
+        return "player_yielded", player_escalated
+    if is_declined:
+        return "player_declined", False
+    if is_accepted:
+        return "bid_accepted", player_escalated
+    if player_escalated:
+        return "player_escalated", True
+    return "player_maintained_or_chatted", False
+
+
+def _scale_accepted_bid_excitement_deltas(
+    physical_state: dict[str, Any],
+    excitement_res: dict[str, Any] | None,
+    pre_meters: dict[str, int],
+    perf_mult: float,
+) -> None:
+    """Scale accepted S3-S5 excitement gains cleanly by 0.85x (fail) or 1.20x (crit) without blocking execution."""
+    if not isinstance(excitement_res, dict) or abs(float(perf_mult) - 1.0) < 1e-6:
+        return
+    exc_block = physical_state.get("excitement") if isinstance(physical_state.get("excitement"), dict) else {}
+    exc_actors = exc_block.get("actors") if isinstance(exc_block.get("actors"), dict) else {}
+
+    def _scaled_delta(raw_d: int) -> int:
+        if raw_d <= 0:
+            return raw_d
+        return max(1, int(round(raw_d * float(perf_mult))))
+
+    p_name = str(excitement_res.get("player_name") or "").strip()
+    raw_pd = int(excitement_res.get("player_delta") or 0)
+    if p_name and p_name in exc_actors and isinstance(exc_actors[p_name], dict) and raw_pd > 0:
+        pre_pm = int(pre_meters.get(p_name.lower(), int(exc_actors[p_name].get("meter", 0) or 0) - raw_pd) or 0)
+        new_pd = _scaled_delta(raw_pd)
+        new_pm = max(0, min(100, pre_pm + new_pd))
+        actual_pd = new_pm - pre_pm
+        exc_actors[p_name]["delta"] = actual_pd
+        exc_actors[p_name]["meter"] = new_pm
+        excitement_res["player_delta"] = actual_pd
+        excitement_res["player_meter"] = new_pm
+
+    primary_partner = str(excitement_res.get("partner_name") or "").strip()
+    for pm_item in (excitement_res.get("partner_meters") or []):
+        if not isinstance(pm_item, dict):
+            continue
+        pn = str(pm_item.get("name") or "").strip()
+        raw_nd = int(pm_item.get("delta") or 0)
+        if not pn or raw_nd <= 0:
+            continue
+        a_entry = exc_actors.get(pn) if isinstance(exc_actors.get(pn), dict) else None
+        pre_nm = int(pre_meters.get(pn.lower(), (int(pm_item.get("meter", 0) or 0) - raw_nd)) or 0)
+        new_nd = _scaled_delta(raw_nd)
+        new_nm = max(0, min(100, pre_nm + new_nd))
+        actual_nd = new_nm - pre_nm
+        pm_item["delta"] = actual_nd
+        pm_item["meter"] = new_nm
+        if a_entry is not None:
+            a_entry["delta"] = actual_nd
+            a_entry["meter"] = new_nm
+        if pn.lower() == primary_partner.lower():
+            excitement_res["partner_delta"] = actual_nd
+            excitement_res["partner_meter"] = new_nm
+
+
+def _apply_pre_turn_direct_escalate_state(
+    session_id: int,
+    physical_state: dict[str, Any],
+    lead_char: dict[str, Any],
+    spot_contact: dict[str, Any],
+    target_stage: str,
+    want: dict[str, Any] | None,
+    prior_excitement_res: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Apply pre-LLM stage transition, posture, garments, and warmup excitement, returning synced `excitement_res`."""
+    from mechanics.characters.physical_state import (
+        canonical_actor_key,
+        find_player_actor_key,
+        match_actor_key,
+        upsert_actor_physical_state,
+    )
+    from mechanics.intimacy.intimate_excitement import (
+        apply_s3_garment_loosening,
+        compute_stage_warmup_delta,
+        derive_excitement_status_key,
+        transition_intimacy_stage,
+    )
+    from mechanics.social.drives import STAGE_KEY_MAP, STAGE_ORDER, normalize_stage_code
+
+    tgt = normalize_stage_code(target_stage, default="S2")
+    flow = physical_state.get("intimacy_flow") if isinstance(physical_state.get("intimacy_flow"), dict) else {}
+    flow = transition_intimacy_stage(flow, tgt, reason="escalate")
+    flow["active_bid"] = None
+    physical_state["intimacy_flow"] = flow
+
+    partner_name = str(spot_contact.get("name") or "Partner").strip()
+    player_name = str((lead_char or {}).get("name") or "Player").strip() or "Player"
+    sub_hint = str((want or {}).get("sub_intent") or "").strip().lower()
+
+    if tgt == "S5":
+        physical_state["intimate_contact"] = f"intercourse with {partner_name}"
+        eff_act_type = "penetrative"
+    elif tgt == "S4":
+        physical_state["intimate_contact"] = f"{sub_hint or 'foreplay'} with {partner_name}"
+        eff_act_type = sub_hint if sub_hint in ("oral_give", "oral_receive", "oral_mutual", "manual_give", "manual_receive") else "foreplay_nongenital"
+    elif tgt == "S3":
+        physical_state["intimate_contact"] = f"Foreplay with {partner_name}"
+        eff_act_type = "foreplay_nongenital"
+    else:
+        if tgt in ("S1", "S2"):
+            physical_state["intimate_contact"] = "none"
+        eff_act_type = "foreplay_nongenital" if tgt in ("S1", "S2") else "none"
+
+    actors_dict = physical_state.setdefault("actors", {})
+    p_key = (
+        find_player_actor_key(actors_dict, session_id=session_id)
+        or canonical_actor_key(player_name)
+        or "player"
+    )
+    n_key = match_actor_key(partner_name, actors_dict) or partner_name
+
+    for ak in (p_key, n_key):
+        entry = actors_dict.get(ak)
+        if not isinstance(entry, dict):
+            entry = {
+                "actor_type": "player" if ak == p_key else "npc",
+                "composure": "composed",
+                "posture": "standing",
+                "clothing": {
+                    "outerwear": "worn",
+                    "top": "worn",
+                    "bottom": "worn",
+                    "under_top": "worn",
+                    "under_bottom": "worn",
+                    "footwear": "worn",
+                },
+            }
+            actors_dict[ak] = entry
+        cloth = entry.setdefault("clothing", {
+            "outerwear": "worn",
+            "top": "worn",
+            "bottom": "worn",
+            "under_top": "worn",
+            "under_bottom": "worn",
+            "footwear": "worn",
+        })
+        if tgt == "S2":
+            entry["composure"] = "flustered"
+            entry["posture"] = "embracing"
+        elif tgt == "S3":
+            entry["composure"] = "disheveled"
+            entry["posture"] = "straddling" if ak == n_key else "embracing"
+            apply_s3_garment_loosening(cloth)
+        elif tgt in ("S4", "S5"):
+            entry["composure"] = "disheveled"
+            entry["posture"] = "kneeling" if (tgt == "S4" and ak == n_key and "oral" in sub_hint) else ("straddling" if ak == n_key else "supine")
+            apply_s3_garment_loosening(cloth)
+            for slot in ("bottom", "under_bottom"):
+                raw_slot = cloth.get(slot)
+                if isinstance(raw_slot, dict):
+                    cur_s = str(raw_slot.get("state") or "").strip().lower()
+                    if (cur_s or raw_slot.get("item") or raw_slot.get("name")) and not any(
+                        k in cur_s for k in ("none", "n/a", "commando", "off", "removed", "stripped", "displaced")
+                    ):
+                        cloth[slot] = {**raw_slot, "state": "displaced"}
+                elif isinstance(raw_slot, str) and raw_slot.strip():
+                    cur_val = raw_slot.strip().lower()
+                    if not any(k in cur_val for k in ("none", "n/a", "commando", "off", "removed", "stripped", "displaced")):
+                        cloth[slot] = "Displaced"
+        if session_id:
+            try:
+                upsert_actor_physical_state(session_id, ak, entry)
+            except Exception:
+                pass
+
+    exc = physical_state.setdefault("excitement", {})
+    exc["stage"] = tgt
+    exc["stage_key"] = STAGE_KEY_MAP.get(tgt, "social")
+    exc["bar_visible"] = tgt in ("S1", "S2", "S3", "S4", "S5", "S6")
+    exc["active"] = tgt in ("S3", "S4", "S5")
+    exc["last_act"] = eff_act_type
+    exc["current_partner"] = partner_name
+    exc["current_partners"] = [partner_name]
+    exc_actors = exc.setdefault("actors", {})
+
+    prior_p_delta = int((prior_excitement_res or {}).get("player_delta") or 0) if isinstance(prior_excitement_res, dict) else 0
+    prior_n_delta = int((prior_excitement_res or {}).get("partner_delta") or 0) if isinstance(prior_excitement_res, dict) else 0
+
+    for a_nm in (player_name, partner_name):
+        a_ex = exc_actors.setdefault(a_nm, {"meter": 0, "delta": 0, "idle_turns": 0, "endurance": 6})
+        prior_d = prior_p_delta if a_nm == player_name else prior_n_delta
+        if STAGE_ORDER.get(tgt, 0) >= 1 and tgt != "S6":
+            cur_m = int(a_ex.get("meter", 0) or 0)
+            w_delta = int(
+                compute_stage_warmup_delta(
+                    "S4" if tgt == "S5" else tgt,
+                    cur_m,
+                    sensitive_spot_matched=bool(want and want.get("want_category") == "sensitive_spot"),
+                    desire_matched=bool(want and want.get("want_category") in ("desire", "kink", "act_pref")),
+                    is_genital=tgt in ("S4", "S5"),
+                )
+            )
+            new_m = max(0, min(100, cur_m + w_delta))
+            actual_w_delta = new_m - cur_m
+            net_turn_delta = max(0, prior_d + actual_w_delta)
+            a_ex["delta"] = net_turn_delta
+            a_ex["meter"] = new_m
+            a_ex["idle_turns"] = 0
+            a_ex["aroused_turns"] = 3
+        new_meter_val = int(a_ex.get("meter", 0) or 0)
+        st_lbl = (
+            "Climax Reached" if new_meter_val >= 100
+            else ("On the Brink" if new_meter_val >= 75
+                  else ("Deepening Pleasure" if new_meter_val >= 50
+                        else ("Arousal Building" if new_meter_val > 0 else "Warming Up")))
+        )
+        a_ex["status"] = st_lbl
+        a_ex["status_key"] = derive_excitement_status_key(st_lbl, new_meter_val)
+
+    p_act = exc_actors.get(player_name, {"meter": 0, "delta": 0, "status": "Warming Up", "status_key": "warming_up", "idle_turns": 0})
+    n_act = exc_actors.get(partner_name, {"meter": 0, "delta": 0, "status": "Warming Up", "status_key": "warming_up", "idle_turns": 0})
+    climax_st = physical_state.get("climax_state") if isinstance(physical_state.get("climax_state"), dict) else {}
+    partner_climaxes = dict(climax_st.get("partner_climaxes") or {})
+    partner_climaxes.setdefault(partner_name, False)
+    partner_meters_list = [
+        {
+            "name": partner_name,
+            "meter": int(n_act.get("meter", 0) or 0),
+            "delta": int(n_act.get("delta", 0) or 0),
+            "status": n_act.get("status", "Warming Up"),
+            "status_key": n_act.get("status_key", "warming_up"),
+            "climaxed": bool(partner_climaxes.get(partner_name, False)),
+            "turn_off_triggered": False,
+            "idle_turns": int(n_act.get("idle_turns", 0) or 0),
+        }
+    ]
+    return {
+        "active": bool(exc["active"]),
+        "bar_visible": bool(exc["bar_visible"]),
+        "stage": tgt,
+        "stage_key": exc["stage_key"],
+        "act_type": eff_act_type,
+        "player_meter": int(p_act.get("meter", 0) or 0),
+        "player_delta": int(p_act.get("delta", 0) or 0),
+        "player_status": p_act.get("status", "Warming Up"),
+        "player_status_key": p_act.get("status_key", "warming_up"),
+        "partner_meter": int(n_act.get("meter", 0) or 0),
+        "partner_delta": int(n_act.get("delta", 0) or 0),
+        "partner_status": n_act.get("status", "Warming Up"),
+        "partner_status_key": n_act.get("status_key", "warming_up"),
+        "sensitive_spot_matched": bool(want and want.get("want_category") == "sensitive_spot"),
+        "matched_spot": str(want.get("discovery_fact_value") or "") if (want and want.get("want_category") == "sensitive_spot") else None,
+        "partner_climaxed": bool(climax_st.get("partner_climaxed", False)),
+        "player_climaxed": bool(climax_st.get("player_climaxed", False)),
+        "premature_finish": bool(exc.get("premature_finish", False)),
+        "partner_demanded": bool(exc.get("partner_demanded", False)),
+        "unsatisfied_partner": str(exc.get("unsatisfied_partner") or ""),
+        "unsatisfied_partners": list(exc.get("unsatisfied_partners") or []),
+        "player_name": player_name,
+        "partner_name": partner_name,
+        "actors": exc_actors,
+        "partner_meters": partner_meters_list,
+        "partner_climaxes": partner_climaxes,
+        "all_partners_climaxed": bool(exc.get("all_partners_climaxed", False)),
+        "player_in_refractory": bool(exc.get("player_in_refractory", False)),
+        "refractory_partners": dict(exc.get("refractory_partners") or {}),
+        "simultaneous_partner_climax": False,
+        "mutual_group_climax": False,
+        "all_cooled_down": False,
+        "player_idle_turns": int(p_act.get("idle_turns", 0) or 0),
+        "player_stimulated": bool(tgt in ("S4", "S5") and int(p_act.get("delta", 0) or 0) > 0),
+        "is_sensual_action": True,
+        "any_partner_stimulated": bool(int(n_act.get("delta", 0) or 0) > 0),
+        "refractory_downgraded": False,
+        "effective_sub_intent": sub_hint,
+        "anatomy_modifiers": {},
+        "preference_modifiers": {},
+        "triggered_body_preferences": [],
+        "triggered_intimate_discoveries": [],
+        "turn_off_triggered": False,
+        "turn_off_partners": [],
+        "turn_off_terminated": False,
+        "hypersensitive_recoil": False,
+    }
+
+
+def _resolve_pre_turn_drives_and_initiative(
+    session: dict,
+    party: list,
+    actions: list,
+    *,
+    ctx: TurnExecutionContext,
+    stage_info: dict[str, Any],
+    cast_plan: Any,
+    new_partners: list[str],
+    pre_turn_stage_npcs: list[Any],
+    effective_location: str,
+    prev_flow_stage: str,
+    directive_note: str,
+    in_combat_sim: bool,
+    in_desire_room: bool,
+    pre_intimate_res: dict[str, Any] | None = None,
+    deferred_writes: list[Any] | None = None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Resolve drives, `current_want`, single spotlight initiative, pre-LLM `direct_escalate`, and Zone-3 directives."""
+    from mechanics.characters.physical_state import is_discreet_venue, is_private_intimate_venue
+    from mechanics.combat import is_in_combat
+    from mechanics.intimacy import (
+        normalize_demeanor_id,
+        normalize_dynamic_id,
+        normalize_openness_tier,
+    )
+    from mechanics.social.drives import (
+        STAGE_KEY_MAP,
+        STAGE_CODES,
+        advance_npc_drive_mid_scene,
+        apply_npc_drive_decline,
+        evaluate_drive_eligibility,
+        format_drive_and_initiative_z3_directive,
+        get_confession_decline_composure_dip,
+        get_visible_drive_tag,
+        normalize_stage_code,
+        resolve_npc_initiative,
+        resolve_or_seed_npc_drive,
+        select_spotlight_partner,
+    )
+    from mechanics.intimacy.desire_room import DESIRE_ROOM_SETUP_PHASES, is_desire_room_bystander
+    from mechanics.world.presence.schedules import get_time_block_key
+
+    session.pop("_pre_turn_direct_escalate", None)
+    session.pop("_pre_turn_drive_directive", None)
+
+    if is_in_combat(session) or in_combat_sim:
+        return directive_note, pre_intimate_res
+    desire_room_mode = bool(in_desire_room)
+    if desire_room_mode:
+        _des_drv_st = session.get("desire_room_state") if isinstance(session.get("desire_room_state"), dict) else {}
+        _des_drv_ph = str(_des_drv_st.get("phase") or "").strip().lower()
+        _des_drv_enter_exit = any(
+            isinstance(_a, dict)
+            and str(_a.get("sub_intent") or "").strip().lower() in ("desire_room_enter", "desire_room_exit")
+            for _a in (actions or [])
+        )
+        if _des_drv_enter_exit or _des_drv_ph in DESIRE_ROOM_SETUP_PHASES:
+            return directive_note, pre_intimate_res
+    if session.get("_has_child_romance_block"):
+        return directive_note, pre_intimate_res
+
+    sid = int(session.get("id") or 0)
+    lead_char: dict[str, Any] = {}
+    if party:
+        p0 = party[0][0] if isinstance(party[0], (tuple, list)) and party[0] else party[0]
+        if isinstance(p0, dict):
+            lead_char = p0
+    if not lead_char and isinstance(session.get("player_character"), dict):
+        lead_char = session["player_character"]
+    lead_char_id = int(lead_char.get("id") or lead_char.get("user_id") or 0)
+    target_turn = int(session.get("_target_turn") or ((int(session.get("turn_count") or 0)) + 1))
+    current_day = max(1, int(session.get("current_day") or 1))
+    cur_min = int(480 if session.get("current_minute") is None else session.get("current_minute"))
+    block_key = str(session.get("time_slot") or get_time_block_key(cur_min) or "afternoon").strip()
+
+    room_npcs_raw = pre_turn_stage_npcs or session.get("current_npcs") or []
+    bystander_low = {
+        str(rn.get("name") or "").strip().lower()
+        for rn in (room_npcs_raw if isinstance(room_npcs_raw, list) else [])
+        if isinstance(rn, dict) and is_desire_room_bystander(rn) and str(rn.get("name") or "").strip()
+    }
+    candidate_names: list[str] = []
+    seen_low: set[str] = set()
+    for p_nm in list(new_partners or []):
+        clean = str(p_nm or "").strip()
+        if clean and clean.lower() not in bystander_low and clean.lower() not in seen_low:
+            seen_low.add(clean.lower())
+            candidate_names.append(clean)
+    if not candidate_names:
+        for a in (actions or []):
+            if isinstance(a, dict) and (a.get("_accept_active_bid") or a.get("accept_active_bid") or a.get("_is_bid_decline")):
+                tgt = str(a.get("target_npc") or "").strip()
+                if tgt and tgt.lower() not in bystander_low and tgt.lower() not in seen_low:
+                    seen_low.add(tgt.lower())
+                    candidate_names.append(tgt)
+    if desire_room_mode and not candidate_names:
+        _des_drv_names = (session.get("desire_room_state") or {}).get("partner_names") if isinstance(session.get("desire_room_state"), dict) else []
+        for p_nm in (_des_drv_names or []):
+            clean = str(p_nm or "").strip()
+            if clean and clean.lower() not in bystander_low and clean.lower() not in seen_low:
+                seen_low.add(clean.lower())
+                candidate_names.append(clean)
+    if not candidate_names:
+        return directive_note, pre_intimate_res
+
+    phys = session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {}
+    if not phys and sid:
+        phys = db.get_session_physical_state(sid) or {}
+        session["physical_state"] = phys
+    _phys_scene_meta_before = json.dumps(
+        {k: v for k, v in phys.items() if k != "actors"},
+        sort_keys=True,
+        default=str,
+    )
+    flow = phys.get("intimacy_flow") if isinstance(phys.get("intimacy_flow"), dict) else {
+        "stage": "S0",
+        "stage_key": "social",
+        "romantic_heat": 0,
+        "round_number": 1,
+        "last_spotlight_npc": "",
+        "last_s0_bid_turn": 0,
+        "active_bid": None,
+    }
+    phys["intimacy_flow"] = flow
+    curr_stage = normalize_stage_code(flow.get("stage"), default="S0")
+    active_bid = flow.get("active_bid") if isinstance(flow.get("active_bid"), dict) else None
+
+    turn_mode, player_escalated = _classify_drive_turn_mode(
+        actions,
+        prev_stage=prev_flow_stage,
+        curr_stage=curr_stage,
+        active_bid=active_bid,
+    )
+
+    eff_node_id = str(stage_info.get("effective_node_id") or session.get("current_node_id") or "").strip()
+    is_priv_now = is_private_intimate_venue(effective_location or "", node_id=eff_node_id, session_id=sid)
+    is_disc_now = is_discreet_venue(effective_location or "", node_id=eff_node_id, session_id=sid)
+    pl_name_low = str(lead_char.get("name") or "").strip().lower()
+    active_low_set = {nm.lower() for nm in candidate_names}
+    room_npcs_now = pre_turn_stage_npcs or session.get("current_npcs") or []
+    has_bystanders = any(
+        (
+            (isinstance(rn, dict) and str(rn.get("name") or "").strip().lower() not in (active_low_set | {pl_name_low}))
+            or (isinstance(rn, str) and rn.strip().lower() not in (active_low_set | {pl_name_low}))
+        )
+        for rn in (room_npcs_now if isinstance(room_npcs_now, list) else [])
+        if (isinstance(rn, dict) and rn.get("name")) or (isinstance(rn, str) and rn.strip())
+    )
+    nearby_priv_node = _find_nearby_private_node(sid, eff_node_id, effective_location or "", ctx=ctx) if sid else None
+
+    uow_cm = db.UnitOfWork() if (sid and not db.is_in_uow()) else nullcontext()
+    with uow_cm:
+        all_contacts = (
+            db.get_contacts(sid, character_id=lead_char_id or None, ensure_scene=False) or []
+            if sid
+            else (list(ctx.contacts or []) if ctx and getattr(ctx, "contacts", None) else [])
+        )
+        contacts_by_low = {
+            str(c.get("name") or "").strip().lower(): dict(c)
+            for c in all_contacts
+            if isinstance(c, dict) and c.get("name")
+        }
+        npc_ids_needed = [
+            str((contacts_by_low.get(nm.lower()) or {}).get("npc_id") or nm.lower().replace(" ", "_"))
+            for nm in candidate_names
+        ]
+        comp_batch = db.get_npc_social_composure_batch(sid, npc_ids_needed) if (sid and npc_ids_needed) else {}
+        queried_canon_ids = {db.canon_social_npc_id(x) for x in npc_ids_needed if str(x or "").strip()}
+        _pending_drive_upserts: dict[str, dict[str, Any]] = {}
+        _actors_touched = False
+
+        # Compute scene heat delta from player's turn behavior
+        first_act = actions[0] if actions and isinstance(actions[0], dict) else {}
+        first_sub = str(first_act.get("sub_intent") or "").strip().lower()
+        first_int = str(first_act.get("intent") or "").strip().lower()
+        if turn_mode == "player_declined":
+            heat_delta = 0
+        elif turn_mode == "player_escalated":
+            heat_delta = 25
+        elif turn_mode == "bid_accepted":
+            heat_delta = 20
+        elif turn_mode in ("ask_partner_desire", "player_yielded"):
+            heat_delta = 12
+        elif first_sub in ("kiss", "foreplay", "flirt", "flirt_chemistry", "romantic_warm") or first_int in ("affection_touch", "intimate_act"):
+            heat_delta = 10
+        else:
+            heat_delta = 0
+
+        partner_contacts: list[dict[str, Any]] = []
+        drive_states_by_npc: dict[str, dict[str, Any]] = {}
+        elig_by_npc: dict[str, dict[str, Any]] = {}
+        drive_states_by_low: dict[str, dict[str, Any]] = {}
+        elig_by_low: dict[str, dict[str, Any]] = {}
+
+        for nm in candidate_names:
+            c_rec = contacts_by_low.get(nm.lower())
+            if not c_rec and sid:
+                c_rec = db.get_contact(sid, nm.lower().replace(" ", "_"), lead_char_id or None) or db.get_contact(sid, nm)
+            if not isinstance(c_rec, dict):
+                c_rec = {"name": nm, "npc_id": nm.lower().replace(" ", "_")}
+            else:
+                c_rec = dict(c_rec)
+            # Merge live stage NPC attributes if contact lacked role/hostility flags
+            for rn in (room_npcs_now if isinstance(room_npcs_now, list) else []):
+                if isinstance(rn, dict) and str(rn.get("name") or "").strip().lower() == nm.lower():
+                    for k_m in ("disposition", "role", "age_group", "anomalous_npc_tag", "party_role"):
+                        if rn.get(k_m) is not None and not c_rec.get(k_m):
+                            c_rec[k_m] = rn[k_m]
+                    break
+            npc_canon = db.canon_social_npc_id(str(c_rec.get("npc_id") or nm))
+            comp_row = (
+                comp_batch.get(npc_canon)
+                if npc_canon in queried_canon_ids
+                else (db.get_npc_social_composure(sid, npc_canon) if sid else None)
+            )
+            _existing_drive_dict: dict[str, Any] = {}
+            if isinstance(comp_row, dict):
+                _raw_ed = comp_row.get("drive_state_json")
+                if isinstance(_raw_ed, dict):
+                    _existing_drive_dict = dict(_raw_ed)
+                elif isinstance(_raw_ed, str) and _raw_ed.strip():
+                    try:
+                        _parsed_ed = json.loads(_raw_ed)
+                        if isinstance(_parsed_ed, dict):
+                            _existing_drive_dict = _parsed_ed
+                    except Exception:
+                        _existing_drive_dict = {}
+            if isinstance(comp_row, dict) and comp_row.get("clear_the_air_required") is not None:
+                c_rec["clear_the_air_required"] = comp_row["clear_the_air_required"]
+
+            elig = evaluate_drive_eligibility(
+                c_rec,
+                player_char=lead_char,
+                session=session,
+                composure_row=comp_row,
+                existing_partner_name="",
+                is_private_venue_now=is_priv_now,
+                desire_room_mode=desire_room_mode,
+            )
+            _comp_for_resolve = (
+                comp_row
+                if isinstance(comp_row, dict)
+                else ({} if npc_canon in queried_canon_ids else None)
+            )
+            d_state = resolve_or_seed_npc_drive(
+                sid,
+                c_rec,
+                player_char=lead_char,
+                session=session,
+                current_day=current_day,
+                block_key=block_key,
+                composure_row=_comp_for_resolve,
+                existing_partner_name="",
+                is_private_venue_now=is_priv_now,
+                desire_room_mode=desire_room_mode,
+                eligibility=elig,
+                persist=False,
+            )
+            app = c_rec.get("appearance") if isinstance(c_rec.get("appearance"), dict) else {}
+            op_tier = normalize_openness_tier(app.get("erotic_openness") or app.get("openness") or "moderate")
+            dyn_id = normalize_dynamic_id(app.get("intimate_dynamic") or app.get("dynamic") or "reciprocal", default="reciprocal")
+            dem_id = normalize_demeanor_id(app.get("intimate_demeanor") or app.get("demeanor") or "tender", default="tender")
+
+            if turn_mode == "player_declined":
+                if isinstance(active_bid, dict) and active_bid.get("bid_type"):
+                    decl_kind = str(active_bid["bid_type"]).strip().lower()
+                elif first_sub in ("romantic_confession", "confession"):
+                    decl_kind = "romantic_confession"
+                elif first_sub in ("date_invite", "date"):
+                    decl_kind = "date_invite"
+                elif first_sub == "decline_relocate":
+                    decl_kind = "relocate_private"
+                elif curr_stage in ("S1", "S2", "S3", "S4", "S5") or str(d_state.get("state") or "").lower() in ("wants_romance", "lustful"):
+                    decl_kind = "intimacy_bid"
+                else:
+                    decl_kind = "social_s0"
+                d_state = apply_npc_drive_decline(
+                    d_state,
+                    decline_kind=decl_kind,
+                    current_day=current_day,
+                    block_key=block_key,
+                )
+                if decl_kind in ("romantic_confession", "date_invite") and sid and isinstance(comp_row, dict):
+                    dip = get_confession_decline_composure_dip(dem_id)
+                    if dip:
+                        new_comp = max(10, int(comp_row.get("current_composure", 100) or 100) - dip)
+                        db.upsert_npc_social_composure(
+                            sid,
+                            npc_canon,
+                            current_composure=new_comp,
+                            turn_updated=target_turn,
+                        )
+            elif curr_stage == "S6" or "aftercare" in str(phys.get("intimate_contact") or "").lower():
+                if elig.get("allow_afterglow"):
+                    d_state = dict(d_state)
+                    d_state["state"] = "afterglow"
+            elif heat_delta > 0:
+                d_state = advance_npc_drive_mid_scene(
+                    d_state,
+                    heat_delta=heat_delta,
+                    eligibility=elig,
+                    openness_tier=op_tier,
+                    dynamic_id=dyn_id,
+                    reinitiated_by_player=(turn_mode in ("player_escalated", "bid_accepted", "ask_partner_desire")),
+                )
+
+            if sid and (
+                not isinstance(comp_row, dict)
+                or json.dumps(d_state, sort_keys=True, default=str)
+                != json.dumps(_existing_drive_dict, sort_keys=True, default=str)
+            ):
+                _pending_drive_upserts[npc_canon] = dict(d_state)
+            _drv_map = session.setdefault("npc_drives", {})
+            _drv_map[nm] = dict(d_state)
+            if c_rec.get("name") and str(c_rec["name"]).strip() != nm:
+                _drv_map[str(c_rec["name"]).strip()] = dict(d_state)
+
+            c_rec["_resolved_demeanor_id"] = dem_id
+            c_rec["_resolved_dynamic_id"] = dyn_id
+            partner_contacts.append(c_rec)
+            nm_low = nm.strip().lower()
+            drive_states_by_npc[nm] = d_state
+            elig_by_npc[nm] = elig
+            drive_states_by_low[nm_low] = d_state
+            elig_by_low[nm_low] = elig
+            c_rec_low = str(c_rec.get("name") or "").strip().lower()
+            if c_rec_low and c_rec_low != nm_low:
+                drive_states_by_low[c_rec_low] = d_state
+                elig_by_low[c_rec_low] = elig
+
+        if turn_mode in ("bid_accepted", "player_declined"):
+            flow["active_bid"] = None
+
+        exc_block = phys.get("excitement") if isinstance(phys.get("excitement"), dict) else {}
+        exc_actors = exc_block.get("actors") if isinstance(exc_block.get("actors"), dict) else {}
+        climax_st = phys.get("climax_state") if isinstance(phys.get("climax_state"), dict) else {}
+        player_climaxed = bool(climax_st.get("player_climaxed"))
+
+        spot_contact = select_spotlight_partner(
+            partner_contacts,
+            last_spotlight_npc=str(flow.get("last_spotlight_npc") or ""),
+            drive_states=drive_states_by_npc,
+            excitement_actors=exc_actors,
+            player_climaxed=player_climaxed,
+        )
+
+        if isinstance(spot_contact, dict) and spot_contact.get("name"):
+            spot_name = str(spot_contact["name"]).strip()
+            spot_low = spot_name.lower()
+            spot_canon = db.canon_social_npc_id(str(spot_contact.get("npc_id") or spot_name))
+            spot_drive = drive_states_by_low.get(spot_low, drive_states_by_npc.get(spot_name, {}))
+            spot_elig = elig_by_low.get(spot_low, elig_by_npc.get(spot_name, {}))
+            init_res = resolve_npc_initiative(
+                session,
+                spot_contact,
+                player_char=lead_char,
+                stage=curr_stage,
+                drive_state=spot_drive,
+                eligibility=spot_elig,
+                player_turn_mode=turn_mode,
+                player_escalated=player_escalated,
+                is_private_venue_now=is_priv_now,
+                is_discreet_venue_now=is_disc_now,
+                has_bystanders=has_bystanders,
+                nearby_private_node=nearby_priv_node,
+                turn_number=target_turn,
+                last_s0_bid_turn=int(flow.get("last_s0_bid_turn") or 0),
+                desire_room_mode=desire_room_mode,
+            )
+
+            mode = str(init_res.get("mode") or "none").strip().lower()
+            want = init_res.get("want") if isinstance(init_res.get("want"), dict) else None
+
+            if mode == "direct_escalate":
+                tgt_st = normalize_stage_code(init_res.get("stage_target"), default=curr_stage)
+                prior_exc_res = (
+                    pre_intimate_res.get("excitement_res")
+                    if isinstance(pre_intimate_res, dict) and isinstance(pre_intimate_res.get("excitement_res"), dict)
+                    else (session.get("_pre_turn_excitement_res") if isinstance(session.get("_pre_turn_excitement_res"), dict) else None)
+                )
+                esc_exc_res = _apply_pre_turn_direct_escalate_state(
+                    sid,
+                    phys,
+                    lead_char,
+                    spot_contact,
+                    tgt_st,
+                    want,
+                    prior_excitement_res=prior_exc_res,
+                )
+                _actors_touched = True
+                session["_pre_turn_excitement_res"] = esc_exc_res
+                if isinstance(pre_intimate_res, dict):
+                    pre_intimate_res["excitement_res"] = esc_exc_res
+                    pre_intimate_res["physical_state"] = phys
+                else:
+                    pre_intimate_res = {
+                        "action_classified": {
+                            "act_type": esc_exc_res.get("act_type", "foreplay_nongenital"),
+                            "player_stimulated": bool(esc_exc_res.get("player_stimulated")),
+                            "partner_stimulated": bool(esc_exc_res.get("any_partner_stimulated")),
+                            "target_partner": spot_name,
+                        },
+                        "excitement_res": esc_exc_res,
+                        "physical_state": phys,
+                        "directives": [],
+                    }
+                curr_stage = tgt_st
+                flow["last_spotlight_npc"] = spot_name
+                session["_pre_turn_direct_escalate"] = {
+                    "npc_name": spot_name,
+                    "stage_target": tgt_st,
+                    "want": want,
+                }
+            elif mode == "bid":
+                bid_type_res = str(init_res.get("bid_type") or "want").strip().lower()
+                flow["active_bid"] = {
+                    "npc_name": spot_name,
+                    "bid_type": bid_type_res,
+                    "stage_target": str(init_res.get("stage_target") or curr_stage),
+                    "want_id": str((want or {}).get("want_id") or ""),
+                    "want_label": str((want or {}).get("want_label") or ""),
+                    "want_category": str((want or {}).get("want_category") or ""),
+                    "target_node_id": str(init_res.get("target_node_id") or ""),
+                    "target_location": str(init_res.get("target_location") or ""),
+                    "created_turn": target_turn,
+                    "guaranteed_consent": bool(init_res.get("guaranteed_consent", True)),
+                }
+                flow["last_spotlight_npc"] = spot_name
+                if bid_type_res == "social_s0":
+                    flow["last_s0_bid_turn"] = target_turn
+                    spot_drive = dict(spot_drive)
+                    spot_drive["last_bid_turn"] = target_turn
+                    if init_res.get("s0_drive"):
+                        spot_drive["s0_drive"] = str(init_res["s0_drive"])
+                    drive_states_by_npc[spot_name] = spot_drive
+                    for _k_ds in list(drive_states_by_npc.keys()):
+                        if str(_k_ds).strip().lower() == spot_low:
+                            drive_states_by_npc[_k_ds] = spot_drive
+                    drive_states_by_low[spot_low] = spot_drive
+                    session.setdefault("npc_drives", {})[spot_name] = dict(spot_drive)
+                    if sid:
+                        _pending_drive_upserts[spot_canon] = dict(spot_drive)
+
+            # Persist AT MOST ONE targeted granular discovery item when a real profile preference is revealed
+            if (
+                sid
+                and lead_char_id
+                and isinstance(want, dict)
+                and not (
+                    mode == "bid"
+                    and str(init_res.get("bid_type") or "").strip().lower()
+                    in ("date_invite", "romantic_confession")
+                )
+                and want.get("discovery_fact_category")
+                and want.get("discovery_fact_key")
+                and want.get("discovery_fact_value")
+                and not spot_elig.get("is_child")
+                and (turn_mode == "ask_partner_desire" or mode in ("bid", "direct_escalate"))
+            ):
+                try:
+                    db.record_contact_dossier_discoveries(
+                        sid,
+                        spot_canon,
+                        [
+                            {
+                                "fact_category": str(want["discovery_fact_category"]),
+                                "fact_key": str(want["discovery_fact_key"]),
+                                "fact_value": str(want["discovery_fact_value"]),
+                            }
+                        ],
+                        character_ids=[lead_char_id],
+                        discovered_turn=target_turn,
+                        primary_character_id=lead_char_id,
+                        discovery_source="partner_want",
+                    )
+                except Exception as _want_disc_err:
+                    log.debug("Partner want discovery skipped cleanly: %s", _want_disc_err)
+
+            z3_dir = format_drive_and_initiative_z3_directive(
+                init_res,
+                spot_contact,
+                stage=curr_stage,
+                demeanor_id=str(spot_contact.get("_resolved_demeanor_id") or "tender"),
+                dynamic_id=str(spot_contact.get("_resolved_dynamic_id") or "reciprocal"),
+            )
+            if z3_dir:
+                session["_pre_turn_drive_directive"] = z3_dir
+                if z3_dir not in directive_note:
+                    directive_note = f"{directive_note}\n{z3_dir}\n" if directive_note else f"\n{z3_dir}\n"
+
+        # Expose live visible drive & excitement stage hints on present NPC dicts (never leaking s0_drive/heat)
+        drive_states_by_low = {str(k).strip().lower(): v for k, v in drive_states_by_npc.items()}
+        elig_by_low = {str(k).strip().lower(): v for k, v in elig_by_npc.items()}
+        exc_now_post = phys.get("excitement") if isinstance(phys.get("excitement"), dict) else {}
+        eff_stage_post = normalize_stage_code(flow.get("stage"), default=curr_stage)
+        eff_stage_key_post = STAGE_KEY_MAP.get(eff_stage_post, "social")
+        eff_bar_vis = bool(exc_now_post.get("bar_visible")) or (eff_stage_post in STAGE_CODES[1:])
+        eff_exc_active = bool(exc_now_post.get("active")) and (eff_stage_post in ("S3", "S4", "S5"))
+        for container in (session.get("current_npcs") or [], pre_turn_stage_npcs or [], getattr(cast_plan, "present_npcs", None) or []):
+            for npc_entry in container:
+                if not isinstance(npc_entry, dict) or is_desire_room_bystander(npc_entry):
+                    continue
+                nm_e_low = str(npc_entry.get("name") or "").strip().lower()
+                if nm_e_low in drive_states_by_low:
+                    el = elig_by_low.get(nm_e_low, {})
+                    el_ok = bool(el.get("allow_wants_romance") or el.get("allow_lustful") or el.get("allow_afterglow"))
+                    npc_entry["visible_drive_state"] = get_visible_drive_tag(
+                        drive_states_by_low[nm_e_low],
+                        eligibility_ok=el_ok,
+                    )
+                    npc_entry["excitement_bar_visible"] = eff_bar_vis
+                    npc_entry["excitement_active"] = eff_exc_active
+                    npc_entry["excitement_stage"] = eff_stage_post
+                    npc_entry["excitement_stage_key"] = eff_stage_key_post
+
+        _phys_scene_meta_after = json.dumps(
+            {k: v for k, v in phys.items() if k != "actors"},
+            sort_keys=True,
+            default=str,
+        )
+        _phys_dirty = bool(_actors_touched or (_phys_scene_meta_after != _phys_scene_meta_before))
+        if sid and (_pending_drive_upserts or _phys_dirty):
+            _upserts_snap = {k: dict(v) for k, v in _pending_drive_upserts.items()}
+            _sync_flag = bool(_actors_touched)
+            _phys_ref = phys
+            _t_upd = target_turn
+            _sid_cap = sid
+            _dirty_phys = _phys_dirty
+
+            def _flush_drive_and_phys_writes() -> None:
+                for _p_nid, _p_ds in _upserts_snap.items():
+                    db.upsert_npc_drive_state(_sid_cap, _p_nid, _p_ds, turn_updated=_t_upd)
+                if _dirty_phys:
+                    db.update_session_physical_state(_sid_cap, _phys_ref, sync_tables=_sync_flag)
+
+            if deferred_writes is not None and not _actors_touched:
+                deferred_writes.append(_flush_drive_and_phys_writes)
+            else:
+                _flush_drive_and_phys_writes()
+
+    return directive_note, pre_intimate_res
+
 
 def _label_mentions_npc(npc_name: str, text_lbl: str, *, peer_names: Any = None) -> bool:
     """Return True when `text_lbl` unmistakably names `npc_name` or a disambiguated token."""
@@ -57,6 +1160,302 @@ def _label_mentions_npc(npc_name: str, text_lbl: str, *, peer_names: Any = None)
         elif _matches_name_boundary(t_low, lbl_clean):
             return True
     return False
+
+
+def _pick_present_classmates(acad_res: dict[str, Any], session_id: int) -> list[str]:
+    """Select 2-3 classmate display names for classroom narration prose."""
+    picked: list[str] = []
+    seen_low: set[str] = set()
+
+    def _add(raw_name: Any) -> None:
+        clean = str(raw_name or "").strip()
+        if not clean or len(picked) >= 3:
+            return
+        low = clean.lower()
+        if low in seen_low:
+            return
+        seen_low.add(low)
+        picked.append(clean)
+
+    for row in (acad_res.get("ranks") or ()):
+        if isinstance(row, dict) and int(row.get("is_player") or 0) == 0:
+            _add(row.get("display_name") or row.get("name"))
+            if len(picked) >= 3:
+                return picked
+    for npc in (acad_res.get("seated_party_npcs") or ()):
+        if isinstance(npc, dict):
+            _add(npc.get("name") or npc.get("display_name"))
+            if len(picked) >= 3:
+                return picked
+    if session_id and len(picked) < 2:
+        try:
+            for row in (db.get_school_roster(int(session_id)) or ()):
+                if isinstance(row, dict):
+                    _add(row.get("name"))
+                    if len(picked) >= 3:
+                        break
+        except Exception:
+            pass
+    return picked
+
+
+def _resolve_pre_turn_academic_action(
+    session: dict,
+    party: list,
+    actions: list,
+    *,
+    session_id_val: Any,
+    prev_day: int,
+    prev_min: int,
+    is_retry: bool,
+) -> tuple[dict[str, Any] | None, bool, bool]:
+    """Execute `attend_class` / `academic_study` (and guard `take_term_exam`) before stage/clock logic.
+
+    Returns `(academic_scene_result, skip_clock_staging, stage_study_clock)`.
+    """
+    if not isinstance(session, dict) or not session_id_val:
+        return None, False, False
+    sid = int(session_id_val)
+    target_turn = int(session.get("_target_turn") or (int(session.get("turn_count") or 0) + 1))
+
+    target_act: dict[str, Any] | None = None
+    act_kind = ""
+    for _act in (actions or ()):
+        if not isinstance(_act, dict):
+            continue
+        _ai = str(_act.get("intent") or "").strip().lower()
+        _as = str(_act.get("sub_intent") or "").strip().lower()
+        if _ai == "attend_class":
+            target_act, act_kind = _act, "class"
+            break
+        if _as == "academic_study":
+            target_act, act_kind = _act, "study"
+            break
+        if _ai == "take_term_exam":
+            target_act, act_kind = _act, "exam"
+            break
+    if target_act is None:
+        return None, False, False
+
+    def _refresh_party_char(target_uid: int) -> None:
+        fresh_c = db.get_character(target_uid, session_id=sid)
+        if not isinstance(fresh_c, dict):
+            return
+        for _pi, _pe in enumerate(party or ()):
+            if isinstance(_pe, (tuple, list)) and _pe and isinstance(_pe[0], dict) and int(_pe[0].get("user_id") or 0) == target_uid:
+                _pe[0].update(fresh_c)
+                break
+            if isinstance(_pe, dict) and int(_pe.get("user_id") or 0) == target_uid:
+                _pe.update(fresh_c)
+                break
+
+    existing_res = target_act.get("_academic_resolved")
+    if isinstance(existing_res, dict):
+        _refreshed_uids: set[int] = set()
+        for _act_r in (actions or ()):
+            if not isinstance(_act_r, dict):
+                continue
+            _ar_r = _act_r.get("_academic_resolved")
+            if isinstance(_ar_r, dict) and _ar_r.get("ok"):
+                _r_uid = int(_act_r.get("user_id") or (_act_r.get("char") or {}).get("user_id") or 0)
+                if _r_uid > 0 and _r_uid not in _refreshed_uids:
+                    _refreshed_uids.add(_r_uid)
+                    _refresh_party_char(_r_uid)
+        if existing_res.get("ok") and act_kind == "class":
+            existing_res.setdefault("kind", "class")
+            if not existing_res.get("present_classmates"):
+                existing_res["present_classmates"] = _pick_present_classmates(existing_res, sid)
+            session["current_day"] = int(existing_res.get("_sync_final_day") or existing_res.get("day") or prev_day)
+            _cls_new_min = (
+                existing_res["_sync_final_minute"]
+                if existing_res.get("_sync_final_minute") is not None
+                else existing_res.get("new_minute")
+            )
+            session["current_minute"] = int(_cls_new_min if _cls_new_min is not None else prev_min)
+            if existing_res.get("effort") != "excused" and existing_res.get("target_location"):
+                session["current_location"] = str(existing_res["target_location"])
+                fresh_m = db.get_session_meta(sid) or {}
+                if fresh_m.get("current_node_id"):
+                    session["current_node_id"] = fresh_m["current_node_id"]
+                session["dialogue_partner"] = None
+                session["dialogue_partners"] = []
+            return existing_res, bool(existing_res.get("_clock_already_jumped", True)), False
+        if existing_res.get("ok") and act_kind == "study":
+            existing_res.setdefault("kind", "study")
+            if existing_res.get("_clock_already_jumped"):
+                session["current_day"] = int(existing_res.get("_sync_final_day") or prev_day)
+                _st_new_min = (
+                    existing_res["_sync_final_minute"]
+                    if existing_res.get("_sync_final_minute") is not None
+                    else existing_res.get("new_minute")
+                )
+                session["current_minute"] = int(_st_new_min if _st_new_min is not None else prev_min)
+                return existing_res, True, False
+            return existing_res, False, True
+        if existing_res.get("ok") and act_kind == "exam":
+            existing_res.setdefault("kind", "exam")
+            session["current_day"] = int(existing_res.get("_sync_final_day") or existing_res.get("day") or prev_day)
+            _ex_new_min = (
+                existing_res["_sync_final_minute"]
+                if existing_res.get("_sync_final_minute") is not None
+                else existing_res.get("new_minute")
+            )
+            session["current_minute"] = int(_ex_new_min if _ex_new_min is not None else prev_min)
+            return existing_res, bool(existing_res.get("_clock_already_jumped", True)), False
+        return existing_res, False, False
+
+    if is_retry:
+        return None, False, False
+
+    lead_char = (
+        party[0][0]
+        if party and isinstance(party[0], (tuple, list)) and party[0] and isinstance(party[0][0], dict)
+        else (party[0] if party and isinstance(party[0], dict) else {})
+    )
+    uid = int(target_act.get("user_id") or lead_char.get("user_id") or 0)
+    if uid <= 0:
+        return None, False, False
+
+    from mechanics.academics import attendance as _acad_att_pt
+    from mechanics.academics import exams as _acad_ex_pt
+    from mechanics.academics import grading as _acad_grad_pt
+
+    if act_kind == "exam":
+        approach = str(target_act.get("sub_intent") or "exam_steady").strip().lower() or "exam_steady"
+        raw_slot = target_act.get("session_slot")
+        slot_val = int(raw_slot) if str(raw_slot or "").isdigit() and int(raw_slot) in (1, 2) else 0
+        if slot_val not in (1, 2):
+            prompt_info = _acad_att_pt.build_school_class_prompt(session, uid, prev_min, in_combat=False)
+            if isinstance(prompt_info, dict) and prompt_info.get("session_slot") in (1, 2):
+                slot_val = int(prompt_info["session_slot"])
+            else:
+                m_day = int(prev_min) % 1440
+                slot_val = 1 if m_day <= 600 else 2
+        char_obj_ex = db.get_character(uid, session_id=sid) or lead_char or {}
+        stats_map_ex = {
+            "STR": char_obj_ex.get("str_", char_obj_ex.get("str", 5)),
+            "PER": char_obj_ex.get("per_", char_obj_ex.get("per", 5)),
+            "END": char_obj_ex.get("end_", char_obj_ex.get("end", 5)),
+            "CHA": char_obj_ex.get("cha", 5),
+            "INT": char_obj_ex.get("int_", char_obj_ex.get("int", 5)),
+            "AGI": char_obj_ex.get("agi", 5),
+            "LUK": char_obj_ex.get("luk", 5),
+        }
+        raw_effects_ex = char_obj_ex.get("status_effects")
+        if isinstance(raw_effects_ex, str) and raw_effects_ex.strip():
+            try:
+                parsed_fx = json.loads(raw_effects_ex)
+                effects_ex = parsed_fx if isinstance(parsed_fx, list) else [raw_effects_ex]
+            except (TypeError, ValueError, json.JSONDecodeError):
+                effects_ex = [raw_effects_ex]
+        elif isinstance(raw_effects_ex, list):
+            effects_ex = list(raw_effects_ex)
+        else:
+            effects_ex = []
+        res_ex = _acad_ex_pt.resolve_term_exam(
+            sid,
+            uid,
+            slot_val,
+            approach,
+            target_turn,
+            character_stats=stats_map_ex,
+            status_effects=effects_ex,
+        )
+        if isinstance(res_ex, dict) and res_ex.get("ok"):
+            res_ex["kind"] = "exam"
+            res_ex["exam_slot_resolved"] = True
+            res_ex["_pre_jump_day"] = prev_day
+            res_ex["_pre_jump_minute"] = prev_min
+            session["current_day"] = int(res_ex.get("day") or prev_day)
+            session["current_minute"] = int(res_ex.get("new_minute") or prev_min)
+            _refresh_party_char(uid)
+            if res_ex.get("trigger_epilogue"):
+                try:
+                    from game_engine.quests.quest_lifecycle import trigger_graduation_or_promotion_epilogue as _trig_ep_pt
+                    _ep_res_pt = _trig_ep_pt(sid, turn_number=target_turn)
+                    res_ex["epilogue_result"] = _ep_res_pt
+                    if isinstance(_ep_res_pt, dict):
+                        if "epilogue_ready" in _ep_res_pt:
+                            session["epilogue_ready"] = bool(_ep_res_pt["epilogue_ready"])
+                        if "permanent_school_break" in _ep_res_pt:
+                            session["permanent_school_break"] = bool(_ep_res_pt["permanent_school_break"])
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception as _ep_err_pt:
+                    log.warning("trigger_graduation_or_promotion_epilogue in pre_turn failed (non-fatal): %s", _ep_err_pt)
+            target_act["_academic_resolved"] = res_ex
+            return res_ex, True, False
+        target_act["_academic_resolved"] = (
+            res_ex if isinstance(res_ex, dict) else {"ok": False, "kind": "exam", "reason": "exam_failed", "exam_slot_resolved": False}
+        )
+        return target_act["_academic_resolved"], False, False
+
+    if act_kind == "class":
+        sub_int = str(target_act.get("sub_intent") or "class_regular").strip().lower() or "class_regular"
+        raw_slot = target_act.get("session_slot")
+        slot_val = int(raw_slot) if str(raw_slot or "").isdigit() and int(raw_slot) in (1, 2) else 0
+        if slot_val not in (1, 2):
+            prompt_info = _acad_att_pt.build_school_class_prompt(session, uid, prev_min, in_combat=False)
+            if isinstance(prompt_info, dict) and prompt_info.get("session_slot") in (1, 2):
+                slot_val = int(prompt_info["session_slot"])
+            else:
+                m_day = int(prev_min) % 1440
+                slot_val = 1 if 420 <= m_day <= 510 else (2 if 720 <= m_day <= 810 else 1)
+        coop_mode = str(session.get("mode") or "solo").strip().lower()
+        res_cls = _acad_att_pt.resolve_attend_class(
+            sid,
+            uid,
+            sub_int,
+            slot_val,
+            target_turn,
+            coop_mode=coop_mode,
+        )
+        if isinstance(res_cls, dict) and res_cls.get("ok"):
+            res_cls["kind"] = "class"
+            res_cls["present_classmates"] = _pick_present_classmates(res_cls, sid)
+            session["current_day"] = int(res_cls.get("day") or prev_day)
+            session["current_minute"] = int(res_cls.get("new_minute") or prev_min)
+            if res_cls.get("effort") != "excused" and res_cls.get("target_location"):
+                session["current_location"] = str(res_cls["target_location"])
+                fresh_m = db.get_session_meta(sid) or {}
+                if fresh_m.get("current_node_id"):
+                    session["current_node_id"] = fresh_m["current_node_id"]
+                session["dialogue_partner"] = None
+                session["dialogue_partners"] = []
+            _refresh_party_char(uid)
+            target_act["_academic_resolved"] = res_cls
+            return res_cls, True, False
+        target_act["_academic_resolved"] = res_cls if isinstance(res_cls, dict) else {"ok": False, "reason": "attend_failed"}
+        return target_act["_academic_resolved"], False, False
+
+    # act_kind == "study"
+    char_obj = db.get_character(uid, session_id=sid) or lead_char or {}
+    stats_map = {
+        "STR": char_obj.get("str_", char_obj.get("str", 5)),
+        "PER": char_obj.get("per_", char_obj.get("per", 5)),
+        "END": char_obj.get("end_", char_obj.get("end", 5)),
+        "CHA": char_obj.get("cha", 5),
+        "INT": char_obj.get("int_", char_obj.get("int", 5)),
+        "AGI": char_obj.get("agi", 5),
+        "LUK": char_obj.get("luk", 5),
+    }
+    res_st = _acad_grad_pt.resolve_study(
+        sid,
+        uid,
+        f"player:{uid}",
+        stats_map,
+        str(session.get("current_location") or ""),
+        prev_day,
+        prev_min,
+        target_turn,
+    )
+    if isinstance(res_st, dict) and res_st.get("ok"):
+        res_st["kind"] = "study"
+        _refresh_party_char(uid)
+        target_act["_academic_resolved"] = res_st
+        return res_st, False, True
+    target_act["_academic_resolved"] = res_st if isinstance(res_st, dict) else {"ok": False, "reason": "study_failed"}
+    return target_act["_academic_resolved"], False, False
 
 
 async def run_pre_turn_phase(
@@ -125,7 +1524,9 @@ def _run_pre_turn_phase_impl(
         if isinstance(m, dict) and m.get("hp", 1) > 0 and m.get("name")
     }
 
-    actions_text = _build_player_actions_text(actions, session=session)
+    _actions_for_display, _accepted_bid_perf_mult, _has_clumsy_accepted_bid = _clone_actions_for_display_and_intimacy(actions)
+    actions_text = _build_player_actions_text(_actions_for_display, session=session)
+    _relocate_partner_name, _ = _prepare_accepted_relocate_action_meta(session, actions)
 
     # Pre-turn deterministic causal pipeline (D3):
     # Spatial/Dijkstra runs FIRST inside compute_pre_turn_stage, then _stage_clock_after_movement
@@ -188,11 +1589,13 @@ def _run_pre_turn_phase_impl(
     _in_combat_sim = bool(isinstance(session, dict) and (is_session_in_combat_sim(session) or _sim_is_enter))
 
     from mechanics.intimacy.desire_room import (
+        DESIRE_ROOM_ALCOVE_NODE_ID,
         DESIRE_ROOM_COUNT_MAP,
         DESIRE_ROOM_DEFAULT_NAME,
         DESIRE_ROOM_ENTRY_ATMOSPHERE,
         DESIRE_ROOM_INTENT,
         DESIRE_ROOM_JP_SPECIES_MAP,
+        DESIRE_ROOM_LOUNGE_NODE_ID,
         DESIRE_ROOM_NODE_ID,
         DESIRE_ROOM_PICK_MAP,
         DESIRE_ROOM_SETUP_PHASES,
@@ -202,17 +1605,22 @@ def _run_pre_turn_phase_impl(
         enter_desire_room,
         get_desire_room_snapshot,
         get_desire_room_state,
+        is_desire_room_bystander,
         is_session_in_desire_room,
         resolve_desire_room_display_name,
         save_desire_room_state,
         select_desire_room_theme,
+        summon_campaign_contact_into_desire_room,
+        sync_lounge_bystanders_in_npcs,
     )
     _des_sub_intent = ""
+    _des_chosen_act: dict[str, Any] = {}
     _des_travel_blocked = False
     for _da in (actions or []):
         if isinstance(_da, dict):
             if str(_da.get("intent") or "").strip().lower() == DESIRE_ROOM_INTENT:
                 _des_sub_intent = str(_da.get("sub_intent") or "").strip().lower()
+                _des_chosen_act = _da
             if _da.get("_desire_room_travel_blocked"):
                 _des_travel_blocked = True
     _des_is_enter = _des_sub_intent == "desire_room_enter"
@@ -273,12 +1681,14 @@ def _run_pre_turn_phase_impl(
             player_gender=_des_player_gender,
             language=_des_lang,
         )
+        _target_des_nid = DESIRE_ROOM_LOUNGE_NODE_ID if _des_theme_pick == "lounge" else DESIRE_ROOM_NODE_ID
         _des_disp = resolve_desire_room_display_name(
             _des_theme_pick,
             player_gender=_des_player_gender,
             language=_des_lang,
+            node_id=_target_des_nid,
         )
-        session["current_node_id"] = DESIRE_ROOM_NODE_ID
+        session["current_node_id"] = _target_des_nid
         session["current_location"] = _des_disp
         session["focal_point"] = ""
         session["desire_room_state"] = _des_room_state
@@ -286,7 +1696,49 @@ def _run_pre_turn_phase_impl(
         _des_ex["desire_room_state"] = _des_room_state
         session["extra"] = _des_ex
         session["physical_state"] = db.get_session_physical_state(int(session_id_val)) or session.get("physical_state") or {}
-        session["current_world_node"] = db.get_world_node(int(session_id_val), DESIRE_ROOM_NODE_ID)
+        session["current_world_node"] = db.get_world_node(int(session_id_val), _target_des_nid)
+        if ctx is not None:
+            ctx.invalidate("spatial_graph")
+    elif _des_sub_intent == "desire_room_summon_contact" and isinstance(session, dict) and session_id_val:
+        _des_room_state = get_desire_room_state(int(session_id_val), session=session)
+        _des_room_state["phase"] = "choose_contact"
+        _des_room_state = save_desire_room_state(int(session_id_val), _des_room_state)
+        session["desire_room_state"] = _des_room_state
+        _des_ex = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+        _des_ex["desire_room_state"] = _des_room_state
+        session["extra"] = _des_ex
+    elif _des_sub_intent == "desire_room_back_to_count" and isinstance(session, dict) and session_id_val:
+        _des_room_state = get_desire_room_state(int(session_id_val), session=session)
+        _des_room_state["phase"] = "choose_count"
+        _des_room_state = save_desire_room_state(int(session_id_val), _des_room_state)
+        session["desire_room_state"] = _des_room_state
+        _des_ex = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+        _des_ex["desire_room_state"] = _des_room_state
+        session["extra"] = _des_ex
+    elif _des_sub_intent == "desire_room_pick_contact" and isinstance(session, dict) and session_id_val:
+        _des_room_state = get_desire_room_state(int(session_id_val), session=session)
+        _pick_cid = str(_des_chosen_act.get("contact_npc_id") or _des_chosen_act.get("target_npc") or "").strip()
+        if not is_retry or not (_des_room_state.get("partner_names")):
+            _des_spawned_partners, _des_room_state = summon_campaign_contact_into_desire_room(
+                int(session_id_val),
+                _pick_cid,
+                player_char=_des_lead_char,
+                turn_number=int(session.get("turn_count") or 0) + 1,
+                language=_des_lang,
+            )
+        else:
+            _des_spawned_partners = list(session.get("current_npcs") or [])
+        _des_spawn_turn = True
+        _des_p_names = list(_des_room_state.get("partner_names") or [])
+        if _des_spawned_partners:
+            session["current_npcs"] = list(_des_spawned_partners)
+        session["dialogue_partners"] = list(_des_p_names)
+        session["dialogue_partner"] = _des_p_names[0] if _des_p_names else None
+        session["physical_state"] = db.get_session_physical_state(int(session_id_val)) or session.get("physical_state") or {}
+        session["desire_room_state"] = _des_room_state
+        _des_ex = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+        _des_ex["desire_room_state"] = _des_room_state
+        session["extra"] = _des_ex
     elif _des_count_pick and isinstance(session, dict) and session_id_val:
         _des_room_state = get_desire_room_state(int(session_id_val), session=session)
         _des_theme_now = str(_des_room_state.get("theme") or "normal").strip().lower()
@@ -374,6 +1826,9 @@ def _run_pre_turn_phase_impl(
     _orig_loc_before_stage = str(session.get("current_location") or "") if isinstance(session, dict) else ""
     _orig_nid_before_stage = str(session.get("current_node_id") or "").strip() if isinstance(session, dict) else ""
     _pre_turn_weather_travel_cue = ""
+    _academic_scene_result: dict[str, Any] | None = None
+    _acad_skip_clock = False
+    _acad_stage_study_clock = False
     party_uids: list = []
     if not is_retry:
         if session_id_val:
@@ -398,9 +1853,87 @@ def _run_pre_turn_phase_impl(
             elif isinstance(char, (tuple, list)) and char and isinstance(char[0], dict) and "user_id" in char[0]:
                 party_uids.append(char[0]["user_id"])
 
+        if not _in_combat_sim and not _in_desire_room:
+            _academic_scene_result, _acad_skip_clock, _acad_stage_study_clock = _resolve_pre_turn_academic_action(
+                session,
+                party,
+                actions,
+                session_id_val=session_id_val,
+                prev_day=prev_day,
+                prev_min=prev_min,
+                is_retry=is_retry,
+            )
+            if _acad_skip_clock and isinstance(_academic_scene_result, dict):
+                _acad_old_day = int(
+                    _academic_scene_result["_pre_jump_day"]
+                    if _academic_scene_result.get("_pre_jump_day") is not None
+                    else prev_day
+                )
+                _acad_old_min = int(
+                    _academic_scene_result["_pre_jump_minute"]
+                    if _academic_scene_result.get("_pre_jump_minute") is not None
+                    else prev_min
+                )
+                _acad_new_day = int(
+                    _academic_scene_result.get("_sync_final_day")
+                    or _academic_scene_result.get("day")
+                    or prev_day
+                )
+                _raw_acad_new_min = (
+                    _academic_scene_result["_sync_final_minute"]
+                    if _academic_scene_result.get("_sync_final_minute") is not None
+                    else _academic_scene_result.get("new_minute")
+                )
+                _acad_new_min = int(_raw_acad_new_min if _raw_acad_new_min is not None else prev_min)
+                _pre_turn_time_info = {
+                    "session_id": session_id_val,
+                    "old_day": _acad_old_day,
+                    "new_day": _acad_new_day,
+                    "old_minute": _acad_old_min,
+                    "new_minute": _acad_new_min,
+                    "days_elapsed": max(0, _acad_new_day - _acad_old_day),
+                    "minutes_elapsed": max(0, (_acad_new_day - _acad_old_day) * 1440 + _acad_new_min - _acad_old_min),
+                    "day_rolled_over": _acad_new_day > _acad_old_day,
+                    "fatigue_applied": [],
+                }
+                _staged_time_op = None
+                session["_staged_time_op"] = None
+                ctx.clock.staged_time_op = None
+            elif _acad_stage_study_clock and isinstance(_academic_scene_result, dict):
+                _study_old_day = int(
+                    _academic_scene_result["_pre_jump_day"]
+                    if _academic_scene_result.get("_pre_jump_day") is not None
+                    else prev_day
+                )
+                _study_old_min = int(
+                    _academic_scene_result["_pre_jump_minute"]
+                    if _academic_scene_result.get("_pre_jump_minute") is not None
+                    else prev_min
+                )
+                _study_mins = int(_academic_scene_result.get("minutes_spent") or 60)
+                _staged_time_op = {"op": "advance", "delta_minutes": _study_mins, "party_uids": party_uids}
+                _study_new_day = _study_old_day + ((_study_old_min + _study_mins) // 1440)
+                _study_new_min = (_study_old_min + _study_mins) % 1440
+                _pre_turn_time_info = {
+                    "session_id": session_id_val,
+                    "old_day": _study_old_day,
+                    "new_day": _study_new_day,
+                    "old_minute": _study_old_min,
+                    "new_minute": _study_new_min,
+                    "days_elapsed": _study_new_day - _study_old_day,
+                    "minutes_elapsed": _study_mins,
+                    "day_rolled_over": _study_new_day > _study_old_day,
+                    "fatigue_applied": [],
+                }
+                session["current_day"] = _study_new_day
+                session["current_minute"] = _study_new_min
+                session["_staged_time_op"] = _staged_time_op
+                ctx.clock.staged_time_op = _staged_time_op
+
         def _stage_clock_after_movement(
             is_movement: bool = False,
             effective_location: str = "",
+            effective_node_id: str | None = None,
             travel_minutes: int | None = None,
             blocked_invalid_exit: bool = False,
         ) -> None:
@@ -455,7 +1988,7 @@ def _run_pre_turn_phase_impl(
                     )
                     rows_clk = db.get_session_world_nodes(session_id_val) or []
                     nmap_clk = {str(r["node_id"]): dict(r) for r in rows_clk if r.get("node_id")}
-                    curr_nid_clk = str(session.get("current_node_id") or "").strip()
+                    curr_nid_clk = str(effective_node_id or session.get("current_node_id") or "").strip()
                     prev_nid_clk = str(session.get("previous_node_id") or "").strip()
                     scale_nid_clk = curr_nid_clk
                     if is_movement and prev_nid_clk and curr_nid_clk and prev_nid_clk != curr_nid_clk:
@@ -683,7 +2216,7 @@ def _run_pre_turn_phase_impl(
                 _rows_trv: list = []
                 _dest_node_clk = None
                 _orig_node_clk = None
-                _dest_nid_trv = str(session.get("current_node_id") or "").strip()
+                _dest_nid_trv = str(effective_node_id or session.get("current_node_id") or "").strip()
                 _orig_nid_trv = str(session.get("previous_node_id") or _orig_nid_before_stage or "").strip()
                 if session_id_val:
                     try:
@@ -868,6 +2401,8 @@ def _run_pre_turn_phase_impl(
             if _staged_time_op is not None:
                 session["_staged_time_op"] = _staged_time_op
                 ctx.clock.staged_time_op = _staged_time_op
+        if _acad_skip_clock or _acad_stage_study_clock:
+            _stage_clock_after_movement = None
     else:
         _stage_clock_after_movement = None
 
@@ -921,6 +2456,42 @@ def _run_pre_turn_phase_impl(
         return _st, _cp
 
     stage_info, cast_plan = _run_pre_turn_stage_and_cast_bundle()
+    if (
+        isinstance(_academic_scene_result, dict)
+        and _academic_scene_result.get("ok")
+        and _academic_scene_result.get("kind") == "class"
+        and _academic_scene_result.get("effort") != "excused"
+        and _academic_scene_result.get("target_location")
+    ):
+        stage_info["effective_location"] = str(_academic_scene_result["target_location"])
+        stage_info["is_movement"] = True
+        if cast_plan is not None:
+            cast_plan.dialogue_partners = []
+    _des_theme_disp = str((_des_room_state or {}).get("theme") or "").strip().lower()
+    if _relocate_partner_name and not _in_combat_sim and (not _in_desire_room or (_des_theme_disp == "lounge" and _des_phase == "active")):
+        _reloc_low = _relocate_partner_name.lower()
+        if not any(str(p or "").strip().lower() == _reloc_low for p in (stage_info.get("new_partners") or [])):
+            stage_info.setdefault("new_partners", []).append(_relocate_partner_name)
+        if cast_plan is not None and not any(str(p or "").strip().lower() == _reloc_low for p in (cast_plan.dialogue_partners or [])):
+            cast_plan.dialogue_partners.append(_relocate_partner_name)
+        _cur_dps_rel = list(session.get("dialogue_partners") or [])
+        if not any(str(p or "").strip().lower() == _reloc_low for p in _cur_dps_rel):
+            _cur_dps_rel.append(_relocate_partner_name)
+            session["dialogue_partners"] = _cur_dps_rel
+        if not session.get("dialogue_partner"):
+            session["dialogue_partner"] = _relocate_partner_name
+        _st_npcs_rel = stage_info.get("stage_npcs")
+        if isinstance(_st_npcs_rel, list) and not any(
+            str((n.get("name") if isinstance(n, dict) else n) or "").strip().lower() == _reloc_low
+            for n in _st_npcs_rel
+        ):
+            _rel_rec = (
+                db.get_contact(int(session_id_val), _reloc_low.replace(" ", "_"))
+                if session_id_val
+                else None
+            ) or {"name": _relocate_partner_name, "npc_id": _reloc_low.replace(" ", "_")}
+            _st_npcs_rel.append(_rel_rec)
+            session["current_npcs"] = list(_st_npcs_rel)
     if _in_combat_sim and not _sim_is_exit:
         stage_info["is_movement"] = False
         stage_info["effective_location"] = COMBAT_SIM_ROOM_NAME
@@ -936,20 +2507,56 @@ def _run_pre_turn_phase_impl(
         ctx.clock.staged_time_op = None
     elif _in_desire_room and not _des_is_exit:
         _des_theme_disp = str((_des_room_state or {}).get("theme") or "").strip().lower()
+        _st_des_nid = str(stage_info.get("effective_node_id") or "").strip()
+        _cur_des_nid = str(session.get("current_node_id") or "").strip()
+        if _des_theme_disp == "lounge":
+            if _st_des_nid in (DESIRE_ROOM_LOUNGE_NODE_ID, DESIRE_ROOM_ALCOVE_NODE_ID) and not _des_travel_blocked:
+                _eff_des_nid = _st_des_nid
+            elif _cur_des_nid in (DESIRE_ROOM_LOUNGE_NODE_ID, DESIRE_ROOM_ALCOVE_NODE_ID):
+                _eff_des_nid = _cur_des_nid
+            else:
+                _eff_des_nid = DESIRE_ROOM_LOUNGE_NODE_ID
+        else:
+            _eff_des_nid = DESIRE_ROOM_NODE_ID
+
+        _is_intra_lounge_move = bool(
+            _des_theme_disp == "lounge"
+            and not _des_travel_blocked
+            and _eff_des_nid in (DESIRE_ROOM_LOUNGE_NODE_ID, DESIRE_ROOM_ALCOVE_NODE_ID)
+            and bool(stage_info.get("is_movement"))
+        )
         _des_disp_loc = (
             resolve_desire_room_display_name(
                 _des_theme_disp,
                 player_gender=str((_des_room_state or {}).get("player_gender") or _des_player_gender or "male"),
                 language=_des_lang,
+                node_id=_eff_des_nid,
             )
             if _des_theme_disp
             else DESIRE_ROOM_DEFAULT_NAME
         )
-        stage_info["is_movement"] = False
+        if not _is_intra_lounge_move:
+            stage_info["is_movement"] = False
+            stage_info["movement_dest_str"] = ""
         stage_info["effective_location"] = _des_disp_loc
-        stage_info["movement_dest_str"] = ""
-        session["current_node_id"] = DESIRE_ROOM_NODE_ID
+        stage_info["effective_node_id"] = _eff_des_nid
+        session["current_node_id"] = _eff_des_nid
         session["current_location"] = _des_disp_loc
+        if _des_theme_disp == "lounge" and isinstance(_des_room_state, dict):
+            _next_venue = "alcove" if _eff_des_nid == DESIRE_ROOM_ALCOVE_NODE_ID else "lounge"
+            if _des_room_state.get("active_venue") != _next_venue:
+                _des_room_state["active_venue"] = _next_venue
+                if session_id_val:
+                    _des_room_state = save_desire_room_state(int(session_id_val), _des_room_state)
+                session["desire_room_state"] = _des_room_state
+                _des_ex_v = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+                _des_ex_v["desire_room_state"] = _des_room_state
+                session["extra"] = _des_ex_v
+                _lounge_spec = DESIRE_ROOM_THEMES["lounge"]
+                _next_props = _lounge_spec["alcove_props"] if _eff_des_nid == DESIRE_ROOM_ALCOVE_NODE_ID else _lounge_spec["props"]
+                _phys_v = session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {}
+                _phys_v["props"] = {str(p): "intact" for p in _next_props}
+                session["physical_state"] = _phys_v
         if _des_phase in DESIRE_ROOM_SETUP_PHASES:
             cast_plan.dialogue_partners = []
             stage_info["new_partners"] = []
@@ -962,6 +2569,8 @@ def _run_pre_turn_phase_impl(
             if _des_keep_names:
                 _des_by_low: dict[str, Any] = {}
                 for _sn_d in list(session.get("current_npcs") or []) + list(stage_info.get("stage_npcs") or []):
+                    if isinstance(_sn_d, dict) and is_desire_room_bystander(_sn_d):
+                        continue
                     _snm_d = game_engine._get_npc_name(_sn_d).strip().lower()
                     if _snm_d and _snm_d not in _des_by_low:
                         _des_by_low[_snm_d] = _sn_d
@@ -980,9 +2589,13 @@ def _run_pre_turn_phase_impl(
                 stage_info["new_partners"] = list(_des_keep_names)
                 session["dialogue_partners"] = list(_des_keep_names)
                 session["dialogue_partner"] = _des_keep_names[0]
+                _cleaned_stage_npcs = [
+                    sn for sn in (stage_info.get("stage_npcs") or [])
+                    if not (isinstance(sn, dict) and is_desire_room_bystander(sn))
+                ]
                 _curr_stage_low = {
                     game_engine._get_npc_name(sn).strip().lower()
-                    for sn in (stage_info.get("stage_npcs") or [])
+                    for sn in _cleaned_stage_npcs
                     if game_engine._get_npc_name(sn)
                 }
                 for _des_keep_nm in _des_keep_names:
@@ -995,10 +2608,18 @@ def _run_pre_turn_phase_impl(
                             "disposition": "friendly",
                             "is_desire_room_partner": True,
                         }
-                        stage_info["stage_npcs"].append(_healed_rec)
+                        _cleaned_stage_npcs.append(_healed_rec)
                         _curr_stage_low.add(_dk_low)
-                if _missing_des_names or not session.get("current_npcs"):
-                    session["current_npcs"] = list(stage_info["stage_npcs"])
+                if _des_theme_disp == "lounge":
+                    _cleaned_stage_npcs = sync_lounge_bystanders_in_npcs(
+                        _cleaned_stage_npcs,
+                        current_node_id=_eff_des_nid,
+                        bystanders_enabled=bool((_des_room_state or {}).get("bystanders_enabled", True)),
+                        language=_des_lang,
+                    )
+                stage_info["stage_npcs"] = _cleaned_stage_npcs
+                if _missing_des_names or not session.get("current_npcs") or _des_theme_disp == "lounge":
+                    session["current_npcs"] = list(_cleaned_stage_npcs)
     elif _in_desire_room and _des_is_exit:
         cast_plan.dialogue_partners = []
         stage_info["new_partners"] = []
@@ -1082,7 +2703,10 @@ def _run_pre_turn_phase_impl(
         "anal_give", "anal_receive", "anal_mutual",
     }
     _is_nsfw_pre = bool(is_nsfw_scenario(session.get("scenario")))
+    _pre_flow_dict = _pre_phys.get("intimacy_flow") if isinstance(_pre_phys, dict) and isinstance(_pre_phys.get("intimacy_flow"), dict) else {}
+    _pre_flow_stage = str(_pre_flow_dict.get("stage") or "S0").strip().upper()
     _initiating_erotic_act = False
+    _is_warmup_rom_act = False
     _has_redress_or_aftercare_act = False
     if _is_nsfw_pre:
         for _pa in (actions or []):
@@ -1090,7 +2714,7 @@ def _run_pre_turn_phase_impl(
                 continue
             _pchk = _pa.get("check")
             _ptier = getattr(_pchk, "tier", None) or (_pchk.get("tier") if isinstance(_pchk, dict) else None)
-            _pa_ok = not (_pa.get("success") is False or _ptier in ("fail", "crit_fail"))
+            _pa_ok = bool(_pa.get("_accept_active_bid") or _pa.get("accept_active_bid")) or not (_pa.get("success") is False or _ptier in ("fail", "crit_fail"))
             _pa_ri = _pa.get("resolved_intent") if isinstance(_pa.get("resolved_intent"), dict) else {}
             _pa_sub = str(_pa_ri.get("sub_intent") or _pa.get("sub_intent") or "").lower().strip()
             _pa_int = str(_pa_ri.get("intent") or _pa.get("intent") or "").lower().strip()
@@ -1101,6 +2725,8 @@ def _run_pre_turn_phase_impl(
             if _pa_sub in _EROTIC_SUB_INTENTS_CORE or (_pa_int == "intimate_act" and _pa_sub not in ("kiss", "foreplay", "aftercare", "redress", "")):
                 _initiating_erotic_act = True
                 break
+            if _pa_sub in _WARMUP_ROM_SUB_INTENTS or _pa_int in ("affection_touch", "intimate_act"):
+                _is_warmup_rom_act = True
             if not _pa_sub and not _pa_int:
                 _pa_lbl = str(_pa.get("label") or "")
                 if _pa_lbl:
@@ -1111,6 +2737,12 @@ def _run_pre_turn_phase_impl(
                 if _initiating_erotic_act:
                     break
 
+    _has_decline_only_act = any(
+        isinstance(_pa, dict)
+        and str((_pa.get("resolved_intent") or {}).get("sub_intent") or _pa.get("sub_intent") or "").strip().lower()
+        in ("decline_bid", "decline_relocate", "keep_friendly")
+        for _pa in (actions or [])
+    )
     _in_intimate_for_core = bool(
         _is_nsfw_pre
         and not _core_is_disengage(actions)
@@ -1119,12 +2751,15 @@ def _run_pre_turn_phase_impl(
     )
     _should_run_pre_intimacy = bool(
         _is_nsfw_pre
+        and not _has_decline_only_act
         and not (_in_desire_room and (_des_is_exit or _des_phase in DESIRE_ROOM_SETUP_PHASES))
         and (
             _in_intimate_for_core
             or _core_is_erotic(_pre_ic_str)
             or _has_redress_or_aftercare_act
             or bool(_des_jump_kind)
+            or _pre_flow_stage in ("S1", "S2", "S3", "S4", "S5")
+            or _is_warmup_rom_act
         )
     )
     _in_aftercare_for_core = bool(
@@ -1535,18 +3170,25 @@ def _run_pre_turn_phase_impl(
     elif _des_theme_pick:
         _t_spec = DESIRE_ROOM_THEMES.get(_des_theme_pick, DESIRE_ROOM_THEMES["normal"])
         _t_props = ", ".join(_t_spec.get("props") or ())
+        _t_nid = DESIRE_ROOM_LOUNGE_NODE_ID if _des_theme_pick == "lounge" else DESIRE_ROOM_NODE_ID
         _t_name = resolve_desire_room_display_name(
             _des_theme_pick,
             player_gender=_des_player_gender,
             language=_des_lang,
+            node_id=_t_nid,
         )
         directive_note += (
             f"\n[MANDATORY ROOM OF DESIRES REVEAL DIRECTIVE]: The dreamlike haze clears and the room resolves cleanly "
             f"into **{_t_name}**: {_t_spec.get('atmosphere', '')} Highlight sensory details of the room props ({_t_props}). "
             f"As the lighting settles, the player notices alluring blurred silhouettes or indistinct figure(s) very close "
-            f"beside the bed waiting for their desire to take shape. Do NOT reveal explicit species features or full dialogue yet. "
+            f"beside them waiting for their desire to take shape. Do NOT reveal explicit species features or full dialogue yet. "
             f"Keep `@@NEXT` concise — 1 to 2 brief atmospheric sentences focusing strictly on the immediate choice ahead; "
             f"do NOT re-explain or expand details already covered in `@@OUTCOME`.\n"
+        )
+    elif _des_sub_intent == "desire_room_summon_contact":
+        directive_note += (
+            "\n[MANDATORY ROOM OF DESIRES CONTACT PICKER DIRECTIVE]: The protagonist summons up memories of familiar faces "
+            "beyond the haze, waiting to choose who appears before them. Keep `@@NEXT` concise (1-2 atmospheric sentences).\n"
         )
     elif _des_count_pick and _des_phase == "choose_japanese_species":
         directive_note += (
@@ -1564,7 +3206,7 @@ def _run_pre_turn_phase_impl(
         _sp_count_now = str((_des_room_state or {}).get("count_key") or "1").strip().lower()
         _sp_desc_lines = []
         for _sp_p in (_des_spawned_partners or session.get("current_npcs") or []):
-            if not isinstance(_sp_p, dict):
+            if not isinstance(_sp_p, dict) or is_desire_room_bystander(_sp_p):
                 continue
             _sp_app = _sp_p.get("appearance") if isinstance(_sp_p.get("appearance"), dict) else {}
             _sp_feat = _sp_app.get("distinctive_features") or ""
@@ -1842,15 +3484,63 @@ def _run_pre_turn_phase_impl(
     except Exception as _dom_err:
         log.warning("Failed evaluating anomalous domain effects: %s", _dom_err)
 
+    if _has_clumsy_accepted_bid:
+        directive_note += (
+            "\n[STAGE DIRECTION — ACCEPTED BID EXECUTION]: The player accepted their partner's invitation and proceeds "
+            "with mutual willingness, though slightly clumsy or nervous timing dampens peak momentum slightly (no rejection).\n"
+        )
     pre_intimate_res = None
     if _is_nsfw_pre and _should_run_pre_intimacy:
         from mechanics.intimacy.intimate_excitement import resolve_pre_turn_intimacy_and_clothing
+        _phys_pre_step = session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {}
+        _exc_pre_step = _phys_pre_step.get("excitement") if isinstance(_phys_pre_step.get("excitement"), dict) else {}
+        _pre_step_meters = {
+            str(k or "").strip().lower(): int((v or {}).get("meter", 0) or 0)
+            for k, v in (_exc_pre_step.get("actors") or {}).items()
+            if isinstance(v, dict)
+        }
         pre_intimate_res = resolve_pre_turn_intimacy_and_clothing(
-            session, party, actions, new_partners=new_partners
+            session, party, _actions_for_display, new_partners=new_partners
         )
+        if abs(_accepted_bid_perf_mult - 1.0) >= 1e-6 and isinstance(pre_intimate_res, dict):
+            _scale_accepted_bid_excitement_deltas(
+                session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {},
+                pre_intimate_res.get("excitement_res"),
+                _pre_step_meters,
+                _accepted_bid_perf_mult,
+            )
+            if isinstance(pre_intimate_res.get("excitement_res"), dict):
+                session["_pre_turn_excitement_res"] = pre_intimate_res["excitement_res"]
+        if isinstance(pre_intimate_res, dict):
+            _post_int_exc = pre_intimate_res.get("excitement_res") if isinstance(pre_intimate_res.get("excitement_res"), dict) else {}
+            if _post_int_exc.get("active") and not _in_intimate_for_core:
+                _in_intimate_for_core = True
         for i_dir in (pre_intimate_res.get("directives") or []):
             if i_dir and i_dir not in directive_note:
                 directive_note += f"\n{i_dir}\n"
+
+    _deferred_drive_writes: list[Any] = []
+    directive_note, pre_intimate_res = _resolve_pre_turn_drives_and_initiative(
+        session,
+        party,
+        actions,
+        ctx=ctx,
+        stage_info=stage_info,
+        cast_plan=cast_plan,
+        new_partners=new_partners,
+        pre_turn_stage_npcs=pre_turn_stage_npcs,
+        effective_location=effective_location,
+        prev_flow_stage=_pre_flow_stage,
+        directive_note=directive_note,
+        in_combat_sim=_in_combat_sim,
+        in_desire_room=_in_desire_room,
+        pre_intimate_res=pre_intimate_res,
+        deferred_writes=_deferred_drive_writes,
+    )
+    if session.get("_pre_turn_direct_escalate") and not _in_intimate_for_core:
+        _esc_st_post = str((session.get("_pre_turn_direct_escalate") or {}).get("stage_target") or "").upper()
+        if _esc_st_post in ("S3", "S4", "S5"):
+            _in_intimate_for_core = True
 
     if _in_desire_room:
         pre_quest_res = {"directives": [], "completed_quests": []}
@@ -3082,6 +4772,11 @@ def _run_pre_turn_phase_impl(
         except Exception as _conv_dep_err:
             log.warning("Failed evaluating conversation departure state: %s", _conv_dep_err)
 
+    if _deferred_drive_writes:
+        for _dw_fn in _deferred_drive_writes:
+            _dw_fn()
+    session.pop("npc_drives", None)
+
     if _deferred_last_combat_upd is not None:
         _lct_sid, _lct_turn, _lct_loc = _deferred_last_combat_upd
         try:
@@ -3154,4 +4849,5 @@ def _run_pre_turn_phase_impl(
         pending_birthday_gifts=_pending_birthday_gifts,
         seasonal_mechanics_ctx=dict(_sc_pre) if isinstance(_sc_pre, dict) else {},
         active_realm_id=str(_curr_realm_cal or ""),
+        academic_scene_result=_academic_scene_result,
     )

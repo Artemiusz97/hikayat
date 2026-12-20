@@ -213,21 +213,32 @@ def _build_path_adjacency(
             if not allow_cross_realm or etype not in PORTAL_EDGE_TYPES:
                 continue
 
+        from mechanics.intimacy.desire_room import DESIRE_ROOM_REALM_ID
+
+        in_same_desire_realm = bool(u_realm == DESIRE_ROOM_REALM_ID and v_realm == DESIRE_ROOM_REALM_ID)
         v_node = node_map.get(v)
-        v_hidden = bool(
-            (is_node_hidden(v_node) or is_node_or_realm_hidden_in_memory(v, node_map, discovered))
-            and v not in discovered
-            and not include_hidden
+        v_hidden = (
+            False
+            if in_same_desire_realm
+            else bool(
+                (is_node_hidden(v_node) or is_node_or_realm_hidden_in_memory(v, node_map, discovered))
+                and v not in discovered
+                and not include_hidden
+            )
         )
         if not v_hidden:
             adj[u].append((v, w))
 
         if e.get("is_bidirectional", 1) and (v, u) not in explicit_directed_edges:
             u_node = node_map.get(u)
-            u_hidden = bool(
-                (is_node_hidden(u_node) or is_node_or_realm_hidden_in_memory(u, node_map, discovered))
-                and u not in discovered
-                and not include_hidden
+            u_hidden = (
+                False
+                if in_same_desire_realm
+                else bool(
+                    (is_node_hidden(u_node) or is_node_or_realm_hidden_in_memory(u, node_map, discovered))
+                    and u not in discovered
+                    and not include_hidden
+                )
             )
             if not u_hidden:
                 adj[v].append((u, w))

@@ -12,7 +12,7 @@ RELATIONSHIP_UPDATE_FIELD = """{"npc_name": "string", "delta_score": integer (-1
 
 FACTION_UPDATE_FIELD = """{"faction_name": "string", "delta_score": integer, "notes": "string"}"""
 
-PHYSICAL_UPDATE_FIELD = """{"actors": {"Character Name": {"posture": "standing|seated|kneeling|prone", "holding": "item name or empty", "stance": "Guarded|Melee|Cover|Ready"}}, "props": [{"name": "string", "state": "string"}], "combat_focus": "string or null"}"""
+PHYSICAL_UPDATE_FIELD = """{"actors": {"Character Name": {"posture": "standing|seated|kneeling|prone", "holding": "item name or empty", "stance": "Guarded|Melee|Cover|Ready"}}, "props": [{"name": "exact name from Room Props & Micro-Anchors (or a dropped portable item only; NEVER invent room furniture/machinery)", "state": "string"}], "combat_focus": "string or null"}"""
 
 ENTITY_AUDIT_FIELD = """{"present_named_characters": ["string, list of EVERY named individual physically present in the immediate room right now"]}"""
 
@@ -34,7 +34,7 @@ SCENE_SCHEMA = f"""{{
   "npcs_present": [{TRACKER_ENTITY_FIELD}],
   "nearby_enemies": [{TRACKER_ENTITY_FIELD}],
   "merchant_encounter": {MERCHANT_ENCOUNTER_FIELD},
-  "props": [{{"name": "string, 1-3 prominent interactive objects or furniture in the room", "state": "string (e.g. 'Present')"}}],
+  "props": [{{"name": "string, 1-3 props matching Room Props & Micro-Anchors (or dropped portable items only; NEVER invent room furniture or machinery)", "state": "string (e.g. 'Present')"}}],
   "physical_updates": {PHYSICAL_UPDATE_FIELD},
   "focal_point": "string, immediate local micro focal point or stance within the room (e.g. 'Player\\'s Desk', 'By the glass window', 'Sitting on the bench')",
   "location": "string, 3-tiered physical location: Zone ➔ Primary Place ➔ Sub-Area (e.g. 'Oakhaven Private Academy ➔ Class 2-1 (Homeroom) ➔ Player\\'s Desk')",

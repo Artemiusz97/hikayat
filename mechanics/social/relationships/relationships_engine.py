@@ -1861,7 +1861,7 @@ def calculate_contact_exchange_dc(target_npc_data: dict, scenario: str = "defaul
             base_dc += 2
 
     # Intimate openness modifier (canonical tier + With-You Comfort)
-    from mechanics.intimacy import compute_with_you_comfort, normalize_openness_tier
+    from mechanics.intimacy import compute_with_you_comfort, normalize_demeanor_id, normalize_openness_tier
 
     raw_open = app.get("erotic_openness") or app.get("openness") or ""
     if raw_open not in ("", None):
@@ -1895,10 +1895,18 @@ def calculate_contact_exchange_dc(target_npc_data: dict, scenario: str = "defaul
             else:
                 base_dc += 3
 
-    demeanor = str(app.get("intimate_demeanor") or app.get("demeanor") or "").lower()
-    if any(k in demeanor for k in ("playful", "bantering", "blunt", "teasing", "passionate", "vocal", "forward", "bold", "shameless")):
+    raw_dem = app.get("intimate_demeanor") or app.get("demeanor") or ""
+    dem_id = normalize_demeanor_id(raw_dem, default="")
+    demeanor = str(raw_dem).lower()
+    if dem_id in ("witty", "candid", "ardent", "sultry") or (
+        not dem_id
+        and any(k in demeanor for k in ("forward", "bold", "shameless", "playful", "bantering", "blunt", "teasing", "passionate", "vocal"))
+    ):
         base_dc -= 1
-    elif any(k in demeanor for k in ("hesitant", "flustered", "poised", "articulate", "tsundere", "haughty", "guarded", "defensive", "cold")):
+    elif dem_id in ("bashful", "composed") or (
+        not dem_id
+        and any(k in demeanor for k in ("tsundere", "haughty", "guarded", "defensive", "cold", "hesitant", "flustered", "poised", "articulate"))
+    ):
         base_dc += 1
 
     return max(min_dc, min(max_dc, base_dc))
@@ -2078,15 +2086,13 @@ def enrich_contact_dossier(
                     _rom_cur["ex_partners"] = _ex_list
                     relations["romance"] = _rom_cur
         else:
-            rel_probe = (
-                {k: v for k, v in c.items() if k not in ("session_id", "character_id")}
-                if read_only
-                else c
-            )
+            # Preserve real session_id for deterministic seed derivation while passing read_only=True
+            # so dossier reads never mutate SQLite or diverge from generate_past_intimate_history's seed.
             relations = mechanics.characters.genealogy.ensure_contact_relations(
-                rel_probe,
-                session_id=(0 if read_only else session_id),
+                c,
+                session_id=session_id,
                 scenario=scen_key,
+                read_only=read_only,
             )
     except Exception:
         relations = c.get("relations") if isinstance(c.get("relations"), dict) else {}
@@ -2188,6 +2194,15 @@ def enrich_contact_dossier(
                         c.get("relations", {}).get("current_partner")
                         or (c.get("disclosed_relations") or {}).get("current_partner")
                     )
+                    _pref_ex_list = []
+                    _rom_pref = (relations.get("romance") or {}) if isinstance(relations, dict) else {}
+                    for _ep in (_rom_pref.get("ex_partners") or []):
+                        if isinstance(_ep, dict) and _ep.get("name"):
+                            _pref_ex_list.append({
+                                "partner_name": str(_ep["name"]).strip(),
+                                "partner_role": str(_ep.get("role") or "Former Classmate").strip(),
+                                "partner_context": "ex_partner",
+                            })
                     past_data = mechanics.intimacy.generate_past_intimate_history(
                         hash_val=hash_val,
                         race=c_race_val,
@@ -2200,6 +2215,7 @@ def enrich_contact_dossier(
                         anal=a_exp_val,
                         has_existing_partner=has_existing_partner,
                         act_likes=app.get("act_likes"),
+                        preferred_ex_partners=_pref_ex_list or None,
                     )
                     if past_data and past_data.get("entries"):
                         past_history = [str(e).replace("Past History:", "").strip() for e in past_data["entries"]]
@@ -2207,8 +2223,76 @@ def enrich_contact_dossier(
                         past_history = [str(past_data["entry"]).replace("Past History:", "").strip()]
                     else:
                         past_history = []
+                    # Reconcile canonical romantic ex_partners in relations & disclosed_relations after past_history resolves
+                    try:
+                        from mechanics.intimacy.generation import extract_partner_context as _ep_ctx, strip_partner_context_from_role as _ep_strip
+                        _resolved_exs: list[dict[str, str]] = []
+                        _seen_r_ex: set[str] = set()
+                        for _pd in ((past_data or {}).get("partners") or []):
+                            if not isinstance(_pd, dict):
+                                continue
+                            _pn = str(_pd.get("partner_name") or "").strip()
+                            _pr = str(_pd.get("partner_role") or "").strip()
+                            _pc = str(_pd.get("partner_context") or _ep_ctx(_pr))
+                            if _pn and _pc == "ex_partner" and _pn.lower() not in _seen_r_ex:
+                                _seen_r_ex.add(_pn.lower())
+                                _resolved_exs.append({
+                                    "name": _pn,
+                                    "role": _ep_strip(_pr),
+                                    "notes": "Past Romantic / Intimate Partner",
+                                })
+                        if _resolved_exs and isinstance(relations, dict):
+                            _rom_sync = dict(relations.get("romance") or {}) if isinstance(relations.get("romance"), dict) else {}
+                            if _rom_sync.get("ex_partners") != _resolved_exs:
+                                _rom_sync["ex_partners"] = _resolved_exs
+                                relations["romance"] = _rom_sync
+                                c["relations"] = relations
+                                disclosed_relations = mechanics.characters.genealogy.format_relations_for_disclosure(
+                                    relations, info_level=info_level, debug_reveal=debug_reveal_all
+                                )
+                                c["disclosed_relations"] = disclosed_relations
+                    except Exception:
+                        pass
             except Exception:
                 past_history = []
+
+        # Also reconcile existing persisted past_history lines / past_intimate_events against relations['romance']['ex_partners']
+        if isinstance(relations, dict) and (past_history or c.get("past_intimate_events")):
+            try:
+                import re as _re_ex
+                from mechanics.intimacy.generation import extract_partner_context as _ep_ctx2, strip_partner_context_from_role as _ep_strip2
+                _canon_exs: list[dict[str, str]] = []
+                _seen_c_ex: set[str] = set()
+                for _ev_r in (c.get("past_intimate_events") or []):
+                    if not isinstance(_ev_r, dict):
+                        continue
+                    _pnm = str(_ev_r.get("partner_name") or "").strip()
+                    _prl = str(_ev_r.get("partner_role") or "").strip()
+                    _pns = str(_ev_r.get("narrative_summary") or "").strip()
+                    if _pnm and _pnm.lower() not in _seen_c_ex and _ep_ctx2(_prl, _pns, bool(_ev_r.get("is_secret_affair"))) == "ex_partner":
+                        _seen_c_ex.add(_pnm.lower())
+                        _canon_exs.append({"name": _pnm, "role": _ep_strip2(_prl), "notes": "Past Romantic / Intimate Partner"})
+                for _ph_line in (past_history or []):
+                    _ph_s = str(_ph_line or "")
+                    _pm = _re_ex.search(r"['\"]([^'\"]+)['\"]\s*\(([^)]+)\)", _ph_s)
+                    if _pm:
+                        _pnm = _pm.group(1).strip()
+                        _prl = _pm.group(2).strip()
+                        if _pnm and _pnm.lower() not in _seen_c_ex and _ep_ctx2(_prl, _ph_s) == "ex_partner":
+                            _seen_c_ex.add(_pnm.lower())
+                            _canon_exs.append({"name": _pnm, "role": _ep_strip2(_prl), "notes": "Past Romantic / Intimate Partner"})
+                if _canon_exs:
+                    _rom_c = dict(relations.get("romance") or {}) if isinstance(relations.get("romance"), dict) else {}
+                    if _rom_c.get("ex_partners") != _canon_exs:
+                        _rom_c["ex_partners"] = _canon_exs
+                        relations["romance"] = _rom_c
+                        c["relations"] = relations
+                        disclosed_relations = mechanics.characters.genealogy.format_relations_for_disclosure(
+                            relations, info_level=info_level, debug_reveal=debug_reveal_all
+                        )
+                        c["disclosed_relations"] = disclosed_relations
+            except Exception:
+                pass
 
         if not read_only and c.get("id") and past_history and isinstance(c.get("intimate_memories"), list):
             existing_past = [

@@ -1310,7 +1310,14 @@ def _scene_context_text(session_id: int, current_location: str,
                 src_b = live_src_chk if isinstance(live_src_chk, dict) else p
                 role_s = str(src_b.get("role") or (src_b.get("basic_info") or {}).get("role") or "Resident").strip()
                 gen_s = str(p.get("gender") or src_b.get("gender") or "").strip().lower()
-                gen_short = "F" if ("female" in gen_s or "woman" in gen_s) else ("M" if ("male" in gen_s or "man" in gen_s) else "NB")
+                if any(kw in gen_s for kw in ("male", "man", "boy")) and "female" not in gen_s:
+                    gen_explicit = "Male (he/him)"
+                elif any(kw in gen_s for kw in ("female", "woman", "girl")):
+                    gen_explicit = "Female (she/her)"
+                elif any(kw in gen_s for kw in ("non-binary", "enby", "neutral")):
+                    gen_explicit = "Non-binary (they/them)"
+                else:
+                    gen_explicit = gen_s.title() if gen_s else "Unspecified"
                 b_age = _resolve_scene_npc_age_group(p, c_data_chk, live_src_chk, scen_key)
                 b_age_lbl = _format_age_group_label(b_age)
                 race_raw_s = p.get("race") or src_b.get("race") or "Human"
@@ -1346,13 +1353,22 @@ def _scene_context_text(session_id: int, current_location: str,
                         rank_tag_s = f" [T{_b_st.authority_tier} {_rt}]"
                 except Exception:
                     rank_tag_s = ""
-                act_part = f", {act_s}" if act_s else ""
+                b_mb = src_b.get("micro_blocking") if isinstance(src_b.get("micro_blocking"), dict) else None
+                if not b_mb and isinstance(p.get("micro_blocking"), dict):
+                    b_mb = p["micro_blocking"]
+                if not b_mb and isinstance(session, dict) and isinstance(session.get("scene_stage_state"), dict):
+                    _st_b = session["scene_stage_state"].get(str(p.get("name") or "").strip().lower())
+                    if isinstance(_st_b, dict) and isinstance(_st_b.get("micro_blocking"), dict):
+                        b_mb = _st_b["micro_blocking"]
+                anchor_b = str((b_mb or {}).get("anchor_prop_name") or "").strip()
+                anchor_part = f" | At: {anchor_b}" if anchor_b else ""
+                act_part = f" | Doing: {act_s}" if act_s else ""
                 age_part = f"{b_age_lbl}, " if b_age_lbl else ""
                 from game_engine.text.keywords import format_species_anatomy_guardrail
                 guard_b = format_species_anatomy_guardrail(race_raw_s, desc=str(src_b.get("description") or ""))
                 race_disp_s = f"{race_s} [{guard_b}]" if guard_b else race_s
                 child_tag_s = " [Child — strictly platonic]" if b_age == "child" else ""
-                bystander_micro_cards.append(f"- {p['name']} ({role_s}; {gen_short}, {age_part}{race_disp_s}, {cue_s}{act_part}{tell_s}){rank_tag_s}{child_tag_s}")
+                bystander_micro_cards.append(f"- {p['name']} ({role_s}; {gen_explicit}, {age_part}{race_disp_s}, {cue_s}{anchor_part}{act_part}{tell_s}){rank_tag_s}{child_tag_s}")
                 continue
 
             raw_gen = str(p.get("gender") or "").strip().lower()

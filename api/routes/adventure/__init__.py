@@ -56,9 +56,11 @@ _PLACEHOLDER_ACTOR_RE = PLACEHOLDER_ACTOR_RE
 _serializable_action = serializable_action
 from ...security import verify_session_participant, verify_user_access
 from . import (
+    desire_room as _mod_desire_room,
     enrichment as _mod_enrichment,
     in_flight as _mod_in_flight,
     locations as _mod_locations,
+    routes_academics as _mod_routes_academics,
     routes_session as _mod_routes_session,
     routes_turn as _mod_routes_turn,
 )
@@ -130,11 +132,22 @@ from .locations import (
     _build_locations_payload,
     get_world_map_locations,
 )
+from .desire_room import (
+    get_eligible_desire_contacts,
+    reroll_desire_room_endpoint,
+    set_desire_room_stage,
+    summon_desire_contact_endpoint,
+    switch_desire_venue_endpoint,
+    tune_desire_partner_endpoint,
+)
+from .routes_academics import fast_forward_session_academics, get_session_academics
 
 router = APIRouter()
 router.include_router(_mod_routes_session.router)
 router.include_router(_mod_routes_turn.router)
 router.include_router(_mod_locations.router)
+router.include_router(_mod_desire_room.router)
+router.include_router(_mod_routes_academics.router)
 
 _SUBMODULES = (
     _mod_in_flight,
@@ -142,9 +155,11 @@ _SUBMODULES = (
     _mod_routes_session,
     _mod_routes_turn,
     _mod_locations,
+    _mod_desire_room,
+    _mod_routes_academics,
 )
 _SUBMODULE_NAMES = frozenset(
-    {"in_flight", "enrichment", "routes_session", "routes_turn", "locations"}
+    {"in_flight", "enrichment", "routes_session", "routes_turn", "locations", "desire_room", "routes_academics"}
 )
 
 from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
@@ -209,9 +224,12 @@ __all__ = [
     "examine_adventure_scene",
     "execute_action",
     "fail_or_broadcast_error",
+    "fast_forward_session_academics",
     "game_engine",
     "get_active_session",
     "get_character_sessions_endpoint",
+    "get_eligible_desire_contacts",
+    "get_session_academics",
     "get_session_calendar",
     "get_session_image",
     "get_session_turn_outcomes_endpoint",
@@ -230,14 +248,19 @@ __all__ = [
     "manager",
     "regenerate_invite_code",
     "reroll_adventure_image",
+    "reroll_desire_room_endpoint",
     "resume_session_endpoint",
     "retry_adventure_scene",
     "router",
     "save_slot",
     "scenario_data",
+    "set_desire_room_stage",
     "start_adventure",
+    "summon_desire_contact_endpoint",
+    "switch_desire_venue_endpoint",
     "toggle_adventure_non_lethal",
     "toggle_adventure_stealth",
+    "tune_desire_partner_endpoint",
     "verify_session_participant",
     "verify_user_access",
 ]

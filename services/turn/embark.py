@@ -308,6 +308,13 @@ async def start_adventure(
         if app_update:
             await adb(db.update_character_appearance, char["id"], app_update)
 
+        eff_academic_origin = eff_origin or (chosen_starting_faction if is_anom_hs else "")
+        cal_anchor = (
+            {"anchor_day": 1, "year": 1, "season_index": 2, "day_of_season": 1}
+            if scenario_data.is_student_academic_session(scenario_key, origin_mode=eff_academic_origin)
+            else None
+        )
+
         default_cap = 1 if eff_mode == "solo" else max(2, capacity or 4)
         session_id = await adb(
             db.create_session,
@@ -329,6 +336,7 @@ async def start_adventure(
             is_public=1 if (is_public and eff_mode != "solo") else 0,
             season_length=season_length,
             seasonal_mechanics_intensity=user_settings.get("seasonal_mechanics_intensity", "balanced"),
+            calendar_anchor=cal_anchor,
         )
 
         await adb(db.add_session_member, session_id, canonical_id)
@@ -363,6 +371,57 @@ async def start_adventure(
         await adb(ensure_session_factions_seeded, session_id, scenario_key)
         from mechanics.world.venues.world_forge_seeder import forge_world_state
         await forge_world_state(session, party)
+
+        if cal_anchor is not None:
+            def _seed_academic_session_sync() -> None:
+                from mechanics.academics import attendance as _acad_attendance
+
+                acad_party: List[Dict[str, Any]] = []
+                for _pc_entry in (party or ()):
+                    _pc_row = _pc_entry[0] if isinstance(_pc_entry, (tuple, list)) and _pc_entry else _pc_entry
+                    if isinstance(_pc_row, dict):
+                        _p_uid = _pc_row.get("user_id") if _pc_row.get("user_id") is not None else canonical_id
+                        acad_party.append({
+                            "user_id": int(_p_uid),
+                            "actor_key": f"player:{int(_p_uid)}",
+                            "display_name": str(_pc_row.get("name") or "Student"),
+                            "name": str(_pc_row.get("name") or "Student"),
+                            "char_id": _pc_row.get("id"),
+                        })
+                _start_min = int(session.get("current_minute") if session.get("current_minute") is not None else 480)
+                with db.UnitOfWork():
+                    _init_res = _acad_attendance.initialize_academic_session(
+                        session_id,
+                        scenario_key,
+                        eff_academic_origin,
+                        acad_party,
+                        _start_min,
+                        turn_number=0,
+                    )
+                    if _init_res and _init_res.get("initialized"):
+                        import localization as _emb_loc
+                        _emb_lang = str(session.get("narration_language") or session.get("language") or "en")
+                        db.upsert_quest(
+                            session_id,
+                            quest_id=f"acad_main_{session_id}",
+                            quest_type=_emb_loc.get_academic_string("academic_main_badge", language=_emb_lang),
+                            title=_emb_loc.get_academic_string("academic_year_title", language=_emb_lang),
+                            objective="Complete all four school terms from Autumn Term 1 through the Final Exam in Term 4.",
+                            progress="Term 1 Autumn",
+                            status="Active",
+                            reward_xp=250,
+                            reward_gold=100,
+                            is_story_quest=0,
+                            clues_required=0,
+                            sub_objectives=[
+                                {"id": 1, "label": "Term 1 Autumn", "status": "active", "completed": False},
+                                {"id": 2, "label": "Term 2 Winter", "status": "pending", "completed": False},
+                                {"id": 3, "label": "Term 3 Spring", "status": "pending", "completed": False},
+                                {"id": 4, "label": "Term 4 Final Exam", "status": "pending", "completed": False},
+                            ],
+                        )
+
+            await adb(_seed_academic_session_sync)
 
         async def _run_eager_ch1_plan(sq_qid: str) -> Any:
             try:

@@ -14,14 +14,18 @@ content.character_data.crit_chances().
 """
 from __future__ import annotations
 
+import json
 import random
+import re
 from dataclasses import dataclass
+from typing import Any, Mapping, Optional, Sequence
 
 from content.character_data import crit_chances
 
 MIN_CHANCE = 0
 MAX_CHANCE = 100
 HIGH_CRIT_MULTIPLIER = 2.0
+_VALID_CHECK_STATS = frozenset({"STR", "PER", "END", "CHA", "INT", "AGI", "LUK"})
 
 
 def success_chance(stat_value: int, requirement: int, check_mode: str = "off") -> int:
@@ -102,7 +106,66 @@ def compute_crit_odds(chance: int, luck: int = 3, check_mode: str = "off") -> tu
     return compute_effective_crit_slivers(chance, luck, check_mode=check_mode)
 
 
-def resolve_check(stat_value: int, requirement: int = None, luck: int = 3, check_mode: str = "off", **kwargs) -> CheckResult:
+def get_status_check_bonus_pct(status_effects: Sequence[Any], stat_name: str) -> int:
+    """Returns percentage skill-check shift from classroom status effects for ``stat_name``.
+
+    - ``Study Fatigue``: ``-10`` on ``PER`` / ``CHA``
+    - ``Mental Burnout``: ``-15`` on all SPECIAL stats
+    - ``Refreshed Mind``: ``+10`` on ``CHA`` / ``LUK``
+    """
+    stat_key = str(stat_name or "").strip().upper()
+    if stat_key == "LUCK":
+        stat_key = "LUK"
+    if stat_key not in _VALID_CHECK_STATS or not status_effects:
+        return 0
+
+    if isinstance(status_effects, str):
+        s = status_effects.strip()
+        if not s:
+            return 0
+        if s.startswith("["):
+            try:
+                parsed = json.loads(s)
+                entries: Sequence[Any] = parsed if isinstance(parsed, list) else [parsed]
+            except Exception:
+                entries = [s]
+        else:
+            entries = [s]
+    elif isinstance(status_effects, Mapping):
+        entries = [status_effects]
+    else:
+        entries = status_effects
+
+    bonus = 0
+    seen: set[str] = set()
+    for item in entries:
+        if isinstance(item, Mapping):
+            raw_name = str(item.get("name") or (item.get("metadata") or {}).get("raw_tag") or "").strip()
+        else:
+            raw_name = str(item or "").strip()
+        if not raw_name:
+            continue
+        clean_low = re.sub(r"\s*\[.*?\]", "", raw_name).strip().lower()
+        if not clean_low or clean_low in seen:
+            continue
+        seen.add(clean_low)
+        if clean_low == "study fatigue" and stat_key in ("PER", "CHA"):
+            bonus -= 10
+        elif clean_low == "mental burnout":
+            bonus -= 15
+        elif clean_low == "refreshed mind" and stat_key in ("CHA", "LUK"):
+            bonus += 10
+    return bonus
+
+
+def resolve_check(
+    stat_value: int,
+    requirement: Optional[int] = None,
+    luck: int = 3,
+    check_mode: str = "off",
+    status_bonus_pct: int = 0,
+    **kwargs: Any,
+) -> CheckResult:
     if requirement is None:
         requirement = kwargs.get("dc", 10)
     requirement = int(requirement)
@@ -116,6 +179,9 @@ def resolve_check(stat_value: int, requirement: int = None, luck: int = 3, check
         return CheckResult(MIN_CHANCE, 1.0, "crit_fail", "Critical Failure", False, requirement=requirement)
 
     chance = success_chance(stat_value, requirement)
+    bonus_pct = int(status_bonus_pct or 0)
+    if bonus_pct:
+        chance = max(MIN_CHANCE, min(MAX_CHANCE, chance + bonus_pct))
     crit_success_pct, crit_fail_pct = compute_effective_crit_slivers(chance, luck)
 
     roll = random.uniform(0, 100)

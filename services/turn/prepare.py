@@ -17,6 +17,36 @@ from typing import Any, Dict, List, Optional
 from .models import _get_turn_service, get_active_turn_timer, log, logger
 
 
+_ROMANTIC_CHILD_GUARD_INTENTS = frozenset({
+    "date_invite",
+    "romantic_confession",
+    "affection_touch",
+    "intimate_act",
+})
+_ROMANTIC_CHILD_GUARD_CATS = frozenset({
+    "date_invite",
+    "romantic_confession",
+    "affection",
+    "affection_touch",
+    "intimate_act",
+})
+_ROMANTIC_CHILD_GUARD_SUB_INTENTS = frozenset({
+    "kiss", "foreplay", "manual_give", "manual_receive", "manual_mutual",
+    "oral_give", "oral_receive", "oral_mutual", "intercourse",
+    "anal_give", "anal_receive", "anal_mutual", "date", "confession",
+    "date_invite", "romantic_confession",
+})
+
+
+def _is_romantic_child_guard_trigger(intent: Any, category: Any, sub_intent: Any) -> bool:
+    """Return True when an action's intent, category, or sub_intent denotes romantic/intimate pursuit."""
+    return (
+        str(intent or "").strip().lower() in _ROMANTIC_CHILD_GUARD_INTENTS
+        or str(category or "").strip().lower() in _ROMANTIC_CHILD_GUARD_CATS
+        or str(sub_intent or "").strip().lower() in _ROMANTIC_CHILD_GUARD_SUB_INTENTS
+    )
+
+
 def _safe_minute(val: Any, default: int = 480) -> int:
     """Safely parses a minute value, preserving `0` (midnight) while handling None or empty strings."""
     if val is None or (isinstance(val, str) and not val.strip()):
@@ -290,6 +320,81 @@ async def _load_room_props_for_validation(
     ]
 
 
+_ACADEMIC_CLASS_SUB_INTENTS = frozenset({
+    "class_extra_effort",
+    "class_regular",
+    "class_daydream",
+    "class_excused_pass",
+})
+_ACADEMIC_EXAM_SUB_INTENTS = frozenset({
+    "exam_focus",
+    "exam_steady",
+    "exam_gamble",
+})
+_ACADEMIC_STUDY_SUB_INTENT = "academic_study"
+_ACADEMIC_DEFAULT_LABELS = {
+    "class_extra_effort": "Attend Class (Extra Effort)",
+    "class_regular": "Attend Class (Regular)",
+    "class_daydream": "Attend Class (Daydream)",
+    "class_excused_pass": "Use Excused Pass",
+    "exam_focus": "Take Term Exam (Focus)",
+    "exam_steady": "Take Term Exam (Steady)",
+    "exam_gamble": "Take Term Exam (Gamble)",
+    "academic_study": "Study for Term Exams",
+}
+
+
+def _coerce_academic_direct_choice(raw_dc: Dict[str, Any], raw_lbl: str = "") -> Optional[Dict[str, Any]]:
+    """Validate and lock authoritative academic `direct_choice` payloads (`attend_class`, `take_term_exam`, `academic_study`)."""
+    intent = str(raw_dc.get("intent") or "").strip().lower()
+    sub = str(raw_dc.get("sub_intent") or "").strip().lower()
+    if intent == "attend_class":
+        eff_sub = sub or "class_regular"
+        if eff_sub not in _ACADEMIC_CLASS_SUB_INTENTS:
+            raise ValueError(f"Invalid attend_class sub_intent: {eff_sub}")
+        slot_val = _safe_int(raw_dc.get("session_slot"), 0)
+        locked: Dict[str, Any] = {
+            "label": raw_lbl or _ACADEMIC_DEFAULT_LABELS[eff_sub],
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "intent": "attend_class",
+            "sub_intent": eff_sub,
+            "is_academic_choice": True,
+        }
+        if slot_val in (1, 2):
+            locked["session_slot"] = slot_val
+        return locked
+    if intent == "take_term_exam":
+        eff_sub = sub or "exam_steady"
+        if eff_sub not in _ACADEMIC_EXAM_SUB_INTENTS:
+            raise ValueError(f"Invalid take_term_exam sub_intent: {eff_sub}")
+        slot_val = _safe_int(raw_dc.get("session_slot"), 0)
+        locked = {
+            "label": raw_lbl or _ACADEMIC_DEFAULT_LABELS[eff_sub],
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "intent": "take_term_exam",
+            "sub_intent": eff_sub,
+            "is_academic_choice": True,
+        }
+        if slot_val in (1, 2):
+            locked["session_slot"] = slot_val
+        return locked
+    if sub == _ACADEMIC_STUDY_SUB_INTENT:
+        return {
+            "label": raw_lbl or _ACADEMIC_DEFAULT_LABELS[_ACADEMIC_STUDY_SUB_INTENT],
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "intent": "general_action",
+            "sub_intent": _ACADEMIC_STUDY_SUB_INTENT,
+            "is_academic_choice": True,
+        }
+    return None
+
+
 async def _reconcile_client_direct_choice(
     session_id: int,
     user_id: int,
@@ -350,6 +455,10 @@ async def _reconcile_client_direct_choice(
                 "is_desire_room_choice": True,
             }
 
+    _acad_dc = _coerce_academic_direct_choice(raw_dc, raw_lbl=raw_lbl)
+    if _acad_dc is not None:
+        return _acad_dc
+
     # Strip client mechanical overrides & privileged quest/spoofing keys
     for _strip_k in (
         "stat",
@@ -391,6 +500,20 @@ async def _reconcile_client_direct_choice(
         "prop_action",
         "sub_intent",
         "_etiquette_eval",
+        "_accept_active_bid",
+        "accept_active_bid",
+        "_free_bid",
+        "free_bid",
+        "_is_bid_decline",
+        "want_id",
+        "want_category",
+        "bid_type",
+        "stage_target",
+        "round_two",
+        "finish_me",
+        "guaranteed_consent",
+        "_bid_performance_tier",
+        "_bid_performance_multiplier",
     ):
         cleaned.pop(_strip_k, None)
 
@@ -1757,9 +1880,11 @@ async def prepare_and_roll_action(
         is_session_in_combat_sim,
     )
     from mechanics.intimacy.desire_room import (
+        DESIRE_ROOM_ALCOVE_NODE_ID,
         DESIRE_ROOM_COUNT_MAP,
         DESIRE_ROOM_INTENT,
         DESIRE_ROOM_JP_SPECIES_MAP,
+        DESIRE_ROOM_LOUNGE_NODE_ID,
         DESIRE_ROOM_PICK_MAP,
         DESIRE_ROOM_SUB_INTENTS,
         get_desire_room_state,
@@ -1831,12 +1956,20 @@ async def prepare_and_roll_action(
             if _sim_sub_cand in DESIRE_ROOM_PICK_MAP:
                 if _des_phase_chk != "choose_room":
                     raise ValueError("Room of Desires theme has already been chosen.")
-            elif _sim_sub_cand in DESIRE_ROOM_COUNT_MAP:
+            elif _sim_sub_cand in DESIRE_ROOM_COUNT_MAP or _sim_sub_cand == "desire_room_summon_contact":
                 if _des_phase_chk != "choose_count":
                     raise ValueError("Select a Room of Desires theme before choosing partner count.")
             elif _sim_sub_cand in DESIRE_ROOM_JP_SPECIES_MAP:
                 if _des_phase_chk != "choose_japanese_species":
                     raise ValueError("This species choice is only valid for the Japanese-Themed Tatami Suite.")
+            elif _sim_sub_cand in ("desire_room_pick_contact", "desire_room_back_to_count"):
+                if _des_phase_chk != "choose_contact":
+                    raise ValueError("Contact picker is only active during campaign contact selection.")
+                if _sim_sub_cand == "desire_room_pick_contact":
+                    if not chosen.get("contact_npc_id") and raw_pick.get("contact_npc_id"):
+                        chosen["contact_npc_id"] = str(raw_pick["contact_npc_id"])
+                    if not chosen.get("target_npc") and raw_pick.get("target_npc"):
+                        chosen["target_npc"] = str(raw_pick["target_npc"])
             else:
                 if _des_phase_chk != "active":
                     raise ValueError("Room of Desires scene controls are only available after partners have spawned.")
@@ -1851,6 +1984,27 @@ async def prepare_and_roll_action(
         chosen["sub_intent"] = _sim_sub_cand
         chosen["is_desire_room_choice"] = True
         req_intent = DESIRE_ROOM_INTENT
+    elif (
+        _sim_intent_cand in ("attend_class", "take_term_exam")
+        or _sim_sub_cand == _ACADEMIC_STUDY_SUB_INTENT
+    ):
+        _acad_locked = _coerce_academic_direct_choice(
+            {
+                **chosen,
+                "intent": _sim_intent_cand,
+                "sub_intent": _sim_sub_cand,
+                "session_slot": chosen.get("session_slot") if chosen.get("session_slot") is not None else raw_pick.get("session_slot"),
+            },
+            raw_lbl=label_text,
+        )
+        if _acad_locked is not None:
+            stat = "NONE"
+            req_val = 0
+            mp_cost = 0
+            mp_spent = 0
+            chosen.update(_acad_locked)
+            label_text = str(_acad_locked["label"])
+            req_intent = str(_acad_locked["intent"])
     elif _sim_in_room_now and is_custom:
         from mechanics.world.locations.movement import is_movement_action as _sim_is_move_act
         if (
@@ -1875,16 +2029,34 @@ async def prepare_and_roll_action(
             or _sim_sub_cand in ("portal_cross", "starship_jump", "recall_starship")
             or _des_is_move_act(label_text)
         ):
-            chosen["intent"] = "general_action"
-            chosen["sub_intent"] = ""
-            chosen["target_node_id"] = ""
-            chosen["target_location"] = ""
-            chosen["target_realm_id"] = ""
-            chosen["_desire_room_travel_blocked"] = True
-            if isinstance(classification, dict):
-                classification["target_location"] = ""
-                classification["sub_intent"] = ""
-            req_intent = "general_action"
+            _des_st_mv = get_desire_room_state(int(session_id or 0), session=session)
+            _des_theme_mv = str((_des_st_mv or {}).get("theme") or "").strip().lower()
+            _des_tgt_nid = str(chosen.get("target_node_id") or "").strip()
+            _lbl_low_mv = label_text.lower()
+            _intra_lounge_ok = bool(
+                _des_theme_mv == "lounge"
+                and (
+                    _des_tgt_nid in (DESIRE_ROOM_LOUNGE_NODE_ID, DESIRE_ROOM_ALCOVE_NODE_ID)
+                    or _sim_sub_cand in ("relocate_private", "privacy_nudge")
+                    or any(tok in _lbl_low_mv for tok in ("private alcove", "alcove", "velvet lounge"))
+                )
+            )
+            if _intra_lounge_ok:
+                if not _des_tgt_nid and "alcove" in _lbl_low_mv:
+                    chosen["target_node_id"] = DESIRE_ROOM_ALCOVE_NODE_ID
+                elif not _des_tgt_nid and "lounge" in _lbl_low_mv:
+                    chosen["target_node_id"] = DESIRE_ROOM_LOUNGE_NODE_ID
+            else:
+                chosen["intent"] = "general_action"
+                chosen["sub_intent"] = ""
+                chosen["target_node_id"] = ""
+                chosen["target_location"] = ""
+                chosen["target_realm_id"] = ""
+                chosen["_desire_room_travel_blocked"] = True
+                if isinstance(classification, dict):
+                    classification["target_location"] = ""
+                    classification["sub_intent"] = ""
+                req_intent = "general_action"
 
     if session_id and str(chosen.get("intent") or req_intent or "").strip().lower() == "property_purchase":
         from mechanics.world.locations.realty_catalog import resolve_realty_entry, find_realty_by_node_id
@@ -1916,6 +2088,106 @@ async def prepare_and_roll_action(
     _etq_dc_delta = 0
     _urg_dc_delta = 0
     _sc_stat_bonus = 0
+
+    _FREE_BID_TYPES_AND_SUBS = frozenset({
+        "s0_drive", "social_s0", "relocate_private", "date_invite", "romantic_confession", "aftercare", "s6"
+    })
+    _FREE_BID_STAGES = frozenset({"S0", "S1", "S2", "S6"})
+    _EROTIC_S3_PLUS_SUBS = frozenset({
+        "intercourse", "oral_give", "oral_receive", "oral_mutual",
+        "manual_give", "manual_receive", "manual_mutual",
+        "anal_give", "anal_receive", "anal_mutual", "foreplay",
+    })
+    _phys_bid_ctx: Dict[str, Any] = {}
+    if isinstance(session, dict) and isinstance(session.get("physical_state"), dict):
+        _phys_bid_ctx = session["physical_state"]
+    elif session_id:
+        try:
+            _phys_bid_ctx = (await adb(db.get_session_physical_state, session_id)) or {}
+        except Exception:
+            _phys_bid_ctx = {}
+    _flow_bid_ctx = _phys_bid_ctx.get("intimacy_flow") if isinstance(_phys_bid_ctx.get("intimacy_flow"), dict) else {}
+    _active_bid_ctx = _flow_bid_ctx.get("active_bid") if isinstance(_flow_bid_ctx.get("active_bid"), dict) else None
+    _accept_active_bid = bool(chosen.get("_accept_active_bid") or chosen.get("accept_active_bid"))
+    _free_bid = bool(chosen.get("_free_bid") or chosen.get("free_bid"))
+    if not _accept_active_bid and isinstance(_active_bid_ctx, dict):
+        _raw_accept_req = bool(
+            not _untrusted_pick
+            and (raw_pick.get("_accept_active_bid") or raw_pick.get("accept_active_bid"))
+        )
+        _lbl_low_bid = str(label_text or "").strip().lower()
+        _is_bid_decline_lbl = any(
+            k in _lbl_low_bid
+            for k in ("not now", "not right now", "not yet", "slow down", "keep things friendly", "decline", "pass", "rather not")
+        )
+        _bid_npc_low = str(_active_bid_ctx.get("npc_name") or "").strip().lower()
+        _req_tgt_low = str(req_target_npc or chosen.get("target_npc") or "").strip().lower()
+        _tgt_compatible = (not _req_tgt_low) or (not _bid_npc_low) or (_req_tgt_low == _bid_npc_low) or (_bid_npc_low in _req_tgt_low)
+        _is_bid_accept_lbl = bool(
+            is_custom
+            and _tgt_compatible
+            and not _is_bid_decline_lbl
+            and any(
+                re.search(pat, _lbl_low_bid)
+                for pat in (
+                    r"\b(?:yes|yeah|sure|okay|alright|gladly)\b",
+                    r"\b(?:i accept|accept (?:their|her|his)|follow (?:them|her|him)|go with (?:them|her|him)|take me|let'?s go|i feel the same)\b",
+                )
+            )
+        )
+        if _raw_accept_req or _is_bid_accept_lbl:
+            _accept_active_bid = True
+            if not chosen.get("target_npc") and _active_bid_ctx.get("npc_name"):
+                chosen["target_npc"] = str(_active_bid_ctx["npc_name"])
+            if not chosen.get("sub_intent") and _active_bid_ctx.get("bid_type"):
+                chosen["sub_intent"] = str(_active_bid_ctx["bid_type"])
+
+    _bid_sub_now = str(
+        chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or ""
+    ).strip().lower()
+    _bid_int_now = str(
+        req_intent or chosen.get("intent") or (classification.get("intent") if is_custom else "") or ""
+    ).strip().lower()
+    _active_bid_type = str((_active_bid_ctx or {}).get("bid_type") or "").strip().lower()
+    _active_bid_stage = str((_active_bid_ctx or {}).get("stage_target") or "").strip().upper()
+    if _accept_active_bid and isinstance(_active_bid_ctx, dict):
+        if _active_bid_type == "relocate_private" or _bid_sub_now == "relocate_private":
+            if not chosen.get("target_node_id") and _active_bid_ctx.get("target_node_id"):
+                chosen["target_node_id"] = str(_active_bid_ctx["target_node_id"])
+            if not chosen.get("target_location") and _active_bid_ctx.get("target_location"):
+                chosen["target_location"] = str(_active_bid_ctx["target_location"])
+            if not chosen.get("target_npc") and _active_bid_ctx.get("npc_name"):
+                chosen["target_npc"] = str(_active_bid_ctx["npc_name"])
+            if not chosen.get("sub_intent"):
+                chosen["sub_intent"] = "relocate_private"
+                _bid_sub_now = "relocate_private"
+
+    _is_guaranteed_free_bid = bool(
+        (_accept_active_bid or _free_bid)
+        and (
+            _free_bid
+            or _active_bid_type in _FREE_BID_TYPES_AND_SUBS
+            or _bid_sub_now in (_FREE_BID_TYPES_AND_SUBS | {"date", "confession", "kiss", "flirt", "flirt_chemistry", "romantic_warm"})
+            or _bid_int_now in ("date_invite", "romantic_confession")
+            or (_active_bid_stage in _FREE_BID_STAGES and _bid_sub_now not in _EROTIC_S3_PLUS_SUBS)
+        )
+    )
+    if _is_guaranteed_free_bid:
+        _free_bid = True
+        _accept_active_bid = True
+        stat = "FREE"
+        req_val = 0
+        mp_cost = 0
+        mp_spent = 0
+        chosen["stat"] = "FREE"
+        chosen["requirement"] = 0
+        chosen["mp_cost"] = 0
+    if _accept_active_bid:
+        chosen["_accept_active_bid"] = True
+        chosen["accept_active_bid"] = True
+        chosen["_free_bid"] = bool(_free_bid)
+    _bid_perf_tier = "success"
+    _bid_perf_mult = 1.0
 
     # ── Invariant 12 (A4): Restraint Hard-Gate on Travel / Movement ──────
     if session_id:
@@ -2153,15 +2425,8 @@ async def prepare_and_roll_action(
     target_candidates = [explicit_target] if explicit_target else list(sess_dp)
     _chosen_intent_pre = str(chosen.get("intent") or (classification.get("intent") if is_custom else "") or "").strip().lower()
     _chosen_sub_pre = str(chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or "").strip().lower()
-    _rom_sub_intents = {
-        "kiss", "foreplay", "manual_give", "manual_receive", "manual_mutual",
-        "oral_give", "oral_receive", "oral_mutual", "intercourse",
-        "anal_give", "anal_receive", "anal_mutual", "date", "confession",
-    }
     is_romantic_attempt = (
-        act_cat in ("romantic_confession", "affection", "affection_touch", "intimate_act")
-        or _chosen_intent_pre in ("romantic_confession", "affection_touch", "intimate_act")
-        or _chosen_sub_pre in _rom_sub_intents
+        _is_romantic_child_guard_trigger(_chosen_intent_pre, act_cat, _chosen_sub_pre)
         or any(
             kw in label_text.lower()
             for kw in ("confess", "kiss", "flirt", "seduc", "intimate", "make out", "ask out", "romantic")
@@ -2191,6 +2456,8 @@ async def prepare_and_roll_action(
             act_cat = "dialogue"
             stat = "NONE"
             req_val = 0
+            _accept_active_bid = False
+            _free_bid = False
     fetched_contacts_by_low: Dict[str, Optional[Dict[str, Any]]] = {}
     _should_fetch_contacts = bool(
         not child_romance_blocked
@@ -2338,7 +2605,44 @@ async def prepare_and_roll_action(
                             _t_lows = {str(t or "").strip().lower() for t in target_candidates if t}
                             _pl_low_nm = str(char.get("name") or "").strip().lower()
                             from mechanics.characters.physical_state import is_erotic_intimate_contact
-                            _is_active_int = bool(_exc_s.get("active")) or is_erotic_intimate_contact(str(_phys_s.get("intimate_contact") or ""))
+                            _chosen_sub = str(chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or "").strip()
+                            _chosen_sub_low = _chosen_sub.lower()
+                            _flow_st_prep = str((_phys_s.get("intimacy_flow") or {}).get("stage") or _exc_s.get("stage") or "").strip().upper()
+                            _is_genital_or_s3_act = (
+                                _chosen_sub_low in (
+                                    "intercourse", "oral_give", "oral_receive", "oral_mutual",
+                                    "manual_give", "manual_receive", "manual_mutual",
+                                    "anal_give", "anal_receive", "anal_mutual", "foreplay",
+                                )
+                                or any(
+                                    k in label_text.lower()
+                                    for k in (
+                                        "undress", "strip", "naked", "nude", "oral", "intercourse",
+                                        "penetrat", "fuck", "fondle", "grope", "squeeze breast",
+                                        "squeeze ass", "finger",
+                                    )
+                                )
+                            )
+                            _is_s1_s2_warmup_only = (
+                                (
+                                    _flow_st_prep in ("S1", "S2")
+                                    or _chosen_sub_low in (
+                                        "kiss", "flirt", "flirt_chemistry", "romantic_warm",
+                                        "date", "date_invite", "confession", "romantic_confession",
+                                        "ask_partner_desire", "player_yielded", "relocate_private",
+                                    )
+                                )
+                                and not _is_genital_or_s3_act
+                            )
+                            _is_s1_s2_stage_inactive = (_flow_st_prep in ("S1", "S2") and not bool(_exc_s.get("active")))
+                            _is_active_int = bool(
+                                not _is_s1_s2_warmup_only
+                                and (
+                                    bool(_exc_s.get("active"))
+                                    or _flow_st_prep in ("S3", "S4", "S5")
+                                    or (is_erotic_intimate_contact(str(_phys_s.get("intimate_contact") or "")) and not _is_s1_s2_stage_inactive)
+                                )
+                            )
                             _co_partner_lows = set(_t_lows)
                             if _is_active_int:
                                 for _cp_n in (_exc_s.get("current_partners") or []):
@@ -2352,7 +2656,6 @@ async def prepare_and_roll_action(
                                 or (isinstance(rn, str) and rn.strip().lower() not in _co_partner_lows and rn.strip().lower() != _pl_low_nm)
                                 for rn in (_room_npcs if isinstance(_room_npcs, list) else [])
                             )
-                            _chosen_sub = str(chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or "").strip()
                             _c_shared_cnt = len(c_rec.get("gameplay_intimate_events") or [])
                             _c_rel_score = int(c_rec.get("relationship_score", c_rec.get("score", 0)) or 0)
                             _c_rel_track = str(c_rec.get("relationship_track") or c_rec.get("track") or "platonic")
@@ -2364,8 +2667,8 @@ async def prepare_and_roll_action(
                                 player_appearance=_pl_app_dict,
                                 partner_excitement=_p_exc_val,
                                 player_is_bloodied=_player_bloodied,
-                                has_bystanders=_has_bystanders,
-                                intent_category=act_cat,
+                                has_bystanders=(_has_bystanders if (_is_active_int or _is_genital_or_s3_act) else False),
+                                intent_category=("affection_touch" if (_is_s1_s2_warmup_only and act_cat == "intimate_act") else act_cat),
                                 is_active_intimacy=_is_active_int,
                                 sub_intent=_chosen_sub,
                                 relationship_score=_c_rel_score,
@@ -2763,13 +3066,13 @@ async def prepare_and_roll_action(
                 if not dp_st:
                     continue
                 stg = str(dp_st.get("stage") or "")
-                if stg == "stage_2_ultimatum" and is_custom:
+                if stg == "stage_2_ultimatum" and is_custom and not _free_bid:
                     stage2_custom_auto_fail = True
                     if stat in ("NONE", "FREE", ""):
                         stat = "CHA"
                     req_val = max(12, req_val)
                     break
-                elif stg == "stage_1_warning" and is_custom and not is_conversational_exit(label_text):
+                elif stg == "stage_1_warning" and is_custom and not _free_bid and not is_conversational_exit(label_text):
                     if is_convince_stay_action(label_text):
                         stat = "CHA"
                         req_val = max(6, req_val or 9)
@@ -2997,8 +3300,23 @@ async def prepare_and_roll_action(
             + _status_stat_bonus,
         )
         luk_val = max(1, _raw_luk_base + _gear_luk_bonus + _status_luk_bonus)
+        _actor_statuses = char.get("status_effects") or []
+        _status_check_bonus_pct = skill_check.get_status_check_bonus_pct(_actor_statuses, stat)
         rate = skill_check.success_chance(stat_val, req_val, check_mode=check_mode)
-        res = skill_check.resolve_check(stat_val, req_val, luk_val, check_mode=check_mode)
+        if _status_check_bonus_pct and check_mode not in (
+            "always_success",
+            "always_crit_success",
+            "always_fail",
+            "always_crit_fail",
+        ):
+            rate = max(skill_check.MIN_CHANCE, min(skill_check.MAX_CHANCE, rate + _status_check_bonus_pct))
+        res = skill_check.resolve_check(
+            stat_val,
+            req_val,
+            luk_val,
+            check_mode=check_mode,
+            status_bonus_pct=_status_check_bonus_pct,
+        )
         _bd_has_check = True
         _bd_stat = stat
         _bd_base_stat = _safe_int(char.get(stat_col, 5), 5)
@@ -3023,6 +3341,24 @@ async def prepare_and_roll_action(
         _bd_crit_succ, _bd_crit_fail = skill_check.compute_effective_crit_slivers(
             res.chance, _bd_luck, check_mode=check_mode
         )
+
+    if _accept_active_bid and not _free_bid:
+        _bid_perf_tier = str(getattr(res, "tier", "success") or "success").strip().lower()
+        if _bid_perf_tier in ("fail", "crit_fail"):
+            _bid_perf_mult = 0.85
+        elif _bid_perf_tier == "crit_success":
+            _bid_perf_mult = 1.20
+        else:
+            _bid_perf_mult = 1.0
+        if not bool(getattr(res, "succeeded", True)):
+            res = skill_check.CheckResult(
+                chance=int(getattr(res, "chance", rate) or rate),
+                roll=float(getattr(res, "roll", 50.0) or 50.0),
+                tier=_bid_perf_tier,
+                tier_label=str(getattr(res, "tier_label", "Success") or "Success"),
+                succeeded=True,
+                requirement=int(getattr(res, "requirement", req_val) or 0),
+            )
 
     # ── Intent & Category Normalization ──────────────────────────────────
     act_intent = req_intent or chosen.get("intent") or (classification.get("intent") if is_custom else None)
@@ -3089,11 +3425,7 @@ async def prepare_and_roll_action(
     if act_intent == "dialogue_exit":
         act_ends_dialogue = True
 
-    if not child_romance_blocked and (
-        act_intent in ("romantic_confession", "affection_touch", "intimate_act")
-        or act_cat in ("romantic_confession", "affection", "affection_touch", "intimate_act")
-        or str(act_sub_intent or "").strip().lower() in _rom_sub_intents
-    ):
+    if not child_romance_blocked and _is_romantic_child_guard_trigger(act_intent, act_cat, act_sub_intent):
         _post_named = _named_scene_npcs_in_label()
         if act_target:
             _post_cands = [act_target]
@@ -3479,6 +3811,11 @@ async def prepare_and_roll_action(
         "_child_romance_blocked_npc": child_blocked_npc,
         "_combat_sim_travel_blocked": bool(chosen.get("_combat_sim_travel_blocked")),
         "_desire_room_travel_blocked": bool(chosen.get("_desire_room_travel_blocked")),
+        "_accept_active_bid": bool(_accept_active_bid),
+        "accept_active_bid": bool(_accept_active_bid),
+        "_free_bid": bool(_free_bid),
+        "_bid_performance_tier": str(_bid_perf_tier),
+        "_bid_performance_multiplier": float(_bid_perf_mult),
     })
     if isinstance(_etiquette_eval, dict):
         action["_etiquette_eval"] = dict(_etiquette_eval)

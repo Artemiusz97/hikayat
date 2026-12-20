@@ -66,7 +66,8 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                     is_public: int | bool = 0,
                     invite_code: Optional[str] = None,
                     season_length: int = 21,
-                    seasonal_mechanics_intensity: Optional[str] = None) -> int:
+                    seasonal_mechanics_intensity: Optional[str] = None,
+                    calendar_anchor: Optional[dict] = None) -> int:
     from mechanics.world.calendar import (
         DEFAULT_SEASONAL_INTENSITY,
         normalize_season_length,
@@ -114,14 +115,10 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
         else:
             eff_invite = ""
         eff_season_length = normalize_season_length(season_length)
-        eff_cal_state_json = "{}"
+        cal_state: dict[str, Any] = {}
         if seasonal_mechanics_intensity is not None:
-            eff_cal_state_json = json.dumps(
-                {
-                    "seasonal_mechanics_intensity": normalize_seasonal_intensity(
-                        seasonal_mechanics_intensity
-                    )
-                }
+            cal_state["seasonal_mechanics_intensity"] = normalize_seasonal_intensity(
+                seasonal_mechanics_intensity
             )
         elif host_user_id:
             try:
@@ -134,11 +131,18 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                         u_int_row["seasonal_mechanics_intensity"]
                     )
                     if norm_host_int != DEFAULT_SEASONAL_INTENSITY:
-                        eff_cal_state_json = json.dumps(
-                            {"seasonal_mechanics_intensity": norm_host_int}
-                        )
+                        cal_state["seasonal_mechanics_intensity"] = norm_host_int
             except sqlite3.OperationalError:
                 pass
+        if isinstance(calendar_anchor, dict) and calendar_anchor:
+            raw_anchor = (
+                calendar_anchor["anchor"]
+                if isinstance(calendar_anchor.get("anchor"), dict)
+                else calendar_anchor
+            )
+            if raw_anchor:
+                cal_state["anchor"] = copy.deepcopy(raw_anchor)
+        eff_cal_state_json = json.dumps(cal_state) if cal_state else "{}"
         cur = conn.execute(
             """INSERT INTO sessions (mode, capacity, status, turn_order, current_turn_index,
                                       choices_json, history_json, pending_picks_json,
@@ -1824,11 +1828,15 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
                 reset_cal_state["seasonal_mechanics_intensity"] = normalize_seasonal_intensity(
                     prev_cal.get("seasonal_mechanics_intensity")
                 )
+            if isinstance(prev_cal.get("anchor"), dict) and prev_cal["anchor"]:
+                reset_cal_state["anchor"] = copy.deepcopy(prev_cal["anchor"])
             if prev_cal.get("birthday_seed") is not None:
                 reset_cal_state["birthday_seed"] = prev_cal["birthday_seed"]
             if isinstance(prev_cal.get("pins"), dict) and prev_cal["pins"]:
                 reset_cal_state["pins"] = copy.deepcopy(prev_cal["pins"])
 
+        from .academics import reset_academic_tables
+        reset_academic_tables(session_id, conn=conn)
         _delete_session_child_records_only(conn, session_id, preserve_members=True)
         conn.execute(
             """UPDATE sessions
@@ -1910,6 +1918,7 @@ def rollback_session_normalized_state_after_turn(
             "festival_gossip_deleted": 0,
             "festival_dms_deleted": 0,
             "birthday_gifts_deleted": 0,
+            "academic_events_deleted": 0,
         }
     import mechanics.social.relationships.relationship_graph as rg
     from mechanics.intimacy.ledger import delete_intimate_events_after_turn
@@ -1961,6 +1970,13 @@ def rollback_session_normalized_state_after_turn(
                 (session_id, t_num),
             )
             simple_counts[spec.rollback_result_key] = int(cur_simple.rowcount or 0)
+
+        if conn.execute(
+            "SELECT 1 FROM session_academic_state WHERE session_id = ? LIMIT 1",
+            (session_id,),
+        ).fetchone() is not None:
+            from mechanics.academics.rollback import rollback_academic_state_after_turn
+            rollback_academic_state_after_turn(session_id, t_num, conn=conn)
 
         storm_rb_msg_ids: list[int] = []
         storm_meta_rows = conn.execute(
@@ -2811,6 +2827,7 @@ def rollback_session_normalized_state_after_turn(
         "festival_gossip_deleted": festival_gossip_deleted,
         "festival_dms_deleted": festival_dms_deleted,
         "birthday_gifts_deleted": birthday_gifts_deleted,
+        "academic_events_deleted": simple_counts.get("academic_events_deleted", 0),
     }
 
 

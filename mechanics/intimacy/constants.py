@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from mechanics.characters.persona.core import (
     EYE_COLORS, HAIR_COLORS, HAIR_LENGTHS, HAIR_STYLES,
     STATURE_TIERS, STATURES,
@@ -425,7 +427,7 @@ HUGE_PP_ENTRY_EXCITEMENT_THRESHOLD = 35
 OPENNESS_FETISH_CHANCE = {
     'prude': 0.10,
     'moderate': 0.22,
-    'bold': 0.40,
+    'bold': 0.35,
     'shameless': 0.60,
 }
 
@@ -672,12 +674,58 @@ PHYSIQUE_NARRATIVE_FLAIR = {
 
 VALID_MILESTONE_EVENTS = {'oral_receive', 'manual_receive', 'kiss', 'oral_give', 'oral_mutual', 'date', 'first_kiss', 'manual_give', 'manual_mutual', 'anal_give', 'anal_receive', 'anal_mutual', 'anal', 'affection', 'none', 'intercourse', 'confession'}
 NSFW_SCENARIOS = {'nsfw_high_school_drama'}
-INTIMATE_DEMEANOR_FEMALE_TEMPLATES = ['Playful & Bantering, teases warmly and laughs softly between kisses', 'Soft & Deeply Affectionate, tender whispers, warm lingering touch and emotional closeness', 'Poised & Articulate, calm, deliberate with a low, husky seductive tone', 'Passionate & Vocal, deeply expressive, breathless gasps and fervent, vocal praise', 'Blunt & Teasing, energetic directness, honest reactions and confident remarks', 'Hesitant & Flustered, flustered pauses, earnest sincerity and endearing shyness']
-INTIMATE_DEMEANOR_MALE_TEMPLATES = ['Playful & Bantering, teases warmly with lighthearted confidence', 'Soft & Deeply Affectionate, tender whispers, warm lingering touch and steady emotional closeness', 'Poised & Articulate, calm, composed with a low, steady seductive tone', 'Passionate & Vocal, deeply expressive, breathless gasps and fervent, vocal praise', 'Blunt & Teasing, energetic directness, honest reactions and confident remarks', 'Hesitant & Flustered, thoughtful pauses, earnest sincerity and endearing shyness']
-INTIMATE_DEMEANOR_TEMPLATES = ['Playful & Bantering, teases warmly and laughs softly between kisses', 'Soft & Deeply Affectionate, tender whispers, warm lingering touch and emotional closeness', 'Poised & Articulate, calm, deliberate with a low, husky seductive tone', 'Passionate & Vocal, deeply expressive, breathless gasps and fervent, vocal praise', 'Blunt & Teasing, energetic directness, honest reactions and confident remarks', 'Hesitant & Flustered, flustered pauses, earnest sincerity and endearing shyness']
-INTIMATE_DYNAMIC_TEMPLATES = ['Boldly Proactive & Dominant (Takes physical initiative, guides the pace, confident on top)', 'Playful Switch / Teasing Brat (Tests limits and challenges partner, shifts fluidly between leading and yielding)', 'Eagerly Receptive / Surrenders Control (Enthusiastic participant who craves partner taking firm charge and guiding the pace)', 'Insatiable / Hidden High-Drive (Intensely voracious and relentless private physical drive, craving deep stamina and repeat closeness)', 'Gentle & Yielding (Soft, tenderly responsive surrender; thrives on unhurried affection and gentle reassurance)', "Attentive Service-Oriented (Derives peak pleasure from partner's pleasure, devoted and focused on giving)"]
+INTIMATE_DEMEANOR_IDS: tuple[str, ...] = (
+    'witty',
+    'tender',
+    'composed',
+    'ardent',
+    'candid',
+    'bashful',
+    'sultry',
+)
+INTIMATE_DEMEANOR_LABELS: dict[str, str] = {
+    'witty': 'Witty — Lighthearted banter, quick smiles, and warm humor between touches',
+    'tender': 'Tender — Soft whispers, lingering warmth, and deep emotional closeness',
+    'composed': 'Composed — Calm, poised restraint with deliberate, low-voiced delivery',
+    'ardent': 'Ardent — Breathless, expressive fervor and unguarded vocal passion',
+    'candid': 'Candid — Direct, plainspoken honesty that names what they feel and want',
+    'bashful': 'Bashful — Earnest, easily flustered pauses and endearing shyness',
+    'sultry': 'Sultry — Slow, husky allure with heavy-lidded, magnetic poise',
+}
+INTIMATE_DEMEANOR_TEMPLATES: list[str] = [
+    INTIMATE_DEMEANOR_LABELS[k] for k in INTIMATE_DEMEANOR_IDS
+]
+INTIMATE_DEMEANOR_FEMALE_TEMPLATES = INTIMATE_DEMEANOR_TEMPLATES
+INTIMATE_DEMEANOR_MALE_TEMPLATES = INTIMATE_DEMEANOR_TEMPLATES
+
+INTIMATE_DYNAMIC_IDS: tuple[str, ...] = (
+    'commanding',
+    'provocateur',
+    'surrendering',
+    'voracious',
+    'unhurried',
+    'devoted',
+    'reciprocal',
+)
+INTIMATE_DYNAMIC_LABELS: dict[str, str] = {
+    'commanding': 'Commanding — Takes physical initiative, claims control, and sets the rhythm',
+    'provocateur': 'Provocateur — Challenges boundaries, stirs tension, and tests whether you keep up',
+    'surrendering': 'Surrendering — Craves yielding control to a confident partner who leads the pace',
+    'voracious': 'Voracious — Relentless private hunger seeking deep stamina and repeat closeness',
+    'unhurried': 'Unhurried — Savors slow, unforced buildup, lingering affection, and gentle pacing',
+    'devoted': "Devoted — Thrives on attentive giving and centering their partner's pleasure",
+    'reciprocal': 'Reciprocal — Balanced give-and-take that fluidly alternates leading and yielding',
+}
+INTIMATE_DYNAMIC_TEMPLATES: list[str] = [
+    INTIMATE_DYNAMIC_LABELS[k] for k in INTIMATE_DYNAMIC_IDS
+]
 EROTIC_OPENNESS_TIERS = ['prude', 'moderate', 'bold', 'shameless']
-EROTIC_OPENNESS_TEMPLATES = {'prude': 'Prude / Modest (High modesty barrier around public decorum and explicit talk; strictly romance-focused until deep private trust is earned)', 'moderate': 'Reserved / Moderate (Values timing and private decorum; naturally comfortable with intimacy once mutual romance builds)', 'bold': 'Bold / Uninhibited (Sex-positive and unbothered by scandal; freely enjoys double entendres, confident flirting, and spicy media)', 'shameless': 'Shameless / Lewd (Zero verbal filter around intimacy and desire; candidly provocative in banter and DMs without shame)'}
+EROTIC_OPENNESS_TEMPLATES = {
+    'prude': 'Modest — High modesty barrier; strictly romance-focused until deep private trust is earned',
+    'moderate': 'Reserved — Values private timing; naturally comfortable once mutual romance builds',
+    'bold': 'Bold — Openly flirtatious and uninhibited in attitude, regardless of past experience',
+    'shameless': 'Shameless — Zero verbal filter around desire; candidly provocative and eager',
+}
 
 # Zero-Schema With-You Comfort, Gap-Moe Contrast & Openness Gameplay Tuning
 COMFORT_LIVE_STANDING_FLOOR = 50
@@ -897,8 +945,12 @@ __all__ = [
     'FEMALE_UNDERWEAR_STYLES_MODERATE', 'FEMALE_UNDERWEAR_STYLES_BOLD', 'MALE_UNDERWEAR_STYLES_PRUDE',
     'MALE_UNDERWEAR_STYLES_MODERATE', 'MALE_UNDERWEAR_STYLES_BOLD', 'TRAIT_TEMPLATES', 'MANNERISM_TEMPLATES',
     'IMMUTABLE_PHYSICAL_APPEARANCE_KEYS', 'PREFERENCE_KEYWORDS', 'DISLIKE_KEYWORDS', 'LIKE_KEYWORDS',
-    'VALID_MILESTONE_EVENTS', 'NSFW_SCENARIOS', 'INTIMATE_DEMEANOR_FEMALE_TEMPLATES', 'INTIMATE_DEMEANOR_MALE_TEMPLATES',
-    'INTIMATE_DEMEANOR_TEMPLATES', 'INTIMATE_DYNAMIC_TEMPLATES', 'EROTIC_OPENNESS_TIERS', 'EROTIC_OPENNESS_TEMPLATES',
+    'VALID_MILESTONE_EVENTS', 'NSFW_SCENARIOS',
+    'INTIMATE_DEMEANOR_IDS', 'INTIMATE_DEMEANOR_LABELS',
+    'INTIMATE_DEMEANOR_FEMALE_TEMPLATES', 'INTIMATE_DEMEANOR_MALE_TEMPLATES',
+    'INTIMATE_DEMEANOR_TEMPLATES',
+    'INTIMATE_DYNAMIC_IDS', 'INTIMATE_DYNAMIC_LABELS', 'INTIMATE_DYNAMIC_TEMPLATES',
+    'EROTIC_OPENNESS_TIERS', 'EROTIC_OPENNESS_TEMPLATES',
     'INTERCOURSE_STATES', 'ORAL_INTIMACY_STATES', 'MANUAL_INTIMACY_STATES', 'ANAL_INTIMACY_STATES', 'TURN_ON_PHYSICAL_HUMANOID_ITEMS',
     'TURN_ON_MAMMALIAN_BEASTFOLK_ITEMS', 'TURN_ON_HORNED_ITEMS', 'TURN_ON_WINGED_ITEMS', 'TURN_ON_SCALY_AQUATIC_ITEMS',
     'TURN_ON_PHYSICAL_ITEMS', 'TURN_ON_ACTION_ITEMS', 'SENSITIVE_SPOT_ITEMS', 'SENSITIVE_SPOT_MAMMALIAN_BEASTFOLK_ITEMS',

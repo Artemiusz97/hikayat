@@ -41,6 +41,72 @@ def _build_staged_merchant_cue(scene_npcs: list | None) -> str:
     )
 
 
+def _format_prose_name_list(names: list[str]) -> str:
+    cleaned = [str(n).strip() for n in (names or []) if str(n).strip()][:3]
+    if not cleaned:
+        return ""
+    if len(cleaned) == 1:
+        return cleaned[0]
+    if len(cleaned) == 2:
+        return f"{cleaned[0]} and {cleaned[1]}"
+    return f"{cleaned[0]}, {cleaned[1]}, and {cleaned[2]}"
+
+
+def build_classroom_scene_directive(acad_result: dict | None) -> str:
+    """Build a compact zero-stat-leakage `[CLASSROOM_SCENE_DIRECTIVE]` (or study cue) from an academic result."""
+    if not isinstance(acad_result, dict) or not acad_result.get("ok"):
+        return ""
+    kind = str(acad_result.get("kind") or ("study" if "study_pts_gained" in acad_result and "subject" not in acad_result else "class")).strip().lower()
+    if kind == "study":
+        raw_loc = str(acad_result.get("location_name") or "a quiet study table").strip()
+        clean_loc = raw_loc.split("➔")[-1].strip() or "the quiet study area"
+        chk = acad_result.get("check_result") if isinstance(acad_result.get("check_result"), dict) else {}
+        tier = str(chk.get("tier") or "success").strip().lower()
+        if tier == "crit_success":
+            mood = "sharp insight clicks effortlessly together while reviewing notes"
+        elif tier == "success":
+            mood = "steady, quiet focus carries the study session forward"
+        else:
+            mood = "heavy concentration pays off slowly despite scattered thoughts"
+        return (
+            f"\n[CLASSROOM_SCENE_DIRECTIVE]: Focused independent study at {clean_loc}; {mood}. "
+            "Keep prose grounded and atmospheric with zero numerical scores, grades, or stat references.\n"
+        )
+
+    effort = str(acad_result.get("effort") or "regular").strip().lower()
+    teacher = str(acad_result.get("teacher_name") or "the homeroom teacher").strip()
+    subject = str(acad_result.get("subject") or "the scheduled lesson").strip()
+    classmates_list = [str(n).strip() for n in (acad_result.get("present_classmates") or []) if str(n).strip()][:3]
+    classmates_str = _format_prose_name_list(classmates_list)
+    peer_clause = f" Present classmates nearby include {classmates_str}." if classmates_str else ""
+    slot_phrase = "morning" if str(acad_result.get("session_slot") or "morning") in ("1", "morning") else "afternoon"
+
+    if effort == "excused":
+        return (
+            f"\n[CLASSROOM_SCENE_DIRECTIVE]: Excused absence for {subject} taught by {teacher}.{peer_clause} "
+            f"The {slot_phrase} period passes quietly off the seating chart on official grounds, ending as the {slot_phrase} dismissal bell rings.\n"
+        )
+
+    if acad_result.get("is_late"):
+        arrival_phrase = "rushed, late arrival slipping in after the opening bell"
+    elif acad_result.get("needs_travel"):
+        arrival_phrase = "hurried transit from off-campus, sliding into a seat just before the bell settles"
+    else:
+        arrival_phrase = "punctual arrival settled cleanly before the lesson begins"
+
+    effort_moods = {
+        "extra": "deeply attentive, leaning in with earnest effort and careful notes",
+        "regular": "steady, composed participation keeping pace with the lecture",
+        "daydream": "quietly daydreaming by the window, letting mind and body rest through the lecture",
+    }
+    mood_phrase = effort_moods.get(effort, effort_moods["regular"])
+    return (
+        f"\n[CLASSROOM_SCENE_DIRECTIVE]: {subject} led by {teacher}; {arrival_phrase}.{peer_clause} "
+        f"Effort mood: {mood_phrase}. Wrap up the scene naturally as the {slot_phrase} dismissal bell rings. "
+        "Describe only vivid classroom moments — never cite grades, points, timers, stats, or mechanics.\n"
+    )
+
+
 async def assemble_and_call_turn_llm(
     session: dict,
     party: list,
@@ -187,14 +253,35 @@ async def assemble_and_call_turn_llm(
             "hidden details, and the postures/expressions of present characters.\n"
         )
 
+    _is_move_pa = bool((stage_info or {}).get("is_movement"))
+    _loc_label_pa = str(effective_location or scene_loc or session.get("current_location") or "the current room").strip()
     if has_exited_convo:
+        if _is_move_pa:
+            directive_note += (
+                "\n[CONVERSATIONAL END & MOVEMENT DIRECTIVE]:\n"
+                "The player has concluded the conversation and is moving to the designated destination.\n"
+                "- In `@@OUTCOME`, narrate the brief parting gesture inside the starting room. "
+                "EVERY character from the previous conversation MUST STOP talking with the player! DO NOT reopen the conversation!\n"
+                "- In `@@NEXT`, transition cleanly to the designated destination only.\n"
+                "- In `@@CHOICES`, generate OPEN EXPLORATION or room inspection choices for the new area.\n"
+            )
+        else:
+            directive_note += (
+                "\n[CONVERSATIONAL END DIRECTIVE — STAY IN CURRENT ROOM]:\n"
+                f"The player has concluded the conversation, stepped back, or stopped talking while remaining inside {_loc_label_pa}.\n"
+                "- In `@@OUTCOME`, narrate only the brief parting gesture or stepping back a few paces inside this room. "
+                "EVERY character present MUST STOP talking with the player! DO NOT reopen the conversation!\n"
+                f"- In `@@NEXT`, stay strictly inside {_loc_label_pa}: describe the quiet room atmosphere, present props, or ambient details. "
+                "DO NOT walk through doors into another building/street/bazaar, DO NOT imply the location changed, and DO NOT invent un-staged vendors or strangers.\n"
+                "- In `@@CHOICES`, generate OPEN EXPLORATION or room inspection choices grounded in the current room. DO NOT generate active dialogue choices.\n"
+            )
+
+    if not _is_move_pa and _loc_label_pa:
         directive_note += (
-            "\n[CONVERSATIONAL DEPARTURE & SCENE TRANSITION DIRECTIVE]:\n"
-            "The player has explicitly concluded the conversation, stepped away, or left the conversation.\n"
-            "- In `@@OUTCOME`, narrate only the immediate parting gesture or departure (e.g. nodding, thanking them, stepping away). "
-            "EVERY character present in the scene MUST STOP talking with the player! DO NOT have any NPCs continue, reopen, or capture dialogue with the player this turn! DO NOT reopen the conversation!\n"
-            "- In `@@NEXT`, transition the scene forward into open exploration, room atmosphere, or the player's next move. NO characters should be speaking to the player.\n"
-            "- In `@@CHOICES`, generate OPEN EXPLORATION, room inspection, or travel choices. DO NOT generate active dialogue choices.\n"
+            "\n[STATIONARY LOCATION LOCK]:\n"
+            f"- The player did NOT travel this turn and remains physically inside: {_loc_label_pa}.\n"
+            "- STRICTLY FORBIDDEN: Do NOT narrate walking outside, stepping through doors onto a street/bazaar/district, or relocating to another room or venue.\n"
+            "- Do NOT introduce un-staged strangers, vendors, or crowd roles unless listed under PRESENT CHARACTERS.\n"
         )
 
     # Check access gate prompt directive from stage_info
@@ -204,6 +291,16 @@ async def assemble_and_call_turn_llm(
     merchant_cue = _build_staged_merchant_cue(scene_npcs_for_prompt)
     if merchant_cue:
         directive_note += merchant_cue
+
+    _acad_scene_res_pa = getattr(pre_state, "academic_scene_result", None)
+    if not isinstance(_acad_scene_res_pa, dict):
+        for _aa_pa in (actions or ()):
+            if isinstance(_aa_pa, dict) and isinstance(_aa_pa.get("_academic_resolved"), dict) and _aa_pa["_academic_resolved"].get("ok"):
+                _acad_scene_res_pa = _aa_pa["_academic_resolved"]
+                break
+    _acad_directive_pa = build_classroom_scene_directive(_acad_scene_res_pa)
+    if _acad_directive_pa:
+        directive_note += _acad_directive_pa
 
     # Urgent Schedule Departure State Machine & 3-Band Conversation Prompt Directive
     schedule_transition_choice = None
@@ -426,11 +523,17 @@ async def assemble_and_call_turn_llm(
             if str(dlg_str or "").strip()
             else ""
         )
+        z3_drive_dir = str((session or {}).get("_pre_turn_drive_directive") or "").strip() if isinstance(session, dict) else ""
+        eff_drive_note = (
+            f"{z3_drive_dir}\n\n"
+            if (z3_drive_dir and z3_drive_dir not in (directive_note or ""))
+            else ""
+        )
         return (
             f"{prefix_str}"
             f"{cal_transition_note}"
             f"{eff_seas}"
-            f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n\n"
+            f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n{eff_drive_note}\n"
             f"{eff_dlg}"
             f"{ambush_req_note}"
             f"{closing_reminder_str}"

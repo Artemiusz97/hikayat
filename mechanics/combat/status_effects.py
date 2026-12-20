@@ -8,9 +8,20 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from .types import StatusEffectInstance
+
+STATUS_STUDY_FATIGUE = "Study Fatigue"
+STATUS_MENTAL_BURNOUT = "Mental Burnout"
+STATUS_REFRESHED_MIND = "Refreshed Mind"
+
+CLASSROOM_EFFORT_STATUS_TAGS: Set[str] = {
+    STATUS_STUDY_FATIGUE.lower(),
+    STATUS_MENTAL_BURNOUT.lower(),
+    STATUS_REFRESHED_MIND.lower(),
+}
+CLASSROOM_EFFORT_DURATION_MINUTES = 180
 
 # Set of hard crowd-control conditions that must never stack intensity (duration refresh only)
 HARD_CC_NAMES: Set[str] = {
@@ -40,7 +51,8 @@ INTENSITY_MULTIPLIERS: Dict[int, float] = {
 # Tag keywords for non-combat / persistent conditions
 NON_COMBAT_KEYWORDS: Set[str] = {
     "sensitive", "flustered", "breathless", "exhausted", "recovering",
-    "rested", "drunk", "full", "smitten", "heartbroken", "aroused"
+    "rested", "drunk", "full", "smitten", "heartbroken", "aroused",
+    "study fatigue", "mental burnout", "refreshed mind",
 }
 
 
@@ -132,9 +144,14 @@ def normalize_status_effect(
             name_str = raw_str[:turn_match.start()].strip()
         elif any(k in eff_lower for k in NON_COMBAT_KEYWORDS):
             category = "social" if "aroused" not in eff_lower else "intimate"
-            duration_type = "permanent"
-            remaining_duration = -1
-            max_duration = -1
+            if "study fatigue" in eff_lower or "refreshed mind" in eff_lower:
+                duration_type = "minutes"
+                remaining_duration = CLASSROOM_EFFORT_DURATION_MINUTES
+                max_duration = CLASSROOM_EFFORT_DURATION_MINUTES
+            else:
+                duration_type = "permanent"
+                remaining_duration = -1
+                max_duration = -1
 
         # Strip any internal modifier brackets (e.g. [+6 DT, +30% Block] or [-10% ACC]) from name_str
         clean_name = re.sub(r"\s*\[.*?\]", "", name_str).strip()
@@ -532,3 +549,232 @@ def get_status_stat_modifiers(entity: Dict[str, Any]) -> Dict[str, float]:
             mods["damage_dealt_mult"] *= 0.92
 
     return mods
+
+
+def _coerce_status_entries(raw: Any) -> List[Any]:
+    """Coerces a raw status container (list, tuple, set, JSON string, or single str) into a list."""
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            return []
+        if s.startswith("["):
+            try:
+                parsed = json.loads(s)
+                return list(parsed) if isinstance(parsed, list) else [parsed]
+            except Exception:
+                return [s]
+        return [s]
+    if isinstance(raw, dict):
+        return [raw]
+    if isinstance(raw, (list, tuple, set)):
+        return list(raw)
+    return []
+
+
+def _extract_status_name(item: Any) -> str:
+    """Extracts clean status tag name without bracket modifiers or duration suffixes."""
+    if isinstance(item, dict):
+        raw_name = str(item.get("name") or (item.get("metadata") or {}).get("raw_tag") or "").strip()
+    else:
+        raw_name = str(item or "").strip()
+    if not raw_name:
+        return ""
+    clean = re.sub(r"\s*\[.*?\]", "", raw_name).strip()
+    return clean or raw_name
+
+
+def _build_classroom_status_instance(
+    tag_name: str,
+    *,
+    now_minute: int,
+    duration_minutes: Optional[int],
+) -> StatusEffectInstance:
+    """Constructs a canonical StatusEffectInstance for classroom effort tags."""
+    cur_min = int(now_minute)
+    if duration_minutes is not None:
+        dur = int(duration_minutes)
+        return StatusEffectInstance(
+            name=tag_name,
+            category="social",
+            duration_type="minutes",
+            remaining_duration=dur,
+            max_duration=dur,
+            duration=dur,
+            intensity_stacks=1,
+            potency=0.0,
+            source="classroom_effort",
+            metadata={
+                "raw_tag": f"{tag_name} [{dur} min]",
+                "applied_at_minute": cur_min,
+                "expires_at_minute": cur_min + dur,
+            },
+        )
+    return StatusEffectInstance(
+        name=tag_name,
+        category="social",
+        duration_type="permanent",
+        remaining_duration=-1,
+        max_duration=-1,
+        duration=-1,
+        intensity_stacks=1,
+        potency=0.0,
+        source="classroom_effort",
+        metadata={
+            "raw_tag": tag_name,
+            "applied_at_minute": cur_min,
+            "clears_on": "rest_sleep",
+        },
+    )
+
+
+def apply_classroom_effort_status(
+    status_effects: List[Any],
+    effort: str,
+    now_minute: int,
+) -> Dict[str, Any]:
+    """Applies classroom effort status transitions without colliding with sleep-deprivation tags.
+
+    Rules:
+      - ``"extra"`` (first time): applies ``Study Fatigue`` [180 min] (`expires_at_minute = now_minute + 180`).
+      - ``"extra"`` (when ``Study Fatigue`` or ``Mental Burnout`` is present): upgrades to ``Mental Burnout``
+        (persists until ``rest_sleep`` clears it).
+      - ``"daydream"``: replaces ``Study Fatigue`` with ``Refreshed Mind`` [180 min], clears mild
+        ``"Fatigued"`` (never touching ``"Exhausted"`` / ``"Delirious"`` / ``"Mental Burnout"``),
+        and signals ``hp_mp_restore_pct = 0.15``.
+    """
+    entries = _coerce_status_entries(status_effects)
+    effort_low = str(effort or "").strip().lower()
+    cur_min = int(now_minute)
+
+    if effort_low == "extra":
+        existing_low = {_extract_status_name(e).lower() for e in entries}
+        has_study_fatigue = STATUS_STUDY_FATIGUE.lower() in existing_low
+        has_burnout = STATUS_MENTAL_BURNOUT.lower() in existing_low
+        drop_tags = {
+            STATUS_STUDY_FATIGUE.lower(),
+            STATUS_MENTAL_BURNOUT.lower(),
+            STATUS_REFRESHED_MIND.lower(),
+        }
+        updated = [e for e in entries if _extract_status_name(e).lower() not in drop_tags]
+        if has_study_fatigue or has_burnout:
+            updated.append(
+                _build_classroom_status_instance(
+                    STATUS_MENTAL_BURNOUT,
+                    now_minute=cur_min,
+                    duration_minutes=None,
+                )
+            )
+            return {
+                "status_effects": updated,
+                "hp_mp_restore_pct": 0.0,
+                "cleared_fatigued": False,
+                "applied_tag": STATUS_MENTAL_BURNOUT,
+            }
+        updated.append(
+            _build_classroom_status_instance(
+                STATUS_STUDY_FATIGUE,
+                now_minute=cur_min,
+                duration_minutes=CLASSROOM_EFFORT_DURATION_MINUTES,
+            )
+        )
+        return {
+            "status_effects": updated,
+            "hp_mp_restore_pct": 0.0,
+            "cleared_fatigued": False,
+            "applied_tag": STATUS_STUDY_FATIGUE,
+        }
+
+    if effort_low == "daydream":
+        cleared_fatigued = False
+        updated: List[Any] = []
+        drop_tags = {STATUS_STUDY_FATIGUE.lower(), STATUS_REFRESHED_MIND.lower()}
+        for e in entries:
+            nm_low = _extract_status_name(e).lower()
+            if nm_low == "fatigued":
+                cleared_fatigued = True
+                continue
+            if nm_low in drop_tags:
+                continue
+            updated.append(e)
+        updated.append(
+            _build_classroom_status_instance(
+                STATUS_REFRESHED_MIND,
+                now_minute=cur_min,
+                duration_minutes=CLASSROOM_EFFORT_DURATION_MINUTES,
+            )
+        )
+        return {
+            "status_effects": updated,
+            "hp_mp_restore_pct": 0.15,
+            "cleared_fatigued": cleared_fatigued,
+            "applied_tag": STATUS_REFRESHED_MIND,
+        }
+
+    return {
+        "status_effects": list(entries),
+        "hp_mp_restore_pct": 0.0,
+        "cleared_fatigued": False,
+        "applied_tag": None,
+    }
+
+
+def expire_timed_status_effects(status_effects: Sequence[Any], now_minute: int) -> List[Any]:
+    """Removes minute-timed status instances whose ``metadata['expires_at_minute'] <= now_minute``."""
+    cur_min = int(now_minute)
+    kept: List[Any] = []
+    for entry in _coerce_status_entries(status_effects):
+        if isinstance(entry, dict):
+            meta = entry.get("metadata")
+            exp_val = meta.get("expires_at_minute") if isinstance(meta, dict) else None
+            if exp_val is not None:
+                try:
+                    if int(exp_val) <= cur_min:
+                        continue
+                except (TypeError, ValueError):
+                    pass
+        kept.append(entry)
+    return kept
+
+
+def clear_classroom_fatigue_statuses(
+    status_effects: Sequence[Any],
+    *,
+    reason: str = "rest_sleep",
+) -> Dict[str, Any]:
+    """Clears classroom effort status tags for recovery actions.
+
+    - Cafeteria/vending food, nurse visit, and nap clear ``Study Fatigue`` cleanly while
+      leaving ``Mental Burnout`` intact.
+    - Full sleep (``sleep``, ``rest_sleep``, ``overnight``, ``rest_until_morning``) clears
+      both ``Study Fatigue`` and ``Mental Burnout``.
+    """
+    reason_low = str(reason or "rest_sleep").strip().lower()
+    if reason_low in ("sleep", "rest_sleep", "overnight", "rest_until_morning"):
+        clear_targets = {STATUS_STUDY_FATIGUE.lower(), STATUS_MENTAL_BURNOUT.lower()}
+    else:
+        clear_targets = {STATUS_STUDY_FATIGUE.lower()}
+
+    kept: List[Any] = []
+    cleared_tags: List[str] = []
+    for entry in _coerce_status_entries(status_effects):
+        nm = _extract_status_name(entry)
+        if nm.lower() in clear_targets:
+            cleared_tags.append(nm)
+            continue
+        kept.append(entry)
+    return {
+        "status_effects": kept,
+        "cleared_tags": cleared_tags,
+    }
+
+
+def get_status_spell_mp_cost_delta(status_effects: Any) -> int:
+    """Returns extra spell MP cost (+2) when Study Fatigue or Mental Burnout is active."""
+    entries = _coerce_status_entries(status_effects)
+    for entry in entries:
+        nm_low = _extract_status_name(entry).lower()
+        if nm_low in (STATUS_STUDY_FATIGUE.lower(), STATUS_MENTAL_BURNOUT.lower()):
+            return 2
+    return 0

@@ -810,6 +810,7 @@ def generate_band1_quest_and_rumor_fallbacks(
                     "is_fallback": False,
                     "_deterministic_supplement": True,
                     "_band": 1,
+                    "_server_stamped": True,
                 })
                 candidates.append({
                     "label": secondary_lbl,
@@ -823,6 +824,7 @@ def generate_band1_quest_and_rumor_fallbacks(
                     "is_fallback": False,
                     "_deterministic_supplement": True,
                     "_band": 1,
+                    "_server_stamped": True,
                 })
         except Exception:
             pass
@@ -856,6 +858,7 @@ def generate_band1_quest_and_rumor_fallbacks(
                         "is_fallback": False,
                         "_deterministic_supplement": True,
                         "_band": 1,
+                        "_server_stamped": True,
                     }
                     if _rm_qid:
                         _cand_rm["quest_id"] = _rm_qid
@@ -875,6 +878,7 @@ def generate_band1_quest_and_rumor_fallbacks(
                         "is_fallback": False,
                         "_deterministic_supplement": True,
                         "_band": 1,
+                        "_server_stamped": True,
                     })
         except Exception:
             pass
@@ -905,6 +909,7 @@ def generate_band1_quest_and_rumor_fallbacks(
                             "is_fallback": False,
                             "_deterministic_supplement": True,
                             "_band": 1,
+                            "_server_stamped": True,
                         })
                         break
         except Exception:
@@ -941,6 +946,7 @@ def generate_band1_quest_and_rumor_fallbacks(
             "is_fallback": False,
             "_deterministic_supplement": True,
             "_band": 1,
+            "_server_stamped": True,
         })
 
     return [c for c in candidates if not _is_similar_to_recent(c["label"], recent)]
@@ -979,3 +985,356 @@ def generate_band2_social_choices(
         seen.add(lk)
         out.append(ch)
     return out
+
+
+def build_s0_s2_romantic_ladder_choices(
+    *,
+    profile: Dict[str, Any],
+    session: Optional[Dict[str, Any]],
+    pace_ctx: Dict[str, Any],
+    existing_band2: List[Dict[str, Any]],
+    desired_min_b2: int,
+    desired_max_b2: int,
+    lead_char: Optional[Dict[str, Any]] = None,
+    allows_flirt: bool = True,
+) -> List[Dict[str, Any]]:
+    """Assembles 4-6 context-adaptive Band 2 slots for S0 romantic bids and S1-S2 scenes."""
+    flow_stage = str(pace_ctx.get("stage") or "S0").strip().upper()
+    active_bid = pace_ctx.get("active_bid") if isinstance(pace_ctx.get("active_bid"), dict) else None
+    romantic_engaged = bool(pace_ctx.get("romantic_engaged"))
+
+    if flow_stage == "S0" and active_bid is None and not romantic_engaged:
+        return list(existing_band2)
+    if not allows_flirt and active_bid is None:
+        return list(existing_band2)
+
+    partner = str(profile.get("name") or "them").strip() or "them"
+    pron = resolve_partner_pronouns(profile, partner)
+    subj = pron["subj"]
+    poss = pron["poss"]
+    want_verb = pron["wants_want"]
+    eff_max = max(1, min(6, int(desired_max_b2 or 6)))
+    eff_min = max(1, min(eff_max, int(desired_min_b2 or 4)))
+
+    # Slot 1: Direct response to active NPC bid (FREE when consented / S0-S2), else current_want
+    slot1: Optional[Dict[str, Any]] = None
+    if active_bid:
+        bid_npc = str(active_bid.get("npc_name") or partner).strip() or partner
+        bid_type = str(active_bid.get("bid_type") or "").strip().lower()
+        if bid_type == "date_invite":
+            want_lbl = f"Accept {bid_npc}'s invitation to spend time together"
+        elif bid_type == "romantic_confession":
+            want_lbl = f"Hear {bid_npc} out and lean into {poss} feelings"
+        else:
+            want_lbl = str(active_bid.get("want_label") or "").strip()
+            if not want_lbl:
+                if bid_type == "relocate_private":
+                    want_lbl = f"Go somewhere quiet and private with {bid_npc}"
+                else:
+                    want_lbl = f"Meet {bid_npc} halfway and lean into what {subj} started"
+        is_free = bool(active_bid.get("guaranteed_consent", True) or flow_stage in ("S0", "S1", "S2"))
+        slot1 = {
+            "label": want_lbl,
+            "stat": "NONE" if is_free else "CHA",
+            "requirement": 0 if is_free else 6,
+            "mp_cost": 0,
+            "_band": 2,
+            "_accept_active_bid": True,
+            "accept_active_bid": True,
+            "_free_bid": is_free,
+            "free_bid": is_free,
+            "bid_type": bid_type,
+            "stage_target": str(active_bid.get("stage_target") or ""),
+            "want_id": str(active_bid.get("want_id") or ""),
+            "want_category": str(active_bid.get("want_category") or ""),
+            "target_node_id": str(active_bid.get("target_node_id") or ""),
+            "target_location": str(active_bid.get("target_location") or ""),
+            "guaranteed_consent": bool(active_bid.get("guaranteed_consent", True)),
+            "target_npc": bid_npc,
+            "category": "flirt_chemistry" if allows_flirt else "friendly_situational",
+            "_server_stamped": True,
+        }
+    elif allows_flirt and (flow_stage in ("S1", "S2") or romantic_engaged):
+        try:
+            from mechanics.social.drives import select_current_want
+
+            contact_arg = (
+                dict(profile["contact"])
+                if isinstance(profile.get("contact"), dict)
+                else {
+                    "name": partner,
+                    "relationship_score": int(profile.get("score") or 0),
+                    "track": str(profile.get("track") or "romantic"),
+                }
+            )
+            cur_want = select_current_want(
+                contact_arg,
+                stage=flow_stage,
+                drive_state=pace_ctx.get("drive_state") or {},
+                player_char=lead_char or {},
+                session_id=int((session or {}).get("id") or 0),
+                turn_number=int((session or {}).get("turn_number") or 0),
+                is_private_venue_now=bool(profile.get("is_private_venue")),
+            )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            cur_want = None
+        if isinstance(cur_want, dict) and str(cur_want.get("want_label") or "").strip():
+            slot1 = {
+                "label": str(cur_want["want_label"]).strip(),
+                "stat": "CHA",
+                "requirement": 6,
+                "mp_cost": 0,
+                "_band": 2,
+                "want_id": str(cur_want.get("want_id") or ""),
+                "want_category": str(cur_want.get("want_category") or ""),
+                "target_npc": partner,
+                "category": "flirt_chemistry",
+                "_server_stamped": True,
+            }
+
+    # Filter out duplicates / anchor choices from incoming Band 2 so slots stay clean and ordered
+    from mechanics.social.drives import detect_ask_partner_desire, detect_player_yielding
+
+    existing_ask: Optional[Dict[str, Any]] = None
+    existing_yield: Optional[Dict[str, Any]] = None
+    existing_slow: Optional[Dict[str, Any]] = None
+    existing_decline: Optional[Dict[str, Any]] = None
+    middle: List[Dict[str, Any]] = []
+    seen_low: Set[str] = {slot1["label"].strip().lower()} if slot1 else set()
+    for c in existing_band2:
+        if not isinstance(c, dict):
+            continue
+        lbl = str(c.get("label") or "").strip()
+        lk = lbl.lower()
+        sub_l = str(c.get("sub_intent") or "").strip().lower()
+        if not lk or lk in seen_low:
+            continue
+        if c.get("_accept_active_bid") or c.get("accept_active_bid"):
+            if slot1 is None:
+                slot1 = dict(c)
+                seen_low.add(lk)
+            continue
+        if sub_l in ("ask_partner_desire", "ask_desire", "partner_desire") or detect_ask_partner_desire(lbl, sub_l):
+            if existing_ask is None:
+                existing_ask = dict(c)
+            continue
+        if sub_l in ("player_yielded", "let_partner_lead", "partner_lead", "yield_lead") or detect_player_yielding(lbl, sub_l):
+            if existing_yield is None:
+                existing_yield = dict(c)
+            continue
+        if sub_l == "slow_down" or any(k in lk for k in ("slow down", "keep the pace gentle", "ease the pace")):
+            if existing_slow is None:
+                existing_slow = dict(c)
+            continue
+        if c.get("_is_bid_decline") or sub_l in ("keep_friendly", "decline_bid", "decline_relocate"):
+            if existing_decline is None:
+                existing_decline = dict(c)
+            continue
+        seen_low.add(lk)
+        middle.append(dict(c))
+
+    # Same-stage romantic chemistry candidates when middle is thin
+    if allows_flirt:
+        if flow_stage == "S2":
+            chem_cands = [
+                {
+                    "label": f"Kiss {partner} slowly and trace {poss} jawline",
+                    "stat": "CHA",
+                    "requirement": 7,
+                    "mp_cost": 0,
+                    "_band": 2,
+                    "category": "flirt_chemistry",
+                    "target_npc": partner,
+                },
+                {
+                    "label": f"Hold {partner} flush against you and whisper close to {poss} ear",
+                    "stat": "STR",
+                    "requirement": 6,
+                    "mp_cost": 0,
+                    "_band": 2,
+                    "category": "flirt_chemistry",
+                    "target_npc": partner,
+                },
+            ]
+        elif flow_stage == "S1":
+            chem_cands = [
+                {
+                    "label": f"Brush {partner}'s fingers lightly and hold {poss} warm gaze",
+                    "stat": "CHA",
+                    "requirement": 6,
+                    "mp_cost": 0,
+                    "_band": 2,
+                    "category": "flirt_chemistry",
+                    "target_npc": partner,
+                },
+                {
+                    "label": f"Notice {partner}'s fluttered breathing and lean a fraction closer",
+                    "stat": "PER",
+                    "requirement": 6,
+                    "mp_cost": 0,
+                    "_band": 2,
+                    "category": "flirt_chemistry",
+                    "target_npc": partner,
+                },
+            ]
+        else:
+            chem_cands = [
+                {
+                    "label": f"Pay {partner} a warm, attentive compliment with unmistakable spark",
+                    "stat": "CHA",
+                    "requirement": 6,
+                    "mp_cost": 0,
+                    "_band": 2,
+                    "category": "flirt_chemistry",
+                    "target_npc": partner,
+                },
+            ]
+        for cc_item in chem_cands:
+            ck = cc_item["label"].strip().lower()
+            if ck not in seen_low and len(middle) < 3:
+                seen_low.add(ck)
+                middle.append(cc_item)
+
+    # Next-stage step-up slot
+    step_up: Optional[Dict[str, Any]] = None
+    if allows_flirt:
+        if flow_stage == "S0" and romantic_engaged:
+            step_up = {
+                "label": f"Step inside {partner}'s personal space and test the romantic spark",
+                "stat": "CHA",
+                "requirement": 7,
+                "mp_cost": 0,
+                "_band": 2,
+                "category": "flirt_chemistry",
+                "target_npc": partner,
+            }
+        elif flow_stage == "S1":
+            step_up = {
+                "label": f"Tilt {partner}'s chin up gently and close the distance for a lingering kiss",
+                "stat": "CHA",
+                "requirement": 7,
+                "mp_cost": 0,
+                "_band": 2,
+                "category": "flirt_chemistry",
+                "target_npc": partner,
+            }
+        elif flow_stage == "S2":
+            if profile.get("is_private_venue"):
+                step_up = {
+                    "label": f"Guide {partner} closer and cross into breathless intimacy",
+                    "stat": "CHA",
+                    "requirement": 8,
+                    "mp_cost": 0,
+                    "_band": 2,
+                    "category": "flirt_chemistry",
+                    "target_npc": partner,
+                }
+            else:
+                step_up = {
+                    "label": f"Suggest finding somewhere quiet and private together with {partner}",
+                    "stat": "CHA",
+                    "requirement": 7,
+                    "mp_cost": 0,
+                    "_band": 2,
+                    "sub_intent": "relocate_private",
+                    "category": "flirt_chemistry",
+                    "target_npc": partner,
+                }
+
+    # Anchors: S0 romantic_confession decline, Ask Partner, Player Yield, and Slow down (all FREE)
+    ask_choice = existing_ask or {
+        "label": f"Ask {partner} what {subj} {want_verb} next",
+        "stat": "NONE",
+        "requirement": 0,
+        "mp_cost": 0,
+        "_band": 2,
+        "sub_intent": "ask_partner_desire",
+        "target_npc": partner,
+        "_server_stamped": True,
+    }
+    yield_choice = existing_yield or {
+        "label": f"Let {partner} take the lead",
+        "stat": "NONE",
+        "requirement": 0,
+        "mp_cost": 0,
+        "_band": 2,
+        "sub_intent": "player_yielded",
+        "target_npc": partner,
+        "_server_stamped": True,
+    }
+    slow_choice = existing_slow or {
+        "label": f"Slow down and keep the pace gentle with {partner}",
+        "stat": "NONE",
+        "requirement": 0,
+        "mp_cost": 0,
+        "_band": 2,
+        "sub_intent": "slow_down",
+        "target_npc": partner,
+        "_server_stamped": True,
+    }
+
+    anchors: List[Dict[str, Any]] = []
+    bid_type_now = str(active_bid.get("bid_type") or "").strip().lower() if active_bid else ""
+    if flow_stage == "S0" and bid_type_now == "romantic_confession":
+        decline_choice = existing_decline or {
+            "label": "Keep things friendly for now",
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "_band": 2,
+            "sub_intent": "keep_friendly",
+            "_is_bid_decline": True,
+            "target_npc": partner,
+            "_server_stamped": True,
+        }
+        anchors.append(decline_choice)
+        anchors.append(ask_choice)
+    elif flow_stage in ("S1", "S2"):
+        if eff_max >= 5:
+            anchors.extend([ask_choice, yield_choice, slow_choice])
+        elif existing_yield is not None:
+            anchors.extend([yield_choice, slow_choice])
+        else:
+            anchors.extend([ask_choice, slow_choice])
+    else:
+        anchors.append(ask_choice)
+        if existing_yield is not None and eff_max >= 5:
+            anchors.append(yield_choice)
+        if active_bid and bid_type_now.startswith("escalate"):
+            anchors.append(slow_choice)
+
+    # Assemble [slot1, same-stage..., step_up, anchors] within [eff_min, eff_max]
+    reserved = (1 if slot1 else 0) + len(anchors)
+    middle_budget = max(0, eff_max - reserved)
+    selected_mid: List[Dict[str, Any]] = []
+    if step_up and step_up["label"].strip().lower() not in seen_low and middle_budget >= 1:
+        if middle_budget == 1:
+            selected_mid = [step_up]
+        else:
+            selected_mid = middle[: middle_budget - 1] + [step_up]
+    else:
+        selected_mid = middle[:middle_budget]
+
+    result: List[Dict[str, Any]] = []
+    if slot1:
+        result.append(slot1)
+    result.extend(selected_mid)
+    for anc in anchors:
+        if len(result) >= eff_max:
+            break
+        result.append(anc)
+
+    # Backfill middle if still below desired_min_b2
+    if len(result) < eff_min:
+        used = {str(x.get("label") or "").strip().lower() for x in result}
+        for extra in middle:
+            ek = str(extra.get("label") or "").strip().lower()
+            if ek and ek not in used:
+                result.insert(max(0, len(result) - len(anchors)), extra)
+                used.add(ek)
+            if len(result) >= eff_min:
+                break
+
+    return result[:eff_max]

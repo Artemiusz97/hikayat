@@ -19,7 +19,7 @@ def handle_location_changed(event: LocationChangedEvent):
     try:
         from game_engine.quests.quest_engine import evaluate_quest_state_predicates, trigger_pending_retaliation_if_eligible
         evaluate_quest_state_predicates(event.session_id, user_id=event.party_uids[0] if event.party_uids else None)
-        sess = db.get_session(event.session_id)
+        sess = db.get_session_meta(event.session_id)
         if sess:
             trigger_pending_retaliation_if_eligible(event.session_id, event.new_location, session=sess)
     except Exception as e:

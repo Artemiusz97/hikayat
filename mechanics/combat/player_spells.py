@@ -23,7 +23,12 @@ from .formulas import (
     is_combat_target_wet,
     try_inflict_status,
 )
-from .status_effects import HARD_CC_NAMES, apply_status_effect, normalize_status_effect
+from .status_effects import (
+    HARD_CC_NAMES,
+    apply_status_effect,
+    get_status_spell_mp_cost_delta,
+    normalize_status_effect,
+)
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 
 
@@ -92,7 +97,8 @@ def resolve_player_spell_action(
     ensure_construct_fn = ctx.get("ensure_autonomous_construct")
 
     spell_id = action.get("spell_id")
-    if is_anom_combat and (action.get("is_basic_strike") or str(spell_id or "").startswith("awk_basic_")):
+    is_awk_basic = bool(is_anom_combat and (action.get("is_basic_strike") or str(spell_id or "").startswith("awk_basic_")))
+    if is_awk_basic:
         spell = get_awakened_basic_strike(p_attr, p_med, equipped_weapon=weapon_item)
     else:
         spell = get_spell(spell_id) if spell_id else None
@@ -109,7 +115,9 @@ def resolve_player_spell_action(
             )
             return
 
-    mp_cost = spell.get("mp_cost", action.get("mp_cost", 0)) if spell else action.get("mp_cost", 0)
+    mp_cost = int((spell.get("mp_cost", action.get("mp_cost", 0)) if spell else action.get("mp_cost", 0)) or 0)
+    if not is_awk_basic and not action.get("is_basic_strike"):
+        mp_cost += get_status_spell_mp_cost_delta(acting_char_data.get("status_effects"))
     if mp_cost > 0:
         acting_char_data["mp"] = max(0, acting_char_data.get("mp", 0) - mp_cost)
         player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) - mp_cost

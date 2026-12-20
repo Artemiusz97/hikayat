@@ -5,6 +5,7 @@ Does not belong here: raw connection commits (`db/core/`), default seeding (`def
 """
 from __future__ import annotations
 
+import copy
 import json
 import re
 import sqlite3
@@ -984,6 +985,8 @@ def materialize_session_physical_state(session_id: int, conn: Optional[sqlite3.C
         }
         if "excitement" in existing_data:
             res["excitement"] = existing_data["excitement"]
+        if "intimacy_flow" in existing_data and isinstance(existing_data["intimacy_flow"], dict):
+            res["intimacy_flow"] = copy.deepcopy(existing_data["intimacy_flow"])
         if "room_layout" in existing_data:
             res["room_layout"] = existing_data["room_layout"]
         if "dropped_item_meta" in existing_data and isinstance(existing_data["dropped_item_meta"], dict):

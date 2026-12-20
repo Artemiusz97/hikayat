@@ -607,13 +607,15 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     has_exited_convo = any(is_dialogue_exit_action(a) for a in actions)
     departure_directive = ""
     if has_exited_convo:
+        _retry_loc = str(session.get("current_location") or "the current room").strip()
         departure_directive = (
-            "\n\n[CONVERSATIONAL DEPARTURE & SCENE TRANSITION DIRECTIVE]:\n"
-            "The player has explicitly concluded the conversation, stepped away, or departed.\n"
-            "- In `@@OUTCOME`, narrate only the immediate parting gesture or departure (e.g. nodding, thanking them, stepping away). "
-            "EVERY character present in the scene MUST STOP talking with the player! DO NOT have any NPCs continue or initiate conversation with the player this turn! DO NOT reopen the conversation!\n"
-            "- In `@@NEXT`, transition the scene forward into open exploration, room atmosphere, or next destination. NO NPC should be talking to the player.\n"
-            "- In `@@CHOICES`, generate OPEN EXPLORATION, room inspection, or travel choices. DO NOT generate active dialogue choices."
+            "\n\n[CONVERSATIONAL END DIRECTIVE — STAY IN CURRENT ROOM]:\n"
+            f"The player has explicitly concluded the conversation and stepped back while remaining inside {_retry_loc}.\n"
+            "- In `@@OUTCOME`, narrate only the immediate parting gesture or stepping back inside this room. "
+            "EVERY character present in the scene MUST STOP talking with the player! DO NOT reopen the conversation!\n"
+            f"- In `@@NEXT`, remain strictly inside {_retry_loc} with quiet room atmosphere and ambient details. "
+            "DO NOT step outside onto a street/bazaar, DO NOT imply the location changed, and DO NOT invent un-staged vendors or strangers.\n"
+            "- In `@@CHOICES`, generate OPEN EXPLORATION or room inspection choices for this room. DO NOT generate active dialogue choices."
         )
 
     child_block_directive = ""
@@ -638,8 +640,15 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     )
     anatomy_dir = str(snapshot.get("anatomy_correction_directive") or "").strip() if isinstance(snapshot, dict) else ""
     anatomy_directive = (
-        f"\n\n[ANATOMY CORRECTION]: {anatomy_dir} Rewrite the narration keeping every character's exact canonical species ears and tail."
+        f"\n\n[ANATOMY CORRECTION]: {anatomy_dir} Rewrite the narration keeping every named canonical character's exact species ears and tail. "
+        "Do NOT retcon an unrelated background character's species into a bystander's species."
         if anatomy_dir
+        else ""
+    )
+    stationary_dir = str(snapshot.get("stationary_location_correction_directive") or "").strip() if isinstance(snapshot, dict) else ""
+    stationary_directive = (
+        f"\n\n[STATIONARY LOCATION CORRECTION]: {stationary_dir} Rewrite the narration staying strictly inside the current room without leaving through doors or entering another venue."
+        if stationary_dir
         else ""
     )
     closing_tail = game_engine.build_closing_reminder(session)
@@ -664,7 +673,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         )
         return (
             f"Context & Lore:\n{ctx_str}\n\n{frz_blk}"
-            f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}{child_block_directive}{anatomy_directive}\n\n"
+            f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}{child_block_directive}{anatomy_directive}{stationary_directive}\n\n"
             f"{closing_tail}"
         )
 

@@ -666,6 +666,21 @@ def calculate_combat_attributes(
     dt_degrade_pct = 0.0
     buff_dr = 0.0
     status_effects = character.get("status_effects") or []
+    if isinstance(status_effects, str):
+        s_raw = status_effects.strip()
+        if s_raw.startswith("["):
+            try:
+                status_effects = json.loads(s_raw)
+            except (ValueError, TypeError):
+                status_effects = [p.strip() for p in s_raw.split(",") if p.strip()]
+        elif s_raw:
+            status_effects = [p.strip() for p in s_raw.split(",") if p.strip()]
+        else:
+            status_effects = []
+    if not isinstance(status_effects, (list, tuple, set)):
+        status_effects = []
+    applied_fatigue_acc_penalty = False
+    applied_refreshed_eva = False
     for eff in status_effects:
         if isinstance(eff, dict):
             eff_str = str((eff.get("metadata") or {}).get("raw_tag") or eff.get("name") or "").strip()
@@ -674,6 +689,13 @@ def calculate_combat_attributes(
         if not eff_str:
             continue
         eff_lower = eff_str.lower()
+        eff_clean_name = re.sub(r"\s*\[.*?\]", "", eff_lower).strip()
+        if eff_clean_name in ("study fatigue", "mental burnout") and not applied_fatigue_acc_penalty:
+            flat_acc -= 10
+            applied_fatigue_acc_penalty = True
+        elif eff_clean_name == "refreshed mind" and not applied_refreshed_eva:
+            flat_eva += 10
+            applied_refreshed_eva = True
 
         # Parse positive DT buff: "Iron Skin [+8 DT] [3 turns]" or "[4 DT]"
         dt_m = re.search(r"\[\+(\d+)\s*DT\]", eff_str, re.IGNORECASE)

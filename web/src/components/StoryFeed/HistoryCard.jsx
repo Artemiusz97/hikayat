@@ -107,15 +107,49 @@ export const parseNarrativeWithPronounRefs = (paragraph, options = {}) => {
   });
 };
 
+const LEGACY_BANNER_RE = /^([^\w\n]{0,6})\*\*\[([^\]]+)\]\*\*:\s*([\s\S]*)$/;
+
+const cleanLegacyInlineMarkup = (s) =>
+  String(s || '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1');
+
 export const formatNarrative = (text, options = {}) => {
   if (!text) return null;
-  return text.split('\n').map((para, idx) => (
-    para.trim() ? (
+  return text.split('\n').map((para, idx) => {
+    const trimmed = para.trim();
+    if (!trimmed) return null;
+    const bannerMatch = trimmed.match(LEGACY_BANNER_RE);
+    if (bannerMatch) {
+      return (
+        <div
+          key={`legacy-notice-${idx}`}
+          className="mt-3 mb-2 last:mb-0 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs sm:text-sm font-sans text-amber-100/95 leading-relaxed"
+        >
+          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+            {bannerMatch[1]?.trim() && (
+              <span aria-hidden="true" className="shrink-0">
+                {bannerMatch[1].trim()}
+              </span>
+            )}
+            <span className="font-semibold uppercase tracking-wide text-amber-200 text-[11px]">
+              {bannerMatch[2]}
+            </span>
+          </div>
+          {bannerMatch[3] && (
+            <p className="mt-0.5 text-gray-100/90 leading-relaxed">
+              {cleanLegacyInlineMarkup(bannerMatch[3]).replace(/\*([^*]+)\*/g, '$1')}
+            </p>
+          )}
+        </div>
+      );
+    }
+    return (
       <p key={idx} className="mb-2.5 last:mb-0 leading-relaxed">
         {parseNarrativeWithPronounRefs(para, options)}
       </p>
-    ) : null
-  ));
+    );
+  });
 };
 
 /**
@@ -471,6 +505,45 @@ const HistoryCard = ({
           </div>
         </div>
       )}
+
+      {/* Structured Engine Notices (kept cleanly out of prose paragraphs) */}
+      {(() => {
+        const notices = Array.isArray(entry?.scene_notices)
+          ? entry.scene_notices
+          : Array.isArray(outcome?.scene_notices)
+            ? outcome.scene_notices
+            : [];
+        if (notices.length === 0) return null;
+        return (
+          <div className="mt-3 space-y-2">
+            {notices.map((notice, nIdx) => {
+              if (!notice || (!notice.title && !notice.body)) return null;
+              return (
+                <div
+                  key={`${notice.kind || 'notice'}-${nIdx}`}
+                  className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs sm:text-sm font-sans text-amber-100/95 leading-relaxed"
+                >
+                  {notice.title && (
+                    <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-semibold uppercase tracking-wide text-amber-200 text-[11px]">
+                      {notice.icon && (
+                        <span aria-hidden="true" className="shrink-0">
+                          {notice.icon}
+                        </span>
+                      )}
+                      <span>{notice.title}</span>
+                    </div>
+                  )}
+                  {notice.body && (
+                    <p className="mt-0.5 text-gray-100/90 leading-relaxed">
+                      {notice.body}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
     </div>
   );
 };

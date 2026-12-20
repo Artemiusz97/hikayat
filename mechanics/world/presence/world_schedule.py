@@ -35,8 +35,10 @@ with deep support for High School scenarios:
      `isekai`, and `fantasy`, plus automatic fallback for any future genre/scenario.
 """
 from __future__ import annotations
+import json
 import re
-from typing import Any, Dict, List, Mapping, Optional
+import sqlite3
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 from localization import get_calendar_c2_label
 
 _TAVERN_INN_RE = re.compile(
@@ -448,6 +450,232 @@ def is_campus_node_or_location(
     return False
 
 
+_HS_SCAR_EARLY_CURFEW = "hs_scar_early_curfew"
+_HS_SCAR_CONDEMNED_WING = "hs_scar_condemned_wing"
+_HS_SCAR_CLUB_LOCKOUT = "hs_scar_club_lockout"
+_HS_SCAR_MORALE_SLUMP = "hs_scar_morale_slump"
+_HS_SCAR_HERITAGE_CLOSURE = "hs_scar_heritage_closure"
+_KNOWN_HS_SCARS = (
+    _HS_SCAR_EARLY_CURFEW,
+    _HS_SCAR_CONDEMNED_WING,
+    _HS_SCAR_CLUB_LOCKOUT,
+    _HS_SCAR_MORALE_SLUMP,
+    _HS_SCAR_HERITAGE_CLOSURE,
+)
+_HS_ATHLETIC_LOCKOUT_MARKERS = (
+    "zone_school_athletics",
+    "bld_school_athletics",
+    "loc_gymnasium", "main gymnasium",
+    "loc_sports_field", "athletic track", "stadium field", "running track", "dugout",
+    "loc_sports_club_facility", "loc_athletics_",
+    "loc_sports_equipment_shed", "equipment shed",
+    "loc_behind_gym_sheds", "behind gym",
+    "loc_pool", "swimming pool",
+    "loc_martial_arts_dojo", "martial arts dojo",
+)
+_HS_HERITAGE_LOCKOUT_MARKERS = (
+    "old wing", "old_wing", "loc_old_wing",
+    "heritage wing", "heritage_wing", "loc_heritage_wing",
+    "heritage hall", "heritage showcase",
+    "council_archives", "archive files", "clockwork archive",
+    "loc_auditorium_stage", "loc_auditorium",
+)
+_HS_CLUBROOM_LOCKOUT_MARKERS = (
+    "zone_school_arts",
+    "bld_school_arts",
+    "loc_student_council", "student council",
+    "loc_auditorium_stage", "loc_auditorium", "auditorium", "backstage",
+    "loc_old_east_music_room", "loc_old_music_room", "music room", "piano",
+    "loc_fine_arts_studio", "loc_art_studio", "fine arts", "easel", "pottery",
+    "loc_broadcasting_room", "loc_broadcast_room", "broadcasting",
+    "loc_clubroom_corridor", "loc_clubroom_wing", "clubroom",
+    "loc_backstage_loft", "loc_backstage_prop_loft", "backstage prop loft", "prop loft",
+    "loc_soundproof_practice_booth", "practice booth",
+    "loc_student_council_facility", "loc_drama_club_facility",
+    "loc_stuco_", "loc_drama_",
+    "loc_gaming_clubroom", "esports & gaming",
+    "loc_old_storage_3b", "old storage room 3-b",
+    "loc_school_clubs", "loc_school_club_annex", "club_facility",
+)
+
+
+def _parse_json_mapping(val: Any) -> Dict[str, Any]:
+    if isinstance(val, Mapping):
+        return dict(val)
+    if isinstance(val, str) and val.strip():
+        try:
+            parsed = json.loads(val)
+            return dict(parsed) if isinstance(parsed, Mapping) else {}
+        except Exception:
+            return {}
+    return {}
+
+
+def _extract_active_scar_keys_from_events(events: Any) -> tuple[str, ...]:
+    if not events:
+        return ()
+    found: List[str] = []
+    for ev in events:
+        if not isinstance(ev, Mapping):
+            continue
+        status = str(ev.get("status") or "active").strip().lower()
+        if status != "active":
+            continue
+        meta = _parse_json_mapping(ev.get("metadata") if ev.get("metadata") is not None else ev.get("metadata_json"))
+        mods = _parse_json_mapping(ev.get("modifiers") if ev.get("modifiers") is not None else ev.get("modifiers_json"))
+        haystack = " ".join(
+            str(x or "").strip().lower()
+            for x in (
+                ev.get("event_key"),
+                ev.get("template_key"),
+                meta.get("scar_key"),
+                meta.get("scar_type"),
+                mods.get("scar_key"),
+                mods.get("scar_type"),
+            )
+            if x
+        )
+        for scar in _KNOWN_HS_SCARS:
+            if scar in haystack and scar not in found:
+                found.append(scar)
+    return tuple(found)
+
+
+def _get_session_permanent_school_break(
+    session_id: int = 0,
+    session: Optional[Mapping[str, Any]] = None,
+) -> bool:
+    if isinstance(session, Mapping) and session.get("permanent_school_break") is not None:
+        return bool(int(session.get("permanent_school_break") or 0))
+    sid = int(session_id or (session.get("id") if isinstance(session, Mapping) else 0) or 0)
+    if sid <= 0:
+        return False
+    import db as _ws_db
+
+    get_acad_fn = getattr(_ws_db, "get_academic_state", None)
+    if callable(get_acad_fn):
+        try:
+            acad = get_acad_fn(sid)
+            if isinstance(acad, Mapping):
+                return bool(int(acad.get("permanent_school_break") or 0))
+            return False
+        except sqlite3.OperationalError:
+            return False
+    try:
+        with _ws_db.get_conn() as conn:
+            row = conn.execute(
+                "SELECT permanent_school_break FROM session_academic_state WHERE session_id = ? LIMIT 1",
+                (sid,),
+            ).fetchone()
+            if row is not None:
+                val = row["permanent_school_break"] if hasattr(row, "keys") else row[0]
+                return bool(int(val or 0))
+    except sqlite3.OperationalError:
+        return False
+    return False
+
+
+def _get_session_active_scar_keys(
+    session_id: int = 0,
+    session: Optional[Mapping[str, Any]] = None,
+    active_events: Any = None,
+) -> tuple[str, ...]:
+    scars: List[str] = []
+    if isinstance(session, Mapping) and isinstance(session.get("active_scars"), (list, tuple, set)):
+        for raw_s in session.get("active_scars") or ():
+            s_tok = str(raw_s or "").strip().lower()
+            if s_tok and s_tok not in scars:
+                scars.append(s_tok)
+
+    ev_list = active_events
+    if ev_list is None and isinstance(session, Mapping):
+        if "macro_events" in session:
+            ev_list = session.get("macro_events")
+        elif "world_events" in session:
+            ev_list = session.get("world_events")
+
+    sid = int(session_id or (session.get("id") if isinstance(session, Mapping) else 0) or 0)
+    if ev_list is None and sid > 0:
+        try:
+            import db as _ws_db
+            ev_list = _ws_db.get_world_events(sid, entity_type="macro_event") or []
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            ev_list = []
+
+    for scar in _extract_active_scar_keys_from_events(ev_list):
+        if scar not in scars:
+            scars.append(scar)
+    return tuple(scars)
+
+
+def resolve_school_schedule_flags(
+    minute: int,
+    is_weekday: bool,
+    permanent_school_break: bool = False,
+    active_scars: Sequence[str] = (),
+    is_adult_ahs: bool = False,
+) -> Dict[str, Any]:
+    """Resolve student school schedule flags under permanent_school_break and WorldScar overrides."""
+    safe_min = int(0 if minute is None else minute) % 1440
+    scar_set = {str(s or "").strip().lower() for s in (active_scars or ()) if str(s or "").strip()}
+
+    if is_adult_ahs:
+        return {
+            "mode": "adult_operative_unrestricted",
+            "suspend_school_classes": False,
+            "extracurricular_end_min": 1200,
+            "campus_gates_locked": False,
+            "clubrooms_locked": False,
+            "club_lockout_active": False,
+            "condemned_wing_active": _HS_SCAR_CONDEMNED_WING in scar_set,
+            "morale_slump_active": _HS_SCAR_MORALE_SLUMP in scar_set,
+            "heritage_closure_active": _HS_SCAR_HERITAGE_CLOSURE in scar_set,
+            "is_adult_ahs": True,
+            "active_scars": tuple(sorted(scar_set)),
+        }
+
+    has_early_curfew = _HS_SCAR_EARLY_CURFEW in scar_set
+    has_club_lockout = _HS_SCAR_CLUB_LOCKOUT in scar_set
+    has_condemned_wing = _HS_SCAR_CONDEMNED_WING in scar_set
+    has_morale_slump = _HS_SCAR_MORALE_SLUMP in scar_set
+    has_heritage_closure = _HS_SCAR_HERITAGE_CLOSURE in scar_set
+
+    extracurricular_end_min = 1020 if has_early_curfew else 1200
+    suspend_classes = bool(permanent_school_break)
+    campus_gates_locked = bool(safe_min >= extracurricular_end_min or safe_min < 420)
+    is_weekend_or_break = (not bool(is_weekday)) or suspend_classes
+    clubrooms_locked = bool(campus_gates_locked or (has_club_lockout and is_weekend_or_break))
+
+    if campus_gates_locked:
+        mode = "after_hours_restricted"
+    elif not bool(is_weekday):
+        mode = "weekend_daytime"
+    elif suspend_classes:
+        mode = "school_break_daytime"
+    elif 420 <= safe_min < 480:
+        mode = "school_arrival_prep"
+    elif 480 <= safe_min < 900:
+        mode = "class_hours_lunch" if 720 <= safe_min < 780 else "class_hours"
+    else:
+        mode = "extracurricular_period"
+
+    return {
+        "mode": mode,
+        "suspend_school_classes": suspend_classes,
+        "extracurricular_end_min": extracurricular_end_min,
+        "campus_gates_locked": campus_gates_locked,
+        "clubrooms_locked": clubrooms_locked,
+        "club_lockout_active": has_club_lockout,
+        "condemned_wing_active": has_condemned_wing,
+        "morale_slump_active": has_morale_slump,
+        "heritage_closure_active": has_heritage_closure,
+        "is_adult_ahs": False,
+        "active_scars": tuple(sorted(scar_set)),
+    }
+
+
 def resolve_calendar_schedule_overrides(
     scen_key: str = "fantasy",
     current_day: int = 1,
@@ -589,6 +817,12 @@ def resolve_calendar_schedule_overrides(
             "extended_curfew_lifted_now": False,
             "post_midnight_extended": False,
             "festival_titles": [],
+            "permanent_school_break": False,
+            "extracurricular_end_min": 1200,
+            "campus_gates_locked": False,
+            "clubrooms_locked": False,
+            "club_lockout_active": False,
+            "active_scars": [],
         }
         if ovr_cache_key is not None:
             _ws_db.uow_cache_set(ovr_cache_key, _ws_db.uow_fast_copy(res_stasis))
@@ -605,7 +839,17 @@ def resolve_calendar_schedule_overrides(
     today_bundle = resolve_festivals_for_date(today_date, scen_key, is_adult_ahs=is_adult_ahs)
     today_ovr = dict(today_bundle.get("schedule_overrides") or {})
 
-    suspend_school_classes = bool(today_ovr.get("suspend_school_classes")) and not is_adult_ahs
+    is_hs_setting = is_high_school_setting(scen_key)
+    perm_break = _get_session_permanent_school_break(eff_sid, sess_obj) if (is_hs_setting and not is_adult_ahs) else False
+    active_scars = _get_session_active_scar_keys(eff_sid, sess_obj) if (is_hs_setting and not is_adult_ahs) else ()
+    suspend_school_classes = (bool(today_ovr.get("suspend_school_classes")) or perm_break) and not is_adult_ahs
+    school_flags = resolve_school_schedule_flags(
+        minute=safe_min,
+        is_weekday=not is_weekend(safe_day),
+        permanent_school_break=suspend_school_classes,
+        active_scars=active_scars,
+        is_adult_ahs=is_adult_ahs,
+    )
     unlock_campus_weekend = bool(today_ovr.get("unlock_campus_weekend"))
     public_visitor_campus = bool(today_ovr.get("public_visitor_campus"))
     comm_close_ovr = int(today_ovr["commercial_close_minute"]) if today_ovr.get("commercial_close_minute") is not None else None
@@ -673,6 +917,14 @@ def resolve_calendar_schedule_overrides(
         "extended_curfew_lifted_now": extended_curfew_lifted_now,
         "post_midnight_extended": post_midnight_extended,
         "festival_titles": festival_titles,
+        "permanent_school_break": bool(perm_break and not is_adult_ahs),
+        "extracurricular_end_min": int(school_flags["extracurricular_end_min"]),
+        "campus_gates_locked": bool(school_flags["campus_gates_locked"]),
+        "clubrooms_locked": bool(school_flags["clubrooms_locked"]),
+        "club_lockout_active": bool(school_flags["club_lockout_active"]),
+        "morale_slump_active": bool(school_flags["morale_slump_active"]),
+        "heritage_closure_active": bool(school_flags["heritage_closure_active"]),
+        "active_scars": list(active_scars),
     }
     if ovr_cache_key is not None:
         _ws_db.uow_cache_set(ovr_cache_key, _ws_db.uow_fast_copy(res))
@@ -730,12 +982,14 @@ def get_world_schedule_state(
     fest_title_str = ", ".join(cal_ovr.get("festival_titles") or [])
 
     if genre_family == "high_school":
-        if (cal_ovr.get("public_visitor_campus") or (weekend and cal_ovr.get("unlock_campus_weekend"))) and 420 <= safe_min < 1200:
+        extra_end = int(cal_ovr.get("extracurricular_end_min") or 1200)
+        extra_end_hhmm = _fmt_hhmm(extra_end)
+        if (cal_ovr.get("public_visitor_campus") or (weekend and cal_ovr.get("unlock_campus_weekend"))) and 420 <= safe_min < extra_end:
             period_key = "weekend_campus_festival" if weekend else "weekday_campus_festival"
             period_label = (
-                "Weekend Campus Festival (Public Visitor Access 07:00–20:00)"
+                f"Weekend Campus Festival (Public Visitor Access 07:00–{extra_end_hhmm})"
                 if weekend
-                else "Campus Festival Day (Classes Suspended · Public Visitor Access 07:00–20:00)"
+                else f"Campus Festival Day (Classes Suspended · Public Visitor Access 07:00–{extra_end_hhmm})"
             )
             school_open = True
             school_status = "weekend_festival_open" if weekend else "campus_festival_open"
@@ -743,13 +997,13 @@ def get_world_schedule_state(
             is_trespassing = False
             holiday_ctx = f" for {fest_title_str}" if fest_title_str else ""
             narrative_directive = (
-                f"Academy campus gates are OPEN to students and public visitors{holiday_ctx} (07:00–20:00)! "
+                f"Academy campus gates are OPEN to students and public visitors{holiday_ctx} (07:00–{extra_end_hhmm})! "
                 "The Main Academic Wing, Cafeteria, Courtyard, Auditorium, Sports Facilities, and Clubrooms are open "
                 "with festival stalls and booths (inner security/staff closets remain locked)."
             )
-        elif not weekend and cal_ovr.get("suspend_school_classes") and 420 <= safe_min < 1200:
+        elif not weekend and cal_ovr.get("suspend_school_classes") and 420 <= safe_min < extra_end:
             period_key = "school_break_daytime"
-            period_label = "School Break / Holiday (Classes Suspended 07:00–20:00)"
+            period_label = f"School Break / Holiday (Classes Suspended 07:00–{extra_end_hhmm})"
             school_open = False
             school_status = "school_break"
             can_leave_campus = True
@@ -800,15 +1054,15 @@ def get_world_schedule_state(
                         "periods when bells ring. Students are strictly FORBIDDEN from leaving the school "
                         "areas until 15:00 (3:00 PM)."
                     )
-            elif 900 <= safe_min < 1200:
+            elif 900 <= safe_min < extra_end:
                 period_key = "extracurricular_period"
-                period_label = "After-School Extracurricular Period (15:00–20:00)"
+                period_label = f"After-School Extracurricular Period (15:00–{extra_end_hhmm})"
                 school_open = True
                 school_status = "extracurricular_open"
                 can_leave_campus = True
                 is_trespassing = False
                 narrative_directive = (
-                    "It is the After-School Extracurricular Period (15:00–20:00). Students may freely "
+                    f"It is the After-School Extracurricular Period (15:00–{extra_end_hhmm}). Students may freely "
                     "roam the school areas or leave campus. Club members gather in clubrooms (e.g., "
                     "Auditorium/Theater, Music Room, Fine Arts Studio, Student Council) and athletes train "
                     "at sports facilities, while restricted rooms (School Rooftop, Chemical Storage Closet, "
@@ -842,9 +1096,9 @@ def get_world_schedule_state(
                 )
         else:
             # SATURDAY - SUNDAY (WEEKEND)
-            if 420 <= safe_min < 1200:
+            if 420 <= safe_min < extra_end:
                 period_key = "weekend_daytime"
-                period_label = "Weekend Limited Campus Access (07:00–20:00)"
+                period_label = f"Weekend Limited Campus Access (07:00–{extra_end_hhmm})"
                 school_open = False
                 school_status = "weekend_limited"
                 can_leave_campus = True
@@ -1087,14 +1341,27 @@ def evaluate_world_schedule_node_access(
     genre_family = resolve_genre_schedule_key(scen_key)
     if calendar_ctx is not None:
         _ctx_stasis = bool(getattr(calendar_ctx, "is_temporal_stasis", False))
+        _ctx_is_adult = bool(getattr(calendar_ctx, "is_adult_ahs", False))
         _ctx_fb_ovr = ((getattr(calendar_ctx, "festival_bundle", {}) or {}).get("schedule_overrides") or {}) if not _ctx_stasis else {}
+        _ctx_perm_break = False if (_ctx_stasis or _ctx_is_adult) else _get_session_permanent_school_break(session_id, session)
+        _ctx_scars = () if (_ctx_stasis or _ctx_is_adult) else _get_session_active_scar_keys(
+            session_id, session, active_events=getattr(calendar_ctx, "active_events", None)
+        )
+        _ctx_suspend = False if _ctx_stasis else ((bool(getattr(calendar_ctx, "campus_classes_suspended", False)) or _ctx_perm_break) and not _ctx_is_adult)
+        _ctx_school_flags = resolve_school_schedule_flags(
+            minute=safe_min,
+            is_weekday=not weekend,
+            permanent_school_break=_ctx_suspend,
+            active_scars=_ctx_scars,
+            is_adult_ahs=_ctx_is_adult,
+        )
         cal_ovr = {
-            "is_adult_ahs": bool(getattr(calendar_ctx, "is_adult_ahs", False)),
+            "is_adult_ahs": _ctx_is_adult,
             "is_temporal_stasis": _ctx_stasis,
             "season": "" if _ctx_stasis else str(getattr(calendar_ctx, "season", "") or (getattr(calendar_ctx, "calendar_date", {}) or {}).get("season") or "spring").strip().lower(),
             "sunrise_minute": 360 if _ctx_stasis else int(getattr(calendar_ctx, "sunrise_minute", 360) if getattr(calendar_ctx, "sunrise_minute", -1) >= 0 else 360),
             "sunset_minute": 1110 if _ctx_stasis else int(getattr(calendar_ctx, "sunset_minute", 1110) if getattr(calendar_ctx, "sunset_minute", -1) >= 0 else 1110),
-            "suspend_school_classes": False if _ctx_stasis else bool(getattr(calendar_ctx, "campus_classes_suspended", False)),
+            "suspend_school_classes": _ctx_suspend,
             "unlock_campus_weekend": False if _ctx_stasis else bool(getattr(calendar_ctx, "unlock_campus_weekend", False)),
             "public_visitor_campus": False if _ctx_stasis else bool(_ctx_fb_ovr.get("public_visitor_campus", False)),
             "extended_hours_until_minute": 0 if _ctx_stasis else int(getattr(calendar_ctx, "extended_hours_until_minute", 0) or 0),
@@ -1103,6 +1370,14 @@ def evaluate_world_schedule_node_access(
             "extended_curfew_lifted_now": False if _ctx_stasis else bool(getattr(calendar_ctx, "extended_curfew_lifted_now", False)),
             "post_midnight_extended": False if _ctx_stasis else bool(getattr(calendar_ctx, "post_midnight_extended", False)),
             "festival_titles": [] if _ctx_stasis else list(getattr(calendar_ctx, "festival_titles", ()) or ()),
+            "permanent_school_break": _ctx_perm_break,
+            "extracurricular_end_min": int(_ctx_school_flags["extracurricular_end_min"]),
+            "campus_gates_locked": bool(_ctx_school_flags["campus_gates_locked"]),
+            "clubrooms_locked": bool(_ctx_school_flags["clubrooms_locked"]),
+            "club_lockout_active": bool(_ctx_school_flags["club_lockout_active"]),
+            "morale_slump_active": bool(_ctx_school_flags["morale_slump_active"]),
+            "heritage_closure_active": bool(_ctx_school_flags["heritage_closure_active"]),
+            "active_scars": list(_ctx_scars),
         }
     else:
         cal_ovr = resolve_calendar_schedule_overrides(
@@ -1504,8 +1779,33 @@ def evaluate_world_schedule_node_access(
             "school rooftop",
         )
 
-        # 4a. After-Hours Campus Lockdown & Trespassing: 20:00 (1200) to 07:00 (420) every day
-        if safe_min >= 1200 or safe_min < 420:
+        extra_end = int(cal_ovr.get("extracurricular_end_min") or 1200)
+        extra_end_hhmm = _fmt_hhmm(extra_end)
+
+        # 4.0d Active Campus Scar Closures (Morale Slump athletic lock / Heritage Closure old wing & archive lock)
+        if cal_ovr.get("heritage_closure_active") and any(hm in combined for hm in _HS_HERITAGE_LOCKOUT_MARKERS):
+            return {
+                "schedule_locked": True,
+                "is_trespassing": False,
+                "force_open": False,
+                "badge_override": "Locked (Heritage Closure)",
+                "curfew_label": "Heritage Closure",
+                "reason_code": "heritage_closure",
+                "reason_label": "Heritage Wing & Archive Sealed Until Next Academic Year",
+            }
+        if cal_ovr.get("morale_slump_active") and any(am in combined for am in _HS_ATHLETIC_LOCKOUT_MARKERS):
+            return {
+                "schedule_locked": True,
+                "is_trespassing": False,
+                "force_open": False,
+                "badge_override": "Locked (Morale Slump)",
+                "curfew_label": "Facility Closed",
+                "reason_code": "morale_slump",
+                "reason_label": "Athletic Facilities Closed Due to Campus Morale Slump",
+            }
+
+        # 4a. After-Hours Campus Lockdown & Trespassing: 20:00 (1200) [or 17:00 (1020) under hs_scar_early_curfew] to 07:00 (420)
+        if safe_min >= extra_end or safe_min < 420:
             if cal_ovr.get("extended_curfew_lifted_now"):
                 if any(k in combined for k in _inner_restricted_markers):
                     return {
@@ -1528,10 +1828,10 @@ def evaluate_world_schedule_node_access(
                 "schedule_locked": True,
                 "is_trespassing": True,
                 "force_open": False,
-                "badge_override": "Curfew / Trespassing (20:00–07:00)",
-                "curfew_label": "20:00–07:00",
+                "badge_override": f"Curfew / Trespassing ({extra_end_hhmm}–07:00)",
+                "curfew_label": f"{extra_end_hhmm}–07:00",
                 "reason_code": "curfew",
-                "reason_label": "After-Hours Campus Lockdown & Trespassing (20:00–07:00)",
+                "reason_label": f"After-Hours Campus Lockdown & Trespassing ({extra_end_hhmm}–07:00)",
             }
 
         # 4b. Weekend Daytime (07:00–20:00), Campus Festival Day (public_visitor_campus), OR School Break Weekday
@@ -1541,6 +1841,16 @@ def evaluate_world_schedule_node_access(
         )
         is_break_weekday = (not weekend) and bool(cal_ovr.get("suspend_school_classes")) and not is_campus_festival_open
         if weekend or is_break_weekday or is_campus_festival_open:
+            if (weekend or is_break_weekday) and cal_ovr.get("club_lockout_active") and any(cm in combined for cm in _HS_CLUBROOM_LOCKOUT_MARKERS):
+                return {
+                    "schedule_locked": True,
+                    "is_trespassing": False,
+                    "force_open": False,
+                    "badge_override": "Locked (Club Lockout)",
+                    "curfew_label": "Club Lockout",
+                    "reason_code": "club_lockout",
+                    "reason_label": "Clubrooms Locked by Administrative Lockout (Weekends & School Breaks)",
+                }
             if is_campus_festival_open:
                 if any(k in combined for k in _inner_restricted_markers):
                     return {
@@ -1629,8 +1939,8 @@ def evaluate_world_schedule_node_access(
                 ),
             }
 
-        # 4c. Weekday Extracurricular Period (15:00–20:00 on Monday–Friday)
-        if 900 <= safe_min < 1200:
+        # 4c. Weekday Extracurricular Period (15:00–20:00 [or 17:00 under hs_scar_early_curfew] on Monday–Friday)
+        if 900 <= safe_min < extra_end:
             # Campus discreet rooms (`loc_empty_class`, `loc_under_stairwell`, etc.) remain open until 20:00.
             # Hazardous/staff rooms locked during extracurriculars:
             # School Rooftop, Chemical Storage Closet, and Staff Room & School Infirmary after 17:00 (1020)

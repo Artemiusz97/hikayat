@@ -984,6 +984,33 @@ def apply_item_to_target(
                 if should_remove:
                     db.remove_status_effect(user_id, st_name, character_id=char.get("id"), session_id=eff_sid_use)
 
+        item_type_low = str(item.get("item_type") or "").strip().lower()
+        item_cat_low = str(raw_meta_self.get("category") or item.get("category") or "").strip().lower()
+        is_recovery_food_or_nurse = bool(
+            item_type_low in ("food", "drink", "meal", "snack", "beverage")
+            or item_cat_low in ("food", "drinks", "drink", "cafeteria", "vending", "snack", "meal", "nurse", "infirmary")
+            or any(
+                kw in item_name_low
+                for kw in (
+                    "bento", "onigiri", "sandwich", "ramen", "coffee", "latte", "tea",
+                    "juice", "soda", "milk", "cocoa", "energy drink", "croissant",
+                    "bread", "toast", "soup", "snack", "lunch", "painkiller", "nurse",
+                )
+            )
+        )
+        if is_recovery_food_or_nurse and char.get("id"):
+            from mechanics.combat.status_effects import clear_classroom_fatigue_statuses
+            cur_effs_food = db.get_status_effects(user_id, character_id=char.get("id"), session_id=eff_sid_use) or []
+            food_clear = clear_classroom_fatigue_statuses(cur_effs_food, reason="food")
+            if food_clear["cleared_tags"]:
+                db.set_status_effects(
+                    user_id,
+                    food_clear["status_effects"],
+                    character_id=char.get("id"),
+                    session_id=eff_sid_use,
+                )
+                feedback.append(f"cleared {', '.join(food_clear['cleared_tags'])}")
+
         if clears_wet and eff_sid_use:
             try:
                 from mechanics.characters.physical_state import canonical_actor_key, find_player_actor_key

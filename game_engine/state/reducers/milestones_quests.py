@@ -223,10 +223,10 @@ def _evaluate_npc_milestones(
     _INTIMATE_SUB_INTENTS = {
         "kiss", "first_kiss", "foreplay", "manual_give", "manual_receive", "manual_mutual",
         "oral_give", "oral_receive", "oral_mutual", "intercourse",
-        "anal_give", "anal_receive", "anal_mutual", "aftercare", "confession", "romantic_confession", "date", "affection"
+        "anal_give", "anal_receive", "anal_mutual", "aftercare", "confession", "romantic_confession", "date", "date_invite", "affection"
     }
     _INTIMATE_INTENTS = {
-        "intimate_act", "romantic_confession", "affection_touch", "social_invite"
+        "intimate_act", "romantic_confession", "affection_touch", "social_invite", "date_invite"
     }
     is_intimate_intent = (intent_name in _INTIMATE_INTENTS) or (sub_intent in _INTIMATE_SUB_INTENTS)
     if not is_intimate_intent:
@@ -251,26 +251,42 @@ def _evaluate_npc_milestones(
             if not _is_fem and _in_refr and (_exc_st.get("player_in_refractory") or _clm_st.get("player_climaxed") or _exc_st.get("refractory_until_turn")):
                 sub_intent = "foreplay"
 
-    # Romantic Confession (D6: score < 100 keeps track='platonic', +2 flattered affinity, no romantic milestone)
+    app_dict.pop("_accepted_bid_romantic_promotion", None)
+    is_accepted_bid_act = bool(action.get("_accept_active_bid") or action.get("accept_active_bid"))
+    is_child_eval = bool(
+        action.get("_child_romance_blocked")
+        or str(app_dict.get("age_group") or "").strip().lower() == "child"
+    )
+    min_rom_score = 80 if (is_accepted_bid_act and not is_child_eval) else 100
+
+    # Romantic Confession (D6: cold score < 100 keeps track='platonic'; accepted NPC bid unlocks at >= 80)
     if intent_name == "romantic_confession" or sub_intent in ("confession", "romantic_confession"):
-        if str(track or "").lower() != "romantic" and int(current_score) < 100:
+        if str(track or "").lower() != "romantic" and int(current_score) < min_rom_score:
             app_dict["anal_experience"] = current_anal
             app_dict["_confession_too_early"] = True
             return None, current_intercourse, current_oral, current_manual, track or "platonic", False, 2
         track = "romantic"
+        if is_accepted_bid_act and not is_child_eval:
+            app_dict["_accepted_bid_romantic_promotion"] = True
         _reveal_intimacy("confession")
         new_mem = format_milestone_memory("confession", first_char_name, custom_summary)
         app_dict["anal_experience"] = current_anal
         app_dict["_resolved_milestone_event"] = "confession"
         return new_mem, current_intercourse, current_oral, current_manual, track, True, delta_boost
 
-    # Romantic Date (D6: score < 100 keeps track='platonic', +2 flattered affinity, no romantic milestone)
-    if sub_intent == "date" or (intent_name == "social_invite" and "date" in str(action.get("label", "")).lower()):
-        if str(track or "").lower() != "romantic" and int(current_score) < 100:
+    # Romantic Date (D6: cold score < 100 keeps track='platonic'; accepted NPC bid unlocks at >= 80)
+    if (
+        sub_intent in ("date", "date_invite")
+        or intent_name == "date_invite"
+        or (intent_name == "social_invite" and "date" in str(action.get("label", "")).lower())
+    ):
+        if str(track or "").lower() != "romantic" and int(current_score) < min_rom_score:
             app_dict["anal_experience"] = current_anal
             app_dict["_confession_too_early"] = True
             return None, current_intercourse, current_oral, current_manual, track or "platonic", False, 2
         track = "romantic"
+        if is_accepted_bid_act and not is_child_eval:
+            app_dict["_accepted_bid_romantic_promotion"] = True
         _reveal_intimacy("date")
         new_mem = format_milestone_memory("date", first_char_name, custom_summary)
         app_dict["anal_experience"] = current_anal

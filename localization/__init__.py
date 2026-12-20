@@ -612,6 +612,94 @@ def get_calendar_c2_label(key: str, language: str = "en", fallback: str = "") ->
     return str(val).strip()
 
 
+NPC_DRIVE_LABELS = getattr(en, "NPC_DRIVE_LABELS", {})
+INTIMACY_STAGE_LABELS = getattr(en, "INTIMACY_STAGE_LABELS", {})
+INTIMATE_AXIS_LABELS = getattr(en, "INTIMATE_AXIS_LABELS", {})
+
+
+def get_npc_drive_label(key: str, language: str = "en") -> str:
+    """Return a localized visible NPC drive pill label across all 5 languages."""
+    norm = str(key or "").strip().lower()
+    if not norm:
+        return ""
+    lang = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang, en)
+    labels = getattr(mod, "NPC_DRIVE_LABELS", {}) or {}
+    val = labels.get(norm)
+    if val is None or not str(val).strip():
+        val = (getattr(en, "NPC_DRIVE_LABELS", {}) or {}).get(norm, norm)
+    return str(val).strip()
+
+
+def get_intimacy_stage_label(key: str, language: str = "en") -> str:
+    """Return a localized intimacy stage badge label across all 5 languages."""
+    norm = str(key or "").strip().lower()
+    if not norm:
+        return ""
+    lang = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang, en)
+    labels = getattr(mod, "INTIMACY_STAGE_LABELS", {}) or {}
+    val = labels.get(norm)
+    if val is None or not str(val).strip():
+        val = (getattr(en, "INTIMACY_STAGE_LABELS", {}) or {}).get(norm, norm)
+    return str(val).strip()
+
+
+def get_intimate_axis_label(axis: str, key: str, language: str = "en") -> str:
+    """Return a localized 'Title — description' label for an intimate axis (openness, demeanor, dynamic)."""
+    ax = str(axis or "").strip().lower()
+    norm = str(key or "").strip().lower()
+    if not ax or not norm:
+        return ""
+    lang = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang, en)
+    axes_map = getattr(mod, "INTIMATE_AXIS_LABELS", {}) or {}
+    val = (axes_map.get(ax) or {}).get(norm)
+    if val is None or not str(val).strip():
+        val = ((getattr(en, "INTIMATE_AXIS_LABELS", {}) or {}).get(ax) or {}).get(norm, norm)
+    return str(val).strip()
+
+
+def get_academic_string(key: str, language: str = "en", **kwargs: Any) -> str:
+    """Return a localized Academics/PeerPulse UI string with English fallback."""
+    norm = str(key or "").strip()
+    if not norm:
+        return ""
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang_code, en)
+    strings = getattr(mod, "ACADEMIC_STRINGS", {}) or {}
+    tmpl = strings.get(norm)
+    if tmpl is None or not str(tmpl).strip():
+        tmpl = (getattr(en, "ACADEMIC_STRINGS", {}) or {}).get(norm, norm)
+    text = str(tmpl)
+    if kwargs:
+        try:
+            text = text.format(**kwargs)
+        except (KeyError, ValueError, IndexError):
+            pass
+    return text
+
+
+def get_school_banner_string(key: str, language: str = "en", **kwargs: Any) -> str:
+    """Return a localized School Class Banner UI string with English fallback."""
+    norm = str(key or "").strip()
+    if not norm:
+        return ""
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang_code, en)
+    strings = getattr(mod, "SCHOOL_BANNER_STRINGS", {}) or {}
+    tmpl = strings.get(norm)
+    if tmpl is None or not str(tmpl).strip():
+        tmpl = (getattr(en, "SCHOOL_BANNER_STRINGS", {}) or {}).get(norm, norm)
+    text = str(tmpl)
+    if kwargs:
+        try:
+            text = text.format(**kwargs)
+        except (KeyError, ValueError, IndexError):
+            pass
+    return text
+
+
 __all__ = [
     "SUPPORTED_LOCALES",
     "LOCALES",
@@ -660,6 +748,14 @@ __all__ = [
     "get_weather_front_label",
     "format_weather_front_advisory",
     "get_calendar_c2_label",
+    "NPC_DRIVE_LABELS",
+    "INTIMACY_STAGE_LABELS",
+    "INTIMATE_AXIS_LABELS",
+    "get_npc_drive_label",
+    "get_intimacy_stage_label",
+    "get_intimate_axis_label",
+    "get_academic_string",
+    "get_school_banner_string",
     "en",
     "pl",
     "ms",

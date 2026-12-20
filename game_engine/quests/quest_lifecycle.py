@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import inspect
+import json
 import logging
 import re
+import sqlite3
+import sys
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 import db
 from db import adb
@@ -19,8 +25,12 @@ from mechanics.system.text_bounds import (
 from mechanics.narrative.quests.blueprints import get_max_campaign_chapters
 from mechanics.narrative.quests.bounty import evaluate_anomalous_bounty_eligibility
 from mechanics.narrative.quests.campaign_spine import (
+    SEASONAL_HS_MAX_CHAPTERS,
+    SEASONAL_HS_PEAK_CHAPTERS,
+    SEMESTER_ARC_IDLE_MESSAGE,
     compile_chronicle_tapestry,
     compile_or_get_campaign_spine,
+    is_seasonal_high_school_spine,
     select_chapter_storylet,
     update_campaign_ending_axes,
 )
@@ -1384,6 +1394,16 @@ async def prewarm_chapter_ahead(
         eff_turn = db.infer_session_turn(sess)
 
         spine = await adb(compile_or_get_campaign_spine, session_id, scen_key=scen_key, lang=lang)
+        if is_seasonal_high_school_spine(spine):
+            cur_term = ((max(1, int(current_chapter)) - 1) // 3) + 1
+            tgt_term = ((max(1, int(target_chapter)) - 1) // 3) + 1
+            if (
+                bool(sess.get("semester_arc_idle"))
+                or int(current_chapter) in SEASONAL_HS_PEAK_CHAPTERS
+                or tgt_term > cur_term
+                or int(target_chapter) > SEASONAL_HS_MAX_CHAPTERS
+            ):
+                return None
         from mechanics.narrative.scene.dossier_compiler import select_deconflicted_climax_location
         cand_venue, _ = await adb(
             select_deconflicted_climax_location,
@@ -1464,6 +1484,785 @@ async def prewarm_chapter_ahead(
         _IN_FLIGHT_PREWARMS.discard(pw_key)
 
 
+_STUDENT_GRADES_ORDER: Tuple[str, ...] = ("Freshman", "Sophomore", "Junior", "Senior")
+_GRADE_PROMOTION_MAP: Dict[str, str] = {
+    "Freshman": "Sophomore",
+    "Sophomore": "Junior",
+    "Junior": "Senior",
+}
+
+# Optional Task 15 hook registries (`clear_year_campus_scars`, `draw_semester_arcs`).
+_summer_scar_cleanup_hook: Optional[Callable[..., Any]] = None
+_semester_arc_draw_hook: Optional[Callable[..., Any]] = None
+
+
+def register_summer_scar_cleanup_hook(hook: Optional[Callable[..., Any]]) -> None:
+    """Register or clear the optional Summer campus WorldScar cleanup hook used on NG+ rollover."""
+    global _summer_scar_cleanup_hook
+    _summer_scar_cleanup_hook = hook
+
+
+def register_semester_arc_draw_hook(hook: Optional[Callable[..., Any]]) -> None:
+    """Register or clear the optional Year 2+ semester-arc draw hook used on NG+ rollover."""
+    global _semester_arc_draw_hook
+    _semester_arc_draw_hook = hook
+
+
+def _resolve_semester_arcs_callable(
+    attr_name: str,
+    registered: Optional[Callable[..., Any]],
+) -> Optional[Callable[..., Any]]:
+    if callable(registered):
+        return registered
+    mod = sys.modules.get("mechanics.academics.semester_arcs")
+    if mod is None and importlib.util.find_spec("mechanics.academics.semester_arcs") is not None:
+        mod = importlib.import_module("mechanics.academics.semester_arcs")
+    if mod is not None:
+        candidate = getattr(mod, attr_name, None)
+        if callable(candidate):
+            return candidate
+    return None
+
+
+def _invoke_hook_filtered(
+    hook: Callable[..., Any],
+    session_id: int,
+    candidate_kwargs: Dict[str, Any],
+) -> Any:
+    sig = inspect.signature(hook)
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+    filtered = (
+        candidate_kwargs
+        if has_var_kw
+        else {k: v for k, v in candidate_kwargs.items() if k in sig.parameters}
+    )
+    return hook(int(session_id), **filtered)
+
+
+def _parse_json_dict(raw: Any) -> Dict[str, Any]:
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+    return {}
+
+
+def _parse_json_list(raw: Any) -> List[Any]:
+    if isinstance(raw, (list, tuple)):
+        return list(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return parsed
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+    return []
+
+
+def _classify_grade_tier(letter: str) -> str:
+    norm = str(letter or "F").strip().upper()
+    if norm in ("S", "A"):
+        return "S/A"
+    if norm in ("B", "C"):
+        return "B/C"
+    if norm == "D":
+        return "D"
+    return "F"
+
+
+def _resolve_primary_academic_student(
+    session_id: int,
+    sess: Mapping[str, Any],
+    conn: Optional[Any] = None,
+) -> Tuple[str, Optional[int], Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+    all_students = db.list_academic_students(session_id, conn=conn)
+    raw_host = sess.get("host_user_id")
+    host_uid: Optional[int] = int(raw_host) if raw_host is not None else None
+    stu: Optional[Dict[str, Any]] = None
+    if host_uid is not None:
+        target_key = f"player:{host_uid}"
+        stu = next((s for s in all_students if str(s.get("actor_key") or "") == target_key), None)
+    if stu is None and all_students:
+        stu = all_students[0]
+    if stu is not None:
+        lead_key = str(stu.get("actor_key") or f"player:{host_uid or 1}")
+        if stu.get("user_id") is not None:
+            host_uid = int(stu["user_id"])
+    else:
+        lead_key = f"player:{host_uid if host_uid is not None else 1}"
+    return lead_key, host_uid, stu, all_students
+
+
+def _resolve_session_student_grade(
+    session_id: int,
+    sess: Mapping[str, Any],
+    user_id: Optional[int],
+) -> str:
+    from mechanics.characters.rosters.origin_mode import normalize_student_grade
+
+    raw_sess_grade = str(sess.get("student_grade") or "").strip()
+    if raw_sess_grade:
+        return normalize_student_grade(raw_sess_grade)
+
+    if user_id is not None:
+        char = db.get_character(int(user_id), session_id=session_id)
+        if isinstance(char, Mapping):
+            direct = str(char.get("student_grade") or "").strip()
+            if direct:
+                return normalize_student_grade(direct)
+            app = _parse_json_dict(char.get("appearance"))
+            if not app:
+                app = _parse_json_dict(char.get("appearance_json"))
+            app_grade = str(app.get("student_grade") or "").strip()
+            if app_grade:
+                return normalize_student_grade(app_grade)
+
+    return "Freshman"
+
+
+def _resolve_final_grade_and_rank(
+    session_id: int,
+    lead_actor_key: str,
+    stu: Optional[Mapping[str, Any]],
+    conn: Optional[Any] = None,
+) -> Tuple[Optional[float], str, str, Optional[int], bool]:
+    from mechanics.academics.grading import compute_year_final_grade, score_to_letter
+
+    raw_score = (stu or {}).get("final_grade_score")
+    grade_score: Optional[float] = float(raw_score) if raw_score is not None else None
+    grade_letter = str((stu or {}).get("final_grade_letter") or "").strip().upper()
+    if not grade_letter:
+        if grade_score is not None:
+            grade_letter = score_to_letter(grade_score)
+        else:
+            term_scores = _parse_json_dict((stu or {}).get("term_scores_json"))
+            if term_scores:
+                calc = compute_year_final_grade(term_scores)
+                grade_score = float(calc["final_grade_score"])
+                grade_letter = str(calc["grade_letter"])
+            else:
+                grade_letter = "F"
+
+    raw_rank = (stu or {}).get("final_rank")
+    final_rank: Optional[int] = int(raw_rank) if raw_rank is not None else None
+    if final_rank is None:
+        ranks = db.list_academic_ranks(session_id, conn=conn)
+        r_row = next((r for r in ranks if str(r.get("actor_key") or "") == lead_actor_key), None)
+        if r_row and int(r_row.get("current_rank") or 0) > 0:
+            final_rank = int(r_row["current_rank"])
+
+    grade_tier = _classify_grade_tier(grade_letter)
+    passed = grade_letter != "F"
+    return grade_score, grade_letter, grade_tier, final_rank, passed
+
+
+def _all_students_completed_finals(session_id: int) -> bool:
+    students = db.list_academic_students(session_id)
+    if not students:
+        return True
+    return all(int(s.get("final_exam_completed") or 0) == 1 for s in students)
+
+
+def _fallback_clear_campus_scars(
+    session_id: int,
+    current_day: int,
+    turn_number: int,
+) -> Dict[str, Any]:
+    cleared: List[str] = []
+    events = db.get_world_events(session_id, include_hidden=True, statuses=("active",)) or []
+    for ev in events:
+        if not isinstance(ev, Mapping):
+            continue
+        ev_key = str(ev.get("event_key") or "").strip()
+        if not ev_key:
+            continue
+        meta = _parse_json_dict(ev.get("metadata") if ev.get("metadata") is not None else ev.get("metadata_json"))
+        is_campus = (
+            ev_key.lower().startswith("hs_scar_")
+            or bool(meta.get("is_campus_scar"))
+            or str(meta.get("scar_scope") or "").strip().lower() == "campus"
+        )
+        if not is_campus:
+            continue
+        ok = db.resolve_world_event(
+            session_id,
+            ev_key,
+            "expired",
+            current_day=max(1, int(current_day)),
+            current_minute=480,
+            turn_number=int(turn_number),
+            aftermath_hours=0,
+        )
+        if ok:
+            cleared.append(ev_key)
+    return {"cleared_scars": cleared, "fallback": True}
+
+
+def trigger_graduation_or_promotion_epilogue(
+    session_id: int,
+    turn_number: int,
+) -> Dict[str, Any]:
+    """
+    Triggers the grade-aware Direct Epilogue (`epilogue_ch11`) or enforces AHS Case A/B sync:
+    - Seniors & standard HS -> `epilogue_frame == "graduation"`.
+    - AHS Freshman/Sophomore/Junior (defaulting missing `student_grade` from char or `"Freshman"`)
+      -> `epilogue_frame == "promotion"`.
+    - AHS Case A (Term 4 finals finished before Anomaly defeated): sets `permanent_school_break = 1`,
+      locks final grade/rank, and waits until the Anomaly climax unifies the epilogue.
+    - AHS Case B (Anomaly defeated before Finals): defers `epilogue_ch11` / `epilogue_ready = True`
+      / Chronicle Tapestry until `final_exam_completed == 1`.
+    """
+    sid = int(session_id or 0)
+    t_num = int(turn_number or 0)
+    if sid <= 0:
+        return {"ok": False, "triggered": False, "reason": "invalid_session"}
+
+    sess = db.get_session(sid) or {"id": sid}
+    scen_key = str(sess.get("scenario") or "high_school_drama")
+    lang = normalize_quest_locale(sess.get("narration_language") or sess.get("language") or "en")
+    acad_state = db.get_academic_state(sid)
+    if not acad_state or int(acad_state.get("is_active", 0) or 0) == 0:
+        return {"ok": False, "triggered": False, "reason": "academic_inactive"}
+
+    is_standard_hs = scenario_data.is_preset_high_school_session(scen_key)
+    is_ahs = scenario_data.is_anomalous_high_school_scenario(scen_key)
+    lead_akey, host_uid, stu, _ = _resolve_primary_academic_student(sid, sess)
+    student_grade = _resolve_session_student_grade(sid, sess, host_uid)
+    epilogue_frame = "graduation" if (is_standard_hs or student_grade == "Senior") else "promotion"
+
+    grade_score, grade_letter, grade_tier, final_rank, passed = _resolve_final_grade_and_rank(
+        sid, lead_akey, stu
+    )
+    finals_done = _all_students_completed_finals(sid)
+    anomaly_defeated = int(acad_state.get("anomaly_defeated") or 0) == 1
+
+    # Case B guard: Anomaly defeated (or standard HS) but finals not yet completed
+    if not finals_done:
+        return {
+            "ok": True,
+            "triggered": False,
+            "case": "B_anomaly_before_finals" if (is_ahs and anomaly_defeated) else "awaiting_finals",
+            "deferred_for_finals": True,
+            "epilogue_ready": False,
+            "epilogue_frame": epilogue_frame,
+            "student_grade": student_grade,
+            "grade_letter": grade_letter,
+            "grade_score": grade_score,
+            "grade_tier": grade_tier,
+            "final_rank": final_rank,
+            "passed": passed,
+            "directive": (
+                "[FINAL EXAMS PENDING]: The academic year's epilogue awaits completion of Term 4 final exams."
+            ),
+        }
+
+    # Case A: AHS Term 4 Finals finished BEFORE Anomaly climax -> lock break & wait for climax
+    if is_ahs and not anomaly_defeated:
+        cur_school_year = int(acad_state.get("school_year_number") or 1)
+        updated_state = db.upsert_academic_state(
+            sid,
+            permanent_school_break=1,
+            updated_turn=t_num,
+        )
+        db.update_session(
+            sid,
+            extra={
+                "finals_locked_before_anomaly": True,
+                "epilogue_ready": False,
+                "epilogue_frame": epilogue_frame,
+                "epilogue_grade_letter": grade_letter,
+                "epilogue_grade_tier": grade_tier,
+            },
+        )
+        existing_term4_events = db.list_academic_events(sid, term=4)
+        has_locked_break_ev = any(
+            str(ev.get("event_type") or "") == "finals_locked_break"
+            and int(_parse_json_dict(ev.get("metadata_json")).get("school_year_number") or 1) == cur_school_year
+            for ev in existing_term4_events
+        )
+        if not has_locked_break_ev:
+            db.append_academic_event(
+                sid,
+                lead_akey,
+                4,
+                int(sess.get("current_day") or acad_state.get("today_day") or 1),
+                0,
+                "finals_locked_break",
+                points_delta=0.0,
+                is_late=0,
+                metadata={
+                    "school_year_number": cur_school_year,
+                    "epilogue_frame": epilogue_frame,
+                    "student_grade": student_grade,
+                    "grade_letter": grade_letter,
+                    "grade_score": grade_score,
+                    "grade_tier": grade_tier,
+                    "final_rank": final_rank,
+                    "state_snapshot": updated_state,
+                    "student_snapshot": stu,
+                },
+                turn_number=t_num,
+            )
+        return {
+            "ok": True,
+            "triggered": False,
+            "case": "A_finals_before_anomaly",
+            "deferred_for_anomaly": True,
+            "permanent_school_break": True,
+            "epilogue_ready": False,
+            "epilogue_frame": epilogue_frame,
+            "student_grade": student_grade,
+            "grade_letter": grade_letter,
+            "grade_score": grade_score,
+            "grade_tier": grade_tier,
+            "final_rank": final_rank,
+            "passed": passed,
+            "directive": sanitize_dossier_prose(
+                f"[TERM 4 FINALS LOCKED — {epilogue_frame.upper()} PENDING]: "
+                f"Classes conclude for the year and your final standing (Grade {grade_letter}) is sealed. "
+                "The anomaly remains unresolved; continue until its climax unifies the epilogue."
+            ),
+        }
+
+    # Direct Epilogue (`epilogue_ch11`): standard HS after Finals, or AHS once both Finals & Anomaly are complete
+    tapestry = compile_chronicle_tapestry(session_id=sid, lang=lang, turn_number=t_num)
+    ending_id = str(tapestry.get("ending_id") or "")
+    epilogue_choices = build_universal_epilogue_choices(scen_key, ending_id=ending_id)
+
+    spine = compile_or_get_campaign_spine(sid, scen_key=scen_key, lang=lang)
+    spine_events = list(spine.get("state_events") or [])
+    spine_events.append(
+        {
+            "turn": t_num,
+            "kind": "epilogue_status",
+            "prev": spine.get("epilogue_status", "pending"),
+            "next": "awaiting_choice",
+        }
+    )
+    db.upsert_campaign_spine(
+        sid,
+        scen_key,
+        epilogue_status="awaiting_choice",
+        chronicle_tapestry=tapestry,
+        state_events=spine_events,
+    )
+    db.set_session_chapter(sid, 11)
+    db.update_session(
+        sid,
+        extra={
+            "epilogue_ready": True,
+            "epilogue_choices": epilogue_choices,
+            "chronicle_tapestry": tapestry,
+            "epilogue_frame": epilogue_frame,
+            "epilogue_grade_letter": grade_letter,
+            "epilogue_grade_tier": grade_tier,
+            "epilogue_stage": "epilogue_ch11",
+            "finals_locked_before_anomaly": None,
+            "awaiting_final_exams": None,
+        },
+    )
+    db.append_academic_event(
+        sid,
+        lead_akey,
+        4,
+        int(sess.get("current_day") or acad_state.get("today_day") or 1),
+        0,
+        "epilogue_triggered",
+        points_delta=0.0,
+        is_late=0,
+        metadata={
+            "epilogue_frame": epilogue_frame,
+            "student_grade": student_grade,
+            "grade_letter": grade_letter,
+            "grade_score": grade_score,
+            "grade_tier": grade_tier,
+            "final_rank": final_rank,
+            "ending_id": ending_id,
+            "state_snapshot": acad_state,
+            "student_snapshot": stu,
+        },
+        turn_number=t_num,
+    )
+
+    outcome_tag = "REPEAT YEAR" if not passed else epilogue_frame.upper()
+    directive = sanitize_dossier_prose(
+        f"[MANDATORY {outcome_tag} EPILOGUE — Grade {grade_letter} ({grade_tier}) / "
+        f"{tapestry.get('ending_title', 'Chronicle Complete')}]: "
+        "Present the 4-Slide Chronicle Tapestry and the choice between [Archive Chronicle] and [Endless Mode]."
+    )
+    return {
+        "ok": True,
+        "triggered": True,
+        "case": "unified_epilogue" if is_ahs else "direct_epilogue",
+        "epilogue_stage": "epilogue_ch11",
+        "epilogue_ready": True,
+        "epilogue_frame": epilogue_frame,
+        "student_grade": student_grade,
+        "grade_letter": grade_letter,
+        "grade_score": grade_score,
+        "grade_tier": grade_tier,
+        "final_rank": final_rank,
+        "passed": passed,
+        "will_repeat_year": not passed,
+        "ending_id": ending_id,
+        "ending_title": str(tapestry.get("ending_title") or ""),
+        "world_outcome_x_grade": f"{ending_id}:{grade_tier}",
+        "epilogue_choices": epilogue_choices,
+        "chronicle_tapestry": tapestry,
+        "directive": directive,
+    }
+
+
+def start_ng_plus_school_year(
+    session_id: int,
+    turn_number: int,
+) -> Dict[str, Any]:
+    """
+    NG+ School Year Rollover invoked from `resolve_epilogue_choice()` on Endless Mode:
+    - Passed Senior / standard HS -> sets `permanent_school_break = 1` (transcript frozen).
+    - Passed Freshman/Sophomore/Junior OR failed `F` (any grade) -> increments `school_year_number`,
+      promotes `student_grade` by +1 on pass (keeps grade on `F`), appends snapshot to `past_years_json`,
+      resets `current_term = 1` anchored to Autumn Day 1, retains exact same 16 homeroom classmates
+      (scores reset to baseline, `status = 'active'`), clears prior campus `WorldScar`s via hook (with
+      fallback resolution), resets student term flags, appends `year_ng_plus` ledger event, and invokes
+      optional 4-plot HS arc draw hook for AHS Year 2+.
+    """
+    sid = int(session_id or 0)
+    t_num = int(turn_number or 0)
+    if sid <= 0:
+        return {"ok": False, "rolled_over": False, "reason": "invalid_session"}
+
+    sess = db.get_session(sid) or {"id": sid}
+    scen_key = str(sess.get("scenario") or "high_school_drama")
+    is_standard_hs = scenario_data.is_preset_high_school_session(scen_key)
+    is_ahs = scenario_data.is_anomalous_high_school_scenario(scen_key)
+
+    scar_cleanup_result: Any = None
+    drawn_arcs_result: Any = None
+
+    with db.UnitOfWork() as conn:
+        acad_state = db.get_academic_state(sid, conn=conn)
+        if not acad_state or int(acad_state.get("is_active", 0) or 0) == 0:
+            return {"ok": False, "rolled_over": False, "reason": "academic_inactive"}
+
+        lead_akey, host_uid, stu, all_students = _resolve_primary_academic_student(sid, sess, conn=conn)
+        current_grade = _resolve_session_student_grade(sid, sess, host_uid)
+        lead_score, lead_letter, grade_tier, lead_rank, passed = _resolve_final_grade_and_rank(
+            sid, lead_akey, stu, conn=conn
+        )
+        old_year = int(acad_state.get("school_year_number") or 1)
+
+        # Passed Senior / passed standard HS -> freeze transcript permanently
+        if passed and (is_standard_hs or current_grade == "Senior"):
+            updated_state = db.upsert_academic_state(
+                sid,
+                permanent_school_break=1,
+                updated_turn=t_num,
+                conn=conn,
+            )
+            ranks_now = db.list_academic_ranks(sid, conn=conn)
+            db.append_academic_event(
+                sid,
+                lead_akey,
+                4,
+                int(sess.get("current_day") or acad_state.get("today_day") or 1),
+                0,
+                "transcript_frozen",
+                points_delta=0.0,
+                is_late=0,
+                metadata={
+                    "reason": "graduated_senior_or_standard_hs",
+                    "school_year_number": old_year,
+                    "student_grade": current_grade,
+                    "final_grade_letter": lead_letter,
+                    "final_grade_score": lead_score,
+                    "final_rank": lead_rank,
+                    "state_snapshot": updated_state,
+                    "student_snapshot": stu,
+                    "ranks_snapshot": ranks_now,
+                },
+                turn_number=t_num,
+                conn=conn,
+            )
+            return {
+                "ok": True,
+                "rolled_over": False,
+                "permanent_school_break": True,
+                "transcript_frozen": True,
+                "school_year_number": old_year,
+                "student_grade": current_grade,
+                "grade_letter": lead_letter,
+                "grade_tier": grade_tier,
+                "final_rank": lead_rank,
+                "reason": "graduated_senior_or_standard_hs",
+            }
+
+        # Roll over to School Year N+1 (promotion on pass for Freshman/Sophomore/Junior, repeat on F)
+        new_year = old_year + 1
+        promoted = bool(passed and current_grade in _GRADE_PROMOTION_MAP)
+        next_grade = _GRADE_PROMOTION_MAP[current_grade] if promoted else current_grade
+
+        spine = db.get_campaign_spine(sid) or {}
+        tapestry = spine.get("chronicle_tapestry") or {}
+        ending_id = str(tapestry.get("ending_id") or "")
+
+        past_years = _parse_json_list(acad_state.get("past_years_json"))
+        prev_rolled_arcs = _parse_json_list(acad_state.get("rolled_arc_ids_json"))
+        prev_arc_outcomes = _parse_json_dict(acad_state.get("arc_outcomes_json"))
+        lead_term_scores = _parse_json_dict((stu or {}).get("term_scores_json"))
+
+        year_snapshot: Dict[str, Any] = {
+            "school_year_number": old_year,
+            "student_grade": current_grade,
+            "next_grade": next_grade,
+            "promoted": promoted,
+            "repeated": not passed,
+            "final_grade_score": lead_score,
+            "final_grade_letter": lead_letter,
+            "grade_tier": grade_tier,
+            "final_rank": lead_rank,
+            "ending_id": ending_id,
+            "epilogue_frame": "graduation" if (is_standard_hs or current_grade == "Senior") else "promotion",
+            "term_scores": lead_term_scores,
+            "rolled_arc_ids": prev_rolled_arcs,
+            "arc_outcomes": prev_arc_outcomes,
+            "students": [
+                {
+                    "actor_key": str(s.get("actor_key") or ""),
+                    "user_id": s.get("user_id"),
+                    "final_grade_score": s.get("final_grade_score"),
+                    "final_grade_letter": str(s.get("final_grade_letter") or ""),
+                    "final_rank": s.get("final_rank"),
+                }
+                for s in all_students
+            ],
+            "archived_turn": t_num,
+        }
+        past_years.append(year_snapshot)
+
+        new_day = max(1, int(sess.get("current_day") or acad_state.get("today_day") or 1) + 1)
+        cal_state = _parse_json_dict(
+            sess.get("calendar_state") if sess.get("calendar_state") is not None else sess.get("calendar_state_json")
+        )
+        cal_state["anchor"] = {
+            "anchor_day": new_day,
+            "year": new_year,
+            "season_index": 2,  # Autumn
+            "day_of_season": 1,
+        }
+
+        updated_state = db.upsert_academic_state(
+            sid,
+            is_active=1,
+            school_year_number=new_year,
+            current_term=1,
+            today_day=new_day,
+            permanent_school_break=0,
+            rolled_arc_ids=[],
+            arc_outcomes={},
+            past_years=past_years,
+            updated_turn=t_num,
+            conn=conn,
+        )
+
+        # Reset all student term flags (preserve actor rows)
+        updated_lead_student: Optional[Dict[str, Any]] = None
+        for s_row in all_students:
+            s_akey = str(s_row.get("actor_key") or "")
+            if not s_akey:
+                continue
+            s_uid = int(s_row["user_id"]) if s_row.get("user_id") is not None else None
+            reset_stu = db.upsert_academic_student(
+                sid,
+                s_akey,
+                user_id=s_uid,
+                term_scores={},
+                attendance_stats={},
+                today_day=new_day,
+                session1_status="pending",
+                session2_status="pending",
+                extra_effort_today=0,
+                studied_today=0,
+                excused_passes_used_term=0,
+                study_points_term=0.0,
+                final_exam_completed=0,
+                final_grade_score=None,
+                final_grade_letter="",
+                final_rank=None,
+                updated_turn=t_num,
+                conn=conn,
+            )
+            if s_akey == lead_akey:
+                updated_lead_student = reset_stu
+
+        # Retain exact same 16 homeroom classmates (+ player row(s)), reset scores to baseline & reinstate status='active'
+        existing_ranks = db.list_academic_ranks(sid, conn=conn)
+        reset_ranks_in: List[Dict[str, Any]] = []
+        for r in existing_ranks:
+            nr = dict(r)
+            baseline = 72.0 if nr.get("baseline_aptitude") is None else float(nr["baseline_aptitude"])
+            nr["current_score"] = baseline
+            nr["prev_rank"] = 0
+            nr["status"] = "active"
+            nr["updated_turn"] = t_num
+            reset_ranks_in.append(nr)
+        reset_ranks_in.sort(key=lambda item: (-float(item["current_score"]), str(item["actor_key"])))
+        for idx, nr in enumerate(reset_ranks_in, start=1):
+            nr["current_rank"] = idx
+        reset_ranks = db.replace_academic_ranks(sid, reset_ranks_in, conn=conn)
+
+        db.update_session(
+            sid,
+            calendar_state=cal_state,
+            current_day=new_day,
+            current_minute=480,
+            consecutive_days_awake=0,
+            extra={
+                "student_grade": next_grade,
+                "epilogue_ready": False,
+                "epilogue_stage": None,
+                "epilogue_frame": None,
+                "epilogue_grade_letter": None,
+                "epilogue_grade_tier": None,
+                "semester_arc_idle": None,
+                "semester_arc_idle_term": None,
+                "semester_arc_idle_message": None,
+                "finals_locked_before_anomaly": None,
+                "awaiting_final_exams": None,
+            },
+        )
+
+        # Reset acad_main_<sid> back to Active (Term 1 Autumn) if present
+        acad_main_qid = f"acad_main_{sid}"
+        existing_acad_main = db.get_quest_by_id(sid, acad_main_qid)
+        if existing_acad_main is not None:
+            db.upsert_quest(
+                sid,
+                quest_id=acad_main_qid,
+                quest_type=str(existing_acad_main.get("quest_type") or "Academic Main Quest"),
+                title=str(existing_acad_main.get("title") or "Academic Year"),
+                objective=str(existing_acad_main.get("objective") or "Complete all four school terms from Autumn Term 1 through the Final Exam in Term 4."),
+                progress="Term 1 Autumn",
+                status="Active",
+                reward_xp=int(existing_acad_main.get("reward_xp") or 250),
+                reward_gold=int(existing_acad_main.get("reward_gold") or 100),
+                is_story_quest=int(existing_acad_main.get("is_story_quest") or 0),
+                clues_required=int(existing_acad_main.get("clues_required") or 0),
+                sub_objectives=[
+                    {"id": 1, "label": "Term 1 Autumn", "status": "active", "completed": False},
+                    {"id": 2, "label": "Term 2 Winter", "status": "pending", "completed": False},
+                    {"id": 3, "label": "Term 3 Spring", "status": "pending", "completed": False},
+                    {"id": 4, "label": "Term 4 Final Exam", "status": "pending", "completed": False},
+                ],
+            )
+
+        # Clear prior campus WorldScars over Summer Vacation via optional hook (no swallowed ImportError)
+        cleanup_hook = _resolve_semester_arcs_callable("clear_year_campus_scars", _summer_scar_cleanup_hook)
+        if cleanup_hook is not None:
+            scar_cleanup_result = _invoke_hook_filtered(
+                cleanup_hook,
+                sid,
+                {"turn_number": t_num, "day_number": new_day, "school_year_number": new_year},
+            )
+        else:
+            scar_cleanup_result = _fallback_clear_campus_scars(sid, new_day, t_num)
+
+        # Draw & persist fresh 4-plot semester arcs for both preset High School and post-Anomaly AHS Year 2+
+        if is_standard_hs or is_ahs:
+            draw_hook = _resolve_semester_arcs_callable("draw_semester_arcs", _semester_arc_draw_hook)
+            if draw_hook is not None:
+                drawn_arcs_result = _invoke_hook_filtered(
+                    draw_hook,
+                    sid,
+                    {
+                        "school_year_number": new_year,
+                        "year_number": new_year,
+                        "year": new_year,
+                        "is_ng_plus": True,
+                        "turn_number": t_num,
+                        "scenario_key": scen_key,
+                        "prev_year_arc_ids": prev_rolled_arcs,
+                    },
+                )
+                persisted_arcs: List[str] = []
+                if isinstance(drawn_arcs_result, (list, tuple)):
+                    persisted_arcs = [str(a).strip() for a in drawn_arcs_result if str(a or "").strip()]
+                elif isinstance(drawn_arcs_result, Mapping):
+                    raw_ids = drawn_arcs_result.get("arc_ids") or drawn_arcs_result.get("rolled_arc_ids") or []
+                    if isinstance(raw_ids, (list, tuple)):
+                        persisted_arcs = [str(a).strip() for a in raw_ids if str(a or "").strip()]
+                if persisted_arcs:
+                    updated_state = db.upsert_academic_state(
+                        sid,
+                        rolled_arc_ids=persisted_arcs,
+                        updated_turn=t_num,
+                        conn=conn,
+                    )
+
+        # Reset chapter to 1, recompile Year N+1 spine, and activate SQ-Y{new_year}-T1C1
+        eff_lang = normalize_quest_locale(sess.get("narration_language") or sess.get("language") or "en")
+        db.set_session_chapter(sid, 1)
+        compile_or_get_campaign_spine(sid, scen_key=scen_key, lang=eff_lang, force_recompile=True)
+        activate_hook = _resolve_semester_arcs_callable("activate_next_semester_arc_chapter", None)
+        if activate_hook is not None:
+            _invoke_hook_filtered(
+                activate_hook,
+                sid,
+                {"completed_term": 0, "turn_number": t_num},
+            )
+            updated_state = db.get_academic_state(sid, conn=conn) or updated_state
+
+        db.append_academic_event(
+            sid,
+            lead_akey,
+            1,
+            new_day,
+            0,
+            "year_ng_plus",
+            points_delta=0.0,
+            is_late=0,
+            metadata={
+                "previous_year_number": old_year,
+                "school_year_number": new_year,
+                "previous_grade": current_grade,
+                "student_grade": next_grade,
+                "promoted": promoted,
+                "repeated": not passed,
+                "cleared_scars": scar_cleanup_result,
+                "drawn_arcs": drawn_arcs_result,
+                "state_snapshot": updated_state,
+                "student_snapshot": updated_lead_student,
+                "ranks_snapshot": reset_ranks,
+            },
+            turn_number=t_num,
+            conn=conn,
+        )
+
+    return {
+        "ok": True,
+        "rolled_over": True,
+        "permanent_school_break": False,
+        "transcript_frozen": False,
+        "previous_year_number": old_year,
+        "school_year_number": new_year,
+        "current_term": 1,
+        "previous_grade": current_grade,
+        "student_grade": next_grade,
+        "promoted": promoted,
+        "repeated": not passed,
+        "current_day": new_day,
+        "cleared_scars": scar_cleanup_result,
+        "drawn_arcs": drawn_arcs_result,
+        "ranks": reset_ranks,
+    }
+
+
 def resolve_chapter_transition(
     session_id: int,
     quest: Dict[str, Any],
@@ -1493,6 +2292,9 @@ def resolve_chapter_transition(
     max_ch = get_max_campaign_chapters(scen_key)
 
     spine = compile_or_get_campaign_spine(session_id, scen_key=scen_key, lang=lang)
+    is_seasonal_hs = is_seasonal_high_school_spine(spine)
+    if is_seasonal_hs:
+        max_ch = SEASONAL_HS_MAX_CHAPTERS
     mm_name = str((spine.get("mastermind_profile") or {}).get("name") or "")
     qid = str(quest.get("quest_id") or "")
     dossier = db.get_quest_dossier(session_id, qid) if qid else None
@@ -1503,15 +2305,25 @@ def resolve_chapter_transition(
         or 0
     )
 
-    # Idempotency guard: prevent duplicate chapter transitions in the same turn or for an already-advanced chapter
+    # Idempotency guard: prevent duplicate chapter transitions in the same turn, for an already-advanced chapter,
+    # or across later turns while paused at a seasonal High School term-boundary idle gate.
     if qid and sess.get("_last_transition_quest_id") == qid and int(sess.get("_last_transition_turn") or -1) == eff_turn:
         return {"chapter": cur_ch, "already_transitioned": True}
     if quest_ch > 0 and cur_ch > quest_ch:
         return {"chapter": cur_ch, "already_transitioned": True}
+    if is_seasonal_hs and (
+        (qid and sess.get("_last_transition_quest_id") == qid)
+        or (
+            bool(sess.get("semester_arc_idle"))
+            and int(sess.get("semester_arc_idle_term") or 0) == ((max(1, cur_ch) - 1) // 3) + 1
+        )
+    ):
+        return {"chapter": cur_ch, "already_transitioned": True, "semester_arc_idle": True}
 
     # Evaluate selectively threatened Optionals (standard Optionals have zero skip penalty)
     threatened_fallout: List[Dict[str, Any]] = []
-    if qid and dossier and cur_ch <= 10:
+    threatened_ch_cap = SEASONAL_HS_MAX_CHAPTERS if is_seasonal_hs else 10
+    if qid and dossier and cur_ch <= threatened_ch_cap:
         threatened_fallout = evaluate_skipped_threatened_optionals(
             session_id=session_id,
             quest_id=qid,
@@ -1532,15 +2344,65 @@ def resolve_chapter_transition(
         db.update_session_campaign_goals(session_id, goals)
 
     climax_spec = (dossier or {}).get("climax_spec") or {}
+    is_ahs_student = bool(
+        scenario_data.is_anomalous_high_school_scenario(scen_key)
+        and scenario_data.is_student_academic_session(scen_key, sess.get("origin_mode"))
+    )
+    acad_state = db.get_academic_state(session_id) if is_ahs_student else None
+    has_active_ahs_acad = bool(acad_state and int(acad_state.get("is_active", 0) or 0) == 1)
 
     # 1. Chapter 11 Completion -> 4-Slide Chronicle Tapestry + Post-Epilogue Choice (Archive vs. Endless Mode)
-    if cur_ch >= 11 and not sess.get("endless_mode_unlocked"):
+    if not is_seasonal_hs and cur_ch >= 11 and not sess.get("endless_mode_unlocked"):
         if qid:
             with db.get_conn() as conn:
                 conn.execute(
                     "UPDATE quests SET status = ?, updated_at = ? WHERE session_id = ? AND quest_id = ? AND status = 'Active'",
                     ("Failed" if status == "Failed" else "Completed", time.time(), session_id, qid),
                 )
+        if has_active_ahs_acad and not _all_students_completed_finals(session_id):
+            if status != "Failed":
+                db.upsert_academic_state(session_id, anomaly_defeated=1, updated_turn=eff_turn)
+            fresh_spine = db.get_campaign_spine(session_id) or spine
+            spine_events = list(fresh_spine.get("state_events") or [])
+            spine_events.append(
+                {
+                    "turn": eff_turn,
+                    "kind": "epilogue_status",
+                    "prev": fresh_spine.get("epilogue_status", "pending"),
+                    "next": "awaiting_finals",
+                }
+            )
+            db.upsert_campaign_spine(
+                session_id,
+                scen_key,
+                epilogue_status="awaiting_finals",
+                state_events=spine_events,
+            )
+            db.update_session(
+                session_id,
+                extra={
+                    "epilogue_ready": False,
+                    "anomaly_defeated": bool(status != "Failed" or int((acad_state or {}).get("anomaly_defeated") or 0) == 1),
+                    "awaiting_final_exams": True,
+                    "_last_transition_quest_id": qid,
+                    "_last_transition_turn": eff_turn,
+                },
+            )
+            deferred_payload: Dict[str, Any] = {
+                "chapter": cur_ch,
+                "deferred_for_finals": True,
+                "epilogue_ready": False,
+                "anomaly_defeated": bool(status != "Failed" or int((acad_state or {}).get("anomaly_defeated") or 0) == 1),
+                "epilogue_status": "awaiting_finals",
+                "directive": (
+                    "[FINAL EXAMS PENDING]: The anomaly climax has concluded, but Term 4 final exams remain. "
+                    "Complete final exams to unlock the unified epilogue and Chronicle Tapestry."
+                ),
+            }
+            if isinstance(outcome, dict):
+                outcome["epilogue_ready"] = False
+                outcome["deferred_for_finals"] = True
+            return deferred_payload
         tapestry = compile_chronicle_tapestry(session_id=session_id, lang=lang, turn_number=eff_turn)
         ending_id = str(tapestry.get("ending_id") or "")
         epilogue_choices = build_universal_epilogue_choices(scen_key, ending_id=ending_id)
@@ -1589,13 +2451,15 @@ def resolve_chapter_transition(
 
     # 2. Chapters 1-10 Advance (Completed OR Fail-Forward, including Playable Fallen-World Ch. 11 on Ch. 10 Defeat!)
     world_scar_ev: Optional[Dict[str, Any]] = None
-    is_ch10_fallen = bool(cur_ch == 10 and status == "Failed")
+    is_ch10_fallen = bool(not is_seasonal_hs and cur_ch == 10 and status == "Failed")
+    is_seasonal_term_boundary = bool(is_seasonal_hs and cur_ch in SEASONAL_HS_PEAK_CHAPTERS)
+    peak_set = SEASONAL_HS_PEAK_CHAPTERS if is_seasonal_hs else (3, 6, 8, 9, 10)
     threat_clk = dict(climax_spec.get("threat_clock") or {})
     clock_scar_pending = bool(threat_clk.get("world_scar_pending"))
-    if status == "Failed" or clock_scar_pending:
+    if (status == "Failed" or clock_scar_pending) and not (is_seasonal_term_boundary and status == "Failed"):
         eng = str((dossier or {}).get("engine") or quest.get("engine") or "CRISIS_DEFENSE")
         venue = str(climax_spec.get("location") or sess.get("current_location") or "Central District")
-        scar_tier = "peak" if cur_ch in (3, 6, 8, 9, 10) else "buildup"
+        scar_tier = "peak" if cur_ch in peak_set else "buildup"
         scar_spec = dict(
             (((dossier or {}).get("outcomes_matrix") or {}).get("failure") or {}).get("world_scar")
             or render_world_scar_spec(engine=eng, venue_name=venue, lang=lang)
@@ -1604,7 +2468,7 @@ def resolve_chapter_transition(
         scar_spec["chapter_number"] = cur_ch
         if clock_scar_pending and status != "Failed":
             scar_spec["threat_clock_overrun"] = True
-        if status == "Failed" and cur_ch in (8, 9, 10):
+        if not is_seasonal_hs and status == "Failed" and cur_ch in (8, 9, 10):
             scar_spec["lockdown"] = True
         world_scar_ev = spawn_quest_world_scar(
             session_id=session_id,
@@ -1617,14 +2481,216 @@ def resolve_chapter_transition(
     if status == "Failed":
         update_campaign_ending_axes(
             session_id=session_id,
-            collateral_delta=2 if cur_ch in (3, 6, 8, 9, 10) else 1,
-            ch10_defeated=is_ch10_fallen or None,
+            collateral_delta=2 if cur_ch in peak_set else 1,
+            ch10_defeated=(None if is_seasonal_hs else (is_ch10_fallen or None)),
             turn_number=eff_turn,
         )
 
-    if cur_ch == 10:
+    # Seasonal High School term-boundary idle gate (completing or failing Term T Ch. 3 at cur_ch in 3, 6, 9, 12)
+    if is_seasonal_term_boundary:
+        term_idx = cur_ch // 3
+        term_key = str(term_idx)
+        final_q_status = "Failed" if status == "Failed" else "Completed"
+        if qid:
+            with db.get_conn() as conn:
+                cur_row = conn.execute(
+                    "SELECT status FROM quests WHERE session_id = ? AND quest_id = ?",
+                    (session_id, qid),
+                ).fetchone()
+                if cur_row and str(cur_row["status"]) == "Active":
+                    conn.execute(
+                        "UPDATE quests SET status = ?, updated_at = ? WHERE session_id = ? AND quest_id = ?",
+                        (final_q_status, time.time(), session_id, qid),
+                    )
+            db.append_dossier_state_event(session_id, qid, eff_turn, "quest_status", "Active", final_q_status)
+
+        ch_bp_term = (spine.get("chapters_blueprint") or {}).get(str(cur_ch)) or {}
+        outcome_entry: Dict[str, Any] = {}
+        if status == "Failed":
+            from mechanics.academics.semester_arcs import expire_and_scar_term_arc
+
+            scar_res = expire_and_scar_term_arc(
+                session_id,
+                term=term_idx,
+                turn_number=eff_turn,
+                activate_next_term=False,
+            )
+            if isinstance(scar_res.get("outcome"), Mapping):
+                outcome_entry = dict(scar_res["outcome"])
+            if scar_res.get("event_key"):
+                world_scar_ev = db.get_world_event_by_key(session_id, str(scar_res["event_key"])) or scar_res
+            else:
+                world_scar_ev = scar_res if not scar_res.get("skipped") else None
+        else:
+            try:
+                hs_acad = db.get_academic_state(session_id)
+                outcomes = _parse_json_dict((hs_acad or {}).get("arc_outcomes_json"))
+                rolled = _parse_json_list((hs_acad or {}).get("rolled_arc_ids_json"))
+                prev_term_entry = outcomes.get(term_key)
+                outcome_entry = dict(prev_term_entry) if isinstance(prev_term_entry, Mapping) else {}
+                fallback_arc_id = str(rolled[term_idx - 1]) if len(rolled) >= term_idx else ""
+                outcome_entry["arc_id"] = str(outcome_entry.get("arc_id") or ch_bp_term.get("arc_id") or fallback_arc_id)
+                outcome_entry["title"] = str(outcome_entry.get("title") or ch_bp_term.get("arc_title") or outcome_entry["arc_id"])
+                outcome_entry["term"] = term_idx
+                outcome_entry["status"] = "completed"
+                outcome_entry["completed_chapter"] = cur_ch
+                outcome_entry["turn_number"] = eff_turn
+                outcomes[term_key] = outcome_entry
+                if isinstance(outcomes.get("active_arc"), Mapping):
+                    act_arc = outcomes["active_arc"]
+                    if str(act_arc.get("arc_id") or "") == outcome_entry["arc_id"] or int(act_arc.get("term") or 0) == term_idx:
+                        outcomes.pop("active_arc", None)
+                if hs_acad is not None:
+                    db.upsert_academic_state(
+                        session_id,
+                        arc_outcomes=outcomes,
+                        updated_turn=eff_turn,
+                    )
+            except sqlite3.OperationalError:
+                outcome_entry = {
+                    "arc_id": str(ch_bp_term.get("arc_id") or ""),
+                    "title": str(ch_bp_term.get("arc_title") or ""),
+                    "term": term_idx,
+                    "status": "completed",
+                    "completed_chapter": cur_ch,
+                    "turn_number": eff_turn,
+                }
+
+        db.update_session(
+            session_id,
+            extra={
+                "semester_arc_idle": True,
+                "semester_arc_idle_term": term_idx,
+                "semester_arc_idle_message": SEMESTER_ARC_IDLE_MESSAGE,
+                "_last_transition_quest_id": qid,
+                "_last_transition_turn": eff_turn,
+            },
+        )
+        idle_payload: Dict[str, Any] = {
+            "chapter": cur_ch,
+            "previous_chapter": cur_ch,
+            "term": term_idx,
+            "term_arc_complete": True,
+            "semester_arc_idle": True,
+            "idle_message": SEMESTER_ARC_IDLE_MESSAGE,
+            "prewarm_paused": True,
+            "arc_outcome": outcome_entry,
+            "next_quest_id": None,
+            "next_quest": None,
+            "fail_forward": bool(status == "Failed"),
+            "hard_game_over": False,
+            "threatened_fallout": threatened_fallout,
+            "world_scar": world_scar_ev,
+            "directive": f"[{SEMESTER_ARC_IDLE_MESSAGE}]",
+        }
+        if isinstance(outcome, dict):
+            outcome["chapter_transition"] = idle_payload
+        return idle_payload
+
+    if not is_seasonal_hs and cur_ch == 10:
         fresh_spine = db.get_campaign_spine(session_id) or spine
         spine_events = list(fresh_spine.get("state_events") or [])
+        if has_active_ahs_acad and not is_ch10_fallen:
+            db.upsert_academic_state(session_id, anomaly_defeated=1, updated_turn=eff_turn)
+            finals_done_ch10 = _all_students_completed_finals(session_id)
+            if not finals_done_ch10:
+                # Case B: Anomaly defeated before Term 4 Finals -> defer epilogue_ch11 & tapestry until Finals finish
+                if qid:
+                    with db.get_conn() as conn:
+                        cur_row = conn.execute(
+                            "SELECT status FROM quests WHERE session_id = ? AND quest_id = ?",
+                            (session_id, qid),
+                        ).fetchone()
+                        if cur_row and str(cur_row["status"]) == "Active":
+                            conn.execute(
+                                "UPDATE quests SET status = 'Completed', updated_at = ? WHERE session_id = ? AND quest_id = ?",
+                                (time.time(), session_id, qid),
+                            )
+                    db.append_dossier_state_event(session_id, qid, eff_turn, "quest_status", "Active", "Completed")
+                spine_events.append(
+                    {"turn": eff_turn, "kind": "climax_status", "prev": fresh_spine.get("climax_status", "pending"), "next": "victory"}
+                )
+                spine_events.append(
+                    {"turn": eff_turn, "kind": "epilogue_status", "prev": fresh_spine.get("epilogue_status", "pending"), "next": "awaiting_finals"}
+                )
+                db.upsert_campaign_spine(
+                    session_id,
+                    scen_key,
+                    climax_status="victory",
+                    epilogue_status="awaiting_finals",
+                    state_events=spine_events,
+                )
+                db.update_session(
+                    session_id,
+                    extra={
+                        "epilogue_ready": False,
+                        "anomaly_defeated": True,
+                        "awaiting_final_exams": True,
+                        "_last_transition_quest_id": qid,
+                        "_last_transition_turn": eff_turn,
+                    },
+                )
+                case_b_payload: Dict[str, Any] = {
+                    "chapter": cur_ch,
+                    "previous_chapter": cur_ch,
+                    "anomaly_defeated": True,
+                    "deferred_for_finals": True,
+                    "epilogue_ready": False,
+                    "epilogue_status": "awaiting_finals",
+                    "threatened_fallout": threatened_fallout,
+                    "world_scar": world_scar_ev,
+                    "directive": (
+                        "[ANOMALY DEFEATED — FINAL EXAMS PENDING]: The campus threat is resolved, "
+                        "but the epilogue and Chronicle Tapestry remain sealed until Term 4 final exams are completed."
+                    ),
+                }
+                if isinstance(outcome, dict):
+                    outcome["chapter_transition"] = case_b_payload
+                    outcome["epilogue_ready"] = False
+                return case_b_payload
+
+            # Case A completion: Finals already finished before Anomaly -> trigger unified World Outcome × Grade Tier epilogue
+            if qid:
+                with db.get_conn() as conn:
+                    cur_row = conn.execute(
+                        "SELECT status FROM quests WHERE session_id = ? AND quest_id = ?",
+                        (session_id, qid),
+                    ).fetchone()
+                    if cur_row and str(cur_row["status"]) == "Active":
+                        conn.execute(
+                            "UPDATE quests SET status = 'Completed', updated_at = ? WHERE session_id = ? AND quest_id = ?",
+                            (time.time(), session_id, qid),
+                        )
+                db.append_dossier_state_event(session_id, qid, eff_turn, "quest_status", "Active", "Completed")
+            spine_events.append(
+                {"turn": eff_turn, "kind": "climax_status", "prev": fresh_spine.get("climax_status", "pending"), "next": "victory"}
+            )
+            db.upsert_campaign_spine(
+                session_id,
+                scen_key,
+                climax_status="victory",
+                state_events=spine_events,
+            )
+            ep_res = trigger_graduation_or_promotion_epilogue(session_id, eff_turn)
+            db.update_session(
+                session_id,
+                extra={"_last_transition_quest_id": qid, "_last_transition_turn": eff_turn},
+            )
+            unified_payload: Dict[str, Any] = {
+                **ep_res,
+                "chapter": 11,
+                "previous_chapter": cur_ch,
+                "anomaly_defeated": True,
+                "threatened_fallout": threatened_fallout,
+                "world_scar": world_scar_ev,
+            }
+            if isinstance(outcome, dict):
+                outcome["epilogue_ready"] = bool(ep_res.get("epilogue_ready"))
+                outcome["epilogue_choices"] = ep_res.get("epilogue_choices")
+                outcome["chronicle_tapestry"] = ep_res.get("chronicle_tapestry")
+                outcome["chapter_transition"] = unified_payload
+            return unified_payload
+
         new_climax_st = "fallen_world" if is_ch10_fallen else "victory"
         new_epilogue_st = "ch11_fallen_active" if is_ch10_fallen else "ch11_active"
         spine_events.append(
@@ -1668,7 +2734,7 @@ def resolve_chapter_transition(
                 )
         db.append_dossier_state_event(session_id, qid, eff_turn, "quest_status", "Active", final_q_status)
 
-    if cur_ch >= 11 and sess.get("endless_mode_unlocked"):
+    if not is_seasonal_hs and cur_ch >= 11 and sess.get("endless_mode_unlocked"):
         db.set_session_chapter(session_id, 11)
         return {
             "chapter": 11,
@@ -1724,12 +2790,14 @@ def resolve_chapter_transition(
             refreshed_next_quest = db.get_quest_by_id(session_id, next_sq_id) or next_quest
         else:
             spine_for_next = db.get_campaign_spine(session_id) or spine
-            from mechanics.narrative.scene.dossier_compiler import select_deconflicted_climax_location
-            cand_venue, _ = select_deconflicted_climax_location(
-                session_id, "", family_tier="story", objective_hint=f"Chapter {next_ch}", scen_key=scen_key
-            )
-            storylet = select_chapter_storylet(session_id, next_ch, spine=spine_for_next, lang=lang, venue_name=cand_venue)
             ch_bp = (spine_for_next.get("chapters_blueprint") or {}).get(str(next_ch)) or {}
+            cand_venue = str(ch_bp.get("preferred_location") or "").strip() if is_seasonal_hs else ""
+            if not cand_venue:
+                from mechanics.narrative.scene.dossier_compiler import select_deconflicted_climax_location
+                cand_venue, _ = select_deconflicted_climax_location(
+                    session_id, "", family_tier="story", objective_hint=f"Chapter {next_ch}", scen_key=scen_key
+                )
+            storylet = select_chapter_storylet(session_id, next_ch, spine=spine_for_next, lang=lang, venue_name=cand_venue)
 
             next_sq_id = f"SQ-{uuid.uuid4().hex[:8].upper()}"
             next_title = sanitize_dossier_prose(str(storylet.get("title") or ch_bp.get("title_template") or f"Chapter #{next_ch}"))
@@ -1760,7 +2828,7 @@ def resolve_chapter_transition(
 
             feat_lt = str(storylet.get("featured_lieutenant") or ch_bp.get("featured_lieutenant") or "")
             mm_name = str((spine_for_next.get("mastermind_profile") or {}).get("name") or "")
-            target_for_ch = mm_name if next_ch == 10 else feat_lt
+            target_for_ch = "" if is_seasonal_hs else (mm_name if next_ch == 10 else feat_lt)
 
             next_dossier = compile_quest_dossier(
                 session_id=session_id,
@@ -1788,9 +2856,14 @@ def resolve_chapter_transition(
         raise
 
     db.set_session_chapter(session_id, next_ch)
+    sess_extra_updates: Dict[str, Any] = {"_last_transition_quest_id": qid, "_last_transition_turn": eff_turn}
+    if is_seasonal_hs:
+        sess_extra_updates["semester_arc_idle"] = False
+        sess_extra_updates["semester_arc_idle_term"] = None
+        sess_extra_updates["semester_arc_idle_message"] = ""
     db.update_session(
         session_id,
-        extra={"_last_transition_quest_id": qid, "_last_transition_turn": eff_turn},
+        extra=sess_extra_updates,
     )
 
     res_payload: Dict[str, Any] = {
@@ -1831,7 +2904,7 @@ def resolve_epilogue_choice(
     norm_intent = str(intent or "").strip().lower()
     t_num = (
         int(party_user_ids)
-        if isinstance(party_user_ids, int)
+        if isinstance(party_user_ids, int) and not isinstance(party_user_ids, bool)
         else int(turn_number if turn_number is not None else db.infer_session_turn(sess))
     )
 
@@ -1863,8 +2936,16 @@ def resolve_epilogue_choice(
             "endless_mode_unlocked": True,
         },
     )
+    ng_plus_res: Optional[Dict[str, Any]] = None
+    acad_state = db.get_academic_state(session_id)
+    if (
+        acad_state is not None
+        and int(acad_state.get("is_active", 0) or 0) == 1
+        and scenario_data.is_student_academic_session(scen_key, sess.get("origin_mode"))
+    ):
+        ng_plus_res = start_ng_plus_school_year(session_id=session_id, turn_number=t_num)
     spawned = spawn_endless_mode_contracts(session_id=session_id, turn_number=t_num)
-    return {
+    res_dict: Dict[str, Any] = {
         "mode": "endless_sandbox",
         "endless_mode_unlocked": True,
         "spawned_contracts": spawned,
@@ -1873,6 +2954,12 @@ def resolve_epilogue_choice(
             "Remediation Bounties, Companion Loyalty milestones, and Faction Mini-Arcs!"
         ),
     }
+    if ng_plus_res is not None:
+        res_dict["ng_plus"] = ng_plus_res
+        res_dict["permanent_school_break"] = bool(ng_plus_res.get("permanent_school_break"))
+        res_dict["school_year_number"] = ng_plus_res.get("school_year_number")
+        res_dict["student_grade"] = ng_plus_res.get("student_grade")
+    return res_dict
 
 
 def complete_remediation_bounty_if_linked(

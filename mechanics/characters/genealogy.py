@@ -875,7 +875,9 @@ def generate_siblings(
 def generate_relationship_status(
     contact: dict,
     scenario: str = "fantasy",
-    hash_val: int = 0
+    hash_val: int = 0,
+    *,
+    session_id: int = 0,
 ) -> Dict[str, Any]:
     """
     Rolls relationship standing independently from virginity:
@@ -900,6 +902,15 @@ def generate_relationship_status(
     memories = list(contact.get("intimate_memories", []))
     past_ex_partners: list[dict[str, str]] = []
     seen_ex_names: set[str] = set()
+    for _ev in (contact.get("past_intimate_events") or []):
+        if not isinstance(_ev, dict):
+            continue
+        _ev_nm = str(_ev.get("partner_name") or "").strip()
+        _ev_rl = str(_ev.get("partner_role") or "").strip()
+        _ev_ns = str(_ev.get("narrative_summary") or "").strip()
+        if _ev_nm and _ev_nm.lower() not in seen_ex_names and extract_partner_context(_ev_rl, _ev_ns, bool(_ev.get("is_secret_affair"))) == "ex_partner":
+            seen_ex_names.add(_ev_nm.lower())
+            past_ex_partners.append({"name": _ev_nm, "role": strip_partner_context_from_role(_ev_rl)})
     for m in memories:
         m_str = str(m or "")
         if "with '" in m_str or "from '" in m_str:
@@ -919,7 +930,7 @@ def generate_relationship_status(
     p_anal = app_data.get("anal_experience") or "inexperienced"
     if not past_ex_partners and ((p_intercourse and p_intercourse != "virgin") or p_oral != "inexperienced" or p_manual != "inexperienced" or p_anal != "inexperienced") and not app_data.get("had_first_time_with_player"):
         c_race_val = str(contact.get("race") or app_data.get("race") or "human")
-        sess_seed = contact.get("session_id") or 0
+        sess_seed = contact.get("session_id") or session_id or 0
         seed_str = compute_past_history_seed(name, race=c_race_val, session_seed=str(sess_seed)).encode("utf-8")
         h_val = int(hashlib.md5(seed_str).hexdigest(), 16)
         open_val = str(app_data.get("erotic_openness") or app_data.get("openness") or contact.get("openness") or "moderate")
@@ -2164,7 +2175,9 @@ def break_up_romantic_partner(contact_dict: dict, session_id: int = 0) -> dict:
 def ensure_contact_relations(
     contact: dict,
     session_id: int = 0,
-    scenario: str = "fantasy"
+    scenario: str = "fantasy",
+    *,
+    read_only: bool = False,
 ) -> Dict[str, Any]:
     """
     Ensures that a contact has complete, deterministic, and synchronized relations data.
@@ -2218,8 +2231,18 @@ def ensure_contact_relations(
                 pass
         return existing
 
-    # 1. Resolve canonical family household unit
-    household = get_or_create_household(session_id, surname, contact=contact, scenario=scenario)
+    # 1. Resolve canonical family household unit (never mutate DB on read_only)
+    household = None
+    if read_only and contact.get("household_id"):
+        try:
+            import db as _db_hh_ro
+            _hh_ro = _db_hh_ro.get_household_by_id(contact["household_id"])
+            if _hh_ro:
+                household = _hydrate_household_entity(_hh_ro, contact, scenario)
+        except Exception:
+            household = None
+    if household is None:
+        household = get_or_create_household(0 if read_only else session_id, surname, contact=contact, scenario=scenario)
     c_role_hint = contact.get("household_role") or (contact.get("basic_info") or {}).get("household_role")
     family_tree = build_family_tree_for_member(household, name, scenario=scenario, member_role=c_role_hint)
 
@@ -2265,7 +2288,7 @@ def ensure_contact_relations(
         "school" in str(scenario).lower() or
         "high_school" in str(scenario).lower()
     )
-    if is_school and session_id:
+    if is_school and session_id and not read_only:
         try:
             import db
             from mechanics.characters.rosters.school_roster import generate_sibling_student_peer
@@ -2305,31 +2328,39 @@ def ensure_contact_relations(
             c_key = rg.canonical_person_key(name)
             p_npc = contact.get("npc_id")
 
-            # Link or create contact person node
-            rg.get_or_create_person(
-                session_id, name, person_key=c_key,
-                gender=contact.get("gender") or "", origin="contact", contact_npc_id=p_npc
-            )
+            if not read_only:
+                # Link or create contact person node
+                rg.get_or_create_person(
+                    session_id, name, person_key=c_key,
+                    gender=contact.get("gender") or "", origin="contact", contact_npc_id=p_npc
+                )
 
-            # One-time procedural background seeding ONLY when contact has zero non-player ties in graph
-            ties = rg.get_ties(session_id, c_key, active_only=False)
-            has_non_player_ties = any(not rg.is_player_person_key(t.get("other_person_key", "")) for t in ties)
-            if not has_non_player_ties:
-                rg.seed_contact_social_graph(contact, session_id=session_id, scenario=scenario, hash_val=hash_val)
-                # Preserve non-player background partner only on initial seed if none exists
-                if isinstance(existing.get("romance"), dict):
-                    bg_p = existing["romance"].get("current_partner")
-                    if bg_p and isinstance(bg_p, dict) and bg_p.get("name"):
-                        bg_name = bg_p["name"].strip()
-                        if not rg.is_player_person_key(bg_name) and bg_name.lower() != str(player_name or "").strip().lower():
-                            bg_key = rg.canonical_person_key(bg_name)
-                            rg.get_or_create_person(session_id, bg_name, person_key=bg_key, role=bg_p.get("role", "Partner"))
-                            curr_partner = rg.get_current_partner(session_id, c_key)
-                            if not curr_partner and not rg.get_current_partner(session_id, bg_key) and not rg.get_secret_affairs(session_id, c_key):
-                                rg.form_tie(session_id, c_key, bg_key, rg.TIETYPE_DATING, closeness=70, origin="procedural", supersede=False)
+                # One-time procedural background seeding ONLY when contact has zero non-player ties in graph
+                ties = rg.get_ties(session_id, c_key, active_only=False)
+                has_non_player_ties = any(not rg.is_player_person_key(t.get("other_person_key", "")) for t in ties)
+                if not has_non_player_ties:
+                    rg.seed_contact_social_graph(contact, session_id=session_id, scenario=scenario, hash_val=hash_val)
+                    # Preserve non-player background partner only on initial seed if none exists
+                    if isinstance(existing.get("romance"), dict):
+                        bg_p = existing["romance"].get("current_partner")
+                        if bg_p and isinstance(bg_p, dict) and bg_p.get("name"):
+                            bg_name = bg_p["name"].strip()
+                            if not rg.is_player_person_key(bg_name) and bg_name.lower() != str(player_name or "").strip().lower():
+                                bg_key = rg.canonical_person_key(bg_name)
+                                rg.get_or_create_person(session_id, bg_name, person_key=bg_key, role=bg_p.get("role", "Partner"))
+                                curr_partner = rg.get_current_partner(session_id, c_key)
+                                if not curr_partner and not rg.get_current_partner(session_id, bg_key) and not rg.get_secret_affairs(session_id, c_key):
+                                    rg.form_tie(session_id, c_key, bg_key, rg.TIETYPE_DATING, closeness=70, origin="procedural", supersede=False)
 
             mat = rg.materialize_relations(session_id, contact)
-            if mat:
+            _mat_rom = (mat.get("romance") or {}) if isinstance(mat, dict) else {}
+            _has_mat_ties = bool(
+                not read_only
+                or _mat_rom.get("ex_partners")
+                or _mat_rom.get("current_partner")
+                or (mat and (mat.get("friends") or mat.get("rivals")))
+            )
+            if mat and _has_mat_ties:
                 existing["romance"] = mat.get("romance", {})
                 existing["friends"] = mat.get("friends", [])
                 existing["rivals"] = mat.get("rivals", [])
@@ -2341,7 +2372,7 @@ def ensure_contact_relations(
                     existing["residence_location"] = mat["residence_location"]
                 if mat.get("household_id"):
                     existing["household_id"] = mat["household_id"]
-                if contact.get("id"):
+                if not read_only and contact.get("id"):
                     import db as _db_rel
                     with _db_rel.get_conn() as _conn_rel:
                         _conn_rel.execute(
@@ -2365,7 +2396,12 @@ def ensure_contact_relations(
     has_relationship_mem = any(any(rc in str(m).lower() for rc in ("relationship", "dating", "lover", "girlfriend", "boyfriend", "accepted")) for m in mems)
 
     if not existing.get("romance"):
-        existing["romance"] = generate_relationship_status(contact, scenario=scenario, hash_val=hash_val)
+        existing["romance"] = generate_relationship_status(
+            contact,
+            scenario=scenario,
+            hash_val=hash_val,
+            session_id=session_id,
+        )
 
     if is_romantic_track:
         score = contact.get("relationship_score", 0)
@@ -2409,7 +2445,7 @@ def ensure_contact_relations(
         "school" in str(scenario).lower() or
         "high_school" in str(scenario).lower()
     )
-    if is_school and session_id:
+    if is_school and session_id and not read_only:
         try:
             import db
             from mechanics.characters.rosters.school_roster import generate_sibling_student_peer
@@ -2443,7 +2479,7 @@ def ensure_contact_relations(
             pass
 
     # 5. Persist relations to DB and synchronize across all sibling contacts in the same household
-    if session_id:
+    if session_id and not read_only:
         try:
             import db
             c_id = contact.get("id")

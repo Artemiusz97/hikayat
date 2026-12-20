@@ -129,3 +129,37 @@ export const getLocalizedActTypeLabel = (actType, t) => {
     ? t(`outcomes.act_types.${norm}`, fallback)
     : fallback;
 };
+
+const STAGE_CODE_TO_KEY = {
+  s1: 'soft_romance',
+  s2: 'charged',
+  s3: 'early_intimacy',
+  s4: 'foreplay',
+  s5: 'intercourse',
+  s6: 'aftercare',
+};
+
+const DEFAULT_STAGE_FALLBACKS = {
+  soft_romance: 'Soft Romance',
+  charged: 'Charged',
+  early_intimacy: 'Early Intimacy',
+  foreplay: 'Foreplay',
+  intercourse: 'Intercourse',
+  aftercare: 'Aftercare',
+};
+
+export const resolveIntimacyStageKey = (stageOrKey) => {
+  const raw = String(stageOrKey || '').trim().toLowerCase();
+  if (!raw || raw === 's0' || raw === 'social' || raw === 'none') return '';
+  const norm = STAGE_CODE_TO_KEY[raw] || raw;
+  return DEFAULT_STAGE_FALLBACKS[norm] ? norm : '';
+};
+
+export const getIntimacyStageLabel = (stageKey, t) => {
+  const normKey = resolveIntimacyStageKey(stageKey);
+  if (!normKey) return '';
+  const fallback = DEFAULT_STAGE_FALLBACKS[normKey];
+  return typeof t === 'function'
+    ? t(`outcomes.intimacy_stages.${normKey}`, fallback)
+    : fallback;
+};

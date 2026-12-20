@@ -19,6 +19,7 @@ from .inventory_rules import (
     _is_exempt_offering,
     _is_item_in_inventory,
     infer_choice_stat_and_dc,
+    is_dialogue_exit_action,
     is_exempt_free_action,
     is_malformed_choice_label,
 )
@@ -123,6 +124,21 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "sub_intent",
     "is_combat_sim_choice",
     "is_desire_room_choice",
+)
+
+_SERVER_STAMPED_EXTRA_CHOICE_KEYS = (
+    "_free_bid",
+    "free_bid",
+    "_accept_active_bid",
+    "accept_active_bid",
+    "_is_bid_decline",
+    "want_id",
+    "want_category",
+    "bid_type",
+    "stage_target",
+    "round_two",
+    "finish_me",
+    "guaranteed_consent",
 )
 
 
@@ -507,6 +523,10 @@ def _parse_and_normalize_raw_choices(
                     if _extra_k in ("topic_id", "category") and isinstance(val_extra, str):
                         val_extra = _strip_wrapping_quotes(val_extra)
                     entry_dict[_extra_k] = val_extra
+            if _is_server_stamped or not session_id:
+                for _extra_k in _SERVER_STAMPED_EXTRA_CHOICE_KEYS:
+                    if _extra_k in c and c[_extra_k] is not None:
+                        entry_dict[_extra_k] = c[_extra_k]
             cleaned.append(entry_dict)
 
     if not partners_list and session_id:
@@ -1191,6 +1211,61 @@ def _prune_absent_completed_and_unowned(
             if filtered_absent_choices:
                 cleaned = filtered_absent_choices
 
+        # Prune choices targeting un-staged unnamed NPC roles (e.g. "Ask the fox vendor...") in staged scenes
+        _unnamed_role_target_re = re.compile(
+            r"\b(?:ask|talk\s+to|speak\s+(?:to|with)|greet|approach|buy\s+from|question|chat\s+with|confront|interview|haggle\s+with)\s+"
+            r"(?:the|a|an)\s+(?:[a-z]+(?:-[a-z]+)?\s+){0,2}"
+            r"(vendor|merchant|shopkeeper|peddler|stallkeeper|hawker|barista|bartender|innkeeper|waitress|waiter|clerk|cashier|receptionist)\b",
+            re.IGNORECASE,
+        )
+        _staged_role_blob_parts = []
+        for _sn in (current_npcs or []):
+            if isinstance(_sn, dict):
+                _staged_role_blob_parts.append(
+                    " ".join(
+                        str(x or "")
+                        for x in (
+                            _sn.get("name"),
+                            _sn.get("role"),
+                            _sn.get("occupation"),
+                            _sn.get("race"),
+                            (_sn.get("basic_info") or {}).get("role") if isinstance(_sn.get("basic_info"), dict) else "",
+                        )
+                    ).lower()
+                )
+        try:
+            _sess_for_merch = db.get_session_meta(session_id) if session_id else None
+        except Exception:
+            _sess_for_merch = None
+        _has_active_merch = bool(
+            isinstance(_sess_for_merch, dict)
+            and (
+                (isinstance(_sess_for_merch.get("merchant_encounter"), dict) and _sess_for_merch["merchant_encounter"].get("present"))
+                or any(
+                    isinstance(_sn, dict)
+                    and (game_engine.is_merchant_character(_sn) or _sn.get("merchant_archetypes"))
+                    for _sn in (current_npcs or [])
+                )
+            )
+        )
+        _staged_role_blob = " ".join(_staged_role_blob_parts)
+        _filtered_role_choices = []
+        for c in cleaned:
+            if isinstance(c, dict) and not c.get("target_npc"):
+                _lbl_r = str(c.get("label") or "")
+                _rm = _unnamed_role_target_re.search(_lbl_r)
+                if _rm:
+                    _role_word = _rm.group(1).lower()
+                    _is_merch_role = _role_word in ("vendor", "merchant", "shopkeeper", "peddler", "stallkeeper", "hawker")
+                    if _is_merch_role and _has_active_merch:
+                        _filtered_role_choices.append(c)
+                        continue
+                    if not (_role_word in _staged_role_blob):
+                        continue
+            _filtered_role_choices.append(c)
+        if _filtered_role_choices:
+            cleaned = _filtered_role_choices
+
     # Completed Sub-Objective Location & Action Pruning
     if session_id and cleaned:
         try:
@@ -1743,8 +1818,8 @@ def _finalize_post_enrichment_filters(
             partner_profile = None
 
     in_dlg = bool(partners_list)
-    substantive_now = [c for c in cleaned if not is_exempt_free_action(c, in_dialogue_mode=in_dlg)]
-    exit_now = [c for c in cleaned if is_exempt_free_action(c, in_dialogue_mode=in_dlg)]
+    substantive_now = [c for c in cleaned if not is_dialogue_exit_action(c)]
+    exit_now = [c for c in cleaned if is_dialogue_exit_action(c)]
 
     if in_dlg and not exit_now and partners_list:
         if len(partners_list) == 1:
@@ -1761,16 +1836,27 @@ def _finalize_post_enrichment_filters(
                 "mp_cost": 0,
                 "is_fallback": False,
                 "intent": "dialogue_exit",
+                "ends_dialogue": True,
             }
         )
         cleaned = substantive_now + exit_now
 
-    needs_replenishment = (len(substantive_now) < 3) if in_dlg else (len(cleaned) < 4)
+    flow_stage_ctx = str((intimate_ctx or {}).get("flow_stage") or "S0").strip().upper()
+    is_staged_intimate_ctx = bool(is_active_intimate or flow_stage_ctx in ("S3", "S4", "S5", "S6"))
+    eff_target_slots = (
+        max(4, min(6, int((intimate_ctx or {}).get("target_slots") or 4)))
+        if is_staged_intimate_ctx
+        else 5
+    )
+    target_sub_cap = max(3, eff_target_slots - max(1, len(exit_now))) if is_staged_intimate_ctx else 4
+    needs_replenishment = (
+        (len(substantive_now) < min(3, target_sub_cap)) if in_dlg else (len(cleaned) < 4)
+    )
     if needs_replenishment:
         existing_labels = {str(c.get("label", "")).strip().lower() for c in cleaned}
         if partners_list:
             primary_partner = partners_list[0]
-            if is_active_intimate and bp:
+            if is_staged_intimate_ctx and bp:
                 dialogue_fallbacks = [dict(fb_c) for fb_c in bp["choices"]]
             else:
                 bystanders = [
@@ -1796,15 +1882,20 @@ def _finalize_post_enrichment_filters(
             for fb in dialogue_fallbacks:
                 fb_label = str(fb.get("label", "")).strip().lower()
                 if fb_label not in existing_labels:
-                    if is_exempt_free_action(fb, in_dialogue_mode=True):
-                        if not any(ex.get("stat") in ("NONE", "FREE") for ex in exit_now):
+                    if is_dialogue_exit_action(fb):
+                        if not exit_now:
                             exit_now.append(fb)
                     else:
-                        substantive_now.append(fb)
+                        if fb.get("_accept_active_bid") and not any(
+                            x.get("_accept_active_bid") for x in substantive_now
+                        ):
+                            substantive_now.insert(0, fb)
+                        else:
+                            substantive_now.append(fb)
                     existing_labels.add(fb_label)
-                    if len(substantive_now) >= 4:
+                    if len(substantive_now) >= target_sub_cap:
                         break
-            cleaned = substantive_now + exit_now
+            cleaned = substantive_now[:target_sub_cap] + exit_now
         else:
             fallbacks = generate_procedural_scene_choices(scenario, location, char)
             for fb in fallbacks:
@@ -2052,18 +2143,26 @@ def clean_choices_impl(
         build_desire_room_setup_choices,
         get_desire_room_state,
         is_session_in_desire_room,
+        list_eligible_desire_summon_contacts,
     )
     _in_des_now = bool(isinstance(_sim_sess_obj, dict) and is_session_in_desire_room(_sim_sess_obj))
     if _in_des_now:
-        _des_st_p = get_desire_room_state(int(_sim_sess_obj.get("id") or session_id or 0), session=_sim_sess_obj)
+        _des_sid_p = int(_sim_sess_obj.get("id") or session_id or 0)
+        _des_st_p = get_desire_room_state(_des_sid_p, session=_sim_sess_obj)
         _des_ph_p = str((_des_st_p or {}).get("phase") or "choose_room").strip().lower()
         if _des_ph_p in DESIRE_ROOM_SETUP_PHASES:
             _des_lang_p = str(_sim_sess_obj.get("narration_language") or _sim_sess_obj.get("language") or "en")
             _des_pg_p = str((_des_st_p or {}).get("player_gender") or (char or {}).get("gender") or "male")
+            _des_elig_p = (
+                list_eligible_desire_summon_contacts(_des_sid_p, player_char=char, session=_sim_sess_obj)
+                if _des_ph_p in ("choose_count", "choose_contact") and _des_sid_p
+                else None
+            )
             return build_desire_room_setup_choices(
                 _des_ph_p,
                 player_gender=_des_pg_p,
                 language=_des_lang_p,
+                eligible_contacts=_des_elig_p,
             )
 
     def _strip_inactive_room_choices(items: list) -> list:

@@ -8,19 +8,40 @@ from mechanics.characters.persona.core import is_female_gender, is_male_gender
 
 DESIRE_ROOM_REALM_ID = "realm_debug_desire_room"
 DESIRE_ROOM_NODE_ID = "room_debug_desire_room"
+DESIRE_ROOM_LOUNGE_NODE_ID = "room_debug_desire_lounge"
+DESIRE_ROOM_ALCOVE_NODE_ID = "room_debug_desire_alcove"
+DESIRE_ROOM_NODE_IDS: frozenset[str] = frozenset(
+    {
+        DESIRE_ROOM_REALM_ID,
+        DESIRE_ROOM_NODE_ID,
+        DESIRE_ROOM_LOUNGE_NODE_ID,
+        DESIRE_ROOM_ALCOVE_NODE_ID,
+    }
+)
 DESIRE_ROOM_DEFAULT_NAME = "Room of Desires"
 DESIRE_ROOM_INTENT = "debug_desire_room"
+
+DESIRE_ROOM_THEME_ENTRY_STAGE: dict[str, str] = {
+    "moon": "S1",
+    "lounge": "S1",
+    "normal": "S2",
+    "succubus": "S2",
+    "japanese": "S2",
+}
 
 DESIRE_ROOM_PICK_MAP: dict[str, str] = {
     "desire_room_pick_normal": "normal",
     "desire_room_pick_succubus": "succubus",
     "desire_room_pick_moon": "moon",
     "desire_room_pick_japanese": "japanese",
+    "desire_room_pick_lounge": "lounge",
 }
 
 DESIRE_ROOM_COUNT_MAP: dict[str, str] = {
     "desire_room_count_1": "1",
+    "desire_room_count_1_same": "1_same",
     "desire_room_count_2": "2",
+    "desire_room_count_2_same": "2_same",
     "desire_room_count_3": "3",
     "desire_room_count_2_1": "2_1",
 }
@@ -39,6 +60,9 @@ DESIRE_ROOM_SUB_INTENTS: frozenset[str] = frozenset(
         "desire_room_reset_stamina",
         "desire_room_jump_high_heat",
         "desire_room_jump_aftercare",
+        "desire_room_summon_contact",
+        "desire_room_pick_contact",
+        "desire_room_back_to_count",
         *DESIRE_ROOM_PICK_MAP.keys(),
         *DESIRE_ROOM_COUNT_MAP.keys(),
         *DESIRE_ROOM_JP_SPECIES_MAP.keys(),
@@ -46,7 +70,7 @@ DESIRE_ROOM_SUB_INTENTS: frozenset[str] = frozenset(
 )
 
 DESIRE_ROOM_SETUP_PHASES: frozenset[str] = frozenset(
-    {"choose_room", "choose_count", "choose_japanese_species"}
+    {"choose_room", "choose_count", "choose_japanese_species", "choose_contact"}
 )
 
 DESIRE_ROOM_ENTRY_ATMOSPHERE = (
@@ -121,6 +145,37 @@ DESIRE_ROOM_THEMES: dict[str, dict[str, Any]] = {
             "Steaming Cedar Privacy Alcove",
         ),
     },
+    "lounge": {
+        "name": "Velvet Lounge & Private Alcove",
+        "lounge_name": "Velvet Lounge",
+        "alcove_name": "Private Alcove",
+        "atmosphere": (
+            "A dim, amber-lit velvet cocktail lounge humming with low music and the soft clink of crystal. "
+            "Plush corner banquettes nestle beside heavy velvet drapery and frosted glass partitions while "
+            "a couple of quiet lounge patrons linger near the distant bar."
+        ),
+        "props": (
+            "Plush Velvet Corner Banquette",
+            "Amber Crystal Chandelier",
+            "Polished Cocktail Table",
+            "Heavy Velvet Drapery",
+            "Chilled Champagne Bucket",
+            "Frosted Glass Partition",
+        ),
+        "alcove_atmosphere": (
+            "A hushed, sound-dampened velvet alcove tucked securely behind heavy acoustic drapery. "
+            "Recessed amber wall sconces cast a warm glow across an oversized plush velvet chaise and bed, "
+            "wrapped in total seclusion away from prying eyes."
+        ),
+        "alcove_props": (
+            "Plush Velvet Chaise & Bed",
+            "Heavy Acoustic Velvet Curtain",
+            "Recessed Amber Wall Sconces",
+            "Silk Throw Pillows",
+            "Low Marble Side Table",
+            "Crystal Carafe & Flutes",
+        ),
+    },
 }
 
 
@@ -128,9 +183,11 @@ def resolve_desire_room_display_name(
     theme: str,
     player_gender: str = "male",
     language: str = "en",
+    node_id: str = "",
 ) -> str:
     """Return the localized bedroom display name for a chosen Room of Desires theme."""
     t_low = str(theme or "").strip().lower()
+    nid_norm = str(node_id or "").strip()
     if t_low == "normal":
         if is_male_gender(player_gender):
             return get_desire_room_text("room_normal_female", language)
@@ -143,6 +200,12 @@ def resolve_desire_room_display_name(
         return get_desire_room_text("room_moon", language)
     if t_low == "japanese":
         return get_desire_room_text("room_japanese", language)
+    if t_low == "lounge":
+        if nid_norm == DESIRE_ROOM_ALCOVE_NODE_ID:
+            return get_desire_room_text("room_alcove", language)
+        if nid_norm == DESIRE_ROOM_LOUNGE_NODE_ID:
+            return get_desire_room_text("room_lounge", language)
+        return get_desire_room_text("room_lounge_suite", language)
     return get_desire_room_text("room_name", language)
 
 
@@ -164,6 +227,7 @@ def _desire_choice(
         "_priority_slot": True,
         "is_desire_room_choice": True,
         "action_lens": "room",
+        "_server_stamped": True,
     }
     if extra_fields:
         d.update(extra_fields)
@@ -175,6 +239,7 @@ def build_desire_room_setup_choices(
     *,
     player_gender: str = "male",
     language: str = "en",
+    eligible_contacts: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Build deterministic localized setup choices for Room of Desires wake-up/room/partner steps."""
     p_norm = str(phase or "").strip().lower()
@@ -193,17 +258,24 @@ def build_desire_room_setup_choices(
                 _desire_choice("desire_room_pick_succubus", f"🦇 {get_desire_room_text('room_succubus', language)}"),
                 _desire_choice("desire_room_pick_moon", f"🌙 {get_desire_room_text('room_moon', language)}"),
                 _desire_choice("desire_room_pick_japanese", f"🏮 {get_desire_room_text('room_japanese', language)}"),
+                _desire_choice("desire_room_pick_lounge", f"🍸 {get_desire_room_text('room_lounge_suite', language)}"),
             ]
         )
     elif p_norm == "choose_count":
         choices.extend(
             [
                 _desire_choice("desire_room_count_1", f"💞 {get_desire_room_text('count_1', language)}"),
+                _desire_choice("desire_room_count_1_same", f"💜 {get_desire_room_text('count_1_same', language)}"),
                 _desire_choice("desire_room_count_2", f"💕 {get_desire_room_text('count_2', language)}"),
+                _desire_choice("desire_room_count_2_same", f"💗 {get_desire_room_text('count_2_same', language)}"),
                 _desire_choice("desire_room_count_3", f"🔥 {get_desire_room_text('count_3', language)}"),
                 _desire_choice("desire_room_count_2_1", f"✨ {get_desire_room_text('count_2_1', language)}"),
             ]
         )
+        if eligible_contacts:
+            choices.append(
+                _desire_choice("desire_room_summon_contact", f"🌟 {get_desire_room_text('summon_contact', language)}")
+            )
     elif p_norm == "choose_japanese_species":
         choices.extend(
             [
@@ -212,6 +284,30 @@ def build_desire_room_setup_choices(
                 _desire_choice("desire_room_jp_half_fox", f"🦊 {get_desire_room_text('jp_half_fox', language)}"),
                 _desire_choice("desire_room_jp_full_fox", f"⛩️ {get_desire_room_text('jp_full_fox', language)}"),
             ]
+        )
+    elif p_norm == "choose_contact":
+        for c_item in (eligible_contacts or [])[:8]:
+            if not isinstance(c_item, dict):
+                continue
+            c_nid = str(c_item.get("npc_id") or "").strip()
+            c_name = str(c_item.get("name") or "").strip()
+            if not c_nid or not c_name:
+                continue
+            c_role = str(c_item.get("role") or "Contact").strip() or "Contact"
+            c_score = int(c_item.get("relationship_score") or 0)
+            choices.append(
+                _desire_choice(
+                    "desire_room_pick_contact",
+                    f"💞 {c_name} ({c_role} • {c_score})",
+                    extra_fields={
+                        "id": f"desire_pick_contact_{c_nid}",
+                        "contact_npc_id": c_nid,
+                        "target_npc": c_name,
+                    },
+                )
+            )
+        choices.append(
+            _desire_choice("desire_room_back_to_count", f"↩️ {get_desire_room_text('back_to_count', language)}")
         )
 
     choices.append(
@@ -300,6 +396,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
                 "intent": "affection_touch",
                 "sub_intent": "kiss",
                 "target_npc": p1,
+                "_server_stamped": True,
             },
             {
                 "label": f"Whisper something shamelessly sweet to {group_ref} and invite everyone closer onto the bed",
@@ -309,6 +406,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
                 "intent": "affection_touch",
                 "sub_intent": "foreplay",
                 "target_npc": p1,
+                "_server_stamped": True,
             },
             {
                 "label": f"Trace lingering fingertips along {p1}'s collarbone and slide your other hand around {p2}'s waist",
@@ -318,6 +416,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
                 "intent": "intimate_act",
                 "sub_intent": "foreplay",
                 "target_npc": p1,
+                "_server_stamped": True,
             },
             {
                 "label": f"Lean in to pepper warm, teasing kisses along {p1}'s neck and jawline",
@@ -327,6 +426,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
                 "intent": "intimate_act",
                 "sub_intent": "foreplay",
                 "target_npc": p1,
+                "_server_stamped": True,
             },
             {
                 "label": f"Slide your hands tenderly over {group_ref}, letting heated glances spark between every touch",
@@ -336,6 +436,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
                 "intent": "intimate_act",
                 "sub_intent": "foreplay",
                 "target_npc": p1,
+                "_server_stamped": True,
             },
         ]
 
@@ -348,6 +449,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
             "intent": "affection_touch",
             "sub_intent": "kiss",
             "target_npc": p1,
+            "_server_stamped": True,
         },
         {
             "label": f"Cup {p1}'s cheek, lock eyes, and murmur how irresistible they look right now",
@@ -357,6 +459,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
             "intent": "affection_touch",
             "sub_intent": "foreplay",
             "target_npc": p1,
+            "_server_stamped": True,
         },
         {
             "label": f"Guide {p1} closer onto the bed and let your palms glide slowly down their back",
@@ -366,6 +469,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
             "intent": "intimate_act",
             "sub_intent": "foreplay",
             "target_npc": p1,
+            "_server_stamped": True,
         },
         {
             "label": f"Brush your lips tenderly along {p1}'s neck and collarbone",
@@ -375,6 +479,7 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
             "intent": "intimate_act",
             "sub_intent": "foreplay",
             "target_npc": p1,
+            "_server_stamped": True,
         },
         {
             "label": f"Tease along {p1}'s inner thigh with unhurried, attentive touches",
@@ -384,5 +489,6 @@ def build_desire_room_prelude_fallbacks(partner_names: list[str]) -> list[dict[s
             "intent": "intimate_act",
             "sub_intent": "foreplay",
             "target_npc": p1,
+            "_server_stamped": True,
         },
     ]

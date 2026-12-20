@@ -21,6 +21,8 @@ _VALID_INTENTS = {
     "stealth_covert", "movement", "appointment_meetup", "dialogue_init",
     "debug_combat_sim",
     "debug_desire_room",
+    "attend_class",
+    "take_term_exam",
     "general_action"
 }
 
@@ -40,12 +42,18 @@ _VALID_SUB_INTENTS = {
     "combat_sim_spawn_elite_multi",
     "desire_room_enter", "desire_room_exit", "desire_room_reset_stamina",
     "desire_room_pick_normal", "desire_room_pick_succubus",
-    "desire_room_pick_moon", "desire_room_pick_japanese",
-    "desire_room_count_1", "desire_room_count_2",
+    "desire_room_pick_moon", "desire_room_pick_japanese", "desire_room_pick_lounge",
+    "desire_room_count_1", "desire_room_count_1_same",
+    "desire_room_count_2", "desire_room_count_2_same",
     "desire_room_count_3", "desire_room_count_2_1",
+    "desire_room_summon_contact", "desire_room_pick_contact", "desire_room_back_to_count",
     "desire_room_jp_half_cat", "desire_room_jp_full_cat",
     "desire_room_jp_half_fox", "desire_room_jp_full_fox",
     "desire_room_jump_high_heat", "desire_room_jump_aftercare",
+    "round_two", "relocate_private", "decline_relocate",
+    "ask_partner_desire", "player_yielded", "slow_down",
+    "class_extra_effort", "class_regular", "class_daydream", "class_excused_pass",
+    "exam_focus", "exam_steady", "exam_gamble", "academic_study",
 }
 
 
@@ -222,6 +230,43 @@ _MALFORMED_CHOICE_LABEL_RE = re.compile(
 )
 
 
+_UNTRUSTED_CHOICE_TRUST_KEYS = frozenset({
+    "_server_stamped",
+    "_priority_slot",
+    "_python_verified_quest",
+    "_free_bid",
+    "free_bid",
+    "_accept_active_bid",
+    "accept_active_bid",
+    "_is_bid_decline",
+    "want_id",
+    "want_category",
+    "bid_type",
+    "stage_target",
+    "round_two",
+    "finish_me",
+    "guaranteed_consent",
+})
+
+
+def _strip_untrusted_choice_keys_from_dict(item: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in item.items() if k not in _UNTRUSTED_CHOICE_TRUST_KEYS}
+
+
+def _scrub_untrusted_choice_extras(data: Any) -> Any:
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for key in ("choices", "next_choices", "actions", "options", "suggested_actions", "next_actions"):
+        raw = out.get(key)
+        if isinstance(raw, list):
+            out[key] = [
+                _strip_untrusted_choice_keys_from_dict(item) if isinstance(item, dict) else item
+                for item in raw
+            ]
+    return out
+
+
 def _filter_valid_choices_list(v: Any) -> List[Any]:
     if not v or not isinstance(v, list):
         return []
@@ -248,6 +293,13 @@ def _filter_valid_choices_list(v: Any) -> List[Any]:
 class Choice(DictAccessibleModel):
     model_config = ConfigDict(extra="allow")
     label: str = Field(..., description="Clear, actionable player choice matching active pacing instructions")
+
+    @model_validator(mode="before")
+    @classmethod
+    def strip_server_trust_keys(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return _strip_untrusted_choice_keys_from_dict(data)
+        return data
     stat: str = Field(default="NONE")  # Accept any string; validated below
     requirement: int = Field(default=0, ge=0, le=20)
     mp_cost: int = Field(default=0)
@@ -701,6 +753,11 @@ class NarrationOutcome(DictAccessibleModel):
     next_choices: List[Choice] = Field(default_factory=list)
     cast_events: List[CastEvent] = Field(default_factory=list)
 
+    @model_validator(mode="before")
+    @classmethod
+    def scrub_untrusted_choices(cls, data: Any) -> Any:
+        return _scrub_untrusted_choice_extras(data)
+
     @field_validator("cast_events", mode="before")
     @classmethod
     def coerce_cast_events(cls, v: Any) -> List[Any]:
@@ -1002,6 +1059,11 @@ class TurnOutcome(DictAccessibleModel):
     faction_updates: List[FactionUpdate] = Field(default_factory=list)
     faction_promotion_result: Optional[str] = None
     image_prompt: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def scrub_untrusted_choices(cls, data: Any) -> Any:
+        return _scrub_untrusted_choice_extras(data)
 
     @field_validator("cast_events", mode="before")
     @classmethod
@@ -1670,7 +1732,7 @@ class OpeningScene(DictAccessibleModel):
     def coerce_opening_scene_payload(cls, data: Any) -> Any:
         if not isinstance(data, dict):
             return data
-        d = dict(data)
+        d = _scrub_untrusted_choice_extras(data)
         raw_nar = d.get("narrative")
         nar_str = (
             "\n\n".join(str(x).strip() for x in raw_nar if str(x).strip())

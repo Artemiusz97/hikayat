@@ -695,8 +695,13 @@ def tag_narrative_pronouns(
         return "\n\n".join(resolved_paragraphs)
 
     # Maintain discourse focal entities across paragraphs in the scene (English & Polish)
+    dp_low_arg = str(dialogue_partner or "").strip().lower()
+    if not dp_low_arg and isinstance(session, dict):
+        dp_low_arg = str(session.get("dialogue_partner") or "").strip().lower()
+    mentioned_actor_names: set[str] = set()
     current_female = _non_player_default(default_female, "female")
     current_male = _non_player_default(default_male, "male")
+    prev_sentence_genders: set[str] = set()
     active_pronoun_re = POLISH_PRONOUN_REGEX if eff_lang == "pl" else PRONOUN_REGEX
     active_fem_set = POLISH_FEMININE_PRONOUNS if eff_lang == "pl" else FEMININE_PRONOUNS
 
@@ -711,6 +716,7 @@ def tag_narrative_pronouns(
         tagged_sentences = []
 
         for sentence in sentences:
+            sentence_actor_genders: set[str] = set()
             # Identify quote spans in sentence to protect interior dialogue
             quote_spans = []
             for qm in re.finditer(r'("[^"]*"|[“][^”]*[”]|[„][^”"]*[”"])', sentence):
@@ -761,10 +767,14 @@ def tag_narrative_pronouns(
                 out_parts.append(sentence[last_idx:start])
 
                 if ev_type == "actor":
+                    if data.get("name"):
+                        mentioned_actor_names.add(str(data["name"]).strip().lower())
                     if data.get("gender") == "female":
                         current_female = data
+                        sentence_actor_genders.add("female")
                     elif data.get("gender") == "male":
                         current_male = data
+                        sentence_actor_genders.add("male")
                     out_parts.append(tok_text)
                 elif ev_type == "unnamed":
                     u_gender = data.get("gender") or ""
@@ -781,8 +791,9 @@ def tag_narrative_pronouns(
                         if cur is None or cur.get("is_player") or cur.get("is_unnamed"):
                             return True
                         if not u_gender:
-                            # Neutral nouns ("a guard") never steal focus from a named NPC
-                            return matched_actor is not None
+                            # Indefinite gender-neutral nouns ("a vendor", "a broad-shouldered figure")
+                            # introduce a new unnamed actor and clear focus from unmentioned named NPCs.
+                            return u_indef or matched_actor is not None
                         # Definite "the man" is usually anaphoric to the current named NPC
                         return u_indef or matched_actor is not None
 
@@ -809,7 +820,23 @@ def tag_narrative_pronouns(
                     out_parts.append(tok_text)
                 elif ev_type == "pronoun":
                     w_low = tok_text.lower()
-                    target_actor = current_female if w_low in active_fem_set else current_male
+                    pron_gender = "female" if w_low in active_fem_set else "male"
+                    target_actor = current_female if pron_gender == "female" else current_male
+                    # Prevent cross-gender hijack onto an unmentioned non-player, non-dialogue-partner bystander
+                    # when a sentence explicitly names only an opposite-gender actor
+                    # (e.g. female "Wang Itsuki ... returning to his work" must not bind "his" to unmentioned male bystander).
+                    _tgt_nm_low = str((target_actor or {}).get("name") or "").strip().lower()
+                    _tgt_is_dp = bool(dp_low_arg and _tgt_nm_low and (dp_low_arg == _tgt_nm_low or dp_low_arg in _tgt_nm_low or _tgt_nm_low in dp_low_arg))
+                    if (
+                        target_actor
+                        and not target_actor.get("is_player")
+                        and not _tgt_is_dp
+                        and _tgt_nm_low not in mentioned_actor_names
+                        and sentence_actor_genders
+                        and pron_gender not in sentence_actor_genders
+                        and pron_gender not in prev_sentence_genders
+                    ):
+                        target_actor = None
 
                     if target_actor and target_actor.get("is_player") and has_2nd_person:
                         alt_cands = [
@@ -830,6 +857,10 @@ def tag_narrative_pronouns(
 
             out_parts.append(sentence[last_idx:])
             tagged_sentences.append("".join(out_parts))
+            if sentence_actor_genders:
+                prev_sentence_genders = set(sentence_actor_genders)
+            else:
+                prev_sentence_genders = set()
 
         resolved_paragraphs.append("".join(tagged_sentences))
 

@@ -636,17 +636,29 @@ def sanitize_scunthorpe_text(text: str) -> str:
     return _SCUNTHORPE_COMBINED_RE.sub(" ", text)
 
 
-DEMAND_BASE_RATES = {
+DEMAND_BASE_RATES: Dict[str, float] = {
+    "commanding": 0.85,
+    "provocateur": 0.72,
+    "surrendering": 0.30,
+    "voracious": 0.88,
+    "unhurried": 0.18,
+    "devoted": 0.22,
+    "reciprocal": 0.55,
+}
+
+LEGACY_DEMAND_BASE_RATES: Dict[str, float] = {
     "dominant": 0.85,
     "proactive": 0.85,
-    "insatiable": 0.85,
-    "switch": 0.70,
-    "brat": 0.70,
+    "insatiable": 0.88,
+    "high-drive": 0.88,
+    "brat": 0.72,
+    "switch": 0.55,
     "receptive": 0.30,
     "surrender": 0.30,
-    "service": 0.20,
-    "gentle": 0.15,
-    "yielding": 0.15,
+    "submissive": 0.30,
+    "service": 0.22,
+    "gentle": 0.18,
+    "yielding": 0.18,
 }
 
 OPENNESS_MODIFIERS = {

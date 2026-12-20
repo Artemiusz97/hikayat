@@ -25,6 +25,12 @@ from mechanics.characters.wardrobe.resolver import resolve_actor_wardrobe_state
 from mechanics.intimacy.intimate_excitement import (
     build_intimate_choice_blueprints,
     has_state_contradiction_in_choice,
+    is_in_dialogue_movement,
+    is_in_refractory_cooldown,
+    merge_intimate_substantive_with_blueprints,
+    reconcile_flow_on_redress_or_move,
+    resolve_live_intimate_ladder_flags,
+    target_intimate_slots,
 )
 from mechanics.narrative.scene.events import LocationChangedEvent, bus
 from mechanics.world.venues.mobility import get_session_dialogue_partners
@@ -108,7 +114,7 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
     """Resolve turn time/location metadata, wardrobe rosters, and location transitions."""
     # 1. Location Transition: if location changed, transition the state FIRST
     # (purges old location-bound room props and resets travel postures before merging new scene state)
-    pctx.old_loc = pctx.session.get("current_location", "") if pctx.session else ""
+    pctx.old_loc = str(pctx.outcome.get("_old_location") or (pctx.session.get("current_location", "") if pctx.session else ""))
     pctx.new_loc = pctx.outcome.get("location") or pctx.old_loc
     _w_time_info = pctx.outcome.get("_time_info") if isinstance(pctx.outcome, dict) and isinstance(pctx.outcome.get("_time_info"), dict) else {}
     _w_sleep_info = pctx.outcome.get("_sleep_info") if isinstance(pctx.outcome, dict) and isinstance(pctx.outcome.get("_sleep_info"), dict) else {}
@@ -131,8 +137,8 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
     if not pctx.w_sleep_mode and _w_sleep_info:
         pctx.w_sleep_mode = "nap" if "nap_minutes" in _w_sleep_info else "sleep"
 
-    pctx.w_old_nid = str((pctx.session.get("current_node_id") if pctx.session else "") or "")
-    pctx.w_new_nid = str(pctx.outcome.get("node_id") or pctx.outcome.get("new_node_id") or "")
+    pctx.w_old_nid = str(pctx.outcome.get("_old_node_id") or (pctx.session.get("current_node_id") if pctx.session else "") or "")
+    pctx.w_new_nid = str(pctx.outcome.get("current_node_id") or pctx.outcome.get("node_id") or pctx.outcome.get("new_node_id") or "")
     if not pctx.w_new_nid and pctx.session_id and pctx.new_loc and pctx.new_loc != pctx.old_loc:
         try:
             pctx.w_new_nid = str(db.resolve_node_id_from_location(pctx.session_id, pctx.new_loc) or "")
@@ -204,7 +210,11 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
         except Exception:
             pctx.wardrobe_session["active_incursion"] = None
 
-    if pctx.new_loc != pctx.old_loc:
+    _phys_loc_changed = bool(
+        (pctx.new_loc != pctx.old_loc)
+        or (pctx.w_old_nid and pctx.w_new_nid and pctx.w_old_nid != pctx.w_new_nid)
+    )
+    if _phys_loc_changed:
         retained = set(get_session_dialogue_partners(pctx.session))
         for p_npc in ((pctx.session.get("party_npcs") or []) if pctx.session else []):
             if isinstance(p_npc, dict) and p_npc.get("name"):
@@ -219,6 +229,11 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
             party=pctx.party,
             retained_names=retained,
             session_id=pctx.session_id,
+            session=pctx.session,
+            old_loc=pctx.old_loc,
+            new_loc=pctx.new_loc,
+            old_node_id=pctx.w_old_nid,
+            new_node_id=pctx.w_new_nid,
         )
         party_uids = [
             (char["user_id"] if isinstance(char, dict) else char[0]["user_id"])
@@ -242,7 +257,24 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
 def merge_and_ground_scene_actors(pctx: _PhysicalReductionContext) -> None:
     """Merge physical updates, remove departing NPCs, and ground new scene arrivals."""
     # 2. Merge delta updates from this turn (postures, clothing, props in the new room, intimate stage)
-    pctx.updated_phys = merge_physical_state_updates(pctx.current_phys, pctx.phys_updates, party=pctx.party, scen_key=pctx.scen_key)
+    _allowed_node_props = None
+    if pctx.session_id and pctx.w_new_nid:
+        try:
+            from mechanics.characters.physical_state.defaults import resolve_node_canonical_props
+            _resolved_np = resolve_node_canonical_props(pctx.session_id, pctx.w_new_nid, pctx.scen_key)
+            if _resolved_np:
+                _allowed_node_props = _resolved_np
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            _allowed_node_props = None
+    pctx.updated_phys = merge_physical_state_updates(
+        pctx.current_phys,
+        pctx.phys_updates,
+        party=pctx.party,
+        scen_key=pctx.scen_key,
+        allowed_room_props=_allowed_node_props,
+    )
 
     pctx.newly_soiled_names = {
         str(k).strip().lower()
@@ -410,8 +442,9 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
             props_dict[target_k] = "Dropped on the floor"
         pctx.updated_phys["dropped_items"] = []
 
-    # 10. Handle explicit Redress action (Decision A2 & EC1)
-    is_redressing = False
+    # 10. Handle explicit Redress / dialogue-end vs in-dialogue movement (Decision A2 & EC1)
+    explicit_redress_or_end = False
+    is_movement = False
     for a in pctx.actions:
         if isinstance(a, dict):
             r_intent = a.get("resolved_intent") if isinstance(a.get("resolved_intent"), dict) else {}
@@ -422,20 +455,37 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
                 or r_intent.get("intent") == "redress"
                 or a.get("ends_dialogue")
                 or r_intent.get("ends_dialogue")
-                or a.get("intent") in ("movement", "travel")
+            ):
+                explicit_redress_or_end = True
+            if (
+                a.get("intent") in ("movement", "travel")
                 or r_intent.get("intent") in ("movement", "travel")
             ):
-                is_redressing = True
-                break
+                is_movement = True
             act_text = f"{a.get('label', '')} {a.get('action', '')} {a.get('text', '')}".lower()
             if any(w in act_text for w in ("redress", "get dressed", "put on clothes", "don clothes")):
-                is_redressing = True
+                explicit_redress_or_end = True
+            if explicit_redress_or_end:
                 break
+    is_redressing = explicit_redress_or_end or is_movement
     if is_redressing:
         pctx.updated_phys = restore_equipped_outfit(pctx.updated_phys, pctx.party, scen_key=pctx.scen_key, session_id=pctx.session_id)
         pctx.updated_phys["intimate_contact"] = "none"
-        if isinstance(pctx.updated_phys.get("excitement"), dict):
-            pctx.updated_phys["excitement"]["active"] = False
+        has_active_dlg_pt = bool(get_session_dialogue_partners(pctx.session))
+        is_relocate_move = any(
+            isinstance(a, dict)
+            and (
+                a.get("_privacy_nudge")
+                or a.get("is_privacy_nudge")
+                or str((a.get("resolved_intent") or {}).get("sub_intent") or a.get("sub_intent") or "").strip().lower()
+                in ("relocate_private", "privacy_nudge")
+            )
+            for a in (pctx.actions or [])
+        )
+        in_dialogue_movement = (not explicit_redress_or_end) and (
+            is_in_dialogue_movement(pctx.actions, has_active_dlg_pt) or (has_active_dlg_pt and is_relocate_move)
+        )
+        reconcile_flow_on_redress_or_move(pctx.updated_phys, preserve_warm_stage=in_dialogue_movement)
 
     # 11. Handle putting down carried burden or breaking free from physical restraint
     pctx.lead_char = pctx.party[0][0] if pctx.party and isinstance(pctx.party[0], (tuple, list)) else (pctx.party[0] if pctx.party and isinstance(pctx.party[0], dict) else None)
@@ -674,24 +724,84 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                         if _cm:
                             _single_p_gender = _cm.get("gender") or (_cm.get("appearance") or {}).get("gender") or "Female"
 
+                    _flow_now = (
+                        pctx.updated_phys.get("intimacy_flow")
+                        if isinstance(pctx.updated_phys.get("intimacy_flow"), dict)
+                        else {}
+                    )
+                    _stage_now = str(_flow_now.get("stage") or ("S6" if _is_aftercare_now else "S3")).strip().upper()
+                    _exc_st_now = pctx.updated_phys.get("excitement", {}) or {}
+                    _in_refr_now, _ = is_in_refractory_cooldown(pctx.session, pctx.updated_phys)
+                    _player_in_refr_now = bool(
+                        _exc_st_now.get("player_in_refractory")
+                        if _exc_st_now.get("player_in_refractory") is not None
+                        else _in_refr_now
+                    )
+                    _eff_cid = int(
+                        (pctx.lead_char or {}).get("id")
+                        or pctx.first_char_id
+                        or pctx.lead_char_pk
+                        or (pctx.session.get("character_id") if isinstance(pctx.session, dict) else 0)
+                        or 0
+                    )
+                    _allow_r2, _unlk_vars, _var_count_hint, _disc_payload = resolve_live_intimate_ladder_flags(
+                        phys_st=pctx.updated_phys,
+                        climax_st=_climax_st_now if isinstance(_climax_st_now, dict) else {},
+                        flow_st=_flow_now,
+                        active_bid=_flow_now.get("active_bid") if isinstance(_flow_now.get("active_bid"), dict) else None,
+                        partners_list=list(pctx.dps or ([_ac_partner] if _ac_partner else [])),
+                        contacts_list=_contacts_pool,
+                        session_id=int(pctx.session_id or 0),
+                        character_id=_eff_cid,
+                        player_in_refractory=_player_in_refr_now,
+                    )
+                    _eff_vars = _unlk_vars if _unlk_vars else _var_count_hint
+                    _target_ac_slots = target_intimate_slots(
+                        _stage_now if _stage_now in ("S3", "S4", "S5", "S6") else "S6",
+                        partner_count=max(1, len(_ac_partner_actors) if len(_ac_partner_actors) >= 2 else len(pctx.dps)),
+                        has_round_two=_allow_r2,
+                        unlocked_variations=_eff_vars,
+                    )
                     _ac_bp = build_intimate_choice_blueprints(
                         partner_name=_ac_partner or "Partner",
                         player_climaxed=True,
                         premature_finish=False,
                         partner_actors=_ac_partner_actors if len(_ac_partner_actors) >= 2 else None,
                         partner_gender=_single_p_gender,
+                        discovered_intimate=_disc_payload or None,
+                        stage=_stage_now if _stage_now in ("S3", "S4", "S5", "S6") else "S6",
+                        active_bid=_flow_now.get("active_bid") if isinstance(_flow_now.get("active_bid"), dict) else None,
+                        allow_round_two=_allow_r2,
+                        unlocked_variations=_eff_vars,
                     )
-                    _existing_lbls = {
-                        str(c.get("label", "")).lower()
+                    _bp_all = [dict(x) for x in (_ac_bp.get("choices") or []) if isinstance(x, dict)]
+                    _bp_exits = [
+                        x
+                        for x in _bp_all
+                        if x.get("ends_dialogue") or str(x.get("intent") or "").lower() == "dialogue_exit"
+                    ]
+                    _bp_non_exits = [
+                        x
+                        for x in _bp_all
+                        if not (x.get("ends_dialogue") or str(x.get("intent") or "").lower() == "dialogue_exit")
+                    ]
+                    _existing_exits = [
+                        c
                         for c in _filtered
                         if isinstance(c, dict)
-                    }
-                    for _fb_c in _ac_bp.get("choices", []):
-                        if len(_filtered) >= 4:
-                            break
-                        if _fb_c["label"].lower() not in _existing_lbls:
-                            _filtered.append(dict(_fb_c))
-                            _existing_lbls.add(_fb_c["label"].lower())
+                        and (c.get("ends_dialogue") or str(c.get("intent") or "").lower() == "dialogue_exit")
+                    ]
+                    _existing_sub = [
+                        c
+                        for c in _filtered
+                        if isinstance(c, dict)
+                        and not (c.get("ends_dialogue") or str(c.get("intent") or "").lower() == "dialogue_exit")
+                    ]
+                    _target_sub_slots = max(3, _target_ac_slots - max(1, len(_existing_exits)))
+                    _merged_sub = merge_intimate_substantive_with_blueprints(
+                        _existing_sub, _bp_non_exits, _target_sub_slots
+                    )
+                    _filtered = _merged_sub + (_existing_exits[:1] if _existing_exits else _bp_exits[:1])
 
                 _undressed_kws = ("removed", "none", "naked", "nude", "stripped", "disheveled", "undone", "unbuttoned", "pulled aside")
                 _actors_now = pctx.updated_phys.get("actors", {}) or {}
@@ -714,6 +824,7 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                                         "requirement": 0,
                                         "category": "action",
                                         "action_category": "general_action",
+                                        "_server_stamped": True,
                                     })
                                 break
                 if _filtered:

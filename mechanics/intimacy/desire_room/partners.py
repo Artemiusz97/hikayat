@@ -54,10 +54,8 @@ from mechanics.intimacy.appearance import (
     roll_dynamic_stature,
 )
 from mechanics.intimacy.constants import (
-    EROTIC_OPENNESS_TEMPLATES,
     EROTIC_OPENNESS_TIERS,
-    INTIMATE_DEMEANOR_FEMALE_TEMPLATES,
-    INTIMATE_DEMEANOR_MALE_TEMPLATES,
+    INTIMATE_DEMEANOR_TEMPLATES,
     INTIMATE_DYNAMIC_TEMPLATES,
     REAR_SIZE_LABELS,
 )
@@ -69,9 +67,16 @@ from mechanics.intimacy.generation import (
     generate_dynamic_turn_ons_and_spots,
 )
 from mechanics.intimacy.ledger import record_intimate_event
-from mechanics.intimacy.logic import sanitize_sensitive_spots_for_species
+from mechanics.intimacy.logic import (
+    format_demeanor_display,
+    format_dynamic_display,
+    format_openness_display,
+    normalize_dynamic_id,
+    sanitize_sensitive_spots_for_species,
+)
 
-from .constants import DESIRE_ROOM_JP_SPECIES_MAP
+from .constants import DESIRE_ROOM_JP_SPECIES_MAP, DESIRE_ROOM_THEME_ENTRY_STAGE
+from .venues import is_desire_room_bystander
 
 _SUCCUBUS_BREAST_TIERS = {
     "average": ("Shapely C-Cup", "Full C-Cup"),
@@ -121,8 +126,12 @@ def _resolve_gender_sequence(player_gender: str, count_key: str) -> list[tuple[s
         same = "Male"
 
     key = str(count_key or "1").strip().lower()
+    if key == "1_same":
+        return [(same, True)]
     if key == "2":
         return [(opp, False), (opp, False)]
+    if key == "2_same":
+        return [(same, True), (same, True)]
     if key == "3":
         return [(opp, False), (opp, False), (opp, False)]
     if key == "2_1":
@@ -344,6 +353,77 @@ def _pick_normal_clothing(scenario: str, is_female: bool, rng: random.Random) ->
     return layers, style
 
 
+def _pick_lounge_clothing(is_female: bool, rng: random.Random) -> tuple[dict[str, dict[str, Any]], str]:
+    if is_female:
+        out = rng.choice(("tailored velvet evening wrap", "cropped satin evening jacket"))
+        top = rng.choice(("silk cocktail camisole", "plum silk halter blouse"))
+        bot = rng.choice(("fitted satin midi skirt", "tailored velvet cocktail trousers"))
+        bra = rng.choice(("delicate black lace bralette", "plum silk plunge bra"))
+        und = rng.choice(("black satin lace panties", "delicate silk lace thong"))
+        foot = "Strappy evening heels"
+    else:
+        out = rng.choice(("tailored velvet dinner jacket", "charcoal evening blazer"))
+        top = rng.choice(("crisp silk evening shirt", "dark fitted satin dress shirt"))
+        bot = rng.choice(("pressed charcoal dress slacks", "tailored midnight evening trousers"))
+        bra = "None"
+        und = rng.choice(("dark fitted boxer briefs", "sleek black silk briefs"))
+        foot = "Polished leather dress shoes"
+    layers = _build_full_clothing_map(
+        outerwear=out,
+        top=top,
+        bottom=bot,
+        under_top=bra,
+        under_bottom=und,
+        footwear=foot,
+        is_female=is_female,
+    )
+    style = ", ".join(p for p in (out, top, bot) if p)
+    return layers, style
+
+
+def _split_csv_items(raw: Any) -> list[str]:
+    return [x.strip() for x in str(raw or "").split(",") if x.strip()]
+
+
+def _sanitize_strict_discretion_attrs(attrs: dict[str, Any]) -> None:
+    """Ensure strict discretion turn-off and strip public-thrill/exhibition tokens."""
+    bad_public_toks = ("public", "exhibition", "risk of being caught", "voyeur")
+    for k in ("fetishes", "turn_ons", "desires_and_kinks"):
+        kept = [
+            it for it in _split_csv_items(attrs.get(k))
+            if not any(tok in it.lower() for tok in bad_public_toks)
+        ]
+        if k == "fetishes":
+            attrs[k] = ", ".join(kept) if kept else "Praise kink & verbal validation"
+        else:
+            attrs[k] = ", ".join(kept) if kept else "Intimate eye contact (Action)"
+    t_offs = [
+        it for it in _split_csv_items(attrs.get("turn_offs"))
+        if it.lower() not in ("none", "unknown", "n/a")
+    ]
+    if not any("discretion" in it.lower() or "careless exposure" in it.lower() for it in t_offs):
+        t_offs.insert(0, "Lack of discretion & careless exposure")
+    attrs["turn_offs"] = ", ".join(t_offs)
+
+
+def _set_public_thrill_attrs(attrs: dict[str, Any]) -> None:
+    """Ensure Public Thrill fetish and strip discretion/exposure turn-offs."""
+    fets = [
+        it for it in _split_csv_items(attrs.get("fetishes"))
+        if it.lower() not in ("none", "none (vanilla)", "unknown")
+    ]
+    if not any("public thrill" in it.lower() or "risk of being caught" in it.lower() for it in fets):
+        fets.insert(0, "Public thrill & risk of being caught")
+    attrs["fetishes"] = ", ".join(fets)
+    t_offs = [
+        it for it in _split_csv_items(attrs.get("turn_offs"))
+        if "discretion" not in it.lower()
+        and "careless exposure" not in it.lower()
+        and it.lower() not in ("none", "unknown", "n/a")
+    ]
+    attrs["turn_offs"] = ", ".join(t_offs) if t_offs else "None"
+
+
 def _resolve_jp_species(species_key: str) -> str:
     raw = str(species_key or "").strip().lower()
     if raw in DESIRE_ROOM_JP_SPECIES_MAP:
@@ -371,10 +451,12 @@ def _generate_partner_profile(
     scenario: str,
     hash_val: int,
     rng: random.Random,
+    partner_idx: int = 0,
+    partner_total: int = 1,
 ) -> dict[str, Any]:
     is_female = is_female_gender(gender)
     is_male = is_male_gender(gender)
-    dem_pool = INTIMATE_DEMEANOR_MALE_TEMPLATES if is_male else INTIMATE_DEMEANOR_FEMALE_TEMPLATES
+    dem_pool = INTIMATE_DEMEANOR_TEMPLATES
 
     hair_color = rng.choice(sorted(HAIR_COLORS))
     hair_style = rng.choice(DIVERSE_MALE_HAIR_STYLES if is_male else DIVERSE_FEMALE_HAIR_STYLES)
@@ -391,8 +473,8 @@ def _generate_partner_profile(
         if stature not in STATURE_TIERS:
             stature = "average"
         physique = roll_dynamic_physique(gender=gender, stature=stature, race=race, seed=hash_val)
-        dynamic = rng.choice(INTIMATE_DYNAMIC_TEMPLATES)
-        demeanor = rng.choice(dem_pool)
+        dynamic = format_dynamic_display(rng.choice(INTIMATE_DYNAMIC_TEMPLATES))
+        demeanor = format_demeanor_display(rng.choice(dem_pool))
         openness = rng.choice(EROTIC_OPENNESS_TIERS)
         if is_female:
             breast_size = roll_dynamic_breast_size(physique=physique, hash_val=hash_val)
@@ -405,7 +487,7 @@ def _generate_partner_profile(
             hash_val=hash_val,
             race=race,
             gender=gender,
-            dynamic=dynamic,
+            dynamic=normalize_dynamic_id(dynamic),
             openness=openness,
         )
         clothing_layers, outfit_style = _pick_normal_clothing(scenario, is_female, rng)
@@ -438,14 +520,16 @@ def _generate_partner_profile(
             penis_size = rng.choice(_SUCCUBUS_MALE_PP)
             rear_size = REAR_SIZE_LABELS["average"]
 
-        dynamic = rng.choice(
-            (
-                INTIMATE_DYNAMIC_TEMPLATES[0],  # Boldly Proactive & Dominant
-                INTIMATE_DYNAMIC_TEMPLATES[1],  # Playful Switch / Teasing Brat
-                INTIMATE_DYNAMIC_TEMPLATES[3],  # Insatiable / Hidden High-Drive
+        dynamic = format_dynamic_display(
+            rng.choice(
+                (
+                    INTIMATE_DYNAMIC_TEMPLATES[0],  # Commanding
+                    INTIMATE_DYNAMIC_TEMPLATES[1],  # Provocateur
+                    INTIMATE_DYNAMIC_TEMPLATES[3],  # Voracious
+                )
             )
         )
-        demeanor = rng.choice((dem_pool[0], dem_pool[3]))  # Playful & Bantering / Passionate & Vocal
+        demeanor = format_demeanor_display(rng.choice((dem_pool[0], dem_pool[3], dem_pool[4], dem_pool[6])))  # Witty / Ardent / Candid / Sultry
         openness = "shameless"
 
         phys_spots, _ = generate_dynamic_turn_ons_and_spots(hash_val, race=f"{race} demon winged horned", dynamic=dynamic)
@@ -526,15 +610,30 @@ def _generate_partner_profile(
             breast_size = ""
             penis_size = rng.choice(_MOON_MALE_PP)
         rear_size = roll_dynamic_rear_size(physique=physique, gender=gender, race="human", hash_val=hash_val)
-        dynamic = rng.choice(
-            (
-                INTIMATE_DYNAMIC_TEMPLATES[2],  # Eagerly Receptive / Surrenders Control
-                INTIMATE_DYNAMIC_TEMPLATES[4],  # Gentle & Yielding
-                INTIMATE_DYNAMIC_TEMPLATES[5],  # Attentive Service-Oriented
+        if partner_idx == 0:
+            # Primary Moonlit Chamber partner guarantees Hidden Fire (prude + Devoted/Voracious)
+            dynamic = format_dynamic_display(
+                rng.choice(
+                    (
+                        INTIMATE_DYNAMIC_TEMPLATES[5],  # Devoted
+                        INTIMATE_DYNAMIC_TEMPLATES[3],  # Voracious
+                    )
+                )
             )
-        )
-        demeanor = rng.choice((dem_pool[1], dem_pool[2], dem_pool[5]))  # Affectionate / Poised / Hesitant
-        openness = rng.choice(("prude", "moderate"))
+            demeanor = format_demeanor_display(rng.choice((dem_pool[1], dem_pool[2], dem_pool[5])))  # Tender / Composed / Bashful
+            openness = "prude"
+        else:
+            dynamic = format_dynamic_display(
+                rng.choice(
+                    (
+                        INTIMATE_DYNAMIC_TEMPLATES[2],  # Surrendering
+                        INTIMATE_DYNAMIC_TEMPLATES[4],  # Unhurried
+                        INTIMATE_DYNAMIC_TEMPLATES[5],  # Devoted
+                    )
+                )
+            )
+            demeanor = format_demeanor_display(rng.choice((dem_pool[1], dem_pool[2], dem_pool[5])))  # Tender / Composed / Bashful
+            openness = rng.choice(("prude", "moderate"))
         attrs = generate_dynamic_intimate_attributes(
             hash_val=hash_val,
             race="human",
@@ -587,6 +686,61 @@ def _generate_partner_profile(
             f"gazing back with tender, untouched devotion."
         )
 
+    elif theme == "lounge":
+        race = str(player_race or "human").strip() or "human"
+        role = "Lounge Companion"
+        stature = roll_dynamic_stature(race=race, gender=gender, seed=hash_val)
+        if stature not in STATURE_TIERS:
+            stature = "average"
+        physique = roll_dynamic_physique(gender=gender, stature=stature, race=race, seed=hash_val)
+        dynamic = format_dynamic_display(rng.choice(INTIMATE_DYNAMIC_TEMPLATES))
+        demeanor = format_demeanor_display(rng.choice(dem_pool))
+        if partner_total == 1:
+            use_thrill = (hash_val % 2 == 0)
+        elif partner_idx == 0:
+            use_thrill = False
+        elif partner_idx == 1:
+            use_thrill = True
+        else:
+            use_thrill = (hash_val % 2 == 0)
+
+        if use_thrill:
+            openness = "bold" if (partner_total == 1 or hash_val % 3 != 0) else "shameless"
+        elif partner_total >= 2 and partner_idx == 0:
+            openness = "moderate"
+        elif partner_total == 1:
+            openness = "moderate"
+        else:
+            openness = rng.choice(("moderate", "bold", "shameless"))
+
+        if is_female:
+            breast_size = roll_dynamic_breast_size(physique=physique, hash_val=hash_val)
+            penis_size = ""
+        else:
+            breast_size = ""
+            penis_size = roll_dynamic_penis_size(stature=stature, race=race, hash_val=hash_val)
+        rear_size = roll_dynamic_rear_size(physique=physique, gender=gender, race=race, hash_val=hash_val)
+        attrs = generate_dynamic_intimate_attributes(
+            hash_val=hash_val,
+            race=race,
+            gender=gender,
+            dynamic=normalize_dynamic_id(dynamic),
+            openness=openness,
+        )
+        if use_thrill:
+            _set_public_thrill_attrs(attrs)
+        elif (partner_total == 1) or (partner_idx == 0):
+            _sanitize_strict_discretion_attrs(attrs)
+        clothing_layers, outfit_style = _pick_lounge_clothing(is_female, rng)
+        undergarments = {
+            "bra": clothing_layers[SLOT_UNDER_TOP]["item_name"],
+            "underwear": clothing_layers[SLOT_UNDER_BOTTOM]["item_name"],
+        }
+        description = (
+            f"An alluring {'gentleman' if is_male else 'woman'} of about {age} dressed in {outfit_style}, "
+            f"leaning close across the candlelit Velvet Lounge banquette."
+        )
+
     else:  # "japanese"
         race = _resolve_jp_species(species_key)
         is_full_beast = race.startswith("beastfolk:")
@@ -615,9 +769,19 @@ def _generate_partner_profile(
             breast_size = ""
             penis_size = rng.choice(_JP_MALE_PP)
         rear_size = roll_dynamic_rear_size(physique=physique, gender=gender, race=race, hash_val=hash_val)
-        dynamic = rng.choice(INTIMATE_DYNAMIC_TEMPLATES)
-        demeanor = rng.choice(dem_pool)
-        openness = rng.choice(("moderate", "bold"))
+        if partner_idx == 0:
+            # Primary Japanese Suite partner guarantees All-Talk Tease (bold + Bashful or Surrendering + intercourse virgin)
+            openness = "bold"
+            if hash_val % 2 == 0:
+                demeanor = format_demeanor_display(dem_pool[5])  # Bashful
+                dynamic = format_dynamic_display(rng.choice(INTIMATE_DYNAMIC_TEMPLATES))
+            else:
+                dynamic = format_dynamic_display(INTIMATE_DYNAMIC_TEMPLATES[2])  # Surrendering
+                demeanor = format_demeanor_display(rng.choice(dem_pool))
+        else:
+            dynamic = format_dynamic_display(rng.choice(INTIMATE_DYNAMIC_TEMPLATES))
+            demeanor = format_demeanor_display(rng.choice(dem_pool))
+            openness = rng.choice(("moderate", "bold"))
         attrs = generate_dynamic_intimate_attributes(
             hash_val=hash_val,
             race=race,
@@ -625,6 +789,8 @@ def _generate_partner_profile(
             dynamic=dynamic,
             openness=openness,
         )
+        if partner_idx == 0:
+            attrs["intercourse"] = "virgin"
         robe_top = rng.choice(
             (
                 "loosely belted crimson silk yukata robe",
@@ -703,11 +869,11 @@ def _generate_partner_profile(
         "act_likes": str(attrs.get("act_likes") or ""),
         "act_dislikes": "" if theme == "succubus" else str(attrs.get("act_dislikes") or ""),
         "turn_offs": "None" if theme == "succubus" else str(attrs.get("turn_offs") or ""),
-        "intimate_demeanor": demeanor,
-        "intimate_dynamic": dynamic,
+        "intimate_demeanor": format_demeanor_display(demeanor),
+        "intimate_dynamic": format_dynamic_display(dynamic),
         "erotic_openness": openness,
         "openness": openness,
-        "openness_label": EROTIC_OPENNESS_TEMPLATES.get(openness, openness),
+        "openness_label": format_openness_display(openness),
         "predetermined_intercourse": str(attrs.get("intercourse") or "virgin"),
         "intercourse_experience": str(attrs.get("intercourse") or "virgin"),
         "oral_experience": str(attrs.get("oral") or "inexperienced"),
@@ -731,8 +897,8 @@ def _generate_partner_profile(
         "act_dislikes": appearance["act_dislikes"],
         "turn_offs": appearance["turn_offs"],
         **({"zero_intimate_dislikes": True} if theme == "succubus" else {}),
-        "intimate_demeanor": demeanor,
-        "intimate_dynamic": dynamic,
+        "intimate_demeanor": format_demeanor_display(demeanor),
+        "intimate_dynamic": format_dynamic_display(dynamic),
         "erotic_openness": openness,
         "undergarments": copy.deepcopy(undergarments),
         "bra": undergarments.get("bra", ""),
@@ -852,6 +1018,9 @@ def spawn_desire_room_partners(
     conn: Any = None,
 ) -> list[dict[str, Any]]:
     """Create 1–3 room-specific partners with max affinity, revealed dossiers, and themed outfits."""
+    from mechanics.social.relationships.relationships_engine import MAX_RELATIONSHIP
+    from mechanics.world.presence.schedule_blocks import get_time_block_key
+
     eff_sid = int(session_id or 0)
     if eff_sid <= 0:
         raise ValueError("Valid session_id required to spawn Room of Desires partners.")
@@ -914,6 +1083,8 @@ def spawn_desire_room_partners(
             scenario=scenario,
             hash_val=p_hash,
             rng=p_rng,
+            partner_idx=idx,
+            partner_total=len(gender_seq),
         )
 
         basic_info = {
@@ -935,7 +1106,7 @@ def spawn_desire_room_partners(
             name=p_name,
             character_id=int(pc.get("id") or 0),
             basic_info=basic_info,
-            delta_score=200,
+            delta_score=MAX_RELATIONSHIP,
             track="romantic",
             race=prof["race"],
             gender=g_label,
@@ -959,9 +1130,21 @@ def spawn_desire_room_partners(
                     )
 
         robe_layers = copy.deepcopy(prof["clothing_layers"])
+        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S2")
+        init_drive_state = "wants_romance" if entry_stage == "S1" else "lustful"
+        if theme == "lounge":
+            partner_posture = (
+                "sitting close on the velvet banquette"
+                if idx == 0
+                else "lounging across the velvet banquette"
+            )
+        else:
+            partner_posture = (
+                "kneeling close on the bed" if idx == 0 else "lounging beside the bed"
+            )
         phys_actors[p_name] = {
             "actor_type": "npc",
-            "posture": "kneeling close on the bed" if idx == 0 else "lounging beside the bed",
+            "posture": partner_posture,
             "holding": "Empty hands",
             "stance": "Warm & Affectionate",
             "composure": "composed",
@@ -994,15 +1177,166 @@ def spawn_desire_room_partners(
                 "is_desire_room_partner": True,
                 "desire_room_theme": theme,
                 "is_same_gender_group_member": is_same,
+                "visible_drive_state": init_drive_state,
             }
         )
 
     phys_state["actors"] = phys_actors
+    entry_stage_seed = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S2")
+    drive_state_seed = "wants_romance" if entry_stage_seed == "S1" else "lustful"
+    drive_heat_seed = 45 if theme == "moon" else (50 if entry_stage_seed == "S1" else 75)
     with db.get_conn() if conn is None else _null_ctx(conn) as c_sync:
+        sess_time_row = c_sync.execute(
+            "SELECT current_day, current_minute FROM sessions WHERE id = ?",
+            (eff_sid,),
+        ).fetchone()
+        curr_day = int((sess_time_row["current_day"] if sess_time_row else 1) or 1)
+        curr_min_raw = sess_time_row["current_minute"] if sess_time_row else 480
+        curr_min = int(480 if curr_min_raw is None else curr_min_raw)
+        block_key = get_time_block_key(curr_min)
+        for p_entry in spawned:
+            seed_drive = {
+                "state": drive_state_seed,
+                "s0_drive": "none",
+                "day": curr_day,
+                "block_key": block_key,
+                "heat": drive_heat_seed,
+                "cooldown_until_block": "",
+                "confession_cooldown_until_day": 0,
+                "phone_prime": "none",
+                "phone_prime_day": 0,
+                "last_bid_turn": 0,
+            }
+            db.upsert_npc_drive_state(
+                eff_sid,
+                str(p_entry["npc_id"]),
+                seed_drive,
+                turn_updated=turn_number,
+                conn=c_sync,
+            )
         sync_state_dict_to_db(eff_sid, phys_state, conn=c_sync)
     db.uow_cache_set(("phys_state", eff_sid), phys_state)
 
     return spawned
+
+
+def list_eligible_desire_summon_contacts(
+    session_id: int,
+    *,
+    player_char: dict[str, Any] | None = None,
+    session: dict[str, Any] | None = None,
+    conn: Any = None,
+) -> list[dict[str, Any]]:
+    """Return existing campaign contacts eligible to be summoned into the Room of Desires."""
+    eff_sid = int(session_id or 0)
+    if not eff_sid:
+        return []
+
+    sess = session if isinstance(session, dict) else (db.get_session(eff_sid) or {})
+    pc = player_char if isinstance(player_char, dict) else None
+    if pc is None:
+        try:
+            pc = dict(db.get_session_player_character(sess or eff_sid) or {})
+        except Exception:
+            pc = {}
+    pc = pc or {}
+    pc_id = int(pc.get("id") or 0)
+    scenario = str(sess.get("scenario") or "")
+
+    raw_d_state = sess.get("desire_room_state")
+    if isinstance(raw_d_state, str):
+        try:
+            raw_d_state = json.loads(raw_d_state)
+        except Exception:
+            raw_d_state = {}
+    d_state = raw_d_state if isinstance(raw_d_state, dict) else {}
+    active_partner_ids = {
+        str(x).strip().lower()
+        for x in (d_state.get("partner_npc_ids") or [])
+        if str(x).strip()
+    }
+
+    raw_contacts = db.get_contacts(
+        eff_sid,
+        character_id=pc_id,
+        resolve_relations=True,
+        ensure_scene=False,
+    )
+    dedup_by_npc_id: dict[str, dict[str, Any]] = {}
+    for c in raw_contacts or []:
+        if not isinstance(c, dict):
+            continue
+        nid_low = str(c.get("npc_id") or "").strip().lower()
+        if not nid_low:
+            continue
+        prev = dedup_by_npc_id.get(nid_low)
+        if prev is None or (pc_id and int(c.get("character_id") or 0) == pc_id):
+            dedup_by_npc_id[nid_low] = c
+
+    from mechanics.social.drives import evaluate_drive_eligibility
+    from mechanics.social.relationships.relationships_engine import is_romance_blocked_for_npc
+
+    eligible: list[dict[str, Any]] = []
+    for nid_low, c in dedup_by_npc_id.items():
+        name = str(c.get("name") or "").strip()
+        npc_id = str(c.get("npc_id") or "").strip()
+        if not name or not npc_id or nid_low.startswith("desire_"):
+            continue
+        raw_basic = c.get("basic_info")
+        if isinstance(raw_basic, str):
+            try:
+                raw_basic = json.loads(raw_basic)
+            except Exception:
+                raw_basic = {}
+        basic = raw_basic if isinstance(raw_basic, dict) else {}
+
+        if c.get("is_desire_room_partner") or basic.get("is_desire_room_partner"):
+            continue
+        if is_desire_room_bystander(c):
+            continue
+        status_low = str(c.get("status") or basic.get("status") or "").strip().lower()
+        vital_low = str(c.get("vital_status") or basic.get("vital_status") or "").strip().lower()
+        disp_low = str(c.get("disposition") or "").strip().lower()
+        if (
+            status_low in ("dead", "deceased")
+            or vital_low in ("dead", "deceased")
+            or disp_low == "deceased"
+            or bool(c.get("is_dead") or basic.get("is_dead"))
+        ):
+            continue
+        if is_romance_blocked_for_npc(c, scenario=scenario):
+            continue
+
+        elig = evaluate_drive_eligibility(
+            c,
+            player_char=pc,
+            session=sess,
+            desire_room_mode=True,
+            conn=conn,
+        )
+        if elig.get("hard_excluded"):
+            continue
+
+        eligible.append(
+            {
+                "npc_id": npc_id,
+                "name": name,
+                "gender": str(c.get("gender") or basic.get("gender") or ""),
+                "race": str(c.get("race") or basic.get("race") or ""),
+                "role": str(basic.get("role") or ""),
+                "relationship_score": int(c.get("relationship_score") or 0),
+                "track": str(c.get("track") or "platonic"),
+                "already_summoned": nid_low in active_partner_ids,
+            }
+        )
+
+    eligible.sort(
+        key=lambda item: (
+            -int(item.get("relationship_score") or 0),
+            str(item.get("name") or "").lower(),
+        )
+    )
+    return eligible
 
 
 class _null_ctx:

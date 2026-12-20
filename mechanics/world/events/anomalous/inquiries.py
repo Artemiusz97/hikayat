@@ -184,26 +184,26 @@ def get_temperament_brief_cue(temperament: str) -> str:
 
 
 def get_temperament_scene_hint(entity_name: str, temperament: str) -> str:
-    """Returns a narrative scene hint telegraphing how repeated failures resolve for all 4 temperaments."""
+    """Returns a diegetic, markup-free scene hint telegraphing how repeated failures resolve for all 4 temperaments."""
     ent = str(entity_name or "The anomalous entity").strip()
     t_low = str(temperament or "timid").strip().lower()
     if t_low == "volatile":
         return (
-            f"{ent} exhibits a **volatile, territorial aura**—static arcs violently whenever cornered, "
+            f"{ent} exhibits a volatile, territorial aura—static arcs violently whenever cornered, "
             f"signaling it will lash out in combat if provoked by repeated failed containment attempts."
         )
     if t_low == "mischievous":
         return (
-            f"{ent} exhibits a **mischievous, trickster demeanor**—playful illusions shimmer around it, "
+            f"{ent} exhibits a mischievous, trickster demeanor—playful illusions shimmer around it, "
             f"signaling failed containment checks will invite a coin-pocketing prank before it vanishes in a decoy burst."
         )
     if t_low == "spook":
         return (
-            f"{ent} exhibits a **theatrical spook-only demeanor**—looming strictly to elicit a startled gasp, "
-            f"signaling failed containment checks will rattle your composure (MP & `Frightened`) before it cackles and vanishes."
+            f"{ent} exhibits a theatrical spook-only demeanor—looming strictly to elicit a startled gasp, "
+            f"signaling failed containment checks will rattle your nerves and drain your focus before it cackles and vanishes."
         )
     return (
-        f"{ent} exhibits a **timid, skittish demeanor**—hovering near an unstable spatial seam, "
+        f"{ent} exhibits a timid, skittish demeanor—hovering near an unstable spatial seam, "
         f"poised to slip away and vanish if startled by repeated failed containment attempts."
     )
 

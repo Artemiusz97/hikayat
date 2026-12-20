@@ -12,9 +12,11 @@ Handles:
 import json
 import logging
 import re
+import sqlite3
 from typing import Any
 
 import db
+from content import scenario_data
 from mechanics.narrative.scene.intent import is_movement_intent
 from mechanics.social.conversation import locales, pacing
 from mechanics.social.factions.hierarchy.resolver import clear_npc_etiquette_strikes
@@ -587,6 +589,42 @@ def evaluate_social_turn_consequences(
             raise
         except Exception as cta_exc:
             log.warning("Clear-the-Air reset failed for %s in session %s: %s", npc_name, session_id, cta_exc)
+
+    # 4b. High School Conduct Crackdown scar reduces positive campus affinity gains by 20%
+    if session_id and adj_delta >= 2:
+        try:
+            eff_scen = str(scenario or (db.get_session_meta(session_id) or {}).get("scenario") or "")
+            if eff_scen and scenario_data.is_high_school_scenario(eff_scen):
+                macro_evs = db.get_world_events(session_id, entity_type="macro_event") or []
+                has_crackdown = False
+                for m_ev in macro_evs:
+                    if not isinstance(m_ev, dict):
+                        continue
+                    if str(m_ev.get("status") or "active").strip().lower() != "active":
+                        continue
+                    raw_meta = m_ev.get("metadata") if m_ev.get("metadata") is not None else m_ev.get("metadata_json")
+                    raw_mods = m_ev.get("modifiers") if m_ev.get("modifiers") is not None else m_ev.get("modifiers_json")
+                    m_meta = raw_meta if isinstance(raw_meta, dict) else (json.loads(raw_meta) if isinstance(raw_meta, str) and raw_meta.strip() else {})
+                    m_mods = raw_mods if isinstance(raw_mods, dict) else (json.loads(raw_mods) if isinstance(raw_mods, str) and raw_mods.strip() else {})
+                    hay = " ".join(
+                        str(x or "").strip().lower()
+                        for x in (
+                            m_ev.get("event_key"),
+                            m_ev.get("template_key"),
+                            m_meta.get("scar_key"),
+                            m_meta.get("scar_type"),
+                            m_mods.get("scar_key"),
+                            m_mods.get("scar_type"),
+                        )
+                        if x
+                    )
+                    if "hs_scar_conduct_crackdown" in hay:
+                        has_crackdown = True
+                        break
+                if has_crackdown:
+                    adj_delta = max(1, int(adj_delta * 0.8))
+        except sqlite3.OperationalError:
+            pass
 
     # 5. Connected bystander reactions (partners, allies, rivals; unrelated bystanders stay 0)
     bystander_deltas = _evaluate_bystander_deltas(

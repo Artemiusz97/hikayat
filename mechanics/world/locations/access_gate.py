@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import re
+import sqlite3
 from typing import Any, Mapping
 
 import db
@@ -474,6 +475,239 @@ def build_access_eval_context(
     }
 
 
+def _get_academic_gate_state(
+    session_id: int,
+    session: Mapping[str, Any] | None = None,
+    *,
+    current_day: int | None = None,
+    current_minute: int | None = None,
+    user_id: int | None = None,
+) -> dict[str, Any]:
+    """Read permanent_school_break & excused pass flags with graceful fallback if table is absent."""
+    out: dict[str, Any] = {
+        "permanent_school_break": False,
+        "excused_pass_day": 0,
+        "has_excused_pass": False,
+    }
+    if isinstance(session, Mapping):
+        if session.get("permanent_school_break") is not None:
+            out["permanent_school_break"] = bool(int(session.get("permanent_school_break") or 0))
+        if session.get("excused_pass_day") is not None:
+            out["excused_pass_day"] = int(session.get("excused_pass_day") or 0)
+        if session.get("has_excused_pass"):
+            out["has_excused_pass"] = True
+    if not session_id:
+        return out
+
+    eff_day = (
+        int(current_day)
+        if current_day is not None
+        else (int(session.get("current_day") or 0) if isinstance(session, Mapping) else 0)
+    )
+    eff_min: int | None = None
+    if current_minute is not None:
+        eff_min = int(current_minute) % 1440
+    elif isinstance(session, Mapping) and session.get("current_minute") is not None:
+        eff_min = int(session.get("current_minute") or 0) % 1440
+
+    get_acad_fn = getattr(db, "get_academic_state", None)
+    if callable(get_acad_fn):
+        try:
+            acad = get_acad_fn(int(session_id))
+            if isinstance(acad, Mapping):
+                if acad.get("permanent_school_break") is not None:
+                    out["permanent_school_break"] = bool(int(acad.get("permanent_school_break") or 0))
+                if acad.get("excused_pass_day") is not None:
+                    out["excused_pass_day"] = max(out["excused_pass_day"], int(acad.get("excused_pass_day") or 0))
+                if acad.get("has_excused_pass"):
+                    out["has_excused_pass"] = True
+        except sqlite3.OperationalError:
+            return out
+    else:
+        try:
+            with db.get_conn() as conn:
+                cur = conn.execute(
+                    "SELECT * FROM session_academic_state WHERE session_id = ? LIMIT 1",
+                    (int(session_id),),
+                )
+                row = cur.fetchone()
+                if row is not None:
+                    cols = [d[0] for d in (cur.description or ())]
+                    row_dict = dict(row) if hasattr(row, "keys") else dict(zip(cols, row))
+                    if row_dict.get("permanent_school_break") is not None:
+                        out["permanent_school_break"] = bool(int(row_dict.get("permanent_school_break") or 0))
+                    for col_k in ("excused_pass_day", "excused_until_day"):
+                        if row_dict.get(col_k) is not None:
+                            out["excused_pass_day"] = max(out["excused_pass_day"], int(row_dict.get(col_k) or 0))
+                    if row_dict.get("has_excused_pass"):
+                        out["has_excused_pass"] = True
+        except sqlite3.OperationalError:
+            return out
+
+    if not out["has_excused_pass"] and eff_day > 0 and eff_min is not None:
+        try:
+            slot_col = "session1_status" if eff_min < 720 else "session2_status"
+            if user_id is not None:
+                get_stu_fn = getattr(db, "get_academic_student", None)
+                stu_row = get_stu_fn(int(session_id), f"player:{int(user_id)}") if callable(get_stu_fn) else None
+                if (
+                    isinstance(stu_row, Mapping)
+                    and int(stu_row.get("today_day") or 0) == eff_day
+                    and str(stu_row.get(slot_col) or "").strip().lower() == "excused"
+                ):
+                    out["has_excused_pass"] = True
+            else:
+                students = db.list_academic_students(int(session_id)) or []
+                for stu in students:
+                    if not isinstance(stu, Mapping):
+                        continue
+                    if int(stu.get("today_day") or 0) != eff_day:
+                        continue
+                    if str(stu.get(slot_col) or "").strip().lower() == "excused":
+                        out["has_excused_pass"] = True
+                        break
+        except sqlite3.OperationalError:
+            return out
+
+    return out
+
+
+def _parse_event_dict_field(val: Any) -> dict[str, Any]:
+    if isinstance(val, Mapping):
+        return dict(val)
+    if isinstance(val, str) and val.strip():
+        try:
+            parsed = json.loads(val)
+            return dict(parsed) if isinstance(parsed, Mapping) else {}
+        except Exception:
+            return {}
+    return {}
+
+
+def _find_condemned_wing_scar_lock(
+    events: Any,
+    node_id: str,
+    node: Mapping[str, Any] | None = None,
+    fac_node: Mapping[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Return unbypassable lock payload when an active `hs_scar_condemned_wing` or `hs_scar_heritage_closure` WorldScar targets the node/wing."""
+    if not events:
+        return None
+    candidates = {
+        str(x).strip().lower()
+        for x in (
+            node_id,
+            (node or {}).get("parent_id"),
+            (fac_node or {}).get("node_id"),
+            (fac_node or {}).get("parent_id"),
+        )
+        if str(x or "").strip()
+    }
+    name_candidates = {
+        str(x).strip().lower()
+        for x in ((node or {}).get("name"), (fac_node or {}).get("name"))
+        if str(x or "").strip()
+    }
+    heritage_markers = (
+        "old wing",
+        "old_wing",
+        "heritage wing",
+        "heritage_wing",
+        "heritage hall",
+        "archive",
+        "loc_auditorium_stage",
+        "loc_auditorium",
+        "council_archives",
+    )
+    for ev in events:
+        if not isinstance(ev, Mapping):
+            continue
+        if str(ev.get("status") or "active").strip().lower() != "active":
+            continue
+        meta = _parse_event_dict_field(ev.get("metadata") if ev.get("metadata") is not None else ev.get("metadata_json"))
+        mods = _parse_event_dict_field(ev.get("modifiers") if ev.get("modifiers") is not None else ev.get("modifiers_json"))
+        haystack = " ".join(
+            str(x or "").strip().lower()
+            for x in (
+                ev.get("event_key"),
+                ev.get("template_key"),
+                meta.get("scar_key"),
+                meta.get("scar_type"),
+                mods.get("scar_key"),
+                mods.get("scar_type"),
+            )
+            if x
+        )
+        is_condemned = "hs_scar_condemned_wing" in haystack
+        is_heritage = "hs_scar_heritage_closure" in haystack
+        if not is_condemned and not is_heritage:
+            continue
+        ev_node = str(ev.get("location_node_id") or "").strip().lower()
+        meta_target = str(meta.get("target_node_id") or meta.get("condemned_node_id") or "").strip().lower()
+        locked_nodes = {str(n).strip().lower() for n in (mods.get("lockdown_nodes") or ()) if str(n or "").strip()}
+        matched = bool(
+            (ev_node and ev_node in candidates)
+            or (meta_target and meta_target in candidates)
+            or (locked_nodes & candidates)
+        )
+        if not matched and is_heritage:
+            all_id_and_names = candidates | name_candidates
+            if any(hm in val for val in all_id_and_names for hm in heritage_markers):
+                matched = True
+        if not matched and not ev_node and not meta_target and not locked_nodes:
+            ev_loc = str(ev.get("location_name") or "").strip().lower()
+            if ev_loc and any(ev_loc == nc or ev_loc in nc or nc in ev_loc for nc in name_candidates):
+                matched = True
+        if matched:
+            default_key = "hs_scar_heritage_closure" if is_heritage else "hs_scar_condemned_wing"
+            default_title = "Heritage Hall Closure" if is_heritage else "Condemned Wing"
+            return {
+                "is_locked": True,
+                "event_key": str(ev.get("event_key") or default_key),
+                "title": str(ev.get("title") or default_title),
+                "reason": str(ev.get("description") or ev.get("title") or "Condemned and locked by WorldScar fallout"),
+            }
+    return None
+
+
+def can_exit_campus_during_school(
+    minute: int,
+    has_excused_pass: bool = False,
+    stealth_mode: bool = False,
+) -> dict[str, Any]:
+    """Evaluate campus exit eligibility during weekday school hours (08:00-15:00)."""
+    safe_min = int(0 if minute is None else minute) % 1440
+    if not (480 <= safe_min < 900):
+        return {
+            "allowed": True,
+            "requires_stealth_check": False,
+            "reason": "outside_class_hours",
+        }
+    if 720 <= safe_min < 780:
+        return {
+            "allowed": True,
+            "requires_stealth_check": False,
+            "reason": "lunch_break",
+        }
+    if has_excused_pass:
+        return {
+            "allowed": True,
+            "requires_stealth_check": False,
+            "reason": "excused_pass",
+        }
+    if stealth_mode:
+        return {
+            "allowed": False,
+            "requires_stealth_check": True,
+            "reason": "stealth_gate_slip",
+        }
+    return {
+        "allowed": False,
+        "requires_stealth_check": False,
+        "reason": "school_hours_lockdown",
+    }
+
+
 def get_node_effective_access_info(
     session_id: int,
     node_id: str,
@@ -499,6 +733,7 @@ def get_node_effective_access_info(
             "scene_residue_log": [],
             "schedule_locked": False,
             "is_trespassing": False,
+            "is_locked": False,
         }
 
     ctx_nodes_by_id = eval_ctx.get("node_by_id") if isinstance(eval_ctx, Mapping) else None
@@ -518,6 +753,7 @@ def get_node_effective_access_info(
             "scene_residue_log": [],
             "schedule_locked": False,
             "is_trespassing": False,
+            "is_locked": False,
         }
 
     if not scen_key:
@@ -684,6 +920,8 @@ def get_node_effective_access_info(
         else False
     )
     has_ctx_events = isinstance(eval_ctx, Mapping) and "macro_events" in eval_ctx
+    is_condemned_lock = False
+    is_event_locked = False
     if session_id and sanctuary_exempt:
         try:
             ev_list = eval_ctx["macro_events"] if has_ctx_events else db.get_world_events(session_id, entity_type="macro_event")
@@ -709,7 +947,7 @@ def get_node_effective_access_info(
                 sched_reason_label = "Safe Hub Sanctuary (Exempt from Crisis Lockdown)"
         except Exception:
             pass
-    elif session_id and not is_unlocked:
+    elif session_id:
         try:
             from mechanics.world.events.modifiers import is_node_locked_by_event
             sanctuary_nid = (
@@ -718,18 +956,29 @@ def get_node_effective_access_info(
                 else get_designated_hub_sanctuary_node_id(session_id)
             )
             ev_list = eval_ctx["macro_events"] if has_ctx_events else db.get_world_events(session_id, entity_type="macro_event")
-            ev_lock = is_node_locked_by_event(ev_list, node_id, safe_sanctuary_node_id=sanctuary_nid) or (
-                is_node_locked_by_event(ev_list, str(fac_node.get("node_id") or ""), safe_sanctuary_node_id=sanctuary_nid) if fac_node else None
-            )
-            if ev_lock and ev_lock.get("is_locked"):
+            condemned_lock = _find_condemned_wing_scar_lock(ev_list, node_id, node=node, fac_node=fac_node)
+            if condemned_lock and condemned_lock.get("is_locked"):
+                is_condemned_lock = True
+                is_event_locked = True
+                is_unlocked = False
                 tier = "restricted"
                 schedule_locked = True
                 sched_reason_code = "world_event_lockdown"
-                sched_reason_label = f"{ev_lock['title']}: {ev_lock['reason']}"
+                sched_reason_label = f"{condemned_lock['title']}: {condemned_lock['reason']}"
+            elif not is_unlocked:
+                ev_lock = is_node_locked_by_event(ev_list, node_id, safe_sanctuary_node_id=sanctuary_nid) or (
+                    is_node_locked_by_event(ev_list, str(fac_node.get("node_id") or ""), safe_sanctuary_node_id=sanctuary_nid) if fac_node else None
+                )
+                if ev_lock and ev_lock.get("is_locked"):
+                    is_event_locked = True
+                    tier = "restricted"
+                    schedule_locked = True
+                    sched_reason_code = "world_event_lockdown"
+                    sched_reason_label = f"{ev_lock['title']}: {ev_lock['reason']}"
         except Exception:
             pass
 
-    if session_id and not is_unlocked:
+    if session_id and not is_unlocked and not is_condemned_lock:
         eff_q_snap = quest_gate_snapshot if quest_gate_snapshot is not None else (
             eval_ctx.get("quest_gate_snapshot") if isinstance(eval_ctx, Mapping) else None
         )
@@ -754,7 +1003,7 @@ def get_node_effective_access_info(
     # Status Badge
     owned_badge = ""
     for_sale_badge = ""
-    if session_id:
+    if session_id and not is_condemned_lock:
         try:
             from .residences import get_player_owned_or_starter_property_for_node, is_unpurchased_realty_node
             p_props = eval_ctx.get("player_properties") if isinstance(eval_ctx, Mapping) else None
@@ -798,13 +1047,15 @@ def get_node_effective_access_info(
         status_badge = owned_badge
     elif for_sale_badge:
         status_badge = for_sale_badge
+    elif is_condemned_lock:
+        status_badge = "Locked (Condemned Wing)"
     elif is_unlocked and (tier in ("restricted", "private") or schedule_locked):
         status_badge = "Unlocked"
     elif sched_reason_code == "after_hours_anomaly_breach":
         status_badge = "Anomalous Breach (Unlocked)"
     elif sched_access.get("badge_override") and sched_reason_code == "theme_park_anomalous_shift":
         status_badge = sched_access["badge_override"]
-    elif schedule_locked and sched_access.get("badge_override") and sched_reason_code in ("commercial_closed", "weekend_closed", "restricted", "seasonal_closed"):
+    elif schedule_locked and sched_access.get("badge_override") and sched_reason_code in ("commercial_closed", "weekend_closed", "restricted", "seasonal_closed", "club_lockout", "school_break_closed"):
         status_badge = sched_access["badge_override"]
     elif curfew_active:
         status_badge = f"Curfew ({curfew_label})" if curfew_label else "Curfew"
@@ -830,6 +1081,8 @@ def get_node_effective_access_info(
         "scene_residue_log": residue_log,
         "schedule_locked": schedule_locked,
         "is_trespassing": is_trespassing,
+        "is_locked": bool(is_condemned_lock or is_event_locked or (schedule_locked and not is_unlocked)),
+        "is_condemned_wing_locked": bool(is_condemned_lock),
         "schedule_reason_code": sched_reason_code,
         "schedule_reason_label": sched_reason_label,
         "safe_sanctuary_exempt": bool(sanctuary_exempt),
@@ -1249,6 +1502,7 @@ def evaluate_node_access_gate(
     # 0b. High School Weekday Class Hours (08:00–15:00 Mon–Fri): Outbound Truancy Lockdown & Late Arrival
     late_arrival_directive = ""
     cal_sched_ovr: dict[str, Any] = {}
+    acad_gate_state: dict[str, Any] = {"permanent_school_break": False, "excused_pass_day": 0, "has_excused_pass": False}
     if is_high_school_setting(scen_key) and not is_weekend(curr_day) and (480 <= safe_min < 900):
         cal_sched_ovr = resolve_calendar_schedule_overrides(
             scen_key,
@@ -1258,10 +1512,36 @@ def evaluate_node_access_gate(
             session_id=session_id,
             graph_view=graph_view,
         )
+        acting_uid: int | None = None
+        if actions and isinstance(actions[0], Mapping) and actions[0].get("user_id") is not None:
+            try:
+                acting_uid = int(actions[0]["user_id"])
+            except (TypeError, ValueError):
+                acting_uid = None
+        if acting_uid is None and party:
+            _p0 = party[0][0] if isinstance(party[0], (tuple, list)) and party[0] else party[0]
+            if isinstance(_p0, Mapping) and _p0.get("user_id") is not None:
+                try:
+                    acting_uid = int(_p0["user_id"])
+                except (TypeError, ValueError):
+                    acting_uid = None
+        if acting_uid is None and isinstance(session, Mapping) and session.get("host_user_id") is not None:
+            try:
+                acting_uid = int(session["host_user_id"])
+            except (TypeError, ValueError):
+                acting_uid = None
+        acad_gate_state = _get_academic_gate_state(
+            session_id,
+            session if isinstance(session, dict) else None,
+            current_day=curr_day,
+            current_minute=safe_min,
+            user_id=acting_uid,
+        )
     if (
         is_high_school_setting(scen_key)
         and not is_weekend(curr_day)
         and not cal_sched_ovr.get("suspend_school_classes")
+        and not acad_gate_state.get("permanent_school_break")
         and (480 <= safe_min < 900)
     ):
         raw_curr_loc = (session.get("current_location") if isinstance(session, dict) else "") or ""
@@ -1307,17 +1587,46 @@ def evaluate_node_access_gate(
         _is_adult_in_ahs = is_adult_ahs_operative_fail_closed(session, session_id=session_id, scen_key=scen_key)
 
         if player_on_campus and not target_on_campus and not is_npc_private_home:
-            has_truancy_pass = (
+            has_excused_pass = (
                 _is_adult_in_ahs
                 or (gate_state.get("truancy_unlocked_day") or 0) >= curr_day
-                or (isinstance(session, dict) and int(session.get("infirmary_pass_day") or 0) >= curr_day)
+                or (
+                    isinstance(session, dict)
+                    and (
+                        int(session.get("infirmary_pass_day") or 0) >= curr_day
+                        or int(session.get("excused_pass_day") or 0) >= curr_day
+                        or bool(session.get("has_excused_pass"))
+                    )
+                )
+                or int(acad_gate_state.get("excused_pass_day") or 0) >= curr_day
+                or bool(acad_gate_state.get("has_excused_pass"))
                 or any(k in inv_str for k in TRUANCY_PASS_KEYWORDS)
+                or ("excused pass" in inv_str)
                 or any(
                     isinstance(comp, dict)
                     and any(r in str(comp.get("role") or (comp.get("basic_info") or {}).get("role") or "").lower() for r in TRUANCY_STAFF_COMPANION_ROLES)
                     for comp in active_companions
                 )
             )
+            sess_stealth = session.get("stealth_state") if isinstance(session, dict) and isinstance(session.get("stealth_state"), Mapping) else {}
+            is_stealth_exit = bool(
+                (
+                    isinstance(session, dict)
+                    and (
+                        bool(session.get("stealth_mode"))
+                        or str(sess_stealth.get("stance") or sess_stealth.get("player_stance") or "").strip().lower() == "stealth"
+                    )
+                )
+                or bool(_first_action.get("is_stealth"))
+                or str(_first_action.get("stance") or "").strip().lower() == "stealth"
+                or any(k in current_action_label for k in COVERT_SNEAK_ATTEMPT_KEYWORDS)
+            )
+            exit_gate_eval = can_exit_campus_during_school(
+                safe_min,
+                has_excused_pass=has_excused_pass,
+                stealth_mode=is_stealth_exit,
+            )
+            has_truancy_pass = bool(exit_gate_eval["allowed"])
             if not has_truancy_pass:
                 from mechanics.world.locations.seeds import get_session_school_name
                 school_zone = get_session_school_name(session_id, scen_key) or "Main Academy Campus"
@@ -1404,6 +1713,8 @@ def evaluate_node_access_gate(
                     "reason_code": "school_hours_lockdown",
                     "reason_label": "School Hours Lockdown (08:00–15:00 — Leaving Campus Forbidden)",
                     "focal_point": "At the Locked School Main Gates (Class Hours Lockdown 08:00–15:00)",
+                    "requires_stealth_check": bool(exit_gate_eval.get("requires_stealth_check")),
+                    "stealth_action_tag": "stealth_gate_slip" if exit_gate_eval.get("requires_stealth_check") else "",
                     "prompt_directive": (
                         f"[SYSTEM: SCHOOL HOURS LOCKDOWN (08:00–15:00) — LEAVING CAMPUS FORBIDDEN]\n"
                         f"The player attempted to leave the school areas for {display_name} during active class hours (08:00 AM–3:00 PM Monday–Friday).\n"
@@ -1680,8 +1991,9 @@ def evaluate_node_access_gate(
         }
 
     # 3. Check Inventory for Key / Pass / Badge (strict word-boundary match so "Keychain"/"Whiskey" never unlock vaults)
+    is_condemned_lock = bool(access_info.get("is_condemned_wing_locked"))
     unbought_realty = is_unpurchased_realty_node(session_id, target_node_id, session=session if isinstance(session, dict) else None) if session_id else None
-    if (unbought_realty is None) and INVENTORY_UNLOCK_KEY_RE.search(inv_str):
+    if (unbought_realty is None) and (not is_condemned_lock) and INVENTORY_UNLOCK_KEY_RE.search(inv_str):
         if persist_db:
             record_node_unlock(session_id, target_node_id, unlock_type="permanent", current_day=curr_day, reason="key")
             if graph_view is not None:
@@ -1689,7 +2001,7 @@ def evaluate_node_access_gate(
         return {"gated": False, "unlocked_by": "key"}
 
     # 4. Check Accompanying Companion Authority
-    for comp in ([] if unbought_realty else active_companions):
+    for comp in ([] if (unbought_realty or is_condemned_lock) else active_companions):
         if isinstance(comp, dict) and has_npc_authority_for_node(comp, node, fac_node):
             if persist_db:
                 record_node_unlock(session_id, target_node_id, unlock_type="day", current_day=curr_day, reason="companion_authority")
@@ -1698,7 +2010,11 @@ def evaluate_node_access_gate(
             return {"gated": False, "unlocked_by": "companion_authority", "authorized_npc": comp.get("name")}
 
     # 5. Check Illicit / Scheduled Rendezvous (Edge Case 2)
-    appts = (db.get_phone_appointments(session_id, status="pending") or []) + (db.get_phone_appointments(session_id, status="arrived") or [])
+    appts = (
+        []
+        if is_condemned_lock
+        else (db.get_phone_appointments(session_id, status="pending") or []) + (db.get_phone_appointments(session_id, status="arrived") or [])
+    )
     for appt in appts:
         appt_target = appt.get("target_node_id") or ""
         appt_loc = appt.get("rendezvous_location") or ""
@@ -2082,7 +2398,7 @@ def evaluate_node_access_gate(
     if unbought_realty is not None:
         reason_code = "property_for_sale"
         reason_label = f"For Sale — {unbought_realty['price']}g"
-    elif sched_reason_code in ("commercial_closed", "weekend_closed", "seasonal_closed"):
+    elif sched_reason_code in ("commercial_closed", "weekend_closed", "seasonal_closed", "club_lockout", "school_break_closed", "world_event_lockdown"):
         reason_code = sched_reason_code
         reason_label = sched_reason_label
     elif curfew_active or is_trespassing:
@@ -2262,6 +2578,7 @@ def evaluate_node_access_gate(
     barrier_label = f"Outside the Locked Entrance ({reason_label})"
     return {
         "gated": True,
+        "is_locked": bool(access_info.get("is_locked")),
         "node_id": target_node_id,
         "facility_node_id": fac_node.get("node_id") if fac_node else target_node_id,
         "node_name": display_name,

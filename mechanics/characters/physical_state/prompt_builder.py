@@ -218,6 +218,23 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
 
     sorted_actors = sorted(actors.items(), key=_actor_sort_priority)
 
+    _pb_node_id = str(session.get("current_node_id") or "").strip() if isinstance(session, dict) else ""
+    _pb_allowed_props: set[str] = set()
+    if props and session_id and _pb_node_id:
+        try:
+            from .defaults import is_prop_allowed_for_node, resolve_node_canonical_props
+            _pb_allowed_props = resolve_node_canonical_props(session_id, _pb_node_id, str(session.get("scenario") or "fantasy"))
+            if _pb_allowed_props:
+                props = {
+                    pk: pv
+                    for pk, pv in props.items()
+                    if is_prop_allowed_for_node(pk, str(pv or ""), _pb_allowed_props)
+                }
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
     lines = []
 
     # 1. SENSUAL / NSFW INTIMATE MODE

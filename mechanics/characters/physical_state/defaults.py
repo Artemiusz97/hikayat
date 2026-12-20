@@ -458,6 +458,63 @@ def _extract_equipped_garment_snapshot(
     }
 
 
+_PORTABLE_PROP_KEYWORDS = (
+    "dropped",
+    "floor",
+    "ground",
+    "loose",
+    "discarded",
+    "left behind",
+    "improvised",
+)
+
+
+def resolve_node_canonical_props(
+    session_id: int,
+    node_id: str,
+    scen_key: str = "fantasy",
+) -> set[str]:
+    """Return lowercased canonical prop names seeded for *node_id*, or empty set if unavailable."""
+    if not session_id or not node_id:
+        return set()
+    try:
+        from mechanics.world.locations.seeds import get_detailed_node_props
+        raw_props = get_detailed_node_props(int(session_id), str(node_id), scenario_key=str(scen_key or "fantasy"))
+        out: set[str] = set()
+        for rp in (raw_props or []):
+            nm = str((rp.get("name") if isinstance(rp, dict) else rp) or "").strip().lower()
+            if nm:
+                out.add(nm)
+        return out
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return set()
+
+
+def is_prop_allowed_for_node(
+    prop_name: str,
+    prop_state: str,
+    allowed_room_props: set[str] | list[str] | None,
+) -> bool:
+    """Allow a prop if no canonical node prop list exists, it matches a canonical room prop, or it is a portable/dropped item."""
+    if not allowed_room_props:
+        return True
+    p_low = re.sub(r"\s*\[(?:GEAR|ITEM|CONSUMABLE|SPELLBOOK|DIGITAL)_JSON:.*$", "", str(prop_name or ""), flags=re.IGNORECASE).strip().lower()
+    if not p_low:
+        return False
+    s_low = str(prop_state or "").strip().lower()
+    if any(kw in s_low for kw in _PORTABLE_PROP_KEYWORDS):
+        return True
+    for cp in allowed_room_props:
+        cp_low = str(cp or "").strip().lower()
+        if not cp_low:
+            continue
+        if p_low == cp_low or (len(p_low) >= 4 and p_low in cp_low) or (len(cp_low) >= 4 and cp_low in p_low):
+            return True
+    return False
+
+
 def init_default_physical_state(
     session_id: int,
     party: list,
@@ -645,17 +702,31 @@ def init_default_physical_state(
                     }
 
     props: Dict[str, str] = {}
+    _init_node_id = str(
+        (opening_scene.get("current_node_id") if isinstance(opening_scene, dict) else "")
+        or (sess_row.get("current_node_id") if isinstance(sess_row, dict) else "")
+        or ""
+    ).strip()
+    _init_allowed_props = resolve_node_canonical_props(session_id, _init_node_id, eff_scen) if (_init_node_id and session_id) else set()
     if opening_scene and isinstance(opening_scene, dict):
         raw_props = opening_scene.get("props") or opening_scene.get("interactive_props") or []
         if isinstance(raw_props, list):
             for p in raw_props:
                 if isinstance(p, dict) and p.get("name"):
-                    props[p["name"]] = p.get("state", "Present")
+                    p_nm = str(p["name"])
+                    p_st = str(p.get("state", "Present"))
+                    if is_prop_allowed_for_node(p_nm, p_st, _init_allowed_props or None):
+                        props[p_nm] = p_st
                 elif isinstance(p, str) and p.strip():
-                    props[p.strip()] = "Present"
+                    p_nm = p.strip()
+                    if is_prop_allowed_for_node(p_nm, "Present", _init_allowed_props or None):
+                        props[p_nm] = "Present"
         elif isinstance(raw_props, dict):
             for k, v in raw_props.items():
-                props[str(k)[:60]] = str(v)[:100]
+                p_nm = str(k)[:60]
+                p_st = str(v)[:100]
+                if is_prop_allowed_for_node(p_nm, p_st, _init_allowed_props or None):
+                    props[p_nm] = p_st
 
     state = {
         "actors": actors,
@@ -669,7 +740,13 @@ def init_default_physical_state(
     if opening_scene and isinstance(opening_scene, dict):
         phys_up = opening_scene.get("physical_updates")
         if phys_up:
-            state = merge_physical_state_updates(state, phys_up, party=party, scen_key=eff_scen)
+            state = merge_physical_state_updates(
+                state,
+                phys_up,
+                party=party,
+                scen_key=eff_scen,
+                allowed_room_props=_init_allowed_props or None,
+            )
 
     if session_id:
         db.update_session_physical_state(session_id, state)

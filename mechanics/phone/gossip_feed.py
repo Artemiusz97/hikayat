@@ -2,9 +2,13 @@ from __future__ import annotations
 """
 In-universe social media gossip feed generation, clue logging, and rumor scouring for Hikayat.
 """
+import json
 import random
+import sqlite3
 import time
+from typing import Any, Mapping, Sequence
 import db
+import localization
 from content import scenario_data
 from llm_client import call_llm_json
 _ORIG_CALL_LLM_JSON = call_llm_json
@@ -32,6 +36,289 @@ GOSSIP_FEED_SCHEMA = """{
 }"""
 
 
+_SCAR_PEERPULSE_META: dict[str, tuple[str, str, str]] = {
+    "hs_scar_early_curfew": ("Campus Watch", "@campus_watch", "peerpulse_scar_early_curfew"),
+    "hs_scar_condemned_wing": ("Hallway Whispers", "@hallway_pulse", "peerpulse_scar_condemned_wing"),
+    "hs_scar_club_lockout": ("Club Bulletin", "@club_desk", "peerpulse_scar_club_lockout"),
+    "hs_scar_conduct_crackdown": ("Student Pulse", "@pulse_daily", "peerpulse_scar_conduct_crackdown"),
+}
+
+
+def build_academic_peerpulse_events(
+    player_rank: int | None = None,
+    prev_rank: int | None = None,
+    total_students: int = 17,
+    snow_closure_active: bool = False,
+    active_scars: Sequence[Any] | None = None,
+    report_card_term: int | None = None,
+    report_card_grade: str | None = None,
+    player_name: str | None = None,
+    school_year_number: int = 1,
+    current_term: int = 1,
+    current_day: int = 1,
+    session_id: int = 0,
+    language: str = "en",
+) -> list[dict[str, Any]]:
+    """Build deterministic PeerPulse social buzz posts for academic ranks, report cards, snow closures, and scars."""
+    posts: list[dict[str, Any]] = []
+    lang = str(language or "en").strip().lower().split("-")[0][:2] or "en"
+    who = str(player_name or "someone in homeroom").strip() or "someone in homeroom"
+    total = max(0, int(total_students or 0))
+    rank_val = int(player_rank) if player_rank is not None else None
+    prev_val = int(prev_rank) if prev_rank is not None else None
+
+    if rank_val == 1 and (prev_val is None or prev_val != 1):
+        posts.append(
+            {
+                "id": f"acad_rank_one_{session_id}_{school_year_number}_{current_term}_{current_day}",
+                "author_name": "Homeroom Buzz",
+                "author_handle": "@homeroom_buzz",
+                "content": localization.get_academic_string("peerpulse_rank_one", language=lang, who=who),
+                "tag": "rank_one",
+                "clue_hook": "",
+                "likes": 64,
+                "time_ago": "Just now",
+                "is_lead": False,
+            }
+        )
+    elif (
+        rank_val is not None
+        and total >= 3
+        and rank_val > (total - 3)
+        and (prev_val is None or prev_val <= 0 or prev_val <= (total - 3))
+    ):
+        posts.append(
+            {
+                "id": f"acad_bottom_three_{session_id}_{school_year_number}_{current_term}_{current_day}",
+                "author_name": "Campus Rumor Mill",
+                "author_handle": "@campus_anon",
+                "content": localization.get_academic_string("peerpulse_bottom_three", language=lang, who=who),
+                "tag": "bottom_three",
+                "clue_hook": "",
+                "likes": 27,
+                "time_ago": "Just now",
+                "is_lead": False,
+            }
+        )
+
+    if report_card_term is not None and int(report_card_term) > 0:
+        term_num = int(report_card_term)
+        grade_note = f" ({str(report_card_grade).strip()})" if str(report_card_grade or "").strip() else ""
+        posts.append(
+            {
+                "id": f"acad_report_card_{session_id}_{school_year_number}_{term_num}",
+                "author_name": "Student Council Notice",
+                "author_handle": "@stuco_bulletin",
+                "content": localization.get_academic_string(
+                    "peerpulse_report_card",
+                    language=lang,
+                    term=term_num,
+                    grade_note=grade_note,
+                ),
+                "tag": "report_card",
+                "clue_hook": "",
+                "likes": 48,
+                "time_ago": "Just now",
+                "is_lead": False,
+            }
+        )
+
+    if snow_closure_active:
+        posts.append(
+            {
+                "id": f"acad_snow_closure_{session_id}_{school_year_number}_{current_term}_{current_day}",
+                "author_name": "Transit & School Desk",
+                "author_handle": "@snow_alert",
+                "content": localization.get_academic_string("peerpulse_snow_closure", language=lang),
+                "tag": "snow_closure",
+                "clue_hook": "",
+                "likes": 79,
+                "time_ago": "Just now",
+                "is_lead": False,
+            }
+        )
+
+    seen_scars: set[str] = set()
+    for raw_scar in active_scars or ():
+        if isinstance(raw_scar, Mapping):
+            scar_key = str(raw_scar.get("scar_key") or raw_scar.get("event_key") or "").strip().lower()
+            scar_title = str(raw_scar.get("title") or "").strip()
+        else:
+            scar_key = str(raw_scar or "").strip().lower()
+            scar_title = ""
+        if not scar_key or scar_key in seen_scars:
+            continue
+        seen_scars.add(scar_key)
+        copy_spec = _SCAR_PEERPULSE_META.get(scar_key)
+        if copy_spec is not None:
+            author_name, author_handle, str_key = copy_spec
+            content = localization.get_academic_string(str_key, language=lang)
+        else:
+            author_name = "Campus Watch"
+            author_handle = "@campus_watch"
+            if scar_title and "hs_scar_" not in scar_title.lower():
+                content = f"Campus is still reeling from the {scar_title} fallout—everyone in the corridors is talking about what comes next."
+            else:
+                content = "Campus is still reeling from the latest semester incident—hallway chatter hasn't slowed down all day."
+        posts.append(
+            {
+                "id": f"acad_scar_{session_id}_{scar_key}",
+                "author_name": author_name,
+                "author_handle": author_handle,
+                "content": content,
+                "tag": "arc_scar",
+                "clue_hook": "",
+                "likes": 53,
+                "time_ago": "Just now",
+                "is_lead": False,
+            }
+        )
+
+    return posts
+
+
+def _parse_json_mapping(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+    return {}
+
+
+def _is_snow_closure_active(session_id: int, session: Mapping[str, Any]) -> bool:
+    cal_hud = session.get("calendar") if isinstance(session.get("calendar"), Mapping) else {}
+    for fest in (cal_hud.get("active_festivals") or ()):
+        if not isinstance(fest, Mapping):
+            continue
+        fid = str(fest.get("id") or "").strip().lower()
+        slot_id = str(fest.get("slot_id") or "").strip().lower()
+        if fid == "hs_winter_snow_closure" or slot_id == "hs_snow_closure":
+            return True
+    try:
+        from mechanics.world.calendar.calendar_engine import resolve_calendar_date
+        from mechanics.world.calendar.festival_engine import resolve_festivals_for_date
+
+        cal_state = _parse_json_mapping(
+            session.get("calendar_state")
+            if session.get("calendar_state") is not None
+            else session.get("calendar_state_json")
+        )
+        if not isinstance(cal_state.get("anchor"), Mapping):
+            cal_state["anchor"] = {"anchor_day": 1, "year": 1, "season_index": 2, "day_of_season": 1}
+        curr_day = max(1, int(session.get("current_day") or 1))
+        slen = int(session.get("season_length") or cal_state.get("season_length") or 21)
+        cal_date = resolve_calendar_date(curr_day, season_length=slen, calendar_state=cal_state)
+        if str(cal_date.get("season") or "").lower() == "winter":
+            bundle = resolve_festivals_for_date(cal_date, str(session.get("scenario") or "high_school_drama"))
+            for ev in (bundle.get("all_events") or ()):
+                if isinstance(ev, Mapping) and str(ev.get("id") or "").lower() == "hs_winter_snow_closure":
+                    return True
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    return False
+
+
+def _load_academic_peerpulse_events(session_id: int, session: Mapping[str, Any]) -> list[dict[str, Any]]:
+    if not session_id:
+        return []
+    with db.ReadUnitOfWork():
+        acad_state = db.get_academic_state(int(session_id))
+        if acad_state is None or int(acad_state.get("is_active", 0) or 0) == 0:
+            return []
+        ranks = db.list_academic_ranks(int(session_id))
+        player_row = next((r for r in ranks if int(r.get("is_player") or 0) == 1), None)
+        player_rank = int(player_row["current_rank"]) if (player_row and player_row.get("current_rank")) else None
+        prev_rank = int(player_row["prev_rank"]) if (player_row and player_row.get("prev_rank")) else None
+        player_name = str((player_row or {}).get("display_name") or "").strip() or None
+        actor_key = str((player_row or {}).get("actor_key") or "").strip()
+        stu = db.get_academic_student(int(session_id), actor_key) if actor_key else None
+
+        current_term = int(acad_state.get("current_term") or 1)
+        school_year_number = int(acad_state.get("school_year_number") or 1)
+        current_day = int(session.get("current_day") or acad_state.get("today_day") or 1)
+
+        report_card_term: int | None = None
+        report_card_grade: str | None = None
+        term_scores = _parse_json_mapping((stu or {}).get("term_scores_json"))
+        candidate_terms = (current_term, current_term - 1) if current_term > 1 else (current_term,)
+        for candidate_term in candidate_terms:
+            term_bucket = term_scores.get(str(candidate_term))
+            if isinstance(term_bucket, Mapping) and (
+                term_bucket.get("exam_score") is not None or term_bucket.get("exam_pct") is not None
+            ):
+                report_card_term = candidate_term
+                report_card_grade = str(term_bucket.get("grade_letter") or "").strip() or None
+                break
+
+        try:
+            macro_events = db.get_world_events(int(session_id), entity_type="macro_event") or []
+        except sqlite3.OperationalError:
+            macro_events = []
+        active_scars: list[dict[str, Any]] = []
+        for ev in macro_events:
+            if not isinstance(ev, Mapping) or str(ev.get("status") or "active").strip().lower() != "active":
+                continue
+            meta = _parse_json_mapping(ev.get("metadata") if ev.get("metadata") is not None else ev.get("metadata_json"))
+            mods = _parse_json_mapping(ev.get("modifiers") if ev.get("modifiers") is not None else ev.get("modifiers_json"))
+            for cand in (
+                ev.get("event_key"),
+                ev.get("template_key"),
+                meta.get("scar_key"),
+                meta.get("scar_type"),
+                mods.get("scar_key"),
+                mods.get("scar_type"),
+            ):
+                cand_str = str(cand or "").strip()
+                if cand_str.lower().startswith("hs_scar_"):
+                    active_scars.append({"scar_key": cand_str, "title": str(ev.get("title") or "")})
+                    break
+
+        snow_active = _is_snow_closure_active(int(session_id), session)
+        sess_lang = str(session.get("narration_language") or session.get("language") or "en")
+        return build_academic_peerpulse_events(
+            player_rank=player_rank,
+            prev_rank=prev_rank,
+            total_students=len(ranks),
+            snow_closure_active=snow_active,
+            active_scars=active_scars,
+            report_card_term=report_card_term,
+            report_card_grade=report_card_grade,
+            player_name=player_name,
+            school_year_number=school_year_number,
+            current_term=current_term,
+            current_day=current_day,
+            session_id=int(session_id),
+            language=sess_lang,
+        )
+
+
+def _merge_academic_peerpulse_posts(
+    acad_posts: Sequence[Mapping[str, Any]],
+    existing_posts: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    seen = {
+        (str(p.get("tag") or "").strip(), str(p.get("content") or "").strip())
+        for p in existing_posts
+        if isinstance(p, Mapping)
+    }
+    fresh: list[dict[str, Any]] = []
+    for ap in acad_posts:
+        if not isinstance(ap, Mapping):
+            continue
+        sig = (str(ap.get("tag") or "").strip(), str(ap.get("content") or "").strip())
+        if sig not in seen:
+            seen.add(sig)
+            fresh.append(dict(ap))
+    return fresh
+
+
 async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False) -> list[dict]:
     """Retrieves cached social feed posts or generates 4 fresh posts via fast LLM call."""
     session_id = session["id"]
@@ -39,12 +326,21 @@ async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False)
 
     player_profile = resolve_player_age_profile(session)
     is_student = bool(player_profile.get("is_student"))
+    acad_posts: list[dict[str, Any]] = []
+    if is_student and session_id:
+        acad_posts = await db.adb(_load_academic_peerpulse_events, int(session_id), dict(session))
 
     if not force_refresh:
         existing = await db.adb(db.get_gossip_feed, session_id, limit=6)
         if not is_student and existing:
             existing = [p for p in existing if not is_stale_campus_gossip_post(p)]
         if existing and len(existing) >= 3:
+            if acad_posts:
+                recent_all = await db.adb(db.get_gossip_feed, session_id, limit=25)
+                new_acad = _merge_academic_peerpulse_posts(acad_posts, recent_all or existing)
+                if new_acad:
+                    await db.adb(db.save_gossip_feed, session_id, new_acad)
+                    return new_acad + list(existing)
             return existing
 
     scen_key = session.get("scenario", "fantasy")
@@ -305,6 +601,15 @@ async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False)
                     "time_ago": "25m ago"
                 }
             ]
+
+    if acad_posts:
+        recent_all = await db.adb(db.get_gossip_feed, session_id, limit=25)
+        new_acad = _merge_academic_peerpulse_posts(
+            acad_posts,
+            list(recent_all or []) + list(posts),
+        )
+        if new_acad:
+            posts = new_acad + list(posts)
 
     await db.adb(db.save_gossip_feed, session_id, posts)
     return posts
