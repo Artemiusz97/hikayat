@@ -917,7 +917,7 @@ def get_node_effective_access_info(
         except Exception:
             pass
 
-    if session_id and not is_unlocked:
+    if session_id and not is_unlocked and not is_condemned_lock:
         eff_q_snap = quest_gate_snapshot if quest_gate_snapshot is not None else (
             eval_ctx.get("quest_gate_snapshot") if isinstance(eval_ctx, Mapping) else None
         )
@@ -942,7 +942,7 @@ def get_node_effective_access_info(
     # Status Badge
     owned_badge = ""
     for_sale_badge = ""
-    if session_id:
+    if session_id and not is_condemned_lock:
         try:
             from .residences import get_player_owned_or_starter_property_for_node, is_unpurchased_realty_node
             p_props = eval_ctx.get("player_properties") if isinstance(eval_ctx, Mapping) else None
@@ -1925,7 +1925,11 @@ def evaluate_node_access_gate(
             return {"gated": False, "unlocked_by": "companion_authority", "authorized_npc": comp.get("name")}
 
     # 5. Check Illicit / Scheduled Rendezvous (Edge Case 2)
-    appts = (db.get_phone_appointments(session_id, status="pending") or []) + (db.get_phone_appointments(session_id, status="arrived") or [])
+    appts = (
+        []
+        if is_condemned_lock
+        else (db.get_phone_appointments(session_id, status="pending") or []) + (db.get_phone_appointments(session_id, status="arrived") or [])
+    )
     for appt in appts:
         appt_target = appt.get("target_node_id") or ""
         appt_loc = appt.get("rendezvous_location") or ""
