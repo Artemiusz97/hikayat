@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sqlite3
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from content import namegen
@@ -20,6 +21,20 @@ from mechanics.narrative.quests.quest_engines import (
 
 UNIVERSAL_MAX_CHAPTERS = 11
 PEAK_CHAPTERS: Tuple[int, ...] = (3, 6, 8, 9, 10)
+SEASONAL_HS_MAX_CHAPTERS = 12
+SEASONAL_HS_PEAK_CHAPTERS: Tuple[int, ...] = (3, 6, 9, 12)
+SEMESTER_ARC_IDLE_MESSAGE = "Semester Arc Complete — Next semester's mystery begins next Term"
+
+_SEASONAL_ARC_ENGINE_BY_CATEGORY: Dict[str, str] = {
+    "mystery": "MYSTERY_CASE",
+    "rumor": "MYSTERY_CASE",
+    "academic": "MYSTERY_CASE",
+    "heritage": "MYSTERY_CASE",
+    "social": "SOCIAL_BROKERAGE",
+    "politics": "SOCIAL_BROKERAGE",
+    "drama": "SOCIAL_BROKERAGE",
+    "rivalry": "RIVALRY_SHOWDOWN",
+}
 
 _UNIVERSAL_CHAPTER_ENGINES: Dict[int, Tuple[str, str]] = {
     1: ("MYSTERY_CASE", "prologue"),
@@ -143,6 +158,213 @@ def _roll_hidden_campaign_bible(
         "faction_triangle": tri_cfg,
         "hook_binding": hook_info,
     }
+
+
+def is_seasonal_high_school_spine(spine: Optional[Mapping[str, Any]]) -> bool:
+    """Return True when `spine` represents a 12-chapter seasonal High School arc spine."""
+    if not isinstance(spine, Mapping):
+        return False
+    hb = spine.get("hidden_bible")
+    return isinstance(hb, Mapping) and str(hb.get("spine_mode") or "") == "seasonal_high_school"
+
+
+def _should_use_seasonal_high_school_spine(
+    scen_key: str,
+    acad_state: Optional[Mapping[str, Any]] = None,
+) -> bool:
+    if scenario_data.is_preset_high_school_session(scen_key):
+        return True
+    if scenario_data.is_anomalous_high_school_scenario(scen_key) and isinstance(acad_state, Mapping):
+        return (
+            int(acad_state.get("anomaly_defeated") or 0) == 1
+            and int(acad_state.get("school_year_number") or 1) >= 2
+        )
+    return False
+
+
+def _safe_get_academic_state(session_id: int) -> Optional[Dict[str, Any]]:
+    import db
+
+    if not session_id:
+        return None
+    try:
+        return db.get_academic_state(int(session_id))
+    except sqlite3.OperationalError:
+        return None
+
+
+def _parse_json_list_safe(raw: Any) -> List[Any]:
+    if isinstance(raw, (list, tuple)):
+        return list(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return parsed
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+    return []
+
+
+def _extract_prev_year_arc_ids(acad_state: Optional[Mapping[str, Any]]) -> List[str]:
+    if not isinstance(acad_state, Mapping):
+        return []
+    past_years = _parse_json_list_safe(acad_state.get("past_years_json"))
+    for entry in reversed(past_years):
+        if isinstance(entry, Mapping):
+            raw_ids = entry.get("rolled_arc_ids") or entry.get("rolled_arc_ids_json")
+            parsed = _parse_json_list_safe(raw_ids)
+            ids = [str(x).strip() for x in parsed if str(x or "").strip()]
+            if ids:
+                return ids
+    return []
+
+
+def _resolve_or_draw_seasonal_arc_ids(
+    session_id: int,
+    scen_key: str,
+    acad_state: Optional[Mapping[str, Any]],
+) -> Tuple[List[str], int]:
+    import db
+    from content.data_paths import load_high_school_semester_arcs_catalog
+    from mechanics.academics.semester_arcs import draw_semester_arcs
+
+    catalog = load_high_school_semester_arcs_catalog()
+    plots = catalog.get("plots") or {}
+    school_year = int((acad_state or {}).get("school_year_number") or 1)
+    raw_rolled = _parse_json_list_safe((acad_state or {}).get("rolled_arc_ids_json"))
+
+    valid_rolled: List[str] = []
+    for entry in raw_rolled:
+        aid = str(entry.get("arc_id") or entry.get("id") or "").strip() if isinstance(entry, Mapping) else str(entry or "").strip()
+        if aid and aid in plots and aid not in valid_rolled:
+            valid_rolled.append(aid)
+
+    if len(valid_rolled) >= 4:
+        return valid_rolled[:4], school_year
+
+    prev_arcs = _extract_prev_year_arc_ids(acad_state)
+    drawn = draw_semester_arcs(
+        int(session_id or 0),
+        scen_key,
+        prev_year_arc_ids=prev_arcs,
+        school_year_number=school_year,
+    )
+    if session_id and drawn:
+        try:
+            db.upsert_academic_state(
+                int(session_id),
+                school_year_number=school_year,
+                rolled_arc_ids=drawn,
+            )
+        except sqlite3.OperationalError:
+            pass
+    return drawn, school_year
+
+
+def _build_seasonal_hs_chapters_blueprint(
+    session_id: int,
+    scen_key: str,
+    rolled_arc_ids: List[str],
+    lang: str = "en",
+    school_year: int = 1,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    from content.data_paths import load_high_school_semester_arcs_catalog
+
+    catalog = load_high_school_semester_arcs_catalog()
+    plots = catalog.get("plots") or {}
+    loc = normalize_quest_locale(lang)
+
+    chapters: Dict[str, Any] = {}
+    terms_meta: Dict[str, Any] = {}
+    for term_idx in range(1, 5):
+        arc_id = rolled_arc_ids[term_idx - 1] if term_idx - 1 < len(rolled_arc_ids) else ""
+        plot = dict(plots.get(arc_id) or {})
+        arc_title = _loc_text(plot.get("title"), loc, arc_id or f"Term {term_idx} Arc")
+        arc_summary = _loc_text(plot.get("summary"), loc, "")
+        category = str(plot.get("category") or "mystery").strip().lower()
+        engine = _SEASONAL_ARC_ENGINE_BY_CATEGORY.get(category, "MYSTERY_CASE")
+        target_node_id = str(plot.get("target_node_id") or "").strip()
+        location_name = str(plot.get("location_name") or "Main Academy Campus").strip()
+
+        scar_cfg = dict(plot.get("scar") or {})
+        scar_info = {
+            "scar_type": str(scar_cfg.get("scar_type") or "").strip(),
+            "scar_tier": str(scar_cfg.get("scar_tier") or "peak").strip(),
+            "title": _loc_text(scar_cfg.get("title"), loc, ""),
+            "description": _loc_text(scar_cfg.get("description"), loc, ""),
+        }
+
+        plot_chapters = plot.get("chapters") or {}
+        term_ch_nums: List[int] = []
+        for term_ch in (1, 2, 3):
+            global_ch = (term_idx - 1) * 3 + term_ch
+            term_ch_nums.append(global_ch)
+            ch_cfg = dict(plot_chapters.get(str(term_ch)) or {})
+            ch_title = _loc_text(ch_cfg.get("title"), loc, f"Term {term_idx} Ch. {term_ch}")
+            ch_summary = _loc_text(ch_cfg.get("summary"), loc, arc_summary)
+            ch_objective = _loc_text(ch_cfg.get("objective"), loc, ch_summary)
+            is_peak = bool(term_ch == 3)
+            phase_suffix = "opening" if term_ch == 1 else ("investigation" if term_ch == 2 else "climax")
+
+            chapters[str(global_ch)] = {
+                "chapter": global_ch,
+                "term": term_idx,
+                "term_chapter": term_ch,
+                "arc_id": arc_id,
+                "arc_title": arc_title,
+                "arc_summary": arc_summary,
+                "category": category,
+                "phase": f"term_{term_idx}_{phase_suffix}",
+                "is_peak": is_peak,
+                "main_stages": 4 if is_peak else 3,
+                "optional_min": 2 if is_peak else 1,
+                "optional_max": 3,
+                "engine": engine,
+                "storylet_id": f"hs_term_{term_idx}_ch_{term_ch}",
+                "title_template": ch_title,
+                "summary": ch_summary,
+                "objective": ch_objective,
+                "archetype": engine.replace("_", " ").title(),
+                "pacing_directive": ch_objective or ch_summary,
+                "target_node_id": target_node_id,
+                "preferred_location": location_name,
+                "featured_lieutenant": "",
+                "has_final_bossfight": False,
+                "is_playable_epilogue": False,
+                "is_term_boundary": is_peak,
+                "scar": scar_info,
+                "draft_pitch": {
+                    "thematic_premise": ch_title,
+                    "pacing_directive": ch_objective or ch_summary,
+                    "assigned_lieutenant": "",
+                    "climax_archetype": engine.replace("_", " ").title(),
+                    "main_stage_count": 4 if is_peak else 3,
+                },
+            }
+
+        terms_meta[str(term_idx)] = {
+            "term": term_idx,
+            "arc_id": arc_id,
+            "title": arc_title,
+            "summary": arc_summary,
+            "category": category,
+            "target_node_id": target_node_id,
+            "location_name": location_name,
+            "scar": scar_info,
+            "chapters": term_ch_nums,
+        }
+
+    hidden_bible = {
+        "bible_id": f"hs_seasonal_{int(session_id or 0)}_y{int(school_year)}",
+        "bucket": "high_school_seasonal",
+        "spine_mode": "seasonal_high_school",
+        "scenario": scen_key,
+        "school_year_number": int(school_year),
+        "rolled_arc_ids": list(rolled_arc_ids),
+        "terms": terms_meta,
+    }
+    return chapters, hidden_bible
 
 
 def _build_universal_chapters_blueprint(
@@ -357,13 +579,14 @@ def heal_campaign_spine_if_stale(
 
     # 3. Chapters Blueprint
     bp = dict(healed.get("chapters_blueprint") or {})
+    peak_chs = SEASONAL_HS_PEAK_CHAPTERS if is_seasonal_high_school_spine(healed) else PEAK_CHAPTERS
     if bp:
         for ch_key, ch_data_raw in bp.items():
             if not isinstance(ch_data_raw, dict):
                 continue
             ch_data = dict(ch_data_raw)
             c_idx = int(ch_data.get("chapter") or ch_key or 1)
-            is_peak = bool(c_idx in PEAK_CHAPTERS)
+            is_peak = bool(c_idx in peak_chs)
             expected_stages = 4 if is_peak else 3
             if ch_data.get("main_stages") != expected_stages:
                 ch_data["main_stages"] = expected_stages
@@ -427,27 +650,98 @@ def compile_or_get_campaign_spine(
     if not force_recompile and session_id:
         existing = db.get_campaign_spine(session_id)
         if existing and existing.get("chapters_blueprint"):
-            # Backfill Turn-0 hidden_bible / ending_axes on pre-v51 spines transparently
-            if not existing.get("hidden_bible") or not existing.get("ending_axes"):
-                sess_tmp = db.get_session(session_id) or {}
-                eff_s = str(existing.get("scenario") or scen_key or sess_tmp.get("scenario") or "fantasy")
-                mm = dict(existing.get("mastermind_profile") or {})
-                lts = list(existing.get("lieutenants_roster") or [])
-                anom_ex = ensure_world_ending_anomaly_blueprint(session_id, session=sess_tmp) if scenario_data.is_anomalous_incursions_scenario(eff_s) else None
-                hb = existing.get("hidden_bible") or _roll_hidden_campaign_bible(
-                    session_id, eff_s, str(mm.get("name") or "The Hidden Architect"), lts, anomaly=anom_ex
+            eff_s_chk = str(existing.get("scenario") or scen_key or "")
+            if not eff_s_chk:
+                sess_chk = db.get_session(session_id) or {}
+                eff_s_chk = str(sess_chk.get("scenario") or "fantasy")
+            acad_chk = (
+                _safe_get_academic_state(session_id)
+                if (
+                    scenario_data.is_preset_high_school_session(eff_s_chk)
+                    or scenario_data.is_anomalous_high_school_scenario(eff_s_chk)
                 )
-                ea = existing.get("ending_axes") or _default_ending_axes()
-                patched = db.upsert_campaign_spine(session_id, eff_s, hidden_bible=hb, ending_axes=ea)
-                if patched:
-                    existing = patched
-            healed, _ = heal_campaign_spine_if_stale(session_id, existing, scen_key=scen_key, lang=lang, auto_commit=False)
-            return healed
+                else None
+            )
+            want_seasonal = _should_use_seasonal_high_school_spine(eff_s_chk, acad_chk)
+            existing_is_seasonal = is_seasonal_high_school_spine(existing)
+            existing_year = int((existing.get("hidden_bible") or {}).get("school_year_number") or 1)
+            live_year = int((acad_chk or {}).get("school_year_number") or 1)
+            if want_seasonal and (not existing_is_seasonal or existing_year != live_year):
+                existing = None
+            if existing:
+                # Backfill Turn-0 hidden_bible / ending_axes on pre-v51 spines transparently
+                if not existing.get("hidden_bible") or not existing.get("ending_axes"):
+                    sess_tmp = db.get_session(session_id) or {}
+                    eff_s = str(existing.get("scenario") or scen_key or sess_tmp.get("scenario") or "fantasy")
+                    mm = dict(existing.get("mastermind_profile") or {})
+                    lts = list(existing.get("lieutenants_roster") or [])
+                    anom_ex = ensure_world_ending_anomaly_blueprint(session_id, session=sess_tmp) if scenario_data.is_anomalous_incursions_scenario(eff_s) else None
+                    hb = existing.get("hidden_bible") or _roll_hidden_campaign_bible(
+                        session_id, eff_s, str(mm.get("name") or "The Hidden Architect"), lts, anomaly=anom_ex
+                    )
+                    ea = existing.get("ending_axes") or _default_ending_axes()
+                    patched = db.upsert_campaign_spine(session_id, eff_s, hidden_bible=hb, ending_axes=ea)
+                    if patched:
+                        existing = patched
+                healed, _ = heal_campaign_spine_if_stale(session_id, existing, scen_key=scen_key, lang=lang, auto_commit=False)
+                return healed
 
     sess = db.get_session(session_id) if session_id else {}
     sess = sess or {}
     eff_scen = str(scen_key or sess.get("scenario") or "fantasy")
     eff_lang = normalize_quest_locale(lang or sess.get("narration_language") or sess.get("language") or "en")
+
+    acad_state = (
+        _safe_get_academic_state(session_id)
+        if session_id
+        and (
+            scenario_data.is_preset_high_school_session(eff_scen)
+            or scenario_data.is_anomalous_high_school_scenario(eff_scen)
+        )
+        else None
+    )
+    if _should_use_seasonal_high_school_spine(eff_scen, acad_state):
+        rolled_arcs, school_year = _resolve_or_draw_seasonal_arc_ids(session_id, eff_scen, acad_state)
+        chapters, hidden_bible = _build_seasonal_hs_chapters_blueprint(
+            session_id=session_id,
+            scen_key=eff_scen,
+            rolled_arc_ids=rolled_arcs,
+            lang=eff_lang,
+            school_year=school_year,
+        )
+        mastermind: Dict[str, Any] = {}
+        lieutenants: List[Dict[str, Any]] = []
+        ending_axes = _default_ending_axes()
+        if session_id:
+            saved = db.upsert_campaign_spine(
+                session_id,
+                eff_scen,
+                mastermind_profile=mastermind,
+                lieutenants_roster=lieutenants,
+                chapters_blueprint=chapters,
+                nemeses=[],
+                hidden_bible=hidden_bible,
+                ending_axes=ending_axes,
+                chronicle_tapestry={},
+                climax_status="pending",
+                epilogue_status="pending",
+                state_events=[],
+            )
+            if saved:
+                return saved
+        return {
+            "session_id": session_id,
+            "scenario": eff_scen,
+            "mastermind_profile": mastermind,
+            "lieutenants_roster": lieutenants,
+            "chapters_blueprint": chapters,
+            "nemeses": [],
+            "hidden_bible": hidden_bible,
+            "ending_axes": ending_axes,
+            "chronicle_tapestry": {},
+            "climax_status": "pending",
+            "epilogue_status": "pending",
+        }
     is_non_combat = bool(scenario_data.is_non_combat_scenario(eff_scen))
     backups = _SCENARIO_BACKUP_NAMES.get(eff_scen, _SCENARIO_BACKUP_NAMES["fantasy"])
 
@@ -577,6 +871,57 @@ def select_chapter_storylet(
     eff_spine = spine or compile_or_get_campaign_spine(session_id, lang=lang)
     eff_scen = str(eff_spine.get("scenario") or "fantasy")
     loc = normalize_quest_locale(lang)
+
+    if is_seasonal_high_school_spine(eff_spine):
+        from content.data_paths import load_high_school_semester_arcs_catalog
+
+        ch_idx = max(1, min(SEASONAL_HS_MAX_CHAPTERS, int(chapter_num or 1)))
+        chapters_bp = eff_spine.get("chapters_blueprint") or {}
+        ch_bp = dict(chapters_bp.get(str(ch_idx)) or {})
+        arc_id = str(ch_bp.get("arc_id") or "").strip()
+        term_idx = int(ch_bp.get("term") or ((ch_idx - 1) // 3) + 1)
+        term_ch = int(ch_bp.get("term_chapter") or ((ch_idx - 1) % 3) + 1)
+
+        plots = (load_high_school_semester_arcs_catalog().get("plots") or {})
+        plot = dict(plots.get(arc_id) or {})
+        ch_cfg = dict(((plot.get("chapters") or {}).get(str(term_ch)) or {}))
+        scar_cfg = dict(plot.get("scar") or {})
+        title_text = _loc_text(ch_cfg.get("title"), loc, str(ch_bp.get("title_template") or f"Term {term_idx} Ch. {term_ch}"))
+        summary_text = _loc_text(ch_cfg.get("summary"), loc, str(ch_bp.get("summary") or ""))
+        obj_text = _loc_text(ch_cfg.get("objective"), loc, str(ch_bp.get("objective") or summary_text))
+        arc_title = _loc_text(plot.get("title"), loc, str(ch_bp.get("arc_title") or arc_id))
+        eff_venue = str(venue_name or ch_bp.get("preferred_location") or plot.get("location_name") or "Main Academy Campus").strip()
+        is_peak = bool(ch_idx in SEASONAL_HS_PEAK_CHAPTERS)
+        return {
+            "chapter": ch_idx,
+            "term": term_idx,
+            "term_chapter": term_ch,
+            "arc_id": arc_id,
+            "arc_title": arc_title,
+            "storylet_id": f"hs_term_{term_idx}_ch_{term_ch}",
+            "phase": str(ch_bp.get("phase") or f"term_{term_idx}"),
+            "is_peak": is_peak,
+            "main_stages": 4 if is_peak else 3,
+            "optional_min": int(ch_bp.get("optional_min") or (2 if is_peak else 1)),
+            "optional_max": int(ch_bp.get("optional_max") or 3),
+            "engine": str(ch_bp.get("engine") or "MYSTERY_CASE"),
+            "title": title_text,
+            "subtitle": title_text,
+            "summary": summary_text,
+            "objective": obj_text,
+            "featured_lieutenant": "",
+            "preferred_location": eff_venue,
+            "target_node_id": str(ch_bp.get("target_node_id") or plot.get("target_node_id") or ""),
+            "scar": {
+                "scar_type": str(scar_cfg.get("scar_type") or ""),
+                "title": _loc_text(scar_cfg.get("title"), loc, ""),
+                "description": _loc_text(scar_cfg.get("description"), loc, ""),
+            },
+            "ending_archetype": "",
+            "pacing_directive": obj_text or summary_text,
+            "is_term_boundary": is_peak,
+        }
+
     is_non_combat = bool(scenario_data.is_non_combat_scenario(eff_scen))
 
     ch_idx = max(1, min(UNIVERSAL_MAX_CHAPTERS, int(chapter_num or 1)))
@@ -969,7 +1314,10 @@ def _build_academic_tapestry_context(
 
     term4_ignored_scar: List[Dict[str, Any]] = []
     other_arc_labels: List[str] = []
-    for arc_key, val in arc_outcomes.items():
+    for arc_key, val in sorted(
+        arc_outcomes.items(),
+        key=lambda kv: (int(kv[0]) if str(kv[0]).isdigit() else 99, str(kv[0])),
+    ):
         if arc_key == "active_arc":
             continue
         label = _humanize_arc_label(str(arc_key), val)
@@ -1013,7 +1361,7 @@ def _build_academic_tapestry_context(
 
     bonds_suffix = ""
     if other_arc_labels:
-        joined_arcs = ", ".join(other_arc_labels[:2])
+        joined_arcs = ", ".join(other_arc_labels[:4])
         arc_templates = {
             "en": f"Your classmates still recall the turning points of {joined_arcs}.",
             "pl": f"Klasa wciąż pamięta wydarzenia związane z wątkiem: {joined_arcs}.",

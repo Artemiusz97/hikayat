@@ -6,6 +6,7 @@ import inspect
 import json
 import logging
 import re
+import sqlite3
 import sys
 import time
 import uuid
@@ -24,8 +25,12 @@ from mechanics.system.text_bounds import (
 from mechanics.narrative.quests.blueprints import get_max_campaign_chapters
 from mechanics.narrative.quests.bounty import evaluate_anomalous_bounty_eligibility
 from mechanics.narrative.quests.campaign_spine import (
+    SEASONAL_HS_MAX_CHAPTERS,
+    SEASONAL_HS_PEAK_CHAPTERS,
+    SEMESTER_ARC_IDLE_MESSAGE,
     compile_chronicle_tapestry,
     compile_or_get_campaign_spine,
+    is_seasonal_high_school_spine,
     select_chapter_storylet,
     update_campaign_ending_axes,
 )
@@ -1389,6 +1394,16 @@ async def prewarm_chapter_ahead(
         eff_turn = db.infer_session_turn(sess)
 
         spine = await adb(compile_or_get_campaign_spine, session_id, scen_key=scen_key, lang=lang)
+        if is_seasonal_high_school_spine(spine):
+            cur_term = ((max(1, int(current_chapter)) - 1) // 3) + 1
+            tgt_term = ((max(1, int(target_chapter)) - 1) // 3) + 1
+            if (
+                bool(sess.get("semester_arc_idle"))
+                or int(current_chapter) in SEASONAL_HS_PEAK_CHAPTERS
+                or tgt_term > cur_term
+                or int(target_chapter) > SEASONAL_HS_MAX_CHAPTERS
+            ):
+                return None
         from mechanics.narrative.scene.dossier_compiler import select_deconflicted_climax_location
         cand_venue, _ = await adb(
             select_deconflicted_climax_location,
@@ -2224,6 +2239,9 @@ def resolve_chapter_transition(
     max_ch = get_max_campaign_chapters(scen_key)
 
     spine = compile_or_get_campaign_spine(session_id, scen_key=scen_key, lang=lang)
+    is_seasonal_hs = is_seasonal_high_school_spine(spine)
+    if is_seasonal_hs:
+        max_ch = SEASONAL_HS_MAX_CHAPTERS
     mm_name = str((spine.get("mastermind_profile") or {}).get("name") or "")
     qid = str(quest.get("quest_id") or "")
     dossier = db.get_quest_dossier(session_id, qid) if qid else None
@@ -2242,7 +2260,8 @@ def resolve_chapter_transition(
 
     # Evaluate selectively threatened Optionals (standard Optionals have zero skip penalty)
     threatened_fallout: List[Dict[str, Any]] = []
-    if qid and dossier and cur_ch <= 10:
+    threatened_ch_cap = SEASONAL_HS_MAX_CHAPTERS if is_seasonal_hs else 10
+    if qid and dossier and cur_ch <= threatened_ch_cap:
         threatened_fallout = evaluate_skipped_threatened_optionals(
             session_id=session_id,
             quest_id=qid,
@@ -2271,7 +2290,7 @@ def resolve_chapter_transition(
     has_active_ahs_acad = bool(acad_state and int(acad_state.get("is_active", 0) or 0) == 1)
 
     # 1. Chapter 11 Completion -> 4-Slide Chronicle Tapestry + Post-Epilogue Choice (Archive vs. Endless Mode)
-    if cur_ch >= 11 and not sess.get("endless_mode_unlocked"):
+    if not is_seasonal_hs and cur_ch >= 11 and not sess.get("endless_mode_unlocked"):
         if qid:
             with db.get_conn() as conn:
                 conn.execute(
@@ -2370,13 +2389,14 @@ def resolve_chapter_transition(
 
     # 2. Chapters 1-10 Advance (Completed OR Fail-Forward, including Playable Fallen-World Ch. 11 on Ch. 10 Defeat!)
     world_scar_ev: Optional[Dict[str, Any]] = None
-    is_ch10_fallen = bool(cur_ch == 10 and status == "Failed")
+    is_ch10_fallen = bool(not is_seasonal_hs and cur_ch == 10 and status == "Failed")
+    peak_set = SEASONAL_HS_PEAK_CHAPTERS if is_seasonal_hs else (3, 6, 8, 9, 10)
     threat_clk = dict(climax_spec.get("threat_clock") or {})
     clock_scar_pending = bool(threat_clk.get("world_scar_pending"))
     if status == "Failed" or clock_scar_pending:
         eng = str((dossier or {}).get("engine") or quest.get("engine") or "CRISIS_DEFENSE")
         venue = str(climax_spec.get("location") or sess.get("current_location") or "Central District")
-        scar_tier = "peak" if cur_ch in (3, 6, 8, 9, 10) else "buildup"
+        scar_tier = "peak" if cur_ch in peak_set else "buildup"
         scar_spec = dict(
             (((dossier or {}).get("outcomes_matrix") or {}).get("failure") or {}).get("world_scar")
             or render_world_scar_spec(engine=eng, venue_name=venue, lang=lang)
@@ -2385,7 +2405,7 @@ def resolve_chapter_transition(
         scar_spec["chapter_number"] = cur_ch
         if clock_scar_pending and status != "Failed":
             scar_spec["threat_clock_overrun"] = True
-        if status == "Failed" and cur_ch in (8, 9, 10):
+        if not is_seasonal_hs and status == "Failed" and cur_ch in (8, 9, 10):
             scar_spec["lockdown"] = True
         world_scar_ev = spawn_quest_world_scar(
             session_id=session_id,
@@ -2398,12 +2418,97 @@ def resolve_chapter_transition(
     if status == "Failed":
         update_campaign_ending_axes(
             session_id=session_id,
-            collateral_delta=2 if cur_ch in (3, 6, 8, 9, 10) else 1,
-            ch10_defeated=is_ch10_fallen or None,
+            collateral_delta=2 if cur_ch in peak_set else 1,
+            ch10_defeated=(None if is_seasonal_hs else (is_ch10_fallen or None)),
             turn_number=eff_turn,
         )
 
-    if cur_ch == 10:
+    # Seasonal High School term-boundary idle gate (completing Term T Ch. 3 at cur_ch in 3, 6, 9, 12)
+    if is_seasonal_hs and cur_ch in SEASONAL_HS_PEAK_CHAPTERS:
+        term_idx = cur_ch // 3
+        term_key = str(term_idx)
+        final_q_status = "Failed" if status == "Failed" else "Completed"
+        if qid:
+            with db.get_conn() as conn:
+                cur_row = conn.execute(
+                    "SELECT status FROM quests WHERE session_id = ? AND quest_id = ?",
+                    (session_id, qid),
+                ).fetchone()
+                if cur_row and str(cur_row["status"]) == "Active":
+                    conn.execute(
+                        "UPDATE quests SET status = ?, updated_at = ? WHERE session_id = ? AND quest_id = ?",
+                        (final_q_status, time.time(), session_id, qid),
+                    )
+            db.append_dossier_state_event(session_id, qid, eff_turn, "quest_status", "Active", final_q_status)
+
+        ch_bp_term = (spine.get("chapters_blueprint") or {}).get(str(cur_ch)) or {}
+        outcome_entry: Dict[str, Any] = {}
+        try:
+            hs_acad = db.get_academic_state(session_id)
+            outcomes = _parse_json_dict((hs_acad or {}).get("arc_outcomes_json"))
+            rolled = _parse_json_list((hs_acad or {}).get("rolled_arc_ids_json"))
+            prev_term_entry = outcomes.get(term_key)
+            outcome_entry = dict(prev_term_entry) if isinstance(prev_term_entry, Mapping) else {}
+            fallback_arc_id = str(rolled[term_idx - 1]) if len(rolled) >= term_idx else ""
+            outcome_entry["arc_id"] = str(outcome_entry.get("arc_id") or ch_bp_term.get("arc_id") or fallback_arc_id)
+            outcome_entry["title"] = str(outcome_entry.get("title") or ch_bp_term.get("arc_title") or outcome_entry["arc_id"])
+            outcome_entry["term"] = term_idx
+            outcome_entry["status"] = "ignored_scar" if status == "Failed" else "completed"
+            outcome_entry["completed_chapter"] = cur_ch
+            outcome_entry["turn_number"] = eff_turn
+            outcomes[term_key] = outcome_entry
+            if isinstance(outcomes.get("active_arc"), Mapping):
+                act_arc = outcomes["active_arc"]
+                if str(act_arc.get("arc_id") or "") == outcome_entry["arc_id"] or int(act_arc.get("term") or 0) == term_idx:
+                    outcomes.pop("active_arc", None)
+            if hs_acad is not None:
+                db.upsert_academic_state(
+                    session_id,
+                    arc_outcomes=outcomes,
+                    updated_turn=eff_turn,
+                )
+        except sqlite3.OperationalError:
+            outcome_entry = {
+                "arc_id": str(ch_bp_term.get("arc_id") or ""),
+                "title": str(ch_bp_term.get("arc_title") or ""),
+                "term": term_idx,
+                "status": "ignored_scar" if status == "Failed" else "completed",
+                "completed_chapter": cur_ch,
+                "turn_number": eff_turn,
+            }
+
+        db.update_session(
+            session_id,
+            extra={
+                "semester_arc_idle": True,
+                "semester_arc_idle_term": term_idx,
+                "semester_arc_idle_message": SEMESTER_ARC_IDLE_MESSAGE,
+                "_last_transition_quest_id": qid,
+                "_last_transition_turn": eff_turn,
+            },
+        )
+        idle_payload: Dict[str, Any] = {
+            "chapter": cur_ch,
+            "previous_chapter": cur_ch,
+            "term": term_idx,
+            "term_arc_complete": True,
+            "semester_arc_idle": True,
+            "idle_message": SEMESTER_ARC_IDLE_MESSAGE,
+            "prewarm_paused": True,
+            "arc_outcome": outcome_entry,
+            "next_quest_id": None,
+            "next_quest": None,
+            "fail_forward": bool(status == "Failed"),
+            "hard_game_over": False,
+            "threatened_fallout": threatened_fallout,
+            "world_scar": world_scar_ev,
+            "directive": f"[{SEMESTER_ARC_IDLE_MESSAGE}]",
+        }
+        if isinstance(outcome, dict):
+            outcome["chapter_transition"] = idle_payload
+        return idle_payload
+
+    if not is_seasonal_hs and cur_ch == 10:
         fresh_spine = db.get_campaign_spine(session_id) or spine
         spine_events = list(fresh_spine.get("state_events") or [])
         if has_active_ahs_acad and not is_ch10_fallen:
@@ -2550,7 +2655,7 @@ def resolve_chapter_transition(
                 )
         db.append_dossier_state_event(session_id, qid, eff_turn, "quest_status", "Active", final_q_status)
 
-    if cur_ch >= 11 and sess.get("endless_mode_unlocked"):
+    if not is_seasonal_hs and cur_ch >= 11 and sess.get("endless_mode_unlocked"):
         db.set_session_chapter(session_id, 11)
         return {
             "chapter": 11,
@@ -2606,12 +2711,14 @@ def resolve_chapter_transition(
             refreshed_next_quest = db.get_quest_by_id(session_id, next_sq_id) or next_quest
         else:
             spine_for_next = db.get_campaign_spine(session_id) or spine
-            from mechanics.narrative.scene.dossier_compiler import select_deconflicted_climax_location
-            cand_venue, _ = select_deconflicted_climax_location(
-                session_id, "", family_tier="story", objective_hint=f"Chapter {next_ch}", scen_key=scen_key
-            )
-            storylet = select_chapter_storylet(session_id, next_ch, spine=spine_for_next, lang=lang, venue_name=cand_venue)
             ch_bp = (spine_for_next.get("chapters_blueprint") or {}).get(str(next_ch)) or {}
+            cand_venue = str(ch_bp.get("preferred_location") or "").strip() if is_seasonal_hs else ""
+            if not cand_venue:
+                from mechanics.narrative.scene.dossier_compiler import select_deconflicted_climax_location
+                cand_venue, _ = select_deconflicted_climax_location(
+                    session_id, "", family_tier="story", objective_hint=f"Chapter {next_ch}", scen_key=scen_key
+                )
+            storylet = select_chapter_storylet(session_id, next_ch, spine=spine_for_next, lang=lang, venue_name=cand_venue)
 
             next_sq_id = f"SQ-{uuid.uuid4().hex[:8].upper()}"
             next_title = sanitize_dossier_prose(str(storylet.get("title") or ch_bp.get("title_template") or f"Chapter #{next_ch}"))
@@ -2642,7 +2749,7 @@ def resolve_chapter_transition(
 
             feat_lt = str(storylet.get("featured_lieutenant") or ch_bp.get("featured_lieutenant") or "")
             mm_name = str((spine_for_next.get("mastermind_profile") or {}).get("name") or "")
-            target_for_ch = mm_name if next_ch == 10 else feat_lt
+            target_for_ch = "" if is_seasonal_hs else (mm_name if next_ch == 10 else feat_lt)
 
             next_dossier = compile_quest_dossier(
                 session_id=session_id,
@@ -2670,9 +2777,14 @@ def resolve_chapter_transition(
         raise
 
     db.set_session_chapter(session_id, next_ch)
+    sess_extra_updates: Dict[str, Any] = {"_last_transition_quest_id": qid, "_last_transition_turn": eff_turn}
+    if is_seasonal_hs:
+        sess_extra_updates["semester_arc_idle"] = False
+        sess_extra_updates["semester_arc_idle_term"] = None
+        sess_extra_updates["semester_arc_idle_message"] = ""
     db.update_session(
         session_id,
-        extra={"_last_transition_quest_id": qid, "_last_transition_turn": eff_turn},
+        extra=sess_extra_updates,
     )
 
     res_payload: Dict[str, Any] = {

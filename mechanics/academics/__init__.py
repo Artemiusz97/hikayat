@@ -45,6 +45,7 @@ from .grading import (
 )
 from .rollback import rollback_academic_state_after_turn
 from .semester_arcs import (
+    activate_next_semester_arc_chapter,
     clear_year_campus_scars,
     draw_semester_arcs,
     expire_and_scar_term_arc,
@@ -65,6 +66,7 @@ __all__ = [
     "TERM_TO_SEASON",
     "TIMETABLE_SUBJECTS",
     "TOP_RANK_HONOR_GOLD",
+    "activate_next_semester_arc_chapter",
     "build_academics_hud",
     "build_school_class_prompt",
     "clear_year_campus_scars",

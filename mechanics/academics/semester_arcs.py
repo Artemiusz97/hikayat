@@ -422,6 +422,7 @@ def expire_and_scar_term_arc(
     if isinstance(existing, Mapping):
         existing_status = str(existing.get("status") or "").strip().lower()
         if existing_status in ("completed", "resolved", "ignored_scar", "expired"):
+            next_act = activate_next_semester_arc_chapter(sid, safe_term, turn_number=t_num) if safe_term < 4 else None
             return {
                 "ok": True,
                 "skipped": True,
@@ -432,7 +433,15 @@ def expire_and_scar_term_arc(
                 "scar_type": str(existing.get("scar_type") or existing.get("scar_key") or ""),
                 "status": existing_status,
                 "outcome": dict(existing),
+                "next_chapter_activation": next_act,
             }
+
+    expired_chapter = 3
+    active_arc_meta = outcomes.get("active_arc")
+    if isinstance(active_arc_meta, Mapping):
+        meta_ch = active_arc_meta.get("chapter")
+        if meta_ch is not None and str(meta_ch).isdigit() and int(active_arc_meta.get("term") or safe_term) == safe_term:
+            expired_chapter = max(1, min(3, int(meta_ch)))
 
     rolled = _parse_json_list(acad_state.get("rolled_arc_ids_json"))
     if len(rolled) < safe_term:
@@ -469,13 +478,36 @@ def expire_and_scar_term_arc(
     scar_mods.setdefault("is_campus_scar", True)
     scar_mods.setdefault("scar_scope", "campus")
 
+    # Expire any active Story Quest belonging to this term on seasonal High School spines.
+    active_sq = None
+    try:
+        active_sq = db.get_active_story_quest(sid, resolve_schedule=False)
+    except sqlite3.OperationalError:
+        active_sq = None
+    if isinstance(active_sq, Mapping) and active_sq.get("quest_id"):
+        sq_id = str(active_sq["quest_id"])
+        dos = None
+        try:
+            dos = db.get_quest_dossier(sid, sq_id)
+        except sqlite3.OperationalError:
+            dos = None
+        sq_ch = int(
+            (dos or {}).get("chapter")
+            or ((dos or {}).get("climax_spec") or {}).get("chapter")
+            or db.get_session_chapter(sid)
+            or 0
+        )
+        term_start = (safe_term - 1) * 3 + 1
+        term_end = safe_term * 3
+        active_arc_qid = str(active_arc_meta.get("quest_id") or "") if isinstance(active_arc_meta, Mapping) else ""
+        if (term_start <= sq_ch <= term_end) or (active_arc_qid and active_arc_qid == sq_id):
+            if term_start <= sq_ch <= term_end:
+                expired_chapter = ((sq_ch - 1) % 3) + 1
+            db.update_quest_status(sid, sq_id, "Expired")
+            if dos is not None:
+                db.append_dossier_state_event(sid, sq_id, t_num, "quest_status", "Active", "Expired")
+
     # Expire any active chapter world events for this arc (no unearned rewards).
-    expired_chapter = 3
-    active_arc_meta = outcomes.get("active_arc")
-    if isinstance(active_arc_meta, Mapping) and str(active_arc_meta.get("arc_id") or "") == arc_id:
-        raw_ch = active_arc_meta.get("chapter")
-        if raw_ch is not None and str(raw_ch).isdigit():
-            expired_chapter = max(1, min(3, int(raw_ch)))
     try:
         active_events = db.get_world_events(sid, include_hidden=True, statuses=("active",)) or []
     except sqlite3.OperationalError:
@@ -589,6 +621,8 @@ def expire_and_scar_term_arc(
         updated_turn=t_num,
     )
 
+    next_act = activate_next_semester_arc_chapter(sid, safe_term, turn_number=t_num) if safe_term < 4 else None
+
     return {
         "ok": True,
         "skipped": False,
@@ -604,6 +638,133 @@ def expire_and_scar_term_arc(
         "suspended_classmate": suspended_info,
         "peerpulse_posted": peerpulse_posted,
         "outcome": outcome_entry,
+        "next_chapter_activation": next_act,
+    }
+
+
+def activate_next_semester_arc_chapter(
+    session_id: int,
+    completed_term: int,
+    *,
+    turn_number: int = 0,
+) -> Optional[Dict[str, Any]]:
+    """
+    Activate Term `T + 1` Chapter 1 (`chapter = T * 3 + 1`) on seasonal High School spines
+    strictly on Term `T` Exam rollover (`T < 4`), idempotently clearing any idle-boundary flags.
+    """
+    sid = int(session_id or 0)
+    safe_term = int(completed_term or 0)
+    t_num = int(turn_number or 0)
+    if sid <= 0 or safe_term < 1 or safe_term >= 4:
+        return None
+
+    try:
+        spine = db.get_campaign_spine(sid)
+    except sqlite3.OperationalError:
+        return None
+    if not isinstance(spine, Mapping):
+        return None
+    hb = spine.get("hidden_bible")
+    if not isinstance(hb, Mapping) or str(hb.get("spine_mode") or "") != "seasonal_high_school":
+        return None
+
+    next_term = safe_term + 1
+    next_ch = safe_term * 3 + 1
+    acad_state = db.get_academic_state(sid)
+    if acad_state is None:
+        return None
+    outcomes = _parse_json_dict(acad_state.get("arc_outcomes_json"))
+    next_outcome = outcomes.get(str(next_term))
+    if isinstance(next_outcome, Mapping):
+        if str(next_outcome.get("status") or "").strip().lower() in ("completed", "resolved", "ignored_scar", "expired"):
+            return None
+
+    cur_ch = int(db.get_session_chapter(sid) or 1)
+    active_sq = db.get_active_story_quest(sid, resolve_schedule=False)
+    if cur_ch > next_ch:
+        return None
+    if cur_ch == next_ch and active_sq is not None:
+        return None
+
+    from mechanics.narrative.quests.campaign_spine import select_chapter_storylet
+    from mechanics.narrative.scene.dossier_compiler import compile_quest_dossier
+
+    sess = db.get_session(sid) or {"id": sid}
+    scen_key = str(sess.get("scenario") or spine.get("scenario") or "high_school_drama")
+    lang = _normalize_locale(sess.get("narration_language") or sess.get("language") or "en")
+    school_year = int(acad_state.get("school_year_number") or 1)
+
+    storylet = select_chapter_storylet(sid, next_ch, spine=dict(spine), lang=lang)
+    next_sq_id = f"SQ-Y{school_year}-T{next_term}C1"
+    next_title = str(storylet.get("title") or f"Term {next_term} Ch. 1")
+    next_engine = str(storylet.get("engine") or "MYSTERY_CASE")
+    next_obj = str(storylet.get("objective") or storylet.get("pacing_directive") or "A new semester mystery unfolds.")
+    cand_venue = str(storylet.get("preferred_location") or "Main Academy Campus").strip()
+
+    next_quest = db.upsert_quest(
+        session_id=sid,
+        quest_id=next_sq_id,
+        quest_type="Story Quest",
+        title=next_title,
+        objective=next_obj,
+        progress="0/1 Main Objective",
+        current_clues="",
+        status="Active",
+        reward_xp=250 + (next_ch * 30),
+        reward_gold=60 + (next_ch * 10),
+        is_story_quest=1,
+        clues_required=1,
+        sub_objectives=[],
+        deadline_day=None,
+        deadline_minute=None,
+        engine=next_engine,
+        dossier_stage="compiled",
+    )
+    compile_quest_dossier(
+        session_id=sid,
+        quest_id=next_sq_id,
+        tag_or_archetype=next_engine,
+        title=next_title,
+        objective=next_obj,
+        family_tier="story",
+        chapter=next_ch,
+        turn_number=t_num,
+        target_npc="",
+        preferred_location=cand_venue,
+        reward_gold=60 + (next_ch * 10),
+        scen_key=scen_key,
+        lang=lang,
+    )
+    db.set_session_chapter(sid, next_ch)
+    db.update_session(
+        sid,
+        extra={
+            "semester_arc_idle": False,
+            "semester_arc_idle_term": None,
+            "semester_arc_idle_message": "",
+        },
+    )
+    outcomes["active_arc"] = {
+        "arc_id": str(storylet.get("arc_id") or ""),
+        "term": next_term,
+        "chapter": 1,
+        "global_chapter": next_ch,
+        "quest_id": next_sq_id,
+        "status": "active",
+    }
+    db.upsert_academic_state(
+        sid,
+        arc_outcomes=outcomes,
+        updated_turn=t_num,
+    )
+    return {
+        "activated": True,
+        "term": next_term,
+        "chapter": next_ch,
+        "quest_id": next_sq_id,
+        "arc_id": str(storylet.get("arc_id") or ""),
+        "title": next_title,
+        "quest": next_quest,
     }
 
 
@@ -720,6 +881,7 @@ def clear_year_campus_scars(
 register_term_arc_rollover_hook(expire_and_scar_term_arc)
 
 __all__ = [
+    "activate_next_semester_arc_chapter",
     "clear_year_campus_scars",
     "draw_semester_arcs",
     "expire_and_scar_term_arc",

@@ -478,6 +478,9 @@ def build_access_eval_context(
 def _get_academic_gate_state(
     session_id: int,
     session: Mapping[str, Any] | None = None,
+    *,
+    current_day: int | None = None,
+    current_minute: int | None = None,
 ) -> dict[str, Any]:
     """Read permanent_school_break & excused pass flags with graceful fallback if table is absent."""
     out: dict[str, Any] = {
@@ -494,6 +497,18 @@ def _get_academic_gate_state(
             out["has_excused_pass"] = True
     if not session_id:
         return out
+
+    eff_day = (
+        int(current_day)
+        if current_day is not None
+        else (int(session.get("current_day") or 0) if isinstance(session, Mapping) else 0)
+    )
+    eff_min: int | None = None
+    if current_minute is not None:
+        eff_min = int(current_minute) % 1440
+    elif isinstance(session, Mapping) and session.get("current_minute") is not None:
+        eff_min = int(session.get("current_minute") or 0) % 1440
+
     get_acad_fn = getattr(db, "get_academic_state", None)
     if callable(get_acad_fn):
         try:
@@ -505,28 +520,44 @@ def _get_academic_gate_state(
                     out["excused_pass_day"] = max(out["excused_pass_day"], int(acad.get("excused_pass_day") or 0))
                 if acad.get("has_excused_pass"):
                     out["has_excused_pass"] = True
-            return out
         except sqlite3.OperationalError:
             return out
-    try:
-        with db.get_conn() as conn:
-            cur = conn.execute(
-                "SELECT * FROM session_academic_state WHERE session_id = ? LIMIT 1",
-                (int(session_id),),
-            )
-            row = cur.fetchone()
-            if row is not None:
-                cols = [d[0] for d in (cur.description or ())]
-                row_dict = dict(row) if hasattr(row, "keys") else dict(zip(cols, row))
-                if row_dict.get("permanent_school_break") is not None:
-                    out["permanent_school_break"] = bool(int(row_dict.get("permanent_school_break") or 0))
-                for col_k in ("excused_pass_day", "excused_until_day"):
-                    if row_dict.get(col_k) is not None:
-                        out["excused_pass_day"] = max(out["excused_pass_day"], int(row_dict.get(col_k) or 0))
-                if row_dict.get("has_excused_pass"):
+    else:
+        try:
+            with db.get_conn() as conn:
+                cur = conn.execute(
+                    "SELECT * FROM session_academic_state WHERE session_id = ? LIMIT 1",
+                    (int(session_id),),
+                )
+                row = cur.fetchone()
+                if row is not None:
+                    cols = [d[0] for d in (cur.description or ())]
+                    row_dict = dict(row) if hasattr(row, "keys") else dict(zip(cols, row))
+                    if row_dict.get("permanent_school_break") is not None:
+                        out["permanent_school_break"] = bool(int(row_dict.get("permanent_school_break") or 0))
+                    for col_k in ("excused_pass_day", "excused_until_day"):
+                        if row_dict.get(col_k) is not None:
+                            out["excused_pass_day"] = max(out["excused_pass_day"], int(row_dict.get(col_k) or 0))
+                    if row_dict.get("has_excused_pass"):
+                        out["has_excused_pass"] = True
+        except sqlite3.OperationalError:
+            return out
+
+    if not out["has_excused_pass"] and eff_day > 0 and eff_min is not None:
+        try:
+            students = db.list_academic_students(int(session_id)) or []
+            slot_col = "session1_status" if eff_min < 720 else "session2_status"
+            for stu in students:
+                if not isinstance(stu, Mapping):
+                    continue
+                if int(stu.get("today_day") or 0) != eff_day:
+                    continue
+                if str(stu.get(slot_col) or "").strip().lower() == "excused":
                     out["has_excused_pass"] = True
-    except sqlite3.OperationalError:
-        return out
+                    break
+        except sqlite3.OperationalError:
+            return out
+
     return out
 
 
@@ -1451,7 +1482,12 @@ def evaluate_node_access_gate(
             session_id=session_id,
             graph_view=graph_view,
         )
-        acad_gate_state = _get_academic_gate_state(session_id, session if isinstance(session, dict) else None)
+        acad_gate_state = _get_academic_gate_state(
+            session_id,
+            session if isinstance(session, dict) else None,
+            current_day=curr_day,
+            current_minute=safe_min,
+        )
     if (
         is_high_school_setting(scen_key)
         and not is_weekend(curr_day)
