@@ -350,6 +350,10 @@ def _update_academic_main_quest(session_id: int, *, next_term: int, completed: b
     if completed:
         db.update_quest_status(int(session_id), qid, "Completed")
         return
+    import localization as _ex_loc
+
+    sess_meta = db.get_session_meta(int(session_id)) or {}
+    lang = str(sess_meta.get("narration_language") or sess_meta.get("language") or "en")
     season_label = TERM_TO_SEASON.get(next_term, "autumn").capitalize()
     label = f"Term {next_term} Final Exam" if next_term == 4 else f"Term {next_term} {season_label}"
     subs: List[Dict[str, Any]] = []
@@ -364,8 +368,8 @@ def _update_academic_main_quest(session_id: int, *, next_term: int, completed: b
     db.upsert_quest(
         int(session_id),
         quest_id=qid,
-        quest_type=str(existing.get("quest_type") or "Academic Main Quest"),
-        title=str(existing.get("title") or "Academic Year"),
+        quest_type=str(existing.get("quest_type") or _ex_loc.get_academic_string("academic_main_badge", language=lang)),
+        title=str(existing.get("title") or _ex_loc.get_academic_string("academic_year_title", language=lang)),
         objective=str(existing.get("objective") or "Complete all four school terms."),
         progress=label,
         status="Active",
@@ -543,8 +547,9 @@ def resolve_term_exam(
         char = db.get_character(uid, session_id=sid)
         existing_effects = _parse_character_effects(char)
         status_applied: Optional[Dict[str, Any]] = None
+        now_abs_minute = ((max(1, int(current_day)) - 1) * 1440) + (int(new_minute) % 1440)
         if norm_approach == "exam_focus" and char is not None and char.get("id"):
-            status_res = apply_classroom_effort_status(existing_effects, "extra", now_minute=new_minute)
+            status_res = apply_classroom_effort_status(existing_effects, "extra", now_minute=now_abs_minute)
             applied_tag = status_res.get("applied_tag")
             db.set_status_effects(
                 uid,
@@ -565,7 +570,7 @@ def resolve_term_exam(
                 inst_meta = _parse_json_dict(applied_inst.get("metadata"))
                 status_applied = {
                     "name": applied_tag,
-                    "applied_at_minute": inst_meta.get("applied_at_minute", new_minute),
+                    "applied_at_minute": inst_meta.get("applied_at_minute", now_abs_minute),
                     "expires_at_minute": inst_meta.get("expires_at_minute"),
                 }
 
@@ -619,7 +624,6 @@ def resolve_term_exam(
             final_grade_score = float(year_grade["final_grade_score"])
             final_grade_letter = str(year_grade["grade_letter"])
             final_exam_completed = 1
-            trigger_epilogue = True
         elif finalized and term < 4:
             new_term = term + 1
             excused_used = 0
@@ -646,16 +650,21 @@ def resolve_term_exam(
         )
 
         all_students_finalized = False
-        if finalized and term < 4:
+        if finalized:
             all_students = db.list_academic_students(sid, conn=conn)
-            all_students_finalized = bool(all_students) and all(
-                bool(
-                    _parse_json_dict(
-                        _parse_json_dict(s.get("term_scores_json")).get(term_key)
-                    ).get("finalized")
+            if term >= 4:
+                all_students_finalized = bool(all_students) and all(
+                    int(s.get("final_exam_completed") or 0) == 1 for s in all_students
                 )
-                for s in all_students
-            )
+            else:
+                all_students_finalized = bool(all_students) and all(
+                    bool(
+                        _parse_json_dict(
+                            _parse_json_dict(s.get("term_scores_json")).get(term_key)
+                        ).get("finalized")
+                    )
+                    for s in all_students
+                )
 
         cur_state_term = int(acad_state.get("current_term") or 1)
         target_state_term = (term + 1) if (finalized and term < 4 and all_students_finalized) else term
@@ -688,8 +697,10 @@ def resolve_term_exam(
                 updated_turn=int(turn_number),
                 conn=conn,
             )
-            _update_academic_main_quest(sid, next_term=4, completed=True)
-            arc_rollover = _call_term_arc_rollover_hook(sid, term=4, day_number=current_day, turn_number=int(turn_number))
+            if all_students_finalized:
+                trigger_epilogue = True
+                _update_academic_main_quest(sid, next_term=4, completed=True)
+                arc_rollover = _call_term_arc_rollover_hook(sid, term=4, day_number=current_day, turn_number=int(turn_number))
         elif finalized and all_students_finalized:
             _update_academic_main_quest(sid, next_term=state_current_term, completed=False)
             arc_rollover = _call_term_arc_rollover_hook(sid, term=term, day_number=current_day, turn_number=int(turn_number))
@@ -745,6 +756,9 @@ def resolve_term_exam(
             conn=conn,
         )
 
+    import localization as _ex_ret_loc
+
+    lang_ret = str(sess.get("narration_language") or sess.get("language") or "en")
     return {
         "ok": True,
         "kind": "exam",
@@ -755,7 +769,10 @@ def resolve_term_exam(
         "day": current_day,
         "session_slot": slot,
         "paper_number": slot,
-        "paper_title": "Morning Core Paper" if slot == 1 else "Afternoon Practical Paper",
+        "paper_title": _ex_ret_loc.get_school_banner_string(
+            "paper_morning" if slot == 1 else "paper_afternoon",
+            language=lang_ret,
+        ),
         "approach": norm_approach,
         "paper_score": paper_score,
         "paper1_score": float(p1_val) if p1_val is not None else None,

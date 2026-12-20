@@ -8,6 +8,7 @@ import sqlite3
 import time
 from typing import Any, Mapping, Sequence
 import db
+import localization
 from content import scenario_data
 from llm_client import call_llm_json
 _ORIG_CALL_LLM_JSON = call_llm_json
@@ -35,27 +36,11 @@ GOSSIP_FEED_SCHEMA = """{
 }"""
 
 
-_SCAR_PEERPULSE_COPY: dict[str, tuple[str, str, str]] = {
-    "hs_scar_early_curfew": (
-        "Campus Watch",
-        "@campus_watch",
-        "Gates are locking down at 17:00 sharp under the new early curfew—everyone is rushing out before patrol sweeps start.",
-    ),
-    "hs_scar_condemned_wing": (
-        "Hallway Whispers",
-        "@hallway_pulse",
-        "Padlocks and yellow tape went up across the condemned wing today. Nobody agrees on what forced the shutdown.",
-    ),
-    "hs_scar_club_lockout": (
-        "Club Bulletin",
-        "@club_desk",
-        "All clubrooms are locked indefinitely after the semester fallout—club presidents are scrambling for somewhere to meet.",
-    ),
-    "hs_scar_conduct_crackdown": (
-        "Student Pulse",
-        "@pulse_daily",
-        "Faculty launched strict conduct crackdown sweeps this week—zero tolerance for tardies or skipping homeroom.",
-    ),
+_SCAR_PEERPULSE_META: dict[str, tuple[str, str, str]] = {
+    "hs_scar_early_curfew": ("Campus Watch", "@campus_watch", "peerpulse_scar_early_curfew"),
+    "hs_scar_condemned_wing": ("Hallway Whispers", "@hallway_pulse", "peerpulse_scar_condemned_wing"),
+    "hs_scar_club_lockout": ("Club Bulletin", "@club_desk", "peerpulse_scar_club_lockout"),
+    "hs_scar_conduct_crackdown": ("Student Pulse", "@pulse_daily", "peerpulse_scar_conduct_crackdown"),
 }
 
 
@@ -72,9 +57,11 @@ def build_academic_peerpulse_events(
     current_term: int = 1,
     current_day: int = 1,
     session_id: int = 0,
+    language: str = "en",
 ) -> list[dict[str, Any]]:
     """Build deterministic PeerPulse social buzz posts for academic ranks, report cards, snow closures, and scars."""
     posts: list[dict[str, Any]] = []
+    lang = str(language or "en").strip().lower().split("-")[0][:2] or "en"
     who = str(player_name or "someone in homeroom").strip() or "someone in homeroom"
     total = max(0, int(total_students or 0))
     rank_val = int(player_rank) if player_rank is not None else None
@@ -86,7 +73,7 @@ def build_academic_peerpulse_events(
                 "id": f"acad_rank_one_{session_id}_{school_year_number}_{current_term}_{current_day}",
                 "author_name": "Homeroom Buzz",
                 "author_handle": "@homeroom_buzz",
-                "content": f"Standings shake-up: {who} just climbed into the #1 homeroom rank! Half the class wants to borrow their notes.",
+                "content": localization.get_academic_string("peerpulse_rank_one", language=lang, who=who),
                 "tag": "rank_one",
                 "clue_hook": "",
                 "likes": 64,
@@ -105,7 +92,7 @@ def build_academic_peerpulse_events(
                 "id": f"acad_bottom_three_{session_id}_{school_year_number}_{current_term}_{current_day}",
                 "author_name": "Campus Rumor Mill",
                 "author_handle": "@campus_anon",
-                "content": f"Rough week on the noticeboard—word is {who} dropped into the bottom three of homeroom. Time for a library cram session.",
+                "content": localization.get_academic_string("peerpulse_bottom_three", language=lang, who=who),
                 "tag": "bottom_three",
                 "clue_hook": "",
                 "likes": 27,
@@ -122,7 +109,12 @@ def build_academic_peerpulse_events(
                 "id": f"acad_report_card_{session_id}_{school_year_number}_{term_num}",
                 "author_name": "Student Council Notice",
                 "author_handle": "@stuco_bulletin",
-                "content": f"Term {term_num} report cards{grade_note} are officially posted—crowds are already packed around the homeroom board.",
+                "content": localization.get_academic_string(
+                    "peerpulse_report_card",
+                    language=lang,
+                    term=term_num,
+                    grade_note=grade_note,
+                ),
                 "tag": "report_card",
                 "clue_hook": "",
                 "likes": 48,
@@ -137,7 +129,7 @@ def build_academic_peerpulse_events(
                 "id": f"acad_snow_closure_{session_id}_{school_year_number}_{current_term}_{current_day}",
                 "author_name": "Transit & School Desk",
                 "author_handle": "@snow_alert",
-                "content": "Heavy overnight snowfall shut down local transit lines—classes are suspended for an impromptu snow day!",
+                "content": localization.get_academic_string("peerpulse_snow_closure", language=lang),
                 "tag": "snow_closure",
                 "clue_hook": "",
                 "likes": 79,
@@ -157,9 +149,10 @@ def build_academic_peerpulse_events(
         if not scar_key or scar_key in seen_scars:
             continue
         seen_scars.add(scar_key)
-        copy_spec = _SCAR_PEERPULSE_COPY.get(scar_key)
+        copy_spec = _SCAR_PEERPULSE_META.get(scar_key)
         if copy_spec is not None:
-            author_name, author_handle, content = copy_spec
+            author_name, author_handle, str_key = copy_spec
+            content = localization.get_academic_string(str_key, language=lang)
         else:
             author_name = "Campus Watch"
             author_handle = "@campus_watch"
@@ -288,6 +281,7 @@ def _load_academic_peerpulse_events(session_id: int, session: Mapping[str, Any])
                     break
 
         snow_active = _is_snow_closure_active(int(session_id), session)
+        sess_lang = str(session.get("narration_language") or session.get("language") or "en")
         return build_academic_peerpulse_events(
             player_rank=player_rank,
             prev_rank=prev_rank,
@@ -301,6 +295,7 @@ def _load_academic_peerpulse_events(session_id: int, session: Mapping[str, Any])
             current_term=current_term,
             current_day=current_day,
             session_id=int(session_id),
+            language=sess_lang,
         )
 
 

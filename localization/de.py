@@ -640,6 +640,8 @@ ACADEMIC_STRINGS = {
     "rank_steady": "Unverändert",
     "you": "Du",
     "status_suspended": "Suspendiert",
+    "scar_status_active": "Aktiv",
+    "student_fallback": "Schüler",
     "snow_closure_notice": "Schneefrei — Der Campusverkehr liegt im Schnee lahm und der heutige Unterricht entfällt.",
     "peerpulse_rank_one": "Bewegung in der Rangliste: {who} ist gerade auf Platz #1 der Klasse geklettert! Die halbe Klasse will sich die Notizen leihen.",
     "peerpulse_bottom_three": "Harte Woche am Schwarzen Brett — es heißt, {who} ist unter die letzten drei der Klasse abgerutscht. Zeit für eine Lernsession in der Bibliothek.",

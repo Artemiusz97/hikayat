@@ -319,12 +319,18 @@ def _find_appointment_conflict(
             continue
         start_min = int(appt.get("start_minute") or 0)
         if int(current_minute) <= start_min <= int(session_end_minute):
-            npc_name = str(appt.get("npc_name") or appt.get("npc_id") or "Someone").strip()
+            import localization as _att_loc
+
+            npc_name = str(appt.get("npc_name") or appt.get("npc_id") or "").strip()
+            sess_meta_cf = db.get_session_meta(session_id) or {}
+            lang_cf = str(sess_meta_cf.get("narration_language") or sess_meta_cf.get("language") or "en")
+            if not npc_name:
+                npc_name = _att_loc.get_school_banner_string("someone", language=lang_cf)
             hhmm = _format_hhmm(start_min)
             return {
                 "npc_name": npc_name,
                 "minute": start_min,
-                "label": f"Conflicts with {npc_name} at {hhmm}",
+                "label": _att_loc.get_school_banner_string("conflict_warning", language=lang_cf, name=npc_name, time=hhmm),
             }
     return None
 
@@ -637,10 +643,16 @@ def build_school_class_prompt(
             if conflict is not None:
                 payload["appointment_conflict"] = conflict
             if is_exam:
+                import localization as _att_ex_loc
+
+                lang_ex = str(session.get("narration_language") or session.get("language") or "en")
                 payload["exam_stage"] = {
                     "term": term,
                     "paper_number": slot,
-                    "paper_title": "Morning Core Paper" if slot == 1 else "Afternoon Practical Paper",
+                    "paper_title": _att_ex_loc.get_school_banner_string(
+                        "paper_morning" if slot == 1 else "paper_afternoon",
+                        language=lang_ex,
+                    ),
                     "is_final_exam": term == 4,
                     "approaches": ["exam_focus", "exam_steady", "exam_gamble"],
                 }
@@ -695,7 +707,8 @@ def build_academics_hud(session: dict, user_id: int) -> dict | None:
 
     term = cal["term"]
     season = cal["season"]
-    year = int(acad_state.get("school_year_number") or cal["year"] or 1)
+    cal_year = int(cal["year"])
+    year = int(acad_state.get("school_year_number") or cal_year or 1)
     day_of_season = cal["day_of_season"]
     season_length = cal["season_length"]
     current_day = cal["current_day"]
@@ -703,9 +716,9 @@ def build_academics_hud(session: dict, user_id: int) -> dict | None:
     anomaly_defeated = bool(int(acad_state.get("anomaly_defeated") or 0))
     final_exam_completed = bool(int((stu or {}).get("final_exam_completed") or 0))
 
-    days_until_exam = get_days_until_exam(year, season, day_of_season, season_length, scenario_key=scenario_key)
+    days_until_exam = get_days_until_exam(cal_year, season, day_of_season, season_length, scenario_key=scenario_key)
     is_exam_day = is_term_exam_day(
-        year,
+        cal_year,
         season,
         day_of_season,
         season_length,
@@ -895,8 +908,9 @@ def resolve_attend_class(
         hp_mp_restore_pct = 0.0
         hp_delta = 0
         mp_delta = 0
+        now_abs_minute = ((max(1, int(current_day)) - 1) * 1440) + (int(new_minute) % 1440)
         if not is_excused and effort_key in ("extra", "daydream"):
-            status_res = apply_classroom_effort_status(existing_effects, effort_key, now_minute=new_minute)
+            status_res = apply_classroom_effort_status(existing_effects, effort_key, now_minute=now_abs_minute)
             applied_tag = status_res.get("applied_tag")
             hp_mp_restore_pct = float(status_res.get("hp_mp_restore_pct") or 0.0)
             if char is not None and char.get("id"):
@@ -931,7 +945,7 @@ def resolve_attend_class(
                 inst_meta = _parse_json_dict(applied_inst.get("metadata"))
                 status_applied = {
                     "name": applied_tag,
-                    "applied_at_minute": inst_meta.get("applied_at_minute", new_minute),
+                    "applied_at_minute": inst_meta.get("applied_at_minute", now_abs_minute),
                     "expires_at_minute": inst_meta.get("expires_at_minute"),
                     "duration_type": applied_inst.get("duration_type"),
                     "remaining_duration": applied_inst.get("remaining_duration"),
@@ -1065,7 +1079,7 @@ def resolve_attend_class(
             sid,
             turn_number=int(turn_number),
             is_fast_forward=False,
-            grant_honor_gold=False,
+            grant_honor_gold=True,
         )
 
         db.append_academic_event(
@@ -1198,8 +1212,63 @@ def detect_and_apply_missed_sessions(
         skip_event_type = "skipped_crackdown" if has_crackdown else "skipped"
         excluded_keys = set(skip_actor_keys or ())
 
-        crossed_windows: List[Tuple[int, int, int, int, int]] = []
-        crossed_exam_days: List[Tuple[int, int]] = []
+        def _build_stu_cache(raw_students: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
+            cache: Dict[str, Dict[str, Any]] = {}
+            for s_row in raw_students:
+                s_akey = str(s_row.get("actor_key") or "").strip()
+                if not s_akey:
+                    continue
+                cache[s_akey] = {
+                    "stu_day": int(s_row.get("today_day") or 1),
+                    "term_scores": _parse_json_dict(s_row.get("term_scores_json")),
+                    "att_stats": _parse_json_dict(s_row.get("attendance_stats_json")),
+                    "s1_status": str(s_row.get("session1_status") or "pending").strip().lower() or "pending",
+                    "s2_status": str(s_row.get("session2_status") or "pending").strip().lower() or "pending",
+                    "extra_today": int(s_row.get("extra_effort_today") or 0),
+                    "studied_today": int(s_row.get("studied_today") or 0),
+                    "study_pts_term": float(s_row.get("study_points_term") or 0.0),
+                }
+            return cache
+
+        def _flush_pending_events(ev_list: List[Dict[str, Any]], *, attach_tail: bool = False, state_snap: Any = None, ranks_snap: Any = None) -> None:
+            for idx, ev in enumerate(ev_list):
+                meta = dict(ev["metadata"])
+                if attach_tail and idx == len(ev_list) - 1:
+                    meta["state_snapshot"] = state_snap
+                    meta["ranks_snapshot"] = ranks_snap
+                db.append_academic_event(
+                    sid,
+                    ev["actor_key"],
+                    ev["term"],
+                    ev["day_number"],
+                    ev["session_slot"],
+                    ev["event_type"],
+                    points_delta=ev["points_delta"],
+                    is_late=0,
+                    metadata=meta,
+                    turn_number=int(turn_number),
+                    conn=conn,
+                )
+            ev_list.clear()
+
+        end_cal = _resolve_calendar_for_day(n_day, season_length, cal_state)
+        end_term = get_term_for_season(str(end_cal["season"]))
+        end_year = int(acad_state.get("school_year_number") or end_cal["year"] or 1)
+
+        stu_cache = _build_stu_cache(students)
+        skipped_list: List[Dict[str, Any]] = []
+        waived_list: List[Dict[str, Any]] = []
+        notices: List[Dict[str, Any]] = []
+        pending_events: List[Dict[str, Any]] = []
+        finalized_exams: List[Dict[str, Any]] = []
+        ranks_out: List[Dict[str, Any]] = []
+        any_mutated = False
+        events_flushed_any = False
+
+        # Process crossed regular class windows and exam days strictly in chronological day order
+        # so Term T exams finalize and reset `study_points_term` BEFORE Term T+1 windows are swept.
+        from .exams import finalize_missed_exam_day
+
         for day_num in range(p_day, n_day + 1):
             cal_d = _resolve_calendar_for_day(day_num, season_length, cal_state)
             d_year = int(cal_d["year"])
@@ -1207,6 +1276,7 @@ def detect_and_apply_missed_sessions(
             d_dos = int(cal_d["day_of_season"])
             d_slen = int(cal_d["season_length"])
             d_term = get_term_for_season(d_season)
+
             if is_term_exam_day(
                 d_year,
                 d_season,
@@ -1215,9 +1285,41 @@ def detect_and_apply_missed_sessions(
                 scenario_key=scenario_key,
                 permanent_school_break=False,
             ):
-                if day_num < n_day or (day_num == n_day and n_min > SESSION_WINDOWS[2][2]):
-                    crossed_exam_days.append((day_num, d_term))
+                if (day_num < n_day or (day_num == n_day and n_min > SESSION_WINDOWS[2][2])) and not in_combat:
+                    all_student_keys = set(stu_cache.keys())
+                    all_covered_same_day = bool(all_student_keys) and all_student_keys.issubset(excluded_keys)
+                    if day_num == n_day and all_covered_same_day:
+                        continue
+                    if pending_events:
+                        _flush_pending_events(pending_events)
+                        events_flushed_any = True
+                    if any_mutated or day_num > int(acad_state.get("today_day") or 1):
+                        acad_state = db.upsert_academic_state(
+                            sid,
+                            school_year_number=int(acad_state.get("school_year_number") or d_year or 1),
+                            current_term=max(int(acad_state.get("current_term") or 1), d_term),
+                            today_day=max(int(acad_state.get("today_day") or 1), day_num),
+                            updated_turn=int(turn_number),
+                            conn=conn,
+                        )
+                    ex_res = finalize_missed_exam_day(sid, d_term, day_num, int(turn_number))
+                    if ex_res.get("ok") and not ex_res.get("already_finalized"):
+                        finalized_exams.append(ex_res)
+                        ranks_out = ex_res.get("ranks") or ranks_out
+                        notices.append(
+                            {
+                                "actor_key": "homeroom",
+                                "day": day_num,
+                                "term": d_term,
+                                "status": "missed_exam_finalized",
+                                "trigger_epilogue": bool(ex_res.get("trigger_epilogue")),
+                            }
+                        )
+                    students = db.list_academic_students(sid, conn=conn)
+                    acad_state = db.get_academic_state(sid, conn=conn) or acad_state
+                    stu_cache = _build_stu_cache(students)
                 continue
+
             if not is_regular_school_day(
                 d_year,
                 d_season,
@@ -1227,156 +1329,143 @@ def detect_and_apply_missed_sessions(
                 permanent_school_break=False,
             ):
                 continue
+
             d_reg_days = max(1, count_regular_days_in_term(d_year, d_season, d_slen, scenario_key=scenario_key))
+            cur_acad_term = int(acad_state.get("current_term") or 1)
             for slot in (1, 2):
                 cutoff = SESSION_WINDOWS[slot][2]
                 after_prev = (day_num > p_day) or (p_min <= cutoff)
                 past_cutoff = (day_num < n_day) or (n_min > cutoff)
-                if after_prev and past_cutoff:
-                    crossed_windows.append((day_num, slot, d_term, d_reg_days, d_year))
-
-        end_cal = _resolve_calendar_for_day(n_day, season_length, cal_state)
-        end_term = get_term_for_season(str(end_cal["season"]))
-        end_year = int(acad_state.get("school_year_number") or end_cal["year"] or 1)
-
-        skipped_list: List[Dict[str, Any]] = []
-        waived_list: List[Dict[str, Any]] = []
-        notices: List[Dict[str, Any]] = []
-        pending_events: List[Dict[str, Any]] = []
-        any_mutated = False
-
-        for stu in students:
-            akey = str(stu.get("actor_key") or "").strip()
-            if not akey or akey in excluded_keys:
-                continue
-            stu_day = int(stu.get("today_day") or 1)
-            term_scores = _parse_json_dict(stu.get("term_scores_json"))
-            att_stats = _parse_json_dict(stu.get("attendance_stats_json"))
-            s1_status = str(stu.get("session1_status") or "pending").strip().lower() or "pending"
-            s2_status = str(stu.get("session2_status") or "pending").strip().lower() or "pending"
-            extra_today = int(stu.get("extra_effort_today") or 0)
-            studied_today = int(stu.get("studied_today") or 0)
-            study_pts_term = float(stu.get("study_points_term") or 0.0)
-            stu_mutated = False
-
-            for day_num, slot, d_term, d_reg_days, d_year in crossed_windows:
-                if day_num < stu_day:
+                if not (after_prev and past_cutoff):
                     continue
-                if day_num > stu_day:
-                    stu_day = day_num
-                    s1_status = "pending"
-                    s2_status = "pending"
-                    extra_today = 0
-                    studied_today = 0
-                    stu_mutated = True
+                for akey, st in stu_cache.items():
+                    if akey in excluded_keys:
+                        continue
+                    if day_num < st["stu_day"]:
+                        continue
+                    if day_num > st["stu_day"]:
+                        st["stu_day"] = day_num
+                        st["s1_status"] = "pending"
+                        st["s2_status"] = "pending"
+                        st["extra_today"] = 0
+                        st["studied_today"] = 0
 
-                cur_status = s1_status if slot == 1 else s2_status
-                if cur_status != "pending":
-                    continue
+                    cur_status = st["s1_status"] if slot == 1 else st["s2_status"]
+                    if cur_status != "pending":
+                        continue
 
-                if in_combat:
-                    if slot == 1:
-                        s1_status = "waived"
+                    if in_combat:
+                        if slot == 1:
+                            st["s1_status"] = "waived"
+                        else:
+                            st["s2_status"] = "waived"
+                        ev_type = "combat_waived"
+                        delta = 0.0
+                        item_record = {
+                            "actor_key": akey,
+                            "day": day_num,
+                            "session_slot": slot,
+                            "term": d_term,
+                            "status": "waived",
+                            "points_delta": 0.0,
+                            "reason": "in_combat",
+                        }
+                        waived_list.append(item_record)
                     else:
-                        s2_status = "waived"
-                    ev_type = "combat_waived"
-                    delta = 0.0
-                    item_record = {
-                        "actor_key": akey,
-                        "day": day_num,
-                        "session_slot": slot,
-                        "term": d_term,
-                        "status": "waived",
-                        "points_delta": 0.0,
-                        "reason": "in_combat",
-                    }
-                    waived_list.append(item_record)
-                else:
-                    if slot == 1:
-                        s1_status = "skipped"
-                    else:
-                        s2_status = "skipped"
-                    ev_type = skip_event_type
-                    delta = skip_penalty
-                    t_key = str(d_term)
-                    t_bucket = dict(term_scores.get(t_key) or {}) if isinstance(term_scores.get(t_key), Mapping) else {}
-                    new_att = round(float(t_bucket.get("attendance_pts") or 0.0) + delta, 4)
-                    t_study = float(t_bucket.get("study_pts") if "study_pts" in t_bucket else study_pts_term)
-                    t_exam = t_bucket.get("exam_score")
-                    t_eval = compute_term_score(
-                        new_att,
-                        t_study,
-                        float(t_exam) if t_exam is not None else None,
-                        d_reg_days,
-                    )
-                    t_bucket["attendance_pts"] = new_att
-                    t_bucket["study_pts"] = t_study
-                    t_bucket["class_pct"] = t_eval["class_pct"]
-                    t_bucket["study_pct"] = t_eval["study_pct"]
-                    t_bucket["final_term_score"] = t_eval["final_term_score"]
-                    t_bucket["grade_letter"] = t_eval["grade_letter"]
-                    term_scores[t_key] = t_bucket
-                    att_stats[skip_event_type] = int(att_stats.get(skip_event_type) or 0) + 1
-                    item_record = {
-                        "actor_key": akey,
-                        "day": day_num,
-                        "session_slot": slot,
-                        "term": d_term,
-                        "status": "skipped",
-                        "points_delta": delta,
-                        "conduct_crackdown": has_crackdown,
-                    }
-                    skipped_list.append(item_record)
-
-                notices.append(dict(item_record))
-                stu_mutated = True
-                any_mutated = True
-                updated_stu = db.upsert_academic_student(
-                    sid,
-                    akey,
-                    term_scores=term_scores,
-                    attendance_stats=att_stats,
-                    today_day=stu_day,
-                    session1_status=s1_status,
-                    session2_status=s2_status,
-                    extra_effort_today=extra_today,
-                    studied_today=studied_today,
-                    updated_turn=int(turn_number),
-                    conn=conn,
-                )
-                pending_events.append(
-                    {
-                        "actor_key": akey,
-                        "term": d_term,
-                        "day_number": day_num,
-                        "session_slot": slot,
-                        "event_type": ev_type,
-                        "points_delta": delta,
-                        "metadata": {
+                        if slot == 1:
+                            st["s1_status"] = "skipped"
+                        else:
+                            st["s2_status"] = "skipped"
+                        ev_type = skip_event_type
+                        delta = skip_penalty
+                        t_key = str(d_term)
+                        t_bucket = (
+                            dict(st["term_scores"].get(t_key) or {})
+                            if isinstance(st["term_scores"].get(t_key), Mapping)
+                            else {}
+                        )
+                        new_att = round(float(t_bucket.get("attendance_pts") or 0.0) + delta, 4)
+                        t_study = float(
+                            t_bucket.get("study_pts")
+                            if "study_pts" in t_bucket
+                            else (st["study_pts_term"] if d_term == cur_acad_term else 0.0)
+                        )
+                        t_exam = t_bucket.get("exam_score")
+                        t_eval = compute_term_score(
+                            new_att,
+                            t_study,
+                            float(t_exam) if t_exam is not None else None,
+                            d_reg_days,
+                        )
+                        t_bucket["attendance_pts"] = new_att
+                        t_bucket["study_pts"] = t_study
+                        t_bucket["class_pct"] = t_eval["class_pct"]
+                        t_bucket["study_pct"] = t_eval["study_pct"]
+                        t_bucket["final_term_score"] = t_eval["final_term_score"]
+                        t_bucket["grade_letter"] = t_eval["grade_letter"]
+                        st["term_scores"][t_key] = t_bucket
+                        st["att_stats"][skip_event_type] = int(st["att_stats"].get(skip_event_type) or 0) + 1
+                        item_record = {
+                            "actor_key": akey,
+                            "day": day_num,
+                            "session_slot": slot,
+                            "term": d_term,
+                            "status": "skipped",
+                            "points_delta": delta,
                             "conduct_crackdown": has_crackdown,
-                            "in_combat": bool(in_combat),
-                            "school_year_number": d_year,
-                            "student_snapshot": updated_stu,
-                        },
-                    }
-                )
+                        }
+                        skipped_list.append(item_record)
 
-            if n_day > stu_day:
-                stu_day = n_day
-                s1_status = "pending"
-                s2_status = "pending"
-                extra_today = 0
-                studied_today = 0
-                stu_mutated = True
+                    notices.append(dict(item_record))
+                    any_mutated = True
+                    updated_stu = db.upsert_academic_student(
+                        sid,
+                        akey,
+                        term_scores=st["term_scores"],
+                        attendance_stats=st["att_stats"],
+                        today_day=st["stu_day"],
+                        session1_status=st["s1_status"],
+                        session2_status=st["s2_status"],
+                        extra_effort_today=st["extra_today"],
+                        studied_today=st["studied_today"],
+                        updated_turn=int(turn_number),
+                        conn=conn,
+                    )
+                    pending_events.append(
+                        {
+                            "actor_key": akey,
+                            "term": d_term,
+                            "day_number": day_num,
+                            "session_slot": slot,
+                            "event_type": ev_type,
+                            "points_delta": delta,
+                            "metadata": {
+                                "conduct_crackdown": has_crackdown,
+                                "in_combat": bool(in_combat),
+                                "school_year_number": d_year,
+                                "student_snapshot": updated_stu,
+                            },
+                        }
+                    )
+
+        for akey, st in stu_cache.items():
+            if akey in excluded_keys:
+                continue
+            if n_day > st["stu_day"]:
+                st["stu_day"] = n_day
+                st["s1_status"] = "pending"
+                st["s2_status"] = "pending"
+                st["extra_today"] = 0
+                st["studied_today"] = 0
                 any_mutated = True
                 updated_stu = db.upsert_academic_student(
                     sid,
                     akey,
-                    today_day=stu_day,
-                    session1_status=s1_status,
-                    session2_status=s2_status,
-                    extra_effort_today=extra_today,
-                    studied_today=studied_today,
+                    today_day=st["stu_day"],
+                    session1_status=st["s1_status"],
+                    session2_status=st["s2_status"],
+                    extra_effort_today=st["extra_today"],
+                    studied_today=st["studied_today"],
                     updated_turn=int(turn_number),
                     conn=conn,
                 )
@@ -1394,23 +1483,8 @@ def detect_and_apply_missed_sessions(
                         },
                     }
                 )
-            elif stu_mutated and not pending_events:
-                db.upsert_academic_student(
-                    sid,
-                    akey,
-                    term_scores=term_scores,
-                    attendance_stats=att_stats,
-                    today_day=stu_day,
-                    session1_status=s1_status,
-                    session2_status=s2_status,
-                    extra_effort_today=extra_today,
-                    studied_today=studied_today,
-                    updated_turn=int(turn_number),
-                    conn=conn,
-                )
 
         updated_state = acad_state
-        ranks_out: List[Dict[str, Any]] = []
         if any_mutated or n_day > p_day:
             preserved_term = max(int(acad_state.get("current_term") or 1), end_term)
             updated_state = db.upsert_academic_state(
@@ -1425,11 +1499,13 @@ def detect_and_apply_missed_sessions(
                 sid,
                 turn_number=int(turn_number),
                 is_fast_forward=False,
-                grant_honor_gold=False,
+                grant_honor_gold=True,
             )
             ranks_out = rank_res["ranks"]
 
-        if (any_mutated or n_day > p_day) and not pending_events:
+        if pending_events:
+            _flush_pending_events(pending_events, attach_tail=True, state_snap=updated_state, ranks_snap=ranks_out)
+        elif (any_mutated or n_day > p_day) and not events_flushed_any and not finalized_exams:
             db.append_academic_event(
                 sid,
                 "homeroom",
@@ -1447,52 +1523,6 @@ def detect_and_apply_missed_sessions(
                 turn_number=int(turn_number),
                 conn=conn,
             )
-        else:
-            for idx, ev in enumerate(pending_events):
-                meta = dict(ev["metadata"])
-                if idx == len(pending_events) - 1:
-                    meta["state_snapshot"] = updated_state
-                    meta["ranks_snapshot"] = ranks_out
-                db.append_academic_event(
-                    sid,
-                    ev["actor_key"],
-                    ev["term"],
-                    ev["day_number"],
-                    ev["session_slot"],
-                    ev["event_type"],
-                    points_delta=ev["points_delta"],
-                    is_late=0,
-                    metadata=meta,
-                    turn_number=int(turn_number),
-                    conn=conn,
-                )
-
-        finalized_exams: List[Dict[str, Any]] = []
-        if crossed_exam_days and not in_combat:
-            from .exams import finalize_missed_exam_day
-
-            all_student_keys = {
-                str(s.get("actor_key") or "").strip()
-                for s in students
-                if str(s.get("actor_key") or "").strip()
-            }
-            all_covered_same_day = bool(all_student_keys) and all_student_keys.issubset(excluded_keys)
-            for ex_day_num, ex_term in crossed_exam_days:
-                if ex_day_num == n_day and all_covered_same_day:
-                    continue
-                ex_res = finalize_missed_exam_day(sid, ex_term, ex_day_num, int(turn_number))
-                if ex_res.get("ok") and not ex_res.get("already_finalized"):
-                    finalized_exams.append(ex_res)
-                    ranks_out = ex_res.get("ranks") or ranks_out
-                    notices.append(
-                        {
-                            "actor_key": "homeroom",
-                            "day": ex_day_num,
-                            "term": ex_term,
-                            "status": "missed_exam_finalized",
-                            "trigger_epilogue": bool(ex_res.get("trigger_epilogue")),
-                        }
-                    )
 
     return {
         "ok": True,

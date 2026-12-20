@@ -791,7 +791,7 @@
           "author_name": {
             "en": "Bleacher Feed",
             "pl": "Wieści z Trybun",
-            "ms": "Suara Tribunal",
+            "ms": "Suara Astaka",
             "de": "Tribünen-Ticker",
             "zh": "看台动态"
           },
@@ -1035,7 +1035,8 @@
           "scar_key": "hs_scar_heritage_closure",
           "scar_type": "hs_scar_heritage_closure",
           "is_campus_scar": true,
-          "scar_scope": "campus"
+          "scar_scope": "campus",
+          "price_multiplier": 1.15
         },
         "title": {
           "en": "Heritage Hall Closure",

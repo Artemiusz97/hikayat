@@ -26,10 +26,24 @@ def _encode_json_field(
     """Encode an optional Python object or raw JSON string, tracking whether the caller supplied it."""
     if value is not None:
         if isinstance(value, str):
-            return True, value
+            text = value.strip()
+            if not text:
+                return True, default_json
+            try:
+                json.loads(text)
+                return True, value
+            except (TypeError, ValueError, json.JSONDecodeError):
+                return True, default_json
         return True, json.dumps(value, default=str)
     if raw_json is not None:
-        return True, str(raw_json)
+        text = str(raw_json).strip()
+        if not text:
+            return True, default_json
+        try:
+            json.loads(text)
+            return True, str(raw_json)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return True, default_json
     return False, default_json
 
 
@@ -289,6 +303,8 @@ def replace_academic_ranks(
     conn: sqlite3.Connection | None = None,
 ) -> list[dict[str, Any]]:
     """Atomically replace all `session_academic_ranks` rows for a session."""
+    if not session_id:
+        return []
     sid = int(session_id)
     ctx = nullcontext(conn) if conn is not None else UnitOfWork()
     with ctx as c:
@@ -302,8 +318,8 @@ def replace_academic_ranks(
                     str(r.get("role_label") or ""),
                     str(r.get("club_name") or ""),
                     int(bool(r.get("is_player", 0))),
-                    float(r.get("baseline_aptitude", 72.0)),
-                    float(r.get("current_score", 72.0)),
+                    72.0 if r.get("baseline_aptitude") is None else float(r["baseline_aptitude"]),
+                    72.0 if r.get("current_score") is None else float(r["current_score"]),
                     int(r.get("prev_rank", 0) or 0),
                     int(r.get("current_rank", 0) or 0),
                     str(r.get("status") or "active"),

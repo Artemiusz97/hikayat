@@ -3,13 +3,23 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import db
-from mechanics.system.skill_check import resolve_check
+from mechanics.system.skill_check import get_status_check_bonus_pct, resolve_check
+from mechanics.world.calendar.calendar_engine import resolve_calendar_date
 
 from .calendar_terms import count_regular_days_in_term, is_regular_school_day
 from .constants import ACADEMIC_XP, GRADE_SCALE, TERM_TO_SEASON, TOP_RANK_HONOR_GOLD
+
+_SCAR_MORALE_SLUMP: str = "hs_scar_morale_slump"
+_AUTUMN_DEFAULT_ANCHOR: Dict[str, int] = {
+    "anchor_day": 1,
+    "year": 1,
+    "season_index": 2,
+    "day_of_season": 1,
+}
 
 _STUDY_ELIGIBLE_ROOMS: Tuple[str, ...] = (
     "school library",
@@ -113,6 +123,74 @@ def _is_study_location_eligible(location_name: str) -> bool:
     return False
 
 
+def _parse_character_effects(char: Optional[Mapping[str, Any]]) -> List[Any]:
+    if not isinstance(char, Mapping):
+        return []
+    raw = char.get("status_effects")
+    if isinstance(raw, list):
+        return list(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return parsed
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return [raw]
+    return []
+
+
+def _has_active_scar_event(session_id: int, scar_key: str) -> bool:
+    if session_id <= 0 or not scar_key:
+        return False
+    target = str(scar_key).strip().lower()
+    try:
+        events = db.get_world_events(session_id, entity_type="macro_event") or []
+    except sqlite3.OperationalError:
+        return False
+    for ev in events:
+        if not isinstance(ev, Mapping):
+            continue
+        if str(ev.get("status") or "active").strip().lower() != "active":
+            continue
+        meta = _parse_json_dict(ev.get("metadata") if ev.get("metadata") is not None else ev.get("metadata_json"))
+        mods = _parse_json_dict(ev.get("modifiers") if ev.get("modifiers") is not None else ev.get("modifiers_json"))
+        haystack = " ".join(
+            str(x or "").strip().lower()
+            for x in (
+                ev.get("event_key"),
+                ev.get("template_key"),
+                meta.get("scar_key"),
+                meta.get("scar_type"),
+                mods.get("scar_key"),
+                mods.get("scar_type"),
+            )
+            if x
+        )
+        if target in haystack:
+            return True
+    return False
+
+
+def _resolve_calendar_year(
+    sess_meta: Optional[Mapping[str, Any]],
+    year: int,
+    term: int,
+    today_day: int,
+    season_length: int,
+) -> int:
+    cal_state = _parse_json_dict(
+        (sess_meta or {}).get("calendar_state")
+        if (sess_meta or {}).get("calendar_state") is not None
+        else (sess_meta or {}).get("calendar_state_json")
+    )
+    if cal_state:
+        eff_cal = dict(cal_state)
+        if not isinstance(eff_cal.get("anchor"), Mapping):
+            eff_cal["anchor"] = dict(_AUTUMN_DEFAULT_ANCHOR)
+        return int(resolve_calendar_date(today_day, season_length=season_length, calendar_state=eff_cal)["year"])
+    return int(year) + (1 if int(term) >= 3 else 0)
+
+
 def _resolve_term_calendar_context(
     session_id: int,
     academic_state: Optional[Mapping[str, Any]],
@@ -125,8 +203,12 @@ def _resolve_term_calendar_context(
     sess_meta = db.get_session_meta(session_id) if session_id > 0 else None
     scenario_key = str((sess_meta or {}).get("scenario") or "high_school_drama")
     season_length = int((sess_meta or {}).get("season_length") or 21)
-    cal_state = (sess_meta or {}).get("calendar_state") or {}
-    if isinstance(cal_state, Mapping):
+    cal_state = _parse_json_dict(
+        (sess_meta or {}).get("calendar_state")
+        if (sess_meta or {}).get("calendar_state") is not None
+        else (sess_meta or {}).get("calendar_state_json")
+    )
+    if cal_state:
         if cal_state.get("season_length"):
             season_length = int(cal_state["season_length"])
         if cal_state.get("year") and not state:
@@ -135,7 +217,8 @@ def _resolve_term_calendar_context(
             today_day = max(1, int(cal_state["day_of_season"]))
 
     season = TERM_TO_SEASON.get(term, "autumn")
-    reg_days = max(1, count_regular_days_in_term(year, season, season_length, scenario_key=scenario_key))
+    cal_year = _resolve_calendar_year(sess_meta, year, term, today_day, season_length)
+    reg_days = max(1, count_regular_days_in_term(cal_year, season, season_length, scenario_key=scenario_key))
     return year, term, today_day, reg_days, season, scenario_key
 
 
@@ -459,6 +542,9 @@ def recompute_ranks_and_honor_rewards(
 
         year, term, today_day, reg_days, season, scenario_key = _resolve_term_calendar_context(sid, state)
         season_length = _resolve_season_length(sid)
+        sess_meta_rk = db.get_session_meta(sid) if sid > 0 else None
+        cal_year_rk = _resolve_calendar_year(sess_meta_rk, year, term, today_day, season_length)
+        morale_slump_active = _has_active_scar_event(sid, _SCAR_MORALE_SLUMP)
 
         updated_rows: List[Dict[str, Any]] = []
         for r in ranks:
@@ -471,7 +557,7 @@ def recompute_ranks_and_honor_rewards(
                 row["current_score"] = _compute_player_leaderboard_score(
                     row,
                     students_by_key.get(akey),
-                    year=year,
+                    year=cal_year_rk,
                     term=term,
                     today_day=today_day,
                     reg_days=reg_days,
@@ -481,7 +567,7 @@ def recompute_ranks_and_honor_rewards(
                 )
             else:
                 baseline = float(row.get("baseline_aptitude") or 72.0)
-                row["current_score"] = _classmate_day_score(
+                npc_score = _classmate_day_score(
                     sid,
                     akey,
                     baseline,
@@ -489,6 +575,9 @@ def recompute_ranks_and_honor_rewards(
                     today_day,
                     str(row.get("status") or "active"),
                 )
+                if morale_slump_active:
+                    npc_score = round(max(0.0, npc_score - 4.0), 2)
+                row["current_score"] = npc_score
             updated_rows.append(row)
 
         updated_rows.sort(key=lambda item: (-float(item.get("current_score") or 0.0), str(item.get("actor_key") or "")))
@@ -519,7 +608,7 @@ def recompute_ranks_and_honor_rewards(
                     str(ev.get("actor_key") or "") == akey
                     and str(ev.get("event_type") or "") == "honor_stipend"
                     and int(ev.get("day_number") or 0) == today_day
-                    and int(_parse_json_dict(ev.get("metadata_json")).get("school_year_number") or year) == year
+                    and int(_parse_json_dict(ev.get("metadata_json")).get("school_year_number") or 1) == year
                     for ev in existing_term_events
                 )
                 if not already_paid_today:
@@ -622,7 +711,15 @@ def resolve_study(
         int_val = int(raw_int if raw_int is not None else 10)
         luk_val = int(raw_luk if raw_luk is not None else 5)
 
-        check_res = resolve_check(stat_value=int_val, requirement=10, luck=luk_val)
+        char_study = db.get_character(uid, session_id=sid)
+        effects_study = _parse_character_effects(char_study)
+        int_status_bonus = get_status_check_bonus_pct(effects_study, "INT")
+        check_res = resolve_check(
+            stat_value=int_val,
+            requirement=10,
+            luck=luk_val,
+            status_bonus_pct=int_status_bonus,
+        )
         tier_low = str(check_res.tier or "").lower()
         if tier_low == "crit_success":
             study_pts_gained = 4.0

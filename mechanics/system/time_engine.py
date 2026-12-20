@@ -1023,6 +1023,36 @@ def advance_time(
     except Exception as e:
         log.warning("Failed running boundary autonomy/epistemic tick for session %s: %s", session_id, e)
 
+    new_abs_minute = ((max(1, int(new_day)) - 1) * 1440) + (int(new_minute) % 1440)
+    if party_uids:
+        from mechanics.combat.status_effects import expire_timed_status_effects
+
+        for uid in party_uids:
+            try:
+                char = db.get_character(uid, session_id=session_id)
+                if not char:
+                    continue
+                raw_status = char.get("status_effects") or "[]"
+                if isinstance(raw_status, str):
+                    try:
+                        parsed_status = json.loads(raw_status)
+                        status_list = parsed_status if isinstance(parsed_status, list) else [raw_status]
+                    except Exception:
+                        status_list = [raw_status]
+                elif isinstance(raw_status, list):
+                    status_list = list(raw_status)
+                else:
+                    status_list = []
+                if not status_list:
+                    continue
+                expired_list = expire_timed_status_effects(status_list, new_abs_minute)
+                if len(expired_list) != len(status_list) or expired_list != status_list:
+                    db.set_status_effects(uid, expired_list, session_id=session_id, character_id=char.get("id"))
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as e:
+                log.warning("Failed expiring timed statuses for user %s: %s", uid, e)
+
     return {
         "session_id": session_id,
         "old_day": curr_day,
@@ -1233,6 +1263,17 @@ def apply_sleep_rest(
             elif isinstance(raw_status, list):
                 status_list = list(raw_status)
 
+            from mechanics.combat.status_effects import (
+                clear_classroom_fatigue_statuses,
+                expire_timed_status_effects,
+            )
+
+            wake_abs_minute = ((max(1, int(new_day)) - 1) * 1440) + (int(new_minute) % 1440)
+            cls_clear = clear_classroom_fatigue_statuses(status_list, reason="rest_sleep")
+            cleared_cls_tags = list(cls_clear["cleared_tags"])
+            fatigue_effects_cleared.extend(cleared_cls_tags)
+            status_after_cls = expire_timed_status_effects(cls_clear["status_effects"], wake_abs_minute)
+
             fatigue_names = {
                 "fatigued",
                 "exhausted",
@@ -1248,25 +1289,36 @@ def apply_sleep_rest(
             }
             timed_clear_prefixes = ("aroused [", "refractory [", "satisfied [", "breathless [")
             filtered_status = []
-            for s in status_list:
+            for s in status_after_cls:
                 s_str = (s.get("name", "") if isinstance(s, dict) else str(s)).strip()
                 s_low = s_str.lower()
                 if s_low in fatigue_names or any(s_low.startswith(pfx) for pfx in timed_clear_prefixes):
                     fatigue_effects_cleared.append(s_str)
                 else:
-                    filtered_status.append(s_str)
+                    filtered_status.append(s if isinstance(s, dict) else s_str)
 
+            existing_names = {
+                (item.get("name", "") if isinstance(item, dict) else str(item)).strip()
+                for item in filtered_status
+            }
             if banquet_bonus.get("active") and banquet_bonus.get("buff_name"):
                 b_tag = str(banquet_bonus["buff_name"])
-                if b_tag not in filtered_status:
+                if b_tag not in existing_names:
                     filtered_status.append(b_tag)
+                    existing_names.add(b_tag)
 
             if eff_cozy_bonus > 0:
                 cozy_tag = "Warm Hearth Rested [+1 CHA] [3 turns]"
-                if cozy_tag not in filtered_status:
+                if cozy_tag not in existing_names:
                     filtered_status.append(cozy_tag)
+                    existing_names.add(cozy_tag)
 
-            if len(filtered_status) != len(status_list) or banquet_bonus.get("active") or eff_cozy_bonus > 0:
+            if (
+                cleared_cls_tags
+                or len(filtered_status) != len(status_list)
+                or banquet_bonus.get("active")
+                or eff_cozy_bonus > 0
+            ):
                 db.set_status_effects(uid, filtered_status, session_id=session_id, character_id=char.get("id"))
 
         except Exception as e:
@@ -1504,19 +1556,48 @@ def apply_nap_rest(
                 mp=min(max_mp, curr_mp + add_mp),
             )
 
+            from mechanics.combat.status_effects import (
+                clear_classroom_fatigue_statuses,
+                expire_timed_status_effects,
+            )
+
+            raw_status = char.get("status_effects") or "[]"
+            if isinstance(raw_status, str):
+                try:
+                    parsed_nap_st = json.loads(raw_status)
+                    status_list = parsed_nap_st if isinstance(parsed_nap_st, list) else [raw_status]
+                except Exception:
+                    status_list = [raw_status]
+            elif isinstance(raw_status, list):
+                status_list = list(raw_status)
+            else:
+                status_list = []
+
+            nap_changed = False
+            nap_clear = clear_classroom_fatigue_statuses(status_list, reason="nap")
+            if nap_clear["cleared_tags"]:
+                status_list = nap_clear["status_effects"]
+                nap_changed = True
+            nap_end_abs_minute = ((max(1, int(new_day)) - 1) * 1440) + (int(new_min) % 1440)
+            after_nap_exp = expire_timed_status_effects(status_list, nap_end_abs_minute)
+            if len(after_nap_exp) != len(status_list) or after_nap_exp != status_list:
+                status_list = after_nap_exp
+                nap_changed = True
+
             if nap_minutes >= 120:
-                raw_status = char.get("status_effects") or "[]"
-                status_list = json.loads(raw_status) if isinstance(raw_status, str) else list(raw_status or [])
                 status_low = [str(s.get("name") if isinstance(s, dict) else s).lower() for s in status_list]
                 if "delirious" in status_low:
                     status_list = [s for s in status_list if str(s.get("name") if isinstance(s, dict) else s).lower() != "delirious"] + ["Exhausted"]
-                    db.set_status_effects(uid, status_list, session_id=session_id, character_id=char.get("id"))
+                    nap_changed = True
                 elif "exhausted" in status_low:
                     status_list = [s for s in status_list if str(s.get("name") if isinstance(s, dict) else s).lower() != "exhausted"] + ["Fatigued"]
-                    db.set_status_effects(uid, status_list, session_id=session_id, character_id=char.get("id"))
+                    nap_changed = True
                 elif "fatigued" in status_low:
                     status_list = [s for s in status_list if str(s.get("name") if isinstance(s, dict) else s).lower() != "fatigued"]
-                    db.set_status_effects(uid, status_list, session_id=session_id, character_id=char.get("id"))
+                    nap_changed = True
+
+            if nap_changed:
+                db.set_status_effects(uid, status_list, session_id=session_id, character_id=char.get("id"))
         except Exception as e:
             log.warning("Failed to apply nap rest: %s", e)
 

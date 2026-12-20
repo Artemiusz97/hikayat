@@ -3273,6 +3273,8 @@
     "rank_down": "Abgestiegen",
     "rank_steady": "Unverändert",
     "you": "Du",
-    "status_suspended": "Suspendiert"
+    "status_suspended": "Suspendiert",
+    "scar_status_active": "Aktiv",
+    "student_fallback": "Schüler"
   }
 }

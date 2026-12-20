@@ -59,7 +59,7 @@ def build_classroom_scene_directive(acad_result: dict | None) -> str:
     kind = str(acad_result.get("kind") or ("study" if "study_pts_gained" in acad_result and "subject" not in acad_result else "class")).strip().lower()
     if kind == "study":
         raw_loc = str(acad_result.get("location_name") or "a quiet study table").strip()
-        clean_loc = " ".join(part for part in raw_loc.split("➔")[-1].strip().split() if not any(ch.isdigit() for ch in part)) or "the quiet study area"
+        clean_loc = raw_loc.split("➔")[-1].strip() or "the quiet study area"
         chk = acad_result.get("check_result") if isinstance(acad_result.get("check_result"), dict) else {}
         tier = str(chk.get("tier") or "success").strip().lower()
         if tier == "crit_success":
@@ -76,7 +76,6 @@ def build_classroom_scene_directive(acad_result: dict | None) -> str:
     effort = str(acad_result.get("effort") or "regular").strip().lower()
     teacher = str(acad_result.get("teacher_name") or "the homeroom teacher").strip()
     subject = str(acad_result.get("subject") or "the scheduled lesson").strip()
-    # Strip digits from teacher/subject/classmates only if embedded as numeric tags; keep normal words intact
     classmates_list = [str(n).strip() for n in (acad_result.get("present_classmates") or []) if str(n).strip()][:3]
     classmates_str = _format_prose_name_list(classmates_list)
     peer_clause = f" Present classmates nearby include {classmates_str}." if classmates_str else ""

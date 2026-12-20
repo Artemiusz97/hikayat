@@ -481,6 +481,7 @@ def _get_academic_gate_state(
     *,
     current_day: int | None = None,
     current_minute: int | None = None,
+    user_id: int | None = None,
 ) -> dict[str, Any]:
     """Read permanent_school_break & excused pass flags with graceful fallback if table is absent."""
     out: dict[str, Any] = {
@@ -545,16 +546,26 @@ def _get_academic_gate_state(
 
     if not out["has_excused_pass"] and eff_day > 0 and eff_min is not None:
         try:
-            students = db.list_academic_students(int(session_id)) or []
             slot_col = "session1_status" if eff_min < 720 else "session2_status"
-            for stu in students:
-                if not isinstance(stu, Mapping):
-                    continue
-                if int(stu.get("today_day") or 0) != eff_day:
-                    continue
-                if str(stu.get(slot_col) or "").strip().lower() == "excused":
+            if user_id is not None:
+                get_stu_fn = getattr(db, "get_academic_student", None)
+                stu_row = get_stu_fn(int(session_id), f"player:{int(user_id)}") if callable(get_stu_fn) else None
+                if (
+                    isinstance(stu_row, Mapping)
+                    and int(stu_row.get("today_day") or 0) == eff_day
+                    and str(stu_row.get(slot_col) or "").strip().lower() == "excused"
+                ):
                     out["has_excused_pass"] = True
-                    break
+            else:
+                students = db.list_academic_students(int(session_id)) or []
+                for stu in students:
+                    if not isinstance(stu, Mapping):
+                        continue
+                    if int(stu.get("today_day") or 0) != eff_day:
+                        continue
+                    if str(stu.get(slot_col) or "").strip().lower() == "excused":
+                        out["has_excused_pass"] = True
+                        break
         except sqlite3.OperationalError:
             return out
 
@@ -579,7 +590,7 @@ def _find_condemned_wing_scar_lock(
     node: Mapping[str, Any] | None = None,
     fac_node: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Return lock payload when an active `hs_scar_condemned_wing` WorldScar targets the node/wing."""
+    """Return unbypassable lock payload when an active `hs_scar_condemned_wing` or `hs_scar_heritage_closure` WorldScar targets the node/wing."""
     if not events:
         return None
     candidates = {
@@ -597,6 +608,17 @@ def _find_condemned_wing_scar_lock(
         for x in ((node or {}).get("name"), (fac_node or {}).get("name"))
         if str(x or "").strip()
     }
+    heritage_markers = (
+        "old wing",
+        "old_wing",
+        "heritage wing",
+        "heritage_wing",
+        "heritage hall",
+        "archive",
+        "loc_auditorium_stage",
+        "loc_auditorium",
+        "council_archives",
+    )
     for ev in events:
         if not isinstance(ev, Mapping):
             continue
@@ -616,7 +638,9 @@ def _find_condemned_wing_scar_lock(
             )
             if x
         )
-        if "hs_scar_condemned_wing" not in haystack:
+        is_condemned = "hs_scar_condemned_wing" in haystack
+        is_heritage = "hs_scar_heritage_closure" in haystack
+        if not is_condemned and not is_heritage:
             continue
         ev_node = str(ev.get("location_node_id") or "").strip().lower()
         meta_target = str(meta.get("target_node_id") or meta.get("condemned_node_id") or "").strip().lower()
@@ -626,15 +650,21 @@ def _find_condemned_wing_scar_lock(
             or (meta_target and meta_target in candidates)
             or (locked_nodes & candidates)
         )
+        if not matched and is_heritage:
+            all_id_and_names = candidates | name_candidates
+            if any(hm in val for val in all_id_and_names for hm in heritage_markers):
+                matched = True
         if not matched and not ev_node and not meta_target and not locked_nodes:
             ev_loc = str(ev.get("location_name") or "").strip().lower()
             if ev_loc and any(ev_loc == nc or ev_loc in nc or nc in ev_loc for nc in name_candidates):
                 matched = True
         if matched:
+            default_key = "hs_scar_heritage_closure" if is_heritage else "hs_scar_condemned_wing"
+            default_title = "Heritage Hall Closure" if is_heritage else "Condemned Wing"
             return {
                 "is_locked": True,
-                "event_key": str(ev.get("event_key") or "hs_scar_condemned_wing"),
-                "title": str(ev.get("title") or "Condemned Wing"),
+                "event_key": str(ev.get("event_key") or default_key),
+                "title": str(ev.get("title") or default_title),
                 "reason": str(ev.get("description") or ev.get("title") or "Condemned and locked by WorldScar fallout"),
             }
     return None
@@ -1482,11 +1512,30 @@ def evaluate_node_access_gate(
             session_id=session_id,
             graph_view=graph_view,
         )
+        acting_uid: int | None = None
+        if actions and isinstance(actions[0], Mapping) and actions[0].get("user_id") is not None:
+            try:
+                acting_uid = int(actions[0]["user_id"])
+            except (TypeError, ValueError):
+                acting_uid = None
+        if acting_uid is None and party:
+            _p0 = party[0][0] if isinstance(party[0], (tuple, list)) and party[0] else party[0]
+            if isinstance(_p0, Mapping) and _p0.get("user_id") is not None:
+                try:
+                    acting_uid = int(_p0["user_id"])
+                except (TypeError, ValueError):
+                    acting_uid = None
+        if acting_uid is None and isinstance(session, Mapping) and session.get("host_user_id") is not None:
+            try:
+                acting_uid = int(session["host_user_id"])
+            except (TypeError, ValueError):
+                acting_uid = None
         acad_gate_state = _get_academic_gate_state(
             session_id,
             session if isinstance(session, dict) else None,
             current_day=curr_day,
             current_minute=safe_min,
+            user_id=acting_uid,
         )
     if (
         is_high_school_setting(scen_key)

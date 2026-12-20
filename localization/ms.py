@@ -642,6 +642,8 @@ ACADEMIC_STRINGS = {
     "rank_steady": "Kedudukan kekal",
     "you": "Anda",
     "status_suspended": "Digantung",
+    "scar_status_active": "Aktif",
+    "student_fallback": "Pelajar",
     "snow_closure_notice": "Penutupan Hari Salji — Laluan ke kampus terputus akibat salji tebal dan kelas hari ini dikecualikan.",
     "peerpulse_rank_one": "Kedudukan berubah: {who} baru sahaja mendaki ke tempat #1 dalam kelas! Separuh kelas mahu meminjam nota.",
     "peerpulse_bottom_three": "Minggu yang mencabar di papan kenyataan—khabarnya {who} jatuh ke tiga kedudukan terbawah kelas. Masa untuk mengulang kaji di perpustakaan.",

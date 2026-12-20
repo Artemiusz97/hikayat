@@ -628,6 +628,8 @@ ACADEMIC_STRINGS = {
     "rank_steady": "Rank unchanged",
     "you": "You",
     "status_suspended": "Suspended",
+    "scar_status_active": "Active",
+    "student_fallback": "Student",
     "snow_closure_notice": "Snow Day Closure — Campus transit is snowed in and today's classes are waived.",
     "peerpulse_rank_one": "Standings shake-up: {who} just climbed into the #1 homeroom rank! Half the class wants to borrow their notes.",
     "peerpulse_bottom_three": "Rough week on the noticeboard—word is {who} dropped into the bottom three of homeroom. Time for a library cram session.",

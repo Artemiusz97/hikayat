@@ -453,10 +453,32 @@ def is_campus_node_or_location(
 _HS_SCAR_EARLY_CURFEW = "hs_scar_early_curfew"
 _HS_SCAR_CONDEMNED_WING = "hs_scar_condemned_wing"
 _HS_SCAR_CLUB_LOCKOUT = "hs_scar_club_lockout"
+_HS_SCAR_MORALE_SLUMP = "hs_scar_morale_slump"
+_HS_SCAR_HERITAGE_CLOSURE = "hs_scar_heritage_closure"
 _KNOWN_HS_SCARS = (
     _HS_SCAR_EARLY_CURFEW,
     _HS_SCAR_CONDEMNED_WING,
     _HS_SCAR_CLUB_LOCKOUT,
+    _HS_SCAR_MORALE_SLUMP,
+    _HS_SCAR_HERITAGE_CLOSURE,
+)
+_HS_ATHLETIC_LOCKOUT_MARKERS = (
+    "zone_school_athletics",
+    "bld_school_athletics",
+    "loc_gymnasium", "main gymnasium",
+    "loc_sports_field", "athletic track", "stadium field", "running track", "dugout",
+    "loc_sports_club_facility", "loc_athletics_",
+    "loc_sports_equipment_shed", "equipment shed",
+    "loc_behind_gym_sheds", "behind gym",
+    "loc_pool", "swimming pool",
+    "loc_martial_arts_dojo", "martial arts dojo",
+)
+_HS_HERITAGE_LOCKOUT_MARKERS = (
+    "old wing", "old_wing", "loc_old_wing",
+    "heritage wing", "heritage_wing", "loc_heritage_wing",
+    "heritage hall", "heritage showcase",
+    "council_archives", "archive files", "clockwork archive",
+    "loc_auditorium_stage", "loc_auditorium",
 )
 _HS_CLUBROOM_LOCKOUT_MARKERS = (
     "zone_school_arts",
@@ -608,6 +630,8 @@ def resolve_school_schedule_flags(
             "clubrooms_locked": False,
             "club_lockout_active": False,
             "condemned_wing_active": _HS_SCAR_CONDEMNED_WING in scar_set,
+            "morale_slump_active": _HS_SCAR_MORALE_SLUMP in scar_set,
+            "heritage_closure_active": _HS_SCAR_HERITAGE_CLOSURE in scar_set,
             "is_adult_ahs": True,
             "active_scars": tuple(sorted(scar_set)),
         }
@@ -615,6 +639,8 @@ def resolve_school_schedule_flags(
     has_early_curfew = _HS_SCAR_EARLY_CURFEW in scar_set
     has_club_lockout = _HS_SCAR_CLUB_LOCKOUT in scar_set
     has_condemned_wing = _HS_SCAR_CONDEMNED_WING in scar_set
+    has_morale_slump = _HS_SCAR_MORALE_SLUMP in scar_set
+    has_heritage_closure = _HS_SCAR_HERITAGE_CLOSURE in scar_set
 
     extracurricular_end_min = 1020 if has_early_curfew else 1200
     suspend_classes = bool(permanent_school_break)
@@ -643,6 +669,8 @@ def resolve_school_schedule_flags(
         "clubrooms_locked": clubrooms_locked,
         "club_lockout_active": has_club_lockout,
         "condemned_wing_active": has_condemned_wing,
+        "morale_slump_active": has_morale_slump,
+        "heritage_closure_active": has_heritage_closure,
         "is_adult_ahs": False,
         "active_scars": tuple(sorted(scar_set)),
     }
@@ -893,6 +921,8 @@ def resolve_calendar_schedule_overrides(
         "campus_gates_locked": bool(school_flags["campus_gates_locked"]),
         "clubrooms_locked": bool(school_flags["clubrooms_locked"]),
         "club_lockout_active": bool(school_flags["club_lockout_active"]),
+        "morale_slump_active": bool(school_flags["morale_slump_active"]),
+        "heritage_closure_active": bool(school_flags["heritage_closure_active"]),
         "active_scars": list(active_scars),
     }
     if ovr_cache_key is not None:
@@ -1344,6 +1374,8 @@ def evaluate_world_schedule_node_access(
             "campus_gates_locked": bool(_ctx_school_flags["campus_gates_locked"]),
             "clubrooms_locked": bool(_ctx_school_flags["clubrooms_locked"]),
             "club_lockout_active": bool(_ctx_school_flags["club_lockout_active"]),
+            "morale_slump_active": bool(_ctx_school_flags["morale_slump_active"]),
+            "heritage_closure_active": bool(_ctx_school_flags["heritage_closure_active"]),
             "active_scars": list(_ctx_scars),
         }
     else:
@@ -1748,6 +1780,28 @@ def evaluate_world_schedule_node_access(
 
         extra_end = int(cal_ovr.get("extracurricular_end_min") or 1200)
         extra_end_hhmm = _fmt_hhmm(extra_end)
+
+        # 4.0d Active Campus Scar Closures (Morale Slump athletic lock / Heritage Closure old wing & archive lock)
+        if cal_ovr.get("heritage_closure_active") and any(hm in combined for hm in _HS_HERITAGE_LOCKOUT_MARKERS):
+            return {
+                "schedule_locked": True,
+                "is_trespassing": False,
+                "force_open": False,
+                "badge_override": "Locked (Heritage Closure)",
+                "curfew_label": "Heritage Closure",
+                "reason_code": "heritage_closure",
+                "reason_label": "Heritage Wing & Archive Sealed Until Next Academic Year",
+            }
+        if cal_ovr.get("morale_slump_active") and any(am in combined for am in _HS_ATHLETIC_LOCKOUT_MARKERS):
+            return {
+                "schedule_locked": True,
+                "is_trespassing": False,
+                "force_open": False,
+                "badge_override": "Locked (Morale Slump)",
+                "curfew_label": "Facility Closed",
+                "reason_code": "morale_slump",
+                "reason_label": "Athletic Facilities Closed Due to Campus Morale Slump",
+            }
 
         # 4a. After-Hours Campus Lockdown & Trespassing: 20:00 (1200) [or 17:00 (1020) under hs_scar_early_curfew] to 07:00 (420)
         if safe_min >= extra_end or safe_min < 420:

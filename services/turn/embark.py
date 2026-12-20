@@ -399,11 +399,13 @@ async def start_adventure(
                         turn_number=0,
                     )
                     if _init_res and _init_res.get("initialized"):
+                        import localization as _emb_loc
+                        _emb_lang = str(session.get("narration_language") or session.get("language") or "en")
                         db.upsert_quest(
                             session_id,
                             quest_id=f"acad_main_{session_id}",
-                            quest_type="Academic Main Quest",
-                            title="Academic Year",
+                            quest_type=_emb_loc.get_academic_string("academic_main_badge", language=_emb_lang),
+                            title=_emb_loc.get_academic_string("academic_year_title", language=_emb_lang),
                             objective="Complete all four school terms from Autumn Term 1 through the Final Exam in Term 4.",
                             progress="Term 1 Autumn",
                             status="Active",

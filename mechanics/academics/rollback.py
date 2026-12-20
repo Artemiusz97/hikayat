@@ -145,7 +145,8 @@ def _apply_student_delta(
             4,
         )
     elif event_type in ("final_exam", "exam"):
-        stu["final_exam_completed"] = 1
+        if event_type == "final_exam" or int(term or 0) >= 4:
+            stu["final_exam_completed"] = 1
         if meta.get("final_grade_score") is not None:
             stu["final_grade_score"] = float(meta["final_grade_score"])
         if meta.get("final_grade_letter") is not None:
@@ -380,6 +381,39 @@ def rollback_academic_state_after_turn(
             conn=c,
         )
 
+        # Prune non-host student rows created strictly after target_turn with zero surviving events or rank snapshot references
+        surviving_event_keys = {
+            str(ev.get("actor_key") or "").strip()
+            for ev, _ in parsed_events
+            if str(ev.get("actor_key") or "").strip()
+        }
+        ranks_snap_keys = {
+            str(r.get("actor_key") or "").strip()
+            for r in (last_ranks_snapshot or ())
+            if str(r.get("actor_key") or "").strip()
+        }
+        sess_meta_rb = db.get_session_meta(sid) or {}
+        host_uid_rb = sess_meta_rb.get("host_user_id")
+        host_key_rb = f"player:{int(host_uid_rb)}" if host_uid_rb is not None else ""
+        pruned_keys: set[str] = set()
+        for s_row in existing_students:
+            akey_p = str(s_row.get("actor_key") or "").strip()
+            if not akey_p:
+                continue
+            if (
+                int(s_row.get("updated_turn") or 0) > t_num
+                and akey_p not in surviving_event_keys
+                and akey_p not in ranks_snap_keys
+                and akey_p != host_key_rb
+            ):
+                students_map.pop(akey_p, None)
+                pruned_keys.add(akey_p)
+        if pruned_keys:
+            c.executemany(
+                "DELETE FROM session_academic_students WHERE session_id = ? AND actor_key = ?",
+                [(sid, pk) for pk in sorted(pruned_keys)],
+            )
+
         for akey, stu in students_map.items():
             db.upsert_academic_student(
                 sid,
@@ -420,6 +454,7 @@ def rollback_academic_state_after_turn(
                 rebuilt_ranks: List[Dict[str, Any]] = []
                 for r in existing_ranks:
                     rk = dict(r)
+                    rk["status"] = "active"
                     akey_r = str(rk.get("actor_key") or "")
                     baseline = float(rk.get("baseline_aptitude") or 72.0)
                     stu_replayed = students_map.get(akey_r)

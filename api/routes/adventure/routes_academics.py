@@ -9,6 +9,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 import db
+import localization
+from content.data_paths import load_high_school_semester_arcs_catalog
 from content.scenario_data import (
     is_anomalous_high_school_scenario,
     is_student_academic_session,
@@ -91,13 +93,38 @@ def _resolve_origin_mode(session: Mapping[str, Any]) -> str:
     return str(extra.get("origin_mode") or "")
 
 
+def _resolve_localized_scar_title(scar_key: str, language: str = "en") -> str:
+    norm = str(scar_key or "").strip().lower()
+    lang_code = str(language or "en").strip().lower().split("-")[0][:2] or "en"
+    try:
+        catalog = load_high_school_semester_arcs_catalog()
+        for plot in (catalog.get("plots") or {}).values():
+            if not isinstance(plot, Mapping):
+                continue
+            scar_cfg = plot.get("scar") or {}
+            if str(scar_cfg.get("scar_type") or "").strip().lower() == norm:
+                title_map = scar_cfg.get("title")
+                if isinstance(title_map, Mapping):
+                    localized = title_map.get(lang_code) or title_map.get("en")
+                    if localized and str(localized).strip():
+                        return str(localized).strip()
+                elif isinstance(title_map, str) and title_map.strip():
+                    return title_map.strip()
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return _SCAR_TITLES.get(norm, scar_key)
+
+
 def _extract_scar_and_arc_projections(
     macro_events: list[dict[str, Any]],
     acad_state: Mapping[str, Any] | None,
+    *,
+    language: str = "en",
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
     scars: list[dict[str, Any]] = []
     seen_scars: set[str] = set()
     active_arc: dict[str, Any] | None = None
+    arc_fallback_title = localization.get_academic_string("active_arc", language=language) if str(language or "en").lower().split("-")[0][:2] != "en" else "Semester Arc"
 
     for ev in macro_events:
         if not isinstance(ev, Mapping):
@@ -123,7 +150,7 @@ def _extract_scar_and_arc_projections(
             scars.append(
                 {
                     "scar_key": matched_scar,
-                    "title": str(ev.get("title") or _SCAR_TITLES.get(matched_scar.lower()) or matched_scar),
+                    "title": str(ev.get("title") or _resolve_localized_scar_title(matched_scar, language)),
                     "description": str(ev.get("description") or ""),
                     "status": status,
                     "event_key": ev_key or matched_scar,
@@ -140,7 +167,7 @@ def _extract_scar_and_arc_projections(
         if active_arc is None and is_arc_ev:
             active_arc = {
                 "arc_id": str(meta.get("arc_id") or ev_key or tmpl_key),
-                "title": str(ev.get("title") or "Semester Arc"),
+                "title": str(ev.get("title") or arc_fallback_title),
                 "description": str(ev.get("description") or ""),
                 "status": status,
                 "term": int(meta.get("term") or (acad_state or {}).get("current_term") or 1),
@@ -179,7 +206,7 @@ def _extract_scar_and_arc_projections(
                     scars.append(
                         {
                             "scar_key": s_key,
-                            "title": str(raw_s.get("title") or _SCAR_TITLES.get(s_key.lower()) or s_key),
+                            "title": str(raw_s.get("title") or _resolve_localized_scar_title(s_key, language)),
                             "description": str(raw_s.get("description") or ""),
                             "status": str(raw_s.get("status") or "active"),
                         }
@@ -191,7 +218,7 @@ def _extract_scar_and_arc_projections(
                     scars.append(
                         {
                             "scar_key": s_key,
-                            "title": _SCAR_TITLES.get(s_key.lower(), s_key),
+                            "title": _resolve_localized_scar_title(s_key, language),
                             "description": "",
                             "status": "active",
                         }
@@ -238,9 +265,11 @@ async def get_session_academics(
             current_minute = int(480 if raw_min is None else raw_min) % 1440
             cal_date = resolve_calendar_date(current_day, season_length=season_length, calendar_state=cal_state)
             season = str(cal_date["season"])
-            year_num = int((acad_state or {}).get("school_year_number") or cal_date["year"] or 1)
+            cal_year = int(cal_date["year"])
+            year_num = int((acad_state or {}).get("school_year_number") or cal_year or 1)
             day_of_season = int(cal_date["day_of_season"])
             term = int((acad_state or {}).get("current_term") or get_term_for_season(season))
+            sess_lang = str(sess.get("narration_language") or sess.get("language") or "en")
 
             eff_player_uid = int(eff_uid or sess.get("host_user_id") or 0)
             actor_key = f"player:{eff_player_uid}" if eff_player_uid > 0 else ""
@@ -251,10 +280,20 @@ async def get_session_academics(
                 macro_events = db.get_world_events(session_id, entity_type="macro_event") or []
             except sqlite3.OperationalError:
                 macro_events = []
-            active_arc, scars = _extract_scar_and_arc_projections(macro_events, acad_state)
+            active_arc, scars = _extract_scar_and_arc_projections(macro_events, acad_state, language=sess_lang)
 
             term_scores = _parse_json_mapping((stu or {}).get("term_scores_json"))
-            attendance_stats = _parse_json_mapping((stu or {}).get("attendance_stats_json"))
+            raw_attendance_stats = _parse_json_mapping((stu or {}).get("attendance_stats_json"))
+            attendance_stats = dict(raw_attendance_stats)
+            att_extra = int(raw_attendance_stats.get("attend_extra") or 0)
+            att_reg = int(raw_attendance_stats.get("attend_regular") or 0)
+            att_day = int(raw_attendance_stats.get("attend_daydream") or 0)
+            att_late = int(raw_attendance_stats.get("late") or 0)
+            att_skip = int(raw_attendance_stats.get("skipped") or 0)
+            att_skip_cd = int(raw_attendance_stats.get("skipped_crackdown") or 0)
+            if "on_time" not in attendance_stats:
+                attendance_stats["on_time"] = max(0, att_extra + att_reg + att_day - att_late)
+            attendance_stats["skipped_total"] = att_skip + att_skip_cd
             past_years = _parse_json_list((acad_state or {}).get("past_years_json"))
 
             excused_cap = (
@@ -283,7 +322,7 @@ async def get_session_academics(
             final_exam_completed = bool(int((stu or {}).get("final_exam_completed") or 0))
             is_exam = (
                 is_term_exam_day(
-                    year_num,
+                    cal_year,
                     season,
                     day_of_season,
                     season_length,
@@ -295,7 +334,7 @@ async def get_session_academics(
             )
             is_reg = (
                 is_regular_school_day(
-                    year_num,
+                    cal_year,
                     season,
                     day_of_season,
                     season_length,
@@ -307,7 +346,7 @@ async def get_session_academics(
             )
             days_until_exam = (
                 get_days_until_exam(
-                    year_num,
+                    cal_year,
                     season,
                     day_of_season,
                     season_length,
@@ -393,18 +432,19 @@ async def get_session_academics(
 async def fast_forward_session_academics(
     session_id: int,
     payload: FastForwardAcademicsRequest,
+    request: Request,
     user_id: Optional[int] = None,
-    request: Request = None,
 ) -> dict[str, Any]:
     """Fast-forwards academic calendar days to the next exam or Term 4 final exam week with 0G allowance/honor payout."""
+    if user_id is not None and payload.user_id is not None and int(user_id) != int(payload.user_id):
+        raise HTTPException(status_code=400, detail="user_id_mismatch")
     req_uid = user_id if user_id is not None else payload.user_id
     _, eff_uid = await verify_session_participant(request, session_id, user_id=req_uid)
+    eff_player_uid = int(eff_uid or 0)
+    if eff_player_uid <= 0:
+        raise HTTPException(status_code=403, detail="unauthorized_participant")
 
     def _run_fast_forward() -> dict[str, Any]:
-        eff_player_uid = int(eff_uid or 0)
-        if eff_player_uid <= 0:
-            sess = db.get_session_meta(session_id) or {}
-            eff_player_uid = int(sess.get("host_user_id") or 0)
         result = fast_forward_academics(session_id, eff_player_uid, payload.target)
         if result.get("ok"):
             sess_fresh = db.get_session_meta(session_id) or {}

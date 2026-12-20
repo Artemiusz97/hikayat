@@ -1305,6 +1305,20 @@ def _resolve_pre_turn_academic_action(
             session["current_day"] = int(res_ex.get("day") or prev_day)
             session["current_minute"] = int(res_ex.get("new_minute") or prev_min)
             _refresh_party_char(uid)
+            if res_ex.get("trigger_epilogue"):
+                try:
+                    from game_engine.quests.quest_lifecycle import trigger_graduation_or_promotion_epilogue as _trig_ep_pt
+                    _ep_res_pt = _trig_ep_pt(sid, turn_number=target_turn)
+                    res_ex["epilogue_result"] = _ep_res_pt
+                    if isinstance(_ep_res_pt, dict):
+                        if "epilogue_ready" in _ep_res_pt:
+                            session["epilogue_ready"] = bool(_ep_res_pt["epilogue_ready"])
+                        if "permanent_school_break" in _ep_res_pt:
+                            session["permanent_school_break"] = bool(_ep_res_pt["permanent_school_break"])
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception as _ep_err_pt:
+                    log.warning("trigger_graduation_or_promotion_epilogue in pre_turn failed (non-fatal): %s", _ep_err_pt)
             target_act["_academic_resolved"] = res_ex
             return res_ex, True, False
         target_act["_academic_resolved"] = (

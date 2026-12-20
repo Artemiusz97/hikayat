@@ -413,7 +413,31 @@ def expire_and_scar_term_arc(
     if sid <= 0:
         return {"ok": False, "skipped": True, "reason": "invalid_session", "term": safe_term}
 
-    acad_state = db.get_academic_state(sid)
+    with db.UnitOfWork() as conn:
+        return _expire_and_scar_term_arc_inner(
+            sid,
+            safe_term,
+            t_num,
+            day_number=day_number,
+            party_contact_ids=party_contact_ids,
+            romantic_contact_ids=romantic_contact_ids,
+            activate_next_term=activate_next_term,
+            conn=conn,
+        )
+
+
+def _expire_and_scar_term_arc_inner(
+    sid: int,
+    safe_term: int,
+    t_num: int,
+    *,
+    day_number: Optional[int] = None,
+    party_contact_ids: Optional[Set[str] | Sequence[str]] = None,
+    romantic_contact_ids: Optional[Set[str] | Sequence[str]] = None,
+    activate_next_term: bool = True,
+    conn: sqlite3.Connection | None = None,
+) -> Dict[str, Any]:
+    acad_state = db.get_academic_state(sid, conn=conn)
     if acad_state is None or int(acad_state.get("is_active", 0) or 0) == 0:
         return {"ok": False, "skipped": True, "reason": "academic_inactive", "term": safe_term}
 
@@ -559,7 +583,26 @@ def expire_and_scar_term_arc(
                     nr["status"] = "suspended"
                     nr["updated_turn"] = t_num
                 updated_rows.append(nr)
-            db.replace_academic_ranks(sid, updated_rows)
+            db.replace_academic_ranks(sid, updated_rows, conn=conn)
+            school_yr_ev = int(acad_state.get("school_year_number") or 1)
+            db.append_academic_event(
+                sid,
+                chosen_key,
+                safe_term,
+                eff_day,
+                0,
+                "classmate_suspended",
+                points_delta=0.0,
+                is_late=0,
+                metadata={
+                    "arc_id": arc_id,
+                    "suspended_actor_key": chosen_key,
+                    "school_year_number": school_yr_ev,
+                    "ranks_snapshot": updated_rows,
+                },
+                turn_number=t_num,
+                conn=conn,
+            )
             suspended_info = {
                 "actor_key": chosen_key,
                 "display_name": str(chosen.get("display_name") or chosen_key),
@@ -574,9 +617,10 @@ def expire_and_scar_term_arc(
         "description": scar_desc,
         "modifiers": scar_mods,
     }
+    school_year_scar = int(acad_state.get("school_year_number") or 1)
     scar_ev = spawn_quest_world_scar(
         sid,
-        source_quest_id=arc_id,
+        source_quest_id=f"y{school_year_scar}_{arc_id[:20]}",
         scar_spec=scar_spec,
         location_name=venue_name,
         location_node_id=target_node_id,
@@ -667,117 +711,119 @@ def activate_next_semester_arc_chapter(
     sid = int(session_id or 0)
     safe_term = int(completed_term or 0)
     t_num = int(turn_number or 0)
-    if sid <= 0 or safe_term < 1 or safe_term >= 4:
+    if sid <= 0 or safe_term < 0 or safe_term >= 4:
         return None
 
-    try:
-        spine = db.get_campaign_spine(sid)
-    except sqlite3.OperationalError:
-        return None
-    if not isinstance(spine, Mapping):
-        return None
-    hb = spine.get("hidden_bible")
-    if not isinstance(hb, Mapping) or str(hb.get("spine_mode") or "") != "seasonal_high_school":
-        return None
-
-    next_term = safe_term + 1
-    next_ch = safe_term * 3 + 1
-    acad_state = db.get_academic_state(sid)
-    if acad_state is None:
-        return None
-    outcomes = _parse_json_dict(acad_state.get("arc_outcomes_json"))
-    next_outcome = outcomes.get(str(next_term))
-    if isinstance(next_outcome, Mapping):
-        if str(next_outcome.get("status") or "").strip().lower() in ("completed", "resolved", "ignored_scar", "expired"):
+    with db.UnitOfWork() as conn:
+        try:
+            spine = db.get_campaign_spine(sid)
+        except sqlite3.OperationalError:
+            return None
+        if not isinstance(spine, Mapping):
+            return None
+        hb = spine.get("hidden_bible")
+        if not isinstance(hb, Mapping) or str(hb.get("spine_mode") or "") != "seasonal_high_school":
             return None
 
-    cur_ch = int(db.get_session_chapter(sid) or 1)
-    active_sq = db.get_active_story_quest(sid, resolve_schedule=False)
-    if cur_ch > next_ch:
-        return None
-    if cur_ch == next_ch and active_sq is not None:
-        return None
+        next_term = safe_term + 1
+        next_ch = safe_term * 3 + 1
+        acad_state = db.get_academic_state(sid, conn=conn)
+        if acad_state is None:
+            return None
+        outcomes = _parse_json_dict(acad_state.get("arc_outcomes_json"))
+        next_outcome = outcomes.get(str(next_term))
+        if isinstance(next_outcome, Mapping):
+            if str(next_outcome.get("status") or "").strip().lower() in ("completed", "resolved", "ignored_scar", "expired"):
+                return None
 
-    from mechanics.narrative.quests.campaign_spine import select_chapter_storylet
-    from mechanics.narrative.scene.dossier_compiler import compile_quest_dossier
+        cur_ch = int(db.get_session_chapter(sid) or 1)
+        active_sq = db.get_active_story_quest(sid, resolve_schedule=False)
+        if cur_ch > next_ch:
+            return None
+        if cur_ch == next_ch and active_sq is not None:
+            return None
 
-    sess = db.get_session(sid) or {"id": sid}
-    scen_key = str(sess.get("scenario") or spine.get("scenario") or "high_school_drama")
-    lang = _normalize_locale(sess.get("narration_language") or sess.get("language") or "en")
-    school_year = int(acad_state.get("school_year_number") or 1)
+        from mechanics.narrative.quests.campaign_spine import select_chapter_storylet
+        from mechanics.narrative.scene.dossier_compiler import compile_quest_dossier
 
-    storylet = select_chapter_storylet(sid, next_ch, spine=dict(spine), lang=lang)
-    next_sq_id = f"SQ-Y{school_year}-T{next_term}C1"
-    next_title = str(storylet.get("title") or f"Term {next_term} Ch. 1")
-    next_engine = str(storylet.get("engine") or "MYSTERY_CASE")
-    next_obj = str(storylet.get("objective") or storylet.get("pacing_directive") or "A new semester mystery unfolds.")
-    cand_venue = str(storylet.get("preferred_location") or "Main Academy Campus").strip()
+        sess = db.get_session(sid) or {"id": sid}
+        scen_key = str(sess.get("scenario") or spine.get("scenario") or "high_school_drama")
+        lang = _normalize_locale(sess.get("narration_language") or sess.get("language") or "en")
+        school_year = int(acad_state.get("school_year_number") or 1)
 
-    next_quest = db.upsert_quest(
-        session_id=sid,
-        quest_id=next_sq_id,
-        quest_type="Story Quest",
-        title=next_title,
-        objective=next_obj,
-        progress="0/1 Main Objective",
-        current_clues="",
-        status="Active",
-        reward_xp=250 + (next_ch * 30),
-        reward_gold=60 + (next_ch * 10),
-        is_story_quest=1,
-        clues_required=1,
-        sub_objectives=[],
-        deadline_day=None,
-        deadline_minute=None,
-        engine=next_engine,
-        dossier_stage="compiled",
-    )
-    compile_quest_dossier(
-        session_id=sid,
-        quest_id=next_sq_id,
-        tag_or_archetype=next_engine,
-        title=next_title,
-        objective=next_obj,
-        family_tier="story",
-        chapter=next_ch,
-        turn_number=t_num,
-        target_npc="",
-        preferred_location=cand_venue,
-        reward_gold=60 + (next_ch * 10),
-        scen_key=scen_key,
-        lang=lang,
-    )
-    db.set_session_chapter(sid, next_ch)
-    db.update_session(
-        sid,
-        extra={
-            "semester_arc_idle": False,
-            "semester_arc_idle_term": None,
-            "semester_arc_idle_message": "",
-        },
-    )
-    outcomes["active_arc"] = {
-        "arc_id": str(storylet.get("arc_id") or ""),
-        "term": next_term,
-        "chapter": 1,
-        "global_chapter": next_ch,
-        "quest_id": next_sq_id,
-        "status": "active",
-    }
-    db.upsert_academic_state(
-        sid,
-        arc_outcomes=outcomes,
-        updated_turn=t_num,
-    )
-    return {
-        "activated": True,
-        "term": next_term,
-        "chapter": next_ch,
-        "quest_id": next_sq_id,
-        "arc_id": str(storylet.get("arc_id") or ""),
-        "title": next_title,
-        "quest": next_quest,
-    }
+        storylet = select_chapter_storylet(sid, next_ch, spine=dict(spine), lang=lang)
+        next_sq_id = f"SQ-Y{school_year}-T{next_term}C1"
+        next_title = str(storylet.get("title") or f"Term {next_term} Ch. 1")
+        next_engine = str(storylet.get("engine") or "MYSTERY_CASE")
+        next_obj = str(storylet.get("objective") or storylet.get("pacing_directive") or "A new semester mystery unfolds.")
+        cand_venue = str(storylet.get("preferred_location") or "Main Academy Campus").strip()
+
+        next_quest = db.upsert_quest(
+            session_id=sid,
+            quest_id=next_sq_id,
+            quest_type="Story Quest",
+            title=next_title,
+            objective=next_obj,
+            progress="0/1 Main Objective",
+            current_clues="",
+            status="Active",
+            reward_xp=250 + (next_ch * 30),
+            reward_gold=60 + (next_ch * 10),
+            is_story_quest=1,
+            clues_required=1,
+            sub_objectives=[],
+            deadline_day=None,
+            deadline_minute=None,
+            engine=next_engine,
+            dossier_stage="compiled",
+        )
+        compile_quest_dossier(
+            session_id=sid,
+            quest_id=next_sq_id,
+            tag_or_archetype=next_engine,
+            title=next_title,
+            objective=next_obj,
+            family_tier="story",
+            chapter=next_ch,
+            turn_number=t_num,
+            target_npc="",
+            preferred_location=cand_venue,
+            reward_gold=60 + (next_ch * 10),
+            scen_key=scen_key,
+            lang=lang,
+        )
+        db.set_session_chapter(sid, next_ch)
+        db.update_session(
+            sid,
+            extra={
+                "semester_arc_idle": False,
+                "semester_arc_idle_term": None,
+                "semester_arc_idle_message": "",
+            },
+        )
+        outcomes["active_arc"] = {
+            "arc_id": str(storylet.get("arc_id") or ""),
+            "term": next_term,
+            "chapter": 1,
+            "global_chapter": next_ch,
+            "quest_id": next_sq_id,
+            "status": "active",
+        }
+        db.upsert_academic_state(
+            sid,
+            arc_outcomes=outcomes,
+            updated_turn=t_num,
+            conn=conn,
+        )
+        return {
+            "activated": True,
+            "term": next_term,
+            "chapter": next_ch,
+            "quest_id": next_sq_id,
+            "arc_id": str(storylet.get("arc_id") or ""),
+            "title": next_title,
+            "quest": next_quest,
+        }
 
 
 def _restore_session_and_node_scar_overrides(session_id: int) -> None:
@@ -813,15 +859,10 @@ def _restore_session_and_node_scar_overrides(session_id: int) -> None:
         if condemned_by.startswith("hs_scar_"):
             nid = str(node.get("node_id") or "").strip()
             if nid:
-                db.update_world_node_state(
-                    session_id,
-                    nid,
-                    {
-                        "is_locked": False,
-                        "condemned_by_scar": None,
-                        "locked_by_scar": None,
-                    },
-                )
+                state["is_locked"] = False
+                state.pop("condemned_by_scar", None)
+                state.pop("locked_by_scar", None)
+                db.update_world_node_state_json(session_id, nid, state)
 
 
 def clear_year_campus_scars(
@@ -839,54 +880,56 @@ def clear_year_campus_scars(
     sid = int(session_id or 0)
     if sid <= 0:
         return 0
-    sess = db.get_session(sid) or {}
-    eff_day = max(1, int(day_number if day_number is not None else (sess.get("current_day") or 1)))
-    t_num = int(turn_number or 0)
 
-    cleared_count = 0
-    try:
-        active_events = db.get_world_events(sid, include_hidden=True, statuses=("active",)) or []
-    except sqlite3.OperationalError:
-        active_events = []
+    with db.UnitOfWork():
+        sess = db.get_session(sid) or {}
+        eff_day = max(1, int(day_number if day_number is not None else (sess.get("current_day") or 1)))
+        t_num = int(turn_number or 0)
 
-    for ev in active_events:
-        if not isinstance(ev, Mapping):
-            continue
-        if not _is_hs_campus_scar_event(ev):
-            continue
-        ev_key = str(ev.get("event_key") or "").strip()
-        if not ev_key:
-            continue
-        ok = db.resolve_world_event(
-            sid,
-            ev_key,
-            "expired",
-            current_day=eff_day,
-            current_minute=480,
-            turn_number=t_num,
-            aftermath_hours=0,
-        )
-        if ok:
-            cleared_count += 1
+        cleared_count = 0
+        try:
+            active_events = db.get_world_events(sid, include_hidden=True, statuses=("active",)) or []
+        except sqlite3.OperationalError:
+            active_events = []
 
-    # Reinstate Plot #7 suspended classmates
-    try:
-        ranks = db.list_academic_ranks(sid) or []
-    except sqlite3.OperationalError:
-        ranks = []
-    if ranks and any(str(r.get("status") or "").strip().lower() == "suspended" for r in ranks):
-        reinstated: List[Dict[str, Any]] = []
-        for r in ranks:
-            nr = dict(r)
-            if str(nr.get("status") or "").strip().lower() == "suspended":
-                nr["status"] = "active"
-                if t_num > 0:
-                    nr["updated_turn"] = t_num
-            reinstated.append(nr)
-        db.replace_academic_ranks(sid, reinstated)
+        for ev in active_events:
+            if not isinstance(ev, Mapping):
+                continue
+            if not _is_hs_campus_scar_event(ev):
+                continue
+            ev_key = str(ev.get("event_key") or "").strip()
+            if not ev_key:
+                continue
+            ok = db.resolve_world_event(
+                sid,
+                ev_key,
+                "expired",
+                current_day=eff_day,
+                current_minute=480,
+                turn_number=t_num,
+                aftermath_hours=0,
+            )
+            if ok:
+                cleared_count += 1
 
-    _restore_session_and_node_scar_overrides(sid)
-    return cleared_count
+        # Reinstate Plot #7 suspended classmates
+        try:
+            ranks = db.list_academic_ranks(sid) or []
+        except sqlite3.OperationalError:
+            ranks = []
+        if ranks and any(str(r.get("status") or "").strip().lower() == "suspended" for r in ranks):
+            reinstated: List[Dict[str, Any]] = []
+            for r in ranks:
+                nr = dict(r)
+                if str(nr.get("status") or "").strip().lower() == "suspended":
+                    nr["status"] = "active"
+                    if t_num > 0:
+                        nr["updated_turn"] = t_num
+                reinstated.append(nr)
+            db.replace_academic_ranks(sid, reinstated)
+
+        _restore_session_and_node_scar_overrides(sid)
+        return cleared_count
 
 
 # Register rollover hook with exams.py on import.

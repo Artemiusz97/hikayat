@@ -1912,6 +1912,7 @@ async def _resolve_action_inner(
             _acad_pre_day = int(snapshot["pre_turn"].get("current_day") or 1)
             _acad_pre_min = int(480 if snapshot["pre_turn"].get("current_minute") is None else snapshot["pre_turn"].get("current_minute"))
             _acad_post_day, _acad_post_min, _ = db.get_session_time(session_id)
+            _missed_res: dict | None = None
             if (_acad_post_day, _acad_post_min) > (_acad_pre_day, _acad_pre_min):
                 try:
                     from mechanics.academics import attendance as _acad_att_res
@@ -1947,6 +1948,32 @@ async def _resolve_action_inner(
                     raise
                 except Exception as _acad_miss_err:
                     log.warning("detect_and_apply_missed_sessions failed (non-fatal): %s", _acad_miss_err)
+
+            _acad_should_epilogue = any(
+                isinstance(_aa, dict)
+                and isinstance(_aa.get("_academic_resolved"), dict)
+                and bool(_aa["_academic_resolved"].get("ok"))
+                and bool(_aa["_academic_resolved"].get("trigger_epilogue"))
+                for _aa in (actions or ())
+            ) or any(
+                isinstance(_fe, dict) and bool(_fe.get("trigger_epilogue"))
+                for _fe in ((_missed_res or {}).get("finalized_exams") or ())
+            )
+            if _acad_should_epilogue:
+                try:
+                    from game_engine.quests.quest_lifecycle import trigger_graduation_or_promotion_epilogue
+                    _acad_ep_res = trigger_graduation_or_promotion_epilogue(session_id, turn_number=target_turn)
+                    if isinstance(outcome, dict) and isinstance(_acad_ep_res, dict):
+                        outcome["_academic_epilogue"] = _acad_ep_res
+                    if isinstance(session, dict) and isinstance(_acad_ep_res, dict):
+                        if "epilogue_ready" in _acad_ep_res:
+                            session["epilogue_ready"] = bool(_acad_ep_res["epilogue_ready"])
+                        if "permanent_school_break" in _acad_ep_res:
+                            session["permanent_school_break"] = bool(_acad_ep_res["permanent_school_break"])
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception as _acad_ep_err:
+                    log.warning("trigger_graduation_or_promotion_epilogue failed (non-fatal): %s", _acad_ep_err)
 
         # Re-tag quest choices now that arrival/skill_check waypoint progression has unlocked next stages
         from mechanics.characters.physical_state import is_erotic_intimate_contact as _ts_is_erotic

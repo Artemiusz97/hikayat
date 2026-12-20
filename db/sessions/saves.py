@@ -1,6 +1,6 @@
 from __future__ import annotations
 from datetime import datetime, timezone
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 import db
 import json
 import logging
@@ -769,31 +769,33 @@ def _post_inv_remap_epistemic_proof_refs(load_ctx: dict[str, Any]) -> None:
     )
 
 
-def _hook_remap_academic_actor_key(row_dict: dict[str, Any], load_ctx: dict[str, Any]) -> dict[str, Any]:
-    """Remap host `player:<old_uid>` (and `user_id`) and `npc:<old_contact_id>` keys across academic tables."""
-    new_uid = load_ctx.get("user_id")
-    sess_dict = load_ctx.get("sess_dict")
-    old_host_uid = sess_dict.get("host_user_id") if isinstance(sess_dict, dict) else None
-    contact_id_map: dict[int, int] = (load_ctx.get("id_maps") or {}).get("contacts") or {}
-
-    actor_key = str(row_dict.get("actor_key") or "").strip()
-    if actor_key.startswith("player:") and new_uid is not None:
-        raw_old_uid = actor_key[len("player:"):].strip()
+def _remap_single_academic_actor_key(
+    actor_key: str,
+    *,
+    new_uid: Any,
+    old_host_uid: Any,
+    contact_id_map: Mapping[int, int],
+) -> tuple[str | None, int | None, bool]:
+    """Remap a single academic actor_key. Returns (mapped_key, mapped_uid, should_drop)."""
+    key = str(actor_key or "").strip()
+    if key.startswith("player:"):
+        raw_old_uid = key[len("player:"):].strip()
         try:
             old_uid_int = int(raw_old_uid)
         except (TypeError, ValueError):
             old_uid_int = None
         if old_host_uid is not None and old_uid_int is not None:
             try:
-                matches_host = old_uid_int == int(old_host_uid)
+                old_host_int = int(old_host_uid)
             except (TypeError, ValueError):
-                matches_host = False
-            if matches_host:
-                row_dict["actor_key"] = f"player:{int(new_uid)}"
-                if "user_id" in row_dict:
-                    row_dict["user_id"] = int(new_uid)
-    elif actor_key.startswith("npc:"):
-        raw_cid = actor_key[len("npc:"):].strip()
+                old_host_int = None
+            if old_host_int is not None and old_uid_int != old_host_int:
+                return None, None, True
+            if old_host_int is not None and old_uid_int == old_host_int and new_uid is not None:
+                return f"player:{int(new_uid)}", int(new_uid), False
+        return key, None, False
+    if key.startswith("npc:"):
+        raw_cid = key[len("npc:"):].strip()
         try:
             old_cid_int = int(raw_cid)
         except (TypeError, ValueError):
@@ -801,7 +803,35 @@ def _hook_remap_academic_actor_key(row_dict: dict[str, Any], load_ctx: dict[str,
         if old_cid_int is not None:
             mapped_cid = contact_id_map.get(old_cid_int)
             if mapped_cid is not None:
-                row_dict["actor_key"] = f"npc:{int(mapped_cid)}"
+                return f"npc:{int(mapped_cid)}", None, False
+            _log.warning(
+                "Quarantining unmapped academic npc actor_key %s -> npc:legacy_%d",
+                key,
+                old_cid_int,
+            )
+            return f"npc:legacy_{old_cid_int}", None, False
+    return key, None, False
+
+
+def _hook_remap_academic_actor_key(row_dict: dict[str, Any], load_ctx: dict[str, Any]) -> dict[str, Any]:
+    """Remap host `player:<old_uid>` (dropping non-host guests) and `npc:<old_contact_id>` keys across academic tables and event metadata snapshots."""
+    new_uid = load_ctx.get("user_id")
+    sess_dict = load_ctx.get("sess_dict")
+    old_host_uid = sess_dict.get("host_user_id") if isinstance(sess_dict, dict) else None
+    contact_id_map: dict[int, int] = (load_ctx.get("id_maps") or {}).get("contacts") or {}
+
+    mapped_key, mapped_uid, should_drop = _remap_single_academic_actor_key(
+        str(row_dict.get("actor_key") or "").strip(),
+        new_uid=new_uid,
+        old_host_uid=old_host_uid,
+        contact_id_map=contact_id_map,
+    )
+    if should_drop:
+        return {}
+    if mapped_key is not None:
+        row_dict["actor_key"] = mapped_key
+    if "user_id" in row_dict and mapped_uid is not None:
+        row_dict["user_id"] = mapped_uid
 
     if (
         "user_id" in row_dict
@@ -814,6 +844,81 @@ def _hook_remap_academic_actor_key(row_dict: dict[str, Any], load_ctx: dict[str,
                 row_dict["user_id"] = int(new_uid)
         except (TypeError, ValueError):
             pass
+
+    if "metadata_json" in row_dict and row_dict.get("metadata_json") is not None:
+        raw_meta = row_dict["metadata_json"]
+        meta_obj: dict[str, Any] | None = None
+        if isinstance(raw_meta, dict):
+            meta_obj = dict(raw_meta)
+        elif isinstance(raw_meta, str) and raw_meta.strip():
+            try:
+                parsed = json.loads(raw_meta)
+                if isinstance(parsed, dict):
+                    meta_obj = parsed
+            except (TypeError, ValueError, json.JSONDecodeError):
+                meta_obj = None
+        if meta_obj is not None:
+            meta_changed = False
+            stu_snap = meta_obj.get("student_snapshot")
+            if isinstance(stu_snap, dict):
+                snap_copy = dict(stu_snap)
+                s_akey = str(snap_copy.get("actor_key") or "").strip()
+                if s_akey:
+                    s_mapped_key, s_mapped_uid, s_drop = _remap_single_academic_actor_key(
+                        s_akey,
+                        new_uid=new_uid,
+                        old_host_uid=old_host_uid,
+                        contact_id_map=contact_id_map,
+                    )
+                    if s_drop:
+                        meta_obj.pop("student_snapshot", None)
+                        meta_changed = True
+                    else:
+                        if s_mapped_key != s_akey:
+                            snap_copy["actor_key"] = s_mapped_key
+                            meta_changed = True
+                        if "user_id" in snap_copy and s_mapped_uid is not None:
+                            snap_copy["user_id"] = s_mapped_uid
+                            meta_changed = True
+                        elif (
+                            "user_id" in snap_copy
+                            and snap_copy.get("user_id") is not None
+                            and old_host_uid is not None
+                            and new_uid is not None
+                        ):
+                            try:
+                                if int(snap_copy["user_id"]) == int(old_host_uid):
+                                    snap_copy["user_id"] = int(new_uid)
+                                    meta_changed = True
+                            except (TypeError, ValueError):
+                                pass
+                        meta_obj["student_snapshot"] = snap_copy
+            ranks_snap = meta_obj.get("ranks_snapshot")
+            if isinstance(ranks_snap, list):
+                new_ranks: list[Any] = []
+                for entry in ranks_snap:
+                    if not isinstance(entry, dict):
+                        new_ranks.append(entry)
+                        continue
+                    r_copy = dict(entry)
+                    r_akey = str(r_copy.get("actor_key") or "").strip()
+                    if r_akey:
+                        r_mapped_key, _r_uid, r_drop = _remap_single_academic_actor_key(
+                            r_akey,
+                            new_uid=new_uid,
+                            old_host_uid=old_host_uid,
+                            contact_id_map=contact_id_map,
+                        )
+                        if r_drop:
+                            meta_changed = True
+                            continue
+                        if r_mapped_key != r_akey:
+                            r_copy["actor_key"] = r_mapped_key
+                            meta_changed = True
+                    new_ranks.append(r_copy)
+                meta_obj["ranks_snapshot"] = new_ranks
+            if meta_changed:
+                row_dict["metadata_json"] = json.dumps(meta_obj, default=str)
     return row_dict
 
 

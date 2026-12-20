@@ -3273,6 +3273,8 @@
     "rank_down": "Kedudukan turun",
     "rank_steady": "Kedudukan kekal",
     "you": "Anda",
-    "status_suspended": "Digantung"
+    "status_suspended": "Digantung",
+    "scar_status_active": "Aktif",
+    "student_fallback": "Pelajar"
   }
 }

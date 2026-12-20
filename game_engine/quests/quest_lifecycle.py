@@ -1764,6 +1764,7 @@ def trigger_graduation_or_promotion_epilogue(
 
     # Case A: AHS Term 4 Finals finished BEFORE Anomaly climax -> lock break & wait for climax
     if is_ahs and not anomaly_defeated:
+        cur_school_year = int(acad_state.get("school_year_number") or 1)
         updated_state = db.upsert_academic_state(
             sid,
             permanent_school_break=1,
@@ -1779,27 +1780,35 @@ def trigger_graduation_or_promotion_epilogue(
                 "epilogue_grade_tier": grade_tier,
             },
         )
-        db.append_academic_event(
-            sid,
-            lead_akey,
-            4,
-            int(sess.get("current_day") or acad_state.get("today_day") or 1),
-            0,
-            "finals_locked_break",
-            points_delta=0.0,
-            is_late=0,
-            metadata={
-                "epilogue_frame": epilogue_frame,
-                "student_grade": student_grade,
-                "grade_letter": grade_letter,
-                "grade_score": grade_score,
-                "grade_tier": grade_tier,
-                "final_rank": final_rank,
-                "state_snapshot": updated_state,
-                "student_snapshot": stu,
-            },
-            turn_number=t_num,
+        existing_term4_events = db.list_academic_events(sid, term=4)
+        has_locked_break_ev = any(
+            str(ev.get("event_type") or "") == "finals_locked_break"
+            and int(_parse_json_dict(ev.get("metadata_json")).get("school_year_number") or 1) == cur_school_year
+            for ev in existing_term4_events
         )
+        if not has_locked_break_ev:
+            db.append_academic_event(
+                sid,
+                lead_akey,
+                4,
+                int(sess.get("current_day") or acad_state.get("today_day") or 1),
+                0,
+                "finals_locked_break",
+                points_delta=0.0,
+                is_late=0,
+                metadata={
+                    "school_year_number": cur_school_year,
+                    "epilogue_frame": epilogue_frame,
+                    "student_grade": student_grade,
+                    "grade_letter": grade_letter,
+                    "grade_score": grade_score,
+                    "grade_tier": grade_tier,
+                    "final_rank": final_rank,
+                    "state_snapshot": updated_state,
+                    "student_snapshot": stu,
+                },
+                turn_number=t_num,
+            )
         return {
             "ok": True,
             "triggered": False,
@@ -2097,7 +2106,7 @@ def start_ng_plus_school_year(
         reset_ranks_in: List[Dict[str, Any]] = []
         for r in existing_ranks:
             nr = dict(r)
-            baseline = float(nr.get("baseline_aptitude") or 72.0)
+            baseline = 72.0 if nr.get("baseline_aptitude") is None else float(nr["baseline_aptitude"])
             nr["current_score"] = baseline
             nr["prev_rank"] = 0
             nr["status"] = "active"
@@ -2117,10 +2126,41 @@ def start_ng_plus_school_year(
             extra={
                 "student_grade": next_grade,
                 "epilogue_ready": False,
+                "epilogue_stage": None,
+                "epilogue_frame": None,
+                "epilogue_grade_letter": None,
+                "epilogue_grade_tier": None,
+                "semester_arc_idle": None,
+                "semester_arc_idle_term": None,
+                "semester_arc_idle_message": None,
                 "finals_locked_before_anomaly": None,
                 "awaiting_final_exams": None,
             },
         )
+
+        # Reset acad_main_<sid> back to Active (Term 1 Autumn) if present
+        acad_main_qid = f"acad_main_{sid}"
+        existing_acad_main = db.get_quest_by_id(sid, acad_main_qid)
+        if existing_acad_main is not None:
+            db.upsert_quest(
+                sid,
+                quest_id=acad_main_qid,
+                quest_type=str(existing_acad_main.get("quest_type") or "Academic Main Quest"),
+                title=str(existing_acad_main.get("title") or "Academic Year"),
+                objective=str(existing_acad_main.get("objective") or "Complete all four school terms from Autumn Term 1 through the Final Exam in Term 4."),
+                progress="Term 1 Autumn",
+                status="Active",
+                reward_xp=int(existing_acad_main.get("reward_xp") or 250),
+                reward_gold=int(existing_acad_main.get("reward_gold") or 100),
+                is_story_quest=int(existing_acad_main.get("is_story_quest") or 0),
+                clues_required=int(existing_acad_main.get("clues_required") or 0),
+                sub_objectives=[
+                    {"id": 1, "label": "Term 1 Autumn", "status": "active", "completed": False},
+                    {"id": 2, "label": "Term 2 Winter", "status": "pending", "completed": False},
+                    {"id": 3, "label": "Term 3 Spring", "status": "pending", "completed": False},
+                    {"id": 4, "label": "Term 4 Final Exam", "status": "pending", "completed": False},
+                ],
+            )
 
         # Clear prior campus WorldScars over Summer Vacation via optional hook (no swallowed ImportError)
         cleanup_hook = _resolve_semester_arcs_callable("clear_year_campus_scars", _summer_scar_cleanup_hook)
@@ -2133,8 +2173,8 @@ def start_ng_plus_school_year(
         else:
             scar_cleanup_result = _fallback_clear_campus_scars(sid, new_day, t_num)
 
-        # AHS Year 2+ triggers 4-plot HS arc roll via optional hook
-        if is_ahs:
+        # Draw & persist fresh 4-plot semester arcs for both preset High School and post-Anomaly AHS Year 2+
+        if is_standard_hs or is_ahs:
             draw_hook = _resolve_semester_arcs_callable("draw_semester_arcs", _semester_arc_draw_hook)
             if draw_hook is not None:
                 drawn_arcs_result = _invoke_hook_filtered(
@@ -2164,6 +2204,19 @@ def start_ng_plus_school_year(
                         updated_turn=t_num,
                         conn=conn,
                     )
+
+        # Reset chapter to 1, recompile Year N+1 spine, and activate SQ-Y{new_year}-T1C1
+        eff_lang = normalize_quest_locale(sess.get("narration_language") or sess.get("language") or "en")
+        db.set_session_chapter(sid, 1)
+        compile_or_get_campaign_spine(sid, scen_key=scen_key, lang=eff_lang, force_recompile=True)
+        activate_hook = _resolve_semester_arcs_callable("activate_next_semester_arc_chapter", None)
+        if activate_hook is not None:
+            _invoke_hook_filtered(
+                activate_hook,
+                sid,
+                {"completed_term": 0, "turn_number": t_num},
+            )
+            updated_state = db.get_academic_state(sid, conn=conn) or updated_state
 
         db.append_academic_event(
             sid,

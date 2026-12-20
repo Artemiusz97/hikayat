@@ -264,11 +264,32 @@ const AcademicsTab = ({
     };
   });
 
-  const attOnTime = Number(attendanceStats.on_time ?? 0);
   const attLate = Number(attendanceStats.late ?? 0);
-  const attSkipped = Number(attendanceStats.skipped ?? 0);
+  const attOnTime = Number(
+    attendanceStats.on_time ??
+      Math.max(
+        0,
+        Number(attendanceStats.attend_extra ?? 0) +
+          Number(attendanceStats.attend_regular ?? 0) +
+          Number(attendanceStats.attend_daydream ?? 0) -
+          attLate
+      )
+  );
+  const attSkipped = Number(
+    attendanceStats.skipped_total ??
+      Number(attendanceStats.skipped ?? 0) + Number(attendanceStats.skipped_crackdown ?? 0)
+  );
   const attExcused = Number(attendanceStats.excused ?? 0);
-  const hasAttStats = attOnTime + attLate + attSkipped + attExcused > 0;
+  const hasAttStats =
+    attOnTime +
+      attLate +
+      attSkipped +
+      attExcused +
+      Number(attendanceStats.attend_extra ?? 0) +
+      Number(attendanceStats.attend_regular ?? 0) +
+      Number(attendanceStats.attend_daydream ?? 0) +
+      Number(attendanceStats.skipped_crackdown ?? 0) >
+    0;
 
   return (
     <div className="space-y-3.5 text-xs text-gray-200 min-w-0">
@@ -327,7 +348,9 @@ const AcademicsTab = ({
               className={`px-2.5 py-1 rounded-lg border text-center leading-tight ${getGradeToneClass(playerLetter)}`}
             >
               <div className="text-sm font-bold tabular-nums">{playerLetter}</div>
-              <div className="text-[10px] opacity-90 tabular-nums">{playerScore.toFixed(1)}</div>
+              <div className="text-[10px] opacity-90 tabular-nums">
+                {Number.isFinite(playerScore) ? playerScore.toFixed(1) : '0.0'}
+              </div>
             </div>
           </div>
         </div>
@@ -530,7 +553,9 @@ const AcademicsTab = ({
                       </span>
                       {scar.status && (
                         <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200">
-                          {scar.status}
+                          {String(scar.status).toLowerCase() === 'active'
+                            ? t('academics.scar_status_active', 'Active')
+                            : scar.status}
                         </span>
                       )}
                     </div>
@@ -574,9 +599,11 @@ const AcademicsTab = ({
           {pastYearsExpanded && (
             <div className="px-3 pb-2.5 pt-1 border-t border-white/10 space-y-1.5">
               {pastYears.map((py, idx) => {
-                const yr = py.year ?? idx + 1;
+                const yr = py.school_year_number ?? py.year ?? idx + 1;
                 const score = py.final_grade_score;
-                const letter = py.final_grade_letter || (score != null ? SCORE_TO_LETTER(score) : '—');
+                const numScore = score != null ? Number(score) : NaN;
+                const hasNumScore = Number.isFinite(numScore);
+                const letter = py.final_grade_letter || (hasNumScore ? SCORE_TO_LETTER(numScore) : '—');
                 return (
                   <div
                     key={`past-year-${yr}-${idx}`}
@@ -591,8 +618,8 @@ const AcademicsTab = ({
                       >
                         {letter}
                       </span>
-                      {score != null && (
-                        <span className="text-gray-200 font-medium">{Number(score).toFixed(1)}</span>
+                      {hasNumScore && (
+                        <span className="text-gray-200 font-medium">{numScore.toFixed(1)}</span>
                       )}
                       {py.final_rank != null && (
                         <span className="text-amber-300 font-mono">#{py.final_rank}</span>
@@ -623,8 +650,9 @@ const AcademicsTab = ({
         <ul className="space-y-1">
           {leaderboard.map((row, idx) => {
             const isPlayer = Boolean(row.is_player);
+            const displayLow = String(row.display_name || '').trim().toLowerCase();
             const showSeparateYouBadge =
-              isPlayer && String(row.display_name || '').trim().toLowerCase() !== 'you';
+              isPlayer && displayLow !== 'you' && displayLow !== String(t('academics.you', 'You')).trim().toLowerCase();
 
             return (
               <li
@@ -677,7 +705,7 @@ const AcademicsTab = ({
                         isPlayer ? 'text-cyan-100 font-semibold' : 'text-gray-100'
                       }`}
                     >
-                      {row.display_name || (isPlayer ? t('academics.you', 'You') : 'Student')}
+                      {row.display_name || (isPlayer ? t('academics.you', 'You') : t('academics.student_fallback', 'Student'))}
                     </span>
 
                     {showSeparateYouBadge && (

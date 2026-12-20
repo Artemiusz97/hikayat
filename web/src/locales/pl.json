@@ -3273,6 +3273,8 @@
     "rank_down": "Spadek w rankingu",
     "rank_steady": "Bez zmian w rankingu",
     "you": "Ty",
-    "status_suspended": "Zawieszenie"
+    "status_suspended": "Zawieszenie",
+    "scar_status_active": "Aktywne",
+    "student_fallback": "Uczeń"
   }
 }

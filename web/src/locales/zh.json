@@ -3243,7 +3243,7 @@
     "slot_waived": "免修停课",
     "slot_pending": "待上课",
     "load_error": "无法加载学业档案。",
-    "loading": "正在加载学业记录...",
+    "loading": "正在加载学业记录……",
     "unavailable": "当前存档暂无学业记录。",
     "morning_slot": "上午课程",
     "afternoon_slot": "下午课程",
@@ -3273,6 +3273,8 @@
     "rank_down": "排名下降",
     "rank_steady": "排名不变",
     "you": "你",
-    "status_suspended": "停学中"
+    "status_suspended": "停学中",
+    "scar_status_active": "生效中",
+    "student_fallback": "学生"
   }
 }
