@@ -3200,8 +3200,23 @@ async def prepare_and_roll_action(
             + _status_stat_bonus,
         )
         luk_val = max(1, _raw_luk_base + _gear_luk_bonus + _status_luk_bonus)
+        _actor_statuses = char.get("status_effects") or []
+        _status_check_bonus_pct = skill_check.get_status_check_bonus_pct(_actor_statuses, stat)
         rate = skill_check.success_chance(stat_val, req_val, check_mode=check_mode)
-        res = skill_check.resolve_check(stat_val, req_val, luk_val, check_mode=check_mode)
+        if _status_check_bonus_pct and check_mode not in (
+            "always_success",
+            "always_crit_success",
+            "always_fail",
+            "always_crit_fail",
+        ):
+            rate = max(skill_check.MIN_CHANCE, min(skill_check.MAX_CHANCE, rate + _status_check_bonus_pct))
+        res = skill_check.resolve_check(
+            stat_val,
+            req_val,
+            luk_val,
+            check_mode=check_mode,
+            status_bonus_pct=_status_check_bonus_pct,
+        )
         _bd_has_check = True
         _bd_stat = stat
         _bd_base_stat = _safe_int(char.get(stat_col, 5), 5)
