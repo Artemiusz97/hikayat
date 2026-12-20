@@ -1835,6 +1835,8 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
             if isinstance(prev_cal.get("pins"), dict) and prev_cal["pins"]:
                 reset_cal_state["pins"] = copy.deepcopy(prev_cal["pins"])
 
+        from .academics import reset_academic_tables
+        reset_academic_tables(session_id, conn=conn)
         _delete_session_child_records_only(conn, session_id, preserve_members=True)
         conn.execute(
             """UPDATE sessions
@@ -1916,6 +1918,7 @@ def rollback_session_normalized_state_after_turn(
             "festival_gossip_deleted": 0,
             "festival_dms_deleted": 0,
             "birthday_gifts_deleted": 0,
+            "academic_events_deleted": 0,
         }
     import mechanics.social.relationships.relationship_graph as rg
     from mechanics.intimacy.ledger import delete_intimate_events_after_turn
@@ -2817,6 +2820,7 @@ def rollback_session_normalized_state_after_turn(
         "festival_gossip_deleted": festival_gossip_deleted,
         "festival_dms_deleted": festival_dms_deleted,
         "birthday_gifts_deleted": birthday_gifts_deleted,
+        "academic_events_deleted": simple_counts.get("academic_events_deleted", 0),
     }
 
 

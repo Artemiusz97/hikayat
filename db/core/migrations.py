@@ -1129,6 +1129,83 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        73,
+        "high_school_academics_and_semester_arcs_v73",
+        [
+            """CREATE TABLE IF NOT EXISTS session_academic_state (
+    session_id              INTEGER PRIMARY KEY,
+    is_active               INTEGER NOT NULL DEFAULT 1,
+    school_year_number      INTEGER NOT NULL DEFAULT 1,
+    current_term            INTEGER NOT NULL DEFAULT 1,
+    today_day               INTEGER NOT NULL DEFAULT 1,
+    permanent_school_break  INTEGER NOT NULL DEFAULT 0,
+    anomaly_defeated        INTEGER NOT NULL DEFAULT 0,
+    rolled_arc_ids_json     TEXT NOT NULL DEFAULT '[]',
+    arc_outcomes_json       TEXT NOT NULL DEFAULT '{}',
+    past_years_json         TEXT NOT NULL DEFAULT '[]',
+    updated_turn            INTEGER NOT NULL DEFAULT 0,
+    updated_at              REAL NOT NULL
+)""",
+            """CREATE TABLE IF NOT EXISTS session_academic_students (
+    id                       INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id               INTEGER NOT NULL,
+    actor_key                TEXT NOT NULL,
+    user_id                  INTEGER,
+    term_scores_json         TEXT NOT NULL DEFAULT '{}',
+    attendance_stats_json    TEXT NOT NULL DEFAULT '{}',
+    today_day                INTEGER NOT NULL DEFAULT 1,
+    session1_status          TEXT NOT NULL DEFAULT 'pending',
+    session2_status          TEXT NOT NULL DEFAULT 'pending',
+    extra_effort_today       INTEGER NOT NULL DEFAULT 0,
+    studied_today            INTEGER NOT NULL DEFAULT 0,
+    excused_passes_used_term INTEGER NOT NULL DEFAULT 0,
+    study_points_term        REAL NOT NULL DEFAULT 0.0,
+    final_exam_completed     INTEGER NOT NULL DEFAULT 0,
+    final_grade_score        REAL DEFAULT NULL,
+    final_grade_letter       TEXT NOT NULL DEFAULT '',
+    final_rank               INTEGER DEFAULT NULL,
+    updated_turn             INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(session_id, actor_key)
+)""",
+            "CREATE INDEX IF NOT EXISTS idx_academic_students_sess ON session_academic_students(session_id, actor_key)",
+            """CREATE TABLE IF NOT EXISTS session_academic_ranks (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id        INTEGER NOT NULL,
+    actor_key         TEXT NOT NULL,
+    display_name      TEXT NOT NULL,
+    role_label        TEXT NOT NULL DEFAULT '',
+    club_name         TEXT NOT NULL DEFAULT '',
+    is_player         INTEGER NOT NULL DEFAULT 0,
+    baseline_aptitude REAL NOT NULL DEFAULT 72.0,
+    current_score     REAL NOT NULL DEFAULT 72.0,
+    prev_rank         INTEGER NOT NULL DEFAULT 0,
+    current_rank      INTEGER NOT NULL DEFAULT 0,
+    status            TEXT NOT NULL DEFAULT 'active',
+    updated_turn      INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(session_id, actor_key)
+)""",
+            "CREATE INDEX IF NOT EXISTS idx_academic_ranks_sess ON session_academic_ranks(session_id, current_rank)",
+            """CREATE TABLE IF NOT EXISTS session_academic_events (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id    INTEGER NOT NULL,
+    actor_key     TEXT NOT NULL,
+    term          INTEGER NOT NULL,
+    day_number    INTEGER NOT NULL,
+    session_slot  INTEGER NOT NULL DEFAULT 0,
+    event_type    TEXT NOT NULL,
+    points_delta  REAL NOT NULL DEFAULT 0.0,
+    is_late       INTEGER NOT NULL DEFAULT 0,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    turn_number   INTEGER NOT NULL,
+    created_at    REAL NOT NULL
+)""",
+            "CREATE INDEX IF NOT EXISTS idx_academic_events_sess_turn ON session_academic_events(session_id, turn_number)",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 

@@ -769,6 +769,54 @@ def _post_inv_remap_epistemic_proof_refs(load_ctx: dict[str, Any]) -> None:
     )
 
 
+def _hook_remap_academic_actor_key(row_dict: dict[str, Any], load_ctx: dict[str, Any]) -> dict[str, Any]:
+    """Remap host `player:<old_uid>` (and `user_id`) and `npc:<old_contact_id>` keys across academic tables."""
+    new_uid = load_ctx.get("user_id")
+    sess_dict = load_ctx.get("sess_dict")
+    old_host_uid = sess_dict.get("host_user_id") if isinstance(sess_dict, dict) else None
+    contact_id_map: dict[int, int] = (load_ctx.get("id_maps") or {}).get("contacts") or {}
+
+    actor_key = str(row_dict.get("actor_key") or "").strip()
+    if actor_key.startswith("player:") and new_uid is not None:
+        raw_old_uid = actor_key[len("player:"):].strip()
+        try:
+            old_uid_int = int(raw_old_uid)
+        except (TypeError, ValueError):
+            old_uid_int = None
+        if old_host_uid is not None and old_uid_int is not None:
+            try:
+                matches_host = old_uid_int == int(old_host_uid)
+            except (TypeError, ValueError):
+                matches_host = False
+            if matches_host:
+                row_dict["actor_key"] = f"player:{int(new_uid)}"
+                if "user_id" in row_dict:
+                    row_dict["user_id"] = int(new_uid)
+    elif actor_key.startswith("npc:"):
+        raw_cid = actor_key[len("npc:"):].strip()
+        try:
+            old_cid_int = int(raw_cid)
+        except (TypeError, ValueError):
+            old_cid_int = None
+        if old_cid_int is not None:
+            mapped_cid = contact_id_map.get(old_cid_int)
+            if mapped_cid is not None:
+                row_dict["actor_key"] = f"npc:{int(mapped_cid)}"
+
+    if (
+        "user_id" in row_dict
+        and row_dict.get("user_id") is not None
+        and old_host_uid is not None
+        and new_uid is not None
+    ):
+        try:
+            if int(row_dict["user_id"]) == int(old_host_uid):
+                row_dict["user_id"] = int(new_uid)
+        except (TypeError, ValueError):
+            pass
+    return row_dict
+
+
 _ROW_TRANSFORM_HOOKS: dict[str, Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]] = {
     "restore_contact_row": _hook_restore_contact_row,
     "remap_social_turn_snapshot_json": _hook_remap_social_turn_snapshot_json,
@@ -778,6 +826,9 @@ _ROW_TRANSFORM_HOOKS: dict[str, Callable[[dict[str, Any], dict[str, Any]], dict[
     "remap_world_event_contact_id": _hook_remap_world_event_contact_id,
     "rewrite_campaign_spine_session_keys": _hook_rewrite_campaign_spine_session_keys,
     "normalize_world_roster_row": _hook_normalize_world_roster_row,
+    "remap_academic_student_actor_key": _hook_remap_academic_actor_key,
+    "remap_academic_rank_actor_key": _hook_remap_academic_actor_key,
+    "remap_academic_event_actor_key": _hook_remap_academic_actor_key,
 }
 
 _POST_LOAD_HOOKS: dict[str, Callable[[dict[str, Any]], None]] = {
