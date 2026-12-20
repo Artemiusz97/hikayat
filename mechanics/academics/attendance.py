@@ -207,6 +207,31 @@ def _ensure_homeroom_classmates(session_id: int, scenario_key: str) -> List[Dict
     return _extract_homeroom_classmates(session_id, roster)
 
 
+def _resolve_room_node_id(session_id: int, room_name: str) -> Optional[str]:
+    if session_id <= 0 or not room_name:
+        return None
+    target = room_name.strip().lower()
+    try:
+        nodes = db.get_session_world_nodes(session_id) or []
+    except sqlite3.OperationalError:
+        return None
+    exact_match: Optional[str] = None
+    partial_match: Optional[str] = None
+    for node in nodes:
+        if not isinstance(node, Mapping):
+            continue
+        nid = str(node.get("node_id") or "").strip()
+        nm = str(node.get("name") or "").strip().lower()
+        if not nid or not nm:
+            continue
+        if nm == target:
+            exact_match = nid
+            break
+        if partial_match is None and (target in nm or nm in target):
+            partial_match = nid
+    return exact_match or partial_match
+
+
 def _compute_needs_travel(
     session_id: int,
     session: Mapping[str, Any],
@@ -688,7 +713,11 @@ def build_academics_hud(session: dict, user_id: int) -> dict | None:
         permanent_school_break=permanent_break,
     )
 
-    player_score = float(player_rank_row.get("current_score") or 72.0) if player_rank_row else 72.0
+    player_score = (
+        float(player_rank_row["current_score"])
+        if player_rank_row and player_rank_row.get("current_score") is not None
+        else 72.0
+    )
     player_rank = int(player_rank_row.get("current_rank") or 0) if player_rank_row else 0
     excused_cap = _excused_pass_cap(scenario_key, origin_mode)
     excused_used = int((stu or {}).get("excused_passes_used_term") or 0)
@@ -761,12 +790,25 @@ def resolve_attend_class(
 
         current_day = cal["current_day"]
         day_of_season = cal["day_of_season"]
-        year = int(acad_state.get("school_year_number") or cal["year"] or 1)
+        cal_year = cal["year"]
+        season = cal["season"]
+        season_length = cal["season_length"]
+        year = int(acad_state.get("school_year_number") or cal_year or 1)
         term = cal["term"]
         reg_days = cal["regular_days_in_term"]
         cur_min = int(sess.get("current_minute") if sess.get("current_minute") is not None else 480)
         min_of_day = cur_min % 1440
         consec_awake = int(sess.get("consecutive_days_awake") or 0)
+
+        if not is_regular_school_day(
+            cal_year,
+            season,
+            day_of_season,
+            season_length,
+            scenario_key=scenario_key,
+            permanent_school_break=False,
+        ):
+            return {"ok": False, "reason": "not_school_day"}
 
         stu = db.get_academic_student(sid, actor_key, conn=conn)
         cur_slot_status = _student_slot_status(stu, current_day, slot)
@@ -775,6 +817,15 @@ def resolve_attend_class(
                 "ok": False,
                 "reason": "slot_already_resolved",
                 "slot_status": cur_slot_status,
+            }
+
+        early_arrival, bell_start, late_cutoff, session_end = SESSION_WINDOWS[slot]
+        if min_of_day < early_arrival or min_of_day > late_cutoff:
+            return {
+                "ok": False,
+                "reason": "outside_session_window",
+                "session_slot": slot,
+                "current_minute": min_of_day,
             }
 
         excused_cap = _excused_pass_cap(scenario_key, origin_mode)
@@ -796,7 +847,6 @@ def resolve_attend_class(
             new_excused_used = excused_used + 1
         excused_passes_left = max(0, excused_cap - new_excused_used)
 
-        _early_arrival, bell_start, late_cutoff, session_end = SESSION_WINDOWS[slot]
         needs_travel = _compute_needs_travel(sid, sess, scenario_key)
         has_crackdown = _has_conduct_crackdown_scar(sid, sess)
         is_excused = effort_key == "excused"
@@ -819,12 +869,17 @@ def resolve_attend_class(
 
         slot_info = resolve_class_slot(sid, term, day_of_season, slot)
         target_location = str(sess.get("current_location") or "") if is_excused else slot_info["room_name"]
-        new_minute = int(session_end)
+        new_minute = max(min_of_day, int(session_end))
 
         # Review Focus #2: Advance session clock FIRST, THEN stamp status effects at `new_minute`.
         db.update_session_time(sid, current_day, new_minute, consec_awake)
         if not is_excused:
-            db.update_session(sid, current_location=target_location)
+            target_node_id = _resolve_room_node_id(sid, target_location)
+            db.update_session(
+                sid,
+                current_location=target_location,
+                current_node_id=target_node_id,
+            )
             if sess.get("dialogue_partner"):
                 db.update_session_dialogue_partner(sid, None)
 
@@ -1354,24 +1409,43 @@ def detect_and_apply_missed_sessions(
             )
             ranks_out = rank_res["ranks"]
 
-        for idx, ev in enumerate(pending_events):
-            meta = dict(ev["metadata"])
-            if idx == len(pending_events) - 1:
-                meta["state_snapshot"] = updated_state
-                meta["ranks_snapshot"] = ranks_out
+        if (any_mutated or n_day > p_day) and not pending_events:
             db.append_academic_event(
                 sid,
-                ev["actor_key"],
-                ev["term"],
-                ev["day_number"],
-                ev["session_slot"],
-                ev["event_type"],
-                points_delta=ev["points_delta"],
+                "homeroom",
+                end_term,
+                n_day,
+                0,
+                "day_advance",
+                points_delta=0.0,
                 is_late=0,
-                metadata=meta,
+                metadata={
+                    "school_year_number": end_year,
+                    "state_snapshot": updated_state,
+                    "ranks_snapshot": ranks_out,
+                },
                 turn_number=int(turn_number),
                 conn=conn,
             )
+        else:
+            for idx, ev in enumerate(pending_events):
+                meta = dict(ev["metadata"])
+                if idx == len(pending_events) - 1:
+                    meta["state_snapshot"] = updated_state
+                    meta["ranks_snapshot"] = ranks_out
+                db.append_academic_event(
+                    sid,
+                    ev["actor_key"],
+                    ev["term"],
+                    ev["day_number"],
+                    ev["session_slot"],
+                    ev["event_type"],
+                    points_delta=ev["points_delta"],
+                    is_late=0,
+                    metadata=meta,
+                    turn_number=int(turn_number),
+                    conn=conn,
+                )
 
     return {
         "ok": True,
