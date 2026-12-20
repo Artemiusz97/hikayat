@@ -1,6 +1,13 @@
 """Pure Layer-2 academic engine: constants, term calendar, timetable, grading, and rollback replay."""
 from __future__ import annotations
 
+from .attendance import (
+    build_academics_hud,
+    build_school_class_prompt,
+    detect_and_apply_missed_sessions,
+    initialize_academic_session,
+    resolve_attend_class,
+)
 from .calendar_terms import (
     count_regular_days_in_term,
     get_days_until_exam,
@@ -46,15 +53,20 @@ __all__ = [
     "TERM_TO_SEASON",
     "TIMETABLE_SUBJECTS",
     "TOP_RANK_HONOR_GOLD",
+    "build_academics_hud",
+    "build_school_class_prompt",
     "compute_term_score",
     "compute_year_final_grade",
     "count_regular_days_in_term",
+    "detect_and_apply_missed_sessions",
     "get_days_until_exam",
     "get_term_exam_day",
     "get_term_for_season",
+    "initialize_academic_session",
     "is_regular_school_day",
     "is_term_exam_day",
     "recompute_ranks_and_honor_rewards",
+    "resolve_attend_class",
     "resolve_class_slot",
     "resolve_study",
     "rollback_academic_state_after_turn",
