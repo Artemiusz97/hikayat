@@ -386,15 +386,26 @@ def _enrich_contact_record(
     _c_basic_raw = c_in.get("basic_info")
     _is_desire_partner_flag = bool(isinstance(_c_basic_raw, dict) and _c_basic_raw.get("is_desire_room_partner"))
     _desire_partner_reveal = False
-    if _is_desire_partner_flag and not debug_reveal_all:
-        from mechanics.intimacy.desire_room import is_session_in_desire_room
+    if not debug_reveal_all:
+        from mechanics.intimacy.desire_room import get_desire_room_state, is_session_in_desire_room
 
         _eff_desire_sess = (
             preloaded_session
             if isinstance(preloaded_session, dict)
             else (db.get_session_meta(session_id) if session_id else None)
         )
-        _desire_partner_reveal = bool(is_session_in_desire_room(_eff_desire_sess))
+        if is_session_in_desire_room(_eff_desire_sess):
+            if _is_desire_partner_flag:
+                _desire_partner_reveal = True
+            else:
+                _d_st_c = get_desire_room_state(int(session_id or 0), session=_eff_desire_sess)
+                _summoned_ids = {
+                    str(x).strip().lower()
+                    for x in ((_d_st_c or {}).get("summoned_contact_ids") or [])
+                    if str(x).strip()
+                }
+                _c_nid_low = str(c_in.get("npc_id") or "").strip().lower()
+                _desire_partner_reveal = bool(_c_nid_low and _c_nid_low in _summoned_ids)
     effective_debug_reveal = bool(debug_reveal_all or _desire_partner_reveal)
 
     res = enrich_contact_dossier(

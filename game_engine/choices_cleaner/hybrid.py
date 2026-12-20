@@ -641,14 +641,17 @@ def _build_hybrid_turn_choices_impl(
         is_session_in_combat_sim,
     )
     from mechanics.intimacy.desire_room import (
+        DESIRE_ROOM_ALCOVE_NODE_ID,
         DESIRE_ROOM_INTENT,
+        DESIRE_ROOM_LOUNGE_NODE_ID,
         DESIRE_ROOM_SETUP_PHASES,
         DESIRE_ROOM_SUB_INTENTS,
         build_desire_room_prelude_fallbacks,
         build_desire_room_setup_choices,
-        build_desire_room_utility_choices,
+        build_desire_room_stage_choices,
         get_desire_room_state,
         is_session_in_desire_room,
+        list_eligible_desire_summon_contacts,
     )
     _in_desire_hybrid = (not _is_exiting_desire) and is_session_in_desire_room(session, session_id=session_id)
     _in_sim_hybrid = (not _is_exiting_sim) and is_session_in_combat_sim(session, session_id=session_id)
@@ -676,16 +679,23 @@ def _build_hybrid_turn_choices_impl(
         return out
 
     if _in_desire_hybrid:
-        _des_st_h = get_desire_room_state(int(session_id or 0), session=session)
+        _des_sid_h = int(session_id or (session or {}).get("id") or 0)
+        _des_st_h = get_desire_room_state(_des_sid_h, session=session)
         _des_ph_h = str((_des_st_h or {}).get("phase") or "choose_room").strip().lower()
         _des_lang_h = str((session or {}).get("narration_language") or (session or {}).get("language") or "en")
         _des_pg_h = str((_des_st_h or {}).get("player_gender") or (lead_char or {}).get("gender") or "male")
         if _des_ph_h in DESIRE_ROOM_SETUP_PHASES:
+            _des_elig_h = (
+                list_eligible_desire_summon_contacts(_des_sid_h, player_char=lead_char, session=session)
+                if _des_ph_h in ("choose_count", "choose_contact") and _des_sid_h
+                else None
+            )
             return _sanitize_choice_labels(
                 build_desire_room_setup_choices(
                     _des_ph_h,
                     player_gender=_des_pg_h,
                     language=_des_lang_h,
+                    eligible_contacts=_des_elig_h,
                 )
             )
         _des_partners_h = [
@@ -695,15 +705,27 @@ def _build_hybrid_turn_choices_impl(
         ]
         romantic_out: list[dict] = []
         seen_rom: set[str] = set()
+        _OVERHAUL_KEEP_SUBS = frozenset(
+            {"ask_partner_desire", "player_yielded", "slow_down", "round_two", "relocate_private", "decline_relocate"}
+        )
         for _rc in cleaned:
             if not isinstance(_rc, dict):
                 continue
             _rc_lbl = str(_rc.get("label") or "").strip()
             _rc_low = _rc_lbl.lower()
             _rc_int = str(_rc.get("intent") or "").strip().lower()
+            _rc_sub = str(_rc.get("sub_intent") or "").strip().lower()
             if not _rc_lbl or _rc_low in seen_rom:
                 continue
-            if (
+            _is_overhaul_keep = bool(
+                _rc.get("_accept_active_bid")
+                or _rc.get("accept_active_bid")
+                or _rc.get("_is_bid_decline")
+                or _rc.get("_free_bid")
+                or _rc_sub in _OVERHAUL_KEEP_SUBS
+                or str(_rc.get("target_node_id") or "").strip() in (DESIRE_ROOM_LOUNGE_NODE_ID, DESIRE_ROOM_ALCOVE_NODE_ID)
+            )
+            if not _is_overhaul_keep and (
                 _rc.get("is_desire_room_choice")
                 or _rc.get("is_combat_sim_choice")
                 or _rc.get("is_quest_action")
@@ -713,6 +735,8 @@ def _build_hybrid_turn_choices_impl(
                 or any(k in _rc_low for k in ("look around the room", "excuse yourself", "wake up & leave", "step away and end"))
             ):
                 continue
+            if _is_overhaul_keep and (_rc.get("ends_dialogue") or _rc_int == "romantic_confession"):
+                continue
             _rc_copy = dict(_rc)
             if in_active_intimate_turn:
                 _rc_copy["_intimate_scene_choice"] = True
@@ -720,8 +744,19 @@ def _build_hybrid_turn_choices_impl(
             seen_rom.add(_rc_low)
             if len(romantic_out) >= 6:
                 break
-        if len(romantic_out) < 4:
-            for _fb in build_desire_room_prelude_fallbacks(_des_partners_h):
+        if len(romantic_out) < 5:
+            _stage_pad = (
+                build_desire_room_stage_choices(
+                    _des_sid_h,
+                    session=session,
+                    player_char=lead_char,
+                    physical_state=phys,
+                    language=_des_lang_h,
+                )
+                if _des_sid_h
+                else build_desire_room_prelude_fallbacks(_des_partners_h)
+            )
+            for _fb in _stage_pad:
                 _fb_low = str(_fb.get("label") or "").strip().lower()
                 if _fb_low and _fb_low not in seen_rom:
                     _fb_copy = dict(_fb)
@@ -729,10 +764,9 @@ def _build_hybrid_turn_choices_impl(
                         _fb_copy["_intimate_scene_choice"] = True
                     romantic_out.append(_fb_copy)
                     seen_rom.add(_fb_low)
-                if len(romantic_out) >= 5:
+                if len(romantic_out) >= 6:
                     break
-        _util_h = build_desire_room_utility_choices(phys, language=_des_lang_h)
-        return _sanitize_choice_labels((romantic_out[:6] + _util_h)[:10])
+        return _sanitize_choice_labels(romantic_out[:6])
 
     if in_active_intimate_turn:
         intimate_out = _sanitize_choice_labels(cleaned[:8])

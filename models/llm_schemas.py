@@ -40,12 +40,16 @@ _VALID_SUB_INTENTS = {
     "combat_sim_spawn_elite_multi",
     "desire_room_enter", "desire_room_exit", "desire_room_reset_stamina",
     "desire_room_pick_normal", "desire_room_pick_succubus",
-    "desire_room_pick_moon", "desire_room_pick_japanese",
-    "desire_room_count_1", "desire_room_count_2",
+    "desire_room_pick_moon", "desire_room_pick_japanese", "desire_room_pick_lounge",
+    "desire_room_count_1", "desire_room_count_1_same",
+    "desire_room_count_2", "desire_room_count_2_same",
     "desire_room_count_3", "desire_room_count_2_1",
+    "desire_room_summon_contact", "desire_room_pick_contact", "desire_room_back_to_count",
     "desire_room_jp_half_cat", "desire_room_jp_full_cat",
     "desire_room_jp_half_fox", "desire_room_jp_full_fox",
     "desire_room_jump_high_heat", "desire_room_jump_aftercare",
+    "round_two", "relocate_private", "decline_relocate",
+    "ask_partner_desire", "player_yielded", "slow_down",
 }
 
 

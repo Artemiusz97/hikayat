@@ -187,14 +187,35 @@ async def assemble_and_call_turn_llm(
             "hidden details, and the postures/expressions of present characters.\n"
         )
 
+    _is_move_pa = bool((stage_info or {}).get("is_movement"))
+    _loc_label_pa = str(effective_location or scene_loc or session.get("current_location") or "the current room").strip()
     if has_exited_convo:
+        if _is_move_pa:
+            directive_note += (
+                "\n[CONVERSATIONAL END & MOVEMENT DIRECTIVE]:\n"
+                "The player has concluded the conversation and is moving to the designated destination.\n"
+                "- In `@@OUTCOME`, narrate the brief parting gesture inside the starting room. "
+                "EVERY character from the previous conversation MUST STOP talking with the player! DO NOT reopen the conversation!\n"
+                "- In `@@NEXT`, transition cleanly to the designated destination only.\n"
+                "- In `@@CHOICES`, generate OPEN EXPLORATION or room inspection choices for the new area.\n"
+            )
+        else:
+            directive_note += (
+                "\n[CONVERSATIONAL END DIRECTIVE — STAY IN CURRENT ROOM]:\n"
+                f"The player has concluded the conversation, stepped back, or stopped talking while remaining inside {_loc_label_pa}.\n"
+                "- In `@@OUTCOME`, narrate only the brief parting gesture or stepping back a few paces inside this room. "
+                "EVERY character present MUST STOP talking with the player! DO NOT reopen the conversation!\n"
+                f"- In `@@NEXT`, stay strictly inside {_loc_label_pa}: describe the quiet room atmosphere, present props, or ambient details. "
+                "DO NOT walk through doors into another building/street/bazaar, DO NOT imply the location changed, and DO NOT invent un-staged vendors or strangers.\n"
+                "- In `@@CHOICES`, generate OPEN EXPLORATION or room inspection choices grounded in the current room. DO NOT generate active dialogue choices.\n"
+            )
+
+    if not _is_move_pa and _loc_label_pa:
         directive_note += (
-            "\n[CONVERSATIONAL DEPARTURE & SCENE TRANSITION DIRECTIVE]:\n"
-            "The player has explicitly concluded the conversation, stepped away, or left the conversation.\n"
-            "- In `@@OUTCOME`, narrate only the immediate parting gesture or departure (e.g. nodding, thanking them, stepping away). "
-            "EVERY character present in the scene MUST STOP talking with the player! DO NOT have any NPCs continue, reopen, or capture dialogue with the player this turn! DO NOT reopen the conversation!\n"
-            "- In `@@NEXT`, transition the scene forward into open exploration, room atmosphere, or the player's next move. NO characters should be speaking to the player.\n"
-            "- In `@@CHOICES`, generate OPEN EXPLORATION, room inspection, or travel choices. DO NOT generate active dialogue choices.\n"
+            "\n[STATIONARY LOCATION LOCK]:\n"
+            f"- The player did NOT travel this turn and remains physically inside: {_loc_label_pa}.\n"
+            "- STRICTLY FORBIDDEN: Do NOT narrate walking outside, stepping through doors onto a street/bazaar/district, or relocating to another room or venue.\n"
+            "- Do NOT introduce un-staged strangers, vendors, or crowd roles unless listed under PRESENT CHARACTERS.\n"
         )
 
     # Check access gate prompt directive from stage_info

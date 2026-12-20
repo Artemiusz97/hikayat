@@ -40,6 +40,7 @@ def _empty_stage_result() -> dict:
         "effective_location": "",
         "movement_dest_str": "",
         "old_location": "",
+        "old_node_id": "",
         "traveling_companions": [],
         "left_behind_patrons": [],
         "stage_npcs": [],
@@ -528,6 +529,7 @@ def compute_pre_turn_stage(
         stage_clock_cb(
             is_movement=sctx.is_movement,
             effective_location=sctx.effective_location,
+            effective_node_id=sctx.effective_node_id or sctx.prev_node_id,
             travel_minutes=session.get("travel_minutes_elapsed"),
             blocked_invalid_exit=sctx.blocked_invalid_exit,
         )
@@ -586,6 +588,7 @@ def compute_pre_turn_stage(
         "scene_stage_state": sctx.scene_stage_state,
         "movement_dest_str": sctx.movement_dest_str,
         "old_location": sctx.raw_curr,
+        "old_node_id": sctx.prev_node_id,
         "traveling_companions": sctx.traveling_companions,
         "left_behind_patrons": sctx.left_behind_patrons,
         "stage_npcs": sctx.stage_npcs,

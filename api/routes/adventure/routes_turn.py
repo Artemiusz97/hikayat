@@ -444,8 +444,8 @@ async def execute_action(req: ActionRequest, request: Request = None):
     )
     from mechanics.intimacy.desire_room import (
         DESIRE_ROOM_INTENT,
-        build_desire_room_prelude_fallbacks,
-        build_desire_room_utility_choices,
+        DESIRE_ROOM_NODE_IDS,
+        build_desire_room_stage_choices,
         get_desire_room_state,
         is_session_in_desire_room,
         reset_desire_room_stamina,
@@ -569,16 +569,18 @@ async def execute_action(req: ActionRequest, request: Request = None):
                     if str((d_state or {}).get("phase") or "").strip().lower() != "active":
                         raise ValueError("Reset Stamina is only available after partners have spawned.")
                     fresh_phys = reset_desire_room_stamina(req.session_id, conn=_des_conn)
-                    _des_lang = str(live_s.get("narration_language") or live_s.get("language") or "en")
+                    fresh_live_s = dict(db.get_session(req.session_id) or live_s)
+                    _des_lang = str(fresh_live_s.get("narration_language") or fresh_live_s.get("language") or "en")
                     _reset_lbl = get_desire_room_text("reset_stamina", _des_lang)
                     _reset_notice = get_desire_room_text("reset_stamina_notice", _des_lang)
                     _disp_loc = resolve_desire_room_display_name(
                         str((d_state or {}).get("theme") or "normal"),
                         player_gender=str((d_state or {}).get("player_gender") or "male"),
                         language=_des_lang,
+                        node_id=str(fresh_live_s.get("current_node_id") or ""),
                     )
-                    _room_nm = str(live_s.get("scene_title") or _disp_loc)
-                    _hist = list(live_s.get("history") or [])
+                    _room_nm = str(fresh_live_s.get("scene_title") or _disp_loc)
+                    _hist = list(fresh_live_s.get("history") or [])
                     _hist.append(
                         {
                             "type": "action",
@@ -593,29 +595,21 @@ async def execute_action(req: ActionRequest, request: Request = None):
                             "is_desire_room": True,
                         }
                     )
-                    existing_choices = list(live_s.get("choices") or [])
-                    kept_romantic = [
-                        dict(c) for c in existing_choices
-                        if isinstance(c, dict) and not c.get("is_desire_room_choice")
-                    ][:6]
-                    if len(kept_romantic) < 4:
-                        seen_r = {str(c.get("label") or "").strip().lower() for c in kept_romantic}
-                        for _fb in build_desire_room_prelude_fallbacks(list((d_state or {}).get("partner_names") or [])):
-                            _fl = str(_fb.get("label") or "").strip().lower()
-                            if _fl and _fl not in seen_r:
-                                kept_romantic.append(dict(_fb))
-                                seen_r.add(_fl)
-                            if len(kept_romantic) >= 5:
-                                break
-                    _next_choices = (kept_romantic + build_desire_room_utility_choices(fresh_phys, language=_des_lang))[:10]
+                    _next_choices = build_desire_room_stage_choices(
+                        req.session_id,
+                        session=fresh_live_s,
+                        physical_state=fresh_phys,
+                        language=_des_lang,
+                        conn=_des_conn,
+                    )
                     db.save_session_scene(
                         req.session_id,
                         _room_nm,
-                        str(live_s.get("narrative") or ""),
+                        str(fresh_live_s.get("narrative") or ""),
                         _next_choices,
                         _hist,
                     )
-                    return dict(db.get_session(req.session_id) or live_s), _next_choices
+                    return dict(db.get_session(req.session_id) or fresh_live_s), _next_choices
 
             try:
                 _des_sess, _ = await adb(_instant_desire_reset_tx)
@@ -642,10 +636,22 @@ async def execute_action(req: ActionRequest, request: Request = None):
             }
     elif _in_desire_route_now and (
         _req_sim_intent == "fast_travel"
-        or (_req_sim_intent == "movement" and bool(
-            (isinstance(req.direct_choice, dict) and req.direct_choice.get("target_node_id"))
-            or (isinstance(req.action, dict) and req.action.get("target_node_id"))
-        ))
+        or (
+            _req_sim_intent == "movement"
+            and bool(
+                (isinstance(req.direct_choice, dict) and req.direct_choice.get("target_node_id"))
+                or (isinstance(req.action, dict) and req.action.get("target_node_id"))
+            )
+            and not (
+                str((sess_row or {}).get("current_node_id") or "").strip() in DESIRE_ROOM_NODE_IDS
+                and str(
+                    (req.direct_choice.get("target_node_id") if isinstance(req.direct_choice, dict) else None)
+                    or (req.action.get("target_node_id") if isinstance(req.action, dict) else None)
+                    or ""
+                ).strip()
+                in DESIRE_ROOM_NODE_IDS
+            )
+        )
     ):
         _blk_lang_d = str((sess_row or {}).get("narration_language") or (sess_row or {}).get("language") or "en")
         raise HTTPException(status_code=400, detail=get_desire_room_text("blocked_travel", _blk_lang_d))

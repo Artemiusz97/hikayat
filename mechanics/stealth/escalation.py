@@ -498,7 +498,7 @@ def reduce_stealth_turn_outcome(
             outcome["dialogue_partner"] = None
             outcome["dialogue_partners"] = []
             outcome.pop("_hybrid_choices_built", None)
-            alert_callout = f"🚨 **Cover Blown!** **{existing_enemies[0]['name']}** spots your movement and moves to engage!"
+            alert_callout = f"🚨 Cover Blown! {existing_enemies[0]['name']} spots your movement and moves to engage!"
             curr_next = str(outcome.get("next_narrative") or outcome.get("narrative") or "").strip()
             if "Cover Blown!" not in curr_next:
                 outcome["next_narrative"] = f"{curr_next}\n\n{alert_callout}".strip() if curr_next else alert_callout
@@ -561,11 +561,11 @@ def reduce_stealth_turn_outcome(
             outcome["_hybrid_choices_built"] = True
             if evict_loc:
                 alert_callout = (
-                    f"⚠️ **Spotted & Escorted Out!** **{auth_npc['name']}** catches you red-handed, "
-                    f"reprimands you, and escorts you back out to **{evict_loc.split('➔')[-1].strip()}**."
+                    f"⚠️ Spotted & Escorted Out! {auth_npc['name']} catches you red-handed, "
+                    f"reprimands you, and escorts you back out to {evict_loc.split('➔')[-1].strip()}."
                 )
             else:
-                alert_callout = f"⚠️ **Spotted!** **{auth_npc['name']}** steps into your path and demands an explanation."
+                alert_callout = f"⚠️ Spotted! {auth_npc['name']} steps into your path and demands an explanation."
             curr_next = str(outcome.get("next_narrative") or outcome.get("narrative") or "").strip()
             if "Spotted" not in curr_next and auth_npc["name"].lower() not in curr_next.lower():
                 outcome["next_narrative"] = f"{curr_next}\n\n{alert_callout}".strip() if curr_next else alert_callout

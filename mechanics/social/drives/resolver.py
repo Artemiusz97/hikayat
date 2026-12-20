@@ -325,6 +325,7 @@ def _evaluate_eligibility_core(
     existing_partner_name: str = "",
     has_affair_with_player: bool = False,
     is_private_venue_now: bool = False,
+    desire_room_mode: bool = False,
     session_id: int = 0,
     conn: Any = None,
 ) -> dict[str, Any]:
@@ -427,8 +428,12 @@ def _evaluate_eligibility_core(
 
     hard_excluded = bool(exclusion_reason)
 
-    # Fidelity gate (Spec §4.3)
-    fidelity_blocked = bool(partner_other and openness != "shameless" and not affair_with_player)
+    # Fidelity gate (Spec §4.3; bypassed inside Room of Desires dream sandbox)
+    fidelity_blocked = (
+        False
+        if desire_room_mode
+        else bool(partner_other and openness != "shameless" and not affair_with_player)
+    )
 
     # Companion & combat context gate (Spec §4.3)
     is_companion = _is_party_companion(c_dict, sess)
@@ -529,6 +534,7 @@ def evaluate_drive_eligibility(
     composure_row: dict[str, Any] | None = None,
     existing_partner_name: str = "",
     has_affair_with_player: bool = False,
+    desire_room_mode: bool = False,
     conn: Any = None,
 ) -> dict[str, Any]:
     """Evaluate hard safety, fidelity, track-affinity, and companion context gates for an NPC's drives."""
@@ -540,6 +546,7 @@ def evaluate_drive_eligibility(
         composure_row=composure_row,
         existing_partner_name=existing_partner_name,
         has_affair_with_player=has_affair_with_player,
+        desire_room_mode=desire_room_mode,
         session_id=sid,
         conn=conn,
     )
@@ -645,6 +652,7 @@ def resolve_or_seed_npc_drive(
     is_private_venue_now: bool = False,
     is_on_date: bool = False,
     days_since_last_intimacy: int | None = None,
+    desire_room_mode: bool = False,
     conn: Any = None,
     persist: bool = True,
 ) -> dict[str, Any]:
@@ -671,6 +679,7 @@ def resolve_or_seed_npc_drive(
         existing_partner_name=existing_partner_name,
         has_affair_with_player=has_affair_with_player,
         is_private_venue_now=is_private_venue_now,
+        desire_room_mode=desire_room_mode,
         session_id=sid,
         conn=conn,
     )

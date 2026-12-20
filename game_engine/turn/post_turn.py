@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import db
 import game_engine
 from content import namegen
@@ -988,7 +989,13 @@ async def run_post_turn_phase(
         b1_res = namegen.resolve_tokens_deep(result, scenario=scen_key)
         game_engine._sanitize_outcome_person_names(b1_res, session["id"], scen_key)
         b1_loc_enabled = bool(isinstance(b1_res, dict) and is_location_engine_enabled(scen_key))
-        b1_old_loc = session.get("current_location", "")
+        b1_old_loc = str(stage_info.get("old_location") or session.get("current_location") or "")
+        b1_old_node_id = str(
+            stage_info.get("old_node_id")
+            or stage_info.get("departed_node_id")
+            or session.get("current_node_id")
+            or ""
+        )
         b1_new_loc: Any = b1_old_loc
         b1_new_node_id: Any = session.get("current_node_id")
         b1_has_exited = bool(has_exited_convo)
@@ -1083,6 +1090,8 @@ async def run_post_turn_phase(
                 stage_info["effective_node_id"] = eff_nid_ov
             b1_new_loc, b1_new_node_id, b1_fp = r_loc, r_nid, r_fp
 
+        b1_res["_old_location"] = b1_old_loc
+        b1_res["_old_node_id"] = b1_old_node_id
         b1_res["location"] = b1_new_loc
         b1_res["current_node_id"] = b1_new_node_id
         if b1_fp is not None:
@@ -1094,7 +1103,11 @@ async def run_post_turn_phase(
                 char_name=_lead_fp_cname,
             )
             b1_res["focal_point"] = b1_fp
-        if b1_new_loc != b1_old_loc:
+        _b1_loc_changed = bool(
+            (b1_new_loc != b1_old_loc)
+            or (b1_old_node_id and b1_new_node_id and str(b1_old_node_id) != str(b1_new_node_id))
+        )
+        if _b1_loc_changed:
             if effective_location == b1_new_loc:
                 staged_seed = [dict(n) if isinstance(n, dict) else {"name": str(n)} for n in (pre_turn_stage_npcs or [])]
             else:
@@ -1221,7 +1234,7 @@ async def run_post_turn_phase(
                                 game_engine.is_dialogue_partner(a_name, [game_engine._get_npc_name(n)])
                                 for n in b1_res["npcs_present"]
                             )
-                            if not already_present and (b1_new_loc != b1_old_loc):
+                            if not already_present and _b1_loc_changed:
                                 b1_res["npcs_present"].append({"name": a_name, "role": "Rendezvous Partner", "status_effects": ["Present"]})
                                 already_present = True
                             if already_present:
@@ -1528,7 +1541,7 @@ async def run_post_turn_phase(
                     first_act = actions[0] if actions else {}
                     is_dialogue_active = bool(cur_partners)
                     is_combat_active = bool(game_engine.get_active_enemies(session) or (isinstance(cur_res, dict) and game_engine.get_active_enemies(cur_res)))
-                    old_loc_val = session.get("current_location", "")
+                    old_loc_val = str(stage_info.get("old_location") or session.get("current_location", "") or "")
                     new_loc_val = (cur_res.get("location") if isinstance(cur_res, dict) else None) or old_loc_val
                     time_delta = calculate_action_time_cost(
                         first_act,
@@ -1652,6 +1665,80 @@ async def run_post_turn_phase(
             raw_turn_choices or [],
             **hybrid_kwargs,
         )
+        def _strip_notice_markup(raw_txt: Any) -> str:
+            txt = re.sub(r"\*\*([^*]+)\*\*", r"\1", str(raw_txt or ""))
+            txt = re.sub(r"\*([^*]+)\*", r"\1", txt)
+            txt = txt.replace("`", "")
+            return re.sub(r"\s+", " ", txt).strip()
+
+        def _append_scene_notice(
+            target_res: dict,
+            *,
+            kind: str,
+            icon: str,
+            title: str,
+            body: str,
+        ) -> None:
+            clean_title = _strip_notice_markup(title)
+            clean_body = _strip_notice_markup(body)
+            if not clean_title and not clean_body:
+                return
+            notices = target_res.setdefault("scene_notices", [])
+            if not isinstance(notices, list):
+                notices = []
+                target_res["scene_notices"] = notices
+            if any(
+                isinstance(n, dict) and n.get("kind") == kind and n.get("title") == clean_title
+                for n in notices
+            ):
+                return
+            notices.append({
+                "kind": kind,
+                "icon": icon,
+                "title": clean_title,
+                "body": clean_body,
+            })
+
+        def _merge_injected_choices(
+            base_choices: list,
+            injected_choices: list,
+            *,
+            max_injected: int = 4,
+            min_scene_keep: int = 4,
+            max_total: int = 12,
+        ) -> list:
+            base_list = [c for c in (base_choices or []) if isinstance(c, dict)]
+            base_lbls = {str(c.get("label") or "").strip().lower() for c in base_list}
+            inj_list = []
+            seen_inj: set[str] = set()
+            for o in (injected_choices or []):
+                if not isinstance(o, dict):
+                    continue
+                ol = str(o.get("label") or "").strip().lower()
+                if not ol or ol in base_lbls or ol in seen_inj:
+                    continue
+                seen_inj.add(ol)
+                inj_list.append(o)
+            if not inj_list:
+                return base_list
+            kept_inj = inj_list[:max_injected] if max_injected > 0 else inj_list
+
+            def _is_pinned_travel_quest(ch: dict) -> bool:
+                c_int = str(ch.get("intent") or "").strip().lower()
+                c_lbl = str(ch.get("label") or "").strip().lower()
+                if ch.get("is_story_quest") or ch.get("is_bounty") or ch.get("quest_id") or ch.get("bounty_id"):
+                    return True
+                return c_int in ("travel", "movement") and c_lbl.startswith(("travel to", "head to", "return to"))
+
+            pinned_base = [c for c in base_list if _is_pinned_travel_quest(c)]
+            core_scene = [c for c in base_list if not _is_pinned_travel_quest(c)]
+            room_for_core = max(min_scene_keep, max_total - len(pinned_base) - len(kept_inj))
+            kept_core = core_scene[:room_for_core]
+            if len(pinned_base) + len(kept_core) + len(kept_inj) > max_total:
+                kept_inj = kept_inj[: max(1, max_total - len(pinned_base) - min(min_scene_keep, len(kept_core)))]
+                kept_core = core_scene[: max(0, max_total - len(pinned_base) - len(kept_inj))]
+            return pinned_base + kept_inj + kept_core
+
         if _is_epilogue_turn:
             from game_engine.quests.quest_lifecycle import build_universal_epilogue_choices, resolve_epilogue_choice
             act_lbl_joined = " ".join(
@@ -1676,11 +1763,13 @@ async def run_post_turn_phase(
                         resolve_epilogue_choice(int(session["id"]), "epilogue_endless_mode", db.infer_session_turn(session))
                     except Exception:
                         pass
-                endless_note = (
-                    "\n\n♾️ **[ENDLESS SANDBOX MODE UNLOCKED]**: Though the overarching campaign climax has concluded, "
-                    "your journey continues freely across the living world with side contracts, relationships, and regional events."
+                _append_scene_notice(
+                    cur_res,
+                    kind="epilogue_endless",
+                    icon="♾️",
+                    title="Endless Sandbox Mode Unlocked",
+                    body="Though the overarching campaign climax has concluded, your journey continues freely across the living world with side contracts, relationships, and regional events.",
                 )
-                cur_res["next_narrative"] = (str(cur_res.get("next_narrative") or "") + endless_note).strip()
             elif _chose_archive:
                 session["epilogue_ready"] = False
                 session["campaign_archived"] = True
@@ -1690,15 +1779,16 @@ async def run_post_turn_phase(
                         resolve_epilogue_choice(int(session["id"]), "epilogue_conclude_campaign", db.infer_session_turn(session))
                     except Exception:
                         pass
-                archive_note = (
-                    "\n\n🏁 **[CHRONICLE ARCHIVED — CAMPAIGN COMPLETE]**: Your party's deeds and legacy "
-                    "have been permanently sealed into the annals of the chronicle."
+                _append_scene_notice(
+                    cur_res,
+                    kind="epilogue_archived",
+                    icon="🏁",
+                    title="Chronicle Archived — Campaign Complete",
+                    body="Your party's deeds and legacy have been permanently sealed into the annals of the chronicle.",
                 )
-                cur_res["next_narrative"] = (str(cur_res.get("next_narrative") or "") + archive_note).strip()
             elif session.get("epilogue_ready") or cur_res.get("epilogue_ready"):
                 epilogue_opts = build_universal_epilogue_choices(scen_key)
-                existing_lbls = {str(c.get("label") or "") for c in hybrid_choices if isinstance(c, dict)}
-                hybrid_choices = [o for o in epilogue_opts if o["label"] not in existing_lbls] + hybrid_choices[:3]
+                hybrid_choices = _merge_injected_choices(hybrid_choices, epilogue_opts, max_injected=4, min_scene_keep=4)
 
         if True:
             # Anomalous incursions & interactive site choices apply only in anomalous scenarios
@@ -1745,7 +1835,7 @@ async def run_post_turn_phase(
                                 ]
                             cur_res["npcs_present"] = synced_npcs
                             session["current_npcs"] = synced_npcs
-                        cur_enemies_end = session.get("nearby_enemies") or []
+                        cur_enemies_end = game_engine.get_active_enemies(cur_res) or game_engine.get_active_enemies(session) or []
                         lead_char_end = (party[0][0] if isinstance(party[0], (tuple, list)) else party[0]) if (party and party[0]) else None
                         if cur_res.get("has_exited_convo"):
                             dp_end = ""
@@ -1883,21 +1973,21 @@ async def run_post_turn_phase(
                                 }
                                 missing_q_opts = [o for o in nh_q_choices if o.get("approach") not in existing_apps]
                                 if missing_q_opts:
-                                    non_nh = [
-                                        c for c in hybrid_choices
-                                        if not (isinstance(c, dict) and c.get("quest_id") == q_id_nh)
-                                    ]
-                                    present_nh = [
-                                        c for c in hybrid_choices
-                                        if isinstance(c, dict) and c.get("quest_id") == q_id_nh
-                                    ]
-                                    hybrid_choices = (present_nh + missing_q_opts)[:8] + non_nh[:4]
+                                    hybrid_choices = _merge_injected_choices(
+                                        hybrid_choices,
+                                        missing_q_opts,
+                                        max_injected=6,
+                                        min_scene_keep=4,
+                                    )
                                 temp_hint_q = get_temperament_scene_hint(ent_nm_q, temp_q)
                                 if ent_nm_q.lower() not in str(cur_res.get("next_narrative") or "").lower():
-                                    cur_res["next_narrative"] = (
-                                        str(cur_res.get("next_narrative") or "")
-                                        + f"\n\n🕊️ **[NON-HOSTILE ENTITY ENCOUNTER]**: {temp_hint_q}"
-                                    ).strip()
+                                    _append_scene_notice(
+                                        cur_res,
+                                        kind="non_hostile_entity",
+                                        icon="🕊️",
+                                        title="Non-Hostile Entity Encounter",
+                                        body=temp_hint_q,
+                                    )
                             else:
                                 if active_inc and not active_inc.get("resolved"):
                                     inc_id = active_inc["incursion_id"]
@@ -1951,8 +2041,12 @@ async def run_post_turn_phase(
                                             "incursion_id": inc_id,
                                             "breach_id": inc_id,
                                         })
-                                    existing_lbls_inc = {str(c.get("label") or "") for c in hybrid_choices if isinstance(c, dict)}
-                                    hybrid_choices = [o for o in inc_opts if o["label"] not in existing_lbls_inc] + hybrid_choices[:3]
+                                    hybrid_choices = _merge_injected_choices(
+                                        hybrid_choices,
+                                        inc_opts,
+                                        max_injected=4,
+                                        min_scene_keep=4,
+                                    )
                                     if ent_nm.lower() not in str(cur_res.get("next_narrative") or "").lower():
                                         extra_temp_note = ""
                                         if active_inc.get("subtype") == "non_hostile_entity":
@@ -1961,11 +2055,17 @@ async def run_post_turn_phase(
                                                 explicit=str(active_inc.get("temperament") or ""),
                                             )
                                             extra_temp_note = " " + get_temperament_scene_hint(ent_nm, inc_temp)
-                                        inc_callout = (
-                                            f"\n\n🌀 **[ACTIVE ANOMALY BREACH — OPTIONAL]**: {active_inc.get('description', '')}{extra_temp_note} "
-                                            f"*(Manifestation: **{ent_nm}** — you may choose to engage/contain it for bonus rewards or bypass it safely.)*"
+                                        _inc_body = (
+                                            f"{active_inc.get('description', '')}{extra_temp_note} "
+                                            f"(Manifestation: {ent_nm} — optional: engage or contain for bonus rewards, or bypass safely.)"
+                                        ).strip()
+                                        _append_scene_notice(
+                                            cur_res,
+                                            kind="anomaly_breach",
+                                            icon="🌀",
+                                            title="Active Anomaly Breach — Optional",
+                                            body=_inc_body,
                                         )
-                                        cur_res["next_narrative"] = (str(cur_res.get("next_narrative") or "") + inc_callout).strip()
                     except Exception as _inc_ch_err:
                         log.warning("Failed anomalous incursion choice injection: %s", _inc_ch_err)
 
@@ -2024,7 +2124,12 @@ async def run_post_turn_phase(
                                 _existing_site_lbls = {str(c.get("label") or "") for c in hybrid_choices if isinstance(c, dict)}
                                 _new_site_opts = [o for o in _site_opts if o.get("label") not in _existing_site_lbls]
                                 if _new_site_opts:
-                                    hybrid_choices = _new_site_opts + hybrid_choices[: max(1, 5 - len(_new_site_opts))]
+                                    hybrid_choices = _merge_injected_choices(
+                                        hybrid_choices,
+                                        _new_site_opts,
+                                        max_injected=4,
+                                        min_scene_keep=4,
+                                    )
                     except Exception as _site_ch_err:
                         log.warning("Failed anomalous site choice injection: %s", _site_ch_err)
 
@@ -2053,11 +2158,30 @@ async def run_post_turn_phase(
                                     _cur_npcs_list.append({"name": _hp, "stage_role": "active_partner"})
                             cur_res["npcs_present"] = _cur_npcs_list
                     if hs_turn_events.get("choices"):
-                        existing_hs_lbls = {str(c.get("label") or "") for c in hybrid_choices if isinstance(c, dict)}
-                        hs_prep = [c for c in hs_turn_events["choices"] if c.get("label") not in existing_hs_lbls]
-                        hybrid_choices = hs_prep + hybrid_choices[: max(1, 5 - len(hs_prep))]
-                    if hs_turn_events.get("callout") and hs_turn_events["callout"].strip() not in str(cur_res.get("next_narrative") or ""):
-                        cur_res["next_narrative"] = (str(cur_res.get("next_narrative") or "") + hs_turn_events["callout"]).strip()
+                        hybrid_choices = _merge_injected_choices(
+                            hybrid_choices,
+                            hs_turn_events["choices"],
+                            max_injected=4,
+                            min_scene_keep=4,
+                        )
+                    if hs_turn_events.get("callout"):
+                        _hs_ev_t = str(hs_turn_events.get("event_type") or "")
+                        _hs_icon, _hs_title = (
+                            ("💝", "Gift Received")
+                            if _hs_ev_t == "valentine_chocolate_approach"
+                            else (
+                                ("🤫", "Secret Affair Discovered")
+                                if _hs_ev_t == "discreet_affair"
+                                else ("👀", "Secluded Encounter")
+                            )
+                        )
+                        _append_scene_notice(
+                            cur_res,
+                            kind=_hs_ev_t or "campus_event",
+                            icon=_hs_icon,
+                            title=_hs_title,
+                            body=str(hs_turn_events["callout"]),
+                        )
 
                 try:
                     from mechanics.stealth import inject_covert_exploration_choices
@@ -2285,6 +2409,58 @@ async def run_post_turn_phase(
                                 else session.get("dialogue_partners")
                             )
                         )
+                        _pre_act_by_low = {
+                            game_engine._get_npc_name(pn).strip().lower(): pn
+                            for pn in (pre_turn_stage_npcs or [])
+                            if isinstance(pn, dict) and game_engine._get_npc_name(pn).strip() and pn.get("activity_tag")
+                        }
+                        _act_loc_changed_post = bool(
+                            (_act_loc_end and stage_info.get("old_location") and _act_loc_end != stage_info.get("old_location"))
+                            or (
+                                _act_nid_end
+                                and stage_info.get("old_node_id")
+                                and str(_act_nid_end) != str(stage_info.get("old_node_id"))
+                            )
+                        )
+                        _act_dp_lows_end = {
+                            str(p or "").strip().lower()
+                            for p in (
+                                [_act_dps_end]
+                                if isinstance(_act_dps_end, str)
+                                else (_act_dps_end or [])
+                            )
+                            if str(p or "").strip()
+                        }
+                        _has_explicit_time_skip = any(
+                            isinstance(a, dict) and (a.get("sleep_mode") or int(a.get("skip_minutes") or 0) > 0)
+                            for a in (actions or [])
+                        )
+                        _preserve_bystander_act = (
+                            not _act_loc_changed_post
+                            and not _has_explicit_time_skip
+                            and not bool(cur_res.get("nearby_enemies"))
+                            and not bool(session.get("in_combat"))
+                            and not bool(session.get("in_erotic_scene"))
+                        )
+                        def _restore_stable_bystander_activities(npc_list: list) -> None:
+                            if not _preserve_bystander_act or not _pre_act_by_low:
+                                return
+                            for _en_a in npc_list:
+                                if not isinstance(_en_a, dict):
+                                    continue
+                                _nm_a = game_engine._get_npc_name(_en_a).strip().lower()
+                                if not _nm_a or _nm_a in _act_dp_lows_end:
+                                    continue
+                                _prev_a = _pre_act_by_low.get(_nm_a)
+                                if not _prev_a:
+                                    continue
+                                _was_dp = str(_prev_a.get("stage_role") or "") == "active_partner"
+                                _now_dp = str(_en_a.get("stage_role") or "") == "active_partner"
+                                if _was_dp != _now_dp or str(_en_a.get("activity_mode") or "") == "joined":
+                                    continue
+                                for _ak in ("activity_key", "activity_tag", "secondary_tag", "activity_mode"):
+                                    if _prev_a.get(_ak):
+                                        _en_a[_ak] = _prev_a[_ak]
                         if isinstance(cur_res.get("npcs_present"), list):
                             sync_scene_npc_activities(
                                 cur_res["npcs_present"],
@@ -2295,6 +2471,7 @@ async def run_post_turn_phase(
                                 scenario=str(session.get("scenario") or scen_key),
                                 extra_enemies=cur_res.get("nearby_enemies"),
                             )
+                            _restore_stable_bystander_activities(cur_res["npcs_present"])
                         if isinstance(session.get("current_npcs"), list):
                             sync_scene_npc_activities(
                                 session["current_npcs"],
@@ -2305,6 +2482,7 @@ async def run_post_turn_phase(
                                 scenario=str(session.get("scenario") or scen_key),
                                 extra_enemies=cur_res.get("nearby_enemies"),
                             )
+                            _restore_stable_bystander_activities(session["current_npcs"])
                     except (NameError, UnboundLocalError, ImportError):
                         raise
                     except Exception as _post_act_err:

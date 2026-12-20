@@ -2087,6 +2087,16 @@ def _classify_actor_anatomy_family(race: str, desc: str = "") -> str:
     return ""
 
 
+_UNNAMED_ROLE_SUBJECT_RE = re.compile(
+    r"\b(?:vendor|merchant|shopkeeper|clerk|barista|bartender|waitress|waiter|guard|sentry|"
+    r"volunteer|student|pedestrian|passerby|bystander|patron|customer|stranger|figure|"
+    r"runner|courier|mechanic|technician|worker|nurse|doctor|cleaner|janitor|receptionist|"
+    r"driver|officer|soldier|bandit|thug|traveller|traveler|villager|farmer|baker|blacksmith|"
+    r"innkeeper|performer|musician|broker|fixer)\b",
+    re.IGNORECASE,
+)
+
+
 def detect_beastfolk_anatomy_mismatch(
     prose: str,
     present_npcs: list | None = None,
@@ -2146,24 +2156,33 @@ def detect_beastfolk_anatomy_mismatch(
     seen_phrases: set[str] = set()
 
     # 1. Global species-prefixed check (when beastfolk actors exist)
+    # Skip matches inside sentences that describe an un-named generic role (e.g. "a fox-beastfolk vendor")
+    # with no canonical named actor mentioned in that sentence.
     if present_species:
-        for m in _ANATOMY_BODY_PART_RE.finditer(plain_prose):
-            prefix = plain_prose[max(0, m.start() - 24):m.start()]
-            if _ANATOMY_NEGATION_RE.search(prefix):
+        for sent in _split_into_sentences(unquoted_prose):
+            has_named_actor_in_sent = any(nm_re.search(sent) for _, nm_re, _, _ in actor_anatomy)
+            has_unnamed_role_in_sent = bool(_UNNAMED_ROLE_SUBJECT_RE.search(sent))
+            if not has_named_actor_in_sent and has_unnamed_role_in_sent:
                 continue
-            raw_spec = m.group(1).lower()
-            canon_spec = _ANATOMY_SPECIES_SYNONYMS.get(raw_spec, raw_spec)
-            if canon_spec in present_species:
-                continue
-            phrase = m.group(0).strip()
-            phrase_k = phrase.lower()
-            if phrase_k in seen_phrases:
-                continue
-            seen_phrases.add(phrase_k)
-            violations.append(
-                f"Prose mentioned '{phrase}' ({canon_spec}), but no {canon_spec}-species character is present "
-                f"(canonical present species: {', '.join(sorted(present_species))})."
-            )
+            for m in _ANATOMY_BODY_PART_RE.finditer(sent):
+                prefix = sent[max(0, m.start() - 24):m.start()]
+                if _ANATOMY_NEGATION_RE.search(prefix):
+                    continue
+                if _CLOTHING_MATERIAL_PREFIX_RE.search(prefix):
+                    continue
+                raw_spec = m.group(1).lower()
+                canon_spec = _ANATOMY_SPECIES_SYNONYMS.get(raw_spec, raw_spec)
+                if canon_spec in present_species:
+                    continue
+                phrase = m.group(0).strip()
+                phrase_k = phrase.lower()
+                if phrase_k in seen_phrases:
+                    continue
+                seen_phrases.add(phrase_k)
+                violations.append(
+                    f"Prose mentioned '{phrase}' ({canon_spec}), but no {canon_spec}-species character is present "
+                    f"(canonical present species: {', '.join(sorted(present_species))})."
+                )
 
     # 2. Per-actor sentence-level anatomy check (prevents attributing paws/fur/canine traits to Bird Beastfolk etc.)
     family_checks = {

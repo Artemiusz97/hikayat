@@ -158,9 +158,12 @@ def _find_nearby_private_node(
     """Locate a reachable private or discreet node near the player for `relocate_private` bids."""
     if not session_id:
         return None
+    from mechanics.intimacy.desire_room import DESIRE_ROOM_NODE_IDS
+
     eff_nid = str(curr_node_id or "").strip()
     if not eff_nid and curr_loc:
         eff_nid = str(db.resolve_node_id_from_location(int(session_id), str(curr_loc)) or "").strip()
+    in_desire_ctx = eff_nid in DESIRE_ROOM_NODE_IDS
 
     all_nodes: list[dict[str, Any]] = []
     edges: list[dict[str, Any]] = []
@@ -189,6 +192,19 @@ def _find_nearby_private_node(
 
     curr_node = next((n for n in all_nodes if str(n.get("node_id") or "").strip() == eff_nid), None)
     curr_parent = str((curr_node or {}).get("parent_id") or "").strip()
+    if in_desire_ctx and isinstance(curr_node, dict):
+        c_raw_sj = curr_node.get("state_json")
+        c_sj: dict[str, Any] = {}
+        if isinstance(c_raw_sj, dict):
+            c_sj = c_raw_sj
+        elif isinstance(c_raw_sj, str) and c_raw_sj.strip().startswith("{"):
+            try:
+                c_sj = json.loads(c_raw_sj) or {}
+            except Exception:
+                c_sj = {}
+        c_priv = str(curr_node.get("privacy_level") or c_sj.get("privacy_level") or "").strip().lower()
+        if c_priv == "private" or c_sj.get("is_private_intimate"):
+            return None
 
     candidates: list[tuple[int, dict[str, Any]]] = []
     for n in all_nodes:
@@ -208,7 +224,10 @@ def _find_nearby_private_node(
                 sj = json.loads(raw_sj) or {}
             except Exception:
                 sj = {}
-        if n.get("is_hidden") or sj.get("is_hidden"):
+        if in_desire_ctx:
+            if nid not in DESIRE_ROOM_NODE_IDS:
+                continue
+        elif n.get("is_hidden") or sj.get("is_hidden"):
             continue
         priv = str(n.get("privacy_level") or sj.get("privacy_level") or "").strip().lower()
         is_discreet = bool(n.get("is_discreet") or sj.get("is_discreet"))
@@ -614,13 +633,25 @@ def _resolve_pre_turn_drives_and_initiative(
         resolve_or_seed_npc_drive,
         select_spotlight_partner,
     )
+    from mechanics.intimacy.desire_room import DESIRE_ROOM_SETUP_PHASES, is_desire_room_bystander
     from mechanics.world.presence.schedules import get_time_block_key
 
     session.pop("_pre_turn_direct_escalate", None)
     session.pop("_pre_turn_drive_directive", None)
 
-    if is_in_combat(session) or in_combat_sim or in_desire_room:
+    if is_in_combat(session) or in_combat_sim:
         return directive_note, pre_intimate_res
+    desire_room_mode = bool(in_desire_room)
+    if desire_room_mode:
+        _des_drv_st = session.get("desire_room_state") if isinstance(session.get("desire_room_state"), dict) else {}
+        _des_drv_ph = str(_des_drv_st.get("phase") or "").strip().lower()
+        _des_drv_enter_exit = any(
+            isinstance(_a, dict)
+            and str(_a.get("sub_intent") or "").strip().lower() in ("desire_room_enter", "desire_room_exit")
+            for _a in (actions or [])
+        )
+        if _des_drv_enter_exit or _des_drv_ph in DESIRE_ROOM_SETUP_PHASES:
+            return directive_note, pre_intimate_res
     if session.get("_has_child_romance_block"):
         return directive_note, pre_intimate_res
 
@@ -638,20 +669,33 @@ def _resolve_pre_turn_drives_and_initiative(
     cur_min = int(480 if session.get("current_minute") is None else session.get("current_minute"))
     block_key = str(session.get("time_slot") or get_time_block_key(cur_min) or "afternoon").strip()
 
+    room_npcs_raw = pre_turn_stage_npcs or session.get("current_npcs") or []
+    bystander_low = {
+        str(rn.get("name") or "").strip().lower()
+        for rn in (room_npcs_raw if isinstance(room_npcs_raw, list) else [])
+        if isinstance(rn, dict) and is_desire_room_bystander(rn) and str(rn.get("name") or "").strip()
+    }
     candidate_names: list[str] = []
     seen_low: set[str] = set()
     for p_nm in list(new_partners or []):
         clean = str(p_nm or "").strip()
-        if clean and clean.lower() not in seen_low:
+        if clean and clean.lower() not in bystander_low and clean.lower() not in seen_low:
             seen_low.add(clean.lower())
             candidate_names.append(clean)
     if not candidate_names:
         for a in (actions or []):
             if isinstance(a, dict) and (a.get("_accept_active_bid") or a.get("accept_active_bid") or a.get("_is_bid_decline")):
                 tgt = str(a.get("target_npc") or "").strip()
-                if tgt and tgt.lower() not in seen_low:
+                if tgt and tgt.lower() not in bystander_low and tgt.lower() not in seen_low:
                     seen_low.add(tgt.lower())
                     candidate_names.append(tgt)
+    if desire_room_mode and not candidate_names:
+        _des_drv_names = (session.get("desire_room_state") or {}).get("partner_names") if isinstance(session.get("desire_room_state"), dict) else []
+        for p_nm in (_des_drv_names or []):
+            clean = str(p_nm or "").strip()
+            if clean and clean.lower() not in bystander_low and clean.lower() not in seen_low:
+                seen_low.add(clean.lower())
+                candidate_names.append(clean)
     if not candidate_names:
         return directive_note, pre_intimate_res
 
@@ -762,6 +806,7 @@ def _resolve_pre_turn_drives_and_initiative(
                 session=session,
                 composure_row=comp_row,
                 existing_partner_name="",
+                desire_room_mode=desire_room_mode,
             )
             d_state = resolve_or_seed_npc_drive(
                 sid,
@@ -773,6 +818,7 @@ def _resolve_pre_turn_drives_and_initiative(
                 composure_row=comp_row,
                 existing_partner_name="",
                 is_private_venue_now=is_priv_now,
+                desire_room_mode=desire_room_mode,
                 persist=False,
             )
             app = c_rec.get("appearance") if isinstance(c_rec.get("appearance"), dict) else {}
@@ -876,6 +922,7 @@ def _resolve_pre_turn_drives_and_initiative(
                 nearby_private_node=nearby_priv_node,
                 turn_number=target_turn,
                 last_s0_bid_turn=int(flow.get("last_s0_bid_turn") or 0),
+                desire_room_mode=desire_room_mode,
             )
 
             mode = str(init_res.get("mode") or "none").strip().lower()
@@ -1006,7 +1053,7 @@ def _resolve_pre_turn_drives_and_initiative(
         eff_exc_active = bool(exc_now_post.get("active")) and (eff_stage_post in ("S3", "S4", "S5"))
         for container in (session.get("current_npcs") or [], pre_turn_stage_npcs or [], getattr(cast_plan, "present_npcs", None) or []):
             for npc_entry in container:
-                if not isinstance(npc_entry, dict):
+                if not isinstance(npc_entry, dict) or is_desire_room_bystander(npc_entry):
                     continue
                 nm_e_low = str(npc_entry.get("name") or "").strip().lower()
                 if nm_e_low in drive_states_by_low:
@@ -1182,11 +1229,13 @@ def _run_pre_turn_phase_impl(
     _in_combat_sim = bool(isinstance(session, dict) and (is_session_in_combat_sim(session) or _sim_is_enter))
 
     from mechanics.intimacy.desire_room import (
+        DESIRE_ROOM_ALCOVE_NODE_ID,
         DESIRE_ROOM_COUNT_MAP,
         DESIRE_ROOM_DEFAULT_NAME,
         DESIRE_ROOM_ENTRY_ATMOSPHERE,
         DESIRE_ROOM_INTENT,
         DESIRE_ROOM_JP_SPECIES_MAP,
+        DESIRE_ROOM_LOUNGE_NODE_ID,
         DESIRE_ROOM_NODE_ID,
         DESIRE_ROOM_PICK_MAP,
         DESIRE_ROOM_SETUP_PHASES,
@@ -1196,17 +1245,22 @@ def _run_pre_turn_phase_impl(
         enter_desire_room,
         get_desire_room_snapshot,
         get_desire_room_state,
+        is_desire_room_bystander,
         is_session_in_desire_room,
         resolve_desire_room_display_name,
         save_desire_room_state,
         select_desire_room_theme,
+        summon_campaign_contact_into_desire_room,
+        sync_lounge_bystanders_in_npcs,
     )
     _des_sub_intent = ""
+    _des_chosen_act: dict[str, Any] = {}
     _des_travel_blocked = False
     for _da in (actions or []):
         if isinstance(_da, dict):
             if str(_da.get("intent") or "").strip().lower() == DESIRE_ROOM_INTENT:
                 _des_sub_intent = str(_da.get("sub_intent") or "").strip().lower()
+                _des_chosen_act = _da
             if _da.get("_desire_room_travel_blocked"):
                 _des_travel_blocked = True
     _des_is_enter = _des_sub_intent == "desire_room_enter"
@@ -1267,12 +1321,14 @@ def _run_pre_turn_phase_impl(
             player_gender=_des_player_gender,
             language=_des_lang,
         )
+        _target_des_nid = DESIRE_ROOM_LOUNGE_NODE_ID if _des_theme_pick == "lounge" else DESIRE_ROOM_NODE_ID
         _des_disp = resolve_desire_room_display_name(
             _des_theme_pick,
             player_gender=_des_player_gender,
             language=_des_lang,
+            node_id=_target_des_nid,
         )
-        session["current_node_id"] = DESIRE_ROOM_NODE_ID
+        session["current_node_id"] = _target_des_nid
         session["current_location"] = _des_disp
         session["focal_point"] = ""
         session["desire_room_state"] = _des_room_state
@@ -1280,7 +1336,49 @@ def _run_pre_turn_phase_impl(
         _des_ex["desire_room_state"] = _des_room_state
         session["extra"] = _des_ex
         session["physical_state"] = db.get_session_physical_state(int(session_id_val)) or session.get("physical_state") or {}
-        session["current_world_node"] = db.get_world_node(int(session_id_val), DESIRE_ROOM_NODE_ID)
+        session["current_world_node"] = db.get_world_node(int(session_id_val), _target_des_nid)
+        if ctx is not None:
+            ctx.invalidate("spatial_graph")
+    elif _des_sub_intent == "desire_room_summon_contact" and isinstance(session, dict) and session_id_val:
+        _des_room_state = get_desire_room_state(int(session_id_val), session=session)
+        _des_room_state["phase"] = "choose_contact"
+        _des_room_state = save_desire_room_state(int(session_id_val), _des_room_state)
+        session["desire_room_state"] = _des_room_state
+        _des_ex = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+        _des_ex["desire_room_state"] = _des_room_state
+        session["extra"] = _des_ex
+    elif _des_sub_intent == "desire_room_back_to_count" and isinstance(session, dict) and session_id_val:
+        _des_room_state = get_desire_room_state(int(session_id_val), session=session)
+        _des_room_state["phase"] = "choose_count"
+        _des_room_state = save_desire_room_state(int(session_id_val), _des_room_state)
+        session["desire_room_state"] = _des_room_state
+        _des_ex = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+        _des_ex["desire_room_state"] = _des_room_state
+        session["extra"] = _des_ex
+    elif _des_sub_intent == "desire_room_pick_contact" and isinstance(session, dict) and session_id_val:
+        _des_room_state = get_desire_room_state(int(session_id_val), session=session)
+        _pick_cid = str(_des_chosen_act.get("contact_npc_id") or _des_chosen_act.get("target_npc") or "").strip()
+        if not is_retry or not (_des_room_state.get("partner_names")):
+            _des_spawned_partners, _des_room_state = summon_campaign_contact_into_desire_room(
+                int(session_id_val),
+                _pick_cid,
+                player_char=_des_lead_char,
+                turn_number=int(session.get("turn_count") or 0) + 1,
+                language=_des_lang,
+            )
+        else:
+            _des_spawned_partners = list(session.get("current_npcs") or [])
+        _des_spawn_turn = True
+        _des_p_names = list(_des_room_state.get("partner_names") or [])
+        if _des_spawned_partners:
+            session["current_npcs"] = list(_des_spawned_partners)
+        session["dialogue_partners"] = list(_des_p_names)
+        session["dialogue_partner"] = _des_p_names[0] if _des_p_names else None
+        session["physical_state"] = db.get_session_physical_state(int(session_id_val)) or session.get("physical_state") or {}
+        session["desire_room_state"] = _des_room_state
+        _des_ex = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+        _des_ex["desire_room_state"] = _des_room_state
+        session["extra"] = _des_ex
     elif _des_count_pick and isinstance(session, dict) and session_id_val:
         _des_room_state = get_desire_room_state(int(session_id_val), session=session)
         _des_theme_now = str(_des_room_state.get("theme") or "normal").strip().lower()
@@ -1395,6 +1493,7 @@ def _run_pre_turn_phase_impl(
         def _stage_clock_after_movement(
             is_movement: bool = False,
             effective_location: str = "",
+            effective_node_id: str | None = None,
             travel_minutes: int | None = None,
             blocked_invalid_exit: bool = False,
         ) -> None:
@@ -1449,7 +1548,7 @@ def _run_pre_turn_phase_impl(
                     )
                     rows_clk = db.get_session_world_nodes(session_id_val) or []
                     nmap_clk = {str(r["node_id"]): dict(r) for r in rows_clk if r.get("node_id")}
-                    curr_nid_clk = str(session.get("current_node_id") or "").strip()
+                    curr_nid_clk = str(effective_node_id or session.get("current_node_id") or "").strip()
                     prev_nid_clk = str(session.get("previous_node_id") or "").strip()
                     scale_nid_clk = curr_nid_clk
                     if is_movement and prev_nid_clk and curr_nid_clk and prev_nid_clk != curr_nid_clk:
@@ -1677,7 +1776,7 @@ def _run_pre_turn_phase_impl(
                 _rows_trv: list = []
                 _dest_node_clk = None
                 _orig_node_clk = None
-                _dest_nid_trv = str(session.get("current_node_id") or "").strip()
+                _dest_nid_trv = str(effective_node_id or session.get("current_node_id") or "").strip()
                 _orig_nid_trv = str(session.get("previous_node_id") or _orig_nid_before_stage or "").strip()
                 if session_id_val:
                     try:
@@ -1915,7 +2014,8 @@ def _run_pre_turn_phase_impl(
         return _st, _cp
 
     stage_info, cast_plan = _run_pre_turn_stage_and_cast_bundle()
-    if _relocate_partner_name and not _in_combat_sim and not _in_desire_room:
+    _des_theme_disp = str((_des_room_state or {}).get("theme") or "").strip().lower()
+    if _relocate_partner_name and not _in_combat_sim and (not _in_desire_room or (_des_theme_disp == "lounge" and _des_phase == "active")):
         _reloc_low = _relocate_partner_name.lower()
         if not any(str(p or "").strip().lower() == _reloc_low for p in (stage_info.get("new_partners") or [])):
             stage_info.setdefault("new_partners", []).append(_relocate_partner_name)
@@ -1954,20 +2054,56 @@ def _run_pre_turn_phase_impl(
         ctx.clock.staged_time_op = None
     elif _in_desire_room and not _des_is_exit:
         _des_theme_disp = str((_des_room_state or {}).get("theme") or "").strip().lower()
+        _st_des_nid = str(stage_info.get("effective_node_id") or "").strip()
+        _cur_des_nid = str(session.get("current_node_id") or "").strip()
+        if _des_theme_disp == "lounge":
+            if _st_des_nid in (DESIRE_ROOM_LOUNGE_NODE_ID, DESIRE_ROOM_ALCOVE_NODE_ID) and not _des_travel_blocked:
+                _eff_des_nid = _st_des_nid
+            elif _cur_des_nid in (DESIRE_ROOM_LOUNGE_NODE_ID, DESIRE_ROOM_ALCOVE_NODE_ID):
+                _eff_des_nid = _cur_des_nid
+            else:
+                _eff_des_nid = DESIRE_ROOM_LOUNGE_NODE_ID
+        else:
+            _eff_des_nid = DESIRE_ROOM_NODE_ID
+
+        _is_intra_lounge_move = bool(
+            _des_theme_disp == "lounge"
+            and not _des_travel_blocked
+            and _eff_des_nid in (DESIRE_ROOM_LOUNGE_NODE_ID, DESIRE_ROOM_ALCOVE_NODE_ID)
+            and bool(stage_info.get("is_movement"))
+        )
         _des_disp_loc = (
             resolve_desire_room_display_name(
                 _des_theme_disp,
                 player_gender=str((_des_room_state or {}).get("player_gender") or _des_player_gender or "male"),
                 language=_des_lang,
+                node_id=_eff_des_nid,
             )
             if _des_theme_disp
             else DESIRE_ROOM_DEFAULT_NAME
         )
-        stage_info["is_movement"] = False
+        if not _is_intra_lounge_move:
+            stage_info["is_movement"] = False
+            stage_info["movement_dest_str"] = ""
         stage_info["effective_location"] = _des_disp_loc
-        stage_info["movement_dest_str"] = ""
-        session["current_node_id"] = DESIRE_ROOM_NODE_ID
+        stage_info["effective_node_id"] = _eff_des_nid
+        session["current_node_id"] = _eff_des_nid
         session["current_location"] = _des_disp_loc
+        if _des_theme_disp == "lounge" and isinstance(_des_room_state, dict):
+            _next_venue = "alcove" if _eff_des_nid == DESIRE_ROOM_ALCOVE_NODE_ID else "lounge"
+            if _des_room_state.get("active_venue") != _next_venue:
+                _des_room_state["active_venue"] = _next_venue
+                if session_id_val:
+                    _des_room_state = save_desire_room_state(int(session_id_val), _des_room_state)
+                session["desire_room_state"] = _des_room_state
+                _des_ex_v = dict(session.get("extra") or {}) if isinstance(session.get("extra"), dict) else {}
+                _des_ex_v["desire_room_state"] = _des_room_state
+                session["extra"] = _des_ex_v
+                _lounge_spec = DESIRE_ROOM_THEMES["lounge"]
+                _next_props = _lounge_spec["alcove_props"] if _eff_des_nid == DESIRE_ROOM_ALCOVE_NODE_ID else _lounge_spec["props"]
+                _phys_v = session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {}
+                _phys_v["props"] = {str(p): "intact" for p in _next_props}
+                session["physical_state"] = _phys_v
         if _des_phase in DESIRE_ROOM_SETUP_PHASES:
             cast_plan.dialogue_partners = []
             stage_info["new_partners"] = []
@@ -1980,6 +2116,8 @@ def _run_pre_turn_phase_impl(
             if _des_keep_names:
                 _des_by_low: dict[str, Any] = {}
                 for _sn_d in list(session.get("current_npcs") or []) + list(stage_info.get("stage_npcs") or []):
+                    if isinstance(_sn_d, dict) and is_desire_room_bystander(_sn_d):
+                        continue
                     _snm_d = game_engine._get_npc_name(_sn_d).strip().lower()
                     if _snm_d and _snm_d not in _des_by_low:
                         _des_by_low[_snm_d] = _sn_d
@@ -1998,9 +2136,13 @@ def _run_pre_turn_phase_impl(
                 stage_info["new_partners"] = list(_des_keep_names)
                 session["dialogue_partners"] = list(_des_keep_names)
                 session["dialogue_partner"] = _des_keep_names[0]
+                _cleaned_stage_npcs = [
+                    sn for sn in (stage_info.get("stage_npcs") or [])
+                    if not (isinstance(sn, dict) and is_desire_room_bystander(sn))
+                ]
                 _curr_stage_low = {
                     game_engine._get_npc_name(sn).strip().lower()
-                    for sn in (stage_info.get("stage_npcs") or [])
+                    for sn in _cleaned_stage_npcs
                     if game_engine._get_npc_name(sn)
                 }
                 for _des_keep_nm in _des_keep_names:
@@ -2013,10 +2155,18 @@ def _run_pre_turn_phase_impl(
                             "disposition": "friendly",
                             "is_desire_room_partner": True,
                         }
-                        stage_info["stage_npcs"].append(_healed_rec)
+                        _cleaned_stage_npcs.append(_healed_rec)
                         _curr_stage_low.add(_dk_low)
-                if _missing_des_names or not session.get("current_npcs"):
-                    session["current_npcs"] = list(stage_info["stage_npcs"])
+                if _des_theme_disp == "lounge":
+                    _cleaned_stage_npcs = sync_lounge_bystanders_in_npcs(
+                        _cleaned_stage_npcs,
+                        current_node_id=_eff_des_nid,
+                        bystanders_enabled=bool((_des_room_state or {}).get("bystanders_enabled", True)),
+                        language=_des_lang,
+                    )
+                stage_info["stage_npcs"] = _cleaned_stage_npcs
+                if _missing_des_names or not session.get("current_npcs") or _des_theme_disp == "lounge":
+                    session["current_npcs"] = list(_cleaned_stage_npcs)
     elif _in_desire_room and _des_is_exit:
         cast_plan.dialogue_partners = []
         stage_info["new_partners"] = []
@@ -2567,18 +2717,25 @@ def _run_pre_turn_phase_impl(
     elif _des_theme_pick:
         _t_spec = DESIRE_ROOM_THEMES.get(_des_theme_pick, DESIRE_ROOM_THEMES["normal"])
         _t_props = ", ".join(_t_spec.get("props") or ())
+        _t_nid = DESIRE_ROOM_LOUNGE_NODE_ID if _des_theme_pick == "lounge" else DESIRE_ROOM_NODE_ID
         _t_name = resolve_desire_room_display_name(
             _des_theme_pick,
             player_gender=_des_player_gender,
             language=_des_lang,
+            node_id=_t_nid,
         )
         directive_note += (
             f"\n[MANDATORY ROOM OF DESIRES REVEAL DIRECTIVE]: The dreamlike haze clears and the room resolves cleanly "
             f"into **{_t_name}**: {_t_spec.get('atmosphere', '')} Highlight sensory details of the room props ({_t_props}). "
             f"As the lighting settles, the player notices alluring blurred silhouettes or indistinct figure(s) very close "
-            f"beside the bed waiting for their desire to take shape. Do NOT reveal explicit species features or full dialogue yet. "
+            f"beside them waiting for their desire to take shape. Do NOT reveal explicit species features or full dialogue yet. "
             f"Keep `@@NEXT` concise — 1 to 2 brief atmospheric sentences focusing strictly on the immediate choice ahead; "
             f"do NOT re-explain or expand details already covered in `@@OUTCOME`.\n"
+        )
+    elif _des_sub_intent == "desire_room_summon_contact":
+        directive_note += (
+            "\n[MANDATORY ROOM OF DESIRES CONTACT PICKER DIRECTIVE]: The protagonist summons up memories of familiar faces "
+            "beyond the haze, waiting to choose who appears before them. Keep `@@NEXT` concise (1-2 atmospheric sentences).\n"
         )
     elif _des_count_pick and _des_phase == "choose_japanese_species":
         directive_note += (
@@ -2596,7 +2753,7 @@ def _run_pre_turn_phase_impl(
         _sp_count_now = str((_des_room_state or {}).get("count_key") or "1").strip().lower()
         _sp_desc_lines = []
         for _sp_p in (_des_spawned_partners or session.get("current_npcs") or []):
-            if not isinstance(_sp_p, dict):
+            if not isinstance(_sp_p, dict) or is_desire_room_bystander(_sp_p):
                 continue
             _sp_app = _sp_p.get("appearance") if isinstance(_sp_p.get("appearance"), dict) else {}
             _sp_feat = _sp_app.get("distinctive_features") or ""

@@ -7,40 +7,43 @@ from typing import Any
 
 import db
 from mechanics.characters.physical_state import (
+    SLOT_BOTTOM,
+    SLOT_FOOTWEAR,
+    SLOT_OUTERWEAR,
+    SLOT_TOP,
+    SLOT_UNDER_BOTTOM,
+    SLOT_UNDER_TOP,
     STATE_DISHEVELED,
     STATE_DISPLACED,
     STATE_NONE,
     STATE_REMOVED,
+    STATE_WORN,
+    _infer_initial_undergarments_state,
     canonical_actor_key,
-    match_actor_key,
     materialize_session_physical_state,
+    resolve_canonical_wardrobe,
     sync_state_dict_to_db,
 )
-from mechanics.intimacy.intimate_excitement.engine import (
-    calculate_refractory_duration,
-    default_intimacy_flow,
-)
-from mechanics.intimacy.intimate_excitement.refractory_display import (
-    format_partner_recovery_status_tag,
-    format_refractory_status_tag,
-)
-from mechanics.characters.persona.core import is_female_gender
-from mechanics.world.presence.schedule_blocks import get_time_block_key
+from mechanics.intimacy.intimate_excitement.engine import default_intimacy_flow
 
 from .constants import (
     DESIRE_ROOM_DEFAULT_NAME,
     DESIRE_ROOM_ENTRY_ATMOSPHERE,
+    DESIRE_ROOM_LOUNGE_NODE_ID,
     DESIRE_ROOM_NODE_ID,
+    DESIRE_ROOM_NODE_IDS,
     DESIRE_ROOM_REALM_ID,
+    DESIRE_ROOM_THEME_ENTRY_STAGE,
     DESIRE_ROOM_THEMES,
     resolve_desire_room_display_name,
 )
-from .partners import spawn_desire_room_partners
+from .partners import _all_disclosure_flags, list_eligible_desire_summon_contacts, spawn_desire_room_partners
+from .venues import setup_velvet_lounge_nodes, sync_lounge_bystanders_in_npcs, teardown_velvet_lounge_nodes
 
 
 def is_desire_room_node_id(node_id: Any) -> bool:
-    """Return True if `node_id` refers to the debug Room of Desires realm or node."""
-    return str(node_id or "").strip() in (DESIRE_ROOM_NODE_ID, DESIRE_ROOM_REALM_ID)
+    """Return True if `node_id` refers to any Debug Room of Desires realm or node."""
+    return str(node_id or "").strip() in DESIRE_ROOM_NODE_IDS
 
 
 def is_session_in_desire_room(session: Any, *, session_id: int | None = None) -> bool:
@@ -101,6 +104,24 @@ def get_desire_room_snapshot(session_id: int, *, conn: Any = None) -> dict[str, 
     st = parse_node_state_json(node)
     snap = st.get("desire_room_snapshot")
     return copy.deepcopy(snap) if isinstance(snap, dict) else None
+
+
+def _save_desire_room_snapshot_tx(session_id: int, snapshot: dict[str, Any], *, conn: Any) -> None:
+    """Persist an updated `desire_room_snapshot` dict onto `DESIRE_ROOM_REALM_ID`."""
+    eff_sid = int(session_id or 0)
+    if eff_sid <= 0:
+        return
+    from mechanics.world.locations.realms import parse_node_state_json
+
+    node = db.get_world_node_tx(eff_sid, DESIRE_ROOM_REALM_ID, conn=conn)
+    if not isinstance(node, dict):
+        return
+    st = parse_node_state_json(node)
+    st["desire_room_snapshot"] = copy.deepcopy(snapshot)
+    conn.execute(
+        "UPDATE world_nodes SET state_json = ? WHERE session_id = ? AND node_id = ?",
+        (json.dumps(st, default=str), eff_sid, DESIRE_ROOM_REALM_ID),
+    )
 
 
 def get_desire_room_state(
@@ -217,6 +238,16 @@ def _collect_party_char_ids(session_id: int, sess: dict[str, Any], conn: Any = N
     return ids
 
 
+def _load_primary_player_char(session_id: int, sess: dict[str, Any], *, conn: Any = None) -> dict[str, Any]:
+    """Load the primary player character dict for `session_id` without assuming `characters.session_id`."""
+    cids = _collect_party_char_ids(session_id, sess, conn=conn)
+    if cids and conn is not None:
+        row = conn.execute("SELECT * FROM characters WHERE id = ?", (cids[0],)).fetchone()
+        if row:
+            return dict(row)
+    return dict(db.get_session_player_character(sess or session_id) or {})
+
+
 def _sync_desire_partner_drives(
     session_id: int,
     partner_npc_ids: list[str],
@@ -228,6 +259,8 @@ def _sync_desire_partner_drives(
     turn_updated: int = 0,
     conn: Any,
 ) -> None:
+    from mechanics.world.presence.schedule_blocks import get_time_block_key
+
     curr_day = int((sess or {}).get("current_day") or 1)
     curr_min = int(480 if (sess or {}).get("current_minute") is None else (sess or {}).get("current_minute"))
     block_key = get_time_block_key(curr_min)
@@ -347,6 +380,9 @@ def enter_desire_room(
             "species_key": "",
             "partner_names": [],
             "partner_npc_ids": [],
+            "summoned_contact_ids": [],
+            "bystanders_enabled": True,
+            "active_venue": "room",
             "player_gender": p_gender or "male",
             "entered_turn": int(turn_number or 1),
         }
@@ -406,6 +442,7 @@ def enter_desire_room(
             is_dynamic=1,
             state_json={
                 "props": ["Plush Bed"],
+                "is_private_intimate": True,
                 "is_desire_room": True,
                 "is_hidden": True,
             },
@@ -425,6 +462,8 @@ def enter_desire_room(
                 if str(a_k).strip().lower() == p_name.lower() and isinstance(a_v, dict):
                     a_copy = copy.deepcopy(a_v)
                     a_copy["posture"] = "lying flat on bed"
+                    if not a_copy.get("canonical_outfit") and isinstance(a_copy.get("clothing"), dict):
+                        a_copy["canonical_outfit"] = copy.deepcopy(a_copy["clothing"])
                     kept_actors[a_k] = a_copy
                     break
             if not kept_actors:
@@ -483,33 +522,44 @@ def select_desire_room_theme(
     eff_sid = int(session_id or 0)
     t_norm = str(theme or "normal").strip().lower()
     spec = DESIRE_ROOM_THEMES.get(t_norm, DESIRE_ROOM_THEMES["normal"])
-    display_name = resolve_desire_room_display_name(t_norm, player_gender=player_gender, language=language)
+    target_nid = DESIRE_ROOM_LOUNGE_NODE_ID if t_norm == "lounge" else DESIRE_ROOM_NODE_ID
+    display_name = resolve_desire_room_display_name(
+        t_norm,
+        player_gender=player_gender,
+        language=language,
+        node_id=target_nid,
+    )
     props = list(spec.get("props") or ())
     atmo = str(spec.get("atmosphere") or DESIRE_ROOM_ENTRY_ATMOSPHERE)
 
     def _run(c: Any) -> dict[str, Any]:
-        db.upsert_world_node_tx(
-            eff_sid,
-            DESIRE_ROOM_NODE_ID,
-            DESIRE_ROOM_REALM_ID,
-            display_name,
-            "ROOM",
-            category="desire_room",
-            privacy_level="private",
-            is_enclosed=1,
-            is_transit_hub=0,
-            access_tier="open",
-            atmosphere=atmo,
-            is_dynamic=1,
-            state_json={
-                "props": props,
-                "is_desire_room": True,
-                "is_hidden": True,
-                "desire_room_theme": t_norm,
-            },
-            overwrite_on_conflict=True,
-            conn=c,
-        )
+        if t_norm == "lounge":
+            setup_velvet_lounge_nodes(eff_sid, language=language, conn=c)
+        else:
+            teardown_velvet_lounge_nodes(eff_sid, conn=c)
+            db.upsert_world_node_tx(
+                eff_sid,
+                DESIRE_ROOM_NODE_ID,
+                DESIRE_ROOM_REALM_ID,
+                display_name,
+                "ROOM",
+                category="desire_room",
+                privacy_level="private",
+                is_enclosed=1,
+                is_transit_hub=0,
+                access_tier="open",
+                atmosphere=atmo,
+                is_dynamic=1,
+                state_json={
+                    "props": props,
+                    "is_private_intimate": True,
+                    "is_desire_room": True,
+                    "is_hidden": True,
+                    "desire_room_theme": t_norm,
+                },
+                overwrite_on_conflict=True,
+                conn=c,
+            )
 
         phys = materialize_session_physical_state(eff_sid, conn=c)
         if not isinstance(phys, dict):
@@ -520,12 +570,15 @@ def select_desire_room_theme(
         d_state = get_desire_room_state(eff_sid, conn=c)
         d_state["theme"] = t_norm
         d_state["phase"] = "choose_count"
+        d_state["active_venue"] = "lounge" if t_norm == "lounge" else "room"
+        d_state["bystanders_enabled"] = True
         if not d_state.get("player_gender"):
             d_state["player_gender"] = player_gender
         save_desire_room_state(eff_sid, d_state, conn=c)
 
         db.update_session(
             eff_sid,
+            current_node_id=target_nid,
             current_location=display_name,
             focal_point="",
         )
@@ -547,7 +600,7 @@ def activate_desire_room_partners(
     turn_number: int = 1,
     conn: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Spawn room partners and lock active Romantic Prelude dialogue state."""
+    """Spawn room partners and lock active Romantic Prelude / Soft Romance dialogue state."""
     eff_sid = int(session_id or 0)
 
     def _run(c: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -575,16 +628,23 @@ def activate_desire_room_partners(
             d_state["species_key"] = eff_sp
         d_state["partner_names"] = p_names
         d_state["partner_npc_ids"] = p_ids
+        d_state["summoned_contact_ids"] = []
         save_desire_room_state(eff_sid, d_state, conn=c)
+
+        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S2")
+        entry_key = "soft_romance" if entry_stage == "S1" else "charged"
+        entry_heat = 35 if entry_stage == "S1" else 65
+        entry_meter = 10 if entry_stage == "S1" else 25
+        entry_status = "Warming Up" if entry_stage == "S1" else "Sensual Warmth"
 
         phys_after = materialize_session_physical_state(eff_sid, conn=c)
         if not isinstance(phys_after, dict):
             phys_after = {}
         phys_after["intimate_contact"] = "none"
         phys_after["intimacy_flow"] = {
-            "stage": "S2",
-            "stage_key": "charged",
-            "romantic_heat": 65,
+            "stage": entry_stage,
+            "stage_key": entry_key,
+            "romantic_heat": entry_heat,
             "round_number": 1,
             "last_spotlight_npc": "",
             "last_s0_bid_turn": 0,
@@ -593,15 +653,42 @@ def activate_desire_room_partners(
         exc_after = dict(phys_after.get("excitement") or {})
         exc_after["bar_visible"] = True
         exc_after["active"] = False
-        exc_after["stage"] = "S2"
-        exc_after["stage_key"] = "charged"
-        exc_after.setdefault("actors", {})
+        exc_after["stage"] = entry_stage
+        exc_after["stage_key"] = entry_key
+        exc_after["current_partners"] = list(p_names)
+        exc_actors: dict[str, dict[str, Any]] = {}
+        p_pc_name = str((player_char or {}).get("name") or "").strip()
+        if not p_pc_name:
+            for ak, av in (phys_after.get("actors") or {}).items():
+                if isinstance(av, dict) and str(av.get("actor_type") or "") in ("pc", "player"):
+                    p_pc_name = ak
+                    break
+        if p_pc_name:
+            exc_actors[p_pc_name] = {"meter": entry_meter, "delta": 0, "status": entry_status}
+        for pn in p_names:
+            exc_actors[pn] = {"meter": entry_meter, "delta": 0, "status": entry_status}
+        exc_after["actors"] = exc_actors
         phys_after["excitement"] = exc_after
         _persist_phys_state_full(eff_sid, phys_after, conn=c)
 
+        eff_npcs = list(spawned)
+        if theme == "lounge":
+            s_row = c.execute(
+                "SELECT current_node_id, language, narration_language FROM sessions WHERE id = ?",
+                (eff_sid,),
+            ).fetchone()
+            curr_nid = str((s_row["current_node_id"] if s_row else "") or DESIRE_ROOM_LOUNGE_NODE_ID)
+            curr_lang = str((s_row["narration_language"] if s_row else "") or (s_row["language"] if s_row else "") or "en")
+            eff_npcs = sync_lounge_bystanders_in_npcs(
+                spawned,
+                current_node_id=curr_nid,
+                bystanders_enabled=bool(d_state.get("bystanders_enabled", True)),
+                language=curr_lang,
+            )
+
         db.update_session(
             eff_sid,
-            current_npcs=spawned,
+            current_npcs=eff_npcs,
             dialogue_partner=p_names if len(p_names) > 1 else (p_names[0] if p_names else None),
             extra={"dialogue_partners": p_names},
         )
@@ -658,225 +745,17 @@ def apply_desire_room_phase_jump(
     session: dict[str, Any] | None = None,
     conn: Any = None,
 ) -> dict[str, Any]:
-    """Deterministically transition Room of Desires excitement, garments, and timers to High Heat or Aftercare."""
-    eff_sid = int(session_id or 0)
-    kind = str(jump_kind or "").strip().lower()
+    """Deterministically transition Room of Desires excitement, garments, and timers to a target stage."""
+    from .sandbox import apply_desire_room_stage_switch
 
-    def _run(c: Any) -> dict[str, Any]:
-        row = c.execute("SELECT * FROM sessions WHERE id = ?", (eff_sid,)).fetchone()
-        sess = dict(row) if row else (dict(session) if isinstance(session, dict) else {})
-        d_state = get_desire_room_state(eff_sid, session=sess, conn=c)
-        partner_names = [str(n).strip() for n in (d_state.get("partner_names") or []) if str(n).strip()]
-        pc = player_char if isinstance(player_char, dict) else {}
-        p_name = str(pc.get("name") or "Player").strip()
-        if not pc and sess.get("character_id"):
-            ch_r = c.execute("SELECT * FROM characters WHERE id = ?", (int(sess["character_id"]),)).fetchone()
-            if ch_r:
-                pc = dict(ch_r)
-                p_name = str(pc.get("name") or p_name).strip()
-
-        phys = materialize_session_physical_state(eff_sid, conn=c)
-        if not isinstance(phys, dict):
-            phys = {}
-        actors = dict(phys.get("actors") or {})
-        exc = dict(phys.get("excitement") or {})
-        exc_actors = dict(exc.get("actors") or {})
-        climax = dict(phys.get("climax_state") or {})
-
-        all_actor_names = [p_name] + [n for n in partner_names if n.lower() != p_name.lower()]
-        for an in all_actor_names:
-            matched_k = (
-                match_actor_key(an, actors)
-                or next((k for k in actors if canonical_actor_key(k) == canonical_actor_key(an)), None)
-                or an
-            )
-            a_entry = dict(actors.get(matched_k) or {})
-            a_entry["clothing"] = _loosen_blocking_layers(a_entry.get("clothing"))
-            actors[matched_k] = a_entry
-
-        if kind == "high_heat":
-            phys["intimate_contact"] = (
-                f"active intimacy with {', '.join(partner_names)}" if partner_names else "active intimacy"
-            )
-            flow_prev = dict(phys.get("intimacy_flow") or {})
-            phys["intimacy_flow"] = {
-                **flow_prev,
-                "stage": "S5",
-                "stage_key": "intercourse",
-                "romantic_heat": 95,
-                "round_number": int(flow_prev.get("round_number") or 1),
-                "last_spotlight_npc": "",
-                "last_s0_bid_turn": 0,
-                "active_bid": None,
-            }
-            exc["bar_visible"] = True
-            exc["active"] = True
-            exc["stage"] = "S5"
-            exc["stage_key"] = "intercourse"
-            exc["grace_turns"] = 2
-            exc["current_partners"] = list(partner_names)
-            exc["premature_finish"] = False
-            exc["partner_demanded"] = False
-            exc["unsatisfied_partner"] = ""
-            exc["unsatisfied_partners"] = []
-            exc["player_in_refractory"] = False
-            exc["refractory_until_minute"] = None
-            exc["refractory_until_turn"] = 0
-            exc["refractory_partners"] = {}
-            exc["cooldown_notified"] = False
-            climax = {
-                "player_climaxed": False,
-                "partner_climaxed": False,
-                "partner_climaxes": {pn: False for pn in partner_names},
-            }
-            for an in all_actor_names:
-                exc_actors[an] = {
-                    "meter": 80,
-                    "delta": 0,
-                    "status": "On the Brink",
-                }
-            for ak, av in actors.items():
-                if isinstance(av, dict):
-                    av["posture"] = "entangled intimately on the bed"
-                    av["in_refractory"] = False
-                    av["is_wet"] = True
-            _clear_refractory_badges_on_party(eff_sid, sess, pc, conn=c)
-            _sync_desire_partner_drives(
-                eff_sid,
-                list(d_state.get("partner_npc_ids") or []),
-                partner_names,
-                target_state="lustful",
-                heat=85,
-                sess=sess,
-                turn_updated=int(sess.get("turn_count") or 0),
-                conn=c,
-            )
-
-        else:  # "aftercare" -> Mutually Satisfied Aftercare
-            curr_day = int(sess.get("current_day") or 1)
-            curr_min = int(sess.get("current_minute") if sess.get("current_minute") is not None else 480)
-            curr_abs = (curr_day * 1440) + curr_min
-            curr_turn = int(sess.get("turn_count") or 1)
-            p_end = int(pc.get("end_") or pc.get("endurance") or 10)
-            dur = calculate_refractory_duration(p_end)
-            target_abs = curr_abs + dur
-            target_turn = curr_turn + 3
-
-            p_gender = str(pc.get("gender") or pc.get("sex") or d_state.get("player_gender") or "male")
-            is_fem_player = is_female_gender(p_gender)
-
-            phys["intimate_contact"] = (
-                f"post-intimate aftercare with {', '.join(partner_names)}"
-                if partner_names
-                else "post-intimate aftercare"
-            )
-            flow_prev = dict(phys.get("intimacy_flow") or {})
-            phys["intimacy_flow"] = {
-                **flow_prev,
-                "stage": "S6",
-                "stage_key": "aftercare",
-                "round_number": int(flow_prev.get("round_number") or 1),
-                "last_spotlight_npc": "",
-                "last_s0_bid_turn": 0,
-                "active_bid": None,
-            }
-            exc["bar_visible"] = True
-            exc["active"] = False
-            exc["stage"] = "S6"
-            exc["stage_key"] = "aftercare"
-            exc["current_partners"] = list(partner_names)
-            exc["premature_finish"] = False
-            exc["partner_demanded"] = False
-            exc["unsatisfied_partner"] = ""
-            exc["unsatisfied_partners"] = []
-            exc["cooldown_notified"] = False
-            exc["refractory_until_minute"] = target_abs
-            exc["refractory_until_turn"] = target_turn
-            exc["player_in_refractory"] = not is_fem_player
-
-            contacts_map: dict[str, dict[str, Any]] = {}
-            for c_rec in db.get_contacts(eff_sid, resolve_relations=False, ensure_scene=False) or []:
-                if isinstance(c_rec, dict) and c_rec.get("name"):
-                    contacts_map[str(c_rec["name"]).strip().lower()] = c_rec
-
-            refr_partners: dict[str, bool] = {}
-            for pn in partner_names:
-                p_rec = contacts_map.get(pn.lower(), {})
-                p_gen = str(p_rec.get("gender") or (p_rec.get("appearance") or {}).get("gender") or "female")
-                refr_partners[pn] = True
-                exc_actors[pn] = {
-                    "meter": 15,
-                    "delta": 0,
-                    "status": "Climaxed (Spent)" if not is_female_gender(p_gen) else "Aftershocks",
-                }
-            exc["refractory_partners"] = refr_partners
-            exc_actors[p_name] = {
-                "meter": 15,
-                "delta": 0,
-                "status": "Climaxed (Spent)" if not is_fem_player else "Aftershocks",
-            }
-
-            climax = {
-                "player_climaxed": True,
-                "partner_climaxed": True,
-                "partner_climaxes": {pn: True for pn in partner_names},
-            }
-            for ak, av in actors.items():
-                if isinstance(av, dict):
-                    av["posture"] = "curled together in post-intimate afterglow"
-                    av["climax_count"] = max(1, int(av.get("climax_count") or 0))
-                    av["is_wet"] = True
-                    is_p_actor = str(ak).strip().lower() == p_name.lower()
-                    if is_p_actor:
-                        av["in_refractory"] = not is_fem_player
-                    else:
-                        c_rec = contacts_map.get(str(ak).strip().lower(), {})
-                        c_gen = str(c_rec.get("gender") or "female")
-                        av["in_refractory"] = not is_female_gender(c_gen)
-
-            # Apply live Refractory Recovery / Satisfied badges so timers display and tick down
-            if not is_fem_player and pc.get("user_id"):
-                _add_player_status_badge(pc, format_refractory_status_tag(dur), conn=c)
-            updated_curr = []
-            for npc in _parse_json_field(sess.get("current_npcs_json"), []):
-                if isinstance(npc, dict):
-                    nc = copy.deepcopy(npc)
-                    n_gen = str(nc.get("gender") or (nc.get("appearance") or {}).get("gender") or "female")
-                    tag = format_partner_recovery_status_tag(dur, n_gen)
-                    effs = [
-                        e for e in (nc.get("status_effects") or [])
-                        if not str(e).lower().startswith(("refractory recovery", "satisfied"))
-                    ]
-                    effs.append(tag)
-                    nc["status_effects"] = effs
-                    updated_curr.append(nc)
-                else:
-                    updated_curr.append(npc)
-            db.update_session(eff_sid, current_npcs=updated_curr)
-            _sync_desire_partner_drives(
-                eff_sid,
-                list(d_state.get("partner_npc_ids") or []),
-                partner_names,
-                target_state="afterglow",
-                heat=20,
-                sess=sess,
-                turn_updated=int(sess.get("turn_count") or 0),
-                conn=c,
-            )
-
-        exc["actors"] = exc_actors
-        phys["actors"] = actors
-        phys["excitement"] = exc
-        phys["climax_state"] = climax
-        phys["refractory_until_minute"] = exc.get("refractory_until_minute")
-        phys["refractory_until_turn"] = exc.get("refractory_until_turn", 0)
-        _persist_phys_state_full(eff_sid, phys, conn=c)
-        return phys
-
-    if conn is not None:
-        return _run(conn)
-    with db.UnitOfWork() as uow_c:
-        return _run(uow_c)
+    res = apply_desire_room_stage_switch(
+        session_id,
+        jump_kind,
+        player_char=player_char,
+        session=session,
+        conn=conn,
+    )
+    return dict(res.get("physical_state") or {})
 
 
 def _add_player_status_badge(pc: dict[str, Any], badge: str, *, conn: Any) -> None:
@@ -938,77 +817,570 @@ def _clear_refractory_badges_on_party(
 
 def reset_desire_room_stamina(session_id: int, *, conn: Any = None) -> dict[str, Any]:
     """Instantly clear refractory cooldowns, climax flags, and excitement meters inside Room of Desires."""
+    from .sandbox import reset_desire_room_stamina_sandbox
+
+    res = reset_desire_room_stamina_sandbox(session_id, conn=conn)
+    return dict(res.get("physical_state") or {})
+
+
+def _reinsert_table_rows_tx(table_name: str, rows: list[dict[str, Any]], *, conn: Any) -> None:
+    """Re-insert exact backed-up row dicts into `table_name`."""
+    for row_d in rows or []:
+        if not isinstance(row_d, dict) or not row_d:
+            continue
+        cols = list(row_d.keys())
+        ph = ",".join("?" for _ in cols)
+        col_sql = ",".join(cols)
+        conn.execute(
+            f"INSERT OR REPLACE INTO {table_name} ({col_sql}) VALUES ({ph})",
+            [row_d[c] for c in cols],
+        )
+
+
+def _backup_summoned_contact_tx(
+    session_id: int,
+    orig_npc_id: str,
+    *,
+    conn: Any,
+) -> dict[str, Any]:
+    """Snapshot real campaign contact rows byte-for-byte before dream boosting."""
     eff_sid = int(session_id or 0)
-    if eff_sid <= 0:
+    nid_raw = str(orig_npc_id or "").strip()
+    nid_low = nid_raw.lower()
+    if eff_sid <= 0 or not nid_low or nid_low.startswith("desire_"):
         return {}
 
-    def _run(c: Any) -> dict[str, Any]:
-        row = c.execute("SELECT * FROM sessions WHERE id = ?", (eff_sid,)).fetchone()
-        if not row:
-            return {}
-        sess = dict(row)
+    snapshot = get_desire_room_snapshot(eff_sid, conn=conn)
+    if not isinstance(snapshot, dict):
+        snapshot = {}
+    backups = snapshot.setdefault("summoned_contacts_backup", {})
+    if not isinstance(backups, dict):
+        backups = {}
+        snapshot["summoned_contacts_backup"] = backups
+
+    if nid_low in backups and isinstance(backups[nid_low], dict):
+        return backups[nid_low]
+
+    canon_nid = str(db.canon_social_npc_id(nid_raw) or nid_raw).strip().lower()
+    nid_pair = list(dict.fromkeys([nid_low, canon_nid]))
+    ph_pair = ",".join("?" for _ in nid_pair)
+
+    contact_rows = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM contacts WHERE session_id = ? AND lower(npc_id) = ? ORDER BY character_id DESC",
+            (eff_sid, nid_low),
+        ).fetchall()
+    ]
+    if not contact_rows:
+        contact_rows = [
+            dict(r)
+            for r in conn.execute(
+                f"SELECT * FROM contacts WHERE session_id = ? AND lower(npc_id) IN ({ph_pair}) ORDER BY character_id DESC",
+                [eff_sid] + nid_pair,
+            ).fetchall()
+        ]
+    actual_nid = str((contact_rows[0] if contact_rows else {}).get("npc_id") or nid_raw)
+    c_name = str((contact_rows[0] if contact_rows else {}).get("name") or "")
+
+    composure_rows = [
+        dict(r)
+        for r in conn.execute(
+            f"SELECT * FROM npc_social_composure WHERE session_id = ? AND lower(npc_id) IN ({ph_pair})",
+            [eff_sid] + nid_pair,
+        ).fetchall()
+    ]
+    social_daily_rows = [
+        dict(r)
+        for r in conn.execute(
+            f"SELECT * FROM character_social_daily WHERE session_id = ? AND lower(npc_id) IN ({ph_pair})",
+            [eff_sid] + nid_pair,
+        ).fetchall()
+    ]
+    topic_state_rows = [
+        dict(r)
+        for r in conn.execute(
+            f"SELECT * FROM social_topic_states WHERE session_id = ? AND lower(npc_id) IN ({ph_pair})",
+            [eff_sid] + nid_pair,
+        ).fetchall()
+    ]
+
+    entry = {
+        "npc_id": actual_nid,
+        "contact_name": c_name,
+        "contact_rows": contact_rows,
+        "composure_rows": composure_rows,
+        "social_daily_rows": social_daily_rows,
+        "topic_state_rows": topic_state_rows,
+    }
+    backups[nid_low] = entry
+    _save_desire_room_snapshot_tx(eff_sid, snapshot, conn=conn)
+    return entry
+
+
+def _restore_summoned_contacts_backup_tx(
+    session_id: int,
+    entered_turn: int,
+    *,
+    conn: Any,
+    only_npc_ids: list[str] | None = None,
+) -> list[str]:
+    """Restore backed-up campaign contacts byte-for-byte and strip ONLY dream-turn rows (`>= entered_turn`)."""
+    eff_sid = int(session_id or 0)
+    if eff_sid <= 0:
+        return []
+    snapshot = get_desire_room_snapshot(eff_sid, conn=conn)
+    if not isinstance(snapshot, dict):
+        return []
+    backups = snapshot.get("summoned_contacts_backup")
+    if not isinstance(backups, dict) or not backups:
+        return []
+
+    only_low = {str(x).strip().lower() for x in (only_npc_ids or []) if str(x).strip()} if only_npc_ids is not None else None
+    target_keys = [k for k in list(backups.keys()) if only_low is None or k.lower() in only_low]
+    if not target_keys:
+        return []
+
+    min_turn = max(1, int(entered_turn or 1))
+    all_nids_low: list[str] = []
+    all_names_low: list[str] = []
+    for bk_k in target_keys:
+        ent = backups.get(bk_k)
+        if not isinstance(ent, dict):
+            continue
+        raw_nid = str(ent.get("npc_id") or bk_k).strip().lower()
+        canon_nid = str(db.canon_social_npc_id(raw_nid) or raw_nid).strip().lower()
+        all_nids_low.extend([raw_nid, canon_nid])
+        c_nm = str(ent.get("contact_name") or "").strip().lower()
+        if c_nm:
+            all_names_low.extend([c_nm, canonical_actor_key(c_nm)])
+
+    scope_keys = list(dict.fromkeys([k for k in (all_nids_low + all_names_low) if k]))
+    if scope_keys:
+        ph_s = ",".join("?" for _ in scope_keys)
+        conn.execute(
+            f"DELETE FROM intimate_events WHERE session_id = ? AND turn_number >= ? "
+            f"AND (lower(character_id) IN ({ph_s}) OR lower(partner_id) IN ({ph_s}) OR lower(partner_name) IN ({ph_s}))",
+            [eff_sid, min_turn] + scope_keys + scope_keys + scope_keys,
+        )
+        conn.execute(
+            f"DELETE FROM contact_dossier_discoveries WHERE session_id = ? AND discovered_turn >= ? AND lower(npc_id) IN ({ph_s})",
+            [eff_sid, min_turn] + scope_keys,
+        )
+        conn.execute(
+            f"DELETE FROM npc_memories WHERE session_id = ? AND turn_index >= ? AND lower(npc_name) IN ({ph_s})",
+            [eff_sid, min_turn] + scope_keys,
+        )
+        conn.execute(
+            f"DELETE FROM social_ties WHERE session_id = ? AND started_turn >= ? "
+            f"AND (lower(person_a_key) IN ({ph_s}) OR lower(person_b_key) IN ({ph_s}))",
+            [eff_sid, min_turn] + scope_keys + scope_keys,
+        )
+
+    restored_ids: list[str] = []
+    for bk_k in target_keys:
+        ent = backups.get(bk_k)
+        if not isinstance(ent, dict):
+            continue
+        raw_nid = str(ent.get("npc_id") or bk_k).strip().lower()
+        canon_nid = str(db.canon_social_npc_id(raw_nid) or raw_nid).strip().lower()
+        nid_pair = list(dict.fromkeys([raw_nid, canon_nid]))
+        ph_p = ",".join("?" for _ in nid_pair)
+
+        conn.execute("DELETE FROM contacts WHERE session_id = ? AND lower(npc_id) = ?", (eff_sid, raw_nid))
+        _reinsert_table_rows_tx("contacts", list(ent.get("contact_rows") or []), conn=conn)
+
+        for tbl, r_key in (
+            ("npc_social_composure", "composure_rows"),
+            ("character_social_daily", "social_daily_rows"),
+            ("social_topic_states", "topic_state_rows"),
+        ):
+            conn.execute(f"DELETE FROM {tbl} WHERE session_id = ? AND lower(npc_id) IN ({ph_p})", [eff_sid] + nid_pair)
+            _reinsert_table_rows_tx(tbl, list(ent.get(r_key) or []), conn=conn)
+
+        restored_ids.append(str(ent.get("npc_id") or bk_k))
+        if only_low is not None:
+            backups.pop(bk_k, None)
+
+    if only_low is not None:
+        _save_desire_room_snapshot_tx(eff_sid, snapshot, conn=conn)
+    db.invalidate_uow_cache()
+    return restored_ids
+
+
+def _resolve_summoned_wardrobe(
+    contact_row: dict[str, Any],
+    *,
+    scenario: str,
+    session_id: int,
+) -> dict[str, str]:
+    """Build clean canonical wardrobe string map for a summoned campaign contact."""
+    wardrobe = resolve_canonical_wardrobe(contact_row, scen_key=scenario or "fantasy", session_id=session_id)
+    u_top_def, u_bot_def = _infer_initial_undergarments_state(contact_row, scenario or "fantasy", session_id=session_id)
+    out: dict[str, str] = {}
+    for slot in (SLOT_OUTERWEAR, SLOT_TOP, SLOT_BOTTOM, SLOT_UNDER_TOP, SLOT_UNDER_BOTTOM, SLOT_FOOTWEAR):
+        info = wardrobe.get(slot) if isinstance(wardrobe.get(slot), dict) else {}
+        st = str(info.get("state") or STATE_NONE).strip().lower()
+        nm = str(info.get("item_name") or "").strip()
+        if st == STATE_NONE:
+            if slot == SLOT_UNDER_TOP and u_top_def and not nm:
+                out[slot] = u_top_def
+            elif slot == SLOT_UNDER_BOTTOM and u_bot_def and not nm:
+                out[slot] = u_bot_def
+            else:
+                out[slot] = nm or STATE_NONE
+        elif nm and st != STATE_WORN:
+            out[slot] = f"{st} ({nm})"
+        else:
+            out[slot] = nm or STATE_WORN
+    return out
+
+
+def summon_campaign_contact_into_desire_room(
+    session_id: int,
+    contact_npc_id: str,
+    *,
+    player_char: dict[str, Any] | None = None,
+    turn_number: int = 1,
+    language: str = "en",
+    conn: Any = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Safely dream-boost an eligible campaign contact to 300/romantic in-place with pre-summon backup."""
+    eff_sid = int(session_id or 0)
+    nid_req = str(contact_npc_id or "").strip()
+    if eff_sid <= 0 or not nid_req:
+        raise ValueError("Valid session_id and contact_npc_id required.")
+
+    def _run(c: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        s_row = c.execute("SELECT * FROM sessions WHERE id = ?", (eff_sid,)).fetchone()
+        if not s_row:
+            raise LookupError(f"Session {eff_sid} not found.")
+        sess = dict(s_row)
+        d_state = get_desire_room_state(eff_sid, session=sess, conn=c)
+        scenario = str(sess.get("scenario") or "fantasy")
+        eff_lang = str(language or sess.get("narration_language") or sess.get("language") or "en")
+
+        pc = dict(player_char) if isinstance(player_char, dict) else None
+        if pc is None:
+            pc = _load_primary_player_char(eff_sid, sess, conn=c)
+
+        eligible = list_eligible_desire_summon_contacts(eff_sid, player_char=pc, session=sess, conn=c)
+        matched_elig = next(
+            (item for item in eligible if str(item.get("npc_id") or "").strip().lower() == nid_req.lower()),
+            None,
+        )
+        if not matched_elig:
+            raise ValueError(f"Contact {nid_req!r} is not eligible to be summoned into the Room of Desires.")
+
+        orig_npc_id = str(matched_elig["npc_id"])
+        entered_turn = int(d_state.get("entered_turn") or turn_number or 1)
+
+        prior_summoned = [
+            str(x).strip().lower()
+            for x in (d_state.get("summoned_contact_ids") or [])
+            if str(x).strip() and str(x).strip().lower() != orig_npc_id.lower()
+        ]
+        if prior_summoned:
+            _restore_summoned_contacts_backup_tx(eff_sid, entered_turn, conn=c, only_npc_ids=prior_summoned)
+        purge_desire_room_ephemeral_partners(
+            eff_sid,
+            [x for x in (d_state.get("partner_npc_ids") or []) if str(x).strip().lower().startswith("desire_")],
+            [],
+            entered_turn,
+            conn=c,
+            protected_npc_ids=[orig_npc_id],
+        )
+
+        _backup_summoned_contact_tx(eff_sid, orig_npc_id, conn=c)
+
+        c_rows = c.execute(
+            "SELECT * FROM contacts WHERE session_id = ? AND lower(npc_id) = ? ORDER BY character_id DESC",
+            (eff_sid, orig_npc_id.lower()),
+        ).fetchall()
+        if not c_rows:
+            raise LookupError(f"Contact {orig_npc_id!r} not found.")
+        primary_c = dict(c_rows[0])
+        c_name = str(primary_c.get("name") or orig_npc_id).strip()
+        basic = _parse_json_field(primary_c.get("basic_info_json"), {})
+        app = _parse_json_field(primary_c.get("appearance_json"), {})
+        prof = _parse_json_field(primary_c.get("intimate_profile_json"), {})
+
+        disc_flags = _all_disclosure_flags()
+        prof.update(disc_flags)
+        prof["disclosure_flags"] = {**dict(prof.get("disclosure_flags") or {}), **disc_flags}
+        app.update(disc_flags)
+
+        c.execute(
+            "UPDATE contacts SET relationship_score = 300, track = 'romantic', "
+            "intimate_profile_json = ?, appearance_json = ? "
+            "WHERE session_id = ? AND lower(npc_id) = ?",
+            (json.dumps(prof, default=str), json.dumps(app, default=str), eff_sid, orig_npc_id.lower()),
+        )
+
+        theme = str(d_state.get("theme") or "normal").strip().lower()
+        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S2")
+        entry_key = "soft_romance" if entry_stage == "S1" else "charged"
+        entry_heat = 35 if entry_stage == "S1" else 65
+        entry_meter = 10 if entry_stage == "S1" else 25
+        entry_status = "Warming Up" if entry_stage == "S1" else "Sensual Warmth"
+        init_drive_state = "wants_romance" if entry_stage == "S1" else "lustful"
+        init_drive_heat = 45 if theme == "moon" else (50 if entry_stage == "S1" else 75)
+
+        from mechanics.world.presence.schedule_blocks import get_time_block_key
+
+        curr_day = int(sess.get("current_day") or 1)
+        curr_min_raw = sess.get("current_minute")
+        curr_min = int(480 if curr_min_raw is None else curr_min_raw)
+        block_key = get_time_block_key(curr_min)
+        db.upsert_npc_drive_state(
+            eff_sid,
+            orig_npc_id,
+            {
+                "state": init_drive_state,
+                "s0_drive": "none",
+                "day": curr_day,
+                "block_key": block_key,
+                "heat": init_drive_heat,
+                "cooldown_until_block": "",
+                "confession_cooldown_until_day": 0,
+                "phone_prime": "none",
+                "phone_prime_day": 0,
+                "last_bid_turn": 0,
+            },
+            turn_updated=int(turn_number or sess.get("turn_count") or 1),
+            conn=c,
+        )
+
         phys = materialize_session_physical_state(eff_sid, conn=c)
         if not isinstance(phys, dict):
             phys = {}
-
-        exc = dict(phys.get("excitement") or {})
-        flow_prev = dict(phys.get("intimacy_flow") or {})
+        actors = dict(phys.get("actors") or {})
+        p_name = str(pc.get("name") or "").strip()
+        kept_actors: dict[str, Any] = {}
+        for ak, av in actors.items():
+            if isinstance(av, dict) and (
+                str(av.get("actor_type") or "").lower() in ("pc", "player")
+                or (p_name and ak.strip().lower() == p_name.lower())
+            ):
+                kept_actors[ak] = copy.deepcopy(av)
+        wardrobe_map = _resolve_summoned_wardrobe(
+            {**primary_c, "basic_info": basic, "appearance": app},
+            scenario=scenario,
+            session_id=eff_sid,
+        )
+        posture = "sitting close on the velvet banquette" if theme == "lounge" else "kneeling close on the bed"
+        kept_actors[c_name] = {
+            "actor_type": "npc",
+            "posture": posture,
+            "holding": "Empty hands",
+            "stance": "Warm & Affectionate",
+            "composure": "composed",
+            "is_wet": False,
+            "is_bloodied": False,
+            "climax_count": 0,
+            "in_refractory": False,
+            "tether_type": "none",
+            "tether_partner": "",
+            "clothing": copy.deepcopy(wardrobe_map),
+            "canonical_outfit": wardrobe_map,
+        }
+        phys["actors"] = kept_actors
+        phys["intimate_contact"] = "none"
+        phys["climax_state"] = {"player_climaxed": False, "partner_climaxed": False, "partner_climaxes": {c_name: False}}
+        phys["refractory_until_minute"] = None
+        phys["refractory_until_turn"] = 0
         phys["intimacy_flow"] = {
-            **flow_prev,
-            "stage": "S2",
-            "stage_key": "charged",
-            "romantic_heat": 65,
-            "round_number": int(flow_prev.get("round_number") or 1),
+            "stage": entry_stage,
+            "stage_key": entry_key,
+            "romantic_heat": entry_heat,
+            "round_number": 1,
             "last_spotlight_npc": "",
             "last_s0_bid_turn": 0,
             "active_bid": None,
         }
-        exc["bar_visible"] = True
-        exc["active"] = False
-        exc["stage"] = "S2"
-        exc["stage_key"] = "charged"
-        exc["refractory_until_minute"] = None
-        exc["refractory_until_turn"] = 0
-        exc["player_in_refractory"] = False
-        exc["refractory_partners"] = {}
-        exc["cooldown_notified"] = False
-        exc["premature_finish"] = False
-        exc["partner_demanded"] = False
-        exc["unsatisfied_partner"] = ""
-        exc["unsatisfied_partners"] = []
+        exc_actors: dict[str, dict[str, Any]] = {}
+        if p_name:
+            exc_actors[p_name] = {"meter": entry_meter, "delta": 0, "status": entry_status}
+        exc_actors[c_name] = {"meter": entry_meter, "delta": 0, "status": entry_status}
+        phys["excitement"] = {
+            "bar_visible": True,
+            "active": False,
+            "stage": entry_stage,
+            "stage_key": entry_key,
+            "current_partners": [c_name],
+            "actors": exc_actors,
+        }
+        _clear_refractory_badges_on_party(eff_sid, sess, pc, conn=c)
+        _persist_phys_state_full(eff_sid, phys, conn=c)
+        db.uow_cache_set(("phys_state", eff_sid), phys)
 
-        exc_actors = dict(exc.get("actors") or {})
-        for ak in list(exc_actors.keys()):
-            exc_actors[ak] = {"meter": 0, "delta": 0, "status": "Warming Up"}
-        exc["actors"] = exc_actors
+        npc_entry = {
+            "name": c_name,
+            "npc_id": orig_npc_id,
+            "gender": str(primary_c.get("gender") or basic.get("gender") or "female"),
+            "race": str(primary_c.get("race") or basic.get("race") or "Human"),
+            "role": str(basic.get("role") or ""),
+            "disposition": "friendly",
+            "description": str(basic.get("description") or ""),
+            "appearance": app,
+            "is_desire_room_partner": True,
+            "is_summoned_contact": True,
+            "desire_room_theme": theme,
+            "visible_drive_state": init_drive_state,
+        }
+        curr_nid = str(sess.get("current_node_id") or DESIRE_ROOM_NODE_ID)
+        eff_npcs: list[dict[str, Any]] = [npc_entry]
+        if theme == "lounge":
+            eff_npcs = sync_lounge_bystanders_in_npcs(
+                eff_npcs,
+                current_node_id=curr_nid,
+                bystanders_enabled=bool(d_state.get("bystanders_enabled", True)),
+                language=eff_lang,
+            )
 
-        phys["excitement"] = exc
-        phys["climax_state"] = {"player_climaxed": False, "partner_climaxed": False, "partner_climaxes": {}}
-        phys["intimate_contact"] = "none"
-        phys["refractory_until_minute"] = None
-        phys["refractory_until_turn"] = 0
+        d_state["phase"] = "active"
+        d_state["count_key"] = "summon_contact"
+        d_state["partner_names"] = [c_name]
+        d_state["partner_npc_ids"] = [orig_npc_id]
+        d_state["summoned_contact_ids"] = [orig_npc_id]
+        save_desire_room_state(eff_sid, d_state, conn=c)
 
-        actors = dict(phys.get("actors") or {})
-        for av in actors.values():
-            if isinstance(av, dict):
-                av["in_refractory"] = False
-                av["is_wet"] = False
-        phys["actors"] = actors
+        db.invalidate_uow_cache()
+        db.update_session(
+            eff_sid,
+            current_npcs=eff_npcs,
+            dialogue_partner=c_name,
+            extra={"dialogue_partners": [c_name]},
+        )
+        return eff_npcs, d_state
 
-        _clear_refractory_badges_on_party(eff_sid, sess, None, conn=c)
+    if conn is not None:
+        return _run(conn)
+    with db.UnitOfWork() as uow_c:
+        return _run(uow_c)
+
+
+def reroll_desire_room(
+    session_id: int,
+    *,
+    player_char: dict[str, Any] | None = None,
+    language: str = "en",
+    conn: Any = None,
+) -> dict[str, Any]:
+    """Reset the active Desire Room back to room selection while preserving the outer waking snapshot."""
+    from .sandbox import _restore_actor_canonical_clothing
+
+    _ = language
+    eff_sid = int(session_id or 0)
+    if eff_sid <= 0:
+        raise ValueError("Valid session_id required to reroll Room of Desires.")
+
+    def _run(c: Any) -> dict[str, Any]:
+        s_row = c.execute("SELECT * FROM sessions WHERE id = ?", (eff_sid,)).fetchone()
+        if not s_row:
+            raise LookupError(f"Session {eff_sid} not found.")
+        sess = dict(s_row)
+        snapshot = get_desire_room_snapshot(eff_sid, conn=c) or {}
         d_state = get_desire_room_state(eff_sid, session=sess, conn=c)
-        _sync_desire_partner_drives(
+        entered_turn = int(snapshot.get("entered_turn") or d_state.get("entered_turn") or 1)
+
+        _restore_summoned_contacts_backup_tx(eff_sid, entered_turn, conn=c)
+        purge_desire_room_ephemeral_partners(
             eff_sid,
             list(d_state.get("partner_npc_ids") or []),
             list(d_state.get("partner_names") or []),
-            target_state="lustful",
-            heat=75,
-            sess=sess,
-            turn_updated=int(sess.get("turn_count") or 0),
+            entered_turn,
             conn=c,
         )
+        if isinstance(snapshot, dict) and snapshot:
+            snapshot["summoned_contacts_backup"] = {}
+            _save_desire_room_snapshot_tx(eff_sid, snapshot, conn=c)
+
+        teardown_velvet_lounge_nodes(eff_sid, conn=c)
+        db.upsert_world_node_tx(
+            eff_sid,
+            DESIRE_ROOM_NODE_ID,
+            DESIRE_ROOM_REALM_ID,
+            DESIRE_ROOM_DEFAULT_NAME,
+            "ROOM",
+            category="desire_room",
+            privacy_level="private",
+            is_enclosed=1,
+            is_transit_hub=0,
+            access_tier="open",
+            atmosphere=DESIRE_ROOM_ENTRY_ATMOSPHERE,
+            is_dynamic=1,
+            state_json={
+                "props": ["Plush Bed"],
+                "is_private_intimate": True,
+                "is_desire_room": True,
+                "is_hidden": True,
+            },
+            overwrite_on_conflict=True,
+            conn=c,
+        )
+
+        pc = dict(player_char) if isinstance(player_char, dict) else None
+        if pc is None:
+            pc = _load_primary_player_char(eff_sid, sess, conn=c)
+        p_name = str(pc.get("name") or "").strip()
+
+        phys = materialize_session_physical_state(eff_sid, conn=c)
+        if not isinstance(phys, dict):
+            phys = {}
+        actors = dict(phys.get("actors") or {})
+        kept_actors: dict[str, Any] = {}
+        for ak, av in actors.items():
+            if isinstance(av, dict) and (
+                str(av.get("actor_type") or "").lower() in ("pc", "player")
+                or (p_name and ak.strip().lower() == p_name.lower())
+            ):
+                p_copy = copy.deepcopy(av)
+                p_copy["clothing"] = _restore_actor_canonical_clothing(p_copy)
+                p_copy["posture"] = "lying flat on bed"
+                p_copy["composure"] = "composed"
+                p_copy["is_wet"] = False
+                p_copy["climax_count"] = 0
+                p_copy["in_refractory"] = False
+                kept_actors[ak] = p_copy
+                break
+        phys["actors"] = kept_actors
+        phys["props"] = {"Plush Bed": "intact"}
+        phys["intimate_contact"] = "none"
+        phys["intimacy_flow"] = default_intimacy_flow()
+        phys["excitement"] = {"bar_visible": False, "active": False, "stage": "S0", "stage_key": "social", "actors": {}}
+        phys["climax_state"] = {"player_climaxed": False, "partner_climaxed": False, "partner_climaxes": {}}
+        phys["refractory_until_minute"] = None
+        phys["refractory_until_turn"] = 0
+        _clear_refractory_badges_on_party(eff_sid, sess, pc, conn=c)
         _persist_phys_state_full(eff_sid, phys, conn=c)
-        return phys
+        db.uow_cache_set(("phys_state", eff_sid), phys)
+
+        next_state = {
+            "phase": "choose_room",
+            "theme": "",
+            "count_key": "",
+            "species_key": "",
+            "partner_names": [],
+            "partner_npc_ids": [],
+            "summoned_contact_ids": [],
+            "bystanders_enabled": True,
+            "active_venue": "room",
+            "player_gender": str(d_state.get("player_gender") or pc.get("gender") or "male"),
+            "entered_turn": entered_turn,
+        }
+        save_desire_room_state(eff_sid, next_state, conn=c)
+        db.invalidate_uow_cache()
+        db.update_session(
+            eff_sid,
+            current_node_id=DESIRE_ROOM_NODE_ID,
+            current_location=DESIRE_ROOM_DEFAULT_NAME,
+            focal_point="",
+            current_npcs=[],
+            dialogue_partner=None,
+            extra={"dialogue_partners": []},
+        )
+        return next_state
 
     if conn is not None:
         return _run(conn)
@@ -1023,24 +1395,76 @@ def purge_desire_room_ephemeral_partners(
     entered_turn: int,
     *,
     conn: Any,
+    protected_npc_ids: list[str] | None = None,
+    protected_names: list[str] | None = None,
 ) -> None:
-    """Remove all normalized social, intimacy, memory, and discovery rows created by Room of Desires."""
+    """Remove generated ephemeral (`desire_*`) social/intimacy/memory rows while never deleting real contacts."""
     eff_sid = int(session_id or 0)
     if eff_sid <= 0:
         return
     min_turn = max(1, int(entered_turn or 1))
-    npc_ids = [str(x).strip() for x in (partner_npc_ids or []) if str(x).strip()]
-    npc_ids_low = [x.lower() for x in npc_ids]
-    names_low = [str(x).strip().lower() for x in (partner_names or []) if str(x).strip()]
-    canon_ids = [canonical_actor_key(x) for x in (partner_names or []) if str(x).strip()]
-    all_keys_low = list(dict.fromkeys([k for k in (npc_ids_low + names_low + canon_ids) if k]))
 
+    prot_ids_low = {str(x).strip().lower() for x in (protected_npc_ids or []) if str(x).strip()}
+    prot_names_low = {str(x).strip().lower() for x in (protected_names or []) if str(x).strip()}
+    snapshot = get_desire_room_snapshot(eff_sid, conn=conn) or {}
+    for bk_k, bk_ent in (snapshot.get("summoned_contacts_backup") or {}).items():
+        prot_ids_low.add(str(bk_k).strip().lower())
+        if isinstance(bk_ent, dict):
+            b_nid = str(bk_ent.get("npc_id") or "").strip().lower()
+            b_nm = str(bk_ent.get("contact_name") or "").strip().lower()
+            if b_nid:
+                prot_ids_low.add(b_nid)
+                prot_ids_low.add(str(db.canon_social_npc_id(b_nid) or b_nid).strip().lower())
+            if b_nm:
+                prot_names_low.add(b_nm)
+                prot_names_low.add(canonical_actor_key(b_nm))
+
+    real_rows = conn.execute(
+        "SELECT lower(npc_id) AS nid, lower(name) AS nm FROM contacts "
+        "WHERE session_id = ? AND lower(npc_id) NOT LIKE 'desire\\_%' ESCAPE '\\'",
+        (eff_sid,),
+    ).fetchall()
+    for rr in real_rows:
+        rnid = str(rr["nid"] or "").strip()
+        rnm = str(rr["nm"] or "").strip()
+        if rnid:
+            prot_ids_low.add(rnid)
+            prot_ids_low.add(str(db.canon_social_npc_id(rnid) or rnid).strip().lower())
+        if rnm:
+            prot_names_low.add(rnm)
+            prot_names_low.add(canonical_actor_key(rnm))
+
+    eph_ids_low = [
+        str(x).strip().lower()
+        for x in (partner_npc_ids or [])
+        if str(x).strip().lower().startswith("desire_") and str(x).strip().lower() not in prot_ids_low
+    ]
+    safe_names_low = [
+        str(x).strip().lower()
+        for idx_p, x in enumerate(partner_names or [])
+        if str(x).strip()
+        and str(x).strip().lower() not in prot_names_low
+        and canonical_actor_key(x) not in prot_names_low
+        and (
+            idx_p >= len(partner_npc_ids or [])
+            or str((partner_npc_ids or [])[idx_p] or "").strip().lower().startswith("desire_")
+        )
+    ]
+    safe_canon_ids = [
+        canonical_actor_key(n)
+        for n in safe_names_low
+        if canonical_actor_key(n) and canonical_actor_key(n) not in prot_ids_low and canonical_actor_key(n) not in prot_names_low
+    ]
+    all_keys_low = list(dict.fromkeys([k for k in (eph_ids_low + safe_names_low + safe_canon_ids) if k]))
+
+    if eph_ids_low:
+        ph_e = ",".join("?" for _ in eph_ids_low)
+        conn.execute(
+            f"DELETE FROM contacts WHERE session_id = ? AND lower(npc_id) IN ({ph_e}) AND lower(npc_id) LIKE 'desire\\_%' ESCAPE '\\'",
+            [eff_sid] + eph_ids_low,
+        )
     if all_keys_low:
         ph_k = ",".join("?" for _ in all_keys_low)
-        conn.execute(
-            f"DELETE FROM contacts WHERE session_id = ? AND (lower(npc_id) IN ({ph_k}) OR lower(name) IN ({ph_k}))",
-            [eff_sid] + all_keys_low + all_keys_low,
-        )
         conn.execute(
             f"DELETE FROM social_persons WHERE session_id = ? AND (lower(contact_npc_id) IN ({ph_k}) OR lower(person_key) IN ({ph_k}) OR lower(display_name) IN ({ph_k}))",
             [eff_sid] + all_keys_low + all_keys_low + all_keys_low,
@@ -1132,12 +1556,14 @@ def exit_desire_room(
         sess = dict(row) if row else {}
 
         entered_turn = int((snapshot or {}).get("entered_turn") or d_state.get("entered_turn") or 1)
+        restored_summoned = _restore_summoned_contacts_backup_tx(eff_sid, entered_turn, conn=c)
         purge_desire_room_ephemeral_partners(
             eff_sid,
             list(d_state.get("partner_npc_ids") or []),
             list(d_state.get("partner_names") or []),
             entered_turn,
             conn=c,
+            protected_npc_ids=restored_summoned,
         )
 
         if not isinstance(snapshot, dict) or not snapshot:

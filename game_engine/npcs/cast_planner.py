@@ -797,6 +797,38 @@ def render_stage_plan(plan: CastPlan) -> str:
             species_canon_bits.append(f"{p_nm_sp}={p_race_sp} ({g_sp})" if g_sp else f"{p_nm_sp}={p_race_sp}")
     if species_canon_bits:
         lines.append(f"- CANONICAL SPECIES & ANATOMY: {'; '.join(species_canon_bits)}")
+    npc_lock_bits: list[str] = []
+    for pn_lk in (plan.present_npcs or []):
+        if not isinstance(pn_lk, dict):
+            continue
+        lk_nm = game_engine._get_npc_name(pn_lk).strip()
+        if not lk_nm:
+            continue
+        lk_bi = pn_lk.get("basic_info") if isinstance(pn_lk.get("basic_info"), dict) else {}
+        lk_gen_raw = str(pn_lk.get("gender") or lk_bi.get("gender") or (pn_lk.get("appearance") or {}).get("gender") or "").strip().lower()
+        lk_parts: list[str] = []
+        if lk_gen_raw:
+            if any(kw in lk_gen_raw for kw in ("male", "man", "boy")) and "female" not in lk_gen_raw:
+                lk_parts.append("he/him")
+            elif any(kw in lk_gen_raw for kw in ("female", "woman", "girl")):
+                lk_parts.append("she/her")
+            elif any(kw in lk_gen_raw for kw in ("non-binary", "enby", "neutral")):
+                lk_parts.append("they/them")
+        lk_mb = pn_lk.get("micro_blocking") if isinstance(pn_lk.get("micro_blocking"), dict) else {}
+        lk_anchor = str(lk_mb.get("anchor_prop_name") or "").strip()
+        if lk_anchor:
+            lk_parts.append(f"At: {lk_anchor}")
+        lk_act = str(pn_lk.get("activity_tag") or "").strip()
+        if lk_act:
+            lk_parts.append(f"Doing: {lk_act}")
+        if lk_parts:
+            npc_lock_bits.append(f"{lk_nm} ({' | '.join(lk_parts)})")
+    if npc_lock_bits:
+        lines.append(f"- PRESENT NPC LOCKS (Pronouns / Anchor Prop / Current Activity): {'; '.join(npc_lock_bits)}")
+        lines.append(
+            "- ACTIVITY, PROP & PRONOUN LOCK: Strictly match each character's listed pronouns, anchor prop, and current activity (Doing: ...). "
+            "Do NOT invent conflicting tools/actions (e.g., using a wrench when listed as Checking Phone) or furniture absent from Room Props."
+        )
     if getattr(plan, "closed_world", False):
         lines.extend([
             "- CLOSED-WORLD CAST LOCK: ONLY characters explicitly listed under PRESENT CHARACTERS IN IMMEDIATE SCENE are physically in this room right now.",

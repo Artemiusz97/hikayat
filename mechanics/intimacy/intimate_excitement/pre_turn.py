@@ -55,7 +55,7 @@ def resolve_pre_turn_intimacy_and_clothing(
         "intercourse", "oral_give", "oral_receive", "oral_mutual",
         "manual_give", "manual_receive", "manual_mutual",
         "anal_give", "anal_receive", "anal_mutual",
-        "kiss", "foreplay", "aftercare", "redress", "slow_down",
+        "kiss", "foreplay", "aftercare", "redress", "slow_down", "round_two",
     }
     _ROMANTIC_WARM_SUB_SET = {"flirt", "flirt_chemistry", "romantic_warm"}
     for _cand_a in (actions or []):
@@ -176,12 +176,98 @@ def resolve_pre_turn_intimacy_and_clothing(
             f"[STAGE DIRECTION — REFRACTORY LIMIT]: {player_name} is still in post-climax refractory recovery and cannot perform penetrative intercourse yet; narrate shifting seamlessly into tender hands/lips foreplay to pleasure {t_lbl} instead."
         )
 
+    is_round_two_act = (
+        sub_intent == "round_two"
+        or bool(selected_act_dict.get("round_two"))
+        or str(selected_act_dict.get("bid_type") or "").strip().lower() == "round_two"
+    )
+    if is_round_two_act:
+        if selected_act_dict:
+            selected_act_dict["_pre_turn_round_two_applied"] = True
+        r2_flow = transition_intimacy_stage(physical_state.get("intimacy_flow"), "round_two")
+        r2_flow["romantic_heat"] = 80
+        r2_flow["active_bid"] = None
+        r2_flow["_pre_turn_round_two_applied"] = True
+        physical_state["intimacy_flow"] = r2_flow
+        target_label = target_npc or partner_name or "your partner"
+        physical_state["climax_state"] = {
+            "player_climaxed": False,
+            "partner_climaxed": False,
+            "partner_climaxes": {str(n): False for n in (target_names or []) if str(n).strip()},
+        }
+        physical_state["refractory_until_minute"] = None
+        physical_state["refractory_until_turn"] = 0
+        physical_state["intimate_contact"] = f"early intimacy with {target_label}"
+
+        exc_r2 = physical_state.setdefault("excitement", {})
+        exc_r2["bar_visible"] = True
+        exc_r2["active"] = True
+        exc_r2["stage"] = "S3"
+        exc_r2["stage_key"] = STAGE_KEY_MAP.get("S3", "early_intimacy")
+        exc_r2["player_in_refractory"] = False
+        exc_r2["refractory_until_minute"] = None
+        exc_r2["refractory_until_turn"] = 0
+        exc_r2["refractory_partners"] = {}
+        exc_r2["cooldown_notified"] = False
+        exc_r2["premature_finish"] = False
+        exc_r2["partner_demanded"] = False
+        exc_r2["unsatisfied_partner"] = ""
+        exc_r2["unsatisfied_partners"] = []
+        exc_r2_actors = exc_r2.setdefault("actors", {})
+        for a_key in list(exc_r2_actors.keys()) + [n for n in ([player_name] + list(target_names or [])) if n]:
+            if isinstance(a_key, str) and a_key.strip():
+                exc_r2_actors[a_key] = {"meter": 30, "delta": 0, "status": "Arousal Building"}
+
+        for av in (physical_state.get("actors") or {}).values():
+            if isinstance(av, dict):
+                av["in_refractory"] = False
+                av["composure"] = "flustered"
+                av["posture"] = "pressed close on the bed"
+                if isinstance(av.get("clothing"), dict):
+                    apply_s3_garment_loosening(av["clothing"])
+
+        def _strip_refr_badges(badges: Any) -> Any:
+            if not isinstance(badges, list):
+                return badges
+            return [b for b in badges if not str(b).lower().startswith(("refractory recovery", "satisfied"))]
+
+        if isinstance(player_char, dict) and isinstance(player_char.get("status_effects"), list):
+            player_char["status_effects"] = _strip_refr_badges(player_char["status_effects"])
+        for p_item in party or []:
+            p_obj = p_item[0] if isinstance(p_item, (tuple, list)) and p_item else p_item
+            if isinstance(p_obj, dict) and isinstance(p_obj.get("status_effects"), list):
+                p_obj["status_effects"] = _strip_refr_badges(p_obj["status_effects"])
+        for n_item in (session.get("current_npcs") or []) if isinstance(session, dict) else []:
+            if isinstance(n_item, dict) and isinstance(n_item.get("status_effects"), list):
+                n_item["status_effects"] = _strip_refr_badges(n_item["status_effects"])
+
+        directives.append(
+            f"[STAGE DIRECTION — ROUND 2]: Refractory fatigue lifts as heat surges back; narrate launching eagerly into a second round of heated intimacy with {target_label}."
+        )
+        return {
+            "action_classified": {
+                "act_type": "foreplay_nongenital",
+                "player_stimulated": True,
+                "partner_stimulated": True,
+                "target_partner": target_label,
+            },
+            "excitement_res": None,
+            "physical_state": physical_state,
+            "directives": directives,
+            "round_two_applied": True,
+        }
+
     if sub_intent == "slow_down":
         if selected_act_dict:
             selected_act_dict["_pre_turn_slow_down_applied"] = True
         has_flow_sd = isinstance(physical_state.get("intimacy_flow"), dict)
         if has_flow_sd:
+            from mechanics.intimacy.desire_room import is_session_in_desire_room
+
             sd_flow = transition_intimacy_stage(physical_state["intimacy_flow"], "slow_down")
+            if is_session_in_desire_room(session) and sd_flow.get("stage") == "S0":
+                sd_flow["stage"] = "S1"
+                sd_flow["stage_key"] = STAGE_KEY_MAP.get("S1", "soft_romance")
             sd_flow["_pre_turn_slow_down_applied"] = True
             physical_state["intimacy_flow"] = sd_flow
             sd_stage = sd_flow["stage"]

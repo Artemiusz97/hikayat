@@ -327,6 +327,8 @@ def _resolve_venue_key(location: str, node_type: str) -> str:
         return "transit"
     if any(k in probe for k in ("cordon", "street", "alley", "sidewalk", "plaza", "crosswalk", "road", "boulevard", "avenue", "junction", "checkpoint", "chain-link", "chainlink")):
         return "street"
+    if any(k in probe for k in ("lobby", "reception", "security hub", "gatehouse", "atrium", "bureau", "office", "headquarters", "command", "bridge")):
+        return "bureau"
     if any(k in probe for k in ("barrack", "fortress", "garrison", "watchtower")) or (
         "gate" in probe and any(tok in probe for tok in ("guard", "watch", "fort", "castle", "camp"))
     ):
@@ -341,8 +343,6 @@ def _resolve_venue_key(location: str, node_type: str) -> str:
         return "net_den"
     if any(k in probe for k in ("containment", "vault", "rift", "anomaly")):
         return "containment"
-    if any(k in probe for k in ("bureau", "office", "headquarters", "command", "bridge")):
-        return "bureau"
     if any(k in probe for k in ("lab", "workshop", "forge", "hangar")):
         return "lab"
     return "general"

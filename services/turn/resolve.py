@@ -5,6 +5,7 @@ import copy
 import json
 import os
 import random
+import re
 import tempfile
 import time
 from content.character_data import EQUIPMENT_SLOTS, MAX_LEVEL, XP_PER_LEVEL, XP_REWARDS, xp_multiplier
@@ -2446,6 +2447,7 @@ async def _resolve_action_inner(
             "quest_updates": outcome.get("quest_updates") or [],
             "witnessed_by": witnesses,
             "is_fallback": bool(outcome.get("_is_fallback_narrative") or outcome.get("is_fallback")),
+            **({"scene_notices": list(outcome["scene_notices"])} if isinstance(outcome.get("scene_notices"), list) and outcome["scene_notices"] else {}),
             **({"is_combat_sim": True} if _is_sim_turn_res else {}),
             **({"is_desire_room": True} if _is_des_turn_res else {}),
         }
@@ -3025,6 +3027,114 @@ async def _resolve_action_inner(
                 raise
             except Exception as _anat_err:
                 log.warning("Bounded anatomy correction retry failed (keeping committed turn): %s", _anat_err)
+
+    if (
+        committed_scene is not None
+        and isinstance(outcome, dict)
+        and not outcome.get("_is_fallback_narrative")
+        and not outcome.get("_anatomy_retry_done")
+        and not outcome.get("_stationary_drift_retry_done")
+        and snapshot.get("status") == "completed"
+    ):
+        _sd_old_loc = str(outcome.get("_old_location") or "").strip()
+        _sd_new_loc = str(outcome.get("location") or "").strip()
+        _sd_old_nid = str(outcome.get("_old_node_id") or "").strip()
+        _sd_new_nid = str(outcome.get("current_node_id") or "").strip()
+        _sd_is_move = bool(
+            (_sd_old_loc and _sd_new_loc and _sd_old_loc.lower() != _sd_new_loc.lower())
+            or (_sd_old_nid and _sd_new_nid and _sd_old_nid != _sd_new_nid)
+            or any(
+                isinstance(a, dict)
+                and (
+                    is_movement_intent(a.get("intent"))
+                    or a.get("target_node_id")
+                    or a.get("target_location")
+                )
+                for a in (actions or [])
+            )
+        )
+        if not _sd_is_move and _sd_new_loc:
+            _sd_cur_low = _sd_new_loc.lower()
+            _sd_interior_kws = (
+                "vestibule", "lobby", "office", "room", "classroom", "lab", "archive",
+                "library", "dorm", "bedroom", "suite", "corridor", "hallway", "reception",
+                "canteen", "armory", "bay", "clinic", "ward",
+            )
+            _sd_is_interior = any(k in _sd_cur_low for k in _sd_interior_kws)
+            _sd_prose_raw = "\n".join(
+                str(outcome.get(k) or "")
+                for k in ("outcome_narrative", "next_narrative", "narrative")
+            )
+            _sd_prose_unq = re.sub(r'["“][^"”]*["”]', " ", _sd_prose_raw)
+            _sd_exit_re = re.compile(
+                r"\b(?:doors?\s+(?:hiss|swing|slide|creak|part|push|burst)?\s*open\s+onto|"
+                r"step(?:s|ped|ping)?\s+out(?:side)?\s+(?:onto|into)|"
+                r"walk(?:s|ed|ing)?\s+out(?:side)?\s+(?:onto|into)|"
+                r"exit(?:s|ed|ing)?\s+(?:onto|into)\s+the\s+(?:street|bazaar|market|plaza|alley|district))\b",
+                re.IGNORECASE,
+            )
+            _sd_drift_reason = ""
+            if _sd_is_interior and _sd_exit_re.search(_sd_prose_unq):
+                _sd_exit_m = _sd_exit_re.search(_sd_prose_unq)
+                _sd_after = _sd_prose_unq[_sd_exit_m.start():_sd_exit_m.end() + 90].lower() if _sd_exit_m else ""
+                _sd_outdoor_kws = ("bazaar", "street", "city center", "district", "alley", "plaza", "market", "cordon", "avenue", "boulevard", "sidewalk")
+                if any(ok in _sd_after and ok not in _sd_cur_low for ok in _sd_outdoor_kws):
+                    _sd_drift_reason = (
+                        f"Narration exited enclosed location '{_sd_new_loc}' into an outdoor street/bazaar/district even though no movement occurred."
+                    )
+            if not _sd_drift_reason and session_id and _sd_exit_re.search(_sd_prose_unq):
+                try:
+                    _sd_nodes = await adb(db.get_session_world_nodes, session_id)
+                    _sd_cur_parts = {p.strip().lower() for p in _sd_new_loc.split("➔") if p.strip()}
+                    for _wn in (_sd_nodes or []):
+                        _wn_nm = str((_wn or {}).get("name") or "").strip()
+                        if len(_wn_nm) >= 6 and _wn_nm.lower() not in _sd_cur_parts and _wn_nm.lower() not in _sd_cur_low:
+                            _wn_pos = _sd_prose_unq.lower().find(_wn_nm.lower())
+                            if _wn_pos >= 0:
+                                _sd_ctx_win = _sd_prose_unq[max(0, _wn_pos - 60):_wn_pos + len(_wn_nm) + 10]
+                                if _sd_exit_re.search(_sd_ctx_win):
+                                    _sd_drift_reason = (
+                                        f"Narration transitioned into '{_wn_nm}' while locked inside '{_sd_new_loc}' on a non-movement turn."
+                                    )
+                                    break
+                except Exception:
+                    pass
+            if _sd_drift_reason:
+                log.info("Triggering bounded stationary location retry for session %s: %s", session_id, _sd_drift_reason)
+                try:
+                    snapshot["stationary_location_correction_directive"] = _sd_drift_reason
+                    await adb(db.set_turn_snapshot, session_id, snapshot)
+                    recovered_sd = await _get_turn_service().retry_narration(
+                        session_id,
+                        user_id,
+                        stream_callback=stream_callback,
+                        autosave_periodic=bool(autosave_periodic),
+                    )
+                    if isinstance(recovered_sd.outcome, dict):
+                        recovered_sd.outcome["_stationary_drift_retry_done"] = True
+                    recovered_sd_hist = list((recovered_sd.session or {}).get("history") or new_hist)
+                    await _run_finalize_memory_after_prose(recovered_sd_hist, recovered_sd.outcome)
+                    refreshed_sess_sd = await adb(db.get_session, session_id)
+                    if isinstance(refreshed_sess_sd, dict):
+                        refreshed_sess_sd["world_pulse"] = await adb(_build_wp_payload, session_id)
+                        try:
+                            if is_anomalous_realty_scenario(str(refreshed_sess_sd.get("scenario") or "")):
+                                refreshed_sess_sd["realty"] = await adb(build_realty_payload, session_id, user_id)
+                        except Exception:
+                            pass
+                        recovered_sd.session = refreshed_sess_sd
+                    recovered_sd.actions = actions
+                    recovered_sd.items_gained_by_user = items_gained
+                    recovered_sd.xp_gained = xp_gained
+                    recovered_sd.levels_gained = levels_gained
+                    recovered_sd.xp_by_user = xp_by_user
+                    recovered_sd.levels_by_user = levels_by_user
+                    recovered_sd.season_arrival_toast = _season_toast_holder[0]
+                    return recovered_sd
+                except (NameError, UnboundLocalError, ImportError, asyncio.CancelledError):
+                    raise
+                except Exception as _sd_err:
+                    log.warning("Bounded stationary drift retry failed (keeping committed turn): %s", _sd_err)
 
     if committed_scene is not None:
         scene_title, next_narrative, cleaned_choices, _healed_exit_fin, _pre_labels_fin, _eff_partner_log = committed_scene

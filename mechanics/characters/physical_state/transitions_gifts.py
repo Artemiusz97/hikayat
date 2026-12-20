@@ -27,6 +27,7 @@ from .defaults import (
     _extract_equipped_garment_snapshot,
     _infer_initial_undergarments_state,
     _preserve_explicit_none_undergarment,
+    is_prop_allowed_for_node,
     log,
 )
 from .garments_db import (
@@ -66,7 +67,8 @@ def _is_name_allowed(name: str, allowed_names: set) -> bool:
 
 
 def merge_physical_state_updates(current_state: dict, updates: dict, party: list = None,
-                                 scen_key: str = "fantasy", session_id: int = 0) -> dict:
+                                 scen_key: str = "fantasy", session_id: int = 0,
+                                 allowed_room_props: set[str] | list[str] | None = None) -> dict:
     """Safely merges delta updates from turn resolution into the persistent session physical state."""
     if not isinstance(current_state, dict):
         current_state = {}
@@ -201,14 +203,25 @@ def merge_physical_state_updates(current_state: dict, updates: dict, party: list
 
             actors[matched_key] = existing
 
-    # 2. Update Props
+    # 2. Update Props (gated against canonical node room_props when available)
+    _allowed_props_set = {str(x).strip().lower() for x in (allowed_room_props or []) if str(x).strip()} if allowed_room_props else None
+
     def _upsert_prop(p_name: str, p_state: str):
+        if _allowed_props_set and not is_prop_allowed_for_node(p_name, p_state, _allowed_props_set):
+            return
         target_k = p_name
         for existing_k in list(props.keys()):
             if existing_k.lower() == p_name.lower():
                 target_k = existing_k
                 break
         props[target_k] = p_state
+
+    if _allowed_props_set:
+        props = {
+            pk: pv
+            for pk, pv in props.items()
+            if is_prop_allowed_for_node(pk, str(pv or ""), _allowed_props_set)
+        }
 
     raw_props = updates.get("props") or updates.get("interactive_props") or []
     if hasattr(raw_props, "model_dump"):

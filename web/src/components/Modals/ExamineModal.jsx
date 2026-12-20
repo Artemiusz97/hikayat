@@ -563,6 +563,11 @@ const ExamineModal = ({
                               </span>
                             )}
                           </div>
+                          {prop.state_note && (
+                            <p className="text-[10.5px] text-gray-300 leading-snug">
+                              {prop.state_note}
+                            </p>
+                          )}
                           {(inCover || hasHeavy || hasLight || isHiding || prop.is_searched || prop.is_looted || prop.disturbed || npcsHere.length > 0) && (
                             <div className="flex flex-wrap items-center gap-1 text-[9.5px]">
                               {inCover && (

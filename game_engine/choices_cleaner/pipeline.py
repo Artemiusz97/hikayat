@@ -1211,6 +1211,61 @@ def _prune_absent_completed_and_unowned(
             if filtered_absent_choices:
                 cleaned = filtered_absent_choices
 
+        # Prune choices targeting un-staged unnamed NPC roles (e.g. "Ask the fox vendor...") in staged scenes
+        _unnamed_role_target_re = re.compile(
+            r"\b(?:ask|talk\s+to|speak\s+(?:to|with)|greet|approach|buy\s+from|question|chat\s+with|confront|interview|haggle\s+with)\s+"
+            r"(?:the|a|an)\s+(?:[a-z]+(?:-[a-z]+)?\s+){0,2}"
+            r"(vendor|merchant|shopkeeper|peddler|stallkeeper|hawker|barista|bartender|innkeeper|waitress|waiter|clerk|cashier|receptionist)\b",
+            re.IGNORECASE,
+        )
+        _staged_role_blob_parts = []
+        for _sn in (current_npcs or []):
+            if isinstance(_sn, dict):
+                _staged_role_blob_parts.append(
+                    " ".join(
+                        str(x or "")
+                        for x in (
+                            _sn.get("name"),
+                            _sn.get("role"),
+                            _sn.get("occupation"),
+                            _sn.get("race"),
+                            (_sn.get("basic_info") or {}).get("role") if isinstance(_sn.get("basic_info"), dict) else "",
+                        )
+                    ).lower()
+                )
+        try:
+            _sess_for_merch = db.get_session(session_id) if session_id else None
+        except Exception:
+            _sess_for_merch = None
+        _has_active_merch = bool(
+            isinstance(_sess_for_merch, dict)
+            and (
+                (isinstance(_sess_for_merch.get("merchant_encounter"), dict) and _sess_for_merch["merchant_encounter"].get("present"))
+                or any(
+                    isinstance(_sn, dict)
+                    and (game_engine.is_merchant_character(_sn) or _sn.get("merchant_archetypes"))
+                    for _sn in (current_npcs or [])
+                )
+            )
+        )
+        _staged_role_blob = " ".join(_staged_role_blob_parts)
+        _filtered_role_choices = []
+        for c in cleaned:
+            if isinstance(c, dict) and not c.get("target_npc"):
+                _lbl_r = str(c.get("label") or "")
+                _rm = _unnamed_role_target_re.search(_lbl_r)
+                if _rm:
+                    _role_word = _rm.group(1).lower()
+                    _is_merch_role = _role_word in ("vendor", "merchant", "shopkeeper", "peddler", "stallkeeper", "hawker")
+                    if _is_merch_role and _has_active_merch:
+                        _filtered_role_choices.append(c)
+                        continue
+                    if not (_role_word in _staged_role_blob):
+                        continue
+            _filtered_role_choices.append(c)
+        if _filtered_role_choices:
+            cleaned = _filtered_role_choices
+
     # Completed Sub-Objective Location & Action Pruning
     if session_id and cleaned:
         try:
@@ -2088,18 +2143,26 @@ def clean_choices_impl(
         build_desire_room_setup_choices,
         get_desire_room_state,
         is_session_in_desire_room,
+        list_eligible_desire_summon_contacts,
     )
     _in_des_now = bool(isinstance(_sim_sess_obj, dict) and is_session_in_desire_room(_sim_sess_obj))
     if _in_des_now:
-        _des_st_p = get_desire_room_state(int(_sim_sess_obj.get("id") or session_id or 0), session=_sim_sess_obj)
+        _des_sid_p = int(_sim_sess_obj.get("id") or session_id or 0)
+        _des_st_p = get_desire_room_state(_des_sid_p, session=_sim_sess_obj)
         _des_ph_p = str((_des_st_p or {}).get("phase") or "choose_room").strip().lower()
         if _des_ph_p in DESIRE_ROOM_SETUP_PHASES:
             _des_lang_p = str(_sim_sess_obj.get("narration_language") or _sim_sess_obj.get("language") or "en")
             _des_pg_p = str((_des_st_p or {}).get("player_gender") or (char or {}).get("gender") or "male")
+            _des_elig_p = (
+                list_eligible_desire_summon_contacts(_des_sid_p, player_char=char, session=_sim_sess_obj)
+                if _des_ph_p in ("choose_count", "choose_contact") and _des_sid_p
+                else None
+            )
             return build_desire_room_setup_choices(
                 _des_ph_p,
                 player_gender=_des_pg_p,
                 language=_des_lang_p,
+                eligible_contacts=_des_elig_p,
             )
 
     def _strip_inactive_room_choices(items: list) -> list:

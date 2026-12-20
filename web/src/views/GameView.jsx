@@ -1296,6 +1296,7 @@ const GameView = ({
         }
         if (refreshCharacter) refreshCharacter();
       }}
+      onSessionUpdate={setSession}
       onExitToDashboard={exitToDashboard}
       collapsed={hud.actionBarCollapsed}
       onToggleCollapse={() => toggleHudField('actionBarCollapsed')}

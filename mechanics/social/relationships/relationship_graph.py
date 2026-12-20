@@ -1714,12 +1714,23 @@ def seed_contact_social_graph(
         from mechanics.intimacy.generation import extract_partner_context, strip_partner_context_from_role
 
         existing_partner = get_current_partner(session_id, c_key, conn=c)
-        ledger_rows = c.execute(
-            """SELECT DISTINCT partner_name, partner_role, narrative_summary, is_secret_affair
-               FROM intimate_events
-               WHERE session_id = ? AND character_id = ? AND event_origin = 'past_history'""",
-            (session_id, c_npc_id or c_key),
-        ).fetchall()
+        candidate_char_ids = list(
+            {
+                str(x).strip()
+                for x in (c_npc_id, c_key, contact.get("id"))
+                if x is not None and str(x).strip()
+            }
+        )
+        if candidate_char_ids:
+            _ph_ids = ",".join("?" for _ in candidate_char_ids)
+            ledger_rows = c.execute(
+                f"""SELECT DISTINCT partner_name, partner_role, narrative_summary, is_secret_affair
+                    FROM intimate_events
+                    WHERE session_id = ? AND character_id IN ({_ph_ids}) AND event_origin = 'past_history'""",
+                (session_id, *candidate_char_ids),
+            ).fetchall()
+        else:
+            ledger_rows = []
         now_ex_ts = time.time()
         for lr in ledger_rows:
             p_name = lr["partner_name"]

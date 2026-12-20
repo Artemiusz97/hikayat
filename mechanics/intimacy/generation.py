@@ -1488,10 +1488,12 @@ def persist_generated_past_history(
     character_id: str,
     history_dict: Optional[Dict[str, Any]],
     character_gender: str = "",
-    conn: Optional[Any] = None
+    conn: Optional[Any] = None,
+    character_name: str = "",
 ) -> int:
     """
-    Inserts all events from a generated past history dict into intimate_events table.
+    Inserts all events from a generated past history dict into intimate_events table
+    and synchronizes romantic ex_partner entries into social_ties when present.
     Guarantees no duplicate past events are created if they already exist for (session_id, character_id).
     """
     if not history_dict or not session_id or not character_id:
@@ -1503,27 +1505,107 @@ def persist_generated_past_history(
 
     events = history_dict.get("events") or []
     inserted = 0
+    ex_to_sync: list[tuple[str, str]] = []
+    seen_ex_lows: set[str] = set()
     for ev in events:
+        p_nm = ev.get("partner_name", "Past Partner")
+        p_rl = ev.get("partner_role", "Former Classmate")
+        n_sum = ev.get("narrative_summary", "")
+        is_sec = bool(ev.get("is_secret_affair", False))
         record_intimate_event(
             session_id=session_id,
             character_id=character_id,
-            partner_name=ev.get("partner_name", "Past Partner"),
+            partner_name=p_nm,
             act_type=ev.get("act_type", "intercourse"),
             direction=ev.get("direction", "mutual"),
             partner_id=None,
-            partner_role=ev.get("partner_role", "Former Classmate"),
+            partner_role=p_rl,
             turn_number=0,
             event_origin="past_history",
             is_physical=bool(ev.get("is_physical", True)),
             count=ev.get("count", 1),
             climax_count=0,
-            is_secret_affair=bool(ev.get("is_secret_affair", False)),
-            narrative_summary=ev.get("narrative_summary", ""),
+            is_secret_affair=is_sec,
+            narrative_summary=n_sum,
             character_gender=character_gender,
             partner_gender=ev.get("partner_gender", ""),
             is_reciprocal=False,
             conn=conn
         )
         inserted += 1
+        if p_nm and p_nm.lower().strip() not in seen_ex_lows and extract_partner_context(p_rl, n_sum, is_sec) == "ex_partner":
+            seen_ex_lows.add(p_nm.lower().strip())
+            ex_to_sync.append((p_nm.strip(), strip_partner_context_from_role(p_rl)))
+
+    if ex_to_sync:
+        try:
+            import time as _time_ex
+            from mechanics.social.relationships.relationship_graph import (
+                TIETYPE_DATING,
+                canonical_pair,
+                canonical_person_key,
+                get_current_partner,
+                get_or_create_person,
+            )
+            import db as _db_ex
+            _use_conn = conn
+            with (_db_ex.get_conn() if _use_conn is None else __import__("contextlib").nullcontext(_use_conn)) as _c_ex:
+                _tbl = _c_ex.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='social_ties'"
+                ).fetchone()
+                if _tbl:
+                    _c_key_ex = canonical_person_key(character_name or str(character_id))
+                    _row_p = _c_ex.execute(
+                        "SELECT person_key FROM social_persons WHERE session_id = ? AND (person_key = ? OR contact_npc_id = ?) LIMIT 1",
+                        (session_id, _c_key_ex, str(character_id)),
+                    ).fetchone()
+                    if _row_p:
+                        _c_key_ex = _row_p["person_key"]
+                    elif character_name:
+                        get_or_create_person(
+                            session_id,
+                            character_name,
+                            person_key=_c_key_ex,
+                            gender=character_gender,
+                            origin="contact",
+                            contact_npc_id=str(character_id),
+                            conn=_c_ex,
+                        )
+                    _cur_p_ex = get_current_partner(session_id, _c_key_ex, conn=_c_ex)
+                    _now_ex = _time_ex.time()
+                    for _enm, _erl in ex_to_sync:
+                        if _enm.lower() in ("player", "you"):
+                            continue
+                        _ek = canonical_person_key(_enm)
+                        if _cur_p_ex and _cur_p_ex.get("person_key") == _ek:
+                            continue
+                        get_or_create_person(
+                            session_id,
+                            _enm,
+                            person_key=_ek,
+                            role=_erl or "Former Lover",
+                            origin="procedural",
+                            conn=_c_ex,
+                        )
+                        _ea, _eb = canonical_pair(_c_key_ex, _ek, is_directed=False)
+                        _exists_ex = _c_ex.execute(
+                            """SELECT id FROM social_ties
+                               WHERE session_id = ? AND person_a_key = ? AND person_b_key = ?
+                                 AND tie_type = ? AND status = 'ended'""",
+                            (session_id, _ea, _eb, TIETYPE_DATING),
+                        ).fetchone()
+                        if not _exists_ex:
+                            _c_ex.execute(
+                                """INSERT INTO social_ties
+                                   (session_id, person_a_key, person_b_key, tie_type, is_directed, status,
+                                    closeness, visibility, origin, started_turn, ended_turn, end_reason,
+                                    metadata_json, created_at, updated_at)
+                                   VALUES (?, ?, ?, ?, 0, 'ended', 50, 'public', 'procedural', 0, 0, 'past_relationship', '{}', ?, ?)""",
+                                (session_id, _ea, _eb, TIETYPE_DATING, _now_ex, _now_ex),
+                            )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
     return inserted
 

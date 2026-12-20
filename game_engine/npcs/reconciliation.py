@@ -998,7 +998,21 @@ def process_scene_npcs(
             if r_name and (r_disp in ("companion", "ally", "friendly") or r.get("affinity", 0) >= 30):
                 newly_recruited.add(r_name)
 
-    if new_loc != old_loc:
+    _rec_old_nid = str(
+        (stage_info or {}).get("old_node_id")
+        or (result.get("_old_node_id") if isinstance(result, dict) else "")
+        or ""
+    ).strip()
+    _rec_new_nid = str(
+        (stage_info or {}).get("effective_node_id")
+        or (result.get("current_node_id") if isinstance(result, dict) else "")
+        or ""
+    ).strip()
+    _rec_loc_changed = bool(
+        (new_loc != old_loc)
+        or (_rec_old_nid and _rec_new_nid and _rec_old_nid != _rec_new_nid)
+    )
+    if _rec_loc_changed:
         # Complete or abandon any phone appointments / rendezvous that were 'arrived' at old_loc when moving away
         if sess_id:
             try:
@@ -1502,7 +1516,7 @@ def process_scene_npcs(
                 raw_npcs_present=final_npcs,
                 narrative=full_narr,
                 actions=actions or [],
-                location_changed=(new_loc != old_loc),
+                location_changed=_rec_loc_changed,
                 new_loc=new_loc,
                 contacts=known_contacts,
                 scenario_key=scen_key,
@@ -1540,7 +1554,7 @@ def process_scene_npcs(
             player_has_structured_anchor=_has_struct_anchor,
             anchored_actor_keys=_anchored_keys,
             target_node_id=(result.get("current_node_id") if isinstance(result, dict) else None) or (session.get("current_node_id") if session else None),
-            location_changed=bool(new_loc != old_loc),
+            location_changed=_rec_loc_changed,
             deferred_writes=deferred_writes,
         )
     except Exception as _blk_err:

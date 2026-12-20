@@ -1025,7 +1025,17 @@ def _enrich_session_for_client_body(
                     raw_effs.append(comp_val.capitalize())
             if isinstance(n_dict.get("status_effects"), list):
                 raw_effs.extend(n_dict.get("status_effects"))
-            n_dict["status_effects"] = cd.sanitize_status_effects(raw_effs)
+            _cleaned_effs = cd.sanitize_status_effects(raw_effs)
+            _act_strip_lows = {
+                str(n_dict.get("activity_tag") or "").strip().lower(),
+                str(n_dict.get("secondary_tag") or "").strip().lower(),
+            } - {""}
+            if _act_strip_lows:
+                _cleaned_effs = [
+                    eff for eff in _cleaned_effs
+                    if (str(eff.get("name") or "") if isinstance(eff, dict) else str(eff or "")).strip().lower() not in _act_strip_lows
+                ]
+            n_dict["status_effects"] = _cleaned_effs
 
             # 2. Synchronize affinity / relationship score & track
             score = None
@@ -2077,15 +2087,32 @@ def _enrich_session_for_client_body(
             logger.debug(f"Could not enrich room_props for session: {e_rp}")
     session["room_props"] = room_props_hud
     from mechanics.combat.simulation_room import is_session_in_combat_sim
-    from mechanics.intimacy.desire_room import get_desire_room_state, is_session_in_desire_room
+    from mechanics.intimacy.desire_room import (
+        build_partner_tune_snapshot,
+        get_desire_room_state,
+        is_session_in_desire_room,
+    )
     session["in_combat_sim"] = bool(is_session_in_combat_sim(session))
     _in_des_enrich = bool(is_session_in_desire_room(session))
     session["in_desire_room"] = _in_des_enrich
-    session["desire_room_state"] = (
+    _d_st_enrich = (
         get_desire_room_state(int(session.get("id") or 0), session=session)
         if _in_des_enrich
         else None
     )
+    session["desire_room_state"] = _d_st_enrich
+    if _in_des_enrich and isinstance(_d_st_enrich, dict) and _d_st_enrich.get("phase") == "active":
+        _phys_en = session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {}
+        _flow_en = _phys_en.get("intimacy_flow") if isinstance(_phys_en.get("intimacy_flow"), dict) else {}
+        session["desire_room_stage"] = str(_flow_en.get("stage") or "S2").strip().upper()
+        session["desire_tune"] = build_partner_tune_snapshot(
+            int(session.get("id") or 0),
+            list(_d_st_enrich.get("partner_npc_ids") or []),
+            current_npcs=session.get("current_npcs"),
+        )
+    else:
+        session["desire_room_stage"] = None
+        session["desire_tune"] = {} if _in_des_enrich else None
     session["is_non_combat"] = bool(scenario_data.is_non_combat_scenario(session.get("scenario")))
 
     return session

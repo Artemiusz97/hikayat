@@ -407,6 +407,10 @@ def build_node_sensory_and_memory_block(
     )
     if room_props:
         lines.append(f"- Room Props & Micro-Anchors (`[slug]` for `target_prop_slug` / `anchor_prop`): {', '.join(room_props)}.")
+        lines.append(
+            "- CLOSED-PROP GROUNDING: Ground all room furniture, fixtures, and NPC leaning/postures strictly in the listed Room Props & Micro-Anchors above. "
+            "Do NOT invent out-of-venue architectural fixtures or machinery absent from this list (e.g., workbenches or industrial manifolds in a lobby/office)."
+        )
         searched_props = [p["name"] for p in detailed_props if p.get("is_searched") or p.get("is_looted")]
         if searched_props:
             lines.append(f"- Previously Searched Props: {', '.join(searched_props)}.")
@@ -743,21 +747,23 @@ def format_llm_location_context(
 
         f"SPATIAL SYSTEM RULES:\n"
 
-        f"- Instruction: Report `location` in your JSON response as `Zone Name ➔ Primary Place ➔ Sub-Location`.\n"
+        f"- AUTHORITATIVE LOCATION LOCK: Macro location transitions are resolved deterministically BEFORE narration. On non-movement turns (dialogue, exiting dialogue, inspection, rest, social checks), keep the entire scene strictly inside '{formatted_current}'. NEVER narrate leaving through doors onto another street/bazaar/district or mutating `location` unless the player's action explicitly travels there.\n"
+
+        f"- Instruction: Maintain the 3-tier hierarchy `Zone Name ➔ Primary Place ➔ Sub-Location`.\n"
 
         f"- GROUNDED PHYSICAL RULE FOR TIER 2: Tier 2 (Primary Place) MUST ALWAYS be a concrete physical structure, settlement, building, establishment, or distinct geographical feature (e.g. 'Hunter\'s Outpost', 'Old Timber Mill', 'Gnarled Root Archway', 'Bramble-Choked Den', 'Class 1-A (Homeroom)'). NEVER output poetic event titles or abstract phrases (e.g. 'The Blue Flame Beyond the Roots', 'A Quiet Moment', 'The Meeting') as Tier 2.\n"
 
-        f"- EXISTING-LOCATION-FIRST DIRECTIVE: When characters leave an enclosed room to talk privately, seek fresh air, go to gardens/courtyard, or visit a terrace, YOU MUST ALWAYS MATCH AN ESTABLISHED NEARBY VENUE from the catalog above (e.g. use 'Old Garden Terrace', 'Botanical Glasshouse', 'Central Courtyard', or 'Student Clubroom Corridor'). NEVER fabricate a duplicate location or nest outdoor environments inside an indoor room.\n"
+        f"- EXISTING-LOCATION-FIRST DIRECTIVE: On explicit travel turns when characters leave an enclosed room to talk privately, seek fresh air, go to gardens/courtyard, or visit a terrace, match an established nearby venue from the catalog above rather than fabricating duplicate venues.\n"
 
-        f"- PHYSICAL CONTAINER COMPATIBILITY RULE: Enclosed interior rooms (e.g. '{primary}', 'Homeroom Classroom', 'Teachers\' Staff Room', 'Chemistry Lab') CAN NEVER physically contain outdoor or transitional spaces like a terrace, garden, courtyard, balcony, or rooftop as Tier 3. If characters step out to a terrace or garden, Tier 2 MUST change to that terrace or garden!\n"
+        f"- PHYSICAL CONTAINER COMPATIBILITY RULE: Enclosed interior rooms (e.g. '{primary}', 'Homeroom Classroom', 'Teachers\' Staff Room', 'Chemistry Lab') CAN NEVER physically contain outdoor or transitional spaces like a terrace, garden, courtyard, balcony, or rooftop as Tier 3.\n"
 
-        f"- HIERARCHY CONTINUITY RULE: ONLY keep Tier 2 identical if characters remain physically inside '{primary}' (e.g. sitting at a desk, looking through files, walking to the window). As soon as characters leave '{primary}' (e.g. walking through halls, heading out to a terrace or courtyard), Tier 2 MUST be updated to the new place.\n"
+        f"- HIERARCHY CONTINUITY RULE: Keep Tier 2 and Tier 3 identical whenever characters remain physically inside '{primary}' (e.g. ending a conversation, sitting at a desk, looking through files, walking to the window).\n"
 
         f"{campus_rules}"
 
         f"{res_rule}"
 
-        f"- REAL-TIME MOVEMENT DIRECTIVE: If the narration describes characters leaving a room/building, walking into a hallway/corridor, traveling to another building, or visiting someone's house, you MUST update `location` in your output to reflect their new setting (e.g. '{zone} ➔ 2F Hallway ➔ Secluded Alcove' or '{res_name or 'Residential Area'} ➔ Anderson Residence ➔ Living Room'). NEVER leave `location` pointing to the previous room if the characters have exited it.\n"
+        f"- NO UNILATERAL EXITS: Only narrate leaving '{primary}' or entering another building/corridor/street when the player's chosen action explicitly directs travel/movement.\n"
 
     )
 

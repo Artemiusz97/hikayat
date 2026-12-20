@@ -83,7 +83,6 @@ def _resolve_combat_flee(sctx: _PreTurnStageContext) -> None:
             sctx.effective_location = flee_loc
             sctx.effective_node_id = flee_nid
             sctx.movement_dest_str = flee_loc
-            sctx.session["current_node_id"] = flee_nid
             sctx.stage_directives.append(f"[STAGE DIRECTION — COMBAT RETREAT]: Fled combat back to {flee_loc}.")
 
 
@@ -373,11 +372,9 @@ def _scan_actions_and_match_destination(
                         mstate.target_loc_candidate = hybrid_probe["location"]
                         sctx.effective_location = hybrid_probe["location"]
                         sctx.movement_dest_str = sctx.effective_location
-                        sctx.session["current_location"] = sctx.effective_location
                         sctx.is_movement = True
                     if mstate.target_nid:
                         sctx.effective_node_id = mstate.target_nid
-                        sctx.session["current_node_id"] = mstate.target_nid
                         sctx.invalidate_gv()
                         mstate.gv = sctx.get_gv()
             elif not hybrid_probe.get("matched") and not is_threshold_turn_back:
@@ -799,8 +796,6 @@ def _evaluate_spatial_route_and_realm_transitions(
                         if _sl_res.get("reroute_location"):
                             sctx.effective_location = _sl_res["reroute_location"]
                         sctx.movement_dest_str = sctx.effective_location
-                        sctx.session["current_location"] = sctx.effective_location
-                        sctx.session["current_node_id"] = sctx.effective_node_id
                         route_res["travel_minutes"] = int(route_res.get("travel_minutes") or 0) + int(_sl_res.get("extra_minutes") or 15)
                         if sctx.persist_db and _sl_res.get("composure_shift"):
                             from mechanics.characters.physical_state import find_player_actor_key, upsert_actor_physical_state
@@ -822,10 +817,8 @@ def _evaluate_spatial_route_and_realm_transitions(
                 if dest_loc:
                     sctx.effective_location = dest_loc
                     sctx.movement_dest_str = dest_loc
-                    sctx.session["current_location"] = dest_loc
                 if dest_nid:
                     sctx.effective_node_id = dest_nid
-                    sctx.session["current_node_id"] = dest_nid
                 if dest_focal:
                     sctx.focal_point = dest_focal
                     sctx.session["focal_point"] = dest_focal
@@ -837,9 +830,19 @@ def _evaluate_spatial_route_and_realm_transitions(
                     f"Both characters are now situated in {sctx.effective_location}."
                 )
             elif not _spatial_loop_rerouted and not route_res.get("gated") and mstate.target_loc_candidate and mstate.target_loc_candidate != sctx.effective_location:
-                sctx.effective_location = mstate.target_loc_candidate
-                sctx.movement_dest_str = mstate.target_loc_candidate
-                sctx.session["current_location"] = mstate.target_loc_candidate
+                _eff_str = str(sctx.effective_location or "").strip()
+                _cand_str = str(mstate.target_loc_candidate or "").strip()
+                _eff_parts = [p.strip() for p in _eff_str.split("➔") if p.strip()]
+                _cand_parts = [p.strip() for p in _cand_str.split("➔") if p.strip()]
+                _cand_is_parent_prefix = bool(
+                    _eff_parts
+                    and _cand_parts
+                    and len(_cand_parts) < len(_eff_parts)
+                    and [p.lower() for p in _eff_parts[: len(_cand_parts)]] == [p.lower() for p in _cand_parts]
+                )
+                if not _eff_str or (len(_cand_parts) >= len(_eff_parts) and not _cand_is_parent_prefix):
+                    sctx.effective_location = _cand_str
+                    sctx.movement_dest_str = _cand_str
 
             if route_res.get("gated"):
                 if sctx.effective_node_id and sctx.effective_node_id != sctx.prev_node_id:
@@ -883,7 +886,6 @@ def _evaluate_spatial_route_and_realm_transitions(
                 if "extra" not in sctx.session or not isinstance(sctx.session["extra"], dict):
                     sctx.session["extra"] = {}
                 sctx.session["extra"]["previous_node_id"] = mstate.curr_nid
-            sctx.session["current_node_id"] = sctx.effective_node_id
             sctx.session["travel_minutes_elapsed"] = route_res["travel_minutes"]
             sctx.traveling_companions = list(route_res["traveling_companions"] or [])
             if sctx.crossed_realm:
@@ -1144,10 +1146,8 @@ def _resolve_non_movement_micro_positioning(
                 sctx.is_movement = True
                 sctx.effective_location = _upd_anchor["location"]
                 sctx.movement_dest_str = sctx.effective_location
-                sctx.session["current_location"] = sctx.effective_location
                 if _upd_anchor.get("node_id"):
                     sctx.effective_node_id = _upd_anchor["node_id"]
-                    sctx.session["current_node_id"] = sctx.effective_node_id
                 sctx.active_barrier = None
                 sctx.session.pop("barrier_obstacle_choices", None)
                 sctx.focal_point = None
@@ -1239,8 +1239,6 @@ def _check_stealth_failure_forced_eviction(sctx: _PreTurnStageContext) -> None:
                         sctx.effective_location = evict_loc
                         sctx.effective_node_id = evict_nid or c_nid
                         sctx.movement_dest_str = evict_loc
-                        sctx.session["current_node_id"] = sctx.effective_node_id
-                        sctx.session["current_location"] = evict_loc
                         sctx.session["travel_minutes_elapsed"] = int(sctx.session.get("travel_minutes_elapsed") or 0) + 10
                         break_stealth(sctx.session, reason="evicted_from_restricted_area", break_all=True)
                         sctx.stage_directives.append(

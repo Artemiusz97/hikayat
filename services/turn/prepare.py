@@ -1801,9 +1801,11 @@ async def prepare_and_roll_action(
         is_session_in_combat_sim,
     )
     from mechanics.intimacy.desire_room import (
+        DESIRE_ROOM_ALCOVE_NODE_ID,
         DESIRE_ROOM_COUNT_MAP,
         DESIRE_ROOM_INTENT,
         DESIRE_ROOM_JP_SPECIES_MAP,
+        DESIRE_ROOM_LOUNGE_NODE_ID,
         DESIRE_ROOM_PICK_MAP,
         DESIRE_ROOM_SUB_INTENTS,
         get_desire_room_state,
@@ -1875,12 +1877,20 @@ async def prepare_and_roll_action(
             if _sim_sub_cand in DESIRE_ROOM_PICK_MAP:
                 if _des_phase_chk != "choose_room":
                     raise ValueError("Room of Desires theme has already been chosen.")
-            elif _sim_sub_cand in DESIRE_ROOM_COUNT_MAP:
+            elif _sim_sub_cand in DESIRE_ROOM_COUNT_MAP or _sim_sub_cand == "desire_room_summon_contact":
                 if _des_phase_chk != "choose_count":
                     raise ValueError("Select a Room of Desires theme before choosing partner count.")
             elif _sim_sub_cand in DESIRE_ROOM_JP_SPECIES_MAP:
                 if _des_phase_chk != "choose_japanese_species":
                     raise ValueError("This species choice is only valid for the Japanese-Themed Tatami Suite.")
+            elif _sim_sub_cand in ("desire_room_pick_contact", "desire_room_back_to_count"):
+                if _des_phase_chk != "choose_contact":
+                    raise ValueError("Contact picker is only active during campaign contact selection.")
+                if _sim_sub_cand == "desire_room_pick_contact":
+                    if not chosen.get("contact_npc_id") and raw_pick.get("contact_npc_id"):
+                        chosen["contact_npc_id"] = str(raw_pick["contact_npc_id"])
+                    if not chosen.get("target_npc") and raw_pick.get("target_npc"):
+                        chosen["target_npc"] = str(raw_pick["target_npc"])
             else:
                 if _des_phase_chk != "active":
                     raise ValueError("Room of Desires scene controls are only available after partners have spawned.")
@@ -1919,16 +1929,34 @@ async def prepare_and_roll_action(
             or _sim_sub_cand in ("portal_cross", "starship_jump", "recall_starship")
             or _des_is_move_act(label_text)
         ):
-            chosen["intent"] = "general_action"
-            chosen["sub_intent"] = ""
-            chosen["target_node_id"] = ""
-            chosen["target_location"] = ""
-            chosen["target_realm_id"] = ""
-            chosen["_desire_room_travel_blocked"] = True
-            if isinstance(classification, dict):
-                classification["target_location"] = ""
-                classification["sub_intent"] = ""
-            req_intent = "general_action"
+            _des_st_mv = get_desire_room_state(int(session_id or 0), session=session)
+            _des_theme_mv = str((_des_st_mv or {}).get("theme") or "").strip().lower()
+            _des_tgt_nid = str(chosen.get("target_node_id") or "").strip()
+            _lbl_low_mv = label_text.lower()
+            _intra_lounge_ok = bool(
+                _des_theme_mv == "lounge"
+                and (
+                    _des_tgt_nid in (DESIRE_ROOM_LOUNGE_NODE_ID, DESIRE_ROOM_ALCOVE_NODE_ID)
+                    or _sim_sub_cand in ("relocate_private", "privacy_nudge")
+                    or any(tok in _lbl_low_mv for tok in ("private alcove", "alcove", "velvet lounge"))
+                )
+            )
+            if _intra_lounge_ok:
+                if not _des_tgt_nid and "alcove" in _lbl_low_mv:
+                    chosen["target_node_id"] = DESIRE_ROOM_ALCOVE_NODE_ID
+                elif not _des_tgt_nid and "lounge" in _lbl_low_mv:
+                    chosen["target_node_id"] = DESIRE_ROOM_LOUNGE_NODE_ID
+            else:
+                chosen["intent"] = "general_action"
+                chosen["sub_intent"] = ""
+                chosen["target_node_id"] = ""
+                chosen["target_location"] = ""
+                chosen["target_realm_id"] = ""
+                chosen["_desire_room_travel_blocked"] = True
+                if isinstance(classification, dict):
+                    classification["target_location"] = ""
+                    classification["sub_intent"] = ""
+                req_intent = "general_action"
 
     if session_id and str(chosen.get("intent") or req_intent or "").strip().lower() == "property_purchase":
         from mechanics.world.locations.realty_catalog import resolve_realty_entry, find_realty_by_node_id

@@ -896,9 +896,13 @@ def _reduce_social_and_milestones(
     deferred_tail_writes: list[Any] | None = None,
 ) -> None:
     """Extracted Phase 2B Reducer for Relationships, Milestones, and Escorts."""
-    db.decrement_recruitment_cooldowns(session_id)
-    db.decrement_confession_cooldowns(session_id)
-    db.decrement_contact_request_cooldowns(session_id)
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+    _in_des_social = is_session_in_desire_room(session, session_id=session_id)
+    if not _in_des_social:
+        db.decrement_recruitment_cooldowns(session_id)
+        db.decrement_confession_cooldowns(session_id)
+        db.decrement_contact_request_cooldowns(session_id)
 
     ctx = _SocialPostTurnContext(
         session_id=session_id,
@@ -922,8 +926,9 @@ def _reduce_social_and_milestones(
 
     _commit_staged_pre_turn_social(ctx)
     _commit_epistemic_and_sandbox_actions(ctx)
-    _process_escorts_phone_and_recruitment(ctx)
-    contact_updates.track_scene_npcs_and_fallback_affinity(ctx)
+    if not _in_des_social:
+        _process_escorts_phone_and_recruitment(ctx)
+        contact_updates.track_scene_npcs_and_fallback_affinity(ctx)
     _filter_and_deduplicate_relationship_updates(ctx)
     contact_updates.flush_or_defer_passive_contact_ops(ctx)
     milestones_ripples.extract_player_social_intents(ctx)
@@ -933,6 +938,7 @@ def _reduce_social_and_milestones(
         if prep is not None:
             milestones_ripples.apply_npc_milestones_persistence_and_ripples(ctx, prep)
 
-    milestones_ripples.scan_active_contacts_for_milestones(ctx)
-    milestones_ripples.check_immediate_secret_affair_discovery(ctx)
+    if not _in_des_social:
+        milestones_ripples.scan_active_contacts_for_milestones(ctx)
+        milestones_ripples.check_immediate_secret_affair_discovery(ctx)
     milestones_ripples.finalize_v50_social_turn_state(ctx, snapshot_db=snapshot_db)

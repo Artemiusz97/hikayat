@@ -2757,12 +2757,10 @@ def resolve_post_turn_dossier_hooks(
     """Unified post-turn orchestrator for epilogue choices, NPC death/recruitment fallout,
     partner-verified INTIMATE_LIAISON resolution, and quest combat outcomes."""
     from game_engine.quests.quest_lifecycle import resolve_epilogue_choice
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
 
     sess = session if isinstance(session, dict) else (db.get_session(session_id) or {})
     out = outcome if isinstance(outcome, dict) else {}
-    eff_turn = int(db.get_effective_session_turn(session_id))
-    cur_loc = str(out.get("location") or sess.get("current_location") or "")
-
     summary: Dict[str, Any] = {
         "epilogue_resolution": None,
         "npc_fallout": [],
@@ -2770,6 +2768,11 @@ def resolve_post_turn_dossier_hooks(
         "quest_combat": None,
         "unlocked_optionals": [],
     }
+    if is_session_in_desire_room(sess, session_id=session_id):
+        return summary
+
+    eff_turn = int(db.get_effective_session_turn(session_id))
+    cur_loc = str(out.get("location") or sess.get("current_location") or "")
 
     # 1. Campaign Epilogue Choice intents
     for act in (actions or []):

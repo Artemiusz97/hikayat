@@ -114,7 +114,7 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
     """Resolve turn time/location metadata, wardrobe rosters, and location transitions."""
     # 1. Location Transition: if location changed, transition the state FIRST
     # (purges old location-bound room props and resets travel postures before merging new scene state)
-    pctx.old_loc = pctx.session.get("current_location", "") if pctx.session else ""
+    pctx.old_loc = str(pctx.outcome.get("_old_location") or (pctx.session.get("current_location", "") if pctx.session else ""))
     pctx.new_loc = pctx.outcome.get("location") or pctx.old_loc
     _w_time_info = pctx.outcome.get("_time_info") if isinstance(pctx.outcome, dict) and isinstance(pctx.outcome.get("_time_info"), dict) else {}
     _w_sleep_info = pctx.outcome.get("_sleep_info") if isinstance(pctx.outcome, dict) and isinstance(pctx.outcome.get("_sleep_info"), dict) else {}
@@ -137,8 +137,8 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
     if not pctx.w_sleep_mode and _w_sleep_info:
         pctx.w_sleep_mode = "nap" if "nap_minutes" in _w_sleep_info else "sleep"
 
-    pctx.w_old_nid = str((pctx.session.get("current_node_id") if pctx.session else "") or "")
-    pctx.w_new_nid = str(pctx.outcome.get("node_id") or pctx.outcome.get("new_node_id") or "")
+    pctx.w_old_nid = str(pctx.outcome.get("_old_node_id") or (pctx.session.get("current_node_id") if pctx.session else "") or "")
+    pctx.w_new_nid = str(pctx.outcome.get("current_node_id") or pctx.outcome.get("node_id") or pctx.outcome.get("new_node_id") or "")
     if not pctx.w_new_nid and pctx.session_id and pctx.new_loc and pctx.new_loc != pctx.old_loc:
         try:
             pctx.w_new_nid = str(db.resolve_node_id_from_location(pctx.session_id, pctx.new_loc) or "")
@@ -210,7 +210,11 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
         except Exception:
             pctx.wardrobe_session["active_incursion"] = None
 
-    if pctx.new_loc != pctx.old_loc:
+    _phys_loc_changed = bool(
+        (pctx.new_loc != pctx.old_loc)
+        or (pctx.w_old_nid and pctx.w_new_nid and pctx.w_old_nid != pctx.w_new_nid)
+    )
+    if _phys_loc_changed:
         retained = set(get_session_dialogue_partners(pctx.session))
         for p_npc in ((pctx.session.get("party_npcs") or []) if pctx.session else []):
             if isinstance(p_npc, dict) and p_npc.get("name"):
@@ -226,6 +230,10 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
             retained_names=retained,
             session_id=pctx.session_id,
             session=pctx.session,
+            old_loc=pctx.old_loc,
+            new_loc=pctx.new_loc,
+            old_node_id=pctx.w_old_nid,
+            new_node_id=pctx.w_new_nid,
         )
         party_uids = [
             (char["user_id"] if isinstance(char, dict) else char[0]["user_id"])
@@ -249,7 +257,24 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
 def merge_and_ground_scene_actors(pctx: _PhysicalReductionContext) -> None:
     """Merge physical updates, remove departing NPCs, and ground new scene arrivals."""
     # 2. Merge delta updates from this turn (postures, clothing, props in the new room, intimate stage)
-    pctx.updated_phys = merge_physical_state_updates(pctx.current_phys, pctx.phys_updates, party=pctx.party, scen_key=pctx.scen_key)
+    _allowed_node_props = None
+    if pctx.session_id and pctx.w_new_nid:
+        try:
+            from mechanics.characters.physical_state.defaults import resolve_node_canonical_props
+            _resolved_np = resolve_node_canonical_props(pctx.session_id, pctx.w_new_nid, pctx.scen_key)
+            if _resolved_np:
+                _allowed_node_props = _resolved_np
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            _allowed_node_props = None
+    pctx.updated_phys = merge_physical_state_updates(
+        pctx.current_phys,
+        pctx.phys_updates,
+        party=pctx.party,
+        scen_key=pctx.scen_key,
+        allowed_room_props=_allowed_node_props,
+    )
 
     pctx.newly_soiled_names = {
         str(k).strip().lower()
@@ -447,7 +472,19 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
         pctx.updated_phys = restore_equipped_outfit(pctx.updated_phys, pctx.party, scen_key=pctx.scen_key, session_id=pctx.session_id)
         pctx.updated_phys["intimate_contact"] = "none"
         has_active_dlg_pt = bool(get_session_dialogue_partners(pctx.session))
-        in_dialogue_movement = (not explicit_redress_or_end) and is_in_dialogue_movement(pctx.actions, has_active_dlg_pt)
+        is_relocate_move = any(
+            isinstance(a, dict)
+            and (
+                a.get("_privacy_nudge")
+                or a.get("is_privacy_nudge")
+                or str((a.get("resolved_intent") or {}).get("sub_intent") or a.get("sub_intent") or "").strip().lower()
+                in ("relocate_private", "privacy_nudge")
+            )
+            for a in (pctx.actions or [])
+        )
+        in_dialogue_movement = (not explicit_redress_or_end) and (
+            is_in_dialogue_movement(pctx.actions, has_active_dlg_pt) or (has_active_dlg_pt and is_relocate_move)
+        )
         reconcile_flow_on_redress_or_move(pctx.updated_phys, preserve_warm_stage=in_dialogue_movement)
 
     # 11. Handle putting down carried burden or breaking free from physical restraint

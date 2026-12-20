@@ -50,5 +50,8 @@ These architectural contracts apply to **every** code change in Hikayat (see [`D
 | `content/json/**/*.json`, `content/`, scenarios, items, spells, `localization/`, `web/src/locales/` | `hikayat-scenario-and-content` |
 | Pytest presets, 6 fuzz simulators, seed replay, release packaging | `hikayat-sim-and-test` |
 | Splitting >800L Python/React modules, package barrels, layer inversions | `hikayat-refactoring-playbook` |
+| Release cuts, version bumps, changelogs, OpenAPI/PWA refresh, clean zip packaging | `hikayat-release-and-versioning` |
+| Playthrough bot, crash-bundle replay, read-only DB replay, golden tapes, hot-path profiling | `hikayat-crash-replay-and-perf` |
+| Playwright E2E, Vitest/RTL, deterministic E2E server, mobile/tablet layout checks | `hikayat-e2e-playwright` |
 
 **Subagent Offloading (`.agents/agents/`):** Delegate noisy read-only verification sweeps to `hikayat-fuzz-hunter` (fuzz sims & seed replay), `hikayat-locale-audit` (Web + Python 5-locale & route-auth parity), `hikayat-db-migration-auditor` (`db/` lifecycle & UoW checks), `hikayat-prose-prompt-auditor` (prompt cache, retries, pronouns & `llm_client/`), and `hikayat-release-gatekeeper` (pre-release Go/No-Go matrix).

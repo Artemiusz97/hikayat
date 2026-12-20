@@ -887,6 +887,10 @@ def format_scenery_archetype_tags(
         tags.extend(["ethereal moonlit bedroom sanctuary", "starlight-draped canopy bed", "floating pale moon-lanterns", "sheer silver gossamer curtains", "crescent silver vanity mirror", "luminous silver-blue moonlight", "celestial tapestry", "indoor"])
     elif any(k in text for k in ("japanese-themed tatami suite", "tatami suite")):
         tags.extend(["traditional japanese ryokan bedroom", "woven tatami mat floor", "plush silk futon", "translucent shoji sliding screens", "warm paper andon lanterns", "lacquered low chabudai table with sake set", "painted folding byobu screen", "indoor"])
+    elif "velvet lounge" in text:
+        tags.extend(["dim candlelit velvet cocktail lounge", "plush corner banquettes", "heavy velvet curtains", "amber crystal sconces", "champagne flutes", "indoor"])
+    elif "private alcove" in text:
+        tags.extend(["secluded velvet private alcove", "heavy acoustic curtains", "plush velvet chaise bed", "warm amber glow", "indoor"])
     elif "room of desires" in text:
         tags.extend(["dreamlike twilight bedroom", "wide plush feather bed", "soft velvety haze", "warm dim ambient glow", "indoor"])
 

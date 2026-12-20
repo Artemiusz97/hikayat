@@ -95,6 +95,7 @@ class _InitiativeContext:
     player_climaxed: bool
     partner_unfulfilled: bool
     player_in_refractory: bool
+    desire_room_mode: bool = False
 
     def privacy_ok(self, target_stage: str) -> bool:
         """Return True when target_stage meets public/discreet/private venue rules."""
@@ -424,7 +425,7 @@ def _resolve_ask_partner_desire(ctx: _InitiativeContext) -> dict[str, Any]:
     if ctx.hard_excluded:
         return _build_initiative_result(s0_drive="none")
     if ctx.blocked_ctx or not ctx.allow_romantic_or_intimate:
-        if ctx.stage_code != "S0" or _is_s0_suppressed_by_context(ctx):
+        if ctx.desire_room_mode or ctx.stage_code != "S0" or _is_s0_suppressed_by_context(ctx):
             return _build_initiative_result(mode="none", stage_target=ctx.stage_code, s0_drive="none")
         eff_s0 = _safe_s0_drive(ctx, default="curiosity")
         return _build_initiative_result(
@@ -434,6 +435,16 @@ def _resolve_ask_partner_desire(ctx: _InitiativeContext) -> dict[str, Any]:
             want=ctx.pick_safe_s0_want(eff_s0),
             guaranteed_consent=True,
             s0_drive=eff_s0,
+        )
+    if ctx.desire_room_mode and ctx.stage_code == "S6" and ctx.allow_lust:
+        return _build_initiative_result(
+            mode="bid",
+            bid_type="round_two",
+            stage_target="S3",
+            want=ctx.pick_want("S3"),
+            guaranteed_consent=True,
+            round_two=True,
+            s0_drive=ctx.s0_drive,
         )
     want_obj = ctx.pick_want(ctx.stage_code)
     return _build_initiative_result(
@@ -449,7 +460,7 @@ def _resolve_ask_partner_desire(ctx: _InitiativeContext) -> dict[str, Any]:
 
 def _resolve_player_yielded(ctx: _InitiativeContext) -> dict[str, Any]:
     if ctx.blocked_ctx or not ctx.allow_romantic_or_intimate:
-        if ctx.stage_code == "S0" and not ctx.hard_excluded and not _is_s0_suppressed_by_context(ctx):
+        if not ctx.desire_room_mode and ctx.stage_code == "S0" and not ctx.hard_excluded and not _is_s0_suppressed_by_context(ctx):
             eff_s0 = _safe_s0_drive(ctx, default="companionship")
             return _build_initiative_result(
                 mode="bid",
@@ -459,12 +470,15 @@ def _resolve_player_yielded(ctx: _InitiativeContext) -> dict[str, Any]:
                 guaranteed_consent=True,
                 s0_drive=eff_s0,
             )
-        safe_s0 = "none" if ctx.blocked_ctx else _safe_s0_drive(ctx, default="none")
+        safe_s0 = "none" if (ctx.blocked_ctx or ctx.desire_room_mode) else _safe_s0_drive(ctx, default="none")
         return _build_initiative_result(mode="none", stage_target=ctx.stage_code, s0_drive=safe_s0)
 
     if ctx.stage_code == "S6":
-        r2_capable = (ctx.dynamic == "voracious" or ctx.openness == "shameless") and ctx.allow_lust and not ctx.player_in_refractory
-        if r2_capable and (bool(ctx.drive_state.get("round_two_ready")) or ctx.drive == "lustful"):
+        if ctx.desire_room_mode:
+            r2_capable = bool(ctx.allow_lust)
+        else:
+            r2_capable = (ctx.dynamic == "voracious" or ctx.openness == "shameless") and ctx.allow_lust and not ctx.player_in_refractory
+        if r2_capable and (ctx.desire_room_mode or bool(ctx.drive_state.get("round_two_ready")) or ctx.drive == "lustful"):
             return _build_initiative_result(
                 mode="bid",
                 bid_type="round_two",
@@ -624,12 +638,15 @@ def _resolve_post_climax_or_s6(ctx: _InitiativeContext) -> dict[str, Any] | None
                 s0_drive=ctx.s0_drive,
             )
     if ctx.stage_code == "S6":
-        r2_eligible = (
-            ctx.allow_lust
-            and (ctx.dynamic == "voracious" or ctx.openness == "shameless")
-            and not ctx.player_in_refractory
-            and not ctx.in_block_cooldown
-        )
+        if ctx.desire_room_mode:
+            r2_eligible = ctx.allow_lust and not ctx.in_block_cooldown
+        else:
+            r2_eligible = (
+                ctx.allow_lust
+                and (ctx.dynamic == "voracious" or ctx.openness == "shameless")
+                and not ctx.player_in_refractory
+                and not ctx.in_block_cooldown
+            )
         if r2_eligible:
             digest_r2 = hashlib.md5(f"round_two:{ctx.sid}:{ctx.turn_number}:{ctx.npc_key}".encode("utf-8")).hexdigest()
             if bool(ctx.drive_state.get("round_two_ready")) or ((int(digest_r2[:8], 16) % 100) / 100.0) < 0.60:
@@ -651,6 +668,8 @@ def _resolve_post_climax_or_s6(ctx: _InitiativeContext) -> dict[str, Any] | None
 
 
 def _resolve_proactive_milestone_bid(ctx: _InitiativeContext) -> dict[str, Any] | None:
+    if ctx.desire_room_mode:
+        return None
     raw_track = str(ctx.contact.get("relationship_track") or ctx.contact.get("track") or "platonic").strip().lower()
     is_rom_track = bool(ctx.elig.get("is_romantic_track")) or raw_track in ROMANTIC_TRACK_ALIASES
     affinity = safe_int(
@@ -740,7 +759,7 @@ def _resolve_active_drive_step(ctx: _InitiativeContext) -> dict[str, Any] | None
 
 
 def _resolve_s0_cadence_bid(ctx: _InitiativeContext, last_s0_bid_turn: int) -> dict[str, Any] | None:
-    if ctx.stage_code != "S0" or ctx.hard_excluded or _is_s0_suppressed_by_context(ctx):
+    if ctx.desire_room_mode or ctx.stage_code != "S0" or ctx.hard_excluded or _is_s0_suppressed_by_context(ctx):
         return None
     eff_s0 = _safe_s0_drive(ctx, default="none")
     if eff_s0 not in S0_SOCIAL_DRIVES:
@@ -781,6 +800,7 @@ def _build_initiative_context(
     has_bystanders: bool,
     nearby_private_node: dict[str, Any] | None,
     turn_number: int,
+    desire_room_mode: bool = False,
 ) -> _InitiativeContext:
     sess = dict(session) if isinstance(session, Mapping) else {}
     c_dict = dict(contact) if isinstance(contact, Mapping) else {}
@@ -904,6 +924,7 @@ def _build_initiative_context(
         player_climaxed=p_climaxed,
         partner_unfulfilled=partner_unfulfilled,
         player_in_refractory=in_refractory,
+        desire_room_mode=desire_room_mode,
     )
 
 
@@ -923,6 +944,7 @@ def resolve_npc_initiative(
     nearby_private_node: dict[str, Any] | None,
     turn_number: int,
     last_s0_bid_turn: int = 0,
+    desire_room_mode: bool = False,
 ) -> dict[str, Any]:
     """Resolve hybrid NPC initiative ('none' | 'bid' | 'direct_escalate') honoring pacing, privacy, virginity, and S0 cadence."""
     ctx = _build_initiative_context(
@@ -938,6 +960,7 @@ def resolve_npc_initiative(
         has_bystanders=has_bystanders,
         nearby_private_node=nearby_private_node,
         turn_number=turn_number,
+        desire_room_mode=desire_room_mode,
     )
 
     if is_combat_or_live_enemies(ctx.sess) or ctx.elig.get("combat_suppressed"):

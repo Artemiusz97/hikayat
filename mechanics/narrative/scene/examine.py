@@ -411,14 +411,97 @@ def build_examine_snapshot(
             }
         )
 
+    # Build room_props BEFORE filtering physical_state["props"] so we can deduplicate
+    # overlapping names and suppress stale out-of-room architectural props from legacy saves.
+    room_props: List[Dict[str, Any]] = []
+    if cur_node_id or location:
+        try:
+            from mechanics.world.locations.seeds import (
+                classify_node_prop,
+                cover_tier_from_bonus,
+                get_detailed_node_props,
+                get_room_contextual_props,
+                slugify_location,
+            )
+            raw_room_props = (
+                get_detailed_node_props(
+                    session_id,
+                    cur_node_id,
+                    scenario_key=scen_key,
+                    char_name=str(char.get("name") or ""),
+                    current_day=cur_day,
+                )
+                if cur_node_id
+                else [
+                    {
+                        **classify_node_prop(p_lbl),
+                        "slug": slugify_location(p_lbl),
+                        "is_searched": False,
+                        "is_looted": False,
+                        "cover_active": False,
+                        "disturbed": False,
+                    }
+                    for p_lbl in get_room_contextual_props(location)
+                ]
+            )
+            stage_st = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
+            anchored_by_slug: Dict[str, List[str]] = {}
+            for raw_n in (session.get("current_npcs") or []):
+                if not isinstance(raw_n, dict):
+                    continue
+                n_nm = str(raw_n.get("name") or "").strip()
+                if not n_nm:
+                    continue
+                mb = raw_n.get("micro_blocking")
+                if not isinstance(mb, dict) and isinstance(stage_st.get(n_nm.lower()), dict):
+                    mb = stage_st[n_nm.lower()].get("micro_blocking")
+                if isinstance(mb, dict) and mb.get("anchor_prop_slug"):
+                    a_slug = str(mb["anchor_prop_slug"]).strip()
+                    anchored_by_slug.setdefault(a_slug, []).append(n_nm)
+            for rp in raw_room_props:
+                if not isinstance(rp, dict) or not rp.get("name"):
+                    continue
+                slug = str(rp.get("slug") or slugify_location(rp["name"])).strip()
+                room_props.append(
+                    {
+                        "slug": slug,
+                        "name": str(rp["name"]),
+                        "archetype": str(rp.get("archetype") or "interactive"),
+                        "is_hiding_spot": bool(rp.get("is_hiding_spot")),
+                        "cover_tier": str(rp.get("cover_tier") or cover_tier_from_bonus(int(rp.get("cover_bonus") or 0))),
+                        "is_searched": bool(rp.get("is_searched")),
+                        "is_looted": bool(rp.get("is_looted")),
+                        "cover_active": bool(rp.get("cover_active")),
+                        "disturbed": bool(rp.get("disturbed")),
+                        "anchored_npcs": list(anchored_by_slug.get(slug, [])),
+                    }
+                )
+        except Exception:
+            room_props = []
+
+    room_prop_by_low = {rp["name"].strip().lower(): rp for rp in room_props if rp.get("name")}
     props_map = phys.get("props") if isinstance(phys.get("props"), dict) else {}
     for pk, pv in props_map.items():
         clean_pk = _strip_item_tags(str(pk or "").strip())
+        clean_pk_low = clean_pk.lower()
         state_str = str(pv or "").strip()
-        if not clean_pk or clean_pk.lower() in seen_obj_names:
+        if not clean_pk or clean_pk_low in seen_obj_names:
             continue
-        seen_obj_names.add(clean_pk.lower())
         is_pickable = any(kw in state_str.lower() for kw in _PICKABLE_PROP_KEYWORDS)
+        matched_rp = room_prop_by_low.get(clean_pk_low)
+        if matched_rp is None and room_prop_by_low:
+            for rp_low, rp_obj in room_prop_by_low.items():
+                if (len(clean_pk_low) >= 4 and clean_pk_low in rp_low) or (len(rp_low) >= 4 and rp_low in clean_pk_low):
+                    matched_rp = rp_obj
+                    break
+        if matched_rp is not None:
+            seen_obj_names.add(clean_pk_low)
+            if state_str and state_str.lower() not in ("present", "intact"):
+                matched_rp["state_note"] = state_str
+            continue
+        if room_prop_by_low and not is_pickable:
+            continue
+        seen_obj_names.add(clean_pk_low)
         objects.append(
             {
                 "raw_name": str(pk),
@@ -511,72 +594,6 @@ def build_examine_snapshot(
                     "immunities": e_imm,
                 }
             )
-
-    room_props: List[Dict[str, Any]] = []
-    if cur_node_id or location:
-        try:
-            from mechanics.world.locations.seeds import (
-                classify_node_prop,
-                cover_tier_from_bonus,
-                get_detailed_node_props,
-                get_room_contextual_props,
-                slugify_location,
-            )
-            raw_room_props = (
-                get_detailed_node_props(
-                    session_id,
-                    cur_node_id,
-                    scenario_key=scen_key,
-                    char_name=str(char.get("name") or ""),
-                    current_day=cur_day,
-                )
-                if cur_node_id
-                else [
-                    {
-                        **classify_node_prop(p_lbl),
-                        "slug": slugify_location(p_lbl),
-                        "is_searched": False,
-                        "is_looted": False,
-                        "cover_active": False,
-                        "disturbed": False,
-                    }
-                    for p_lbl in get_room_contextual_props(location)
-                ]
-            )
-            stage_st = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
-            anchored_by_slug: Dict[str, List[str]] = {}
-            for raw_n in (session.get("current_npcs") or []):
-                if not isinstance(raw_n, dict):
-                    continue
-                n_nm = str(raw_n.get("name") or "").strip()
-                if not n_nm:
-                    continue
-                mb = raw_n.get("micro_blocking")
-                if not isinstance(mb, dict) and isinstance(stage_st.get(n_nm.lower()), dict):
-                    mb = stage_st[n_nm.lower()].get("micro_blocking")
-                if isinstance(mb, dict) and mb.get("anchor_prop_slug"):
-                    a_slug = str(mb["anchor_prop_slug"]).strip()
-                    anchored_by_slug.setdefault(a_slug, []).append(n_nm)
-            for rp in raw_room_props:
-                if not isinstance(rp, dict) or not rp.get("name"):
-                    continue
-                slug = str(rp.get("slug") or slugify_location(rp["name"])).strip()
-                room_props.append(
-                    {
-                        "slug": slug,
-                        "name": str(rp["name"]),
-                        "archetype": str(rp.get("archetype") or "interactive"),
-                        "is_hiding_spot": bool(rp.get("is_hiding_spot")),
-                        "cover_tier": str(rp.get("cover_tier") or cover_tier_from_bonus(int(rp.get("cover_bonus") or 0))),
-                        "is_searched": bool(rp.get("is_searched")),
-                        "is_looted": bool(rp.get("is_looted")),
-                        "cover_active": bool(rp.get("cover_active")),
-                        "disturbed": bool(rp.get("disturbed")),
-                        "anchored_npcs": list(anchored_by_slug.get(slug, [])),
-                    }
-                )
-        except Exception:
-            room_props = []
 
     snapshot: Dict[str, Any] = {
         "session_id": session_id,

@@ -1124,8 +1124,8 @@ def evaluate_discreet_couple_encounter(
             f"- Hold the tension on the moment of discovery so the player can decide how to handle their explosive secret."
         )
         callout = (
-            f"\n\n🤫 **[SECRET AFFAIR DISCOVERED]**: You caught **{actor_a_name}** (currently dating **{betrayed_name}**) "
-            f"and **{actor_b_name}** {activity['summary']}!"
+            f"You caught {actor_a_name} (currently dating {betrayed_name}) "
+            f"and {actor_b_name} {activity['summary']}!"
         )
     else:
         choices = [
@@ -1158,7 +1158,7 @@ def evaluate_discreet_couple_encounter(
             f"- Let the player choose how to handle walking in on the couple."
         )
         callout = (
-            f"\n\n👀 **[SECLUDED ENCOUNTER]**: You walked in on **{actor_a_name}** and **{actor_b_name}** {activity['summary']}."
+            f"You walked in on {actor_a_name} and {actor_b_name} {activity['summary']}."
         )
 
     event_payload: Dict[str, Any] = {

@@ -1001,7 +1001,11 @@ def evaluate_pre_turn_witness_detection(
     Checks if a romantic, intimate, or illicit action occurs in a semi-public/public node,
     identifies witnesses or rolls public passerby chance, and queues a 0ms gossip post.
     """
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
     from mechanics.phone.gossip_feed import queue_witness_gossip_post
+
+    if is_session_in_desire_room(session):
+        return {"witness_spotted": False, "private": True}
 
     action_str = ""
     if actions:
