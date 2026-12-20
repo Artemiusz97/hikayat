@@ -1650,7 +1650,7 @@ def _resolve_final_grade_and_rank(
 def _all_students_completed_finals(session_id: int) -> bool:
     students = db.list_academic_students(session_id)
     if not students:
-        return False
+        return True
     return all(int(s.get("final_exam_completed") or 0) == 1 for s in students)
 
 
@@ -1678,7 +1678,7 @@ def _fallback_clear_campus_scars(
         ok = db.resolve_world_event(
             session_id,
             ev_key,
-            "resolved_aftermath",
+            "expired",
             current_day=max(1, int(current_day)),
             current_minute=480,
             turn_number=int(turn_number),
@@ -1724,7 +1724,7 @@ def trigger_graduation_or_promotion_epilogue(
     grade_score, grade_letter, grade_tier, final_rank, passed = _resolve_final_grade_and_rank(
         sid, lead_akey, stu
     )
-    finals_done = bool(stu is not None and int(stu.get("final_exam_completed") or 0) == 1)
+    finals_done = _all_students_completed_finals(sid)
     anomaly_defeated = int(acad_state.get("anomaly_defeated") or 0) == 1
 
     # Case B guard: Anomaly defeated (or standard HS) but finals not yet completed
