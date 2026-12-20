@@ -254,12 +254,15 @@ def _load_academic_peerpulse_events(session_id: int, session: Mapping[str, Any])
         report_card_term: int | None = None
         report_card_grade: str | None = None
         term_scores = _parse_json_mapping((stu or {}).get("term_scores_json"))
-        term_bucket = term_scores.get(str(current_term))
-        if isinstance(term_bucket, Mapping) and (
-            term_bucket.get("exam_score") is not None or term_bucket.get("exam_pct") is not None
-        ):
-            report_card_term = current_term
-            report_card_grade = str(term_bucket.get("grade_letter") or "").strip() or None
+        candidate_terms = (current_term, current_term - 1) if current_term > 1 else (current_term,)
+        for candidate_term in candidate_terms:
+            term_bucket = term_scores.get(str(candidate_term))
+            if isinstance(term_bucket, Mapping) and (
+                term_bucket.get("exam_score") is not None or term_bucket.get("exam_pct") is not None
+            ):
+                report_card_term = candidate_term
+                report_card_grade = str(term_bucket.get("grade_letter") or "").strip() or None
+                break
 
         try:
             macro_events = db.get_world_events(int(session_id), entity_type="macro_event") or []
@@ -605,7 +608,11 @@ async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False)
             ]
 
     if acad_posts:
-        new_acad = _merge_academic_peerpulse_posts(acad_posts, posts)
+        recent_all = await db.adb(db.get_gossip_feed, session_id, limit=25)
+        new_acad = _merge_academic_peerpulse_posts(
+            acad_posts,
+            list(recent_all or []) + list(posts),
+        )
         if new_acad:
             posts = new_acad + list(posts)
 
