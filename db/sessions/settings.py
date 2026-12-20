@@ -33,6 +33,14 @@ def __getattr__(name: str):
         return getattr(_calendar_mod(), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
+def _normalize_sdxl_explicitness(value: Any) -> str:
+    return "suggestive" if str(value or "").strip().lower() == "suggestive" else "explicit"
+
+
+def _normalize_sdxl_framing(value: Any) -> str:
+    return "duo" if str(value or "").strip().lower() == "duo" else "pov"
+
+
 def get_settings(user_id: int) -> dict:
     cache_key = ("user_settings", int(user_id or 0))
     hit, cached = uow_cache_get(cache_key)
@@ -66,6 +74,12 @@ def get_settings(user_id: int) -> dict:
             d["seasonal_mechanics_intensity"] = _calendar_attr("normalize_seasonal_intensity")(
                 d.get("seasonal_mechanics_intensity")
             )
+            d["sdxl_intimate_explicitness"] = _normalize_sdxl_explicitness(
+                d.get("sdxl_intimate_explicitness")
+            )
+            d["sdxl_intimate_framing"] = _normalize_sdxl_framing(
+                d.get("sdxl_intimate_framing")
+            )
             uow_cache_set(cache_key, d, copy_value=True)
             return d
         d_default = {
@@ -84,6 +98,8 @@ def get_settings(user_id: int) -> dict:
             "narration_language": "en",
             "season_length": _calendar_attr("DEFAULT_SEASON_LENGTH"),
             "seasonal_mechanics_intensity": _calendar_attr("DEFAULT_SEASONAL_INTENSITY"),
+            "sdxl_intimate_explicitness": "explicit",
+            "sdxl_intimate_framing": "pov",
         }
         uow_cache_set(cache_key, d_default, copy_value=True)
         return d_default
@@ -209,6 +225,20 @@ def update_settings(user_id: int, **fields):
         else:
             fields["seasonal_mechanics_intensity"] = _calendar_attr("normalize_seasonal_intensity")(
                 fields["seasonal_mechanics_intensity"]
+            )
+    if "sdxl_intimate_explicitness" in fields:
+        if fields["sdxl_intimate_explicitness"] is None:
+            fields.pop("sdxl_intimate_explicitness", None)
+        else:
+            fields["sdxl_intimate_explicitness"] = _normalize_sdxl_explicitness(
+                fields["sdxl_intimate_explicitness"]
+            )
+    if "sdxl_intimate_framing" in fields:
+        if fields["sdxl_intimate_framing"] is None:
+            fields.pop("sdxl_intimate_framing", None)
+        else:
+            fields["sdxl_intimate_framing"] = _normalize_sdxl_framing(
+                fields["sdxl_intimate_framing"]
             )
     if not fields:
         return

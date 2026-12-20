@@ -1206,6 +1206,17 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        74,
+        "add_sdxl_intimate_preferences_v74",
+        [
+            "ALTER TABLE user_settings ADD COLUMN sdxl_intimate_explicitness TEXT DEFAULT 'explicit'",
+            "ALTER TABLE user_settings ADD COLUMN sdxl_intimate_framing TEXT DEFAULT 'pov'",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 

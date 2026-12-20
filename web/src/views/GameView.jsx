@@ -31,6 +31,7 @@ import { useTranslation } from 'react-i18next';
 import NpcProfileSideCard from '../components/Sidebar/contacts/NpcProfileSideCard';
 import {
   LatestOutcomeCard,
+  PlayerExcitementCard,
   PresentNpcsCard,
 } from '../components/Sidebar/WorldOutcomeSidebar';
 import StoryFeed from '../components/StoryFeed/StoryFeed';
@@ -1524,6 +1525,10 @@ const GameView = ({
               ) : (
                 <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
                   <div className="min-h-0 flex-initial flex flex-col gap-2 pointer-events-auto">
+                    <PlayerExcitementCard
+                      session={session}
+                      className="shrink-0"
+                    />
                     <PresentNpcsCard
                       session={session}
                       onSelectContact={ui.handleInspectSceneNpc}
@@ -1729,14 +1734,21 @@ const GameView = ({
                             onInspectLinkedNpc={(linkedName) => ui.setInspectedSceneNpc(linkedName)}
                           />
                         ) : (
-                          <PresentNpcsCard
-                            session={session}
-                            onSelectContact={ui.handleInspectSceneNpc}
-                            selectedNpcName={ui.inspectedSceneNpc}
-                            onQuickAction={handleAction}
-                            isSheet
-                            className="flex-1"
-                          />
+                          <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
+                            <PlayerExcitementCard
+                              session={session}
+                              isSheet
+                              className="shrink-0"
+                            />
+                            <PresentNpcsCard
+                              session={session}
+                              onSelectContact={ui.handleInspectSceneNpc}
+                              selectedNpcName={ui.inspectedSceneNpc}
+                              onQuickAction={handleAction}
+                              isSheet
+                              className="flex-1 min-h-0"
+                            />
+                          </div>
                         )}
                       </div>
                     )}

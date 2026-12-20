@@ -15,10 +15,18 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 import db
 from content.data_paths import load_calendar_weather_catalog, load_seasonal_mechanics_catalog
 from mechanics.intimacy import (
+    NSFW_SCENARIOS,
     classify_asset_size_tier,
     classify_rear_size_tier,
     is_feral_rear_excluded,
     normalize_stature_tier,
+)
+from mechanics.intimacy.desire_room.constants import DESIRE_ROOM_NODE_IDS
+from media.intimate_sdxl import (
+    compose_intimate_scene_sdxl_block,
+    format_intimate_clothing_sdxl_tags,
+    normalize_sdxl_intimate_explicitness,
+    normalize_sdxl_intimate_framing,
 )
 from mechanics.characters.persona import (
     heal_physique_for_context,
@@ -213,6 +221,40 @@ def format_species_tags(race: str = "", species: str = "", bio: str = "") -> str
 
 
 
+def _strip_negative_token(neg_prompt: str, token: str) -> str:
+    """Removes a single comma-delimited token from a negative prompt without leaving extra commas."""
+    target = _clean_tag(token)
+    if not neg_prompt or not target:
+        return neg_prompt
+    kept = [
+        p.strip()
+        for p in str(neg_prompt).split(",")
+        if p.strip() and _clean_tag(p) != target
+    ]
+    return ", ".join(kept)
+
+
+_RAW_WARDROBE_STATE_WORDS: frozenset[str] = frozenset(
+    {
+        "none",
+        "clothed",
+        "worn",
+        "removed",
+        "off",
+        "displaced",
+        "disheveled",
+        "undone",
+        "pulled down",
+        "stripped",
+        "pushed aside",
+        "lifted",
+        "unfastened",
+        "bare",
+        "n/a",
+    }
+)
+
+
 def _synthesize_sdxl_wardrobe_tags(
     clothing_state: Mapping[str, Any] | Dict[str, Any],
     active_preset: str,
@@ -220,6 +262,8 @@ def _synthesize_sdxl_wardrobe_tags(
     *,
     intimate_context: bool = False,
     gender: str = "",
+    canonical_outfit: Optional[Mapping[str, Any]] = None,
+    negatives_out: Optional[List[str]] = None,
 ) -> list[str]:
     """Converts 6-slot wardrobe state & preset key into clean Danbooru/SDXL visual tags."""
     out: list[str] = []
@@ -229,11 +273,56 @@ def _synthesize_sdxl_wardrobe_tags(
         return out
 
     preset = str(active_preset or "").strip().lower()
+    has_state_change = False
+    for slot_k in ("outerwear", "top", "bottom", "under_top", "under_bottom"):
+        raw_v = clothing_state.get(slot_k)
+        s_v = (
+            str(raw_v.get("state") or raw_v.get("status") or "").strip().lower()
+            if isinstance(raw_v, Mapping)
+            else str(raw_v or "").strip().lower()
+        )
+        if s_v and any(
+            kw in s_v
+            for kw in (
+                "displaced",
+                "disheveled",
+                "undone",
+                "pulled",
+                "stripped",
+                "aside",
+                "lifted",
+                "unfastened",
+                "removed",
+                "commando",
+                "bra-less",
+                "braless",
+            )
+        ):
+            has_state_change = True
+            break
+
+    if intimate_context or has_state_change:
+        pos_tags, neg_tags = format_intimate_clothing_sdxl_tags(
+            clothing_state,
+            canonical_outfit=canonical_outfit,
+            gender=gender,
+            active_preset=preset,
+            intimate_context=intimate_context,
+        )
+        for pt in pos_tags:
+            if pt and pt not in out:
+                out.append(pt)
+        if negatives_out is not None:
+            for nt in neg_tags:
+                if nt and nt not in negatives_out:
+                    negatives_out.append(nt)
+        if not out and fallback_outfit:
+            out.append(fallback_outfit)
+        return out
+
     outer = str(clothing_state.get("outerwear") or "").strip()
     top = str(clothing_state.get("top") or "").strip()
     bot = str(clothing_state.get("bottom") or "").strip()
-    utop = str(clothing_state.get("under_top") or "").strip()
-    ubot = str(clothing_state.get("under_bottom") or "").strip()
     foot = str(clothing_state.get("footwear") or "").strip()
 
     preset_tags = {
@@ -249,22 +338,11 @@ def _synthesize_sdxl_wardrobe_tags(
 
     for piece in (outer, top, bot, foot):
         low = piece.lower()
-        if not piece or low in ("none", "clothed", "worn", "removed"):
+        if not piece or low in _RAW_WARDROBE_STATE_WORDS:
             continue
         cleaned = piece.replace("[provocative]", "").replace("[dress_code_violation]", "").strip()
-        if cleaned and cleaned not in out:
+        if cleaned and cleaned.lower() not in _RAW_WARDROBE_STATE_WORDS and cleaned not in out:
             out.append(cleaned)
-
-    if intimate_context:
-        g_low = str(gender or "").strip().lower()
-        is_male_g = g_low in ("male", "m", "man", "boy")
-        is_water_kit = preset in ("activity:swim", "activity:bath")
-        utop_low = utop.lower()
-        ubot_low = ubot.lower()
-        if not is_male_g and not is_water_kit and ("bra-less" in utop_low or ("none" in utop_low and "n/a" not in utop_low)):
-            out.append("no bra")
-        if not is_water_kit and ("commando" in ubot_low or ("none" in ubot_low and "n/a" not in ubot_low)):
-            out.append("no underwear" if is_male_g else "no panties")
 
     if not out and fallback_outfit:
         out.append(fallback_outfit)
@@ -529,13 +607,17 @@ def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool 
             active_preset = ""
     top_state = str(clothing_state.get("top", "clothed")).lower()
     bot_state = str(clothing_state.get("bottom", "clothed")).lower()
+    cloth_negs: List[str] = []
     live_wardrobe_tags = _synthesize_sdxl_wardrobe_tags(
         clothing_state,
         active_preset,
         outfit,
         intimate_context=intimate_context,
         gender=str(npc_data.get("gender") or ""),
+        canonical_outfit=npc_data.get("_canonical_outfit") if isinstance(npc_data.get("_canonical_outfit"), Mapping) else None,
+        negatives_out=cloth_negs if not is_child_npc else None,
     )
+    npc_data["_sdxl_clothing_negatives"] = [] if is_child_npc else cloth_negs
 
     if is_myobu_fox:
         if outfit and any(kw in outfit.lower() for kw in ("collar", "bell", "suzu", "shimenawa", "ribbon")):
@@ -574,15 +656,20 @@ def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool 
         ]
 
     if (not is_child_npc) and top_state in ("off", "removed") and bot_state in ("off", "removed"):
-        tags.append("nude")
+        if live_wardrobe_tags:
+            tags.extend(live_wardrobe_tags)
+        else:
+            tags.append("nude")
     elif (not is_child_npc) and ("disheveled" in top_state or "disheveled" in bot_state):
         tags.append("disheveled clothes, messy outfit")
         tags.extend(live_wardrobe_tags)
     elif (not is_child_npc) and top_state in ("off", "removed"):
-        tags.append("topless, bare chest")
+        if "topless" not in live_wardrobe_tags:
+            tags.append("topless, bare chest")
         tags.extend(live_wardrobe_tags)
     elif (not is_child_npc) and bot_state in ("off", "removed"):
-        tags.append("bottomless")
+        if "bottomless" not in live_wardrobe_tags:
+            tags.append("bottomless")
         tags.extend(live_wardrobe_tags)
     elif live_wardrobe_tags:
         tags.extend(live_wardrobe_tags)
@@ -1479,6 +1566,8 @@ def compose_turn_image_prompt(
     session: Dict[str, Any],
     outcome: Optional[Dict[str, Any]] = None,
     action: Optional[Dict[str, Any]] = None,
+    *,
+    user_settings: Optional[Mapping[str, Any]] = None,
 ) -> ComposedImagePrompt:
     """
     Main entry point for assembling the SDXL / Illustrious prompt and resolution for a turn.
@@ -1665,11 +1754,70 @@ def compose_turn_image_prompt(
     # 5. Scene Emotional Mood & Lighting Highlights
     act_intent = str(action.get("intent") or "").lower()
     act_sub_intent = str(action.get("sub_intent") or "").lower()
-    is_intimate = (
-        act_intent == "intimate_act"
-        or any(k in act_sub_intent for k in ("kiss", "foreplay", "oral", "intercourse", "aftercare"))
-        or bool(outcome.get("intimate_update"))
+    desire_room_state_img = session.get("desire_room_state") if isinstance(session.get("desire_room_state"), dict) else {}
+    is_nsfw_scen = bool(
+        scen_key in NSFW_SCENARIOS
+        or str(scen_key or "").strip().lower().startswith("nsfw_")
+        or session.get("in_desire_room")
+        or desire_room_state_img.get("phase") == "active"
+        or curr_nid_img in DESIRE_ROOM_NODE_IDS
     )
+    exc_st_img = (physical_state.get("excitement") or {}) if isinstance(physical_state, dict) else {}
+    flow_st_img = (physical_state.get("intimacy_flow") or {}) if isinstance(physical_state, dict) else {}
+    climax_st_img = (physical_state.get("climax_state") or {}) if isinstance(physical_state, dict) else {}
+    iu_raw_img = outcome.get("intimate_update") if isinstance(outcome.get("intimate_update"), dict) else None
+    img_stage = str(
+        exc_st_img.get("stage")
+        or flow_st_img.get("stage")
+        or (iu_raw_img.get("stage") if iu_raw_img else "")
+        or ""
+    ).strip().upper()
+    is_turn_off_img = bool(
+        exc_st_img.get("turn_off_terminated")
+        or (iu_raw_img.get("turn_off_terminated") if iu_raw_img else False)
+    )
+    iu_signals_intimate = bool(
+        iu_raw_img
+        and not (str(iu_raw_img.get("stage") or "").upper() == "S0" and iu_raw_img.get("active") is False)
+        and not iu_raw_img.get("turn_off_terminated")
+    )
+    is_intimate = bool(
+        (not is_turn_off_img)
+        and (
+            act_intent == "intimate_act"
+            or any(k in act_sub_intent for k in ("kiss", "foreplay", "oral", "intercourse", "aftercare", "undress"))
+            or iu_signals_intimate
+            or img_stage in ("S3", "S4", "S5", "S6")
+        )
+    )
+    img_explicitness = normalize_sdxl_intimate_explicitness(
+        (user_settings or {}).get("sdxl_intimate_explicitness")
+        if isinstance(user_settings, Mapping) and user_settings.get("sdxl_intimate_explicitness") is not None
+        else session.get("sdxl_intimate_explicitness")
+    )
+    img_framing = normalize_sdxl_intimate_framing(
+        (user_settings or {}).get("sdxl_intimate_framing")
+        if isinstance(user_settings, Mapping) and user_settings.get("sdxl_intimate_framing") is not None
+        else session.get("sdxl_intimate_framing")
+    )
+    img_act_type = str(
+        flow_st_img.get("last_act")
+        or exc_st_img.get("last_act")
+        or exc_st_img.get("act_type")
+        or (iu_raw_img.get("act_type") if iu_raw_img else "")
+        or act_sub_intent
+        or ""
+    ).strip()
+    img_scene_position = str(
+        (physical_state.get("scene_position") if isinstance(physical_state, dict) else "")
+        or flow_st_img.get("scene_position")
+        or ""
+    ).strip()
+    img_contact_surface = str(
+        (physical_state.get("contact_surface") if isinstance(physical_state, dict) else "")
+        or flow_st_img.get("contact_surface")
+        or ""
+    ).strip()
     nearby_enemies = outcome.get("nearby_enemies") or session.get("nearby_enemies") or []
     mood_tags = format_mood_tags(
         action=action,
@@ -1706,16 +1854,16 @@ def compose_turn_image_prompt(
     duo_umbrella_tags = ""
     duo_sheltered_canon = ""
     npc_festival_attire_canons: set[str] = set()
+    phys_actors_img = (
+        outcome.get("_physical_state", {}).get("actors")
+        if isinstance(outcome.get("_physical_state"), dict) and isinstance(outcome.get("_physical_state", {}).get("actors"), dict)
+        else (session.get("physical_state", {}).get("actors") if isinstance(session.get("physical_state"), dict) and isinstance(session.get("physical_state", {}).get("actors"), dict) else {})
+    )
+    p_char_img = action.get("char") or action.get("character") or (session.get("character") if isinstance(session.get("character"), dict) else {})
+    p_key_img = find_player_actor_key(dict(phys_actors_img), party=[p_char_img] if p_char_img else (), session_id=int(session_id or 0)) if phys_actors_img else ""
+    p_phys_img = phys_actors_img.get(p_key_img, {}) if p_key_img and isinstance(phys_actors_img, dict) else {}
     if not is_stasis_img:
-        phys_actors_img = (
-            outcome.get("_physical_state", {}).get("actors")
-            if isinstance(outcome.get("_physical_state"), dict) and isinstance(outcome.get("_physical_state", {}).get("actors"), dict)
-            else (session.get("physical_state", {}).get("actors") if isinstance(session.get("physical_state"), dict) and isinstance(session.get("physical_state", {}).get("actors"), dict) else {})
-        )
-        p_char_img = action.get("char") or action.get("character") or (session.get("character") if isinstance(session.get("character"), dict) else {})
         p_inv_img = session.get("inventory") or (p_char_img.get("inventory") if isinstance(p_char_img, dict) else None) or ()
-        p_key_img = find_player_actor_key(dict(phys_actors_img), party=[p_char_img] if p_char_img else (), session_id=int(session_id or 0)) if phys_actors_img else ""
-        p_phys_img = phys_actors_img.get(p_key_img, {}) if p_key_img and isinstance(phys_actors_img, dict) else {}
         p_rd_img = inspect_actor_weather_readiness(
             (p_char_img.get("equipped") if isinstance(p_char_img, dict) else None) or (),
             p_inv_img,
@@ -1835,6 +1983,20 @@ def compose_turn_image_prompt(
 
     actor_poses = outcome.get("actor_poses") or {}
     actor_clothes = physical_state.get("actors", {}) if isinstance(physical_state, dict) else {}
+    pc_age_probe = dict(actor_char) if isinstance(actor_char, dict) else {}
+    if not pc_age_probe and isinstance(session.get("character"), dict):
+        pc_age_probe = dict(session["character"])
+    has_child_player = bool(
+        is_child_age_group(_resolve_profile_age_group(pc_age_probe))
+        or (
+            isinstance(session.get("character"), dict)
+            and is_child_age_group(_resolve_profile_age_group(session["character"]))
+        )
+    )
+
+    def _nsfw_non_intimate_sfw_neg(active_presets: List[str]) -> str:
+        is_water = any(str(ap or "").strip().lower() in ("activity:bath", "activity:swim") for ap in active_presets)
+        return "explicit, sex, genitals, nipples" if is_water else "explicit, sex, genitals, nipples, nsfw, nude"
 
     # Case 0: No NPCs present -> Pure Scenery (Wide)
     if not valid_npcs:
@@ -1861,6 +2023,7 @@ def compose_turn_image_prompt(
         _fk = match_actor_key(focal_name, actor_clothes) if actor_clothes else ""
         _f_actor = actor_clothes.get(_fk or focal_name, {}) if isinstance(actor_clothes, dict) else {}
         profile["_clothing_state"] = _f_actor.get("clothing", {})
+        profile["_canonical_outfit"] = _f_actor.get("canonical_outfit", {})
         profile["_active_outfit_preset"] = _f_actor.get("active_outfit_preset", "")
         profile["_wardrobe_meta"] = _f_actor.get("wardrobe_meta", {})
         profile["_is_wet"] = bool(_f_actor.get("is_wet"))
@@ -1895,7 +2058,7 @@ def compose_turn_image_prompt(
             if "festival outfit" not in _cur_s_sdxl_1.lower():
                 profile["_seasonal_sdxl_tags"] = _join_tags(_cur_s_sdxl_1, "festival outfit")
 
-        has_child_focal = is_child_age_group(_resolve_profile_age_group(profile))
+        has_child_focal = has_child_player or is_child_age_group(_resolve_profile_age_group(profile))
         eff_intimate = False if has_child_focal else is_intimate
         eff_env = environment_tags
         if has_child_focal:
@@ -1922,6 +2085,94 @@ def compose_turn_image_prompt(
         else:
             gender_tag = "1girl" if gender_raw in ("female", "f", "woman", "girl") else "1boy"
         app_tags = format_npc_appearance_tags(profile, intimate_context=eff_intimate)
+
+        if eff_intimate and is_nsfw_scen and not has_child_focal:
+            intimate_block = compose_intimate_scene_sdxl_block(
+                explicitness=img_explicitness,
+                framing=img_framing,
+                act_type=img_act_type,
+                scene_position=img_scene_position,
+                contact_surface=img_contact_surface,
+                stage=img_stage,
+                climax_state=climax_st_img,
+                excitement_state=exc_st_img,
+                partner_profiles=[profile],
+                partner_actors=[_f_actor],
+                player_char=p_char_img if isinstance(p_char_img, Mapping) else {},
+                player_actor=p_phys_img if isinstance(p_phys_img, Mapping) else {},
+                action_label=str(action.get("label") or ""),
+                desire_room_state=desire_room_state_img,
+                location=location,
+                node_id=curr_nid_img,
+            )
+            eff_neg = DEFAULT_NEGATIVE_PROMPT
+            if intimate_block["allow_pov_hand"]:
+                eff_neg = _strip_negative_token(eff_neg, "pov hand")
+            eff_neg = _join_tags(
+                eff_neg,
+                intimate_block["extra_negative_tags"],
+                profile.get("_sdxl_clothing_negatives") or [],
+            )
+            partner_expr = intimate_block["partner_expressions"][0] if intimate_block["partner_expressions"] else format_expression_tags(check_tier, action.get("label", ""), intimate_context=True)
+            partner_pose = intimate_block["partner_poses"][0] if intimate_block["partner_poses"] else ""
+
+            if intimate_block["mode"] == "duo_with_pc":
+                pc_prof: Dict[str, Any] = dict(p_char_img) if isinstance(p_char_img, Mapping) else {}
+                pc_prof.setdefault("name", player_name)
+                pc_prof.setdefault("gender", "male")
+                pc_prof["_clothing_state"] = p_phys_img.get("clothing", {}) if isinstance(p_phys_img, Mapping) else {}
+                pc_prof["_canonical_outfit"] = p_phys_img.get("canonical_outfit", {}) if isinstance(p_phys_img, Mapping) else {}
+                pc_prof["_active_outfit_preset"] = p_phys_img.get("active_outfit_preset", "") if isinstance(p_phys_img, Mapping) else ""
+                pc_prof["_is_temporal_stasis"] = is_stasis_img
+                pc_app_tags = format_npc_appearance_tags(pc_prof, intimate_context=True)
+                pc_cloth_negs = pc_prof.get("_sdxl_clothing_negatives") or []
+                if pc_cloth_negs:
+                    eff_neg = _join_tags(eff_neg, pc_cloth_negs)
+                pc_pose = str((p_phys_img.get("posture") if isinstance(p_phys_img, Mapping) else "") or "intimate embrace").strip().lower()
+                header_duo = _join_tags(
+                    BASE_QUALITY_TOKENS,
+                    style_tags,
+                    intimate_block["count_tag"],
+                    intimate_block["scene_action_tags"],
+                    intimate_block["camera_tags"],
+                    eff_env,
+                    intimate_block["desire_surface_tags"],
+                )
+                duo_pc_prompt = (
+                    f"{header_duo}, BREAK, "
+                    f"{app_tags}, {partner_expr}, {partner_pose}, BREAK, "
+                    f"{pc_app_tags}, {pc_pose}"
+                )
+                return ComposedImagePrompt(
+                    prompt=duo_pc_prompt,
+                    negative_prompt=eff_neg,
+                    size=DIMENSION_WIDE,
+                    orientation="wide",
+                    focal_npc=focal_name,
+                    character_count=2,
+                )
+
+            pov_prompt = _join_tags(
+                BASE_QUALITY_TOKENS,
+                style_tags,
+                intimate_block["count_tag"],
+                app_tags,
+                partner_expr,
+                intimate_block["scene_action_tags"],
+                partner_pose,
+                intimate_block["camera_tags"],
+                eff_env,
+                intimate_block["desire_surface_tags"],
+            )
+            return ComposedImagePrompt(
+                prompt=pov_prompt,
+                negative_prompt=eff_neg,
+                size=DIMENSION_PORTRAIT,
+                orientation="portrait",
+                focal_npc=focal_name,
+                character_count=1,
+            )
+
         expr_tags = format_expression_tags(check_tier, action.get("label", ""), intimate_context=eff_intimate)
         pose_tags = format_pose_tags(actor_poses.get(focal_name, {}), location=location, focal_point=focal_point)
         camera_tags = "medium shot, upper body, facing viewer, eye level, looking at viewer, shallow depth of field, blurry background, bokeh, cinematic lighting, key visual"
@@ -1949,6 +2200,11 @@ def compose_turn_image_prompt(
         if has_child_focal:
             solo_prompt = _strip_child_nsfw_tags(solo_prompt)
             eff_neg = _join_tags(DEFAULT_NEGATIVE_PROMPT, _CHILD_NEGATIVE_EXTRA)
+        elif is_nsfw_scen and not eff_intimate:
+            eff_neg = _join_tags(
+                DEFAULT_NEGATIVE_PROMPT,
+                _nsfw_non_intimate_sfw_neg([str(_f_actor.get("active_outfit_preset") or "")]),
+            )
         return ComposedImagePrompt(
             prompt=solo_prompt,
             negative_prompt=eff_neg,
@@ -1968,6 +2224,8 @@ def compose_turn_image_prompt(
     _a2 = actor_clothes.get(_ak2 or npc2_name, {}) if isinstance(actor_clothes, dict) else {}
     p1["_clothing_state"] = _a1.get("clothing", {})
     p2["_clothing_state"] = _a2.get("clothing", {})
+    p1["_canonical_outfit"] = _a1.get("canonical_outfit", {})
+    p2["_canonical_outfit"] = _a2.get("canonical_outfit", {})
     p1["_active_outfit_preset"] = _a1.get("active_outfit_preset", "")
     p2["_active_outfit_preset"] = _a2.get("active_outfit_preset", "")
     p1["_wardrobe_meta"] = _a1.get("wardrobe_meta", {})
@@ -2010,7 +2268,8 @@ def compose_turn_image_prompt(
                     _p_pair["_seasonal_sdxl_tags"] = _join_tags(_cur_s_sdxl_p, "festival outfit")
 
     has_child_focal = (
-        is_child_age_group(_resolve_profile_age_group(p1))
+        has_child_player
+        or is_child_age_group(_resolve_profile_age_group(p1))
         or is_child_age_group(_resolve_profile_age_group(p2))
         or any(
             is_child_age_group(_resolve_profile_age_group(_get_npc_profile(session_id, _vn, session)))
@@ -2049,6 +2308,62 @@ def compose_turn_image_prompt(
 
     app1 = format_npc_appearance_tags(p1, intimate_context=eff_intimate)
     app2 = format_npc_appearance_tags(p2, intimate_context=eff_intimate)
+
+    if eff_intimate and is_nsfw_scen and not has_child_focal:
+        grp_block = compose_intimate_scene_sdxl_block(
+            explicitness=img_explicitness,
+            framing=img_framing,
+            act_type=img_act_type,
+            scene_position=img_scene_position,
+            contact_surface=img_contact_surface,
+            stage=img_stage,
+            climax_state=climax_st_img,
+            excitement_state=exc_st_img,
+            partner_profiles=[p1, p2],
+            partner_actors=[_a1, _a2],
+            player_char=p_char_img if isinstance(p_char_img, Mapping) else {},
+            player_actor=p_phys_img if isinstance(p_phys_img, Mapping) else {},
+            action_label=str(action.get("label") or ""),
+            desire_room_state=desire_room_state_img,
+            location=location,
+            node_id=curr_nid_img,
+        )
+        g_expr1 = grp_block["partner_expressions"][0] if len(grp_block["partner_expressions"]) > 0 else format_expression_tags(check_tier, action.get("label", ""), intimate_context=True)
+        g_expr2 = grp_block["partner_expressions"][1] if len(grp_block["partner_expressions"]) > 1 else format_expression_tags(check_tier, action.get("label", ""), intimate_context=True)
+        g_pose1 = grp_block["partner_poses"][0] if len(grp_block["partner_poses"]) > 0 else "leaning close"
+        g_pose2 = grp_block["partner_poses"][1] if len(grp_block["partner_poses"]) > 1 else "leaning close"
+        grp_header = _join_tags(
+            BASE_QUALITY_TOKENS,
+            style_tags,
+            grp_block["count_tag"],
+            grp_block["scene_action_tags"],
+            grp_block["camera_tags"],
+            eff_env,
+            grp_block["desire_surface_tags"],
+        )
+        grp_prompt = (
+            f"{grp_header}, BREAK, "
+            f"{g1} on the left, {app1}, {g_expr1}, {g_pose1}, BREAK, "
+            f"{g2} on the right, {app2}, {g_expr2}, {g_pose2}"
+        )
+        eff_neg = DEFAULT_NEGATIVE_PROMPT
+        if grp_block["allow_pov_hand"]:
+            eff_neg = _strip_negative_token(eff_neg, "pov hand")
+        eff_neg = _join_tags(
+            eff_neg,
+            grp_block["extra_negative_tags"],
+            p1.get("_sdxl_clothing_negatives") or [],
+            p2.get("_sdxl_clothing_negatives") or [],
+        )
+        return ComposedImagePrompt(
+            prompt=grp_prompt,
+            negative_prompt=eff_neg,
+            size=DIMENSION_WIDE,
+            orientation="wide",
+            focal_npc=npc1_name,
+            character_count=len(valid_npcs),
+        )
+
     expr1 = format_expression_tags(check_tier, action.get("label", ""), intimate_context=eff_intimate)
     expr2 = "gentle smile, calm, looking at viewer"
     pose1 = format_pose_tags(actor_poses.get(npc1_name, {}), location=location, focal_point=focal_point)
@@ -2116,6 +2431,14 @@ def compose_turn_image_prompt(
     if has_child_focal:
         multi_prompt = _strip_child_nsfw_tags(multi_prompt)
         eff_neg = _join_tags(DEFAULT_NEGATIVE_PROMPT, _CHILD_NEGATIVE_EXTRA)
+    elif is_nsfw_scen and not eff_intimate:
+        eff_neg = _join_tags(
+            DEFAULT_NEGATIVE_PROMPT,
+            _nsfw_non_intimate_sfw_neg([
+                str(_a1.get("active_outfit_preset") or ""),
+                str(_a2.get("active_outfit_preset") or ""),
+            ]),
+        )
 
     return ComposedImagePrompt(
         prompt=multi_prompt,

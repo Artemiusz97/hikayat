@@ -139,7 +139,7 @@ INTIMATE_INTERCOURSE_RE = re.compile(
 ORAL_RECEIVE_RE = re.compile(
     r'\b(?:eat\s+(?:(?:her|his|their)\s+)?out|eating\s+(?:(?:her|his|their)\s+)?out|'
     r'eats\s+(?:(?:her|his|their)\s+)?out|ate\s+(?:(?:her|his|their)\s+)?out|'
-    r'go\s+down\s+on|went\s+down\s+on|going\s+down\s+on|'
+    r'(?:go|went|going)\s+down\s+on\s+(?!(?:you|your|me|my)\b)|'
     r'taste\s+(?:her|his|their)(?:\s+(?:folds|center|clit|entrance|nectar|body))?|tasting\s+(?:her|his|their)|'
     r'lick\s+(?:her|his|their)\s+(?:center|clit|folds|entrance)|'
     r'licking\s+(?:her|his|their)\s+(?:center|clit|folds|entrance)|'
@@ -151,6 +151,9 @@ ORAL_RECEIVE_RE = re.compile(
 ORAL_GIVE_RE = re.compile(
     r'\b(?:blowjob|blow\s+job|bj|fellatio|take\s+(?:your|his)\s+release|taking\s+(?:your|his)\s+release|'
     r'suck\s+(?:your|his)\s+(?:cock|dick|shaft)|sucking\s+(?:your|his)|mouth\s+suction|'
+    r'(?:go|went|going)\s+down\s+on\s+(?:you|me)\b|'
+    r'take\s+you\s+(?:into|in)\s+(?:her|his|their)\s+mouth\b|'
+    r'(?:her|his|their)\s+(?:lips|mouth|tongue)\s+(?:around|on)\s+(?:your|you)\b|'
     r'(?:cum|release)\b[^.!?]*\b(?:inside\s+her\s+mouth|in\s+her\s+mouth|on\s+her\s+face)|'
     r'swallow\s+(?:his|your)\s+release|swallowing\s+(?:his|your))\b',
     re.I
@@ -162,15 +165,15 @@ ANAL_RECEIVE_RE = re.compile(
     r'entered\s+(?:her|his)\s+ass|enter\s+(?:her|his)\s+ass|'
     r'slide\s+into\s+(?:her|his)\s+ass|slid\s+into\s+(?:her|his)\s+ass|'
     r'thrust\s+into\s+(?:her|his)\s+ass|thrusting\s+into\s+(?:her|his)\s+ass|'
-    r'anal\s+penetration|taking\s+him\s+in\s+(?:her|his)\s+ass|pegged|pegging|'
+    r'anal\s+penetration|taking\s+him\s+in\s+(?:her|his)\s+ass|'
     r'anal\s+creampie)\b',
     re.I
 )
 
 ANAL_GIVE_RE = re.compile(
-    r'\b(?:fucked\s+(?:her|him)\s+in\s+the\s+ass|penetrated\s+(?:her|him)\s+anally|'
-    r'pegged\s+(?:him|her)|fucking\s+(?:her|his)\s+ass|gave\s+(?:her|him)\s+anal|'
-    r'slid\s+his\s+cock\s+into\s+her\s+ass|slid\s+into\s+her\s+backside)\b',
+    r'\b(?:pegged|pegging|peg\s+(?:you|me)|fucks?\s+your\s+ass|fucked\s+your\s+ass|'
+    r'penetrate[sd]?\s+your\s+ass|enter(?:s|ed)?\s+your\s+ass|'
+    r'gives?\s+you\s+anal|gave\s+you\s+anal|takes?\s+(?:her|him)\s+in\s+your\s+ass)\b',
     re.I
 )
 
@@ -613,34 +616,24 @@ def _classify_action_intent_impl(action_text: str, ctx: IntentContext) -> Action
         # ----------------------------------------------------------------------
         # Priority 2: Intimate & Sensual Milestones
         # ----------------------------------------------------------------------
-        if ORAL_RECEIVE_RE.search(act_lower):
+        if ORAL_GIVE_RE.search(act_lower):
             target = _extract_target_npc(raw_text, ctx)
             return ActionIntent(
                 category=IntentCategory.INTIMATE_ACT,
                 target_entity=target,
                 sub_target="oral_receive",
                 raw_text=raw_text,
-                metadata={"milestone_event": "oral_receive"}
+                metadata={"milestone_event": "oral_give"}
             )
 
-        if ORAL_GIVE_RE.search(act_lower):
+        if ORAL_RECEIVE_RE.search(act_lower):
             target = _extract_target_npc(raw_text, ctx)
             return ActionIntent(
                 category=IntentCategory.INTIMATE_ACT,
                 target_entity=target,
                 sub_target="oral_give",
                 raw_text=raw_text,
-                metadata={"milestone_event": "oral_give"}
-            )
-
-        if ANAL_RECEIVE_RE.search(act_lower):
-            target = _extract_target_npc(raw_text, ctx)
-            return ActionIntent(
-                category=IntentCategory.INTIMATE_ACT,
-                target_entity=target,
-                sub_target="anal_receive",
-                raw_text=raw_text,
-                metadata={"milestone_event": "anal_receive"}
+                metadata={"milestone_event": "oral_receive"}
             )
 
         if ANAL_GIVE_RE.search(act_lower):
@@ -648,9 +641,19 @@ def _classify_action_intent_impl(action_text: str, ctx: IntentContext) -> Action
             return ActionIntent(
                 category=IntentCategory.INTIMATE_ACT,
                 target_entity=target,
-                sub_target="anal_give",
+                sub_target="anal_receive",
                 raw_text=raw_text,
                 metadata={"milestone_event": "anal_give"}
+            )
+
+        if ANAL_RECEIVE_RE.search(act_lower):
+            target = _extract_target_npc(raw_text, ctx)
+            return ActionIntent(
+                category=IntentCategory.INTIMATE_ACT,
+                target_entity=target,
+                sub_target="anal_give",
+                raw_text=raw_text,
+                metadata={"milestone_event": "anal_receive"}
             )
 
         if INTIMATE_INTERCOURSE_RE.search(act_lower):

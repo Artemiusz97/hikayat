@@ -1026,7 +1026,7 @@ def build_s0_s2_romantic_ladder_choices(
         elif bid_type == "romantic_confession":
             want_lbl = f"Hear {bid_npc} out and lean into {poss} feelings"
         else:
-            want_lbl = str(active_bid.get("want_label") or "").strip()
+            want_lbl = str(active_bid.get("choice_label") or active_bid.get("want_label") or "").strip()
             if not want_lbl:
                 if bid_type == "relocate_private":
                     want_lbl = f"Go somewhere quiet and private with {bid_npc}"
@@ -1047,6 +1047,7 @@ def build_s0_s2_romantic_ladder_choices(
             "stage_target": str(active_bid.get("stage_target") or ""),
             "want_id": str(active_bid.get("want_id") or ""),
             "want_category": str(active_bid.get("want_category") or ""),
+            "sub_intent": str(active_bid.get("sub_intent") or ""),
             "target_node_id": str(active_bid.get("target_node_id") or ""),
             "target_location": str(active_bid.get("target_location") or ""),
             "guaranteed_consent": bool(active_bid.get("guaranteed_consent", True)),
@@ -1080,15 +1081,16 @@ def build_s0_s2_romantic_ladder_choices(
             raise
         except Exception:
             cur_want = None
-        if isinstance(cur_want, dict) and str(cur_want.get("want_label") or "").strip():
+        if isinstance(cur_want, dict) and str(cur_want.get("choice_label") or cur_want.get("want_label") or "").strip():
             slot1 = {
-                "label": str(cur_want["want_label"]).strip(),
+                "label": str(cur_want.get("choice_label") or cur_want["want_label"]).strip(),
                 "stat": "CHA",
                 "requirement": 6,
                 "mp_cost": 0,
                 "_band": 2,
                 "want_id": str(cur_want.get("want_id") or ""),
                 "want_category": str(cur_want.get("want_category") or ""),
+                "sub_intent": str(cur_want.get("sub_intent") or ""),
                 "target_npc": partner,
                 "category": "flirt_chemistry",
                 "_server_stamped": True,

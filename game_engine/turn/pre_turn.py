@@ -393,6 +393,8 @@ def _apply_pre_turn_direct_escalate_state(
         apply_s3_garment_loosening,
         compute_stage_warmup_delta,
         derive_excitement_status_key,
+        determine_clothing_exposure_roles,
+        extract_blocking_garment_label,
         transition_intimacy_stage,
     )
     from mechanics.social.drives import STAGE_KEY_MAP, STAGE_ORDER, normalize_stage_code
@@ -429,6 +431,13 @@ def _apply_pre_turn_direct_escalate_state(
     )
     n_key = match_actor_key(partner_name, actors_dict) or partner_name
 
+    newly_displaced_garments: dict[str, list[str]] = {}
+    expose_player_lower, expose_partner_lower = determine_clothing_exposure_roles(eff_act_type)
+    if tgt == "S4" and not (expose_player_lower or expose_partner_lower):
+        expose_player_lower, expose_partner_lower = (False, True)
+    elif tgt == "S5" and not (expose_player_lower or expose_partner_lower):
+        expose_player_lower, expose_partner_lower = (True, True)
+
     for ak in (p_key, n_key):
         entry = actors_dict.get(ak)
         if not isinstance(entry, dict):
@@ -436,6 +445,7 @@ def _apply_pre_turn_direct_escalate_state(
                 "actor_type": "player" if ak == p_key else "npc",
                 "composure": "composed",
                 "posture": "standing",
+                "posture_qualifier": "",
                 "clothing": {
                     "outerwear": "worn",
                     "top": "worn",
@@ -460,22 +470,32 @@ def _apply_pre_turn_direct_escalate_state(
         elif tgt == "S3":
             entry["composure"] = "disheveled"
             entry["posture"] = "straddling" if ak == n_key else "embracing"
+            entry["posture_qualifier"] = ""
             apply_s3_garment_loosening(cloth)
         elif tgt in ("S4", "S5"):
             entry["composure"] = "disheveled"
-            entry["posture"] = "kneeling" if (tgt == "S4" and ak == n_key and "oral" in sub_hint) else ("straddling" if ak == n_key else "supine")
+            entry["posture_qualifier"] = ""
+            if tgt == "S4" and sub_hint == "oral_give":
+                entry["posture"] = "kneeling" if ak == p_key else "supine"
+            elif tgt == "S4" and sub_hint == "oral_receive":
+                entry["posture"] = "kneeling" if ak == n_key else "supine"
+            elif tgt == "S4" and sub_hint == "oral_mutual":
+                entry["posture"] = "lying"
+            else:
+                entry["posture"] = "straddling" if ak == n_key else "supine"
             apply_s3_garment_loosening(cloth)
-            for slot in ("bottom", "under_bottom"):
-                raw_slot = cloth.get(slot)
-                if isinstance(raw_slot, dict):
-                    cur_s = str(raw_slot.get("state") or "").strip().lower()
-                    if (cur_s or raw_slot.get("item") or raw_slot.get("name")) and not any(
-                        k in cur_s for k in ("none", "n/a", "commando", "off", "removed", "stripped", "displaced")
-                    ):
+            should_expose_lower = expose_player_lower if ak == p_key else expose_partner_lower
+            if should_expose_lower:
+                canon_outfit = entry.get("canonical_outfit") if isinstance(entry.get("canonical_outfit"), dict) else None
+                for slot in ("bottom", "under_bottom"):
+                    raw_slot = cloth.get(slot)
+                    blocking_lbl = extract_blocking_garment_label(raw_slot, slot, canon_outfit)
+                    if blocking_lbl is None:
+                        continue
+                    newly_displaced_garments.setdefault(ak, []).append(blocking_lbl)
+                    if isinstance(raw_slot, dict):
                         cloth[slot] = {**raw_slot, "state": "displaced"}
-                elif isinstance(raw_slot, str) and raw_slot.strip():
-                    cur_val = raw_slot.strip().lower()
-                    if not any(k in cur_val for k in ("none", "n/a", "commando", "off", "removed", "stripped", "displaced")):
+                    else:
                         cloth[slot] = "Displaced"
         if session_id:
             try:
@@ -583,6 +603,7 @@ def _apply_pre_turn_direct_escalate_state(
         "any_partner_stimulated": bool(int(n_act.get("delta", 0) or 0) > 0),
         "refractory_downgraded": False,
         "effective_sub_intent": sub_hint,
+        "newly_displaced_garments": newly_displaced_garments,
         "anatomy_modifiers": {},
         "preference_modifiers": {},
         "triggered_body_preferences": [],
@@ -986,9 +1007,19 @@ def _resolve_pre_turn_drives_and_initiative(
                 )
                 _actors_touched = True
                 session["_pre_turn_excitement_res"] = esc_exc_res
+                esc_displaced = esc_exc_res.get("newly_displaced_garments") or {}
+                esc_barrier_dir = ""
+                if esc_displaced:
+                    from mechanics.intimacy.intimate_excitement import format_clothing_barrier_directive
+                    esc_barrier_dir = format_clothing_barrier_directive(esc_displaced)
                 if isinstance(pre_intimate_res, dict):
                     pre_intimate_res["excitement_res"] = esc_exc_res
                     pre_intimate_res["physical_state"] = phys
+                    if esc_barrier_dir:
+                        pre_dirs = list(pre_intimate_res.get("directives") or [])
+                        if esc_barrier_dir not in pre_dirs:
+                            pre_dirs.append(esc_barrier_dir)
+                        pre_intimate_res["directives"] = pre_dirs
                 else:
                     pre_intimate_res = {
                         "action_classified": {
@@ -999,8 +1030,10 @@ def _resolve_pre_turn_drives_and_initiative(
                         },
                         "excitement_res": esc_exc_res,
                         "physical_state": phys,
-                        "directives": [],
+                        "directives": [esc_barrier_dir] if esc_barrier_dir else [],
                     }
+                if esc_barrier_dir and esc_barrier_dir not in directive_note:
+                    directive_note = f"{directive_note}\n{esc_barrier_dir}\n" if directive_note else f"\n{esc_barrier_dir}\n"
                 curr_stage = tgt_st
                 flow["last_spotlight_npc"] = spot_name
                 session["_pre_turn_direct_escalate"] = {
@@ -1016,6 +1049,8 @@ def _resolve_pre_turn_drives_and_initiative(
                     "stage_target": str(init_res.get("stage_target") or curr_stage),
                     "want_id": str((want or {}).get("want_id") or ""),
                     "want_label": str((want or {}).get("want_label") or ""),
+                    "choice_label": str((want or {}).get("choice_label") or ""),
+                    "sub_intent": str((want or {}).get("sub_intent") or ""),
                     "want_category": str((want or {}).get("want_category") or ""),
                     "target_node_id": str(init_res.get("target_node_id") or ""),
                     "target_location": str(init_res.get("target_location") or ""),

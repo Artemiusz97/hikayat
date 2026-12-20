@@ -686,9 +686,10 @@ def handle_location_transition(
             if holding and holding in old_props:
                 actor_copy["holding"] = "Empty hands"
 
-            # Clear room-specific relative position anchor upon room transition
+            # Clear room-specific relative position anchor and stale posture qualifier upon room transition
             actor_copy.pop("relative_position", None)
             actor_copy.pop("relative_target", None)
+            actor_copy["posture_qualifier"] = ""
 
             # If tether is anchored to an old room fixture or non-transitioned entity, clear it (preserve carried burdens)
             tether = str(actor_copy.get("tether") or actor_copy.get("tether_partner") or "").strip()
@@ -704,6 +705,8 @@ def handle_location_transition(
         "props": {},
         "intimate_contact": "none",
         "combat_focus": "none",
+        "scene_position": "",
+        "contact_surface": "",
         "dropped_items": [],
         "climax_state": {"partner_climaxed": False, "player_climaxed": False, "partner_climaxes": {}},
     }
@@ -743,6 +746,8 @@ def handle_location_transition(
             next_flow_stage = "S2" if has_active_dlg else "S0"
             flow_copy["stage"] = next_flow_stage
             flow_copy["stage_key"] = STAGE_KEY_MAP[next_flow_stage]
+            flow_copy["scene_position"] = ""
+            flow_copy["contact_surface"] = ""
             if next_flow_stage == "S0":
                 flow_copy["romantic_heat"] = 0
                 flow_copy["active_bid"] = None

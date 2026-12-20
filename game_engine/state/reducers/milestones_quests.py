@@ -167,7 +167,7 @@ def _evaluate_npc_milestones(
             if _cls.category == IntentCategory.INTIMATE_ACT and _cls.sub_target:
                 intent_name = intent_name or "intimate_act"
                 sub_intent = str(_cls.sub_target).lower().strip()
-                is_player_perspective = False
+                is_player_perspective = True
                 break
 
     if not intent_name:

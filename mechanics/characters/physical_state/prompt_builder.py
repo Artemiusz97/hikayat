@@ -6,7 +6,7 @@ Does not belong here: SQLite mutations (`garments_db.py`) or location transition
 from __future__ import annotations
 
 import copy
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 import db
 from .defaults import (
@@ -354,12 +354,16 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                 lines.append(f"- Active Intimate Act: {last_act.upper()} | Excitement Meters: {' | '.join(meter_parts)}")
         lines.append(
             "- CONTINUITY DIRECTIVE: Strictly respect clothing removal states, worn undergarments, "
-            "and each actor's exact current posture (e.g. kneeling, seated, standing, lying down) and active intimate act "
-            "(e.g. non-genital foreplay, oral give/receive, manual give/receive, or penetrative intercourse). "
-            "In `next_choices`, generate dynamic, scene-specific choices that match the current physical posture, "
-            "the current act (do NOT assume penetration if currently in foreplay, oral, or manual intimacy), "
+            "and each actor's exact current posture (e.g. kneeling, seated, standing, lying down), facing, and active intimate act directionality "
+            "(who is giving vs receiving: e.g. non-genital foreplay, oral give/receive, manual give/receive, or penetrative intercourse). "
+            "CLOTHING BARRIERS: Always inspect each actor's [Clothing: ...] state BEFORE narrating skin-to-skin, oral, manual-genital, or penetrative contact. "
+            "If an actor's Bottom or Underwear is still worn (not Displaced, Removed, None, or Commando), you MUST explicitly narrate unfastening, pulling down, lifting, pushing aside, or removing those blocking clothes FIRST before contact. "
+            "MICRO-SPATIAL TRANSITIONS: Never teleport characters between giving/receiving roles or opposite positions; if switching acts or roles (e.g. giving oral -> receiving oral, or oral -> intercourse), narrate the full physical repositioning step-by-step first. "
+            "In `next_choices`, align every option with current postures, clothing states (explicitly mentioning pulling down/aside still-worn blocking garments), "
+            "explicit transition verbs for any role/position switch, "
             "and the characters' current Excitement Meter percentages (only offer climax/finishing choices when a character's meter is high >= 70%, "
             "and allow natural transitions between acts/positions plus 1 natural pause/disengage option). "
+            "If your prose loosens, pulls aside, or removes a garment not already marked Displaced/Removed, emit an optional @@META line: cloth: <Actor Name> | <slot>=<disheveled|displaced|removed>. "
             "STRICTLY FORBIDDEN: Do NOT offer aftercare options or aftercare choices in `next_choices` until the player character reaches climax (excitement: 100%). "
             "NEVER splice quest objectives, bounties, clues, documents, or room investigation props into intimate choices, "
             "and NEVER prefix intimate choices with ⭐, 🎯, or ⚡. "
@@ -415,6 +419,8 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
         try:
             from mechanics.intimacy.intimate_excitement import (
                 build_intimate_choice_blueprints,
+                extract_worn_garment_summary,
+                has_blocking_lower_garment,
                 infer_last_act_from_state,
             )
             partners_list = []
@@ -462,16 +468,29 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
 
             player_posture_str = ""
             partner_posture_str = ""
+            player_cloth_bp = None
+            player_canon_bp = None
+            partner_cloth_bp = None
+            partner_canon_bp = None
             for a_name, a_data in sorted_actors:
                 if not isinstance(a_data, dict):
                     continue
                 if matched_partner_actor and a_name == matched_partner_actor:
                     if not partner_posture_str:
                         partner_posture_str = str(a_data.get("posture", ""))
+                    if partner_cloth_bp is None and isinstance(a_data.get("clothing"), dict):
+                        partner_cloth_bp = a_data.get("clothing")
+                        partner_canon_bp = a_data.get("canonical_outfit") if isinstance(a_data.get("canonical_outfit"), dict) else None
                 elif a_name.strip().lower() in human_player_names and not player_posture_str:
                     player_posture_str = str(a_data.get("posture", ""))
+                    if player_cloth_bp is None and isinstance(a_data.get("clothing"), dict):
+                        player_cloth_bp = a_data.get("clothing")
+                        player_canon_bp = a_data.get("canonical_outfit") if isinstance(a_data.get("canonical_outfit"), dict) else None
                 elif not partner_posture_str:
                     partner_posture_str = str(a_data.get("posture", ""))
+                    if partner_cloth_bp is None and isinstance(a_data.get("clothing"), dict):
+                        partner_cloth_bp = a_data.get("clothing")
+                        partner_canon_bp = a_data.get("canonical_outfit") if isinstance(a_data.get("canonical_outfit"), dict) else None
 
             exc_actors_map = (exc_info.get("actors", {}) if isinstance(exc_info, dict) else {}) or {}
             matched_partner_exc = _match_actor_key(partner_target, exc_actors_map) if partner_target else ""
@@ -616,6 +635,8 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
             )
             primary_gender = "Female"
             openness_profile_bp = None
+            demeanor_bp = ""
+            dynamic_bp = ""
             if contacts and partner_target:
                 from mechanics.intimacy import (
                     compute_with_you_comfort,
@@ -630,6 +651,8 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                     if c_name_low == p_low or (p_first and len(p_first) >= 3 and c_first == p_first):
                         primary_gender = c_rec.get("gender") or (c_rec.get("appearance") or {}).get("gender") or "Female"
                         _c_app_bp = c_rec.get("appearance") or {}
+                        demeanor_bp = str(_c_app_bp.get("intimate_demeanor") or c_rec.get("intimate_demeanor") or "")
+                        dynamic_bp = str(_c_app_bp.get("intimate_dynamic") or _c_app_bp.get("dynamic") or c_rec.get("intimate_dynamic") or "")
                         _raw_op_bp = _c_app_bp.get("erotic_openness") or _c_app_bp.get("openness") or ""
                         if _raw_op_bp:
                             _op_t_bp = normalize_openness_tier(_raw_op_bp)
@@ -667,6 +690,16 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                             }
                         break
 
+            _flow_bp = state.get("intimacy_flow") if isinstance(state, dict) and isinstance(state.get("intimacy_flow"), dict) else {}
+            _stage_bp = str(_flow_bp.get("stage") or (exc_info.get("stage") if isinstance(exc_info, dict) else "") or "").strip().upper()
+            _active_bid_bp = dict(_flow_bp["active_bid"]) if isinstance(_flow_bp.get("active_bid"), dict) else None
+            _scene_pos_bp = str((state.get("scene_position") if isinstance(state, dict) else "") or _flow_bp.get("scene_position") or "")
+            _surface_bp = str((state.get("contact_surface") if isinstance(state, dict) else "") or _flow_bp.get("contact_surface") or "")
+            _recent_lbls_bp: List[str] = []
+            if isinstance(session, dict) and isinstance(session.get("history"), list):
+                for _h_bp in session["history"][-4:]:
+                    if isinstance(_h_bp, dict) and _h_bp.get("type") == "action" and _h_bp.get("action"):
+                        _recent_lbls_bp.append(str(_h_bp["action"]))
             bp = build_intimate_choice_blueprints(
                 partner_name=partner_target,
                 last_act=infer_last_act_from_state(state, action_str=_act_text),
@@ -683,6 +716,17 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                 partner_gender=primary_gender,
                 discovered_intimate=discovered_intimate_bp or None,
                 openness_profile=openness_profile_bp,
+                stage=_stage_bp if _stage_bp in ("S3", "S4", "S5", "S6") else "",
+                active_bid=_active_bid_bp,
+                player_bottom_worn=has_blocking_lower_garment(player_cloth_bp, player_canon_bp),
+                partner_bottom_worn=has_blocking_lower_garment(partner_cloth_bp, partner_canon_bp),
+                demeanor=demeanor_bp,
+                dynamic=dynamic_bp,
+                scene_position=_scene_pos_bp,
+                contact_surface=_surface_bp,
+                player_worn_garments=extract_worn_garment_summary(player_cloth_bp, player_canon_bp),
+                partner_worn_garments=extract_worn_garment_summary(partner_cloth_bp, partner_canon_bp),
+                recent_choice_labels=_recent_lbls_bp[-2:],
             )
             lines.extend(bp.get("guide_lines", []))
         except Exception:

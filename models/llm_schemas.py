@@ -29,7 +29,8 @@ _VALID_INTENTS = {
 _VALID_SUB_INTENTS = {
     "", "kiss", "foreplay", "manual_give", "manual_receive", "manual_mutual",
     "oral_give", "oral_receive", "oral_mutual", "intercourse",
-    "anal_give", "anal_receive", "anal_mutual", "aftercare", "redress", "date", "confession",
+    "anal_give", "anal_receive", "anal_mutual", "aftercare", "redress",
+    "undress_partner", "undress_self", "date", "confession",
     "lockpick", "pickpocket", "gamble", "use_item", "deduce_clues", "explore",
     "hide", "eavesdrop", "combat_attack", "combat_magic", "combat_tactic", "combat_flee",
     "hush_bribe", "threaten_silence", "confide", "deny", "present_proof", "destroy_proof",

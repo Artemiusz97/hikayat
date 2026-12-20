@@ -1,6 +1,6 @@
-# Hikayat (v4.6.0) — Self-Hosted AI Tabletop RPG
+# Hikayat (v4.6.1) — Self-Hosted AI Tabletop RPG
 
-[![Version](https://img.shields.io/badge/version-4.6.0-blue.svg)](releases/CHANGELOG-v4.6.0.md)
+[![Version](https://img.shields.io/badge/version-4.6.1-blue.svg)](releases/CHANGELOG-v4.6.1.md)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![React 18](https://img.shields.io/badge/react-18.2-61dafb.svg)](web/)
 

@@ -257,6 +257,8 @@ async def save_settings(user_id: int, req: SettingsUpdateRequest, request: Reque
         "image_model": req.image_model,
         "season_length": req.season_length,
         "seasonal_mechanics_intensity": req.seasonal_mechanics_intensity,
+        "sdxl_intimate_explicitness": req.sdxl_intimate_explicitness,
+        "sdxl_intimate_framing": req.sdxl_intimate_framing,
     }
     enriched_sess: dict[str, Any] | None = None
     if req.season_length is not None or req.seasonal_mechanics_intensity is not None:

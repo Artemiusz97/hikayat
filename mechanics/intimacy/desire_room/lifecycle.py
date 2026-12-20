@@ -462,6 +462,7 @@ def enter_desire_room(
                 if str(a_k).strip().lower() == p_name.lower() and isinstance(a_v, dict):
                     a_copy = copy.deepcopy(a_v)
                     a_copy["posture"] = "lying flat on bed"
+                    a_copy["posture_qualifier"] = ""
                     if not a_copy.get("canonical_outfit") and isinstance(a_copy.get("clothing"), dict):
                         a_copy["canonical_outfit"] = copy.deepcopy(a_copy["clothing"])
                     kept_actors[a_k] = a_copy
@@ -470,6 +471,7 @@ def enter_desire_room(
                 kept_actors[p_name] = {
                     "actor_type": "pc",
                     "posture": "lying flat on bed",
+                    "posture_qualifier": "",
                     "holding": "Empty hands",
                     "stance": "Neutral",
                     "composure": "composed",
@@ -1172,6 +1174,7 @@ def summon_campaign_contact_into_desire_room(
         kept_actors[c_name] = {
             "actor_type": "npc",
             "posture": posture,
+            "posture_qualifier": "",
             "holding": "Empty hands",
             "stance": "Warm & Affectionate",
             "composure": "composed",
@@ -1338,6 +1341,7 @@ def reroll_desire_room(
                 p_copy = copy.deepcopy(av)
                 p_copy["clothing"] = _restore_actor_canonical_clothing(p_copy)
                 p_copy["posture"] = "lying flat on bed"
+                p_copy["posture_qualifier"] = ""
                 p_copy["composure"] = "composed"
                 p_copy["is_wet"] = False
                 p_copy["climax_count"] = 0

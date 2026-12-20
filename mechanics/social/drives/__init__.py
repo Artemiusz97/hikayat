@@ -77,6 +77,8 @@ from .resolver import (
 from .wants import (
     detect_ask_partner_desire,
     detect_player_yielding,
+    format_want_choice_label,
+    infer_want_sub_intent,
     normalize_stage_code,
     select_current_want,
 )
@@ -147,8 +149,10 @@ __all__ = [
     "format_drive_and_initiative_z3_directive",
     "format_stage_direction_z3",
     "format_visible_drive_label",
+    "format_want_choice_label",
     "get_confession_decline_composure_dip",
     "get_visible_drive_tag",
+    "infer_want_sub_intent",
     "normalize_stage_code",
     "resolve_npc_initiative",
     "resolve_or_seed_npc_drive",

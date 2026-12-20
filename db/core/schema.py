@@ -75,7 +75,9 @@ CREATE TABLE IF NOT EXISTS user_settings (
     ui_language         TEXT DEFAULT 'en',
     narration_language  TEXT DEFAULT 'en',
     season_length       INTEGER DEFAULT 21,
-    seasonal_mechanics_intensity TEXT DEFAULT 'balanced'
+    seasonal_mechanics_intensity TEXT DEFAULT 'balanced',
+    sdxl_intimate_explicitness TEXT DEFAULT 'explicit',
+    sdxl_intimate_framing TEXT DEFAULT 'pov'
 );
 
 CREATE TABLE IF NOT EXISTS users (

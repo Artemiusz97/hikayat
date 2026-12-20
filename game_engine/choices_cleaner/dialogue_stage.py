@@ -28,6 +28,8 @@ def _hydrate_intimate_scene_state(
     """Hydrate physical, excitement, refractory, and blueprint state for active dialogue/intimate partners."""
     from mechanics.intimacy.intimate_excitement import (
         build_intimate_choice_blueprints,
+        extract_worn_garment_summary,
+        has_blocking_lower_garment,
         infer_last_act_from_state,
         is_in_refractory_cooldown,
         resolve_live_intimate_ladder_flags,
@@ -50,6 +52,10 @@ def _hydrate_intimate_scene_state(
     partner_meter = 0
     player_posture = ""
     partner_posture = ""
+    player_clothing: Optional[Dict[str, Any]] = None
+    player_canon_outfit: Optional[Dict[str, Any]] = None
+    partner_clothing: Optional[Dict[str, Any]] = None
+    partner_canon_outfit: Optional[Dict[str, Any]] = None
     sensitive_spots = None
     partner_actors_list: List[Dict[str, Any]] = []
     partner_climaxes_map: Optional[Dict[str, bool]] = None
@@ -163,12 +169,18 @@ def _hydrate_intimate_scene_state(
                             k_pa, [primary_partner]
                         ):
                             partner_posture = str(v_pa.get("posture", ""))
+                            partner_clothing = v_pa.get("clothing") if isinstance(v_pa.get("clothing"), dict) else None
+                            partner_canon_outfit = v_pa.get("canonical_outfit") if isinstance(v_pa.get("canonical_outfit"), dict) else None
                         elif (p_pa_match and k_pa == p_pa_match) or (
                             char_name_val and _is_dialogue_partner(k_pa, [char_name_val])
                         ):
                             player_posture = str(v_pa.get("posture", ""))
+                            player_clothing = v_pa.get("clothing") if isinstance(v_pa.get("clothing"), dict) else None
+                            player_canon_outfit = v_pa.get("canonical_outfit") if isinstance(v_pa.get("canonical_outfit"), dict) else None
                         elif not player_posture and not p_pa_match:
                             player_posture = str(v_pa.get("posture", ""))
+                            player_clothing = v_pa.get("clothing") if isinstance(v_pa.get("clothing"), dict) else None
+                            player_canon_outfit = v_pa.get("canonical_outfit") if isinstance(v_pa.get("canonical_outfit"), dict) else None
 
                     contacts_list = db.get_contacts(session_id) or []
                     for c_rec in contacts_list:
@@ -305,13 +317,18 @@ def _hydrate_intimate_scene_state(
             partner_meter = max(int(p.get("meter", 0) or 0) for p in partner_actors_list)
 
         primary_gender = "Female"
+        primary_demeanor = ""
+        primary_dynamic = ""
         for c_rec in contacts_list:
             if _is_dialogue_partner(str(c_rec.get("name", "")), [primary_partner]):
+                _c_app_d = c_rec.get("appearance") or {}
                 primary_gender = (
                     c_rec.get("gender")
-                    or (c_rec.get("appearance") or {}).get("gender")
+                    or _c_app_d.get("gender")
                     or "Female"
                 )
+                primary_demeanor = str(_c_app_d.get("intimate_demeanor") or c_rec.get("intimate_demeanor") or "")
+                primary_dynamic = str(_c_app_d.get("intimate_dynamic") or _c_app_d.get("dynamic") or c_rec.get("intimate_dynamic") or "")
                 break
 
         eff_cid = int(
@@ -353,6 +370,14 @@ def _hydrate_intimate_scene_state(
             active_bid=active_bid if staged_s3_plus else None,
             allow_round_two=allow_round_two,
             unlocked_variations=eff_variations,
+            player_bottom_worn=has_blocking_lower_garment(player_clothing, player_canon_outfit),
+            partner_bottom_worn=has_blocking_lower_garment(partner_clothing, partner_canon_outfit),
+            demeanor=primary_demeanor,
+            dynamic=primary_dynamic,
+            scene_position=str((phys_st or {}).get("scene_position") or flow_st.get("scene_position") or ""),
+            contact_surface=str((phys_st or {}).get("contact_surface") or flow_st.get("contact_surface") or ""),
+            player_worn_garments=extract_worn_garment_summary(player_clothing, player_canon_outfit),
+            partner_worn_garments=extract_worn_garment_summary(partner_clothing, partner_canon_outfit),
         )
         if raw_choices_empty and bp and isinstance(bp.get("choices"), list):
             for fb_c in bp["choices"]:
@@ -784,7 +809,7 @@ def _filter_and_enrich_dialogue_choices(
                 is_non_exit_pacing_action(c)
                 or c.get("round_two")
                 or c_int_low in ("intimate_act", "affection_touch", "romantic_move")
-                or c_sub_low in ("round_two", "aftercare", "redress", "kiss", "foreplay")
+                or c_sub_low in ("round_two", "aftercare", "redress", "kiss", "foreplay", "undress_partner", "undress_self")
                 or matches_boundary(c_lbl_san, INTIMATE_CHOICE_KEYWORDS)
                 or matches_boundary(
                     str(c.get("label") or "").lower(),

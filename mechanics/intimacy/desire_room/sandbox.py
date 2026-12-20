@@ -33,6 +33,8 @@ from mechanics.intimacy.intimate_excitement import (
     build_intimate_choice_blueprints,
     calculate_refractory_duration,
     default_intimacy_flow,
+    has_blocking_lower_garment,
+    infer_last_act_from_state,
     resolve_live_intimate_ladder_flags,
 )
 from mechanics.intimacy.intimate_excitement.refractory_display import (
@@ -1255,9 +1257,35 @@ def build_desire_room_stage_choices(
                 player_in_refractory=bool(exc.get("player_in_refractory")),
                 allow_round_two_override=True if stage_u == "S6" else None,
             )
+            phys_actors_sb = phys.get("actors") if isinstance(phys.get("actors"), dict) else {}
+            p_actor_sb = phys_actors_sb.get(p_name) if p_name else None
+            if not isinstance(p_actor_sb, dict):
+                p_actor_sb = next(
+                    (
+                        v for k, v in phys_actors_sb.items()
+                        if isinstance(v, dict) and (v.get("actor_type") == "player" or str(k).lower() == p_name.lower())
+                    ),
+                    {},
+                )
+            part_actor_sb = phys_actors_sb.get(p_primary)
+            if not isinstance(part_actor_sb, dict):
+                part_actor_sb = next(
+                    (
+                        v for k, v in phys_actors_sb.items()
+                        if isinstance(v, dict) and str(k).lower() == p_primary.lower()
+                    ),
+                    {},
+                )
+            inferred_act = infer_last_act_from_state(phys)
+            if inferred_act in ("", "none", "foreplay_nongenital") and stage_u in ("S4", "S5"):
+                eff_last_act = _STAGE_ACT_FOR_BLUEPRINTS.get(stage_u, "foreplay_nongenital")
+            else:
+                eff_last_act = inferred_act or _STAGE_ACT_FOR_BLUEPRINTS.get(stage_u, "foreplay_nongenital")
             bp_res = build_intimate_choice_blueprints(
                 p_primary,
-                last_act=_STAGE_ACT_FOR_BLUEPRINTS.get(stage_u, "foreplay_nongenital"),
+                last_act=eff_last_act,
+                player_posture=str(p_actor_sb.get("posture") or ""),
+                partner_posture=str(part_actor_sb.get("posture") or ""),
                 player_meter=p_meter,
                 partner_meter=part_meter,
                 partner_climaxed=(stage_u == "S6" or bool(climax.get("partner_climaxed"))),
@@ -1270,6 +1298,14 @@ def build_desire_room_stage_choices(
                 current_want=cur_want,
                 allow_round_two=True if stage_u == "S6" else allow_r2,
                 unlocked_variations=unlocked_vars,
+                player_bottom_worn=has_blocking_lower_garment(
+                    p_actor_sb.get("clothing") if isinstance(p_actor_sb.get("clothing"), dict) else None,
+                    p_actor_sb.get("canonical_outfit") if isinstance(p_actor_sb.get("canonical_outfit"), dict) else None,
+                ),
+                partner_bottom_worn=has_blocking_lower_garment(
+                    part_actor_sb.get("clothing") if isinstance(part_actor_sb.get("clothing"), dict) else None,
+                    part_actor_sb.get("canonical_outfit") if isinstance(part_actor_sb.get("canonical_outfit"), dict) else None,
+                ),
             )
             choices = _clean_stage_choice_list(bp_res.get("choices") or [], partner_name=p_primary)
 
