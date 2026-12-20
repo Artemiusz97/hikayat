@@ -1234,7 +1234,7 @@ def _prune_absent_completed_and_unowned(
                     ).lower()
                 )
         try:
-            _sess_for_merch = db.get_session(session_id) if session_id else None
+            _sess_for_merch = db.get_session_meta(session_id) if session_id else None
         except Exception:
             _sess_for_merch = None
         _has_active_merch = bool(

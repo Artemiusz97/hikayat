@@ -105,7 +105,7 @@ def get_anomalous_agent_roster(session_id: int) -> list[dict]:
     """Returns the anomalous special agents roster for a session if present."""
     if not session_id:
         return []
-    sess = db.get_session(session_id)
+    sess = db.get_session_meta(session_id)
     if not sess:
         return []
     roster = sess.get("anomalous_agent_roster")
@@ -140,7 +140,7 @@ def get_school_characters_by_facility(session_id: int, location_str: str, limit:
             get_session_abandoned_campus_name,
             is_school_scenario
         )
-        sess = db.get_session(session_id)
+        sess = db.get_session_meta(session_id)
         scen = sess.get("scenario", "high_school_drama") if sess else "high_school_drama"
         if is_school_scenario(scen):
             campus_zones = [

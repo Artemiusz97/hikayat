@@ -15,6 +15,7 @@ from ..core import (
     uow_cache_set,
     uow_fast_copy,
 )
+from ..core.connection import is_table_group_verified
 
 SOCIAL_V50_DDL_STATEMENTS: tuple[str, ...] = (
     """CREATE TABLE IF NOT EXISTS npc_social_composure (
@@ -170,6 +171,8 @@ def _ensure_social_v50_tables(conn: sqlite3.Connection) -> bool:
     database.
     """
     if is_in_uow() or is_in_rollback_savepoint() or _is_query_only(conn):
+        if is_table_group_verified(conn, "social_v50"):
+            return True
         hit, cached = uow_cache_get(("__social_v50_schema_ok",), conn=conn)
         if hit and cached is True:
             return True
@@ -1056,10 +1059,35 @@ def backfill_exempt_and_legacy_contact_discoveries(
     return total_inserted
 
 
+def _load_raw_social_snapshot_rows(
+    session_id: int,
+    conn: sqlite3.Connection,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    sid = int(session_id)
+    _ensure_social_v50_tables(conn)
+    comp_rows = [
+        {k: v for k, v in dict(r).items() if k != "id"}
+        for r in conn.execute("SELECT * FROM npc_social_composure WHERE session_id = ?", (sid,)).fetchall()
+    ]
+    daily_rows = [
+        {k: v for k, v in dict(r).items() if k != "id"}
+        for r in conn.execute("SELECT * FROM character_social_daily WHERE session_id = ?", (sid,)).fetchall()
+    ]
+    topic_rows = [
+        {k: v for k, v in dict(r).items() if k != "id"}
+        for r in conn.execute("SELECT * FROM social_topic_states WHERE session_id = ?", (sid,)).fetchall()
+    ]
+    return comp_rows, daily_rows, topic_rows
+
+
 def snapshot_session_social_state_for_turn(
     session_id: int,
     turn_number: int,
     conn: sqlite3.Connection | None = None,
+    *,
+    preloaded_composure: list[dict[str, Any]] | None = None,
+    preloaded_daily: list[dict[str, Any]] | None = None,
+    preloaded_topics: list[dict[str, Any]] | None = None,
 ) -> None:
     if not session_id:
         return
@@ -1069,18 +1097,16 @@ def snapshot_session_social_state_for_turn(
 
     def _run(c: sqlite3.Connection) -> None:
         _ensure_social_v50_tables(c)
-        comp_rows = [
-            {k: v for k, v in dict(r).items() if k != "id"}
-            for r in c.execute("SELECT * FROM npc_social_composure WHERE session_id = ?", (sid,)).fetchall()
-        ]
-        daily_rows = [
-            {k: v for k, v in dict(r).items() if k != "id"}
-            for r in c.execute("SELECT * FROM character_social_daily WHERE session_id = ?", (sid,)).fetchall()
-        ]
-        topic_rows = [
-            {k: v for k, v in dict(r).items() if k != "id"}
-            for r in c.execute("SELECT * FROM social_topic_states WHERE session_id = ?", (sid,)).fetchall()
-        ]
+        if (
+            preloaded_composure is not None
+            and preloaded_daily is not None
+            and preloaded_topics is not None
+        ):
+            comp_rows = preloaded_composure
+            daily_rows = preloaded_daily
+            topic_rows = preloaded_topics
+        else:
+            comp_rows, daily_rows, topic_rows = _load_raw_social_snapshot_rows(sid, c)
         comp_s = json.dumps(comp_rows, default=str)
         daily_s = json.dumps(daily_rows, default=str)
         topic_s = json.dumps(topic_rows, default=str)

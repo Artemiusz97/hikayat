@@ -448,7 +448,7 @@ def _maybe_save_auto_checkpoint_sync(
                         "label": trig_label,
                         "turn": eff_turn,
                     }
-                    db.set_turn_snapshot(session_id, cur_snap)
+                    db.update_session(session_id, last_turn_snapshot=cur_snap)
             return saved_cp
     except Exception as exc:
         log.warning("Post-turn auto-checkpoint failed (non-fatal) for session %s: %s", session_id, exc)
@@ -1241,8 +1241,13 @@ async def _resolve_action_inner(
                 _, _pre_ps_room_json = db.uow_cache_get(
                     ("session_physical_state_json", int(session_id)), conn=uow_conn
                 )
+                from db.social.social_pacing import _load_raw_social_snapshot_rows
+                _pre_soc_c: Any = None
+                _pre_soc_d: Any = None
+                _pre_soc_t: Any = None
+                _social_snap_preloaded = False
                 try:
-                    db.snapshot_session_social_state_for_turn(session_id, pt_count_local, conn=uow_conn)
+                    _pre_soc_c, _pre_soc_d, _pre_soc_t = _load_raw_social_snapshot_rows(session_id, conn=uow_conn)
                     _social_snap_preloaded = True
                 except Exception:
                     _social_snap_preloaded = False
@@ -1351,8 +1356,14 @@ async def _resolve_action_inner(
                     ):
                         _spt_kw["preloaded_room_meta_json"] = _pre_ps_room_json
                     db.snapshot_session_physical_state_for_turn(session_id, pt_count_local, **_spt_kw)
-                    if not _social_snap_preloaded:
-                        db.snapshot_session_social_state_for_turn(session_id, pt_count_local)
+                    _soc_kw: Dict[str, Any] = {"conn": uow_conn}
+                    if _social_snap_preloaded and _callable_accepts_kwarg(
+                        db.snapshot_session_social_state_for_turn, "preloaded_composure"
+                    ):
+                        _soc_kw["preloaded_composure"] = _pre_soc_c
+                        _soc_kw["preloaded_daily"] = _pre_soc_d
+                        _soc_kw["preloaded_topics"] = _pre_soc_t
+                    db.snapshot_session_social_state_for_turn(session_id, pt_count_local, **_soc_kw)
                 except Exception as _ps_pre_err:
                     log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
                 if isinstance(snap_obj_local.get("pre_turn"), dict) and session_id:
@@ -1908,7 +1919,15 @@ async def _resolve_action_inner(
 
             turn_ctx.notices.sync_from_outcome(outcome)
 
-        if not _is_sim_turn_res and not _is_des_turn_res and session_id:
+        if (
+            not _is_sim_turn_res
+            and not _is_des_turn_res
+            and session_id
+            and scenario_data.is_student_academic_session(
+                str((session or {}).get("scenario") or ""),
+                origin_mode=str((session or {}).get("origin_mode") or ""),
+            )
+        ):
             _acad_pre_day = int(snapshot["pre_turn"].get("current_day") or 1)
             _acad_pre_min = int(480 if snapshot["pre_turn"].get("current_minute") is None else snapshot["pre_turn"].get("current_minute"))
             _acad_post_day, _acad_post_min, _ = db.get_session_time(session_id)

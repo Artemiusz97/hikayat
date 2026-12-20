@@ -332,6 +332,21 @@ def savepoint(conn: sqlite3.Connection, name: str = "sp_nested", *, rollback_alw
         if rb_depth_token is not None:
             _uow_rollback_savepoint_depth_var.reset(rb_depth_token)
 
+def is_table_group_verified(conn: sqlite3.Connection, group_name: str) -> bool:
+    """Return True if `group_name` is already verified for the active UoW `db_path`."""
+    uow_conn = _uow_conn_var.get() if _is_uow_scope_live() else None
+    if uow_conn is not None and conn is uow_conn:
+        active_db_path = _uow_db_path_var.get()
+        if active_db_path:
+            key = (_normalize_db_path(active_db_path), str(group_name))
+            with _VERIFIED_TABLE_GROUPS_LOCK:
+                if key in _VERIFIED_TABLE_GROUPS:
+                    return True
+            pending = _uow_added_table_groups_var.get()
+            if pending is not None and key in pending:
+                return True
+    return False
+
 def ensure_table_group_once(
     conn: sqlite3.Connection,
     group_name: str,

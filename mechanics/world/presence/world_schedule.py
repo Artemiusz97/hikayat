@@ -839,8 +839,9 @@ def resolve_calendar_schedule_overrides(
     today_bundle = resolve_festivals_for_date(today_date, scen_key, is_adult_ahs=is_adult_ahs)
     today_ovr = dict(today_bundle.get("schedule_overrides") or {})
 
-    perm_break = _get_session_permanent_school_break(eff_sid, sess_obj) if not is_adult_ahs else False
-    active_scars = _get_session_active_scar_keys(eff_sid, sess_obj) if not is_adult_ahs else ()
+    is_hs_setting = is_high_school_setting(scen_key)
+    perm_break = _get_session_permanent_school_break(eff_sid, sess_obj) if (is_hs_setting and not is_adult_ahs) else False
+    active_scars = _get_session_active_scar_keys(eff_sid, sess_obj) if (is_hs_setting and not is_adult_ahs) else ()
     suspend_school_classes = (bool(today_ovr.get("suspend_school_classes")) or perm_break) and not is_adult_ahs
     school_flags = resolve_school_schedule_flags(
         minute=safe_min,

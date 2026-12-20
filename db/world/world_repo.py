@@ -1114,7 +1114,7 @@ def _sync_location_to_spatial_graph(
     if not is_dynamic and eff_realm_id and has_realm_nodes and eff_realm_id not in nodes_by_id:
         return
     if not eff_realm_id:
-        sess_row = db.get_session(session_id)
+        sess_row = db.get_session_meta(session_id)
         curr_nid = str((sess_row or {}).get("current_node_id") or "").strip()
         if curr_nid and curr_nid in nodes_by_id:
             eff_realm_id = get_node_realm_id_in_memory(curr_nid, nodes_by_id)

@@ -161,7 +161,12 @@ def _parse_drive_state(
     partner_name: str = "",
     session: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Extracts partner NPC drive state from preloaded composure, session cache, or DB."""
+    """Extracts partner NPC drive state from in-turn session cache, preloaded composure, or DB."""
+    if isinstance(session, dict) and isinstance(session.get("npc_drives"), dict) and partner_name:
+        p_low = partner_name.strip().lower()
+        for k, v in session["npc_drives"].items():
+            if str(k or "").strip().lower() == p_low and isinstance(v, dict):
+                return dict(v)
     if isinstance(composure_row, dict):
         raw = composure_row.get("drive_state_json")
         if isinstance(raw, dict):
@@ -173,11 +178,6 @@ def _parse_drive_state(
                     return parsed
             except Exception:
                 pass
-    if isinstance(session, dict) and isinstance(session.get("npc_drives"), dict) and partner_name:
-        p_low = partner_name.strip().lower()
-        for k, v in session["npc_drives"].items():
-            if str(k or "").strip().lower() == p_low and isinstance(v, dict):
-                return dict(v)
     if session_id > 0 and partner_name:
         try:
             d = db.get_npc_drive_state(int(session_id), partner_name)

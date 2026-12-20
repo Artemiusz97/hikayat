@@ -13,7 +13,7 @@ import time
 from contextlib import nullcontext
 from typing import Any, Mapping, Sequence
 
-from ..core import UnitOfWork, _conn_ctx
+from ..core import UnitOfWork, _conn_ctx, uow_cache_get, uow_cache_set
 
 _UNSET: Any = object()
 
@@ -55,12 +55,18 @@ def get_academic_state(
     """Return the session-wide academic state row, or `None` if absent."""
     if not session_id:
         return None
+    cache_key = ("academic_state", int(session_id))
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return cached
     with _conn_ctx(conn) as c:
         row = c.execute(
             "SELECT * FROM session_academic_state WHERE session_id = ? LIMIT 1",
             (int(session_id),),
         ).fetchone()
-    return dict(row) if row is not None else None
+    res = dict(row) if row is not None else None
+    uow_cache_set(cache_key, res, conn=conn, copy_value=True)
+    return res
 
 
 def upsert_academic_state(
@@ -150,12 +156,18 @@ def get_academic_student(
     """Return a single player's academic state row for `(session_id, actor_key)`."""
     if not session_id or not actor_key:
         return None
+    cache_key = ("academic_student", int(session_id), str(actor_key))
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return cached
     with _conn_ctx(conn) as c:
         row = c.execute(
             "SELECT * FROM session_academic_students WHERE session_id = ? AND actor_key = ? LIMIT 1",
             (int(session_id), str(actor_key)),
         ).fetchone()
-    return dict(row) if row is not None else None
+    res = dict(row) if row is not None else None
+    uow_cache_set(cache_key, res, conn=conn, copy_value=True)
+    return res
 
 
 def list_academic_students(
@@ -166,12 +178,18 @@ def list_academic_students(
     """Return all academic student rows for a session ordered by `actor_key`."""
     if not session_id:
         return []
+    cache_key = ("academic_students", int(session_id))
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return cached
     with _conn_ctx(conn) as c:
         rows = c.execute(
             "SELECT * FROM session_academic_students WHERE session_id = ? ORDER BY actor_key ASC",
             (int(session_id),),
         ).fetchall()
-    return [dict(r) for r in rows]
+    res = [dict(r) for r in rows]
+    uow_cache_set(cache_key, res, conn=conn, copy_value=True)
+    return res
 
 
 def upsert_academic_student(
@@ -283,6 +301,10 @@ def list_academic_ranks(
     """Return homeroom rank rows ordered by rank (ranked > 0 first, then score desc, actor_key asc)."""
     if not session_id:
         return []
+    cache_key = ("academic_ranks", int(session_id))
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return cached
     with _conn_ctx(conn) as c:
         rows = c.execute(
             """SELECT * FROM session_academic_ranks
@@ -293,7 +315,9 @@ def list_academic_ranks(
                         actor_key ASC""",
             (int(session_id),),
         ).fetchall()
-    return [dict(r) for r in rows]
+    res = [dict(r) for r in rows]
+    uow_cache_set(cache_key, res, conn=conn, copy_value=True)
+    return res
 
 
 def replace_academic_ranks(

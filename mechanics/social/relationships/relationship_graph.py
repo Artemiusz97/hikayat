@@ -821,6 +821,13 @@ def get_ties(
     Returns all ties connected to person_key, enriched with the other person's details.
     """
     target_key = "player" if is_player_person_key(person_key) else canonical_person_key(person_key)
+    base_cache_key = ("rg_ties", int(session_id or 0), target_key, bool(active_only))
+    hit, cached = db.uow_cache_get(base_cache_key, conn=conn)
+    if hit:
+        all_ties = db.uow_fast_copy(cached)
+        if types:
+            return [d for d in all_ties if d.get("tie_type") in types]
+        return all_ties
     with _get_connection(conn) as c:
         query = [
             "SELECT t.*, pa.display_name AS a_name, pa.role AS a_role, pa.gender AS a_gender, pa.contact_npc_id AS a_contact,",
@@ -834,10 +841,6 @@ def get_ties(
 
         if active_only:
             query.append("AND t.status = 'active'")
-        if types:
-            placeholders = ",".join("?" for _ in types)
-            query.append(f"AND t.tie_type IN ({placeholders})")
-            params.extend(list(types))
 
         query.append("ORDER BY t.updated_at DESC")
         rows = c.execute(" ".join(query), params).fetchall()
@@ -876,6 +879,9 @@ def get_ties(
                 d["other_contact_id"] = d.get("a_contact")
                 d["direction"] = "inbound" if d["is_directed"] else "mutual"
             results.append(d)
+        db.uow_cache_set(base_cache_key, results, copy_value=True, conn=c)
+        if types:
+            return [d for d in results if d.get("tie_type") in types]
         return results
 
 

@@ -1030,10 +1030,15 @@ def _build_session_snapshot_in_conn(
     session_id: int,
     *,
     mutate_anomaly_profile: bool = True,
+    preloaded_session_row: Any = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Collects an atomic session + child tables + character + inventory snapshot dict."""
     char_id = char["id"]
-    sess_row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    sess_row = (
+        preloaded_session_row
+        if preloaded_session_row is not None
+        else conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    )
     if not sess_row or sess_row["status"] != "active":
         raise ValueError("Your current adventure session is not active.")
     sess_dict = dict(sess_row)
@@ -1239,7 +1244,7 @@ def save_auto_checkpoint(
         sess_row = conn.execute("SELECT * FROM sessions WHERE id = ?", (eff_sid,)).fetchone()
         if not sess_row or sess_row["status"] != "active":
             return None
-        char = db.get_character(user_id, session_id=eff_sid)
+        char = db.get_character(user_id, session_id=eff_sid, include_overrides=False)
         if not char:
             sess_cid = dict(sess_row).get("character_id")
             if sess_cid is not None:
@@ -1248,7 +1253,7 @@ def save_auto_checkpoint(
                 if cand and int(cand.get("user_id") or 0) in (int(user_id), eff_uid):
                     char = cand
         if not char:
-            cand = db.get_character(user_id)
+            cand = db.get_character(user_id, include_overrides=False)
             if cand and (
                 session_id is None
                 or (
@@ -1267,7 +1272,14 @@ def save_auto_checkpoint(
         bounded_trigger = clean_trigger[: max(1, max_trigger_len)].strip("_") or "m"
         slot_name = f"{AUTOSAVE_SLOT_PREFIX}{bounded_trigger}_t{eff_turn}"
 
-        snapshot, sess_dict = _build_session_snapshot_in_conn(conn, user_id, char, eff_sid, mutate_anomaly_profile=True)
+        snapshot, sess_dict = _build_session_snapshot_in_conn(
+            conn,
+            user_id,
+            char,
+            eff_sid,
+            mutate_anomaly_profile=True,
+            preloaded_session_row=sess_row,
+        )
         snapshot["auto_checkpoint_trigger"] = clean_trigger
         if clean_label:
             snapshot["auto_checkpoint_label"] = clean_label

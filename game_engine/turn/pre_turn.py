@@ -610,6 +610,7 @@ def _resolve_pre_turn_drives_and_initiative(
     in_combat_sim: bool,
     in_desire_room: bool,
     pre_intimate_res: dict[str, Any] | None = None,
+    deferred_writes: list[Any] | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
     """Resolve drives, `current_want`, single spotlight initiative, pre-LLM `direct_escalate`, and Zone-3 directives."""
     from mechanics.characters.physical_state import is_discreet_venue, is_private_intimate_venue
@@ -703,6 +704,11 @@ def _resolve_pre_turn_drives_and_initiative(
     if not phys and sid:
         phys = db.get_session_physical_state(sid) or {}
         session["physical_state"] = phys
+    _phys_scene_meta_before = json.dumps(
+        {k: v for k, v in phys.items() if k != "actors"},
+        sort_keys=True,
+        default=str,
+    )
     flow = phys.get("intimacy_flow") if isinstance(phys.get("intimacy_flow"), dict) else {
         "stage": "S0",
         "stage_key": "social",
@@ -756,6 +762,9 @@ def _resolve_pre_turn_drives_and_initiative(
             for nm in candidate_names
         ]
         comp_batch = db.get_npc_social_composure_batch(sid, npc_ids_needed) if (sid and npc_ids_needed) else {}
+        queried_canon_ids = {db.canon_social_npc_id(x) for x in npc_ids_needed if str(x or "").strip()}
+        _pending_drive_upserts: dict[str, dict[str, Any]] = {}
+        _actors_touched = False
 
         # Compute scene heat delta from player's turn behavior
         first_act = actions[0] if actions and isinstance(actions[0], dict) else {}
@@ -796,7 +805,23 @@ def _resolve_pre_turn_drives_and_initiative(
                             c_rec[k_m] = rn[k_m]
                     break
             npc_canon = db.canon_social_npc_id(str(c_rec.get("npc_id") or nm))
-            comp_row = comp_batch.get(npc_canon) or (db.get_npc_social_composure(sid, npc_canon) if sid else None)
+            comp_row = (
+                comp_batch.get(npc_canon)
+                if npc_canon in queried_canon_ids
+                else (db.get_npc_social_composure(sid, npc_canon) if sid else None)
+            )
+            _existing_drive_dict: dict[str, Any] = {}
+            if isinstance(comp_row, dict):
+                _raw_ed = comp_row.get("drive_state_json")
+                if isinstance(_raw_ed, dict):
+                    _existing_drive_dict = dict(_raw_ed)
+                elif isinstance(_raw_ed, str) and _raw_ed.strip():
+                    try:
+                        _parsed_ed = json.loads(_raw_ed)
+                        if isinstance(_parsed_ed, dict):
+                            _existing_drive_dict = _parsed_ed
+                    except Exception:
+                        _existing_drive_dict = {}
             if isinstance(comp_row, dict) and comp_row.get("clear_the_air_required") is not None:
                 c_rec["clear_the_air_required"] = comp_row["clear_the_air_required"]
 
@@ -806,7 +831,13 @@ def _resolve_pre_turn_drives_and_initiative(
                 session=session,
                 composure_row=comp_row,
                 existing_partner_name="",
+                is_private_venue_now=is_priv_now,
                 desire_room_mode=desire_room_mode,
+            )
+            _comp_for_resolve = (
+                comp_row
+                if isinstance(comp_row, dict)
+                else ({} if npc_canon in queried_canon_ids else None)
             )
             d_state = resolve_or_seed_npc_drive(
                 sid,
@@ -815,10 +846,11 @@ def _resolve_pre_turn_drives_and_initiative(
                 session=session,
                 current_day=current_day,
                 block_key=block_key,
-                composure_row=comp_row,
+                composure_row=_comp_for_resolve,
                 existing_partner_name="",
                 is_private_venue_now=is_priv_now,
                 desire_room_mode=desire_room_mode,
+                eligibility=elig,
                 persist=False,
             )
             app = c_rec.get("appearance") if isinstance(c_rec.get("appearance"), dict) else {}
@@ -869,8 +901,16 @@ def _resolve_pre_turn_drives_and_initiative(
                     reinitiated_by_player=(turn_mode in ("player_escalated", "bid_accepted", "ask_partner_desire")),
                 )
 
-            if sid:
-                d_state = db.upsert_npc_drive_state(sid, npc_canon, d_state, turn_updated=target_turn) or d_state
+            if sid and (
+                not isinstance(comp_row, dict)
+                or json.dumps(d_state, sort_keys=True, default=str)
+                != json.dumps(_existing_drive_dict, sort_keys=True, default=str)
+            ):
+                _pending_drive_upserts[npc_canon] = dict(d_state)
+            _drv_map = session.setdefault("npc_drives", {})
+            _drv_map[nm] = dict(d_state)
+            if c_rec.get("name") and str(c_rec["name"]).strip() != nm:
+                _drv_map[str(c_rec["name"]).strip()] = dict(d_state)
 
             c_rec["_resolved_demeanor_id"] = dem_id
             c_rec["_resolved_dynamic_id"] = dyn_id
@@ -944,6 +984,7 @@ def _resolve_pre_turn_drives_and_initiative(
                     want,
                     prior_excitement_res=prior_exc_res,
                 )
+                _actors_touched = True
                 session["_pre_turn_excitement_res"] = esc_exc_res
                 if isinstance(pre_intimate_res, dict):
                     pre_intimate_res["excitement_res"] = esc_exc_res
@@ -993,8 +1034,9 @@ def _resolve_pre_turn_drives_and_initiative(
                         if str(_k_ds).strip().lower() == spot_low:
                             drive_states_by_npc[_k_ds] = spot_drive
                     drive_states_by_low[spot_low] = spot_drive
+                    session.setdefault("npc_drives", {})[spot_name] = dict(spot_drive)
                     if sid:
-                        db.upsert_npc_drive_state(sid, spot_canon, spot_drive, turn_updated=target_turn)
+                        _pending_drive_upserts[spot_canon] = dict(spot_drive)
 
             # Persist AT MOST ONE targeted granular discovery item when a real profile preference is revealed
             if (
@@ -1068,8 +1110,30 @@ def _resolve_pre_turn_drives_and_initiative(
                     npc_entry["excitement_stage"] = eff_stage_post
                     npc_entry["excitement_stage_key"] = eff_stage_key_post
 
-        if sid:
-            db.update_session_physical_state(sid, phys)
+        _phys_scene_meta_after = json.dumps(
+            {k: v for k, v in phys.items() if k != "actors"},
+            sort_keys=True,
+            default=str,
+        )
+        _phys_dirty = bool(_actors_touched or (_phys_scene_meta_after != _phys_scene_meta_before))
+        if sid and (_pending_drive_upserts or _phys_dirty):
+            _upserts_snap = {k: dict(v) for k, v in _pending_drive_upserts.items()}
+            _sync_flag = bool(_actors_touched)
+            _phys_ref = phys
+            _t_upd = target_turn
+            _sid_cap = sid
+            _dirty_phys = _phys_dirty
+
+            def _flush_drive_and_phys_writes() -> None:
+                for _p_nid, _p_ds in _upserts_snap.items():
+                    db.upsert_npc_drive_state(_sid_cap, _p_nid, _p_ds, turn_updated=_t_upd)
+                if _dirty_phys:
+                    db.update_session_physical_state(_sid_cap, _phys_ref, sync_tables=_sync_flag)
+
+            if deferred_writes is not None and not _actors_touched:
+                deferred_writes.append(_flush_drive_and_phys_writes)
+            else:
+                _flush_drive_and_phys_writes()
 
     return directive_note, pre_intimate_res
 
@@ -3455,6 +3519,7 @@ def _run_pre_turn_phase_impl(
             if i_dir and i_dir not in directive_note:
                 directive_note += f"\n{i_dir}\n"
 
+    _deferred_drive_writes: list[Any] = []
     directive_note, pre_intimate_res = _resolve_pre_turn_drives_and_initiative(
         session,
         party,
@@ -3470,6 +3535,7 @@ def _run_pre_turn_phase_impl(
         in_combat_sim=_in_combat_sim,
         in_desire_room=_in_desire_room,
         pre_intimate_res=pre_intimate_res,
+        deferred_writes=_deferred_drive_writes,
     )
     if session.get("_pre_turn_direct_escalate") and not _in_intimate_for_core:
         _esc_st_post = str((session.get("_pre_turn_direct_escalate") or {}).get("stage_target") or "").upper()
@@ -4705,6 +4771,11 @@ def _run_pre_turn_phase_impl(
                 _precomputed_dep_bundle = (_dep_dir_note, _dep_list, _active_p, True)
         except Exception as _conv_dep_err:
             log.warning("Failed evaluating conversation departure state: %s", _conv_dep_err)
+
+    if _deferred_drive_writes:
+        for _dw_fn in _deferred_drive_writes:
+            _dw_fn()
+    session.pop("npc_drives", None)
 
     if _deferred_last_combat_upd is not None:
         _lct_sid, _lct_turn, _lct_loc = _deferred_last_combat_upd

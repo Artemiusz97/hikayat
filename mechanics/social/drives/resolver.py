@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import hashlib
+import json
 import sqlite3
 from typing import Any
 
@@ -534,6 +535,7 @@ def evaluate_drive_eligibility(
     composure_row: dict[str, Any] | None = None,
     existing_partner_name: str = "",
     has_affair_with_player: bool = False,
+    is_private_venue_now: bool = False,
     desire_room_mode: bool = False,
     conn: Any = None,
 ) -> dict[str, Any]:
@@ -546,6 +548,7 @@ def evaluate_drive_eligibility(
         composure_row=composure_row,
         existing_partner_name=existing_partner_name,
         has_affair_with_player=has_affair_with_player,
+        is_private_venue_now=is_private_venue_now,
         desire_room_mode=desire_room_mode,
         session_id=sid,
         conn=conn,
@@ -653,6 +656,7 @@ def resolve_or_seed_npc_drive(
     is_on_date: bool = False,
     days_since_last_intimacy: int | None = None,
     desire_room_mode: bool = False,
+    eligibility: Mapping[str, Any] | None = None,
     conn: Any = None,
     persist: bool = True,
 ) -> dict[str, Any]:
@@ -666,23 +670,36 @@ def resolve_or_seed_npc_drive(
 
     existing: dict[str, Any] = {}
     eff_comp = composure_row
-    if sid > 0 and npc_id:
+    if isinstance(composure_row, Mapping):
+        raw_ds = composure_row.get("drive_state_json")
+        if isinstance(raw_ds, dict):
+            existing = dict(raw_ds)
+        elif isinstance(raw_ds, str) and raw_ds.strip():
+            try:
+                parsed_ds = json.loads(raw_ds)
+                if isinstance(parsed_ds, dict):
+                    existing = parsed_ds
+            except Exception:
+                existing = {}
+    elif sid > 0 and npc_id:
         existing = db.get_npc_drive_state(sid, npc_id, conn=conn) or {}
-        if eff_comp is None:
-            eff_comp = db.get_npc_social_composure(sid, npc_id, conn=conn)
+        eff_comp = db.get_npc_social_composure(sid, npc_id, conn=conn)
 
-    elig = _evaluate_eligibility_core(
-        c_dict,
-        player_char=player_char,
-        session=session,
-        composure_row=eff_comp,
-        existing_partner_name=existing_partner_name,
-        has_affair_with_player=has_affair_with_player,
-        is_private_venue_now=is_private_venue_now,
-        desire_room_mode=desire_room_mode,
-        session_id=sid,
-        conn=conn,
-    )
+    if isinstance(eligibility, Mapping) and eligibility:
+        elig = dict(eligibility)
+    else:
+        elig = _evaluate_eligibility_core(
+            c_dict,
+            player_char=player_char,
+            session=session,
+            composure_row=eff_comp,
+            existing_partner_name=existing_partner_name,
+            has_affair_with_player=has_affair_with_player,
+            is_private_venue_now=is_private_venue_now,
+            desire_room_mode=desire_room_mode,
+            session_id=sid,
+            conn=conn,
+        )
 
     prime_kind = str(existing.get("phone_prime") or "none").strip().lower()
     if prime_kind not in ("flirt", "spicy", "meetup"):
