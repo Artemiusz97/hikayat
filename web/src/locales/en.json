@@ -1035,6 +1035,8 @@
     "show_enemy_hp_desc": "Display exact HP values and visual bars for enemies",
     "show_enemy_intent": "Show Combat Intent",
     "show_enemy_intent_desc": "Display what actions enemies are planning",
+    "show_social_meter": "Show Social Meter & Stay Timer",
+    "show_social_meter_desc": "Display the visual Social Energy bar and borrowed-time countdown during conversations",
     "telemetry_title": "LLM Gateway Telemetry & Circuit Breakers",
     "refresh": "Refresh",
     "total_calls": "Total Calls",
@@ -2427,7 +2429,15 @@
       "clear_the_air": "Tension — Clear the Air",
       "rival_sparked": "Rivalry Sparked",
       "cold_shoulder": "Cold Shoulder",
-      "focus_on_road": "Focused on the Road"
+      "focus_on_road": "Focused on the Road",
+      "hobby_unlocked": "Unlocked Hobby",
+      "liked_topic_unlocked": "Unlocked Liked Topic",
+      "disliked_topic_unlocked": "Unlocked Disliked Topic",
+      "seasonal_taste_unlocked": "Seasonal Taste Discovered",
+      "second_wind": "Second Wind",
+      "milestone_gate_close_friend": "Bond Ready for Next Step",
+      "milestone_gate_confidant": "Deepest Bond Awaits",
+      "extended_stay_energy_depleted": "Borrowed Time Ended"
     },
     "routine_weekday": "Weekday",
     "routine_weekend": "Weekend",
@@ -2470,7 +2480,87 @@
       "wants_romance": "Wants Romance",
       "lustful": "Lustful",
       "afterglow": "Afterglow"
-    }
+    },
+    "energy_bands": {
+      "lively": "Lively",
+      "engaged": "Engaged",
+      "winding_down": "Winding Down",
+      "drained": "Drained"
+    },
+    "vibe_tiers": {
+      "clicking": "Clicking",
+      "warm": "Warm",
+      "casual": "Casual",
+      "awkward": "Awkward"
+    },
+    "categories": {
+      "friendly": "Friendly",
+      "funny": "Funny",
+      "deep": "Deep",
+      "flirty": "Flirty",
+      "lewd": "Lewd",
+      "bold": "Bold",
+      "quest": "Quest",
+      "utility": "Utility",
+      "exit": "Exit"
+    },
+    "traits": {
+      "outgoing": "Outgoing",
+      "reserved": "Reserved",
+      "easygoing": "Easygoing"
+    },
+    "hobbies": {
+      "reading": "Reading",
+      "sketching_art": "Sketching & Art",
+      "music_performance": "Music & Performance",
+      "athletics_sparring": "Athletics & Sparring",
+      "cooking_baking": "Cooking & Baking",
+      "tinkering_crafts": "Tinkering & Crafts",
+      "gaming_arcades": "Gaming & Arcades",
+      "stargazing_outdoors": "Stargazing & Outdoors",
+      "alchemy_brewing": "Alchemy & Brewing",
+      "coding_netrunning": "Coding & Netrunning",
+      "research_mysteries": "Researching Mysteries",
+      "cafe_hopping": "Cafe Hopping",
+      "meditation_shrine": "Meditation & Shrine Visits",
+      "street_exploration": "Street Exploration"
+    },
+    "topics": {
+      "books_lore": "Books, History & Lore",
+      "food_drink": "Food, Cooking & Drinks",
+      "art_music": "Art, Music & Performance",
+      "sports_training": "Sports, Fitness & Sparring",
+      "craft_tech_magic": "Crafts, Tech & Arcane Theory",
+      "games_hobbies": "Games, Puzzles & Pastimes",
+      "local_gossip": "Local Gossip & Social Buzz",
+      "mysteries_rumors": "Mysteries, Secrets & Strange Rumors",
+      "nature_travel": "Nature, Skies & Travel",
+      "philosophy_duty": "Ambitions, Duty & Ideals",
+      "romance_relationships": "Romance, Crushes & Relationships",
+      "rules_politics": "Rules, Authority & Local Politics",
+      "urban_legends_folklore": "Urban Legends & Folklore",
+      "anomalies_occult": "Anomalies & Occult",
+      "spirit_folklore_creatures": "Spirit Courts & Folklore Creatures"
+    },
+    "topics_fantasy": {
+      "anomalies_occult": "Arcane Creatures & Pact Lore"
+    },
+    "weather_groups": {
+      "sunny_clear": "Sunny & Clear Skies",
+      "breeze_mild": "Mild Breezy Days",
+      "fog_overcast": "Fog & Overcast Skies",
+      "rain_storms": "Rain & Storms",
+      "snow_cold": "Snow & Crisp Cold"
+    },
+    "filter_all": "All",
+    "hobbies_header": "Hobbies",
+    "topics_header": "Topics",
+    "liked_topics_header": "Liked Topics",
+    "disliked_topics_header": "Disliked Topics",
+    "seasonal_tastes_header": "Seasonal Tastes",
+    "energy_prefix": "Energy",
+    "vibe_prefix": "Vibe",
+    "borrowed_turns_remaining": "{{count}} turns left"
   },
   "contracts": {
     "nav_label": "Contracts",

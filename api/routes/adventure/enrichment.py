@@ -1838,8 +1838,9 @@ def _enrich_session_for_client_body(
     except Exception as _hud_exc_err:
         logger.debug(f"Could not enrich player_excitement/intimate_micro_state: {_hud_exc_err}")
 
-    # Active Dialogue Mood Enrichment (qualitative only; paused during combat or S3+ active erotic scenes)
+    # Active Dialogue Mood & Social Energy/Vibe Enrichment (qualitative only; paused during combat or S3+ active erotic scenes)
     session["active_dialogue_mood"] = None
+    session["active_dialogue_social"] = []
     try:
         from mechanics.characters.physical_state import is_session_in_erotic_dialogue as _adv_is_erotic
         _exc_st_enr = (phys_st.get("excitement") or {}) if isinstance(phys_st, dict) else {}
@@ -1861,6 +1862,7 @@ def _enrich_session_for_client_body(
         if not in_combat and not _adv_erotic and session.get("id"):
             from mechanics.social.conversation import locales as _soc_locales
             from mechanics.social.conversation import pacing as _soc_pacing
+            from mechanics.social.relationships import departure as _soc_dep
             _ui_lg = str(ui_lang or (user_settings or {}).get("ui_language") or session.get("language") or "en")
             _raw_dps = session.get("dialogue_partners")
             if isinstance(_raw_dps, list) and _raw_dps:
@@ -1869,20 +1871,29 @@ def _enrich_session_for_client_body(
                 _single_dp = str(session.get("dialogue_partner") or "").strip()
                 _dp_names = [_single_dp] if _single_dp and _single_dp.lower() != "none" else []
             if _dp_names:
-                _mood_by_low: dict[str, dict] = {}
+                _dep_states = _soc_dep.get_npc_departure_states(session)
+                _mood_by_low: dict[str, dict[str, Any]] = {}
+                _social_by_low: dict[str, dict[str, Any]] = {}
+                _social_list: list[dict[str, Any]] = []
                 for _dp_nm in _dp_names:
                     _comp = _soc_pacing.sync_and_get_composure(
                         int(session["id"]),
                         _dp_nm,
                         current_day=day,
                         current_minute=minute,
+                        scenario=str(session.get("scenario") or "fantasy"),
                         persist_db=(not read_only),
                     )
+                    _cur_c_val = int(_comp.get("current_composure")) if _comp.get("current_composure") is not None else 100
+                    _max_c_val = int(_comp.get("max_composure", 100) or 100)
+                    _comp_state_val = str(_comp.get("composure_state") or "composed")
+                    _vibe_score_val = int(_comp.get("vibe_score") or 0)
+                    _clear_req_val = bool(int(_comp.get("clear_the_air_required") or 0) == 1)
                     _m_key, _ = _soc_pacing.derive_mood_and_dc_mod(
-                        int(_comp.get("current_composure", 100)),
-                        int(_comp.get("max_composure", 100)),
-                        str(_comp.get("composure_state") or "composed"),
-                        clear_the_air_required=bool(int(_comp.get("clear_the_air_required") or 0) == 1),
+                        _cur_c_val,
+                        _max_c_val,
+                        _comp_state_val,
+                        clear_the_air_required=_clear_req_val,
                     )
                     _m_obj = {
                         "npc_name": _dp_nm,
@@ -1892,6 +1903,35 @@ def _enrich_session_for_client_body(
                     _mood_by_low[_dp_nm.lower()] = _m_obj
                     if session["active_dialogue_mood"] is None:
                         session["active_dialogue_mood"] = _m_obj
+
+                    _band_info = _soc_pacing.derive_energy_band_and_vibe(
+                        _cur_c_val,
+                        _max_c_val,
+                        _vibe_score_val,
+                        _comp_state_val,
+                        clear_the_air_required=_clear_req_val,
+                    )
+                    _dep_key = re.sub(r"\s+", " ", _dp_nm.strip().lower())
+                    _dep_st = _dep_states.get(_dep_key) or {}
+                    _borrowed_turns: int | None = None
+                    if (
+                        str(_dep_st.get("stage") or "").strip().lower() == "extended_stay"
+                        and _dep_st.get("turns_remaining") is not None
+                    ):
+                        _borrowed_turns = int(_dep_st["turns_remaining"])
+                    _s_obj: dict[str, Any] = {
+                        "npc_name": _dp_nm,
+                        "energy_band": _band_info["energy_band"],
+                        "energy_band_label": _soc_locales.get_energy_band_label(_band_info["energy_band"], lang=_ui_lg),
+                        "energy_pct": int(_band_info["energy_pct"]),
+                        "vibe_tier": _band_info["vibe_tier"],
+                        "vibe_label": _soc_locales.get_vibe_label(_band_info["vibe_tier"], lang=_ui_lg),
+                        "composure_state": _comp_state_val,
+                        "borrowed_turns_remaining": _borrowed_turns,
+                    }
+                    _social_list.append(_s_obj)
+                    _social_by_low[_dp_nm.lower()] = _s_obj
+                session["active_dialogue_social"] = _social_list
                 for _list_k in ("current_npcs", "party_npcs"):
                     if isinstance(session.get(_list_k), list):
                         for _npc_item in session[_list_k]:
@@ -1899,8 +1939,12 @@ def _enrich_session_for_client_body(
                                 _nm_l = str(_npc_item.get("name") or "").strip().lower()
                                 if _nm_l in _mood_by_low:
                                     _npc_item["dialogue_mood"] = _mood_by_low[_nm_l]
+                                if _nm_l in _social_by_low:
+                                    _npc_item["dialogue_social"] = _social_by_low[_nm_l]
+    except (NameError, UnboundLocalError, ImportError):
+        raise
     except Exception as _e_mood:
-        logger.debug(f"Could not enrich active_dialogue_mood for session: {_e_mood}")
+        logger.debug(f"Could not enrich active_dialogue_mood/social for session: {_e_mood}")
 
     if session.get("id"):
         try:

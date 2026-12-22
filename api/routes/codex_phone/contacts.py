@@ -541,6 +541,17 @@ def _enrich_contact_record(
     from mechanics.intimacy import normalize_contact_axis_fields
 
     apply_known_routine_to_contact(res, known_routine, lang=fow_lang)
+    res["hobbies"] = list(res.get("hobbies") or [])
+    res["liked_topics"] = list(res.get("liked_topics") or [])
+    res["disliked_topics"] = list(res.get("disliked_topics") or [])
+    res["seasonal_tastes"] = {
+        "liked_season": str(res.get("liked_season") or ""),
+        "disliked_season": str(res.get("disliked_season") or ""),
+        "liked_weather": str(res.get("liked_weather") or ""),
+        "disliked_weather": str(res.get("disliked_weather") or ""),
+        "favorite_festival": str(res.get("favorite_festival") or ""),
+        "favorite_festival_title": str(res.get("favorite_festival_title") or ""),
+    }
     return normalize_contact_axis_fields(res)
 
 

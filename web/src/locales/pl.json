@@ -1035,6 +1035,8 @@
     "show_enemy_hp_desc": "Wyświetlaj dokładne wartości PŻ i wizualne paski dla wrogów",
     "show_enemy_intent": "Pokaż intencje bojowe wrogów",
     "show_enemy_intent_desc": "Wyświetlaj akcje planowane przez przeciwników",
+    "show_social_meter": "Pokaż pasek energii towarzyskiej i licznik czasu",
+    "show_social_meter_desc": "Wyświetlaj pasek energii towarzyskiej i odliczanie dodatkowego czasu podczas rozmów",
     "telemetry_title": "Telemetria bramy LLM i wyłączniki awaryjne",
     "refresh": "Odśwież",
     "total_calls": "Wszystkie wywołania",
@@ -2427,7 +2429,15 @@
       "clear_the_air": "Napięcie — wyjaśnij sytuację",
       "rival_sparked": "Iskra rywalizacji",
       "cold_shoulder": "Chłodny dystans",
-      "focus_on_road": "Skupienie na drodze"
+      "focus_on_road": "Skupienie na drodze",
+      "hobby_unlocked": "Odkryto hobby",
+      "liked_topic_unlocked": "Odkryto ulubiony temat",
+      "disliked_topic_unlocked": "Odkryto niechciany temat",
+      "seasonal_taste_unlocked": "Odkryto upodobanie sezonowe",
+      "second_wind": "Drugi oddech",
+      "milestone_gate_close_friend": "Więź gotowa na kolejny krok",
+      "milestone_gate_confidant": "Najgłębsza więź czeka",
+      "extended_stay_energy_depleted": "Dodatkowy czas dobiegł końca"
     },
     "routine_weekday": "Dni robocze",
     "routine_weekend": "Weekend",
@@ -2470,7 +2480,87 @@
       "wants_romance": "Pragnie romansu",
       "lustful": "Rozpalone pożądanie",
       "afterglow": "Błoga poświata"
-    }
+    },
+    "energy_bands": {
+      "lively": "Żywiołowy",
+      "engaged": "Zaangażowany",
+      "winding_down": "Wyciszający się",
+      "drained": "Wyczerpany"
+    },
+    "vibe_tiers": {
+      "clicking": "Świetna chemia",
+      "warm": "Ciepła atmosfera",
+      "casual": "Swobodnie",
+      "awkward": "Niezręcznie"
+    },
+    "categories": {
+      "friendly": "Przyjaźnie",
+      "funny": "Zabawnie",
+      "deep": "Głęboko",
+      "flirty": "Zalotnie",
+      "lewd": "Frywolnie",
+      "bold": "Śmiało",
+      "quest": "Zadanie",
+      "utility": "Praktyczne",
+      "exit": "Pożegnanie"
+    },
+    "traits": {
+      "outgoing": "Towarzyski",
+      "reserved": "Powściągliwy",
+      "easygoing": "Wyluzowany"
+    },
+    "hobbies": {
+      "reading": "Czytanie",
+      "sketching_art": "Szkicowanie i sztuka",
+      "music_performance": "Muzyka i występy",
+      "athletics_sparring": "Sport i sparingi",
+      "cooking_baking": "Gotowanie i pieczenie",
+      "tinkering_crafts": "Majsterkowanie i rzemiosło",
+      "gaming_arcades": "Gry i automaty",
+      "stargazing_outdoors": "Obserwacja gwiazd i plener",
+      "alchemy_brewing": "Alchemia i warzenie",
+      "coding_netrunning": "Programowanie i netrunning",
+      "research_mysteries": "Badanie tajemnic",
+      "cafe_hopping": "Odwiedzanie kawiarni",
+      "meditation_shrine": "Medytacja i wizyty w chramie",
+      "street_exploration": "Odkrywanie miasta"
+    },
+    "topics": {
+      "books_lore": "Książki, historia i lore",
+      "food_drink": "Jedzenie, gotowanie i napoje",
+      "art_music": "Sztuka, muzyka i występy",
+      "sports_training": "Sport, kondycja i sparingi",
+      "craft_tech_magic": "Rzemiosło, technologia i teoria magii",
+      "games_hobbies": "Gry, łamigłówki i rozrywka",
+      "local_gossip": "Lokalne plotki i nowinki",
+      "mysteries_rumors": "Tajemnice, sekrety i dziwne plotki",
+      "nature_travel": "Natura, niebo i podróże",
+      "philosophy_duty": "Ambicje, obowiązek i ideały",
+      "romance_relationships": "Romans, zauroczenia i relacje",
+      "rules_politics": "Zasady, władza i lokalna polityka",
+      "urban_legends_folklore": "Miejskie legendy i folklor",
+      "anomalies_occult": "Anomalie i okultyzm",
+      "spirit_folklore_creatures": "Dwory duchów i istoty z legend"
+    },
+    "topics_fantasy": {
+      "anomalies_occult": "Istoty arkany i wiedza o paktach"
+    },
+    "weather_groups": {
+      "sunny_clear": "Słoneczna i czysta pogoda",
+      "breeze_mild": "Łagodna, wietrzna aura",
+      "fog_overcast": "Mgła i zachmurzenie",
+      "rain_storms": "Deszcz i burze",
+      "snow_cold": "Śnieg i rześki mróz"
+    },
+    "filter_all": "Wszystkie",
+    "hobbies_header": "Zainteresowania",
+    "topics_header": "Tematy",
+    "liked_topics_header": "Ulubione tematy",
+    "disliked_topics_header": "Niechciane tematy",
+    "seasonal_tastes_header": "Upodobania sezonowe",
+    "energy_prefix": "Energia",
+    "vibe_prefix": "Atmosfera",
+    "borrowed_turns_remaining": "Pozostało tur: {{count}}"
   },
   "contracts": {
     "nav_label": "Pakty",

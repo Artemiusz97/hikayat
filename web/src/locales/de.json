@@ -1035,6 +1035,8 @@
     "show_enemy_hp_desc": "Genaue TP-Werte und Balken für Feinde anzeigen",
     "show_enemy_intent": "Kampfabsichten von Feinden anzeigen",
     "show_enemy_intent_desc": "Anzeigen, welche Aktionen Feinde planen",
+    "show_social_meter": "Sozialenergie-Leiste & Bleibe-Timer anzeigen",
+    "show_social_meter_desc": "Zeigt die visuelle Sozialenergie-Leiste und den Countdown für geliehene Zeit in Gesprächen an",
     "telemetry_title": "LLM-Gateway-Telemetrie & Schutzschalter",
     "refresh": "Aktualisieren",
     "total_calls": "Aufrufe gesamt",
@@ -2427,7 +2429,15 @@
       "clear_the_air": "Spannung — Aussprache nötig",
       "rival_sparked": "Rivalität entfacht",
       "cold_shoulder": "Kalte Schulter",
-      "focus_on_road": "Auf den Weg konzentriert"
+      "focus_on_road": "Auf den Weg konzentriert",
+      "hobby_unlocked": "Hobby entdeckt",
+      "liked_topic_unlocked": "Lieblingsthema entdeckt",
+      "disliked_topic_unlocked": "Ungemochtes Thema entdeckt",
+      "seasonal_taste_unlocked": "Saisonale Vorliebe entdeckt",
+      "second_wind": "Zweiter Atem",
+      "milestone_gate_close_friend": "Bereit für den nächsten Schritt",
+      "milestone_gate_confidant": "Tiefste Bindung wartet",
+      "extended_stay_energy_depleted": "Verlängerte Zeit vorbei"
     },
     "routine_weekday": "Wochentag",
     "routine_weekend": "Wochenende",
@@ -2470,7 +2480,87 @@
       "wants_romance": "Sehnt sich nach Romantik",
       "lustful": "Lustvoll",
       "afterglow": "Nachglühen"
-    }
+    },
+    "energy_bands": {
+      "lively": "Lebhaft",
+      "engaged": "Aufgeschlossen",
+      "winding_down": "Lässt nach",
+      "drained": "Erschöpft"
+    },
+    "vibe_tiers": {
+      "clicking": "Beste Chemie",
+      "warm": "Warmherzig",
+      "casual": "Locker",
+      "awkward": "Unangenehm"
+    },
+    "categories": {
+      "friendly": "Freundlich",
+      "funny": "Lustig",
+      "deep": "Tiefgründig",
+      "flirty": "Flirtend",
+      "lewd": "Anzüglich",
+      "bold": "Gewagt",
+      "quest": "Quest",
+      "utility": "Nutzen",
+      "exit": "Beenden"
+    },
+    "traits": {
+      "outgoing": "Kontaktfreudig",
+      "reserved": "Zurückhaltend",
+      "easygoing": "Unkompliziert"
+    },
+    "hobbies": {
+      "reading": "Lesen",
+      "sketching_art": "Skizzieren & Kunst",
+      "music_performance": "Musik & Auftritte",
+      "athletics_sparring": "Sport & Sparring",
+      "cooking_baking": "Kochen & Backen",
+      "tinkering_crafts": "Tüfteln & Handwerk",
+      "gaming_arcades": "Gaming & Arcade",
+      "stargazing_outdoors": "Sternegucken & Natur",
+      "alchemy_brewing": "Alchemie & Braukunst",
+      "coding_netrunning": "Coden & Netrunning",
+      "research_mysteries": "Rätsel erforschen",
+      "cafe_hopping": "Café-Touren",
+      "meditation_shrine": "Meditation & Schreinbesuche",
+      "street_exploration": "Stadtstreifzüge"
+    },
+    "topics": {
+      "books_lore": "Bücher, Geschichte & Überlieferung",
+      "food_drink": "Essen, Kochen & Getränke",
+      "art_music": "Kunst, Musik & Auftritte",
+      "sports_training": "Sport, Fitness & Sparring",
+      "craft_tech_magic": "Handwerk, Technik & Arkanetheorie",
+      "games_hobbies": "Spiele, Rätsel & Zeitvertreib",
+      "local_gossip": "Lokaler Klatsch & Neuigkeiten",
+      "mysteries_rumors": "Geheimnisse, Rätsel & seltsame Gerüchte",
+      "nature_travel": "Natur, Himmel & Reisen",
+      "philosophy_duty": "Ambitionen, Pflicht & Ideale",
+      "romance_relationships": "Romantik, Schwärmereien & Beziehungen",
+      "rules_politics": "Regeln, Autorität & Lokalpolitik",
+      "urban_legends_folklore": "Urbane Legenden & Folklore",
+      "anomalies_occult": "Anomalien & Okkultismus",
+      "spirit_folklore_creatures": "Geisterhöfe & Sagengeschöpfe"
+    },
+    "topics_fantasy": {
+      "anomalies_occult": "Arkane Wesen & Paktkunde"
+    },
+    "weather_groups": {
+      "sunny_clear": "Sonnig & klarer Himmel",
+      "breeze_mild": "Mild & leicht windig",
+      "fog_overcast": "Nebel & bedeckter Himmel",
+      "rain_storms": "Regen & Gewitter",
+      "snow_cold": "Schnee & klirrende Kälte"
+    },
+    "filter_all": "Alle",
+    "hobbies_header": "Hobbys",
+    "topics_header": "Themen",
+    "liked_topics_header": "Bevorzugte Themen",
+    "disliked_topics_header": "Ungemochte Themen",
+    "seasonal_tastes_header": "Saisonale Vorlieben",
+    "energy_prefix": "Energie",
+    "vibe_prefix": "Stimmung",
+    "borrowed_turns_remaining": "Noch {{count}} Züge"
   },
   "contracts": {
     "nav_label": "Pakte",

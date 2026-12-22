@@ -1035,6 +1035,8 @@
     "show_enemy_hp_desc": "显示敌人的具体 HP 数值与可视血条",
     "show_enemy_intent": "显示战斗意图",
     "show_enemy_intent_desc": "显示敌人计划采取的行动",
+    "show_social_meter": "显示社交精力条与挽留倒计时",
+    "show_social_meter_desc": "在对话期间显示社交精力进度条与挽留回合倒计时",
     "telemetry_title": "LLM 网关遥测与熔断器",
     "refresh": "刷新",
     "total_calls": "总调用数",
@@ -2427,7 +2429,15 @@
       "clear_the_air": "气氛紧绷——需化解隔阂",
       "rival_sparked": "燃起劲敌意识",
       "cold_shoulder": "冷淡疏远",
-      "focus_on_road": "专注于旅途"
+      "focus_on_road": "专注于旅途",
+      "hobby_unlocked": "解锁爱好",
+      "liked_topic_unlocked": "发现喜爱话题",
+      "disliked_topic_unlocked": "发现讨厌话题",
+      "seasonal_taste_unlocked": "发现季节偏好",
+      "second_wind": "重振精神",
+      "milestone_gate_close_friend": "羁绊待更进一步",
+      "milestone_gate_confidant": "至交羁绊待启",
+      "extended_stay_energy_depleted": "挽留时间耗尽"
     },
     "routine_weekday": "工作日",
     "routine_weekend": "周末",
@@ -2470,7 +2480,87 @@
       "wants_romance": "渴望浪漫",
       "lustful": "情欲炽盛",
       "afterglow": "欢愉余韵"
-    }
+    },
+    "energy_bands": {
+      "lively": "精力充沛",
+      "engaged": "兴致勃勃",
+      "winding_down": "渐感疲倦",
+      "drained": "精力耗尽"
+    },
+    "vibe_tiers": {
+      "clicking": "十分投缘",
+      "warm": "融洽温暖",
+      "casual": "轻松随意",
+      "awkward": "略显尴尬"
+    },
+    "categories": {
+      "friendly": "友善",
+      "funny": "风趣",
+      "deep": "深入",
+      "flirty": "暧昧",
+      "lewd": "露骨",
+      "bold": "大胆",
+      "quest": "任务",
+      "utility": "实用",
+      "exit": "告别"
+    },
+    "traits": {
+      "outgoing": "外向开朗",
+      "reserved": "内敛沉静",
+      "easygoing": "随和淡然"
+    },
+    "hobbies": {
+      "reading": "阅读",
+      "sketching_art": "素描与绘画",
+      "music_performance": "音乐与演奏",
+      "athletics_sparring": "运动与切磋",
+      "cooking_baking": "烹饪与烘焙",
+      "tinkering_crafts": "手工与改装",
+      "gaming_arcades": "游戏与街机",
+      "stargazing_outdoors": "观星与户外",
+      "alchemy_brewing": "炼金与调制",
+      "coding_netrunning": "编程与网络潜行",
+      "research_mysteries": "探索谜团",
+      "cafe_hopping": "探访咖啡馆",
+      "meditation_shrine": "冥想与参拜神社",
+      "street_exploration": "街头探索"
+    },
+    "topics": {
+      "books_lore": "书籍、历史与典故",
+      "food_drink": "美食、烹饪与饮品",
+      "art_music": "艺术、音乐与表演",
+      "sports_training": "运动、体能与切磋",
+      "craft_tech_magic": "工艺、科技与奥术理论",
+      "games_hobbies": "游戏、解谜与消遣",
+      "local_gossip": "街头八卦与社交趣闻",
+      "mysteries_rumors": "谜团、秘密与离奇传闻",
+      "nature_travel": "自然、天象与旅行",
+      "philosophy_duty": "抱负、责任与理想",
+      "romance_relationships": "恋爱、心动与感情",
+      "rules_politics": "规矩、权威与地方政治",
+      "urban_legends_folklore": "都市传说与民俗",
+      "anomalies_occult": "异常现象与神秘学",
+      "spirit_folklore_creatures": "灵庭与民俗异兽"
+    },
+    "topics_fantasy": {
+      "anomalies_occult": "奥术生灵与契约秘闻"
+    },
+    "weather_groups": {
+      "sunny_clear": "晴朗碧空",
+      "breeze_mild": "微风和煦",
+      "fog_overcast": "雾霭阴天",
+      "rain_storms": "风雨雷暴",
+      "snow_cold": "瑞雪清寒"
+    },
+    "filter_all": "全部",
+    "hobbies_header": "爱好",
+    "topics_header": "话题",
+    "liked_topics_header": "喜爱话题",
+    "disliked_topics_header": "讨厌话题",
+    "seasonal_tastes_header": "季节偏好",
+    "energy_prefix": "精力",
+    "vibe_prefix": "氛围",
+    "borrowed_turns_remaining": "剩余 {{count}} 回合"
   },
   "contracts": {
     "nav_label": "契约",
