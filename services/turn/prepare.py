@@ -2489,6 +2489,46 @@ async def prepare_and_roll_action(
         )
     )
     _should_fetch_topics = bool(_should_fetch_composure and is_custom)
+    _custom_social_category = ""
+    _custom_social_topic_id = ""
+    _custom_matched_hobbies: List[str] = []
+    _custom_is_weather_commiseration = False
+    _custom_social_meta: Optional[Dict[str, Any]] = None
+    _effective_dialogue_privacy = ""
+    _non_social_custom_cats = frozenset({
+        "attack", "combat", "combat_attack", "combat_spell", "combat_flee", "tactic",
+        "movement", "travel", "wait", "rest", "stealth",
+    })
+    _non_social_custom_intents = frozenset({
+        "combat_attack", "combat_spell", "combat_flee", "combat_tactic",
+        "movement", "travel", "wait_time", "rest_sleep", "stealth_covert", "dialogue_exit",
+    })
+    _is_custom_social_candidate = bool(
+        is_custom
+        and sess_dp
+        and stat != "ITEM"
+        and act_cat not in _non_social_custom_cats
+        and _chosen_intent_pre not in _non_social_custom_intents
+        and not bool(
+            chosen.get("is_quest_action")
+            or chosen.get("quest_id")
+            or chosen.get("is_story_quest")
+            or chosen.get("is_climax_action")
+            or chosen.get("ends_dialogue")
+        )
+        and not (isinstance(session, dict) and game_engine.get_active_enemies(session))
+    )
+    _social_bystander_count = 0
+    if _is_custom_social_candidate and isinstance(session, dict):
+        _dp_low_set = {str(n or "").strip().lower() for n in sess_dp if str(n or "").strip()}
+        _pl_nm_low = str((char or {}).get("name") or "").strip().lower()
+        _seen_bystanders: set[str] = set()
+        _raw_room_npcs_cs = session.get("npcs_present") or session.get("current_npcs") or []
+        for _rn in (_raw_room_npcs_cs if isinstance(_raw_room_npcs_cs, list) else []):
+            _rn_nm = str(_rn.get("name") or "").strip().lower() if isinstance(_rn, dict) else str(_rn or "").strip().lower()
+            if _rn_nm and _rn_nm != "none" and _rn_nm not in _dp_low_set and _rn_nm != _pl_nm_low:
+                _seen_bystanders.add(_rn_nm)
+        _social_bystander_count = len(_seen_bystanders)
     _social_partners_by_low: Dict[str, Any] = {}
     _comp_ts_bundle: Optional[Dict[str, Any]] = None
     _topic_map_bundle: Dict[str, Any] = {}
@@ -2501,11 +2541,12 @@ async def prepare_and_roll_action(
         _cur_day_bundle = int(session.get("current_day") or 1)
         _cur_min_bundle = _safe_minute(session.get("current_minute"), 480)
 
-        def _load_social_target_bundle() -> tuple[Dict[str, Any], Dict[str, Any], Optional[Dict[str, Any]], Dict[str, Any], Optional[Exception]]:
+        def _load_social_target_bundle() -> tuple[Dict[str, Any], Dict[str, Any], Optional[Dict[str, Any]], Dict[str, Any], str, Optional[Exception]]:
             c_map: Dict[str, Any] = {}
             p_map: Dict[str, Any] = {}
             comp_res: Optional[Dict[str, Any]] = None
             t_res: Dict[str, Any] = {}
+            eff_priv = ""
             soc_err: Optional[Exception] = None
             unenriched_targets: list[tuple[str, str, str]] = []
             with db.ReadUnitOfWork():
@@ -2544,6 +2585,19 @@ async def prepare_and_roll_action(
                             t_res = db.get_social_topic_states(_soc_sid, _soc_cid, _primary_dp_social) or {}
                     except Exception as _sb_err:
                         soc_err = _sb_err
+                if _is_custom_social_candidate:
+                    try:
+                        from mechanics.social.conversation.social_profile import resolve_effective_dialogue_privacy as _resolve_dlg_priv
+                        eff_priv = _resolve_dlg_priv(
+                            str(session.get("current_location") or ""),
+                            str(session.get("current_node_id") or ""),
+                            _soc_sid,
+                            bystander_count=_social_bystander_count,
+                        )
+                    except (NameError, UnboundLocalError, ImportError):
+                        raise
+                    except Exception:
+                        eff_priv = "public"
             if unenriched_targets:
                 with db.UnitOfWork():
                     for dp_name, dp_low_k, dp_slug_k in unenriched_targets:
@@ -2556,13 +2610,14 @@ async def prepare_and_roll_action(
                                 p_map[dp_low_k] = _soc_rg.get_current_partner(_soc_sid, _soc_rg.canonical_person_key(dp_name))
                             except Exception:
                                 p_map[dp_low_k] = None
-            return c_map, p_map, comp_res, t_res, soc_err
+            return c_map, p_map, comp_res, t_res, eff_priv, soc_err
 
         (
             fetched_contacts_by_low,
             _social_partners_by_low,
             _comp_ts_bundle,
             _topic_map_bundle,
+            _effective_dialogue_privacy,
             _soc_bundle_err,
         ) = await adb(_load_social_target_bundle)
 
@@ -2826,6 +2881,88 @@ async def prepare_and_roll_action(
                 req_val = max(3, min(15, req_val))
         except Exception as _soc_m_err:
             log.debug("Social custom metering skipped: %s", _soc_m_err)
+
+    if _is_custom_social_candidate and not child_romance_blocked:
+        try:
+            from content.scenario_data import is_nsfw_scenario as _is_nsfw_cs
+            from mechanics.social.conversation.social_profile import (
+                classify_custom_social_action as _cls_custom_soc,
+                evaluate_dialogue_privacy_modifiers as _eval_dlg_priv_mods,
+                resolve_effective_dialogue_privacy as _resolve_dlg_priv_fb,
+                resolve_npc_social_profile as _resolve_soc_prof,
+            )
+            _cs_scen = str(session.get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
+            _cs_is_nsfw = bool(_is_nsfw_cs(_cs_scen))
+            _cs_target_name = _primary_dp_social or str(sess_dp[0] or "").strip()
+            _cs_contact = fetched_contacts_by_low.get(_cs_target_name.lower()) if _cs_target_name else None
+            _cs_npc_dict: Dict[str, Any] = {}
+            if isinstance(session, dict) and _cs_target_name:
+                for _rn_cs in (session.get("current_npcs") or session.get("npcs_present") or []):
+                    if isinstance(_rn_cs, dict) and str(_rn_cs.get("name") or "").strip().lower() == _cs_target_name.lower():
+                        _cs_npc_dict.update(_rn_cs)
+                        break
+            if isinstance(_cs_contact, dict):
+                for _ck_cs, _cv_cs in _cs_contact.items():
+                    if _ck_cs == "basic_info" and isinstance(_cv_cs, dict) and isinstance(_cs_npc_dict.get("basic_info"), dict):
+                        _merged_bi = dict(_cs_npc_dict["basic_info"])
+                        _merged_bi.update(_cv_cs)
+                        _cs_npc_dict["basic_info"] = _merged_bi
+                    elif _cv_cs not in (None, "", [], {}) or _ck_cs not in _cs_npc_dict:
+                        _cs_npc_dict[_ck_cs] = _cv_cs
+            if _cs_target_name and not _cs_npc_dict.get("name"):
+                _cs_npc_dict["name"] = _cs_target_name
+            _cs_profile = _resolve_soc_prof(
+                _cs_npc_dict,
+                session=session if isinstance(session, dict) else None,
+                is_nsfw=_cs_is_nsfw,
+                allows_flirt=not child_romance_blocked,
+                current_minute=_safe_minute(session.get("current_minute"), 480) if isinstance(session, dict) else 480,
+            )
+            if not _effective_dialogue_privacy and isinstance(session, dict):
+                _cs_sid = int(session.get("id") or 0)
+                _cs_loc = str(session.get("current_location") or "")
+                _cs_nid = str(session.get("current_node_id") or "")
+
+                def _load_eff_priv_fallback() -> str:
+                    with db.ReadUnitOfWork():
+                        return _resolve_dlg_priv_fb(
+                            _cs_loc,
+                            _cs_nid,
+                            _cs_sid,
+                            bystander_count=_social_bystander_count,
+                        )
+
+                _effective_dialogue_privacy = await adb(_load_eff_priv_fallback)
+            _cs_meta = _cls_custom_soc(
+                label_text,
+                is_nsfw=_cs_is_nsfw,
+                npc_profile=_cs_profile,
+                scenario=_cs_scen,
+            )
+            _custom_social_category = str(_cs_meta.get("social_category") or "friendly")
+            _cs_topics = list(_cs_meta.get("matched_topics") or [])
+            _custom_social_topic_id = str(_cs_topics[0]) if _cs_topics else ""
+            _custom_matched_hobbies = list(_cs_meta.get("matched_hobbies") or [])
+            _custom_is_weather_commiseration = bool(_cs_meta.get("is_weather_commiseration"))
+            _custom_social_meta = dict(_cs_meta)
+            chosen["social_category"] = _custom_social_category
+            chosen["social_topic_id"] = _custom_social_topic_id
+            chosen["_matched_hobbies"] = list(_custom_matched_hobbies)
+            chosen["_is_weather_commiseration"] = _custom_is_weather_commiseration
+            chosen["_custom_social_meta"] = dict(_custom_social_meta)
+            if stat not in ("NONE", "FREE", "ITEM") and _custom_social_category not in ("quest", "exit"):
+                _cs_priv_eval = _eval_dlg_priv_mods(
+                    _custom_social_category,
+                    _effective_dialogue_privacy or "public",
+                    _cs_profile,
+                )
+                _cs_trait_cat_dc = int(_cs_profile.category_dc_mods.get(_custom_social_category, 0) or 0)
+                _cs_priv_cat_dc = int(_cs_priv_eval.get("dc_mod", 0) or 0)
+                req_val = max(3, min(15, req_val + _cs_trait_cat_dc + _cs_priv_cat_dc))
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as _cs_err:
+            log.debug("Custom social parity classifier skipped: %s", _cs_err)
 
     _domain_stat_bonus = 0
     _combined_dc_mod = 0
@@ -3828,6 +3965,14 @@ async def prepare_and_roll_action(
     })
     if isinstance(_etiquette_eval, dict):
         action["_etiquette_eval"] = dict(_etiquette_eval)
+    if _custom_social_meta is not None and not child_romance_blocked:
+        action["social_category"] = _custom_social_category
+        action["social_topic_id"] = _custom_social_topic_id
+        action["_matched_hobbies"] = list(_custom_matched_hobbies)
+        action["_is_weather_commiseration"] = bool(_custom_is_weather_commiseration)
+        action["_custom_social_meta"] = dict(_custom_social_meta)
+        if _effective_dialogue_privacy:
+            action["_effective_dialogue_privacy"] = _effective_dialogue_privacy
     if not action.get("active_recall") and isinstance(session, dict) and session.get("id") and label_text:
         from game_engine.turn.generation import extract_deterministic_recall_query
         from db.sessions.memory import active_recall_search
