@@ -546,9 +546,13 @@ def _enrich_contact_record(
     res["disliked_topics"] = list(res.get("disliked_topics") or [])
     res["seasonal_tastes"] = {
         "liked_season": str(res.get("liked_season") or ""),
+        "liked_season_key": str(res.get("liked_season_key") or ""),
         "disliked_season": str(res.get("disliked_season") or ""),
+        "disliked_season_key": str(res.get("disliked_season_key") or ""),
         "liked_weather": str(res.get("liked_weather") or ""),
+        "liked_weather_key": str(res.get("liked_weather_key") or ""),
         "disliked_weather": str(res.get("disliked_weather") or ""),
+        "disliked_weather_key": str(res.get("disliked_weather_key") or ""),
         "favorite_festival": str(res.get("favorite_festival") or ""),
         "favorite_festival_title": str(res.get("favorite_festival_title") or ""),
     }

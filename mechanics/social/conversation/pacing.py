@@ -179,6 +179,8 @@ def _evaluate_milestone_gates(
                 if ap_nid and ap_nid == nid:
                     completed_date = True
                     break
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             pass
 
@@ -212,6 +214,8 @@ def resolve_schedule_block(
                 scen_key=str(scenario or "fantasy"),
             )
         )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
     except Exception:
         return str(get_time_block_key(safe_min))
 

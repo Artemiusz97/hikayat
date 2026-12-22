@@ -6,6 +6,7 @@ import time
 from typing import Any, Callable, Iterable
 
 from ..core import (
+    UnitOfWork,
     _restore_session_table_rows,
     ensure_table_group_once,
     get_conn,
@@ -490,6 +491,8 @@ def record_npc_social_milestone(
         return {}
     clean_flag = str(flag or "").strip()
     gifts_delta = int(increment_gifts or 0)
+    if not clean_flag and gifts_delta == 0:
+        return get_npc_social_composure(sid, nid, conn=conn) or {}
 
     def _run(c: sqlite3.Connection) -> dict[str, Any]:
         existing = get_npc_social_composure(sid, nid, conn=c) or {}
@@ -512,7 +515,10 @@ def record_npc_social_milestone(
 
     if conn is not None:
         return _run(conn)
-    with get_conn() as c:
+    if not is_in_uow():
+        with get_conn() as _c:
+            _ensure_social_v50_tables(_c)
+    with UnitOfWork() as c:
         return _run(c)
 
 

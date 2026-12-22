@@ -500,16 +500,16 @@ def compute_discovered_resonance(
 
     stance_id = str(choice_or_seed.get("_stance_id") or "").strip().lower()
     if stance_id:
-        if stance_id in set(getattr(npc_profile, "liked_stances", ()) or ()) and stance_id in (disc.get("like") or disc.get("liked_stance") or set()):
+        if stance_id in set(getattr(npc_profile, "liked_stances", ()) or ()) and stance_id in ((disc.get("like") or set()) | (disc.get("liked_stance") or set())):
             return "like"
-        if stance_id in set(getattr(npc_profile, "disliked_stances", ()) or ()) and stance_id in (disc.get("dislike") or disc.get("disliked_stance") or set()):
+        if stance_id in set(getattr(npc_profile, "disliked_stances", ()) or ()) and stance_id in ((disc.get("dislike") or set()) | (disc.get("disliked_stance") or set())):
             return "dislike"
 
     turn_on_id = str(choice_or_seed.get("_turn_on_id") or "").strip().lower()
     if turn_on_id:
-        if turn_on_id in (disc.get("turn_on") or disc.get("turn_ons") or set()):
+        if turn_on_id in ((disc.get("turn_on") or set()) | (disc.get("turn_ons") or set())):
             return "like"
-        if turn_on_id in (disc.get("turn_off") or disc.get("turn_offs") or set()):
+        if turn_on_id in ((disc.get("turn_off") or set()) | (disc.get("turn_offs") or set())):
             return "dislike"
 
     return None
@@ -1327,6 +1327,9 @@ def deal_social_deck_seeds(
                 })
 
         # Liked & Disliked Topics (strictly Veil-filtered; neutral wording so undiscovered preferences never leak)
+        from mechanics.characters.traits.hobbies_topics import resolve_hobby_genre_family
+
+        genre_fam = resolve_hobby_genre_family(scen_key)
         topic_pool: list[str] = []
         for raw_t in list(p_prof.liked_topics) + list(p_prof.disliked_topics):
             canon_t = resolve_topic_id(raw_t)
@@ -1334,12 +1337,12 @@ def deal_social_deck_seeds(
                 continue
             if canon_t == "anomalies_occult" and p_tag == TAG_CIVILIAN:
                 continue
-            if canon_t == "spirit_folklore_creatures" and p_tag != TAG_FOLKLORE_VILLAGER and "fantasy" not in scen_key:
+            if canon_t == "spirit_folklore_creatures" and p_tag != TAG_FOLKLORE_VILLAGER and genre_fam != "fantasy":
                 continue
             topic_pool.append(canon_t)
 
         # Explicitly surface Veil-aware genre topic when eligible
-        if "anomalous" in scen_key or "folklore" in scen_key:
+        if genre_fam in ("anomalous", "folklore"):
             if p_tag == TAG_SPECIAL_AGENT and "anomalies_occult" not in topic_pool:
                 topic_pool.insert(0, "anomalies_occult")
             elif p_tag == TAG_FOLKLORE_VILLAGER and "spirit_folklore_creatures" not in topic_pool:
@@ -1823,11 +1826,20 @@ def deal_social_deck_seeds(
                 "friendly_situational:calendar_",
                 "callbacks_history:calendar_",
                 "friendly_situational:gossip_",
+                "friendly_situational:tie_gossip_",
             )
+            cov_flirt_count = sum(1 for s in seed_pool if s.get("category") == "flirt_chemistry")
+            cov_lewd_count = sum(1 for s in seed_pool if s.get("category") == "lewd_explicit")
             rep_cov_idx = next(
                 (
                     i for i in range(len(seed_pool) - 1, -1, -1)
                     if not str(seed_pool[i].get("topic_id") or "").startswith(protected_prefixes)
+                    and not (cov_lewd_count <= 1 and seed_pool[i].get("category") == "lewd_explicit")
+                    and not (
+                        (any_romantic_active or primary_pace_ctx["stage"] in ("S1", "S2"))
+                        and cov_flirt_count <= 1
+                        and seed_pool[i].get("category") == "flirt_chemistry"
+                    )
                 ),
                 None,
             )

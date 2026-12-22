@@ -1211,6 +1211,8 @@ def _resolve_pre_turn_drives_and_initiative(
                         _parsed_ed = json.loads(_raw_ed)
                         if isinstance(_parsed_ed, dict):
                             _existing_drive_dict = _parsed_ed
+                    except (NameError, UnboundLocalError, ImportError):
+                        raise
                     except Exception:
                         _existing_drive_dict = {}
             if isinstance(comp_row, dict) and comp_row.get("clear_the_air_required") is not None:
@@ -1756,6 +1758,8 @@ def _pick_present_classmates(acad_res: dict[str, Any], session_id: int) -> list[
                     _add(row.get("name"))
                     if len(picked) >= 3:
                         break
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             pass
     return picked
@@ -5280,16 +5284,21 @@ def _run_pre_turn_phase_impl(
             _pre_meta_cal["weather_archetype"] = str(_eff_cal_weather["archetype"])
         if isinstance(_eff_cal_date, dict) and _eff_cal_date.get("season"):
             _pre_meta_cal["season"] = str(_eff_cal_date["season"])
-        if isinstance(_fest_bundle, (list, tuple)) and _fest_bundle:
+        _fest_items = (
+            (_fest_bundle.get("landmarks") or [])
+            if isinstance(_fest_bundle, dict)
+            else (_fest_bundle if isinstance(_fest_bundle, (list, tuple)) else [])
+        )
+        if _fest_items:
             _pre_meta_cal["active_festival_titles"] = [
                 str(f.get("title") or f.get("name") or "").strip()
-                for f in _fest_bundle
+                for f in _fest_items
                 if isinstance(f, dict) and str(f.get("title") or f.get("name") or "").strip()
             ]
             _pre_meta_cal["active_festival_keys"] = [
-                str(f.get("festival_key") or f.get("key") or f.get("id") or "").strip()
-                for f in _fest_bundle
-                if isinstance(f, dict) and str(f.get("festival_key") or f.get("key") or f.get("id") or "").strip()
+                str(f.get("id") or f.get("festival_key") or f.get("key") or "").strip()
+                for f in _fest_items
+                if isinstance(f, dict) and str(f.get("id") or f.get("festival_key") or f.get("key") or "").strip()
             ]
 
     _precomputed_dep_bundle = None

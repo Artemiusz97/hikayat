@@ -1876,6 +1876,7 @@ def _enrich_session_for_client_body(
                 _social_by_low: dict[str, dict[str, Any]] = {}
                 _social_list: list[dict[str, Any]] = []
                 for _dp_nm in _dp_names:
+                    _dep_key = re.sub(r"\s+", " ", _dp_nm.strip().lower())
                     _comp = _soc_pacing.sync_and_get_composure(
                         int(session["id"]),
                         _dp_nm,
@@ -1900,7 +1901,7 @@ def _enrich_session_for_client_body(
                         "mood_key": _m_key,
                         "mood_label": _soc_locales.get_mood_label(_m_key, lang=_ui_lg),
                     }
-                    _mood_by_low[_dp_nm.lower()] = _m_obj
+                    _mood_by_low[_dep_key] = _m_obj
                     if session["active_dialogue_mood"] is None:
                         session["active_dialogue_mood"] = _m_obj
 
@@ -1911,7 +1912,6 @@ def _enrich_session_for_client_body(
                         _comp_state_val,
                         clear_the_air_required=_clear_req_val,
                     )
-                    _dep_key = re.sub(r"\s+", " ", _dp_nm.strip().lower())
                     _dep_st = _dep_states.get(_dep_key) or {}
                     _borrowed_turns: int | None = None
                     if (
@@ -1930,13 +1930,13 @@ def _enrich_session_for_client_body(
                         "borrowed_turns_remaining": _borrowed_turns,
                     }
                     _social_list.append(_s_obj)
-                    _social_by_low[_dp_nm.lower()] = _s_obj
+                    _social_by_low[_dep_key] = _s_obj
                 session["active_dialogue_social"] = _social_list
                 for _list_k in ("current_npcs", "party_npcs"):
                     if isinstance(session.get(_list_k), list):
                         for _npc_item in session[_list_k]:
                             if isinstance(_npc_item, dict):
-                                _nm_l = str(_npc_item.get("name") or "").strip().lower()
+                                _nm_l = re.sub(r"\s+", " ", str(_npc_item.get("name") or "").strip().lower())
                                 if _nm_l in _mood_by_low:
                                     _npc_item["dialogue_mood"] = _mood_by_low[_nm_l]
                                 if _nm_l in _social_by_low:

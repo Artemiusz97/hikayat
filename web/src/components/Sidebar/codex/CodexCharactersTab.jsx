@@ -173,6 +173,8 @@ const WEATHER_GROUP_KEYS = new Set([
   'sunny_clear', 'breeze_mild', 'fog_overcast', 'rain_storms', 'snow_cold',
 ]);
 
+const SEASON_KEYS = new Set(['spring', 'summer', 'autumn', 'winter']);
+
 const isMaskedSlotValue = (value, t) => {
   const s = String(value || '').trim();
   if (!s) return false;
@@ -286,10 +288,27 @@ const CodexCharactersTab = ({
     const likedTopicEntries = resolveSocialSlotEntries(npc.liked_topics, npc.discovered_liked_topics, 'social.topics', t);
     const dislikedTopicEntries = resolveSocialSlotEntries(npc.disliked_topics, npc.discovered_disliked_topics, 'social.topics', t);
     const seasonalTastes = npc.seasonal_tastes && typeof npc.seasonal_tastes === 'object' ? npc.seasonal_tastes : {};
-    const formatTasteValue = (val) => {
+    const formatWeatherValue = (keyVal, labelVal) => {
+      const k = String(keyVal || '').trim().toLowerCase();
+      const s = String(labelVal || '').trim();
+      if (isMaskedSlotValue(k, t) || isMaskedSlotValue(s, t)) return '';
+      if (k && WEATHER_GROUP_KEYS.has(k)) return t(`social.weather_groups.${k}`, s || k);
+      if (!s) return '';
+      if (WEATHER_GROUP_KEYS.has(s.toLowerCase())) return t(`social.weather_groups.${s.toLowerCase()}`, s);
+      return s;
+    };
+    const formatSeasonValue = (keyVal, labelVal) => {
+      const k = String(keyVal || '').trim().toLowerCase();
+      const s = String(labelVal || '').trim();
+      if (isMaskedSlotValue(k, t) || isMaskedSlotValue(s, t)) return '';
+      if (k && SEASON_KEYS.has(k)) return t(`calendar.season_${k}`, s || k);
+      if (!s) return '';
+      if (SEASON_KEYS.has(s.toLowerCase())) return t(`calendar.season_${s.toLowerCase()}`, s);
+      return s;
+    };
+    const formatFestivalValue = (val) => {
       const s = String(val || '').trim();
       if (!s || isMaskedSlotValue(s, t)) return '';
-      if (WEATHER_GROUP_KEYS.has(s)) return t(`social.weather_groups.${s}`, s);
       return s;
     };
     const maskedSeasonalCount = [
@@ -301,23 +320,51 @@ const CodexCharactersTab = ({
     ].filter((val) => isMaskedSlotValue(val, t)).length;
     const maskedTopicCount = [...likedTopicEntries, ...dislikedTopicEntries].filter((e) => e.masked).length;
 
+    const rawFoldedPrefSet = new Set();
+    (Array.isArray(npc.liked_topics) ? npc.liked_topics : []).forEach((v) => {
+      const s = String(v || '').trim();
+      if (s && !isMaskedSlotValue(s, t)) rawFoldedPrefSet.add(s.toLowerCase());
+    });
+    [seasonalTastes.liked_season, seasonalTastes.liked_weather].forEach((v) => {
+      const s = String(v || '').trim();
+      if (s && !isMaskedSlotValue(s, t)) rawFoldedPrefSet.add(s.toLowerCase());
+    });
+
+    const rawFoldedDislikeSet = new Set();
+    (Array.isArray(npc.disliked_topics) ? npc.disliked_topics : []).forEach((v) => {
+      const s = String(v || '').trim();
+      if (s && !isMaskedSlotValue(s, t)) rawFoldedDislikeSet.add(s.toLowerCase());
+    });
+    [seasonalTastes.disliked_season, seasonalTastes.disliked_weather].forEach((v) => {
+      const s = String(v || '').trim();
+      if (s && !isMaskedSlotValue(s, t)) rawFoldedDislikeSet.add(s.toLowerCase());
+    });
+
     const preferences = [];
     const prefSeen = new Set();
-    appendUniqueLabels(preferences, prefSeen, basePreferences);
+    appendUniqueLabels(
+      preferences,
+      prefSeen,
+      basePreferences.filter((p) => !rawFoldedPrefSet.has(String(p || '').trim().toLowerCase()))
+    );
     appendUniqueLabels(preferences, prefSeen, likedTopicEntries.filter((e) => !e.masked).map((e) => e.label));
     appendUniqueLabels(preferences, prefSeen, [
-      formatTasteValue(seasonalTastes.liked_season),
-      formatTasteValue(seasonalTastes.liked_weather),
-      formatTasteValue(seasonalTastes.favorite_festival_title || seasonalTastes.favorite_festival),
+      formatSeasonValue(seasonalTastes.liked_season_key, seasonalTastes.liked_season),
+      formatWeatherValue(seasonalTastes.liked_weather_key, seasonalTastes.liked_weather),
+      formatFestivalValue(seasonalTastes.favorite_festival_title || seasonalTastes.favorite_festival),
     ]);
 
     const dislikes = [];
     const dislikeSeen = new Set();
-    appendUniqueLabels(dislikes, dislikeSeen, baseDislikes);
+    appendUniqueLabels(
+      dislikes,
+      dislikeSeen,
+      baseDislikes.filter((d) => !rawFoldedDislikeSet.has(String(d || '').trim().toLowerCase()))
+    );
     appendUniqueLabels(dislikes, dislikeSeen, dislikedTopicEntries.filter((e) => !e.masked).map((e) => e.label));
     appendUniqueLabels(dislikes, dislikeSeen, [
-      formatTasteValue(seasonalTastes.disliked_season),
-      formatTasteValue(seasonalTastes.disliked_weather),
+      formatSeasonValue(seasonalTastes.disliked_season_key, seasonalTastes.disliked_season),
+      formatWeatherValue(seasonalTastes.disliked_weather_key, seasonalTastes.disliked_weather),
     ]);
     const hasSocialProfileSlots = Boolean(
       hobbyEntries.length > 0 || maskedTopicCount > 0 || maskedSeasonalCount > 0

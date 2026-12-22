@@ -755,7 +755,7 @@ SOCIAL_OVERHAUL_LABELS = {
         "hobby_unlocked": "Hobi Ditemui",
         "liked_topic_unlocked": "Topik Digemari Ditemui",
         "disliked_topic_unlocked": "Topik Tidak Digemari Ditemui",
-        "seasonal_taste_unlocked": "Citra Rasa Bermusim Ditemui",
+        "seasonal_taste_unlocked": "Cita Rasa Bermusim Ditemui",
         "second_wind": "Tenaga Kedua",
         "milestone_gate_close_friend": "Ikatan Sedia Melangkah",
         "milestone_gate_confidant": "Ikatan Terdalam Menanti",

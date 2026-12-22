@@ -131,7 +131,7 @@ _QUEST_KEYWORDS: tuple[str, ...] = (
     "assignment brief",
 )
 
-_LEWD_EXPLICIT_KEYWORDS: tuple[str, ...] = (
+LEWD_EXPLICIT_KEYWORDS: tuple[str, ...] = (
     "fuck",
     "fucking",
     "naked",
@@ -165,18 +165,18 @@ _LEWD_EXPLICIT_KEYWORDS: tuple[str, ...] = (
     "sleep with me",
     "come to bed",
     "spend the night",
-    "in bed",
+    "into bed",
     "make out",
     "sex",
     "sexual",
     "lewd",
-    "explicit",
     "dirty talk",
     "sensitive spot",
     "fondle",
     "grope",
     "seduce",
 )
+_LEWD_EXPLICIT_KEYWORDS = LEWD_EXPLICIT_KEYWORDS
 
 _FLIRTY_KEYWORDS: tuple[str, ...] = (
     "flirt",
@@ -190,14 +190,14 @@ _FLIRTY_KEYWORDS: tuple[str, ...] = (
     "handsome",
     "sexy",
     "cute",
-    "pretty",
     "kiss",
     "hold your hand",
     "lean close",
     "pull close",
     "romantic",
     "crush",
-    "date",
+    "on a date",
+    "date night",
     "chemistry",
     "seductive",
     "compliment",

@@ -836,10 +836,36 @@ def is_choice_allowed_for_partner_profile(
     )
     raw_cat_chk = str(c_dict.get("category") or "").strip().lower()
     raw_soc_cat_chk = str(c_dict.get("social_category") or "").strip().lower()
+    _known_legacy_cats = (
+        "get_to_know",
+        "friendly_situational",
+        "humor_banter",
+        "flirt_chemistry",
+        "lewd_explicit",
+        "friction_rivalry",
+        "callbacks_history",
+        "clear_the_air",
+    )
+    _known_social_cats = (
+        "friendly",
+        "funny",
+        "deep",
+        "flirty",
+        "lewd",
+        "bold",
+        "quest",
+        "utility",
+        "exit",
+    )
+    _is_canon_cat = raw_cat_chk in _known_legacy_cats
+    _is_canon_soc = raw_soc_cat_chk in _known_social_cats
     inferred_cat_chk = (
-        _infer_social_category_from_choice(c_dict)
-        if not (raw_cat_chk or raw_soc_cat_chk)
-        else ""
+        ""
+        if (
+            (_is_canon_cat and (not raw_soc_cat_chk or _is_canon_soc))
+            or (not raw_cat_chk and _is_canon_soc)
+        )
+        else _infer_social_category_from_choice(c_dict)
     )
     if (
         raw_cat_chk == "lewd_explicit"
@@ -1436,6 +1462,8 @@ def enforce_conversation_choice_bands(
     if sess_id:
         try:
             lead_disc_rows = db.get_contact_dossier_discoveries(int(sess_id), lead_char_id, lead_partner) or []
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             lead_disc_rows = []
     merged_lead_ent: Dict[str, Any] = {}
@@ -1758,7 +1786,7 @@ def enforce_conversation_choice_bands(
         kept_b2: List[Dict[str, Any]] = [
             c for c in band2 if c.get("_accept_active_bid") or c.get("accept_active_bid")
         ]
-        if vibe_tier in ("warm", "clicking") and is_romantic_ladder_active(pace_ctx, allows_flirt=allows_flirt):
+        if not is_hostile_le_51 and vibe_tier in ("warm", "clicking") and is_romantic_ladder_active(pace_ctx, allows_flirt=allows_flirt):
             ladder_b2 = build_s0_s2_romantic_ladder_choices(
                 profile=lead_profile,
                 session=sess,
@@ -2213,6 +2241,13 @@ def build_conversation_prompt_directive(
                 + "\n"
             )
 
+    lead_p_char: Optional[Dict[str, Any]] = None
+    if party:
+        _p0 = party[0]
+        if isinstance(_p0, (list, tuple)) and _p0 and isinstance(_p0[0], dict):
+            lead_p_char = _p0[0]
+        elif isinstance(_p0, dict):
+            lead_p_char = _p0
     stage_hint = ""
     if is_romantic_ladder_active(
         pace_ctx,
@@ -2222,6 +2257,7 @@ def build_conversation_prompt_directive(
             prof.get("contact"),
             str((session or {}).get("scenario") or "fantasy"),
             session=session if isinstance(session, dict) else None,
+            player_char=lead_p_char,
         ),
     ):
         bid_note = ""

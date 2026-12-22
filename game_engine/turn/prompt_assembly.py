@@ -417,7 +417,7 @@ def build_zone3_social_directives(
             if h_line:
                 lines.append(h_line)
 
-        if prof is not None and anom_tag not in ("anomaly", "anomaly_entity") and not clear_req and comp_state not in ("cold_shoulder", "walked_away", "focus_on_road"):
+        if prof is not None and not is_child_npc and not is_child_player and anom_tag not in ("anomaly", "anomaly_entity") and not clear_req and comp_state not in ("cold_shoulder", "walked_away", "focus_on_road"):
             v_line = _build_provocative_voice_line(
                 safe_p,
                 prof,
@@ -461,7 +461,11 @@ def build_zone3_social_directives(
 
     dep_dirs = list(meta.get("_social_departure_directives") or ())
     for raw_dep in dep_dirs:
-        safe_dep = _sanitize_zone3_social_text(str(raw_dep).replace("[", "").replace("]", ""))
+        dep_text = str(raw_dep).replace("[", "").replace("]", "")
+        dep_text = re.sub(r"\bin\s+about\s+\d+\s*(?:minutes?|mins?)\b", "shortly", dep_text, flags=re.IGNORECASE)
+        dep_text = re.sub(r"\bin\s+\d+\s*(?:minutes?|mins?)\b", "shortly", dep_text, flags=re.IGNORECASE)
+        dep_text = re.sub(r"\babout\s+\d+\s*(?:minutes?|mins?)\b", "a short while", dep_text, flags=re.IGNORECASE)
+        safe_dep = _sanitize_zone3_social_text(dep_text)
         if safe_dep:
             lines.append(f"- Departure cue: {safe_dep}.")
 

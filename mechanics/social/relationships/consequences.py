@@ -1503,6 +1503,8 @@ def _lookup_npc_record(
             wr = db.get_world_roster_npc(session_id, npc_name, include_legacy_rosters=True)
             if isinstance(wr, dict):
                 return wr
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             pass
     if isinstance(target_scene_npc, dict):
@@ -1538,19 +1540,75 @@ def _resolve_ambient_weather_nudge(
         WEATHER_GROUP_MAP,
     )
 
-    raw_weather = str(sess.get("weather") or sess.get("current_weather") or "").strip().lower()
-    weather_grp = WEATHER_GROUP_MAP.get(raw_weather, raw_weather)
-    season = str(sess.get("season") or sess.get("current_season") or "").strip().lower()
+    pre_meta = sess.get("_pre_turn_social_meta") if isinstance(sess.get("_pre_turn_social_meta"), dict) else {}
+    raw_weather = str(
+        pre_meta.get("weather_archetype")
+        or sess.get("weather")
+        or sess.get("current_weather")
+        or ""
+    ).strip().lower()
+    season = str(
+        pre_meta.get("season")
+        or sess.get("season")
+        or sess.get("current_season")
+        or ""
+    ).strip().lower()
+
+    fest_keys: set[str] = set()
+    meta_fks = pre_meta.get("active_festival_keys")
+    if isinstance(meta_fks, (list, tuple, set)):
+        for fk in meta_fks:
+            fk_clean = str(fk or "").strip().lower()
+            if fk_clean:
+                fest_keys.add(fk_clean)
     raw_fest = sess.get("active_festival") or ""
     if isinstance(raw_fest, dict):
-        fest_key = str(raw_fest.get("id") or raw_fest.get("festival_id") or raw_fest.get("key") or "").strip().lower()
-    else:
-        fest_key = str(raw_fest).strip().lower()
+        fk_top = str(raw_fest.get("id") or raw_fest.get("festival_id") or raw_fest.get("key") or "").strip().lower()
+        if fk_top:
+            fest_keys.add(fk_top)
+    elif raw_fest:
+        fest_keys.add(str(raw_fest).strip().lower())
 
+    cal_state = (
+        sess.get("calendar_state")
+        if isinstance(sess.get("calendar_state"), dict)
+        else sess.get("calendar_state_json")
+    )
+    if (not raw_weather or not season) and cal_state:
+        try:
+            from mechanics.world.calendar import (
+                normalize_season_length,
+                resolve_calendar_date,
+                resolve_current_weather,
+            )
+
+            cal_day = int(sess.get("current_day") or 1)
+            cal_min = int(sess.get("current_minute") if sess.get("current_minute") is not None else 480)
+            slen = normalize_season_length(sess.get("season_length"))
+            if not season:
+                cal_date = resolve_calendar_date(cal_day, season_length=slen, calendar_state=cal_state)
+                season = str((cal_date or {}).get("season") or "").strip().lower()
+            if not raw_weather:
+                cal_w = resolve_current_weather(
+                    int(sess.get("id") or 0),
+                    cal_day,
+                    cal_min,
+                    season_length=slen,
+                    calendar_state=cal_state,
+                    scenario_key=str(sess.get("scenario") or "fantasy"),
+                )
+                raw_weather = str((cal_w or {}).get("archetype") or "").strip().lower()
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
+    weather_grp = WEATHER_GROUP_MAP.get(raw_weather, raw_weather)
+    fav_fest = str(profile.favorite_festival or "").lower()
     if (
         (weather_grp and weather_grp == str(profile.liked_weather or "").lower())
         or (season and season == str(profile.liked_season or "").lower())
-        or (fest_key and fest_key == str(profile.favorite_festival or "").lower())
+        or (fav_fest and fav_fest in fest_keys)
     ):
         return 0.90, 1
     if (
@@ -1569,6 +1627,8 @@ def _extract_npc_appearance(contact_obj: dict[str, Any] | None) -> dict[str, Any
     if isinstance(app, str) and app.strip().startswith("{"):
         try:
             app = json.loads(app)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             app = {}
     if isinstance(app, dict) and app:
@@ -1577,6 +1637,8 @@ def _extract_npc_appearance(contact_obj: dict[str, Any] | None) -> dict[str, Any
     if isinstance(basic, str) and basic.strip().startswith("{"):
         try:
             basic = json.loads(basic)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             basic = {}
     if isinstance(basic, dict) and isinstance(basic.get("appearance"), dict):
@@ -1818,6 +1880,8 @@ def _maybe_discover_observed_hobby(
         for row in db.get_contact_dossier_discoveries(session_id, int(character_id or 0), npc_name) or []:
             if isinstance(row, dict) and str(row.get("fact_category") or "").strip().lower() == "hobby":
                 existing_keys.add(str(row.get("fact_key") or "").strip().lower())
+    except (NameError, UnboundLocalError, ImportError):
+        raise
     except Exception:
         existing_keys = set()
 
@@ -1841,6 +1905,197 @@ def _maybe_discover_observed_hobby(
             "hobby_unlocked", detail=rec["fact_value"], lang=lang, tone="positive"
         )
         for rec in fresh
+    ]
+
+
+def _maybe_discover_dialogue_facts(
+    session_id: int,
+    character_id: int,
+    npc_name: str,
+    *,
+    topic_id: str,
+    social_topic_id: str,
+    matched_hobbies: list[str],
+    action: dict[str, Any] | None,
+    profile: Any,
+    earshot_character_ids: list[int] | None = None,
+    turn_number: int = 0,
+    scen: str = "fantasy",
+    lang: str = "en",
+) -> list[dict[str, Any]]:
+    """Persists matching hobby, topic, and seasonal taste facts uncovered via dialogue."""
+    if not session_id or not npc_name:
+        return []
+    from mechanics.characters.traits.hobbies_topics import (
+        HOBBY_CATALOG,
+        get_season_display_label,
+        get_topic_display_label,
+        get_weather_group_display_label,
+        resolve_topic_id,
+    )
+
+    act = action or {}
+    candidates: list[tuple[str, str, str, str, str]] = []
+    seen_cands: set[tuple[str, str]] = set()
+
+    def _add_cand(f_cat: str, f_key: str, en_val: str, pill_key: str, pill_detail: str) -> None:
+        ck = (f_cat.lower(), f_key.lower())
+        if not f_cat or not f_key or not en_val or ck in seen_cands:
+            return
+        seen_cands.add(ck)
+        candidates.append((f_cat, f_key, en_val, pill_key, pill_detail or en_val))
+
+    raw_tid = str(topic_id or "").strip().lower()
+    raw_stid = str(social_topic_id or "").strip().lower()
+    raw_hobby_ids: list[str] = [str(h).strip().lower() for h in (matched_hobbies or []) if str(h or "").strip()]
+    explicit_hid = str(act.get("_hobby_id") or "").strip().lower()
+    if explicit_hid:
+        raw_hobby_ids.append(explicit_hid)
+    for rt in (raw_tid, raw_stid):
+        for pref in ("get_to_know:hobby_", "hobby_"):
+            if rt.startswith(pref):
+                raw_hobby_ids.append(rt[len(pref):].strip())
+                break
+
+    prof_hobbies = {str(h).strip().lower() for h in (getattr(profile, "hobbies", ()) or ())}
+    for hid in raw_hobby_ids:
+        if hid and hid in prof_hobbies:
+            spec = HOBBY_CATALOG.get(hid) or {}
+            en_lbl = str(spec.get("label") or hid.replace("_", " ").title())
+            _add_cand(
+                "hobby",
+                f"hobby:{hid}",
+                en_lbl,
+                "hobby_unlocked",
+                locales.get_hobby_label(hid, lang=lang) or en_lbl,
+            )
+
+    prof_liked_t = {resolve_topic_id(t) for t in (getattr(profile, "liked_topics", ()) or ()) if t}
+    prof_disliked_t = {resolve_topic_id(t) for t in (getattr(profile, "disliked_topics", ()) or ()) if t}
+    for rt in (raw_stid, raw_tid):
+        if not rt:
+            continue
+        t_slug = rt.split(":", 1)[1].strip() if ":" in rt else rt
+        if t_slug.startswith("topic_"):
+            t_slug = t_slug[len("topic_"):].strip()
+        if any(t_slug.startswith(p) for p in ("calendar_", "hobby_", "weather_", "season_", "festival_")):
+            continue
+        t_canon = resolve_topic_id(t_slug)
+        if not t_canon:
+            continue
+        if t_canon in prof_liked_t:
+            en_lbl = get_topic_display_label(t_canon, scenario=scen)
+            _add_cand(
+                "liked_topic",
+                f"liked_topic:{t_canon}",
+                en_lbl,
+                "liked_topic_unlocked",
+                locales.get_topic_label(t_canon, lang=lang, scenario=scen) or en_lbl,
+            )
+        elif t_canon in prof_disliked_t:
+            en_lbl = get_topic_display_label(t_canon, scenario=scen)
+            _add_cand(
+                "disliked_topic",
+                f"disliked_topic:{t_canon}",
+                en_lbl,
+                "disliked_topic_unlocked",
+                locales.get_topic_label(t_canon, lang=lang, scenario=scen) or en_lbl,
+            )
+
+    liked_w = str(getattr(profile, "liked_weather", "") or "").strip().lower()
+    disliked_w = str(getattr(profile, "disliked_weather", "") or "").strip().lower()
+    liked_s = str(getattr(profile, "liked_season", "") or "").strip().lower()
+    disliked_s = str(getattr(profile, "disliked_season", "") or "").strip().lower()
+    fav_f = str(getattr(profile, "favorite_festival", "") or "").strip().lower()
+    fav_f_title = str(getattr(profile, "favorite_festival_title", "") or "").strip()
+
+    for rt in (raw_tid, raw_stid):
+        if not rt:
+            continue
+        for pref in ("friendly_situational:calendar_weather_", "calendar_weather_", "weather_"):
+            if rt.startswith(pref):
+                wg = rt[len(pref):].strip()
+                if wg and wg == liked_w:
+                    en_lbl = get_weather_group_display_label(wg)
+                    _add_cand(
+                        "liked_weather",
+                        f"liked_weather:{wg}",
+                        en_lbl,
+                        "seasonal_taste_unlocked",
+                        locales.get_weather_group_label(wg, lang=lang) or en_lbl,
+                    )
+                elif wg and wg == disliked_w:
+                    en_lbl = get_weather_group_display_label(wg)
+                    _add_cand(
+                        "disliked_weather",
+                        f"disliked_weather:{wg}",
+                        en_lbl,
+                        "seasonal_taste_unlocked",
+                        locales.get_weather_group_label(wg, lang=lang) or en_lbl,
+                    )
+                break
+        for pref in ("friendly_situational:calendar_season_", "calendar_season_", "season_"):
+            if rt.startswith(pref):
+                sz = rt[len(pref):].strip()
+                if sz and sz == liked_s:
+                    en_lbl = get_season_display_label(sz)
+                    _add_cand("liked_season", f"liked_season:{sz}", en_lbl, "seasonal_taste_unlocked", en_lbl)
+                elif sz and sz == disliked_s:
+                    en_lbl = get_season_display_label(sz)
+                    _add_cand("disliked_season", f"disliked_season:{sz}", en_lbl, "seasonal_taste_unlocked", en_lbl)
+                break
+        for pref in (
+            "callbacks_history:calendar_festival_",
+            "friendly_situational:calendar_festival_",
+            "calendar_festival_",
+            "festival_",
+        ):
+            if rt.startswith(pref):
+                fid = rt[len(pref):].strip()
+                if fid and fav_f and fid == fav_f:
+                    f_lbl = fav_f_title or fid.replace("_", " ").title()
+                    _add_cand("favorite_festival", f"favorite_festival:{fid}", f_lbl, "seasonal_taste_unlocked", f_lbl)
+                break
+
+    if not candidates:
+        return []
+
+    existing_keys: set[tuple[str, str]] = set()
+    try:
+        for row in db.get_contact_dossier_discoveries(session_id, int(character_id or 0), npc_name) or []:
+            if isinstance(row, dict):
+                existing_keys.add(
+                    (
+                        str(row.get("fact_category") or "").strip().lower(),
+                        str(row.get("fact_key") or "").strip().lower(),
+                    )
+                )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        existing_keys = set()
+
+    fresh = [c for c in candidates if (c[0].lower(), c[1].lower()) not in existing_keys]
+    if not fresh:
+        return []
+    targets = list(earshot_character_ids) if earshot_character_ids else [int(character_id or 0)]
+    inserted = db.record_contact_dossier_discoveries(
+        session_id,
+        npc_name,
+        [
+            {"fact_category": f_cat, "fact_key": f_key, "fact_value": en_val}
+            for f_cat, f_key, en_val, _pk, _pd in fresh
+        ],
+        character_ids=targets,
+        discovered_turn=turn_number,
+        primary_character_id=int(character_id or 0),
+        discovery_source="dialogue",
+    )
+    if not inserted:
+        return []
+    return [
+        locales.build_turn_feedback_pill_payload(pill_key, detail=pill_detail, lang=lang, tone="positive")
+        for _f_cat, _f_key, _en_val, pill_key, pill_detail in fresh
     ]
 
 
@@ -1934,15 +2189,36 @@ def _apply_group_conversation_ripples(
                     if t_canon in set(l_profile.liked_topics):
                         t_spec = CORE_TOPIC_CATALOG.get(t_canon) or GENRE_SUPERNATURAL_TOPICS.get(t_canon) or {}
                         t_lbl = str(t_spec.get("label") or t_canon.replace("_", " ").title())
-                        db.record_contact_dossier_discoveries(
-                            session_id,
-                            listener_name,
-                            [{"fact_category": "liked_topic", "fact_key": f"liked_topic:{t_canon}", "fact_value": t_lbl}],
-                            character_ids=earshot_character_ids or [int(character_id or 0)],
-                            discovered_turn=turn_number,
-                            primary_character_id=int(character_id or 0),
-                            discovery_source="group_dialogue",
-                        )
+                        fk_lt = f"liked_topic:{t_canon}"
+                        existing_lt = {
+                            (
+                                str(r.get("fact_category") or "").strip().lower(),
+                                str(r.get("fact_key") or "").strip().lower(),
+                            )
+                            for r in (db.get_contact_dossier_discoveries(session_id, int(character_id or 0), listener_name) or [])
+                            if isinstance(r, dict)
+                        }
+                        if ("liked_topic", fk_lt.lower()) not in existing_lt:
+                            ins_lt = db.record_contact_dossier_discoveries(
+                                session_id,
+                                listener_name,
+                                [{"fact_category": "liked_topic", "fact_key": fk_lt, "fact_value": t_lbl}],
+                                character_ids=earshot_character_ids or [int(character_id or 0)],
+                                discovered_turn=turn_number,
+                                primary_character_id=int(character_id or 0),
+                                discovery_source="group_dialogue",
+                            )
+                            if ins_lt:
+                                pills.append(
+                                    locales.build_turn_feedback_pill_payload(
+                                        "liked_topic_unlocked",
+                                        detail=locales.get_topic_label(t_canon, lang=lang, scenario=scen) or t_lbl,
+                                        lang=lang,
+                                        tone="positive",
+                                    )
+                                )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
                 except Exception:
                     pass
         elif l_align == "disliked":
@@ -2073,6 +2349,8 @@ def apply_v50_social_turn_for_npc(
 
         prof_conv = resolve_partner_conversation_profile(sess, npc_name, party=party, current_npcs=all_scene_npcs)
         is_on_date = bool(is_on_date or prof_conv.get("is_private_meetup"))
+    except (NameError, UnboundLocalError, ImportError):
+        raise
     except Exception:
         pass
 
@@ -2089,6 +2367,7 @@ def apply_v50_social_turn_for_npc(
                     scen,
                     session=sess,
                     session_id=session_id,
+                    player_char=_extract_player_char(party),
                 )
             )
         except (NameError, UnboundLocalError, ImportError):
@@ -2455,6 +2734,8 @@ def apply_v50_social_turn_for_npc(
         if is_gift and adj_delta > 0:
             try:
                 db.record_npc_social_milestone(session_id, npc_name, increment_gifts=1, turn_updated=turn_number)
+            except (NameError, UnboundLocalError, ImportError):
+                raise
             except Exception:
                 pass
 
@@ -2620,6 +2901,8 @@ def apply_v50_social_turn_for_npc(
     if isinstance(_t_npc_basic, str):
         try:
             _t_npc_basic = json.loads(_t_npc_basic)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             _t_npc_basic = {}
     in_desire_room_now = bool(is_session_in_desire_room(sess))
@@ -2735,8 +3018,24 @@ def apply_v50_social_turn_for_npc(
             )
         )
 
-    # Visual room auto-discovery of hobby (Spec §6.5)
+    # Visual room auto-discovery of hobby (Spec §6.5) + dialogue discovery of topics/hobbies/seasonal tastes
     if contact_eligible:
+        pills.extend(
+            _maybe_discover_dialogue_facts(
+                session_id,
+                int(character_id or 0),
+                npc_name,
+                topic_id=topic_id,
+                social_topic_id=social_topic_id,
+                matched_hobbies=matched_hobbies,
+                action=act,
+                profile=npc_profile,
+                earshot_character_ids=earshot_cids,
+                turn_number=turn_number,
+                scen=scen,
+                lang=lang,
+            )
+        )
         pills.extend(
             _maybe_discover_observed_hobby(
                 session_id,

@@ -2435,7 +2435,7 @@ async def prepare_and_roll_action(
     _chosen_intent_pre = str(chosen.get("intent") or (classification.get("intent") if is_custom else "") or "").strip().lower()
     _chosen_sub_pre = str(chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or "").strip().lower()
     from game_engine.text.matching import matches_keyword_boundary as _match_kw_bnd_pre
-    from mechanics.social.conversation.social_profile import _LEWD_EXPLICIT_KEYWORDS as _CS_LEWD_KWS_PRE
+    from mechanics.social.conversation.social_profile import LEWD_EXPLICIT_KEYWORDS as _CS_LEWD_KWS_PRE
     _is_explicit_lewd_pre = bool(
         label_text and _match_kw_bnd_pre(label_text, _CS_LEWD_KWS_PRE, allow_negated=False)
     )
@@ -3011,6 +3011,30 @@ async def prepare_and_roll_action(
                 or _cs_bi.get("is_adult_family")
             )
             _cs_is_child_target = bool(_is_child_rec_cs(_cs_npc_dict, scen_key=_cs_scen))
+            if not _cs_is_child_target and target_candidates:
+                _cs_scene_pool = (session.get("current_npcs") or session.get("npcs_present") or []) if isinstance(session, dict) else []
+                for _tc_nm in target_candidates:
+                    _tc_clean = str(_tc_nm or "").strip()
+                    _tc_low = _tc_clean.lower()
+                    if not _tc_low or _tc_low == _cs_target_name.lower():
+                        continue
+                    _tc_rec: Dict[str, Any] = {"name": _tc_clean}
+                    for _rn_tc in _cs_scene_pool:
+                        if isinstance(_rn_tc, dict) and str(_rn_tc.get("name") or "").strip().lower() == _tc_low:
+                            _tc_rec.update(_rn_tc)
+                            break
+                    _tc_contact = fetched_contacts_by_low.get(_tc_low)
+                    if isinstance(_tc_contact, dict):
+                        for _tck, _tcv in _tc_contact.items():
+                            if _tck == "basic_info" and isinstance(_tcv, dict) and isinstance(_tc_rec.get("basic_info"), dict):
+                                _m_tc_bi = dict(_tc_rec["basic_info"])
+                                _m_tc_bi.update(_tcv)
+                                _tc_rec["basic_info"] = _m_tc_bi
+                            elif _tcv not in (None, "", [], {}) or _tck not in _tc_rec:
+                                _tc_rec[_tck] = _tcv
+                    if _is_child_rec_cs(_tc_rec, scen_key=_cs_scen):
+                        _cs_is_child_target = True
+                        break
             _cs_is_child_player = bool(is_child_player_profile(session if isinstance(session, dict) else None, char))
             _cs_rel_score = _safe_int(_cs_npc_dict.get("relationship_score", _cs_npc_dict.get("score", 0)), 0)
             _cs_is_hostile = bool(

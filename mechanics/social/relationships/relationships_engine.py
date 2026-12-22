@@ -2049,7 +2049,9 @@ def _apply_hobbies_topics_fow_projection(
         if _is_revealed("liked_topic", tid, lbl):
             discovered_liked_topics.append(tid)
             masked_liked_topics.append(lbl)
-            fold_likes.append(lbl)
+            fold_likes.append(
+                _conv_locales.get_topic_label(tid, lang=lang, scenario=scen_key) if lang and lang != "en" else lbl
+            )
         else:
             masked_liked_topics.append(slot_mask)
 
@@ -2060,37 +2062,51 @@ def _apply_hobbies_topics_fow_projection(
         if _is_revealed("disliked_topic", tid, lbl):
             discovered_disliked_topics.append(tid)
             masked_disliked_topics.append(lbl)
-            fold_dislikes.append(lbl)
+            fold_dislikes.append(
+                _conv_locales.get_topic_label(tid, lang=lang, scenario=scen_key) if lang and lang != "en" else lbl
+            )
         else:
             masked_disliked_topics.append(slot_mask)
 
     ls_lbl = get_season_display_label(raw_liked_season)
     if raw_liked_season and _is_revealed("liked_season", raw_liked_season, ls_lbl):
         c["liked_season"] = ls_lbl
+        c["liked_season_key"] = raw_liked_season
         fold_likes.append(ls_lbl)
     else:
         c["liked_season"] = slot_mask if raw_liked_season else ""
+        c["liked_season_key"] = slot_mask if raw_liked_season else ""
 
     ds_lbl = get_season_display_label(raw_disliked_season)
     if raw_disliked_season and _is_revealed("disliked_season", raw_disliked_season, ds_lbl):
         c["disliked_season"] = ds_lbl
+        c["disliked_season_key"] = raw_disliked_season
         fold_dislikes.append(ds_lbl)
     else:
         c["disliked_season"] = slot_mask if raw_disliked_season else ""
+        c["disliked_season_key"] = slot_mask if raw_disliked_season else ""
 
     lw_lbl = get_weather_group_display_label(raw_liked_weather)
     if raw_liked_weather and _is_revealed("liked_weather", raw_liked_weather, lw_lbl):
         c["liked_weather"] = lw_lbl
-        fold_likes.append(lw_lbl)
+        c["liked_weather_key"] = raw_liked_weather
+        fold_likes.append(
+            _conv_locales.get_weather_group_label(raw_liked_weather, lang=lang) if lang and lang != "en" else lw_lbl
+        )
     else:
         c["liked_weather"] = slot_mask if raw_liked_weather else ""
+        c["liked_weather_key"] = slot_mask if raw_liked_weather else ""
 
     dw_lbl = get_weather_group_display_label(raw_disliked_weather)
     if raw_disliked_weather and _is_revealed("disliked_weather", raw_disliked_weather, dw_lbl):
         c["disliked_weather"] = dw_lbl
-        fold_dislikes.append(dw_lbl)
+        c["disliked_weather_key"] = raw_disliked_weather
+        fold_dislikes.append(
+            _conv_locales.get_weather_group_label(raw_disliked_weather, lang=lang) if lang and lang != "en" else dw_lbl
+        )
     else:
         c["disliked_weather"] = slot_mask if raw_disliked_weather else ""
+        c["disliked_weather_key"] = slot_mask if raw_disliked_weather else ""
 
     if raw_fav_fest and _is_revealed("favorite_festival", raw_fav_fest, raw_fav_fest_title):
         c["favorite_festival"] = raw_fav_fest
@@ -2107,10 +2123,20 @@ def _apply_hobbies_topics_fow_projection(
     c["discovered_liked_topics"] = discovered_liked_topics
     c["discovered_disliked_topics"] = discovered_disliked_topics
 
-    if not debug_reveal_all and not exempt_basic and isinstance(c.get("basic_info"), dict) and "hobbies" in c["basic_info"]:
-        b_copy = dict(c["basic_info"])
-        b_copy.pop("hobbies", None)
-        c["basic_info"] = b_copy
+    if not debug_reveal_all and not exempt_basic:
+        raw_bi = c.get("basic_info")
+        if isinstance(raw_bi, dict) and "hobbies" in raw_bi:
+            b_copy = dict(raw_bi)
+            b_copy.pop("hobbies", None)
+            c["basic_info"] = b_copy
+        elif isinstance(raw_bi, str) and raw_bi.strip().startswith("{"):
+            try:
+                parsed_bi = json.loads(raw_bi)
+                if isinstance(parsed_bi, dict) and "hobbies" in parsed_bi:
+                    parsed_bi.pop("hobbies", None)
+                    c["basic_info"] = json.dumps(parsed_bi)
+            except (ValueError, TypeError):
+                pass
 
     _fold_unique("preferences", fold_likes)
     _fold_unique("dislikes", fold_dislikes)

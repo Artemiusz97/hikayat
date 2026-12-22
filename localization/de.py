@@ -704,7 +704,7 @@ SOCIAL_OVERHAUL_LABELS = {
         "food_drink": "Essen, Kochen & Getränke",
         "art_music": "Kunst, Musik & Auftritte",
         "sports_training": "Sport, Fitness & Sparring",
-        "craft_tech_magic": "Handwerk, Technik & Arkanetheorie",
+        "craft_tech_magic": "Handwerk, Technik & Arkantheorie",
         "games_hobbies": "Spiele, Rätsel & Zeitvertreib",
         "local_gossip": "Lokaler Klatsch & Neuigkeiten",
         "mysteries_rumors": "Geheimnisse, Rätsel & seltsame Gerüchte",

@@ -479,6 +479,8 @@ def run_departure_turn_evaluation(
                                 if raw_energy is not None and int(raw_energy) <= 0:
                                     energy_exhausted = True
                                     vibe_tier_now = str(comp_row.get("vibe_tier") or "casual").strip().lower()
+                        except (NameError, UnboundLocalError, ImportError):
+                            raise
                         except Exception:
                             energy_exhausted = False
                     if energy_exhausted:

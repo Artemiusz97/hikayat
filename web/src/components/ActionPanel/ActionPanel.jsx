@@ -483,7 +483,7 @@ const ActionPanel = forwardRef(({
         )}
 
         <CollapsibleSection isOpen={!isCollapsed}>
-          {(physicalFocalPoint || activeBarrier || talkingStatusLabel) && (
+          {(physicalFocalPoint || activeBarrier || talkingStatusLabel || dialogueSocialEntries.length > 0) && (
             <div
               className={`mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 rounded-lg border text-xs ${
                 coverActive
@@ -543,7 +543,7 @@ const ActionPanel = forwardRef(({
                   className="flex flex-wrap items-center gap-1.5"
                 >
                   {dialogueSocialEntries.map((entry) => {
-                    const energyBand = String(entry.energy_band || 'engaged').toLowerCase();
+                    const energyBand = String(entry.energy_band || 'engaged').toLowerCase().replace(/\s+/g, '_');
                     const vibeTier = String(entry.vibe_tier || 'casual').toLowerCase();
                     const energyPct = Math.max(
                       0,
