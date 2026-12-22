@@ -1597,7 +1597,16 @@ def _resolve_ambient_weather_nudge(
                     calendar_state=cal_state,
                     scenario_key=str(sess.get("scenario") or "fantasy"),
                 )
-                raw_weather = str((cal_w or {}).get("archetype") or "").strip().lower()
+                cal_w_active = (
+                    cal_w.get("active")
+                    if isinstance(cal_w, dict) and isinstance(cal_w.get("active"), dict)
+                    else {}
+                )
+                raw_weather = str(
+                    cal_w_active.get("archetype")
+                    or (cal_w.get("archetype") if isinstance(cal_w, dict) else "")
+                    or ""
+                ).strip().lower()
         except (NameError, UnboundLocalError, ImportError):
             raise
         except Exception:
@@ -1931,6 +1940,7 @@ def _maybe_discover_dialogue_facts(
         get_season_display_label,
         get_topic_display_label,
         get_weather_group_display_label,
+        map_weather_to_group,
         resolve_topic_id,
     )
 
@@ -2014,7 +2024,8 @@ def _maybe_discover_dialogue_facts(
             continue
         for pref in ("friendly_situational:calendar_weather_", "calendar_weather_", "weather_"):
             if rt.startswith(pref):
-                wg = rt[len(pref):].strip()
+                raw_wg = rt[len(pref):].strip()
+                wg = map_weather_to_group(raw_wg) or raw_wg
                 if wg and wg == liked_w:
                     en_lbl = get_weather_group_display_label(wg)
                     _add_cand(
@@ -2045,8 +2056,14 @@ def _maybe_discover_dialogue_facts(
                     _add_cand("disliked_season", f"disliked_season:{sz}", en_lbl, "seasonal_taste_unlocked", en_lbl)
                 break
         for pref in (
+            "friendly_situational:calendar_upcoming_fest_",
+            "callbacks_history:calendar_past_fest_",
+            "friendly_situational:calendar_fest_",
             "callbacks_history:calendar_festival_",
             "friendly_situational:calendar_festival_",
+            "calendar_upcoming_fest_",
+            "calendar_past_fest_",
+            "calendar_fest_",
             "calendar_festival_",
             "festival_",
         ):

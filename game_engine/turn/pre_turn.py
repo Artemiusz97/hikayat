@@ -5280,8 +5280,11 @@ def _run_pre_turn_phase_impl(
 
     _pre_meta_cal = session.get("_pre_turn_social_meta") if isinstance(session, dict) else None
     if isinstance(_pre_meta_cal, dict):
-        if isinstance(_eff_cal_weather, dict) and _eff_cal_weather.get("archetype"):
-            _pre_meta_cal["weather_archetype"] = str(_eff_cal_weather["archetype"])
+        if isinstance(_eff_cal_weather, dict):
+            _cal_w_active = _eff_cal_weather.get("active") if isinstance(_eff_cal_weather.get("active"), dict) else {}
+            _cal_w_arch = str(_cal_w_active.get("archetype") or _eff_cal_weather.get("archetype") or "").strip()
+            if _cal_w_arch:
+                _pre_meta_cal["weather_archetype"] = _cal_w_arch
         if isinstance(_eff_cal_date, dict) and _eff_cal_date.get("season"):
             _pre_meta_cal["season"] = str(_eff_cal_date["season"])
         _fest_items = (
