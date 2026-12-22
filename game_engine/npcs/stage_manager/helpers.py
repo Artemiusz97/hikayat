@@ -55,6 +55,7 @@ class _PreTurnStageContext:
     crossed_realm: bool = False
     dest_r_rules: dict[str, Any] = field(default_factory=dict)
     waiting_outside_companions_dirty: bool = False
+    relocation_extra_updates: dict[str, Any] = field(default_factory=dict)
     doorbell_events: list[dict] = field(default_factory=list)
     crowd_flavor: str = ""
     crowd_state: dict = field(default_factory=dict)

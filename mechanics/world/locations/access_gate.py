@@ -39,10 +39,6 @@ from .constants import (
     PATROL_AUTHORITY_ROLES,
     PATROL_OFFICER_POOL,
     PERMIT_ACTION_KEYWORDS,
-    SECLUDED_LOCATION_KEYWORDS,
-    SECLUDED_PROP_KEYWORDS,
-    SECLUDED_SIBLING_NAME_KEYWORDS,
-    SECRET_CONTEXT_ACTION_KEYWORDS,
     TRUANCY_PASS_KEYWORDS,
     TRUANCY_STAFF_COMPANION_ROLES,
     _SANCTUARY_EXCLUDED_KEYWORDS,
@@ -1817,7 +1813,7 @@ def evaluate_node_access_gate(
             if isinstance(cand, dict) and (cand.get("user_id") or cand.get("gold") is not None):
                 char_obj = cand
                 break
-        user_id = int((char_obj or {}).get("user_id") or (session.get("host_id") if isinstance(session, dict) else 0) or 0)
+        user_id = int((char_obj or {}).get("user_id") or (session.get("host_user_id") or session.get("host_id") if isinstance(session, dict) else 0) or 0)
         db_char = db.get_character(user_id) if user_id else None
         avail_gold = int(
             (char_obj.get("gold") if (char_obj and char_obj.get("gold") is not None) else (db_char or {}).get("gold")) or 0
@@ -2899,242 +2895,19 @@ def get_privacy_nudge_choice(
 ) -> Phase2Choice | None:
     """
     Edge Case 7: When in a public sub-location with an active dialogue partner during
-    confidential, secret, or romantic tension, returns a choice to step into an adjacent secluded room or prop.
+    confidential, secret, or romantic tension, returns a choice to step into the nearest
+    real Discreet room (delegated to `mechanics.world.locations.relocation`).
     """
-    if not session_id or not partner_name:
-        return None
+    from .relocation import build_discreet_relocation_choice
 
-    sess_dict = session if isinstance(session, dict) else (getattr(session, '__dict__', {}) if session else {})
-
-    # Seclusion Guard: Stop appearing if already in a secluded prop or private/discreet location
-    curr_focal = str(sess_dict.get('focal_point') or '').strip().lower()
-    curr_loc_str = str(sess_dict.get('current_location') or '').strip()
-    curr_loc_lower = curr_loc_str.lower()
-    if curr_focal and any(k in curr_focal for k in SECLUDED_PROP_KEYWORDS):
-        return None
-    if any(k in curr_loc_lower for k in SECLUDED_LOCATION_KEYWORDS):
-        return None
-
-    eff_nid = str(current_node_id or sess_dict.get('current_node_id') or '').strip()
-    if not eff_nid and curr_loc_str:
-        eff_nid = db.resolve_node_id_from_location(session_id, curr_loc_str) or ''
-
-    curr_node = db.get_world_node(session_id, eff_nid) if eff_nid else None
-    if not curr_node and eff_nid:
-        resolved_id = db.resolve_node_id_from_location(session_id, eff_nid)
-        if resolved_id:
-            curr_node = db.get_world_node(session_id, resolved_id)
-
-    if not curr_node:
-        return None
-
-    try:
-        from mechanics.combat.enemy_profiles import is_anomalous_danger_zone
-        c_min_nudge = int(sess_dict.get("current_minute") or 720)
-        s_key_nudge = str(sess_dict.get("scenario") or "high_school_drama")
-        if is_anomalous_danger_zone(
-            location_name=curr_loc_str or str(curr_node.get("name") or ""),
-            location_id=str(curr_node.get("node_id") or eff_nid or ""),
-            current_minute=c_min_nudge,
-            session_id=int(session_id),
-            scen_key=s_key_nudge,
-            turn_count=None,
-        ):
-            return None
-    except Exception:
-        pass
-
-    priv_lvl = str(curr_node.get('privacy_level') or 'public').lower()
-    if priv_lvl in ('semi_private', 'private', 'restricted') or bool(curr_node.get('is_discreet')) or priv_lvl != 'public':
-        return None
-
-    parent_id = curr_node.get('parent_id')
-    if not parent_id:
-        return None
-
-    # Anti-badgering deflection guard: suppress if partner deflected within last 180 min
-    p_key = re.sub(r'[^a-z0-9_]+', '_', partner_name.lower().strip())
-    defl = (sess_dict.get('extra') or {}).get(f'privacy_deflected_{p_key}')
-    if defl and isinstance(defl, (list, tuple)) and len(defl) == 2:
-        d_day, d_min = defl
-        c_day = int(sess_dict.get('current_day') or 1)
-        c_min = int(sess_dict.get('current_minute') or 480)
-        if d_day == c_day and (c_min - d_min) < 180:
-            return None
-
-    # Check partner bond / context
-    contacts = db.get_contacts(session_id) or []
-    contact = next((c for c in contacts if str(c.get('name') or '').strip().lower() == partner_name.strip().lower()), None)
-    score = int(contact.get('relationship_score', 0) or 0) if contact else 0
-    track = str(contact.get('track', '')).lower() if contact else ''
-    is_romantic = (score >= 30) or (track == 'romantic')
-
-    action_text = ' '.join(str(a.get('label', '') if isinstance(a, dict) else a) for a in (actions or [])).lower()
-    is_secret_context = any(w in action_text for w in SECRET_CONTEXT_ACTION_KEYWORDS)
-
-    if not (is_romantic or is_secret_context):
-        return None
-
-    # Affinity-scaled DC curve (Stranger: DC 12 -> Acquaintance: 10-11 -> Friend: 8-9 -> Romantic/Dating: 5-7)
-    score_discount = max(0, min(6, score // 25))
-    track_bonus = 2 if track == 'romantic' else (1 if score >= 60 else 0)
-    home_dc_mod = 0
-    try:
-        from .residences import get_player_owned_or_starter_property_for_node
-        from .realty_catalog import resolve_realty_entry
-        owned_here = get_player_owned_or_starter_property_for_node(session_id, str(parent_id or curr_node['node_id']), session=sess_dict)
-        if owned_here and owned_here.get("catalog_entry"):
-            home_dc_mod = int(owned_here["catalog_entry"].get("cha_invite_dc_mod") or 0)
-        else:
-            prim_prop = db.get_primary_property(session_id)
-            if prim_prop and not prim_prop.get("is_starter"):
-                p_cat = resolve_realty_entry(str(prim_prop.get("property_id") or ""), session_or_id=sess_dict)
-                if p_cat:
-                    home_dc_mod = int(p_cat.get("cha_invite_dc_mod") or 0)
-    except Exception:
-        home_dc_mod = 0
-    openness_nudge_mod = 0
-    if isinstance(contact, dict):
-        c_app_pn = contact.get("appearance")
-        if isinstance(c_app_pn, str):
-            try:
-                c_app_pn = json.loads(c_app_pn)
-            except Exception:
-                c_app_pn = {}
-        if isinstance(c_app_pn, dict):
-            raw_op_pn = c_app_pn.get("erotic_openness") or c_app_pn.get("openness")
-            if raw_op_pn not in (None, ""):
-                from mechanics.intimacy import compute_with_you_comfort, normalize_openness_tier
-
-                op_t_pn = normalize_openness_tier(raw_op_pn)
-                sh_pn = len(contact.get("gameplay_intimate_events") or [])
-                host_pn = str(contact.get("disposition") or "").strip().lower() == "hostile"
-                comf_pn = compute_with_you_comfort(
-                    op_t_pn,
-                    relationship_score=score,
-                    relationship_track=track or "platonic",
-                    shared_intimate_count=sh_pn,
-                    is_hostile=host_pn,
-                )
-                if op_t_pn == "shameless":
-                    openness_nudge_mod = -2
-                elif op_t_pn == "bold":
-                    openness_nudge_mod = -1
-                elif op_t_pn == "prude":
-                    openness_nudge_mod = 2 if comf_pn["stage"] == "guarded" else (1 if comf_pn["stage"] == "warming_up" else 0)
-
-    base_dc = max(5, min(14, 12 - score_discount - track_bonus))
-    req_dc = max(3, min(14, base_dc + home_dc_mod + openness_nudge_mod))
-
-    scen_key = str(sess_dict.get('scenario') or 'high_school_drama')
-    from mechanics.world.locations.hierarchy import parse_tiered_location, format_tiered_location_string
-    pz, pp, _ = parse_tiered_location(curr_loc_str, scen_key, session_id=session_id)
-
-    # 1. Prefer adjacent secluded sibling room under the same facility for full room transition
-    all_nodes = db.get_session_world_nodes(session_id)
-    curr_nid = str(curr_node.get('node_id') or '')
-    siblings = [
-        n for n in all_nodes
-        if n.get('parent_id') == parent_id
-        and n.get('node_id') != curr_node['node_id']
-        and n.get('node_type') == 'ROOM'
-        and (n.get('privacy_level') in ('semi_private', 'private', 'restricted') or bool(n.get('is_discreet')))
-    ]
-
-    affiliated_siblings = []
-    other_siblings = []
-    for n in siblings:
-        nid = str(n.get('node_id') or '')
-        sj_raw = n.get('state_json')
-        sj_dict = json.loads(sj_raw) if isinstance(sj_raw, str) and sj_raw.strip().startswith('{') else (sj_raw if isinstance(sj_raw, dict) else {})
-        is_child = bool(getattr(sj_dict, 'get', lambda _k: None)('parent_sub_id') == curr_nid)
-        if nid.startswith(curr_nid + '_') or is_child:
-            affiliated_siblings.append(n)
-        else:
-            other_siblings.append(n)
-
-    def _sibling_priority(n: dict) -> tuple:
-        nid = str(n.get('node_id') or '')
-        is_affiliated = nid.startswith(curr_nid + '_')
-        name_low = str(n.get('name') or '').lower()
-        has_secluded_name = any(k in name_low for k in SECLUDED_SIBLING_NAME_KEYWORDS)
-        sj_raw = n.get('state_json')
-        sj_dict = json.loads(sj_raw) if isinstance(sj_raw, str) and sj_raw.strip().startswith('{') else (sj_raw if isinstance(sj_raw, dict) else {})
-        is_child = bool(getattr(sj_dict, 'get', lambda _k: None)('parent_sub_id') == curr_nid)
-        is_discreet = bool(n.get('is_discreet')) or bool(getattr(sj_dict, 'get', lambda _k: None)('is_discreet'))
-        return (0 if (is_affiliated or is_child) else 1, 0 if is_discreet else 1, 0 if has_secluded_name else 1)
-
-    def _sibling_priority_stable(n: dict) -> tuple:
-        pri = _sibling_priority(n)
-        try:
-            idx = all_nodes.index(n)
-        except Exception:
-            idx = 999
-        return (pri[0], pri[1], pri[2], idx)
-
-    if affiliated_siblings:
-        affiliated_siblings.sort(key=_sibling_priority_stable)
-        chosen_sub = affiliated_siblings[0]
-        dest_loc = format_tiered_location_string(pz, pp, chosen_sub['name'])
-        return Phase2Choice(
-            f'Step into {chosen_sub["name"]} with {partner_name} for privacy',
-            stat='CHA',
-            requirement=req_dc,
-            mp_cost=0,
-            intent='social_invite',
-            sub_intent='privacy_nudge',
-            target_npc=partner_name,
-            target_node_id=chosen_sub['node_id'],
-            target_location=dest_loc,
-            _privacy_nudge=True,
-            _band=2,
-        )
-
-    # 2. Check for a secluded prop within the current room
-    try:
-        from .seeds import get_node_props
-        room_props = get_node_props(session_id, curr_node['node_id'], scenario_key=scen_key)
-        for pr in room_props:
-            pr_low = pr.lower()
-            if pr_low != curr_focal and any(k in pr_low for k in SECLUDED_PROP_KEYWORDS):
-                dest_loc = format_tiered_location_string(pz, curr_node.get('name') or pp, pr)
-                return Phase2Choice(
-                    f'Step into {pr} with {partner_name} for privacy',
-                    stat='CHA',
-                    requirement=req_dc,
-                    mp_cost=0,
-                    intent='social_invite',
-                    sub_intent='privacy_nudge',
-                    target_npc=partner_name,
-                    target_node_id=curr_node['node_id'],
-                    target_location=dest_loc,
-                    focal_point=pr,
-                    _privacy_nudge=True,
-                    _band=2,
-                )
-    except Exception:
-        pass
-
-    # 3. Fall back to other secluded sibling rooms under the same facility
-    if other_siblings:
-        other_siblings.sort(key=_sibling_priority_stable)
-        chosen_sub = other_siblings[0]
-        dest_loc = format_tiered_location_string(pz, pp, chosen_sub['name'])
-        return Phase2Choice(
-            f'Step into {chosen_sub["name"]} with {partner_name} for privacy',
-            stat='CHA',
-            requirement=req_dc,
-            mp_cost=0,
-            intent='social_invite',
-            sub_intent='privacy_nudge',
-            target_npc=partner_name,
-            target_node_id=chosen_sub['node_id'],
-            target_location=dest_loc,
-            _privacy_nudge=True,
-            _band=2,
-        )
-
-    return None
+    return build_discreet_relocation_choice(
+        session_id,
+        current_node_id,
+        partner_name,
+        session,
+        actions=actions,
+        sub_intent="privacy_nudge",
+    )
 
 
 def can_npc_stage_at_facility(

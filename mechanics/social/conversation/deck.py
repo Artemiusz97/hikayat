@@ -64,7 +64,7 @@ SUPERNATURAL_OR_TECH_SCENARIOS: tuple[str, ...] = (
 )
 
 WILDCARD_STAT_ANGLES: dict[str, tuple[str, str]] = {
-    "STR": ("friendly_situational", "Offer steady physical help, test your mettle playfully, or carry weight without fuss"),
+    "STR": ("friendly_situational", "Offer grounded, practical physical help with something right here in the scene (do not invent a walk or destination)"),
     "PER": ("get_to_know", "Notice a subtle detail in their expression, gear, or posture and ask about the story behind it"),
     "END": ("friendly_situational", "Share a grounded, patient perspective on enduring long hours or tough pressure"),
     "INT": ("get_to_know", "Connect an insightful observation about their craft, studies, or local affairs"),
@@ -86,7 +86,7 @@ CATEGORY_TEMPLATES: list[dict[str, Any]] = [
         "category": "friendly_situational",
         "subtopics": [
             ("room_prop", "PER", 3, "Comment naturally on something immediate in the surroundings or what they are doing right now"),
-            ("lend_hand", "STR", 4, "Offer a practical, low-key hand with whatever task or burden they have in front of them"),
+            ("lend_hand", "STR", 4, "Offer a practical, low-key hand with something right here in front of them (do not assume you are walking somewhere together)"),
             ("unwind", "END", 4, "Share a calm, relatable remark about the pace of the day and taking a breather"),
         ],
     },
@@ -849,12 +849,21 @@ def deal_social_deck_seeds(
         p_contact = contacts_by_canon.get(p_canon)
         p_comp = composure_by_canon.get(p_canon)
         p_score = int((p_contact or {}).get("relationship_score") or 0)
+        p_track = str((p_contact or {}).get("track") or "").strip().lower()
         p_pace_ctx = extract_romantic_pacing_context(
             session, partner_name, composure_row=p_comp, contact_obj=p_contact
         )
 
-        if cat_name == "flirt_chemistry" and not _npc_allows_flirt(partner_name, p_npc, p_contact, scen_key, session=session, session_id=sid):
-            continue
+        if cat_name == "flirt_chemistry":
+            flirt_tier_ok = (
+                p_score >= 25
+                or p_track == "romantic"
+                or p_pace_ctx["stage"] in ("S1", "S2")
+                or p_pace_ctx["romantic_engaged"]
+                or p_pace_ctx["s0_drive"] == "romantic_spark"
+            )
+            if not flirt_tier_ok or not _npc_allows_flirt(partner_name, p_npc, p_contact, scen_key, session=session, session_id=sid):
+                continue
 
         subs = list(cat_def["subtopics"])
         start_off = (rot_hash + cat_idx * 3) % len(subs)
@@ -862,6 +871,14 @@ def deal_social_deck_seeds(
 
         picked_sub = None
         for sub_slug, sub_stat, base_dc, cue in ordered_subs:
+            if (
+                sub_slug in ("playful_tease", "call_bluff")
+                and p_score < 15
+                and p_track != "romantic"
+                and p_pace_ctx["stage"] == "S0"
+                and not p_pace_ctx["romantic_engaged"]
+            ):
+                continue
             t_id = f"{cat_name}:{sub_slug}"
             if sid and not pacing.is_topic_available(
                 sid,
@@ -960,22 +977,40 @@ def deal_social_deck_seeds(
                 )
                 present_targets.add(p_name)
 
-    # 7. Guarantee >= 1 wildcard slot using the player's highest non-CHA SPECIAL stat (without clobbering covert ability or lone flirt_chemistry seed during romantic engagement)
+    # 7. Guarantee >= 1 wildcard slot using the player's highest non-CHA SPECIAL stat (without clobbering covert ability, gossip/calendar seeds, or lone flirt_chemistry seed during romantic engagement)
     if not any(s["stat"] == top_non_cha for s in dealt):
         wc_cat, wc_cue = WILDCARD_STAT_ANGLES.get(top_non_cha, ("friendly_situational", "Respond using your natural strengths"))
         flirt_count = sum(1 for s in dealt if s.get("category") == "flirt_chemistry")
+        _gossip_or_cal_prefixes = (
+            "friendly_situational:gossip_",
+            "friendly_situational:tie_gossip_",
+            "friendly_situational:calendar_",
+        )
         rep_idx = next(
             (
                 i
                 for i in range(len(dealt) - 1, -1, -1)
                 if not dealt[i].get("is_covert_ability")
+                and not str(dealt[i].get("topic_id") or "").startswith(_gossip_or_cal_prefixes)
                 and not ((any_romantic_active or primary_pace_ctx["stage"] in ("S1", "S2")) and flirt_count <= 1 and dealt[i].get("category") == "flirt_chemistry")
             ),
-            len(dealt) - 1,
+            None,
         )
+        if rep_idx is None:
+            rep_idx = next(
+                (
+                    i
+                    for i in range(len(dealt) - 1, -1, -1)
+                    if not dealt[i].get("is_covert_ability")
+                    and not ((any_romantic_active or primary_pace_ctx["stage"] in ("S1", "S2")) and flirt_count <= 1 and dealt[i].get("category") == "flirt_chemistry")
+                ),
+                len(dealt) - 1,
+            )
         rep_target = dealt[rep_idx]["target_npc"]
         dealt[rep_idx] = dict(
             dealt[rep_idx],
+            topic_id=f"{wc_cat}:wildcard_{top_non_cha.lower()}",
+            category=wc_cat,
             stat=top_non_cha,
             prompt_cue=f"{wc_cue} (with {rep_target})",
         )

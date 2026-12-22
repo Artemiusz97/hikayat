@@ -333,6 +333,7 @@ async def assemble_and_call_turn_llm(
                     has_exited_convo=has_exited_convo,
                     party=party,
                     stage_info=stage_info,
+                    pre_turn_partners=list(pre_state._pre_turn_dialogue_partners or []),
                 )
                 dep_dir_note = str(dep_eval.get("directive_note") or "")
                 dep_list = list(dep_eval.get("departing_for_schedule") or [])

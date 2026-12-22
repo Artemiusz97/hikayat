@@ -103,8 +103,10 @@ def _clone_actions_for_display_and_intimacy(actions: list | None) -> tuple[list,
 def _prepare_accepted_relocate_action_meta(
     session: dict,
     actions: list | None,
+    *,
+    ctx: Optional[TurnExecutionContext] = None,
 ) -> tuple[str, dict[str, Any] | None]:
-    """Populate spatial relocation target fields from active_bid when player accepts relocate_private."""
+    """Populate spatial relocation target fields for accepted bids or player-initiated relocate_private."""
     relocate_partner = ""
     phys = session.get("physical_state") if isinstance(session, dict) else None
     sid = session.get("id") if isinstance(session, dict) else None
@@ -114,7 +116,7 @@ def _prepare_accepted_relocate_action_meta(
         except Exception:
             phys = {}
     flow = phys.get("intimacy_flow") if isinstance(phys, dict) and isinstance(phys.get("intimacy_flow"), dict) else {}
-    active_bid = flow.get("active_bid") if isinstance(flow.get("active_bid"), dict) else None
+    active_bid = flow.get("active_bid") if isinstance(flow, dict) and isinstance(flow.get("active_bid"), dict) else None
     bid_type = str((active_bid or {}).get("bid_type") or "").strip().lower()
 
     for a in (actions or []):
@@ -123,28 +125,141 @@ def _prepare_accepted_relocate_action_meta(
         ri = a.get("resolved_intent") if isinstance(a.get("resolved_intent"), dict) else {}
         sub = str(ri.get("sub_intent") or a.get("sub_intent") or "").strip().lower()
         is_acc = bool(a.get("_accept_active_bid") or a.get("accept_active_bid"))
-        is_reloc_act = sub in ("relocate_private", "privacy_nudge") or (is_acc and bid_type == "relocate_private")
+        is_reloc_act = sub in ("relocate_private", "relocate_discreet", "privacy_nudge") or (
+            is_acc and bid_type in ("relocate_private", "relocate_discreet")
+        )
         if not is_reloc_act:
             continue
-        if isinstance(active_bid, dict) and bid_type == "relocate_private":
+        if isinstance(active_bid, dict) and bid_type in ("relocate_private", "relocate_discreet"):
             if not a.get("target_node_id") and active_bid.get("target_node_id"):
                 a["target_node_id"] = str(active_bid["target_node_id"])
             if not a.get("target_location") and active_bid.get("target_location"):
                 a["target_location"] = str(active_bid["target_location"])
             if not a.get("target_npc") and active_bid.get("npc_name"):
                 a["target_npc"] = str(active_bid["npc_name"])
+            if active_bid.get("partner_treating_love_hotel"):
+                a["_partner_treating_love_hotel"] = True
+            if active_bid.get("requires_residence_unlock"):
+                a["_requires_residence_unlock"] = True
+            if active_bid.get("fogged_residence_npc"):
+                a["_fogged_residence_npc"] = str(active_bid["fogged_residence_npc"])
+            if active_bid.get("suite_fee"):
+                a["suite_fee"] = int(active_bid["suite_fee"])
             if not sub:
-                a["sub_intent"] = "relocate_private"
-        if a.get("target_node_id") or a.get("target_location"):
-            a["_privacy_nudge"] = True
-            a["is_privacy_nudge"] = True
-            relocate_partner = str(
-                a.get("target_npc")
-                or (active_bid or {}).get("npc_name")
-                or session.get("dialogue_partner")
-                or ""
-            ).strip()
-            break
+                a["sub_intent"] = bid_type
+                sub = bid_type
+        if not a.get("target_node_id") and not a.get("target_location"):
+            found_node = None
+            if sid:
+                curr_nid = str(session.get("current_node_id") or "").strip() if isinstance(session, dict) else ""
+                curr_loc = str(session.get("current_location") or "").strip() if isinstance(session, dict) else ""
+                sg = getattr(ctx, "spatial_graph", None) if ctx is not None else None
+                from mechanics.world.locations.relocation import (
+                    find_nearby_discreet_node,
+                    find_private_relocation_destination,
+                )
+
+                if sub in ("relocate_discreet", "privacy_nudge"):
+                    found_node = find_nearby_discreet_node(int(sid), curr_nid, session, graph_view=sg)
+                else:
+                    p_nm = str(
+                        a.get("target_npc")
+                        or (active_bid or {}).get("npc_name")
+                        or (session.get("dialogue_partner") if isinstance(session, dict) else "")
+                        or ""
+                    ).strip()
+                    found_node = find_private_relocation_destination(
+                        int(sid),
+                        curr_nid,
+                        p_nm,
+                        session,
+                        initiator="player",
+                        graph_view=sg,
+                    )
+                    if not isinstance(found_node, dict):
+                        found_node = _find_nearby_private_node(int(sid), curr_nid, curr_loc, ctx=ctx)
+            if isinstance(found_node, dict) and found_node.get("node_id"):
+                f_nid = str(found_node["node_id"]).strip()
+                a["target_node_id"] = f_nid
+                if found_node.get("requires_residence_unlock"):
+                    a["_requires_residence_unlock"] = True
+                if found_node.get("fogged_residence_npc"):
+                    a["_fogged_residence_npc"] = str(found_node["fogged_residence_npc"])
+                if found_node.get("partner_treating_love_hotel"):
+                    a["_partner_treating_love_hotel"] = True
+                if found_node.get("suite_fee"):
+                    a["suite_fee"] = int(found_node["suite_fee"])
+                if found_node.get("location"):
+                    a["target_location"] = str(found_node["location"])
+                else:
+                    try:
+                        from mechanics.world.locations.pathfinding import format_node_hierarchy
+
+                        a["target_location"] = (
+                            format_node_hierarchy(
+                                int(sid),
+                                f_nid,
+                                graph_view=getattr(ctx, "spatial_graph", None) if ctx is not None else None,
+                            )
+                            or str(found_node.get("name") or "")
+                        )
+                    except Exception:
+                        a["target_location"] = str(found_node.get("name") or "")
+            else:
+                a["_relocate_no_target"] = True
+        a["_privacy_nudge"] = True
+        a["is_privacy_nudge"] = True
+        chk_obj = a.get("check")
+        chk_tier = str(
+            (chk_obj.get("tier") if isinstance(chk_obj, dict) else getattr(chk_obj, "tier", ""))
+            if chk_obj is not None
+            else a.get("tier", "")
+        ).lower()
+        chk_failed = (
+            chk_tier in ("fail", "failure", "crit_fail", "critical_failure")
+            or (
+                chk_obj is not None
+                and not bool(chk_obj.get("succeeded", True) if isinstance(chk_obj, dict) else getattr(chk_obj, "succeeded", True))
+            )
+            or (a.get("success") is False)
+        )
+        if not chk_failed:
+            if sid and a.get("_requires_residence_unlock") and a.get("_fogged_residence_npc"):
+                try:
+                    from mechanics.world.locations.residences import unlock_npc_residence_node
+
+                    unlocked_nid = unlock_npc_residence_node(
+                        int(sid),
+                        str(a["_fogged_residence_npc"]),
+                        reason="invite",
+                        turn_number=int((session.get("turn_count") if isinstance(session, dict) else 0) or 0) + 1,
+                        scen_key=str((session.get("scenario") if isinstance(session, dict) else "") or "fantasy"),
+                    )
+                    if unlocked_nid:
+                        a["target_node_id"] = str(unlocked_nid)
+                        if ctx is not None and hasattr(ctx, "invalidate"):
+                            ctx.invalidate("spatial_graph")
+                        try:
+                            from mechanics.world.locations.pathfinding import format_node_hierarchy
+
+                            a["target_location"] = (
+                                format_node_hierarchy(int(sid), str(unlocked_nid))
+                                or str(a.get("target_location") or "")
+                            )
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+            if a.get("_partner_treating_love_hotel") and isinstance(session, dict):
+                session["partner_treating_love_hotel"] = True
+            if a.get("target_node_id") or a.get("target_location"):
+                relocate_partner = str(
+                    a.get("target_npc")
+                    or (active_bid or {}).get("npc_name")
+                    or (session.get("dialogue_partner") if isinstance(session, dict) else "")
+                    or ""
+                ).strip()
+        break
     return relocate_partner, (dict(active_bid) if isinstance(active_bid, dict) else None)
 
 
@@ -634,7 +749,7 @@ def _resolve_pre_turn_drives_and_initiative(
     deferred_writes: list[Any] | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
     """Resolve drives, `current_want`, single spotlight initiative, pre-LLM `direct_escalate`, and Zone-3 directives."""
-    from mechanics.characters.physical_state import is_discreet_venue, is_private_intimate_venue
+    from mechanics.characters.physical_state import classify_venue_privacy_tier
     from mechanics.combat import is_in_combat
     from mechanics.intimacy import (
         normalize_demeanor_id,
@@ -751,8 +866,9 @@ def _resolve_pre_turn_drives_and_initiative(
     )
 
     eff_node_id = str(stage_info.get("effective_node_id") or session.get("current_node_id") or "").strip()
-    is_priv_now = is_private_intimate_venue(effective_location or "", node_id=eff_node_id, session_id=sid)
-    is_disc_now = is_discreet_venue(effective_location or "", node_id=eff_node_id, session_id=sid)
+    _curr_priv_tier = classify_venue_privacy_tier(effective_location or "", node_id=eff_node_id, session_id=sid)
+    is_priv_now = _curr_priv_tier == "private"
+    is_disc_now = _curr_priv_tier == "discreet"
     pl_name_low = str(lead_char.get("name") or "").strip().lower()
     active_low_set = {nm.lower() for nm in candidate_names}
     room_npcs_now = pre_turn_stage_npcs or session.get("current_npcs") or []
@@ -764,7 +880,17 @@ def _resolve_pre_turn_drives_and_initiative(
         for rn in (room_npcs_now if isinstance(room_npcs_now, list) else [])
         if (isinstance(rn, dict) and rn.get("name")) or (isinstance(rn, str) and rn.strip())
     )
-    nearby_priv_node = _find_nearby_private_node(sid, eff_node_id, effective_location or "", ctx=ctx) if sid else None
+    from mechanics.world.locations.relocation import (
+        find_nearby_discreet_node,
+        find_private_relocation_destination,
+    )
+    nearby_disc_node = (
+        find_nearby_discreet_node(
+            sid, eff_node_id, session, graph_view=getattr(ctx, "spatial_graph", None) if ctx is not None else None
+        )
+        if sid
+        else None
+    )
 
     uow_cm = db.UnitOfWork() if (sid and not db.is_in_uow()) else nullcontext()
     with uow_cm:
@@ -887,7 +1013,8 @@ def _resolve_pre_turn_drives_and_initiative(
                 elif first_sub in ("date_invite", "date"):
                     decl_kind = "date_invite"
                 elif first_sub == "decline_relocate":
-                    decl_kind = "relocate_private"
+                    _ab_bt = str((active_bid or {}).get("bid_type") or "").strip().lower()
+                    decl_kind = _ab_bt if _ab_bt in ("relocate_discreet", "relocate_private") else "relocate_private"
                 elif curr_stage in ("S1", "S2", "S3", "S4", "S5") or str(d_state.get("state") or "").lower() in ("wants_romance", "lustful"):
                     decl_kind = "intimacy_bid"
                 else:
@@ -968,6 +1095,21 @@ def _resolve_pre_turn_drives_and_initiative(
             spot_canon = db.canon_social_npc_id(str(spot_contact.get("npc_id") or spot_name))
             spot_drive = drive_states_by_low.get(spot_low, drive_states_by_npc.get(spot_name, {}))
             spot_elig = elig_by_low.get(spot_low, elig_by_npc.get(spot_name, {}))
+            nearby_priv_node = (
+                find_private_relocation_destination(
+                    sid,
+                    eff_node_id,
+                    spot_name,
+                    session,
+                    contact=spot_contact,
+                    initiator="npc",
+                    partner_names=candidate_names,
+                    party=party,
+                    graph_view=getattr(ctx, "spatial_graph", None) if ctx is not None else None,
+                )
+                if sid
+                else None
+            )
             init_res = resolve_npc_initiative(
                 session,
                 spot_contact,
@@ -981,6 +1123,7 @@ def _resolve_pre_turn_drives_and_initiative(
                 is_discreet_venue_now=is_disc_now,
                 has_bystanders=has_bystanders,
                 nearby_private_node=nearby_priv_node,
+                nearby_discreet_node=nearby_disc_node,
                 turn_number=target_turn,
                 last_s0_bid_turn=int(flow.get("last_s0_bid_turn") or 0),
                 desire_room_mode=desire_room_mode,
@@ -1054,6 +1197,10 @@ def _resolve_pre_turn_drives_and_initiative(
                     "want_category": str((want or {}).get("want_category") or ""),
                     "target_node_id": str(init_res.get("target_node_id") or ""),
                     "target_location": str(init_res.get("target_location") or ""),
+                    "suite_fee": int(init_res.get("suite_fee") or 0),
+                    "partner_treating_love_hotel": bool(init_res.get("partner_treating_love_hotel")),
+                    "requires_residence_unlock": bool(init_res.get("requires_residence_unlock")),
+                    "fogged_residence_npc": str(init_res.get("fogged_residence_npc") or ""),
                     "created_turn": target_turn,
                     "guaranteed_consent": bool(init_res.get("guaranteed_consent", True)),
                 }
@@ -1553,6 +1700,9 @@ def _run_pre_turn_phase_impl(
         session["_ctx"] = ctx
     _deferred_last_combat_upd: Optional[tuple[int, int, Any]] = None
 
+    _pre_turn_dialogue_partners_raw = [
+        str(p).strip() for p in (get_session_dialogue_partners(session) or []) if str(p or "").strip()
+    ]
     pre_turn_enemy_names = {
         _get_enemy_base_name(m.get("name", "")).lower()
         for m in (session.get("nearby_enemies") or [])
@@ -1561,7 +1711,7 @@ def _run_pre_turn_phase_impl(
 
     _actions_for_display, _accepted_bid_perf_mult, _has_clumsy_accepted_bid = _clone_actions_for_display_and_intimacy(actions)
     actions_text = _build_player_actions_text(_actions_for_display, session=session)
-    _relocate_partner_name, _ = _prepare_accepted_relocate_action_meta(session, actions)
+    _relocate_partner_name, _ = _prepare_accepted_relocate_action_meta(session, actions, ctx=ctx)
 
     # Pre-turn deterministic causal pipeline (D3):
     # Spatial/Dijkstra runs FIRST inside compute_pre_turn_stage, then _stage_clock_after_movement
@@ -4760,6 +4910,7 @@ def _run_pre_turn_phase_impl(
                 has_exited_convo=has_exited_convo,
                 party=party,
                 stage_info=stage_info,
+                pre_turn_partners=_pre_turn_dialogue_partners_raw,
             )
             _dep_dir_note = str(_dep_eval.get("directive_note") or "")
             _dep_list = list(_dep_eval.get("departing_for_schedule") or [])

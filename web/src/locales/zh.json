@@ -2179,6 +2179,7 @@
     "sub_tag_shop": "商店 / 军需处",
     "sub_tag_transit": "交通枢纽",
     "sub_tag_discreet": "隐秘地点",
+    "sub_tag_private": "私密房间",
     "memory_prefix": "记忆：",
     "meetup": "• 会面",
     "travel_failed": "快速旅行失败。服务器或生成模型可能暂时不可用。",

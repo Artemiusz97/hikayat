@@ -24,6 +24,7 @@ from mechanics.social.conversation import deck, pacing
 from mechanics.social.conversation.band_fallbacks import (
     _is_similar_to_recent,
     build_s0_s2_romantic_ladder_choices,
+    is_romantic_ladder_active,
     generate_band1_quest_and_rumor_fallbacks as _gen_b1_impl,
     generate_band2_social_choices as _gen_b2_impl,
     resolve_partner_pronouns,
@@ -749,6 +750,22 @@ def is_choice_allowed_for_partner_profile(
         return True
 
     sub_l = str(c_dict.get("sub_intent") or "").strip().lower()
+    if sub_l in ("ask_partner_desire", "ask_desire", "partner_desire") or (
+        "what " in lbl_low and " wants next" in lbl_low
+    ):
+        _p_score_chk = int(profile.get("score") or 0)
+        _p_track_chk = str(profile.get("track") or "").strip().lower()
+        _pace_chk = deck.extract_romantic_pacing_context(session, str(profile.get("name") or ""), contact_obj=profile.get("contact"))
+        _in_desire_chk = bool((session or {}).get("in_desire_room")) if isinstance(session, dict) else False
+        if (
+            not _in_desire_chk
+            and _pace_chk["stage"] == "S0"
+            and not _pace_chk["romantic_engaged"]
+            and _p_track_chk != "romantic"
+            and _p_score_chk < 25
+        ):
+            return False
+        return True
     if (
         c_dict.get("_accept_active_bid")
         or c_dict.get("accept_active_bid")
@@ -757,9 +774,6 @@ def is_choice_allowed_for_partner_profile(
         or c_dict.get("_is_bid_decline")
         or sub_l
         in (
-            "ask_partner_desire",
-            "ask_desire",
-            "partner_desire",
             "slow_down",
             "player_yielded",
             "let_partner_lead",
@@ -920,7 +934,11 @@ def _is_pre_exit_utility_choice(c: Dict[str, Any]) -> bool:
     if intent in ("phone_contact_exchange", "party_recruit", "join_activity", "epistemic_containment"):
         return True
     lbl_low = str(c.get("label") or "").lower()
-    if c.get("_privacy_nudge") or str(c.get("sub_intent") or "").lower() == "privacy_nudge" or "for privacy" in lbl_low:
+    if not c.get("_accept_active_bid") and (
+        c.get("_privacy_nudge")
+        or str(c.get("sub_intent") or "").lower() in ("privacy_nudge", "relocate_discreet", "relocate_private")
+        or "for privacy" in lbl_low
+    ):
         return True
     if _WALK_WITH_RE.match(str(c.get("label") or "")) or "walk with " in lbl_low:
         return True
@@ -991,7 +1009,8 @@ def _normalize_band2_stat_and_dc(
     req_u = int(out.get("requirement") or 0)
     sub_l = str(out.get("sub_intent") or "").strip().lower()
 
-    is_exempt_bid = bool(
+    is_social_s0_bid = str(out.get("bid_type") or "").strip().lower() == "social_s0"
+    is_exempt_bid = (not is_social_s0_bid) and bool(
         out.get("_free_bid")
         or out.get("free_bid")
         or out.get("_is_bid_decline")
@@ -1048,10 +1067,10 @@ def _normalize_band2_stat_and_dc(
         out.setdefault("intent", "movement")
         return out
 
-    if out.get("_privacy_nudge") or str(out.get("sub_intent") or "").lower() == "privacy_nudge" or "for privacy" in lbl.lower():
+    if out.get("_privacy_nudge") or str(out.get("sub_intent") or "").lower() in ("privacy_nudge", "relocate_discreet", "relocate_private") or "for privacy" in lbl.lower():
         if st_u not in SPECIAL_STATS_SET:
             out["stat"] = "CHA"
-        out["requirement"] = max(3, min(12, req_u if req_u > 0 else 8))
+        out["requirement"] = max(3, min(16, req_u if req_u > 0 else 8))
         return out
 
     intent = str(out.get("intent") or "").lower()
@@ -1158,7 +1177,7 @@ def _reconcile_band2_with_dealt_seeds(
     for c in band2_raw:
         c_int = str(c.get("intent") or "").lower()
         c_sub = str(c.get("sub_intent") or "").lower()
-        if c_int == "romantic_confession" or c_sub in ("confession", "date") or c.get("_privacy_nudge"):
+        if c_int == "romantic_confession" or c_sub in ("confession", "date", "relocate_discreet", "relocate_private", "privacy_nudge") or c.get("_privacy_nudge"):
             if not clear_the_air_required:
                 milestones.append(_normalize_band2_stat_and_dc(c, lead_profile, char=lead_char))
             continue
@@ -1546,9 +1565,12 @@ def enforce_conversation_choice_bands(
         # nudges are dropped because moving somewhere quieter implies more small talk.
         kept_utils = [
             u for u in band3_utils
-            if not (u.get("_privacy_nudge") or str(u.get("sub_intent") or "").lower() == "privacy_nudge"
-                    or "for privacy" in str(u.get("label") or "").lower()
-                    or (str(u.get("intent") or "").lower() == "movement" and "quieter" in str(u.get("label") or "").lower()))
+            if u.get("_accept_active_bid") or not (
+                u.get("_privacy_nudge")
+                or str(u.get("sub_intent") or "").lower() in ("privacy_nudge", "relocate_discreet", "relocate_private")
+                or "for privacy" in str(u.get("label") or "").lower()
+                or (str(u.get("intent") or "").lower() == "movement" and "quieter" in str(u.get("label") or "").lower())
+            )
         ]
         has_walk_util = any(
             u.get("_walk_along_offer") or _WALK_WITH_RE.match(str(u.get("label") or ""))
@@ -1611,7 +1633,7 @@ def enforce_conversation_choice_bands(
             if len(band2) >= desired_max_b2:
                 break
 
-    if pace_ctx["stage"] in ("S1", "S2") or pace_ctx["active_bid"] is not None or pace_ctx["romantic_engaged"]:
+    if is_romantic_ladder_active(pace_ctx, allows_flirt=allows_flirt):
         band2 = build_s0_s2_romantic_ladder_choices(
             profile=lead_profile,
             session=sess,
@@ -1802,6 +1824,7 @@ def evaluate_conversation_departure_turn(
     has_exited_convo: bool,
     party: Optional[List[Any]] = None,
     stage_info: Optional[Dict[str, Any]] = None,
+    pre_turn_partners: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     return run_departure_turn_evaluation(
         session=session,
@@ -1811,6 +1834,7 @@ def evaluate_conversation_departure_turn(
         profile_resolver=resolve_partner_conversation_profile,
         party=party,
         stage_info=stage_info,
+        pre_turn_partners=pre_turn_partners,
     )
 
 
@@ -1907,13 +1931,27 @@ def build_conversation_prompt_directive(
             )
 
     stage_hint = ""
-    if pace_ctx["stage"] in ("S1", "S2") or pace_ctx["active_bid"] is not None or pace_ctx["romantic_engaged"]:
+    if is_romantic_ladder_active(
+        pace_ctx,
+        allows_flirt=deck._npc_allows_flirt(
+            partner,
+            prof.get("scene_npc"),
+            prof.get("contact"),
+            str((session or {}).get("scenario") or "fantasy"),
+            session=session if isinstance(session, dict) else None,
+        ),
+    ):
         bid_note = ""
         if isinstance(pace_ctx["active_bid"], dict) and pace_ctx["active_bid"].get("want_label"):
             bid_note = f" (Slot 1 reflects {partner}'s current bid: '{pace_ctx['active_bid']['want_label']}')"
         stage_hint = (
             f"  - [STAGED ROMANTIC CADENCE — {pace_ctx['stage']}]: Keep Band 2 focused on warm chemistry, gentle escalation, "
             f"or asking {partner} what they want{bid_note}, alongside Band 1 quests and Band 4 exit.\n"
+        )
+    elif score < 25 and str(prof.get("track") or "").lower() != "romantic":
+        stage_hint = (
+            f"  - [AFFINITY GROUNDING — {tier_name.upper()}]: Keep Band 2 polite, grounded in the current stationary spot "
+            f"(no flirting, teasing, or invented 'for the walk over' premises), with concrete SPECIAL checks.\n"
         )
 
     return (

@@ -129,12 +129,31 @@ _TURN_OFF_EXTRA_KEYWORDS: dict[str, tuple[str, ...]] = {
 }
 
 _S0_FALLBACK_WANTS: dict[str, tuple[str, str, str]] = {
-    "curiosity": ("Ask a personal question and learn more about you", "S0", ""),
-    "companionship": ("Share a warm laugh and talk over what happened today", "S0", ""),
-    "confiding": ("Open up quietly about what has been weighing on their mind", "S0", "confide"),
-    "restless_activity": ("Take a short walk or grab a bite together nearby", "S0", ""),
-    "romantic_spark": ("Test the waters with playful flirting and closer eye contact", "S1", ""),
+    "curiosity": ("Wants to ask a personal question and learn more about you", "S0", ""),
+    "companionship": ("Wants to share a warm laugh and talk over what happened today", "S0", ""),
+    "confiding": ("Wants to open up quietly about what has been weighing on their mind", "S0", "confide"),
+    "restless_activity": ("Wants to take a short walk or grab a bite together nearby", "S0", ""),
+    "romantic_spark": ("Wants to test the waters with playful flirting and closer eye contact", "S1", ""),
 }
+
+
+def _build_s0_player_choice_label(
+    s0_drive: str,
+    npc_name: str,
+    *,
+    subj_p: str,
+    obj_p: str,
+    poss_p: str,
+) -> str:
+    """Return a player-perspective choice label for an S0 NPC social cue."""
+    labels = {
+        "curiosity": f"Open up and share something personal with {npc_name}",
+        "companionship": f"Share a light laugh with {npc_name} and trade notes on the day",
+        "confiding": f"Invite {npc_name} to share what has been weighing on {poss_p} mind",
+        "restless_activity": f"Ask {npc_name} if {subj_p} wants to take a quick breather together",
+        "romantic_spark": f"Match {npc_name}'s playful warmth and lean into the spark",
+    }
+    return labels.get(s0_drive, f"Respond warmly to {npc_name}")
 
 _STAGE_FALLBACK_WANTS: dict[str, tuple[str, str, str, str]] = {
     "S1": ("s1_warm_closeness", "romantic", "Hold hands and linger closer together", ""),
@@ -704,6 +723,13 @@ def select_current_want(
             want_label=lbl,
             target_stage=tgt,
             sub_intent=sub,
+            choice_label=_build_s0_player_choice_label(
+                s0_drive,
+                npc_name,
+                subj_p=subj_p,
+                obj_p=obj_p,
+                poss_p=poss_p,
+            ),
         )
 
     effective_stage = "S1" if (stage_code == "S0" and drive in ("wants_romance", "lustful")) else stage_code

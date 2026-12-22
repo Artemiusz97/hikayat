@@ -10,7 +10,7 @@ from mechanics.intimacy import normalize_demeanor_id, normalize_dynamic_id
 from .constants import DEMEANOR_Z3_VOICES, DYNAMIC_Z3_STANCES, VISIBLE_DRIVE_STATES
 
 _FORBIDDEN_Z3_TOKEN_RE = re.compile(
-    r"\b(?:S[0-6]|wants_romance|lustful|afterglow|s0_drive|social_s0|relocate_private|"
+    r"\b(?:S[0-6]|wants_romance|lustful|afterglow|s0_drive|social_s0|relocate_private|relocate_discreet|"
     r"date_invite|romantic_confession|finish_me|round_two|direct_escalate|bluff_crack|DC)\b"
     r"|\b\d+(?:\.\d+)?%?",
     re.IGNORECASE,
@@ -116,12 +116,24 @@ def format_drive_and_initiative_z3_directive(
             f"{npc_name} takes decisive physical initiative right now—{stance_phrase}, "
             f"voiced through {voice_phrase}."
         )
-    elif bid_type == "relocate_private":
-        dest = target_loc or "a quiet private room nearby"
+    elif bid_type == "relocate_discreet":
+        dest = target_loc or "a quieter corner nearby"
         action_line = (
-            f"{npc_name} draws close and invites you to slip away together to {dest} for privacy, "
+            f"{npc_name} glances around at the nearby chatter and suggests slipping into {dest} for a quieter moment together, "
             f"speaking with {voice_phrase}."
         )
+    elif bid_type == "relocate_private":
+        dest = target_loc or "a quiet private room nearby"
+        if res.get("partner_treating_love_hotel"):
+            action_line = (
+                f"{npc_name} draws close and insists on taking care of the room themselves so you can be truly alone at {dest}, "
+                f"speaking with {voice_phrase}."
+            )
+        else:
+            action_line = (
+                f"{npc_name} draws close and invites you to slip away together to {dest} for privacy, "
+                f"speaking with {voice_phrase}."
+            )
     elif bid_type == "date_invite":
         action_line = (
             f"{npc_name} warmly invites you out for dedicated one-on-one time together, "

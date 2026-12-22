@@ -401,6 +401,12 @@ _EXPLICIT_ROOM_SHOP_RE = _compile_word_boundary_union(_EXPLICIT_ROOM_SHOP_TERMS)
 _NON_SHOP_ROOM_RE = _compile_word_boundary_union(_NON_SHOP_ROOM_TERMS)
 _NON_SHOP_ANOM_ROOM_RE = _compile_word_boundary_union(_NON_SHOP_ANOM_ROOMS)
 _EXPLICIT_SHOP_NOUNS_RE = _compile_word_boundary_union(_EXPLICIT_SHOP_NOUNS)
+_SECLUDED_NON_SHOP_ROOM_TERMS = (
+    "secluded", "corner booth", "corner booths", "alcove", "back stairwell",
+    "stairwell landing", "under the stairs", "storage closet", "supply closet",
+    "hidden nook", "quiet nook", "private booth", "secluded booth", "secluded booths",
+)
+_SECLUDED_NON_SHOP_ROOM_RE = _compile_word_boundary_union(_SECLUDED_NON_SHOP_ROOM_TERMS)
 _SHOP_KEYWORDS_RE = _compile_word_boundary_union(_SHOP_KEYWORDS)
 _HQ_SHOP_WING_RE = _compile_word_boundary_union(_HQ_SHOP_WING_KEYWORDS)
 _HQ_TOKEN_RE = re.compile(r"\bhq\b")
@@ -672,6 +678,8 @@ __all__ = [
     "_NON_SHOP_ANOM_ROOM_RE",
     "_NON_SHOP_ROOM_RE",
     "_NON_SHOP_ROOM_TERMS",
+    "_SECLUDED_NON_SHOP_ROOM_RE",
+    "_SECLUDED_NON_SHOP_ROOM_TERMS",
     "_SANCTUARY_EXCLUDED_KEYWORDS",
     "_SANCTUARY_PREFERRED_KEYWORDS",
     "_SEED_PATH",

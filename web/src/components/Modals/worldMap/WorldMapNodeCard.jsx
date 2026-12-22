@@ -333,217 +333,258 @@ const WorldMapNodeCard = ({
             )}
           </button>
 
-          {isExpanded && (
-            <div className="space-y-2">
-              {subLocationItems.map((sub, sIdx) => {
-                const isObj = typeof sub === 'object' && sub !== null;
-                const subName = isObj ? (sub.name || sub.label) : sub;
-                if (!subName) return null;
+          {isExpanded && (() => {
+            const roomIds = new Set(
+              subLocationItems
+                .filter((s) => typeof s === 'object' && s !== null && s.node_id)
+                .map((s) => s.node_id)
+            );
+            const childrenByParentId = {};
+            const topLevelSubs = [];
+            subLocationItems.forEach((sub, sIdx) => {
+              const pSubId =
+                typeof sub === 'object' && sub !== null
+                  ? String(sub.parent_sub_id || '').trim()
+                  : '';
+              if (pSubId && roomIds.has(pSubId) && pSubId !== sub.node_id) {
+                if (!childrenByParentId[pSubId]) childrenByParentId[pSubId] = [];
+                childrenByParentId[pSubId].push({ sub, sIdx });
+              } else {
+                topLevelSubs.push({ sub, sIdx });
+              }
+            });
 
-                const subHere = Boolean(isObj && sub.is_current_room);
-                const subValue = (isObj && sub.value) ? sub.value : `${activeZoneObj.zone_name} ➔ ${placeName} ➔ ${subName}`;
-                const subEta = isObj ? (sub.travel_tag || '') : '';
-                const subBadge = isObj ? String(sub.access_badge || '') : '';
-                const subLocked = Boolean(
-                  isObj && !sub.is_unlocked && (
-                    subBadge.includes('Closed') ||
-                    subBadge.includes('Locked') ||
-                    subBadge === 'Restricted' ||
-                    subBadge === 'Private'
-                  )
-                );
-                const subAccessPill = isObj
-                  ? getNonDefaultAccessBadge(subBadge, false, subLocked, t)
-                  : null;
+            const renderSubRoomCard = (sub, sIdx, isNested) => {
+              const isObj = typeof sub === 'object' && sub !== null;
+              const subName = isObj ? (sub.name || sub.label) : sub;
+              if (!subName) return null;
 
-                const subQuestMarkers = isObj && Array.isArray(sub.quest_markers) ? sub.quest_markers : [];
-                const subQuestTags = isObj && Array.isArray(sub.quest_tags) && sub.quest_tags.length > 0
-                  ? sub.quest_tags
-                  : (isObj && sub.quest_tag ? [sub.quest_tag] : []);
-                const subHasQuest = subQuestMarkers.length > 0 || subQuestTags.length > 0;
-                const primarySubQuestMeta = subHasQuest
-                  ? getQuestBadgeMeta((isObj && sub.quest_kind) || subQuestTags[0] || subQuestMarkers[0], t)
-                  : null;
+              const subHere = Boolean(isObj && sub.is_current_room);
+              const subValue = (isObj && sub.value) ? sub.value : `${activeZoneObj.zone_name} ➔ ${placeName} ➔ ${subName}`;
+              const subEta = isObj ? (sub.travel_tag || '') : '';
+              const subBadge = isObj ? String(sub.access_badge || '') : '';
+              const subLocked = Boolean(
+                isObj && !sub.is_unlocked && (
+                  subBadge.includes('Closed') ||
+                  subBadge.includes('Locked') ||
+                  subBadge === 'Restricted' ||
+                  subBadge === 'Private'
+                )
+              );
+              const subAccessPill = isObj
+                ? getNonDefaultAccessBadge(subBadge, false, subLocked, t)
+                : null;
 
-                const subTagLabels = isObj ? [
-                  sub.is_faction_hq ? `🏛️ ${t('atlas.sub_tag_hq', 'Club HQ')}` : '',
-                  sub.has_bounty_board ? `📋 ${t('atlas.sub_tag_board', 'Notice Board')}` : '',
-                  sub.has_merchant_shop ? `🛍️ ${t('atlas.sub_tag_shop', 'Merchant / Quartermaster')}` : '',
-                  sub.is_transit_hub ? `🚀 ${t('atlas.sub_tag_transit', 'Transit Hub')}` : '',
-                  sub.is_discreet ? `🤫 ${t('atlas.sub_tag_discreet', 'Discreet')}` : '',
-                ].filter(Boolean) : [];
+              const subQuestMarkers = isObj && Array.isArray(sub.quest_markers) ? sub.quest_markers : [];
+              const subQuestTags = isObj && Array.isArray(sub.quest_tags) && sub.quest_tags.length > 0
+                ? sub.quest_tags
+                : (isObj && sub.quest_tag ? [sub.quest_tag] : []);
+              const subHasQuest = subQuestMarkers.length > 0 || subQuestTags.length > 0;
+              const primarySubQuestMeta = subHasQuest
+                ? getQuestBadgeMeta((isObj && sub.quest_kind) || subQuestTags[0] || subQuestMarkers[0], t)
+                : null;
 
-                const isTargetSub = Boolean(
-                  isTargetPlace &&
-                  highlightedTarget?.subName &&
-                  highlightedTarget.subName.toLowerCase() === subName.toLowerCase()
-                );
-                const roomRefKey = `${activeZoneObj.zone_name}::${placeName}::${subName}`.toLowerCase();
-                const subKnownNpcs = isObj && Array.isArray(sub.known_npcs_here) ? sub.known_npcs_here : [];
-                const subNpcTotal = Math.max(
-                  subKnownNpcs.length,
-                  isObj ? Number(sub.known_npcs_total) || 0 : 0
-                );
-                const showAllSubNpcs = Boolean(expandedSubNpcs[roomRefKey]);
-                const visibleSubNpcs = showAllSubNpcs
-                  ? subKnownNpcs
-                  : subKnownNpcs.slice(0, VISIBLE_NPC_CHIP_LIMIT);
-                const hiddenSubNpcCount = Math.max(0, subNpcTotal - VISIBLE_NPC_CHIP_LIMIT);
+              const subTagLabels = isObj ? [
+                sub.is_faction_hq ? `🏛️ ${t('atlas.sub_tag_hq', 'Club HQ')}` : '',
+                sub.has_bounty_board ? `📋 ${t('atlas.sub_tag_board', 'Notice Board')}` : '',
+                sub.has_merchant_shop ? `🛍️ ${t('atlas.sub_tag_shop', 'Merchant / Quartermaster')}` : '',
+                sub.is_transit_hub ? `🚀 ${t('atlas.sub_tag_transit', 'Transit Hub')}` : '',
+                sub.is_private ? `🔒 ${t('atlas.sub_tag_private', 'Private')}` : '',
+                (!sub.is_private && sub.is_discreet) ? `🤫 ${t('atlas.sub_tag_discreet', 'Discreet')}` : '',
+              ].filter(Boolean) : [];
 
-                const roomToneCls = subHere
-                  ? 'border-emerald-600/60 bg-emerald-950/20'
-                  : subHasQuest
-                    ? (primarySubQuestMeta?.surfaceCls || 'border-amber-500/60 bg-amber-950/20')
-                    : 'border-fantasy-border/55 bg-fantasy-darker/35';
+              const isTargetSub = Boolean(
+                isTargetPlace &&
+                highlightedTarget?.subName &&
+                highlightedTarget.subName.toLowerCase() === subName.toLowerCase()
+              );
+              const roomRefKey = `${activeZoneObj.zone_name}::${placeName}::${subName}`.toLowerCase();
+              const subKnownNpcs = isObj && Array.isArray(sub.known_npcs_here) ? sub.known_npcs_here : [];
+              const subNpcTotal = Math.max(
+                subKnownNpcs.length,
+                isObj ? Number(sub.known_npcs_total) || 0 : 0
+              );
+              const showAllSubNpcs = Boolean(expandedSubNpcs[roomRefKey]);
+              const visibleSubNpcs = showAllSubNpcs
+                ? subKnownNpcs
+                : subKnownNpcs.slice(0, VISIBLE_NPC_CHIP_LIMIT);
+              const hiddenSubNpcCount = Math.max(0, subNpcTotal - VISIBLE_NPC_CHIP_LIMIT);
 
-                return (
-                  <div
-                    key={`${subName}-${sIdx}`}
-                    ref={(el) => {
-                      if (el) roomRefs.current[roomRefKey] = el;
-                    }}
-                    className={`${useTwoColumnDrawer ? 'p-2.5 gap-2' : 'p-3 sm:flex-row sm:items-center gap-2.5'} rounded-xl border flex flex-col justify-between transition-colors ${roomToneCls} ${
-                      isTargetSub ? 'ring-2 ring-fantasy-accent' : ''
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex items-start flex-wrap gap-2">
-                        <span className="text-sm leading-snug shrink-0" aria-hidden="true">
-                          {subHere ? '📍' : (subLocked ? '🔒' : '↳')}
-                        </span>
-                        <span className="text-sm font-semibold text-gray-100 leading-snug break-words">
-                          {subName}
-                        </span>
-                        {subQuestTags.map((qTag, qtIdx) => {
-                          const tagMeta = getQuestBadgeMeta(qTag, t);
-                          return (
-                            <span
-                              key={qtIdx}
-                              className={`text-xs px-2.5 py-0.5 rounded-full border font-bold ${tagMeta.badgeCls}`}
-                            >
-                              {tagMeta.icon} {tagMeta.label}
-                            </span>
-                          );
-                        })}
-                      </div>
+              const roomToneCls = subHere
+                ? 'border-emerald-600/60 bg-emerald-950/20'
+                : subHasQuest
+                  ? (primarySubQuestMeta?.surfaceCls || 'border-amber-500/60 bg-amber-950/20')
+                  : 'border-fantasy-border/55 bg-fantasy-darker/35';
 
-                      {/* Room Secondary Metadata */}
-                      {((!subHere && subEta) || (!subHere && isObj && Number(sub.weather_delay_minutes || 0) > 0) || subAccessPill || subTagLabels.length > 0 || (isObj && sub.anomalous_site_meta?.badge) || subKnownNpcs.length > 0) && (
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-gray-400">
-                          {!subHere && subEta && (
-                            <span className="font-mono text-gray-300">⏱ {subEta}</span>
-                          )}
-                          {!subHere && isObj && Number(sub.weather_delay_minutes || 0) > 0 && (
-                            <span
-                              data-testid="worldmap-weather-delay-badge"
-                              title={t('atlas.weather_delay_tooltip', {
+              return (
+                <div
+                  key={`${subName}-${sIdx}`}
+                  ref={(el) => {
+                    if (el) roomRefs.current[roomRefKey] = el;
+                  }}
+                  data-nested-sub-room={isNested ? 'true' : undefined}
+                  className={`${useTwoColumnDrawer ? 'p-2.5 gap-2' : 'p-3 sm:flex-row sm:items-center gap-2.5'} rounded-xl border flex flex-col justify-between transition-colors ${roomToneCls} ${
+                    isTargetSub ? 'ring-2 ring-fantasy-accent' : ''
+                  }`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-start flex-wrap gap-2">
+                      <span className="text-sm leading-snug shrink-0" aria-hidden="true">
+                        {subHere ? '📍' : (subLocked ? '🔒' : '↳')}
+                      </span>
+                      <span className="text-sm font-semibold text-gray-100 leading-snug break-words">
+                        {subName}
+                      </span>
+                      {subQuestTags.map((qTag, qtIdx) => {
+                        const tagMeta = getQuestBadgeMeta(qTag, t);
+                        return (
+                          <span
+                            key={qtIdx}
+                            className={`text-xs px-2.5 py-0.5 rounded-full border font-bold ${tagMeta.badgeCls}`}
+                          >
+                            {tagMeta.icon} {tagMeta.label}
+                          </span>
+                        );
+                      })}
+                    </div>
+
+                    {/* Room Secondary Metadata */}
+                    {((!subHere && subEta) || (!subHere && isObj && Number(sub.weather_delay_minutes || 0) > 0) || subAccessPill || subTagLabels.length > 0 || (isObj && sub.anomalous_site_meta?.badge) || subKnownNpcs.length > 0) && (
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-gray-400">
+                        {!subHere && subEta && (
+                          <span className="font-mono text-gray-300">⏱ {subEta}</span>
+                        )}
+                        {!subHere && isObj && Number(sub.weather_delay_minutes || 0) > 0 && (
+                          <span
+                            data-testid="worldmap-weather-delay-badge"
+                            title={t('atlas.weather_delay_tooltip', {
+                              minutes: Number(sub.weather_delay_minutes),
+                              defaultValue: `Includes +${Number(sub.weather_delay_minutes)}m outdoor weather delay`,
+                            })}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-200 border border-sky-400/35 font-semibold leading-snug"
+                          >
+                            <CloudRain size={11} className="text-sky-300 shrink-0" aria-hidden="true" />
+                            <span className="tabular-nums">
+                              {t('atlas.weather_delay_badge', {
                                 minutes: Number(sub.weather_delay_minutes),
-                                defaultValue: `Includes +${Number(sub.weather_delay_minutes)}m outdoor weather delay`,
+                                defaultValue: `+${Number(sub.weather_delay_minutes)}m weather`,
                               })}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-200 border border-sky-400/35 font-semibold leading-snug"
-                            >
-                              <CloudRain size={11} className="text-sky-300 shrink-0" aria-hidden="true" />
-                              <span className="tabular-nums">
-                                {t('atlas.weather_delay_badge', {
-                                  minutes: Number(sub.weather_delay_minutes),
-                                  defaultValue: `+${Number(sub.weather_delay_minutes)}m weather`,
+                            </span>
+                          </span>
+                        )}
+                        {subAccessPill && (
+                          <span className={`px-2 py-0.5 rounded-full border font-medium ${subAccessPill.cls}`}>
+                            {subAccessPill.label}
+                          </span>
+                        )}
+                        {subTagLabels.map((lbl, lIdx) => (
+                          <span key={lIdx} className="text-gray-300">{lbl}</span>
+                        ))}
+                        {isObj && sub.anomalous_site_meta?.badge && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full border font-semibold ${
+                              sub.anomalous_site_meta.badge_tone === 'emerald'
+                                ? 'bg-emerald-950/70 text-emerald-200 border-emerald-600/60'
+                                : 'bg-amber-950/70 text-amber-200 border-amber-600/60'
+                            }`}
+                            title={sub.anomalous_site_meta.tooltip || ''}
+                          >
+                            {sub.anomalous_site_meta.badge}
+                          </span>
+                        )}
+                        {visibleSubNpcs.map((kn, knIdx) => (
+                          <span
+                            key={knIdx}
+                            className={kn.status === 'Rendezvous' ? 'text-amber-300 font-medium' : 'text-sky-300'}
+                          >
+                            👤 {kn.name}{kn.status === 'Rendezvous' ? ` ${t('atlas.meetup', '• Meetup')}` : ''}
+                          </span>
+                        ))}
+                        {subKnownNpcs.length > VISIBLE_NPC_CHIP_LIMIT && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedSubNpcs((prev) => ({
+                                ...prev,
+                                [roomRefKey]: !prev[roomRefKey],
+                              }))
+                            }
+                            aria-expanded={showAllSubNpcs}
+                            className="text-xs px-2 py-0.5 rounded-full border border-sky-700/45 bg-sky-950/35 hover:bg-sky-900/50 text-sky-200 font-medium whitespace-normal leading-snug cursor-pointer transition-colors"
+                          >
+                            {showAllSubNpcs
+                              ? t('world_map.show_less', 'Show less')
+                              : t('world_map.more_npcs', {
+                                  count: hiddenSubNpcCount,
+                                  defaultValue: `+${hiddenSubNpcCount} more`,
                                 })}
-                              </span>
-                            </span>
-                          )}
-                          {subAccessPill && (
-                            <span className={`px-2 py-0.5 rounded-full border font-medium ${subAccessPill.cls}`}>
-                              {subAccessPill.label}
-                            </span>
-                          )}
-                          {subTagLabels.map((lbl, lIdx) => (
-                            <span key={lIdx} className="text-gray-300">{lbl}</span>
-                          ))}
-                          {isObj && sub.anomalous_site_meta?.badge && (
-                            <span
-                              className={`px-2 py-0.5 rounded-full border font-semibold ${
-                                sub.anomalous_site_meta.badge_tone === 'emerald'
-                                  ? 'bg-emerald-950/70 text-emerald-200 border-emerald-600/60'
-                                  : 'bg-amber-950/70 text-amber-200 border-amber-600/60'
-                              }`}
-                              title={sub.anomalous_site_meta.tooltip || ''}
-                            >
-                              {sub.anomalous_site_meta.badge}
-                            </span>
-                          )}
-                          {visibleSubNpcs.map((kn, knIdx) => (
-                            <span
-                              key={knIdx}
-                              className={kn.status === 'Rendezvous' ? 'text-amber-300 font-medium' : 'text-sky-300'}
-                            >
-                              👤 {kn.name}{kn.status === 'Rendezvous' ? ` ${t('atlas.meetup', '• Meetup')}` : ''}
-                            </span>
-                          ))}
-                          {subKnownNpcs.length > VISIBLE_NPC_CHIP_LIMIT && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpandedSubNpcs((prev) => ({
-                                  ...prev,
-                                  [roomRefKey]: !prev[roomRefKey],
-                                }))
-                              }
-                              aria-expanded={showAllSubNpcs}
-                              className="text-xs px-2 py-0.5 rounded-full border border-sky-700/45 bg-sky-950/35 hover:bg-sky-900/50 text-sky-200 font-medium whitespace-normal leading-snug cursor-pointer transition-colors"
-                            >
-                              {showAllSubNpcs
-                                ? t('world_map.show_less', 'Show less')
-                                : t('world_map.more_npcs', {
-                                    count: hiddenSubNpcCount,
-                                    defaultValue: `+${hiddenSubNpcCount} more`,
-                                  })}
-                            </button>
-                          )}
-                        </div>
-                      )}
+                          </button>
+                        )}
+                      </div>
+                    )}
 
-                      {/* Tier 3 Pinned Quest / Bounty Objective Text */}
-                      {subQuestMarkers.length > 0 && (
-                        <div className="space-y-1 pt-0.5">
-                          {subQuestMarkers.map((qm, qmIdx) => (
-                            <p key={qmIdx} className="text-sm text-gray-100 leading-snug hk-atlas-prose">
-                              {formatMarkerObjective(qm)}
-                            </p>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Tier 3 Room Travel Button */}
-                    <div className="shrink-0">
-                      {subHere ? (
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-950/65 text-emerald-300 border border-emerald-700/50 text-xs font-semibold">
-                          {t('atlas.here', 'Here')}
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={processingTurn || !canTravel || place.can_travel === false}
-                          title={!canTravel ? (travelBlockedReason || t('atlas.travel_blocked', 'Fast travel is currently unavailable.')) : undefined}
-                          onClick={() => onTravel(subValue)}
-                          className={`hk-btn ${
-                            useTwoColumnDrawer
-                              ? 'h-8 min-h-[32px] text-xs px-2.5'
-                              : 'min-h-[44px] md:min-h-[36px] text-xs sm:text-sm px-3'
-                          } ${
-                            subHasQuest ? 'hk-btn-primary' : 'hk-btn-ghost border border-fantasy-border/70'
-                          }`}
-                        >
-                          <span>{t('atlas.travel', 'Travel')}</span>
-                          <ArrowRight size={13} aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
+                    {/* Tier 3 Pinned Quest / Bounty Objective Text */}
+                    {subQuestMarkers.length > 0 && (
+                      <div className="space-y-1 pt-0.5">
+                        {subQuestMarkers.map((qm, qmIdx) => (
+                          <p key={qmIdx} className="text-sm text-gray-100 leading-snug hk-atlas-prose">
+                            {formatMarkerObjective(qm)}
+                          </p>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          )}
+
+                  {/* Tier 3 Room Travel Button */}
+                  <div className="shrink-0">
+                    {subHere ? (
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-950/65 text-emerald-300 border border-emerald-700/50 text-xs font-semibold">
+                        {t('atlas.here', 'Here')}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={processingTurn || !canTravel || place.can_travel === false}
+                        title={!canTravel ? (travelBlockedReason || t('atlas.travel_blocked', 'Fast travel is currently unavailable.')) : undefined}
+                        onClick={() => onTravel(subValue)}
+                        className={`hk-btn ${
+                          useTwoColumnDrawer
+                            ? 'h-8 min-h-[32px] text-xs px-2.5'
+                            : 'min-h-[44px] md:min-h-[36px] text-xs sm:text-sm px-3'
+                        } ${
+                          subHasQuest ? 'hk-btn-primary' : 'hk-btn-ghost border border-fantasy-border/70'
+                        }`}
+                      >
+                        <span>{t('atlas.travel', 'Travel')}</span>
+                        <ArrowRight size={13} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            };
+
+            return (
+              <div className="space-y-2">
+                {topLevelSubs.map(({ sub, sIdx }) => {
+                  const isObj = typeof sub === 'object' && sub !== null;
+                  const subKey = isObj ? (sub.node_id || sub.name || sIdx) : `${sub}-${sIdx}`;
+                  const children = (isObj && sub.node_id && childrenByParentId[sub.node_id]) || [];
+                  if (children.length === 0) {
+                    return renderSubRoomCard(sub, sIdx, false);
+                  }
+                  return (
+                    <div key={`group-${subKey}`} className="space-y-1.5">
+                      {renderSubRoomCard(sub, sIdx, false)}
+                      <div className="ml-4 pl-2.5 border-l-2 border-fantasy-border/50 space-y-1.5">
+                        {children.map((ch) => renderSubRoomCard(ch.sub, ch.sIdx, true))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       )}
     </article>

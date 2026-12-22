@@ -129,7 +129,10 @@ def _collect_priority_engine_buttons(
     )
     from localization import format_contact_exchange_label, get_contact_exchange_keywords
     from mechanics.phone import resolve_contact_exchange_mode, scenario_supports_contact_exchange
-    from mechanics.world.locations.access_gate import get_privacy_nudge_choice
+    from mechanics.world.locations.relocation import (
+        build_discreet_relocation_choice,
+        build_private_relocation_choice,
+    )
 
     priority_buttons: list[dict] = []
     for rc in raw_choices or []:
@@ -152,21 +155,60 @@ def _collect_priority_engine_buttons(
             priority_buttons.append(_to_choice_dict(schedule_stay_choice, "CHA", 11))
         if new_partners and session_id and eff_node_id:
             try:
-                priv_choice = get_privacy_nudge_choice(
-                    session_id, eff_node_id, new_partners[0], session, actions=actions
+                _phys_h = (session or {}).get("physical_state") if isinstance((session or {}).get("physical_state"), dict) else {}
+                _flow_h = _phys_h.get("intimacy_flow") if isinstance(_phys_h.get("intimacy_flow"), dict) else {}
+                _active_bid_h = _flow_h.get("active_bid") if isinstance(_flow_h.get("active_bid"), dict) else None
+                _ab_type_h = str((_active_bid_h or {}).get("bid_type") or "").strip().lower()
+                _has_bid_disc = _ab_type_h == "relocate_discreet" or any(
+                    isinstance(_c, dict) and _c.get("_accept_active_bid") and str(_c.get("bid_type") or "").lower() == "relocate_discreet"
+                    for _c in (list(raw_choices or []) + list(cleaned or []))
                 )
-                if priv_choice:
-                    ch_stat = getattr(priv_choice, "stat", "CHA") or "CHA"
-                    ch_req = int(getattr(priv_choice, "requirement", 8) or 8)
-                    priv_dict = _to_choice_dict(priv_choice, ch_stat, ch_req)
-                    priv_dict["_priority_slot"] = False
-                    priv_dict["_band"] = 2
-                    priv_dict["_privacy_nudge"] = True
-                    priv_dict["is_privacy_nudge"] = True
+                _has_bid_priv = _ab_type_h == "relocate_private" or any(
+                    isinstance(_c, dict) and _c.get("_accept_active_bid") and str(_c.get("bid_type") or "").lower() == "relocate_private"
+                    for _c in (list(raw_choices or []) + list(cleaned or []))
+                )
+
+                disc_choice = (
+                    None
+                    if _has_bid_disc
+                    else build_discreet_relocation_choice(
+                        session_id,
+                        eff_node_id,
+                        new_partners[0],
+                        session,
+                        actions=actions,
+                        sub_intent="privacy_nudge",
+                    )
+                )
+                has_discreet_opt = bool(disc_choice or _has_bid_disc)
+                priv_choice = (
+                    None
+                    if _has_bid_priv
+                    else build_private_relocation_choice(
+                        session_id,
+                        eff_node_id,
+                        new_partners[0],
+                        session,
+                        actions=actions,
+                        partner_names=list(new_partners),
+                        party=party,
+                        has_nearby_discreet=has_discreet_opt,
+                    )
+                )
+                for _reloc_ch in (disc_choice, priv_choice):
+                    if not _reloc_ch:
+                        continue
+                    ch_stat = getattr(_reloc_ch, "stat", "CHA") or "CHA"
+                    ch_req = int(getattr(_reloc_ch, "requirement", 8) or 8)
+                    reloc_dict = _to_choice_dict(_reloc_ch, ch_stat, ch_req)
+                    reloc_dict["_priority_slot"] = False
+                    reloc_dict["_band"] = 2
+                    reloc_dict["_privacy_nudge"] = True
+                    reloc_dict["is_privacy_nudge"] = True
                     if in_active_dialogue_turn:
-                        priority_buttons.append(priv_dict)
+                        priority_buttons.append(reloc_dict)
                     else:
-                        cleaned.append(priv_dict)
+                        cleaned.append(reloc_dict)
             except Exception:
                 pass
 
@@ -706,7 +748,7 @@ def _build_hybrid_turn_choices_impl(
         romantic_out: list[dict] = []
         seen_rom: set[str] = set()
         _OVERHAUL_KEEP_SUBS = frozenset(
-            {"ask_partner_desire", "player_yielded", "slow_down", "round_two", "relocate_private", "decline_relocate"}
+            {"ask_partner_desire", "player_yielded", "slow_down", "round_two", "relocate_private", "relocate_discreet", "decline_relocate"}
         )
         for _rc in cleaned:
             if not isinstance(_rc, dict):

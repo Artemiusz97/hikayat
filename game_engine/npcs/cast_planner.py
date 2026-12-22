@@ -1422,6 +1422,12 @@ def apply_cast_events(
         elif ev_type == "depart":
             resolved_depart = _resolve_present_npc_name(npc_name, updated_present, party_names) or npc_name
             dep_low = resolved_depart.lower()
+            active_plan_partners = {
+                str(p or "").strip().lower() for p in (plan.dialogue_partners or []) if str(p or "").strip()
+            }
+            stage_departed_low = {
+                str(d or "").strip().lower() for d in (plan.departing_npcs or []) if str(d or "").strip()
+            }
             from mechanics.intimacy.desire_room import is_session_in_desire_room
 
             _in_desire_cast = bool(is_session_in_desire_room(session) or str(curr_node or "").strip() == "room_desires")
@@ -1460,6 +1466,19 @@ def apply_cast_events(
                 }
                 rejections.append(rej)
                 logger.warning("[CastPlanner] Rejected cast event depart: %s", rej)
+            elif (
+                not plan.has_exited_convo
+                and (npc_low in active_plan_partners or dep_low in active_plan_partners)
+                and dep_low not in stage_departed_low
+                and npc_low not in stage_departed_low
+            ):
+                rej = {
+                    "type": "depart",
+                    "npc": npc_name,
+                    "reason": f"Active dialogue partner '{npc_name}' cannot depart mid-conversation without player exit or scheduled departure.",
+                }
+                rejections.append(rej)
+                logger.warning("[CastPlanner] Rejected unprompted cast event depart for active partner: %s", rej)
             else:
                 if resolved_depart not in updated_departures:
                     updated_departures.append(resolved_depart)

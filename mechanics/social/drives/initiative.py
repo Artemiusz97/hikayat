@@ -101,6 +101,12 @@ class _InitiativeContext:
     player_meter: int = 0
     player_bottom_worn: bool = False
     partner_bottom_worn: bool = False
+    discreet_node_id: str = ""
+    discreet_node_loc: str = ""
+    private_suite_fee: int = 0
+    private_partner_treating: bool = False
+    private_requires_unlock: bool = False
+    private_fogged_npc: str = ""
 
     def privacy_ok(self, target_stage: str) -> bool:
         """Return True when target_stage meets public/discreet/private venue rules."""
@@ -359,6 +365,10 @@ def _build_initiative_result(
     finish_me: bool = False,
     round_two: bool = False,
     s0_drive: str = "none",
+    suite_fee: int = 0,
+    partner_treating_love_hotel: bool = False,
+    requires_residence_unlock: bool = False,
+    fogged_residence_npc: str = "",
 ) -> dict[str, Any]:
     return {
         "mode": mode,
@@ -372,10 +382,34 @@ def _build_initiative_result(
         "finish_me": finish_me,
         "round_two": round_two,
         "s0_drive": s0_drive,
+        "suite_fee": int(suite_fee or 0),
+        "partner_treating_love_hotel": bool(partner_treating_love_hotel),
+        "requires_residence_unlock": bool(requires_residence_unlock),
+        "fogged_residence_npc": str(fogged_residence_npc or ""),
     }
 
 
 def _try_relocate(ctx: _InitiativeContext, desired_stage: str, *, fallback_want_stage: str) -> dict[str, Any]:
+    discreet_ok_for_stage = (not ctx.is_discreet_venue_now) and (
+        desired_stage == "S2"
+        or (
+            desired_stage == "S3"
+            and (ctx.openness in DISCREET_EXCEPTION_OPENNESS or ctx.has_public_thrill)
+            and not ctx.has_careless_exposure
+        )
+    )
+    if discreet_ok_for_stage and ctx.discreet_node_id:
+        return _build_initiative_result(
+            mode="bid",
+            bid_type="relocate_discreet",
+            stage_target=desired_stage,
+            want=ctx.pick_want(ctx.stage_code),
+            target_node_id=ctx.discreet_node_id,
+            target_location=ctx.discreet_node_loc,
+            bluff_crack_triggered=ctx.bluff_cracked_now,
+            guaranteed_consent=True,
+            s0_drive=ctx.s0_drive,
+        )
     if ctx.node_id:
         return _build_initiative_result(
             mode="bid",
@@ -387,6 +421,10 @@ def _try_relocate(ctx: _InitiativeContext, desired_stage: str, *, fallback_want_
             bluff_crack_triggered=ctx.bluff_cracked_now,
             guaranteed_consent=True,
             s0_drive=ctx.s0_drive,
+            suite_fee=ctx.private_suite_fee,
+            partner_treating_love_hotel=ctx.private_partner_treating,
+            requires_residence_unlock=ctx.private_requires_unlock,
+            fogged_residence_npc=ctx.private_fogged_npc,
         )
     if ctx.privacy_ok(fallback_want_stage):
         return _build_initiative_result(
@@ -625,7 +663,7 @@ def _resolve_escalated_pacing(ctx: _InitiativeContext) -> dict[str, Any]:
                 guaranteed_consent=True,
                 s0_drive=ctx.s0_drive,
             )
-    if ctx.stage_code == "S2" and ctx.drive == "lustful" and ctx.allow_lust and not ctx.privacy_ok("S3") and ctx.node_id and not ctx.in_block_cooldown:
+    if ctx.stage_code == "S2" and ctx.drive == "lustful" and ctx.allow_lust and not ctx.privacy_ok("S3") and (ctx.node_id or ctx.discreet_node_id) and not ctx.in_block_cooldown:
         return _try_relocate(ctx, "S3", fallback_want_stage="S2")
     return _build_initiative_result(
         mode="none",
@@ -811,6 +849,7 @@ def _build_initiative_context(
     nearby_private_node: dict[str, Any] | None,
     turn_number: int,
     desire_room_mode: bool = False,
+    nearby_discreet_node: dict[str, Any] | None = None,
 ) -> _InitiativeContext:
     sess = dict(session) if isinstance(session, Mapping) else {}
     c_dict = dict(contact) if isinstance(contact, Mapping) else {}
@@ -918,6 +957,8 @@ def _build_initiative_context(
     )
     in_refractory = bool(sess.get("player_in_refractory") or (isinstance(p_actor, Mapping) and safe_int(p_actor.get("in_refractory"), 0) > 0))
     node_id, node_loc = _extract_relocation_target(nearby_private_node)
+    disc_node_id, disc_node_loc = _extract_relocation_target(nearby_discreet_node)
+    priv_map = nearby_private_node if isinstance(nearby_private_node, Mapping) else {}
 
     return _InitiativeContext(
         sess=sess,
@@ -965,6 +1006,12 @@ def _build_initiative_context(
         player_meter=_ctx_p_meter,
         player_bottom_worn=_ctx_p_bot_worn,
         partner_bottom_worn=_ctx_n_bot_worn,
+        discreet_node_id=disc_node_id,
+        discreet_node_loc=disc_node_loc,
+        private_suite_fee=safe_int(priv_map.get("suite_fee"), 0),
+        private_partner_treating=bool(priv_map.get("partner_treating_love_hotel")),
+        private_requires_unlock=bool(priv_map.get("requires_residence_unlock")),
+        private_fogged_npc=str(priv_map.get("fogged_residence_npc") or ""),
     )
 
 
@@ -985,6 +1032,7 @@ def resolve_npc_initiative(
     turn_number: int,
     last_s0_bid_turn: int = 0,
     desire_room_mode: bool = False,
+    nearby_discreet_node: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Resolve hybrid NPC initiative ('none' | 'bid' | 'direct_escalate') honoring pacing, privacy, virginity, and S0 cadence."""
     ctx = _build_initiative_context(
@@ -1001,6 +1049,7 @@ def resolve_npc_initiative(
         nearby_private_node=nearby_private_node,
         turn_number=turn_number,
         desire_room_mode=desire_room_mode,
+        nearby_discreet_node=nearby_discreet_node,
     )
 
     if is_combat_or_live_enemies(ctx.sess) or ctx.elig.get("combat_suppressed"):

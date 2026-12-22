@@ -276,7 +276,7 @@ def _resolve_partner_affinity_and_disclosures(
             and int(_pre_bstate.get("remaining_budget", 3)) <= 0
             and _pre_is_nq_social(npc_action, was_already_partner=True)
             and _pre_intent_low not in ("romantic_confession", "date_invite", "phone_contact_exchange", "gift_offer", "intimate_act")
-            and _pre_sub_low not in ("ask_partner_desire", "player_yielded", "relocate_private", "date_invite", "slow_down")
+            and _pre_sub_low not in ("ask_partner_desire", "player_yielded", "relocate_private", "relocate_discreet", "date_invite", "slow_down")
             and not bool(npc_action.get("_accept_active_bid") or npc_action.get("accept_active_bid"))
         ):
             npc_action["_post_budget_zero_affinity"] = True

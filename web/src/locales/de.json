@@ -2179,6 +2179,7 @@
     "sub_tag_shop": "Händler / Quartiermeister",
     "sub_tag_transit": "Reiseknoten",
     "sub_tag_discreet": "Diskret",
+    "sub_tag_private": "Privat",
     "memory_prefix": "Erinnerung:",
     "meetup": "• Treffen",
     "travel_failed": "Schnellreise fehlgeschlagen. Der Server oder die KI-Modelle sind möglicherweise vorübergehend nicht erreichbar.",

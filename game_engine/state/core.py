@@ -1138,6 +1138,7 @@ def apply_outcome(
                 or outcome.get("current_node_id")
                 or "focal_point" in outcome
                 or "_staged_waiting_outside_companions" in outcome
+                or "_staged_relocation_extra" in outcome
                 or "_staged_previous_node_id" in outcome
             )
         )
@@ -1189,6 +1190,9 @@ def apply_outcome(
                             _nxt_woc = list(outcome.get("_staged_waiting_outside_companions") or [])
                             if json.dumps(_nxt_woc, sort_keys=True, default=str) != _orig_sess_dumps.get("waiting_outside_companions"):
                                 _r_extra_upd["waiting_outside_companions"] = _nxt_woc
+                        if isinstance(outcome.get("_staged_relocation_extra"), dict):
+                            for _rk, _rv in outcome["_staged_relocation_extra"].items():
+                                _r_extra_upd[_rk] = _rv
                         if _r_extra_upd:
                             realm_sess_upd["extra"] = _r_extra_upd
                         if realm_sess_upd:

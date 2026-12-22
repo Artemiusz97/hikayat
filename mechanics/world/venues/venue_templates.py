@@ -33,6 +33,12 @@ UNSTAFFED_SUBAREA_KEYWORDS: tuple[str, ...] = (
     "rest quarters", "sub-cellar", "evidence vault", "quarantine", "containment",
 )
 
+SECLUDED_NON_SHOP_KEYWORDS: tuple[str, ...] = (
+    "secluded", "corner booth", "corner booths", "alcove", "back stairwell",
+    "stairwell landing", "under the stairs", "storage closet", "supply closet",
+    "hidden nook", "quiet nook", "private booth", "secluded booth", "secluded booths",
+)
+
 HOSPITALITY_OUTPOST_OVERRIDE_KEYWORDS: tuple[str, ...] = (
     "tavern", "inn", "hostel", "hotel", "motel", "ryokan", "lodge",
     "ranger station", "trading post", "outpost", "caravan camp", "roadhouse",
@@ -461,6 +467,16 @@ def is_node_staffable(node: dict[str, Any] | None, scen_key: str = "fantasy") ->
     if bool(state_json.get("is_player_residence") or state_json.get("unstaffed")):
         return False
     if any(kw in name for kw in PRIVATE_RESIDENCE_KEYWORDS):
+        return False
+    if (
+        not state_json.get("is_minor_club_hq")
+        and not state_json.get("has_merchant_shop")
+        and (
+            bool(state_json.get("is_discreet"))
+            or str(node.get("privacy_level") or "").strip().lower() in ("private", "discreet", "semi_private")
+            or any(kw in name for kw in SECLUDED_NON_SHOP_KEYWORDS)
+        )
+    ):
         return False
 
     # Never seed mundane shopkeepers/staff inside quarantined anomalous sites, Hostile HQs,

@@ -2037,7 +2037,7 @@ async def prepare_and_roll_action(
                 _des_theme_mv == "lounge"
                 and (
                     _des_tgt_nid in (DESIRE_ROOM_LOUNGE_NODE_ID, DESIRE_ROOM_ALCOVE_NODE_ID)
-                    or _sim_sub_cand in ("relocate_private", "privacy_nudge")
+                    or _sim_sub_cand in ("relocate_private", "relocate_discreet", "privacy_nudge")
                     or any(tok in _lbl_low_mv for tok in ("private alcove", "alcove", "velvet lounge"))
                 )
             )
@@ -2090,7 +2090,7 @@ async def prepare_and_roll_action(
     _sc_stat_bonus = 0
 
     _FREE_BID_TYPES_AND_SUBS = frozenset({
-        "s0_drive", "social_s0", "relocate_private", "date_invite", "romantic_confession", "aftercare", "s6"
+        "s0_drive", "social_s0", "relocate_private", "relocate_discreet", "date_invite", "romantic_confession", "aftercare", "s6"
     })
     _FREE_BID_STAGES = frozenset({"S0", "S1", "S2", "S6"})
     _EROTIC_S3_PLUS_SUBS = frozenset({
@@ -2151,16 +2151,25 @@ async def prepare_and_roll_action(
     _active_bid_type = str((_active_bid_ctx or {}).get("bid_type") or "").strip().lower()
     _active_bid_stage = str((_active_bid_ctx or {}).get("stage_target") or "").strip().upper()
     if _accept_active_bid and isinstance(_active_bid_ctx, dict):
-        if _active_bid_type == "relocate_private" or _bid_sub_now == "relocate_private":
+        if _active_bid_type in ("relocate_private", "relocate_discreet") or _bid_sub_now in ("relocate_private", "relocate_discreet"):
             if not chosen.get("target_node_id") and _active_bid_ctx.get("target_node_id"):
                 chosen["target_node_id"] = str(_active_bid_ctx["target_node_id"])
             if not chosen.get("target_location") and _active_bid_ctx.get("target_location"):
                 chosen["target_location"] = str(_active_bid_ctx["target_location"])
             if not chosen.get("target_npc") and _active_bid_ctx.get("npc_name"):
                 chosen["target_npc"] = str(_active_bid_ctx["npc_name"])
+            if _active_bid_ctx.get("partner_treating_love_hotel"):
+                chosen["_partner_treating_love_hotel"] = True
+            if _active_bid_ctx.get("requires_residence_unlock"):
+                chosen["_requires_residence_unlock"] = True
+            if _active_bid_ctx.get("fogged_residence_npc"):
+                chosen["_fogged_residence_npc"] = str(_active_bid_ctx["fogged_residence_npc"])
+            if _active_bid_ctx.get("suite_fee"):
+                chosen["suite_fee"] = int(_active_bid_ctx["suite_fee"])
             if not chosen.get("sub_intent"):
-                chosen["sub_intent"] = "relocate_private"
-                _bid_sub_now = "relocate_private"
+                eff_reloc_sub = _active_bid_type if _active_bid_type in ("relocate_private", "relocate_discreet") else "relocate_private"
+                chosen["sub_intent"] = eff_reloc_sub
+                _bid_sub_now = eff_reloc_sub
 
     _is_guaranteed_free_bid = bool(
         (_accept_active_bid or _free_bid)
@@ -2629,7 +2638,7 @@ async def prepare_and_roll_action(
                                     or _chosen_sub_low in (
                                         "kiss", "flirt", "flirt_chemistry", "romantic_warm",
                                         "date", "date_invite", "confession", "romantic_confession",
-                                        "ask_partner_desire", "player_yielded", "relocate_private",
+                                        "ask_partner_desire", "player_yielded", "relocate_private", "relocate_discreet",
                                     )
                                 )
                                 and not _is_genital_or_s3_act

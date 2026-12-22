@@ -109,14 +109,19 @@ def order_choices_canonically(
             intent_low
             in ("phone_contact_exchange", "party_recruit", "join_activity", "epistemic_containment")
             or bool(c.get("_convince_stay") or c.get("departure_action") == "convince_stay")
-            or bool(
-                c.get("is_privacy_nudge")
-                or c.get("_privacy_nudge")
-                or sub_intent_low == "privacy_nudge"
+            or (
+                not bool(c.get("_accept_active_bid"))
+                and (
+                    bool(
+                        c.get("is_privacy_nudge")
+                        or c.get("_privacy_nudge")
+                        or sub_intent_low in ("privacy_nudge", "relocate_discreet", "relocate_private")
+                    )
+                    or "for privacy" in lbl_low
+                    or (intent_low == "movement" and "quieter" in lbl_low)
+                )
             )
             or "walk with " in lbl_low
-            or "for privacy" in lbl_low
-            or (intent_low == "movement" and "quieter" in lbl_low)
         ):
             return (4, 1)
 

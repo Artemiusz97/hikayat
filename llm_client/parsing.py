@@ -59,6 +59,14 @@ _SENTINEL_EMPTY_OPT_KV_RE = re.compile(
     r"^(?:optional|none)\s*[:=]\s*(?:none|null|n/a|na|-)?$",
     re.IGNORECASE,
 )
+_SENTINEL_BARE_TOPIC_ID_RE = re.compile(
+    r"^(?:get_to_know|friendly_situational|humor_banter|flirt_chemistry|friction_rivalry|callbacks_history|clear_the_air|deep_vulnerability|romantic_warm|direct_reply|intimate_[a-z0-9_]+|ability_[a-z0-9_]+):[a-z0-9_.-]+$",
+    re.IGNORECASE,
+)
+_SENTINEL_COLON_TOPIC_KV_RE = re.compile(
+    r"^(topic_id|category)\s*:\s*([^\s|]+)$",
+    re.IGNORECASE,
+)
 _REFUSAL_PROSE_RE = re.compile(
     r"\b(?:i cannot fulfill|i'm sorry,?\s*(?:but\s*)?i can(?:not|'t)|i am unable to (?:generate|assist|fulfill)|as an ai\b|cannot assist with that|violates my (?:safety|policy|guidelines))\b",
     re.IGNORECASE,
@@ -327,7 +335,7 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
             r"^(ends_dialogue|dismisses_npc|topic_id|category|target|target_npc|target_prop_slug|prop_slug|prop_action|intent|sub_intent|mp_cost|gold_spent|dc|req|requirement|quest_id|stat)\s*=\s*(.+)$",
             clean_seg,
             re.IGNORECASE,
-        )
+        ) or _SENTINEL_COLON_TOPIC_KV_RE.match(clean_seg)
         dc_colon_m = (
             None
             if kv_m
@@ -398,6 +406,10 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
                     or norm_seg_upper in _SENTINEL_STAT_SET
                     or _SENTINEL_EMPTY_OPT_KV_RE.match(norm_seg)
                 ):
+                    continue
+                if _SENTINEL_BARE_TOPIC_ID_RE.match(norm_seg):
+                    choice_obj.setdefault("topic_id", norm_seg)
+                    choice_obj.setdefault("category", norm_seg.split(":", 1)[0].lower())
                     continue
             label_parts.append(seg)
 

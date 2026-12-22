@@ -118,7 +118,7 @@ def _check_party_cohesion_and_privacy_nudge(
         (a for a in sctx.actions if isinstance(a, dict) and (
             a.get("_privacy_nudge")
             or a.get("is_privacy_nudge")
-            or str(a.get("sub_intent") or "").lower() == "privacy_nudge"
+            or str(a.get("sub_intent") or "").lower() in ("privacy_nudge", "relocate_discreet", "relocate_private")
             or "for privacy" in str(a.get("label") or "").lower()
         )),
         None
@@ -148,16 +148,53 @@ def _check_party_cohesion_and_privacy_nudge(
             mstate.move_action_intent = ""
             p_display = mstate.privacy_partner_name or "Your partner"
             p_key = re.sub(r'[^a-z0-9_]+', '_', p_display.lower().strip())
-            sctx.stage_directives.append(
-                f"[STAGE DIRECTION — PRIVACY DEFLECTED]: {p_display} politely declines or deflects moving to a more private spot right now. The conversation remains in {sctx.raw_curr}."
+            is_priv_reloc = (
+                str(mstate.priv_nudge_act.get("sub_intent") or "").strip().lower() == "relocate_private"
+                or str(mstate.priv_nudge_act.get("_relocation_tier") or "").strip().lower() == "private"
             )
+            on_shift_deflect = bool(mstate.priv_nudge_act.get("_partner_on_shift"))
+            if not on_shift_deflect and sctx.sess_id and mstate.privacy_partner_name:
+                try:
+                    from mechanics.world.locations.relocation import _is_partner_on_active_shift
+
+                    on_shift_deflect, _ = _is_partner_on_active_shift(
+                        int(sctx.sess_id), mstate.privacy_partner_name, None, sctx.session
+                    )
+                except Exception:
+                    on_shift_deflect = False
+            if on_shift_deflect:
+                sctx.stage_directives.append(
+                    f"[STAGE DIRECTION — PRIVACY DEFLECTED]: {p_display} is currently on shift and cannot step away from their post right now, politely declining. The conversation remains in {sctx.raw_curr}."
+                )
+            else:
+                sctx.stage_directives.append(
+                    f"[STAGE DIRECTION — PRIVACY DEFLECTED]: {p_display} politely declines or deflects moving to a more private spot right now. The conversation remains in {sctx.raw_curr}."
+                )
             sctx.session["travel_minutes_elapsed"] = 0
             if "extra" not in sctx.session or not isinstance(sctx.session["extra"], dict):
                 sctx.session["extra"] = {}
-            sctx.session["extra"][f"privacy_deflected_{p_key}"] = (
+            defl_stamp = (
                 int(sctx.session.get("current_day", 1) or 1),
-                int(sctx.session.get("current_minute", 480) or 480)
+                int(sctx.session.get("current_minute", 480) or 480),
             )
+            if is_priv_reloc:
+                sctx.session["extra"][f"private_deflected_{p_key}"] = defl_stamp
+                sctx.relocation_extra_updates[f"private_deflected_{p_key}"] = list(defl_stamp)
+            else:
+                sctx.session["extra"][f"discreet_deflected_{p_key}"] = defl_stamp
+                sctx.session["extra"][f"privacy_deflected_{p_key}"] = defl_stamp
+                sctx.relocation_extra_updates[f"discreet_deflected_{p_key}"] = list(defl_stamp)
+                sctx.relocation_extra_updates[f"privacy_deflected_{p_key}"] = list(defl_stamp)
+        elif mstate.priv_nudge_act.get("_relocate_no_target"):
+            mstate.target_nid = None
+            mstate.target_loc_candidate = None
+            mstate.move_action_lbl = ""
+            mstate.move_action_intent = ""
+            p_display = mstate.privacy_partner_name or "your partner"
+            sctx.stage_directives.append(
+                f"[STAGE DIRECTION — NO NEARBY PRIVATE SPOT]: No other private or secluded room exists nearby. Remain in the current room with {p_display}; do NOT invent a non-existent stairwell/room or send {p_display} away."
+            )
+            sctx.session["travel_minutes_elapsed"] = 0
 
 
 def _scan_actions_and_match_destination(
@@ -167,7 +204,8 @@ def _scan_actions_and_match_destination(
     """Scan player actions for explicit/freeform/waypoint/follow destinations and hybrid probes."""
     from mechanics.world.locations.movement import is_movement_action
 
-    if not sctx.party_cohesion_deferred and not (mstate.is_privacy_action and not mstate.privacy_check_passed):
+    _reloc_no_tgt = bool(mstate.priv_nudge_act and mstate.priv_nudge_act.get("_relocate_no_target"))
+    if not sctx.party_cohesion_deferred and not _reloc_no_tgt and not (mstate.is_privacy_action and not mstate.privacy_check_passed):
         for a in sctx.actions:
             if not isinstance(a, dict):
                 a_lbl = str(a)
@@ -664,16 +702,35 @@ def _evaluate_spatial_route_and_realm_transitions(
             t_comps, l_patrons = classify_scene_npcs(sctx.session, sctx.actions, old_primary=sctx.old_primary, dest_primary=dest_primary)
             sctx.traveling_companions = list(t_comps or [])
             existing_comp_names = {_get_npc_name(c).lower() for c in sctx.traveling_companions if _get_npc_name(c)}
-            if mstate.is_privacy_action and mstate.privacy_check_passed and mstate.privacy_partner_name:
-                p_low = mstate.privacy_partner_name.lower().strip()
-                if p_low not in existing_comp_names:
-                    p_npc = next((n for n in (sctx.session.get("current_npcs") or []) if _get_npc_name(n).lower() == p_low), None)
-                    if p_npc:
-                        sctx.traveling_companions.append(p_npc)
-                        existing_comp_names.add(p_low)
-                    else:
-                        sctx.traveling_companions.append({"name": mstate.privacy_partner_name, "role": "Dialogue Partner", "status_effects": ["Present"]})
-                        existing_comp_names.add(p_low)
+            carried_reloc_partners: list[str] = []
+            if mstate.is_privacy_action and mstate.privacy_check_passed:
+                from mechanics.world.venues.mobility import get_session_dialogue_partners
+
+                raw_dp_list = list(get_session_dialogue_partners(sctx.session) or [])
+                if mstate.privacy_partner_name:
+                    raw_dp_list.insert(0, mstate.privacy_partner_name)
+                seen_dp_lows: set[str] = set()
+                for dp_raw in raw_dp_list:
+                    dp_nm = str(dp_raw or "").strip()
+                    if not dp_nm:
+                        continue
+                    dp_low = dp_nm.lower()
+                    if dp_low in seen_dp_lows:
+                        continue
+                    seen_dp_lows.add(dp_low)
+                    carried_reloc_partners.append(dp_nm)
+                    if dp_low not in existing_comp_names:
+                        p_npc = next(
+                            (n for n in (sctx.session.get("current_npcs") or []) if _get_npc_name(n).lower() == dp_low),
+                            None,
+                        )
+                        if p_npc:
+                            sctx.traveling_companions.append(p_npc)
+                        else:
+                            sctx.traveling_companions.append(
+                                {"name": dp_nm, "role": "Dialogue Partner", "status_effects": ["Present"]}
+                            )
+                        existing_comp_names.add(dp_low)
             for tc in (sctx.session.get("temporary_companions") or []):
                 tc_name = _get_npc_name(tc)
                 if tc_name and tc_name.lower() not in existing_comp_names:
@@ -810,7 +867,14 @@ def _evaluate_spatial_route_and_realm_transitions(
                     log.warning("Spatial loop check error: %s", _sl_err)
 
             # Ensure explicit target_location on privacy/relocation actions is never regressed by parent room hierarchy
-            if not _spatial_loop_rerouted and mstate.is_privacy_action and mstate.privacy_check_passed and mstate.priv_nudge_act:
+            if (
+                not _spatial_loop_rerouted
+                and not route_res.get("gated")
+                and mstate.is_privacy_action
+                and mstate.privacy_check_passed
+                and mstate.priv_nudge_act
+                and not mstate.priv_nudge_act.get("_relocate_no_target")
+            ):
                 dest_loc = mstate.priv_nudge_act.get("target_location") or mstate.target_loc_candidate
                 dest_nid = mstate.priv_nudge_act.get("target_node_id") or mstate.target_nid
                 dest_focal = mstate.priv_nudge_act.get("focal_point")
@@ -825,10 +889,47 @@ def _evaluate_spatial_route_and_realm_transitions(
                 else:
                     sctx.focal_point = None
                     sctx.session["focal_point"] = None
-                sctx.stage_directives.append(
-                    f"[STAGE DIRECTION — SECLUDED RELOCATION]: Stepped into {sctx.effective_location} with {mstate.privacy_partner_name} for privacy. "
-                    f"Both characters are now situated in {sctx.effective_location}."
+                all_p_label = ", ".join(carried_reloc_partners) if carried_reloc_partners else mstate.privacy_partner_name
+                is_priv_dest = (
+                    str(mstate.priv_nudge_act.get("sub_intent") or "").strip().lower() == "relocate_private"
+                    or str(mstate.priv_nudge_act.get("_relocation_tier") or "").strip().lower() == "private"
                 )
+                hdr = "PRIVATE RELOCATION" if is_priv_dest else "SECLUDED RELOCATION"
+                sctx.stage_directives.append(
+                    f"[STAGE DIRECTION — {hdr}]: Stepped into {sctx.effective_location} with {all_p_label} for privacy. "
+                    f"All participants are now situated in {sctx.effective_location}."
+                )
+                # Pin carried partners in npc_relocated_overrides so schedule won't yank on-shift staff back mid-scene
+                if sctx.effective_node_id and carried_reloc_partners:
+                    from mechanics.world.presence.npc_schedule import get_time_block_key
+
+                    prev_reloc = dict(
+                        sctx.session.get("npc_relocated_overrides")
+                        if isinstance(sctx.session.get("npc_relocated_overrides"), dict)
+                        else ((sctx.session.get("extra") or {}).get("npc_relocated_overrides") or {})
+                    )
+                    r_day = int(sctx.session.get("current_day") or 1)
+                    r_min = int(sctx.session.get("current_minute") or 480)
+                    r_blk = get_time_block_key(r_min % 1440)
+                    for cp_nm in carried_reloc_partners:
+                        cp_key = re.sub(r"[^a-z0-9_]+", "_", cp_nm.lower().strip())
+                        if not cp_key:
+                            continue
+                        prev_reloc[cp_key] = {
+                            "name": cp_nm,
+                            "location": str(sctx.effective_location or ""),
+                            "node_id": str(sctx.effective_node_id or ""),
+                            "departed_from_node_id": str(mstate.curr_nid or ""),
+                            "departed_from_location": str(sctx.raw_curr or ""),
+                            "day": r_day,
+                            "minute": r_min,
+                            "block": r_blk,
+                        }
+                    sctx.session["npc_relocated_overrides"] = prev_reloc
+                    if "extra" not in sctx.session or not isinstance(sctx.session["extra"], dict):
+                        sctx.session["extra"] = {}
+                    sctx.session["extra"]["npc_relocated_overrides"] = dict(prev_reloc)
+                    sctx.relocation_extra_updates["npc_relocated_overrides"] = dict(prev_reloc)
             elif not _spatial_loop_rerouted and not route_res.get("gated") and mstate.target_loc_candidate and mstate.target_loc_candidate != sctx.effective_location:
                 _eff_str = str(sctx.effective_location or "").strip()
                 _cand_str = str(mstate.target_loc_candidate or "").strip()

@@ -85,6 +85,7 @@ from .transitions_gifts import (
 )
 from .venues_barriers import (
     CHEST_INTIMACY_KEYWORDS,
+    DISCREET_DOWNGRADED_NODE_IDS,
     DISCREET_SECLUDED_KEYWORDS,
     GENITAL_INTIMACY_KEYWORDS,
     PRIVATE_VENUE_KEYWORDS,
@@ -92,6 +93,7 @@ from .venues_barriers import (
     apply_player_shower_refresh,
     can_actor_travel_or_dual_wield,
     check_venue_indecency_exposure,
+    classify_venue_privacy_tier,
     enforce_anatomical_barriers_on_act,
     is_actor_restrained,
     is_discreet_venue,
@@ -134,6 +136,7 @@ __all__ = [
     "COMPOSURE_DISHEVELED",
     "COMPOSURE_EXHAUSTED",
     "COMPOSURE_FLUSTERED",
+    "DISCREET_DOWNGRADED_NODE_IDS",
     "DISCREET_SECLUDED_KEYWORDS",
     "EROTIC_CONTACT_KEYWORDS",
     "GENITAL_INTIMACY_KEYWORDS",
@@ -173,6 +176,7 @@ __all__ = [
     "can_actor_travel_or_dual_wield",
     "canonical_actor_key",
     "check_venue_indecency_exposure",
+    "classify_venue_privacy_tier",
     "classify_wearable_gift_slot",
     "compute_clothing_summary_badge",
     "db",

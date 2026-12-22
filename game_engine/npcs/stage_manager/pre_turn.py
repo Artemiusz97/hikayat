@@ -610,6 +610,7 @@ def compute_pre_turn_stage(
         "crossed_realm": sctx.crossed_realm,
         "waiting_outside_companions": list(sctx.session.get("waiting_outside_companions") or []),
         "waiting_outside_companions_dirty": sctx.waiting_outside_companions_dirty,
+        "relocation_extra_updates": dict(sctx.relocation_extra_updates),
         "pending_roster_ops": sctx.pending_roster_ops,
         "doorbell_events": sctx.doorbell_events,
         "crowd_flavor": sctx.crowd_flavor,

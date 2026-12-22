@@ -11,6 +11,7 @@ from .constants import (
     _HQ_TOKEN_RE,
     _NON_SHOP_ANOM_ROOM_RE,
     _NON_SHOP_ROOM_RE,
+    _SECLUDED_NON_SHOP_ROOM_RE,
     _SHOP_KEYWORDS_RE,
 )
 from .seeds import *
@@ -482,6 +483,13 @@ def location_has_merchant_shop(location_str: str, scen_key: str = None) -> bool:
         not is_room_level and any(k in p_lower for k in _folklore_shop_leaf_markers)
     ):
         return True
+
+    _is_explicit_minor_club = (
+        any(k in leaf_lower for k in SCHOOL_QUARTERMASTER_OR_MINOR_SHOPS)
+        or any(mc in leaf_lower for mc in DYNAMIC_MINOR_CLUB_ROOM_KEYWORDS)
+    )
+    if not _is_explicit_minor_club and _SECLUDED_NON_SHOP_ROOM_RE.search(leaf_lower):
+        return False
 
     from content.scenario_data import has_school_campus_mechanics, is_anomalous_incursions_scenario
     is_anom_scen = is_anomalous_incursions_scenario(scen_key) if scen_key else False

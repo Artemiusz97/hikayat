@@ -2179,6 +2179,7 @@
     "sub_tag_shop": "Merchant / Quartermaster",
     "sub_tag_transit": "Transit Hub",
     "sub_tag_discreet": "Discreet",
+    "sub_tag_private": "Private",
     "memory_prefix": "Memory:",
     "meetup": "• Meetup",
     "travel_failed": "Fast travel failed. The server or generative models may be temporarily unavailable.",

@@ -2171,6 +2171,23 @@ def enrich_contact_dossier(
 
         is_virgin_shared = any("shared first time with you" in str(p) for p in past_history)
 
+        from mechanics.intimacy.generation import (
+            resolve_non_player_existing_partner as _resolve_np_partner,
+            sanitize_past_history_against_player_partner as _sanitize_ph_player,
+        )
+        _player_names_for_dossier: list[str] = []
+        if isinstance(player_char, dict) and player_char.get("name"):
+            _player_names_for_dossier.append(str(player_char["name"]))
+        if isinstance(preloaded_session, dict) and preloaded_session.get("character_name"):
+            _player_names_for_dossier.append(str(preloaded_session["character_name"]))
+        _has_ep_dos, _ep_name_dos, _ep_role_dos = _resolve_np_partner(
+            relations,
+            basic_info=c_basic,
+            npc_id=str(c.get("npc_id") or ""),
+            is_desire_room_partner=bool(c.get("is_desire_room_partner")),
+            player_names=_player_names_for_dossier,
+        )
+
         if had_first_time:
             past_history = ["Virgin (No prior intimate history before meeting you; shared first time with you)"]
         elif not past_history or (is_virgin_shared and not had_first_time):
@@ -2190,10 +2207,6 @@ def enrich_contact_dossier(
                 if (i_exp_val in ("virgin", "inexperienced", "") or pred_i == "virgin") and o_exp_val in ("inexperienced", "unknown", "") and m_exp_val in ("inexperienced", "unknown", "") and a_exp_val in ("inexperienced", "unknown", ""):
                     past_history = ["Virgin (No prior intimate history before meeting you)"]
                 else:
-                    has_existing_partner = bool(
-                        c.get("relations", {}).get("current_partner")
-                        or (c.get("disclosed_relations") or {}).get("current_partner")
-                    )
                     _pref_ex_list = []
                     _rom_pref = (relations.get("romance") or {}) if isinstance(relations, dict) else {}
                     for _ep in (_rom_pref.get("ex_partners") or []):
@@ -2213,7 +2226,9 @@ def enrich_contact_dossier(
                         oral=o_exp_val,
                         manual=m_exp_val,
                         anal=a_exp_val,
-                        has_existing_partner=has_existing_partner,
+                        has_existing_partner=_has_ep_dos,
+                        existing_partner_name=_ep_name_dos,
+                        existing_partner_role=_ep_role_dos,
                         act_likes=app.get("act_likes"),
                         preferred_ex_partners=_pref_ex_list or None,
                     )
@@ -2255,6 +2270,32 @@ def enrich_contact_dossier(
                         pass
             except Exception:
                 past_history = []
+
+        # Self-heal legacy saves where a player-partnered or Desire Room NPC had a fictional NPC 'Current Partner' / 'Secret Affair'
+        if not _has_ep_dos:
+            if past_history:
+                past_history = _sanitize_ph_player(past_history)
+            if isinstance(c.get("past_intimate_events"), list) and c["past_intimate_events"]:
+                _healed_evs = []
+                for _ev_h in c["past_intimate_events"]:
+                    if isinstance(_ev_h, dict):
+                        _ev_copy = dict(_ev_h)
+                        if str(_ev_copy.get("partner_context") or "").strip().lower() in ("current_partner", "secret_affair"):
+                            _ev_copy["partner_context"] = "ex_partner"
+                        if _ev_copy.get("is_secret_affair"):
+                            _ev_copy["is_secret_affair"] = False
+                        for _fk in ("partner_role", "narrative_summary"):
+                            if _ev_copy.get(_fk):
+                                _ev_copy[_fk] = _sanitize_ph_player([str(_ev_copy[_fk])])[0]
+                        _healed_evs.append(_ev_copy)
+                    else:
+                        _healed_evs.append(_ev_h)
+                c["past_intimate_events"] = _healed_evs
+            if isinstance(c.get("intimate_memories"), list) and c["intimate_memories"]:
+                c["intimate_memories"] = [
+                    _sanitize_ph_player([str(m)])[0] if str(m).startswith("Past History:") else m
+                    for m in c["intimate_memories"]
+                ]
 
         # Also reconcile existing persisted past_history lines / past_intimate_events against relations['romance']['ex_partners']
         if isinstance(relations, dict) and (past_history or c.get("past_intimate_events")):

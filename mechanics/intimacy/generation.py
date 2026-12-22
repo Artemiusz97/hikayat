@@ -2,6 +2,7 @@ from __future__ import annotations
 from .constants import *
 from .logic import normalize_dynamic_id
 import re
+from collections.abc import Iterable, Mapping
 from typing import Dict, Any, List, Optional
 from mechanics.characters.persona.core import *
 
@@ -1033,6 +1034,74 @@ def compute_past_history_seed(name: str, race: str = "", session_seed: str = "")
     return f"{name_str}_{race_str}_{sess_str}"
 
 
+def resolve_non_player_existing_partner(
+    relations: Any,
+    *,
+    basic_info: Any = None,
+    npc_id: str = "",
+    is_desire_room_partner: bool = False,
+    player_names: Optional[Iterable[str]] = None,
+) -> tuple[bool, str, str]:
+    """
+    Return `(True, name, role)` ONLY when the NPC has an active NON-PLAYER NPC
+    current partner in `relations`. Never treats `track == 'romantic'` or a
+    player-partnered / Desire Room NPC as having a background NPC partner.
+    """
+    nid_low = str(npc_id or "").strip().lower()
+    bi = basic_info if isinstance(basic_info, Mapping) else {}
+    if is_desire_room_partner or nid_low.startswith("desire_") or bool(bi.get("is_desire_room_partner")):
+        return (False, "", "")
+    if not isinstance(relations, Mapping):
+        return (False, "", "")
+    rom = relations.get("romance") if isinstance(relations.get("romance"), Mapping) else {}
+    cp = rom.get("current_partner") or relations.get("current_partner")
+    if not cp:
+        return (False, "", "")
+    if isinstance(cp, Mapping):
+        cp_name = str(cp.get("name") or "").strip()
+        cp_id = str(cp.get("npc_id") or cp.get("person_key") or cp.get("id") or "").strip().lower()
+        cp_role = str(cp.get("role") or "").strip()
+    else:
+        cp_name = str(cp).strip()
+        cp_id = cp_name.lower().replace(" ", "_")
+        cp_role = ""
+    if not cp_name:
+        return (False, "", "")
+    player_tokens = {"player", "pc", "you", "the player"}
+    for raw_pn in (player_names or ()):
+        pn = str(raw_pn or "").strip().lower()
+        if pn:
+            player_tokens.add(pn)
+            player_tokens.add(pn.replace(" ", "_"))
+    if (
+        cp_id in player_tokens
+        or cp_id.startswith("player:")
+        or cp_name.lower() in player_tokens
+    ):
+        return (False, "", "")
+    return (True, cp_name, cp_role)
+
+
+_STALE_CURR_PARTNER_PHRASE_RE = re.compile(r"\bwith\s+current\s+partner\s+", re.IGNORECASE)
+_STALE_CURR_PARTNER_TAG_RE = re.compile(r",\s*Current\s+Partner\)", re.IGNORECASE)
+_STALE_SECRET_AFFAIR_PHRASE_RE = re.compile(r"\bin\s+a\s+secret\s+affair\s+with\s+", re.IGNORECASE)
+_STALE_SECRET_AFFAIR_TAG_RE = re.compile(r",\s*Secret\s+Affair\)", re.IGNORECASE)
+
+
+def sanitize_past_history_against_player_partner(entries: List[str]) -> List[str]:
+    """Normalize stale NPC 'Current Partner' / 'Secret Affair' labels into 'Ex-Partner' when no non-player partner exists."""
+    cleaned: List[str] = []
+    for raw in (entries or []):
+        s = str(raw or "")
+        if s:
+            s = _STALE_CURR_PARTNER_PHRASE_RE.sub("during a past relationship with ", s)
+            s = _STALE_CURR_PARTNER_TAG_RE.sub(", Ex-Partner)", s)
+            s = _STALE_SECRET_AFFAIR_PHRASE_RE.sub("during a past fling with ", s)
+            s = _STALE_SECRET_AFFAIR_TAG_RE.sub(", Ex-Partner)", s)
+        cleaned.append(s)
+    return cleaned
+
+
 def generate_past_intimate_history(
     hash_val: int = 0,
     race: str = "",
@@ -1046,6 +1115,8 @@ def generate_past_intimate_history(
     has_existing_partner: bool = False,
     act_likes: Any = "",
     preferred_ex_partners: Optional[List[Dict[str, Any]]] = None,
+    existing_partner_name: str = "",
+    existing_partner_role: str = "",
 ) -> Optional[Dict[str, Any]]:
     """
     Generates a structured past intimate history record with 4-tier scaling across
@@ -1166,6 +1237,12 @@ def generate_past_intimate_history(
                 else:
                     partner_context = "ex_partner"
                     romantic_ex_assigned += 1
+
+        if partner_context == "current_partner" and existing_partner_name:
+            partner_name = str(existing_partner_name).strip()
+            clean_ep_role = strip_partner_context_from_role(str(existing_partner_role or "").strip())
+            if clean_ep_role:
+                role = clean_ep_role
 
         eff_min = base_enc_min
         eff_max = base_enc_max

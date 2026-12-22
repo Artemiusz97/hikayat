@@ -2390,6 +2390,8 @@ async def run_post_turn_phase(
                             cur_res["_staged_waiting_outside_companions"] = list(
                                 stage_info.get("waiting_outside_companions") or []
                             )
+                        if isinstance(stage_info.get("relocation_extra_updates"), dict) and stage_info["relocation_extra_updates"]:
+                            cur_res["_staged_relocation_extra"] = dict(stage_info["relocation_extra_updates"])
                         if isinstance(stage_info.get("pending_realm_ops"), dict) and stage_info["pending_realm_ops"]:
                             cur_res["_staged_realm_ops"] = dict(stage_info["pending_realm_ops"])
                     if stage_info.get("schedule_departed_npcs"):
