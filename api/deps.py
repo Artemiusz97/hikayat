@@ -1599,6 +1599,7 @@ class SettingsUpdateRequest(BaseModel):
     show_percentages: Optional[int] = None
     show_enemy_hp: Optional[int] = None
     show_enemy_intent: Optional[int] = None
+    show_social_meter: Optional[int] = None
     image_model: Optional[str] = None
     season_length: Optional[int] = None
     seasonal_mechanics_intensity: Optional[str] = None

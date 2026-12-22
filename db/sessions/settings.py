@@ -63,6 +63,7 @@ def get_settings(user_id: int) -> dict:
             d.setdefault("show_percentages", 1)
             d.setdefault("show_enemy_hp", 1)
             d.setdefault("show_enemy_intent", 1)
+            d.setdefault("show_social_meter", 0)
             d.setdefault("debug_stat_mode", "off")
             d.setdefault("debug_check_mode", "off")
             d.setdefault("debug_reveal_all_info", 0)
@@ -90,6 +91,7 @@ def get_settings(user_id: int) -> dict:
             "image_gen_enabled": 0, "image_model": None,
             "show_percentages": 1,
             "show_enemy_hp": 1, "show_enemy_intent": 1,
+            "show_social_meter": 0,
             "stream_narrative": 1,
             "debug_stat_mode": "off", "debug_check_mode": "off",
             "debug_reveal_all_info": 0,
@@ -257,7 +259,7 @@ def update_settings(user_id: int, **fields):
             session_fields = {k: v for k, v in valid_user_fields.items() if k in (
                 "language", "narration_language", "verbosity", "narrative_pacing", "dialogue_mode",
                 "image_gen_enabled",
-                "show_percentages", "show_enemy_hp", "show_enemy_intent"
+                "show_percentages", "show_enemy_hp", "show_enemy_intent", "show_social_meter"
             )}
             has_season_len_update = "season_length" in valid_user_fields
             has_intensity_update = "seasonal_mechanics_intensity" in valid_user_fields
@@ -309,6 +311,7 @@ def sync_user_settings_to_session(user_id: int, session_id: int) -> None:
         "show_percentages",
         "show_enemy_hp",
         "show_enemy_intent",
+        "show_social_meter",
     )
     with UnitOfWork() as conn:
         cur = conn.execute("PRAGMA table_info(sessions)")

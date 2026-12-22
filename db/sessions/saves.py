@@ -1485,6 +1485,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         sess_data.setdefault("combat_boss_telegraph_json", "{}")
         sess_data.setdefault("show_enemy_hp", 1)
         sess_data.setdefault("show_enemy_intent", 1)
+        sess_data.setdefault("show_social_meter", 0)
         if "current_day" in sess_data:
             sess_data["current_day"] = _clamp_loaded_int(
                 sess_data.get("current_day"), min_val=1, max_val=_MAX_IMPORT_DAYS, fallback=1

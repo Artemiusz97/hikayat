@@ -63,6 +63,7 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                     narrative_pacing: Optional[str] = None,
                     show_enemy_hp: int = 1,
                     show_enemy_intent: int = 1,
+                    show_social_meter: int = 0,
                     is_public: int | bool = 0,
                     invite_code: Optional[str] = None,
                     season_length: int = 21,
@@ -149,14 +150,15 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                                       current_location, nearby_enemies_json, current_npcs_json,
                                       verbosity, narrative_pacing, dialogue_mode, image_gen_enabled,
                                       scenario, host_user_id, created_at, updated_at,
-                                      show_percentages, show_enemy_hp, show_enemy_intent,
+                                      show_percentages, show_enemy_hp, show_enemy_intent, show_social_meter,
                                       language, narration_language, character_id, slot, schema_epoch,
                                       invite_code, is_public, season_length, calendar_state_json)
-               VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (mode, capacity, status, json.dumps([host_user_id]), verbosity, eff_pacing,
              dialogue_mode, eff_img_gen,
              scenario, host_user_id, time.time(), time.time(),
              1 if show_percentages else 0, 1 if show_enemy_hp else 0, 1 if show_enemy_intent else 0,
+             1 if show_social_meter else 0,
              language or eff_narr_lang, eff_narr_lang, character_id, eff_slot, schema_epoch,
              eff_invite, eff_public, eff_season_length, eff_cal_state_json),
         )
@@ -243,6 +245,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
         d["dialogue_mode"] = "adaptive"
     d.setdefault("show_enemy_hp", 1)
     d.setdefault("show_enemy_intent", 1)
+    d.setdefault("show_social_meter", 0)
     d["invite_code"] = str(d.get("invite_code") or "")
     d["is_public"] = int(d.get("is_public") or 0)
     d["season_length"] = normalize_season_length(d.get("season_length"))
@@ -381,7 +384,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
             "image_gen_enabled",
             "scenario", "dialogue_partner", "dialogue_partners", "host_user_id",
             "created_at", "updated_at",
-            "faction_reinforcements_used", "show_percentages", "show_enemy_hp", "show_enemy_intent",
+            "faction_reinforcements_used", "show_percentages", "show_enemy_hp", "show_enemy_intent", "show_social_meter",
             "language", "narration_language", "scene_image_url", "character_id", "slot", "schema_epoch",
             "turn_count", "last_digested_turn", "invite_code", "is_public",
             "season_length", "calendar_state",
@@ -426,7 +429,7 @@ _SESSION_META_COLUMNS = (
     "image_gen_enabled, "
     "scenario, dialogue_partner, host_user_id, "
     "created_at, updated_at, extra_json, "
-    "faction_reinforcements_used, show_percentages, show_enemy_hp, show_enemy_intent, "
+    "faction_reinforcements_used, show_percentages, show_enemy_hp, show_enemy_intent, show_social_meter, "
     "language, narration_language, scene_image_url, character_id, slot, schema_epoch, "
     "turn_count, last_digested_turn, invite_code, is_public, season_length, calendar_state_json"
 )
@@ -464,6 +467,7 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
         d["dialogue_mode"] = "adaptive"
     d.setdefault("show_enemy_hp", 1)
     d.setdefault("show_enemy_intent", 1)
+    d.setdefault("show_social_meter", 0)
     d["invite_code"] = str(d.get("invite_code") or "")
     d["is_public"] = int(d.get("is_public") or 0)
     d["season_length"] = normalize_season_length(d.get("season_length"))
