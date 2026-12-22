@@ -623,6 +623,8 @@ def _build_locations_payload(
                         curr_min=curr_min,
                         node_by_id=nodes_by_id,
                         rendezvous_commitments=None,
+                        session=session if isinstance(session, dict) else None,
+                        curr_node_id=str(eff_curr_node_id or ""),
                     )
                 occ_data = fallback_occ_by_node.get(p_node_id, {"known_npcs": [], "unmet_count": 0})
                 known_npcs_here = list(occ_data["known_npcs"])

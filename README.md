@@ -1,6 +1,6 @@
-# Hikayat (v4.6.1) — Self-Hosted AI Tabletop RPG
+# Hikayat (v4.7.0) — Self-Hosted AI Tabletop RPG
 
-[![Version](https://img.shields.io/badge/version-4.6.1-blue.svg)](releases/CHANGELOG-v4.6.1.md)
+[![Version](https://img.shields.io/badge/version-4.7.0-blue.svg)](releases/CHANGELOG-v4.7.0.md)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![React 18](https://img.shields.io/badge/react-18.2-61dafb.svg)](web/)
 
@@ -64,8 +64,8 @@ Entering stealth adapts scene options toward sneaking, distractions, pickpocketi
 ### 4. Living Calendar, Dynamic Weather, Festivals & Physical Continuity
 Time progresses across a configurable 4-season calendar with seasonal daylight curves, multi-day weather forecasts, seasonal festivals, veiled occult omens, and NPC birthdays. Weather and schedules shape play directly (with configurable *Cozy*, *Balanced*, or *Harsh* mechanical intensity): shops close off-shift, private residences stay gated until you are invited, storms shift combat and stealth stakes, and a physical-state and layered-garment engine tracks posture, held items, restraints, thermal comfort, duo umbrella sharing, and contextual NPC wardrobes (including wearable gifts you give them).
 
-### 5. Multi-Track Relationships, Witnesses, Rumors & In-Game Smartphone
-NPC bonds evolve independently across platonic, professional, rivalry, and romantic tracks alongside family households, social hierarchy, discovered preferences, and persistent gift ownership. Witnesses remember what they saw and spread rumors through local circles—letting you persuade, hush, confront, or catch characters in lies. Contemporary and urban campaigns include an in-game smartphone featuring direct messages, a local social feed, planner, bounties, and storefronts.
+### 5. Social Energy, Personalities, Multi-Track Relationships & In-Game Smartphone
+NPC bonds evolve independently across platonic, professional, rivalry, and romantic tracks alongside family households, social hierarchy, persistent gift ownership, a **33-trait temperament & quirk roster**, **14 hobbies**, **Veil-aware conversation topics**, and **seasonal/weather/festival tastes**. Live conversations track **Social Energy**, **Vibe**, borrowed-time departures, topic steering, and **3-tier venue privacy** with contextual relocation nudges—paired with a **color-coded Action Panel**, dialogue category filter chips, and an opt-in visual social meter (`show_social_meter`, hidden by default for immersion). Witnesses remember what they saw and spread rumors through local circles—letting you persuade, hush, confront, or catch characters in lies. Contemporary and urban campaigns include an in-game smartphone featuring direct messages (sharing the unified Social Energy system), a local social feed, planner, bounties, and storefronts.
 
 ### 6. Structured Quests, Forensic Caseboards & Ticking Threat Clocks
 Beyond open-ended sandboxing, Hikayat drives campaigns with structured quest arcs, forensic caseboards for organizing clues and suspects, bounty boards (including time-limited seasonal contracts), and ticking threat clocks that advance regional consequences if crises go unchecked—preventing long-running stories from stalling out.

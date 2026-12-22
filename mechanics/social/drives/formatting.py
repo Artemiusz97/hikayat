@@ -10,8 +10,11 @@ from mechanics.intimacy import normalize_demeanor_id, normalize_dynamic_id
 from .constants import DEMEANOR_Z3_VOICES, DYNAMIC_Z3_STANCES, VISIBLE_DRIVE_STATES
 
 _FORBIDDEN_Z3_TOKEN_RE = re.compile(
-    r"\b(?:S[0-6]|wants_romance|lustful|afterglow|s0_drive|social_s0|relocate_private|"
-    r"date_invite|romantic_confession|finish_me|round_two|direct_escalate|bluff_crack|DC)\b"
+    r"\b(?:S[0-6]|wants_romance|lustful|afterglow|s0_drive|social_s0|relocate_private|relocate_discreet|"
+    r"date_invite|romantic_confession|finish_me|round_two|direct_escalate|bluff_crack|DC|"
+    r"warm_wrapup|cold_shoulder|focus_on_road|walked_away|active_steered_hook|all_talk_tease|"
+    r"hook_type|vibe_tier|vibe_score|energy_band|provocative_voice_level|topic_stale|"
+    r"liked_topic|disliked_topic|mutual_tie|sunny_clear|breeze_mild|fog_overcast|rain_storms|snow_cold)\b"
     r"|\b\d+(?:\.\d+)?%?",
     re.IGNORECASE,
 )
@@ -116,12 +119,24 @@ def format_drive_and_initiative_z3_directive(
             f"{npc_name} takes decisive physical initiative right now—{stance_phrase}, "
             f"voiced through {voice_phrase}."
         )
-    elif bid_type == "relocate_private":
-        dest = target_loc or "a quiet private room nearby"
+    elif bid_type == "relocate_discreet":
+        dest = target_loc or "a quieter corner nearby"
         action_line = (
-            f"{npc_name} draws close and invites you to slip away together to {dest} for privacy, "
+            f"{npc_name} glances around at the nearby chatter and suggests slipping into {dest} for a quieter moment together, "
             f"speaking with {voice_phrase}."
         )
+    elif bid_type == "relocate_private":
+        dest = target_loc or "a quiet private room nearby"
+        if res.get("partner_treating_love_hotel"):
+            action_line = (
+                f"{npc_name} draws close and insists on taking care of the room themselves so you can be truly alone at {dest}, "
+                f"speaking with {voice_phrase}."
+            )
+        else:
+            action_line = (
+                f"{npc_name} draws close and invites you to slip away together to {dest} for privacy, "
+                f"speaking with {voice_phrase}."
+            )
     elif bid_type == "date_invite":
         action_line = (
             f"{npc_name} warmly invites you out for dedicated one-on-one time together, "
@@ -173,5 +188,36 @@ def format_drive_and_initiative_z3_directive(
 
     if want_label:
         lines.append(f"[PARTNER CURRENT WANT]: {npc_name} — {want_label}")
+
+    raw_hook = res.get("active_steered_hook")
+    if isinstance(raw_hook, Mapping):
+        h_type = str(raw_hook.get("hook_type") or "").strip().lower()
+        h_label = _sanitize_z3_fragment(raw_hook.get("label") or "")
+        if h_label:
+            if h_type == "hobby":
+                lines.append(
+                    f"[STEERED TOPIC OPENING]: Have {npc_name} naturally steer toward their pastime ({h_label}) "
+                    "and leave an inviting opening for you to catch the pass."
+                )
+            elif h_type == "disliked_topic":
+                lines.append(
+                    f"[STEERED TOPIC OPENING]: Have {npc_name} lightly vent about {h_label}, "
+                    "inviting you to weigh in."
+                )
+            elif h_type == "mutual_tie":
+                lines.append(
+                    f"[STEERED TOPIC OPENING]: Have {npc_name} bring up someone you both know ({h_label}) "
+                    "in passing and leave room to follow up."
+                )
+            elif h_type == "provocative":
+                lines.append(
+                    f"[STEERED TOPIC OPENING]: Have {npc_name} steer the banter with {h_label} "
+                    "to playfully test your nerve."
+                )
+            else:
+                lines.append(
+                    f"[STEERED TOPIC OPENING]: Have {npc_name} bring up {h_label} enthusiastically "
+                    "and ask for your take."
+                )
 
     return "\n".join(lines)

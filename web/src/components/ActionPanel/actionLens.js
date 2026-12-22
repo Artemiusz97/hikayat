@@ -1,6 +1,62 @@
 export const ACTION_LENS_TABS = ['all', 'quest', 'social', 'room', 'travel'];
 
+export const DIALOGUE_CATEGORY_TABS = [
+  'all',
+  'quest',
+  'friendly',
+  'funny',
+  'deep',
+  'flirty',
+  'lewd',
+  'bold',
+  'utility',
+  'exit',
+];
+
 const VALID_LENSES = new Set(['quest', 'social', 'room', 'travel', 'general']);
+const VALID_SOCIAL_CATEGORIES = new Set([
+  'friendly',
+  'funny',
+  'deep',
+  'flirty',
+  'lewd',
+  'bold',
+  'quest',
+  'utility',
+  'exit',
+]);
+const LEGACY_SOCIAL_CATEGORY_MAP = {
+  friendly_situational: 'friendly',
+  humor_banter: 'funny',
+  get_to_know: 'deep',
+  callbacks_history: 'deep',
+  flirt_chemistry: 'flirty',
+  friction_rivalry: 'bold',
+};
+
+export function resolveChoiceSocialCategory(choice) {
+  if (!choice || typeof choice !== 'object') return null;
+  const raw = String(choice.social_category || '').trim().toLowerCase();
+  if (VALID_SOCIAL_CATEGORIES.has(raw)) return raw;
+  if (LEGACY_SOCIAL_CATEGORY_MAP[raw]) return LEGACY_SOCIAL_CATEGORY_MAP[raw];
+
+  const intentLow = String(choice.intent || '').trim().toLowerCase();
+  if (choice.ends_dialogue || choice._pinned_dialogue_exit || intentLow === 'dialogue_exit') {
+    return 'exit';
+  }
+  if (resolveChoiceActionLens(choice) === 'quest') {
+    return 'quest';
+  }
+  if (
+    choice._convince_stay ||
+    choice._privacy_nudge ||
+    choice.is_privacy_nudge ||
+    ['phone_contact_exchange', 'party_recruit', 'gift_offer'].includes(intentLow)
+  ) {
+    return 'utility';
+  }
+  return null;
+}
 
 export function resolveChoiceActionLens(choice) {
   if (!choice || typeof choice !== 'object') return 'general';

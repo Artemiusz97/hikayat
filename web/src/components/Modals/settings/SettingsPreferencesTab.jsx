@@ -174,6 +174,7 @@ const SettingsPreferencesTab = ({
 
   const isStreamingOn = (settings.stream_narrative ?? 1) === 1;
   const isShowPercentagesOn = (settings.show_percentages ?? 1) === 1;
+  const isShowSocialMeterOn = (settings.show_social_meter ?? 0) === 1;
 
   const handleToggleStreaming = () => {
     const currentVal = settings.stream_narrative ?? 1;
@@ -183,6 +184,11 @@ const SettingsPreferencesTab = ({
   const handleTogglePercentages = () => {
     const currentVal = settings.show_percentages ?? 1;
     Promise.resolve(updateSettings({ show_percentages: currentVal === 1 ? 0 : 1 })).catch(() => {});
+  };
+
+  const handleToggleSocialMeter = () => {
+    const currentVal = settings.show_social_meter ?? 0;
+    Promise.resolve(updateSettings({ show_social_meter: currentVal === 1 ? 0 : 1 })).catch(() => {});
   };
 
   return (
@@ -829,6 +835,30 @@ const SettingsPreferencesTab = ({
             onClick={handleTogglePercentages}
             disabled={saving}
             className={`hk-toggle ${isShowPercentagesOn ? 'is-on' : ''}`}
+          />
+        </div>
+
+        {/* Show Social Meter & Stay Timer (default OFF) */}
+        <div className="flex items-center justify-between gap-4 pt-3 border-t border-fantasy-border/25">
+          <div>
+            <span className="text-xs font-semibold text-gray-200 block">
+              {t('settings.show_social_meter', 'Show Social Meter & Stay Timer')}
+            </span>
+            <span className="text-[11px] text-gray-400">
+              {t(
+                'settings.show_social_meter_desc',
+                'Display the visual Social Energy bar and borrowed-time countdown during conversations'
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isShowSocialMeterOn}
+            aria-label={t('settings.show_social_meter', 'Show Social Meter & Stay Timer')}
+            onClick={handleToggleSocialMeter}
+            disabled={saving}
+            className={`hk-toggle ${isShowSocialMeterOn ? 'is-on' : ''}`}
           />
         </div>
 

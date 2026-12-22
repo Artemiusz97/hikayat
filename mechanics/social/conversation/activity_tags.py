@@ -398,6 +398,58 @@ def _is_eligible_for_studying(npc: Mapping[str, Any], venue: str) -> bool:
     return venue in ("classroom", "library")
 
 
+def _pick_hobby_activity_decision(
+    npc: Mapping[str, Any],
+    *,
+    scen_key: str,
+    venue: str,
+    digest: str,
+    allowed_choices: tuple[str, ...] = (),
+    weight_pct: int = 65,
+) -> tuple[str, set[str]]:
+    """Return `(chosen_hobby_activity_or_empty, all_matching_hobby_activities)` for free-time venues."""
+    try:
+        from mechanics.characters.traits.hobbies_topics import (
+            HOBBY_CATALOG,
+            derive_npc_hobbies_and_topics,
+            extract_persisted_hobbies,
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return "", set()
+
+    persisted_hobbies = extract_persisted_hobbies(npc)
+    hobbies = persisted_hobbies or list(
+        derive_npc_hobbies_and_topics(npc, scenario=scen_key or "fantasy").get("hobbies") or ()
+    )
+    restrict_to_venue_choices = bool(not persisted_hobbies and venue == "residence" and allowed_choices)
+    allowed_set = {str(c).strip().lower() for c in allowed_choices}
+
+    matching_acts: list[str] = []
+    seen: set[str] = set()
+    for hid in hobbies:
+        spec = HOBBY_CATALOG.get(hid)
+        if not spec:
+            continue
+        if venue in ("general", "residence") or venue in (spec.get("venues") or ()):
+            for act_key in (spec.get("activity_keys") or ()):
+                ak = str(act_key or "").strip().lower()
+                if restrict_to_venue_choices and ak not in allowed_set:
+                    continue
+                if ak and ak not in seen:
+                    seen.add(ak)
+                    matching_acts.append(ak)
+
+    if not matching_acts:
+        return "", set()
+
+    roll_pct = int(digest[8:16], 16) % 100
+    if roll_pct < weight_pct:
+        return matching_acts[int(digest[16:24], 16) % len(matching_acts)], seen
+    return "", seen
+
+
 def _select_role_or_venue_key(
     npc: Mapping[str, Any],
     *,
@@ -407,21 +459,27 @@ def _select_role_or_venue_key(
     paired_with: str,
     session_id: int,
     day: int,
-) -> str:
+    scen_key: str = "",
+    is_on_shift: bool = False,
+    allow_hobby_bias: bool = True,
+) -> tuple[str, str]:
+    """Return `(base_activity_key, optional_hobby_biased_key)` for the NPC's venue/role."""
     role_probe = _npc_role_probe(npc)
     can_study = _is_eligible_for_studying(npc, venue)
+    eligible_for_hobby = False
     if venue == "residence":
         choices = _VENUE_CATALOGS[genre].get("residence", ("cooking", "resting", "hanging_out"))
+        eligible_for_hobby = not is_on_shift
     elif any(k in role_probe for k in ("teacher", "professor", "instructor")) and venue == "classroom":
-        return "lecturing" if time_block in ("morning", "afternoon") else "grading"
+        return "lecturing" if time_block in ("morning", "afternoon") else "grading", ""
     elif any(k in role_probe for k in ("nurse", "doctor", "medic", "healer")) and venue in ("infirmary", "clinic"):
-        return "tending_patients"
+        return "tending_patients", ""
     elif any(k in role_probe for k in ("librarian", "archivist")) and venue == "library":
-        return "researching"
+        return "researching", ""
     elif any(k in role_probe for k in ("bartender", "barkeep", "innkeeper", "barista")) and venue in ("tavern", "nightclub", "cafeteria"):
-        return "tending_bar"
+        return "tending_bar", ""
     elif any(k in role_probe for k in ("merchant", "shopkeeper", "vendor", "clerk")) and venue == "market":
-        return "tending_stall"
+        return "tending_stall", ""
     elif any(k in role_probe for k in ("journalist", "reporter", "correspondent", "writer")) and venue not in ("residence", "tavern", "cafeteria"):
         choices = ("taking_notes", "investigating", "browsing_phone")
     elif any(k in role_probe for k in ("investigator", "detective", "agent", "operative", "handler", "inspector")) and venue not in ("residence", "tavern", "cafeteria"):
@@ -429,10 +487,11 @@ def _select_role_or_venue_key(
     elif any(k in role_probe for k in ("informant", "fixer", "broker")) and venue not in ("residence", "tavern"):
         choices = ("keeping_watch", "checking_time", "browsing_phone")
     elif any(k in role_probe for k in ("guard", "watch", "security", "officer")) and time_block != "night":
-        return "keeping_watch" if venue in ("transit", "street") else "patrolling"
+        return ("keeping_watch" if venue in ("transit", "street") else "patrolling"), ""
     elif paired_with:
-        return "chatting"
+        return "chatting", ""
     else:
+        eligible_for_hobby = not is_on_shift
         cat = _VENUE_CATALOGS.get(genre, _VENUE_CATALOGS["fantasy"])
         if genre in ("cyberpunk",) and venue == "tavern":
             venue = "nightclub"
@@ -450,6 +509,7 @@ def _select_role_or_venue_key(
             choices = cat.get("general") or ("chatting", "resting")
         if genre == "anomalous" and classify_anomalous_npc_tag(npc) == TAG_CIVILIAN and venue == "bureau":
             choices = ("browsing_phone", "chatting", "checking_time", "coffee_break")
+            eligible_for_hobby = False
 
     if not can_study and "studying" in choices:
         filtered = tuple(c for c in choices if c != "studying")
@@ -457,7 +517,25 @@ def _select_role_or_venue_key(
 
     npc_ident = str(npc.get("npc_id") or npc.get("person_key") or npc.get("name") or "npc").strip().lower()
     digest = hashlib.sha256(f"{session_id}:{day}:{time_block}:{venue}:{npc_ident}".encode("utf-8")).hexdigest()
-    return choices[int(digest[:8], 16) % len(choices)]
+    base_pick = choices[int(digest[:8], 16) % len(choices)]
+
+    hobby_pick = ""
+    if allow_hobby_bias and eligible_for_hobby:
+        h_chosen, h_matched = _pick_hobby_activity_decision(
+            npc,
+            scen_key=scen_key or genre,
+            venue=venue,
+            digest=digest,
+            allowed_choices=choices,
+            weight_pct=65,
+        )
+        if h_chosen:
+            hobby_pick = h_chosen
+        elif h_matched:
+            non_hobby_choices = tuple(c for c in choices if c not in h_matched)
+            if non_hobby_choices:
+                hobby_pick = non_hobby_choices[int(digest[:8], 16) % len(non_hobby_choices)]
+    return base_pick, hobby_pick
 
 
 _SECRET_TELLTALE_MAP: dict[str, str] = {
@@ -574,12 +652,22 @@ def resolve_actor_activity_bundle(
 
     # D10 rendezvous overrides background idling.
     rv = str(rendezvous_state or "").strip().lower()
+    hobby_biased_key = ""
     if rv == "waiting":
         base_key = "waiting_for_you"
     elif rv in ("checking_time", "late"):
         base_key = "checking_time"
     else:
-        base_key = _select_role_or_venue_key(
+        allow_hobby = not (
+            is_on_shift
+            or is_birthday
+            or is_festival
+            or is_storm_sheltering
+            or has_active_breach
+            or has_nearby_hostiles
+            or is_high_tension
+        )
+        base_key, hobby_biased_key = _select_role_or_venue_key(
             npc,
             genre=genre,
             venue=venue,
@@ -587,6 +675,9 @@ def resolve_actor_activity_bundle(
             paired_with=str(paired_with or ""),
             session_id=int(session_id or 0),
             day=int(day or 1),
+            scen_key=scen_key,
+            is_on_shift=bool(is_on_shift),
+            allow_hobby_bias=allow_hobby,
         )
 
     eff_break = bool(
@@ -630,6 +721,7 @@ def resolve_actor_activity_bundle(
 
     # Calendar seasonal overlay: birthday anywhere outside combat/erotic/waiting/sleeping;
     # landmark festival & indoor storm sheltering respect active shift/class obligations.
+    calendar_override_applied = False
     if not rv and base_key != "sleeping":
         eff_bday = bool(is_birthday)
         eff_fest = bool(is_festival)
@@ -719,11 +811,14 @@ def resolve_actor_activity_bundle(
                 pass
         if eff_bday:
             base_key = "birthday_celebration"
+            calendar_override_applied = True
         elif base_key not in _DEEP_FOCUS_KEYS and base_key != "packing_up":
             if schedule_override_reason == "storm_shelter" or (eff_storm and not eff_fest):
                 base_key = "storm_sheltering"
+                calendar_override_applied = True
             elif eff_fest:
                 base_key = "festival_celebration"
+                calendar_override_applied = True
             elif calendar_ctx is not None and not getattr(calendar_ctx, "is_temporal_stasis", False) and getattr(calendar_ctx, "is_festival_eve", False):
                 role_eve_low = str(npc.get("role") or (npc.get("basic_info") or {}).get("role") or "").strip().lower()
                 is_merch_eve = bool(
@@ -739,6 +834,16 @@ def resolve_actor_activity_bundle(
                     (is_merch_eve or is_plaza_eve) and not in_class and not is_priv_res
                 ):
                     base_key = "festival_eve_prep"
+                    calendar_override_applied = True
+
+    if (
+        hobby_biased_key
+        and not rv
+        and not calendar_override_applied
+        and base_key != "packing_up"
+        and base_key != "sleeping"
+    ):
+        base_key = hobby_biased_key
 
     # F1: Strict server-side PER telltale check (NEVER leak telltale_tag / cover_tag keys).
     telltale_key = _detect_disguised_telltale_key(

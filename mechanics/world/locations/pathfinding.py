@@ -763,18 +763,38 @@ def evaluate_spatial_route(
     else:
         effective_location = format_node_hierarchy(session_id, effective_node_id, graph_view=active_gv)
 
-    # 5. Companion Privacy Filter (A2, A9)
+    # 5. Companion Privacy Filter (A2, A9 — parks uninvolved companions across public -> discreet -> private)
+    from mechanics.characters.physical_state.venues_barriers import classify_venue_privacy_tier
+
     dest_node = _get_node_rt(effective_node_id)
-    privacy_lvl = str((dest_node.get("privacy_level") if dest_node else "public") or "public").lower()
+    dest_tier = classify_venue_privacy_tier(
+        location_str=effective_location,
+        node_id=effective_node_id,
+        session_id=session_id,
+        node=dest_node,
+    )
+    is_reloc_act = any(
+        isinstance(a, dict)
+        and (
+            a.get("_privacy_nudge")
+            or a.get("is_privacy_nudge")
+            or str(a.get("sub_intent") or "").lower() in ("privacy_nudge", "relocate_discreet", "relocate_private")
+        )
+        for a in (actions or [])
+    )
+    dialogue_partners = {str(dp).strip().lower() for dp in (session.get("dialogue_partners") or []) if str(dp or "").strip()}
+    if session.get("dialogue_partner"):
+        dialogue_partners.add(str(session["dialogue_partner"]).strip().lower())
 
     active_companions = list(traveling_companions or [])
     waiting_outside: List[dict] = []
     following_inside: List[dict] = []
 
-    if privacy_lvl == "private":
-        # Check romantic/intimate context
+    should_park_uninvolved = (dest_tier == "private") or (
+        dest_tier == "discreet" and (bool(dialogue_partners) or is_reloc_act)
+    )
+    if should_park_uninvolved:
         intimacy_state = session.get("intimacy_state") or {}
-        dialogue_partners = {str(dp).strip().lower() for dp in (session.get("dialogue_partners") or [])}
 
         for comp in active_companions:
             c_name = str(comp.get("name") or "").strip()
@@ -810,8 +830,11 @@ def evaluate_spatial_route(
             )
             session["waiting_outside_companions"] = merged_wait
             traveling_companions = following_inside
+    elif dest_tier == "discreet":
+        # Stay parked while remaining in a discreet venue (public -> discreet -> private continuity)
+        pass
     else:
-        # Returning to public or semi-private space: Auto-rejoin waiting companions (A9),
+        # Returning to public space: Auto-rejoin waiting companions (A9),
         # unless destination realm itself enforces restrict_companions.
         from mechanics.world.locations.realms import get_realm_rules, get_realm_rules_for_node
 

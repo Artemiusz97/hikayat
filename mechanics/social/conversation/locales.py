@@ -60,6 +60,14 @@ PILL_TEMPLATES: dict[str, dict[str, tuple[str, str]]] = {
         "undergarment_unlocked": ("Undergarment Revealed", "Undergarment: {detail}"),
         "openness_unlocked": ("Openness Discovered", "Openness: {detail}"),
         "intimate_insights_bundle": ("Intimate Insights", "Discovered Intimate Insights: {detail}"),
+        "hobby_unlocked": ("Unlocked Hobby", "Unlocked Hobby: {detail}"),
+        "liked_topic_unlocked": ("Unlocked Liked Topic", "Liked Topic: {detail}"),
+        "disliked_topic_unlocked": ("Unlocked Disliked Topic", "Disliked Topic: {detail}"),
+        "seasonal_taste_unlocked": ("Seasonal Taste Discovered", "Seasonal Taste: {detail}"),
+        "second_wind": ("Second Wind", "Second Wind: {detail}"),
+        "milestone_gate_close_friend": ("Bond Ready for Next Step", "Deeper Moment Needed: {detail}"),
+        "milestone_gate_confidant": ("Deepest Bond Awaits", "Milestone Needed: {detail}"),
+        "extended_stay_energy_depleted": ("Borrowed Time Ended", "Out of Energy: {detail}"),
     },
     "pl": {
         "trait_unlocked": ("Odkryto cechę", "Odkryto cechę: {detail}"),
@@ -81,6 +89,14 @@ PILL_TEMPLATES: dict[str, dict[str, tuple[str, str]]] = {
         "undergarment_unlocked": ("Odkryto bieliznę", "Bielizna: {detail}"),
         "openness_unlocked": ("Odkryto otwartość", "Otwartość: {detail}"),
         "intimate_insights_bundle": ("Intymne odkrycia", "Odkryto intymne szczegóły: {detail}"),
+        "hobby_unlocked": ("Odkryto hobby", "Odkryto hobby: {detail}"),
+        "liked_topic_unlocked": ("Odkryto ulubiony temat", "Ulubiony temat: {detail}"),
+        "disliked_topic_unlocked": ("Odkryto niechciany temat", "Niechciany temat: {detail}"),
+        "seasonal_taste_unlocked": ("Odkryto upodobanie sezonowe", "Upodobanie sezonowe: {detail}"),
+        "second_wind": ("Drugi oddech", "Drugi oddech: {detail}"),
+        "milestone_gate_close_friend": ("Więź gotowa na kolejny krok", "Potrzebna głębsza chwila: {detail}"),
+        "milestone_gate_confidant": ("Najgłębsza więź czeka", "Wymagany kamień milowy: {detail}"),
+        "extended_stay_energy_depleted": ("Dodatkowy czas dobiegł końca", "Brak sił na rozmowę: {detail}"),
     },
     "ms": {
         "trait_unlocked": ("Sifat Ditemui", "Sifat Ditemui: {detail}"),
@@ -102,6 +118,14 @@ PILL_TEMPLATES: dict[str, dict[str, tuple[str, str]]] = {
         "undergarment_unlocked": ("Pakaian Dalam Ditemui", "Pakaian Dalam: {detail}"),
         "openness_unlocked": ("Keterbukaan Ditemui", "Keterbukaan: {detail}"),
         "intimate_insights_bundle": ("Penemuan Peribadi", "Butiran Peribadi Ditemui: {detail}"),
+        "hobby_unlocked": ("Hobi Ditemui", "Hobi Ditemui: {detail}"),
+        "liked_topic_unlocked": ("Topik Digemari Ditemui", "Topik Digemari: {detail}"),
+        "disliked_topic_unlocked": ("Topik Tidak Digemari Ditemui", "Topik Tidak Digemari: {detail}"),
+        "seasonal_taste_unlocked": ("Cita Rasa Bermusim Ditemui", "Cita Rasa Bermusim: {detail}"),
+        "second_wind": ("Tenaga Kedua", "Tenaga Kedua: {detail}"),
+        "milestone_gate_close_friend": ("Ikatan Sedia Melangkah", "Momen Lebih Bermakna Diperlukan: {detail}"),
+        "milestone_gate_confidant": ("Ikatan Terdalam Menanti", "Pencapaian Penting Diperlukan: {detail}"),
+        "extended_stay_energy_depleted": ("Masa Tambahan Tamat", "Kehabisan Tenaga: {detail}"),
     },
     "de": {
         "trait_unlocked": ("Eigenschaft entdeckt", "Eigenschaft entdeckt: {detail}"),
@@ -123,6 +147,14 @@ PILL_TEMPLATES: dict[str, dict[str, tuple[str, str]]] = {
         "undergarment_unlocked": ("Unterwäsche entdeckt", "Unterwäsche: {detail}"),
         "openness_unlocked": ("Offenheit entdeckt", "Offenheit: {detail}"),
         "intimate_insights_bundle": ("Intime Erkenntnisse", "Intime Erkenntnisse entdeckt: {detail}"),
+        "hobby_unlocked": ("Hobby entdeckt", "Hobby entdeckt: {detail}"),
+        "liked_topic_unlocked": ("Lieblingsthema entdeckt", "Lieblingsthema: {detail}"),
+        "disliked_topic_unlocked": ("Ungemochtes Thema entdeckt", "Ungemochtes Thema: {detail}"),
+        "seasonal_taste_unlocked": ("Saisonale Vorliebe entdeckt", "Saisonale Vorliebe: {detail}"),
+        "second_wind": ("Zweiter Atem", "Zweiter Atem: {detail}"),
+        "milestone_gate_close_friend": ("Bereit für den nächsten Schritt", "Tieferer Moment nötig: {detail}"),
+        "milestone_gate_confidant": ("Tiefste Bindung wartet", "Meilenstein nötig: {detail}"),
+        "extended_stay_energy_depleted": ("Verlängerte Zeit vorbei", "Energie erschöpft: {detail}"),
     },
     "zh": {
         "trait_unlocked": ("解锁特质", "解锁特质：{detail}"),
@@ -144,6 +176,14 @@ PILL_TEMPLATES: dict[str, dict[str, tuple[str, str]]] = {
         "undergarment_unlocked": ("发现贴身衣物", "贴身衣物：{detail}"),
         "openness_unlocked": ("发现开放度", "开放度：{detail}"),
         "intimate_insights_bundle": ("解锁多项私密情报", "发现私密情报：{detail}"),
+        "hobby_unlocked": ("解锁爱好", "解锁爱好：{detail}"),
+        "liked_topic_unlocked": ("发现喜爱话题", "喜爱话题：{detail}"),
+        "disliked_topic_unlocked": ("发现讨厌话题", "讨厌话题：{detail}"),
+        "seasonal_taste_unlocked": ("发现季节偏好", "季节偏好：{detail}"),
+        "second_wind": ("重振精神", "重振精神：{detail}"),
+        "milestone_gate_close_friend": ("羁绊待更进一步", "需要更深的契机：{detail}"),
+        "milestone_gate_confidant": ("至交羁绊待启", "需要重要里程碑：{detail}"),
+        "extended_stay_energy_depleted": ("挽留时间耗尽", "精力耗尽，不得不告别：{detail}"),
     },
 }
 
@@ -355,3 +395,484 @@ def build_turn_feedback_pill_payload(
         "detail": str(detail or "").strip(),
         "tone": str(tone or "neutral").strip(),
     }
+
+
+ENERGY_BAND_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "lively": "Lively",
+        "engaged": "Engaged",
+        "winding_down": "Winding Down",
+        "drained": "Drained",
+    },
+    "pl": {
+        "lively": "Żywiołowy",
+        "engaged": "Zaangażowany",
+        "winding_down": "Wyciszający się",
+        "drained": "Wyczerpany",
+    },
+    "ms": {
+        "lively": "Cergas",
+        "engaged": "Berminat",
+        "winding_down": "Mulai Penat",
+        "drained": "Lesu",
+    },
+    "de": {
+        "lively": "Lebhaft",
+        "engaged": "Aufgeschlossen",
+        "winding_down": "Lässt nach",
+        "drained": "Erschöpft",
+    },
+    "zh": {
+        "lively": "精力充沛",
+        "engaged": "兴致勃勃",
+        "winding_down": "渐感疲倦",
+        "drained": "精力耗尽",
+    },
+}
+
+VIBE_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "clicking": "Clicking",
+        "warm": "Warm",
+        "casual": "Casual",
+        "awkward": "Awkward",
+    },
+    "pl": {
+        "clicking": "Świetna chemia",
+        "warm": "Ciepła atmosfera",
+        "casual": "Swobodnie",
+        "awkward": "Niezręcznie",
+    },
+    "ms": {
+        "clicking": "Serasi",
+        "warm": "Mesra",
+        "casual": "Santai",
+        "awkward": "Kekok",
+    },
+    "de": {
+        "clicking": "Beste Chemie",
+        "warm": "Warmherzig",
+        "casual": "Locker",
+        "awkward": "Unangenehm",
+    },
+    "zh": {
+        "clicking": "十分投缘",
+        "warm": "融洽温暖",
+        "casual": "轻松随意",
+        "awkward": "略显尴尬",
+    },
+}
+
+SOCIAL_CATEGORY_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "friendly": "Friendly",
+        "funny": "Funny",
+        "deep": "Deep",
+        "flirty": "Flirty",
+        "lewd": "Lewd",
+        "bold": "Bold",
+        "quest": "Quest",
+        "utility": "Utility",
+        "exit": "Exit",
+    },
+    "pl": {
+        "friendly": "Przyjaźnie",
+        "funny": "Zabawnie",
+        "deep": "Głęboko",
+        "flirty": "Zalotnie",
+        "lewd": "Frywolnie",
+        "bold": "Śmiało",
+        "quest": "Zadanie",
+        "utility": "Praktyczne",
+        "exit": "Pożegnanie",
+    },
+    "ms": {
+        "friendly": "Mesra",
+        "funny": "Lucu",
+        "deep": "Mendalam",
+        "flirty": "Menggoda",
+        "lewd": "Nakal",
+        "bold": "Berani",
+        "quest": "Misi",
+        "utility": "Utiliti",
+        "exit": "Keluar",
+    },
+    "de": {
+        "friendly": "Freundlich",
+        "funny": "Lustig",
+        "deep": "Tiefgründig",
+        "flirty": "Flirtend",
+        "lewd": "Anzüglich",
+        "bold": "Gewagt",
+        "quest": "Quest",
+        "utility": "Nutzen",
+        "exit": "Beenden",
+    },
+    "zh": {
+        "friendly": "友善",
+        "funny": "风趣",
+        "deep": "深入",
+        "flirty": "暧昧",
+        "lewd": "露骨",
+        "bold": "大胆",
+        "quest": "任务",
+        "utility": "实用",
+        "exit": "告别",
+    },
+}
+
+TRAIT_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "outgoing": "Outgoing",
+        "reserved": "Reserved",
+        "easygoing": "Easygoing",
+    },
+    "pl": {
+        "outgoing": "Towarzyski",
+        "reserved": "Powściągliwy",
+        "easygoing": "Wyluzowany",
+    },
+    "ms": {
+        "outgoing": "Peramah",
+        "reserved": "Pendiam",
+        "easygoing": "Santai",
+    },
+    "de": {
+        "outgoing": "Kontaktfreudig",
+        "reserved": "Zurückhaltend",
+        "easygoing": "Unkompliziert",
+    },
+    "zh": {
+        "outgoing": "外向开朗",
+        "reserved": "内敛沉静",
+        "easygoing": "随和淡然",
+    },
+}
+
+HOBBY_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "reading": "Reading",
+        "sketching_art": "Sketching & Art",
+        "music_performance": "Music & Performance",
+        "athletics_sparring": "Athletics & Sparring",
+        "cooking_baking": "Cooking & Baking",
+        "tinkering_crafts": "Tinkering & Crafts",
+        "gaming_arcades": "Gaming & Arcades",
+        "stargazing_outdoors": "Stargazing & Outdoors",
+        "alchemy_brewing": "Alchemy & Brewing",
+        "coding_netrunning": "Coding & Netrunning",
+        "research_mysteries": "Researching Mysteries",
+        "cafe_hopping": "Cafe Hopping",
+        "meditation_shrine": "Meditation & Shrine Visits",
+        "street_exploration": "Street Exploration",
+    },
+    "pl": {
+        "reading": "Czytanie",
+        "sketching_art": "Szkicowanie i sztuka",
+        "music_performance": "Muzyka i występy",
+        "athletics_sparring": "Sport i sparingi",
+        "cooking_baking": "Gotowanie i pieczenie",
+        "tinkering_crafts": "Majsterkowanie i rzemiosło",
+        "gaming_arcades": "Gry i automaty",
+        "stargazing_outdoors": "Obserwacja gwiazd i plener",
+        "alchemy_brewing": "Alchemia i warzenie",
+        "coding_netrunning": "Programowanie i netrunning",
+        "research_mysteries": "Badanie tajemnic",
+        "cafe_hopping": "Odwiedzanie kawiarni",
+        "meditation_shrine": "Medytacja i wizyty w chramie",
+        "street_exploration": "Odkrywanie miasta",
+    },
+    "ms": {
+        "reading": "Membaca",
+        "sketching_art": "Melakar & Seni",
+        "music_performance": "Muzik & Persembahan",
+        "athletics_sparring": "Sukan & Latihan Tarung",
+        "cooking_baking": "Memasak & Membakar",
+        "tinkering_crafts": "Pertukangan & Kraf",
+        "gaming_arcades": "Permainan Video & Arked",
+        "stargazing_outdoors": "Mencerap Bintang & Alam Luar",
+        "alchemy_brewing": "Alkimia & Bancuhan",
+        "coding_netrunning": "Pengkodan & Netrunning",
+        "research_mysteries": "Menyelidik Misteri",
+        "cafe_hopping": "Meneroka Kafe",
+        "meditation_shrine": "Meditasi & Ziarah Kuil",
+        "street_exploration": "Meneroka Lorong & Kota",
+    },
+    "de": {
+        "reading": "Lesen",
+        "sketching_art": "Skizzieren & Kunst",
+        "music_performance": "Musik & Auftritte",
+        "athletics_sparring": "Sport & Sparring",
+        "cooking_baking": "Kochen & Backen",
+        "tinkering_crafts": "Tüfteln & Handwerk",
+        "gaming_arcades": "Gaming & Arcade",
+        "stargazing_outdoors": "Sternegucken & Natur",
+        "alchemy_brewing": "Alchemie & Braukunst",
+        "coding_netrunning": "Coden & Netrunning",
+        "research_mysteries": "Rätsel erforschen",
+        "cafe_hopping": "Café-Touren",
+        "meditation_shrine": "Meditation & Schreinbesuche",
+        "street_exploration": "Stadtstreifzüge",
+    },
+    "zh": {
+        "reading": "阅读",
+        "sketching_art": "素描与绘画",
+        "music_performance": "音乐与演奏",
+        "athletics_sparring": "运动与切磋",
+        "cooking_baking": "烹饪与烘焙",
+        "tinkering_crafts": "手工与改装",
+        "gaming_arcades": "游戏与街机",
+        "stargazing_outdoors": "观星与户外",
+        "alchemy_brewing": "炼金与调制",
+        "coding_netrunning": "编程与网络潜行",
+        "research_mysteries": "探索谜团",
+        "cafe_hopping": "探访咖啡馆",
+        "meditation_shrine": "冥想与参拜神社",
+        "street_exploration": "街头探索",
+    },
+}
+
+TOPIC_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "books_lore": "Books, History & Lore",
+        "food_drink": "Food, Cooking & Drinks",
+        "art_music": "Art, Music & Performance",
+        "sports_training": "Sports, Fitness & Sparring",
+        "craft_tech_magic": "Crafts, Tech & Arcane Theory",
+        "games_hobbies": "Games, Puzzles & Pastimes",
+        "local_gossip": "Local Gossip & Social Buzz",
+        "mysteries_rumors": "Mysteries, Secrets & Strange Rumors",
+        "nature_travel": "Nature, Skies & Travel",
+        "philosophy_duty": "Ambitions, Duty & Ideals",
+        "romance_relationships": "Romance, Crushes & Relationships",
+        "rules_politics": "Rules, Authority & Local Politics",
+        "urban_legends_folklore": "Urban Legends & Folklore",
+        "anomalies_occult": "Anomalies & Occult",
+        "spirit_folklore_creatures": "Spirit Courts & Folklore Creatures",
+    },
+    "pl": {
+        "books_lore": "Książki, historia i lore",
+        "food_drink": "Jedzenie, gotowanie i napoje",
+        "art_music": "Sztuka, muzyka i występy",
+        "sports_training": "Sport, kondycja i sparingi",
+        "craft_tech_magic": "Rzemiosło, technologia i teoria magii",
+        "games_hobbies": "Gry, łamigłówki i rozrywka",
+        "local_gossip": "Lokalne plotki i nowinki",
+        "mysteries_rumors": "Tajemnice, sekrety i dziwne plotki",
+        "nature_travel": "Natura, niebo i podróże",
+        "philosophy_duty": "Ambicje, obowiązek i ideały",
+        "romance_relationships": "Romans, zauroczenia i relacje",
+        "rules_politics": "Zasady, władza i lokalna polityka",
+        "urban_legends_folklore": "Miejskie legendy i folklor",
+        "anomalies_occult": "Anomalie i okultyzm",
+        "spirit_folklore_creatures": "Dwory duchów i istoty z legend",
+    },
+    "ms": {
+        "books_lore": "Buku, Sejarah & Hikayat",
+        "food_drink": "Makanan, Masakan & Minuman",
+        "art_music": "Seni, Muzik & Persembahan",
+        "sports_training": "Sukan, Kecergasan & Latihan Tarung",
+        "craft_tech_magic": "Kraf, Teknologi & Teori Arkan",
+        "games_hobbies": "Permainan, Teka-Teki & Hobi",
+        "local_gossip": "Gosip Tempatan & Cerita Hangat",
+        "mysteries_rumors": "Misteri, Rahsia & Khabar Angin Pelik",
+        "nature_travel": "Alam, Langit & Kembara",
+        "philosophy_duty": "Cita-Cita, Tanggungjawab & Pegangan",
+        "romance_relationships": "Romantik, Minat Hati & Perhubungan",
+        "rules_politics": "Peraturan, Kuasa & Politik Tempatan",
+        "urban_legends_folklore": "Legenda Bandar & Cerita Rakyat",
+        "anomalies_occult": "Anomali & Ilmu Ghaib",
+        "spirit_folklore_creatures": "Istana Roh & Makhluk Legenda",
+    },
+    "de": {
+        "books_lore": "Bücher, Geschichte & Überlieferung",
+        "food_drink": "Essen, Kochen & Getränke",
+        "art_music": "Kunst, Musik & Auftritte",
+        "sports_training": "Sport, Fitness & Sparring",
+        "craft_tech_magic": "Handwerk, Technik & Arkantheorie",
+        "games_hobbies": "Spiele, Rätsel & Zeitvertreib",
+        "local_gossip": "Lokaler Klatsch & Neuigkeiten",
+        "mysteries_rumors": "Geheimnisse, Rätsel & seltsame Gerüchte",
+        "nature_travel": "Natur, Himmel & Reisen",
+        "philosophy_duty": "Ambitionen, Pflicht & Ideale",
+        "romance_relationships": "Romantik, Schwärmereien & Beziehungen",
+        "rules_politics": "Regeln, Autorität & Lokalpolitik",
+        "urban_legends_folklore": "Urbane Legenden & Folklore",
+        "anomalies_occult": "Anomalien & Okkultismus",
+        "spirit_folklore_creatures": "Geisterhöfe & Sagengeschöpfe",
+    },
+    "zh": {
+        "books_lore": "书籍、历史与典故",
+        "food_drink": "美食、烹饪与饮品",
+        "art_music": "艺术、音乐与表演",
+        "sports_training": "运动、体能与切磋",
+        "craft_tech_magic": "工艺、科技与奥术理论",
+        "games_hobbies": "游戏、解谜与消遣",
+        "local_gossip": "街头八卦与社交趣闻",
+        "mysteries_rumors": "谜团、秘密与离奇传闻",
+        "nature_travel": "自然、天象与旅行",
+        "philosophy_duty": "抱负、责任与理想",
+        "romance_relationships": "恋爱、心动与感情",
+        "rules_politics": "规矩、权威与地方政治",
+        "urban_legends_folklore": "都市传说与民俗",
+        "anomalies_occult": "异常现象与神秘学",
+        "spirit_folklore_creatures": "灵庭与民俗异兽",
+    },
+}
+
+TOPIC_CONTEXT_LABELS: dict[str, dict[str, dict[str, str]]] = {
+    "en": {"fantasy": {"anomalies_occult": "Arcane Creatures & Pact Lore"}},
+    "pl": {"fantasy": {"anomalies_occult": "Istoty arkany i wiedza o paktach"}},
+    "ms": {"fantasy": {"anomalies_occult": "Makhluk Arkan & Hikayat Perjanjian"}},
+    "de": {"fantasy": {"anomalies_occult": "Arkane Wesen & Paktkunde"}},
+    "zh": {"fantasy": {"anomalies_occult": "奥术生灵与契约秘闻"}},
+}
+
+WEATHER_GROUP_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "sunny_clear": "Sunny & Clear Skies",
+        "breeze_mild": "Mild Breezy Days",
+        "fog_overcast": "Fog & Overcast Skies",
+        "rain_storms": "Rain & Storms",
+        "snow_cold": "Snow & Crisp Cold",
+    },
+    "pl": {
+        "sunny_clear": "Słoneczna i czysta pogoda",
+        "breeze_mild": "Łagodna, wietrzna aura",
+        "fog_overcast": "Mgła i zachmurzenie",
+        "rain_storms": "Deszcz i burze",
+        "snow_cold": "Śnieg i rześki mróz",
+    },
+    "ms": {
+        "sunny_clear": "Cerah & Langit Terang",
+        "breeze_mild": "Angin Nyaman & Sederhana",
+        "fog_overcast": "Berkabut & Mendung",
+        "rain_storms": "Hujan & Ribut",
+        "snow_cold": "Salji & Sejuk Nyaman",
+    },
+    "de": {
+        "sunny_clear": "Sonnig & klarer Himmel",
+        "breeze_mild": "Mild & leicht windig",
+        "fog_overcast": "Nebel & bedeckter Himmel",
+        "rain_storms": "Regen & Gewitter",
+        "snow_cold": "Schnee & klirrende Kälte",
+    },
+    "zh": {
+        "sunny_clear": "晴朗碧空",
+        "breeze_mild": "微风和煦",
+        "fog_overcast": "雾霭阴天",
+        "rain_storms": "风雨雷暴",
+        "snow_cold": "瑞雪清寒",
+    },
+}
+
+
+def get_energy_band_label(band: str, lang: str = "en") -> str:
+    """Return a localized qualitative Social Energy band label across all 5 languages."""
+    norm_lang = normalize_social_lang(lang)
+    key = str(band or "engaged").strip().lower().replace(" ", "_").replace("-", "_")
+    table = ENERGY_BAND_LABELS.get(norm_lang, ENERGY_BAND_LABELS["en"])
+    return table.get(key) or ENERGY_BAND_LABELS["en"].get(key) or str(band or "").strip()
+
+
+def get_vibe_label(vibe_tier: str, lang: str = "en") -> str:
+    """Return a localized Conversation Vibe tier label across all 5 languages."""
+    norm_lang = normalize_social_lang(lang)
+    key = str(vibe_tier or "casual").strip().lower().replace(" ", "_").replace("-", "_")
+    table = VIBE_LABELS.get(norm_lang, VIBE_LABELS["en"])
+    return table.get(key) or VIBE_LABELS["en"].get(key) or str(vibe_tier or "").strip()
+
+
+def get_social_category_label(category: str, lang: str = "en") -> str:
+    """Return a localized social dialogue category label across all 5 languages."""
+    norm_lang = normalize_social_lang(lang)
+    key = str(category or "").strip().lower().replace(" ", "_").replace("-", "_")
+    table = SOCIAL_CATEGORY_LABELS.get(norm_lang, SOCIAL_CATEGORY_LABELS["en"])
+    return table.get(key) or SOCIAL_CATEGORY_LABELS["en"].get(key) or key.replace("_", " ").title()
+
+
+def get_trait_label(trait_id: str, lang: str = "en") -> str:
+    """Return a localized label for the new structured social temperament traits."""
+    norm_lang = normalize_social_lang(lang)
+    key = str(trait_id or "").strip().lower().replace(" ", "_").replace("-", "_")
+    table = TRAIT_LABELS.get(norm_lang, TRAIT_LABELS["en"])
+    return table.get(key) or TRAIT_LABELS["en"].get(key) or key.replace("_", " ").title()
+
+
+def get_hobby_label(hobby_id: str, lang: str = "en") -> str:
+    """Return a localized canonical hobby label across all 5 languages."""
+    norm_lang = normalize_social_lang(lang)
+    key = str(hobby_id or "").strip().lower().replace(" ", "_").replace("-", "_")
+    table = HOBBY_LABELS.get(norm_lang, HOBBY_LABELS["en"])
+    return table.get(key) or HOBBY_LABELS["en"].get(key) or key.replace("_", " ").title()
+
+
+def get_topic_label(topic_id: str, lang: str = "en", *, scenario: str = "") -> str:
+    """Return a localized topic label, resolving Fantasy aliases (`arcane_creatures` -> `anomalies_occult`)."""
+    from mechanics.characters.traits.hobbies_topics import (
+        resolve_hobby_genre_family,
+        resolve_topic_id,
+    )
+
+    norm_lang = normalize_social_lang(lang)
+    canon = resolve_topic_id(topic_id)
+    if scenario:
+        genre = resolve_hobby_genre_family(scenario)
+        ctx_tbl = (TOPIC_CONTEXT_LABELS.get(norm_lang) or {}).get(genre) or {}
+        if canon in ctx_tbl:
+            return ctx_tbl[canon]
+        en_ctx_tbl = (TOPIC_CONTEXT_LABELS.get("en") or {}).get(genre) or {}
+        if canon in en_ctx_tbl:
+            return en_ctx_tbl[canon]
+    table = TOPIC_LABELS.get(norm_lang, TOPIC_LABELS["en"])
+    return table.get(canon) or TOPIC_LABELS["en"].get(canon) or canon.replace("_", " ").title()
+
+
+def get_weather_group_label(group_id: str, lang: str = "en") -> str:
+    """Return a localized canonical weather group label across all 5 languages."""
+    norm_lang = normalize_social_lang(lang)
+    key = str(group_id or "").strip().lower().replace(" ", "_").replace("-", "_")
+    table = WEATHER_GROUP_LABELS.get(norm_lang, WEATHER_GROUP_LABELS["en"])
+    return table.get(key) or WEATHER_GROUP_LABELS["en"].get(key) or key.replace("_", " ").title()
+
+
+SEASON_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "spring": "Spring",
+        "summer": "Summer",
+        "autumn": "Autumn",
+        "winter": "Winter",
+    },
+    "pl": {
+        "spring": "Wiosna",
+        "summer": "Lato",
+        "autumn": "Jesień",
+        "winter": "Zima",
+    },
+    "ms": {
+        "spring": "Musim Bunga",
+        "summer": "Musim Panas",
+        "autumn": "Musim Luruh",
+        "winter": "Musim Sejuk",
+    },
+    "de": {
+        "spring": "Frühling",
+        "summer": "Sommer",
+        "autumn": "Herbst",
+        "winter": "Winter",
+    },
+    "zh": {
+        "spring": "春季",
+        "summer": "夏季",
+        "autumn": "秋季",
+        "winter": "冬季",
+    },
+}
+
+
+def get_season_label(season: str, lang: str = "en") -> str:
+    """Return a localized canonical season label across all 5 languages."""
+    norm_lang = normalize_social_lang(lang)
+    key = str(season or "").strip().lower()
+    table = SEASON_LABELS.get(norm_lang, SEASON_LABELS["en"])
+    return table.get(key) or SEASON_LABELS["en"].get(key) or key.replace("_", " ").title()

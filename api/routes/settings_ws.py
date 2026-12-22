@@ -254,6 +254,7 @@ async def save_settings(user_id: int, req: SettingsUpdateRequest, request: Reque
         "show_percentages": req.show_percentages,
         "show_enemy_hp": req.show_enemy_hp,
         "show_enemy_intent": req.show_enemy_intent,
+        "show_social_meter": req.show_social_meter,
         "image_model": req.image_model,
         "season_length": req.season_length,
         "seasonal_mechanics_intensity": req.seasonal_mechanics_intensity,

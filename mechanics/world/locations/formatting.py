@@ -1239,14 +1239,76 @@ def build_location_occupancy_index(
     world_roster_rows: list[dict] | None = None,
     school_roster: list[dict] | None = None,
     rendezvous_commitments: list[dict] | None = None,
+    session: Mapping[str, Any] | None = None,
+    curr_node_id: str = "",
 ) -> dict[str, dict[str, Any]]:
     """Compute unified Tier-2 facility and Tier-3 room NPC occupancy across appointments, contacts, world_roster, and school_roster."""
     from mechanics.world.presence.schedules import get_npc_scheduled_node_id
     from mechanics.world.presence.anchor_schedule import is_npc_on_active_shift, resolve_anchor_schedule_nodes
+    from mechanics.world.presence.presence_graph import (
+        is_discreet_or_secluded_room as _is_discreet_room_occ,
+        slugify_key as _slug_occ,
+    )
+    from mechanics.world.venues.venue_templates import parse_node_state as _parse_node_st_occ
     from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
     from mechanics.world.presence.schedule_blocks import get_detailed_npc_time_phase, get_time_block_key
 
     occ_by_node: dict[str, dict[str, Any]] = {}
+    eff_sid = session_id if session_id else None
+    preloaded_story_wps: list[dict] = []
+    preloaded_active_events: list[dict] = []
+    if eff_sid:
+        try:
+            preloaded_story_wps = db.get_story_active_waypoints_for_schedule(int(eff_sid)) or []
+        except Exception:
+            preloaded_story_wps = []
+        try:
+            preloaded_active_events = db.get_world_events(int(eff_sid), entity_type="macro_event") or []
+        except Exception:
+            preloaded_active_events = []
+
+    curr_blk_occ = get_time_block_key(curr_min)
+    active_reloc_by_alias: dict[str, dict[str, Any]] = {}
+    if isinstance(session, Mapping):
+        raw_rel_ov = session.get("npc_relocated_overrides")
+        if not isinstance(raw_rel_ov, Mapping) and isinstance(session.get("extra"), Mapping):
+            raw_rel_ov = session["extra"].get("npc_relocated_overrides")
+        if isinstance(raw_rel_ov, Mapping):
+            for ov_k, r_rec in raw_rel_ov.items():
+                if not isinstance(r_rec, Mapping):
+                    continue
+                if int(r_rec.get("day") or curr_day) != int(curr_day or 1):
+                    continue
+                dep_min_raw = r_rec.get("minute")
+                dep_min = int(dep_min_raw) if dep_min_raw is not None else int(curr_min or 480)
+                r_blk = str(r_rec.get("block") or "").strip().lower()
+                same_blk = (not r_blk) or (r_blk == curr_blk_occ)
+                if not same_blk and not (0 <= (int(curr_min or 480) - dep_min) <= 180):
+                    continue
+                r_nm = str(r_rec.get("name") or "").strip()
+                ov_entry = dict(r_rec)
+                for tok in (str(ov_k or "").strip().lower(), r_nm.lower(), _slug_occ(r_nm)):
+                    if tok:
+                        active_reloc_by_alias[tok] = ov_entry
+
+    def _apply_reloc_override(npc_name: str, npc_id_raw: str, sched_nid: str) -> str:
+        if not active_reloc_by_alias:
+            return sched_nid
+        nm_low = str(npc_name or "").strip().lower()
+        ov = (
+            active_reloc_by_alias.get(nm_low)
+            or active_reloc_by_alias.get(_slug_occ(nm_low))
+            or active_reloc_by_alias.get(str(npc_id_raw or "").strip().lower())
+        )
+        if not ov:
+            return sched_nid
+        dest_nid = str(ov.get("node_id") or "").strip()
+        if dest_nid:
+            return dest_nid
+        dep_from_nid = str(ov.get("departed_from_node_id") or "").strip()
+        if not dep_from_nid or dep_from_nid == sched_nid:
+            return ""
+        return sched_nid
 
     def _get_occ(nid: str) -> dict[str, Any]:
         if nid not in occ_by_node:
@@ -1353,14 +1415,21 @@ def build_location_occupancy_index(
                 "_roster_premerged": True,
                 "_db_hydrated": True,
             }
-        snid = get_npc_scheduled_node_id(c_probe, current_minute=curr_min, scen_key=scen_key, current_day=curr_day)
+        snid = get_npc_scheduled_node_id(
+            c_probe,
+            current_minute=curr_min,
+            scen_key=scen_key,
+            current_day=curr_day,
+            session_id=eff_sid,
+            story_waypoints=preloaded_story_wps,
+            active_events=preloaded_active_events,
+        )
+        snid = _apply_reloc_override(cn, str(c_probe.get("npc_id") or ""), str(snid or ""))
         if snid:
             _record_npc_occ(str(snid), cn, "Routine")
 
     seen_roster_names_lower: set[str] = set()
     curr_phase_occ = get_detailed_npc_time_phase(curr_min, current_day=curr_day, scen_key=scen_key)
-    curr_blk_occ = get_time_block_key(curr_min)
-    eff_sid = session_id if session_id else None
     for wr in world_roster_list:
         if not isinstance(wr, dict):
             continue
@@ -1382,6 +1451,14 @@ def build_location_occupancy_index(
             (work_nid if (on_sh and work_nid) else "")
             or str((a_map or {}).get(curr_phase_occ) or (a_map or {}).get(curr_blk_occ) or "").strip()
         )
+        if sched_nid and bool((wr.get("basic_info") or {}).get("merchant_archetypes")):
+            _wr_sn_obj = node_by_id.get(sched_nid)
+            if _is_discreet_room_occ(_wr_sn_obj):
+                _wr_sn_meta = _parse_node_st_occ(_wr_sn_obj)
+                _wr_psub = str(_wr_sn_meta.get("parent_sub_id") or "").strip()
+                if _wr_psub and _wr_psub in node_by_id:
+                    sched_nid = _wr_psub
+        sched_nid = _apply_reloc_override(wr_nm, str(wr.get("npc_id") or wr.get("person_key") or ""), sched_nid)
         if not sched_nid or sched_nid in (SHARED_ABSTRACT_RESIDENCE_NODE, "loc_rival_academy_away"):
             continue
         if wr.get("met_in_person") or int(wr.get("affinity_score") or 0) != 0:
@@ -1396,9 +1473,63 @@ def build_location_occupancy_index(
         rn = (r.get("name") or "").strip()
         if not rn or rn.lower() in c_names_lower or rn.lower() in seen_roster_names_lower:
             continue
-        snid = get_npc_scheduled_node_id(r, current_minute=curr_min, scen_key=scen_key, current_day=curr_day)
+        snid = get_npc_scheduled_node_id(
+            r,
+            current_minute=curr_min,
+            scen_key=scen_key,
+            current_day=curr_day,
+            session_id=eff_sid,
+            story_waypoints=preloaded_story_wps,
+            active_events=preloaded_active_events,
+        )
+        snid = _apply_reloc_override(rn, str(r.get("npc_id") or ""), str(snid or ""))
         if snid:
             _increment_unmet_occ(str(snid))
+
+    eff_curr_nid = str(curr_node_id or (session.get("current_node_id") if isinstance(session, Mapping) else "") or "").strip()
+    live_raw_npcs = session.get("current_npcs") if isinstance(session, Mapping) else None
+    has_live_scene_state = bool(
+        isinstance(live_raw_npcs, list)
+        and (
+            bool(live_raw_npcs)
+            or int(session.get("turn_count") or session.get("turn_number") or 0) > 0
+            or bool(session.get("history"))
+        )
+    )
+    if eff_curr_nid and has_live_scene_state:
+        live_names_by_low: dict[str, str] = {}
+        for live_n in live_raw_npcs:
+            l_nm = (str(live_n.get("name") or "") if isinstance(live_n, Mapping) else str(live_n or "")).strip()
+            if l_nm:
+                live_names_by_low[l_nm.lower()] = l_nm
+        curr_occ = _get_occ(eff_curr_nid)
+        removed_lows: set[str] = set()
+        kept_curr_npcs: list[dict[str, Any]] = []
+        for kn in curr_occ["known_npcs"]:
+            kn_low = str(kn.get("name") or "").strip().lower()
+            if kn_low in live_names_by_low:
+                kept_curr_npcs.append(kn)
+            else:
+                removed_lows.add(kn_low)
+        curr_occ["known_npcs"] = kept_curr_npcs
+        if removed_lows:
+            curr_node_obj = node_by_id.get(eff_curr_nid)
+            fac_id = str(curr_node_obj.get("parent_id") or "") if (curr_node_obj and curr_node_obj.get("node_type") == "ROOM") else ""
+            if fac_id and fac_id in occ_by_node:
+                sibling_present_lows: set[str] = set()
+                for other_nid, other_node in node_by_id.items():
+                    if other_nid == eff_curr_nid or not isinstance(other_node, Mapping):
+                        continue
+                    if other_node.get("node_type") == "ROOM" and str(other_node.get("parent_id") or "") == fac_id:
+                        for o_kn in (occ_by_node.get(other_nid) or {}).get("known_npcs", []):
+                            sibling_present_lows.add(str(o_kn.get("name") or "").strip().lower())
+                occ_by_node[fac_id]["known_npcs"] = [
+                    kn for kn in occ_by_node[fac_id]["known_npcs"]
+                    if str(kn.get("name") or "").strip().lower() not in (removed_lows - sibling_present_lows)
+                ]
+        for l_low, l_disp in live_names_by_low.items():
+            if not any(str(kn.get("name") or "").strip().lower() == l_low for kn in curr_occ["known_npcs"]):
+                _record_npc_occ(eff_curr_nid, l_disp, "Present")
 
     return occ_by_node
 
@@ -1906,22 +2037,6 @@ def get_zone_summary_tree(
                     _anom_meta_fn = None
                     _anom_node_match_index = ()
 
-            occ_by_node = build_location_occupancy_index(
-                session_id,
-                scen_key=scen_key,
-                curr_day=curr_day,
-                curr_min=curr_min,
-                node_by_id=node_by_id,
-            )
-
-            # Single-source Dijkstra from current node across world_edges + room/facility links
-            import heapq
-            from collections import defaultdict
-            all_edges = db.get_session_world_edges(session_id) or []
-            if session_id:
-                for zn_node in all_nodes:
-                    _z_r = get_realm_rules(zn_node) if str(zn_node.get("node_type") or "").upper() == "REALM" else None
-                    _ = _z_r
             curr_node_id = None
             if eff_realm_id and sess_row and sess_row.get("current_node_id"):
                 curr_node_id = sess_row.get("current_node_id")
@@ -1938,6 +2053,25 @@ def get_zone_summary_tree(
 
             if curr_node_id and curr_node_id not in node_by_id and hasattr(db.world, "_LEGACY_NODE_ID_ALIASES"):
                 curr_node_id = db.world._LEGACY_NODE_ID_ALIASES.get(curr_node_id, curr_node_id)
+
+            occ_by_node = build_location_occupancy_index(
+                session_id,
+                scen_key=scen_key,
+                curr_day=curr_day,
+                curr_min=curr_min,
+                node_by_id=node_by_id,
+                session=sess_row if isinstance(sess_row, dict) else None,
+                curr_node_id=str(curr_node_id or ""),
+            )
+
+            # Single-source Dijkstra from current node across world_edges + room/facility links
+            import heapq
+            from collections import defaultdict
+            all_edges = db.get_session_world_edges(session_id) or []
+            if session_id:
+                for zn_node in all_nodes:
+                    _z_r = get_realm_rules(zn_node) if str(zn_node.get("node_type") or "").upper() == "REALM" else None
+                    _ = _z_r
 
             dist_map: dict[str, int] = {}
             if curr_node_id and all_nodes:
@@ -2161,15 +2295,24 @@ def get_zone_summary_tree(
                                 or cr_is_minor_hq
                                 or location_has_bounty_board(cr_name, scen_key=scen_key)
                             )
-                            cr_has_shop = bool(
+                            from mechanics.characters.physical_state.venues_barriers import classify_venue_privacy_tier
+                            cr_privacy_tier = classify_venue_privacy_tier(
+                                location_str=cr_name,
+                                node_id=cr_id,
+                                node=cr,
+                                state_meta=cr_meta,
+                            )
+                            cr_is_private = cr_privacy_tier == "private"
+                            cr_is_discreet = cr_privacy_tier == "discreet"
+                            cr_is_secluded_non_shop = (
+                                (not cr_is_minor_hq)
+                                and (not cr_meta.get("has_merchant_shop"))
+                                and (cr_is_private or cr_is_discreet)
+                            )
+                            cr_has_shop = False if cr_is_secluded_non_shop else bool(
                                 cr_meta.get("has_merchant_shop")
                                 or cr_is_minor_hq
                                 or location_has_merchant_shop(cr_name, scen_key=scen_key)
-                            )
-                            cr_is_discreet = bool(
-                                cr_meta.get("is_discreet")
-                                or cr_meta.get("is_private_intimate")
-                                or cr.get("privacy_level") == "private"
                             )
                             cr_badges: list[str] = []
                             if cr_is_faction_hq:
@@ -2181,7 +2324,9 @@ def get_zone_summary_tree(
                                 cr_badges.append("🛍️")
                             if cr_is_transit:
                                 cr_badges.append("🚀")
-                            if cr_is_discreet:
+                            if cr_is_private:
+                                cr_badges.append("🔒")
+                            elif cr_is_discreet:
                                 cr_badges.append("🤫")
                             cr_sub_meta = None
                             if _is_anom_atlas and _anom_resolve_fn and _anom_meta_fn:
@@ -2206,6 +2351,7 @@ def get_zone_summary_tree(
                                     cr_sub_meta = None
                             sub_details.append({
                                 "node_id": cr_id,
+                                "parent_sub_id": str(cr_meta.get("parent_sub_id") or ""),
                                 "name": cr_name,
                                 "is_current_room": cr_is_here,
                                 "travel_minutes": cr_mins,
@@ -2229,10 +2375,27 @@ def get_zone_summary_tree(
                                 "is_minor_club_hq": cr_is_minor_hq,
                                 "has_bounty_board": cr_has_board,
                                 "has_merchant_shop": cr_has_shop,
+                                "is_private": cr_is_private,
                                 "is_discreet": cr_is_discreet,
+                                "privacy_tier": cr_privacy_tier,
                                 "badges": cr_badges,
                                 "anomalous_site_meta": cr_sub_meta,
                             })
+                        _sub_ids_present = {sd["node_id"] for sd in sub_details if sd.get("node_id")}
+                        _children_by_parent: dict[str, list[dict]] = {}
+                        _top_subs: list[dict] = []
+                        for _sd in sub_details:
+                            _ps_id = str(_sd.get("parent_sub_id") or "").strip()
+                            if _ps_id and _ps_id in _sub_ids_present and _ps_id != _sd.get("node_id"):
+                                _children_by_parent.setdefault(_ps_id, []).append(_sd)
+                            else:
+                                _top_subs.append(_sd)
+                        if _children_by_parent:
+                            _ordered_subs: list[dict] = []
+                            for _sd in _top_subs:
+                                _ordered_subs.append(_sd)
+                                _ordered_subs.extend(_children_by_parent.get(_sd["node_id"], ()))
+                            sub_details = _ordered_subs
                         p_item["sub_location_details"] = sub_details
 
                     _assign_tier3_markers_for_place(

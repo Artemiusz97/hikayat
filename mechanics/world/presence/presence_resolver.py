@@ -51,8 +51,10 @@ from mechanics.world.presence.presence_doorbell import (
     is_verified_household_cohabitant,
 )
 from mechanics.world.presence.presence_graph import (
+    collect_relocated_away_keys,
     format_node_display_label,
     is_deceased_or_arrested,
+    is_discreet_or_secluded_room,
     is_node_descendant_in_memory,
     is_private_home_or_wilderness,
     is_private_residence_node,
@@ -61,6 +63,7 @@ from mechanics.world.presence.presence_graph import (
     npc_aliases,
     parse_dict,
     residence_matches_node,
+    resolve_facility_pinned_room,
     resolve_node_id_in_memory,
     schedule_matches_node,
     slugify_key,
@@ -127,6 +130,8 @@ def resolve_venue_bystander_cap(
 ) -> int:
     """Scales Tier 5 bystander staging cap by venue privacy, festivals, storms, and season."""
     if is_private_home_or_wilderness(target_node, eff_node_id, eff_loc, prop_at_node):
+        return 0
+    if is_discreet_or_secluded_room(target_node):
         return 0
     probe = " ".join(
         str(x or "").lower()
@@ -1091,6 +1096,15 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             or (not is_priv_room and (t_meta.get("is_minor_club_hq") or (probe_loc and location_has_merchant_shop(probe_loc, scen_key=ctx.scen_key))))
         )
     candidates: list[dict[str, Any]] = []
+    fac_rooms_cache: dict[str, list[str]] = {}
+    relocated_away_keys = collect_relocated_away_keys(
+        ctx.session_dict,
+        ctx.eff_node_id,
+        safe_day=ctx.safe_day,
+        safe_min=ctx.safe_min,
+        block_key=ctx.block_key,
+        nodes_by_id=ctx.nodes_by_id,
+    )
 
     # Track 5A: Closed-world non-legacy `world_roster`
     for r_row, c_row, merged_npc, aliases in ctx.unified_records:
@@ -1114,6 +1128,8 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
         if origin_val == "roaming_merchant" and not allow_roamers_here:
             continue
         if (aliases & ctx.casualty_keys) or (aliases & ctx.blocked_sleeping_keys) or any(ak in ctx.staged_by_key for ak in aliases):
+            continue
+        if (aliases & relocated_away_keys) and not (aliases & protected_aliases):
             continue
 
         a_map, (on_shift, work_nid) = ctx.get_anchor_eval(merged_npc, force_anchor=True)
@@ -1149,11 +1165,35 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
                 and not bool(ov.get("is_festival_outing"))
             ):
                 ov = None
+        has_merch_arch = bool((r_row.get("basic_info") or {}).get("merchant_archetypes"))
+        if has_merch_arch and work_nid:
+            _w_node_chk = ctx.nodes_by_id.get(work_nid)
+            if is_discreet_or_secluded_room(_w_node_chk):
+                _w_meta_chk = parse_node_state(_w_node_chk)
+                _w_psub = str(_w_meta_chk.get("parent_sub_id") or "").strip()
+                if _w_psub and _w_psub in ctx.nodes_by_id:
+                    work_nid = _w_psub
+                    if sched_nid == str(_w_node_chk.get("node_id") or ""):
+                        sched_nid = _w_psub
+        npc_key_str = str(r_row.get("person_key") or r_row.get("npc_id") or merged_npc.get("name") or "").strip().lower()
+        pin_work_nid = resolve_facility_pinned_room(
+            work_nid,
+            merged_npc,
+            ctx.nodes_by_id,
+            eff_node_id=ctx.eff_node_id,
+            session_id=ctx.sid,
+            safe_day=ctx.safe_day,
+            block_key=ctx.block_key,
+            npc_key=npc_key_str,
+            is_active_merchant=bool(on_shift and not ov and has_merch_arch),
+            resident_home_ids=ctx.resident_home_ids,
+            fac_rooms_cache=fac_rooms_cache,
+        )
         eff_work_match = bool(
             not ov
             and on_shift
             and schedule_matches_node(
-                work_nid,
+                pin_work_nid,
                 ctx.eff_node_id,
                 ctx.eff_loc,
                 ctx.nodes_by_id,
@@ -1161,7 +1201,24 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
                 resident_home_ids=ctx.resident_home_ids,
             )
         )
-        eff_sched_nid = str(ov["node_id"]) if isinstance(ov, Mapping) and ov.get("node_id") else sched_nid
+        raw_eff_sched_nid = str(ov["node_id"]) if isinstance(ov, Mapping) and ov.get("node_id") else sched_nid
+        eff_sched_nid = (
+            raw_eff_sched_nid
+            if isinstance(ov, Mapping) and ov.get("node_id")
+            else resolve_facility_pinned_room(
+                raw_eff_sched_nid,
+                merged_npc,
+                ctx.nodes_by_id,
+                eff_node_id=ctx.eff_node_id,
+                session_id=ctx.sid,
+                safe_day=ctx.safe_day,
+                block_key=ctx.block_key,
+                npc_key=npc_key_str,
+                is_active_merchant=bool(on_shift and not ov and has_merch_arch),
+                resident_home_ids=ctx.resident_home_ids,
+                fac_rooms_cache=fac_rooms_cache,
+            )
+        )
         sched_match = schedule_matches_node(
             eff_sched_nid,
             ctx.eff_node_id,
@@ -1170,12 +1227,11 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             prop_at_node=ctx.prop_at_node,
             resident_home_ids=ctx.resident_home_ids,
         )
-        has_merch_arch = bool((r_row.get("basic_info") or {}).get("merchant_archetypes"))
         if target_is_room and has_merch_arch and work_nid and work_nid != ctx.eff_node_id:
             work_node_obj = ctx.nodes_by_id.get(work_nid)
             if not room_is_shop or (work_node_obj is not None and is_civic_or_multi_wing_hub_node(work_node_obj, ctx.scen_key)):
                 eff_work_match = False
-                if eff_sched_nid == work_nid:
+                if eff_sched_nid == work_nid or raw_eff_sched_nid == work_nid:
                     sched_match = False
         if not (eff_work_match or sched_match):
             continue
@@ -1293,6 +1349,8 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             continue
         if (aliases & ctx.casualty_keys) or (aliases & ctx.blocked_sleeping_keys) or any(ak in ctx.staged_by_key for ak in aliases):
             continue
+        if (aliases & relocated_away_keys) and not (aliases & protected_aliases):
+            continue
 
         sched_nid = _resolve_legacy_scheduled_node(ctx, leg_npc)
         if _block_cross_realm_spillover and not (aliases & protected_aliases):
@@ -1301,8 +1359,21 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
                 continue
             if not _leg_realm and not _eff_realm_rules.get("is_primary_realm", True):
                 continue
-        if not schedule_matches_node(
+        leg_key = str((linked_r_row or {}).get("person_key") or leg_npc.get("npc_id") or leg_npc.get("name") or "").strip().lower()
+        pin_leg_nid = resolve_facility_pinned_room(
             sched_nid,
+            leg_npc,
+            ctx.nodes_by_id,
+            eff_node_id=ctx.eff_node_id,
+            session_id=ctx.sid,
+            safe_day=ctx.safe_day,
+            block_key=ctx.block_key,
+            npc_key=leg_key,
+            resident_home_ids=ctx.resident_home_ids,
+            fac_rooms_cache=fac_rooms_cache,
+        )
+        if not schedule_matches_node(
+            pin_leg_nid,
             ctx.eff_node_id,
             ctx.eff_loc,
             ctx.nodes_by_id,

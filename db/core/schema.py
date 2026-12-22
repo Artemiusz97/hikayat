@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
     show_percentages    INTEGER DEFAULT 1,       -- 1 = show raw %, 0 = hide raw %
     show_enemy_hp       INTEGER DEFAULT 1,       -- 1 = show enemy HP bars, 0 = hide
     show_enemy_intent   INTEGER DEFAULT 1,       -- 1 = show enemy intent, 0 = hide
+    show_social_meter   INTEGER DEFAULT 0,       -- 1 = show social meter HUD, 0 = hide
     stream_narrative    INTEGER DEFAULT 1,       -- 1 = stream real-time, 0 = batch
     debug_stat_mode     TEXT DEFAULT 'off',  -- 'off' | 'max' | 'min'
     debug_check_mode    TEXT DEFAULT 'off',  -- 'off' | 'always_success' | 'always_fail' | 'always_crit_success' | 'always_crit_fail'
@@ -141,6 +142,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     show_percentages    INTEGER DEFAULT 1,
     show_enemy_hp       INTEGER DEFAULT 1,
     show_enemy_intent   INTEGER DEFAULT 1,
+    show_social_meter   INTEGER DEFAULT 0,
     last_turn_snapshot_json TEXT DEFAULT '{}',
     language            TEXT DEFAULT 'en',
     narration_language  TEXT DEFAULT 'en',
@@ -873,6 +875,13 @@ CREATE TABLE IF NOT EXISTS npc_social_composure (
     turn_updated            INTEGER NOT NULL DEFAULT 0,
     updated_at              REAL NOT NULL,
     drive_state_json        TEXT NOT NULL DEFAULT '{}',
+    vibe_score              INTEGER NOT NULL DEFAULT 0,
+    vibe_tier               TEXT NOT NULL DEFAULT 'casual',
+    recent_categories_json  TEXT NOT NULL DEFAULT '[]',
+    second_wind_used_day    INTEGER NOT NULL DEFAULT 0,
+    distinct_days_met       INTEGER NOT NULL DEFAULT 1,
+    last_counted_day        INTEGER NOT NULL DEFAULT 0,
+    milestone_flags_json    TEXT NOT NULL DEFAULT '{}',
     UNIQUE(session_id, npc_id)
 );
 CREATE INDEX IF NOT EXISTS idx_npc_social_composure_sess ON npc_social_composure(session_id, npc_id);

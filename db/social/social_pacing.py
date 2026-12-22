@@ -6,6 +6,7 @@ import time
 from typing import Any, Callable, Iterable
 
 from ..core import (
+    UnitOfWork,
     _restore_session_table_rows,
     ensure_table_group_once,
     get_conn,
@@ -37,6 +38,13 @@ SOCIAL_V50_DDL_STATEMENTS: tuple[str, ...] = (
         turn_updated            INTEGER NOT NULL DEFAULT 0,
         updated_at              REAL NOT NULL,
         drive_state_json        TEXT NOT NULL DEFAULT '{}',
+        vibe_score              INTEGER NOT NULL DEFAULT 0,
+        vibe_tier               TEXT NOT NULL DEFAULT 'casual',
+        recent_categories_json  TEXT NOT NULL DEFAULT '[]',
+        second_wind_used_day    INTEGER NOT NULL DEFAULT 0,
+        distinct_days_met       INTEGER NOT NULL DEFAULT 1,
+        last_counted_day        INTEGER NOT NULL DEFAULT 0,
+        milestone_flags_json    TEXT NOT NULL DEFAULT '{}',
         UNIQUE(session_id, npc_id)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_npc_social_composure_sess ON npc_social_composure(session_id, npc_id)",
@@ -144,6 +152,21 @@ def _is_query_only(c: sqlite3.Connection) -> bool:
         return False
 
 
+_V75_COMPOSURE_COL_DEFS: tuple[tuple[str, str], ...] = (
+    ("vibe_score", "INTEGER NOT NULL DEFAULT 0"),
+    ("vibe_tier", "TEXT NOT NULL DEFAULT 'casual'"),
+    ("recent_categories_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("second_wind_used_day", "INTEGER NOT NULL DEFAULT 0"),
+    ("distinct_days_met", "INTEGER NOT NULL DEFAULT 1"),
+    ("last_counted_day", "INTEGER NOT NULL DEFAULT 0"),
+    ("milestone_flags_json", "TEXT NOT NULL DEFAULT '{}'"),
+)
+_OPTIONAL_COMPOSURE_COL_DEFS: tuple[tuple[str, str], ...] = (
+    ("drive_state_json", "TEXT NOT NULL DEFAULT '{}'"),
+    *_V75_COMPOSURE_COL_DEFS,
+)
+
+
 def _inspect_social_v50_schema(c: sqlite3.Connection) -> tuple[bool, bool]:
     has_comp = c.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='npc_social_composure' LIMIT 1"
@@ -158,17 +181,18 @@ def _inspect_social_v50_schema(c: sqlite3.Connection) -> tuple[bool, bool]:
         for r in c.execute("PRAGMA table_info(npc_social_composure)").fetchall()
     }
     has_drive = "drive_state_json" in comp_cols
-    return bool(has_comp and has_snaps and has_drive), has_drive
+    has_all_optional = all(col_name in comp_cols for col_name, _ in _OPTIONAL_COMPOSURE_COL_DEFS)
+    return bool(has_comp and has_snaps and has_all_optional), has_drive
 
 
 def _ensure_social_v50_tables(conn: sqlite3.Connection) -> bool:
     """Self-healing DDL guard for isolated unit tests that bypass full migrations.
 
-    Returns ``True`` when the full v50+v72 social schema (including
-    ``npc_social_composure.drive_state_json``) is verified present; returns
-    ``False`` without executing DDL or caching verification when called inside
-    an active UoW, rollback savepoint, or read-only connection on an un-migrated
-    database.
+    Returns ``True`` when the full v50+v72+v75 social schema (including
+    ``drive_state_json`` and all 7 v75 social energy columns) is verified
+    present; returns ``False`` without executing DDL or caching verification
+    when called inside an active UoW, rollback savepoint, or read-only
+    connection on an un-migrated database.
     """
     if is_in_uow() or is_in_rollback_savepoint() or _is_query_only(conn):
         if is_table_group_verified(conn, "social_v50"):
@@ -197,14 +221,16 @@ def _ensure_social_v50_tables(conn: sqlite3.Connection) -> bool:
             str(r["name"] if isinstance(r, sqlite3.Row) else r[1])
             for r in c.execute("PRAGMA table_info(npc_social_composure)").fetchall()
         }
-        if comp_cols and "drive_state_json" not in comp_cols:
-            try:
-                c.execute(
-                    "ALTER TABLE npc_social_composure ADD COLUMN drive_state_json TEXT NOT NULL DEFAULT '{}'"
-                )
-            except sqlite3.OperationalError as exc:
-                if "duplicate column name" not in str(exc).lower():
-                    raise
+        if comp_cols:
+            for col_name, col_def in _OPTIONAL_COMPOSURE_COL_DEFS:
+                if col_name not in comp_cols:
+                    try:
+                        c.execute(
+                            f"ALTER TABLE npc_social_composure ADD COLUMN {col_name} {col_def}"
+                        )
+                    except sqlite3.OperationalError as exc:
+                        if "duplicate column name" not in str(exc).lower():
+                            raise
 
     ensure_table_group_once(conn, "social_v50", _check)
     return True
@@ -286,6 +312,13 @@ def upsert_npc_social_composure(
     clear_the_air_required: int | bool | None = None,
     clear_the_air_reason: str | None = None,
     drive_state_json: str | None = None,
+    vibe_score: int | None = None,
+    vibe_tier: str | None = None,
+    recent_categories_json: str | None = None,
+    second_wind_used_day: int | None = None,
+    distinct_days_met: int | None = None,
+    last_counted_day: int | None = None,
+    milestone_flags_json: str | None = None,
     turn_updated: int | None = None,
     conn: sqlite3.Connection | None = None,
 ) -> dict[str, Any]:
@@ -295,15 +328,28 @@ def upsert_npc_social_composure(
 
     def _run(c: sqlite3.Connection) -> dict[str, Any]:
         schema_ok = _ensure_social_v50_tables(c)
-        has_drive_col = schema_ok
-        if not has_drive_col:
-            comp_cols = {
+        if schema_ok:
+            present_optional = {col_name for col_name, _ in _OPTIONAL_COMPOSURE_COL_DEFS}
+        else:
+            present_optional = {
                 str(r["name"] if isinstance(r, sqlite3.Row) else r[1])
                 for r in c.execute("PRAGMA table_info(npc_social_composure)").fetchall()
             }
-            has_drive_col = "drive_state_json" in comp_cols
-        if not has_drive_col and drive_state_json is not None:
-            raise sqlite3.OperationalError("table npc_social_composure has no column named drive_state_json")
+        explicit_optional: dict[str, Any] = {
+            "drive_state_json": drive_state_json,
+            "vibe_score": vibe_score,
+            "vibe_tier": vibe_tier,
+            "recent_categories_json": recent_categories_json,
+            "second_wind_used_day": second_wind_used_day,
+            "distinct_days_met": distinct_days_met,
+            "last_counted_day": last_counted_day,
+            "milestone_flags_json": milestone_flags_json,
+        }
+        for col_name, raw_arg in explicit_optional.items():
+            if raw_arg is not None and col_name not in present_optional:
+                raise sqlite3.OperationalError(
+                    f"table npc_social_composure has no column named {col_name}"
+                )
 
         existing = get_npc_social_composure(sid, nid, conn=c) or {}
         eff_max = int(max_composure if max_composure is not None else existing.get("max_composure", 100))
@@ -322,6 +368,43 @@ def upsert_npc_social_composure(
         eff_cta_reason = str(clear_the_air_reason if clear_the_air_reason is not None else existing.get("clear_the_air_reason", ""))
         raw_drive = drive_state_json if drive_state_json is not None else existing.get("drive_state_json", "{}")
         eff_drive = str(raw_drive) if raw_drive is not None and str(raw_drive).strip() else "{}"
+        eff_vibe_score = int(vibe_score if vibe_score is not None else existing.get("vibe_score", 0))
+        raw_vibe_tier = vibe_tier if vibe_tier is not None else existing.get("vibe_tier", "casual")
+        eff_vibe_tier = str(raw_vibe_tier).strip() if raw_vibe_tier is not None else "casual"
+        if not eff_vibe_tier:
+            eff_vibe_tier = "casual"
+        raw_recent = (
+            recent_categories_json
+            if recent_categories_json is not None
+            else existing.get("recent_categories_json", "[]")
+        )
+        eff_recent = str(raw_recent) if raw_recent is not None and str(raw_recent).strip() else "[]"
+        eff_second_wind_day = int(
+            second_wind_used_day
+            if second_wind_used_day is not None
+            else existing.get("second_wind_used_day", 0)
+        )
+        eff_days_met = max(
+            0,
+            int(
+                distinct_days_met
+                if distinct_days_met is not None
+                else existing.get("distinct_days_met", 1)
+            ),
+        )
+        eff_last_counted = int(
+            last_counted_day
+            if last_counted_day is not None
+            else existing.get("last_counted_day", 0)
+        )
+        raw_milestones = (
+            milestone_flags_json
+            if milestone_flags_json is not None
+            else existing.get("milestone_flags_json", "{}")
+        )
+        eff_milestones = (
+            str(raw_milestones) if raw_milestones is not None and str(raw_milestones).strip() else "{}"
+        )
         eff_turn = int(turn_updated if turn_updated is not None else existing.get("turn_updated", 0))
 
         cols = [
@@ -356,9 +439,20 @@ def upsert_npc_social_composure(
             eff_cta,
             eff_cta_reason,
         ]
-        if has_drive_col:
-            cols.append("drive_state_json")
-            vals.append(eff_drive)
+        optional_values: tuple[tuple[str, Any], ...] = (
+            ("drive_state_json", eff_drive),
+            ("vibe_score", eff_vibe_score),
+            ("vibe_tier", eff_vibe_tier),
+            ("recent_categories_json", eff_recent),
+            ("second_wind_used_day", eff_second_wind_day),
+            ("distinct_days_met", eff_days_met),
+            ("last_counted_day", eff_last_counted),
+            ("milestone_flags_json", eff_milestones),
+        )
+        for col_name, col_val in optional_values:
+            if col_name in present_optional:
+                cols.append(col_name)
+                vals.append(col_val)
         cols.extend(["turn_updated", "updated_at"])
         vals.extend([eff_turn, now])
 
@@ -376,6 +470,55 @@ def upsert_npc_social_composure(
     if conn is not None:
         return _run(conn)
     with get_conn() as c:
+        return _run(c)
+
+
+def record_npc_social_milestone(
+    session_id: int,
+    npc_id: str,
+    *,
+    flag: str = "",
+    increment_gifts: int = 0,
+    turn_updated: int = 0,
+    conn: sqlite3.Connection | None = None,
+) -> dict[str, Any]:
+    """Atomically merges milestone flags and gift counts into `npc_social_composure.milestone_flags_json`."""
+    if not session_id or not npc_id:
+        return {}
+    sid = int(session_id)
+    nid = canon_social_npc_id(npc_id)
+    if not nid:
+        return {}
+    clean_flag = str(flag or "").strip()
+    gifts_delta = int(increment_gifts or 0)
+    if not clean_flag and gifts_delta == 0:
+        return get_npc_social_composure(sid, nid, conn=conn) or {}
+
+    def _run(c: sqlite3.Connection) -> dict[str, Any]:
+        existing = get_npc_social_composure(sid, nid, conn=c) or {}
+        flags = _parse_drive_state_json(existing.get("milestone_flags_json"))
+        if clean_flag:
+            flags[clean_flag] = True
+        if gifts_delta != 0:
+            try:
+                prev_gifts = int(flags.get("gifts_given", 0) or 0)
+            except (TypeError, ValueError):
+                prev_gifts = 0
+            flags["gifts_given"] = max(0, prev_gifts + gifts_delta)
+        return upsert_npc_social_composure(
+            sid,
+            nid,
+            milestone_flags_json=json.dumps(flags, sort_keys=True),
+            turn_updated=int(turn_updated) if turn_updated else None,
+            conn=c,
+        )
+
+    if conn is not None:
+        return _run(conn)
+    if not is_in_uow():
+        with get_conn() as _c:
+            _ensure_social_v50_tables(_c)
+    with UnitOfWork() as c:
         return _run(c)
 
 

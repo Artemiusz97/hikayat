@@ -617,15 +617,31 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                     for act in ("intercourse", "oral", "manual", "anal")
                 )
                 if has_non_baseline and not existing_evs and not cur_prof.get("had_first_time_with_player"):
-                    from mechanics.intimacy.generation import generate_past_intimate_history, persist_generated_past_history
+                    from mechanics.intimacy.generation import (
+                        generate_past_intimate_history,
+                        persist_generated_past_history,
+                        resolve_non_player_existing_partner,
+                    )
                     try:
                         _ex_rels = json.loads(existing_dict.get("relations_json") or "{}")
                         if not isinstance(_ex_rels, dict):
                             _ex_rels = {}
                     except (ValueError, TypeError):
                         _ex_rels = {}
-                    _ex_rom = (_ex_rels.get("romance") or {}) if isinstance(_ex_rels, dict) else {}
-                    _has_ep = bool(cur_track == "romantic" or _ex_rom.get("current_partner"))
+                    _pl_names_u: list[str] = []
+                    if session_id and character_id:
+                        try:
+                            _pc_r = conn.execute("SELECT name FROM characters WHERE id=?", (character_id,)).fetchone()
+                            if _pc_r and _pc_r[0]:
+                                _pl_names_u.append(str(_pc_r[0]))
+                        except Exception:
+                            pass
+                    _has_ep, _ep_name, _ep_role = resolve_non_player_existing_partner(
+                        _ex_rels,
+                        basic_info=cur_info if isinstance(cur_info, dict) else {},
+                        npc_id=final_npc_id,
+                        player_names=_pl_names_u,
+                    )
                     h_seed = int(hashlib.md5(f"{final_name}_{cur_race or 'human'}_{session_id}".encode("utf-8")).hexdigest(), 16)
                     past_hist = generate_past_intimate_history(
                         hash_val=h_seed,
@@ -638,6 +654,8 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                         manual=cur_prof["tracks"].get("manual", "inexperienced"),
                         anal=cur_prof["tracks"].get("anal", "inexperienced"),
                         has_existing_partner=_has_ep,
+                        existing_partner_name=_ep_name,
+                        existing_partner_role=_ep_role,
                     )
                     if past_hist:
                         persist_generated_past_history(
@@ -985,7 +1003,16 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                     for act in ("intercourse", "oral", "manual", "anal")
                 )
                 if has_non_baseline and not existing_evs and not prof_dict.get("had_first_time_with_player"):
-                    from mechanics.intimacy.generation import generate_past_intimate_history, persist_generated_past_history
+                    from mechanics.intimacy.generation import (
+                        generate_past_intimate_history,
+                        persist_generated_past_history,
+                        resolve_non_player_existing_partner,
+                    )
+                    _has_ep_ins, _ep_name_ins, _ep_role_ins = resolve_non_player_existing_partner(
+                        {},
+                        basic_info=info if isinstance(info, dict) else {},
+                        npc_id=final_npc_id,
+                    )
                     h_seed = int(hashlib.md5(f"{name}_{cur_race or 'human'}_{session_id}".encode("utf-8")).hexdigest(), 16)
                     past_hist = generate_past_intimate_history(
                         hash_val=h_seed,
@@ -997,7 +1024,9 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                         oral=prof_dict["tracks"].get("oral", "inexperienced"),
                         manual=prof_dict["tracks"].get("manual", "inexperienced"),
                         anal=prof_dict["tracks"].get("anal", "inexperienced"),
-                        has_existing_partner=(cur_track == "romantic"),
+                        has_existing_partner=_has_ep_ins,
+                        existing_partner_name=_ep_name_ins,
+                        existing_partner_role=_ep_role_ins,
                     )
                     if past_hist:
                         persist_generated_past_history(

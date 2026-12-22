@@ -289,6 +289,30 @@ def ensure_venue_staff_seeded(
     if not is_node_staffable(node, scen_key=eff_scen):
         return []
 
+    if not db.is_in_readonly_uow() and str((node or {}).get("parent_id") or "").strip():
+        p_id_cur = str(node["parent_id"]).strip()
+        for sib in (db.get_session_world_nodes(sid) or []):
+            sib_id = str(sib.get("node_id") or "").strip()
+            if not sib_id or sib_id == nid or str(sib.get("parent_id") or "").strip() != p_id_cur:
+                continue
+            s_meta = parse_node_state(sib)
+            if str(s_meta.get("parent_sub_id") or "").strip() != nid:
+                continue
+            if s_meta.get("is_minor_club_hq") or s_meta.get("has_merchant_shop"):
+                continue
+            s_priv = str(sib.get("privacy_level") or "").strip().lower()
+            if not (s_meta.get("is_discreet") or s_priv in ("private", "discreet", "semi_private")):
+                continue
+            for sr in (db.get_world_roster(sid, workplace_node_id=sib_id, include_legacy_rosters=False) or []):
+                if str(sr.get("origin") or "").strip().lower() == "venue_seed":
+                    b_sr = dict(sr.get("basic_info") or {}) if isinstance(sr.get("basic_info"), Mapping) else {}
+                    b_sr["workplace_node_id"] = nid
+                    db.upsert_world_roster_npc(
+                        sid,
+                        {**sr, "workplace_node_id": nid, "basic_info": b_sr},
+                        turn_number=int(turn_number or 0),
+                    )
+
     existing_all = db.get_world_roster(sid, workplace_node_id=nid, include_legacy_rosters=False) or []
     existing = [
         r for r in existing_all
@@ -758,7 +782,11 @@ def _resolve_shop_context(
     if resolved_node_id and session_id > 0 and node and str(node.get("node_type") or "").upper() == "ROOM":
         room_meta = parse_node_state(node)
         room_probe_loc = _build_room_shop_probe_location(session_id, node, eff_loc)
-        is_priv_room = bool(room_meta.get("is_player_residence")) or str(node.get("privacy_level") or "").strip().lower() == "private"
+        is_priv_room = (
+            bool(room_meta.get("is_player_residence"))
+            or bool(room_meta.get("is_discreet"))
+            or str(node.get("privacy_level") or "").strip().lower() in ("private", "discreet", "semi_private")
+        )
         explicit_room_flag = bool(room_meta.get("has_merchant_shop") or room_meta.get("has_shop") or room_meta.get("is_minor_club_hq"))
         room_is_shop = False if room_meta.get("is_player_residence") else bool(
             explicit_room_flag
@@ -1491,7 +1519,11 @@ def _evaluate_shop_staff_availability_core(
 
     if is_room_node:
         room_meta = parse_node_state(node)
-        is_priv_room = bool(room_meta.get("is_player_residence")) or str(node.get("privacy_level") or "").strip().lower() == "private"
+        is_priv_room = (
+            bool(room_meta.get("is_player_residence"))
+            or bool(room_meta.get("is_discreet"))
+            or str(node.get("privacy_level") or "").strip().lower() in ("private", "discreet", "semi_private")
+        )
         room_has_explicit_flag = bool(room_meta.get("has_merchant_shop") or room_meta.get("has_shop"))
         room_is_shop = False if room_meta.get("is_player_residence") else bool(
             room_has_explicit_flag or (not is_priv_room and (has_shop_keyword or room_meta.get("is_minor_club_hq")))

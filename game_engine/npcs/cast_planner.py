@@ -397,8 +397,49 @@ def plan_pre_turn(
             s_name = game_engine._get_npc_name(sn).strip()
             if s_name and s_name not in departing_npcs:
                 departing_npcs.append(s_name)
-                current_npcs = [n for n in current_npcs if game_engine._get_npc_name(n).strip().lower() != s_name.lower()]
-                current_partners = [p for p in current_partners if p.strip().lower() != s_name.lower()]
+                s_low = s_name.lower()
+                current_npcs = [n for n in current_npcs if game_engine._get_npc_name(n).strip().lower() != s_low]
+                current_partners = [p for p in current_partners if p.strip().lower() != s_low]
+                disengaged_at_turn[s_low] = current_turn_index
+                idle_turns[s_low] = 0
+
+    # 3b. Individual partner exit when a partner hit `walked_away` at 0 Social Energy (Spec §7.4)
+    if current_partners:
+        _comp_batch: dict[str, dict[str, Any]] = {}
+        if isinstance(session.get("_npc_social_composure_batch"), dict):
+            _comp_batch = dict(session["_npc_social_composure_batch"])
+        elif session.get("id"):
+            try:
+                _comp_batch = db.get_npc_social_composure_batch(int(session["id"]), current_partners) or {}
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                _comp_batch = {}
+        if _comp_batch:
+            from mechanics.social.conversation import pacing as _cp_pacing
+
+            _cur_d_cp = int(session.get("current_day") or 1)
+            _cur_m_cp = int(session.get("current_minute") if session.get("current_minute") is not None else 480)
+            _staying_partners: list[str] = []
+            for p_name in current_partners:
+                p_low = p_name.strip().lower()
+                p_canon = db.canon_social_npc_id(p_name)
+                c_row = _comp_batch.get(p_canon) or _comp_batch.get(p_low)
+                if (
+                    isinstance(c_row, dict)
+                    and str(c_row.get("composure_state") or "").strip().lower() == "walked_away"
+                    and int(c_row.get("current_composure") if c_row.get("current_composure") is not None else 100) <= 0
+                    and _cp_pacing.is_composure_locked_out(c_row, _cur_d_cp, _cur_m_cp)
+                    and p_low not in party_names
+                ):
+                    if p_name not in departing_npcs:
+                        departing_npcs.append(p_name)
+                    current_npcs = [n for n in current_npcs if game_engine._get_npc_name(n).strip().lower() != p_low]
+                    disengaged_at_turn[p_low] = current_turn_index
+                    idle_turns[p_low] = 0
+                    continue
+                _staying_partners.append(p_name)
+            current_partners = _staying_partners
 
     # 4. Explicit dialogue exits (ends_dialogue flag or dialogue_exit intent)
     has_exit_action = any(
@@ -1422,6 +1463,12 @@ def apply_cast_events(
         elif ev_type == "depart":
             resolved_depart = _resolve_present_npc_name(npc_name, updated_present, party_names) or npc_name
             dep_low = resolved_depart.lower()
+            active_plan_partners = {
+                str(p or "").strip().lower() for p in (plan.dialogue_partners or []) if str(p or "").strip()
+            }
+            stage_departed_low = {
+                str(d or "").strip().lower() for d in (plan.departing_npcs or []) if str(d or "").strip()
+            }
             from mechanics.intimacy.desire_room import is_session_in_desire_room
 
             _in_desire_cast = bool(is_session_in_desire_room(session) or str(curr_node or "").strip() == "room_desires")
@@ -1460,6 +1507,19 @@ def apply_cast_events(
                 }
                 rejections.append(rej)
                 logger.warning("[CastPlanner] Rejected cast event depart: %s", rej)
+            elif (
+                not plan.has_exited_convo
+                and (npc_low in active_plan_partners or dep_low in active_plan_partners)
+                and dep_low not in stage_departed_low
+                and npc_low not in stage_departed_low
+            ):
+                rej = {
+                    "type": "depart",
+                    "npc": npc_name,
+                    "reason": f"Active dialogue partner '{npc_name}' cannot depart mid-conversation without player exit or scheduled departure.",
+                }
+                rejections.append(rej)
+                logger.warning("[CastPlanner] Rejected unprompted cast event depart for active partner: %s", rej)
             else:
                 if resolved_depart not in updated_departures:
                     updated_departures.append(resolved_depart)

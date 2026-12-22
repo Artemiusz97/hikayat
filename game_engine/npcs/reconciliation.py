@@ -1078,6 +1078,7 @@ def process_scene_npcs(
 
 
 
+        is_distinct_room_move = bool(old_node_id and new_node_id and old_node_id != new_node_id)
         if not is_same_venue and (new_zone != old_zone or new_primary != old_primary):
 
             traveling_companions, left_behind_patrons = game_engine.classify_scene_npcs(
@@ -1188,25 +1189,53 @@ def process_scene_npcs(
             combined_new_npcs = filtered_combined_new
 
         else:
-            if old_loc and new_loc and old_loc.lower() != new_loc.lower():
-                # Sub-location / room transition within the same venue:
+            if is_distinct_room_move or (old_loc and new_loc and old_loc.lower() != new_loc.lower()):
+                # Sub-location / room transition within the same venue (including same-building floorplan moves):
                 # Do NOT carry over ambient bystanders or uninvited dialogue partners from old_loc.
-                # Only carry over party members, invited NPCs, or NPCs with verified continuity/presence.
-                dest_narr = (
-                    str(result.get("next_narrative") or "") + " " +
-                    str(result.get("narrative") or "") + " " +
-                    str(result.get("scene_text") or "")
-                ).strip()
+                # Only carry over party members, explicitly invited NPCs, or NPCs staged at the destination.
+                _party_names_low = set()
+                if session:
+                    for _p_item in (session.get("party") or []):
+                        _pn = _p_item[0].get("name", "") if isinstance(_p_item, (tuple, list)) and _p_item and isinstance(_p_item[0], dict) else (
+                            _p_item.get("name", "") if isinstance(_p_item, dict) else ""
+                        )
+                        if _pn:
+                            _party_names_low.add(str(_pn).strip().lower())
+                    for _p_item in list(session.get("party_npcs") or []) + list(session.get("temporary_companions") or []):
+                        _pn = _p_item.get("name", "") if isinstance(_p_item, dict) else (str(_p_item) if isinstance(_p_item, str) else "")
+                        if _pn:
+                            _party_names_low.add(str(_pn).strip().lower())
                 carried_old_npcs = []
                 for npc in old_npcs:
                     n_nm = game_engine._get_npc_name(npc)
-                    if not n_nm or n_nm.lower() in departure_names:
+                    n_low = n_nm.lower().strip()
+                    if not n_low or n_low in departure_names:
                         continue
                     is_invited = is_npc_invited_in_action(n_nm, actions or [])
-                    is_party = any(n_nm.lower() == (p[0].get("name", "").lower() if isinstance(p, (tuple, list)) else "") for p in (session.get("party") or [])) if session else False
-                    has_bridge = has_narrative_continuity_bridge(n_nm, session=session, actions=actions, new_loc=new_loc)
-                    if is_invited or is_party or (has_bridge and has_active_physical_presence(n_nm, result, dest_narr or full_narr)):
+                    is_party = n_low in _party_names_low
+                    n_first = (n_low.split() or [""])[0]
+                    is_staged_dest = n_low in staged_names or (len(n_first) >= 3 and n_first in staged_names)
+                    if is_invited or is_party or is_staged_dest:
                         carried_old_npcs.append(npc)
+                    elif is_distinct_room_move:
+                        left_behind_names.add(n_low)
+                if left_behind_names:
+                    filtered_combined_new = []
+                    for n in combined_new_npcs:
+                        n_clean = game_engine._get_npc_name(n).lower().strip()
+                        n_first = (n_clean.split() or [""])[0]
+                        is_left_behind = (
+                            n_clean in left_behind_names
+                            or (len(n_first) >= 3 and any(
+                                lbn == n_clean or (len(lbn.split()[0]) >= 3 and lbn.split()[0] == n_first)
+                                for lbn in left_behind_names
+                            ))
+                        )
+                        is_staged_dest = n_clean in staged_names or (len(n_first) >= 3 and n_first in staged_names)
+                        if is_left_behind and n_clean not in newly_recruited and not is_staged_dest:
+                            continue
+                        filtered_combined_new.append(n)
+                    combined_new_npcs = filtered_combined_new
             else:
                 carried_old_npcs = [
                     npc for npc in old_npcs

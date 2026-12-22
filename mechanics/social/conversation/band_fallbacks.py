@@ -9,6 +9,7 @@ import db
 from content import scenario_data
 from mechanics.social.conversation import deck
 from mechanics.social.relationships.departure import _canon_npc_key, _locations_match
+from mechanics.system.text_bounds import truncate_on_word_boundary
 
 _PRONOUNS_BY_GENDER: Dict[str, Dict[str, str]] = {
     "female": {
@@ -385,7 +386,8 @@ def synthesize_choice_from_seed(
     t_id = str(seed.get("topic_id") or "friendly_situational:chat").strip()
     cat = str(seed.get("category") or "friendly_situational").strip()
     stat = str(seed.get("stat") or "CHA").strip().upper()
-    dc = max(3, min(12, int(seed.get("dc") or 5)))
+    max_dc = 14 if cat == "lewd_explicit" else 12
+    dc = max(3, min(max_dc, int(seed.get("dc") or 5)))
 
     label_map = {
         "clear_the_air:etiquette_formal_apology": f"Bow your head and offer {target} a solemn formal apology for breaching protocol",
@@ -441,6 +443,9 @@ def synthesize_choice_from_seed(
         "flirt_chemistry:subtle_charm": f"Offer {target} a warm, attentive compliment with a hint of charm",
         "flirt_chemistry:lingering_gaze": f"Hold {target}'s gaze and remark on something striking about {pron['obj']}",
         "flirt_chemistry:bold_chemistry": f"Flirt boldly with {target} to test the chemistry between you",
+        "lewd_explicit:risque_tease": f"Drop a brazen, suggestive tease toward {target} to test {pron['poss']} nerve",
+        "lewd_explicit:intimate_curiosity": f"Ask {target} candidly about {pron['poss']} private tastes and turn-ons",
+        "lewd_explicit:bold_proposition": f"Make a bold, sensual proposition to slip away somewhere private with {target}",
         "friction_rivalry:friendly_challenge": f"Issue {target} a spirited, competitive challenge to test {pron['poss']} mettle",
         "friction_rivalry:sharp_pushback": f"Push back firmly on {target}'s stance and hold your ground",
         "friction_rivalry:call_bluff": f"Call {target} out directly on what {pron['subj']} {pron['is_are']} holding back",
@@ -453,13 +458,19 @@ def synthesize_choice_from_seed(
         m_ev = re.search(r"'([^']+)'", cue)
         ev_title = m_ev.group(1) if m_ev else "the latest talk around town"
         lbl = f"Chat casually with {target} about '{ev_title}'"
+    elif t_id.startswith(("friendly_situational:calendar_upcoming_fest_", "friendly_situational:calendar_weather_", "callbacks_history:calendar_past_fest_", "get_to_know:hobby_", "get_to_know:topic_", "steered_reply:")):
+        cue_clean = str(seed.get("prompt_cue") or "keep the conversation going").split("(")[0].strip()
+        lbl = cue_clean if target.lower() in cue_clean.lower() else f"Talk with {target}: {cue_clean}"
     else:
         lbl = label_map.get(t_id) or f"Talk with {target}: {str(seed.get('prompt_cue') or 'keep the conversation going').split('(')[0].strip()}"
 
-    if seed.get("is_direct_reply") and not lbl.lower().startswith(("answer ", "reply ", "own up", "calmly")):
+    if seed.get("is_direct_reply") and not lbl.lower().startswith(("answer ", "reply ", "own up", "calmly", "catch ", "follow up", "pick up")):
         lbl = f"Answer {target} and {lbl[0].lower() + lbl[1:]}"
 
-    return {
+    from mechanics.social.conversation.social_profile import canonicalize_social_category
+
+    soc_cat = canonicalize_social_category(str(seed.get("social_category") or cat))
+    out_choice: Dict[str, Any] = {
         "label": sanitize_contextual_dialogue_label(lbl[:180], profile, session=sess),
         "stat": stat,
         "requirement": dc,
@@ -467,14 +478,22 @@ def synthesize_choice_from_seed(
         "intent": "dialogue_init",
         "topic_id": t_id,
         "category": cat,
+        "social_category": soc_cat,
+        "social_topic_id": str(seed.get("social_topic_id") or ""),
+        "discovered_resonance": seed.get("discovered_resonance"),
         "target_npc": target,
         "is_direct_reply": bool(seed.get("is_direct_reply")),
         "is_covert_ability": bool(seed.get("is_covert_ability")),
+        "_steered_reply": bool(seed.get("_steered_reply")),
         "is_fallback": False,
         "_deterministic_supplement": True,
         "_band": 2,
         "_server_stamped": True,
     }
+    for extra_k in ("_hobby_id", "_stance_id", "_turn_on_id", "steered_hook_type", "steered_hook_key"):
+        if seed.get(extra_k):
+            out_choice[extra_k] = seed[extra_k]
+    return out_choice
 
 
 _INQUIRY_OBJECT_VERBS = frozenset({
@@ -549,6 +568,8 @@ def _clean_quest_inquiry_text(raw: str) -> str:
         first_clause = re.split(r"[.;]\s+", txt, maxsplit=1)[0].strip()
         if len(first_clause) >= 16:
             txt = first_clause
+    if len(txt) > 110:
+        txt = truncate_on_word_boundary(txt, 110)
     return txt.rstrip(" .;,")
 
 
@@ -684,54 +705,57 @@ def _resolve_quest_dialogue_inquiry_spec(
     if not clean_spec:
         return None
 
+    clean_spec_short = truncate_on_word_boundary(clean_spec, 96)
     if _partner_matches_target(partner, clean_spec):
         primary_lbl = clean_spec
         m_top = re.search(r"\b(?:about|regarding|on|for)\s+(.+)$", clean_spec, re.IGNORECASE)
         if lang == "en" and m_top and len(m_top.group(1).strip()) >= 4:
-            secondary_lbl = f"Cross-check details about {m_top.group(1).strip()} with {partner}"
+            top_short = truncate_on_word_boundary(m_top.group(1).strip(), 96)
+            secondary_lbl = f"Cross-check details about {top_short} with {partner}"
         elif lang == "en":
             secondary_lbl = f"Cross-check {partner}'s account for inconsistencies"
         else:
             secondary_lbl = {
-                "pl": f"Zweryfikuj z {partner} szczegóły: {clean_spec}",
-                "ms": f"Semak silang butiran bersama {partner}: {clean_spec}",
-                "zh": f"与{partner}核实「{clean_spec}」的细节",
-                "de": f"Gleiche Details mit {partner} ab: {clean_spec}",
+                "pl": f"Zweryfikuj z {partner} szczegóły: {clean_spec_short}",
+                "ms": f"Semak silang butiran bersama {partner}: {clean_spec_short}",
+                "zh": f"与{partner}核实「{clean_spec_short}」的细节",
+                "de": f"Gleiche Details mit {partner} ab: {clean_spec_short}",
             }[lang]
-        return primary_lbl[:180], secondary_lbl[:180]
+        return truncate_on_word_boundary(primary_lbl, 160), truncate_on_word_boundary(secondary_lbl, 160)
 
     if lang != "en":
         primary_map = {
-            "pl": f"Zapytaj {partner} o wskazówki dotyczące: {clean_spec}",
-            "ms": f"Tanya {partner} petunjuk mengenai: {clean_spec}",
-            "zh": f"向{partner}打探关于「{clean_spec}」的具体线索",
-            "de": f"Frage {partner} nach Hinweisen zu: {clean_spec}",
+            "pl": f"Zapytaj {partner} o wskazówki dotyczące: {clean_spec_short}",
+            "ms": f"Tanya {partner} petunjuk mengenai: {clean_spec_short}",
+            "zh": f"向{partner}打探关于「{clean_spec_short}」的具体线索",
+            "de": f"Frage {partner} nach Hinweisen zu: {clean_spec_short}",
         }
         secondary_map = {
-            "pl": f"Zweryfikuj z {partner} szczegóły dotyczące: {clean_spec}",
-            "ms": f"Semak silang butiran dengan {partner} mengenai: {clean_spec}",
-            "zh": f"与{partner}核实「{clean_spec}」的细节",
-            "de": f"Gleiche Details zu '{clean_spec}' mit {partner} ab",
+            "pl": f"Zweryfikuj z {partner} szczegóły dotyczące: {clean_spec_short}",
+            "ms": f"Semak silang butiran dengan {partner} mengenai: {clean_spec_short}",
+            "zh": f"与{partner}核实「{clean_spec_short}」的细节",
+            "de": f"Gleiche Details zu '{clean_spec_short}' mit {partner} ab",
         }
-        return primary_map[lang][:180], secondary_map[lang][:180]
+        return truncate_on_word_boundary(primary_map[lang], 160), truncate_on_word_boundary(secondary_map[lang], 160)
 
     m_verb = re.match(r"^([A-Za-z]+(?:-[A-Za-z]+)?)\s+(.+)$", clean_spec)
     v_low = m_verb.group(1).lower() if m_verb else ""
     v_rest = m_verb.group(2).strip() if m_verb else ""
+    v_rest_short = truncate_on_word_boundary(v_rest, 96) if v_rest else ""
 
-    if v_low in _INQUIRY_OBJECT_VERBS and v_rest:
-        if v_rest.lower().startswith(("why ", "how ", "who ", "what ", "where ", "whether ", "if ")):
-            primary_lbl = f"Ask {partner} if {pron['subj']} {pron['knows_know']} {v_rest}"
-            secondary_lbl = f"Cross-check with {partner} to {v_low} {v_rest}"
+    if v_low in _INQUIRY_OBJECT_VERBS and v_rest_short:
+        if v_rest_short.lower().startswith(("why ", "how ", "who ", "what ", "where ", "whether ", "if ")):
+            primary_lbl = f"Ask {partner} if {pron['subj']} {pron['knows_know']} {v_rest_short}"
+            secondary_lbl = f"Cross-check with {partner} to {v_low} {v_rest_short}"
         else:
             primary_lbl = (
-                f"Question {partner} for field leads on {v_rest}"
+                f"Question {partner} for field leads on {v_rest_short}"
                 if is_bounty
-                else f"Ask {partner} what {pron['subj']} {pron['knows_know']} about {v_rest}"
+                else f"Ask {partner} what {pron['subj']} {pron['knows_know']} about {v_rest_short}"
             )
-            secondary_lbl = f"Cross-check details about {v_rest} with {partner}"
-    elif v_low in _ACTION_TASK_VERBS and v_rest:
-        action_phrase = f"{v_low} {v_rest}"
+            secondary_lbl = f"Cross-check details about {v_rest_short} with {partner}"
+    elif v_low in _ACTION_TASK_VERBS and v_rest_short:
+        action_phrase = f"{v_low} {v_rest_short}"
         primary_lbl = (
             f"Question {partner} for field leads to {action_phrase}"
             if is_bounty
@@ -740,13 +764,13 @@ def _resolve_quest_dialogue_inquiry_spec(
         secondary_lbl = f"Cross-check details with {partner} to {action_phrase}"
     else:
         primary_lbl = (
-            f"Question {partner} for field leads on {clean_spec}"
+            f"Question {partner} for field leads on {clean_spec_short}"
             if is_bounty
-            else f"Ask {partner} what {pron['subj']} {pron['knows_know']} about {clean_spec}"
+            else f"Ask {partner} what {pron['subj']} {pron['knows_know']} about {clean_spec_short}"
         )
-        secondary_lbl = f"Cross-check details about {clean_spec} with {partner}"
+        secondary_lbl = f"Cross-check details about {clean_spec_short} with {partner}"
 
-    return primary_lbl[:180], secondary_lbl[:180]
+    return truncate_on_word_boundary(primary_lbl, 160), truncate_on_word_boundary(secondary_lbl, 160)
 
 
 def generate_band1_quest_and_rumor_fallbacks(
@@ -972,7 +996,7 @@ def generate_band2_social_choices(
             session=sess,
             partners=[partner],
             party=party,
-            desired_count=6,
+            desired_count=7,
         )
 
     out: List[Dict[str, Any]] = []
@@ -985,6 +1009,31 @@ def generate_band2_social_choices(
         seen.add(lk)
         out.append(ch)
     return out
+
+
+def is_romantic_ladder_active(
+    pace_ctx: Dict[str, Any],
+    *,
+    allows_flirt: bool = True,
+) -> bool:
+    """Return True only when the conversation is actually in S1-S2 or has an explicit romantic/intimate bid."""
+    flow_stage = str(pace_ctx.get("stage") or "S0").strip().upper()
+    if flow_stage in ("S1", "S2") or bool(pace_ctx.get("romantic_engaged")):
+        return True
+    active_bid = pace_ctx.get("active_bid") if isinstance(pace_ctx.get("active_bid"), dict) else None
+    if not active_bid:
+        return False
+    bid_type = str(active_bid.get("bid_type") or "").strip().lower()
+    if (
+        bid_type in ("romantic_confession", "date_invite", "relocate_private", "relocate_discreet", "want", "escalate", "finish_me", "round_two")
+        or bid_type.startswith("escalate")
+    ):
+        return True
+    if bid_type == "social_s0":
+        s0_drive = str(pace_ctx.get("s0_drive") or "").strip().lower()
+        want_id = str(active_bid.get("want_id") or "").strip().lower()
+        return bool(allows_flirt and (s0_drive == "romantic_spark" or want_id == "s0_romantic_spark"))
+    return False
 
 
 def build_s0_s2_romantic_ladder_choices(
@@ -1003,7 +1052,7 @@ def build_s0_s2_romantic_ladder_choices(
     active_bid = pace_ctx.get("active_bid") if isinstance(pace_ctx.get("active_bid"), dict) else None
     romantic_engaged = bool(pace_ctx.get("romantic_engaged"))
 
-    if flow_stage == "S0" and active_bid is None and not romantic_engaged:
+    if not is_romantic_ladder_active(pace_ctx, allows_flirt=allows_flirt):
         return list(existing_band2)
     if not allows_flirt and active_bid is None:
         return list(existing_band2)
@@ -1026,17 +1075,54 @@ def build_s0_s2_romantic_ladder_choices(
         elif bid_type == "romantic_confession":
             want_lbl = f"Hear {bid_npc} out and lean into {poss} feelings"
         else:
-            want_lbl = str(active_bid.get("choice_label") or active_bid.get("want_label") or "").strip()
-            if not want_lbl:
-                if bid_type == "relocate_private":
-                    want_lbl = f"Go somewhere quiet and private with {bid_npc}"
+            raw_choice_lbl = str(active_bid.get("choice_label") or "").strip()
+            raw_want_lbl = str(active_bid.get("want_label") or "").strip()
+            if raw_choice_lbl:
+                want_lbl = raw_choice_lbl
+            elif raw_want_lbl and "about you" not in raw_want_lbl.lower():
+                want_lbl = raw_want_lbl
+            elif bid_type == "relocate_discreet":
+                _raw_dl = str(active_bid.get("target_location") or "").strip()
+                dest_short = _raw_dl.split("➔")[-1].strip() if _raw_dl else ""
+                want_lbl = (
+                    f"Slip into {dest_short} with {bid_npc}"
+                    if dest_short
+                    else f"Find a quieter spot nearby with {bid_npc}"
+                )
+            elif bid_type == "relocate_private":
+                _raw_pl = str(active_bid.get("target_location") or "").strip()
+                dest_short = _raw_pl.split("➔")[-1].strip() if _raw_pl else ""
+                _bid_fee = int(active_bid.get("suite_fee") or 0)
+                if active_bid.get("partner_treating_love_hotel") and dest_short:
+                    want_lbl = f"Go with {bid_npc} to {dest_short} (Partner's Treat)"
+                elif _bid_fee > 0 and dest_short:
+                    want_lbl = f"Go with {bid_npc} to {dest_short} (${_bid_fee})"
+                elif dest_short:
+                    want_lbl = f"Go somewhere private — {dest_short} with {bid_npc}"
                 else:
-                    want_lbl = f"Meet {bid_npc} halfway and lean into what {subj} started"
-        is_free = bool(active_bid.get("guaranteed_consent", True) or flow_stage in ("S0", "S1", "S2"))
+                    want_lbl = f"Go somewhere quiet and private with {bid_npc}"
+            elif bid_type == "social_s0":
+                want_lbl = f"Meet {bid_npc} halfway and respond to what {subj} brought up"
+            else:
+                want_lbl = f"Meet {bid_npc} halfway and lean into what {subj} started"
+        is_social_s0 = bid_type == "social_s0"
+        s0_drive_bid = str(pace_ctx.get("s0_drive") or "").strip().lower()
+        want_id_bid = str(active_bid.get("want_id") or "").strip().lower()
+        is_s0_romantic_spark = bool(
+            allows_flirt and (s0_drive_bid == "romantic_spark" or want_id_bid == "s0_romantic_spark")
+        )
+        is_free = False if is_social_s0 else bool(
+            active_bid.get("guaranteed_consent", True) or flow_stage in ("S0", "S1", "S2")
+        )
+        slot_cat = (
+            "flirt_chemistry"
+            if (allows_flirt and (not is_social_s0 or is_s0_romantic_spark))
+            else "friendly_situational"
+        )
         slot1 = {
             "label": want_lbl,
             "stat": "NONE" if is_free else "CHA",
-            "requirement": 0 if is_free else 6,
+            "requirement": 0 if is_free else 5,
             "mp_cost": 0,
             "_band": 2,
             "_accept_active_bid": True,
@@ -1050,9 +1136,13 @@ def build_s0_s2_romantic_ladder_choices(
             "sub_intent": str(active_bid.get("sub_intent") or ""),
             "target_node_id": str(active_bid.get("target_node_id") or ""),
             "target_location": str(active_bid.get("target_location") or ""),
+            "suite_fee": int(active_bid.get("suite_fee") or 0),
+            "_partner_treating_love_hotel": bool(active_bid.get("partner_treating_love_hotel")),
+            "_requires_residence_unlock": bool(active_bid.get("requires_residence_unlock")),
+            "_fogged_residence_npc": str(active_bid.get("fogged_residence_npc") or ""),
             "guaranteed_consent": bool(active_bid.get("guaranteed_consent", True)),
             "target_npc": bid_npc,
-            "category": "flirt_chemistry" if allows_flirt else "friendly_situational",
+            "category": slot_cat,
             "_server_stamped": True,
         }
     elif allows_flirt and (flow_stage in ("S1", "S2") or romantic_engaged):
@@ -1234,16 +1324,56 @@ def build_s0_s2_romantic_ladder_choices(
                     "target_npc": partner,
                 }
             else:
-                step_up = {
-                    "label": f"Suggest finding somewhere quiet and private together with {partner}",
-                    "stat": "CHA",
-                    "requirement": 7,
-                    "mp_cost": 0,
-                    "_band": 2,
-                    "sub_intent": "relocate_private",
-                    "category": "flirt_chemistry",
-                    "target_npc": partner,
-                }
+                _sess_sid = int((session or {}).get("id") or 0) if isinstance(session, dict) else 0
+                _curr_nid_fb = str((session or {}).get("current_node_id") or "").strip() if isinstance(session, dict) else ""
+                _grounded_fb = None
+                if _sess_sid and _curr_nid_fb:
+                    try:
+                        from mechanics.world.locations.relocation import (
+                            build_discreet_relocation_choice,
+                            build_private_relocation_choice,
+                        )
+
+                        _grounded_fb = build_private_relocation_choice(
+                            _sess_sid, _curr_nid_fb, partner, session, party=None
+                        ) or build_discreet_relocation_choice(
+                            _sess_sid, _curr_nid_fb, partner, session
+                        )
+                    except Exception:
+                        _grounded_fb = None
+                if _grounded_fb is not None:
+                    step_up = {
+                        "label": str(_grounded_fb),
+                        "stat": str(getattr(_grounded_fb, "stat", "CHA") or "CHA"),
+                        "requirement": int(getattr(_grounded_fb, "requirement", 7) or 7),
+                        "mp_cost": 0,
+                        "_band": 2,
+                        "intent": str(getattr(_grounded_fb, "intent", "social_invite") or "social_invite"),
+                        "sub_intent": str(getattr(_grounded_fb, "sub_intent", "relocate_private") or "relocate_private"),
+                        "target_node_id": str(getattr(_grounded_fb, "target_node_id", "") or ""),
+                        "target_location": str(getattr(_grounded_fb, "target_location", "") or ""),
+                        "suite_fee": int(getattr(_grounded_fb, "suite_fee", 0) or 0),
+                        "_privacy_nudge": True,
+                        "is_privacy_nudge": True,
+                        "_relocation_tier": str(getattr(_grounded_fb, "_relocation_tier", "private") or "private"),
+                        "_requires_residence_unlock": bool(getattr(_grounded_fb, "_requires_residence_unlock", False)),
+                        "_fogged_residence_npc": str(getattr(_grounded_fb, "_fogged_residence_npc", "") or ""),
+                        "_partner_treating_love_hotel": bool(getattr(_grounded_fb, "_partner_treating_love_hotel", False)),
+                        "_partner_on_shift": bool(getattr(_grounded_fb, "_partner_on_shift", False)),
+                        "category": "flirt_chemistry",
+                        "target_npc": partner,
+                    }
+                elif not _sess_sid:
+                    step_up = {
+                        "label": f"Suggest finding somewhere quiet and private together with {partner}",
+                        "stat": "CHA",
+                        "requirement": 7,
+                        "mp_cost": 0,
+                        "_band": 2,
+                        "sub_intent": "relocate_private",
+                        "category": "flirt_chemistry",
+                        "target_npc": partner,
+                    }
 
     # Anchors: S0 romantic_confession decline, Ask Partner, Player Yield, and Slow down (all FREE)
     ask_choice = existing_ask or {
@@ -1301,7 +1431,14 @@ def build_s0_s2_romantic_ladder_choices(
         else:
             anchors.extend([ask_choice, slow_choice])
     else:
-        anchors.append(ask_choice)
+        allow_ask_anchor = bool(
+            romantic_engaged
+            or flow_stage in ("S1", "S2")
+            or bid_type_now in ("romantic_confession", "relocate_private", "relocate_discreet", "date_invite", "want")
+            or bid_type_now.startswith("escalate")
+        )
+        if allow_ask_anchor:
+            anchors.append(ask_choice)
         if existing_yield is not None and eff_max >= 5:
             anchors.append(yield_choice)
         if active_bid and bid_type_now.startswith("escalate"):

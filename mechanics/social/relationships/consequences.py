@@ -1434,6 +1434,882 @@ def apply_fog_of_war_to_enriched_contact(
     return c
 
 
+_DUTY_ROLE_TOKENS: tuple[str, ...] = (
+    "merchant",
+    "shopkeeper",
+    "vendor",
+    "bartender",
+    "innkeeper",
+    "teacher",
+    "professor",
+    "faculty",
+    "instructor",
+    "clerk",
+    "guard",
+    "warden",
+    "principal",
+    "headmaster",
+    "librarian",
+)
+
+
+def _is_duty_stationed_npc(
+    target_scene_npc: dict[str, Any] | None,
+    contact_obj: dict[str, Any] | None,
+) -> bool:
+    for ent in (target_scene_npc, contact_obj):
+        if not isinstance(ent, dict):
+            continue
+        if ent.get("is_merchant") or ent.get("is_shopkeeper") or ent.get("is_faculty") or ent.get("is_vendor"):
+            return True
+        basic = ent.get("basic_info") if isinstance(ent.get("basic_info"), dict) else {}
+        role_blob = " ".join(
+            str(x or "")
+            for x in (
+                ent.get("role"),
+                ent.get("occupation"),
+                basic.get("role"),
+                basic.get("occupation"),
+            )
+        ).lower()
+        if any(tok in role_blob for tok in _DUTY_ROLE_TOKENS):
+            return True
+    return False
+
+
+def _extract_player_char(party: list[Any] | None) -> dict[str, Any] | None:
+    if not party:
+        return None
+    first = party[0]
+    if isinstance(first, (tuple, list)) and first and isinstance(first[0], dict):
+        return first[0]
+    if isinstance(first, dict):
+        return first
+    return None
+
+
+def _lookup_npc_record(
+    session_id: int,
+    character_id: int,
+    npc_name: str,
+    target_scene_npc: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    if session_id and npc_name:
+        try:
+            canon_target = db.canon_social_npc_id(npc_name)
+            for c_row in safe_get_contacts(session_id, character_id=int(character_id or 0), ensure_scene=False):
+                if db.canon_social_npc_id(c_row.get("npc_id") or c_row.get("name") or "") == canon_target:
+                    return c_row
+            wr = db.get_world_roster_npc(session_id, npc_name, include_legacy_rosters=True)
+            if isinstance(wr, dict):
+                return wr
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+    if isinstance(target_scene_npc, dict):
+        return dict(target_scene_npc)
+    return {"name": npc_name} if npc_name else None
+
+
+def _resolve_topic_alignment(
+    topic_id: str,
+    matched_hobbies: list[str],
+    profile: Any,
+) -> str:
+    from mechanics.characters.traits import resolve_topic_id
+
+    canon_tid = resolve_topic_id(topic_id) if topic_id else ""
+    if canon_tid and canon_tid in set(profile.disliked_topics):
+        return "disliked"
+    if canon_tid and canon_tid in set(profile.liked_topics):
+        return "liked"
+    if matched_hobbies and (set(h.lower() for h in matched_hobbies) & set(profile.hobbies)):
+        return "liked"
+    return "neutral"
+
+
+def _resolve_ambient_weather_nudge(
+    sess: dict[str, Any],
+    profile: Any,
+    *,
+    is_weather_commiseration: bool = False,
+) -> tuple[float, int]:
+    from mechanics.characters.traits.hobbies_topics import (
+        SEVERE_WEATHER_ARCHETYPES,
+        WEATHER_GROUP_MAP,
+    )
+
+    pre_meta = sess.get("_pre_turn_social_meta") if isinstance(sess.get("_pre_turn_social_meta"), dict) else {}
+    raw_weather = str(
+        pre_meta.get("weather_archetype")
+        or sess.get("weather")
+        or sess.get("current_weather")
+        or ""
+    ).strip().lower()
+    season = str(
+        pre_meta.get("season")
+        or sess.get("season")
+        or sess.get("current_season")
+        or ""
+    ).strip().lower()
+
+    fest_keys: set[str] = set()
+    meta_fks = pre_meta.get("active_festival_keys")
+    if isinstance(meta_fks, (list, tuple, set)):
+        for fk in meta_fks:
+            fk_clean = str(fk or "").strip().lower()
+            if fk_clean:
+                fest_keys.add(fk_clean)
+    raw_fest = sess.get("active_festival") or ""
+    if isinstance(raw_fest, dict):
+        fk_top = str(raw_fest.get("id") or raw_fest.get("festival_id") or raw_fest.get("key") or "").strip().lower()
+        if fk_top:
+            fest_keys.add(fk_top)
+    elif raw_fest:
+        fest_keys.add(str(raw_fest).strip().lower())
+
+    cal_state = (
+        sess.get("calendar_state")
+        if isinstance(sess.get("calendar_state"), dict)
+        else sess.get("calendar_state_json")
+    )
+    if (not raw_weather or not season) and cal_state:
+        try:
+            from mechanics.world.calendar import (
+                normalize_season_length,
+                resolve_calendar_date,
+                resolve_current_weather,
+            )
+
+            cal_day = int(sess.get("current_day") or 1)
+            cal_min = int(sess.get("current_minute") if sess.get("current_minute") is not None else 480)
+            slen = normalize_season_length(sess.get("season_length"))
+            if not season:
+                cal_date = resolve_calendar_date(cal_day, season_length=slen, calendar_state=cal_state)
+                season = str((cal_date or {}).get("season") or "").strip().lower()
+            if not raw_weather:
+                cal_w = resolve_current_weather(
+                    int(sess.get("id") or 0),
+                    cal_day,
+                    cal_min,
+                    season_length=slen,
+                    calendar_state=cal_state,
+                    scenario_key=str(sess.get("scenario") or "fantasy"),
+                )
+                cal_w_active = (
+                    cal_w.get("active")
+                    if isinstance(cal_w, dict) and isinstance(cal_w.get("active"), dict)
+                    else {}
+                )
+                raw_weather = str(
+                    cal_w_active.get("archetype")
+                    or (cal_w.get("archetype") if isinstance(cal_w, dict) else "")
+                    or ""
+                ).strip().lower()
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
+    weather_grp = WEATHER_GROUP_MAP.get(raw_weather, raw_weather)
+    fav_fest = str(profile.favorite_festival or "").lower()
+    if (
+        (weather_grp and weather_grp == str(profile.liked_weather or "").lower())
+        or (season and season == str(profile.liked_season or "").lower())
+        or (fav_fest and fav_fest in fest_keys)
+    ):
+        return 0.90, 1
+    if (
+        raw_weather in SEVERE_WEATHER_ARCHETYPES
+        and weather_grp
+        and weather_grp == str(profile.disliked_weather or "").lower()
+    ):
+        return (1.00 if is_weather_commiseration else 1.10), 0
+    return 1.00, 0
+
+
+def _extract_npc_appearance(contact_obj: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(contact_obj, dict):
+        return {}
+    app = contact_obj.get("appearance")
+    if isinstance(app, str) and app.strip().startswith("{"):
+        try:
+            app = json.loads(app)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            app = {}
+    if isinstance(app, dict) and app:
+        return app
+    basic = contact_obj.get("basic_info")
+    if isinstance(basic, str) and basic.strip().startswith("{"):
+        try:
+            basic = json.loads(basic)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            basic = {}
+    if isinstance(basic, dict) and isinstance(basic.get("appearance"), dict):
+        return dict(basic["appearance"])
+    return {}
+
+
+def _evaluate_intimate_reaction(
+    action_text: str,
+    contact_obj: dict[str, Any] | None,
+    *,
+    sub_intent: str = "",
+    has_bystanders: bool = False,
+    intent_category: str = "",
+) -> tuple[bool, bool]:
+    """Return `(hit_liked_turn_on_or_act, hit_disliked_turn_off_or_act)` for `lewd` / group earshot checks."""
+    app = _extract_npc_appearance(contact_obj)
+    if not app or not action_text:
+        return False, False
+    turn_ons = str(app.get("turn_ons") or app.get("desires_and_kinks") or "").strip()
+    sensitive_spots = str(app.get("sensitive_spots") or "").strip()
+    fetishes = str(app.get("fetishes") or "").strip()
+    turn_offs = str(app.get("turn_offs") or "").strip()
+    act_likes = str(app.get("act_likes") or "").strip()
+    act_dislikes = str(app.get("act_dislikes") or "").strip()
+    act_low = action_text.lower()
+    from mechanics.intimacy import (
+        evaluate_environmental_turn_offs,
+        is_turn_off_triggered,
+        match_act_preferences,
+        match_desires_and_kinks,
+        match_sensitive_spots,
+    )
+
+    hit_off = False
+    if turn_offs and turn_offs.lower() not in ("none", "unknown"):
+        env_offs = evaluate_environmental_turn_offs(
+            turn_offs,
+            has_bystanders=has_bystanders,
+            intent_category=intent_category,
+            is_active_intimacy=False,
+            action_text=act_low,
+        )
+        hit_off = bool(
+            is_turn_off_triggered(action_text, turn_offs, act_likes or turn_ons) or env_offs
+        )
+    liked_acts, disliked_acts = match_act_preferences(
+        act_low, act_likes, act_dislikes, sub_intent=sub_intent
+    )
+    if disliked_acts:
+        hit_off = True
+    m_spots = match_sensitive_spots(act_low, sensitive_spots) if sensitive_spots else []
+    m_desires, m_kinks = match_desires_and_kinks(act_low, turn_ons, fetishes) if (turn_ons or fetishes) else ([], [])
+    hit_on = bool(liked_acts or m_spots or m_desires or m_kinks)
+    return hit_on, hit_off
+
+
+def _evaluate_stance_social_delta(
+    action: dict[str, Any] | None,
+    profile: Any,
+    *,
+    contact_obj: dict[str, Any] | None = None,
+    social_cat: str = "",
+    has_bystanders: bool = False,
+    is_fail: bool = False,
+) -> tuple[int, int]:
+    act = action or {}
+    lbl = str(act.get("label") or act.get("text") or "").strip()
+    if social_cat == "lewd" and contact_obj is not None and lbl:
+        hit_on, hit_off = _evaluate_intimate_reaction(
+            lbl,
+            contact_obj,
+            sub_intent=str(act.get("sub_intent") or "").strip().lower(),
+            has_bystanders=has_bystanders,
+            intent_category=str(act.get("intent") or "").strip().lower(),
+        )
+        if hit_off:
+            return (15 if is_fail else 10), -2
+        if hit_on:
+            return -3, 1
+
+    c_meta = act.get("_custom_social_meta") if isinstance(act.get("_custom_social_meta"), dict) else {}
+    liked_hits = {str(x).strip().lower() for x in (c_meta.get("matched_stances_like") or ()) if str(x or "").strip()}
+    disliked_hits = {str(x).strip().lower() for x in (c_meta.get("matched_stances_dislike") or ()) if str(x or "").strip()}
+    if not liked_hits and not disliked_hits and lbl:
+        from game_engine.text.matching import matches_keyword_boundary
+        from mechanics.characters.traits import SOCIAL_STANCES_DISLIKES, SOCIAL_STANCES_LIKES
+
+        for sid in profile.liked_stances:
+            spec = SOCIAL_STANCES_LIKES.get(sid) or {}
+            if matches_keyword_boundary(lbl, spec.get("triggers") or (), allow_negated=False):
+                liked_hits.add(sid)
+                break
+        for sid in profile.disliked_stances:
+            spec = SOCIAL_STANCES_DISLIKES.get(sid) or {}
+            if matches_keyword_boundary(lbl, spec.get("triggers") or (), allow_negated=False):
+                disliked_hits.add(sid)
+                break
+    if disliked_hits & set(profile.disliked_stances):
+        return (15 if is_fail else 10), -2
+    if liked_hits & set(profile.liked_stances):
+        return -3, 1
+    return 0, 0
+
+
+def _remove_npc_from_scene_and_partners(
+    session: dict[str, Any] | None,
+    outcome: dict[str, Any],
+    npc_name: str,
+    *,
+    remove_from_scene: bool = True,
+) -> None:
+    n_low = str(npc_name or "").strip().lower()
+    if not n_low:
+        return
+    sess = session if isinstance(session, dict) else {}
+    cur_dps = list(outcome.get("dialogue_partners") or sess.get("dialogue_partners") or [])
+    rem_dps = [p for p in cur_dps if str(p).strip().lower() != n_low]
+    outcome["dialogue_partners"] = rem_dps
+    outcome["dialogue_partner"] = rem_dps[0] if rem_dps else None
+    if isinstance(session, dict):
+        session["dialogue_partners"] = rem_dps
+        session["dialogue_partner"] = rem_dps[0] if rem_dps else None
+    if not rem_dps:
+        outcome["has_exited_convo"] = True
+    if remove_from_scene and isinstance(outcome.get("npcs_present"), list):
+        outcome["npcs_present"] = [
+            ent
+            for ent in outcome["npcs_present"]
+            if str(ent.get("name") if isinstance(ent, dict) else ent).strip().lower() != n_low
+        ]
+
+
+def _sync_extended_stay_energy_departure(
+    session: dict[str, Any] | None,
+    outcome: dict[str, Any],
+    npc_name: str,
+    *,
+    vibe_tier: str = "casual",
+    lang: str = "en",
+) -> dict[str, Any] | None:
+    if not isinstance(session, dict) or not npc_name:
+        return None
+    from mechanics.social.relationships.departure import (
+        _canon_npc_key,
+        _format_departure_dest_label,
+        get_npc_departure_states,
+        save_npc_departure_states,
+    )
+
+    states = get_npc_departure_states(session)
+    p_key = _canon_npc_key(npc_name)
+    st = states.get(p_key)
+    if not isinstance(st, dict) or st.get("stage") != "extended_stay":
+        return None
+    dest_loc = str(st.get("target_location") or "")
+    dest_nid = str(st.get("target_node_id") or "")
+    dest_clean = _format_departure_dest_label(dest_loc, dest_nid) or "their next obligation"
+    st["stage"] = "completed_block"
+    st["turns_remaining"] = 0
+    states[p_key] = st
+    save_npc_departure_states(session, states, persist_db=bool(session.get("id")))
+    _remove_npc_from_scene_and_partners(session, outcome, npc_name, remove_from_scene=True)
+
+    dep_recs = outcome.setdefault("departing_for_schedule", [])
+    if isinstance(dep_recs, list) and not any(
+        isinstance(r, dict) and str(r.get("name") or "").strip().lower() == npc_name.strip().lower()
+        for r in dep_recs
+    ):
+        dep_recs.append(
+            {
+                "name": npc_name,
+                "target_location": dest_loc,
+                "target_node_id": dest_nid,
+                "reason": "extended_stay_energy_depleted",
+            }
+        )
+    for list_key in ("npc_departures", "departed_characters"):
+        dep_names = outcome.setdefault(list_key, [])
+        if isinstance(dep_names, list) and npc_name not in dep_names:
+            dep_names.append(npc_name)
+
+    dir_list = outcome.setdefault("_social_departure_directives", [])
+    if isinstance(dir_list, list):
+        if str(vibe_tier or "casual").strip().lower() == "awkward":
+            dir_list.append(
+                f"\n[STAY EXTENSION ENDED — SOCIAL ENERGY DEPLETED]: {npc_name}'s patience ran dry while already late. "
+                f"Have {npc_name} cut things short awkwardly and physically depart the scene for {dest_clean}!\n"
+            )
+        else:
+            dir_list.append(
+                f"\n[STAY EXTENSION ENDED — SOCIAL ENERGY DEPLETED]: {npc_name} is out of energy and really has to run. "
+                f"Have {npc_name} wrap up warmly and physically depart the scene for {dest_clean}!\n"
+            )
+    return locales.build_turn_feedback_pill_payload(
+        "extended_stay_energy_depleted",
+        detail=npc_name,
+        lang=lang,
+        tone="warning" if str(vibe_tier or "").strip().lower() == "awkward" else "neutral",
+    )
+
+
+def _maybe_discover_observed_hobby(
+    session_id: int,
+    character_id: int,
+    npc_name: str,
+    scene_npc: dict[str, Any] | None,
+    profile: Any,
+    *,
+    earshot_character_ids: list[int],
+    turn_number: int,
+    lang: str,
+) -> list[dict[str, Any]]:
+    if not session_id or not npc_name or not isinstance(scene_npc, dict):
+        return []
+    act_key = str(scene_npc.get("activity_key") or "").strip().lower()
+    if not act_key or not profile.hobbies:
+        return []
+    from mechanics.characters.traits import HOBBY_CATALOG
+
+    matched_records: list[dict[str, str]] = []
+    for hid in profile.hobbies:
+        spec = HOBBY_CATALOG.get(hid)
+        if not spec:
+            continue
+        act_keys = {str(k).strip().lower() for k in (spec.get("activity_keys") or ())}
+        if act_key in act_keys:
+            matched_records.append(
+                {
+                    "fact_category": "hobby",
+                    "fact_key": f"hobby:{hid}",
+                    "fact_value": str(spec.get("label") or hid.replace("_", " ").title()),
+                }
+            )
+    if not matched_records:
+        return []
+    existing_keys: set[str] = set()
+    try:
+        for row in db.get_contact_dossier_discoveries(session_id, int(character_id or 0), npc_name) or []:
+            if isinstance(row, dict) and str(row.get("fact_category") or "").strip().lower() == "hobby":
+                existing_keys.add(str(row.get("fact_key") or "").strip().lower())
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        existing_keys = set()
+
+    fresh = [r for r in matched_records if r["fact_key"].lower() not in existing_keys]
+    if not fresh:
+        return []
+    targets = list(earshot_character_ids) if earshot_character_ids else [int(character_id or 0)]
+    inserted = db.record_contact_dossier_discoveries(
+        session_id,
+        npc_name,
+        fresh,
+        character_ids=targets,
+        discovered_turn=turn_number,
+        primary_character_id=int(character_id or 0),
+        discovery_source="observed_activity",
+    )
+    if not inserted:
+        return []
+    return [
+        locales.build_turn_feedback_pill_payload(
+            "hobby_unlocked", detail=rec["fact_value"], lang=lang, tone="positive"
+        )
+        for rec in fresh
+    ]
+
+
+def _maybe_discover_dialogue_facts(
+    session_id: int,
+    character_id: int,
+    npc_name: str,
+    *,
+    topic_id: str,
+    social_topic_id: str,
+    matched_hobbies: list[str],
+    action: dict[str, Any] | None,
+    profile: Any,
+    earshot_character_ids: list[int] | None = None,
+    turn_number: int = 0,
+    scen: str = "fantasy",
+    lang: str = "en",
+) -> list[dict[str, Any]]:
+    """Persists matching hobby, topic, and seasonal taste facts uncovered via dialogue."""
+    if not session_id or not npc_name:
+        return []
+    from mechanics.characters.traits.hobbies_topics import (
+        HOBBY_CATALOG,
+        get_season_display_label,
+        get_topic_display_label,
+        get_weather_group_display_label,
+        map_weather_to_group,
+        resolve_topic_id,
+    )
+
+    act = action or {}
+    candidates: list[tuple[str, str, str, str, str]] = []
+    seen_cands: set[tuple[str, str]] = set()
+
+    def _add_cand(f_cat: str, f_key: str, en_val: str, pill_key: str, pill_detail: str) -> None:
+        ck = (f_cat.lower(), f_key.lower())
+        if not f_cat or not f_key or not en_val or ck in seen_cands:
+            return
+        seen_cands.add(ck)
+        candidates.append((f_cat, f_key, en_val, pill_key, pill_detail or en_val))
+
+    raw_tid = str(topic_id or "").strip().lower()
+    raw_stid = str(social_topic_id or "").strip().lower()
+    raw_hobby_ids: list[str] = [str(h).strip().lower() for h in (matched_hobbies or []) if str(h or "").strip()]
+    explicit_hid = str(act.get("_hobby_id") or "").strip().lower()
+    if explicit_hid:
+        raw_hobby_ids.append(explicit_hid)
+    for rt in (raw_tid, raw_stid):
+        for pref in ("get_to_know:hobby_", "hobby_"):
+            if rt.startswith(pref):
+                raw_hobby_ids.append(rt[len(pref):].strip())
+                break
+
+    prof_hobbies = {str(h).strip().lower() for h in (getattr(profile, "hobbies", ()) or ())}
+    for hid in raw_hobby_ids:
+        if hid and hid in prof_hobbies:
+            spec = HOBBY_CATALOG.get(hid) or {}
+            en_lbl = str(spec.get("label") or hid.replace("_", " ").title())
+            _add_cand(
+                "hobby",
+                f"hobby:{hid}",
+                en_lbl,
+                "hobby_unlocked",
+                locales.get_hobby_label(hid, lang=lang) or en_lbl,
+            )
+
+    prof_liked_t = {resolve_topic_id(t) for t in (getattr(profile, "liked_topics", ()) or ()) if t}
+    prof_disliked_t = {resolve_topic_id(t) for t in (getattr(profile, "disliked_topics", ()) or ()) if t}
+    for rt in (raw_stid, raw_tid):
+        if not rt:
+            continue
+        t_slug = rt.split(":", 1)[1].strip() if ":" in rt else rt
+        if t_slug.startswith("topic_"):
+            t_slug = t_slug[len("topic_"):].strip()
+        if any(t_slug.startswith(p) for p in ("calendar_", "hobby_", "weather_", "season_", "festival_")):
+            continue
+        t_canon = resolve_topic_id(t_slug)
+        if not t_canon:
+            continue
+        if t_canon in prof_liked_t:
+            en_lbl = get_topic_display_label(t_canon, scenario=scen)
+            _add_cand(
+                "liked_topic",
+                f"liked_topic:{t_canon}",
+                en_lbl,
+                "liked_topic_unlocked",
+                locales.get_topic_label(t_canon, lang=lang, scenario=scen) or en_lbl,
+            )
+        elif t_canon in prof_disliked_t:
+            en_lbl = get_topic_display_label(t_canon, scenario=scen)
+            _add_cand(
+                "disliked_topic",
+                f"disliked_topic:{t_canon}",
+                en_lbl,
+                "disliked_topic_unlocked",
+                locales.get_topic_label(t_canon, lang=lang, scenario=scen) or en_lbl,
+            )
+
+    liked_w = str(getattr(profile, "liked_weather", "") or "").strip().lower()
+    disliked_w = str(getattr(profile, "disliked_weather", "") or "").strip().lower()
+    liked_s = str(getattr(profile, "liked_season", "") or "").strip().lower()
+    disliked_s = str(getattr(profile, "disliked_season", "") or "").strip().lower()
+    fav_f = str(getattr(profile, "favorite_festival", "") or "").strip().lower()
+    fav_f_title = str(getattr(profile, "favorite_festival_title", "") or "").strip()
+
+    for rt in (raw_tid, raw_stid):
+        if not rt:
+            continue
+        for pref in ("friendly_situational:calendar_weather_", "calendar_weather_", "weather_"):
+            if rt.startswith(pref):
+                raw_wg = rt[len(pref):].strip()
+                wg = map_weather_to_group(raw_wg) or raw_wg
+                if wg and wg == liked_w:
+                    en_lbl = get_weather_group_display_label(wg)
+                    _add_cand(
+                        "liked_weather",
+                        f"liked_weather:{wg}",
+                        en_lbl,
+                        "seasonal_taste_unlocked",
+                        locales.get_weather_group_label(wg, lang=lang) or en_lbl,
+                    )
+                elif wg and wg == disliked_w:
+                    en_lbl = get_weather_group_display_label(wg)
+                    _add_cand(
+                        "disliked_weather",
+                        f"disliked_weather:{wg}",
+                        en_lbl,
+                        "seasonal_taste_unlocked",
+                        locales.get_weather_group_label(wg, lang=lang) or en_lbl,
+                    )
+                break
+        for pref in ("friendly_situational:calendar_season_", "calendar_season_", "season_"):
+            if rt.startswith(pref):
+                sz = rt[len(pref):].strip()
+                if sz and sz == liked_s:
+                    en_lbl = get_season_display_label(sz)
+                    _add_cand(
+                        "liked_season",
+                        f"liked_season:{sz}",
+                        en_lbl,
+                        "seasonal_taste_unlocked",
+                        locales.get_season_label(sz, lang=lang) or en_lbl,
+                    )
+                elif sz and sz == disliked_s:
+                    en_lbl = get_season_display_label(sz)
+                    _add_cand(
+                        "disliked_season",
+                        f"disliked_season:{sz}",
+                        en_lbl,
+                        "seasonal_taste_unlocked",
+                        locales.get_season_label(sz, lang=lang) or en_lbl,
+                    )
+                break
+        for pref in (
+            "friendly_situational:calendar_upcoming_fest_",
+            "callbacks_history:calendar_past_fest_",
+            "friendly_situational:calendar_fest_",
+            "callbacks_history:calendar_festival_",
+            "friendly_situational:calendar_festival_",
+            "calendar_upcoming_fest_",
+            "calendar_past_fest_",
+            "calendar_fest_",
+            "calendar_festival_",
+            "festival_",
+        ):
+            if rt.startswith(pref):
+                fid = rt[len(pref):].strip()
+                if fid and fav_f and fid == fav_f:
+                    f_lbl = fav_f_title or fid.replace("_", " ").title()
+                    _add_cand("favorite_festival", f"favorite_festival:{fid}", f_lbl, "seasonal_taste_unlocked", f_lbl)
+                break
+
+    if not candidates:
+        return []
+
+    existing_keys: set[tuple[str, str]] = set()
+    try:
+        for row in db.get_contact_dossier_discoveries(session_id, int(character_id or 0), npc_name) or []:
+            if isinstance(row, dict):
+                existing_keys.add(
+                    (
+                        str(row.get("fact_category") or "").strip().lower(),
+                        str(row.get("fact_key") or "").strip().lower(),
+                    )
+                )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        existing_keys = set()
+
+    fresh = [c for c in candidates if (c[0].lower(), c[1].lower()) not in existing_keys]
+    if not fresh:
+        return []
+    targets = list(earshot_character_ids) if earshot_character_ids else [int(character_id or 0)]
+    inserted = db.record_contact_dossier_discoveries(
+        session_id,
+        npc_name,
+        [
+            {"fact_category": f_cat, "fact_key": f_key, "fact_value": en_val}
+            for f_cat, f_key, en_val, _pk, _pd in fresh
+        ],
+        character_ids=targets,
+        discovered_turn=turn_number,
+        primary_character_id=int(character_id or 0),
+        discovery_source="dialogue",
+    )
+    if not inserted:
+        return []
+    return [
+        locales.build_turn_feedback_pill_payload(pill_key, detail=pill_detail, lang=lang, tone="positive")
+        for _f_cat, _f_key, _en_val, pill_key, pill_detail in fresh
+    ]
+
+
+def _apply_group_conversation_ripples(
+    *,
+    session_id: int,
+    character_id: int,
+    addressed_npc_name: str,
+    group_partners: list[str],
+    base_turn_drain: int,
+    social_cat: str,
+    social_topic_id: str,
+    matched_hobbies: list[str],
+    action_text: str = "",
+    action_sub_intent: str = "",
+    action_intent: str = "",
+    has_bystanders: bool = False,
+    session: dict[str, Any] | None,
+    outcome: dict[str, Any],
+    all_scene_npcs: list[Any] | None,
+    earshot_character_ids: list[int],
+    cur_day: int,
+    cur_min: int,
+    scen: str,
+    lang: str,
+    turn_number: int,
+    is_nsfw: bool,
+    party_names_low: set[str],
+    active_quest_blob: str,
+    cannot_walk_away_room: bool,
+) -> list[dict[str, Any]]:
+    from mechanics.social.conversation.social_profile import resolve_npc_social_profile
+
+    sess = session if isinstance(session, dict) else {}
+    addr_low = addressed_npc_name.strip().lower()
+    seen_pairs = outcome.setdefault("_group_rippled_turn_pairs", set())
+    if not isinstance(seen_pairs, set):
+        seen_pairs = set(seen_pairs)
+        outcome["_group_rippled_turn_pairs"] = seen_pairs
+
+    pills: list[dict[str, Any]] = []
+    scene_map: dict[str, dict[str, Any]] = {}
+    for sn in (all_scene_npcs or []):
+        if isinstance(sn, dict) and sn.get("name"):
+            scene_map[str(sn["name"]).strip().lower()] = sn
+
+    for listener_raw in group_partners:
+        listener_name = str(listener_raw or "").strip()
+        l_low = listener_name.lower()
+        if not listener_name or l_low == addr_low:
+            continue
+        pair_key = (addr_low, l_low)
+        if pair_key in seen_pairs:
+            continue
+        seen_pairs.add(pair_key)
+
+        l_scene = scene_map.get(l_low)
+        l_contact = _lookup_npc_record(session_id, character_id, listener_name, l_scene)
+        l_profile = resolve_npc_social_profile(
+            l_contact or {"name": listener_name},
+            session=sess,
+            is_nsfw=is_nsfw,
+            allows_flirt=False,
+            current_minute=cur_min,
+        )
+        l_align = _resolve_topic_alignment(social_topic_id, matched_hobbies, l_profile)
+        if social_cat == "lewd" and l_profile.openness_tier == "prude":
+            l_align = "disliked"
+        if l_align != "disliked" and action_text:
+            _l_on, l_turn_off = _evaluate_intimate_reaction(
+                action_text,
+                l_contact,
+                sub_intent=action_sub_intent,
+                has_bystanders=has_bystanders,
+                intent_category=action_intent,
+            )
+            if l_turn_off:
+                l_align = "disliked"
+
+        if l_align == "liked":
+            l_drain = 0
+            l_vibe = 1
+            chime_list = outcome.setdefault("_group_chime_in_npcs", [])
+            if listener_name not in chime_list:
+                chime_list.append(listener_name)
+            if social_topic_id and session_id:
+                try:
+                    from mechanics.characters.traits import CORE_TOPIC_CATALOG, GENRE_SUPERNATURAL_TOPICS, resolve_topic_id
+
+                    t_canon = resolve_topic_id(social_topic_id)
+                    if t_canon in set(l_profile.liked_topics):
+                        t_spec = CORE_TOPIC_CATALOG.get(t_canon) or GENRE_SUPERNATURAL_TOPICS.get(t_canon) or {}
+                        t_lbl = str(t_spec.get("label") or t_canon.replace("_", " ").title())
+                        fk_lt = f"liked_topic:{t_canon}"
+                        existing_lt = {
+                            (
+                                str(r.get("fact_category") or "").strip().lower(),
+                                str(r.get("fact_key") or "").strip().lower(),
+                            )
+                            for r in (db.get_contact_dossier_discoveries(session_id, int(character_id or 0), listener_name) or [])
+                            if isinstance(r, dict)
+                        }
+                        if ("liked_topic", fk_lt.lower()) not in existing_lt:
+                            ins_lt = db.record_contact_dossier_discoveries(
+                                session_id,
+                                listener_name,
+                                [{"fact_category": "liked_topic", "fact_key": fk_lt, "fact_value": t_lbl}],
+                                character_ids=earshot_character_ids or [int(character_id or 0)],
+                                discovered_turn=turn_number,
+                                primary_character_id=int(character_id or 0),
+                                discovery_source="group_dialogue",
+                            )
+                            if ins_lt:
+                                pills.append(
+                                    locales.build_turn_feedback_pill_payload(
+                                        "liked_topic_unlocked",
+                                        detail=locales.get_topic_label(t_canon, lang=lang, scenario=scen) or t_lbl,
+                                        lang=lang,
+                                        tone="positive",
+                                    )
+                                )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    pass
+        elif l_align == "disliked":
+            l_drain = max(2, round(base_turn_drain * 0.65)) if base_turn_drain > 0 else 6
+            l_vibe = -2
+            ann_list = outcome.setdefault("_group_annoyed_npcs", [])
+            if listener_name not in ann_list:
+                ann_list.append(listener_name)
+        else:
+            l_drain = max(2, round(base_turn_drain * 0.25)) if base_turn_drain > 0 else 0
+            l_vibe = 0
+
+        l_is_party = l_low in party_names_low
+        l_is_quest = bool(
+            (l_scene or {}).get("quest_protected")
+            or (l_scene or {}).get("is_quest_giver")
+            or (l_low in active_quest_blob)
+        )
+        l_is_duty = _is_duty_stationed_npc(l_scene, l_contact)
+        l_cannot_leave = bool(cannot_walk_away_room or (l_scene or {}).get("is_desire_room_partner"))
+        l_outcome_tier = "fail" if l_align == "disliked" else "free"
+        l_after = pacing.apply_social_energy_and_vibe_turn(
+            session_id,
+            listener_name,
+            drain=l_drain,
+            vibe_delta=l_vibe,
+            category=social_cat,
+            profile=l_profile,
+            current_day=cur_day,
+            current_minute=cur_min,
+            scenario=scen,
+            outcome_tier=l_outcome_tier,
+            is_quest_stationed_here=l_is_quest,
+            is_party_member=l_is_party,
+            is_duty_or_non_contact=l_is_duty,
+            cannot_walk_away=l_cannot_leave,
+            turn_updated=turn_number,
+        )
+        if int(l_after.get("current_composure", 100)) <= 0:
+            l_st = str(l_after.get("composure_state") or "composed")
+            l_dep_pill = _sync_extended_stay_energy_departure(
+                session,
+                outcome,
+                listener_name,
+                vibe_tier=str(l_after.get("vibe_tier") or "casual"),
+                lang=lang,
+            )
+            if l_dep_pill is not None:
+                pills.append(l_dep_pill)
+            elif l_st == "cold_shoulder":
+                pills.append(
+                    locales.build_turn_feedback_pill_payload("cold_shoulder", detail=listener_name, lang=lang, tone="warning")
+                )
+            elif l_st == "focus_on_road":
+                pills.append(
+                    locales.build_turn_feedback_pill_payload("focus_on_road", detail=listener_name, lang=lang, tone="warning")
+                )
+            elif l_st == "walked_away" and not l_cannot_leave:
+                _remove_npc_from_scene_and_partners(session, outcome, listener_name, remove_from_scene=True)
+    return pills
+
+
 def apply_v50_social_turn_for_npc(
     session_id: int,
     character_id: int,
@@ -1454,7 +2330,7 @@ def apply_v50_social_turn_for_npc(
     turn_number: int = 1,
     contact_eligible: bool = True,
 ) -> dict[str, Any]:
-    """Orchestrates v50 3-clock pacing, consequences, dossier reveals, pills, and composure exit for one NPC."""
+    """Orchestrates Social Energy, Vibe, staleness, soft taper, milestones, group ripples & observed hobbies."""
     if not session_id or not npc_name:
         return {"delta": int(raw_delta or 0), "pills": [], "mood_payload": None}
 
@@ -1470,66 +2346,16 @@ def apply_v50_social_turn_for_npc(
     venue_leaf = cur_loc.split("➔")[-1].strip() if "➔" in cur_loc else cur_loc.strip()
 
     from mechanics.narrative.scene.intent import is_dialogue_exit_action
+    from mechanics.social.conversation.social_profile import (
+        canonicalize_social_category,
+        evaluate_dialogue_privacy_modifiers,
+        evaluate_player_common_ground,
+        resolve_effective_dialogue_privacy,
+        resolve_npc_social_profile,
+    )
 
     if action and is_dialogue_exit_action(action):
         return {"delta": int(raw_delta or 0), "pills": [], "mood_payload": None}
-
-    act_stat = str((action or {}).get("stat") or "NONE").upper()
-    act_req = int((action or {}).get("requirement") or 0)
-    act_intent = str((action or {}).get("intent") or "").lower().strip()
-    is_free_init = bool(
-        not action
-        or act_intent == "dialogue_init"
-        or (act_stat in ("NONE", "FREE") and act_req <= 0 and not is_gift)
-    )
-
-    if is_free_init:
-        comp_sync = pacing.sync_and_get_composure(
-            session_id,
-            npc_name,
-            current_day=cur_day,
-            current_minute=cur_min,
-            scenario=scen,
-            turn_updated=turn_number,
-        )
-        m_str = str(comp_sync.get("mood") or "Engaged")
-        cta = bool(int(comp_sync.get("clear_the_air_required") or 0) == 1)
-        init_pills: list[dict[str, Any]] = []
-        if cta:
-            init_pills.append(
-                locales.build_turn_feedback_pill_payload("clear_the_air", detail=npc_name, lang=lang, tone="warning")
-            )
-        return {
-            "delta": int(raw_delta or 0),
-            "pills": init_pills,
-            "mood_payload": {
-                "npc_name": npc_name,
-                "mood": m_str,
-                "mood_label": locales.get_mood_label(m_str, lang=lang),
-                "composure_state": str(comp_sync.get("composure_state") or "composed"),
-                "clear_the_air": cta,
-            },
-        }
-
-    from mechanics.social.conversation.conversation_choices import (
-        _infer_social_category_from_choice,
-        resolve_partner_conversation_profile,
-    )
-
-    cat = str((action or {}).get("category") or "").strip().lower()
-    if not cat:
-        cat = _infer_social_category_from_choice(action or {})
-    topic_id = str((action or {}).get("topic_id") or "").strip()
-
-    tier = str((action or {}).get("tier") or "").strip().lower()
-    if not tier:
-        chk = (action or {}).get("check")
-        if hasattr(chk, "tier") and chk.tier is not None:
-            tier = str(chk.tier).lower()
-        elif isinstance(chk, dict):
-            tier = str(chk.get("tier") or "success").lower()
-        else:
-            tier = "success" if bool((action or {}).get("success", True)) else "fail"
 
     earshot_cids: list[int] = []
     party_names_low: set[str] = set()
@@ -1543,17 +2369,314 @@ def apply_v50_social_turn_for_npc(
     if int(character_id or 0) not in earshot_cids:
         earshot_cids.insert(0, int(character_id or 0))
 
-    present_bystanders: list[str] = []
     n_low = npc_name.strip().lower()
+    contact_obj = _lookup_npc_record(session_id, int(character_id or 0), npc_name, target_scene_npc)
+    is_nsfw = bool(scenario_data.is_nsfw_scenario(sess))
+    is_on_date = bool((action or {}).get("is_private_meetup"))
+    try:
+        from mechanics.social.conversation.conversation_choices import resolve_partner_conversation_profile
+
+        prof_conv = resolve_partner_conversation_profile(sess, npc_name, party=party, current_npcs=all_scene_npcs)
+        is_on_date = bool(is_on_date or prof_conv.get("is_private_meetup"))
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+
+    allows_flirt = False
+    if contact_eligible and is_nsfw:
+        try:
+            from mechanics.social.conversation.deck import _npc_allows_flirt
+
+            allows_flirt = bool(
+                _npc_allows_flirt(
+                    npc_name,
+                    target_scene_npc,
+                    contact_obj,
+                    scen,
+                    session=sess,
+                    session_id=session_id,
+                    player_char=_extract_player_char(party),
+                )
+            )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            allows_flirt = False
+
+    npc_profile = resolve_npc_social_profile(
+        contact_obj or target_scene_npc or {"name": npc_name},
+        session=sess,
+        is_nsfw=is_nsfw,
+        allows_flirt=allows_flirt,
+        is_private_meetup=is_on_date,
+        current_minute=cur_min,
+    )
+
+    act_stat = str((action or {}).get("stat") or "NONE").upper()
+    act_req = int((action or {}).get("requirement") or 0)
+    act_intent = str((action or {}).get("intent") or "").lower().strip()
+    is_free_init = bool(
+        not action
+        or act_intent == "dialogue_init"
+        or (act_stat in ("NONE", "FREE") and act_req <= 0 and not is_gift)
+    )
+
+    if is_free_init:
+        init_score = int((contact_obj or {}).get("relationship_score", (contact_obj or {}).get("score", 0)) or 0)
+        _init_amb_mult, init_amb_lift = _resolve_ambient_weather_nudge(sess, npc_profile)
+        comp_sync = pacing.sync_and_get_composure(
+            session_id,
+            npc_name,
+            current_day=cur_day,
+            current_minute=cur_min,
+            scenario=scen,
+            max_composure=npc_profile.max_social_energy,
+            is_on_date=is_on_date,
+            ambient_vibe_lift=init_amb_lift,
+            relationship_score=init_score,
+            apply_hangout_start_vibe=True,
+            turn_updated=turn_number,
+        )
+        m_str = str(comp_sync.get("mood") or "Engaged")
+        cta = bool(int(comp_sync.get("clear_the_air_required") or 0) == 1)
+        band_init = pacing.derive_energy_band_and_vibe(
+            int(comp_sync.get("current_composure") if comp_sync.get("current_composure") is not None else npc_profile.max_social_energy),
+            int(comp_sync.get("max_composure") or npc_profile.max_social_energy),
+            int(comp_sync.get("vibe_score") or 0),
+            str(comp_sync.get("composure_state") or "composed"),
+            clear_the_air_required=cta,
+        )
+        init_pills: list[dict[str, Any]] = []
+        if cta:
+            init_pills.append(
+                locales.build_turn_feedback_pill_payload("clear_the_air", detail=npc_name, lang=lang, tone="warning")
+            )
+        if contact_eligible:
+            init_pills.extend(
+                _maybe_discover_observed_hobby(
+                    session_id,
+                    int(character_id or 0),
+                    npc_name,
+                    target_scene_npc,
+                    npc_profile,
+                    earshot_character_ids=earshot_cids,
+                    turn_number=turn_number,
+                    lang=lang,
+                )
+            )
+        return {
+            "delta": int(raw_delta or 0),
+            "pills": init_pills,
+            "mood_payload": {
+                "npc_name": npc_name,
+                "mood": m_str,
+                "mood_label": locales.get_mood_label(m_str, lang=lang),
+                "composure_state": str(comp_sync.get("composure_state") or "composed"),
+                "clear_the_air": cta,
+                "energy_band": band_init["energy_band"],
+                "energy_pct": band_init["energy_pct"],
+                "vibe_score": band_init["vibe_score"],
+                "vibe_tier": band_init["vibe_tier"],
+            },
+        }
+
+    from mechanics.social.conversation.conversation_choices import _infer_social_category_from_choice
+
+    act = action or {}
+    cat = str(act.get("category") or "").strip().lower()
+    if not cat:
+        cat = _infer_social_category_from_choice(act)
+    social_cat = canonicalize_social_category(str(act.get("social_category") or cat or "friendly"))
+    topic_id = str(act.get("topic_id") or "").strip()
+    social_topic_id = str(act.get("social_topic_id") or topic_id or "").strip()
+    raw_matched_hobbies = act.get("_matched_hobbies") or ()
+    matched_hobbies = (
+        [str(h).strip().lower() for h in raw_matched_hobbies if str(h or "").strip()]
+        if isinstance(raw_matched_hobbies, (list, tuple, set))
+        else []
+    )
+
+    tier = str(act.get("tier") or "").strip().lower()
+    if not tier:
+        chk = act.get("check")
+        if hasattr(chk, "tier") and chk.tier is not None:
+            tier = str(chk.tier).lower()
+        elif isinstance(chk, dict):
+            tier = str(chk.get("tier") or "success").lower()
+        else:
+            tier = "success" if bool(act.get("success", True)) else "fail"
+    is_crit_success = tier in ("crit_success", "critical_success")
+    is_success = tier in ("success", "partial_success", "mixed_success")
+    is_fail = tier in ("fail", "failure")
+    is_crit_fail = tier in ("crit_fail", "critical_failure")
+    succeeded = bool(is_crit_success or is_success)
+
+    is_quest_act = bool(
+        act.get("is_quest_action")
+        or act.get("quest_id")
+        or act.get("_active_quest_inquiry")
+        or act.get("_is_world_rumor_inquiry")
+        or act.get("_is_break_the_news")
+        or act.get("clue_pair_ids")
+        or act.get("is_climax_action")
+        or act.get("is_story_quest")
+        or social_cat == "quest"
+    )
+    _dep_act = str(act.get("departure_action") or "").strip().lower()
+    is_walk_along = bool(act.get("_walk_along") or act_intent in ("walk_along", "accompanied_travel"))
+    is_utility_act = bool(
+        act_intent in ("phone_contact_exchange", "contact_exchange", "party_recruit", "convince_stay", "walk_along", "accompanied_travel", "privacy_nudge")
+        or _dep_act == "convince_stay"
+        or act.get("_convince_stay")
+        or act.get("_privacy_nudge")
+        or is_walk_along
+    )
+    is_accept_active_bid = bool(act.get("_accept_active_bid"))
+    is_steered_reply = bool(act.get("_steered_reply"))
+    is_weather_comm = bool(act.get("_is_weather_commiseration"))
+    custom_meta = act.get("_custom_social_meta") if isinstance(act.get("_custom_social_meta"), dict) else {}
+    is_custom_act = bool(act.get("type") == "custom" or custom_meta)
+    is_free_action_turn = act_stat in ("NONE", "FREE") and not is_gift
+    is_free_hostile = bool(
+        is_free_action_turn
+        and (
+            int(raw_delta or 0) <= -2
+            or str(act.get("interaction_tone") or "").strip().lower() == "hostile"
+        )
+    )
+    is_hostile_or_pushy = bool(
+        custom_meta.get("is_hostile_or_pushy")
+        or is_free_hostile
+        or (bool(act.get("is_cruel")) and (is_fail or is_crit_fail or is_free_action_turn))
+    )
+
+    present_bystanders: list[str] = []
     for sn in (all_scene_npcs or []):
         sn_nm = str(sn.get("name") if isinstance(sn, dict) else sn).strip()
         if sn_nm and sn_nm.lower() != n_low and sn_nm.lower() not in party_names_low:
             present_bystanders.append(sn_nm)
 
+    eff_privacy = str(act.get("_effective_dialogue_privacy") or "").strip().lower()
+    if not eff_privacy:
+        eff_privacy = resolve_effective_dialogue_privacy(
+            cur_loc,
+            str(sess.get("current_node_id") or ""),
+            int(session_id or 0),
+            bystander_count=len(present_bystanders),
+        )
+    priv_mod = evaluate_dialogue_privacy_modifiers(social_cat, eff_privacy, npc_profile)
+    ambient_weather_mult, ambient_vibe_lift = _resolve_ambient_weather_nudge(
+        sess, npc_profile, is_weather_commiseration=is_weather_comm
+    )
+    cur_score_now = int((contact_obj or {}).get("relationship_score", (contact_obj or {}).get("score", 0)) or 0)
+
+    # Read pre-turn composure WITHOUT persisting day/block rollover so is_new_hangout stays intact.
+    pre_comp = pacing.sync_and_get_composure(
+        session_id,
+        npc_name,
+        current_day=cur_day,
+        current_minute=cur_min,
+        scenario=scen,
+        max_composure=npc_profile.max_social_energy,
+        is_on_date=is_on_date,
+        ambient_vibe_lift=ambient_vibe_lift,
+        relationship_score=cur_score_now,
+        apply_hangout_start_vibe=True,
+        turn_updated=turn_number,
+        persist_db=False,
+    )
+    pre_is_new_hangout = bool(pre_comp.get("is_new_hangout"))
+    pre_state = str(pre_comp.get("composure_state") or "composed")
+    pre_vibe_tier = str(pre_comp.get("vibe_tier") or "casual").lower()
+    pre_energy = int(
+        pre_comp.get("current_composure")
+        if pre_comp.get("current_composure") is not None
+        else npc_profile.max_social_energy
+    )
+
+    is_warm_romantic_continuity = bool(
+        pre_vibe_tier in ("warm", "clicking")
+        and (is_accept_active_bid or act.get("_romantic_ladder") or social_cat in ("flirty", "lewd"))
+    )
+    is_unwanted_lewd_escalation = bool(
+        social_cat == "lewd"
+        and pre_vibe_tier not in ("warm", "clicking")
+        and (is_hostile_or_pushy or is_fail or is_crit_fail or bool(priv_mod["harsh_rebuke"]))
+    )
+
+    # Spec §3.4 #3: Custom casual text (or non-escalating unwanted lewd) during warm_wrapup yields 0 affinity + polite brush-off.
+    is_polite_brushoff = bool(
+        pre_state == "warm_wrapup"
+        and pre_energy <= 0
+        and is_custom_act
+        and not is_quest_act
+        and not is_gift
+        and not is_utility_act
+        and not is_hostile_or_pushy
+        and not is_accept_active_bid
+        and not bool(act.get("_romantic_ladder"))
+        and not is_warm_romantic_continuity
+        and not is_unwanted_lewd_escalation
+        and social_cat not in ("quest", "utility", "exit")
+    )
+    if is_polite_brushoff:
+        band_bp = pacing.derive_energy_band_and_vibe(
+            0,
+            int(pre_comp.get("max_composure") or npc_profile.max_social_energy),
+            int(pre_comp.get("vibe_score") or 0),
+            "warm_wrapup",
+            clear_the_air_required=bool(int(pre_comp.get("clear_the_air_required") or 0) == 1),
+        )
+        m_str_bp = str(pre_comp.get("mood") or "Drained")
+        brush_list = outcome.setdefault("_social_brushoff_npcs", [])
+        if npc_name not in brush_list:
+            brush_list.append(npc_name)
+        return {
+            "delta": 0,
+            "pills": [],
+            "mood_payload": {
+                "npc_name": npc_name,
+                "mood": m_str_bp,
+                "mood_label": locales.get_mood_label(m_str_bp, lang=lang),
+                "composure_state": "warm_wrapup",
+                "clear_the_air": bool(int(pre_comp.get("clear_the_air_required") or 0) == 1),
+                "energy_band": band_bp["energy_band"],
+                "energy_pct": band_bp["energy_pct"],
+                "vibe_score": band_bp["vibe_score"],
+                "vibe_tier": band_bp["vibe_tier"],
+                "polite_brushoff": True,
+            },
+        }
+
     pills: list[dict[str, Any]] = []
     final_delta = int(raw_delta or 0)
+    adj_delta = final_delta
     magic_backfire = False
+    cha_cushioned = bool(already_cushioned)
 
+    topic_alignment = _resolve_topic_alignment(social_topic_id, matched_hobbies, npc_profile)
+    stance_delta, stance_vibe = _evaluate_stance_social_delta(
+        act,
+        npc_profile,
+        contact_obj=contact_obj,
+        social_cat=social_cat,
+        has_bystanders=bool(present_bystanders),
+        is_fail=(is_fail or is_crit_fail),
+    )
+    player_char = _extract_player_char(party)
+    is_common_ground = evaluate_player_common_ground(
+        player_char,
+        npc_profile,
+        topic_id=social_topic_id,
+        hobby_id=(matched_hobbies[0] if matched_hobbies else ""),
+    )
+    staleness_k = pacing.count_category_staleness(
+        pacing.parse_recent_categories(pre_comp.get("recent_categories_json")),
+        social_cat,
+    )
+
+    conseq: dict[str, Any] = {}
     if contact_eligible:
         conseq = evaluate_social_turn_consequences(
             session_id=session_id,
@@ -1562,11 +2685,11 @@ def apply_v50_social_turn_for_npc(
             stat=act_stat if act_stat not in ("NONE", "FREE", "ITEM") else "CHA",
             category=cat,
             topic_id=topic_id,
-            action_text=str((action or {}).get("label") or ""),
+            action_text=str(act.get("label") or ""),
             outcome_tier=tier,
             base_affinity_delta=final_delta,
-            is_cruel=bool((action or {}).get("is_cruel")),
-            is_covert_ability=bool((action or {}).get("is_covert_ability")),
+            is_cruel=bool(act.get("is_cruel")),
+            is_covert_ability=bool(act.get("is_covert_ability")),
             present_bystanders=present_bystanders,
             earshot_character_ids=earshot_cids,
             scenario=scen,
@@ -1574,29 +2697,76 @@ def apply_v50_social_turn_for_npc(
             already_cushioned=already_cushioned,
         )
         magic_backfire = bool(conseq.get("magic_backfire"))
+        cha_cushioned = bool(conseq.get("cha_cushioned") or already_cushioned)
         adj_delta = int(conseq.get("adjusted_affinity_delta") or 0)
         if conseq.get("cleared_etiquette_strikes") is not None and isinstance(session, dict):
             session["etiquette_strikes"] = dict(conseq["cleared_etiquette_strikes"])
 
-        is_on_date = False
-        try:
-            prof = resolve_partner_conversation_profile(sess, npc_name, party=party, current_npcs=all_scene_npcs)
-            is_on_date = bool(prof.get("is_private_meetup"))
-        except Exception:
-            is_on_date = False
+    hit_disliked_gift = bool(is_gift and (final_delta < 0 or adj_delta < 0))
+    is_exempt = bool(
+        is_quest_act
+        or is_utility_act
+        or is_accept_active_bid
+        or (is_gift and not hit_disliked_gift)
+    )
 
-        dig = pacing.apply_shared_daily_digestion(
+    drain_info = pacing.compute_social_energy_drain(
+        outcome_tier=tier if not (act_stat in ("NONE", "FREE") and not is_gift) else "free",
+        category=social_cat,
+        profile=npc_profile,
+        vibe_tier=pre_vibe_tier,
+        staleness_count=staleness_k,
+        topic_alignment=topic_alignment,
+        stance_delta=stance_delta,
+        is_common_ground=is_common_ground,
+        is_steered_reply=is_steered_reply,
+        privacy_drain_mult=float(priv_mod["drain_mult"]),
+        ambient_weather_mult=ambient_weather_mult,
+        is_dm=False,
+        is_exempt=is_exempt,
+        is_magic_backfire=magic_backfire,
+        is_cha_cushion=cha_cushioned,
+        is_free_hostile=is_free_hostile,
+        is_disliked_gift=hit_disliked_gift,
+    )
+    if drain_info["is_stale"]:
+        outcome["topic_stale"] = True
+        if adj_delta > 0:
+            adj_delta = max(1, round(adj_delta * float(drain_info["affinity_stale_mult"])))
+
+    if contact_eligible:
+        cur_score = int((contact_obj or {}).get("relationship_score", (contact_obj or {}).get("score", 0)) or 0)
+        raw_events = (contact_obj or {}).get("gameplay_intimate_events")
+        shared_intimate = (
+            len(raw_events)
+            if isinstance(raw_events, (list, tuple))
+            else int((contact_obj or {}).get("shared_intimate_count") or 0)
+        )
+        milestone_ctx = {
+            "track": str((contact_obj or {}).get("relationship_track") or (contact_obj or {}).get("track") or "platonic"),
+            "shared_intimate_count": shared_intimate,
+        }
+        dig = pacing.apply_soft_daily_affinity_taper(
             session_id,
             int(character_id or 0),
             npc_name,
             raw_delta=adj_delta,
+            current_score=cur_score,
             current_day=cur_day,
             is_on_date=is_on_date,
-            is_gift=is_gift,
+            is_gift=(is_gift and adj_delta > 0),
             is_confession=is_confession,
+            milestone_ctx=milestone_ctx,
             turn_updated=turn_number,
         )
         final_delta = int(dig["applied_delta"])
+        if is_gift and adj_delta > 0:
+            try:
+                db.record_npc_social_milestone(session_id, npc_name, increment_gifts=1, turn_updated=turn_number)
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                pass
 
         cat_to_pill = {
             "trait": "trait_unlocked",
@@ -1635,7 +2805,13 @@ def apply_v50_social_turn_for_npc(
             pills.append(
                 locales.build_turn_feedback_pill_payload("rival_sparked", detail=npc_name, lang=lang, tone="warning")
             )
-        if dig.get("capped"):
+        if dig.get("milestone_gate"):
+            pills.append(
+                locales.build_turn_feedback_pill_payload(
+                    str(dig["milestone_gate"]), detail=npc_name, lang=lang, tone="neutral"
+                )
+            )
+        elif dig.get("tapered"):
             pills.append(
                 locales.build_turn_feedback_pill_payload("bond_settling", detail=npc_name, lang=lang, tone="neutral")
             )
@@ -1687,7 +2863,7 @@ def apply_v50_social_turn_for_npc(
                         )
 
         if not is_gift:
-            eff_tid = topic_id or f"{cat}:dialogue_turn"
+            eff_tid = topic_id or social_topic_id or f"{cat}:dialogue_turn"
             pacing.record_topic_resolution(
                 session_id,
                 int(character_id or 0),
@@ -1705,15 +2881,48 @@ def apply_v50_social_turn_for_npc(
                     locales.build_turn_feedback_pill_payload("topic_locked", detail=npc_name, lang=lang, tone="warning")
                 )
 
+    # Compute per-turn Vibe shift per Spec §3.3
+    if hit_disliked_gift:
+        vibe_delta = -4
+    elif is_crit_success:
+        vibe_delta = 3
+    elif is_success:
+        vibe_delta = 2 if (topic_alignment == "liked" or stance_delta < 0 or is_common_ground or is_steered_reply) else 1
+    elif is_crit_fail:
+        vibe_delta = -5
+    elif is_fail:
+        vibe_delta = -3 if (topic_alignment == "disliked" or stance_delta > 0) else -2
+    elif is_free_hostile:
+        vibe_delta = -4
+    elif str(act.get("interaction_tone") or "").strip().lower() in ("warm", "flirtatious"):
+        vibe_delta = 1
+    else:
+        vibe_delta = 0
+
+    if is_steered_reply and not (is_fail or is_crit_fail):
+        vibe_delta += 1
+    if drain_info["is_stale"]:
+        vibe_delta -= 1
+    if stance_vibe and not hit_disliked_gift and not is_crit_fail:
+        vibe_delta += stance_vibe
+    vibe_delta += int(priv_mod["vibe_delta"] or 0)
+
+    active_quest_blob = str(db.get_quests(session_id, status="active") or []).lower()
     is_party_member = any(
         isinstance(pm, dict) and str(pm.get("name") or "").strip().lower() == n_low
         for pm in (db.get_session_party_npcs(session_id) or [])
     )
+    party_roster_low = party_names_low | {
+        str(pm.get("name") or "").strip().lower()
+        for pm in (db.get_session_party_npcs(session_id) or [])
+        if isinstance(pm, dict) and pm.get("name")
+    }
     is_quest_stationed_here = bool(
         (target_scene_npc or {}).get("quest_protected")
         or (target_scene_npc or {}).get("is_quest_giver")
-        or any(n_low in str(q).lower() for q in (db.get_quests(session_id, status="active") or []))
+        or (n_low in active_quest_blob)
     )
+    is_duty_or_non_contact = bool(not contact_eligible or _is_duty_stationed_npc(target_scene_npc, contact_obj))
 
     from mechanics.intimacy.desire_room import is_session_in_desire_room
 
@@ -1721,6 +2930,8 @@ def apply_v50_social_turn_for_npc(
     if isinstance(_t_npc_basic, str):
         try:
             _t_npc_basic = json.loads(_t_npc_basic)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             _t_npc_basic = {}
     in_desire_room_now = bool(is_session_in_desire_room(sess))
@@ -1730,31 +2941,70 @@ def apply_v50_social_turn_for_npc(
         or str((target_scene_npc or {}).get("npc_id") or "").startswith("desire_")
     )
     cannot_walk_away = bool(in_desire_room_now or is_desire_partner)
-
-    c_drain = 0 if (is_gift and final_delta >= 0) else pacing.compute_turn_composure_delta(
-        outcome_tier=tier,
-        category=cat,
-        stat=act_stat if act_stat not in ("NONE", "FREE", "ITEM") else "CHA",
-        is_bold_or_prying=(cat in ("flirt_chemistry", "friction_rivalry") or act_req >= 9),
-        is_magic_backfire=magic_backfire,
+    is_romantic_continuity = bool(
+        is_accept_active_bid
+        or act.get("_romantic_ladder")
+        or (social_cat in ("flirty", "lewd") and pre_vibe_tier in ("warm", "clicking"))
     )
-    comp_after = pacing.apply_composure_delta(
+
+    cur_dps_before = list(outcome.get("dialogue_partners") or sess.get("dialogue_partners") or [])
+    comp_after = pacing.apply_social_energy_and_vibe_turn(
         session_id,
         npc_name,
-        delta=c_drain,
+        drain=int(drain_info["drain"]),
+        vibe_delta=vibe_delta,
+        category=social_cat,
+        profile=npc_profile,
         current_day=cur_day,
         current_minute=cur_min,
         scenario=scen,
         outcome_tier=tier,
         is_quest_stationed_here=is_quest_stationed_here,
         is_party_member=is_party_member,
+        is_duty_or_non_contact=is_duty_or_non_contact,
         cannot_walk_away=cannot_walk_away,
+        harsh_rebuke=bool(
+            priv_mod["harsh_rebuke"]
+            or is_free_hostile
+            or (bool(act.get("is_cruel")) and (is_fail or is_crit_fail))
+        ),
+        is_romantic_continuity=is_romantic_continuity,
+        is_free_hostile=is_free_hostile,
+        is_on_date=is_on_date,
+        ambient_vibe_lift=ambient_vibe_lift,
+        relationship_score=cur_score_now,
+        is_new_hangout=pre_is_new_hangout,
         turn_updated=turn_number,
     )
 
+    # Once-per-day Second Wind on liked gift or successful walk-along (Spec §3.4 #4)
+    if (is_gift and adj_delta > 0 and not hit_disliked_gift) or (is_walk_along and succeeded):
+        sw = pacing.grant_second_wind(
+            session_id,
+            npc_name,
+            current_day=cur_day,
+            current_minute=cur_min,
+            scenario=scen,
+            turn_updated=turn_number,
+        )
+        if sw.get("granted"):
+            comp_after = dict(sw["state"])
+            pills.append(
+                locales.build_turn_feedback_pill_payload("second_wind", detail=npc_name, lang=lang, tone="positive")
+            )
+
     c_st = str(comp_after.get("composure_state") or "composed")
     if int(comp_after.get("current_composure", 100)) <= 0:
-        if c_st == "cold_shoulder":
+        dep_pill = _sync_extended_stay_energy_departure(
+            session,
+            outcome,
+            npc_name,
+            vibe_tier=str(comp_after.get("vibe_tier") or "casual"),
+            lang=lang,
+        )
+        if dep_pill is not None:
+            pills.append(dep_pill)
+        elif c_st == "cold_shoulder":
             pills.append(
                 locales.build_turn_feedback_pill_payload("cold_shoulder", detail=npc_name, lang=lang, tone="warning")
             )
@@ -1763,21 +3013,78 @@ def apply_v50_social_turn_for_npc(
                 locales.build_turn_feedback_pill_payload("focus_on_road", detail=npc_name, lang=lang, tone="warning")
             )
         elif c_st == "walked_away" and not cannot_walk_away:
-            cur_dps = list(outcome.get("dialogue_partners") or sess.get("dialogue_partners") or [])
-            rem_dps = [p for p in cur_dps if str(p).strip().lower() != n_low]
-            outcome["dialogue_partners"] = rem_dps
-            outcome["dialogue_partner"] = rem_dps[0] if rem_dps else None
-            if isinstance(session, dict):
-                session["dialogue_partners"] = rem_dps
-                session["dialogue_partner"] = rem_dps[0] if rem_dps else None
-            if not rem_dps:
-                outcome["has_exited_convo"] = True
-            if isinstance(outcome.get("npcs_present"), list):
-                outcome["npcs_present"] = [
-                    ent for ent in outcome["npcs_present"]
-                    if str(ent.get("name") if isinstance(ent, dict) else ent).strip().lower() != n_low
-                ]
+            _remove_npc_from_scene_and_partners(session, outcome, npc_name, remove_from_scene=True)
 
+    # Group conversation ripples across listening partners (Spec §7.4)
+    if len(cur_dps_before) >= 2 and not is_exempt:
+        pills.extend(
+            _apply_group_conversation_ripples(
+                session_id=session_id,
+                character_id=int(character_id or 0),
+                addressed_npc_name=npc_name,
+                group_partners=cur_dps_before,
+                base_turn_drain=int(drain_info["drain"]),
+                social_cat=social_cat,
+                social_topic_id=social_topic_id,
+                matched_hobbies=matched_hobbies,
+                action_text=str(act.get("label") or act.get("text") or ""),
+                action_sub_intent=str(act.get("sub_intent") or "").strip().lower(),
+                action_intent=act_intent,
+                has_bystanders=bool(present_bystanders),
+                session=session,
+                outcome=outcome,
+                all_scene_npcs=all_scene_npcs,
+                earshot_character_ids=earshot_cids,
+                cur_day=cur_day,
+                cur_min=cur_min,
+                scen=scen,
+                lang=lang,
+                turn_number=turn_number,
+                is_nsfw=is_nsfw,
+                party_names_low=party_roster_low,
+                active_quest_blob=active_quest_blob,
+                cannot_walk_away_room=in_desire_room_now,
+            )
+        )
+
+    # Visual room auto-discovery of hobby (Spec §6.5) + dialogue discovery of topics/hobbies/seasonal tastes
+    if contact_eligible:
+        pills.extend(
+            _maybe_discover_dialogue_facts(
+                session_id,
+                int(character_id or 0),
+                npc_name,
+                topic_id=topic_id,
+                social_topic_id=social_topic_id,
+                matched_hobbies=matched_hobbies,
+                action=act,
+                profile=npc_profile,
+                earshot_character_ids=earshot_cids,
+                turn_number=turn_number,
+                scen=scen,
+                lang=lang,
+            )
+        )
+        pills.extend(
+            _maybe_discover_observed_hobby(
+                session_id,
+                int(character_id or 0),
+                npc_name,
+                target_scene_npc,
+                npc_profile,
+                earshot_character_ids=earshot_cids,
+                turn_number=turn_number,
+                lang=lang,
+            )
+        )
+
+    band_after = pacing.derive_energy_band_and_vibe(
+        int(comp_after.get("current_composure") if comp_after.get("current_composure") is not None else npc_profile.max_social_energy),
+        int(comp_after.get("max_composure") or npc_profile.max_social_energy),
+        int(comp_after.get("vibe_score") or 0),
+        c_st,
+        clear_the_air_required=bool(int(comp_after.get("clear_the_air_required") or 0) == 1),
+    )
     mood_str = str(comp_after.get("mood") or "Engaged")
     mood_payload = {
         "npc_name": npc_name,
@@ -1785,6 +3092,10 @@ def apply_v50_social_turn_for_npc(
         "mood_label": locales.get_mood_label(mood_str, lang=lang),
         "composure_state": c_st,
         "clear_the_air": bool(int(comp_after.get("clear_the_air_required") or 0) == 1),
+        "energy_band": band_after["energy_band"],
+        "energy_pct": band_after["energy_pct"],
+        "vibe_score": band_after["vibe_score"],
+        "vibe_tier": band_after["vibe_tier"],
     }
     return {
         "delta": final_delta,

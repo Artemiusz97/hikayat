@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 import hashlib
+import re
 import time
+from typing import Any, Mapping, Sequence
 import db
 from db import adb
 import game_engine
@@ -105,6 +107,371 @@ def build_classroom_scene_directive(acad_result: dict | None) -> str:
         f"Effort mood: {mood_phrase}. Wrap up the scene naturally as the {slot_phrase} dismissal bell rings. "
         "Describe only vivid classroom moments — never cite grades, points, timers, stats, or mechanics.\n"
     )
+
+
+_Z3_SOCIAL_FORBIDDEN_RE = re.compile(
+    r"\b(?:S[0-6]|DC|wants_romance|lustful|afterglow|s0_drive|social_s0|"
+    r"warm_wrapup|cold_shoulder|focus_on_road|walked_away|active_steered_hook|"
+    r"all_talk_tease|hook_type|vibe_tier|vibe_score|energy_band|"
+    r"provocative_voice_level|topic_stale|liked_topic|disliked_topic|mutual_tie|"
+    r"sunny_clear|breeze_mild|fog_overcast|rain_storms|snow_cold)\b"
+    r"|\b\d+(?:\.\d+)?%?",
+    re.IGNORECASE,
+)
+
+_WEATHER_PROSE_LABELS: dict[str, str] = {
+    "sunny_clear": "sunny and clear weather",
+    "breeze_mild": "mild breezy days",
+    "fog_overcast": "foggy overcast skies",
+    "rain_storms": "rain and storms",
+    "snow_cold": "snow and crisp cold weather",
+}
+
+_SEASON_PROSE_LABELS: dict[str, str] = {
+    "spring": "spring",
+    "summer": "summer",
+    "autumn": "autumn",
+    "winter": "winter",
+}
+
+
+def _sanitize_zone3_social_text(raw: Any) -> str:
+    cleaned = _Z3_SOCIAL_FORBIDDEN_RE.sub("", str(raw or ""))
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" :-,;.")
+    return cleaned
+
+
+def _lookup_casefold(mapping: Mapping[str, Any] | None, name: str, default: Any = None) -> Any:
+    if not isinstance(mapping, Mapping) or not name:
+        return default
+    if name in mapping:
+        return mapping[name]
+    low = name.strip().lower()
+    for k, v in mapping.items():
+        if str(k).strip().lower() == low:
+            return v
+    return default
+
+
+def _build_seasonal_taste_fact_line(
+    npc_label: str,
+    profile: Any,
+    *,
+    weather_arch: str,
+    season_key: str,
+    active_fest_keys: set[str],
+    active_fest_titles: list[str],
+    force_include: bool,
+) -> str:
+    from mechanics.characters.traits import map_weather_to_group
+
+    cur_w_grp = map_weather_to_group(weather_arch) if weather_arch else ""
+    cur_season = str(season_key or "").strip().lower()
+    liked_w = str(getattr(profile, "liked_weather", "") or "").strip().lower()
+    disliked_w = str(getattr(profile, "disliked_weather", "") or "").strip().lower()
+    liked_s = str(getattr(profile, "liked_season", "") or "").strip().lower()
+    disliked_s = str(getattr(profile, "disliked_season", "") or "").strip().lower()
+    fav_fest_key = str(getattr(profile, "favorite_festival", "") or "").strip().lower()
+    fav_fest_title = _sanitize_zone3_social_text(getattr(profile, "favorite_festival_title", "") or "")
+
+    relevant = force_include or bool(
+        (cur_w_grp and cur_w_grp in (liked_w, disliked_w))
+        or (cur_season and cur_season in (liked_s, disliked_s))
+        or (fav_fest_key and fav_fest_key in active_fest_keys)
+        or (fav_fest_title and any(fav_fest_title.lower() in t.lower() for t in active_fest_titles))
+    )
+    if not relevant:
+        return ""
+
+    facts: list[str] = []
+    if liked_w in _WEATHER_PROSE_LABELS:
+        facts.append(f"genuinely enjoys {_WEATHER_PROSE_LABELS[liked_w]}")
+    if disliked_w in _WEATHER_PROSE_LABELS:
+        facts.append(f"dislikes {_WEATHER_PROSE_LABELS[disliked_w]}")
+    if liked_s in _SEASON_PROSE_LABELS:
+        facts.append(f"favors {_SEASON_PROSE_LABELS[liked_s]}")
+    if disliked_s in _SEASON_PROSE_LABELS:
+        facts.append(f"feels drained by {_SEASON_PROSE_LABELS[disliked_s]}")
+    if fav_fest_title:
+        facts.append(f"loves {fav_fest_title}")
+    if not facts:
+        return ""
+    return f"- Canonical seasonal taste for {npc_label} (never contradict in dialogue): " + "; ".join(facts) + "."
+
+
+def _build_steered_hook_line(
+    npc_label: str,
+    hook: Mapping[str, Any],
+    *,
+    allow_provocative: bool,
+) -> str:
+    h_type = str(hook.get("hook_type") or "").strip().lower()
+    h_label = _sanitize_zone3_social_text(hook.get("label") or "")
+    if not h_label:
+        return ""
+    if h_type == "provocative":
+        if not allow_provocative:
+            return ""
+        return (
+            f"- Steered opening for {npc_label}: work {h_label} smoothly into their reply "
+            "to test the player's nerve and leave room to volley back."
+        )
+    if h_type == "hobby":
+        return (
+            f"- Steered opening for {npc_label}: naturally bring up their pastime ({h_label}) "
+            "and leave an inviting opening for the player to catch the pass."
+        )
+    if h_type == "disliked_topic":
+        return (
+            f"- Steered opening for {npc_label}: share a light gripe about {h_label} "
+            "and invite the player to weigh in."
+        )
+    if h_type == "mutual_tie":
+        return (
+            f"- Steered opening for {npc_label}: mention someone you both know ({h_label}) "
+            "in passing and leave a thread to follow up on."
+        )
+    return (
+        f"- Steered opening for {npc_label}: bring up {h_label} enthusiastically "
+        "and invite the player's take."
+    )
+
+
+def _build_provocative_voice_line(
+    npc_label: str,
+    profile: Any,
+    *,
+    is_nsfw: bool,
+    allows_flirt: bool,
+    effective_privacy: str,
+) -> str:
+    prov_tags = {
+        str(t).strip().lower()
+        for t in (getattr(profile, "provocative_tags", ()) or ())
+        if str(t).strip()
+    }
+    if not prov_tags:
+        return ""
+
+    if not is_nsfw:
+        if "candid" in prov_tags:
+            return (
+                f"- Voice tone for {npc_label}: plainspoken, blunt candor — direct, honest, "
+                "and unvarnished in everyday conversation, without coyness or sugarcoating."
+            )
+        return ""
+
+    if not allows_flirt:
+        return ""
+
+    prov_level = int(getattr(profile, "provocative_voice_level", 0) or 0)
+    if prov_level <= 0:
+        return ""
+
+    has_public_thrill = bool(getattr(profile, "has_public_thrill", False))
+    priv = str(effective_privacy or "public").strip().lower()
+    if prov_level >= 3:
+        cadence_desc = (
+            "regularly weaves unsolicited risqué observations and frank sensual candor into everyday banter, "
+            "openly flirting and testing boundaries in normal conversation"
+        )
+    elif prov_level == 2:
+        cadence_desc = (
+            "leans into confident teasing, playful banter, and occasional provocative remarks aimed at testing the player's nerve"
+        )
+    else:
+        cadence_desc = (
+            "uses blunt, direct, unvarnished phrasing with occasional salty or earthy remarks, "
+            "speaking plainspokenly without coyness"
+        )
+
+    if priv == "public" and not ("shameless" in prov_tags and has_public_thrill):
+        privacy_desc = (
+            "Because others may be within earshot, keep the edge in cheeky innuendo, brazen double entendres, "
+            "and casual saltiness rather than explicit monologue."
+        )
+    else:
+        privacy_desc = (
+            "With true privacy secured, speak with unfiltered candor — openly lewd, provocative, "
+            "and unrestrained remarks flow naturally at their usual cadence."
+        )
+
+    line = f"- Voice tone for {npc_label}: {cadence_desc}. {privacy_desc}"
+    contrast_arch = str(getattr(profile, "contrast_archetype", "") or "").strip().lower()
+    openness = str(getattr(profile, "openness_tier", "") or "").strip().lower()
+    if contrast_arch == "all_talk_tease" or ("provocateur" in prov_tags and openness == "prude"):
+        line += (
+            f" Underneath the big talk, {npc_label} is all bluff — if the player calls their bluff with a bold "
+            "or flirty comeback, let them turn visibly flustered and blushing."
+        )
+    return line
+
+
+def build_zone3_social_directives(
+    session: Mapping[str, Any] | None,
+    partners: Sequence[str] | None,
+    profiles: Mapping[str, Any] | None,
+    turn_social_meta: Mapping[str, Any] | None = None,
+) -> str:
+    """Build strictly Zone-3 natural-prose social directives with zero raw numbers, DCs, or internal enums."""
+    from content.scenario_data import is_nsfw_scenario as _is_nsfw_z3
+    from mechanics.characters.rosters.origin_mode import is_child_player_profile
+    from mechanics.characters.rosters.roster_tags import is_child_record
+
+    sess = dict(session) if isinstance(session, Mapping) else {}
+    meta = dict(turn_social_meta) if isinstance(turn_social_meta, Mapping) else {}
+    prof_map = dict(profiles) if isinstance(profiles, Mapping) else {}
+    clean_partners = [str(p).strip() for p in (partners or ()) if str(p).strip()]
+
+    has_child_block = bool(meta.get("has_child_romance_block") or sess.get("_has_child_romance_block"))
+    player_char = meta.get("player_char") if isinstance(meta.get("player_char"), Mapping) else None
+    is_child_player = is_child_player_profile(sess, player_char)
+    scen_key = str(sess.get("scenario") or "").strip()
+    eff_is_nsfw = (
+        False
+        if (has_child_block or is_child_player)
+        else (bool(_is_nsfw_z3(scen_key)) if scen_key else bool(meta.get("is_nsfw")))
+    )
+    eff_privacy = str(meta.get("effective_privacy") or "public").strip().lower()
+    if eff_privacy not in ("public", "discreet", "private"):
+        eff_privacy = "public"
+
+    comp_states_map = meta.get("composure_states") if isinstance(meta.get("composure_states"), Mapping) else {}
+    vibe_tiers_map = meta.get("vibe_tiers") if isinstance(meta.get("vibe_tiers"), Mapping) else {}
+    flirt_map = meta.get("allows_flirt_by_npc") if isinstance(meta.get("allows_flirt_by_npc"), Mapping) else {}
+    records_map = meta.get("partner_records") if isinstance(meta.get("partner_records"), Mapping) else {}
+    hooks_map = meta.get("active_steered_hooks") if isinstance(meta.get("active_steered_hooks"), Mapping) else {}
+    sess_drives = sess.get("npc_drives") if isinstance(sess.get("npc_drives"), Mapping) else {}
+
+    weather_arch = str(meta.get("weather_archetype") or "").strip().lower()
+    season_key = str(meta.get("season") or "").strip().lower()
+    active_fest_keys = {str(k).strip().lower() for k in (meta.get("active_festival_keys") or ()) if str(k).strip()}
+    active_fest_titles = [
+        _sanitize_zone3_social_text(t)
+        for t in (meta.get("active_festival_titles") or ())
+        if _sanitize_zone3_social_text(t)
+    ]
+    force_seasonal = bool(meta.get("include_seasonal_facts") or meta.get("seasonal_topic_active"))
+
+    lines: list[str] = []
+
+    for p_name in clean_partners:
+        safe_p = _sanitize_zone3_social_text(p_name) or "They"
+        prof = _lookup_casefold(prof_map, p_name)
+        comp_state = str(_lookup_casefold(comp_states_map, p_name, "") or "").strip().lower()
+        vibe_tier = str(_lookup_casefold(vibe_tiers_map, p_name, "casual") or "casual").strip().lower()
+        rec = _lookup_casefold(records_map, p_name)
+        if not comp_state and isinstance(rec, Mapping):
+            comp_state = str(rec.get("composure_state") or "").strip().lower()
+        clear_req = bool(isinstance(rec, Mapping) and int(rec.get("clear_the_air_required") or 0) == 1)
+
+        if comp_state == "warm_wrapup":
+            if vibe_tier in ("warm", "clicking"):
+                lines.append(
+                    f"- Warm wind-down for {safe_p}: they stay in the room and naturally wind down casual chatter on a friendly note "
+                    "(e.g., losing track of time and suggesting catching up later), while keeping lingering romantic warmth open."
+                )
+            else:
+                lines.append(
+                    f"- Warm wind-down for {safe_p}: they stay nearby and gently wind down casual conversation on a friendly note, "
+                    "suggesting catching up again later."
+                )
+
+        if prof is not None:
+            s_line = _build_seasonal_taste_fact_line(
+                safe_p,
+                prof,
+                weather_arch=weather_arch,
+                season_key=season_key,
+                active_fest_keys=active_fest_keys,
+                active_fest_titles=active_fest_titles,
+                force_include=force_seasonal,
+            )
+            if s_line:
+                lines.append(s_line)
+
+        anom_tag = str(getattr(prof, "anomalous_tag", "") or "").strip().lower() if prof is not None else ""
+        is_child_npc = bool(isinstance(rec, Mapping) and is_child_record(dict(rec), scen_key=scen_key or "fantasy"))
+        explicit_flirt = _lookup_casefold(flirt_map, p_name, None)
+        can_flirt_here = bool(
+            not has_child_block
+            and not is_child_player
+            and not is_child_npc
+            and not clear_req
+            and anom_tag not in ("anomaly", "anomaly_entity")
+            and comp_state not in ("cold_shoulder", "walked_away", "focus_on_road")
+            and (True if explicit_flirt is None else bool(explicit_flirt))
+        )
+
+        hook = _lookup_casefold(hooks_map, p_name)
+        if not isinstance(hook, Mapping):
+            drv = _lookup_casefold(sess_drives, p_name)
+            if isinstance(drv, Mapping) and isinstance(drv.get("active_steered_hook"), Mapping):
+                hook = drv["active_steered_hook"]
+        if isinstance(hook, Mapping) and comp_state not in ("cold_shoulder", "walked_away", "focus_on_road"):
+            h_line = _build_steered_hook_line(
+                safe_p,
+                hook,
+                allow_provocative=bool(eff_is_nsfw and can_flirt_here),
+            )
+            if h_line:
+                lines.append(h_line)
+
+        if prof is not None and not is_child_npc and not is_child_player and anom_tag not in ("anomaly", "anomaly_entity") and not clear_req and comp_state not in ("cold_shoulder", "walked_away", "focus_on_road"):
+            v_line = _build_provocative_voice_line(
+                safe_p,
+                prof,
+                is_nsfw=eff_is_nsfw,
+                allows_flirt=can_flirt_here,
+                effective_privacy=eff_privacy,
+            )
+            if v_line:
+                lines.append(v_line)
+
+    brushoffs = list(meta.get("_social_brushoff_npcs") or ())
+    if brushoffs:
+        b_names = _format_prose_name_list([_sanitize_zone3_social_text(n) for n in brushoffs if _sanitize_zone3_social_text(n)])
+        if b_names:
+            lines.append(
+                f"- Polite breather for {b_names}: gently reiterate they need a short breather before picking casual chatter back up, "
+                "staying polite rather than snapping."
+            )
+
+    if bool(meta.get("topic_stale")):
+        lines.append(
+            "- Conversation pacing: the exchange has been circling the same ground; show light restlessness or gentle teasing "
+            "and naturally invite a fresh topic."
+        )
+
+    chime_ins = list(meta.get("_group_chime_in_npcs") or ())
+    if chime_ins:
+        c_names = _format_prose_name_list([_sanitize_zone3_social_text(n) for n in chime_ins if _sanitize_zone3_social_text(n)])
+        if c_names:
+            lines.append(
+                f"- Group listener chime-in ({c_names}): perk up at the subject and chime in warmly with their own take."
+            )
+
+    annoyed = list(meta.get("_group_annoyed_npcs") or ())
+    if annoyed:
+        a_names = _format_prose_name_list([_sanitize_zone3_social_text(n) for n in annoyed if _sanitize_zone3_social_text(n)])
+        if a_names:
+            lines.append(
+                f"- Group listener reaction ({a_names}): show brief discomfort, dry irritation, or a quiet grimace at what was said in earshot."
+            )
+
+    dep_dirs = list(meta.get("_social_departure_directives") or ())
+    for raw_dep in dep_dirs:
+        dep_text = str(raw_dep).replace("[", "").replace("]", "")
+        dep_text = re.sub(r"\bin\s+about\s+\d+\s*(?:minutes?|mins?)\b", "shortly", dep_text, flags=re.IGNORECASE)
+        dep_text = re.sub(r"\bin\s+\d+\s*(?:minutes?|mins?)\b", "shortly", dep_text, flags=re.IGNORECASE)
+        dep_text = re.sub(r"\babout\s+\d+\s*(?:minutes?|mins?)\b", "a short while", dep_text, flags=re.IGNORECASE)
+        safe_dep = _sanitize_zone3_social_text(dep_text)
+        if safe_dep:
+            lines.append(f"- Departure cue: {safe_dep}.")
+
+    if not lines:
+        return ""
+    return "[SOCIAL & VOICE DIRECTIVES]:\n" + "\n".join(lines) + "\n"
 
 
 async def assemble_and_call_turn_llm(
@@ -333,6 +700,7 @@ async def assemble_and_call_turn_llm(
                     has_exited_convo=has_exited_convo,
                     party=party,
                     stage_info=stage_info,
+                    pre_turn_partners=list(pre_state._pre_turn_dialogue_partners or []),
                 )
                 dep_dir_note = str(dep_eval.get("directive_note") or "")
                 dep_list = list(dep_eval.get("departing_for_schedule") or [])
@@ -529,11 +897,32 @@ async def assemble_and_call_turn_llm(
             if (z3_drive_dir and z3_drive_dir not in (directive_note or ""))
             else ""
         )
+        _pre_soc_meta = (session or {}).get("_pre_turn_social_meta") if isinstance(session, dict) else None
+        _z3_meta: dict[str, Any] = dict(_pre_soc_meta) if isinstance(_pre_soc_meta, dict) else {}
+        if _has_child_romance_block:
+            _z3_meta["has_child_romance_block"] = True
+        if party and not _z3_meta.get("player_char"):
+            _p0_pa = party[0][0] if isinstance(party[0], (tuple, list)) and party[0] else party[0]
+            if isinstance(_p0_pa, dict):
+                _z3_meta["player_char"] = _p0_pa
+        _sc_pa = getattr(pre_state, "seasonal_mechanics_ctx", None)
+        if isinstance(_sc_pa, dict):
+            if not _z3_meta.get("weather_archetype") and _sc_pa.get("weather_archetype"):
+                _z3_meta["weather_archetype"] = str(_sc_pa["weather_archetype"])
+            if not _z3_meta.get("season") and _sc_pa.get("season"):
+                _z3_meta["season"] = str(_sc_pa["season"])
+        _z3_social_dir = build_zone3_social_directives(
+            session,
+            new_partners,
+            _z3_meta.get("profiles") or {},
+            _z3_meta,
+        )
+        eff_z3_social = f"{_z3_social_dir}\n" if _z3_social_dir else ""
         return (
             f"{prefix_str}"
             f"{cal_transition_note}"
             f"{eff_seas}"
-            f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n{eff_drive_note}\n"
+            f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n{eff_drive_note}{eff_z3_social}\n"
             f"{eff_dlg}"
             f"{ambush_req_note}"
             f"{closing_reminder_str}"

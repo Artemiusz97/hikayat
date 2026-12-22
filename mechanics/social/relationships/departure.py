@@ -94,11 +94,12 @@ def save_npc_departure_states(
     """Synchronizes npc_departure_states onto session and persists to SQLite extra_json."""
     clean_states = {_canon_npc_key(k): dict(v) for k, v in (states or {}).items() if k and isinstance(v, dict)}
     if isinstance(session, dict):
+        prev_states = get_npc_departure_states(session)
         session["npc_departure_states"] = clean_states
         if isinstance(session.get("extra"), dict):
             session["extra"]["npc_departure_states"] = clean_states
         sess_id = session.get("id")
-        if persist_db and sess_id:
+        if persist_db and sess_id and clean_states != prev_states:
             try:
                 db.update_session(int(sess_id), extra={"npc_departure_states": clean_states})
             except Exception as e:
@@ -130,6 +131,27 @@ def _apply_stage1_hurry_gate(c: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _compute_borrowed_time_turns(lead_act: Dict[str, Any], prof: Dict[str, Any]) -> int:
+    """Compute Convince-to-Stay borrowed turns (5 crit, 4 Friend/Partner, 3 stranger/acquaintance)."""
+    chk = lead_act.get("check")
+    if isinstance(chk, dict):
+        tier = str(chk.get("tier") or "").strip().lower()
+    elif chk is not None and hasattr(chk, "tier"):
+        tier = str(getattr(chk, "tier") or "").strip().lower()
+    else:
+        tier = ""
+    if not tier:
+        tier = str(lead_act.get("tier") or "").strip().lower()
+    if tier in ("crit_success", "critical_success"):
+        return 5
+    contact = prof.get("contact") if isinstance(prof.get("contact"), dict) else {}
+    score = int(contact.get("relationship_score", contact.get("score", 0)) or 0)
+    track = str(contact.get("relationship_track") or contact.get("track") or "").strip().lower()
+    if score >= 100 or track == "romantic":
+        return 4
+    return 3
+
+
 def run_departure_turn_evaluation(
     session: Dict[str, Any],
     actions: Optional[List[Any]],
@@ -139,6 +161,7 @@ def run_departure_turn_evaluation(
     profile_resolver: Callable[..., Dict[str, Any]],
     party: Optional[List[Any]] = None,
     stage_info: Optional[Dict[str, Any]] = None,
+    pre_turn_partners: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Evaluates Urgent Schedule Departure transitions & Private Meetup exit rules pre-LLM."""
     from game_engine.npcs.dialogue_tracking import compute_scene_beat_linger_turns
@@ -165,6 +188,13 @@ def run_departure_turn_evaluation(
     history = session.get("history") or []
 
     prev_partners = list(get_session_dialogue_partners(session))
+    if pre_turn_partners:
+        seen_prev_low = {str(p).strip().lower() for p in prev_partners if str(p or "").strip()}
+        for pp in pre_turn_partners:
+            pp_clean = str(pp or "").strip()
+            if pp_clean and pp_clean.lower() not in seen_prev_low:
+                prev_partners.append(pp_clean)
+                seen_prev_low.add(pp_clean.lower())
     states = get_npc_departure_states(session)
     directives: List[str] = []
     departing_records: List[Dict[str, str]] = []
@@ -229,7 +259,19 @@ def run_departure_turn_evaluation(
         updated_partners = [p for p in updated_partners if p.lower() != npc_nm.lower()]
 
     if has_exited_convo:
-        for p_nm in prev_partners:
+        exited_names = list(prev_partners)
+        seen_ex_low = {str(p).strip().lower() for p in exited_names if str(p or "").strip()}
+        for st_k, st_v in list(states.items()):
+            if (
+                isinstance(st_v, dict)
+                and st_v.get("stage") in ("stage_1_warning", "stage_2_ultimatum", "extended_stay")
+                and st_k not in seen_ex_low
+            ):
+                # Only auto-clean keys that match someone in pre_turn_partners (never unrelated background NPCs)
+                if pre_turn_partners and any(_canon_npc_key(pp) == st_k for pp in pre_turn_partners):
+                    exited_names.append(st_k)
+                    seen_ex_low.add(st_k)
+        for p_nm in exited_names:
             p_key = _canon_npc_key(p_nm)
             st = states.pop(p_key, None)
             prof = profile_resolver(session, p_nm, party=party)
@@ -239,6 +281,25 @@ def run_departure_turn_evaluation(
                     try:
                         db.update_phone_appointment_status(int(sess_id), p_nm, "completed")
                         db.update_phone_appointment_status(int(sess_id), p_nm.lower().replace(" ", "_"), "completed")
+                    except Exception:
+                        pass
+                    try:
+                        _dep_turn = int(session.get("turn_count") or 0)
+                        db.record_npc_social_milestone(
+                            int(sess_id),
+                            p_nm,
+                            flag="completed_date",
+                            turn_updated=_dep_turn,
+                        )
+                        _c_dep = prof.get("contact") if isinstance(prof.get("contact"), dict) else {}
+                        _trk_dep = str(_c_dep.get("track") or _c_dep.get("relationship_track") or "").strip().lower()
+                        if _trk_dep in ("romantic", "romance", "dating", "lover", "lovers", "partner", "spouse", "engaged"):
+                            db.record_npc_social_milestone(
+                                int(sess_id),
+                                p_nm,
+                                flag="completed_date_after_confession",
+                                turn_updated=_dep_turn,
+                            )
                     except Exception:
                         pass
                 if prof["is_npc_home_or_office"]:
@@ -340,12 +401,14 @@ def run_departure_turn_evaluation(
                 if stage_val == "stage_1_warning" and act_targets_this_npc:
                     if is_convince_act:
                         if act_succeeded and st.get("extended_block") != curr_blk:
+                            granted_turns = _compute_borrowed_time_turns(lead_act, prof)
                             st["stage"] = "extended_stay"
-                            st["turns_remaining"] = 5
+                            st["turns_remaining"] = granted_turns
+                            st["granted_turns"] = granted_turns
                             st["extended_block"] = curr_blk
                             states[p_key] = st
                             directives.append(
-                                f"\n[STAY EXTENSION GRANTED (5 TURNS)]: The player convinced {p_nm} to stay! "
+                                f"\n[STAY EXTENSION GRANTED ({granted_turns} TURNS)]: The player convinced {p_nm} to stay! "
                                 f"{p_nm} agrees to spare a few more minutes before heading to {dest_clean}.\n"
                             )
                         else:
@@ -381,12 +444,14 @@ def run_departure_turn_evaluation(
                         )
                     elif is_convince_act:
                         if act_succeeded and st.get("extended_block") != curr_blk:
+                            granted_turns = _compute_borrowed_time_turns(lead_act, prof)
                             st["stage"] = "extended_stay"
-                            st["turns_remaining"] = 5
+                            st["turns_remaining"] = granted_turns
+                            st["granted_turns"] = granted_turns
                             st["extended_block"] = curr_blk
                             states[p_key] = st
                             directives.append(
-                                f"\n[STAY EXTENSION GRANTED (5 TURNS)]: At the last moment, the player convinced {p_nm} to stay a bit longer before heading to {dest_clean}!\n"
+                                f"\n[STAY EXTENSION GRANTED ({granted_turns} TURNS)]: At the last moment, the player convinced {p_nm} to stay a bit longer before heading to {dest_clean}!\n"
                             )
                         else:
                             states.pop(p_key, None)
@@ -404,14 +469,47 @@ def run_departure_turn_evaluation(
                     continue
 
                 if stage_val == "extended_stay":
-                    rem = int(st.get("turns_remaining", 5)) - 1
+                    # Spec §4 #2: Whichever hits 0 first (Social Energy or borrowed turns) ends the stay.
+                    energy_exhausted = False
+                    vibe_tier_now = "casual"
+                    if sess_id:
+                        try:
+                            comp_row = db.get_npc_social_composure(int(sess_id), p_nm)
+                            if comp_row is not None:
+                                raw_energy = comp_row.get("current_composure")
+                                if raw_energy is not None and int(raw_energy) <= 0:
+                                    energy_exhausted = True
+                                    vibe_tier_now = str(comp_row.get("vibe_tier") or "casual").strip().lower()
+                        except (NameError, UnboundLocalError, ImportError):
+                            raise
+                        except Exception:
+                            energy_exhausted = False
+                    if energy_exhausted:
+                        st["stage"] = "completed_block"
+                        st["turns_remaining"] = 0
+                        states[p_key] = st
+                        _queue_departure(p_nm, dest_loc, dest_nid, "extended_stay_energy_depleted")
+                        if vibe_tier_now == "awkward":
+                            directives.append(
+                                f"\n[STAY EXTENSION ENDED — SOCIAL ENERGY DEPLETED]: {p_nm}'s patience ran dry while already late. "
+                                f"Have {p_nm} cut things short awkwardly and physically depart the scene for {dest_clean}!\n"
+                            )
+                        else:
+                            directives.append(
+                                f"\n[STAY EXTENSION ENDED — SOCIAL ENERGY DEPLETED]: {p_nm} is out of energy and really has to run. "
+                                f"Have {p_nm} wrap up warmly and physically depart the scene for {dest_clean}!\n"
+                            )
+                        continue
+
+                    granted = int(st.get("granted_turns") or 3)
+                    rem = int(st.get("turns_remaining", granted)) - 1
                     if rem <= 0:
                         st["stage"] = "completed_block"
                         st["turns_remaining"] = 0
                         states[p_key] = st
                         _queue_departure(p_nm, dest_loc, dest_nid, "extended_stay_expired")
                         directives.append(
-                            f"\n[STAY EXTENSION COMPLETE — FINAL TURN DEPARTURE]: {p_nm}'s 5 bonus turns are up. "
+                            f"\n[STAY EXTENSION COMPLETE — FINAL TURN DEPARTURE]: {p_nm}'s {granted} bonus turns are up. "
                             f"Have {p_nm} respond warmly to the player's action, give a polite heads-up and goodbye that they truly cannot delay any longer, "
                             f"and physically depart the scene for {dest_clean}!\n"
                         )
@@ -436,7 +534,30 @@ def run_departure_turn_evaluation(
             linger_turns = compute_scene_beat_linger_turns(history, session=session, active_partners=[p_nm])
             has_real_clock_shift = bool((bound_crossed and non_scene_turns >= 1) or (is_imm_now and linger_turns >= 1 and non_scene_turns >= 1))
             has_commitment_elsewhere = bool(prof.get("has_other_commitment_loc") and (linger_turns >= 1 or non_scene_turns >= 1))
-            has_prolonged_linger = bool(linger_turns >= 4)
+            stationed_here_now = False
+            sc_npc = prof.get("scene_npc") if isinstance(prof.get("scene_npc"), dict) else {}
+            c_npc = prof.get("contact") if isinstance(prof.get("contact"), dict) else {}
+            if (
+                sc_npc.get("is_temporary_override")
+                or sc_npc.get("autonomy_reason")
+                or sc_npc.get("schedule_override_reason")
+                or sc_npc.get("presence_tier") in (1, 2, 3, 4)
+            ):
+                stationed_here_now = True
+            else:
+                for _wn_src in (
+                    sc_npc.get("workplace_node_id"),
+                    sc_npc.get("hq_node_id"),
+                    c_npc.get("workplace_node_id"),
+                    c_npc.get("hq_node_id"),
+                    (c_npc.get("basic_info") or {}).get("workplace_node_id") if isinstance(c_npc.get("basic_info"), dict) else "",
+                    (c_npc.get("basic_info") or {}).get("hq_node_id") if isinstance(c_npc.get("basic_info"), dict) else "",
+                ):
+                    _wn_str = str(_wn_src or "").strip()
+                    if _wn_str and scene_nid and _locations_match(scene_loc, "", session_id=sess_id, node_a=scene_nid, node_b=_wn_str):
+                        stationed_here_now = True
+                        break
+            has_prolonged_linger = bool(linger_turns >= 4 and not stationed_here_now)
 
             if has_real_clock_shift or has_commitment_elsewhere or has_prolonged_linger:
                 dest_clean = _format_departure_dest_label(dest_loc, dest_nid) or "their next obligation"
@@ -541,7 +662,13 @@ def relocate_departed_npcs_impl(
     except Exception:
         pass
 
-    prev_relocated = dict(session.get("npc_relocated_overrides") or {})
+    dep_from_nid = str((stage_info or {}).get("effective_node_id") or session.get("current_node_id") or "").strip()
+    dep_from_loc = str((stage_info or {}).get("effective_location") or session.get("current_location") or "").strip()
+    prev_relocated = dict(
+        session.get("npc_relocated_overrides")
+        if isinstance(session.get("npc_relocated_overrides"), dict)
+        else ((session.get("extra") or {}).get("npc_relocated_overrides") or {})
+    )
     relocated_overrides = dict(prev_relocated)
     pending_remove_comps: List[str] = []
     pending_contact_updates: List[tuple[int, str, str, dict[str, Any]]] = []
@@ -559,17 +686,19 @@ def relocate_departed_npcs_impl(
                     db.remove_temporary_companion(int(sess_id), nm)
                 except Exception:
                     pass
-        if not dest_loc or dest_loc == "their next obligation":
-            continue
-
+        is_generic_dest = (not dest_loc or dest_loc == "their next obligation")
         relocated_overrides[_canon_npc_key(nm)] = {
             "name": nm,
-            "location": dest_loc,
+            "location": "" if is_generic_dest else dest_loc,
             "node_id": dest_nid,
+            "departed_from_node_id": dep_from_nid,
+            "departed_from_location": dep_from_loc,
             "day": curr_day,
             "minute": curr_min,
             "block": curr_blk,
         }
+        if is_generic_dest:
+            continue
         if sess_id:
             try:
                 c_existing, _lore_ent = find_contact_and_lore_fn(int(sess_id), nm)
@@ -597,6 +726,8 @@ def relocate_departed_npcs_impl(
                 log.warning("Failed updating relocated NPC destination for '%s': %s", nm, e)
 
     session["npc_relocated_overrides"] = relocated_overrides
+    if isinstance(session.get("extra"), dict):
+        session["extra"]["npc_relocated_overrides"] = dict(relocated_overrides)
     if sess_id:
         reloc_changed = relocated_overrides != prev_relocated
         if deferred_writes is not None:

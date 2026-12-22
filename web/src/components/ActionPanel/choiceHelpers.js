@@ -9,13 +9,143 @@ export const STAT_EMOJI = {
   ITEM: '🎒',
 };
 
+export const SOCIAL_CATEGORY_META = {
+  friendly: {
+    id: 'friendly',
+    icon: '💬',
+    labelKey: 'social.categories.friendly',
+    fallbackLabel: 'Friendly',
+    borderClass: 'border-l-[3px] border-l-emerald-400/80',
+    cardTintClass: 'bg-emerald-500/10 border-emerald-500/35 hover:border-emerald-400/70 hover:bg-emerald-500/15',
+    chipClass: 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200',
+    filterActiveClass: 'bg-emerald-500/25 border-emerald-400 text-emerald-100 font-semibold',
+    filterIdleClass: 'bg-black/35 border-emerald-500/35 text-emerald-200/90 hover:text-emerald-100 hover:border-emerald-400/60',
+  },
+  funny: {
+    id: 'funny',
+    icon: '😄',
+    labelKey: 'social.categories.funny',
+    fallbackLabel: 'Funny',
+    borderClass: 'border-l-[3px] border-l-amber-400/80',
+    cardTintClass: 'bg-amber-500/10 border-amber-500/35 hover:border-amber-400/70 hover:bg-amber-500/15',
+    chipClass: 'bg-amber-500/15 border-amber-400/45 text-amber-200',
+    filterActiveClass: 'bg-amber-500/25 border-amber-400 text-amber-100 font-semibold',
+    filterIdleClass: 'bg-black/35 border-amber-500/35 text-amber-200/90 hover:text-amber-100 hover:border-amber-400/60',
+  },
+  deep: {
+    id: 'deep',
+    icon: '🔎',
+    labelKey: 'social.categories.deep',
+    fallbackLabel: 'Deep',
+    borderClass: 'border-l-[3px] border-l-sky-400/80',
+    cardTintClass: 'bg-sky-500/10 border-sky-500/35 hover:border-sky-400/70 hover:bg-sky-500/15',
+    chipClass: 'bg-sky-500/15 border-sky-400/45 text-sky-200',
+    filterActiveClass: 'bg-sky-500/25 border-sky-400 text-sky-100 font-semibold',
+    filterIdleClass: 'bg-black/35 border-sky-500/35 text-sky-200/90 hover:text-sky-100 hover:border-sky-400/60',
+  },
+  flirty: {
+    id: 'flirty',
+    icon: '💖',
+    labelKey: 'social.categories.flirty',
+    fallbackLabel: 'Flirty',
+    borderClass: 'border-l-[3px] border-l-rose-400/80',
+    cardTintClass: 'bg-rose-500/10 border-rose-500/35 hover:border-rose-400/70 hover:bg-rose-500/15',
+    chipClass: 'bg-rose-500/15 border-rose-400/45 text-rose-200',
+    filterActiveClass: 'bg-rose-500/25 border-rose-400 text-rose-100 font-semibold',
+    filterIdleClass: 'bg-black/35 border-rose-500/35 text-rose-200/90 hover:text-rose-100 hover:border-rose-400/60',
+  },
+  lewd: {
+    id: 'lewd',
+    icon: '💋',
+    labelKey: 'social.categories.lewd',
+    fallbackLabel: 'Lewd',
+    borderClass: 'border-l-[3px] border-l-fuchsia-400/80',
+    cardTintClass: 'bg-fuchsia-500/10 border-fuchsia-500/35 hover:border-fuchsia-400/70 hover:bg-fuchsia-500/15',
+    chipClass: 'bg-fuchsia-500/15 border-fuchsia-400/45 text-fuchsia-200',
+    filterActiveClass: 'bg-fuchsia-500/25 border-fuchsia-400 text-fuchsia-100 font-semibold',
+    filterIdleClass: 'bg-black/35 border-fuchsia-500/35 text-fuchsia-200/90 hover:text-fuchsia-100 hover:border-fuchsia-400/60',
+  },
+  bold: {
+    id: 'bold',
+    icon: '🔥',
+    labelKey: 'social.categories.bold',
+    fallbackLabel: 'Bold',
+    borderClass: 'border-l-[3px] border-l-orange-400/80',
+    cardTintClass: 'bg-orange-500/10 border-orange-500/35 hover:border-orange-400/70 hover:bg-orange-500/15',
+    chipClass: 'bg-orange-500/15 border-orange-400/45 text-orange-200',
+    filterActiveClass: 'bg-orange-500/25 border-orange-400 text-orange-100 font-semibold',
+    filterIdleClass: 'bg-black/35 border-orange-500/35 text-orange-200/90 hover:text-orange-100 hover:border-orange-400/60',
+  },
+  quest: {
+    id: 'quest',
+    icon: '⭐',
+    labelKey: 'social.categories.quest',
+    fallbackLabel: 'Quest',
+    borderClass: 'border-l-[3px] border-l-amber-300/90',
+    cardTintClass: 'bg-amber-500/15 border-amber-400/65 hover:border-amber-300 hover:bg-amber-500/25',
+    chipClass: 'bg-amber-500/20 border-amber-400/60 text-amber-200',
+    filterActiveClass: 'bg-amber-500/25 border-amber-300 text-amber-100 font-semibold',
+    filterIdleClass: 'bg-black/35 border-amber-400/40 text-amber-200/90 hover:text-amber-100 hover:border-amber-300/70',
+  },
+  utility: {
+    id: 'utility',
+    icon: '🤝',
+    labelKey: 'social.categories.utility',
+    fallbackLabel: 'Utility',
+    borderClass: 'border-l-[3px] border-l-violet-400/80',
+    cardTintClass: 'bg-violet-500/10 border-violet-500/35 hover:border-violet-400/70 hover:bg-violet-500/15',
+    chipClass: 'bg-violet-500/15 border-violet-400/45 text-violet-200',
+    filterActiveClass: 'bg-violet-500/25 border-violet-400 text-violet-100 font-semibold',
+    filterIdleClass: 'bg-black/35 border-violet-500/35 text-violet-200/90 hover:text-violet-100 hover:border-violet-400/60',
+  },
+  exit: {
+    id: 'exit',
+    icon: '🚪',
+    labelKey: 'social.categories.exit',
+    fallbackLabel: 'Exit',
+    borderClass: 'border-l-[3px] border-l-slate-400/70',
+    cardTintClass: 'bg-slate-500/10 border-slate-500/35 hover:border-slate-400/60 hover:bg-slate-500/15',
+    chipClass: 'bg-slate-500/15 border-slate-400/40 text-slate-200',
+    filterActiveClass: 'bg-slate-500/25 border-slate-300 text-slate-100 font-semibold',
+    filterIdleClass: 'bg-black/35 border-slate-500/35 text-slate-300 hover:text-slate-100 hover:border-slate-400/60',
+  },
+};
+
+export const getSocialCategoryMeta = (category) => {
+  const key = String(category || '').trim().toLowerCase();
+  return SOCIAL_CATEGORY_META[key] || null;
+};
+
+export const getDiscoveredResonanceMeta = (resonance) => {
+  const key = String(resonance || '').trim().toLowerCase();
+  if (key === 'like') {
+    return {
+      key: 'like',
+      icon: '✨',
+      className: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200',
+      labelKey: 'social.liked_topics_header',
+      fallbackLabel: 'Liked',
+    };
+  }
+  if (key === 'dislike') {
+    return {
+      key: 'dislike',
+      icon: '⚠️',
+      className: 'bg-rose-500/20 border-rose-400/50 text-rose-200',
+      labelKey: 'social.disliked_topics_header',
+      fallbackLabel: 'Disliked',
+    };
+  }
+  return null;
+};
+
 const LOCALIZED_QUEST_BRACKET_RE = /^(?:(?:⭐|🎯|⚡|💌|🔹|🌙|⏳|🤝|\s)+|\s*\[(?:Story Quest(?:\s*\|[^\]\r\n]+)?|Hauptquest(?:\s*\|[^\]\r\n]+)?|Misi Utama(?:\s*\|[^\]\r\n]+)?|Zadanie Główne(?:\s*\|[^\]\r\n]+)?|主线任务(?:\s*\|[^\]\r\n]+)?|Story Climax(?:\s*-\s*[^\]\r\n]+)?|Höhepunkt der Geschichte(?:\s*-\s*[^\]\r\n]+)?|Kemuncak Cerita(?:\s*-\s*[^\]\r\n]+)?|Punkt Kulminacyjny(?:\s*-\s*[^\]\r\n]+)?|剧情高潮(?:\s*-\s*[^\]\r\n]+)?|Bounty(?:\s*\|[^\]\r\n]+)?|Kopfgeld(?:\s*\|[^\]\r\n]+)?|Ganjaran(?:\s*\|[^\]\r\n]+)?|Zlecenie(?:\s*\|[^\]\r\n]+)?|悬赏(?:\s*\|[^\]\r\n]+)?|Quest|Meetup|Treffen|Pertemuan|Spotkanie|碰头|碰面|会面|Main|Side|Optional[^\]\r\n]*)\]\s*)+/i;
 
 export const cleanChoiceDisplayLabel = (choice, questIcon) => {
   const rawDisplayLabel = String(choice?.label || choice?.text || '');
   const hasQuestMeta = Boolean(questIcon || choice?.is_quest_action || choice?.is_story_quest || choice?.is_climax_action);
   let stripped = rawDisplayLabel
-    .replace(/^(?:🚶|🧭|📍|✨|🔍|💬|🗣️|🎭|💖|🎲|📜|🏕️|☕|🛋️|🖐️|🎒|🚪|⛓️|🛡️|👔|🧩|📱|\s)+/u, '')
+    .replace(/^(?:🚶|🧭|📍|✨|🔍|🔎|💬|🗣️|🎭|😄|💖|💋|🔥|🎲|📜|🏕️|☕|🛋️|🖐️|🎒|🚪|⛓️|🛡️|👔|🧩|📱|\s)+/u, '')
     .replace(LOCALIZED_QUEST_BRACKET_RE, '');
   if (hasQuestMeta) {
     stripped = stripped.replace(/^(?:(?:⭐|🎯|⚡|💌|🔹|🌙|⏳|🤝|🚶|🧭|📍|\s)+|\s*\[[^\]\r\n]+\]\s*)+/i, '');

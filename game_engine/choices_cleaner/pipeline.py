@@ -46,10 +46,46 @@ _LEADING_CHOICE_STAT_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
+_LEADING_LEAKED_TOPIC_PREFIX_RE = re.compile(
+    r"^(?:(?:topic_id|category)\s*[:=]\s*[^\s|]+\s*\|\s*|(?:get_to_know|friendly_situational|humor_banter|flirt_chemistry|friction_rivalry|callbacks_history|clear_the_air|deep_vulnerability|romantic_warm|direct_reply|intimate_[a-z0-9_]+|ability_[a-z0-9_]+):[a-z0-9_.-]+\s*\|\s*)+",
+    re.IGNORECASE,
+)
+
+_LEAKED_TOPIC_SEG_RE = re.compile(
+    r"(?:topic_id\s*[:=]\s*([^\s|]+)|category\s*[:=]\s*([^\s|]+)|((?:get_to_know|friendly_situational|humor_banter|flirt_chemistry|friction_rivalry|callbacks_history|clear_the_air|deep_vulnerability|romantic_warm|direct_reply|intimate_[a-z0-9_]+|ability_[a-z0-9_]+):[a-z0-9_.-]+))",
+    re.IGNORECASE,
+)
+
+
+def _extract_leaked_topic_meta(label: str) -> tuple[str, str]:
+    """Extract leaked topic_id/category from a leading pipe metadata prefix before stripping."""
+    after_stat = _LEADING_CHOICE_STAT_PREFIX_RE.sub("", str(label or "")).lstrip()
+    m_pref = _LEADING_LEAKED_TOPIC_PREFIX_RE.match(after_stat)
+    if not m_pref:
+        return "", ""
+    tid = ""
+    cat = ""
+    for m in _LEAKED_TOPIC_SEG_RE.finditer(m_pref.group(0)):
+        if m.group(1) and not tid:
+            tid = m.group(1).strip()
+        elif m.group(2) and not cat:
+            cat = m.group(2).strip().lower()
+        elif m.group(3) and not tid:
+            tid = m.group(3).strip()
+    if tid and not cat and ":" in tid:
+        cat = tid.split(":", 1)[0].lower()
+    return tid, cat
+
 
 def _strip_leading_choice_stat_prefix(label: str) -> str:
-    """Strip any leaked leading `STAT | [DC |]` prefix or stray unmatched trailing `]` from a choice label."""
-    out = _LEADING_CHOICE_STAT_PREFIX_RE.sub("", str(label or "")).strip()
+    """Strip any leaked leading `STAT | [DC |]`, social `topic_id`/`category` pipe prefix, or stray unmatched trailing `]`."""
+    out = str(label or "").strip()
+    while True:
+        nxt = _LEADING_CHOICE_STAT_PREFIX_RE.sub("", out).strip()
+        nxt = _LEADING_LEAKED_TOPIC_PREFIX_RE.sub("", nxt).strip()
+        if nxt == out:
+            break
+        out = nxt
     if out and "[" not in out and out.endswith("]"):
         out = out[:-1].rstrip()
     return out
@@ -101,6 +137,12 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "_band",
     "_privacy_nudge",
     "is_privacy_nudge",
+    "_relocation_tier",
+    "_partner_treating_love_hotel",
+    "_requires_residence_unlock",
+    "_fogged_residence_npc",
+    "_partner_on_shift",
+    "suite_fee",
     "_convince_stay",
     "departure_action",
     "event_key",
@@ -139,6 +181,10 @@ _SERVER_STAMPED_EXTRA_CHOICE_KEYS = (
     "round_two",
     "finish_me",
     "guaranteed_consent",
+    "partner_treating_love_hotel",
+    "requires_residence_unlock",
+    "fogged_residence_npc",
+    "suite_fee",
 )
 
 
@@ -186,9 +232,9 @@ def _parse_and_normalize_raw_choices(
     if isinstance(choices, list):
         for c in choices[:MAX_CHOICE_PIPELINE_INPUT]:
             if isinstance(c, str):
-                label_str = _strip_leading_choice_stat_prefix(
-                    game_engine.sanitize_internal_tags_and_raw_stats(str(c).strip()).strip()
-                )
+                raw_s = game_engine.sanitize_internal_tags_and_raw_stats(str(c).strip()).strip()
+                leaked_tid, leaked_cat = _extract_leaked_topic_meta(raw_s)
+                label_str = _strip_leading_choice_stat_prefix(raw_s)
                 if not label_str or is_malformed_choice_label(label_str):
                     continue
                 stat, req_v = infer_choice_stat_and_dc(label_str, char=char)
@@ -222,6 +268,10 @@ def _parse_and_normalize_raw_choices(
                     "mp_cost": 0,
                     "is_phase2_choice": True,
                 }
+                if leaked_tid:
+                    c["topic_id"] = leaked_tid
+                if leaked_cat:
+                    c["category"] = leaked_cat
             elif not isinstance(c, dict):
                 continue
 
@@ -236,9 +286,16 @@ def _parse_and_normalize_raw_choices(
                 raw_lbl_str,
                 re.IGNORECASE,
             )
+            leaked_tid_d, leaked_cat_d = _extract_leaked_topic_meta(raw_lbl_str) if raw_lbl_str else ("", "")
             label_str = _strip_leading_choice_stat_prefix(raw_lbl_str) if raw_lbl_str else ""
             if not label_str or is_malformed_choice_label(label_str):
                 continue
+            if (leaked_tid_d and not c.get("topic_id")) or (leaked_cat_d and not c.get("category")):
+                c = dict(c)
+                if leaked_tid_d and not c.get("topic_id"):
+                    c["topic_id"] = leaked_tid_d
+                if leaked_cat_d and not c.get("category"):
+                    c["category"] = leaked_cat_d
             if leaked_m and str(c.get("stat") or "").upper() in ("", "NONE", "FREE"):
                 c = dict(c)
                 parsed_st = leaked_m.group(1).upper()

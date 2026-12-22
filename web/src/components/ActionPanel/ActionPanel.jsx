@@ -7,7 +7,7 @@ import { resolvePlayerRoomAnchor } from '../../utils/roomAnchor';
 import { resolveDialoguePartnerList } from '../../utils/npcProfile';
 import { playSfx, unlockAudio } from '../../utils/audioEngine';
 import { useCustomActionDraft } from '../../hooks/useCustomActionDraft';
-import { resolveChoiceActionLens } from './actionLens';
+import { resolveChoiceActionLens, resolveChoiceSocialCategory } from './actionLens';
 import {
   DEFAULT_DECK_ATTACKS,
   DEFAULT_DECK_TACTICS,
@@ -37,6 +37,7 @@ const ActionPanel = forwardRef(({
   showPercentages = true,
   showEnemyHp = true,
   showEnemyIntent = true,
+  showSocialMeter = false,
   processing,
   pendingAction,
   isStreaming,
@@ -64,6 +65,7 @@ const ActionPanel = forwardRef(({
   const prefillFocusFrameRef = useRef(null);
   const [combatTab, setCombatTab] = useState('attacks');
   const [activeLens, setActiveLens] = useState('all');
+  const [activeSocialCategory, setActiveSocialCategory] = useState('all');
   const [isChoicesCollapsed, setIsChoicesCollapsed] = useState(false);
   const [isCustomCollapsed, setIsCustomCollapsed] = useState(false);
   const [reloading, setReloading] = useState(false);
@@ -78,6 +80,7 @@ const ActionPanel = forwardRef(({
 
   useEffect(() => {
     setActiveLens('all');
+    setActiveSocialCategory('all');
   }, [session?.id, session?.turn_count]);
 
   useEffect(() => {
@@ -130,6 +133,13 @@ const ActionPanel = forwardRef(({
       : null;
   const inCombat = Boolean(session?.is_in_combat || livingEnemies.length > 0);
   const activeDialoguePartners = !inCombat ? resolveDialoguePartnerList(session) : [];
+  const dialogueSocialEntries = useMemo(
+    () =>
+      !inCombat && Array.isArray(session?.active_dialogue_social)
+        ? session.active_dialogue_social.filter((entry) => entry && entry.npc_name)
+        : [],
+    [inCombat, session?.active_dialogue_social]
+  );
   const talkingStatusLabel =
     activeDialoguePartners.length > 0
       ? t('scene.talking_with', {
@@ -197,9 +207,38 @@ const ActionPanel = forwardRef(({
         choice,
         originalIndex,
         lens: resolveChoiceActionLens(choice),
+        socialCategory: resolveChoiceSocialCategory(choice),
       })),
     [choices]
   );
+
+  const socialCategoryCounts = useMemo(() => {
+    const counts = {
+      all: indexedChoices.length,
+      quest: 0,
+      friendly: 0,
+      funny: 0,
+      deep: 0,
+      flirty: 0,
+      lewd: 0,
+      bold: 0,
+      utility: 0,
+      exit: 0,
+    };
+    indexedChoices.forEach((entry) => {
+      if (entry.socialCategory && entry.socialCategory in counts && entry.socialCategory !== 'all') {
+        counts[entry.socialCategory] += 1;
+      }
+    });
+    return counts;
+  }, [indexedChoices]);
+
+  const hasAnySocialCategory = useMemo(
+    () => indexedChoices.some((entry) => Boolean(entry.socialCategory)),
+    [indexedChoices]
+  );
+  const useDialogueCategoryFilters =
+    activeDialoguePartners.length > 0 && indexedChoices.length >= 6 && hasAnySocialCategory;
 
   const lensCounts = useMemo(() => {
     const counts = { all: indexedChoices.length, quest: 0, social: 0, room: 0, travel: 0 };
@@ -213,13 +252,21 @@ const ActionPanel = forwardRef(({
 
   const effectiveLens =
     activeLens !== 'all' && (lensCounts[activeLens] || 0) === 0 ? 'all' : activeLens;
+  const effectiveSocialCategory =
+    activeSocialCategory !== 'all' && (socialCategoryCounts[activeSocialCategory] || 0) === 0
+      ? 'all'
+      : activeSocialCategory;
 
   const visibleNonCombatChoices = useMemo(
     () =>
-      effectiveLens === 'all'
-        ? indexedChoices
-        : indexedChoices.filter((entry) => entry.lens === effectiveLens),
-    [effectiveLens, indexedChoices]
+      useDialogueCategoryFilters
+        ? effectiveSocialCategory === 'all'
+          ? indexedChoices
+          : indexedChoices.filter((entry) => entry.socialCategory === effectiveSocialCategory)
+        : effectiveLens === 'all'
+          ? indexedChoices
+          : indexedChoices.filter((entry) => entry.lens === effectiveLens),
+    [useDialogueCategoryFilters, effectiveSocialCategory, effectiveLens, indexedChoices]
   );
 
   useImperativeHandle(
@@ -436,7 +483,7 @@ const ActionPanel = forwardRef(({
         )}
 
         <CollapsibleSection isOpen={!isCollapsed}>
-          {(physicalFocalPoint || activeBarrier || talkingStatusLabel) && (
+          {(physicalFocalPoint || activeBarrier || talkingStatusLabel || dialogueSocialEntries.length > 0) && (
             <div
               className={`mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 rounded-lg border text-xs ${
                 coverActive
@@ -489,6 +536,104 @@ const ActionPanel = forwardRef(({
                     {activeBarrier.label || activeBarrier.node_name || t('scene.threshold_barrier_badge', 'Locked Threshold')}
                   </span>
                 </span>
+              )}
+              {dialogueSocialEntries.length > 0 && (
+                <div
+                  data-testid="dialogue-social-strip"
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  {dialogueSocialEntries.map((entry) => {
+                    const energyBand = String(entry.energy_band || 'engaged').toLowerCase().replace(/\s+/g, '_');
+                    const vibeTier = String(entry.vibe_tier || 'casual').toLowerCase();
+                    const energyPct = Math.max(
+                      0,
+                      Math.min(100, Number.isFinite(Number(entry.energy_pct)) ? Math.round(Number(entry.energy_pct)) : 0)
+                    );
+                    const energyLabel =
+                      entry.energy_band_label || t(`social.energy_bands.${energyBand}`, energyBand);
+                    const vibeLabel =
+                      entry.vibe_label || t(`social.vibe_tiers.${vibeTier}`, vibeTier);
+                    const energyBadgeClass =
+                      energyBand === 'lively'
+                        ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                        : energyBand === 'engaged'
+                          ? 'bg-sky-500/20 border-sky-400/45 text-sky-200'
+                          : energyBand === 'winding_down'
+                            ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
+                            : 'bg-rose-500/20 border-rose-400/45 text-rose-200';
+                    const energyBarFillClass =
+                      energyBand === 'lively'
+                        ? 'bg-emerald-400'
+                        : energyBand === 'engaged'
+                          ? 'bg-sky-400'
+                          : energyBand === 'winding_down'
+                            ? 'bg-amber-400'
+                            : 'bg-rose-400';
+                    const vibeBadgeClass =
+                      vibeTier === 'clicking'
+                        ? 'bg-fuchsia-500/20 border-fuchsia-400/45 text-fuchsia-200'
+                        : vibeTier === 'warm'
+                          ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
+                          : vibeTier === 'awkward'
+                            ? 'bg-rose-500/20 border-rose-400/45 text-rose-200'
+                            : 'bg-slate-500/20 border-slate-400/40 text-slate-200';
+                    const hasBorrowedTurns =
+                      entry.borrowed_turns_remaining !== null &&
+                      entry.borrowed_turns_remaining !== undefined &&
+                      Number.isFinite(Number(entry.borrowed_turns_remaining));
+                    const borrowedCount = hasBorrowedTurns ? Math.max(0, Math.round(Number(entry.borrowed_turns_remaining))) : 0;
+
+                    return (
+                      <div key={entry.npc_name} className="inline-flex flex-wrap items-center gap-1">
+                        {dialogueSocialEntries.length > 1 && (
+                          <span className="text-[10px] font-semibold text-purple-200/90">
+                            {entry.npc_name}:
+                          </span>
+                        )}
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${energyBadgeClass}`}
+                        >
+                          <span className="opacity-80">{t('social.energy_prefix', 'Energy')}:</span>
+                          <span>{energyLabel}</span>
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${vibeBadgeClass}`}
+                        >
+                          <span className="opacity-80">{t('social.vibe_prefix', 'Vibe')}:</span>
+                          <span>{vibeLabel}</span>
+                        </span>
+                        {showSocialMeter && (
+                          <div
+                            role="progressbar"
+                            aria-label={`${entry.npc_name} ${t('social.energy_prefix', 'Energy')}`}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={energyPct}
+                            className="w-20 h-1.5 rounded-full bg-black/60 border border-fantasy-border/40 overflow-hidden shrink-0"
+                          >
+                            <div
+                              className={`h-full transition-all duration-300 ${energyBarFillClass}`}
+                              style={{ width: `${energyPct}%` }}
+                            />
+                          </div>
+                        )}
+                        {showSocialMeter && hasBorrowedTurns && (
+                          <span
+                            data-testid="borrowed-turns-badge"
+                            title={t('social.borrowed_turns_remaining', {
+                              count: borrowedCount,
+                              defaultValue: `${borrowedCount} turns left`,
+                            })}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] font-mono font-bold text-amber-200 shrink-0"
+                          >
+                            <span aria-hidden="true">⏳</span>
+                            <span>{borrowedCount}</span>
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}
@@ -554,6 +699,10 @@ const ActionPanel = forwardRef(({
                 lensCounts={lensCounts}
                 effectiveLens={effectiveLens}
                 setActiveLens={setActiveLens}
+                useDialogueCategoryFilters={useDialogueCategoryFilters}
+                socialCategoryCounts={socialCategoryCounts}
+                effectiveSocialCategory={effectiveSocialCategory}
+                setActiveSocialCategory={setActiveSocialCategory}
                 processing={processing}
                 isBusy={isBusy}
                 isRetryBusy={isRetryBusy}

@@ -478,7 +478,7 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
                 a.get("_privacy_nudge")
                 or a.get("is_privacy_nudge")
                 or str((a.get("resolved_intent") or {}).get("sub_intent") or a.get("sub_intent") or "").strip().lower()
-                in ("relocate_private", "privacy_nudge")
+                in ("relocate_private", "relocate_discreet", "privacy_nudge")
             )
             for a in (pctx.actions or [])
         )

@@ -612,6 +612,146 @@ def _remap_campus_node(node_id: str, scen_key: str) -> str:
     return _remap_node_for_scenario(nid, scen_key)
 
 
+_RESTRICTED_HOBBY_VENUES: FrozenSet[str] = frozenset({
+    "bureau",
+    "containment",
+    "investigation_hub",
+})
+_RESTRICTED_HOBBY_NODE_TOKENS: Tuple[str, ...] = (
+    "fac_agency_",
+    "loc_hq_",
+    "sub_priv1_",
+    "sub_priv2_",
+    "sub_cult_",
+    "sub_synd_",
+    "containment",
+    "bureau",
+    "investigation_hub",
+    "agency_hq",
+    "agency_residence",
+)
+
+
+def _is_restricted_hobby_node(nid: str, n_obj: Mapping[str, Any], venue_key: str) -> bool:
+    """Return True if a node is Veil/agency/containment restricted for non-Special-Agent NPCs."""
+    if venue_key in _RESTRICTED_HOBBY_VENUES:
+        return True
+    if (
+        n_obj.get("is_restricted")
+        or n_obj.get("restricted")
+        or n_obj.get("agency_only")
+        or n_obj.get("special_agent_only")
+    ):
+        return True
+    scope = str(n_obj.get("access_scope") or "").strip().lower()
+    if scope in ("agency", "restricted", "containment", "secret", "special_agent"):
+        return True
+    probe = f"{nid} {n_obj.get('name') or ''} {n_obj.get('node_type') or ''} {n_obj.get('location_type') or ''}".lower()
+    return any(tok in probe for tok in _RESTRICTED_HOBBY_NODE_TOKENS)
+
+
+def collect_restricted_hobby_node_ids(nodes_by_id: Optional[Mapping[str, Any]]) -> set[str]:
+    """Return node IDs restricted from non-Special-Agent hobby roaming."""
+    if not isinstance(nodes_by_id, Mapping) or not nodes_by_id:
+        return set()
+    from mechanics.social.conversation.activity_tags import _resolve_venue_key
+
+    restricted: set[str] = set()
+    for raw_nid, n_obj in nodes_by_id.items():
+        nid = str(raw_nid or "").strip()
+        if not nid or not isinstance(n_obj, Mapping):
+            continue
+        v_key = _resolve_venue_key(
+            f"{nid} {n_obj.get('name') or ''}",
+            str(n_obj.get("node_type") or n_obj.get("location_type") or ""),
+        )
+        if _is_restricted_hobby_node(nid, n_obj, v_key):
+            restricted.add(nid)
+    return restricted
+
+
+def select_hobby_roam_node(
+    npc: Mapping[str, Any],
+    *,
+    scen_key: str,
+    seed_int: int,
+    block_key: str,
+    current_day: int,
+    nodes_by_id: Optional[Mapping[str, Any]] = None,
+    excluded_node_ids: Optional[set[str]] = None,
+    weight_pct: int = 55,
+) -> str:
+    """Deterministically bias free-time roaming toward matching hobby venue nodes (~55%)."""
+    if not isinstance(nodes_by_id, Mapping) or not nodes_by_id:
+        return ""
+    try:
+        from mechanics.characters.rosters.anomalous_npc_tags import (
+            TAG_SPECIAL_AGENT,
+            classify_anomalous_npc_tag,
+        )
+        from mechanics.characters.traits.hobbies_topics import (
+            HOBBY_CATALOG,
+            derive_npc_hobbies_and_topics,
+            extract_persisted_hobbies,
+        )
+        from mechanics.social.conversation.activity_tags import _resolve_venue_key
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return ""
+
+    npc_tag = classify_anomalous_npc_tag(dict(npc), session_id=0, scen_key=scen_key or "fantasy", read_only=True)
+    is_special_agent = npc_tag == TAG_SPECIAL_AGENT
+
+    hobbies = extract_persisted_hobbies(npc)
+    if not hobbies:
+        hobbies = list(derive_npc_hobbies_and_topics(npc, scenario=scen_key or "fantasy").get("hobbies") or ())
+    allowed_venues: set[str] = set()
+    for hid in hobbies:
+        spec = HOBBY_CATALOG.get(hid)
+        if not spec:
+            continue
+        for v_key in (spec.get("venues") or ()):
+            vk = str(v_key or "").strip().lower()
+            if not vk or vk == "residence":
+                continue
+            if not is_special_agent and vk in _RESTRICTED_HOBBY_VENUES:
+                continue
+            allowed_venues.add(vk)
+    if not allowed_venues:
+        return ""
+
+    excl = excluded_node_ids or set()
+    matching_nids: list[str] = []
+    for raw_nid in sorted(nodes_by_id.keys()):
+        nid = str(raw_nid or "").strip()
+        if not nid or nid in excl:
+            continue
+        n_obj = nodes_by_id.get(raw_nid)
+        if not isinstance(n_obj, Mapping):
+            continue
+        if str(n_obj.get("privacy_level") or "").strip().lower() == "private":
+            continue
+        n_name = str(n_obj.get("name") or "")
+        n_type = str(n_obj.get("node_type") or n_obj.get("location_type") or "")
+        v_key = _resolve_venue_key(f"{nid} {n_name}", n_type)
+        if v_key == "residence":
+            continue
+        if not is_special_agent and _is_restricted_hobby_node(nid, n_obj, v_key):
+            continue
+        if v_key in allowed_venues:
+            matching_nids.append(nid)
+    if not matching_nids:
+        return ""
+
+    roll_hex = hashlib.md5(
+        f"hobby_roam:{seed_int}:{int(current_day or 1)}:{block_key}".encode("utf-8", errors="ignore")
+    ).hexdigest()
+    if (int(roll_hex[:8], 16) % 100) >= weight_pct:
+        return ""
+    return matching_nids[int(roll_hex[8:16], 16) % len(matching_nids)]
+
+
 def _resolve_campus_seed_student_schedule(
     eff: Mapping[str, Any],
     *,
@@ -624,6 +764,7 @@ def _resolve_campus_seed_student_schedule(
     work_node: str,
     hangout_node: str,
     calendar_ctx: Any = None,
+    nodes_by_id: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, str]:
     from mechanics.characters.rosters.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
 
@@ -729,6 +870,41 @@ def _resolve_campus_seed_student_schedule(
         roam_morn = roam_stops[seed_int % len(roam_stops)]
         roam_aft = roam_stops[(seed_int + 1) % len(roam_stops)]
         roam_eve = roam_stops[(seed_int + 2) % len(roam_stops)]
+        eff_hobby_excl = set() if getattr(calendar_ctx, "unlock_campus_weekend", False) else locked_weekend_campus
+        hb_eve = select_hobby_roam_node(
+            eff,
+            scen_key=scen_key,
+            seed_int=seed_int,
+            block_key="evening",
+            current_day=current_day,
+            nodes_by_id=nodes_by_id,
+            excluded_node_ids=eff_hobby_excl,
+        )
+        if hb_eve:
+            roam_eve = hb_eve
+        if not is_weekend_club:
+            hb_morn = select_hobby_roam_node(
+                eff,
+                scen_key=scen_key,
+                seed_int=seed_int,
+                block_key="morning",
+                current_day=current_day,
+                nodes_by_id=nodes_by_id,
+                excluded_node_ids=eff_hobby_excl,
+            )
+            hb_aft = select_hobby_roam_node(
+                eff,
+                scen_key=scen_key,
+                seed_int=seed_int,
+                block_key="afternoon",
+                current_day=current_day,
+                nodes_by_id=nodes_by_id,
+                excluded_node_ids=eff_hobby_excl,
+            )
+            if hb_morn:
+                roam_morn = hb_morn
+            if hb_aft:
+                roam_aft = hb_aft
 
         if is_weekend_club:
             schedule = {
@@ -1025,6 +1201,7 @@ def resolve_anchor_schedule_nodes(
     *,
     calendar_ctx: Any = None,
     has_late_coworker: Optional[bool] = None,
+    nodes_by_id: Optional[Mapping[str, Any]] = None,
 ) -> Optional[Dict[str, str]]:
     """
     Resolves canonical 8-block anchor-node schedule (morning, lunch, afternoon, evening,
@@ -1078,6 +1255,11 @@ def resolve_anchor_schedule_nodes(
 
     origin_low = str(eff.get("origin") or basic.get("origin") or "").strip().lower()
     grade_low = str(eff.get("grade") or basic.get("grade") or "").strip().lower()
+    eff_nodes_map: Optional[Mapping[str, Any]] = (
+        nodes_by_id
+        if isinstance(nodes_by_id, Mapping)
+        else (getattr(calendar_ctx, "nodes_by_id", None) if calendar_ctx is not None else None)
+    )
     if origin_low == "campus_seed" and grade_low != "staff" and is_high_school_setting(scen_key):
         return _resolve_campus_seed_student_schedule(
             eff,
@@ -1090,6 +1272,7 @@ def resolve_anchor_schedule_nodes(
             work_node=work_node,
             hangout_node=hangout_node,
             calendar_ctx=calendar_ctx,
+            nodes_by_id=eff_nodes_map,
         )
 
     if grade_low == "youth peer" and shift_key == "pedestrian":
@@ -1163,6 +1346,7 @@ def resolve_anchor_schedule_nodes(
                 pt_venue = remap_town_node_for_scenario(str(pt_spec["venue_node_id"]), scen_key)
 
     schedule: Dict[str, str] = {}
+    seed_int = _deterministic_seed_int(seed_key)
     for block in _BLOCK_ORDER:
         role_b = roles[block]
         if role_b == "work":
@@ -1171,7 +1355,19 @@ def resolve_anchor_schedule_nodes(
             )
             schedule[block] = blk_work or work_node or fallback_hangout or home_node
         elif role_b == "hangout":
-            schedule[block] = fallback_hangout or home_node
+            hb_node = ""
+            if eff_nodes_map and block in ("morning", "lunch", "class_afternoon", "extracurricular", "afternoon", "evening") and (
+                off_day or block in ("afternoon", "evening", "extracurricular")
+            ):
+                hb_node = select_hobby_roam_node(
+                    eff,
+                    scen_key=scen_key,
+                    seed_int=seed_int,
+                    block_key=block,
+                    current_day=current_day,
+                    nodes_by_id=eff_nodes_map,
+                )
+            schedule[block] = hb_node or fallback_hangout or home_node
         else:
             schedule[block] = home_node
     if pt_venue and current_minute is not None:

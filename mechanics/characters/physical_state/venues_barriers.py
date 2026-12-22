@@ -52,7 +52,66 @@ TRUE_PRIVATE_SUITE_KEYWORDS = (
     "bedroom", "private room", "bedchamber", "dorm", "quarters", "personal room",
     "private bath", "safehouse", "love hotel", "mirrored velvet suite",
     "rooftop jacuzzi suite", "private karaoke", "karaoke booth",
-    "velvet basement salon", "curtained fitting", "fitting room",
+    "velvet basement salon",
+)
+
+DISCREET_DOWNGRADED_NODE_IDS: frozenset[str] = frozenset({
+    "sub_cloth_fitting",
+    "sub_brand_fitting",
+    "sub_club_vip",
+    "sub_couture_fitting",
+    "sub_jazz_vip_booth",
+    "sub_pipe_pool_booth",
+})
+
+_DISCREET_OVERRIDE_KEYWORDS = (
+    "curtained fitting", "fitting room", "fitting lounge", "fitting suite",
+    "vip booth", "mezzanine vip",
+)
+
+_PUBLIC_THRESHOLD_KEYWORDS = (
+    "lobby", "front desk", "reception", "porch", "entryway", "vestibule",
+    "hallway", "corridor", "courtyard", "check-in",
+)
+
+_PRIVATE_OVERNIGHT_KEYWORDS = (
+    "love hotel", "mirrored luxury suite", "mirrored velvet suite",
+    "rooftop jacuzzi suite", "inn room", "guest room", "guest cottage",
+    "stateroom", "captain's cabin", "crew quarters", "private alcove",
+    "velvet basement salon", "private karaoke", "karaoke booth",
+    "hydrotherapy suite", "dressing suite",
+)
+
+_PRIVATE_EXACT_NODE_IDS: frozenset[str] = frozenset({
+    "sub_love_hotel_mirrored",
+    "sub_love_hotel_jacuzzi",
+    "loc_nsfw_faction_hq",
+    "sub_player_bedroom",
+    "sub_agency_res_unit",
+    "desire_room_alcove",
+    "desire_room_sanctum",
+    "loc_athletics_hydro_room",
+    "loc_drama_dressing_room",
+})
+
+_PRIVATE_NODE_ID_PREFIXES: tuple[str, ...] = (
+    "sub_npc_bed_",
+    "sub_npc_res_hh_",
+    "sub_agency_unit_",
+    "sub_temple_cell_",
+    "sub_hotel_",
+)
+
+_SECLUDED_PARENT_SUB_KEYWORDS = (
+    "secluded", "booth", "alcove", "balcony", "corner", "quiet",
+)
+
+_PRIVATE_SUITE_ALL_KEYWORDS: tuple[str, ...] = TRUE_PRIVATE_SUITE_KEYWORDS + _PRIVATE_OVERNIGHT_KEYWORDS
+_PRIVATE_SUITE_MATCH_RE = re.compile(
+    r"(?<![a-z0-9])(?:"
+    + "|".join(re.escape(k) for k in sorted(_PRIVATE_SUITE_ALL_KEYWORDS, key=len, reverse=True))
+    + r")(?![a-z0-9])",
+    re.IGNORECASE,
 )
 
 DISCREET_SECLUDED_KEYWORDS = (
@@ -63,6 +122,8 @@ DISCREET_SECLUDED_KEYWORDS = (
     "secluded sea-cave", "under-pier pilings", "back-dune driftwood",
     "secluded pine cabin", "enclosed wooden boathouse", "wooded trail gazebo",
     "deep blossom alcove", "mossy cedar clearing", "shaded willow bank",
+    "fitting room", "curtained fitting", "fitting lounge", "fitting suite",
+    "vip booth", "mezzanine vip", "corner booth", "secluded corner", "snooker booth",
 )
 
 PRIVATE_VENUE_KEYWORDS = (
@@ -466,6 +527,82 @@ def is_shower_or_locker_location(location_str: str = "", node_id: str = "") -> b
     ))
 
 
+def classify_venue_privacy_tier(
+    location_str: str = "",
+    node_id: str = "",
+    session_id: int = 0,
+    *,
+    node: Optional[Dict[str, Any]] = None,
+    state_meta: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Classify a room/location into one of 3 canonical privacy tiers: 'private' | 'discreet' | 'public'."""
+    eff_node = node if isinstance(node, dict) else None
+    eff_nid = str(node_id or (eff_node.get("node_id") if eff_node else "") or "").strip()
+    if eff_node is None and session_id and (eff_nid or location_str):
+        try:
+            lookup_nid = eff_nid or (db.resolve_node_id_from_location(session_id, location_str) or "")
+            if lookup_nid:
+                eff_nid = str(lookup_nid).strip()
+                fetched = db.get_world_node(session_id, eff_nid)
+                if isinstance(fetched, dict):
+                    eff_node = fetched
+        except Exception:
+            pass
+
+    eff_meta: Dict[str, Any] = {}
+    if isinstance(state_meta, dict):
+        eff_meta = state_meta
+    elif eff_node and eff_node.get("state_json"):
+        raw_sj = eff_node["state_json"]
+        if isinstance(raw_sj, dict):
+            eff_meta = raw_sj
+        elif isinstance(raw_sj, str) and raw_sj.strip().startswith("{"):
+            try:
+                parsed = json.loads(raw_sj)
+                if isinstance(parsed, dict):
+                    eff_meta = parsed
+            except Exception:
+                eff_meta = {}
+
+    low_nid = eff_nid.lower()
+    node_name = str((eff_node or {}).get("name") or "")
+    probe = f"{eff_nid} {location_str} {node_name}".lower()
+
+    # Rule A: Downgraded fitting rooms & VIP booths (highest precedence over legacy DB flags)
+    if low_nid in DISCREET_DOWNGRADED_NODE_IDS or any(k in probe for k in _DISCREET_OVERRIDE_KEYWORDS):
+        return "discreet"
+
+    # Rule B: Public threshold exclusion (lobbies, porches, corridors never misclassify as private)
+    is_meta_discreet = bool(eff_meta.get("is_discreet") or (eff_node or {}).get("is_discreet"))
+    if any(k in probe for k in _PUBLIC_THRESHOLD_KEYWORDS) and not is_meta_discreet:
+        return "public"
+
+    # Rule C: True 'private' tier (0% witness risk)
+    # Strip 'headquarters'/'quartermaster' before keyword matching so HQ rooms never misclassify as private 'quarters'.
+    priv_probe = re.sub(r"\b(?:headquarters|quartermaster|quarterstaff)\b", "", probe)
+    priv_lvl = str((eff_node or {}).get("privacy_level") or eff_meta.get("privacy_level") or "").strip().lower()
+    if (
+        low_nid in _PRIVATE_EXACT_NODE_IDS
+        or low_nid.startswith(_PRIVATE_NODE_ID_PREFIXES)
+        or low_nid.endswith("_bedroom")
+        or bool(eff_meta.get("is_private_intimate"))
+        or priv_lvl == "private"
+        or bool(_PRIVATE_SUITE_MATCH_RE.search(priv_probe))
+    ):
+        return "private"
+
+    # Rule D: 'discreet' tier (secluded booths/alcoves/wings inside wider facilities)
+    if (
+        is_meta_discreet
+        or priv_lvl in ("discreet", "semi_private")
+        or any(k in probe for k in DISCREET_SECLUDED_KEYWORDS)
+        or (bool(eff_meta.get("parent_sub_id")) and any(k in probe for k in _SECLUDED_PARENT_SUB_KEYWORDS))
+    ):
+        return "discreet"
+
+    return "public"
+
+
 def is_private_intimate_venue(
     location_str: str = "",
     node_id: str = "",
@@ -476,54 +613,31 @@ def is_private_intimate_venue(
     """
     Returns True when the room guarantees 0% passerby/witness exposure risk:
     - Personal bedrooms, private baths, Love Hotel suites (`sub_love_hotel_mirrored`, `sub_love_hotel_jacuzzi`),
-      Private Karaoke Booths, Velvet Basement Salon (`loc_nsfw_faction_hq`), Curtained Fitting Rooms,
-      or any world_node flagged `"is_private_intimate": true`.
+      Private Karaoke Booths, Velvet Basement Salon (`loc_nsfw_faction_hq`),
+      or any world_node flagged `"is_private_intimate": true` (excluding downgraded discreet booths/fitting rooms).
     - Also returns True when undressing/washing inside the player's own-gender Shower Room.
     """
     probe = f"{node_id} {location_str}".lower()
-    if any(k in probe for k in (
-        "sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi", "loc_nsfw_faction_hq",
-        "velvet basement salon", "mirrored velvet suite", "rooftop jacuzzi suite",
-        "private karaoke", "curtained fitting",
-    )):
-        return True
-    if any(k in probe for k in TRUE_PRIVATE_SUITE_KEYWORDS) and "lobby" not in probe:
-        return True
-    if session_id and node_id:
-        try:
-            wn = db.get_world_node(session_id, node_id)
-            if wn and wn.get("state_json"):
-                st = json.loads(wn["state_json"]) if isinstance(wn["state_json"], str) else wn["state_json"]
-                if isinstance(st, dict) and st.get("is_private_intimate"):
-                    return True
-        except Exception:
-            pass
     if is_undressing_or_showering_only and is_shower_or_locker_location(location_str, node_id):
         g_low = str(player_gender or "").strip().lower()
         is_female_room = any(k in probe for k in ("loc_female_shower_room", "women's locker", "sub_female_"))
         is_male_room = (not is_female_room) and any(k in probe for k in ("loc_male_shower_room", "men's locker", "sub_male_"))
         if (is_male_room and g_low == "male") or (is_female_room and g_low == "female"):
             return True
-    return False
+    return classify_venue_privacy_tier(
+        location_str=location_str,
+        node_id=node_id,
+        session_id=session_id,
+    ) == "private"
 
 
 def is_discreet_venue(location_str: str = "", node_id: str = "", session_id: int = 0) -> bool:
-    """Returns True if the room is one of the 21 secluded `is_discreet` spots (8% thrill risk)."""
-    probe = f"{node_id} {location_str}".lower()
-    if any(k in probe for k in DISCREET_SECLUDED_KEYWORDS):
-        return True
-    if session_id:
-        try:
-            nid = node_id or db.resolve_node_id_from_location(session_id, location_str) or ""
-            if nid:
-                wn = db.get_world_node(session_id, nid)
-                if wn and wn.get("state_json"):
-                    st = json.loads(wn["state_json"]) if isinstance(wn["state_json"], str) else wn["state_json"]
-                    if isinstance(st, dict) and st.get("is_discreet"):
-                        return True
-        except Exception:
-            pass
-    return False
+    """Returns True if the room classifies as a 'discreet' secluded spot (8% thrill risk)."""
+    return classify_venue_privacy_tier(
+        location_str=location_str,
+        node_id=node_id,
+        session_id=session_id,
+    ) == "discreet"
 
 
 def stage_shower_room_actors(

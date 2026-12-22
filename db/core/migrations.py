@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import json
 import logging
 import os
 import shutil
@@ -1217,7 +1218,110 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        75,
+        "social_energy_overhaul_v75",
+        [
+            "ALTER TABLE user_settings ADD COLUMN show_social_meter INTEGER DEFAULT 0",
+            "ALTER TABLE sessions ADD COLUMN show_social_meter INTEGER DEFAULT 0",
+            "ALTER TABLE npc_social_composure ADD COLUMN vibe_score INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE npc_social_composure ADD COLUMN vibe_tier TEXT NOT NULL DEFAULT 'casual'",
+            "ALTER TABLE npc_social_composure ADD COLUMN recent_categories_json TEXT NOT NULL DEFAULT '[]'",
+            "ALTER TABLE npc_social_composure ADD COLUMN second_wind_used_day INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE npc_social_composure ADD COLUMN distinct_days_met INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE npc_social_composure ADD COLUMN last_counted_day INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE npc_social_composure ADD COLUMN milestone_flags_json TEXT NOT NULL DEFAULT '{}'",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
+
+
+def _migrate_social_energy_milestones_v75(conn: sqlite3.Connection) -> int:
+    """Idempotently backfills v75 social milestone exemptions for existing high-affinity contacts."""
+    has_contacts = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='contacts' LIMIT 1"
+    ).fetchone()
+    has_comp = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='npc_social_composure' LIMIT 1"
+    ).fetchone()
+    if not (has_contacts and has_comp):
+        return 0
+    comp_cols = {
+        str(r["name"] if isinstance(r, sqlite3.Row) else r[1])
+        for r in conn.execute("PRAGMA table_info(npc_social_composure)").fetchall()
+    }
+    if "distinct_days_met" not in comp_cols or "milestone_flags_json" not in comp_cols:
+        return 0
+    contact_cols = {
+        str(r["name"] if isinstance(r, sqlite3.Row) else r[1])
+        for r in conn.execute("PRAGMA table_info(contacts)").fetchall()
+    }
+    if not {"session_id", "npc_id", "relationship_score"}.issubset(contact_cols):
+        return 0
+
+    from ..social.social_pacing import canon_social_npc_id
+
+    rows = conn.execute(
+        "SELECT session_id, npc_id, relationship_score FROM contacts WHERE COALESCE(relationship_score, 0) >= 150"
+    ).fetchall()
+    best_scores: dict[tuple[int, str], int] = {}
+    for row in rows:
+        sid = int(row["session_id"] if isinstance(row, sqlite3.Row) else row[0])
+        raw_nid = row["npc_id"] if isinstance(row, sqlite3.Row) else row[1]
+        score = int((row["relationship_score"] if isinstance(row, sqlite3.Row) else row[2]) or 0)
+        nid = canon_social_npc_id(str(raw_nid or ""))
+        if not sid or not nid:
+            continue
+        key = (sid, nid)
+        if score > best_scores.get(key, 0):
+            best_scores[key] = score
+
+    now = time.time()
+    changed = 0
+    for (sid, nid), score in best_scores.items():
+        target_days = 6 if score >= 200 else 3
+        mark_date = score >= 200
+        existing = conn.execute(
+            "SELECT distinct_days_met, milestone_flags_json FROM npc_social_composure WHERE session_id = ? AND npc_id = ?",
+            (sid, nid),
+        ).fetchone()
+        if existing is None:
+            flags = {"completed_date": True} if mark_date else {}
+            conn.execute(
+                """INSERT OR IGNORE INTO npc_social_composure (
+                       session_id, npc_id, distinct_days_met, milestone_flags_json, updated_at
+                   ) VALUES (?, ?, ?, ?, ?)""",
+                (sid, nid, target_days, json.dumps(flags, sort_keys=True), now),
+            )
+            changed += 1
+            continue
+        cur_days_raw = existing["distinct_days_met"] if isinstance(existing, sqlite3.Row) else existing[0]
+        cur_flags_raw = existing["milestone_flags_json"] if isinstance(existing, sqlite3.Row) else existing[1]
+        cur_days = int(cur_days_raw) if cur_days_raw is not None else 1
+        new_days = max(cur_days, target_days)
+        flags: dict[str, object] = {}
+        if isinstance(cur_flags_raw, str) and cur_flags_raw.strip():
+            try:
+                parsed = json.loads(cur_flags_raw)
+                if isinstance(parsed, dict):
+                    flags = parsed
+            except (TypeError, ValueError):
+                flags = {}
+        needs_flag_update = bool(mark_date and flags.get("completed_date") is not True)
+        if needs_flag_update:
+            flags["completed_date"] = True
+        if new_days != cur_days or needs_flag_update:
+            conn.execute(
+                """UPDATE npc_social_composure
+                   SET distinct_days_met = ?, milestone_flags_json = ?, updated_at = ?
+                   WHERE session_id = ? AND npc_id = ?""",
+                (new_days, json.dumps(flags, sort_keys=True), now, sid, nid),
+            )
+            changed += 1
+    return changed
 
 
 def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
@@ -1255,6 +1359,8 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
                 if "duplicate column name" in msg:
                     pass
                 elif version in (18, 19) and "no such table: phone_appointments" in msg:
+                    pass
+                elif version == 75 and "no such table: npc_social_composure" in msg:
                     pass
                 elif version == 71 and "no such column" in msg:
                     inv_cols = {
@@ -1416,6 +1522,12 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
             _migrate_outlaw_factions_v60(conn)
         except Exception as e:
             log.warning("[migration 60] Warning: outlaw factions 10-wing HQ & safehouses backfill encountered: %s", e)
+
+    if 75 in newly_applied:
+        try:
+            _migrate_social_energy_milestones_v75(conn)
+        except Exception as e:
+            log.warning("[migration 75] Warning: social energy milestones backfill encountered: %s", e)
 
     try:
         _strip_legacy_session_fk_constraints(conn)

@@ -436,16 +436,32 @@ def _stage_same_location_presence(sctx: _PreTurnStageContext) -> tuple[int, Opti
                     if not is_co_located:
                         sctx.schedule_departed_npcs.append(n_nm)
 
+    from mechanics.world.presence.presence_graph import collect_relocated_away_keys, slugify_key as _slug_rel
     _wait_low_same = sctx.get_waiting_outside_names_low()
+    _reloc_away_same = collect_relocated_away_keys(
+        sctx.session,
+        str(curr_node_id_val or ""),
+        safe_day=curr_day,
+        safe_min=curr_min,
+        block_key=get_time_block_key(curr_min),
+    )
     for n in old_npcs:
         if not isinstance(n, dict):
             continue
         nm = _get_npc_name(n)
+        nm_low = nm.strip().lower()
         if not nm or nm in sctx.schedule_departed_npcs:
             continue
-        if nm.strip().lower() in _wait_low_same or str(n.get("npc_id") or "").strip().lower() in _wait_low_same:
+        if nm_low in _wait_low_same or str(n.get("npc_id") or "").strip().lower() in _wait_low_same:
             continue
-        if sctx.has_exited_convo and nm.strip().lower() in [p.lower() for p in get_session_dialogue_partners(sctx.session)]:
+        if (
+            nm_low not in base_keep_low
+            and (nm_low in _reloc_away_same or _slug_rel(nm_low) in _reloc_away_same or str(n.get("npc_id") or "").strip().lower() in _reloc_away_same)
+        ):
+            if nm not in sctx.schedule_departed_npcs:
+                sctx.schedule_departed_npcs.append(nm)
+            continue
+        if sctx.has_exited_convo and nm_low in [p.lower() for p in get_session_dialogue_partners(sctx.session)]:
             pass
         sctx.add_stage_npc(n)
 
@@ -511,6 +527,13 @@ def _stage_same_location_presence(sctx: _PreTurnStageContext) -> tuple[int, Opti
                 sctx.schedule_departed_npcs = [
                     sd for sd in sctx.schedule_departed_npcs
                     if str(sd or "").strip().lower() not in _keep_or_valid_low
+                    or (
+                        str(sd or "").strip().lower() not in keep_active_low
+                        and (
+                            str(sd or "").strip().lower() in _reloc_away_same
+                            or _slug_rel(sd) in _reloc_away_same
+                        )
+                    )
                 ]
             if _session_has_world_nodes(sctx.sess_id) and old_npcs:
                 # Every NPC with a deterministic schedule record (closed-world roster AND legacy school

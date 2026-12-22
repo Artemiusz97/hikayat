@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Loader2, RefreshCw, Zap } from 'lucide-react';
 import { MotionButton } from '../Common/MotionPrimitives';
 import { playSfx, unlockAudio } from '../../utils/audioEngine';
-import { ACTION_LENS_TABS } from './actionLens';
+import { ACTION_LENS_TABS, DIALOGUE_CATEGORY_TABS, resolveChoiceSocialCategory } from './actionLens';
 import OddsBreakdownBadge from './OddsBreakdownBadge';
 import {
   cleanChoiceDisplayLabel,
@@ -10,6 +10,8 @@ import {
   getChoiceQuestBadge,
   getChoiceQuestIcon,
   getChoiceSkillEmoji,
+  getDiscoveredResonanceMeta,
+  getSocialCategoryMeta,
 } from './choiceHelpers';
 
 export default function ChoiceList({
@@ -20,6 +22,10 @@ export default function ChoiceList({
   lensCounts,
   effectiveLens,
   setActiveLens,
+  useDialogueCategoryFilters = false,
+  socialCategoryCounts = null,
+  effectiveSocialCategory = 'all',
+  setActiveSocialCategory = null,
   processing,
   isBusy,
   isRetryBusy,
@@ -98,37 +104,70 @@ export default function ChoiceList({
           aria-label={t('lens.bar_label', 'Action Filters')}
           className="flex items-center gap-1 flex-wrap"
         >
-          {ACTION_LENS_TABS.map((lensId) => {
-            const count = lensCounts[lensId] || 0;
-            if (lensId !== 'all' && count === 0) return null;
-            const isActive = effectiveLens === lensId;
-            const lensLabel =
-              lensId === 'all'
-                ? t('lens.all', 'All')
-                : lensId === 'quest'
-                  ? t('lens.quest', 'Quest')
-                  : lensId === 'social'
-                    ? t('lens.social', 'Social')
-                    : lensId === 'room'
-                      ? t('lens.room', 'Room & Props')
-                      : t('lens.travel', 'Travel');
-            return (
-              <button
-                key={lensId}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => setActiveLens(lensId)}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors ${
-                  isActive
-                    ? 'bg-fantasy-accent/20 border-fantasy-accent/70 text-fantasy-accent font-semibold'
-                    : 'bg-black/35 border-fantasy-border/45 text-gray-300 hover:text-white hover:border-fantasy-accent/40'
-                }`}
-              >
-                <span>{lensLabel}</span>
-                <span className="text-[10px] font-mono opacity-80 tabular-nums">{count}</span>
-              </button>
-            );
-          })}
+          {useDialogueCategoryFilters && socialCategoryCounts && setActiveSocialCategory
+            ? DIALOGUE_CATEGORY_TABS.map((catId) => {
+                const count = socialCategoryCounts[catId] || 0;
+                if (catId !== 'all' && count === 0) return null;
+                const isActive = effectiveSocialCategory === catId;
+                const meta = catId === 'all' ? null : getSocialCategoryMeta(catId);
+                const chipLabel =
+                  catId === 'all'
+                    ? t('social.filter_all', 'All')
+                    : t(meta.labelKey, meta.fallbackLabel);
+                return (
+                  <button
+                    key={catId}
+                    type="button"
+                    data-social-category-filter={catId}
+                    aria-pressed={isActive}
+                    onClick={() => setActiveSocialCategory(catId)}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors ${
+                      catId === 'all'
+                        ? isActive
+                          ? 'bg-fantasy-accent/20 border-fantasy-accent/70 text-fantasy-accent font-semibold'
+                          : 'bg-black/35 border-fantasy-border/45 text-gray-300 hover:text-white hover:border-fantasy-accent/40'
+                        : isActive
+                          ? meta.filterActiveClass
+                          : meta.filterIdleClass
+                    }`}
+                  >
+                    {meta && <span aria-hidden="true" className="text-[11px] leading-none">{meta.icon}</span>}
+                    <span>{chipLabel}</span>
+                    <span className="text-[10px] font-mono opacity-80 tabular-nums">{count}</span>
+                  </button>
+                );
+              })
+            : ACTION_LENS_TABS.map((lensId) => {
+                const count = lensCounts[lensId] || 0;
+                if (lensId !== 'all' && count === 0) return null;
+                const isActive = effectiveLens === lensId;
+                const lensLabel =
+                  lensId === 'all'
+                    ? t('lens.all', 'All')
+                    : lensId === 'quest'
+                      ? t('lens.quest', 'Quest')
+                      : lensId === 'social'
+                        ? t('lens.social', 'Social')
+                        : lensId === 'room'
+                          ? t('lens.room', 'Room & Props')
+                          : t('lens.travel', 'Travel');
+                return (
+                  <button
+                    key={lensId}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => setActiveLens(lensId)}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors ${
+                      isActive
+                        ? 'bg-fantasy-accent/20 border-fantasy-accent/70 text-fantasy-accent font-semibold'
+                        : 'bg-black/35 border-fantasy-border/45 text-gray-300 hover:text-white hover:border-fantasy-accent/40'
+                    }`}
+                  >
+                    <span>{lensLabel}</span>
+                    <span className="text-[10px] font-mono opacity-80 tabular-nums">{count}</span>
+                  </button>
+                );
+              })}
         </div>
       )}
 
@@ -139,6 +178,12 @@ export default function ChoiceList({
           const questIcon = getChoiceQuestIcon(choice);
           const skillEmoji = getChoiceSkillEmoji(choice);
           const choiceEmoji = getChoiceEmoji(choice);
+          const socialCategory =
+            useDialogueCategoryFilters || choice?.social_category
+              ? resolveChoiceSocialCategory(choice)
+              : null;
+          const socialMeta = getSocialCategoryMeta(socialCategory);
+          const resonanceMeta = getDiscoveredResonanceMeta(choice?.discovered_resonance);
           const isQuestHighlighted = Boolean(questIcon && ['⭐', '🎯', '⚡'].includes(questIcon));
           const rawStat = String(choice.stat || 'NONE').toUpperCase();
           const isFreeAction = rawStat === 'NONE' || rawStat === 'FREE' || !rawStat;
@@ -147,83 +192,143 @@ export default function ChoiceList({
           const cleanDisplayLabel = cleanChoiceDisplayLabel(choice, questIcon);
           const isPending = isChoicePending(choice, originalIndex);
 
+          const leftBadges = (
+            <div className="flex items-center flex-wrap gap-1 shrink-0">
+              {visibleIdx < 9 && (
+                <kbd
+                  aria-hidden="true"
+                  className="hidden xl:inline-flex items-center justify-center min-w-[1.2rem] h-5 px-1 rounded bg-black/45 border border-fantasy-border/50 text-[10px] font-mono font-bold text-gray-400 group-hover:text-fantasy-accent group-hover:border-fantasy-accent/50 shrink-0"
+                >
+                  {visibleIdx + 1}
+                </kbd>
+              )}
+              {questBadge && (
+                <span
+                  title={questBadge.label}
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-extrabold uppercase tracking-wider border ${questBadge.className}`}
+                >
+                  <span className="text-xs leading-none">{questBadge.icon}</span>
+                  <span className="hidden 2xl:inline">{questBadge.label}</span>
+                </span>
+              )}
+              {socialMeta && !questBadge && (
+                <span
+                  data-social-category-chip={socialMeta.id}
+                  title={t(socialMeta.labelKey, socialMeta.fallbackLabel)}
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-bold border ${socialMeta.chipClass}`}
+                >
+                  <span aria-hidden="true" className="text-xs leading-none">{socialMeta.icon}</span>
+                  {!isFreeAction && <span>{rawStat}</span>}
+                </span>
+              )}
+              {!socialMeta && (!questBadge || !isFreeAction || skillEmoji === '🚶') && (
+                <span
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-bold uppercase tracking-wider border ${
+                    isQuestHighlighted
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                      : isFreeAction
+                        ? 'bg-white/5 border-white/10 text-gray-300'
+                        : 'bg-fantasy-accent/10 border-fantasy-accent/30 text-fantasy-accent'
+                  }`}
+                >
+                  <span className="text-xs leading-none">{questBadge ? skillEmoji : choiceEmoji}</span>
+                  {!isFreeAction && <span>{rawStat}</span>}
+                </span>
+              )}
+              {socialMeta && questBadge && (!isFreeAction || skillEmoji === '🚶') && (
+                <span
+                  data-social-category-chip={socialMeta.id}
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-bold uppercase tracking-wider border ${socialMeta.chipClass}`}
+                >
+                  <span className="text-xs leading-none">{skillEmoji}</span>
+                  {!isFreeAction && <span>{rawStat}</span>}
+                </span>
+              )}
+            </div>
+          );
+
+          const rightStatus = (
+            <div className="flex items-center gap-1 shrink-0">
+              {resonanceMeta && !isPending && (
+                <span
+                  data-discovered-resonance={resonanceMeta.key}
+                  title={t(resonanceMeta.labelKey, resonanceMeta.fallbackLabel)}
+                  aria-label={t(resonanceMeta.labelKey, resonanceMeta.fallbackLabel)}
+                  className={`inline-flex items-center justify-center px-1 py-0.5 rounded border text-[11px] leading-none ${resonanceMeta.className}`}
+                >
+                  <span aria-hidden="true">{resonanceMeta.icon}</span>
+                </span>
+              )}
+              {isPending && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-amber-300 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40">
+                  <Loader2 size={11} className="animate-spin text-amber-300" />
+                  <span>{t('actions.resolving', 'Resolving...')}</span>
+                </span>
+              )}
+              {mpCost > 0 && !isPending && (
+                <span className="text-blue-400 font-mono flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-950/50 border border-blue-800/40">
+                  <Zap size={10} /> {mpCost}
+                </span>
+              )}
+              {showPercentages && pct !== undefined && pct !== null && !isFreeAction && !isPending && (
+                <OddsBreakdownBadge pct={pct} oddsBreakdown={choice.odds_breakdown} />
+              )}
+            </div>
+          );
+
           return (
             <MotionButton
               key={originalIndex}
+              data-social-category={socialCategory || undefined}
               onClick={() => {
                 unlockAudio();
                 playSfx('choiceClick');
                 onAction({ choice_index: originalIndex, direct_choice: choice });
               }}
               disabled={isBusy}
-              className={`group flex items-center justify-between gap-1.5 md:gap-2 px-2.5 md:px-3 py-1.5 rounded-xl text-left transition-all disabled:opacity-50 ${
+              className={`group flex ${
+                questBadge ? 'flex-col items-stretch gap-1' : 'items-center justify-between gap-1.5 md:gap-2'
+              } px-2.5 md:px-3 py-1.5 rounded-xl text-left transition-all disabled:opacity-50 ${
                 isPending
                   ? 'bg-amber-950/70 border border-amber-400 ring-2 ring-amber-400 shadow-[0_0_15px_oklch(var(--accent)/0.35)] !opacity-100'
                   : isQuestHighlighted
                     ? 'bg-amber-500/15 border border-amber-400/65 hover:border-amber-300 hover:bg-amber-500/25 shadow-[0_0_12px_oklch(var(--accent)/0.16)]'
-                    : 'hk-choice-btn bg-gray-500/10 border border-fantasy-border/40 hover:border-fantasy-accent hover:bg-fantasy-accent/15'
+                    : socialMeta
+                      ? `hk-choice-btn border ${socialMeta.borderClass} ${socialMeta.cardTintClass}`
+                      : 'hk-choice-btn bg-gray-500/10 border border-fantasy-border/40 hover:border-fantasy-accent hover:bg-fantasy-accent/15'
               }`}
             >
-              <div className="flex items-center gap-1 shrink-0">
-                {visibleIdx < 9 && (
-                  <kbd
-                    aria-hidden="true"
-                    className="hidden xl:inline-flex items-center justify-center min-w-[1.2rem] h-5 px-1 rounded bg-black/45 border border-fantasy-border/50 text-[10px] font-mono font-bold text-gray-400 group-hover:text-fantasy-accent group-hover:border-fantasy-accent/50 shrink-0"
-                  >
-                    {visibleIdx + 1}
-                  </kbd>
-                )}
-                {questBadge && (
+              {questBadge ? (
+                <>
+                  <div className="flex items-center justify-between gap-1.5">
+                    {leftBadges}
+                    {rightStatus}
+                  </div>
                   <span
-                    title={questBadge.label}
-                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-extrabold uppercase tracking-wider border ${questBadge.className}`}
-                  >
-                    <span className="text-xs leading-none">{questBadge.icon}</span>
-                    <span className="hidden 2xl:inline">{questBadge.label}</span>
-                  </span>
-                )}
-                {(!questBadge || !isFreeAction || skillEmoji === '🚶') && (
-                  <span
-                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-bold uppercase tracking-wider border ${
+                    className={`w-full text-xs sm:text-[0.875rem] md:text-sm leading-snug ${
                       isQuestHighlighted
-                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                        : isFreeAction
-                          ? 'bg-white/5 border-white/10 text-gray-300'
-                          : 'bg-fantasy-accent/10 border-fantasy-accent/30 text-fantasy-accent'
+                        ? 'font-semibold text-amber-50 group-hover:text-white'
+                        : 'font-medium text-gray-100 group-hover:text-white'
                     }`}
                   >
-                    <span className="text-xs leading-none">{questBadge ? skillEmoji : choiceEmoji}</span>
-                    {!isFreeAction && <span>{rawStat}</span>}
+                    {cleanDisplayLabel}
                   </span>
-                )}
-              </div>
-
-              <span
-                className={`flex-1 min-w-0 text-xs sm:text-[0.875rem] md:text-sm leading-snug ${
-                  isQuestHighlighted
-                    ? 'font-semibold text-amber-50 group-hover:text-white'
-                    : 'font-medium text-gray-100 group-hover:text-white'
-                }`}
-              >
-                {cleanDisplayLabel}
-              </span>
-
-              <div className="flex items-center gap-1 shrink-0">
-                {isPending && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-amber-300 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40">
-                    <Loader2 size={11} className="animate-spin text-amber-300" />
-                    <span>{t('actions.resolving', 'Resolving...')}</span>
+                </>
+              ) : (
+                <>
+                  {leftBadges}
+                  <span
+                    className={`flex-1 min-w-0 text-xs sm:text-[0.875rem] md:text-sm leading-snug ${
+                      isQuestHighlighted
+                        ? 'font-semibold text-amber-50 group-hover:text-white'
+                        : 'font-medium text-gray-100 group-hover:text-white'
+                    }`}
+                  >
+                    {cleanDisplayLabel}
                   </span>
-                )}
-                {mpCost > 0 && !isPending && (
-                  <span className="text-blue-400 font-mono flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-950/50 border border-blue-800/40">
-                    <Zap size={10} /> {mpCost}
-                  </span>
-                )}
-                {showPercentages && pct !== undefined && pct !== null && !isFreeAction && !isPending && (
-                  <OddsBreakdownBadge pct={pct} oddsBreakdown={choice.odds_breakdown} />
-                )}
-              </div>
+                  {rightStatus}
+                </>
+              )}
             </MotionButton>
           );
         })}
