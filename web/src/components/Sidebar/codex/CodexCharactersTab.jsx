@@ -182,7 +182,7 @@ const isMaskedSlotValue = (value, t) => {
   return s === '???' || s === maskedToken;
 };
 
-const resolveSocialSlotEntries = (rawEntries, discoveredIds, keyPrefix, t) => {
+const resolveSocialSlotEntries = (rawEntries, discoveredIds, keyPrefix, t, { isFantasy = false } = {}) => {
   if (!Array.isArray(rawEntries)) return [];
   const ids = Array.isArray(discoveredIds) ? discoveredIds : [];
   let discIdx = 0;
@@ -196,7 +196,11 @@ const resolveSocialSlotEntries = (rawEntries, discoveredIds, keyPrefix, t) => {
       }
       const canonicalId = ids[discIdx];
       discIdx += 1;
-      const localized = canonicalId && t ? t(`${keyPrefix}.${canonicalId}`, text) : text;
+      const localized = canonicalId && t
+        ? (keyPrefix === 'social.topics' && canonicalId === 'anomalies_occult' && isFantasy
+            ? t('social.topics_fantasy.anomalies_occult', text)
+            : t(`${keyPrefix}.${canonicalId}`, text))
+        : text;
       return { label: localized, masked: false };
     })
     .filter(Boolean);
@@ -284,9 +288,12 @@ const CodexCharactersTab = ({
         if (DISLIKE_PREFIXES.includes(firstWord)) return false;
         return true;
       });
+    const scenKey = String(session?.scenario || '').trim().toLowerCase();
+    const isFantasyScenario = /(?:fantasy|isekai|arcane|magic|medieval)/.test(scenKey)
+      && !/(?:anomalous|cyberpunk|sci_fi|scifi|high_school|modern|postapoc|steampunk|folklore|slice_of_life)/.test(scenKey);
     const hobbyEntries = resolveSocialSlotEntries(npc.hobbies, npc.discovered_hobbies, 'social.hobbies', t);
-    const likedTopicEntries = resolveSocialSlotEntries(npc.liked_topics, npc.discovered_liked_topics, 'social.topics', t);
-    const dislikedTopicEntries = resolveSocialSlotEntries(npc.disliked_topics, npc.discovered_disliked_topics, 'social.topics', t);
+    const likedTopicEntries = resolveSocialSlotEntries(npc.liked_topics, npc.discovered_liked_topics, 'social.topics', t, { isFantasy: isFantasyScenario });
+    const dislikedTopicEntries = resolveSocialSlotEntries(npc.disliked_topics, npc.discovered_disliked_topics, 'social.topics', t, { isFantasy: isFantasyScenario });
     const seasonalTastes = npc.seasonal_tastes && typeof npc.seasonal_tastes === 'object' ? npc.seasonal_tastes : {};
     const formatWeatherValue = (keyVal, labelVal) => {
       const k = String(keyVal || '').trim().toLowerCase();
@@ -325,20 +332,48 @@ const CodexCharactersTab = ({
       const s = String(v || '').trim();
       if (s && !isMaskedSlotValue(s, t)) rawFoldedPrefSet.add(s.toLowerCase());
     });
+    (Array.isArray(npc.discovered_liked_topics) ? npc.discovered_liked_topics : []).forEach((tid) => {
+      const id = String(tid || '').trim().toLowerCase();
+      if (!id || !t) return;
+      const stdLbl = String(t(`social.topics.${id}`, '') || '').trim();
+      if (stdLbl) rawFoldedPrefSet.add(stdLbl.toLowerCase());
+      if (id === 'anomalies_occult') {
+        const fanLbl = String(t('social.topics_fantasy.anomalies_occult', '') || '').trim();
+        if (fanLbl) rawFoldedPrefSet.add(fanLbl.toLowerCase());
+      }
+    });
     [seasonalTastes.liked_season, seasonalTastes.liked_weather].forEach((v) => {
       const s = String(v || '').trim();
       if (s && !isMaskedSlotValue(s, t)) rawFoldedPrefSet.add(s.toLowerCase());
     });
+    const likedSeasonLoc = formatSeasonValue(seasonalTastes.liked_season_key, seasonalTastes.liked_season);
+    if (likedSeasonLoc) rawFoldedPrefSet.add(likedSeasonLoc.toLowerCase());
+    const likedWeatherLoc = formatWeatherValue(seasonalTastes.liked_weather_key, seasonalTastes.liked_weather);
+    if (likedWeatherLoc) rawFoldedPrefSet.add(likedWeatherLoc.toLowerCase());
 
     const rawFoldedDislikeSet = new Set();
     (Array.isArray(npc.disliked_topics) ? npc.disliked_topics : []).forEach((v) => {
       const s = String(v || '').trim();
       if (s && !isMaskedSlotValue(s, t)) rawFoldedDislikeSet.add(s.toLowerCase());
     });
+    (Array.isArray(npc.discovered_disliked_topics) ? npc.discovered_disliked_topics : []).forEach((tid) => {
+      const id = String(tid || '').trim().toLowerCase();
+      if (!id || !t) return;
+      const stdLbl = String(t(`social.topics.${id}`, '') || '').trim();
+      if (stdLbl) rawFoldedDislikeSet.add(stdLbl.toLowerCase());
+      if (id === 'anomalies_occult') {
+        const fanLbl = String(t('social.topics_fantasy.anomalies_occult', '') || '').trim();
+        if (fanLbl) rawFoldedDislikeSet.add(fanLbl.toLowerCase());
+      }
+    });
     [seasonalTastes.disliked_season, seasonalTastes.disliked_weather].forEach((v) => {
       const s = String(v || '').trim();
       if (s && !isMaskedSlotValue(s, t)) rawFoldedDislikeSet.add(s.toLowerCase());
     });
+    const dislikedSeasonLoc = formatSeasonValue(seasonalTastes.disliked_season_key, seasonalTastes.disliked_season);
+    if (dislikedSeasonLoc) rawFoldedDislikeSet.add(dislikedSeasonLoc.toLowerCase());
+    const dislikedWeatherLoc = formatWeatherValue(seasonalTastes.disliked_weather_key, seasonalTastes.disliked_weather);
+    if (dislikedWeatherLoc) rawFoldedDislikeSet.add(dislikedWeatherLoc.toLowerCase());
 
     const preferences = [];
     const prefSeen = new Set();

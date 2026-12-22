@@ -1142,6 +1142,7 @@ def is_scenario_nsfw_safe(scenario_or_key: dict[str, Any] | str | None) -> bool:
 
 __all__ = [
     "LEGACY_TO_SOCIAL_CATEGORY",
+    "LEWD_EXPLICIT_KEYWORDS",
     "NpcSocialProfile",
     "SOCIAL_CATEGORIES",
     "canonicalize_social_category",

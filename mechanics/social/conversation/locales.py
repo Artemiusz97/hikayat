@@ -834,3 +834,45 @@ def get_weather_group_label(group_id: str, lang: str = "en") -> str:
     key = str(group_id or "").strip().lower().replace(" ", "_").replace("-", "_")
     table = WEATHER_GROUP_LABELS.get(norm_lang, WEATHER_GROUP_LABELS["en"])
     return table.get(key) or WEATHER_GROUP_LABELS["en"].get(key) or key.replace("_", " ").title()
+
+
+SEASON_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "spring": "Spring",
+        "summer": "Summer",
+        "autumn": "Autumn",
+        "winter": "Winter",
+    },
+    "pl": {
+        "spring": "Wiosna",
+        "summer": "Lato",
+        "autumn": "Jesień",
+        "winter": "Zima",
+    },
+    "ms": {
+        "spring": "Musim Bunga",
+        "summer": "Musim Panas",
+        "autumn": "Musim Luruh",
+        "winter": "Musim Sejuk",
+    },
+    "de": {
+        "spring": "Frühling",
+        "summer": "Sommer",
+        "autumn": "Herbst",
+        "winter": "Winter",
+    },
+    "zh": {
+        "spring": "春季",
+        "summer": "夏季",
+        "autumn": "秋季",
+        "winter": "冬季",
+    },
+}
+
+
+def get_season_label(season: str, lang: str = "en") -> str:
+    """Return a localized canonical season label across all 5 languages."""
+    norm_lang = normalize_social_lang(lang)
+    key = str(season or "").strip().lower()
+    table = SEASON_LABELS.get(norm_lang, SEASON_LABELS["en"])
+    return table.get(key) or SEASON_LABELS["en"].get(key) or key.replace("_", " ").title()

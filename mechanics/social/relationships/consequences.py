@@ -2050,10 +2050,22 @@ def _maybe_discover_dialogue_facts(
                 sz = rt[len(pref):].strip()
                 if sz and sz == liked_s:
                     en_lbl = get_season_display_label(sz)
-                    _add_cand("liked_season", f"liked_season:{sz}", en_lbl, "seasonal_taste_unlocked", en_lbl)
+                    _add_cand(
+                        "liked_season",
+                        f"liked_season:{sz}",
+                        en_lbl,
+                        "seasonal_taste_unlocked",
+                        locales.get_season_label(sz, lang=lang) or en_lbl,
+                    )
                 elif sz and sz == disliked_s:
                     en_lbl = get_season_display_label(sz)
-                    _add_cand("disliked_season", f"disliked_season:{sz}", en_lbl, "seasonal_taste_unlocked", en_lbl)
+                    _add_cand(
+                        "disliked_season",
+                        f"disliked_season:{sz}",
+                        en_lbl,
+                        "seasonal_taste_unlocked",
+                        locales.get_season_label(sz, lang=lang) or en_lbl,
+                    )
                 break
         for pref in (
             "friendly_situational:calendar_upcoming_fest_",

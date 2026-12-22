@@ -1798,7 +1798,7 @@ def enforce_conversation_choice_bands(
                 allows_flirt=allows_flirt,
             )
             kept_b2 = [_normalize_band2_stat_and_dc(b2, lead_profile, char=lead_char) for b2 in ladder_b2]
-        elif not kept_b2 and isinstance(pace_ctx.get("active_bid"), dict):
+        elif not is_hostile_le_51 and not kept_b2 and isinstance(pace_ctx.get("active_bid"), dict):
             # Synthesize slot-1 _accept_active_bid when active bid exists even at casual vibe.
             bid_only = build_s0_s2_romantic_ladder_choices(
                 profile=lead_profile,
