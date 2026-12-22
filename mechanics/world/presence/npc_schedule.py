@@ -35,6 +35,7 @@ import db
 from .anchor_schedule import (
     _ANCHOR_ORIGINS,
     SHIFT_PROFILES,  # static-check: ignore[unused-import]
+    collect_restricted_hobby_node_ids,
     is_npc_on_active_shift,  # static-check: ignore[unused-import]
     resolve_anchor_schedule_nodes,
     select_hobby_roam_node,
@@ -1400,15 +1401,15 @@ def get_npc_schedule_node_ids(
             roam_eve_pick = roam_evening[(seed_val >> 3) % len(roam_evening)]
             if eff_nodes_map and not is_nsfw_member and not is_nsfw_guest:
                 if not trains_on_weekend and not (is_faculty and is_sunday) and not (is_faculty and "coach" in role):
-                    hb_m = select_hobby_roam_node(npc, scen_key=scen_key_low, seed_int=seed_val, block_key="morning", current_day=current_day, nodes_by_id=eff_nodes_map, excluded_node_ids=hs_locked_excl)
-                    hb_a = select_hobby_roam_node(npc, scen_key=scen_key_low, seed_int=seed_val, block_key="afternoon", current_day=current_day, nodes_by_id=eff_nodes_map, excluded_node_ids=hs_locked_excl)
+                    hb_m = select_hobby_roam_node(hydrated_for_anchor, scen_key=scen_key_low, seed_int=seed_val, block_key="morning", current_day=current_day, nodes_by_id=eff_nodes_map, excluded_node_ids=hs_locked_excl)
+                    hb_a = select_hobby_roam_node(hydrated_for_anchor, scen_key=scen_key_low, seed_int=seed_val, block_key="afternoon", current_day=current_day, nodes_by_id=eff_nodes_map, excluded_node_ids=hs_locked_excl)
                     if hb_m:
                         roam_morn_pick = hb_m
                     if hb_a:
                         roam_aft_pick = hb_a
                 if not is_faculty:
-                    hb_l = select_hobby_roam_node(npc, scen_key=scen_key_low, seed_int=seed_val, block_key="lunch", current_day=current_day, nodes_by_id=eff_nodes_map, excluded_node_ids=hs_locked_excl)
-                    hb_e = select_hobby_roam_node(npc, scen_key=scen_key_low, seed_int=seed_val, block_key="evening", current_day=current_day, nodes_by_id=eff_nodes_map, excluded_node_ids=hs_locked_excl)
+                    hb_l = select_hobby_roam_node(hydrated_for_anchor, scen_key=scen_key_low, seed_int=seed_val, block_key="lunch", current_day=current_day, nodes_by_id=eff_nodes_map, excluded_node_ids=hs_locked_excl)
+                    hb_e = select_hobby_roam_node(hydrated_for_anchor, scen_key=scen_key_low, seed_int=seed_val, block_key="evening", current_day=current_day, nodes_by_id=eff_nodes_map, excluded_node_ids=hs_locked_excl)
                     if hb_l:
                         roam_lunch_pick = hb_l
                     if hb_e:
@@ -1589,8 +1590,17 @@ def get_npc_schedule_node_ids(
             schedule_nodes["afternoon"] = s_nid if weekend else p_nid
             schedule_nodes["evening"] = s_nid
             if weekend and eff_nodes_map:
+                anom_civ_excl = collect_restricted_hobby_node_ids(eff_nodes_map)
                 for _blk_u in ("lunch", "afternoon", "evening"):
-                    _hb_u = select_hobby_roam_node(npc, scen_key=scen_key_low, seed_int=seed_val, block_key=_blk_u, current_day=current_day, nodes_by_id=eff_nodes_map)
+                    _hb_u = select_hobby_roam_node(
+                        hydrated_for_anchor,
+                        scen_key=scen_key_low,
+                        seed_int=seed_val,
+                        block_key=_blk_u,
+                        current_day=current_day,
+                        nodes_by_id=eff_nodes_map,
+                        excluded_node_ids=anom_civ_excl,
+                    )
                     if _hb_u:
                         schedule_nodes[_blk_u] = _hb_u
             schedule_nodes["night"] = f"loc_{name_slug}_apartment"
@@ -1700,7 +1710,7 @@ def get_npc_schedule_node_ids(
         and (not _is_anomalous_incursions_setting(scen_key_low))
     ):
         for _blk_ft in ("afternoon", "evening"):
-            _hb_ft = select_hobby_roam_node(npc, scen_key=scen_key_low, seed_int=seed_val, block_key=_blk_ft, current_day=current_day, nodes_by_id=eff_nodes_map)
+            _hb_ft = select_hobby_roam_node(hydrated_for_anchor, scen_key=scen_key_low, seed_int=seed_val, block_key=_blk_ft, current_day=current_day, nodes_by_id=eff_nodes_map)
             if _hb_ft:
                 schedule_nodes[_blk_ft] = _hb_ft
 

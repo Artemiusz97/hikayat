@@ -612,6 +612,64 @@ def _remap_campus_node(node_id: str, scen_key: str) -> str:
     return _remap_node_for_scenario(nid, scen_key)
 
 
+_RESTRICTED_HOBBY_VENUES: FrozenSet[str] = frozenset({
+    "bureau",
+    "containment",
+    "investigation_hub",
+})
+_RESTRICTED_HOBBY_NODE_TOKENS: Tuple[str, ...] = (
+    "fac_agency_",
+    "loc_hq_",
+    "sub_priv1_",
+    "sub_priv2_",
+    "sub_cult_",
+    "sub_synd_",
+    "containment",
+    "bureau",
+    "investigation_hub",
+    "agency_hq",
+    "agency_residence",
+)
+
+
+def _is_restricted_hobby_node(nid: str, n_obj: Mapping[str, Any], venue_key: str) -> bool:
+    """Return True if a node is Veil/agency/containment restricted for non-Special-Agent NPCs."""
+    if venue_key in _RESTRICTED_HOBBY_VENUES:
+        return True
+    if (
+        n_obj.get("is_restricted")
+        or n_obj.get("restricted")
+        or n_obj.get("agency_only")
+        or n_obj.get("special_agent_only")
+    ):
+        return True
+    scope = str(n_obj.get("access_scope") or "").strip().lower()
+    if scope in ("agency", "restricted", "containment", "secret", "special_agent"):
+        return True
+    probe = f"{nid} {n_obj.get('name') or ''} {n_obj.get('node_type') or ''} {n_obj.get('location_type') or ''}".lower()
+    return any(tok in probe for tok in _RESTRICTED_HOBBY_NODE_TOKENS)
+
+
+def collect_restricted_hobby_node_ids(nodes_by_id: Optional[Mapping[str, Any]]) -> set[str]:
+    """Return node IDs restricted from non-Special-Agent hobby roaming."""
+    if not isinstance(nodes_by_id, Mapping) or not nodes_by_id:
+        return set()
+    from mechanics.social.conversation.activity_tags import _resolve_venue_key
+
+    restricted: set[str] = set()
+    for raw_nid, n_obj in nodes_by_id.items():
+        nid = str(raw_nid or "").strip()
+        if not nid or not isinstance(n_obj, Mapping):
+            continue
+        v_key = _resolve_venue_key(
+            f"{nid} {n_obj.get('name') or ''}",
+            str(n_obj.get("node_type") or n_obj.get("location_type") or ""),
+        )
+        if _is_restricted_hobby_node(nid, n_obj, v_key):
+            restricted.add(nid)
+    return restricted
+
+
 def select_hobby_roam_node(
     npc: Mapping[str, Any],
     *,
@@ -627,6 +685,10 @@ def select_hobby_roam_node(
     if not isinstance(nodes_by_id, Mapping) or not nodes_by_id:
         return ""
     try:
+        from mechanics.characters.rosters.anomalous_npc_tags import (
+            TAG_SPECIAL_AGENT,
+            classify_anomalous_npc_tag,
+        )
         from mechanics.characters.traits.hobbies_topics import (
             HOBBY_CATALOG,
             derive_npc_hobbies_and_topics,
@@ -638,6 +700,9 @@ def select_hobby_roam_node(
     except Exception:
         return ""
 
+    npc_tag = classify_anomalous_npc_tag(dict(npc), session_id=0, scen_key=scen_key or "fantasy", read_only=True)
+    is_special_agent = npc_tag == TAG_SPECIAL_AGENT
+
     hobbies = extract_persisted_hobbies(npc)
     if not hobbies:
         hobbies = list(derive_npc_hobbies_and_topics(npc, scenario=scen_key or "fantasy").get("hobbies") or ())
@@ -648,8 +713,11 @@ def select_hobby_roam_node(
             continue
         for v_key in (spec.get("venues") or ()):
             vk = str(v_key or "").strip().lower()
-            if vk and vk != "residence":
-                allowed_venues.add(vk)
+            if not vk or vk == "residence":
+                continue
+            if not is_special_agent and vk in _RESTRICTED_HOBBY_VENUES:
+                continue
+            allowed_venues.add(vk)
     if not allowed_venues:
         return ""
 
@@ -668,6 +736,8 @@ def select_hobby_roam_node(
         n_type = str(n_obj.get("node_type") or n_obj.get("location_type") or "")
         v_key = _resolve_venue_key(f"{nid} {n_name}", n_type)
         if v_key == "residence":
+            continue
+        if not is_special_agent and _is_restricted_hobby_node(nid, n_obj, v_key):
             continue
         if v_key in allowed_venues:
             matching_nids.append(nid)

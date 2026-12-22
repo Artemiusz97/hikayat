@@ -538,7 +538,7 @@ def get_eligible_topics(scenario: str = "fantasy", *, anomalous_tag: str = "") -
     for tid, spec in GENRE_SUPERNATURAL_TOPICS.items():
         if genre not in spec["genres"]:
             continue
-        if genre == "anomalous":
+        if genre == "anomalous" or (genre == "folklore" and tid == "spirit_folklore_creatures"):
             allowed = spec.get("allowed_tags") or ()
             if tag not in allowed:
                 continue
