@@ -130,6 +130,27 @@ def _apply_stage1_hurry_gate(c: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _compute_borrowed_time_turns(lead_act: Dict[str, Any], prof: Dict[str, Any]) -> int:
+    """Compute Convince-to-Stay borrowed turns (5 crit, 4 Friend/Partner, 3 stranger/acquaintance)."""
+    chk = lead_act.get("check")
+    if isinstance(chk, dict):
+        tier = str(chk.get("tier") or "").strip().lower()
+    elif chk is not None and hasattr(chk, "tier"):
+        tier = str(getattr(chk, "tier") or "").strip().lower()
+    else:
+        tier = ""
+    if not tier:
+        tier = str(lead_act.get("tier") or "").strip().lower()
+    if tier in ("crit_success", "critical_success"):
+        return 5
+    contact = prof.get("contact") if isinstance(prof.get("contact"), dict) else {}
+    score = int(contact.get("relationship_score", contact.get("score", 0)) or 0)
+    track = str(contact.get("relationship_track") or contact.get("track") or "").strip().lower()
+    if score >= 100 or track == "romantic":
+        return 4
+    return 3
+
+
 def run_departure_turn_evaluation(
     session: Dict[str, Any],
     actions: Optional[List[Any]],
@@ -360,12 +381,14 @@ def run_departure_turn_evaluation(
                 if stage_val == "stage_1_warning" and act_targets_this_npc:
                     if is_convince_act:
                         if act_succeeded and st.get("extended_block") != curr_blk:
+                            granted_turns = _compute_borrowed_time_turns(lead_act, prof)
                             st["stage"] = "extended_stay"
-                            st["turns_remaining"] = 5
+                            st["turns_remaining"] = granted_turns
+                            st["granted_turns"] = granted_turns
                             st["extended_block"] = curr_blk
                             states[p_key] = st
                             directives.append(
-                                f"\n[STAY EXTENSION GRANTED (5 TURNS)]: The player convinced {p_nm} to stay! "
+                                f"\n[STAY EXTENSION GRANTED ({granted_turns} TURNS)]: The player convinced {p_nm} to stay! "
                                 f"{p_nm} agrees to spare a few more minutes before heading to {dest_clean}.\n"
                             )
                         else:
@@ -401,12 +424,14 @@ def run_departure_turn_evaluation(
                         )
                     elif is_convince_act:
                         if act_succeeded and st.get("extended_block") != curr_blk:
+                            granted_turns = _compute_borrowed_time_turns(lead_act, prof)
                             st["stage"] = "extended_stay"
-                            st["turns_remaining"] = 5
+                            st["turns_remaining"] = granted_turns
+                            st["granted_turns"] = granted_turns
                             st["extended_block"] = curr_blk
                             states[p_key] = st
                             directives.append(
-                                f"\n[STAY EXTENSION GRANTED (5 TURNS)]: At the last moment, the player convinced {p_nm} to stay a bit longer before heading to {dest_clean}!\n"
+                                f"\n[STAY EXTENSION GRANTED ({granted_turns} TURNS)]: At the last moment, the player convinced {p_nm} to stay a bit longer before heading to {dest_clean}!\n"
                             )
                         else:
                             states.pop(p_key, None)
@@ -424,14 +449,45 @@ def run_departure_turn_evaluation(
                     continue
 
                 if stage_val == "extended_stay":
-                    rem = int(st.get("turns_remaining", 5)) - 1
+                    # Spec §4 #2: Whichever hits 0 first (Social Energy or borrowed turns) ends the stay.
+                    energy_exhausted = False
+                    vibe_tier_now = "casual"
+                    if sess_id:
+                        try:
+                            comp_row = db.get_npc_social_composure(int(sess_id), p_nm)
+                            if comp_row is not None:
+                                raw_energy = comp_row.get("current_composure")
+                                if raw_energy is not None and int(raw_energy) <= 0:
+                                    energy_exhausted = True
+                                    vibe_tier_now = str(comp_row.get("vibe_tier") or "casual").strip().lower()
+                        except Exception:
+                            energy_exhausted = False
+                    if energy_exhausted:
+                        st["stage"] = "completed_block"
+                        st["turns_remaining"] = 0
+                        states[p_key] = st
+                        _queue_departure(p_nm, dest_loc, dest_nid, "extended_stay_energy_depleted")
+                        if vibe_tier_now == "awkward":
+                            directives.append(
+                                f"\n[STAY EXTENSION ENDED — SOCIAL ENERGY DEPLETED]: {p_nm}'s patience ran dry while already late. "
+                                f"Have {p_nm} cut things short awkwardly and physically depart the scene for {dest_clean}!\n"
+                            )
+                        else:
+                            directives.append(
+                                f"\n[STAY EXTENSION ENDED — SOCIAL ENERGY DEPLETED]: {p_nm} is out of energy and really has to run. "
+                                f"Have {p_nm} wrap up warmly and physically depart the scene for {dest_clean}!\n"
+                            )
+                        continue
+
+                    granted = int(st.get("granted_turns") or 3)
+                    rem = int(st.get("turns_remaining", granted)) - 1
                     if rem <= 0:
                         st["stage"] = "completed_block"
                         st["turns_remaining"] = 0
                         states[p_key] = st
                         _queue_departure(p_nm, dest_loc, dest_nid, "extended_stay_expired")
                         directives.append(
-                            f"\n[STAY EXTENSION COMPLETE — FINAL TURN DEPARTURE]: {p_nm}'s 5 bonus turns are up. "
+                            f"\n[STAY EXTENSION COMPLETE — FINAL TURN DEPARTURE]: {p_nm}'s {granted} bonus turns are up. "
                             f"Have {p_nm} respond warmly to the player's action, give a polite heads-up and goodbye that they truly cannot delay any longer, "
                             f"and physically depart the scene for {dest_clean}!\n"
                         )

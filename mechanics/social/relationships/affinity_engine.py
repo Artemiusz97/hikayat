@@ -358,10 +358,7 @@ def calculate_social_affinity_delta(
         rel_score = int((contact_data or {}).get("relationship_score", (contact_data or {}).get("score", 0)) or 0)
         is_meetup = bool(action.get("is_private_meetup") or (contact_data or {}).get("is_private_meetup"))
         if tier in ("crit_success", "critical_success"):
-            if rel_score < 50:
-                base_delta = 12
-                reasons.append("Critical Success (+12)")
-            elif rel_score < 100:
+            if rel_score < 100:
                 base_delta = 6
                 reasons.append("Critical Success (+6)")
             else:
@@ -369,14 +366,14 @@ def calculate_social_affinity_delta(
                 reasons.append("Critical Success (+5)")
         elif tier in ("success", "partial_success", "mixed_success") or succeeded:
             if rel_score < 50:
-                base_delta = 8
-                reasons.append("Check Success (+8)")
-            elif rel_score < 100:
                 base_delta = 4
                 reasons.append("Check Success (+4)")
-            else:
+            elif rel_score < 150:
                 base_delta = 3
                 reasons.append("Check Success (+3)")
+            else:
+                base_delta = 2
+                reasons.append("Check Success (+2)")
         elif tier in ("crit_fail", "critical_failure"):
             base_delta = -4
             reasons.append("Critical Failure (-4)")
@@ -385,8 +382,8 @@ def calculate_social_affinity_delta(
             reasons.append("Check Failure (-2)")
 
         if succeeded and is_meetup and is_target_npc:
-            base_delta += 2
-            reasons.append("Private Meetup / Date chemistry (+2)")
+            base_delta += 1
+            reasons.append("Private Meetup / Date chemistry (+1)")
 
         # Major Social Milestone: Romantic Confession
         is_confession = (
@@ -590,6 +587,47 @@ def calculate_social_affinity_delta(
             prefs_delta += fest_gift_b
             reasons.append(f"Seasonal festival keepsake bonus (+{fest_gift_b})")
 
+    # Topic & Hobby Alignment (Spec §3.5: +1/+2 on liked topic/hobby match, -2 on disliked clash)
+    topic_hobby_delta = 0
+    explicit_topic_align = str(action.get("topic_alignment") or "").strip().lower()
+    raw_topic_id = str(action.get("social_topic_id") or action.get("topic_id") or "").strip().lower()
+    raw_hobbies = action.get("_matched_hobbies") or ()
+    matched_hobbies_in = (
+        [str(h).strip().lower() for h in raw_hobbies if str(h or "").strip()]
+        if isinstance(raw_hobbies, (list, tuple, set))
+        else []
+    )
+    if explicit_topic_align or raw_topic_id or matched_hobbies_in:
+        from mechanics.characters.traits import derive_npc_hobbies_and_topics, resolve_topic_id
+
+        derived_ht = derive_npc_hobbies_and_topics(
+            {**scene_npc, **contact, "name": npc_name or contact.get("name") or scene_npc.get("name") or ""},
+            scenario=str(action.get("scenario") or contact.get("scenario") or scene_npc.get("scenario") or "fantasy"),
+        )
+        npc_hobbies = set(derived_ht.get("hobbies") or ())
+        npc_liked = set(derived_ht.get("liked_topics") or ())
+        npc_disliked = set(derived_ht.get("disliked_topics") or ())
+        canon_tid = resolve_topic_id(raw_topic_id) if raw_topic_id else ""
+        hit_liked_topic = bool(canon_tid and canon_tid in npc_liked)
+        hit_disliked_topic = bool(canon_tid and canon_tid in npc_disliked)
+        hit_hobby = bool(matched_hobbies_in and (set(matched_hobbies_in) & npc_hobbies))
+        if explicit_topic_align in ("disliked", "dislike") or hit_disliked_topic:
+            topic_hobby_delta = -2
+            prefs_delta += topic_hobby_delta
+            reasons.append("Disliked topic clash (-2)")
+        elif (
+            explicit_topic_align in ("liked", "like", "hobby")
+            or hit_liked_topic
+            or hit_hobby
+        ) and (succeeded or (is_free_action and base_delta >= 0)):
+            if tier in ("crit_success", "critical_success") or (hit_liked_topic and hit_hobby):
+                topic_hobby_delta = 2
+            else:
+                topic_hobby_delta = 1
+            prefs_delta += topic_hobby_delta
+            reasons.append(f"Liked topic/hobby resonance (+{topic_hobby_delta})")
+
+    breakdown["topic_hobby_delta"] = topic_hobby_delta
     breakdown["preferences_delta"] = prefs_delta
     breakdown["hit_disliked_gift"] = bool(hit_disliked_gift)
 
@@ -828,6 +866,25 @@ def calculate_social_affinity_delta(
         elif final_delta < 0 and loss_mult != 1.0:
             final_delta = min(-1, round(final_delta * loss_mult))
             reasons.append(f"Trait loss multiplier ({loss_mult:.2f}x)")
+
+    # Per-category trait affinity multiplier (Spec §5.2)
+    raw_social_cat = str(action.get("social_category") or action.get("category") or "").strip().lower()
+    cat_aff_mult = 1.0
+    if raw_social_cat and final_delta > 0:
+        from mechanics.social.conversation.social_profile import LEGACY_TO_SOCIAL_CATEGORY
+
+        canon_cat = LEGACY_TO_SOCIAL_CATEGORY.get(raw_social_cat, raw_social_cat)
+        if canon_cat in ("friendly", "funny", "deep", "flirty", "bold", "lewd"):
+            for t_name in clean_traits:
+                t_def = get_trait(t_name)
+                c_mod = ((t_def or {}).get("category_modifiers") or {}).get(canon_cat)
+                if isinstance(c_mod, Mapping):
+                    cat_aff_mult *= float(c_mod.get("aff_mult", 1.0))
+            cat_aff_mult = max(0.70, min(1.45, cat_aff_mult))
+            if abs(cat_aff_mult - 1.0) > 1e-6:
+                final_delta = max(1, round(final_delta * cat_aff_mult))
+                reasons.append(f"Trait {canon_cat} affinity multiplier ({cat_aff_mult:.2f}x)")
+    breakdown["category_aff_mult"] = round(cat_aff_mult, 3)
 
     # Rule 1: Check Failure Hard Ceiling
     # A failed check CANNOT yield positive affinity gain. Capped at <= 0.
