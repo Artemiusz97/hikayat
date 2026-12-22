@@ -441,17 +441,40 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                 lore_race_sc = n_race or str(wr_entry.get("race") or wr_bi.get("race") or "").strip()
                 lore_app_sc = n_app if n_app else (wr_entry.get("appearance") if isinstance(wr_entry.get("appearance"), dict) else {})
                 lore_gender_sc = n_gender or str(wr_entry.get("gender") or wr_bi.get("gender") or "").strip()
-                db.upsert_lorebook_entity(
-                    session_id=session_id,
-                    entity_type="person",
-                    name=n_name,
-                    description=lore_desc_sc,
-                    traits=lore_traits_sc,
-                    mannerisms=lore_man_sc,
-                    race=lore_race_sc,
-                    appearance=lore_app_sc,
-                    gender=lore_gender_sc,
-                )
+                if ctx.deferred_tail_writes is not None:
+                    ctx.deferred_tail_writes.append((
+                        "callable",
+                        lambda _sid=session_id,
+                        _nm=n_name,
+                        _desc=lore_desc_sc,
+                        _tr=list(lore_traits_sc),
+                        _man=lore_man_sc,
+                        _rc=lore_race_sc,
+                        _app=(dict(lore_app_sc) if isinstance(lore_app_sc, dict) else lore_app_sc),
+                        _gd=lore_gender_sc: db.upsert_lorebook_entity(
+                            session_id=_sid,
+                            entity_type="person",
+                            name=_nm,
+                            description=_desc,
+                            traits=_tr,
+                            mannerisms=_man,
+                            race=_rc,
+                            appearance=_app,
+                            gender=_gd,
+                        ),
+                    ))
+                else:
+                    db.upsert_lorebook_entity(
+                        session_id=session_id,
+                        entity_type="person",
+                        name=n_name,
+                        description=lore_desc_sc,
+                        traits=lore_traits_sc,
+                        mannerisms=lore_man_sc,
+                        race=lore_race_sc,
+                        appearance=lore_app_sc,
+                        gender=lore_gender_sc,
+                    )
             if wr_entry and session_id and not _wr_promoted_sc:
                 _wr_key_end = wr_entry.get("npc_id") or n_name
                 if ctx.deferred_tail_writes is not None:

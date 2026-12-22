@@ -144,7 +144,10 @@ def _init_physical_reduction_context(
     return pctx
 
 
-def _apply_wardrobe_transitions_and_discoveries(pctx: _PhysicalReductionContext) -> None:
+def _apply_wardrobe_transitions_and_discoveries(
+    pctx: _PhysicalReductionContext,
+    deferred_tail_writes: Optional[list] = None,
+) -> None:
     """Run Step 11.5 dynamic wardrobe transitions, pending request commits, cosmetic sync, and preset discoveries."""
     # 11.5 Dynamic Wardrobe State Transitions, Pending Request Commits, Player Cosmetic Sync & Dossier Discovery
     try:
@@ -297,12 +300,26 @@ def _apply_wardrobe_transitions_and_discoveries(pctx: _PhysicalReductionContext)
         if pctx.session_id and isinstance(pctx.updated_phys.get("actors"), dict) and _w_cands:
             _w_entries = prepare_witnessed_wardrobe_entries(_w_cands, pctx.updated_phys["actors"])
             if _w_entries:
-                db.upsert_wardrobe_preset_discoveries_batch(
-                    pctx.session_id,
-                    pctx.lead_char_pk or pctx.first_char_id,
-                    _w_entries,
-                    turn_number=_w_turn,
-                )
+                if deferred_tail_writes is not None:
+                    deferred_tail_writes.append((
+                        "callable",
+                        lambda _sid=pctx.session_id,
+                        _cid=(pctx.lead_char_pk or pctx.first_char_id),
+                        _ent=list(_w_entries),
+                        _tn=_w_turn: db.upsert_wardrobe_preset_discoveries_batch(
+                            _sid,
+                            _cid,
+                            _ent,
+                            turn_number=_tn,
+                        ),
+                    ))
+                else:
+                    db.upsert_wardrobe_preset_discoveries_batch(
+                        pctx.session_id,
+                        pctx.lead_char_pk or pctx.first_char_id,
+                        _w_entries,
+                        turn_number=_w_turn,
+                    )
     except Exception:
         pass
 
@@ -515,7 +532,7 @@ def _reduce_physical_state_and_memories(
     pctx.defer_in_person_ts = True
     reduce_physical_intimacy_step(pctx)
     sync_downed_deceased_loot_redress_restraints(pctx)
-    _apply_wardrobe_transitions_and_discoveries(pctx)
+    _apply_wardrobe_transitions_and_discoveries(pctx, deferred_tail_writes=deferred_tail_writes)
 
     if deferred_tail_writes is not None:
         if isinstance(pctx.session, dict):

@@ -94,11 +94,12 @@ def save_npc_departure_states(
     """Synchronizes npc_departure_states onto session and persists to SQLite extra_json."""
     clean_states = {_canon_npc_key(k): dict(v) for k, v in (states or {}).items() if k and isinstance(v, dict)}
     if isinstance(session, dict):
+        prev_states = get_npc_departure_states(session)
         session["npc_departure_states"] = clean_states
         if isinstance(session.get("extra"), dict):
             session["extra"]["npc_departure_states"] = clean_states
         sess_id = session.get("id")
-        if persist_db and sess_id:
+        if persist_db and sess_id and clean_states != prev_states:
             try:
                 db.update_session(int(sess_id), extra={"npc_departure_states": clean_states})
             except Exception as e:
