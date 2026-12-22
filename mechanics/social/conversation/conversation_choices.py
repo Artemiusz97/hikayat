@@ -715,6 +715,9 @@ def is_choice_allowed_for_partner_profile(
     profile: Dict[str, Any],
     session: Optional[Dict[str, Any]] = None,
     allow_convince_stay: bool = False,
+    *,
+    player_char: Optional[Dict[str, Any]] = None,
+    composure_row: Optional[Dict[str, Any]] = None,
 ) -> bool:
     """Validates structural gates (Convince Stay, Walk-Along destinations, Merchant/Faculty flirt block)."""
     c_dict = choice if isinstance(choice, dict) else {"label": str(choice or "")}
@@ -811,16 +814,38 @@ def is_choice_allowed_for_partner_profile(
                 skip_session_lookup=not bool(sess_id_chk),
             )
         )
+    eff_player_char: Optional[Dict[str, Any]] = player_char if isinstance(player_char, dict) else None
+    if eff_player_char is None and isinstance(session, dict) and session.get("character_id"):
+        try:
+            c_row = db.get_character_by_id(int(session["character_id"]))
+            if isinstance(c_row, dict):
+                eff_player_char = c_row
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            eff_player_char = None
+
     allows_flirt = deck._npc_allows_flirt(
         str(profile.get("name") or ""),
         profile.get("scene_npc"),
         profile.get("contact"),
         scen_key,
         session=session if isinstance(session, dict) else None,
+        session_id=int((session or {}).get("id") or 0) if isinstance(session, dict) else 0,
+        player_char=eff_player_char,
     )
     raw_cat_chk = str(c_dict.get("category") or "").strip().lower()
     raw_soc_cat_chk = str(c_dict.get("social_category") or "").strip().lower()
-    if raw_cat_chk == "lewd_explicit" or raw_soc_cat_chk == "lewd":
+    inferred_cat_chk = (
+        _infer_social_category_from_choice(c_dict)
+        if not (raw_cat_chk or raw_soc_cat_chk)
+        else ""
+    )
+    if (
+        raw_cat_chk == "lewd_explicit"
+        or raw_soc_cat_chk == "lewd"
+        or inferred_cat_chk == "lewd_explicit"
+    ):
         if not deck._npc_allows_lewd(
             str(profile.get("name") or ""),
             profile.get("scene_npc"),
@@ -828,12 +853,15 @@ def is_choice_allowed_for_partner_profile(
             scen_key,
             session=session if isinstance(session, dict) else None,
             session_id=int((session or {}).get("id") or 0) if isinstance(session, dict) else 0,
+            player_char=eff_player_char,
+            composure_row=composure_row,
         ):
             return False
     if not allows_flirt:
         if (
             raw_cat_chk in ("flirt_chemistry", "lewd_explicit")
             or raw_soc_cat_chk in ("flirty", "lewd")
+            or inferred_cat_chk in ("flirt_chemistry", "lewd_explicit")
             or c_intent == "romantic_confession"
             or _ROMANTIC_ADVANCE_RE.search(lbl)
         ):
@@ -1114,7 +1142,13 @@ def _infer_social_category_from_choice(c: Dict[str, Any]) -> str:
         return "friction_rivalry"
     if raw_soc == "deep":
         return "get_to_know"
-    lbl = str(c.get("label") or "").lower()
+    raw_text = str(c.get("label") or c.get("text") or c.get("action") or "").strip()
+    if raw_text:
+        from mechanics.social.conversation.social_profile import classify_custom_social_action
+
+        if classify_custom_social_action(raw_text, is_nsfw=True, allows_flirt=True).get("social_category") == "lewd":
+            return "lewd_explicit"
+    lbl = raw_text.lower()
     if any(w in lbl for w in ("apologize", "make amends", "clear the air", "own up", "explain why")):
         return "clear_the_air"
     if any(w in lbl for w in ("flirt", "tease", "wink", "compliment", "gaze", "brush", "charm", "chemistry", "blush")):
@@ -1230,6 +1264,7 @@ def _reconcile_band2_with_dealt_seeds(
     seen_lbls: Set[str],
     clear_the_air_required: bool = False,
     lead_char: Optional[Dict[str, Any]] = None,
+    composure_row: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """3-pass seed reconciliation: Pass 1 exact topic_id -> Pass 2 category slot -> Pass 3 deterministic fallback."""
     lead_partner = clean_partners[0]
@@ -1298,7 +1333,9 @@ def _reconcile_band2_with_dealt_seeds(
             )
             syn_w = synthesize_choice_from_seed(w_seed, prof_for_w, session=sess)
             wk = syn_w["label"].strip().lower()
-            if wk not in seen_lbls and is_choice_allowed_for_partner_profile(syn_w, prof_for_w, session=sess):
+            if wk not in seen_lbls and is_choice_allowed_for_partner_profile(
+                syn_w, prof_for_w, session=sess, player_char=lead_char, composure_row=composure_row
+            ):
                 claimed_seed_idx.add(w_idx)
                 seen_lbls.add(wk)
                 reconciled.append(_normalize_band2_stat_and_dc(syn_w, prof_for_w, char=lead_char))
@@ -1322,7 +1359,9 @@ def _reconcile_band2_with_dealt_seeds(
         )
         syn = synthesize_choice_from_seed(s, prof_s, session=sess)
         sk = syn["label"].strip().lower()
-        if sk not in seen_lbls and is_choice_allowed_for_partner_profile(syn, prof_s, session=sess):
+        if sk not in seen_lbls and is_choice_allowed_for_partner_profile(
+            syn, prof_s, session=sess, player_char=lead_char, composure_row=composure_row
+        ):
             claimed_seed_idx.add(idx)
             seen_lbls.add(sk)
             reconciled.append(_normalize_band2_stat_and_dc(syn, prof_s, char=lead_char))
@@ -1563,7 +1602,14 @@ def enforce_conversation_choice_bands(
                 continue
             if is_conversational_exit(lbl):
                 continue
-            if not is_choice_allowed_for_partner_profile(src, lead_profile, session=sess, allow_convince_stay=in_stage_1):
+            if not is_choice_allowed_for_partner_profile(
+                src,
+                lead_profile,
+                session=sess,
+                allow_convince_stay=in_stage_1,
+                player_char=lead_char if isinstance(lead_char, dict) else None,
+                composure_row=comp_row,
+            ):
                 continue
 
         is_quest_c = _is_verified_quest_choice(src)
@@ -1790,7 +1836,35 @@ def enforce_conversation_choice_bands(
 
     clear_the_air_req = comp_clear_req
     dealt_seeds = sess.get("_dealt_social_seeds")
-    if (clear_the_air_req or is_hostile_le_51) and not (isinstance(dealt_seeds, list) and dealt_seeds):
+    if (clear_the_air_req or is_hostile_le_51) and isinstance(dealt_seeds, list):
+        dealt_seeds = [
+            s
+            for s in dealt_seeds
+            if isinstance(s, dict)
+            and (
+                str(s.get("category") or "").strip().lower() in ("clear_the_air", "friction_rivalry")
+                or str(s.get("social_category") or "").strip().lower() in ("bold", "quest", "utility", "exit")
+                or str(s.get("topic_id") or "").strip().lower().startswith("clear_the_air:")
+            )
+        ]
+        if is_hostile_le_51:
+            dealt_seeds = [
+                s
+                for s in dealt_seeds
+                if str(s.get("social_category") or "").strip().lower() not in ("friendly", "funny", "deep", "flirty", "lewd")
+                and str(s.get("category") or "").strip().lower()
+                not in ("friendly_situational", "humor_banter", "get_to_know", "callbacks_history", "flirt_chemistry", "lewd_explicit")
+            ]
+    has_cta_seed = bool(
+        isinstance(dealt_seeds, list)
+        and any(
+            str(s.get("category") or "").strip().lower() == "clear_the_air"
+            or str(s.get("topic_id") or "").strip().lower().startswith("clear_the_air:")
+            for s in dealt_seeds
+            if isinstance(s, dict)
+        )
+    )
+    if (clear_the_air_req or is_hostile_le_51) and not has_cta_seed:
         dealt_seeds = deck.deal_social_deck_seeds(
             session=sess,
             partners=clean_partners,
@@ -1813,6 +1887,7 @@ def enforce_conversation_choice_bands(
             seen_lbls=seen_lbls,
             clear_the_air_required=bool(clear_the_air_req or is_hostile_le_51),
             lead_char=lead_char,
+            composure_row=comp_row,
         )
 
     if len(band2) < desired_min_b2:
@@ -1831,7 +1906,13 @@ def enforce_conversation_choice_bands(
             if (
                 (not fb_tid or fb_tid not in seen_topic_ids)
                 and fb_k not in seen_lbls
-                and is_choice_allowed_for_partner_profile(fb2, lead_profile, session=sess)
+                and is_choice_allowed_for_partner_profile(
+                    fb2,
+                    lead_profile,
+                    session=sess,
+                    player_char=lead_char if isinstance(lead_char, dict) else None,
+                    composure_row=comp_row,
+                )
             ):
                 if fb_tid:
                     seen_topic_ids.add(fb_tid)
