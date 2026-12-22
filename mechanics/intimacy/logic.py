@@ -555,10 +555,11 @@ _OPENNESS_LOW_KEYWORDS = ("priest", "nun", "shrine", "pure", "innocent", "modest
 _OPENNESS_HIGH_KEYWORDS = ("succubus", "demon", "seduct", "brat", "gyaru", "hedonist", "entertainer", "idol")
 
 
-def _axis_seed_hash(desc: Any, race: str, gender: str, traits: Optional[List[str]], role: str) -> int:
+def _axis_seed_hash(desc: Any, race: str, gender: str, traits: Optional[List[str]], role: str, *, axis: str = "") -> int:
     desc_text = " ".join(str(v) for v in desc.values() if v) if isinstance(desc, dict) else str(desc or "")
+    prefix = f"{axis}::" if axis else ""
     seed_str = (
-        desc_text + "_" + str(race or "") + "_" + str(gender or "") + "_"
+        prefix + desc_text + "_" + str(race or "") + "_" + str(gender or "") + "_"
         + " ".join(str(t) for t in (traits or [])) + "_" + str(role or "")
     ).encode("utf-8")
     return int(hashlib.md5(seed_str).hexdigest(), 16) if seed_str else 0
@@ -641,7 +642,7 @@ def infer_intimate_demeanor_from_traits(desc: Any = "", race: str = "human", gen
     """Infers an authentic intimate demeanor using explicit 33-trait soft weight tables with Gap-Moe diversity floor."""
     if isinstance(desc, dict):
         desc = " ".join(str(v) for v in desc.values() if v)
-    hash_val = _axis_seed_hash(desc, race, gender, traits, role)
+    hash_val = _axis_seed_hash(desc, race, gender, traits, role, axis="demeanor")
     weights: Dict[str, float] = {k: 1.0 for k in INTIMATE_DEMEANOR_IDS}
 
     unmatched_tokens: List[str] = []
@@ -669,7 +670,7 @@ def infer_intimate_dynamic_from_traits(desc: Any = "", race: str = "human", gend
     """Infers an intimate dynamic using explicit 33-trait soft weight tables with Gap-Moe diversity floor."""
     if isinstance(desc, dict):
         desc = " ".join(str(v) for v in desc.values() if v)
-    hash_val = _axis_seed_hash(desc, race, gender, traits, role)
+    hash_val = _axis_seed_hash(desc, race, gender, traits, role, axis="dynamic")
     weights: Dict[str, float] = {k: 1.0 for k in INTIMATE_DYNAMIC_IDS}
 
     unmatched_tokens: List[str] = []
@@ -700,7 +701,7 @@ def infer_erotic_openness_from_traits(desc: Any = "", race: str = "human", gende
     """
     if isinstance(desc, dict):
         desc = " ".join(str(v) for v in desc.values() if v)
-    hash_val = _axis_seed_hash(desc, race, gender, traits, role)
+    hash_val = _axis_seed_hash(desc, race, gender, traits, role, axis="openness")
     weights: Dict[str, float] = dict(_OPENNESS_BASELINE_WEIGHTS)
 
     unmatched_tokens: List[str] = []
