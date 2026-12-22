@@ -107,6 +107,12 @@ class _InitiativeContext:
     private_partner_treating: bool = False
     private_requires_unlock: bool = False
     private_fogged_npc: str = ""
+    vibe_tier: str = ""
+    npc_profile: Any = None
+    is_nsfw: bool = False
+    allows_flirt: bool = False
+    effective_privacy: str = "public"
+    mutual_ties: tuple[Mapping[str, Any], ...] = ()
 
     def privacy_ok(self, target_stage: str) -> bool:
         """Return True when target_stage meets public/discreet/private venue rules."""
@@ -200,7 +206,7 @@ def select_spotlight_partner(
         c
         for c in valid_partners
         if str(c.get("disposition") or "").strip().lower() != "hostile"
-        and str(c.get("composure_state") or "").strip().lower() not in SUPPRESSING_COMPOSURE_STATES
+        and _is_composure_suppressed(str(c.get("composure_state") or "")) is False
         and safe_int(c.get("clear_the_air_required"), 0) != 1
     ]
     if not non_blocked:
@@ -302,6 +308,135 @@ def _extract_partner_mood(
     return ""
 
 
+def _is_composure_suppressed(raw_state: str) -> bool:
+    st = str(raw_state or "").strip().lower()
+    return st in SUPPRESSING_COMPOSURE_STATES or st == "focus_on_road"
+
+
+def select_steered_hook(
+    contact: Mapping[str, Any] | None,
+    *,
+    vibe_tier: str,
+    turn_number: int,
+    session_id: int = 0,
+    npc_profile: Any = None,
+    is_nsfw: bool = False,
+    allows_flirt: bool = False,
+    effective_privacy: str = "public",
+    mutual_ties: Iterable[Mapping[str, Any] | str] | None = None,
+    recent_hook_keys: Iterable[str] | None = None,
+) -> dict[str, Any] | None:
+    """Deterministically pick an S0 `active_steered_hook` (Ruling 6 schema) at warm/clicking Vibe."""
+    eff_vibe = str(vibe_tier or "").strip().lower()
+    if eff_vibe not in ("warm", "clicking"):
+        return None
+    c_dict = dict(contact) if isinstance(contact, Mapping) else {}
+    comp_state = str(c_dict.get("composure_state") or "").strip().lower()
+    disp = str(c_dict.get("disposition") or "").strip().lower()
+    if disp == "hostile" or _is_composure_suppressed(comp_state) or safe_int(c_dict.get("clear_the_air_required"), 0) == 1:
+        return None
+
+    from mechanics.characters.rosters.roster_tags import is_child_record
+    from mechanics.characters.traits import CORE_TOPIC_CATALOG, GENRE_SUPERNATURAL_TOPICS, HOBBY_CATALOG
+
+    scen_key = str(c_dict.get("scenario") or "").strip()
+    is_child_npc = is_child_record(c_dict, scen_key=scen_key or "fantasy") if c_dict else False
+    eff_allows_flirt = bool(allows_flirt) and not is_child_npc
+    eff_nsfw = bool(is_nsfw) and eff_allows_flirt
+
+    prof = npc_profile
+    if prof is None:
+        from mechanics.social.conversation.social_profile import resolve_npc_social_profile
+
+        prof = resolve_npc_social_profile(
+            c_dict,
+            is_nsfw=eff_nsfw,
+            allows_flirt=eff_allows_flirt,
+        )
+
+    candidates: list[tuple[str, str, str]] = []
+    for hid in (getattr(prof, "hobbies", ()) or ()):
+        h_key = str(hid or "").strip().lower()
+        if not h_key:
+            continue
+        h_spec = HOBBY_CATALOG.get(h_key) or {}
+        h_lbl = str(h_spec.get("label") or h_key.replace("_", " ").title()).strip()
+        if h_lbl:
+            candidates.append(("hobby", h_key, h_lbl))
+
+    topic_catalog = {**CORE_TOPIC_CATALOG, **GENRE_SUPERNATURAL_TOPICS}
+    for tid in (getattr(prof, "liked_topics", ()) or ()):
+        t_key = str(tid or "").strip().lower()
+        if not t_key:
+            continue
+        t_spec = topic_catalog.get(t_key) or {}
+        t_lbl = str(t_spec.get("label") or t_key.replace("_", " ").title()).strip()
+        if t_lbl:
+            candidates.append(("liked_topic", t_key, t_lbl))
+
+    for tid in (getattr(prof, "disliked_topics", ()) or ()):
+        t_key = str(tid or "").strip().lower()
+        if not t_key:
+            continue
+        t_spec = topic_catalog.get(t_key) or {}
+        t_lbl = str(t_spec.get("label") or t_key.replace("_", " ").title()).strip()
+        if t_lbl:
+            candidates.append(("disliked_topic", t_key, t_lbl))
+
+    raw_ties: list[Any] = list(mutual_ties or ())
+    if not raw_ties and isinstance(c_dict.get("mutual_ties"), Iterable) and not isinstance(c_dict.get("mutual_ties"), (str, bytes, Mapping)):
+        raw_ties = list(c_dict["mutual_ties"])
+    for tie in raw_ties[:4]:
+        if isinstance(tie, Mapping):
+            t_nm = str(tie.get("display_name") or tie.get("name") or tie.get("other_person_key") or "").strip()
+        else:
+            t_nm = str(tie or "").strip()
+        if t_nm and t_nm.lower() not in ("player", "none"):
+            tie_key = db.canon_social_npc_id(t_nm)
+            if tie_key:
+                candidates.append(("mutual_tie", tie_key, t_nm))
+
+    anom_tag = str(getattr(prof, "anomalous_tag", "") or "").strip().lower()
+    prov_tags = {str(t).strip().lower() for t in (getattr(prof, "provocative_tags", ()) or ()) if str(t).strip()}
+    prov_lvl = safe_int(getattr(prof, "provocative_voice_level", 0), 0)
+    contrast_arch = str(getattr(prof, "contrast_archetype", "") or "").strip().lower()
+    if (
+        eff_nsfw
+        and eff_allows_flirt
+        and anom_tag not in ("anomaly", "anomaly_entity")
+        and prov_lvl >= 1
+        and prov_tags
+        and (eff_vibe == "clicking" or prov_lvl >= 2 or "shameless" in prov_tags)
+    ):
+        priv_low = str(effective_privacy or "public").strip().lower()
+        op_low = str(getattr(prof, "openness_tier", "") or "").strip().lower()
+        if contrast_arch == "all_talk_tease" or ("provocateur" in prov_tags and op_low == "prude"):
+            p_key, p_lbl = "bold_dare", "a bold teasing dare"
+        elif priv_low == "public" and not ("shameless" in prov_tags and bool(getattr(prof, "has_public_thrill", False))):
+            p_key, p_lbl = "cheeky_innuendo", "a cheeky double entendre"
+        else:
+            p_key, p_lbl = "risque_remark", "an unfiltered risqué remark"
+        candidates.append(("provocative", p_key, p_lbl))
+
+    if not candidates:
+        return None
+
+    recent_set = {str(k).strip().lower() for k in (recent_hook_keys or ()) if str(k).strip()}
+    fresh = [c for c in candidates if f"{c[0]}:{c[1]}" not in recent_set and c[1] not in recent_set]
+    pool = fresh if fresh else candidates
+
+    npc_id = db.canon_social_npc_id(str(c_dict.get("npc_id") or c_dict.get("npc_key") or c_dict.get("name") or "partner"))
+    t_num = max(1, safe_int(turn_number, 1))
+    digest = hashlib.md5(f"steered_hook:{safe_int(session_id, 0)}:{npc_id}:{t_num}:{eff_vibe}".encode("utf-8")).hexdigest()
+    hook_type, hook_key, hook_label = pool[int(digest[:8], 16) % len(pool)]
+    return {
+        "hook_type": hook_type,
+        "key": hook_key,
+        "label": hook_label,
+        "turn_set": t_num,
+    }
+
+
 def _is_s0_suppressed_by_context(ctx: _InitiativeContext) -> bool:
     if is_combat_or_live_enemies(ctx.sess) or ctx.elig.get("combat_suppressed"):
         return True
@@ -312,7 +447,7 @@ def _is_s0_suppressed_by_context(ctx: _InitiativeContext) -> bool:
         return True
     if safe_int(ctx.contact.get("clear_the_air_required"), 0) == 1:
         return True
-    if str(ctx.contact.get("composure_state") or "").strip().lower() in SUPPRESSING_COMPOSURE_STATES:
+    if _is_composure_suppressed(str(ctx.contact.get("composure_state") or "")):
         return True
     if _extract_partner_mood(ctx.sess, ctx.contact, ctx.drive_state, ctx.elig) in MOOD_SUPPRESSING_S0:
         return True
@@ -369,6 +504,7 @@ def _build_initiative_result(
     partner_treating_love_hotel: bool = False,
     requires_residence_unlock: bool = False,
     fogged_residence_npc: str = "",
+    active_steered_hook: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "mode": mode,
@@ -386,6 +522,7 @@ def _build_initiative_result(
         "partner_treating_love_hotel": bool(partner_treating_love_hotel),
         "requires_residence_unlock": bool(requires_residence_unlock),
         "fogged_residence_npc": str(fogged_residence_npc or ""),
+        "active_steered_hook": dict(active_steered_hook) if isinstance(active_steered_hook, Mapping) else None,
     }
 
 
@@ -824,6 +961,24 @@ def _resolve_s0_cadence_bid(ctx: _InitiativeContext, last_s0_bid_turn: int) -> d
     if turns_since < target_cadence:
         return None
     want_obj = ctx.pick_want("S0") if eff_s0 == "romantic_spark" else ctx.pick_safe_s0_want(eff_s0)
+    steered_hook: dict[str, Any] | None = None
+    if str(ctx.vibe_tier or "").strip().lower() in ("warm", "clicking"):
+        prev_hooks = list(ctx.drive_state.get("recent_steered_hooks") or [])
+        prev_active = ctx.drive_state.get("active_steered_hook")
+        if isinstance(prev_active, Mapping) and prev_active.get("key"):
+            prev_hooks.append(f"{prev_active.get('hook_type', '')}:{prev_active.get('key', '')}")
+        steered_hook = select_steered_hook(
+            ctx.contact,
+            vibe_tier=ctx.vibe_tier,
+            turn_number=ctx.turn_number,
+            session_id=ctx.sid,
+            npc_profile=ctx.npc_profile,
+            is_nsfw=ctx.is_nsfw,
+            allows_flirt=ctx.allows_flirt,
+            effective_privacy=ctx.effective_privacy,
+            mutual_ties=ctx.mutual_ties,
+            recent_hook_keys=prev_hooks,
+        )
     return _build_initiative_result(
         mode="bid",
         bid_type="social_s0",
@@ -831,6 +986,7 @@ def _resolve_s0_cadence_bid(ctx: _InitiativeContext, last_s0_bid_turn: int) -> d
         want=want_obj,
         guaranteed_consent=True,
         s0_drive=eff_s0,
+        active_steered_hook=steered_hook,
     )
 
 
@@ -850,6 +1006,12 @@ def _build_initiative_context(
     turn_number: int,
     desire_room_mode: bool = False,
     nearby_discreet_node: dict[str, Any] | None = None,
+    vibe_tier: str = "",
+    npc_profile: Any = None,
+    is_nsfw: bool = False,
+    allows_flirt: bool = False,
+    effective_privacy: str = "public",
+    mutual_ties: Iterable[Mapping[str, Any] | str] | None = None,
 ) -> _InitiativeContext:
     sess = dict(session) if isinstance(session, Mapping) else {}
     c_dict = dict(contact) if isinstance(contact, Mapping) else {}
@@ -894,7 +1056,7 @@ def _build_initiative_context(
         bool(elig.get("hard_excluded"))
         or (disposition == "hostile")
         or clear_air
-        or (comp_state in SUPPRESSING_COMPOSURE_STATES)
+        or _is_composure_suppressed(comp_state)
     )
     blocked_ctx = (
         hard_excl
@@ -1012,6 +1174,12 @@ def _build_initiative_context(
         private_partner_treating=bool(priv_map.get("partner_treating_love_hotel")),
         private_requires_unlock=bool(priv_map.get("requires_residence_unlock")),
         private_fogged_npc=str(priv_map.get("fogged_residence_npc") or ""),
+        vibe_tier=str(vibe_tier or "").strip().lower(),
+        npc_profile=npc_profile,
+        is_nsfw=bool(is_nsfw),
+        allows_flirt=bool(allows_flirt),
+        effective_privacy=str(effective_privacy or "public").strip().lower() or "public",
+        mutual_ties=tuple(mutual_ties or ()),
     )
 
 
@@ -1033,6 +1201,12 @@ def resolve_npc_initiative(
     last_s0_bid_turn: int = 0,
     desire_room_mode: bool = False,
     nearby_discreet_node: dict[str, Any] | None = None,
+    vibe_tier: str = "",
+    npc_profile: Any = None,
+    is_nsfw: bool = False,
+    allows_flirt: bool = False,
+    effective_privacy: str = "public",
+    mutual_ties: Iterable[Mapping[str, Any] | str] | None = None,
 ) -> dict[str, Any]:
     """Resolve hybrid NPC initiative ('none' | 'bid' | 'direct_escalate') honoring pacing, privacy, virginity, and S0 cadence."""
     ctx = _build_initiative_context(
@@ -1050,6 +1224,12 @@ def resolve_npc_initiative(
         turn_number=turn_number,
         desire_room_mode=desire_room_mode,
         nearby_discreet_node=nearby_discreet_node,
+        vibe_tier=vibe_tier,
+        npc_profile=npc_profile,
+        is_nsfw=is_nsfw,
+        allows_flirt=allows_flirt,
+        effective_privacy=effective_privacy,
+        mutual_ties=mutual_ties,
     )
 
     if is_combat_or_live_enemies(ctx.sess) or ctx.elig.get("combat_suppressed"):

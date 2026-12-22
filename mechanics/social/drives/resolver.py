@@ -422,7 +422,7 @@ def _evaluate_eligibility_core(
         exclusion_reason = "anomaly_or_nonsapient"
     elif is_hostile:
         exclusion_reason = "hostile"
-    elif clear_the_air or comp_state in SUPPRESSING_COMPOSURE_STATES:
+    elif clear_the_air or comp_state in SUPPRESSING_COMPOSURE_STATES or comp_state == "focus_on_road":
         exclusion_reason = "composure_gated"
     elif _is_kin_to_player(c_dict, basic, relations, session_id=session_id, person_key=person_key, conn=conn):
         exclusion_reason = "kin_taboo"
@@ -770,6 +770,12 @@ def resolve_or_seed_npc_drive(
             "phone_prime_consumed": str(existing.get("phone_prime_consumed") or ""),
             "last_bid_turn": last_bid_turn,
         }
+        prev_hook = _normalize_active_steered_hook(existing.get("active_steered_hook"))
+        if prev_hook is not None:
+            resolved["active_steered_hook"] = prev_hook
+        prev_recent_hooks = existing.get("recent_steered_hooks")
+        if isinstance(prev_recent_hooks, list) and prev_recent_hooks:
+            resolved["recent_steered_hooks"] = [str(k) for k in prev_recent_hooks[-6:] if str(k or "").strip()]
         changed = (
             resolved["state"] != prev_state
             or resolved["s0_drive"] != str(existing.get("s0_drive") or "none")
@@ -974,6 +980,24 @@ def apply_npc_drive_decline(
         out["heat"] = min(cur_heat, 20)
 
     return out
+
+
+def _normalize_active_steered_hook(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, Mapping):
+        return None
+    h_type = str(raw.get("hook_type") or "").strip().lower()
+    if h_type not in ("hobby", "liked_topic", "disliked_topic", "mutual_tie", "provocative"):
+        return None
+    h_key = str(raw.get("key") or "").strip()
+    h_label = str(raw.get("label") or "").strip()
+    if not h_key or not h_label:
+        return None
+    return {
+        "hook_type": h_type,
+        "key": h_key,
+        "label": h_label,
+        "turn_set": max(1, _safe_int(raw.get("turn_set"), 1)),
+    }
 
 
 def get_visible_drive_tag(

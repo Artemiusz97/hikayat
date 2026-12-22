@@ -692,6 +692,17 @@ def _process_escorts_phone_and_recruitment(ctx: _SocialPostTurnContext) -> None:
                             **anom_extra_comp,
                         }
                         db.add_session_party_npc(session_id, companion_data)
+                        try:
+                            db.record_npc_social_milestone(
+                                session_id,
+                                target_npc_name,
+                                flag="recruited_party",
+                                turn_updated=int((session or {}).get("_target_turn") or db.get_effective_session_turn(session_id)),
+                            )
+                        except (NameError, UnboundLocalError, ImportError):
+                            raise
+                        except Exception as _rec_ms_err:
+                            log.debug("Failed recording recruited_party milestone for %s: %s", target_npc_name, _rec_ms_err)
                         
                         new_curr_npcs = [n for n in curr_npcs if (n.get("name", "") if isinstance(n, dict) else str(n)).lower() != target_npc_name.lower()]
                         db.update_session_npcs(session_id, new_curr_npcs)
@@ -881,6 +892,138 @@ def _filter_and_deduplicate_relationship_updates(ctx: _SocialPostTurnContext) ->
 
 
 
+def _record_turn_social_milestones(ctx: _SocialPostTurnContext) -> None:
+    """Persist milestone_flags_json entries for completed Dates and completed NPC/story quests."""
+    session_id = ctx.session_id
+    if not session_id:
+        return
+    outcome = ctx.outcome if isinstance(ctx.outcome, dict) else {}
+    turn_num = _resolve_current_turn_1based(ctx.session, outcome)
+
+    # 1. Completed appointments / Dates flagged on outcome
+    completed_appts = list(outcome.get("_completed_appointment_npc_ids") or ())
+    if completed_appts:
+        for raw_appt_npc in completed_appts:
+            appt_nm = str(raw_appt_npc or "").strip()
+            if not appt_nm:
+                continue
+            try:
+                db.record_npc_social_milestone(session_id, appt_nm, flag="completed_date", turn_updated=turn_num)
+                c_appt = db.get_contact(session_id, appt_nm, ctx.first_char_id)
+                trk = str((c_appt or {}).get("track") or (c_appt or {}).get("relationship_track") or "").strip().lower()
+                if trk in ("romantic", "romance", "dating", "lover", "lovers", "partner", "spouse", "engaged"):
+                    db.record_npc_social_milestone(
+                        session_id, appt_nm, flag="completed_date_after_confession", turn_updated=turn_num
+                    )
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _appt_ms_err:
+                log.debug("Failed recording completed_date milestone for %s: %s", appt_nm, _appt_ms_err)
+
+    # 2. Completed NPC / story quests
+    reward_notices = [
+        rn for rn in (outcome.get("_quest_reward_notices") or ())
+        if isinstance(rn, dict) and rn.get("claimed", True)
+    ]
+    pre_q_done = (
+        (outcome.get("_pre_turn_quests") or {}).get("completed_quests")
+        if isinstance(outcome.get("_pre_turn_quests"), dict)
+        else ()
+    )
+    extra_done_qids = [
+        str(q).strip()
+        for q in (list(outcome.get("completed_quests") or ()) + list(pre_q_done or ()))
+        if str(q or "").strip()
+    ]
+    if not reward_notices and not extra_done_qids:
+        return
+
+    try:
+        from game_engine.npcs.cast_planner import _matches_name_boundary
+
+        all_quests = db.get_quests(session_id) or []
+        quests_by_id = {
+            str(q.get("quest_id") or "").strip(): q
+            for q in all_quests
+            if isinstance(q, dict) and str(q.get("quest_id") or "").strip()
+        }
+        contacts = db.get_contacts(session_id, ctx.first_char_id) or []
+        candidate_names: list[str] = []
+        seen_cand_low: set[str] = set()
+
+        def _add_cand(raw_nm: Any) -> None:
+            clean = str(raw_nm or "").strip()
+            if not clean:
+                return
+            low = clean.lower()
+            if low not in seen_cand_low:
+                seen_cand_low.add(low)
+                candidate_names.append(clean)
+
+        for c_row in contacts:
+            if isinstance(c_row, dict):
+                _add_cand(c_row.get("name"))
+        for sn in (ctx.all_scene_npcs or ()):
+            _add_cand(sn.get("name") if isinstance(sn, dict) else sn)
+
+        seen_qids: set[str] = set()
+        quest_entries: list[dict[str, Any]] = []
+        for rn in reward_notices:
+            qid = str(rn.get("quest_id") or "").strip()
+            if qid:
+                seen_qids.add(qid)
+            q_row = dict(quests_by_id.get(qid) or {})
+            q_row.update({k: v for k, v in rn.items() if v not in (None, "")})
+            quest_entries.append(q_row)
+        for qid in extra_done_qids:
+            if qid in seen_qids:
+                continue
+            seen_qids.add(qid)
+            q_row = quests_by_id.get(qid)
+            if isinstance(q_row, dict):
+                quest_entries.append(dict(q_row))
+
+        for q_ent in quest_entries:
+            q_type_low = str(q_ent.get("quest_type") or "").strip().lower()
+            is_story = bool(q_ent.get("is_story_quest") or q_type_low in ("story quest", "main quest", "story", "main"))
+            matched_npcs: set[str] = set()
+            for field_k in ("client_npc", "giver_name", "quest_giver", "npc_name", "target_npc", "contact_npc", "companion_npc"):
+                val = str(q_ent.get(field_k) or "").strip()
+                if val:
+                    matched_npcs.add(val)
+            inv_list = q_ent.get("involved_npcs")
+            if isinstance(inv_list, (list, tuple)):
+                for item in inv_list:
+                    clean_i = str(item or "").strip()
+                    if clean_i:
+                        matched_npcs.add(clean_i)
+
+            text_parts = [
+                str(q_ent.get("title") or ""),
+                str(q_ent.get("objective") or ""),
+                str(q_ent.get("description") or ""),
+            ]
+            for so in (q_ent.get("sub_objectives") or ()):
+                if isinstance(so, dict):
+                    text_parts.append(str(so.get("text") or so.get("title") or ""))
+                else:
+                    text_parts.append(str(so or ""))
+            quest_blob = " ".join(p for p in text_parts if p).strip()
+            if quest_blob:
+                for cand in candidate_names:
+                    if _matches_name_boundary(cand, quest_blob):
+                        matched_npcs.add(cand)
+
+            for npc_nm in matched_npcs:
+                db.record_npc_social_milestone(session_id, npc_nm, flag="completed_npc_quest", turn_updated=turn_num)
+                if is_story:
+                    db.record_npc_social_milestone(session_id, npc_nm, flag="completed_story_quest", turn_updated=turn_num)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as _q_ms_err:
+        log.debug("Failed recording quest completion milestones: %s", _q_ms_err)
+
+
 def _reduce_social_and_milestones(
     session_id: int,
     session: dict[str, Any],
@@ -941,4 +1084,5 @@ def _reduce_social_and_milestones(
     if not _in_des_social:
         milestones_ripples.scan_active_contacts_for_milestones(ctx)
         milestones_ripples.check_immediate_secret_affair_discovery(ctx)
+        _record_turn_social_milestones(ctx)
     milestones_ripples.finalize_v50_social_turn_state(ctx, snapshot_db=snapshot_db)

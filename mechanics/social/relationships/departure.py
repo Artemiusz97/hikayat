@@ -282,6 +282,25 @@ def run_departure_turn_evaluation(
                         db.update_phone_appointment_status(int(sess_id), p_nm.lower().replace(" ", "_"), "completed")
                     except Exception:
                         pass
+                    try:
+                        _dep_turn = int(session.get("turn_count") or 0)
+                        db.record_npc_social_milestone(
+                            int(sess_id),
+                            p_nm,
+                            flag="completed_date",
+                            turn_updated=_dep_turn,
+                        )
+                        _c_dep = prof.get("contact") if isinstance(prof.get("contact"), dict) else {}
+                        _trk_dep = str(_c_dep.get("track") or _c_dep.get("relationship_track") or "").strip().lower()
+                        if _trk_dep in ("romantic", "romance", "dating", "lover", "lovers", "partner", "spouse", "engaged"):
+                            db.record_npc_social_milestone(
+                                int(sess_id),
+                                p_nm,
+                                flag="completed_date_after_confession",
+                                turn_updated=_dep_turn,
+                            )
+                    except Exception:
+                        pass
                 if prof["is_npc_home_or_office"]:
                     directives.append(
                         f"\n[PRIVATE MEETUP GOODBYE (AT {p_nm.upper()}'S SPACE)]: The player is wrapping up the meetup. "
