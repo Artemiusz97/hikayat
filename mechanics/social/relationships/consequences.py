@@ -1562,32 +1562,119 @@ def _resolve_ambient_weather_nudge(
     return 1.00, 0
 
 
+def _extract_npc_appearance(contact_obj: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(contact_obj, dict):
+        return {}
+    app = contact_obj.get("appearance")
+    if isinstance(app, str) and app.strip().startswith("{"):
+        try:
+            app = json.loads(app)
+        except Exception:
+            app = {}
+    if isinstance(app, dict) and app:
+        return app
+    basic = contact_obj.get("basic_info")
+    if isinstance(basic, str) and basic.strip().startswith("{"):
+        try:
+            basic = json.loads(basic)
+        except Exception:
+            basic = {}
+    if isinstance(basic, dict) and isinstance(basic.get("appearance"), dict):
+        return dict(basic["appearance"])
+    return {}
+
+
+def _evaluate_intimate_reaction(
+    action_text: str,
+    contact_obj: dict[str, Any] | None,
+    *,
+    sub_intent: str = "",
+    has_bystanders: bool = False,
+    intent_category: str = "",
+) -> tuple[bool, bool]:
+    """Return `(hit_liked_turn_on_or_act, hit_disliked_turn_off_or_act)` for `lewd` / group earshot checks."""
+    app = _extract_npc_appearance(contact_obj)
+    if not app or not action_text:
+        return False, False
+    turn_ons = str(app.get("turn_ons") or app.get("desires_and_kinks") or "").strip()
+    sensitive_spots = str(app.get("sensitive_spots") or "").strip()
+    fetishes = str(app.get("fetishes") or "").strip()
+    turn_offs = str(app.get("turn_offs") or "").strip()
+    act_likes = str(app.get("act_likes") or "").strip()
+    act_dislikes = str(app.get("act_dislikes") or "").strip()
+    act_low = action_text.lower()
+    from mechanics.intimacy import (
+        evaluate_environmental_turn_offs,
+        is_turn_off_triggered,
+        match_act_preferences,
+        match_desires_and_kinks,
+        match_sensitive_spots,
+    )
+
+    hit_off = False
+    if turn_offs and turn_offs.lower() not in ("none", "unknown"):
+        env_offs = evaluate_environmental_turn_offs(
+            turn_offs,
+            has_bystanders=has_bystanders,
+            intent_category=intent_category,
+            is_active_intimacy=False,
+            action_text=act_low,
+        )
+        hit_off = bool(
+            is_turn_off_triggered(action_text, turn_offs, act_likes or turn_ons) or env_offs
+        )
+    liked_acts, disliked_acts = match_act_preferences(
+        act_low, act_likes, act_dislikes, sub_intent=sub_intent
+    )
+    if disliked_acts:
+        hit_off = True
+    m_spots = match_sensitive_spots(act_low, sensitive_spots) if sensitive_spots else []
+    m_desires, m_kinks = match_desires_and_kinks(act_low, turn_ons, fetishes) if (turn_ons or fetishes) else ([], [])
+    hit_on = bool(liked_acts or m_spots or m_desires or m_kinks)
+    return hit_on, hit_off
+
+
 def _evaluate_stance_social_delta(
     action: dict[str, Any] | None,
     profile: Any,
     *,
+    contact_obj: dict[str, Any] | None = None,
+    social_cat: str = "",
+    has_bystanders: bool = False,
     is_fail: bool = False,
 ) -> tuple[int, int]:
     act = action or {}
+    lbl = str(act.get("label") or act.get("text") or "").strip()
+    if social_cat == "lewd" and contact_obj is not None and lbl:
+        hit_on, hit_off = _evaluate_intimate_reaction(
+            lbl,
+            contact_obj,
+            sub_intent=str(act.get("sub_intent") or "").strip().lower(),
+            has_bystanders=has_bystanders,
+            intent_category=str(act.get("intent") or "").strip().lower(),
+        )
+        if hit_off:
+            return (15 if is_fail else 10), -2
+        if hit_on:
+            return -3, 1
+
     c_meta = act.get("_custom_social_meta") if isinstance(act.get("_custom_social_meta"), dict) else {}
     liked_hits = {str(x).strip().lower() for x in (c_meta.get("matched_stances_like") or ()) if str(x or "").strip()}
     disliked_hits = {str(x).strip().lower() for x in (c_meta.get("matched_stances_dislike") or ()) if str(x or "").strip()}
-    if not liked_hits and not disliked_hits:
-        lbl = str(act.get("label") or act.get("text") or "").strip()
-        if lbl:
-            from game_engine.text.matching import matches_keyword_boundary
-            from mechanics.characters.traits import SOCIAL_STANCES_DISLIKES, SOCIAL_STANCES_LIKES
+    if not liked_hits and not disliked_hits and lbl:
+        from game_engine.text.matching import matches_keyword_boundary
+        from mechanics.characters.traits import SOCIAL_STANCES_DISLIKES, SOCIAL_STANCES_LIKES
 
-            for sid in profile.liked_stances:
-                spec = SOCIAL_STANCES_LIKES.get(sid) or {}
-                if matches_keyword_boundary(lbl, spec.get("triggers") or (), allow_negated=False):
-                    liked_hits.add(sid)
-                    break
-            for sid in profile.disliked_stances:
-                spec = SOCIAL_STANCES_DISLIKES.get(sid) or {}
-                if matches_keyword_boundary(lbl, spec.get("triggers") or (), allow_negated=False):
-                    disliked_hits.add(sid)
-                    break
+        for sid in profile.liked_stances:
+            spec = SOCIAL_STANCES_LIKES.get(sid) or {}
+            if matches_keyword_boundary(lbl, spec.get("triggers") or (), allow_negated=False):
+                liked_hits.add(sid)
+                break
+        for sid in profile.disliked_stances:
+            spec = SOCIAL_STANCES_DISLIKES.get(sid) or {}
+            if matches_keyword_boundary(lbl, spec.get("triggers") or (), allow_negated=False):
+                disliked_hits.add(sid)
+                break
     if disliked_hits & set(profile.disliked_stances):
         return (15 if is_fail else 10), -2
     if liked_hits & set(profile.liked_stances):
@@ -1627,11 +1714,15 @@ def _sync_extended_stay_energy_departure(
     session: dict[str, Any] | None,
     outcome: dict[str, Any],
     npc_name: str,
-) -> bool:
+    *,
+    vibe_tier: str = "casual",
+    lang: str = "en",
+) -> dict[str, Any] | None:
     if not isinstance(session, dict) or not npc_name:
-        return False
+        return None
     from mechanics.social.relationships.departure import (
         _canon_npc_key,
+        _format_departure_dest_label,
         get_npc_departure_states,
         save_npc_departure_states,
     )
@@ -1640,13 +1731,52 @@ def _sync_extended_stay_energy_departure(
     p_key = _canon_npc_key(npc_name)
     st = states.get(p_key)
     if not isinstance(st, dict) or st.get("stage") != "extended_stay":
-        return False
+        return None
+    dest_loc = str(st.get("target_location") or "")
+    dest_nid = str(st.get("target_node_id") or "")
+    dest_clean = _format_departure_dest_label(dest_loc, dest_nid) or "their next obligation"
     st["stage"] = "completed_block"
     st["turns_remaining"] = 0
     states[p_key] = st
     save_npc_departure_states(session, states, persist_db=bool(session.get("id")))
     _remove_npc_from_scene_and_partners(session, outcome, npc_name, remove_from_scene=True)
-    return True
+
+    dep_recs = outcome.setdefault("departing_for_schedule", [])
+    if isinstance(dep_recs, list) and not any(
+        isinstance(r, dict) and str(r.get("name") or "").strip().lower() == npc_name.strip().lower()
+        for r in dep_recs
+    ):
+        dep_recs.append(
+            {
+                "name": npc_name,
+                "target_location": dest_loc,
+                "target_node_id": dest_nid,
+                "reason": "extended_stay_energy_depleted",
+            }
+        )
+    for list_key in ("npc_departures", "departed_characters"):
+        dep_names = outcome.setdefault(list_key, [])
+        if isinstance(dep_names, list) and npc_name not in dep_names:
+            dep_names.append(npc_name)
+
+    dir_list = outcome.setdefault("_social_departure_directives", [])
+    if isinstance(dir_list, list):
+        if str(vibe_tier or "casual").strip().lower() == "awkward":
+            dir_list.append(
+                f"\n[STAY EXTENSION ENDED — SOCIAL ENERGY DEPLETED]: {npc_name}'s patience ran dry while already late. "
+                f"Have {npc_name} cut things short awkwardly and physically depart the scene for {dest_clean}!\n"
+            )
+        else:
+            dir_list.append(
+                f"\n[STAY EXTENSION ENDED — SOCIAL ENERGY DEPLETED]: {npc_name} is out of energy and really has to run. "
+                f"Have {npc_name} wrap up warmly and physically depart the scene for {dest_clean}!\n"
+            )
+    return locales.build_turn_feedback_pill_payload(
+        "extended_stay_energy_depleted",
+        detail=npc_name,
+        lang=lang,
+        tone="warning" if str(vibe_tier or "").strip().lower() == "awkward" else "neutral",
+    )
 
 
 def _maybe_discover_observed_hobby(
@@ -1724,7 +1854,10 @@ def _apply_group_conversation_ripples(
     social_cat: str,
     social_topic_id: str,
     matched_hobbies: list[str],
-    outcome_tier: str,
+    action_text: str = "",
+    action_sub_intent: str = "",
+    action_intent: str = "",
+    has_bystanders: bool = False,
     session: dict[str, Any] | None,
     outcome: dict[str, Any],
     all_scene_npcs: list[Any] | None,
@@ -1776,6 +1909,16 @@ def _apply_group_conversation_ripples(
         l_align = _resolve_topic_alignment(social_topic_id, matched_hobbies, l_profile)
         if social_cat == "lewd" and l_profile.openness_tier == "prude":
             l_align = "disliked"
+        if l_align != "disliked" and action_text:
+            _l_on, l_turn_off = _evaluate_intimate_reaction(
+                action_text,
+                l_contact,
+                sub_intent=action_sub_intent,
+                has_bystanders=has_bystanders,
+                intent_category=action_intent,
+            )
+            if l_turn_off:
+                l_align = "disliked"
 
         if l_align == "liked":
             l_drain = 0
@@ -1820,6 +1963,7 @@ def _apply_group_conversation_ripples(
         )
         l_is_duty = _is_duty_stationed_npc(l_scene, l_contact)
         l_cannot_leave = bool(cannot_walk_away_room or (l_scene or {}).get("is_desire_room_partner"))
+        l_outcome_tier = "fail" if l_align == "disliked" else "free"
         l_after = pacing.apply_social_energy_and_vibe_turn(
             session_id,
             listener_name,
@@ -1830,7 +1974,7 @@ def _apply_group_conversation_ripples(
             current_day=cur_day,
             current_minute=cur_min,
             scenario=scen,
-            outcome_tier=outcome_tier,
+            outcome_tier=l_outcome_tier,
             is_quest_stationed_here=l_is_quest,
             is_party_member=l_is_party,
             is_duty_or_non_contact=l_is_duty,
@@ -1839,17 +1983,25 @@ def _apply_group_conversation_ripples(
         )
         if int(l_after.get("current_composure", 100)) <= 0:
             l_st = str(l_after.get("composure_state") or "composed")
-            if not _sync_extended_stay_energy_departure(session, outcome, listener_name):
-                if l_st == "cold_shoulder":
-                    pills.append(
-                        locales.build_turn_feedback_pill_payload("cold_shoulder", detail=listener_name, lang=lang, tone="warning")
-                    )
-                elif l_st == "focus_on_road":
-                    pills.append(
-                        locales.build_turn_feedback_pill_payload("focus_on_road", detail=listener_name, lang=lang, tone="warning")
-                    )
-                elif l_st == "walked_away" and not l_cannot_leave:
-                    _remove_npc_from_scene_and_partners(session, outcome, listener_name, remove_from_scene=True)
+            l_dep_pill = _sync_extended_stay_energy_departure(
+                session,
+                outcome,
+                listener_name,
+                vibe_tier=str(l_after.get("vibe_tier") or "casual"),
+                lang=lang,
+            )
+            if l_dep_pill is not None:
+                pills.append(l_dep_pill)
+            elif l_st == "cold_shoulder":
+                pills.append(
+                    locales.build_turn_feedback_pill_payload("cold_shoulder", detail=listener_name, lang=lang, tone="warning")
+                )
+            elif l_st == "focus_on_road":
+                pills.append(
+                    locales.build_turn_feedback_pill_payload("focus_on_road", detail=listener_name, lang=lang, tone="warning")
+                )
+            elif l_st == "walked_away" and not l_cannot_leave:
+                _remove_npc_from_scene_and_partners(session, outcome, listener_name, remove_from_scene=True)
     return pills
 
 
@@ -1963,6 +2115,8 @@ def apply_v50_social_turn_for_npc(
     )
 
     if is_free_init:
+        init_score = int((contact_obj or {}).get("relationship_score", (contact_obj or {}).get("score", 0)) or 0)
+        _init_amb_mult, init_amb_lift = _resolve_ambient_weather_nudge(sess, npc_profile)
         comp_sync = pacing.sync_and_get_composure(
             session_id,
             npc_name,
@@ -1970,6 +2124,10 @@ def apply_v50_social_turn_for_npc(
             current_minute=cur_min,
             scenario=scen,
             max_composure=npc_profile.max_social_energy,
+            is_on_date=is_on_date,
+            ambient_vibe_lift=init_amb_lift,
+            relationship_score=init_score,
+            apply_hangout_start_vibe=True,
             turn_updated=turn_number,
         )
         m_str = str(comp_sync.get("mood") or "Engaged")
@@ -2071,12 +2229,41 @@ def apply_v50_social_turn_for_npc(
     is_weather_comm = bool(act.get("_is_weather_commiseration"))
     custom_meta = act.get("_custom_social_meta") if isinstance(act.get("_custom_social_meta"), dict) else {}
     is_custom_act = bool(act.get("type") == "custom" or custom_meta)
+    is_free_action_turn = act_stat in ("NONE", "FREE") and not is_gift
     is_free_hostile = bool(
-        (act_stat in ("NONE", "FREE") and not is_gift and int(raw_delta or 0) <= -2)
-        or str(act.get("interaction_tone") or "").strip().lower() == "hostile"
+        is_free_action_turn
+        and (
+            int(raw_delta or 0) <= -2
+            or str(act.get("interaction_tone") or "").strip().lower() == "hostile"
+        )
     )
-    is_hostile_or_pushy = bool(custom_meta.get("is_hostile_or_pushy") or is_free_hostile or act.get("is_cruel"))
+    is_hostile_or_pushy = bool(
+        custom_meta.get("is_hostile_or_pushy")
+        or is_free_hostile
+        or (bool(act.get("is_cruel")) and (is_fail or is_crit_fail or is_free_action_turn))
+    )
 
+    present_bystanders: list[str] = []
+    for sn in (all_scene_npcs or []):
+        sn_nm = str(sn.get("name") if isinstance(sn, dict) else sn).strip()
+        if sn_nm and sn_nm.lower() != n_low and sn_nm.lower() not in party_names_low:
+            present_bystanders.append(sn_nm)
+
+    eff_privacy = str(act.get("_effective_dialogue_privacy") or "").strip().lower()
+    if not eff_privacy:
+        eff_privacy = resolve_effective_dialogue_privacy(
+            cur_loc,
+            str(sess.get("current_node_id") or ""),
+            int(session_id or 0),
+            bystander_count=len(present_bystanders),
+        )
+    priv_mod = evaluate_dialogue_privacy_modifiers(social_cat, eff_privacy, npc_profile)
+    ambient_weather_mult, ambient_vibe_lift = _resolve_ambient_weather_nudge(
+        sess, npc_profile, is_weather_commiseration=is_weather_comm
+    )
+    cur_score_now = int((contact_obj or {}).get("relationship_score", (contact_obj or {}).get("score", 0)) or 0)
+
+    # Read pre-turn composure WITHOUT persisting day/block rollover so is_new_hangout stays intact.
     pre_comp = pacing.sync_and_get_composure(
         session_id,
         npc_name,
@@ -2084,13 +2271,33 @@ def apply_v50_social_turn_for_npc(
         current_minute=cur_min,
         scenario=scen,
         max_composure=npc_profile.max_social_energy,
+        is_on_date=is_on_date,
+        ambient_vibe_lift=ambient_vibe_lift,
+        relationship_score=cur_score_now,
+        apply_hangout_start_vibe=True,
         turn_updated=turn_number,
+        persist_db=False,
     )
+    pre_is_new_hangout = bool(pre_comp.get("is_new_hangout"))
     pre_state = str(pre_comp.get("composure_state") or "composed")
     pre_vibe_tier = str(pre_comp.get("vibe_tier") or "casual").lower()
-    pre_energy = int(pre_comp.get("current_composure") if pre_comp.get("current_composure") is not None else npc_profile.max_social_energy)
+    pre_energy = int(
+        pre_comp.get("current_composure")
+        if pre_comp.get("current_composure") is not None
+        else npc_profile.max_social_energy
+    )
 
-    # Spec §3.4 #3: Custom casual text during warm_wrapup yields 0 affinity + polite brush-off.
+    is_warm_romantic_continuity = bool(
+        pre_vibe_tier in ("warm", "clicking")
+        and (is_accept_active_bid or act.get("_romantic_ladder") or social_cat in ("flirty", "lewd"))
+    )
+    is_unwanted_lewd_escalation = bool(
+        social_cat == "lewd"
+        and pre_vibe_tier not in ("warm", "clicking")
+        and (is_hostile_or_pushy or is_fail or is_crit_fail or bool(priv_mod["harsh_rebuke"]))
+    )
+
+    # Spec §3.4 #3: Custom casual text (or non-escalating unwanted lewd) during warm_wrapup yields 0 affinity + polite brush-off.
     is_polite_brushoff = bool(
         pre_state == "warm_wrapup"
         and pre_energy <= 0
@@ -2101,8 +2308,9 @@ def apply_v50_social_turn_for_npc(
         and not is_hostile_or_pushy
         and not is_accept_active_bid
         and not bool(act.get("_romantic_ladder"))
+        and not is_warm_romantic_continuity
+        and not is_unwanted_lewd_escalation
         and social_cat not in ("quest", "utility", "exit")
-        and not (social_cat == "lewd" and pre_vibe_tier not in ("warm", "clicking"))
     )
     if is_polite_brushoff:
         band_bp = pacing.derive_energy_band_and_vibe(
@@ -2133,32 +2341,20 @@ def apply_v50_social_turn_for_npc(
             },
         }
 
-    present_bystanders: list[str] = []
-    for sn in (all_scene_npcs or []):
-        sn_nm = str(sn.get("name") if isinstance(sn, dict) else sn).strip()
-        if sn_nm and sn_nm.lower() != n_low and sn_nm.lower() not in party_names_low:
-            present_bystanders.append(sn_nm)
-
     pills: list[dict[str, Any]] = []
     final_delta = int(raw_delta or 0)
     adj_delta = final_delta
     magic_backfire = False
     cha_cushioned = bool(already_cushioned)
-    hit_disliked_gift = bool(is_gift and final_delta < 0)
 
-    eff_privacy = str(act.get("_effective_dialogue_privacy") or "").strip().lower()
-    if not eff_privacy:
-        eff_privacy = resolve_effective_dialogue_privacy(
-            cur_loc,
-            str(sess.get("current_node_id") or ""),
-            int(session_id or 0),
-            bystander_count=len(present_bystanders),
-        )
-    priv_mod = evaluate_dialogue_privacy_modifiers(social_cat, eff_privacy, npc_profile)
     topic_alignment = _resolve_topic_alignment(social_topic_id, matched_hobbies, npc_profile)
-    stance_delta, stance_vibe = _evaluate_stance_social_delta(act, npc_profile, is_fail=(is_fail or is_crit_fail))
-    ambient_weather_mult, ambient_vibe_lift = _resolve_ambient_weather_nudge(
-        sess, npc_profile, is_weather_commiseration=is_weather_comm
+    stance_delta, stance_vibe = _evaluate_stance_social_delta(
+        act,
+        npc_profile,
+        contact_obj=contact_obj,
+        social_cat=social_cat,
+        has_bystanders=bool(present_bystanders),
+        is_fail=(is_fail or is_crit_fail),
     )
     player_char = _extract_player_char(party)
     is_common_ground = evaluate_player_common_ground(
@@ -2171,7 +2367,6 @@ def apply_v50_social_turn_for_npc(
         pacing.parse_recent_categories(pre_comp.get("recent_categories_json")),
         social_cat,
     )
-    is_exempt = bool(is_quest_act or is_utility_act or is_accept_active_bid or (is_gift and final_delta >= 0))
 
     conseq: dict[str, Any] = {}
     if contact_eligible:
@@ -2199,6 +2394,14 @@ def apply_v50_social_turn_for_npc(
         if conseq.get("cleared_etiquette_strikes") is not None and isinstance(session, dict):
             session["etiquette_strikes"] = dict(conseq["cleared_etiquette_strikes"])
 
+    hit_disliked_gift = bool(is_gift and (final_delta < 0 or adj_delta < 0))
+    is_exempt = bool(
+        is_quest_act
+        or is_utility_act
+        or is_accept_active_bid
+        or (is_gift and not hit_disliked_gift)
+    )
+
     drain_info = pacing.compute_social_energy_drain(
         outcome_tier=tier if not (act_stat in ("NONE", "FREE") and not is_gift) else "free",
         category=social_cat,
@@ -2216,6 +2419,7 @@ def apply_v50_social_turn_for_npc(
         is_magic_backfire=magic_backfire,
         is_cha_cushion=cha_cushioned,
         is_free_hostile=is_free_hostile,
+        is_disliked_gift=hit_disliked_gift,
     )
     if drain_info["is_stale"]:
         outcome["topic_stale"] = True
@@ -2432,7 +2636,6 @@ def apply_v50_social_turn_for_npc(
     )
 
     cur_dps_before = list(outcome.get("dialogue_partners") or sess.get("dialogue_partners") or [])
-    cur_score_now = int((contact_obj or {}).get("relationship_score", (contact_obj or {}).get("score", 0)) or 0)
     comp_after = pacing.apply_social_energy_and_vibe_turn(
         session_id,
         npc_name,
@@ -2448,12 +2651,17 @@ def apply_v50_social_turn_for_npc(
         is_party_member=is_party_member,
         is_duty_or_non_contact=is_duty_or_non_contact,
         cannot_walk_away=cannot_walk_away,
-        harsh_rebuke=bool(priv_mod["harsh_rebuke"] or is_free_hostile),
+        harsh_rebuke=bool(
+            priv_mod["harsh_rebuke"]
+            or is_free_hostile
+            or (bool(act.get("is_cruel")) and (is_fail or is_crit_fail))
+        ),
         is_romantic_continuity=is_romantic_continuity,
         is_free_hostile=is_free_hostile,
         is_on_date=is_on_date,
         ambient_vibe_lift=ambient_vibe_lift,
         relationship_score=cur_score_now,
+        is_new_hangout=pre_is_new_hangout,
         turn_updated=turn_number,
     )
 
@@ -2475,17 +2683,25 @@ def apply_v50_social_turn_for_npc(
 
     c_st = str(comp_after.get("composure_state") or "composed")
     if int(comp_after.get("current_composure", 100)) <= 0:
-        if not _sync_extended_stay_energy_departure(session, outcome, npc_name):
-            if c_st == "cold_shoulder":
-                pills.append(
-                    locales.build_turn_feedback_pill_payload("cold_shoulder", detail=npc_name, lang=lang, tone="warning")
-                )
-            elif c_st == "focus_on_road":
-                pills.append(
-                    locales.build_turn_feedback_pill_payload("focus_on_road", detail=npc_name, lang=lang, tone="warning")
-                )
-            elif c_st == "walked_away" and not cannot_walk_away:
-                _remove_npc_from_scene_and_partners(session, outcome, npc_name, remove_from_scene=True)
+        dep_pill = _sync_extended_stay_energy_departure(
+            session,
+            outcome,
+            npc_name,
+            vibe_tier=str(comp_after.get("vibe_tier") or "casual"),
+            lang=lang,
+        )
+        if dep_pill is not None:
+            pills.append(dep_pill)
+        elif c_st == "cold_shoulder":
+            pills.append(
+                locales.build_turn_feedback_pill_payload("cold_shoulder", detail=npc_name, lang=lang, tone="warning")
+            )
+        elif c_st == "focus_on_road":
+            pills.append(
+                locales.build_turn_feedback_pill_payload("focus_on_road", detail=npc_name, lang=lang, tone="warning")
+            )
+        elif c_st == "walked_away" and not cannot_walk_away:
+            _remove_npc_from_scene_and_partners(session, outcome, npc_name, remove_from_scene=True)
 
     # Group conversation ripples across listening partners (Spec §7.4)
     if len(cur_dps_before) >= 2 and not is_exempt:
@@ -2499,7 +2715,10 @@ def apply_v50_social_turn_for_npc(
                 social_cat=social_cat,
                 social_topic_id=social_topic_id,
                 matched_hobbies=matched_hobbies,
-                outcome_tier=tier,
+                action_text=str(act.get("label") or act.get("text") or ""),
+                action_sub_intent=str(act.get("sub_intent") or "").strip().lower(),
+                action_intent=act_intent,
+                has_bystanders=bool(present_bystanders),
                 session=session,
                 outcome=outcome,
                 all_scene_npcs=all_scene_npcs,

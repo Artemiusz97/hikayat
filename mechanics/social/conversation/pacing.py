@@ -315,6 +315,35 @@ def is_composure_locked_out(
     return (cur_d < lock_day) or (cur_d == lock_day and cur_m < lock_min)
 
 
+def _compute_hangout_start_vibe(
+    *,
+    clear_req: bool,
+    relationship_score: int,
+    is_on_date: bool,
+    ambient_vibe_lift: int,
+) -> int:
+    if clear_req or int(relationship_score or 0) < 0:
+        base_v = -3
+    elif is_on_date or int(relationship_score or 0) >= GATE_1_SCORE:
+        base_v = 2
+    else:
+        base_v = 0
+    return max(VIBE_MIN, min(VIBE_MAX, base_v + int(ambient_vibe_lift or 0)))
+
+
+def _set_pending_hangout_vibe(raw_drive_json: Any, pending: bool) -> str:
+    data = _parse_json_dict(raw_drive_json)
+    if pending:
+        data["pending_hangout_vibe"] = True
+    else:
+        data.pop("pending_hangout_vibe", None)
+    return json.dumps(data, sort_keys=True)
+
+
+def _has_pending_hangout_vibe(raw_drive_json: Any) -> bool:
+    return bool(_parse_json_dict(raw_drive_json).get("pending_hangout_vibe"))
+
+
 def sync_and_get_composure(
     session_id: int,
     npc_name: str,
@@ -323,6 +352,10 @@ def sync_and_get_composure(
     current_minute: int = 480,
     scenario: str = "fantasy",
     max_composure: int = DEFAULT_MAX_COMPOSURE,
+    is_on_date: bool = False,
+    ambient_vibe_lift: int = 0,
+    relationship_score: int = 0,
+    apply_hangout_start_vibe: bool = False,
     turn_updated: int = 0,
     persist_db: bool = True,
 ) -> dict[str, Any]:
@@ -333,6 +366,21 @@ def sync_and_get_composure(
     existing = db.get_npc_social_composure(session_id, npc_name)
 
     if not existing:
+        start_vibe = (
+            _compute_hangout_start_vibe(
+                clear_req=False,
+                relationship_score=relationship_score,
+                is_on_date=is_on_date,
+                ambient_vibe_lift=ambient_vibe_lift,
+            )
+            if apply_hangout_start_vibe
+            else 0
+        )
+        start_tier = _derive_vibe_tier(start_vibe)
+        start_band = derive_energy_band_and_vibe(
+            max_composure, max_composure, start_vibe, "composed", clear_the_air_required=False
+        )
+        drive_json = _set_pending_hangout_vibe("{}", not apply_hangout_start_vibe)
         if not persist_db:
             return {
                 "session_id": session_id,
@@ -341,7 +389,7 @@ def sync_and_get_composure(
                 "max_composure": max_composure,
                 "composure_state": "composed",
                 "mood": "Engaged",
-                "mood_dc_mod": 0,
+                "mood_dc_mod": start_band["dc_mod"],
                 "last_schedule_block": cur_block,
                 "last_interaction_day": cur_d,
                 "last_interaction_minute": cur_m,
@@ -349,23 +397,25 @@ def sync_and_get_composure(
                 "lockout_until_minute": 0,
                 "clear_the_air_required": 0,
                 "clear_the_air_reason": "",
-                "vibe_score": 0,
-                "vibe_tier": "casual",
+                "drive_state_json": drive_json,
+                "vibe_score": start_vibe,
+                "vibe_tier": start_tier,
                 "recent_categories_json": "[]",
                 "second_wind_used_day": 0,
                 "distinct_days_met": 1,
                 "last_counted_day": cur_d,
                 "milestone_flags_json": "{}",
                 "turn_updated": turn_updated,
+                "is_new_hangout": True,
             }
-        return db.upsert_npc_social_composure(
+        saved = db.upsert_npc_social_composure(
             session_id,
             npc_name,
             current_composure=max_composure,
             max_composure=max_composure,
             composure_state="composed",
             mood="Engaged",
-            mood_dc_mod=0,
+            mood_dc_mod=start_band["dc_mod"],
             last_schedule_block=cur_block,
             last_interaction_day=cur_d,
             last_interaction_minute=cur_m,
@@ -373,13 +423,17 @@ def sync_and_get_composure(
             lockout_until_minute=0,
             clear_the_air_required=0,
             clear_the_air_reason="",
-            vibe_score=0,
-            vibe_tier="casual",
+            drive_state_json=drive_json,
+            vibe_score=start_vibe,
+            vibe_tier=start_tier,
             recent_categories_json="[]",
             distinct_days_met=1,
             last_counted_day=cur_d,
             turn_updated=turn_updated,
         )
+        out_new = dict(saved)
+        out_new["is_new_hangout"] = True
+        return out_new
 
     max_c = max(1, int(existing.get("max_composure") or max_composure))
     cur_c = max(
@@ -400,40 +454,72 @@ def sync_and_get_composure(
     vibe_score = max(VIBE_MIN, min(VIBE_MAX, int(existing.get("vibe_score") or 0)))
     vibe_tier = _derive_vibe_tier(vibe_score)
     recent_json = str(existing.get("recent_categories_json") or "[]")
+    drive_json = str(existing.get("drive_state_json") or "{}")
+    eff_last_d = last_d
+    eff_last_m = last_m
+    eff_last_block = last_block
 
     locked = is_composure_locked_out(existing, cur_d, cur_m)
     changed = False
+    is_new_hangout = _has_pending_hangout_vibe(drive_json) and not locked
 
     if cur_d > last_d:
-        recent_json = "[]"
         if not locked:
             cur_c = max_c
             state = "composed"
             lock_day = 0
             lock_min = 0
+            recent_json = "[]"
             vibe_score = -3 if clear_req else 0
             vibe_tier = _derive_vibe_tier(vibe_score)
-            changed = True
-        else:
+            eff_last_d = cur_d
+            eff_last_m = cur_m
+            eff_last_block = cur_block
+            is_new_hangout = True
             changed = True
     elif cur_d == last_d and cur_block != last_block and cur_m > last_m:
-        recent_json = "[]"
         if not locked:
             cur_c = min(max_c, cur_c + (max_c // 2))
             lock_day = 0
             lock_min = 0
+            recent_json = "[]"
             state = "strained" if cur_c <= (max_c // 2) else "composed"
             vibe_score = -3 if clear_req else int(vibe_score / 2)
             vibe_tier = _derive_vibe_tier(vibe_score)
+            eff_last_d = cur_d
+            eff_last_m = cur_m
+            eff_last_block = cur_block
+            is_new_hangout = True
             changed = True
-        else:
+    elif not locked:
+        eff_last_d = cur_d
+        eff_last_m = cur_m
+        eff_last_block = cur_block
+
+    if is_new_hangout:
+        if apply_hangout_start_vibe:
+            vibe_score = _compute_hangout_start_vibe(
+                clear_req=clear_req,
+                relationship_score=relationship_score,
+                is_on_date=is_on_date,
+                ambient_vibe_lift=ambient_vibe_lift,
+            )
+            vibe_tier = _derive_vibe_tier(vibe_score)
+            if _has_pending_hangout_vibe(drive_json):
+                drive_json = _set_pending_hangout_vibe(drive_json, False)
+            changed = True
+        elif not _has_pending_hangout_vibe(drive_json):
+            drive_json = _set_pending_hangout_vibe(drive_json, True)
             changed = True
 
-    mood, dc_mod = derive_mood_and_dc_mod(cur_c, max_c, state, clear_the_air_required=clear_req)
+    mood, _legacy_dc_mod = derive_mood_and_dc_mod(cur_c, max_c, state, clear_the_air_required=clear_req)
+    band_info = derive_energy_band_and_vibe(cur_c, max_c, vibe_score, state, clear_the_air_required=clear_req)
+    dc_mod = band_info["dc_mod"]
     if (
         changed
         or mood != existing.get("mood")
         or int(existing.get("mood_dc_mod") or 0) != dc_mod
+        or vibe_tier != str(existing.get("vibe_tier") or "")
     ):
         if not persist_db:
             snap = dict(existing)
@@ -444,21 +530,23 @@ def sync_and_get_composure(
                     "composure_state": state,
                     "mood": mood,
                     "mood_dc_mod": dc_mod,
-                    "last_schedule_block": cur_block,
-                    "last_interaction_day": cur_d,
-                    "last_interaction_minute": cur_m,
+                    "last_schedule_block": eff_last_block,
+                    "last_interaction_day": eff_last_d,
+                    "last_interaction_minute": eff_last_m,
                     "lockout_until_day": lock_day,
                     "lockout_until_minute": lock_min,
                     "clear_the_air_required": 1 if clear_req else 0,
                     "clear_the_air_reason": clear_reason,
+                    "drive_state_json": drive_json,
                     "vibe_score": vibe_score,
                     "vibe_tier": vibe_tier,
                     "recent_categories_json": recent_json,
                     "turn_updated": int(turn_updated or existing.get("turn_updated") or 0),
+                    "is_new_hangout": is_new_hangout,
                 }
             )
             return snap
-        return db.upsert_npc_social_composure(
+        saved = db.upsert_npc_social_composure(
             session_id,
             npc_name,
             current_composure=cur_c,
@@ -466,19 +554,25 @@ def sync_and_get_composure(
             composure_state=state,
             mood=mood,
             mood_dc_mod=dc_mod,
-            last_schedule_block=cur_block,
-            last_interaction_day=cur_d,
-            last_interaction_minute=cur_m,
+            last_schedule_block=eff_last_block,
+            last_interaction_day=eff_last_d,
+            last_interaction_minute=eff_last_m,
             lockout_until_day=lock_day,
             lockout_until_minute=lock_min,
             clear_the_air_required=1 if clear_req else 0,
             clear_the_air_reason=clear_reason,
+            drive_state_json=drive_json,
             vibe_score=vibe_score,
             vibe_tier=vibe_tier,
             recent_categories_json=recent_json,
             turn_updated=int(turn_updated or existing.get("turn_updated") or 0),
         )
-    return existing
+        out_saved = dict(saved)
+        out_saved["is_new_hangout"] = is_new_hangout
+        return out_saved
+    out_ex = dict(existing)
+    out_ex["is_new_hangout"] = is_new_hangout
+    return out_ex
 
 
 def compute_social_energy_drain(
@@ -499,6 +593,7 @@ def compute_social_energy_drain(
     is_magic_backfire: bool = False,
     is_cha_cushion: bool = False,
     is_free_hostile: bool = False,
+    is_disliked_gift: bool = False,
 ) -> dict[str, Any]:
     """Compute dynamic Social Energy drain per Spec §3.2 in deterministic order."""
     if is_exempt:
@@ -519,6 +614,13 @@ def compute_social_energy_drain(
 
     if is_magic_backfire:
         base = 60.0
+    elif is_disliked_gift:
+        return {
+            "drain": 25,
+            "is_spark_zero": False,
+            "is_stale": False,
+            "affinity_stale_mult": 1.0,
+        }
     elif is_crit_success:
         base = 4.0
     elif is_success:
@@ -538,7 +640,13 @@ def compute_social_energy_drain(
     is_disliked = t_align in ("disliked", "dislike")
 
     # One-shot "caught a spark" on fresh crit_success matching liked topic/hobby or steered pass.
-    if not is_magic_backfire and is_crit_success and k == 0 and (is_liked or is_steered_reply):
+    if (
+        not is_magic_backfire
+        and not is_disliked_gift
+        and is_crit_success
+        and k == 0
+        and (is_liked or is_steered_reply)
+    ):
         return {
             "drain": 0,
             "is_spark_zero": True,
@@ -547,9 +655,9 @@ def compute_social_energy_drain(
         }
 
     val = base
-    if is_liked and (is_crit_success or is_success or is_free) and not is_free_hostile:
+    if is_liked and not is_disliked_gift and (is_crit_success or is_success or is_free) and not is_free_hostile:
         val *= 0.50
-    elif is_disliked:
+    elif is_disliked and not is_disliked_gift:
         val *= 1.85 if (is_fail or is_crit_fail) else 1.65
 
     val = max(0.0, val + float(stance_delta or 0))
@@ -621,6 +729,7 @@ def apply_social_energy_and_vibe_turn(
     is_on_date: bool = False,
     ambient_vibe_lift: int = 0,
     relationship_score: int = 0,
+    is_new_hangout: bool | None = None,
     turn_updated: int = 0,
 ) -> dict[str, Any]:
     """Persist one turn's Social Energy drain, Vibe shift, staleness history, and zero-energy exit state."""
@@ -637,18 +746,22 @@ def apply_social_energy_and_vibe_turn(
     prev_state = str((existing or {}).get("composure_state") or "composed")
     prev_vibe = max(VIBE_MIN, min(VIBE_MAX, int((existing or {}).get("vibe_score") or 0)))
     recent_cats = parse_recent_categories((existing or {}).get("recent_categories_json"))
+    drive_json = str((existing or {}).get("drive_state_json") or "{}")
     distinct_days_met = int(
         (existing or {}).get("distinct_days_met")
         if (existing and existing.get("distinct_days_met") is not None)
         else 0
     )
     last_counted_day = int((existing or {}).get("last_counted_day") or 0)
-    is_new_hangout = False
+    eff_last_d = cur_d
+    eff_last_m = cur_m
+    eff_last_block = cur_block
+    detected_new_hangout = False
 
     if not existing:
         cur_c = max_c
         prev_state = "composed"
-        is_new_hangout = True
+        detected_new_hangout = True
         distinct_days_met = 1
         last_counted_day = cur_d
     else:
@@ -661,21 +774,31 @@ def apply_social_energy_and_vibe_turn(
         locked = is_composure_locked_out(existing, cur_d, cur_m)
 
         if cur_d > last_d:
-            is_new_hangout = True
-            recent_cats = []
             if not locked:
+                detected_new_hangout = True
+                recent_cats = []
                 cur_c = max_c
                 prev_state = "composed"
                 lock_day = 0
                 lock_min = 0
+            else:
+                eff_last_d = last_d
+                eff_last_m = last_m
+                eff_last_block = last_block
         elif cur_d == last_d and cur_block != last_block and cur_m > last_m:
-            is_new_hangout = True
-            recent_cats = []
             if not locked:
+                detected_new_hangout = True
+                recent_cats = []
                 cur_c = min(max_c, cur_c + (max_c // 2))
                 prev_state = "strained" if cur_c <= (max_c // 2) else "composed"
                 lock_day = 0
                 lock_min = 0
+            else:
+                eff_last_d = last_d
+                eff_last_m = last_m
+                eff_last_block = last_block
+        elif _has_pending_hangout_vibe(drive_json) and not locked:
+            detected_new_hangout = True
 
         if cur_d > last_counted_day:
             distinct_days_met = max(1, distinct_days_met + 1)
@@ -684,14 +807,16 @@ def apply_social_energy_and_vibe_turn(
             distinct_days_met = 1
             last_counted_day = cur_d
 
-    if is_new_hangout:
-        if clear_req or int(relationship_score or 0) < 0:
-            prev_vibe = -3
-        elif is_on_date or int(relationship_score or 0) >= GATE_1_SCORE:
-            prev_vibe = 2
-        else:
-            prev_vibe = 0
-        prev_vibe = max(VIBE_MIN, min(VIBE_MAX, prev_vibe + int(ambient_vibe_lift or 0)))
+    eff_new_hangout = detected_new_hangout if is_new_hangout is None else bool(is_new_hangout)
+    if eff_new_hangout:
+        prev_vibe = _compute_hangout_start_vibe(
+            clear_req=clear_req,
+            relationship_score=relationship_score,
+            is_on_date=is_on_date,
+            ambient_vibe_lift=ambient_vibe_lift,
+        )
+    if _has_pending_hangout_vibe(drive_json):
+        drive_json = _set_pending_hangout_vibe(drive_json, False)
 
     new_c = max(0, min(max_c, cur_c - max(0, int(drain or 0))))
     new_vibe = max(VIBE_MIN, min(VIBE_MAX, prev_vibe + int(vibe_delta or 0)))
@@ -755,13 +880,14 @@ def apply_social_energy_and_vibe_turn(
         composure_state=new_state,
         mood=mood,
         mood_dc_mod=band_info["dc_mod"],
-        last_schedule_block=cur_block,
-        last_interaction_day=cur_d,
-        last_interaction_minute=cur_m,
+        last_schedule_block=eff_last_block,
+        last_interaction_day=eff_last_d,
+        last_interaction_minute=eff_last_m,
         lockout_until_day=lock_day,
         lockout_until_minute=lock_min,
         clear_the_air_required=1 if clear_req else 0,
         clear_the_air_reason=clear_reason,
+        drive_state_json=drive_json,
         vibe_score=new_vibe,
         vibe_tier=new_vibe_tier,
         recent_categories_json=json.dumps(recent_cats),
@@ -830,7 +956,8 @@ def grant_second_wind(
     lock_day = 0 if prev_state == "warm_wrapup" else int(existing.get("lockout_until_day") or 0)
     lock_min = 0 if prev_state == "warm_wrapup" else int(existing.get("lockout_until_minute") or 0)
     vibe_score = max(VIBE_MIN, min(VIBE_MAX, int(existing.get("vibe_score") or 0)))
-    mood, dc_mod = derive_mood_and_dc_mod(new_c, max_c, new_state, clear_the_air_required=False)
+    mood, _legacy_dc_mod = derive_mood_and_dc_mod(new_c, max_c, new_state, clear_the_air_required=False)
+    band_info = derive_energy_band_and_vibe(new_c, max_c, vibe_score, new_state, clear_the_air_required=False)
     updated = db.upsert_npc_social_composure(
         session_id,
         npc_name,
@@ -838,7 +965,7 @@ def grant_second_wind(
         max_composure=max_c,
         composure_state=new_state,
         mood=mood,
-        mood_dc_mod=dc_mod,
+        mood_dc_mod=band_info["dc_mod"],
         last_schedule_block=cur_block,
         last_interaction_day=cur_d,
         last_interaction_minute=cur_m,
@@ -850,7 +977,6 @@ def grant_second_wind(
         second_wind_used_day=cur_d,
         turn_updated=int(turn_updated or existing.get("turn_updated") or 0),
     )
-    band_info = derive_energy_band_and_vibe(new_c, max_c, vibe_score, new_state)
     out_state = dict(updated)
     out_state["energy_band"] = band_info["energy_band"]
     out_state["energy_pct"] = band_info["energy_pct"]
