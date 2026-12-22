@@ -428,7 +428,7 @@ def build_zone3_social_directives(
             if v_line:
                 lines.append(v_line)
 
-    brushoffs = list(meta.get("_social_brushoff_npcs") or sess.get("_social_brushoff_npcs") or ())
+    brushoffs = list(meta.get("_social_brushoff_npcs") or ())
     if brushoffs:
         b_names = _format_prose_name_list([_sanitize_zone3_social_text(n) for n in brushoffs if _sanitize_zone3_social_text(n)])
         if b_names:
@@ -437,13 +437,13 @@ def build_zone3_social_directives(
                 "staying polite rather than snapping."
             )
 
-    if bool(meta.get("topic_stale") or sess.get("topic_stale")):
+    if bool(meta.get("topic_stale")):
         lines.append(
             "- Conversation pacing: the exchange has been circling the same ground; show light restlessness or gentle teasing "
             "and naturally invite a fresh topic."
         )
 
-    chime_ins = list(meta.get("_group_chime_in_npcs") or sess.get("_group_chime_in_npcs") or ())
+    chime_ins = list(meta.get("_group_chime_in_npcs") or ())
     if chime_ins:
         c_names = _format_prose_name_list([_sanitize_zone3_social_text(n) for n in chime_ins if _sanitize_zone3_social_text(n)])
         if c_names:
@@ -451,7 +451,7 @@ def build_zone3_social_directives(
                 f"- Group listener chime-in ({c_names}): perk up at the subject and chime in warmly with their own take."
             )
 
-    annoyed = list(meta.get("_group_annoyed_npcs") or sess.get("_group_annoyed_npcs") or ())
+    annoyed = list(meta.get("_group_annoyed_npcs") or ())
     if annoyed:
         a_names = _format_prose_name_list([_sanitize_zone3_social_text(n) for n in annoyed if _sanitize_zone3_social_text(n)])
         if a_names:
@@ -459,7 +459,7 @@ def build_zone3_social_directives(
                 f"- Group listener reaction ({a_names}): show brief discomfort, dry irritation, or a quiet grimace at what was said in earshot."
             )
 
-    dep_dirs = list(meta.get("_social_departure_directives") or sess.get("_social_departure_directives") or ())
+    dep_dirs = list(meta.get("_social_departure_directives") or ())
     for raw_dep in dep_dirs:
         safe_dep = _sanitize_zone3_social_text(str(raw_dep).replace("[", "").replace("]", ""))
         if safe_dep:
@@ -907,16 +907,6 @@ async def assemble_and_call_turn_llm(
                 _z3_meta["weather_archetype"] = str(_sc_pa["weather_archetype"])
             if not _z3_meta.get("season") and _sc_pa.get("season"):
                 _z3_meta["season"] = str(_sc_pa["season"])
-        if isinstance(session, dict):
-            for _carry_k in (
-                "_group_chime_in_npcs",
-                "_group_annoyed_npcs",
-                "_social_brushoff_npcs",
-                "topic_stale",
-                "_social_departure_directives",
-            ):
-                if _carry_k not in _z3_meta and session.get(_carry_k):
-                    _z3_meta[_carry_k] = session.get(_carry_k)
         _z3_social_dir = build_zone3_social_directives(
             session,
             new_partners,

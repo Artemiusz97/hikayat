@@ -319,6 +319,7 @@ def select_steered_hook(
     vibe_tier: str,
     turn_number: int,
     session_id: int = 0,
+    scenario: str = "",
     npc_profile: Any = None,
     is_nsfw: bool = False,
     allows_flirt: bool = False,
@@ -339,7 +340,7 @@ def select_steered_hook(
     from mechanics.characters.rosters.roster_tags import is_child_record
     from mechanics.characters.traits import CORE_TOPIC_CATALOG, GENRE_SUPERNATURAL_TOPICS, HOBBY_CATALOG
 
-    scen_key = str(c_dict.get("scenario") or "").strip()
+    scen_key = str(scenario or c_dict.get("scenario") or "").strip()
     is_child_npc = is_child_record(c_dict, scen_key=scen_key or "fantasy") if c_dict else False
     eff_allows_flirt = bool(allows_flirt) and not is_child_npc
     eff_nsfw = bool(is_nsfw) and eff_allows_flirt
@@ -388,7 +389,16 @@ def select_steered_hook(
         raw_ties = list(c_dict["mutual_ties"])
     for tie in raw_ties[:4]:
         if isinstance(tie, Mapping):
-            t_nm = str(tie.get("display_name") or tie.get("name") or tie.get("other_person_key") or "").strip()
+            t_nm = str(
+                tie.get("other_display_name")
+                or tie.get("display_name")
+                or tie.get("name")
+                or ""
+            ).strip()
+            if not t_nm:
+                raw_k = str(tie.get("other_person_key") or "").strip()
+                if raw_k and raw_k.lower() not in ("player", "none"):
+                    t_nm = raw_k.replace("_", " ").title()
         else:
             t_nm = str(tie or "").strip()
         if t_nm and t_nm.lower() not in ("player", "none"):
@@ -972,6 +982,7 @@ def _resolve_s0_cadence_bid(ctx: _InitiativeContext, last_s0_bid_turn: int) -> d
             vibe_tier=ctx.vibe_tier,
             turn_number=ctx.turn_number,
             session_id=ctx.sid,
+            scenario=str(ctx.sess.get("scenario") or ""),
             npc_profile=ctx.npc_profile,
             is_nsfw=ctx.is_nsfw,
             allows_flirt=ctx.allows_flirt,

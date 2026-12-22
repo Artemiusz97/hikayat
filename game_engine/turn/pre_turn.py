@@ -730,6 +730,210 @@ def _apply_pre_turn_direct_escalate_state(
     }
 
 
+def _merge_npc_profile_source(target: dict[str, Any], source: dict[str, Any] | None) -> None:
+    """Merge missing identity/personality/safety attributes from a scene NPC or world_roster row into `target`."""
+    if not isinstance(source, dict):
+        return
+    for k_m in (
+        "disposition",
+        "role",
+        "age_group",
+        "anomalous_npc_tag",
+        "party_role",
+        "social_role_type",
+        "is_anomalous_entity",
+        "traits",
+        "unlocked_traits",
+        "hobbies",
+        "liked_topics",
+        "disliked_topics",
+        "liked_stances",
+        "disliked_stances",
+        "relationship_score",
+        "track",
+    ):
+        val = source.get(k_m)
+        if val is not None and val != "" and val != [] and not target.get(k_m):
+            target[k_m] = val
+    for dict_k in ("basic_info", "appearance"):
+        src_d = source.get(dict_k)
+        if isinstance(src_d, dict) and src_d:
+            cur_d = target.get(dict_k)
+            if isinstance(cur_d, dict):
+                target[dict_k] = {**src_d, **cur_d}
+            else:
+                target[dict_k] = dict(src_d)
+
+
+def _normalize_social_topic_id(raw_topic: str) -> str:
+    tok = str(raw_topic or "").strip().lower()
+    if not tok:
+        return ""
+    if ":" in tok:
+        tok = tok.split(":", 1)[1].strip()
+    if tok.startswith("topic_"):
+        tok = tok[6:]
+    elif tok.startswith("hobby_"):
+        tok = tok[6:]
+    return tok
+
+
+def _evaluate_pre_turn_social_meta_cues(
+    *,
+    actions: list | None,
+    candidate_names: list[str],
+    soc_profiles_by_low: dict[str, Any],
+    comp_rows_by_low: dict[str, dict[str, Any] | None],
+    partner_records_by_low: dict[str, dict[str, Any]],
+    vibe_tiers_by_low: dict[str, str],
+    comp_states_by_low: dict[str, str],
+    has_bystanders: bool,
+) -> dict[str, Any]:
+    """Pre-evaluate Polite Brush-Off, Stale Topic, and Group Listener cues before prompt assembly."""
+    from mechanics.narrative.scene.intent import is_dialogue_exit_action
+    from mechanics.social.conversation import pacing as _pt_pacing
+    from mechanics.social.conversation.conversation_choices import _infer_social_category_from_choice
+    from mechanics.social.conversation.social_profile import canonicalize_social_category
+    from mechanics.social.relationships.consequences import (
+        _evaluate_intimate_reaction,
+        _resolve_topic_alignment,
+    )
+
+    out: dict[str, Any] = {
+        "_social_brushoff_npcs": [],
+        "topic_stale": False,
+        "_group_chime_in_npcs": [],
+        "_group_annoyed_npcs": [],
+    }
+    if not candidate_names:
+        return out
+    first_act = next((a for a in (actions or ()) if isinstance(a, dict)), None)
+    if first_act is None or is_dialogue_exit_action(first_act):
+        return out
+
+    tgt_raw = str(first_act.get("target_npc") or "").strip().lower()
+    addr_name = next((n for n in candidate_names if n.strip().lower() == tgt_raw), candidate_names[0])
+    addr_low = addr_name.strip().lower()
+    addr_prof = soc_profiles_by_low.get(addr_low)
+    addr_comp = comp_rows_by_low.get(addr_low) or {}
+
+    custom_meta = first_act.get("_custom_social_meta") if isinstance(first_act.get("_custom_social_meta"), dict) else {}
+    is_custom_act = bool(first_act.get("type") == "custom" or custom_meta)
+    act_stat = str(first_act.get("stat") or "NONE").upper()
+    act_req = int(first_act.get("requirement") or 0)
+    act_intent = str(first_act.get("intent") or "").strip().lower()
+    act_sub = str(first_act.get("sub_intent") or "").strip().lower()
+    is_gift = bool(first_act.get("is_gift") or act_intent == "gift_offer" or act_sub == "gift_offer" or first_act.get("_gift_offer"))
+    cat = str(first_act.get("category") or custom_meta.get("social_category") or "").strip().lower()
+    if not cat:
+        cat = _infer_social_category_from_choice(first_act)
+    social_cat = canonicalize_social_category(str(first_act.get("social_category") or custom_meta.get("social_category") or cat or "friendly"))
+
+    raw_topic = str(first_act.get("social_topic_id") or first_act.get("topic_id") or "").strip()
+    if not raw_topic and isinstance(custom_meta.get("matched_topics"), (list, tuple)) and custom_meta["matched_topics"]:
+        raw_topic = str(custom_meta["matched_topics"][0] or "").strip()
+    norm_topic = _normalize_social_topic_id(raw_topic)
+
+    raw_mh = first_act.get("_matched_hobbies") or custom_meta.get("matched_hobbies") or ()
+    matched_hobbies = (
+        [str(h).strip().lower() for h in raw_mh if str(h or "").strip()]
+        if isinstance(raw_mh, (list, tuple, set))
+        else []
+    )
+
+    is_quest_act = bool(
+        first_act.get("is_quest_action")
+        or first_act.get("quest_id")
+        or first_act.get("_active_quest_inquiry")
+        or first_act.get("_is_world_rumor_inquiry")
+        or first_act.get("_is_break_the_news")
+        or first_act.get("clue_pair_ids")
+        or first_act.get("is_climax_action")
+        or first_act.get("is_story_quest")
+        or social_cat == "quest"
+    )
+    dep_act = str(first_act.get("departure_action") or "").strip().lower()
+    is_utility_act = bool(
+        act_intent in ("phone_contact_exchange", "contact_exchange", "party_recruit", "convince_stay", "walk_along", "accompanied_travel", "privacy_nudge")
+        or dep_act == "convince_stay"
+        or first_act.get("_convince_stay")
+        or first_act.get("_privacy_nudge")
+        or first_act.get("_walk_along")
+        or social_cat == "utility"
+    )
+    is_accept_active_bid = bool(first_act.get("_accept_active_bid") or first_act.get("accept_active_bid"))
+    is_free_init = bool(act_intent == "dialogue_init" or (act_stat in ("NONE", "FREE") and act_req <= 0 and not is_gift and not is_custom_act))
+    is_hostile_or_pushy = bool(
+        custom_meta.get("is_hostile_or_pushy")
+        or str(first_act.get("interaction_tone") or "").strip().lower() == "hostile"
+        or first_act.get("is_cruel")
+    )
+
+    addr_state = str(comp_states_by_low.get(addr_low) or addr_comp.get("composure_state") or "composed").strip().lower()
+    addr_energy = (
+        int(addr_comp["current_composure"])
+        if addr_comp.get("current_composure") is not None
+        else int(getattr(addr_prof, "max_social_energy", 100) or 100)
+    )
+    addr_vibe_tier = str(vibe_tiers_by_low.get(addr_low) or "casual").strip().lower()
+    is_warm_rom_cont = bool(
+        addr_vibe_tier in ("warm", "clicking")
+        and (is_accept_active_bid or first_act.get("_romantic_ladder") or social_cat in ("flirty", "lewd"))
+    )
+
+    if (
+        addr_state == "warm_wrapup"
+        and addr_energy <= 0
+        and is_custom_act
+        and not is_quest_act
+        and not is_gift
+        and not is_utility_act
+        and not is_hostile_or_pushy
+        and not is_accept_active_bid
+        and not bool(first_act.get("_romantic_ladder"))
+        and not is_warm_rom_cont
+        and social_cat not in ("quest", "utility", "exit")
+    ):
+        out["_social_brushoff_npcs"].append(addr_name)
+        return out
+
+    is_exempt = bool(is_quest_act or is_utility_act or is_accept_active_bid or is_gift or is_free_init or social_cat in ("quest", "utility", "exit"))
+    if not is_exempt and isinstance(addr_comp, dict) and addr_comp.get("recent_categories_json"):
+        recent_cats = _pt_pacing.parse_recent_categories(addr_comp.get("recent_categories_json"))
+        if _pt_pacing.count_category_staleness(recent_cats, social_cat) >= 2:
+            out["topic_stale"] = True
+
+    if len(candidate_names) >= 2 and not is_free_init:
+        act_text = str(first_act.get("label") or first_act.get("text") or "").strip()
+        for listener_nm in candidate_names:
+            l_low = listener_nm.strip().lower()
+            if not listener_nm or l_low == addr_low:
+                continue
+            l_prof = soc_profiles_by_low.get(l_low)
+            if l_prof is None:
+                continue
+            l_rec = partner_records_by_low.get(l_low)
+            l_align = _resolve_topic_alignment(norm_topic or raw_topic, matched_hobbies, l_prof)
+            if social_cat == "lewd" and str(getattr(l_prof, "openness_tier", "") or "").strip().lower() == "prude":
+                l_align = "disliked"
+            if l_align != "disliked" and act_text:
+                _l_on, l_turn_off = _evaluate_intimate_reaction(
+                    act_text,
+                    l_rec,
+                    sub_intent=act_sub,
+                    has_bystanders=has_bystanders,
+                    intent_category=act_intent,
+                )
+                if l_turn_off:
+                    l_align = "disliked"
+            if l_align == "liked" and listener_nm not in out["_group_chime_in_npcs"]:
+                out["_group_chime_in_npcs"].append(listener_nm)
+            elif l_align == "disliked" and listener_nm not in out["_group_annoyed_npcs"]:
+                out["_group_annoyed_npcs"].append(listener_nm)
+
+    return out
+
+
 def _resolve_pre_turn_drives_and_initiative(
     session: dict,
     party: list,
@@ -961,6 +1165,9 @@ def _resolve_pre_turn_drives_and_initiative(
         allows_flirt_by_name: dict[str, bool] = {}
         allows_flirt_by_low: dict[str, bool] = {}
         partner_records_by_name: dict[str, dict[str, Any]] = {}
+        partner_records_by_low: dict[str, dict[str, Any]] = {}
+        comp_rows_by_low: dict[str, dict[str, Any] | None] = {}
+        comp_states_by_low: dict[str, str] = {}
         active_hooks_by_name: dict[str, dict[str, Any]] = {}
         energy_vals_by_name: dict[str, int] = {}
         vibe_scores_by_name: dict[str, int] = {}
@@ -971,16 +1178,22 @@ def _resolve_pre_turn_drives_and_initiative(
                 c_rec = db.get_contact(sid, nm.lower().replace(" ", "_"), lead_char_id or None) or db.get_contact(sid, nm)
             if not isinstance(c_rec, dict):
                 c_rec = {"name": nm, "npc_id": nm.lower().replace(" ", "_")}
+                if sid:
+                    try:
+                        wr_rec = db.get_world_roster_npc(sid, nm, include_legacy_rosters=False)
+                        _merge_npc_profile_source(c_rec, wr_rec if isinstance(wr_rec, dict) else None)
+                    except (NameError, UnboundLocalError, ImportError):
+                        raise
+                    except Exception:
+                        pass
             else:
                 c_rec = dict(c_rec)
-            # Merge live stage NPC attributes if contact lacked role/hostility flags
+            # Merge live stage NPC attributes (including non-contact traits/hobbies/appearance/anomaly flags)
             scene_npc_match: dict[str, Any] | None = None
             for rn in (room_npcs_now if isinstance(room_npcs_now, list) else []):
                 if isinstance(rn, dict) and str(rn.get("name") or "").strip().lower() == nm.lower():
                     scene_npc_match = rn
-                    for k_m in ("disposition", "role", "age_group", "anomalous_npc_tag", "party_role"):
-                        if rn.get(k_m) is not None and not c_rec.get(k_m):
-                            c_rec[k_m] = rn[k_m]
+                    _merge_npc_profile_source(c_rec, rn)
                     break
             npc_canon = db.canon_social_npc_id(str(c_rec.get("npc_id") or nm))
             comp_row = (
@@ -1155,9 +1368,12 @@ def _resolve_pre_turn_drives_and_initiative(
             vibe_tiers_by_name[nm] = _c_vibe_tier
             vibe_tiers_by_low[nm_low] = _c_vibe_tier
             comp_states_by_name[nm] = _c_comp_state
+            comp_states_by_low[nm_low] = _c_comp_state
+            comp_rows_by_low[nm_low] = comp_row if isinstance(comp_row, dict) else None
             allows_flirt_by_name[nm] = _c_allows_flirt
             allows_flirt_by_low[nm_low] = _c_allows_flirt
             partner_records_by_name[nm] = c_rec
+            partner_records_by_low[nm_low] = c_rec
             energy_vals_by_name[nm] = _c_cur_comp
             vibe_scores_by_name[nm] = _c_vibe_score
             if isinstance(d_state.get("active_steered_hook"), dict):
@@ -1402,6 +1618,16 @@ def _resolve_pre_turn_drives_and_initiative(
                 if z3_dir not in directive_note:
                     directive_note = f"{directive_note}\n{z3_dir}\n" if directive_note else f"\n{z3_dir}\n"
 
+        _turn_meta_cues = _evaluate_pre_turn_social_meta_cues(
+            actions=actions,
+            candidate_names=candidate_names,
+            soc_profiles_by_low=soc_profiles_by_low,
+            comp_rows_by_low=comp_rows_by_low,
+            partner_records_by_low=partner_records_by_low,
+            vibe_tiers_by_low=vibe_tiers_by_low,
+            comp_states_by_low=comp_states_by_low,
+            has_bystanders=has_bystanders,
+        )
         session["_pre_turn_social_meta"] = {
             "profiles": soc_profiles_by_name,
             "vibe_tiers": vibe_tiers_by_name,
@@ -1414,6 +1640,11 @@ def _resolve_pre_turn_drives_and_initiative(
             "is_nsfw": _is_nsfw_drv,
             "energy_values": energy_vals_by_name,
             "vibe_scores": vibe_scores_by_name,
+            "_social_brushoff_npcs": _turn_meta_cues["_social_brushoff_npcs"],
+            "topic_stale": _turn_meta_cues["topic_stale"],
+            "_group_chime_in_npcs": _turn_meta_cues["_group_chime_in_npcs"],
+            "_group_annoyed_npcs": _turn_meta_cues["_group_annoyed_npcs"],
+            "_social_departure_directives": [],
         }
 
         # Expose live visible drive & excitement stage hints on present NPC dicts (never leaking s0_drive/heat)
@@ -5083,6 +5314,26 @@ def _run_pre_turn_phase_impl(
             _dep_list = list(_dep_eval.get("departing_for_schedule") or [])
             _active_p = list(_dep_eval.get("active_partners") or [])
             _dep_profiles = _dep_eval.get("partner_profiles") or {}
+            _dep_cue_lines = [
+                _ln.strip()
+                for _ln in _dep_dir_note.splitlines()
+                if any(
+                    _tag in _ln
+                    for _tag in (
+                        "[STAY EXTENSION ENDED",
+                        "[URGENT SCHEDULE DEPARTURE",
+                        "[SCHEDULE DEPARTURE",
+                    )
+                )
+            ]
+            if _dep_cue_lines:
+                _pre_meta_dep = session.setdefault("_pre_turn_social_meta", {})
+                if isinstance(_pre_meta_dep, dict):
+                    _existing_dep_dirs = list(_pre_meta_dep.get("_social_departure_directives") or ())
+                    for _dl in _dep_cue_lines:
+                        if _dl not in _existing_dep_dirs:
+                            _existing_dep_dirs.append(_dl)
+                    _pre_meta_dep["_social_departure_directives"] = _existing_dep_dirs
             if cast_plan is not None:
                 cast_plan.dialogue_partners = [
                     p for p in cast_plan.dialogue_partners
