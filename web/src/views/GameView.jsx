@@ -1297,6 +1297,7 @@ const GameView = ({
       showPercentages={(settings.settings?.show_percentages ?? 1) === 1}
       showEnemyHp={(settings.settings?.show_enemy_hp ?? 1) === 1}
       showEnemyIntent={(settings.settings?.show_enemy_intent ?? 1) === 1}
+      showSocialMeter={(settings.settings?.show_social_meter ?? 0) === 1}
       processing={processingTurn}
       pendingAction={pendingAction}
       isStreaming={isStreaming}

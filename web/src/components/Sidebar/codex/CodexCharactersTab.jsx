@@ -169,6 +169,48 @@ const DISLIKE_PREFIXES = [
   'disdain', 'disdains', 'repulsed', 'repulses', 'averse',
 ];
 
+const WEATHER_GROUP_KEYS = new Set([
+  'sunny_clear', 'breeze_mild', 'fog_overcast', 'rain_storms', 'snow_cold',
+]);
+
+const isMaskedSlotValue = (value, t) => {
+  const s = String(value || '').trim();
+  if (!s) return false;
+  const maskedToken = t ? t('social.masked_slot', '???') : '???';
+  return s === '???' || s === maskedToken;
+};
+
+const resolveSocialSlotEntries = (rawEntries, discoveredIds, keyPrefix, t) => {
+  if (!Array.isArray(rawEntries)) return [];
+  const ids = Array.isArray(discoveredIds) ? discoveredIds : [];
+  let discIdx = 0;
+  const maskedToken = t ? t('social.masked_slot', '???') : '???';
+  return rawEntries
+    .map((entry) => {
+      const text = typeof entry === 'string' ? entry.trim() : String(entry?.label || entry?.name || '').trim();
+      if (!text) return null;
+      if (isMaskedSlotValue(text, t)) {
+        return { label: maskedToken, masked: true };
+      }
+      const canonicalId = ids[discIdx];
+      discIdx += 1;
+      const localized = canonicalId && t ? t(`${keyPrefix}.${canonicalId}`, text) : text;
+      return { label: localized, masked: false };
+    })
+    .filter(Boolean);
+};
+
+const appendUniqueLabels = (target, seenLower, items) => {
+  items.forEach((raw) => {
+    const label = String(raw || '').trim();
+    if (!label) return;
+    const key = label.toLowerCase();
+    if (seenLower.has(key)) return;
+    seenLower.add(key);
+    target.push(label);
+  });
+};
+
 const CodexCharactersTab = ({
   filteredContacts,
   session,
@@ -225,19 +267,61 @@ const CodexCharactersTab = ({
     );
     const traits = npc.unlocked_traits || [];
     const rawDislikes = npc.dislikes || basic.dislikes || [];
-    const dislikes = rawDislikes.map(d => typeof d === 'string' ? d : (d.dislike || d.name || ''));
+    const baseDislikes = rawDislikes
+      .map(d => typeof d === 'string' ? d : (d.dislike || d.name || ''))
+      .filter(Boolean);
     const rawPreferences = npc.preferences || npc.likes || [];
-    const dislikeLowerSet = new Set(dislikes.map(d => d.toLowerCase().trim()));
-    const preferences = rawPreferences
+    const baseDislikeLowerSet = new Set(baseDislikes.map(d => d.toLowerCase().trim()));
+    const basePreferences = rawPreferences
       .map(p => typeof p === 'string' ? p : (p.preference || p.name || ''))
       .filter(p => {
         if (!p) return false;
         const pLow = p.toLowerCase().trim();
-        if (dislikeLowerSet.has(pLow)) return false;
+        if (baseDislikeLowerSet.has(pLow)) return false;
         const firstWord = pLow.split(/\s+/)[0];
         if (DISLIKE_PREFIXES.includes(firstWord)) return false;
         return true;
       });
+    const hobbyEntries = resolveSocialSlotEntries(npc.hobbies, npc.discovered_hobbies, 'social.hobbies', t);
+    const likedTopicEntries = resolveSocialSlotEntries(npc.liked_topics, npc.discovered_liked_topics, 'social.topics', t);
+    const dislikedTopicEntries = resolveSocialSlotEntries(npc.disliked_topics, npc.discovered_disliked_topics, 'social.topics', t);
+    const seasonalTastes = npc.seasonal_tastes && typeof npc.seasonal_tastes === 'object' ? npc.seasonal_tastes : {};
+    const formatTasteValue = (val) => {
+      const s = String(val || '').trim();
+      if (!s || isMaskedSlotValue(s, t)) return '';
+      if (WEATHER_GROUP_KEYS.has(s)) return t(`social.weather_groups.${s}`, s);
+      return s;
+    };
+    const maskedSeasonalCount = [
+      seasonalTastes.liked_season,
+      seasonalTastes.disliked_season,
+      seasonalTastes.liked_weather,
+      seasonalTastes.disliked_weather,
+      seasonalTastes.favorite_festival_title || seasonalTastes.favorite_festival,
+    ].filter((val) => isMaskedSlotValue(val, t)).length;
+    const maskedTopicCount = [...likedTopicEntries, ...dislikedTopicEntries].filter((e) => e.masked).length;
+
+    const preferences = [];
+    const prefSeen = new Set();
+    appendUniqueLabels(preferences, prefSeen, basePreferences);
+    appendUniqueLabels(preferences, prefSeen, likedTopicEntries.filter((e) => !e.masked).map((e) => e.label));
+    appendUniqueLabels(preferences, prefSeen, [
+      formatTasteValue(seasonalTastes.liked_season),
+      formatTasteValue(seasonalTastes.liked_weather),
+      formatTasteValue(seasonalTastes.favorite_festival_title || seasonalTastes.favorite_festival),
+    ]);
+
+    const dislikes = [];
+    const dislikeSeen = new Set();
+    appendUniqueLabels(dislikes, dislikeSeen, baseDislikes);
+    appendUniqueLabels(dislikes, dislikeSeen, dislikedTopicEntries.filter((e) => !e.masked).map((e) => e.label));
+    appendUniqueLabels(dislikes, dislikeSeen, [
+      formatTasteValue(seasonalTastes.disliked_season),
+      formatTasteValue(seasonalTastes.disliked_weather),
+    ]);
+    const hasSocialProfileSlots = Boolean(
+      hobbyEntries.length > 0 || maskedTopicCount > 0 || maskedSeasonalCount > 0
+    );
     const appearance = npc.appearance || {};
     const familyTree = npc.family_tree || {};
     const relations = npc.relations || {};
@@ -259,6 +343,9 @@ const CodexCharactersTab = ({
     const hasOperational = Boolean(isInParty || isSpecialAgent || isCivilianTag);
     const hasPublicNotes = Boolean(
       traits.length > 0 ||
+      hobbyEntries.length > 0 ||
+      maskedTopicCount > 0 ||
+      maskedSeasonalCount > 0 ||
       preferences.length > 0 ||
       dislikes.length > 0 ||
       basic.description ||
@@ -594,6 +681,27 @@ const CodexCharactersTab = ({
                     </div>
                   </div>
                 )}
+                {hobbyEntries.length > 0 && (
+                  <div>
+                    <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
+                      {t('social.hobbies_header', 'Hobbies')}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {hobbyEntries.map((h, idx) => (
+                        <span
+                          key={`hobby-${idx}`}
+                          className={
+                            h.masked
+                              ? 'text-[11px] px-2 py-0.5 rounded bg-black/40 text-gray-500 border border-dashed border-fantasy-border/50 font-mono'
+                              : 'text-[11px] px-2 py-0.5 rounded bg-emerald-950/40 text-emerald-300 border border-emerald-800/40'
+                          }
+                        >
+                          {h.label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {preferences.length > 0 && (
                   <div>
                     <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
@@ -617,6 +725,40 @@ const CodexCharactersTab = ({
                       {dislikes.map((d, idx) => (
                         <span key={idx} className="text-[11px] px-2 py-0.5 rounded bg-red-950/40 text-red-300 border border-red-800/40">
                           {d}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {hasSocialProfileSlots && maskedTopicCount > 0 && (
+                  <div>
+                    <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
+                      {t('social.topics_header', 'Topics')}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {Array.from({ length: maskedTopicCount }).map((_, idx) => (
+                        <span
+                          key={`masked-topic-${idx}`}
+                          className="text-[11px] px-2 py-0.5 rounded bg-black/40 text-gray-500 border border-dashed border-fantasy-border/50 font-mono"
+                        >
+                          {t('social.masked_slot', '???')}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {maskedSeasonalCount > 0 && (
+                  <div>
+                    <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
+                      {t('social.seasonal_tastes_header', 'Seasonal Tastes')}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {Array.from({ length: maskedSeasonalCount }).map((_, idx) => (
+                        <span
+                          key={`masked-season-${idx}`}
+                          className="text-[11px] px-2 py-0.5 rounded bg-black/40 text-gray-500 border border-dashed border-fantasy-border/50 font-mono"
+                        >
+                          {t('social.masked_slot', '???')}
                         </span>
                       ))}
                     </div>
@@ -713,6 +855,27 @@ const CodexCharactersTab = ({
                           </div>
                         </div>
                       )}
+                      {hobbyEntries.length > 0 && (
+                        <div>
+                          <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
+                            {t('social.hobbies_header', 'Hobbies')}
+                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            {hobbyEntries.map((h, idx) => (
+                              <span
+                                key={`dbg-hobby-${idx}`}
+                                className={
+                                  h.masked
+                                    ? 'text-[11px] px-2 py-0.5 rounded bg-black/40 text-gray-500 border border-dashed border-fantasy-border/50 font-mono'
+                                    : 'text-[11px] px-2 py-0.5 rounded bg-emerald-950/40 text-emerald-300 border border-emerald-800/40'
+                                }
+                              >
+                                {h.label}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       {preferences.length > 0 && (
                         <div>
                           <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
@@ -736,6 +899,40 @@ const CodexCharactersTab = ({
                             {dislikes.map((d, idx) => (
                               <span key={idx} className="text-[11px] px-2 py-0.5 rounded bg-red-950/40 text-red-300 border border-red-800/40">
                                 {d}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {hasSocialProfileSlots && maskedTopicCount > 0 && (
+                        <div>
+                          <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
+                            {t('social.topics_header', 'Topics')}
+                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            {Array.from({ length: maskedTopicCount }).map((_, idx) => (
+                              <span
+                                key={`dbg-masked-topic-${idx}`}
+                                className="text-[11px] px-2 py-0.5 rounded bg-black/40 text-gray-500 border border-dashed border-fantasy-border/50 font-mono"
+                              >
+                                {t('social.masked_slot', '???')}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {maskedSeasonalCount > 0 && (
+                        <div>
+                          <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
+                            {t('social.seasonal_tastes_header', 'Seasonal Tastes')}
+                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            {Array.from({ length: maskedSeasonalCount }).map((_, idx) => (
+                              <span
+                                key={`dbg-masked-season-${idx}`}
+                                className="text-[11px] px-2 py-0.5 rounded bg-black/40 text-gray-500 border border-dashed border-fantasy-border/50 font-mono"
+                              >
+                                {t('social.masked_slot', '???')}
                               </span>
                             ))}
                           </div>
