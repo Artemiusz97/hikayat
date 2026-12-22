@@ -11,31 +11,6 @@ import json
 from typing import Any, Iterable, Mapping, Sequence
 
 from content.scenario_data import is_nsfw_scenario
-from game_engine.text.matching import matches_keyword_boundary
-from mechanics.characters.physical_state.venues_barriers import classify_venue_privacy_tier
-from mechanics.characters.rosters.anomalous_npc_tags import (
-    TAG_CIVILIAN,
-    classify_anomalous_npc_tag,
-)
-from mechanics.characters.traits import (
-    CORE_TOPIC_CATALOG,
-    GENRE_SUPERNATURAL_TOPICS,
-    HOBBY_CATALOG,
-    SOCIAL_STANCES_DISLIKES,
-    SOCIAL_STANCES_LIKES,
-    TRAIT_REGISTRY,
-    derive_npc_hobbies_and_topics,
-    match_hobbies_and_topics_in_text,
-    resolve_hobby_genre_family,
-    resolve_topic_id,
-)
-from mechanics.intimacy.logic import (
-    compute_with_you_comfort,
-    normalize_demeanor_id,
-    normalize_dynamic_id,
-    normalize_openness_tier,
-    resolve_openness_contrast,
-)
 
 SOCIAL_CATEGORIES: tuple[str, ...] = (
     "friendly",
@@ -96,11 +71,6 @@ _PUBLIC_THRILL_TOKENS: tuple[str, ...] = (
     "risk of being caught",
     "exhibition",
 )
-
-_ALL_TOPIC_SPECS: dict[str, dict[str, Any]] = {
-    **CORE_TOPIC_CATALOG,
-    **GENRE_SUPERNATURAL_TOPICS,
-}
 
 _EXIT_KEYWORDS: tuple[str, ...] = (
     "goodbye",
@@ -386,12 +356,6 @@ _WEATHER_COMMISERATION_KEYWORDS: tuple[str, ...] = (
     "overcast",
 )
 
-_TRAIT_LABEL_TO_ID: dict[str, str] = {
-    str(spec.get("label") or "").strip().lower(): tid
-    for tid, spec in TRAIT_REGISTRY.items()
-}
-
-
 @dataclass
 class NpcSocialProfile:
     """Unified derived social, personality, taste, and privacy profile for one NPC."""
@@ -449,7 +413,20 @@ def _parse_json_mapping(raw: Any) -> dict[str, Any]:
     return {}
 
 
-def _canonicalize_traits(ent: Mapping[str, Any], basic: Mapping[str, Any]) -> tuple[str, ...]:
+def _canonicalize_traits(
+    ent: Mapping[str, Any],
+    basic: Mapping[str, Any],
+    *,
+    trait_registry: Mapping[str, Mapping[str, Any]] | None = None,
+) -> tuple[str, ...]:
+    if trait_registry is None:
+        from mechanics.characters.traits import TRAIT_REGISTRY
+
+        trait_registry = TRAIT_REGISTRY
+    label_to_id = {
+        str(spec.get("label") or "").strip().lower(): tid
+        for tid, spec in trait_registry.items()
+    }
     raw_traits = ent.get("unlocked_traits") or ent.get("traits") or basic.get("traits") or ()
     if isinstance(raw_traits, str):
         raw_iter: Sequence[Any] = [p.strip() for p in raw_traits.split(",") if p.strip()]
@@ -467,13 +444,13 @@ def _canonicalize_traits(ent: Mapping[str, Any], basic: Mapping[str, Any]) -> tu
         key = raw_s.strip().lower()
         if not key:
             continue
-        if key in TRAIT_REGISTRY:
+        if key in trait_registry:
             canon = key
-        elif key in _TRAIT_LABEL_TO_ID:
-            canon = _TRAIT_LABEL_TO_ID[key]
+        elif key in label_to_id:
+            canon = label_to_id[key]
         else:
             slug = key.replace(" ", "_")
-            canon = slug if slug in TRAIT_REGISTRY else slug
+            canon = slug if slug in trait_registry else slug
         if canon and canon not in seen:
             seen.add(canon)
             out.append(canon)
@@ -673,6 +650,21 @@ def resolve_npc_social_profile(
     is_hurried: bool = False,
 ) -> NpcSocialProfile:
     """Build a pure, deterministic `NpcSocialProfile` from an NPC/contact dict and context."""
+    from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
+    from mechanics.characters.traits import (
+        SOCIAL_STANCES_DISLIKES,
+        SOCIAL_STANCES_LIKES,
+        TRAIT_REGISTRY,
+        derive_npc_hobbies_and_topics,
+    )
+    from mechanics.intimacy.logic import (
+        compute_with_you_comfort,
+        normalize_demeanor_id,
+        normalize_dynamic_id,
+        normalize_openness_tier,
+        resolve_openness_contrast,
+    )
+
     ent = dict(contact_or_npc) if isinstance(contact_or_npc, Mapping) else {}
     basic = _parse_json_mapping(ent.get("basic_info"))
     app = _parse_json_mapping(ent.get("appearance"))
@@ -692,7 +684,7 @@ def resolve_npc_social_profile(
     track = str(ent.get("relationship_track") or ent.get("track") or "platonic").strip().lower()
     is_hostile = str(ent.get("disposition") or "").strip().lower() == "hostile" or score <= -51
 
-    canon_traits = _canonicalize_traits(ent, basic)
+    canon_traits = _canonicalize_traits(ent, basic, trait_registry=TRAIT_REGISTRY)
 
     # Social Energy capacity (Spec §3.1)
     trait_energy_sum = sum(
@@ -886,6 +878,8 @@ def resolve_effective_dialogue_privacy(
     bystander_count: int = 0,
 ) -> str:
     """Resolve 3-tier venue privacy degraded one step when non-partner bystanders are present."""
+    from mechanics.characters.physical_state.venues_barriers import classify_venue_privacy_tier
+
     base_tier = str(classify_venue_privacy_tier(location_str, node_id, session_id) or "public").strip().lower()
     if base_tier not in _PRIVACY_TIERS:
         base_tier = "public"
@@ -1001,6 +995,13 @@ def evaluate_player_common_ground(
     if player_factions and profile.faction_tags and (player_factions & set(profile.faction_tags)):
         return True
 
+    from mechanics.characters.traits import (
+        CORE_TOPIC_CATALOG,
+        GENRE_SUPERNATURAL_TOPICS,
+        HOBBY_CATALOG,
+        resolve_topic_id,
+    )
+
     mapped_stats: set[str] = set()
     if hobby_id:
         h_spec = HOBBY_CATALOG.get(str(hobby_id).strip().lower())
@@ -1008,7 +1009,7 @@ def evaluate_player_common_ground(
             mapped_stats.update(str(s).upper() for s in (h_spec.get("common_ground_stats") or ()))
     if topic_id:
         t_canon = resolve_topic_id(topic_id)
-        t_spec = _ALL_TOPIC_SPECS.get(t_canon)
+        t_spec = CORE_TOPIC_CATALOG.get(t_canon) or GENRE_SUPERNATURAL_TOPICS.get(t_canon)
         if t_spec:
             mapped_stats.update(str(s).upper() for s in (t_spec.get("common_ground_stats") or ()))
 
@@ -1022,16 +1023,19 @@ def classify_custom_social_action(
     text: str,
     *,
     is_nsfw: bool = False,
+    allows_flirt: bool = True,
     npc_profile: NpcSocialProfile | None = None,
     scenario: str = "fantasy",
 ) -> dict[str, Any]:
     """Classify freeform custom dialogue text with word-boundary parity against preset choices.
 
+    When `allows_flirt=False`, `"lewd"` and `"flirty"` are never emitted.
     Note: `is_classified_anomaly_leak` is informational metadata only and must never incur a
     Veil-breach penalty on civilian casual banter (Spec §1.3 / §6.4).
     """
     raw = str(text or "").strip()
     eff_nsfw = bool(is_nsfw)
+    eff_allows_flirt = bool(allows_flirt)
     if not raw:
         return {
             "social_category": "friendly",
@@ -1043,6 +1047,15 @@ def classify_custom_social_action(
             "is_classified_anomaly_leak": False,
             "is_hostile_or_pushy": False,
         }
+
+    from game_engine.text.matching import matches_keyword_boundary
+    from mechanics.characters.rosters.anomalous_npc_tags import TAG_CIVILIAN
+    from mechanics.characters.traits import (
+        SOCIAL_STANCES_DISLIKES,
+        SOCIAL_STANCES_LIKES,
+        match_hobbies_and_topics_in_text,
+        resolve_hobby_genre_family,
+    )
 
     ht_hits = match_hobbies_and_topics_in_text(raw, scenario=scenario)
     matched_topics = list(ht_hits.get("topics") or [])
@@ -1084,14 +1097,23 @@ def classify_custom_social_action(
     elif has_quest:
         social_category = "quest"
     elif has_lewd:
-        if eff_nsfw:
+        if eff_allows_flirt and eff_nsfw:
             social_category = "lewd"
-        elif is_hostile_or_pushy or has_bold:
+        elif is_hostile_or_pushy or has_bold or not eff_allows_flirt:
             social_category = "bold"
         else:
             social_category = "flirty"
     elif has_flirty:
-        social_category = "flirty"
+        if eff_allows_flirt:
+            social_category = "flirty"
+        elif is_hostile_or_pushy or has_bold:
+            social_category = "bold"
+        elif has_funny:
+            social_category = "funny"
+        elif has_deep:
+            social_category = "deep"
+        else:
+            social_category = "friendly"
     elif is_hostile_or_pushy or has_bold:
         social_category = "bold"
     elif has_funny:
