@@ -4,3 +4,8 @@ Belongs here: trait catalogs (`data.py`) and trait evaluation primitives (`core.
 """
 from .data import *
 from .core import *
+from .data import (
+    SOCIAL_TEMPERAMENT_TRAITS as SOCIAL_TEMPERAMENT_TRAITS,
+    DRIVE_QUIRK_TRAITS as DRIVE_QUIRK_TRAITS,
+    DEPRIORITIZED_ROLL_TRAITS as DEPRIORITIZED_ROLL_TRAITS,
+)

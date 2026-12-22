@@ -412,171 +412,317 @@ def merge_anal_states(existing_anal: str, incoming_anal: str, gender: str = "") 
         return i
     return e if e in ANAL_INTIMACY_STATES else "inexperienced"
 
+# -----------------------------------------------------------------------------
+# EXPLICIT 33-TRAIT -> INTIMATE AXIS SOFT WEIGHT TABLES (Spec §8.4)
+# -----------------------------------------------------------------------------
+
+_OPENNESS_BASELINE_WEIGHTS: Dict[str, float] = {
+    "prude": 0.25,
+    "moderate": 0.45,
+    "bold": 0.20,
+    "shameless": 0.10,
+}
+
+TRAIT_OPENNESS_WEIGHTS: Dict[str, Dict[str, float]] = {
+    "diligent":      {"prude": 0.55, "moderate": 0.40, "bold": 0.10, "shameless": 0.03},
+    "guarded":       {"prude": 0.70, "moderate": 0.35, "bold": 0.08, "shameless": 0.02},
+    "playful":       {"prude": 0.05, "moderate": 0.25, "bold": 0.55, "shameless": 0.35},
+    "proud":         {"prude": 0.18, "moderate": 0.30, "bold": 0.40, "shameless": 0.15},
+    "gentle":        {"prude": 0.50, "moderate": 0.45, "bold": 0.10, "shameless": 0.03},
+    "blunt":         {"prude": 0.10, "moderate": 0.30, "bold": 0.45, "shameless": 0.25},
+    "ambitious":     {"prude": 0.15, "moderate": 0.40, "bold": 0.35, "shameless": 0.15},
+    "delinquent":    {"prude": 0.05, "moderate": 0.20, "bold": 0.55, "shameless": 0.45},
+    "scholarly":     {"prude": 0.55, "moderate": 0.45, "bold": 0.10, "shameless": 0.04},
+    "warm":          {"prude": 0.20, "moderate": 0.45, "bold": 0.30, "shameless": 0.12},
+    "cynical":       {"prude": 0.25, "moderate": 0.35, "bold": 0.30, "shameless": 0.15},
+    "competitive":   {"prude": 0.10, "moderate": 0.35, "bold": 0.45, "shameless": 0.20},
+    "stoic":         {"prude": 0.50, "moderate": 0.45, "bold": 0.12, "shameless": 0.04},
+    "perfectionist": {"prude": 0.50, "moderate": 0.40, "bold": 0.12, "shameless": 0.04},
+    "flirtatious":   {"prude": 0.03, "moderate": 0.10, "bold": 0.80, "shameless": 0.85},
+    "mischievous":   {"prude": 0.05, "moderate": 0.20, "bold": 0.55, "shameless": 0.45},
+    "hesitant":      {"prude": 0.85, "moderate": 0.35, "bold": 0.03, "shameless": 0.01},
+    "idealistic":    {"prude": 0.35, "moderate": 0.45, "bold": 0.20, "shameless": 0.06},
+    "eccentric":     {"prude": 0.10, "moderate": 0.30, "bold": 0.40, "shameless": 0.30},
+    "devoted":       {"prude": 0.30, "moderate": 0.45, "bold": 0.25, "shameless": 0.10},
+    "earnest":       {"prude": 0.35, "moderate": 0.45, "bold": 0.20, "shameless": 0.06},
+    "anxious":       {"prude": 0.70, "moderate": 0.40, "bold": 0.06, "shameless": 0.02},
+    "appreciative":  {"prude": 0.25, "moderate": 0.45, "bold": 0.25, "shameless": 0.10},
+    "methodical":    {"prude": 0.45, "moderate": 0.45, "bold": 0.12, "shameless": 0.04},
+    "commanding":    {"prude": 0.12, "moderate": 0.30, "bold": 0.45, "shameless": 0.20},
+    "perceptive":    {"prude": 0.20, "moderate": 0.45, "bold": 0.28, "shameless": 0.12},
+    "protective":    {"prude": 0.25, "moderate": 0.45, "bold": 0.25, "shameless": 0.10},
+    "honorable":     {"prude": 0.45, "moderate": 0.45, "bold": 0.12, "shameless": 0.04},
+    "strategic":     {"prude": 0.25, "moderate": 0.45, "bold": 0.25, "shameless": 0.10},
+    "diplomatic":    {"prude": 0.25, "moderate": 0.50, "bold": 0.22, "shameless": 0.08},
+    "outgoing":      {"prude": 0.05, "moderate": 0.20, "bold": 0.65, "shameless": 0.35},
+    "reserved":      {"prude": 0.85, "moderate": 0.40, "bold": 0.05, "shameless": 0.02},
+    "easygoing":     {"prude": 0.15, "moderate": 0.45, "bold": 0.35, "shameless": 0.15},
+}
+
+TRAIT_DEMEANOR_WEIGHTS: Dict[str, Dict[str, float]] = {
+    "diligent":      {"composed": 0.90, "tender": 0.25, "candid": 0.30, "bashful": 0.20, "witty": 0.10, "ardent": 0.10, "sultry": 0.10},
+    "guarded":       {"composed": 0.80, "bashful": 0.35, "candid": 0.30, "sultry": 0.20, "tender": 0.10, "witty": 0.10, "ardent": 0.10},
+    "playful":       {"witty": 1.10, "ardent": 0.35, "sultry": 0.30, "candid": 0.25, "tender": 0.20, "composed": 0.05, "bashful": 0.10},
+    "proud":         {"composed": 0.70, "sultry": 0.55, "candid": 0.45, "ardent": 0.30, "witty": 0.20, "bashful": 0.10, "tender": 0.10},
+    "gentle":        {"tender": 1.10, "bashful": 0.45, "composed": 0.25, "ardent": 0.15, "witty": 0.15, "candid": 0.10, "sultry": 0.10},
+    "blunt":         {"candid": 1.10, "composed": 0.40, "ardent": 0.25, "witty": 0.20, "sultry": 0.15, "tender": 0.10, "bashful": 0.05},
+    "ambitious":     {"composed": 0.60, "candid": 0.50, "sultry": 0.45, "ardent": 0.35, "witty": 0.25, "tender": 0.10, "bashful": 0.05},
+    "delinquent":    {"candid": 0.80, "ardent": 0.50, "witty": 0.45, "sultry": 0.35, "bashful": 0.15, "composed": 0.10, "tender": 0.10},
+    "scholarly":     {"composed": 0.90, "bashful": 0.35, "tender": 0.25, "witty": 0.25, "candid": 0.20, "sultry": 0.15, "ardent": 0.10},
+    "warm":          {"tender": 0.95, "witty": 0.45, "ardent": 0.35, "candid": 0.25, "sultry": 0.20, "composed": 0.15, "bashful": 0.15},
+    "cynical":       {"composed": 0.60, "witty": 0.65, "candid": 0.55, "sultry": 0.35, "ardent": 0.15, "tender": 0.10, "bashful": 0.10},
+    "competitive":   {"candid": 0.90, "ardent": 0.60, "witty": 0.40, "sultry": 0.25, "composed": 0.20, "tender": 0.10, "bashful": 0.05},
+    "stoic":         {"composed": 1.10, "candid": 0.45, "tender": 0.20, "bashful": 0.20, "sultry": 0.20, "ardent": 0.10, "witty": 0.05},
+    "perfectionist": {"composed": 0.95, "candid": 0.35, "sultry": 0.25, "bashful": 0.25, "tender": 0.15, "witty": 0.10, "ardent": 0.10},
+    "flirtatious":   {"sultry": 1.00, "witty": 0.85, "ardent": 0.45, "candid": 0.35, "tender": 0.15, "composed": 0.15, "bashful": 0.10},
+    "mischievous":   {"witty": 1.05, "sultry": 0.50, "ardent": 0.30, "candid": 0.30, "bashful": 0.15, "composed": 0.15, "tender": 0.10},
+    "hesitant":      {"bashful": 1.15, "tender": 0.60, "composed": 0.20, "ardent": 0.10, "candid": 0.10, "witty": 0.10, "sultry": 0.05},
+    "idealistic":    {"tender": 0.70, "ardent": 0.65, "candid": 0.35, "witty": 0.25, "bashful": 0.20, "composed": 0.20, "sultry": 0.10},
+    "eccentric":     {"witty": 0.75, "ardent": 0.55, "candid": 0.40, "sultry": 0.35, "bashful": 0.20, "tender": 0.20, "composed": 0.10},
+    "devoted":       {"tender": 1.00, "ardent": 0.50, "composed": 0.25, "bashful": 0.25, "candid": 0.20, "witty": 0.15, "sultry": 0.15},
+    "earnest":       {"tender": 0.75, "candid": 0.55, "bashful": 0.40, "ardent": 0.35, "witty": 0.15, "composed": 0.20, "sultry": 0.10},
+    "anxious":       {"bashful": 1.10, "tender": 0.55, "composed": 0.20, "ardent": 0.15, "witty": 0.10, "candid": 0.10, "sultry": 0.05},
+    "appreciative":  {"tender": 0.80, "witty": 0.40, "bashful": 0.35, "ardent": 0.30, "candid": 0.25, "composed": 0.20, "sultry": 0.15},
+    "methodical":    {"composed": 0.90, "candid": 0.40, "tender": 0.20, "bashful": 0.25, "witty": 0.15, "sultry": 0.15, "ardent": 0.10},
+    "commanding":    {"composed": 0.75, "sultry": 0.65, "candid": 0.55, "ardent": 0.30, "witty": 0.20, "tender": 0.10, "bashful": 0.05},
+    "perceptive":    {"composed": 0.65, "sultry": 0.50, "witty": 0.45, "candid": 0.35, "tender": 0.25, "bashful": 0.10, "ardent": 0.15},
+    "protective":    {"tender": 0.75, "composed": 0.50, "candid": 0.40, "ardent": 0.35, "sultry": 0.20, "witty": 0.15, "bashful": 0.10},
+    "honorable":     {"composed": 0.75, "candid": 0.55, "tender": 0.40, "ardent": 0.25, "bashful": 0.20, "witty": 0.10, "sultry": 0.10},
+    "strategic":     {"composed": 0.80, "sultry": 0.50, "witty": 0.40, "candid": 0.35, "tender": 0.15, "ardent": 0.15, "bashful": 0.10},
+    "diplomatic":    {"composed": 0.70, "tender": 0.50, "witty": 0.45, "sultry": 0.35, "candid": 0.20, "bashful": 0.15, "ardent": 0.15},
+    "outgoing":      {"witty": 0.80, "ardent": 0.60, "candid": 0.50, "sultry": 0.45, "tender": 0.30, "composed": 0.15, "bashful": 0.05},
+    "reserved":      {"bashful": 0.80, "composed": 0.75, "tender": 0.50, "candid": 0.20, "witty": 0.10, "ardent": 0.10, "sultry": 0.15},
+    "easygoing":     {"witty": 0.65, "tender": 0.55, "candid": 0.45, "ardent": 0.30, "composed": 0.30, "sultry": 0.25, "bashful": 0.15},
+}
+
+TRAIT_DYNAMIC_WEIGHTS: Dict[str, Dict[str, float]] = {
+    "diligent":      {"commanding": 0.45, "devoted": 0.55, "unhurried": 0.35, "reciprocal": 0.40, "surrendering": 0.25, "provocateur": 0.10, "voracious": 0.15},
+    "guarded":       {"surrendering": 0.35, "unhurried": 0.60, "commanding": 0.35, "reciprocal": 0.30, "devoted": 0.25, "provocateur": 0.15, "voracious": 0.15},
+    "playful":       {"provocateur": 0.90, "reciprocal": 0.55, "voracious": 0.35, "commanding": 0.30, "unhurried": 0.20, "devoted": 0.20, "surrendering": 0.15},
+    "proud":         {"commanding": 0.95, "provocateur": 0.50, "surrendering": 0.30, "voracious": 0.25, "reciprocal": 0.20, "devoted": 0.10, "unhurried": 0.15},
+    "gentle":        {"unhurried": 0.90, "devoted": 0.75, "reciprocal": 0.40, "surrendering": 0.30, "voracious": 0.20, "provocateur": 0.10, "commanding": 0.08},
+    "blunt":         {"commanding": 0.65, "voracious": 0.45, "reciprocal": 0.50, "provocateur": 0.35, "surrendering": 0.20, "devoted": 0.15, "unhurried": 0.15},
+    "ambitious":     {"commanding": 0.85, "voracious": 0.50, "provocateur": 0.40, "reciprocal": 0.30, "surrendering": 0.25, "devoted": 0.15, "unhurried": 0.10},
+    "delinquent":    {"provocateur": 0.80, "commanding": 0.60, "voracious": 0.55, "reciprocal": 0.30, "surrendering": 0.25, "unhurried": 0.10, "devoted": 0.15},
+    "scholarly":     {"commanding": 0.50, "unhurried": 0.50, "reciprocal": 0.40, "surrendering": 0.35, "devoted": 0.30, "provocateur": 0.20, "voracious": 0.15},
+    "warm":          {"devoted": 0.80, "unhurried": 0.65, "reciprocal": 0.55, "voracious": 0.25, "provocateur": 0.20, "surrendering": 0.20, "commanding": 0.15},
+    "cynical":       {"provocateur": 0.60, "commanding": 0.55, "reciprocal": 0.40, "surrendering": 0.25, "unhurried": 0.20, "voracious": 0.25, "devoted": 0.10},
+    "competitive":   {"commanding": 0.80, "provocateur": 0.60, "voracious": 0.50, "reciprocal": 0.40, "surrendering": 0.30, "unhurried": 0.10, "devoted": 0.10},
+    "stoic":         {"commanding": 0.65, "unhurried": 0.55, "surrendering": 0.35, "devoted": 0.30, "reciprocal": 0.25, "voracious": 0.25, "provocateur": 0.10},
+    "perfectionist": {"commanding": 0.75, "devoted": 0.45, "unhurried": 0.40, "surrendering": 0.30, "reciprocal": 0.30, "provocateur": 0.15, "voracious": 0.15},
+    "flirtatious":   {"provocateur": 0.95, "commanding": 0.50, "voracious": 0.55, "reciprocal": 0.40, "surrendering": 0.20, "devoted": 0.15, "unhurried": 0.15},
+    "mischievous":   {"provocateur": 1.00, "commanding": 0.45, "voracious": 0.40, "reciprocal": 0.35, "surrendering": 0.20, "unhurried": 0.10, "devoted": 0.10},
+    "hesitant":      {"surrendering": 0.85, "unhurried": 0.75, "devoted": 0.55, "reciprocal": 0.30, "voracious": 0.20, "provocateur": 0.10, "commanding": 0.08},
+    "idealistic":    {"devoted": 0.75, "unhurried": 0.60, "reciprocal": 0.50, "voracious": 0.25, "commanding": 0.20, "surrendering": 0.25, "provocateur": 0.15},
+    "eccentric":     {"provocateur": 0.70, "voracious": 0.50, "reciprocal": 0.45, "commanding": 0.30, "unhurried": 0.25, "surrendering": 0.25, "devoted": 0.20},
+    "devoted":       {"devoted": 1.10, "unhurried": 0.60, "surrendering": 0.45, "reciprocal": 0.35, "voracious": 0.25, "commanding": 0.15, "provocateur": 0.10},
+    "earnest":       {"devoted": 0.80, "unhurried": 0.55, "reciprocal": 0.55, "surrendering": 0.30, "voracious": 0.25, "commanding": 0.15, "provocateur": 0.10},
+    "anxious":       {"surrendering": 0.80, "unhurried": 0.65, "devoted": 0.55, "reciprocal": 0.25, "voracious": 0.20, "provocateur": 0.10, "commanding": 0.08},
+    "appreciative":  {"devoted": 0.75, "reciprocal": 0.60, "unhurried": 0.55, "surrendering": 0.30, "voracious": 0.20, "provocateur": 0.15, "commanding": 0.15},
+    "methodical":    {"commanding": 0.60, "unhurried": 0.55, "devoted": 0.45, "reciprocal": 0.35, "surrendering": 0.25, "provocateur": 0.15, "voracious": 0.15},
+    "commanding":    {"commanding": 1.10, "provocateur": 0.45, "voracious": 0.40, "surrendering": 0.30, "reciprocal": 0.20, "devoted": 0.15, "unhurried": 0.10},
+    "perceptive":    {"provocateur": 0.55, "commanding": 0.50, "reciprocal": 0.55, "unhurried": 0.40, "devoted": 0.30, "surrendering": 0.20, "voracious": 0.20},
+    "protective":    {"commanding": 0.65, "devoted": 0.75, "unhurried": 0.50, "reciprocal": 0.40, "voracious": 0.25, "surrendering": 0.20, "provocateur": 0.10},
+    "honorable":     {"devoted": 0.60, "commanding": 0.55, "reciprocal": 0.55, "unhurried": 0.50, "surrendering": 0.20, "voracious": 0.15, "provocateur": 0.10},
+    "strategic":     {"commanding": 0.75, "provocateur": 0.50, "reciprocal": 0.45, "unhurried": 0.35, "surrendering": 0.25, "devoted": 0.20, "voracious": 0.20},
+    "diplomatic":    {"reciprocal": 0.80, "unhurried": 0.55, "devoted": 0.45, "provocateur": 0.30, "commanding": 0.25, "surrendering": 0.20, "voracious": 0.15},
+    "outgoing":      {"provocateur": 0.65, "voracious": 0.55, "reciprocal": 0.60, "commanding": 0.45, "devoted": 0.25, "unhurried": 0.20, "surrendering": 0.15},
+    "reserved":      {"unhurried": 0.80, "surrendering": 0.55, "devoted": 0.50, "reciprocal": 0.30, "voracious": 0.25, "commanding": 0.15, "provocateur": 0.10},
+    "easygoing":     {"reciprocal": 0.85, "unhurried": 0.60, "devoted": 0.35, "provocateur": 0.35, "voracious": 0.25, "surrendering": 0.20, "commanding": 0.15},
+}
+
+_DEMEANOR_KEYWORD_TIEBREAKERS = (
+    ("sultry", ("sultry", "seduct", "hypnot", "succub", "incub", "tempt", "enchant", "allur", "magnetic", "siren")),
+    ("candid", ("athlete", "athletic", "track", "captain", "competitive", "warrior", "leader", "bold", "confident", "fighter", "swimmer", "runner", "martial", "candid", "direct")),
+    ("witty", ("teas", "rogue", "mischiev", "kitsune", "sly", "brat", "prank", "flirt", "playful", "cunning", "witty")),
+    ("ardent", ("passion", "intense", "fiery", "artistic", "uninhibited", "wild", "dancer", "expressive", "ardent", "fervent")),
+    ("composed", ("scholar", "mage", "noble", "disciplined", "composed", "president", "council", "intellectual", "calculating", "perfectionist", "mature", "dignified", "poised")),
+    ("tender", ("gentle", "nurtur", "healer", "kind", "caring", "soft", "sweet", "protective", "warm", "tender")),
+    ("bashful", ("shy", "timid", "anxious", "nervous", "inexperienced", "bookworm", "flustered", "introvert", "sheltered", "bashful")),
+)
+
+_DYNAMIC_KEYWORD_TIEBREAKERS = (
+    ("commanding", ("athlete", "athletic", "track", "captain", "competitive", "leader", "warrior", "fighter", "runner", "scholar", "mage", "council", "president", "disciplined", "strict")),
+    ("provocateur", ("rogue", "kitsune", "mischiev", "sly", "brat", "flirt", "prank")),
+    ("surrendering", ("shy", "timid", "sheltered", "hesitant", "anxious")),
+    ("voracious", ("succubus", "demon", "wild", "fiery", "intense")),
+    ("unhurried", ("healer", "nurtur", "shrine", "priest", "pure", "innocent", "sweet", "caring")),
+    ("devoted", ("loyal", "servant", "maid", "caretaker", "protective", "devoted")),
+    ("reciprocal", ("balanced", "fair", "equal", "partner", "cooperative", "adaptable", "versatile", "reciproc", "harmon")),
+)
+
+_OPENNESS_LOW_KEYWORDS = ("priest", "nun", "shrine", "pure", "innocent", "modest", "disciplined", "sheltered", "librarian")
+_OPENNESS_HIGH_KEYWORDS = ("succubus", "demon", "seduct", "brat", "gyaru", "hedonist", "entertainer", "idol")
+
+
+def _axis_seed_hash(desc: Any, race: str, gender: str, traits: Optional[List[str]], role: str) -> int:
+    desc_text = " ".join(str(v) for v in desc.values() if v) if isinstance(desc, dict) else str(desc or "")
+    seed_str = (
+        desc_text + "_" + str(race or "") + "_" + str(gender or "") + "_"
+        + " ".join(str(t) for t in (traits or [])) + "_" + str(role or "")
+    ).encode("utf-8")
+    return int(hashlib.md5(seed_str).hexdigest(), 16) if seed_str else 0
+
+
+def _apply_openness_gap_moe_floor(weights: Dict[str, float], min_side_mass: float = 0.20, min_bucket: float = 0.03) -> Dict[str, float]:
+    """Normalizes 4-tier openness weights while enforcing a 15-25% Gap-Moe floor on the opposing modesty side."""
+    ordered = ("prude", "moderate", "bold", "shameless")
+    total = sum(max(0.0, weights.get(k, 0.0)) for k in ordered)
+    if total <= 0.0:
+        return dict(_OPENNESS_BASELINE_WEIGHTS)
+    probs = {k: max(0.0, weights.get(k, 0.0)) / total for k in ordered}
+
+    low_keys = ("prude", "moderate")
+    high_keys = ("bold", "shameless")
+    low_mass = sum(probs[k] for k in low_keys)
+    high_mass = sum(probs[k] for k in high_keys)
+
+    if low_mass < min_side_mass and high_mass > 0.0:
+        scale_low = (min_side_mass / low_mass) if low_mass > 0.0 else 0.0
+        scale_high = (1.0 - min_side_mass) / high_mass
+        for k in low_keys:
+            probs[k] = (probs[k] * scale_low) if low_mass > 0.0 else (min_side_mass / len(low_keys))
+        for k in high_keys:
+            probs[k] *= scale_high
+    elif high_mass < min_side_mass and low_mass > 0.0:
+        scale_high = (min_side_mass / high_mass) if high_mass > 0.0 else 0.0
+        scale_low = (1.0 - min_side_mass) / low_mass
+        for k in high_keys:
+            probs[k] = (probs[k] * scale_high) if high_mass > 0.0 else (min_side_mass / len(high_keys))
+        for k in low_keys:
+            probs[k] *= scale_low
+
+    # Keep every individual bucket reachable inside its side without shifting side totals.
+    for side in (low_keys, high_keys):
+        side_total = sum(probs[k] for k in side)
+        if probs[side[0]] < min_bucket and side_total > 2 * min_bucket:
+            probs[side[0]] = min_bucket
+            probs[side[1]] = side_total - min_bucket
+        elif probs[side[1]] < min_bucket and side_total > 2 * min_bucket:
+            probs[side[1]] = min_bucket
+            probs[side[0]] = side_total - min_bucket
+
+    return probs
+
+
+def _apply_axis_gap_moe_floor(keys: tuple[str, ...], weights: Dict[str, float], max_top_prob: float = 0.50, min_bucket: float = 0.03) -> Dict[str, float]:
+    """Normalizes 7-bucket axis weights, capping dominance and keeping all buckets reachable for Gap-Moe diversity."""
+    total = sum(max(0.0, weights.get(k, 0.0)) for k in keys)
+    if total <= 0.0:
+        u = 1.0 / len(keys)
+        return {k: u for k in keys}
+    probs = {k: max(min_bucket, max(0.0, weights.get(k, 0.0)) / total) for k in keys}
+    norm = sum(probs.values())
+    probs = {k: v / norm for k, v in probs.items()}
+
+    top_key = max(keys, key=lambda k: probs[k])
+    if probs[top_key] > max_top_prob:
+        rest_keys = [k for k in keys if k != top_key]
+        rest_sum = sum(probs[k] for k in rest_keys)
+        scale_rest = (1.0 - max_top_prob) / rest_sum if rest_sum > 0.0 else 0.0
+        probs[top_key] = max_top_prob
+        for k in rest_keys:
+            probs[k] = probs[k] * scale_rest if rest_sum > 0.0 else (1.0 - max_top_prob) / len(rest_keys)
+    return probs
+
+
+def _sample_key_from_probs(keys: tuple[str, ...], probs: Dict[str, float], hash_val: int) -> str:
+    """Deterministically samples one key from a normalized probability dict using hash_val."""
+    u = (hash_val % 100000) / 100000.0
+    acc = 0.0
+    for k in keys:
+        acc += probs.get(k, 0.0)
+        if u < acc:
+            return k
+    return keys[-1]
+
+
 def infer_intimate_demeanor_from_traits(desc: Any = "", race: str = "human", gender: str = "female", traits: List[str] = None, role: str = "") -> str:
-    """Infers an authentic intimate demeanor (voice, emotional tone, communication style) correlated to character traits, role, and description.
-    Uses a weighted probability distribution: characters fitting an archetype have a 25% chance of receiving their stereotypical demeanor,
-    while the remaining 75% is evenly distributed across the other 6 demeanors for organic character diversity.
-    """
+    """Infers an authentic intimate demeanor using explicit 33-trait soft weight tables with Gap-Moe diversity floor."""
     if isinstance(desc, dict):
         desc = " ".join(str(v) for v in desc.values() if v)
-    combined = (str(desc or "") + " " + str(role or "") + " " + " ".join(str(t) for t in (traits or []))).lower()
-    templates = INTIMATE_DEMEANOR_TEMPLATES
+    hash_val = _axis_seed_hash(desc, race, gender, traits, role)
+    weights: Dict[str, float] = {k: 1.0 for k in INTIMATE_DEMEANOR_IDS}
 
-    seed_str = (str(desc or "") + "_" + str(race or "") + "_" + str(gender or "") + "_" + " ".join(str(t) for t in (traits or [])) + "_" + str(role or "")).encode("utf-8")
-    hash_val = int(hashlib.md5(seed_str).hexdigest(), 16) if seed_str else 0
-    roll = hash_val % 100
+    unmatched_tokens: List[str] = []
+    for raw_t in (traits or []):
+        tid = str(raw_t or "").strip().lower()
+        row = TRAIT_DEMEANOR_WEIGHTS.get(tid)
+        if row is not None:
+            for bid, w in row.items():
+                weights[bid] += w
+        elif tid:
+            unmatched_tokens.append(tid)
 
-    preferred_idx = None
-    # 7. Hypnotic / Seductive / Sultry archetypes -> Sultry (index 6)
-    if any(kw in combined for kw in ("sultry", "seduct", "hypnot", "succub", "incub", "tempt", "enchant", "allur", "magnetic", "siren")):
-        preferred_idx = 6
-    # 5. Athletic, competitive, direct personalities -> Candid (index 4)
-    elif any(kw in combined for kw in ("athlete", "athletic", "track", "captain", "competitive", "warrior", "leader", "bold", "confident", "fighter", "swimmer", "runner", "martial", "candid", "direct")):
-        preferred_idx = 4
-    # 1. Rogues, mischievous characters, kitsune, sly rivals -> Witty (index 0)
-    elif any(kw in combined for kw in ("teas", "rogue", "mischiev", "kitsune", "sly", "brat", "prank", "flirt", "playful", "cunning", "witty")):
-        preferred_idx = 0
-    # 4. Passionate, artistic, uninhibited, fierce -> Ardent (index 3)
-    elif any(kw in combined for kw in ("passion", "intense", "fiery", "artistic", "uninhibited", "wild", "dancer", "expressive", "ardent", "fervent")):
-        preferred_idx = 3
-    # 3. Scholars, nobles, mages, disciplined councilors -> Composed (index 2)
-    elif any(kw in combined for kw in ("scholar", "mage", "noble", "disciplined", "composed", "president", "council", "intellectual", "calculating", "perfectionist", "mature", "dignified", "poised")):
-        preferred_idx = 2
-    # 2. Healers, kind, sweet, warm, nurturing -> Tender (index 1)
-    elif any(kw in combined for kw in ("gentle", "nurtur", "healer", "kind", "caring", "soft", "sweet", "protective", "warm", "tender")):
-        preferred_idx = 1
-    # 6. Shy/timid/anxious traits -> Bashful (index 5)
-    elif any(kw in combined for kw in ("shy", "timid", "anxious", "nervous", "inexperienced", "bookworm", "flustered", "introvert", "sheltered", "bashful")):
-        preferred_idx = 5
+    # Low-weight tie-breakers from description, role, and legacy freeform tokens
+    tie_text = (str(desc or "") + " " + str(role or "") + " " + " ".join(unmatched_tokens)).lower()
+    for bid, kws in _DEMEANOR_KEYWORD_TIEBREAKERS:
+        if any(kw in tie_text for kw in kws):
+            weights[bid] += 0.45
 
-    if preferred_idx is not None:
-        if roll < 25:
-            return templates[preferred_idx]
-        other_indices = [i for i in range(len(templates)) if i != preferred_idx]
-        rem_idx = (roll - 25) % len(other_indices)
-        return templates[other_indices[rem_idx]]
+    probs = _apply_axis_gap_moe_floor(INTIMATE_DEMEANOR_IDS, weights, max_top_prob=0.45, min_bucket=0.04)
+    chosen_id = _sample_key_from_probs(INTIMATE_DEMEANOR_IDS, probs, hash_val)
+    return INTIMATE_DEMEANOR_LABELS[chosen_id]
 
-    return templates[hash_val % len(templates)]
 
 def infer_intimate_dynamic_from_traits(desc: Any = "", race: str = "human", gender: str = "female", traits: List[str] = None, role: str = "") -> str:
-    """
-    Infers an intimate dynamic (proactivity, power balance, drive) across the 7 canonical dynamics.
-    Balances daytime trait context with diverse contrast ('gap moe' opportunities capped at 25%).
-    """
-    seed_str = (str(desc or "") + "_" + str(race or "") + "_" + str(gender or "") + "_" + " ".join(str(t) for t in (traits or [])) + "_" + str(role or "")).encode("utf-8")
-    hash_val = int(hashlib.md5(seed_str).hexdigest(), 16) if seed_str else 0
-    roll = hash_val % 100
-    combined = (str(desc or "") + " " + str(role or "") + " " + " ".join(str(t) for t in (traits or []))).lower()
+    """Infers an intimate dynamic using explicit 33-trait soft weight tables with Gap-Moe diversity floor."""
+    if isinstance(desc, dict):
+        desc = " ".join(str(v) for v in desc.values() if v)
+    hash_val = _axis_seed_hash(desc, race, gender, traits, role)
+    weights: Dict[str, float] = {k: 1.0 for k in INTIMATE_DYNAMIC_IDS}
 
-    # 1. Leaders / Competitive / Athletic
-    if any(kw in combined for kw in ("athlete", "athletic", "track", "captain", "competitive", "leader", "warrior", "fighter", "runner")):
-        if roll < 25:
-            return INTIMATE_DYNAMIC_TEMPLATES[2]  # Surrendering (25% Gap Moe)
-        if roll < 65:
-            return INTIMATE_DYNAMIC_TEMPLATES[0]  # Commanding (40%)
-        if roll < 80:
-            return INTIMATE_DYNAMIC_TEMPLATES[1]  # Provocateur (15%)
-        if roll < 90:
-            return INTIMATE_DYNAMIC_TEMPLATES[6]  # Reciprocal (10%)
-        return INTIMATE_DYNAMIC_TEMPLATES[3]      # Voracious (10%)
+    unmatched_tokens: List[str] = []
+    for raw_t in (traits or []):
+        tid = str(raw_t or "").strip().lower()
+        row = TRAIT_DYNAMIC_WEIGHTS.get(tid)
+        if row is not None:
+            for bid, w in row.items():
+                weights[bid] += w
+        elif tid:
+            unmatched_tokens.append(tid)
 
-    # 2. Healers / Nurturing / Shrine Maidens / Demure
-    if any(kw in combined for kw in ("healer", "nurtur", "kind", "shrine", "priest", "pure", "innocent", "sweet", "caring")):
-        if roll < 25:
-            return INTIMATE_DYNAMIC_TEMPLATES[3]  # Voracious (25% Gap Moe)
-        if roll < 60:
-            return INTIMATE_DYNAMIC_TEMPLATES[4]  # Unhurried (35%)
-        if roll < 85:
-            return INTIMATE_DYNAMIC_TEMPLATES[5]  # Devoted (25%)
-        if roll < 95:
-            return INTIMATE_DYNAMIC_TEMPLATES[6]  # Reciprocal (10%)
-        return INTIMATE_DYNAMIC_TEMPLATES[1]      # Provocateur (5%)
+    # Low-weight tie-breakers from description, role, and legacy freeform tokens
+    tie_text = (str(desc or "") + " " + str(role or "") + " " + " ".join(unmatched_tokens)).lower()
+    for bid, kws in _DYNAMIC_KEYWORD_TIEBREAKERS:
+        if any(kw in tie_text for kw in kws):
+            weights[bid] += 0.45
 
-    # 3. Scholars / Disciplined / Council Presidents
-    if any(kw in combined for kw in ("scholar", "mage", "council", "president", "disciplined", "intellectual", "composed", "strict")):
-        if roll < 25:
-            return INTIMATE_DYNAMIC_TEMPLATES[2]  # Surrendering (25% Gap Moe)
-        if roll < 65:
-            return INTIMATE_DYNAMIC_TEMPLATES[0]  # Commanding (40%)
-        if roll < 80:
-            return INTIMATE_DYNAMIC_TEMPLATES[1]  # Provocateur (15%)
-        if roll < 90:
-            return INTIMATE_DYNAMIC_TEMPLATES[6]  # Reciprocal (10%)
-        return INTIMATE_DYNAMIC_TEMPLATES[5]      # Devoted (10%)
+    probs = _apply_axis_gap_moe_floor(INTIMATE_DYNAMIC_IDS, weights, max_top_prob=0.45, min_bucket=0.04)
+    chosen_id = _sample_key_from_probs(INTIMATE_DYNAMIC_IDS, probs, hash_val)
+    return INTIMATE_DYNAMIC_LABELS[chosen_id]
 
-    # 4. Rogues / Sly / Kitsune / Mischievous
-    if any(kw in combined for kw in ("rogue", "kitsune", "mischiev", "sly", "brat", "flirt", "prank")):
-        if roll < 45:
-            return INTIMATE_DYNAMIC_TEMPLATES[1]  # Provocateur (45%)
-        if roll < 70:
-            return INTIMATE_DYNAMIC_TEMPLATES[0]  # Commanding (25%)
-        if roll < 85:
-            return INTIMATE_DYNAMIC_TEMPLATES[2]  # Surrendering (15%)
-        return INTIMATE_DYNAMIC_TEMPLATES[6]      # Reciprocal (15%)
-
-    # 5. Balanced / Cooperative / Egalitarian / Partner-minded
-    if any(kw in combined for kw in ("balanced", "fair", "equal", "partner", "cooperative", "adaptable", "versatile", "reciproc", "harmon")):
-        if roll < 45:
-            return INTIMATE_DYNAMIC_TEMPLATES[6]  # Reciprocal (45%)
-        if roll < 65:
-            return INTIMATE_DYNAMIC_TEMPLATES[4]  # Unhurried (20%)
-        if roll < 85:
-            return INTIMATE_DYNAMIC_TEMPLATES[5]  # Devoted (20%)
-        return INTIMATE_DYNAMIC_TEMPLATES[1]      # Provocateur (15%)
-
-    # 6. General distribution fallback across all 7 dynamics
-    return INTIMATE_DYNAMIC_TEMPLATES[hash_val % len(INTIMATE_DYNAMIC_TEMPLATES)]
 
 def infer_erotic_openness_from_traits(desc: Any = "", race: str = "human", gender: str = "female", traits: List[str] = None, role: str = "") -> str:
     """
-    Infers an Erotic Openness tier for a character (modesty, boundary, media eagerness).
-    Tiers:
-    - 'prude': Prude / Modest (~25% baseline)
-    - 'moderate': Reserved / Moderate (~45% baseline)
-    - 'bold': Bold / Uninhibited (~20% baseline)
-    - 'shameless': Shameless / Lewd (~10% baseline)
+    Infers an Erotic Openness tier ('prude', 'moderate', 'bold', 'shameless') using explicit
+    33-trait soft weight tables plus low-weight role/desc tie-breakers and a 15-25% Gap-Moe floor.
     """
-    seed_str = (str(desc or "") + "_" + str(race or "") + "_" + str(gender or "") + "_" + " ".join(str(t) for t in (traits or [])) + "_" + str(role or "")).encode("utf-8")
-    hash_val = int(hashlib.md5(seed_str).hexdigest(), 16) if seed_str else 0
-    roll = hash_val % 100
-    combined = (str(desc or "") + " " + str(role or "") + " " + " ".join(str(t) for t in (traits or []))).lower()
+    if isinstance(desc, dict):
+        desc = " ".join(str(v) for v in desc.values() if v)
+    hash_val = _axis_seed_hash(desc, race, gender, traits, role)
+    weights: Dict[str, float] = dict(_OPENNESS_BASELINE_WEIGHTS)
 
-    # Gap-moe roll (~15% chance to invert expectations)
-    is_gap_moe = (hash_val // 100) % 100 < 15
+    unmatched_tokens: List[str] = []
+    for raw_t in (traits or []):
+        tid = str(raw_t or "").strip().lower()
+        row = TRAIT_OPENNESS_WEIGHTS.get(tid)
+        if row is not None:
+            for bid, w in row.items():
+                weights[bid] += w
+        elif tid:
+            unmatched_tokens.append(tid)
 
-    # 1. Modest / Guarded / Religious / Diligent
-    if any(kw in combined for kw in ("diligent", "guarded", "scholarly", "hesitant", "gentle", "priest", "nun", "shrine", "pure", "innocent", "modest", "disciplined")):
-        if is_gap_moe:
-            return "shameless" if roll < 35 else "bold"
-        else:
-            if roll < 55:
-                return "prude"
-            elif roll < 90:
-                return "moderate"
-            else:
-                return "bold"
+    tie_text = (str(desc or "") + " " + str(role or "") + " " + " ".join(unmatched_tokens)).lower()
+    if any(kw in tie_text for kw in _OPENNESS_LOW_KEYWORDS):
+        weights["prude"] += 0.25
+        weights["moderate"] += 0.15
+    if any(kw in tie_text for kw in _OPENNESS_HIGH_KEYWORDS):
+        weights["bold"] += 0.25
+        weights["shameless"] += 0.20
 
-    # 2. Flirtatious / Mischievous / Delinquent / Hedonistic / Succubus
-    if any(kw in combined for kw in ("flirt", "mischiev", "delinquent", "succubus", "demon", "seduct", "brat", "gyaru")):
-        if is_gap_moe:
-            return "prude"
-        else:
-            if roll < 35:
-                return "shameless"
-            elif roll < 75:
-                return "bold"
-            else:
-                return "moderate"
-
-    # 3. Standard general distribution baseline (~25% prude, ~45% moderate, ~20% bold, ~10% shameless)
-    if roll < 25:
-        return "prude"
-    elif roll < 70:
-        return "moderate"
-    elif roll < 90:
-        return "bold"
-    else:
-        return "shameless"
+    probs = _apply_openness_gap_moe_floor(weights, min_side_mass=0.20, min_bucket=0.03)
+    return _sample_key_from_probs(("prude", "moderate", "bold", "shameless"), probs, hash_val)
 
 _ROMANTIC_COMFORT_TRACKS = (
     "romantic", "romance", "dating", "lover", "lovers", "partner", "spouse", "engaged", "crush",

@@ -26,14 +26,21 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.0,
         "affinity_loss_mult": 1.3,
         "favored_stances": ["study", "academic", "planning", "duty", "punctual", "diligence", "responsibility", "organize"],
-        "disliked_stances": ["slack", "skip", "lazy", "frivolous", "procrastinate", "careless", "cheat"]
+        "disliked_stances": ["slack", "skip", "lazy", "frivolous", "procrastinate", "careless", "cheat"],
+        "social_energy_mod": -10,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "deep": {"dc": -1, "drain_mult": 0.90, "aff_mult": 1.10},
+            "funny": {"dc": 1, "drain_mult": 1.15, "aff_mult": 0.90},
+            "lewd": {"dc": 1, "drain_mult": 1.20, "aff_mult": 0.85},
+        },
     },
     "guarded": {
         "id": "guarded",
         "label": "Guarded",
         "category": "Social Demeanor",
         "badge": "+2 DC on CHA checks; slower affinity gain; double penalty on failures",
-        "incompatible_with": {"warm", "flirtatious", "playful"},
+        "incompatible_with": {"warm", "flirtatious", "playful", "outgoing"},
         "speech_style": "Speaks in measured, clipped, and cautious sentences. Keeps personal history and emotional vulnerability strictly hidden. Analyzes motives before answering questions.",
         "mannerisms": [
             "Crosses arms and maintains a cautious physical distance",
@@ -45,14 +52,22 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 0.7,
         "affinity_loss_mult": 1.6,
         "favored_stances": ["respect_boundaries", "patience", "sincerity", "give_space", "tactful", "reliable"],
-        "disliked_stances": ["prying", "pushy", "interrogate", "demanding", "overly_familiar", "invasive"]
+        "disliked_stances": ["prying", "pushy", "interrogate", "demanding", "overly_familiar", "invasive"],
+        "social_energy_mod": -20,
+        "dm_drain_mult": 0.75,
+        "category_modifiers": {
+            "deep": {"dc": 2, "drain_mult": 1.30, "aff_mult": 0.80},
+            "friendly": {"dc": 0, "drain_mult": 1.00, "aff_mult": 1.00},
+            "flirty": {"dc": 1, "drain_mult": 1.20, "aff_mult": 0.85},
+            "lewd": {"dc": 2, "drain_mult": 1.35, "aff_mult": 0.80},
+        },
     },
     "playful": {
         "id": "playful",
         "label": "Playful",
         "category": "Social Demeanor",
         "badge": "Favors CHA banter (-1 DC); high affinity variance; laughs off minor missteps",
-        "incompatible_with": {"stoic", "cynical", "guarded", "diligent"},
+        "incompatible_with": {"stoic", "cynical", "guarded", "diligent", "reserved"},
         "speech_style": "Uses lighthearted sarcasm, affectionate teasing, witty rhetorical jabs, and casual colloquialisms. Easily finds humor in awkward situations.",
         "mannerisms": [
             "Tilts head with a knowing smirk and playful eye-sparkle",
@@ -64,7 +79,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.2,
         "affinity_loss_mult": 0.8,
         "favored_stances": ["teasing", "banter", "humor", "joke", "wit", "playful", "fun", "spontaneous"],
-        "disliked_stances": ["overly_serious", "killjoy", "stiff", "scolding", "pompous", "moralizing"]
+        "disliked_stances": ["overly_serious", "killjoy", "stiff", "scolding", "pompous", "moralizing"],
+        "social_energy_mod": 15,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "funny": {"dc": -1, "drain_mult": 0.75, "aff_mult": 1.25},
+            "bold": {"dc": 0, "drain_mult": 0.90, "aff_mult": 1.00},
+            "flirty": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.10},
+        },
     },
     "proud": {
         "id": "proud",
@@ -83,7 +105,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 0.9,
         "affinity_loss_mult": 1.5,
         "favored_stances": ["acknowledge_skill", "praise_accomplishment", "respect_status", "competence", "honor", "challenge"],
-        "disliked_stances": ["patronize", "condescend", "pity", "insult_pride", "dismiss", "mock", "underestimate"]
+        "disliked_stances": ["patronize", "condescend", "pity", "insult_pride", "dismiss", "mock", "underestimate"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "bold": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.30},
+            "funny": {"dc": 1, "drain_mult": 1.10, "aff_mult": 0.90},
+            "deep": {"dc": 0, "drain_mult": 1.00, "aff_mult": 1.05},
+        },
     },
     "gentle": {
         "id": "gentle",
@@ -102,7 +131,15 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.2,
         "affinity_loss_mult": 1.4,
         "favored_stances": ["kindness", "gentle", "comfort", "listen", "empathy", "soft", "support", "care"],
-        "disliked_stances": ["intimidate", "shout", "harsh", "cruel", "aggressive", "violence", "threaten"]
+        "disliked_stances": ["intimidate", "shout", "harsh", "cruel", "aggressive", "violence", "threaten"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "friendly": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.20},
+            "deep": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+            "bold": {"dc": 1, "drain_mult": 1.25, "aff_mult": 0.80},
+            "lewd": {"dc": 1, "drain_mult": 1.20, "aff_mult": 0.85},
+        },
     },
     "blunt": {
         "id": "blunt",
@@ -121,7 +158,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.0,
         "affinity_loss_mult": 1.1,
         "favored_stances": ["direct_honesty", "candor", "cut_to_chase", "frank", "unfiltered", "straightforward"],
-        "disliked_stances": ["flattery", "beating_around_bush", "sweet_talk", "deceit", "fake_politeness", "excuses"]
+        "disliked_stances": ["flattery", "beating_around_bush", "sweet_talk", "deceit", "fake_politeness", "excuses"],
+        "social_energy_mod": -10,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "bold": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.20},
+            "deep": {"dc": -1, "drain_mult": 0.90, "aff_mult": 1.10},
+            "flirty": {"dc": 1, "drain_mult": 1.10, "aff_mult": 0.90},
+        },
     },
     "ambitious": {
         "id": "ambitious",
@@ -140,7 +184,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.1,
         "affinity_loss_mult": 1.2,
         "favored_stances": ["strategy", "alliance", "ambition", "growth", "high_stakes", "initiative", "excellence"],
-        "disliked_stances": ["defeatist", "quitting", "aimless", "mediocrity", "slacking", "aimless_chatter"]
+        "disliked_stances": ["defeatist", "quitting", "aimless", "mediocrity", "slacking", "aimless_chatter"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "deep": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+            "bold": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.20},
+            "funny": {"dc": 0, "drain_mult": 1.05, "aff_mult": 0.95},
+        },
     },
     "delinquent": {
         "id": "delinquent",
@@ -159,7 +210,15 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 0.9,
         "affinity_loss_mult": 1.3,
         "favored_stances": ["defiance", "street_smarts", "boldness", "loyalty", "rebellion", "guts", "casual"],
-        "disliked_stances": ["snitching", "rule_policing", "teacher_pet", "scolding", "preachy", "haughty"]
+        "disliked_stances": ["snitching", "rule_policing", "teacher_pet", "scolding", "preachy", "haughty"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "bold": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.25},
+            "funny": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+            "friendly": {"dc": 1, "drain_mult": 1.10, "aff_mult": 0.90},
+            "lewd": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+        },
     },
     "scholarly": {
         "id": "scholarly",
@@ -178,7 +237,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.1,
         "affinity_loss_mult": 1.2,
         "favored_stances": ["lore", "research", "intellectual", "curiosity", "theory", "investigation", "analysis"],
-        "disliked_stances": ["willful_ignorance", "superstition", "recklessness", "dismissing_facts", "destroying_books"]
+        "disliked_stances": ["willful_ignorance", "superstition", "recklessness", "dismissing_facts", "destroying_books"],
+        "social_energy_mod": -5,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "deep": {"dc": -1, "drain_mult": 0.75, "aff_mult": 1.25},
+            "funny": {"dc": 0, "drain_mult": 1.05, "aff_mult": 0.95},
+            "bold": {"dc": 1, "drain_mult": 1.15, "aff_mult": 0.90},
+        },
     },
     "warm": {
         "id": "warm",
@@ -197,7 +263,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.3,
         "affinity_loss_mult": 0.9,
         "favored_stances": ["friendliness", "hospitality", "inclusion", "compliment", "gratitude", "sharing", "warmth"],
-        "disliked_stances": ["cold_shoulder", "hostility", "excluding_others", "rudeness", "spite", "mockery"]
+        "disliked_stances": ["cold_shoulder", "hostility", "excluding_others", "rudeness", "spite", "mockery"],
+        "social_energy_mod": 15,
+        "dm_drain_mult": 1.10,
+        "category_modifiers": {
+            "friendly": {"dc": -1, "drain_mult": 0.75, "aff_mult": 1.25},
+            "deep": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+            "flirty": {"dc": 0, "drain_mult": 0.90, "aff_mult": 1.10},
+        },
     },
     "cynical": {
         "id": "cynical",
@@ -216,7 +289,15 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 0.8,
         "affinity_loss_mult": 1.1,
         "favored_stances": ["pragmatism", "realism", "mutual_benefit", "contract", "candid_flaws", "hard_truths"],
-        "disliked_stances": ["naive_idealism", "fairy_tale_promises", "moral_grandstanding", "blind_trust"]
+        "disliked_stances": ["naive_idealism", "fairy_tale_promises", "moral_grandstanding", "blind_trust"],
+        "social_energy_mod": -15,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "bold": {"dc": -1, "drain_mult": 0.90, "aff_mult": 1.15},
+            "funny": {"dc": 0, "drain_mult": 0.95, "aff_mult": 1.05},
+            "friendly": {"dc": 1, "drain_mult": 1.15, "aff_mult": 0.85},
+            "flirty": {"dc": 1, "drain_mult": 1.20, "aff_mult": 0.85},
+        },
     },
     "competitive": {
         "id": "competitive",
@@ -235,14 +316,21 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.2,
         "affinity_loss_mult": 1.1,
         "favored_stances": ["challenge", "contest", "rivalry", "athletics", "training", "wager", "pushing_limits"],
-        "disliked_stances": ["giving_up", "slacking", "poor_sportsmanship", "cheating", "laziness", "making_excuses"]
+        "disliked_stances": ["giving_up", "slacking", "poor_sportsmanship", "cheating", "laziness", "making_excuses"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "bold": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.30},
+            "funny": {"dc": 0, "drain_mult": 0.90, "aff_mult": 1.10},
+            "friendly": {"dc": 0, "drain_mult": 0.95, "aff_mult": 1.05},
+        },
     },
     "stoic": {
         "id": "stoic",
         "label": "Stoic",
         "category": "Emotional Temperament",
         "badge": "Immune to emotional intimidation; values steadfast calm and composure",
-        "incompatible_with": {"playful", "flirtatious", "warm", "competitive", "ambitious", "eccentric", "mischievous"},
+        "incompatible_with": {"playful", "flirtatious", "warm", "competitive", "ambitious", "eccentric", "mischievous", "outgoing"},
         "speech_style": "Unflinching, concise, and deeply composed. Rarely raises voice or shows visible agitation. Expresses loyalty and resolve through actions rather than words.",
         "mannerisms": [
             "Maintains an impenetrable, calm poker face in all situations",
@@ -254,14 +342,21 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 0.8,
         "affinity_loss_mult": 0.8,
         "favored_stances": ["composure", "calm_resolve", "discipline", "steadfastness", "tactical_silence", "duty"],
-        "disliked_stances": ["whining", "hysteria", "dramatics", "panicking", "undisciplined_outbursts"]
+        "disliked_stances": ["whining", "hysteria", "dramatics", "panicking", "undisciplined_outbursts"],
+        "social_energy_mod": -20,
+        "dm_drain_mult": 0.75,
+        "category_modifiers": {
+            "funny": {"dc": 1, "drain_mult": 1.20, "aff_mult": 0.85},
+            "deep": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+            "flirty": {"dc": 1, "drain_mult": 1.15, "aff_mult": 0.90},
+        },
     },
     "perfectionist": {
         "id": "perfectionist",
         "label": "Perfectionist",
         "category": "Academic & Standards",
         "badge": "Demands flawless execution; heavy penalty on sloppy or rushed actions",
-        "incompatible_with": {"delinquent", "eccentric", "mischievous"},
+        "incompatible_with": {"delinquent", "eccentric", "mischievous", "easygoing"},
         "speech_style": "Extremely precise, detail-oriented, and exacting. Noticeably winces at sloppy craftsmanship, grammatical errors, or half-hearted compromises.",
         "mannerisms": [
             "Straightens misaligned objects or papers with compulsive neatness",
@@ -273,14 +368,21 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 0.9,
         "affinity_loss_mult": 1.5,
         "favored_stances": ["flawless_execution", "precision", "high_standards", "thoroughness", "quality", "mastery"],
-        "disliked_stances": ["sloppy_work", "half_baked", "rushing", "shortcuts", "careless_mistakes", "laziness"]
+        "disliked_stances": ["sloppy_work", "half_baked", "rushing", "shortcuts", "careless_mistakes", "laziness"],
+        "social_energy_mod": -10,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "deep": {"dc": -1, "drain_mult": 0.90, "aff_mult": 1.15},
+            "funny": {"dc": 1, "drain_mult": 1.15, "aff_mult": 0.85},
+            "bold": {"dc": 1, "drain_mult": 1.15, "aff_mult": 0.90},
+        },
     },
     "flirtatious": {
         "id": "flirtatious",
         "label": "Flirtatious",
         "category": "Social & Romance",
         "badge": "Favors CHA charm checks (-2 DC); loves bold romantic banter and compliments",
-        "incompatible_with": {"guarded", "blunt", "stoic", "hesitant"},
+        "incompatible_with": {"guarded", "blunt", "stoic", "hesitant", "reserved"},
         "speech_style": "Charismatic, suggestive, and playfully romantic. Uses lingering eye contact, double entendres, velvety tones, and charming compliments.",
         "mannerisms": [
             "Plays with a strand of hair while offering a smoldering, half-lidded glance",
@@ -292,7 +394,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.3,
         "affinity_loss_mult": 1.0,
         "favored_stances": ["flirtation", "charming_compliment", "bold_romantic", "playful_touch", "charisma", "teasing"],
-        "disliked_stances": ["oblivious", "priggish", "scolding_romance", "stiffness", "awkward_rejection"]
+        "disliked_stances": ["oblivious", "priggish", "scolding_romance", "stiffness", "awkward_rejection"],
+        "social_energy_mod": 15,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "flirty": {"dc": -2, "drain_mult": 0.70, "aff_mult": 1.25},
+            "lewd": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+            "funny": {"dc": 0, "drain_mult": 0.90, "aff_mult": 1.10},
+        },
     },
     "mischievous": {
         "id": "mischievous",
@@ -311,7 +420,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.2,
         "affinity_loss_mult": 0.9,
         "favored_stances": ["pranks", "secrets", "stealth", "clever_schemes", "harmless_chaos", "mischief", "rule_bending"],
-        "disliked_stances": ["tattletale", "snitching", "party_pooper", "rigid_rules", "killjoy", "stiffness"]
+        "disliked_stances": ["tattletale", "snitching", "party_pooper", "rigid_rules", "killjoy", "stiffness"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "funny": {"dc": -1, "drain_mult": 0.75, "aff_mult": 1.25},
+            "bold": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+            "lewd": {"dc": -1, "drain_mult": 0.90, "aff_mult": 1.10},
+        },
     },
     "hesitant": {
         "id": "hesitant",
@@ -330,7 +446,15 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.2,
         "affinity_loss_mult": 1.4,
         "favored_stances": ["gentle_encouragement", "patience", "kind_reassurance", "listening", "safe_space", "soft"],
-        "disliked_stances": ["rushing", "putting_on_spot", "shouting", "harsh_criticism", "aggressive_pressure"]
+        "disliked_stances": ["rushing", "putting_on_spot", "shouting", "harsh_criticism", "aggressive_pressure"],
+        "social_energy_mod": -15,
+        "dm_drain_mult": 0.75,
+        "category_modifiers": {
+            "friendly": {"dc": -1, "drain_mult": 0.90, "aff_mult": 1.15},
+            "bold": {"dc": 2, "drain_mult": 1.35, "aff_mult": 0.80},
+            "flirty": {"dc": 1, "drain_mult": 1.20, "aff_mult": 0.90},
+            "lewd": {"dc": 2, "drain_mult": 1.40, "aff_mult": 0.75},
+        },
     },
     "idealistic": {
         "id": "idealistic",
@@ -349,7 +473,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.3,
         "affinity_loss_mult": 1.5,
         "favored_stances": ["noble_ideals", "protecting_others", "justice", "unselfish_help", "hope", "solidarity"],
-        "disliked_stances": ["betrayal", "cynical_exploitation", "abandoning_allies", "selfishness", "cruelty"]
+        "disliked_stances": ["betrayal", "cynical_exploitation", "abandoning_allies", "selfishness", "cruelty"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "deep": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.25},
+            "friendly": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+            "lewd": {"dc": 1, "drain_mult": 1.20, "aff_mult": 0.85},
+        },
     },
     "eccentric": {
         "id": "eccentric",
@@ -368,7 +499,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.2,
         "affinity_loss_mult": 0.9,
         "favored_stances": ["unusual_ideas", "bizarre_theories", "creative_thinking", "open_mindedness", "curiosity"],
-        "disliked_stances": ["rigid_orthodoxy", "calling_them_crazy", "close_minded", "boring_routine", "dismissal"]
+        "disliked_stances": ["rigid_orthodoxy", "calling_them_crazy", "close_minded", "boring_routine", "dismissal"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "funny": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.20},
+            "deep": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.20},
+            "friendly": {"dc": 0, "drain_mult": 0.95, "aff_mult": 1.05},
+        },
     },
     "devoted": {
         "id": "devoted",
@@ -387,7 +525,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.3,
         "affinity_loss_mult": 1.4,
         "favored_stances": ["loyalty", "standing_by_them", "backing_up", "protection", "shared_bonds", "gratitude"],
-        "disliked_stances": ["abandonment", "backstabbing", "disloyalty", "mocking_dedication", "breaking_trust"]
+        "disliked_stances": ["abandonment", "backstabbing", "disloyalty", "mocking_dedication", "breaking_trust"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "friendly": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.20},
+            "deep": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.25},
+            "flirty": {"dc": 0, "drain_mult": 0.90, "aff_mult": 1.10},
+        },
     },
     "earnest": {
         "id": "earnest",
@@ -406,14 +551,21 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.2,
         "affinity_loss_mult": 1.3,
         "favored_stances": ["sincerity", "honesty", "promises", "earnest_effort", "genuine", "truth"],
-        "disliked_stances": ["cynicism", "mockery", "sarcasm", "breaking_promises", "deceit"]
+        "disliked_stances": ["cynicism", "mockery", "sarcasm", "breaking_promises", "deceit"],
+        "social_energy_mod": 5,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "friendly": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.20},
+            "deep": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.20},
+            "funny": {"dc": 0, "drain_mult": 1.05, "aff_mult": 0.95},
+        },
     },
     "anxious": {
         "id": "anxious",
         "label": "Anxious",
         "category": "Emotional Temperament",
         "badge": "Favors gentle reassurance; penalizes sudden aggressive, loud, or chaotic choices",
-        "incompatible_with": {"proud", "delinquent", "flirtatious"},
+        "incompatible_with": {"proud", "delinquent", "flirtatious", "outgoing", "easygoing"},
         "speech_style": "Speaks with hesitant cadences, self-correcting pauses, and cautious inquiries. Quick to worry about worst-case scenarios.",
         "mannerisms": [
             "Fidgets with pen, sleeve, or hem of shirt while speaking",
@@ -425,7 +577,15 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.1,
         "affinity_loss_mult": 1.4,
         "favored_stances": ["reassurance", "gentle", "patience", "calm", "safe", "support"],
-        "disliked_stances": ["aggression", "shouting", "chaos", "sudden_pressure", "mockery"]
+        "disliked_stances": ["aggression", "shouting", "chaos", "sudden_pressure", "mockery"],
+        "social_energy_mod": -20,
+        "dm_drain_mult": 0.75,
+        "category_modifiers": {
+            "friendly": {"dc": 0, "drain_mult": 0.90, "aff_mult": 1.10},
+            "bold": {"dc": 2, "drain_mult": 1.40, "aff_mult": 0.75},
+            "deep": {"dc": 1, "drain_mult": 1.20, "aff_mult": 0.90},
+            "lewd": {"dc": 2, "drain_mult": 1.40, "aff_mult": 0.80},
+        },
     },
     "appreciative": {
         "id": "appreciative",
@@ -444,7 +604,13 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.25,
         "affinity_loss_mult": 1.1,
         "favored_stances": ["gratitude", "thankful", "praise", "acknowledgment", "kindness"],
-        "disliked_stances": ["ingratitude", "entitlement", "taking_for_granted", "dismissal"]
+        "disliked_stances": ["ingratitude", "entitlement", "taking_for_granted", "dismissal"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "friendly": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.25},
+            "flirty": {"dc": 0, "drain_mult": 0.90, "aff_mult": 1.10},
+        },
     },
     "methodical": {
         "id": "methodical",
@@ -463,14 +629,20 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.0,
         "affinity_loss_mult": 1.2,
         "favored_stances": ["planning", "organization", "step_by_step", "preparation", "structure"],
-        "disliked_stances": ["rushing", "carelessness", "chaos", "skipping_steps", "disorder"]
+        "disliked_stances": ["rushing", "carelessness", "chaos", "skipping_steps", "disorder"],
+        "social_energy_mod": -5,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "deep": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+            "funny": {"dc": 1, "drain_mult": 1.10, "aff_mult": 0.90},
+        },
     },
     "commanding": {
         "id": "commanding",
         "label": "Commanding",
         "category": "Leadership & Authority",
         "badge": "Favors CHA leadership; +2 affinity when following protocol; penalizes insubordination",
-        "incompatible_with": {"hesitant", "anxious"},
+        "incompatible_with": {"hesitant", "anxious", "easygoing"},
         "speech_style": "Speaks with clear authority, crisp decisiveness, and commanding composure. Expects respect, order, and competence.",
         "mannerisms": [
             "Stands with back straight and hands clasped behind back",
@@ -482,7 +654,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.0,
         "affinity_loss_mult": 1.5,
         "favored_stances": ["leadership", "discipline", "protocol", "respect", "competence"],
-        "disliked_stances": ["insubordination", "chaos", "slacking", "disrespect", "insolence"]
+        "disliked_stances": ["insubordination", "chaos", "slacking", "disrespect", "insolence"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "bold": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.20},
+            "deep": {"dc": 0, "drain_mult": 0.95, "aff_mult": 1.05},
+            "funny": {"dc": 1, "drain_mult": 1.15, "aff_mult": 0.85},
+        },
     },
     "perceptive": {
         "id": "perceptive",
@@ -501,7 +680,13 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.1,
         "affinity_loss_mult": 1.3,
         "favored_stances": ["insight", "observation", "truth", "subtlety", "awareness"],
-        "disliked_stances": ["deception", "lying", "bluffing", "shallow_thinking"]
+        "disliked_stances": ["deception", "lying", "bluffing", "shallow_thinking"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "deep": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.20},
+            "funny": {"dc": 0, "drain_mult": 0.95, "aff_mult": 1.05},
+        },
     },
     "protective": {
         "id": "protective",
@@ -520,7 +705,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.2,
         "affinity_loss_mult": 1.4,
         "favored_stances": ["protection", "standing_up", "loyalty", "defense", "courage"],
-        "disliked_stances": ["bullying", "abandonment", "cowardice", "endangering_others"]
+        "disliked_stances": ["bullying", "abandonment", "cowardice", "endangering_others"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "friendly": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+            "deep": {"dc": -1, "drain_mult": 0.90, "aff_mult": 1.15},
+            "bold": {"dc": 0, "drain_mult": 0.95, "aff_mult": 1.05},
+        },
     },
     "honorable": {
         "id": "honorable",
@@ -539,7 +731,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.1,
         "affinity_loss_mult": 1.6,
         "favored_stances": ["honor", "fairness", "integrity", "keeping_word", "courage"],
-        "disliked_stances": ["cheating", "underhanded", "dishonor", "backstabbing", "cowardice"]
+        "disliked_stances": ["cheating", "underhanded", "dishonor", "backstabbing", "cowardice"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "bold": {"dc": -1, "drain_mult": 0.90, "aff_mult": 1.15},
+            "deep": {"dc": -1, "drain_mult": 0.90, "aff_mult": 1.15},
+            "lewd": {"dc": 1, "drain_mult": 1.20, "aff_mult": 0.85},
+        },
     },
     "strategic": {
         "id": "strategic",
@@ -558,7 +757,14 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.1,
         "affinity_loss_mult": 1.2,
         "favored_stances": ["strategy", "planning", "tactics", "foresight", "leverage"],
-        "disliked_stances": ["reckless", "impulsive", "unprepared", "gambling", "careless"]
+        "disliked_stances": ["reckless", "impulsive", "unprepared", "gambling", "careless"],
+        "social_energy_mod": 0,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "deep": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+            "bold": {"dc": 0, "drain_mult": 0.95, "aff_mult": 1.10},
+            "funny": {"dc": 1, "drain_mult": 1.10, "aff_mult": 0.90},
+        },
     },
     "diplomatic": {
         "id": "diplomatic",
@@ -577,9 +783,139 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
         "affinity_gain_mult": 1.2,
         "affinity_loss_mult": 1.2,
         "favored_stances": ["compromise", "mediation", "diplomacy", "peace", "courtesy"],
-        "disliked_stances": ["drama", "needless_conflict", "provocation", "rudeness", "insults"]
+        "disliked_stances": ["drama", "needless_conflict", "provocation", "rudeness", "insults"],
+        "social_energy_mod": 10,
+        "dm_drain_mult": 1.00,
+        "category_modifiers": {
+            "friendly": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.20},
+            "deep": {"dc": 0, "drain_mult": 0.90, "aff_mult": 1.10},
+            "bold": {"dc": 1, "drain_mult": 1.15, "aff_mult": 0.85},
+        },
+    },
+    "outgoing": {
+        "id": "outgoing",
+        "label": "Outgoing",
+        "category": "Social Demeanor",
+        "badge": "High social battery (+25 Energy); thrives on friendly, funny, and flirty energy",
+        "incompatible_with": {"reserved", "guarded", "stoic", "anxious"},
+        "speech_style": "Speaks with bright momentum, enthusiastic greetings, and easy conversational warmth. Jumps smoothly between jokes, stories, and invitations without hesitation.",
+        "mannerisms": [
+            "Waves eagerly from across the room with an open, energetic smile",
+            "Gestures expansively while recounting stories and pulling listeners in",
+            "Leans casually into group banter with upbeat posture",
+            "Breaks awkward silences effortlessly with a light chuckle or quip"
+        ],
+        "dc_modifiers": {"CHA": -1, "PER": 0, "INT": 0, "STR": 0, "AGI": 0, "END": 0, "LUK": 0},
+        "affinity_gain_mult": 1.2,
+        "affinity_loss_mult": 0.9,
+        "favored_stances": ["friendliness", "banter", "humor", "inclusion", "spontaneous", "flirtation"],
+        "disliked_stances": ["cold_shoulder", "killjoy", "excluding_others", "stiffness", "awkward_silence"],
+        "social_energy_mod": 25,
+        "dm_drain_mult": 1.10,
+        "category_modifiers": {
+            "friendly": {"dc": -1, "drain_mult": 0.75, "aff_mult": 1.20},
+            "funny": {"dc": -1, "drain_mult": 0.75, "aff_mult": 1.20},
+            "flirty": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.15},
+        },
+    },
+    "reserved": {
+        "id": "reserved",
+        "label": "Reserved",
+        "category": "Social Demeanor",
+        "badge": "Quiet social battery (-25 Energy); low DM drain; prefers calm, deeper exchanges",
+        "incompatible_with": {"outgoing", "flirtatious", "playful"},
+        "speech_style": "Speaks softly, thoughtfully, and sparingly without coldness or paranoia. Chooses words with quiet care and opens up gradually in unhurried conversation.",
+        "mannerisms": [
+            "Listens calmly with hands folded neatly in lap or at side",
+            "Offers a brief, understated smile after pausing to reflect",
+            "Prefers quiet corners away from loud crowds during breaks",
+            "Maintains steady, gentle eye contact during one-on-one talks"
+        ],
+        "dc_modifiers": {"CHA": 1, "PER": -1, "INT": 0, "STR": 0, "AGI": 0, "END": 0, "LUK": 0},
+        "affinity_gain_mult": 0.9,
+        "affinity_loss_mult": 1.1,
+        "favored_stances": ["respect_boundaries", "patience", "listen", "calm", "quiet", "sincerity"],
+        "disliked_stances": ["putting_on_spot", "loud_crowd", "rushing", "invasive", "overly_familiar"],
+        "social_energy_mod": -25,
+        "dm_drain_mult": 0.75,
+        "category_modifiers": {
+            "deep": {"dc": -1, "drain_mult": 0.85, "aff_mult": 1.20},
+            "friendly": {"dc": 0, "drain_mult": 0.95, "aff_mult": 1.05},
+            "funny": {"dc": 1, "drain_mult": 1.25, "aff_mult": 0.85},
+            "bold": {"dc": 1, "drain_mult": 1.30, "aff_mult": 0.80},
+        },
+    },
+    "easygoing": {
+        "id": "easygoing",
+        "label": "Easygoing",
+        "category": "Social Demeanor",
+        "badge": "Adaptable social battery (+10 Energy); shrugs off minor awkwardness and rolls with the vibe",
+        "incompatible_with": {"perfectionist", "commanding", "anxious"},
+        "speech_style": "Speaks in a relaxed, unhurried cadence with warm flexibility and mild humor. Rarely stresses over minor slip-ups or changes of plan.",
+        "mannerisms": [
+            "Leans back comfortably with relaxed shoulders and an unbothered smile",
+            "Shrugs casually and laughs off small mishaps without tension",
+            "Gives a loose, friendly nod while matching the room's pace",
+            "Keeps an approachable, unhurried posture that puts people at ease"
+        ],
+        "dc_modifiers": {"CHA": -1, "END": 0, "INT": 0, "PER": 0, "STR": 0, "AGI": 0, "LUK": 0},
+        "affinity_gain_mult": 1.15,
+        "affinity_loss_mult": 0.85,
+        "favored_stances": ["casual", "friendliness", "humor", "compromise", "patience", "spontaneous"],
+        "disliked_stances": ["micromanagement", "rigid_rules", "drama", "rushing", "scolding"],
+        "social_energy_mod": 10,
+        "dm_drain_mult": 0.95,
+        "category_modifiers": {
+            "friendly": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.15},
+            "funny": {"dc": -1, "drain_mult": 0.80, "aff_mult": 1.15},
+            "deep": {"dc": 0, "drain_mult": 0.95, "aff_mult": 1.05},
+            "bold": {"dc": 0, "drain_mult": 0.95, "aff_mult": 1.05},
+        },
     }
 }
+
+SOCIAL_TEMPERAMENT_TRAITS: tuple[str, ...] = (
+    "outgoing",
+    "warm",
+    "playful",
+    "flirtatious",
+    "diplomatic",
+    "easygoing",
+    "gentle",
+    "blunt",
+    "reserved",
+    "guarded",
+    "stoic",
+    "cynical",
+    "anxious",
+    "hesitant",
+)
+
+DRIVE_QUIRK_TRAITS: tuple[str, ...] = (
+    "diligent",
+    "proud",
+    "ambitious",
+    "delinquent",
+    "scholarly",
+    "competitive",
+    "perfectionist",
+    "mischievous",
+    "idealistic",
+    "eccentric",
+    "devoted",
+    "earnest",
+    "commanding",
+    "perceptive",
+    "protective",
+    "honorable",
+    "methodical",
+    "appreciative",
+    "strategic",
+)
+
+DEPRIORITIZED_ROLL_TRAITS: frozenset[str] = frozenset(
+    {"methodical", "appreciative", "strategic"}
+)
 
 
 
@@ -663,112 +999,160 @@ SOCIAL_STANCES_LIKES: Dict[str, Dict[str, Any]] = {
         "label": "Favors Direct Candor & Honesty",
         "badge": "+2 Affinity on transparent, straightforward dialogue",
         "triggers": ["truth", "honest", "frank", "direct", "straightforward", "blunt", "confess", "sincere"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("deep", "bold", "friendly"),
     },
     "tactical_depth": {
         "id": "tactical_depth",
         "label": "Favors Intellectual & Tactical Depth",
         "badge": "+2 Affinity on analytical dialogue & planning (Favors INT)",
         "triggers": ["theory", "analyze", "lore", "study", "research", "mechanism", "examine", "deduce", "scheme", "logic"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("deep",),
     },
     "playful_wit": {
         "id": "playful_wit",
         "label": "Favors Playful Wit & Teasing",
         "badge": "+2 Affinity on clever banter & lighthearted humor (Favors CHA)",
         "triggers": ["tease", "banter", "joke", "witty", "smirk", "laugh", "poking fun", "humor", "playful"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("funny", "flirty"),
     },
     "emotional_empathy": {
         "id": "emotional_empathy",
         "label": "Favors Emotional Empathy & Sincerity",
         "badge": "+2 Affinity on compassionate, supportive choices (Favors PER)",
         "triggers": ["comfort", "listen", "reassure", "protect", "encourage", "hear out", "sympathize", "gentle"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("friendly", "deep"),
     },
     "strategic_initiative": {
         "id": "strategic_initiative",
         "label": "Favors Strategic Initiative & Drive",
         "badge": "+2 Affinity on ambitious, goal-oriented leadership",
         "triggers": ["alliance", "ambition", "initiative", "seize", "opportunity", "strategy", "plan ahead", "leadership"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("deep", "bold"),
     },
     "boundary_respect": {
         "id": "boundary_respect",
         "label": "Favors Patient Boundary Respect",
         "badge": "+2 Affinity when giving space & showing discretion",
         "triggers": ["give space", "patient", "respect privacy", "wait", "step back", "no rush", "discretion"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("friendly", "deep"),
     },
     "courageous_defense": {
         "id": "courageous_defense",
         "label": "Favors Courageous Solidarity & Defense",
         "badge": "+2 Affinity when standing up for others or allies (Favors STR/END)",
         "triggers": ["defend", "shield", "stand up for", "confront", "protect ally", "intervene", "brave"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("bold", "friendly"),
     },
     "unconditional_loyalty": {
         "id": "unconditional_loyalty",
         "label": "Favors Unconditional Loyalty & Follow-Through",
         "badge": "+2 Affinity on honoring promises & standing firm",
         "triggers": ["promise", "loyal", "back up", "stay true", "reliable", "keep word", "stand by"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("deep", "friendly"),
     },
     "rebellious_independence": {
         "id": "rebellious_independence",
         "label": "Favors Rebellious Independence & Guts",
         "badge": "+2 Affinity on defying authority & bold moves (Favors AGI/CHA)",
         "triggers": ["defy", "rogue", "street smart", "gutsy", "daring", "break rule", "bold move"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("bold", "funny"),
     },
     "creative_eccentricity": {
         "id": "creative_eccentricity",
         "label": "Favors Creative Eccentricity & Open-Mindedness",
         "badge": "+2 Affinity on outside-the-box, unorthodox ideas",
         "triggers": ["bizarre theory", "creative", "experiment", "wild idea", "unorthodox", "unconventional"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("funny", "deep"),
     },
     "diplomatic_grace": {
         "id": "diplomatic_grace",
         "label": "Favors Polite Decorum & Diplomatic Grace",
         "badge": "+2 Affinity on de-escalating tension & etiquette (Favors CHA)",
         "triggers": ["mediate", "compromise", "courteous", "defuse", "polite", "diplomatic", "de-escalate"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("friendly", "deep"),
     },
     "athletic_rivalry": {
         "id": "athletic_rivalry",
         "label": "Favors Athletic Drive & Friendly Rivalry",
         "badge": "+2 Affinity on challenges, sparring & pushing limits (Favors STR/AGI)",
         "triggers": ["challenge", "spar", "race", "train", "test limits", "push limits", "athletic", "contest"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("bold", "funny"),
     },
     "subtle_tact": {
         "id": "subtle_tact",
         "label": "Favors Subtle Tact & Non-Verbal Understanding",
         "badge": "+2 Affinity when reading between the lines (Favors PER)",
         "triggers": ["subtle nod", "read room", "quiet glance", "discretion", "tactful", "unspoken", "perceptive"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("deep", "flirty"),
     },
     "authentic_humility": {
         "id": "authentic_humility",
         "label": "Favors Authentic Humility & Self-Awareness",
         "badge": "+2 Affinity on admitting mistakes & humble honesty",
         "triggers": ["admit fault", "modest", "humble", "learn from mistake", "apologize sincerely", "drop pride"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("friendly", "deep"),
     },
     "sincere_gratitude": {
         "id": "sincere_gratitude",
         "label": "Favors Sincere Gratitude & Validation",
         "badge": "+20% bonus Affinity when thanked or praised",
         "triggers": ["thank", "gratitude", "praise", "compliment", "admire", "impressed", "acknowledge effort"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("friendly", "deep"),
     },
     "playful_flirtation": {
         "id": "playful_flirtation",
         "label": "Favors Playful Flirtation & Romantic Charm",
         "badge": "+2 Affinity on confident charm & smooth compliments (Favors CHA)",
         "triggers": ["flirt", "charming", "wink", "whisper", "romantic", "lean close", "compliment eyes"],
-        "bonus": 2
+        "bonus": 2,
+        "energy_delta": -3,
+        "vibe_delta": 1,
+        "categories": ("flirty", "lewd", "funny"),
     }
 }
 
@@ -778,112 +1162,160 @@ SOCIAL_STANCES_DISLIKES: Dict[str, Dict[str, Any]] = {
         "label": "Disdains Dishonesty & Deceit",
         "badge": "-4 Penalty on lies, manipulation, or broken trust",
         "triggers": ["lie", "lying", "deceit", "deceptive", "manipulate", "broken promise", "cheat", "double cross", "fake"],
-        "penalty": -4
+        "penalty": -4,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("deep", "friendly", "bold"),
     },
     "condescension": {
         "id": "condescension",
         "label": "Resents Condescension & Belittling",
         "badge": "-4 Penalty if patronized, belittled, or dismissed",
         "triggers": ["patronize", "mock", "baby", "dismiss", "scoff", "condescend", "little girl", "too weak", "underestimate"],
-        "penalty": -4
+        "penalty": -4,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("bold", "funny", "friendly"),
     },
     "micromanagement": {
         "id": "micromanagement",
         "label": "Resists Micromanagement & Forceful Orders",
         "badge": "-3 Penalty on forceful orders and bossy commands",
         "triggers": ["order", "command", "boss around", "force", "demand", "insist", "must obey"],
-        "penalty": -3
+        "penalty": -3,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("bold",),
     },
     "invasive_prying": {
         "id": "invasive_prying",
         "label": "Aversion to Invasive Prying & Boundary Pushing",
         "badge": "-3 Penalty on interrogating personal secrets",
         "triggers": ["pry", "interrogate", "demand secrets", "push boundary", "nosy", "force confession", "private matters"],
-        "penalty": -3
+        "penalty": -3,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("deep", "lewd"),
     },
     "sycophancy_flattery": {
         "id": "sycophancy_flattery",
         "label": "Rejects Sycophancy & Obsequious Flattery",
         "badge": "-2 Penalty on insincere fawning or groveling",
         "triggers": ["grovel", "fawn", "fake praise", "butter up", "kiss up", "excessive flattery", "yes-man"],
-        "penalty": -2
+        "penalty": -2,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("flirty", "friendly"),
     },
     "arrogant_boasting": {
         "id": "arrogant_boasting",
         "label": "Contempt for Arrogant Boasting & Ego",
         "badge": "-3 Penalty on bragging, ego, or grandstanding",
         "triggers": ["brag", "boast", "show off", "arrogant", "self-important", "grandstand", "superiority"],
-        "penalty": -3
+        "penalty": -3,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("bold", "funny"),
     },
     "slacking_flakiness": {
         "id": "slacking_flakiness",
         "label": "Intolerant of Slacking & Flakiness",
         "badge": "-3 Penalty on dodging duty, laziness, or excuses",
         "triggers": ["slack", "ditch", "cut corners", "make excuses", "lazy", "skip work", "ignore rules", "careless"],
-        "penalty": -3
+        "penalty": -3,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("funny", "friendly"),
     },
     "bullying_cruelty": {
         "id": "bullying_cruelty",
         "label": "Repulsed by Bullying & Cruelty",
         "badge": "-4 Penalty on cruelty, intimidation, or picking on the weak",
         "triggers": ["threaten", "bully", "mock helpless", "cruel", "intimidate", "shout down", "torment"],
-        "penalty": -4
+        "penalty": -4,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("bold",),
     },
     "manufactured_melodrama": {
         "id": "manufactured_melodrama",
         "label": "Exasperated by Manufactured Melodrama",
         "badge": "-2 Penalty on manufactured drama or guilt-trips",
         "triggers": ["overreact", "guilt-trip", "whine", "drama queen", "pout", "make a scene", "play victim"],
-        "penalty": -2
+        "penalty": -2,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("deep", "bold"),
     },
     "cynical_mockery": {
         "id": "cynical_mockery",
         "label": "Disgusted by Cynical Mockery",
         "badge": "-3 Penalty on ridiculing sincere efforts or dreams",
         "triggers": ["sneer", "ridicule", "mock passion", "cynical jab", "make fun of dreams", "belittle effort"],
-        "penalty": -3
+        "penalty": -3,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("funny", "bold"),
     },
     "rigid_dogmatism": {
         "id": "rigid_dogmatism",
         "label": "Frustrated by Rigid Dogmatism",
         "badge": "-2 Penalty on close-mindedness & blind rule-following",
         "triggers": ["dogmatic", "reject new ideas", "blind obedience", "close minded", "inflexible"],
-        "penalty": -2
+        "penalty": -2,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("deep", "bold"),
     },
     "public_embarrassment": {
         "id": "public_embarrassment",
         "label": "Dread of Public Embarrassment",
         "badge": "-3 Penalty on making a loud scene in public",
         "triggers": ["cause scene", "scream publicly", "put on spot", "shame in public", "humiliate publicly"],
-        "penalty": -3
+        "penalty": -3,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("funny", "flirty", "lewd", "bold"),
     },
     "underhanded_tactics": {
         "id": "underhanded_tactics",
         "label": "Hatred of Underhanded Tactics",
         "badge": "-4 Penalty on poison, dirty tricks, or cheap shortcuts",
         "triggers": ["poison", "backstab", "dirty trick", "dishonorable move", "cheat contest", "underhanded"],
-        "penalty": -4
+        "penalty": -4,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("bold",),
     },
     "over_familiarity": {
         "id": "over_familiarity",
         "label": "Discomfort with Over-Familiarity",
         "badge": "-2 Penalty on pushing physical touch or intimacy too fast",
         "triggers": ["touch without asking", "overly clingy", "smothering", "grab hand uninvited", "invade personal space"],
-        "penalty": -2
+        "penalty": -2,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("flirty", "lewd"),
     },
     "reckless_gambles": {
         "id": "reckless_gambles",
         "label": "Angered by Reckless Gambles",
         "badge": "-3 Penalty on endangering the group carelessly",
         "triggers": ["reckless gamble", "suicidal charge", "careless risk", "endanger everyone", "rush blindly"],
-        "penalty": -3
+        "penalty": -3,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("bold",),
     },
     "entitled_ingratitude": {
         "id": "entitled_ingratitude",
         "label": "Contempt for Entitled Ingratitude",
         "badge": "-2 Penalty on entitlement & taking help for granted",
         "triggers": ["entitled", "ungrateful", "take for granted", "ignore debt", "demand favor", "act entitled"],
-        "penalty": -2
+        "penalty": -2,
+        "energy_delta": 10,
+        "vibe_delta": -2,
+        "categories": ("friendly", "bold"),
     }
 }
 

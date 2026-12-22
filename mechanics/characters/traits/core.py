@@ -3,11 +3,15 @@ from __future__ import annotations
 Trait evaluation algorithms, DC modifiers, behavioral prompt formatting, and NPC assignment.
 """
 import hashlib
+import random
 import re
 from typing import Dict, Any, List, Optional, Tuple, Set
 
 from .data import (
     TRAIT_REGISTRY,
+    SOCIAL_TEMPERAMENT_TRAITS,
+    DRIVE_QUIRK_TRAITS,
+    DEPRIORITIZED_ROLL_TRAITS,
     GROUNDED_FOOD_LIKES,
     GROUNDED_FOOD_DISLIKES,
     GROUNDED_DRINK_LIKES,
@@ -134,55 +138,103 @@ def normalize_traits(raw_traits: list) -> List[str]:
     return out[:3]
 
 
+def _pick_weighted_trait(
+    rng: random.Random,
+    pool: Tuple[str, ...] | List[str],
+    *,
+    forbidden: Set[str],
+    priority_set: Set[str],
+    deprioritized: frozenset[str] = DEPRIORITIZED_ROLL_TRAITS,
+) -> Optional[str]:
+    """Deterministically picks one compatible trait from pool using role-priority and deprioritization weights."""
+    candidates: List[str] = []
+    weights: List[float] = []
+    for tid in pool:
+        if tid in forbidden or tid not in TRAIT_REGISTRY:
+            continue
+        w = 1.0
+        if tid in priority_set:
+            w *= 3.0
+        if tid in deprioritized:
+            w *= 0.25
+        candidates.append(tid)
+        weights.append(w)
+    if not candidates:
+        return None
+    return rng.choices(candidates, weights=weights, k=1)[0]
+
+
 def assign_npc_traits(seed_str: str, count: int = 3, role: str = "", race: str = "") -> List[str]:
     """
-    Deterministically assigns 2-3 compatible traits based on NPC seed, role, and race.
-    Strictly prunes incompatible traits to guarantee zero contradictory combinations.
+    Deterministically assigns 1 Social Temperament trait + (count - 1) compatible Drive/Quirk traits
+    based on NPC seed, role, and race. Strictly prunes incompatible traits to guarantee zero
+    contradictory combinations and down-weights legacy overlapping traits.
     """
     combined = (str(seed_str or "") + "_" + str(role or "") + "_" + str(race or "")).lower()
     hash_val = int(hashlib.md5(combined.encode("utf-8")).hexdigest(), 16) if combined else 42
+    rng = random.Random(hash_val)
+    target_count = max(1, min(count, 3))
 
-    # Weight selection based on role if keywords match
-    priority_traits = []
+    priority_traits: List[str] = []
     role_low = str(role or "").lower()
     if any(k in role_low for k in ["council", "president", "secretary", "captain", "lead", "officer"]):
-        priority_traits.extend(["diligent", "proud", "ambitious", "perfectionist"])
+        priority_traits.extend(["diligent", "proud", "ambitious", "perfectionist", "commanding", "diplomatic"])
     elif any(k in role_low for k in ["esport", "gamer", "gaming", "arcade", "streamer"]):
-        priority_traits.extend(["competitive", "eccentric", "playful", "diligent"])
+        priority_traits.extend(["competitive", "eccentric", "playful", "diligent", "outgoing"])
     elif any(k in role_low for k in ["athlete", "sports", "track", "gym", "swim"]):
-        priority_traits.extend(["competitive", "spirited", "warm", "diligent"])
+        priority_traits.extend(["competitive", "outgoing", "warm", "diligent"])
     elif any(k in role_low for k in ["tech", "science", "robot", "engineer", "tinker", "inventor"]):
-        priority_traits.extend(["scholarly", "diligent", "eccentric", "perfectionist"])
+        priority_traits.extend(["scholarly", "diligent", "eccentric", "perfectionist", "reserved"])
     elif any(k in role_low for k in ["delinquent", "rebel", "gang", "street"]):
         priority_traits.extend(["delinquent", "blunt", "proud", "mischievous"])
     elif any(k in role_low for k in ["artist", "music", "idol", "drama", "actor"]):
-        priority_traits.extend(["flirtatious", "playful", "eccentric", "warm"])
+        priority_traits.extend(["flirtatious", "playful", "eccentric", "warm", "outgoing"])
+    elif any(k in role_low for k in ["librarian", "archivist", "scholar", "research"]):
+        priority_traits.extend(["reserved", "scholarly", "diligent", "perceptive"])
+    elif any(k in role_low for k in ["merchant", "shop", "vendor", "bartender", "innkeep"]):
+        priority_traits.extend(["outgoing", "easygoing", "diplomatic", "ambitious", "perceptive"])
 
-    all_keys = list(TRAIT_REGISTRY.keys())
-    # Deterministic shuffle
-    candidates = []
-    for pt in priority_traits:
-        if pt in TRAIT_REGISTRY and pt not in candidates:
-            candidates.append(pt)
-    
-    for i in range(len(all_keys)):
-        idx = (hash_val + i * 7) % len(all_keys)
-        k = all_keys[idx]
-        if k not in candidates:
-            candidates.append(k)
-
+    priority_set = {pt for pt in priority_traits if pt in TRAIT_REGISTRY}
     chosen: List[str] = []
     forbidden: Set[str] = set()
 
-    for cand_id in candidates:
-        if cand_id in forbidden:
-            continue
-        t_data = TRAIT_REGISTRY[cand_id]
-        chosen.append(t_data["label"])
-        forbidden.add(cand_id)
-        forbidden.update(t_data.get("incompatible_with", set()))
-        if len(chosen) >= max(2, min(count, 3)):
+    def _forbid_trait(tid: str) -> None:
+        forbidden.add(tid)
+        forbidden.update(TRAIT_REGISTRY[tid].get("incompatible_with", set()))
+        for other_id, other_data in TRAIT_REGISTRY.items():
+            if tid in other_data.get("incompatible_with", set()):
+                forbidden.add(other_id)
+
+    # Slot 1: guaranteed Social Temperament anchor
+    temp_id = _pick_weighted_trait(
+        rng,
+        SOCIAL_TEMPERAMENT_TRAITS,
+        forbidden=forbidden,
+        priority_set=priority_set,
+    )
+    if temp_id is not None:
+        chosen.append(TRAIT_REGISTRY[temp_id]["label"])
+        _forbid_trait(temp_id)
+
+    # Remaining slots: compatible Drive/Quirk traits (deprioritized traits at 0.25 weight)
+    while len(chosen) < target_count:
+        next_id = _pick_weighted_trait(
+            rng,
+            DRIVE_QUIRK_TRAITS,
+            forbidden=forbidden,
+            priority_set=priority_set,
+        )
+        if next_id is None:
+            next_id = _pick_weighted_trait(
+                rng,
+                list(TRAIT_REGISTRY.keys()),
+                forbidden=forbidden,
+                priority_set=priority_set,
+            )
+        if next_id is None:
             break
+        chosen.append(TRAIT_REGISTRY[next_id]["label"])
+        _forbid_trait(next_id)
 
     return chosen
 
