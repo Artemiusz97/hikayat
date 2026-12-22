@@ -17,6 +17,30 @@ from mechanics.social.relationships.relationships_engine import clamp_score, is_
 log = logging.getLogger("hikayat.phone")
 
 
+async def _resolve_child_dm_nsfw_blocked(
+    sess_row: dict[str, Any],
+    player_char: dict[str, Any] | None,
+    *,
+    is_child_contact: bool,
+) -> bool:
+    if is_child_contact or is_child_player_profile(sess_row, player_char):
+        return True
+    p_char = player_char if isinstance(player_char, dict) else {}
+    has_age_meta = bool(p_char.get("age_group"))
+    if not has_age_meta:
+        app_raw = p_char.get("appearance")
+        if isinstance(app_raw, dict) and app_raw.get("age_group"):
+            has_age_meta = True
+        elif isinstance(p_char.get("appearance_json"), str) and "age_group" in p_char["appearance_json"]:
+            has_age_meta = True
+    char_id = int((sess_row or {}).get("character_id") or p_char.get("id") or 0)
+    if not has_age_meta and char_id:
+        loaded_char = await db.adb(db.get_character_by_id, char_id)
+        if isinstance(loaded_char, dict) and is_child_player_profile(sess_row, loaded_char):
+            return True
+    return False
+
+
 async def handle_dm_over_limit(
     *,
     session_id: int,
@@ -94,13 +118,18 @@ async def handle_dm_over_limit(
     )
     user_prompt = f"Player ({player_char.get('name', 'Hero')}): {user_message}\nGenerate {contact_name}'s refusal text reply:"
 
+    _is_child_nsfw_blocked = await _resolve_child_dm_nsfw_blocked(
+        _sess_for_lang,
+        player_char,
+        is_child_contact=is_child_contact,
+    )
     reply_text = None
     try:
         res_json = await mechanics.phone.call_llm_json(
             system_prompt,
             user_prompt,
             temperature=0.7,
-            is_nsfw=(False if is_child_contact else scenario_data.uses_nsfw_model(scen_key)),
+            is_nsfw=(False if _is_child_nsfw_blocked else scenario_data.uses_nsfw_model(scen_key)),
             use_utility=True,
         )
         reply_text = (res_json.get("reply_text") or "").strip()
@@ -263,13 +292,18 @@ async def handle_dm_composure_gate(
     )
     user_prompt = f"Player ({player_char.get('name', 'Hero')}): {user_message}\nGenerate {contact_name}'s text reply:"
 
+    _is_child_nsfw_blocked = await _resolve_child_dm_nsfw_blocked(
+        _sess_for_lang,
+        player_char,
+        is_child_contact=is_child_contact,
+    )
     reply_text = ""
     try:
         res_json = await mechanics.phone.call_llm_json(
             system_prompt,
             user_prompt,
             temperature=0.6,
-            is_nsfw=(False if is_child_contact else scenario_data.uses_nsfw_model(scen_key)),
+            is_nsfw=(False if _is_child_nsfw_blocked else scenario_data.uses_nsfw_model(scen_key)),
             use_utility=True,
         )
         reply_text = str((res_json or {}).get("reply_text") or "").strip()

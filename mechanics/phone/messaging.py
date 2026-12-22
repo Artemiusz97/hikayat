@@ -11,6 +11,7 @@ log = logging.getLogger("hikayat.phone")
 from game_engine.prompts.prompt_layout import build_side_channel_language_directive
 from mechanics.system.skill_check import resolve_check, CheckResult
 from mechanics.social.relationships.relationships_engine import clamp_score, is_contact_eligible
+from mechanics.characters.rosters.origin_mode import is_child_player_profile
 from mechanics.characters.rosters.roster_tags import is_child_record
 from mechanics.system.input_sanitizer import fence_player_message
 from mechanics.system.text_bounds import PLAYER_DM_MAX
@@ -210,7 +211,8 @@ async def generate_contact_dm_reply(
     is_romantic = track.lower() == "romantic"
     scen_key = session.get("scenario", "fantasy")
     is_child_contact = is_child_record(contact, scen_key=scen_key)
-    if is_child_contact:
+    is_child_restricted = bool(is_child_contact or is_child_player_profile(session, player_char))
+    if is_child_restricted:
         track = "platonic"
         is_romantic = False
         if is_child_dm_intent_blocked(intent):
@@ -224,7 +226,7 @@ async def generate_contact_dm_reply(
     current_loc = session.get("current_location", "Local Area")
 
     msg_lower = (user_message or "").lower()
-    is_intimate = False if is_child_contact else any(k in msg_lower for k in ["intimate", "spicy", "nsfw", "nude", "nudes", "naked", "sexy", "lewd", "lingerie", "boudoir", "underwear", "undies"])
+    is_intimate = False if is_child_restricted else any(k in msg_lower for k in ["intimate", "spicy", "nsfw", "nude", "nudes", "naked", "sexy", "lewd", "lingerie", "boudoir", "underwear", "undies"])
     is_video = any(k in msg_lower for k in ["video", "vid", "clip", "recording", "footage", "film"])
     is_photo = any(k in msg_lower for k in ["photo", "pic", "picture", "selfie", "snapshot", "image", "look like"])
 
@@ -246,6 +248,19 @@ async def generate_contact_dm_reply(
             c_day, c_min, _ = db.get_session_time(session_id)
             d_limits = db.get_phone_daily_limits(session_id, npc_id, c_day)
             sess_row = db.get_session(session_id) or {}
+            loaded_pchar: dict[str, Any] = {}
+            _pchar_cid = int(sess_row.get("character_id") or (player_char or {}).get("id") or 0)
+            if not is_child_restricted and _pchar_cid:
+                _p_app = (player_char or {}).get("appearance")
+                _has_p_age = bool(
+                    (player_char or {}).get("age_group")
+                    or (isinstance(_p_app, dict) and _p_app.get("age_group"))
+                    or (isinstance((player_char or {}).get("appearance_json"), str) and "age_group" in (player_char or {})["appearance_json"])
+                )
+                if not _has_p_age:
+                    _db_pc = db.get_character_by_id(_pchar_cid)
+                    if isinstance(_db_pc, dict):
+                        loaded_pchar = _db_pc
             eff_soc_key = social_npc_key
             comp_row = db.get_npc_social_composure(session_id, eff_soc_key)
             if comp_row is None and db.canon_social_npc_id(eff_soc_key) != db.canon_social_npc_id(clean_npc_id):
@@ -268,10 +283,23 @@ async def generate_contact_dm_reply(
                 dm_facs = db.get_factions(session_id) or []
             except Exception:
                 dm_facs = []
-        return p_appts, ex_appt, c_day, c_min, d_limits, ping, dm_facs, sess_row, eff_soc_key, comp_row
+        return p_appts, ex_appt, c_day, c_min, d_limits, ping, dm_facs, sess_row, eff_soc_key, comp_row, loaded_pchar
 
     # Check if there is an active pending appointment, time/limits, composure, and hangout ping with this contact
-    pending_appts, existing_appointment, current_day, current_minute, daily_limits, active_ping, _dm_factions, _dm_sess_row, social_npc_key, _dm_raw_comp = await db.adb(_load_dm_limits_and_ping)
+    pending_appts, existing_appointment, current_day, current_minute, daily_limits, active_ping, _dm_factions, _dm_sess_row, social_npc_key, _dm_raw_comp, _loaded_pchar = await db.adb(_load_dm_limits_and_ping)
+    _dm_merged_session = {**_dm_sess_row, **session}
+    _eff_player_char = player_char if (isinstance(player_char, dict) and player_char) else _loaded_pchar
+    is_child_restricted = bool(
+        is_child_restricted
+        or is_child_player_profile(_dm_merged_session, _eff_player_char)
+        or (_loaded_pchar and is_child_player_profile(_dm_merged_session, _loaded_pchar))
+    )
+    if is_child_restricted:
+        track = "platonic"
+        is_romantic = False
+        is_intimate = False
+        if is_child_dm_intent_blocked(intent):
+            intent = "chat"
     if isinstance(active_ping, dict) and active_ping.get("expires_day") is not None:
         try:
             if int(current_day) > int(active_ping["expires_day"]):
@@ -318,7 +346,7 @@ async def generate_contact_dm_reply(
                 if detected != "custom":
                     intent = detected
 
-    if is_child_contact and is_child_dm_intent_blocked(intent):
+    if is_child_restricted and is_child_dm_intent_blocked(intent):
         intent = "chat"
 
     def _get_intent_category(intnt: str) -> str | None:
@@ -348,13 +376,12 @@ async def generate_contact_dm_reply(
         resolve_npc_social_profile as _resolve_dm_profile,
     )
 
-    _dm_merged_session = {**_dm_sess_row, **session}
-    _dm_is_nsfw = False if is_child_contact else bool(_is_nsfw_dm_gate(scen_key))
+    _dm_is_nsfw = False if is_child_restricted else bool(_is_nsfw_dm_gate(scen_key))
     dm_npc_profile = _resolve_dm_profile(
         contact,
         session=_dm_merged_session,
         is_nsfw=_dm_is_nsfw,
-        allows_flirt=(not is_child_contact),
+        allows_flirt=(not is_child_restricted),
         current_minute=current_minute,
     )
     dm_pre_comp = await db.adb(
@@ -380,7 +407,7 @@ async def generate_contact_dm_reply(
     dm_cls = _classify_dm_social(
         user_message,
         is_nsfw=_dm_is_nsfw,
-        allows_flirt=(not is_child_contact),
+        allows_flirt=(not is_child_restricted),
         npc_profile=dm_npc_profile,
         scenario=scen_key,
     )
@@ -391,7 +418,7 @@ async def generate_contact_dm_reply(
         contact_obj=contact,
     )
     is_spicy_warm_continuity = bool(
-        (not is_child_contact)
+        (not is_child_restricted)
         and intent_category == "spicy"
         and dm_pace_ctx.get("stage") in ("S1", "S2")
         and dm_pre_vibe_tier in ("warm", "clicking")
@@ -399,7 +426,7 @@ async def generate_contact_dm_reply(
     is_rude_or_unwanted_lewd = bool(
         dm_cls.get("is_hostile_or_pushy")
         or (
-            (not is_child_contact)
+            (not is_child_restricted)
             and (intent_category == "spicy" or dm_cls.get("social_category") == "lewd")
             and not is_spicy_warm_continuity
             and dm_pre_vibe_tier not in ("warm", "clicking")
@@ -411,7 +438,7 @@ async def generate_contact_dm_reply(
     if dm_pre_clear_air or dm_pre_state in ("walked_away", "cold_shoulder"):
         return await handle_dm_composure_gate(
             gate_reason="clear_the_air",
-            session=session,
+            session=_dm_merged_session,
             speaker_gender=_speaker_gender,
             session_id=session_id,
             npc_id=npc_id,
@@ -424,15 +451,15 @@ async def generate_contact_dm_reply(
             scen_key=scen_key,
             intent=intent,
             daily_limits=daily_limits,
-            player_char=player_char,
+            player_char=_eff_player_char,
             user_message=user_message,
             comp_state=dm_pre_comp,
-            is_child_contact=is_child_contact,
+            is_child_contact=is_child_restricted,
         )
     if intent_category == "meetup" and score <= -50:
         return await handle_dm_composure_gate(
             gate_reason="hostile_meetup",
-            session=session,
+            session=_dm_merged_session,
             speaker_gender=_speaker_gender,
             session_id=session_id,
             npc_id=npc_id,
@@ -445,10 +472,10 @@ async def generate_contact_dm_reply(
             scen_key=scen_key,
             intent=intent,
             daily_limits=daily_limits,
-            player_char=player_char,
+            player_char=_eff_player_char,
             user_message=user_message,
             comp_state=dm_pre_comp,
-            is_child_contact=is_child_contact,
+            is_child_contact=is_child_restricted,
         )
 
     # Check daily hard caps for spam-sensitive intents only (chat & flirt use unified Social Energy)
@@ -476,7 +503,7 @@ async def generate_contact_dm_reply(
     # Handle Over-Limit Attempts: In-character refusal with escalating badgering penalty
     if is_over_limit:
         return await handle_dm_over_limit(
-            session=session,
+            session=_dm_merged_session,
             speaker_gender=_speaker_gender,
             session_id=session_id,
             npc_id=npc_id,
@@ -491,17 +518,17 @@ async def generate_contact_dm_reply(
             intent_category=intent_category,
             daily_limits=daily_limits,
             existing_appointment=existing_appointment,
-            player_char=player_char,
+            player_char=_eff_player_char,
             user_message=user_message,
             current_day=current_day,
-            is_child_contact=is_child_contact,
+            is_child_contact=is_child_restricted,
         )
 
     # Warm Wrap-Up at 0 Social Energy: bypass for meetup and S1/S2 warm/clicking spicy continuity
     if dm_pre_state == "warm_wrapup" and dm_pre_energy <= 0 and intent_category != "meetup" and not is_spicy_warm_continuity:
         if is_rude_or_unwanted_lewd:
             return await handle_dm_over_limit(
-                session=session,
+                session=_dm_merged_session,
                 speaker_gender=_speaker_gender,
                 session_id=session_id,
                 npc_id=npc_id,
@@ -516,10 +543,10 @@ async def generate_contact_dm_reply(
                 intent_category=(intent_category or "chat"),
                 daily_limits=daily_limits,
                 existing_appointment=existing_appointment,
-                player_char=player_char,
+                player_char=_eff_player_char,
                 user_message=user_message,
                 current_day=current_day,
-                is_child_contact=is_child_contact,
+                is_child_contact=is_child_restricted,
                 force_penalty=True,
             )
         if is_autonomy_ping_decline:
@@ -534,7 +561,7 @@ async def generate_contact_dm_reply(
                 log.warning(f"[phone] Failed to clear pending_hangout_ping for {npc_id}: {_ping_clr_err}")
         return await handle_dm_composure_gate(
             gate_reason="warm_wrapup",
-            session=session,
+            session=_dm_merged_session,
             speaker_gender=_speaker_gender,
             session_id=session_id,
             npc_id=npc_id,
@@ -547,10 +574,10 @@ async def generate_contact_dm_reply(
             scen_key=scen_key,
             intent=intent,
             daily_limits=daily_limits,
-            player_char=player_char,
+            player_char=_eff_player_char,
             user_message=user_message,
             comp_state=dm_pre_comp,
-            is_child_contact=is_child_contact,
+            is_child_contact=is_child_restricted,
         )
 
     # Determine stat to check
@@ -576,7 +603,7 @@ async def generate_contact_dm_reply(
     app_data = contact.get("appearance", {})
     if not isinstance(app_data, dict):
         app_data = {}
-    if is_child_contact:
+    if is_child_restricted:
         erotic_open = ""
         bra_str = ""
         und_str = ""
@@ -595,7 +622,7 @@ async def generate_contact_dm_reply(
     flirt_attempt_num = (daily_limits["flirt"]["used"] + 1) if intent_category == "flirt" else 1
     flirt_prev_succeeded = (daily_limits["flirt"].get("last_outcome") in ("success", "crit_success")) if intent_category == "flirt" else False
     relocation_num = (daily_limits["meetup"].get("relocations_used", 0) + 1) if (intent_category == "meetup" and is_reschedule_request) else 0
-    is_player_sending = False if is_child_contact else intent in ("photo_send", "send_photo", "spicy_send", "send_spicy", "nsfw_send")
+    is_player_sending = False if is_child_restricted else intent in ("photo_send", "send_photo", "spicy_send", "send_spicy", "nsfw_send")
     if intent in ("photo_send", "send_photo"):
         is_player_sending = True
 
@@ -607,7 +634,7 @@ async def generate_contact_dm_reply(
         resolve_openness_contrast,
     )
 
-    if is_child_contact:
+    if is_child_restricted:
         op_tier = "prude"
         is_prude = True
         is_shameless = False
@@ -617,9 +644,9 @@ async def generate_contact_dm_reply(
         is_prude = op_tier == "prude"
         is_shameless = op_tier == "shameless"
         is_bold = op_tier == "bold"
-    dm_shared_cnt = 0 if is_child_contact else len(contact.get("gameplay_intimate_events") or [])
+    dm_shared_cnt = 0 if is_child_restricted else len(contact.get("gameplay_intimate_events") or [])
     dm_is_hostile = str(contact.get("disposition") or "").strip().lower() == "hostile"
-    dm_ic_exp = "" if is_child_contact else str(app_data.get("intercourse_experience") or app_data.get("predetermined_intercourse") or "").strip().lower()
+    dm_ic_exp = "" if is_child_restricted else str(app_data.get("intercourse_experience") or app_data.get("predetermined_intercourse") or "").strip().lower()
     _dm_pre_comfort = compute_with_you_comfort(
         op_tier,
         relationship_score=score,
@@ -652,7 +679,7 @@ async def generate_contact_dm_reply(
     dm_pref_aff_mod = 0
     dm_pref_prompt_hints: list[str] = []
     dm_triggered_discoveries: list[dict[str, str]] = []
-    if (not is_child_contact) and scenario_has_smartphone(scen_key) and (app_data.get("fetishes") or app_data.get("desires_and_kinks") or app_data.get("turn_offs")):
+    if (not is_child_restricted) and scenario_has_smartphone(scen_key) and (app_data.get("fetishes") or app_data.get("desires_and_kinks") or app_data.get("turn_offs")):
         from content.scenario_data import is_nsfw_scenario as _is_nsfw_dm
         if _is_nsfw_dm(scen_key):
             from mechanics.intimacy import is_turn_off_triggered, match_desires_and_kinks
@@ -1196,7 +1223,7 @@ async def generate_contact_dm_reply(
 
     dm_openness_dir = (
         ""
-        if is_child_contact
+        if is_child_restricted
         else format_openness_prompt_directive(
             contact_name,
             erotic_open,
@@ -1211,14 +1238,14 @@ async def generate_contact_dm_reply(
     if dm_openness_dir:
         intent_guidelines += f"- OPENNESS VOICE & COMFORT: {dm_openness_dir.strip()}\n"
 
-    if is_child_contact:
+    if is_child_restricted:
         intent_guidelines += (
             "- CHILD SAFETY BOUNDARY: Keep this conversation strictly platonic, wholesome, and age-appropriate. "
             "If the player sends or requests anything romantic, flirtatious, suggestive, or intimate, politely deflect and remain strictly platonic.\n"
         )
 
     # Ground intimate media descriptions in canonical undergarments and intimate demeanor
-    if (not is_child_contact) and (intent in ("nsfw_photo", "nsfw_video") or "nsfw" in intent or is_intimate):
+    if (not is_child_restricted) and (intent in ("nsfw_photo", "nsfw_video") or "nsfw" in intent or is_intimate):
         under_lines = []
         if bra_str or und_str:
             under_lines.append(
@@ -1267,7 +1294,7 @@ async def generate_contact_dm_reply(
         return []
 
     recent_in_person_mems = _coerce_mem_list(contact.get("recent_memories") or contact.get("rel_history"))
-    intimate_in_person_mems = [] if is_child_contact else [m for m in _coerce_mem_list(contact.get("intimate_memories")) if not str(m).startswith("Past History:")]
+    intimate_in_person_mems = [] if is_child_restricted else [m for m in _coerce_mem_list(contact.get("intimate_memories")) if not str(m).startswith("Past History:")]
     in_person_snippets = []
     for m in (recent_in_person_mems + intimate_in_person_mems)[-8:]:
         m_str = str(m).strip()
@@ -1363,7 +1390,7 @@ async def generate_contact_dm_reply(
             system_prompt,
             user_prompt,
             temperature=call_temp,
-            is_nsfw=(False if is_child_contact else scenario_data.uses_nsfw_model(scen_key)),
+            is_nsfw=(False if is_child_restricted else scenario_data.uses_nsfw_model(scen_key)),
             use_utility=True,
         )
     except Exception as e:
@@ -1401,14 +1428,14 @@ async def generate_contact_dm_reply(
                 language=_dm_msg_lang,
             )
 
-    if is_child_contact and reply_text:
+    if is_child_restricted and reply_text:
         cleaned_child_reply = _CHILD_DM_INTIMATE_TAG_RE.sub("", str(reply_text)).strip()
         reply_text = cleaned_child_reply or "Let's talk about something else!"
 
     # Safeguard: if check succeeded and intent is an ask for photo/video, ensure bracketed media description is attached
     if check_result.succeeded and (
         intent in ("photo", "video", "photo_ask", "ask_photo")
-        or (not is_child_contact and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy"))
+        or (not is_child_restricted and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy"))
     ):
         has_attachment = any(tag in reply_text for tag in [
             "[Attached Intimate Video:", "[Attached Video:",
@@ -1464,7 +1491,7 @@ async def generate_contact_dm_reply(
                 reply_text += f"\n[Attached Photo: {fallback_caption}]"
 
     # Shameless / Lewd bonus media drop (chance for second media attachment unprompted)
-    if (not is_child_contact) and check_result.succeeded and is_shameless and intent in ("nsfw_photo", "spicy_ask", "ask_spicy"):
+    if (not is_child_restricted) and check_result.succeeded and is_shameless and intent in ("nsfw_photo", "spicy_ask", "ask_spicy"):
         if "[Attached Intimate Video:" not in reply_text and "[Attached Bonus Intimate Video:" not in reply_text:
             import hashlib
             seed_bonus = (contact_name + str(session_id) + str(int(time.time()))).encode("utf-8")
@@ -1778,7 +1805,7 @@ async def generate_contact_dm_reply(
                 new_memory=meet_mem
             )
             log.info(f"[phone] Appointment saved: {contact_name} @ {resolved_rendezvous} for session {session_id}")
-        if (not is_child_contact) and check_result.succeeded and not is_autonomy_ping_decline:
+        if (not is_child_restricted) and check_result.succeeded and not is_autonomy_ping_decline:
             await db.adb(
                 record_successful_dm_drive_prime,
                 session=session,
@@ -1805,7 +1832,7 @@ async def generate_contact_dm_reply(
             log.warning(f"[phone] Failed to clear pending_hangout_ping for {npc_id}: {_ping_clr_err}")
 
     # Record memorable flirtation milestone & one-way Phone -> Scene flirt prime
-    if (not is_child_contact) and intent == "flirt" and check_result.succeeded and not is_autonomy_ping_decline:
+    if (not is_child_restricted) and intent == "flirt" and check_result.succeeded and not is_autonomy_ping_decline:
         await db.adb(
             record_successful_dm_drive_prime,
             session=session,
@@ -1818,7 +1845,7 @@ async def generate_contact_dm_reply(
             is_romantic=is_romantic,
             turn_updated=dm_turn_idx,
         )
-    if (not is_child_contact) and intent == "flirt" and check_result.succeeded and affinity_delta >= 2:
+    if (not is_child_restricted) and intent == "flirt" and check_result.succeeded and affinity_delta >= 2:
         flirt_mem = f"Shared playful, affectionate flirtation via DM with {contact_name}"
         await db.adb(
             db.upsert_contact,
@@ -1873,7 +1900,7 @@ async def generate_contact_dm_reply(
         elif intent_category == "meetup":
             dm_social_cat = "utility"
         elif intent_category == "photo":
-            dm_social_cat = "flirty" if (is_intimate and not is_child_contact) else "friendly"
+            dm_social_cat = "flirty" if (is_intimate and not is_child_restricted) else "friendly"
         elif intent_category == "rumor":
             dm_social_cat = "friendly"
         elif intent_category is None:
@@ -1977,7 +2004,7 @@ async def generate_contact_dm_reply(
             dm_digestion_capped = bool(digestion_res.get("capped"))
             dm_milestone_gate = digestion_res.get("milestone_gate")
         if check_result.succeeded and str(intent_category or intent or "").lower() in ("chat", "friendly", "personal", "flirt"):
-            dm_cat = "flirt_chemistry" if (not is_child_contact and str(intent_category or intent or "").lower() == "flirt") else "get_to_know"
+            dm_cat = "flirt_chemistry" if (not is_child_restricted and str(intent_category or intent or "").lower() == "flirt") else "get_to_know"
             dm_discovered_facts = await db.adb(
                 _soc_conseq.select_and_record_dialogue_discoveries,
                 session_id,
@@ -2007,10 +2034,10 @@ async def generate_contact_dm_reply(
                 dm_discovered_facts = list(dm_discovered_facts or []) + list(dm_natural_facts)
 
     # Update affinity score — guard against ineligible NPCs (teachers, parents, store clerks) slipping through
-    if affinity_delta != 0 or _dm_trust_delta != 0:
+    # Note: _dm_trust_delta (remote epistemic containment) is already folded into affinity_delta before soft taper/milestone gating.
+    if affinity_delta != 0:
         if is_contact_eligible(name=contact_name, role=role, scenario=scen_key):
-            delta = affinity_delta if affinity_delta != 0 else _dm_trust_delta
-            new_score = clamp_score(score + delta)
+            new_score = clamp_score(score + affinity_delta)
             await db.adb(db.update_contact_score, session_id, npc_id, new_score, character_id=player_char.get("id", 0))
         else:
             log.info(f"[phone] Skipping affinity update for ineligible contact '{contact_name}' (role: {role}).")
@@ -2038,7 +2065,7 @@ async def generate_contact_dm_reply(
         digital_item_ids = list(media_persist_res.get("digital_item_ids") or [])
         media_type_created = media_persist_res.get("media_type_created")
         if (
-            (not is_child_contact)
+            (not is_child_restricted)
             and not is_autonomy_ping_decline
             and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy", "spicy_send", "send_spicy", "nsfw_send")
         ):
@@ -2057,7 +2084,7 @@ async def generate_contact_dm_reply(
 
     # Progressive NSFW DM Dossier Discoveries (spicy media undergarments + inquiry/kink unlocks)
     from content.scenario_data import is_nsfw_scenario as _is_nsfw_dm_rec
-    if (not is_child_contact) and _is_nsfw_dm_rec(scen_key) and is_contact_eligible(name=contact_name, role=role, scenario=scen_key):
+    if (not is_child_restricted) and _is_nsfw_dm_rec(scen_key) and is_contact_eligible(name=contact_name, role=role, scenario=scen_key):
         _dm_recs_to_save: list[dict[str, str]] = []
         if check_result.succeeded and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy"):
             if bra_str:
