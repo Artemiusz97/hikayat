@@ -38,13 +38,14 @@ async def handle_dm_over_limit(
     session: Optional[dict[str, Any]] = None,
     speaker_gender: str = "",
     is_child_contact: bool = False,
+    force_penalty: bool = False,
 ) -> dict[str, Any]:
     """Handles over-limit phone DM attempts with escalating badgering penalties."""
     over_count = daily_limits.get(intent_category, {}).get("over_limit_count", 0) + 1
-    if intent_category == "chat":
+    if intent_category == "chat" and not force_penalty:
         affinity_delta = 0
     elif over_count == 1:
-        affinity_delta = -1 if intent in ("spicy_send", "send_spicy", "nsfw_send") else 0
+        affinity_delta = -1 if (force_penalty or intent in ("spicy_send", "send_spicy", "nsfw_send")) else 0
     elif over_count == 2:
         affinity_delta = -2
     elif over_count == 3:
@@ -146,7 +147,9 @@ async def handle_dm_over_limit(
             else:
                 reply_text = "I'm not helping you spread or dig up any more gossip today. Drop it."
         elif intent_category == "chat":
-            if over_count == 1:
+            if force_penalty:
+                reply_text = "Back off—I'm done texting right now. Don't push it."
+            elif over_count == 1:
                 reply_text = "Hey, I've got my hands full right now—let's catch up in person or text more tomorrow! 😊"
             else:
                 reply_text = "Still tied up with things on my end today! Let's pick this up tomorrow 😊"
@@ -189,6 +192,135 @@ async def handle_dm_over_limit(
             "chance": 0,
             "tier": "fail",
             "tier_label": "Over Limit",
+            "succeeded": False,
+        },
+    }
+
+
+async def handle_dm_composure_gate(
+    *,
+    gate_reason: str,
+    session_id: int,
+    npc_id: str,
+    contact_name: str,
+    role: str,
+    traits: str,
+    score: int,
+    track: str,
+    is_romantic: bool,
+    scen_key: str,
+    intent: str,
+    daily_limits: dict[str, Any],
+    player_char: dict[str, Any],
+    user_message: str,
+    comp_state: dict[str, Any],
+    session: Optional[dict[str, Any]] = None,
+    speaker_gender: str = "",
+    is_child_contact: bool = False,
+) -> dict[str, Any]:
+    """Handles composure-gated DM replies (clear-the-air refusal, hostile meetup block, warm wrap-up sign-off)."""
+    from mechanics.social.conversation import pacing as _soc_pacing
+
+    reason = str(gate_reason or "warm_wrapup").strip().lower()
+    if reason == "clear_the_air":
+        tier_label = "Clear the Air"
+        situation_line = (
+            "SITUATION: You and the player had a tense clash or you stepped away earlier, and you are NOT willing to resolve it over text. "
+            "Send a terse, cold 1-sentence reply telling them to talk or clear the air with you in person."
+        )
+        fallback_reply = "Not over text. If you have something to say, we can clear the air in person."
+    elif reason == "hostile_meetup":
+        tier_label = "Unavailable"
+        situation_line = (
+            "SITUATION: Your relationship with the player is severely strained and hostile. "
+            "Send a brief, cold 1-sentence reply refusing to meet up with them."
+        )
+        fallback_reply = "I'm not interested in meeting up right now."
+    else:
+        reason = "warm_wrapup"
+        tier_label = "Warm Wrap-Up"
+        situation_line = (
+            "SITUATION: Your social battery is spent for this part of the day, though you are still on good terms with the player. "
+            "Send a brief, polite, benign 1-2 sentence text sign-off saying you need to step away for a bit and will catch up later."
+        )
+        fallback_reply = "Need to step away for a bit—catch you later!"
+
+    _sess_for_lang = session if isinstance(session, dict) else ((await db.adb(db.get_session, session_id)) or {})
+    _gate_lang_dir = build_side_channel_language_directive(
+        _sess_for_lang,
+        text_fields=("reply_text",),
+        style="sms",
+        speaker_gender=speaker_gender,
+        recipient_gender=str(player_char.get("gender") or ""),
+    )
+    system_prompt = (
+        f"You are {contact_name}, an NPC contact in a {scen_key} story.\n"
+        f"Role: {role}. Traits: {traits}. Relationship Affinity: {score} ({track.capitalize()} track).\n"
+        f"{situation_line}\n"
+        + (f"{_gate_lang_dir}\n" if _gate_lang_dir else "")
+        + "Respond with ONLY a single valid JSON object matching:\n"
+        '{"reply_text": "string"}'
+    )
+    user_prompt = f"Player ({player_char.get('name', 'Hero')}): {user_message}\nGenerate {contact_name}'s text reply:"
+
+    reply_text = ""
+    try:
+        res_json = await mechanics.phone.call_llm_json(
+            system_prompt,
+            user_prompt,
+            temperature=0.6,
+            is_nsfw=(False if is_child_contact else scenario_data.uses_nsfw_model(scen_key)),
+            use_utility=True,
+        )
+        reply_text = str((res_json or {}).get("reply_text") or "").strip()
+    except Exception as e:
+        log.warning(f"[phone] Failed to generate LLM composure-gated DM reply ({reason}): {e}")
+    if not reply_text:
+        reply_text = fallback_reply
+
+    def _persist_gated_dm() -> None:
+        with db.UnitOfWork():
+            db.save_phone_message(session_id, npc_id, sender="player", message=user_message, intent=intent)
+            db.save_phone_message(session_id, npc_id, sender="npc", message=reply_text, intent=intent)
+
+    await db.adb(_persist_gated_dm)
+
+    max_e = max(1, int(comp_state.get("max_composure") or _soc_pacing.DEFAULT_MAX_COMPOSURE))
+    cur_e = max(0, min(max_e, int(comp_state.get("current_composure") if comp_state.get("current_composure") is not None else max_e)))
+    c_state = str(comp_state.get("composure_state") or "composed")
+    c_clear = bool(int(comp_state.get("clear_the_air_required") or 0) == 1)
+    v_score = int(comp_state.get("vibe_score") or 0)
+    band_info = _soc_pacing.derive_energy_band_and_vibe(cur_e, max_e, v_score, c_state, clear_the_air_required=c_clear)
+
+    return {
+        "reply_text": reply_text,
+        "affinity_delta": 0,
+        "rendezvous_location": "",
+        "is_romantic": is_romantic,
+        "intent": intent,
+        "new_score": clamp_score(score),
+        "digital_item_id": None,
+        "digital_item_ids": [],
+        "media_type_created": None,
+        "media_dropped": None,
+        "daily_limits": daily_limits,
+        "daily_digestion_capped": False,
+        "milestone_gate": None,
+        "discovered_facts": [],
+        "composure_gate": reason,
+        "social_energy": cur_e,
+        "max_social_energy": max_e,
+        "energy_band": band_info["energy_band"],
+        "vibe_score": band_info["vibe_score"],
+        "vibe_tier": band_info["vibe_tier"],
+        "social_energy_drain": 0,
+        "composure_state": c_state,
+        "clear_the_air_required": c_clear,
+        "check_result": {
+            "stat": "CHA",
+            "chance": 0,
+            "tier": "fail",
+            "tier_label": tier_label,
             "succeeded": False,
         },
     }
@@ -389,6 +521,15 @@ def record_successful_dm_drive_prime(
         return ""
 
     comp_row = db.get_npc_social_composure(sid, clean_nid, conn=conn)
+    if comp_row is None and contact_name != clean_nid:
+        comp_row = db.get_npc_social_composure(sid, contact_name, conn=conn)
+    if isinstance(comp_row, dict):
+        if int(comp_row.get("clear_the_air_required") or 0) == 1:
+            return ""
+        if str(comp_row.get("composure_state") or "").strip().lower() in ("walked_away", "cold_shoulder"):
+            return ""
+    if int(c_dict.get("relationship_score", 0) or 0) <= -50:
+        return ""
     elig = evaluate_drive_eligibility(
         c_dict,
         player_char=player_char or {},
@@ -412,6 +553,8 @@ def record_successful_dm_drive_prime(
             return ""
         prime_kind = "meetup"
     elif int_low == "flirt":
+        if isinstance(comp_row, dict) and str(comp_row.get("composure_state") or "").strip().lower() == "warm_wrapup" and int(comp_row.get("current_composure") or 0) <= 0:
+            return ""
         prime_kind = "flirt"
     else:
         return ""
