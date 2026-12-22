@@ -37,6 +37,7 @@ from .anchor_schedule import (
     SHIFT_PROFILES,  # static-check: ignore[unused-import]
     is_npc_on_active_shift,  # static-check: ignore[unused-import]
     resolve_anchor_schedule_nodes,
+    select_hobby_roam_node,
 )
 from ..locations.residences import SHARED_ABSTRACT_RESIDENCE_NODE
 from .schedule_blocks import (
@@ -1072,6 +1073,7 @@ def get_npc_schedule_node_ids(
     session_id: Optional[int] = None,
     *,
     calendar_ctx: Any = None,
+    nodes_by_id: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, str]:
     """
     Deterministically computes a schedule dictionary mapping time blocks
@@ -1122,6 +1124,11 @@ def get_npc_schedule_node_ids(
 
     schedule_nodes: Dict[str, str] = {}
     hydrated_for_anchor = npc if npc.get("_db_hydrated") else _hydrate_npc_from_db(npc, session_id)
+    eff_nodes_map: Optional[Mapping[str, Any]] = (
+        nodes_by_id
+        if isinstance(nodes_by_id, Mapping)
+        else (getattr(calendar_ctx, "nodes_by_id", None) if calendar_ctx is not None else None)
+    )
 
     anchor_nodes = resolve_anchor_schedule_nodes(
         hydrated_for_anchor,
@@ -1130,6 +1137,7 @@ def get_npc_schedule_node_ids(
         session_id=session_id,
         current_minute=current_minute,
         calendar_ctx=calendar_ctx,
+        nodes_by_id=eff_nodes_map,
     )
     if anchor_nodes is not None:
         return _apply_spare_key_schedule_overrides(anchor_nodes, session_id, hydrated_for_anchor, current_day, scen_key_low)
@@ -1370,20 +1378,56 @@ def get_npc_schedule_node_ids(
             trains_on_weekend = has_club_sport and ((seed_val + current_day) % 2 == 0) and not is_nsfw_member
             is_sunday = (max(1, int(current_day or 1)) % 7 == 0)
 
-            schedule_nodes["commute"] = house_nid if (is_faculty or seed_val % 2 == 0) else roam_morning[seed_val % len(roam_morning)]
+            hs_locked_excl: set[str] = (
+                set()
+                if getattr(calendar_ctx, "unlock_campus_weekend", False)
+                else {
+                    "loc_homeroom",
+                    "loc_freshman_class",
+                    "loc_sophomore_class",
+                    "loc_junior_class",
+                    "loc_senior_class",
+                    "loc_library",
+                    "loc_science_lab",
+                    "loc_cafeteria",
+                    "loc_school_rooftop",
+                    "loc_staff_room",
+                }
+            )
+            roam_morn_pick = roam_morning[seed_val % len(roam_morning)]
+            roam_lunch_pick = roam_lunch[(seed_val >> 1) % len(roam_lunch)]
+            roam_aft_pick = roam_afternoon[(seed_val >> 2) % len(roam_afternoon)]
+            roam_eve_pick = roam_evening[(seed_val >> 3) % len(roam_evening)]
+            if eff_nodes_map and not is_nsfw_member and not is_nsfw_guest:
+                if not trains_on_weekend and not (is_faculty and is_sunday) and not (is_faculty and "coach" in role):
+                    hb_m = select_hobby_roam_node(npc, scen_key=scen_key_low, seed_int=seed_val, block_key="morning", current_day=current_day, nodes_by_id=eff_nodes_map, excluded_node_ids=hs_locked_excl)
+                    hb_a = select_hobby_roam_node(npc, scen_key=scen_key_low, seed_int=seed_val, block_key="afternoon", current_day=current_day, nodes_by_id=eff_nodes_map, excluded_node_ids=hs_locked_excl)
+                    if hb_m:
+                        roam_morn_pick = hb_m
+                    if hb_a:
+                        roam_aft_pick = hb_a
+                if not is_faculty:
+                    hb_l = select_hobby_roam_node(npc, scen_key=scen_key_low, seed_int=seed_val, block_key="lunch", current_day=current_day, nodes_by_id=eff_nodes_map, excluded_node_ids=hs_locked_excl)
+                    hb_e = select_hobby_roam_node(npc, scen_key=scen_key_low, seed_int=seed_val, block_key="evening", current_day=current_day, nodes_by_id=eff_nodes_map, excluded_node_ids=hs_locked_excl)
+                    if hb_l:
+                        roam_lunch_pick = hb_l
+                    if hb_e:
+                        roam_eve_pick = hb_e
+
+            schedule_nodes["commute"] = house_nid if (is_faculty or seed_val % 2 == 0) else roam_morn_pick
             if is_faculty:
                 if "coach" in role and not is_sunday:
                     schedule_nodes["morning"] = "loc_gymnasium" if (int(current_day or 1) % 2 == 0) else "loc_sports_field"
                 else:
-                    schedule_nodes["morning"] = house_nid if is_sunday else roam_morning[seed_val % len(roam_morning)]
+                    schedule_nodes["morning"] = house_nid if is_sunday else roam_morn_pick
             elif is_athlete and trains_on_weekend and safe_min is not None and 660 <= safe_min < 710:
                 schedule_nodes["morning"] = shower_nid
             else:
-                schedule_nodes["morning"] = club_node if trains_on_weekend else roam_morning[seed_val % len(roam_morning)]
-            schedule_nodes["lunch"] = roam_lunch[(seed_val >> 1) % len(roam_lunch)]
+                schedule_nodes["morning"] = club_node if trains_on_weekend else roam_morn_pick
+            schedule_nodes["lunch"] = roam_lunch_pick
 
             if is_faculty:
-                schedule_nodes["class_afternoon"] = house_nid if is_sunday else roam_afternoon[(seed_val >> 2) % len(roam_afternoon)]
+                schedule_nodes["class_afternoon"] = house_nid if is_sunday else roam_aft_pick
                 schedule_nodes["extracurricular"] = schedule_nodes["class_afternoon"]
                 schedule_nodes["afternoon"] = schedule_nodes["class_afternoon"]
                 schedule_nodes["evening"] = house_nid
@@ -1392,17 +1436,17 @@ def get_npc_schedule_node_ids(
                 # Weekend Velvet Basement Salon gathering: 15:00–21:00 (900..1259)
                 in_wknd_aft = (safe_min is None) or (safe_min >= 900)
                 in_wknd_night = bool(safe_min is not None and 1200 <= safe_min < 1260)
-                pre_wknd = roam_afternoon[(seed_val >> 2) % len(roam_afternoon)]
+                pre_wknd = roam_aft_pick
                 schedule_nodes["class_afternoon"] = "loc_nsfw_faction_hq" if in_wknd_aft else pre_wknd
                 schedule_nodes["extracurricular"] = schedule_nodes["class_afternoon"]
                 schedule_nodes["afternoon"] = schedule_nodes["class_afternoon"]
                 schedule_nodes["evening"] = "loc_nsfw_faction_hq"
                 schedule_nodes["night"] = "loc_nsfw_faction_hq" if in_wknd_night else house_nid
             else:
-                schedule_nodes["class_afternoon"] = club_node if trains_on_weekend else roam_afternoon[(seed_val >> 2) % len(roam_afternoon)]
+                schedule_nodes["class_afternoon"] = club_node if trains_on_weekend else roam_aft_pick
                 schedule_nodes["extracurricular"] = schedule_nodes["class_afternoon"]
                 schedule_nodes["afternoon"] = schedule_nodes["extracurricular"]
-                schedule_nodes["evening"] = roam_evening[(seed_val >> 3) % len(roam_evening)]
+                schedule_nodes["evening"] = roam_eve_pick
                 schedule_nodes["night"] = house_nid
 
         # 6. Student Part-Time Shifts (Mon/Wed/Fri or Tue/Thu 17:00–21:30 + 1 Weekend Day 12:00–17:00; Break Weekdays 12:00–17:00)
@@ -1544,6 +1588,11 @@ def get_npc_schedule_node_ids(
             schedule_nodes["lunch"] = "sub_food_court" if (seed_val % 2 == 0) else s_nid
             schedule_nodes["afternoon"] = s_nid if weekend else p_nid
             schedule_nodes["evening"] = s_nid
+            if weekend and eff_nodes_map:
+                for _blk_u in ("lunch", "afternoon", "evening"):
+                    _hb_u = select_hobby_roam_node(npc, scen_key=scen_key_low, seed_int=seed_val, block_key=_blk_u, current_day=current_day, nodes_by_id=eff_nodes_map)
+                    if _hb_u:
+                        schedule_nodes[_blk_u] = _hb_u
             schedule_nodes["night"] = f"loc_{name_slug}_apartment"
 
         schedule_nodes.setdefault("commute", schedule_nodes.get("morning", p_nid))
@@ -1641,6 +1690,19 @@ def get_npc_schedule_node_ids(
             schedule_nodes["afternoon"] = "loc_guild_hall"
         schedule_nodes["evening"] = "loc_sailor_tavern"
         schedule_nodes["night"] = f"loc_{name_slug}_quarters"
+
+    if (
+        (not is_school)
+        and weekend
+        and eff_nodes_map
+        and (not is_spec_agent)
+        and (not npc_is_folklore_villager(hydrated_for_anchor))
+        and (not _is_anomalous_incursions_setting(scen_key_low))
+    ):
+        for _blk_ft in ("afternoon", "evening"):
+            _hb_ft = select_hobby_roam_node(npc, scen_key=scen_key_low, seed_int=seed_val, block_key=_blk_ft, current_day=current_day, nodes_by_id=eff_nodes_map)
+            if _hb_ft:
+                schedule_nodes[_blk_ft] = _hb_ft
 
     if session_id:
         eff_npc = _hydrate_npc_from_db(npc, session_id)

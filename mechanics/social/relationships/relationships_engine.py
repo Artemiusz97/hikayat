@@ -1941,6 +1941,182 @@ def resolve_session_player_character(
     return None
 
 
+def _apply_hobbies_topics_fow_projection(
+    c: dict[str, Any],
+    *,
+    scen_key: str,
+    disc_rows: list[dict[str, Any]],
+    exempt_basic: bool,
+    debug_reveal_all: bool,
+    lang: str,
+    derived_ht: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Project hobbies, topics, and seasonal tastes with Fog-of-War masking and Likes/Dislikes folding."""
+    from mechanics.characters.traits.hobbies_topics import (
+        derive_npc_hobbies_and_topics,
+        get_hobby_display_label,
+        get_season_display_label,
+        get_topic_display_label,
+        get_weather_group_display_label,
+        resolve_topic_id,
+    )
+    from mechanics.social.conversation import locales as _conv_locales
+
+    ht = dict(derived_ht) if isinstance(derived_ht, Mapping) else derive_npc_hobbies_and_topics(c, scenario=scen_key)
+    slot_mask = _conv_locales.get_masked_placeholder("slot", lang=lang)
+
+    cats = (
+        "hobby",
+        "liked_topic",
+        "disliked_topic",
+        "liked_weather",
+        "disliked_weather",
+        "liked_season",
+        "disliked_season",
+        "favorite_festival",
+    )
+    wildcards: set[str] = set()
+    disc_vals: dict[str, set[str]] = {cat: set() for cat in cats}
+    for row in disc_rows or ():
+        if not isinstance(row, Mapping):
+            continue
+        fcat = str(row.get("fact_category") or "").strip().lower()
+        fkey = str(row.get("fact_key") or "").strip().lower()
+        fval = str(row.get("fact_value") or "").strip().lower()
+        if fcat in cats and (fkey.endswith(":*") or fval == "*"):
+            wildcards.add(fcat)
+            continue
+        if fcat not in disc_vals:
+            continue
+        if fval:
+            disc_vals[fcat].add(fval)
+            if fcat in ("liked_topic", "disliked_topic"):
+                disc_vals[fcat].add(resolve_topic_id(fval))
+        if ":" in fkey:
+            suffix = fkey.split(":", 1)[1].strip()
+            if suffix and suffix != "*":
+                disc_vals[fcat].add(suffix)
+                if fcat in ("liked_topic", "disliked_topic"):
+                    disc_vals[fcat].add(resolve_topic_id(suffix))
+
+    def _is_revealed(cat: str, item_id: str, label: str = "") -> bool:
+        if debug_reveal_all or exempt_basic or (cat in wildcards):
+            return True
+        known = disc_vals.get(cat) or set()
+        id_low = str(item_id or "").strip().lower()
+        lbl_low = str(label or "").strip().lower()
+        return bool((id_low and id_low in known) or (lbl_low and lbl_low in known))
+
+    def _fold_unique(target_key: str, additions: list[str]) -> None:
+        if not additions:
+            return
+        cur = [str(x) for x in (c.get(target_key) or []) if str(x).strip()]
+        seen_low = {item.strip().lower() for item in cur}
+        for add in additions:
+            clean = str(add or "").strip()
+            if clean and clean.lower() not in seen_low:
+                seen_low.add(clean.lower())
+                cur.append(clean)
+        c[target_key] = cur
+
+    raw_hobbies = list(ht.get("hobbies") or [])
+    raw_liked_topics = list(ht.get("liked_topics") or [])
+    raw_disliked_topics = list(ht.get("disliked_topics") or [])
+    raw_liked_season = str(ht.get("liked_season") or "")
+    raw_disliked_season = str(ht.get("disliked_season") or "")
+    raw_liked_weather = str(ht.get("liked_weather") or "")
+    raw_disliked_weather = str(ht.get("disliked_weather") or "")
+    raw_fav_fest = str(ht.get("favorite_festival") or "")
+    raw_fav_fest_title = str(ht.get("favorite_festival_title") or "")
+
+    discovered_hobbies: list[str] = []
+    masked_hobbies: list[str] = []
+    for hid in raw_hobbies:
+        lbl = get_hobby_display_label(hid)
+        if _is_revealed("hobby", hid, lbl):
+            discovered_hobbies.append(hid)
+            masked_hobbies.append(lbl)
+        else:
+            masked_hobbies.append(slot_mask)
+
+    fold_likes: list[str] = []
+    fold_dislikes: list[str] = []
+
+    discovered_liked_topics: list[str] = []
+    masked_liked_topics: list[str] = []
+    for tid in raw_liked_topics:
+        lbl = get_topic_display_label(tid, scenario=scen_key)
+        if _is_revealed("liked_topic", tid, lbl):
+            discovered_liked_topics.append(tid)
+            masked_liked_topics.append(lbl)
+            fold_likes.append(lbl)
+        else:
+            masked_liked_topics.append(slot_mask)
+
+    discovered_disliked_topics: list[str] = []
+    masked_disliked_topics: list[str] = []
+    for tid in raw_disliked_topics:
+        lbl = get_topic_display_label(tid, scenario=scen_key)
+        if _is_revealed("disliked_topic", tid, lbl):
+            discovered_disliked_topics.append(tid)
+            masked_disliked_topics.append(lbl)
+            fold_dislikes.append(lbl)
+        else:
+            masked_disliked_topics.append(slot_mask)
+
+    ls_lbl = get_season_display_label(raw_liked_season)
+    if raw_liked_season and _is_revealed("liked_season", raw_liked_season, ls_lbl):
+        c["liked_season"] = ls_lbl
+        fold_likes.append(ls_lbl)
+    else:
+        c["liked_season"] = slot_mask if raw_liked_season else ""
+
+    ds_lbl = get_season_display_label(raw_disliked_season)
+    if raw_disliked_season and _is_revealed("disliked_season", raw_disliked_season, ds_lbl):
+        c["disliked_season"] = ds_lbl
+        fold_dislikes.append(ds_lbl)
+    else:
+        c["disliked_season"] = slot_mask if raw_disliked_season else ""
+
+    lw_lbl = get_weather_group_display_label(raw_liked_weather)
+    if raw_liked_weather and _is_revealed("liked_weather", raw_liked_weather, lw_lbl):
+        c["liked_weather"] = lw_lbl
+        fold_likes.append(lw_lbl)
+    else:
+        c["liked_weather"] = slot_mask if raw_liked_weather else ""
+
+    dw_lbl = get_weather_group_display_label(raw_disliked_weather)
+    if raw_disliked_weather and _is_revealed("disliked_weather", raw_disliked_weather, dw_lbl):
+        c["disliked_weather"] = dw_lbl
+        fold_dislikes.append(dw_lbl)
+    else:
+        c["disliked_weather"] = slot_mask if raw_disliked_weather else ""
+
+    if raw_fav_fest and _is_revealed("favorite_festival", raw_fav_fest, raw_fav_fest_title):
+        c["favorite_festival"] = raw_fav_fest
+        c["favorite_festival_title"] = raw_fav_fest_title or raw_fav_fest
+        fold_likes.append(raw_fav_fest_title or raw_fav_fest)
+    else:
+        c["favorite_festival"] = slot_mask if raw_fav_fest else ""
+        c["favorite_festival_title"] = slot_mask if raw_fav_fest else ""
+
+    c["hobbies"] = masked_hobbies
+    c["discovered_hobbies"] = discovered_hobbies
+    c["liked_topics"] = masked_liked_topics
+    c["disliked_topics"] = masked_disliked_topics
+    c["discovered_liked_topics"] = discovered_liked_topics
+    c["discovered_disliked_topics"] = discovered_disliked_topics
+
+    if not debug_reveal_all and not exempt_basic and isinstance(c.get("basic_info"), dict) and "hobbies" in c["basic_info"]:
+        b_copy = dict(c["basic_info"])
+        b_copy.pop("hobbies", None)
+        c["basic_info"] = b_copy
+
+    _fold_unique("preferences", fold_likes)
+    _fold_unique("dislikes", fold_dislikes)
+    return ht
+
+
 def enrich_contact_dossier(
     c_raw: dict,
     session_id: int,
@@ -3010,7 +3186,9 @@ def enrich_contact_dossier(
         }
     c["is_blocked_contact"] = is_contact_blocked(c)
     if not debug_reveal_all:
+        from mechanics.characters.traits.hobbies_topics import derive_npc_hobbies_and_topics
         from mechanics.social.relationships.consequences import apply_fog_of_war_to_enriched_contact
+        _ht_pre_fow = derive_npc_hobbies_and_topics(c, scenario=scen_key)
         c = apply_fog_of_war_to_enriched_contact(
             c,
             session_id=session_id,
@@ -3022,8 +3200,27 @@ def enrich_contact_dossier(
             romantic_npc_keys=romantic_npc_keys,
             is_nsfw=is_nsfw_scen,
         )
+        _apply_hobbies_topics_fow_projection(
+            c,
+            scen_key=scen_key,
+            disc_rows=_disc_source_rows,
+            exempt_basic=_ex_basic,
+            debug_reveal_all=False,
+            lang=lang,
+            derived_ht=_ht_pre_fow,
+        )
     else:
         c.pop("_enriched_chemistry_scoped", None)
+        _ht_dbg = _apply_hobbies_topics_fow_projection(
+            c,
+            scen_key=scen_key,
+            disc_rows=_disc_source_rows,
+            exempt_basic=True,
+            debug_reveal_all=True,
+            lang=lang,
+        )
+        if isinstance(c.get("debug_profile"), dict):
+            c["debug_profile"].update(_ht_dbg)
     return c
 
 
