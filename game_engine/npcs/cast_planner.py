@@ -397,8 +397,49 @@ def plan_pre_turn(
             s_name = game_engine._get_npc_name(sn).strip()
             if s_name and s_name not in departing_npcs:
                 departing_npcs.append(s_name)
-                current_npcs = [n for n in current_npcs if game_engine._get_npc_name(n).strip().lower() != s_name.lower()]
-                current_partners = [p for p in current_partners if p.strip().lower() != s_name.lower()]
+                s_low = s_name.lower()
+                current_npcs = [n for n in current_npcs if game_engine._get_npc_name(n).strip().lower() != s_low]
+                current_partners = [p for p in current_partners if p.strip().lower() != s_low]
+                disengaged_at_turn[s_low] = current_turn_index
+                idle_turns[s_low] = 0
+
+    # 3b. Individual partner exit when a partner hit `walked_away` at 0 Social Energy (Spec §7.4)
+    if current_partners:
+        _comp_batch: dict[str, dict[str, Any]] = {}
+        if isinstance(session.get("_npc_social_composure_batch"), dict):
+            _comp_batch = dict(session["_npc_social_composure_batch"])
+        elif session.get("id"):
+            try:
+                _comp_batch = db.get_npc_social_composure_batch(int(session["id"]), current_partners) or {}
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                _comp_batch = {}
+        if _comp_batch:
+            from mechanics.social.conversation import pacing as _cp_pacing
+
+            _cur_d_cp = int(session.get("current_day") or 1)
+            _cur_m_cp = int(session.get("current_minute") if session.get("current_minute") is not None else 480)
+            _staying_partners: list[str] = []
+            for p_name in current_partners:
+                p_low = p_name.strip().lower()
+                p_canon = db.canon_social_npc_id(p_name)
+                c_row = _comp_batch.get(p_canon) or _comp_batch.get(p_low)
+                if (
+                    isinstance(c_row, dict)
+                    and str(c_row.get("composure_state") or "").strip().lower() == "walked_away"
+                    and int(c_row.get("current_composure") if c_row.get("current_composure") is not None else 100) <= 0
+                    and _cp_pacing.is_composure_locked_out(c_row, _cur_d_cp, _cur_m_cp)
+                    and p_low not in party_names
+                ):
+                    if p_name not in departing_npcs:
+                        departing_npcs.append(p_name)
+                    current_npcs = [n for n in current_npcs if game_engine._get_npc_name(n).strip().lower() != p_low]
+                    disengaged_at_turn[p_low] = current_turn_index
+                    idle_turns[p_low] = 0
+                    continue
+                _staying_partners.append(p_name)
+            current_partners = _staying_partners
 
     # 4. Explicit dialogue exits (ends_dialogue flag or dialogue_exit intent)
     has_exit_action = any(

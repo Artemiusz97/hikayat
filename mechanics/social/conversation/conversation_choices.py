@@ -117,20 +117,9 @@ def save_npc_conversation_ledgers(
 
 
 def compute_base_conversation_budget(profile: Dict[str, Any]) -> int:
-    """Computes affinity-scaled daily non-quest conversation turn budget."""
-    if bool(profile.get("is_private_meetup")):
-        return 9
-    score = int(profile.get("score", 0))
-    track = str(profile.get("track") or "platonic").strip().lower()
-    if score >= 150 or track == "romantic":
-        return 9
-    if score >= 100:
-        return 7
-    if score >= 50:
-        return 5
-    if score >= 0:
-        return 3
-    return 2
+    """Deprecated compatibility shim — daily small-talk turn cap is retired in favor of Social Energy."""
+    del profile
+    return 99
 
 
 def _extract_topic_signature(label: str, choice: Optional[Dict[str, Any]] = None) -> str:
@@ -162,6 +151,7 @@ def get_partner_conversation_budget_state(
     session: Optional[Dict[str, Any]],
     profile: Dict[str, Any],
 ) -> Dict[str, Any]:
+    """Deprecated non-blocking compatibility shim; Social Energy & composure govern gating."""
     sess = session if isinstance(session, dict) else {}
     curr_day = int(sess.get("current_day") or 1)
     curr_min = int(sess.get("current_minute") if sess.get("current_minute") is not None else 480)
@@ -172,30 +162,17 @@ def get_partner_conversation_budget_state(
     l_key = f"{curr_day}:{_canon_npc_key(partner_name)}"
     ledgers = get_npc_conversation_ledgers(sess)
     entry = dict(ledgers.get(l_key) or {})
-
-    base_budget = compute_base_conversation_budget(profile)
-    turns_used = int(entry.get("turns_used") or 0)
-    bonus_turns = int(entry.get("bonus_turns") or 0)
-    last_blk = str(entry.get("last_time_block") or "")
-    rechecked = list(entry.get("rechecked_blocks") or [])
     is_meetup = bool(profile.get("is_private_meetup"))
     meetup_loc = str(profile.get("meetup_location") or sess.get("current_location") or "meetup").strip().lower()
     meetup_key = f"{curr_day}:meetup:{meetup_loc}"
 
-    if is_meetup and entry.get("active_meetup_key") != meetup_key:
-        turns_used = 0
-        bonus_turns = 0
-    elif last_blk and last_blk != curr_blk and curr_blk not in rechecked:
-        bonus_turns += 2
-
-    remaining = max(0, base_budget + bonus_turns - turns_used)
     return {
         "ledger_key": l_key,
-        "base_budget": base_budget,
-        "bonus_turns": bonus_turns,
-        "turns_used": turns_used,
-        "remaining_budget": remaining,
-        "is_exhausted": (base_budget + bonus_turns - turns_used) <= 0,
+        "base_budget": 99,
+        "bonus_turns": int(entry.get("bonus_turns") or 0),
+        "turns_used": int(entry.get("turns_used") or 0),
+        "remaining_budget": 99,
+        "is_exhausted": False,
         "asked_labels": [str(x).strip().lower() for x in (entry.get("asked_labels") or []) if str(x).strip()],
         "asked_topic_signatures": [str(x).strip() for x in (entry.get("asked_topic_signatures") or []) if str(x).strip()],
         "walk_along_bonus_granted": bool(entry.get("walk_along_bonus_granted")),
@@ -841,9 +818,22 @@ def is_choice_allowed_for_partner_profile(
         scen_key,
         session=session if isinstance(session, dict) else None,
     )
+    raw_cat_chk = str(c_dict.get("category") or "").strip().lower()
+    raw_soc_cat_chk = str(c_dict.get("social_category") or "").strip().lower()
+    if raw_cat_chk == "lewd_explicit" or raw_soc_cat_chk == "lewd":
+        if not deck._npc_allows_lewd(
+            str(profile.get("name") or ""),
+            profile.get("scene_npc"),
+            profile.get("contact"),
+            scen_key,
+            session=session if isinstance(session, dict) else None,
+            session_id=int((session or {}).get("id") or 0) if isinstance(session, dict) else 0,
+        ):
+            return False
     if not allows_flirt:
         if (
-            str(c_dict.get("category") or "").lower() == "flirt_chemistry"
+            raw_cat_chk in ("flirt_chemistry", "lewd_explicit")
+            or raw_soc_cat_chk in ("flirty", "lewd")
             or c_intent == "romantic_confession"
             or _ROMANTIC_ADVANCE_RE.search(lbl)
         ):
@@ -1098,7 +1088,11 @@ def _normalize_band2_stat_and_dc(
         req_u = max(9, req_u)
 
     if out.get("stat") != "ITEM":
-        out["requirement"] = max(3, min(12, req_u))
+        is_lewd_dc = (
+            str(out.get("category") or "").strip().lower() == "lewd_explicit"
+            or str(out.get("social_category") or "").strip().lower() == "lewd"
+        )
+        out["requirement"] = max(3, min(14 if is_lewd_dc else 12, req_u))
     return out
 
 
@@ -1106,9 +1100,20 @@ def _infer_social_category_from_choice(c: Dict[str, Any]) -> str:
     raw_cat = str(c.get("category") or "").strip().lower()
     if raw_cat in (
         "get_to_know", "friendly_situational", "humor_banter",
-        "flirt_chemistry", "friction_rivalry", "callbacks_history", "clear_the_air",
+        "flirt_chemistry", "lewd_explicit", "friction_rivalry", "callbacks_history", "clear_the_air",
     ):
         return raw_cat
+    raw_soc = str(c.get("social_category") or "").strip().lower()
+    if raw_soc == "lewd":
+        return "lewd_explicit"
+    if raw_soc == "flirty":
+        return "flirt_chemistry"
+    if raw_soc == "funny":
+        return "humor_banter"
+    if raw_soc == "bold":
+        return "friction_rivalry"
+    if raw_soc == "deep":
+        return "get_to_know"
     lbl = str(c.get("label") or "").lower()
     if any(w in lbl for w in ("apologize", "make amends", "clear the air", "own up", "explain why")):
         return "clear_the_air"
@@ -1133,9 +1138,21 @@ def _stamp_choice_from_seed(
     out = dict(choice)
     out["topic_id"] = str(seed.get("topic_id") or out.get("topic_id") or "")
     out["category"] = str(seed.get("category") or out.get("category") or "")
+    if seed.get("social_category"):
+        out["social_category"] = str(seed["social_category"])
+    if seed.get("social_topic_id"):
+        out["social_topic_id"] = str(seed["social_topic_id"])
+    if "discovered_resonance" in seed:
+        out["discovered_resonance"] = seed.get("discovered_resonance")
+    if seed.get("_steered_reply"):
+        out["_steered_reply"] = True
+    for extra_k in ("_hobby_id", "_stance_id", "_turn_on_id", "steered_hook_type", "steered_hook_key"):
+        if seed.get(extra_k):
+            out[extra_k] = seed[extra_k]
     st = str(seed.get("stat") or out.get("stat") or "CHA").upper()
     out["stat"] = st if st in SPECIAL_STATS_SET else "CHA"
-    out["requirement"] = max(3, min(12, int(seed.get("dc") or out.get("requirement") or 6)))
+    max_dc = 14 if out["category"] == "lewd_explicit" else 12
+    out["requirement"] = max(3, min(max_dc, int(seed.get("dc") or out.get("requirement") or 6)))
     out["mp_cost"] = max(0, int(seed.get("mp_cost") or 0))
     out["target_npc"] = str(seed.get("target_npc") or out.get("target_npc") or default_partner)
     out["is_covert_ability"] = bool(seed.get("is_covert_ability"))
@@ -1147,6 +1164,57 @@ def _stamp_choice_from_seed(
     out["_seed_reconciled"] = True
     out["_band"] = 2
     return out
+
+
+def _stamp_choice_social_metadata(
+    choices: List[Dict[str, Any]],
+    *,
+    npc_profile: Any = None,
+) -> List[Dict[str, Any]]:
+    """Stamp canonical `social_category`, `social_topic_id`, Fog-of-War `discovered_resonance`, and `_steered_reply` on every choice."""
+    from mechanics.social.conversation.social_profile import canonicalize_social_category
+
+    stamped: List[Dict[str, Any]] = []
+    for raw in choices:
+        if not isinstance(raw, dict):
+            continue
+        out = dict(raw)
+        if out.get("_pinned_dialogue_exit") or out.get("intent") == "dialogue_exit" or out.get("ends_dialogue"):
+            soc_cat = "exit"
+        elif _is_verified_quest_choice(out) or out.get("_band") == 1:
+            soc_cat = "quest"
+        elif (
+            _is_pre_exit_utility_choice(out)
+            or out.get("_convince_stay")
+            or str(out.get("category") or "").strip().lower() == "clear_the_air"
+            or str(out.get("topic_id") or "").strip().lower().startswith("clear_the_air:")
+        ):
+            soc_cat = "utility"
+        else:
+            raw_cat = str(out.get("social_category") or out.get("category") or _infer_social_category_from_choice(out))
+            soc_cat = canonicalize_social_category(raw_cat)
+        out["social_category"] = soc_cat
+
+        s_tid = str(out.get("social_topic_id") or "").strip()
+        if not s_tid and soc_cat not in ("quest", "utility", "exit"):
+            full_tid = str(out.get("topic_id") or "").strip()
+            if ":" in full_tid:
+                suffix = full_tid.split(":", 1)[1].strip()
+                if suffix.startswith("topic_"):
+                    s_tid = suffix[6:]
+                elif suffix.startswith("hobby_"):
+                    s_tid = suffix[6:]
+                elif suffix.startswith("calendar_"):
+                    s_tid = suffix
+        out["social_topic_id"] = s_tid
+
+        if soc_cat in ("quest", "utility", "exit") or npc_profile is None:
+            out["discovered_resonance"] = None
+        else:
+            out["discovered_resonance"] = deck.compute_discovered_resonance(out, npc_profile)
+        out["_steered_reply"] = bool(out.get("_steered_reply"))
+        stamped.append(out)
+    return stamped
 
 
 def _reconcile_band2_with_dealt_seeds(
@@ -1315,8 +1383,55 @@ def enforce_conversation_choice_bands(
     )
     lead_profile = resolve_partner_conversation_profile(sess, lead_partner, party=party, current_npcs=current_npcs)
     budget_state = get_partner_conversation_budget_state(sess, lead_profile)
-    remaining_budget = int(budget_state.get("remaining_budget", 5))
     asked_sigs = set(budget_state.get("asked_topic_signatures") or [])
+
+    # Build Fog-of-War-aware NpcSocialProfile once for metadata stamping
+    from content.scenario_data import is_nsfw_scenario as _is_nsfw_cc
+    from mechanics.social.conversation.social_profile import (
+        canonicalize_social_category as _canon_soc_cat_cc,
+        resolve_npc_social_profile as _resolve_soc_profile_cc,
+    )
+
+    lead_char_id = int(lead_char.get("id") or 0) if isinstance(lead_char, dict) else 0
+    lead_disc_rows: List[Dict[str, Any]] = []
+    if sess_id:
+        try:
+            lead_disc_rows = db.get_contact_dossier_discoveries(int(sess_id), lead_char_id, lead_partner) or []
+        except Exception:
+            lead_disc_rows = []
+    merged_lead_ent: Dict[str, Any] = {}
+    if isinstance(lead_profile.get("scene_npc"), dict):
+        merged_lead_ent.update(lead_profile["scene_npc"])
+    if isinstance(lead_profile.get("contact"), dict):
+        m_basic = dict(merged_lead_ent.get("basic_info") or {}) if isinstance(merged_lead_ent.get("basic_info"), dict) else {}
+        if isinstance(lead_profile["contact"].get("basic_info"), dict):
+            m_basic.update(lead_profile["contact"]["basic_info"])
+        merged_lead_ent.update(lead_profile["contact"])
+        if m_basic:
+            merged_lead_ent["basic_info"] = m_basic
+    merged_lead_ent.setdefault("name", lead_partner)
+    merged_lead_ent.setdefault("scenario", str(sess.get("scenario") or "fantasy"))
+    lead_scen_key = str(sess.get("scenario") or "fantasy")
+    lead_allows_flirt_pre = deck._npc_allows_flirt(
+        lead_partner,
+        lead_profile.get("scene_npc"),
+        lead_profile.get("contact"),
+        lead_scen_key,
+        session=sess,
+        session_id=int(sess_id or 0),
+        player_char=lead_char if isinstance(lead_char, dict) else None,
+    )
+    lead_social_profile = _resolve_soc_profile_cc(
+        merged_lead_ent,
+        session=sess,
+        discoveries=lead_disc_rows,
+        is_nsfw=bool(_is_nsfw_cc(lead_scen_key)),
+        allows_flirt=lead_allows_flirt_pre,
+        is_private_meetup=bool(lead_profile.get("is_private_meetup")),
+        current_minute=int(sess.get("current_minute") if sess.get("current_minute") is not None else 480),
+        is_hurried=bool(urg_partner and urg_state.get("stage") in ("stage_1_warning", "stage_2_ultimatum")),
+    )
+    is_hostile_le_51 = int(lead_profile.get("score") or 0) <= -51
     from mechanics.social.conversation.band_fallbacks import _recent_action_labels_lower
     recent_labels = _recent_action_labels_lower(
         sess, actions=actions, partner_name=lead_partner, ledgers_getter=get_npc_conversation_ledgers
@@ -1363,7 +1478,7 @@ def enforce_conversation_choice_bands(
             exit_opt = build_pinned_leave_choice(clean_partners)
             exit_opt["_stage_2_ultimatum_locked"] = True
         ultimatum_choices.append(exit_opt)
-        return ultimatum_choices
+        return _stamp_choice_social_metadata(ultimatum_choices, npc_profile=lead_social_profile)
 
     in_stage_1 = bool(urg_partner and urg_state.get("stage") == "stage_1_warning" and urg_profile)
     pinned_exit = build_pinned_leave_choice(clean_partners)
@@ -1401,10 +1516,34 @@ def enforce_conversation_choice_bands(
         str(sess.get("scenario") or "fantasy"),
         session=sess,
         session_id=int(sess_id or 0),
+        player_char=lead_char if isinstance(lead_char, dict) else None,
     )
-    exempt_social_budget = bool(
-        (pace_ctx["stage"] in ("S1", "S2") or pace_ctx["romantic_engaged"])
-        and not comp_locked
+    cur_comp_val = int(
+        comp_row.get("current_composure")
+        if (isinstance(comp_row, dict) and comp_row.get("current_composure") is not None)
+        else lead_social_profile.max_social_energy
+    )
+    max_comp_val = int((comp_row or {}).get("max_composure") or lead_social_profile.max_social_energy)
+    comp_clear_req = bool(int((comp_row or {}).get("clear_the_air_required") or 0) == 1)
+    vibe_info = pacing.derive_energy_band_and_vibe(
+        cur_comp_val,
+        max_comp_val,
+        int((comp_row or {}).get("vibe_score") or 0),
+        comp_state,
+        clear_the_air_required=comp_clear_req,
+    )
+    vibe_tier = str(vibe_info["vibe_tier"])
+    is_warm_wrapup = bool(
+        isinstance(comp_row, dict)
+        and cur_comp_val <= 0
+        and not (comp_locked and comp_state in ("cold_shoulder", "focus_on_road", "walked_away"))
+        and (
+            comp_state == "warm_wrapup"
+            or (
+                comp_state not in ("cold_shoulder", "focus_on_road", "walked_away")
+                and vibe_tier in ("casual", "warm", "clicking")
+            )
+        )
     )
 
     combined_raw: List[Dict[str, Any]] = []
@@ -1451,6 +1590,14 @@ def enforce_conversation_choice_bands(
             )
         )
         if not is_quest_c and not is_util_c and not is_pinned_bid_or_pacing:
+            if is_hostile_le_51:
+                src_soc_cat = _canon_soc_cat_cc(str(src.get("social_category") or src.get("category") or _infer_social_category_from_choice(src)))
+                is_cta_src = (
+                    str(src.get("category") or "").strip().lower() == "clear_the_air"
+                    or str(src.get("topic_id") or "").strip().lower().startswith("clear_the_air:")
+                )
+                if not is_cta_src and src_soc_cat in ("friendly", "funny", "deep", "flirty", "lewd"):
+                    continue
             if _is_similar_to_recent(lbl, recent_labels):
                 continue
             sig_c = str(src.get("_topic_sig") or _extract_topic_signature(lbl, src) or "")
@@ -1547,22 +1694,54 @@ def enforce_conversation_choice_bands(
     band3_utils.sort(key=_utility_sort_rank)
     band3_utils = band3_utils[:4]
 
-    # ── COLD SHOULDER / FOCUS ON ROAD / BUDGET EXHAUSTION GATES ─────────────
+    # ── COLD SHOULDER / FOCUS ON ROAD / WARM WRAP-UP GATES ─────────────
     if comp_locked and comp_state == "cold_shoulder":
         cold_b1 = []
         for b1 in band1:
             cb = dict(b1)
             cb["requirement"] = min(12, int(cb.get("requirement") or 6) + 3)
             cold_b1.append(cb)
-        return cold_b1 + [pinned_exit]
+        return _stamp_choice_social_metadata(cold_b1 + [pinned_exit], npc_profile=lead_social_profile)
 
     if comp_locked and comp_state in ("focus_on_road", "walked_away"):
-        return band1 + [pinned_exit]
+        return _stamp_choice_social_metadata(band1 + [pinned_exit], npc_profile=lead_social_profile)
 
-    if remaining_budget <= 0 and not exempt_social_budget:
+    if is_warm_wrapup:
         out_b1 = [c if c.get("_quest_dialogue_handoff") else _apply_stage1_hurry_gate(c) for c in band1] if (in_stage_1 and urg_profile) else band1
-        # Structural utilities survive budget exhaustion (they never spend budget); privacy
-        # nudges are dropped because moving somewhere quieter implies more small talk.
+        # Keep _accept_active_bid choices and (when vibe is warm/clicking) S1/S2 romantic ladder choices.
+        kept_b2: List[Dict[str, Any]] = [
+            c for c in band2 if c.get("_accept_active_bid") or c.get("accept_active_bid")
+        ]
+        if vibe_tier in ("warm", "clicking") and is_romantic_ladder_active(pace_ctx, allows_flirt=allows_flirt):
+            ladder_b2 = build_s0_s2_romantic_ladder_choices(
+                profile=lead_profile,
+                session=sess,
+                pace_ctx=pace_ctx,
+                existing_band2=kept_b2,
+                desired_min_b2=2,
+                desired_max_b2=5,
+                lead_char=lead_char,
+                allows_flirt=allows_flirt,
+            )
+            kept_b2 = [_normalize_band2_stat_and_dc(b2, lead_profile, char=lead_char) for b2 in ladder_b2]
+        elif not kept_b2 and isinstance(pace_ctx.get("active_bid"), dict):
+            # Synthesize slot-1 _accept_active_bid when active bid exists even at casual vibe.
+            bid_only = build_s0_s2_romantic_ladder_choices(
+                profile=lead_profile,
+                session=sess,
+                pace_ctx=pace_ctx,
+                existing_band2=[],
+                desired_min_b2=1,
+                desired_max_b2=1,
+                lead_char=lead_char,
+                allows_flirt=allows_flirt,
+            )
+            kept_b2 = [
+                _normalize_band2_stat_and_dc(b2, lead_profile, char=lead_char)
+                for b2 in bid_only
+                if b2.get("_accept_active_bid") or b2.get("accept_active_bid")
+            ]
+
         kept_utils = [
             u for u in band3_utils
             if u.get("_accept_active_bid") or not (
@@ -1576,11 +1755,23 @@ def enforce_conversation_choice_bands(
             u.get("_walk_along_offer") or _WALK_WITH_RE.match(str(u.get("label") or ""))
             for u in kept_utils
         )
-        walk_offer = None if (comp_locked or has_walk_util or budget_state.get("walk_along_bonus_granted") or len(kept_utils) >= 4) else build_walk_along_offer_choice(lead_profile)
+        second_wind_used_today = int((comp_row or {}).get("second_wind_used_day") or 0) == curr_day
+        walk_offer = (
+            None
+            if (
+                comp_state in ("cold_shoulder", "focus_on_road", "walked_away")
+                or has_walk_util
+                or second_wind_used_today
+                or budget_state.get("walk_along_bonus_granted")
+                or len(kept_utils) >= 4
+            )
+            else build_walk_along_offer_choice(lead_profile)
+        )
         if walk_offer and walk_offer["label"].lower() not in set(budget_state.get("asked_labels") or []):
             kept_utils.append(walk_offer)
         kept_utils.sort(key=_utility_sort_rank)
         if in_stage_1 and urg_profile:
+            kept_b2 = [_apply_stage1_hurry_gate(c) for c in kept_b2]
             kept_utils = [u if u.get("_convince_stay") else _apply_stage1_hurry_gate(u) for u in kept_utils]
         paused_exit = dict(pinned_exit)
         paused_exit["_conversation_paused"] = True
@@ -1589,23 +1780,23 @@ def enforce_conversation_choice_bands(
         paused_exit["pause_notice"] = get_conversation_pause_notice(
             lead_partner, lang=str(sess.get("language") or "en")
         )
-        return out_b1 + kept_utils + [paused_exit]
+        return _stamp_choice_social_metadata(out_b1 + kept_b2 + kept_utils + [paused_exit], npc_profile=lead_social_profile)
 
-    # ── ELASTIC BAND 2 DYNAMIC SOCIAL SUITE (4-6 slots, <= eff_max_total total) ─────────
+    # ── ELASTIC BAND 2 DYNAMIC SOCIAL SUITE (5-7 slots, <= eff_max_total total) ─────────
     eff_max_total = max(2, int(12 if max_total is None else max_total))
     avail_for_b2 = max(1, eff_max_total - 1 - len(band1) - len(band3_utils))
-    desired_min_b2 = min(avail_for_b2, 4)
-    desired_max_b2 = min(avail_for_b2, 6)
+    desired_min_b2 = min(avail_for_b2, 5)
+    desired_max_b2 = min(avail_for_b2, 7)
 
-    clear_the_air_req = bool(int((comp_row or {}).get("clear_the_air_required") or 0) == 1)
+    clear_the_air_req = comp_clear_req
     dealt_seeds = sess.get("_dealt_social_seeds")
-    if clear_the_air_req and not (isinstance(dealt_seeds, list) and dealt_seeds):
+    if (clear_the_air_req or is_hostile_le_51) and not (isinstance(dealt_seeds, list) and dealt_seeds):
         dealt_seeds = deck.deal_social_deck_seeds(
             session=sess,
             partners=clean_partners,
             party=party,
             current_npcs=current_npcs,
-            desired_count=max(4, desired_max_b2),
+            desired_count=max(5, desired_max_b2),
         )
 
     if isinstance(dealt_seeds, list) and dealt_seeds:
@@ -1620,20 +1811,36 @@ def enforce_conversation_choice_bands(
             desired_min_b2=desired_min_b2,
             desired_max_b2=desired_max_b2,
             seen_lbls=seen_lbls,
-            clear_the_air_required=clear_the_air_req,
+            clear_the_air_required=bool(clear_the_air_req or is_hostile_le_51),
             lead_char=lead_char,
         )
 
     if len(band2) < desired_min_b2:
+        seen_topic_ids = {str(b.get("topic_id") or "").strip() for b in band2 if b.get("topic_id")}
         for fb2 in generate_band2_social_choices(lead_profile, sess, actions=actions, party=party):
+            if is_hostile_le_51:
+                fb_soc = _canon_soc_cat_cc(str(fb2.get("social_category") or fb2.get("category") or _infer_social_category_from_choice(fb2)))
+                is_cta_fb = (
+                    str(fb2.get("category") or "").strip().lower() == "clear_the_air"
+                    or str(fb2.get("topic_id") or "").strip().lower().startswith("clear_the_air:")
+                )
+                if not is_cta_fb and fb_soc in ("friendly", "funny", "deep", "flirty", "lewd"):
+                    continue
+            fb_tid = str(fb2.get("topic_id") or "").strip()
             fb_k = fb2["label"].strip().lower()
-            if fb_k not in seen_lbls and is_choice_allowed_for_partner_profile(fb2, lead_profile, session=sess):
+            if (
+                (not fb_tid or fb_tid not in seen_topic_ids)
+                and fb_k not in seen_lbls
+                and is_choice_allowed_for_partner_profile(fb2, lead_profile, session=sess)
+            ):
+                if fb_tid:
+                    seen_topic_ids.add(fb_tid)
                 seen_lbls.add(fb_k)
                 band2.append(_normalize_band2_stat_and_dc(fb2, lead_profile, char=lead_char))
             if len(band2) >= desired_max_b2:
                 break
 
-    if is_romantic_ladder_active(pace_ctx, allows_flirt=allows_flirt):
+    if not is_hostile_le_51 and is_romantic_ladder_active(pace_ctx, allows_flirt=allows_flirt):
         band2 = build_s0_s2_romantic_ladder_choices(
             profile=lead_profile,
             session=sess,
@@ -1646,12 +1853,7 @@ def enforce_conversation_choice_bands(
         )
         band2 = [_normalize_band2_stat_and_dc(b2, lead_profile, char=lead_char) for b2 in band2]
 
-    if not exempt_social_budget and remaining_budget == 1:
-        band2 = band2[:min(2, desired_max_b2)]
-    elif not exempt_social_budget and remaining_budget == 2:
-        band2 = band2[:min(3, desired_max_b2)]
-    else:
-        band2 = band2[:desired_max_b2]
+    band2 = band2[:desired_max_b2]
 
     if in_stage_1 and urg_profile:
         band1 = [c if c.get("_quest_dialogue_handoff") else _apply_stage1_hurry_gate(c) for c in band1]
@@ -1665,7 +1867,7 @@ def enforce_conversation_choice_bands(
     while len(band1) + len(band2) + len(band3_utils) + 1 > eff_max_total and len(band2) > 1:
         band2.pop()
 
-    return band1 + band2 + band3_utils + [pinned_exit]
+    return _stamp_choice_social_metadata(band1 + band2 + band3_utils + [pinned_exit], npc_profile=lead_social_profile)
 
 
 def pin_dialogue_exit_last(

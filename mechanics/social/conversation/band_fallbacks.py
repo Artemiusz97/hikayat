@@ -386,7 +386,8 @@ def synthesize_choice_from_seed(
     t_id = str(seed.get("topic_id") or "friendly_situational:chat").strip()
     cat = str(seed.get("category") or "friendly_situational").strip()
     stat = str(seed.get("stat") or "CHA").strip().upper()
-    dc = max(3, min(12, int(seed.get("dc") or 5)))
+    max_dc = 14 if cat == "lewd_explicit" else 12
+    dc = max(3, min(max_dc, int(seed.get("dc") or 5)))
 
     label_map = {
         "clear_the_air:etiquette_formal_apology": f"Bow your head and offer {target} a solemn formal apology for breaching protocol",
@@ -442,6 +443,9 @@ def synthesize_choice_from_seed(
         "flirt_chemistry:subtle_charm": f"Offer {target} a warm, attentive compliment with a hint of charm",
         "flirt_chemistry:lingering_gaze": f"Hold {target}'s gaze and remark on something striking about {pron['obj']}",
         "flirt_chemistry:bold_chemistry": f"Flirt boldly with {target} to test the chemistry between you",
+        "lewd_explicit:risque_tease": f"Drop a brazen, suggestive tease toward {target} to test {pron['poss']} nerve",
+        "lewd_explicit:intimate_curiosity": f"Ask {target} candidly about {pron['poss']} private tastes and turn-ons",
+        "lewd_explicit:bold_proposition": f"Make a bold, sensual proposition to slip away somewhere private with {target}",
         "friction_rivalry:friendly_challenge": f"Issue {target} a spirited, competitive challenge to test {pron['poss']} mettle",
         "friction_rivalry:sharp_pushback": f"Push back firmly on {target}'s stance and hold your ground",
         "friction_rivalry:call_bluff": f"Call {target} out directly on what {pron['subj']} {pron['is_are']} holding back",
@@ -454,13 +458,19 @@ def synthesize_choice_from_seed(
         m_ev = re.search(r"'([^']+)'", cue)
         ev_title = m_ev.group(1) if m_ev else "the latest talk around town"
         lbl = f"Chat casually with {target} about '{ev_title}'"
+    elif t_id.startswith(("friendly_situational:calendar_upcoming_fest_", "friendly_situational:calendar_weather_", "callbacks_history:calendar_past_fest_", "get_to_know:hobby_", "get_to_know:topic_", "steered_reply:")):
+        cue_clean = str(seed.get("prompt_cue") or "keep the conversation going").split("(")[0].strip()
+        lbl = cue_clean if target.lower() in cue_clean.lower() else f"Talk with {target}: {cue_clean}"
     else:
         lbl = label_map.get(t_id) or f"Talk with {target}: {str(seed.get('prompt_cue') or 'keep the conversation going').split('(')[0].strip()}"
 
-    if seed.get("is_direct_reply") and not lbl.lower().startswith(("answer ", "reply ", "own up", "calmly")):
+    if seed.get("is_direct_reply") and not lbl.lower().startswith(("answer ", "reply ", "own up", "calmly", "catch ", "follow up", "pick up")):
         lbl = f"Answer {target} and {lbl[0].lower() + lbl[1:]}"
 
-    return {
+    from mechanics.social.conversation.social_profile import canonicalize_social_category
+
+    soc_cat = canonicalize_social_category(str(seed.get("social_category") or cat))
+    out_choice: Dict[str, Any] = {
         "label": sanitize_contextual_dialogue_label(lbl[:180], profile, session=sess),
         "stat": stat,
         "requirement": dc,
@@ -468,14 +478,22 @@ def synthesize_choice_from_seed(
         "intent": "dialogue_init",
         "topic_id": t_id,
         "category": cat,
+        "social_category": soc_cat,
+        "social_topic_id": str(seed.get("social_topic_id") or ""),
+        "discovered_resonance": seed.get("discovered_resonance"),
         "target_npc": target,
         "is_direct_reply": bool(seed.get("is_direct_reply")),
         "is_covert_ability": bool(seed.get("is_covert_ability")),
+        "_steered_reply": bool(seed.get("_steered_reply")),
         "is_fallback": False,
         "_deterministic_supplement": True,
         "_band": 2,
         "_server_stamped": True,
     }
+    for extra_k in ("_hobby_id", "_stance_id", "_turn_on_id", "steered_hook_type", "steered_hook_key"):
+        if seed.get(extra_k):
+            out_choice[extra_k] = seed[extra_k]
+    return out_choice
 
 
 _INQUIRY_OBJECT_VERBS = frozenset({
@@ -978,7 +996,7 @@ def generate_band2_social_choices(
             session=sess,
             partners=[partner],
             party=party,
-            desired_count=6,
+            desired_count=7,
         )
 
     out: List[Dict[str, Any]] = []
