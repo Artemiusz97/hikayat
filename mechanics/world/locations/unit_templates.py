@@ -43,6 +43,7 @@ UNIT_TEMPLATES: dict[str, list[dict[str, Any]]] = {
             "space_role": "room",
             "is_enclosed": 1,
             "privacy_level": "private",
+            "is_private_intimate": True,
             "atmosphere": "Clean tiled washroom with a glass shower stall and mirrored basin.",
         },
     ],
@@ -79,6 +80,7 @@ UNIT_TEMPLATES: dict[str, list[dict[str, Any]]] = {
             "space_role": "room",
             "is_enclosed": 1,
             "privacy_level": "private",
+            "is_private_intimate": True,
             "atmosphere": "Private tiled bathroom fitted with a warm rainfall shower and vanity shelf.",
         },
     ],
@@ -115,6 +117,7 @@ UNIT_TEMPLATES: dict[str, list[dict[str, Any]]] = {
             "space_role": "room",
             "is_enclosed": 1,
             "privacy_level": "private",
+            "is_private_intimate": True,
             "atmosphere": "Crisp en-suite washroom with recessed lighting and dry towel racks.",
         },
         {
@@ -152,6 +155,7 @@ UNIT_TEMPLATES: dict[str, list[dict[str, Any]]] = {
             "space_role": "room",
             "is_enclosed": 1,
             "privacy_level": "private",
+            "is_private_intimate": True,
             "atmosphere": "Warm cedar-paneled washroom with a wooden soaking tub and stone floor drain.",
         },
         {
@@ -197,6 +201,7 @@ UNIT_TEMPLATES: dict[str, list[dict[str, Any]]] = {
             "space_role": "room",
             "is_enclosed": 1,
             "privacy_level": "private",
+            "is_private_intimate": True,
             "atmosphere": "Spa-like stone bathroom featuring a deep soaking tub and frameless glass shower.",
         },
         {
