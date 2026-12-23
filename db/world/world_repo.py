@@ -525,8 +525,9 @@ def _is_unit_interior_hidden_local(
     if role not in ("unit", "wing"):
         return False
     access_tier = str(unit_node.get("access_tier") or "").strip().lower()
+    col_priv = str(unit_node.get("privacy_level") or "").strip().lower()
     state_priv = str(unit_state.get("privacy_level") or "").strip().lower()
-    if access_tier != "private" and state_priv != "private":
+    if access_tier != "private" and col_priv != "private" and state_priv != "private":
         return False
     unit_id = str(unit_node.get("node_id") or "")
     if not unit_id:
@@ -600,6 +601,7 @@ def _synthesize_session_locations_from_world_nodes(
         role = str(n.get("space_role") or n_st.get("space_role") or "room").strip().lower()
         if role in ("unit", "wing") and (
             str(n.get("access_tier") or "").strip().lower() == "private"
+            or str(n.get("privacy_level") or "").strip().lower() == "private"
             or str(n_st.get("privacy_level") or "").strip().lower() == "private"
         ):
             has_private_container = True
