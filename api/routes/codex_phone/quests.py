@@ -518,7 +518,12 @@ def _build_quests_payload(
         "available_bounties": available_bounties,
         "active_story_quest": active_sq,
         "clues": clues,
-        "has_bounty_board": location_has_bounty_board(current_loc, scen_key=scen_key),
+        "has_bounty_board": location_has_bounty_board(
+            current_loc,
+            scen_key=scen_key,
+            session_id=session_id,
+            node_id=str(session.get("current_node_id") or "").strip(),
+        ),
         "notice_board_label": nb_label,
         "notice_board_emoji": nb_emoji,
         "player_profile": player_profile_qp,
@@ -571,7 +576,16 @@ async def generate_session_bounties(session_id: int, req: BountyGenerateRequest,
         fresh_sess = await adb(db.get_session, session_id) or session
         scen_gen = str(fresh_sess.get("scenario") or "fantasy")
         cur_loc_gen = str(fresh_sess.get("current_location") or "")
-        has_physical_board = bool(location_has_bounty_board(cur_loc_gen, scen_key=scen_gen))
+        cur_nid_gen = str(fresh_sess.get("current_node_id") or "").strip()
+        has_physical_board = bool(
+            await adb(
+                location_has_bounty_board,
+                cur_loc_gen,
+                scen_key=scen_gen,
+                session_id=session_id,
+                node_id=cur_nid_gen,
+            )
+        )
         if req.faction_id:
             factions = await adb(db.get_factions, session_id)
             target_f = next((f for f in (factions or []) if f.get("faction_id") == req.faction_id), None)
@@ -639,7 +653,13 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
     session, verified_uid = await verify_session_participant(request, session_id, req.user_id)
     eff_uid = req.user_id if req.user_id is not None else verified_uid
     scen_key = str(session.get("scenario") or "fantasy")
-    if not location_has_bounty_board(str(session.get("current_location") or ""), scen_key=scen_key):
+    if not await adb(
+        location_has_bounty_board,
+        str(session.get("current_location") or ""),
+        scen_key=scen_key,
+        session_id=session_id,
+        node_id=str(session.get("current_node_id") or "").strip(),
+    ):
         await ensure_realm_comms_available(session_id, session=session)
     quest = await adb(db.get_quest_by_id, session_id, req.quest_id)
     if not quest:
