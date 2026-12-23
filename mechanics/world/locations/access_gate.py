@@ -857,16 +857,35 @@ def get_node_effective_access_info(
         anc_pairs = [(a, db.get_world_node_state(session_id, str(a["node_id"]))) for a in inherit_ancestors]
         fac_state = db.get_world_node_state(session_id, str(fac_node["node_id"])) if fac_node else {}
 
-    # Downward unlock inheritance: only FACILITY or container ('unit'|'wing') ancestors cascade downward.
-    # General ROOM floors/hallways (e.g. loc_hosp_floor_13) must never unlock stricter child rooms.
+    # Downward unlock inheritance: only FACILITY or container ('unit'|'wing') ancestors cascade downward,
+    # and never into a child room declaring a stricter access_tier/privacy or explicit separate lock flag.
+    _access_tier_rank = {
+        "open": 0,
+        "curfew_restricted": 1,
+        "restricted": 2,
+        "private": 3,
+    }
+    child_own_tier = str(node.get("access_tier") or "open").strip().lower()
+    child_own_rank = _access_tier_rank.get(child_own_tier, 0)
+    child_priv_lvl = str(node.get("privacy_level") or state.get("privacy_level") or "").strip().lower()
+    if child_priv_lvl == "private" and child_own_rank < _access_tier_rank["private"]:
+        child_own_rank = _access_tier_rank["private"]
+    child_explicitly_locked = bool(state.get("is_locked") or state.get("locked"))
+
     def _ancestor_grants_unlock(anc_node: Mapping[str, Any], anc_state: Mapping[str, Any]) -> bool:
+        if child_explicitly_locked:
+            return False
         anc_type = str(anc_node.get("node_type") or "").upper()
         if anc_type != "FACILITY" and get_node_space_role(anc_node) not in CONTAINER_SPACE_ROLES:
             return False
-        return bool(
+        if not (
             anc_state.get("unlocked_permanent")
             or (anc_state.get("unlocked_until_day") or 0) >= current_day
-        )
+        ):
+            return False
+        anc_tier = str(anc_node.get("access_tier") or "open").strip().lower()
+        anc_rank = _access_tier_rank.get(anc_tier, 0)
+        return child_own_rank <= anc_rank
 
     is_unlocked = bool(
         state.get("unlocked_permanent")

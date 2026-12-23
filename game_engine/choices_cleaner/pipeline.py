@@ -178,7 +178,6 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "sub_intent",
     "is_combat_sim_choice",
     "is_desire_room_choice",
-    "create_alcove_spec",
 )
 
 _SERVER_STAMPED_EXTRA_CHOICE_KEYS = (
@@ -198,6 +197,7 @@ _SERVER_STAMPED_EXTRA_CHOICE_KEYS = (
     "requires_residence_unlock",
     "fogged_residence_npc",
     "suite_fee",
+    "create_alcove_spec",
 )
 
 

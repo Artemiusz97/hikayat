@@ -247,6 +247,7 @@ _UNTRUSTED_CHOICE_TRUST_KEYS = frozenset({
     "round_two",
     "finish_me",
     "guaranteed_consent",
+    "create_alcove_spec",
 })
 
 

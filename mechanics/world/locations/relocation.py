@@ -1264,6 +1264,7 @@ def build_discreet_relocation_choice(
     extra_kw: dict[str, Any] = {}
     if create_alcove_spec is not None:
         extra_kw["create_alcove_spec"] = create_alcove_spec
+        extra_kw["_server_stamped"] = True
     return Phase2Choice(
         f'Step into {target["name"]} with {partner_name} for privacy',
         stat="CHA",
