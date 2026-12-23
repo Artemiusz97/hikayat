@@ -355,18 +355,36 @@ const WorldMapModal = ({
                         )}
                         {filteredRoomTree.length === 0 ? (
                           <div className="p-8 text-center space-y-3 text-gray-400">
-                            <p className="text-sm hk-atlas-prose">{t('atlas.no_search_results', 'No matching regions, locations, or rooms found.')}</p>
-                            {(trimmedQuery || quickFilter !== 'all') && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSearchQuery('');
-                                  setQuickFilter('all');
-                                }}
-                                className="hk-btn hk-btn-ghost min-h-[40px] md:min-h-[36px]"
-                              >
-                                {t('atlas.clear_search', 'Clear search')}
-                              </button>
+                            {trimmedQuery || quickFilter !== 'all' ? (
+                              <>
+                                <p className="text-sm hk-atlas-prose">{t('atlas.no_search_results', 'No matching regions, locations, or rooms found.')}</p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSearchQuery('');
+                                    setQuickFilter('all');
+                                  }}
+                                  className="hk-btn hk-btn-ghost min-h-[40px] md:min-h-[36px]"
+                                >
+                                  {t('atlas.clear_search', 'Clear search')}
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <p className="text-sm hk-atlas-prose">
+                                  {t('atlas.hub_ready', {
+                                    zone: activeHeaderName || activeZoneObj.zone_name,
+                                    defaultValue: `Main hub of ${activeHeaderName || activeZoneObj.zone_name} is ready for exploration.`,
+                                  })}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => popDrillTo(0)}
+                                  className="hk-btn hk-btn-ghost min-h-[40px] md:min-h-[36px]"
+                                >
+                                  {t('atlas.back_to_region', 'Back to Region')}
+                                </button>
+                              </>
                             )}
                           </div>
                         ) : (

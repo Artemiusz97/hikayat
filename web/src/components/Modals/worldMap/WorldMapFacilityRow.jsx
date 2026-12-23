@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, ChevronRight, CloudRain } from 'lucide-react';
 import {
+  formatMarkerObjective,
   getNonDefaultAccessBadge,
   getQuestBadgeMeta,
 } from './useWorldMapModel';
@@ -121,11 +122,13 @@ const WorldMapFacilityRow = ({
   onTravel,
 }) => {
   const { t } = useTranslation();
+  const [openQuestKey, setOpenQuestKey] = useState(null);
 
   const placeName = place?.name || '';
   const placeDisplayName = place?.display_name || placeName;
   const zoneName = activeZoneObj?.zone_name || '';
   const placeRefKey = `${zoneName}::${placeName}`.toLowerCase();
+  const isDirectQuestOpen = openQuestKey === placeRefKey;
   const isHere = Boolean(place?.is_current_place);
   const destValue = place?.value || `${zoneName} ➔ ${placeName}`;
   const roomTree = useMemo(
@@ -250,9 +253,29 @@ const WorldMapFacilityRow = ({
               </span>
             )}
             {hasDirectQuest && directQuestMeta && (
-              <span className={`text-[11px] px-2 py-0.5 rounded-full border font-bold leading-snug ${directQuestMeta.badgeCls}`}>
-                {directQuestMeta.icon} {directQuestMeta.label}
-              </span>
+              !canInspect ? (
+                <button
+                  type="button"
+                  aria-expanded={isDirectQuestOpen}
+                  title={t('atlas.active_quest_objective_here', 'Active Quest Objective Here')}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenQuestKey((prev) => (prev === placeRefKey ? null : placeRefKey));
+                  }}
+                  className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border font-bold leading-snug cursor-pointer ${directQuestMeta.badgeCls}`}
+                >
+                  <span aria-hidden="true">{directQuestMeta.icon}</span>
+                  <span>
+                    {directQuestMarkers.length > 1
+                      ? `${directQuestMeta.label} (${directQuestMarkers.length})`
+                      : directQuestMeta.label}
+                  </span>
+                </button>
+              ) : (
+                <span className={`text-[11px] px-2 py-0.5 rounded-full border font-bold leading-snug ${directQuestMeta.badgeCls}`}>
+                  {directQuestMeta.icon} {directQuestMeta.label}
+                </span>
+              )
             )}
             {!hasDirectQuest && subQuestCount > 0 && subQuestMeta && (
               <span className={`text-[11px] px-2 py-0.5 rounded-full border font-semibold leading-snug ${subQuestMeta.badgeCls}`}>
@@ -416,6 +439,27 @@ const WorldMapFacilityRow = ({
           </div>
         )}
       </div>
+
+      {/* Collapsible direct quest objective drawer for un-inspectable facility cards */}
+      {!canInspect && hasDirectQuest && isDirectQuestOpen && (
+        <div className="mt-2 pt-2 border-t border-fantasy-border/45 space-y-1.5 min-w-0">
+          {directQuestMarkers.map((qm, qmIdx) => (
+            <p key={qmIdx} className="text-xs text-gray-100 leading-snug hk-atlas-prose break-words">
+              {formatMarkerObjective(qm)}
+            </p>
+          ))}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpenQuestKey(null);
+            }}
+            className="text-[11px] font-semibold text-fantasy-accent hover:text-fantasy-accent-hover underline-offset-2 hover:underline cursor-pointer"
+          >
+            {t('atlas.hide_quest', 'Hide quest')}
+          </button>
+        </div>
+      )}
     </article>
   );
 };

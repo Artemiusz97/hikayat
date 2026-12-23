@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { useEscapeLayer } from '../../../hooks/useEscapeLayer';
@@ -167,8 +167,11 @@ const WorldMapIconTooltip = ({
   const chipId = id || autoId;
   const popoverId = `${chipId}-popover`;
   const containerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const popoverRef = useRef(null);
   const [internalOpen, setInternalOpen] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
+  const [popoverStyle, setPopoverStyle] = useState(null);
 
   const isControlled = activeTooltip !== undefined;
   const isOpen = isControlled
@@ -213,6 +216,71 @@ const WorldMapIconTooltip = ({
       document.removeEventListener('pointerdown', onOutsidePointerDown, true);
     };
   }, [isOpen, dismissPopover]);
+
+  const recomputePopoverPosition = useCallback(() => {
+    const triggerEl = triggerRef.current;
+    if (!triggerEl || typeof window === 'undefined') {
+      setPopoverStyle(null);
+      return;
+    }
+    const tRect = triggerEl.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement?.clientWidth || 0;
+    if (
+      vw <= 0 ||
+      (tRect.width === 0 && tRect.height === 0 && tRect.left === 0 && tRect.right === 0)
+    ) {
+      setPopoverStyle(null);
+      return;
+    }
+
+    const pad = 8;
+    let minLeft = pad;
+    let maxRight = vw - pad;
+    let parent = triggerEl.parentElement;
+    while (parent && parent !== document.body && parent !== document.documentElement) {
+      const style = window.getComputedStyle?.(parent);
+      if (style && /(auto|scroll|hidden|clip)/.test(`${style.overflowX} ${style.overflowY}`)) {
+        const pRect = parent.getBoundingClientRect();
+        if (pRect.width > 0) {
+          minLeft = Math.max(minLeft, pRect.left + pad);
+          maxRight = Math.min(maxRight, pRect.right - pad);
+        }
+      }
+      parent = parent.parentElement;
+    }
+
+    const maxPopWidth = Math.max(0, maxRight - minLeft);
+    const measuredPopWidth = popoverRef.current?.getBoundingClientRect?.().width || 0;
+    const fallbackWidth = Math.min(256, Math.max(0, vw - 32));
+    const popWidth = Math.min(
+      measuredPopWidth > 0 ? measuredPopWidth : fallbackWidth,
+      maxPopWidth > 0 ? maxPopWidth : fallbackWidth
+    );
+
+    let desiredLeft = align === 'end' ? tRect.right - popWidth : tRect.left;
+    if (desiredLeft + popWidth > maxRight) desiredLeft = maxRight - popWidth;
+    if (desiredLeft < minLeft) desiredLeft = minLeft;
+
+    setPopoverStyle({
+      left: `${Math.round(desiredLeft - tRect.left)}px`,
+      right: 'auto',
+      maxWidth: maxPopWidth > 0 ? `${Math.floor(maxPopWidth)}px` : undefined,
+    });
+  }, [align]);
+
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      setPopoverStyle(null);
+      return undefined;
+    }
+    recomputePopoverPosition();
+    window.addEventListener('resize', recomputePopoverPosition);
+    window.addEventListener('scroll', recomputePopoverPosition, true);
+    return () => {
+      window.removeEventListener('resize', recomputePopoverPosition);
+      window.removeEventListener('scroll', recomputePopoverPosition, true);
+    };
+  }, [isOpen, recomputePopoverPosition]);
 
   const handleClick = (e) => {
     if (stopPropagation) {
@@ -266,6 +334,7 @@ const WorldMapIconTooltip = ({
       onMouseLeave={handleMouseLeave}
     >
       <button
+        ref={triggerRef}
         type="button"
         aria-label={accessibleName}
         aria-expanded={isOpen}
@@ -287,12 +356,14 @@ const WorldMapIconTooltip = ({
 
       {isOpen && (
         <div
+          ref={popoverRef}
           id={popoverId}
           role="tooltip"
+          style={popoverStyle || undefined}
           onClick={(e) => {
             if (stopPropagation) e.stopPropagation();
           }}
-          className={`hk-popover hk-card absolute ${placementCls} ${alignCls} z-50 w-56 sm:w-64 max-w-[calc(100vw-2rem)] p-2.5 shadow-xl border border-fantasy-accent/55 rounded-lg text-left space-y-1 ${popoverClassName}`}
+          className={`hk-popover hk-card absolute ${placementCls} ${popoverStyle ? '' : alignCls} z-50 w-56 sm:w-64 max-w-[calc(100vw-2rem)] p-2.5 shadow-xl border border-fantasy-accent/55 rounded-lg text-left space-y-1 ${popoverClassName}`}
         >
           <div className="flex items-start justify-between gap-2 min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">

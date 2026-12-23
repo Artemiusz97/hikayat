@@ -386,7 +386,7 @@ const WorldMapRoomTree = ({
                         title={npcLabel}
                         description={npcSummary.summaryText || npcMeta.description}
                         className={npcMeta.chipCls}
-                        align="end"
+                        align="start"
                         {...tooltipShared}
                       >
                         {npcSummary.remainingCount > 0 && (
