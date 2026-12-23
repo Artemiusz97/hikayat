@@ -3,13 +3,13 @@ import { Loader2, RefreshCw, Zap } from 'lucide-react';
 import { MotionButton } from '../Common/MotionPrimitives';
 import { playSfx, unlockAudio } from '../../utils/audioEngine';
 import { ACTION_LENS_TABS, DIALOGUE_CATEGORY_TABS, resolveChoiceSocialCategory } from './actionLens';
-import OddsBreakdownBadge from './OddsBreakdownBadge';
+import OddsBreakdownBadge, { getOddsCapsuleTheme } from './OddsBreakdownBadge';
 import {
   cleanChoiceDisplayLabel,
-  getChoiceEmoji,
+  getChoiceInteractionIcon,
   getChoiceQuestBadge,
   getChoiceQuestIcon,
-  getChoiceSkillEmoji,
+  getChoiceStatBadgeMeta,
   getDiscoveredResonanceMeta,
   getSocialCategoryMeta,
 } from './choiceHelpers';
@@ -176,8 +176,6 @@ export default function ChoiceList({
           const pct = choice.success_pct !== undefined ? choice.success_pct : choice.chance;
           const mpCost = choice.mp_cost || 0;
           const questIcon = getChoiceQuestIcon(choice);
-          const skillEmoji = getChoiceSkillEmoji(choice);
-          const choiceEmoji = getChoiceEmoji(choice);
           const socialCategory =
             useDialogueCategoryFilters || choice?.social_category
               ? resolveChoiceSocialCategory(choice)
@@ -185,93 +183,128 @@ export default function ChoiceList({
           const socialMeta = getSocialCategoryMeta(socialCategory);
           const resonanceMeta = getDiscoveredResonanceMeta(choice?.discovered_resonance);
           const isQuestHighlighted = Boolean(questIcon && ['⭐', '🎯', '⚡'].includes(questIcon));
-          const rawStat = String(choice.stat || 'NONE').toUpperCase();
-          const isFreeAction = rawStat === 'NONE' || rawStat === 'FREE' || !rawStat;
+          const inDialogue = Boolean(
+            useDialogueCategoryFilters ||
+              session?.dialogue_partner ||
+              (Array.isArray(session?.dialogue_partners) && session.dialogue_partners.length > 0)
+          );
+          const statMeta = getChoiceStatBadgeMeta(choice);
+          const interactionMeta = getChoiceInteractionIcon(choice, { inDialogue, socialMeta });
 
           const questBadge = getChoiceQuestBadge(questIcon, t);
           const cleanDisplayLabel = cleanChoiceDisplayLabel(choice, questIcon);
           const isPending = isChoicePending(choice, originalIndex);
 
-          const leftBadges = (
-            <div className="flex items-center flex-wrap gap-1 shrink-0">
-              {visibleIdx < 9 && (
-                <kbd
-                  aria-hidden="true"
-                  className="hidden xl:inline-flex items-center justify-center min-w-[1.2rem] h-5 px-1 rounded bg-black/45 border border-fantasy-border/50 text-[10px] font-mono font-bold text-gray-400 group-hover:text-fantasy-accent group-hover:border-fantasy-accent/50 shrink-0"
-                >
-                  {visibleIdx + 1}
-                </kbd>
-              )}
-              {questBadge && (
-                <span
-                  title={questBadge.label}
-                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-extrabold uppercase tracking-wider border ${questBadge.className}`}
-                >
-                  <span className="text-xs leading-none">{questBadge.icon}</span>
-                  <span className="hidden 2xl:inline">{questBadge.label}</span>
-                </span>
-              )}
-              {socialMeta && !questBadge && (
-                <span
-                  data-social-category-chip={socialMeta.id}
-                  title={t(socialMeta.labelKey, socialMeta.fallbackLabel)}
-                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-bold border ${socialMeta.chipClass}`}
-                >
-                  <span aria-hidden="true" className="text-xs leading-none">{socialMeta.icon}</span>
-                  {!isFreeAction && <span>{rawStat}</span>}
-                </span>
-              )}
-              {!socialMeta && (!questBadge || !isFreeAction || skillEmoji === '🚶') && (
-                <span
-                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-bold uppercase tracking-wider border ${
-                    isQuestHighlighted
-                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                      : isFreeAction
-                        ? 'bg-white/5 border-white/10 text-gray-300'
-                        : 'bg-fantasy-accent/10 border-fantasy-accent/30 text-fantasy-accent'
-                  }`}
-                >
-                  <span className="text-xs leading-none">{questBadge ? skillEmoji : choiceEmoji}</span>
-                  {!isFreeAction && <span>{rawStat}</span>}
-                </span>
-              )}
-              {socialMeta && questBadge && (!isFreeAction || skillEmoji === '🚶') && (
-                <span
-                  data-social-category-chip={socialMeta.id}
-                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-bold uppercase tracking-wider border ${socialMeta.chipClass}`}
-                >
-                  <span className="text-xs leading-none">{skillEmoji}</span>
-                  {!isFreeAction && <span>{rawStat}</span>}
-                </span>
-              )}
-            </div>
-          );
+          const hotkeyKbd =
+            visibleIdx < 9 ? (
+              <kbd
+                aria-hidden="true"
+                className="hidden xl:inline-flex items-center justify-center min-w-[1.2rem] h-5 px-1 rounded bg-black/45 border border-fantasy-border/50 text-[10px] font-mono font-bold text-gray-400 group-hover:text-fantasy-accent group-hover:border-fantasy-accent/50 shrink-0"
+              >
+                {visibleIdx + 1}
+              </kbd>
+            ) : null;
 
-          const rightStatus = (
-            <div className="flex items-center gap-1 shrink-0">
+          const leftIconRail = (
+            <div className="flex flex-col items-center justify-center gap-0.5 shrink-0">
+              <span
+                data-interaction-icon="true"
+                data-social-category-chip={interactionMeta.socialCategoryId || undefined}
+                title={
+                  interactionMeta.titleKey
+                    ? t(interactionMeta.titleKey, interactionMeta.fallbackTitle)
+                    : undefined
+                }
+                className={`w-7 h-7 rounded-lg border inline-flex items-center justify-center text-sm leading-none shrink-0 ${interactionMeta.chipClass}`}
+              >
+                <span aria-hidden="true">{interactionMeta.icon}</span>
+              </span>
               {resonanceMeta && !isPending && (
                 <span
                   data-discovered-resonance={resonanceMeta.key}
                   title={t(resonanceMeta.labelKey, resonanceMeta.fallbackLabel)}
                   aria-label={t(resonanceMeta.labelKey, resonanceMeta.fallbackLabel)}
-                  className={`inline-flex items-center justify-center px-1 py-0.5 rounded border text-[11px] leading-none ${resonanceMeta.className}`}
+                  className={`w-7 py-0.5 rounded border inline-flex items-center justify-center text-[10px] leading-none ${resonanceMeta.className}`}
                 >
                   <span aria-hidden="true">{resonanceMeta.icon}</span>
                 </span>
               )}
-              {isPending && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-amber-300 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40">
-                  <Loader2 size={11} className="animate-spin text-amber-300" />
-                  <span>{t('actions.resolving', 'Resolving...')}</span>
+            </div>
+          );
+
+          const hasCheck = !statMeta.isFree;
+          const hasOdds = Boolean(showPercentages && pct !== undefined && pct !== null && hasCheck);
+          const hasMp = mpCost > 0;
+          const oddsTheme = hasOdds ? getOddsCapsuleTheme(pct) : null;
+          const capsuleOuterBorder = hasOdds
+            ? oddsTheme.outerBorder
+            : !hasCheck && hasMp
+              ? 'border-blue-700/50'
+              : isQuestHighlighted
+                ? 'border-amber-400/55'
+                : 'border-fantasy-accent/35';
+          const capsuleClassName = `inline-flex flex-col items-stretch min-w-[3.75rem] rounded-lg border overflow-hidden shrink-0 font-mono leading-none ${capsuleOuterBorder}`;
+
+          const capsuleInner = (
+            <>
+              {hasCheck && (
+                <span
+                  className={`flex items-center justify-center gap-1 px-1.5 py-[3px] text-[9.5px] md:text-[0.72rem] font-bold uppercase tracking-wider whitespace-nowrap ${
+                    isQuestHighlighted
+                      ? 'bg-amber-500/15 text-amber-200'
+                      : 'bg-black/35 text-fantasy-accent'
+                  }`}
+                >
+                  <span aria-hidden="true" className="text-xs leading-none">
+                    {statMeta.emoji}
+                  </span>
+                  <span>{statMeta.stat}</span>
                 </span>
               )}
-              {mpCost > 0 && !isPending && (
-                <span className="text-blue-400 font-mono flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-950/50 border border-blue-800/40">
-                  <Zap size={10} /> {mpCost}
+              {(hasOdds || hasMp) && (
+                <span
+                  className={`flex items-center justify-center gap-1 px-1.5 py-[3px] text-[9.5px] md:text-[0.74rem] font-bold tabular-nums whitespace-nowrap ${
+                    hasCheck ? 'border-t ' : ''
+                  }${
+                    hasOdds
+                      ? oddsTheme.bottomBand
+                      : 'bg-blue-950/65 text-blue-300 border-blue-800/45'
+                  }`}
+                >
+                  {hasMp && (
+                    <span className="inline-flex items-center gap-0.5 text-sky-300">
+                      <Zap size={10} aria-hidden="true" />
+                      {mpCost}
+                    </span>
+                  )}
+                  {hasOdds && <span>{pct}%</span>}
                 </span>
               )}
-              {showPercentages && pct !== undefined && pct !== null && !isFreeAction && !isPending && (
-                <OddsBreakdownBadge pct={pct} oddsBreakdown={choice.odds_breakdown} />
+            </>
+          );
+
+          const rightStatus = isPending ? (
+            <div className="flex items-center shrink-0 self-center">
+              <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-amber-300 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40">
+                <Loader2 size={11} className="animate-spin text-amber-300" />
+                <span>{t('actions.resolving', 'Resolving...')}</span>
+              </span>
+            </div>
+          ) : !hasCheck && !hasMp ? null : (
+            <div className="flex items-center shrink-0 self-center">
+              {hasOdds ? (
+                <OddsBreakdownBadge
+                  pct={pct}
+                  oddsBreakdown={choice.odds_breakdown}
+                  className={capsuleClassName}
+                  data-check-capsule="true"
+                >
+                  {capsuleInner}
+                </OddsBreakdownBadge>
+              ) : (
+                <span data-check-capsule="true" className={capsuleClassName}>
+                  {capsuleInner}
+                </span>
               )}
             </div>
           );
@@ -286,9 +319,7 @@ export default function ChoiceList({
                 onAction({ choice_index: originalIndex, direct_choice: choice });
               }}
               disabled={isBusy}
-              className={`group flex ${
-                questBadge ? 'flex-col items-stretch gap-1' : 'items-center justify-between gap-1.5 md:gap-2'
-              } px-2.5 md:px-3 py-1.5 rounded-xl text-left transition-all disabled:opacity-50 ${
+              className={`group flex items-center justify-between gap-2 px-2.5 md:px-3 py-1.5 rounded-xl text-left transition-all disabled:opacity-50 ${
                 isPending
                   ? 'bg-amber-950/70 border border-amber-400 ring-2 ring-amber-400 shadow-[0_0_15px_oklch(var(--accent)/0.35)] !opacity-100'
                   : isQuestHighlighted
@@ -300,23 +331,38 @@ export default function ChoiceList({
             >
               {questBadge ? (
                 <>
-                  <div className="flex items-center justify-between gap-1.5">
-                    {leftBadges}
-                    {rightStatus}
+                  <div className="flex-1 min-w-0 flex flex-col gap-1" data-quest-card-content="true">
+                    <div className="flex items-center flex-wrap gap-1.5" data-quest-eyebrow="true">
+                      {hotkeyKbd}
+                      <span
+                        title={questBadge.label}
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-extrabold uppercase tracking-wider leading-snug border ${questBadge.className}`}
+                      >
+                        <span aria-hidden="true" className="text-xs leading-none">{questBadge.icon}</span>
+                        <span className="leading-snug">{questBadge.label}</span>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 min-w-0">
+                      {leftIconRail}
+                      <span
+                        className={`flex-1 min-w-0 text-xs sm:text-[0.875rem] md:text-sm leading-snug ${
+                          isQuestHighlighted
+                            ? 'font-semibold text-amber-50 group-hover:text-white'
+                            : 'font-medium text-gray-100 group-hover:text-white'
+                        }`}
+                      >
+                        {cleanDisplayLabel}
+                      </span>
+                    </div>
                   </div>
-                  <span
-                    className={`w-full text-xs sm:text-[0.875rem] md:text-sm leading-snug ${
-                      isQuestHighlighted
-                        ? 'font-semibold text-amber-50 group-hover:text-white'
-                        : 'font-medium text-gray-100 group-hover:text-white'
-                    }`}
-                  >
-                    {cleanDisplayLabel}
-                  </span>
+                  {rightStatus}
                 </>
               ) : (
                 <>
-                  {leftBadges}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {hotkeyKbd}
+                    {leftIconRail}
+                  </div>
                   <span
                     className={`flex-1 min-w-0 text-xs sm:text-[0.875rem] md:text-sm leading-snug ${
                       isQuestHighlighted

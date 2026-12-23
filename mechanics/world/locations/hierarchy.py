@@ -2,7 +2,7 @@ from __future__ import annotations
 from .constants import *
 import json
 import re
-from typing import Any, Mapping, Optional, Tuple
+from typing import Any, Collection, Mapping, Optional, Tuple
 import db
 from .seeds import *
 
@@ -99,12 +99,29 @@ def dedupe_location_stutter(text: str) -> str:
     return res
 
 
+def _normalize_realm_names_set(realm_names: Collection[str] | None) -> set[str]:
+    if not realm_names:
+        return set()
+    if isinstance(realm_names, (str, bytes)):
+        single = dedupe_location_stutter(str(realm_names).strip()).lower()
+        return {single} if single else set()
+    out: set[str] = set()
+    for item in realm_names:
+        cleaned = dedupe_location_stutter(str(item or "").strip()).lower()
+        if cleaned:
+            out.add(cleaned)
+    return out
+
+
 def format_clean_location_prose(
     location_str: str,
     include_zone: bool = False,
     preposition: str = "in",
+    *,
+    realm_names: Collection[str] | None = None,
+    room_depth: int | None = None,
 ) -> str:
-    """Formats a tiered location string ('Zone ➔ Facility ➔ Sub-Room') into natural English prose or concise badge display."""
+    """Formats a tiered location string ('Zone ➔ Facility ➔ [Unit ➔ ...] Room') into natural prose or concise badge display."""
     if not location_str:
         return "the local area"
     loc = dedupe_location_stutter(str(location_str).strip())
@@ -126,36 +143,81 @@ def format_clean_location_prose(
     if len(parts) == 1:
         return parts[0]
 
-    zone = parts[0]
-    facility = parts[1]
-    if len(parts) == 2:
-        room = facility
-    else:
-        sub_room = parts[-1]
-        room = facility if sub_room.lower() == facility.lower() else sub_room
+    realm_set = _normalize_realm_names_set(realm_names)
+    while len(parts) >= 4 and parts[0].lower() in realm_set:
+        parts = parts[1:]
 
-    distinct_zone = (
-        zone
-        if zone and room.lower() != zone.lower() and zone.lower() not in room.lower()
-        else ""
+    eff_depth: Optional[int] = None
+    if room_depth is not None and not isinstance(room_depth, bool):
+        try:
+            eff_depth = int(room_depth)
+        except (TypeError, ValueError):
+            eff_depth = None
+
+    if eff_depth is not None and eff_depth < 2:
+        max_len = 2 + max(eff_depth, 1)
+        while len(parts) > max_len:
+            parts = parts[1:]
+
+    is_deep_room = (eff_depth is not None and eff_depth >= 2 and len(parts) >= 3) or (
+        eff_depth is None and len(parts) >= 4
     )
 
-    if not include_zone or not distinct_zone:
+    if is_deep_room:
+        room = parts[-1]
+        immediate_parent = parts[-2]
+        context_label = (
+            immediate_parent
+            if immediate_parent and room.lower() != immediate_parent.lower()
+            else (
+                parts[0]
+                if parts[0] and room.lower() != parts[0].lower() and parts[0].lower() not in room.lower()
+                else ""
+            )
+        )
+    else:
+        zone = parts[0]
+        facility = parts[1]
+        if len(parts) == 2:
+            room = facility
+        else:
+            sub_room = parts[-1]
+            room = facility if sub_room.lower() == facility.lower() else sub_room
+
+        context_label = (
+            zone
+            if zone and room.lower() != zone.lower() and zone.lower() not in room.lower()
+            else ""
+        )
+
+    if not include_zone or not context_label:
         return room
 
     if preposition == "paren":
-        return f"{room} · {distinct_zone}"
+        return f"{room} · {context_label}"
 
     lead_room = room if room.lower().startswith("the ") else f"the {room}"
     eff_prep = preposition or "in"
-    return f"{lead_room} {eff_prep} {distinct_zone}"
+    return f"{lead_room} {eff_prep} {context_label}"
 
 
-def format_clean_location_badge(location_str: str, include_zone: bool = True) -> str:
-    """Formats a tiered location string into 'Room · Zone' for compact UI badges."""
+def format_clean_location_badge(
+    location_str: str,
+    include_zone: bool = True,
+    *,
+    realm_names: Collection[str] | None = None,
+    room_depth: int | None = None,
+) -> str:
+    """Formats a tiered location string into 'Room · Zone' (or 'Leaf · ImmediateParent' for depth >= 2)."""
     if not location_str:
         return ""
-    return format_clean_location_prose(location_str, include_zone=include_zone, preposition="paren")
+    return format_clean_location_prose(
+        location_str,
+        include_zone=include_zone,
+        preposition="paren",
+        realm_names=realm_names,
+        room_depth=room_depth,
+    )
 
 
 def format_venue_display(loc_path: str, style: str = "badge") -> str:
@@ -176,12 +238,16 @@ def format_short_venue_display(loc_path: str) -> str:
 
 _PROSE_LOC_SEG_RE = r"[A-Z0-9\u00C0-\u024F\u1E00-\u1EFF\u4E00-\u9FFF][A-Za-z0-9\u00C0-\u024F\u1E00-\u1EFF\u4E00-\u9FFF.\-'’:]*(?:\s+(?:(?:of|the|&|in|der|die|das|des|dem|den|und|im|am|zur|zum|w|z|ze|we|na|do|od|di|ke|dari)\s+)?[A-Z0-9\u00C0-\u024F\u1E00-\u1EFF\u4E00-\u9FFF][A-Za-z0-9\u00C0-\u024F\u1E00-\u1EFF\u4E00-\u9FFF.\-'’:]*){0,7}"
 _PROSE_TIERED_ARROW_RE = re.compile(
-    rf"({_PROSE_LOC_SEG_RE})\s*(?:➔|->|✖)\s*({_PROSE_LOC_SEG_RE})(?:\s*(?:➔|->|✖)\s*({_PROSE_LOC_SEG_RE}))?"
+    rf"({_PROSE_LOC_SEG_RE})"
+    rf"\s*(?:➔|->|✖)\s*({_PROSE_LOC_SEG_RE})"
+    rf"(?:\s*(?:➔|->|✖)\s*({_PROSE_LOC_SEG_RE}))?"
+    rf"(?:\s*(?:➔|->|✖)\s*({_PROSE_LOC_SEG_RE}))?"
+    rf"(?:\s*(?:➔|->|✖)\s*({_PROSE_LOC_SEG_RE}))?"
 )
 
 
 def clean_narrative_location_arrows(text: str, include_zone: bool = True, preposition: str = "in") -> str:
-    """Replaces raw 'Zone ➔ Facility' or 'Zone -> Facility' arrows inside narrative sentences with natural grammar and deduplicates stuttered words."""
+    """Replaces raw 2- to 5-segment 'Zone ➔ Facility [➔ ...]' arrows inside narrative sentences with natural grammar and deduplicates stuttered words."""
     if not text:
         return ""
     res = dedupe_location_stutter(str(text))
@@ -189,21 +255,17 @@ def clean_narrative_location_arrows(text: str, include_zone: bool = True, prepos
         return res
 
     def _repl(m: re.Match) -> str:
-        seg1 = (m.group(1) or "").strip()
-        seg2 = (m.group(2) or "").strip()
-        seg3 = (m.group(3) or "").strip()
+        segs = [(g or "").strip() for g in m.groups() if g and g.strip()]
+        if not segs:
+            return m.group(0)
 
-        target_last = seg3 if seg3 else seg2
         trailing_punct = ""
         # Preserve trailing sentence period unless it's a dotted acronym like 'S.O.A.I.'
-        if target_last.endswith(".") and not re.search(r"\b[A-Z]\.[A-Z]\.$", target_last):
+        if segs[-1].endswith(".") and not re.search(r"\b[A-Z]\.[A-Z]\.$", segs[-1]):
             trailing_punct = "."
-            if seg3:
-                seg3 = seg3[:-1].rstrip()
-            else:
-                seg2 = seg2[:-1].rstrip()
+            segs[-1] = segs[-1][:-1].rstrip()
 
-        combined = " ➔ ".join(x for x in (seg1, seg2, seg3) if x)
+        combined = " ➔ ".join(x for x in segs if x)
         formatted = format_clean_location_prose(combined, include_zone=include_zone, preposition=preposition)
         return f"{formatted}{trailing_punct}"
 
@@ -1092,7 +1154,7 @@ def _resolve_reverse_hierarchy(parts: list[str], scenario_key: str = "fantasy", 
     if len(parts) >= 3:
         p0 = parts[0].strip()
         p1 = parts[1].strip()
-        p2 = parts[2].strip()
+        p2 = parts[-1].strip()
         p0_low = p0.lower()
         p1_low = p1.lower()
         p2_low = p2.lower()
@@ -1312,6 +1374,59 @@ def parse_structured_location_dict(data: dict, session_id: int = 0, scenario_key
         return (z_out, p_out, s_out)
     return None
 
+def parse_location_chain(raw_location: Any) -> list[str]:
+    """Parses a tiered location string or structured dict into all ordered segments."""
+    if raw_location is None:
+        return []
+    if isinstance(raw_location, Mapping):
+        chain: list[str] = []
+        for keys in (
+            ("zone", "zone_name", "tier1", "biome"),
+            ("primary", "primary_name", "tier2", "place", "structure", "building"),
+        ):
+            for k in keys:
+                val = raw_location.get(k)
+                if isinstance(val, (list, tuple)) and val:
+                    val = val[0]
+                text = str(val or "").strip()
+                if text:
+                    chain.append(text)
+                    break
+        raw_rc = raw_location.get("room_chain")
+        if isinstance(raw_rc, (list, tuple)) and raw_rc:
+            for item in raw_rc:
+                text = str(item.get("name") if isinstance(item, Mapping) else (item or "")).strip()
+                if text:
+                    chain.append(text)
+            return chain
+        for key in ("unit", "unit_name", "wing", "wing_name"):
+            text = str(raw_location.get(key) or "").strip()
+            if text:
+                chain.append(text)
+                break
+        for key in ("sub", "sub_name", "sub_location", "tier3", "room", "area"):
+            val = raw_location.get(key)
+            if isinstance(val, (list, tuple)) and val:
+                val = val[0]
+            text = str(val or "").strip()
+            if text:
+                chain.append(text)
+                break
+        return chain
+
+    raw_str = str(raw_location).strip()
+    if not raw_str:
+        return []
+    if raw_str.startswith("{"):
+        try:
+            parsed = json.loads(raw_str)
+            if isinstance(parsed, Mapping):
+                return parse_location_chain(parsed)
+        except Exception:
+            pass
+    return [p.strip() for p in re.split(r"\s*(?:➔|->|✖|>|\|)\s*", raw_str) if p and p.strip()]
+
+
 def parse_tiered_location(raw_location: Any, scenario_key: str = "fantasy", session_id: int = 0, char_name: str = "") -> Tuple[str, str, str]:
     """
     Parses a location string into (Zone, Primary Place, Sub-Location).
@@ -1377,7 +1492,7 @@ def parse_tiered_location(raw_location: Any, scenario_key: str = "fantasy", sess
 
     elif len(parts) >= 3:
 
-        z, p, s = parts[0], parts[1], parts[2]
+        z, p, s = parts[0], parts[1], parts[-1]
         if s.strip().lower() == "main area":
             s = resolve_default_sublocation(p, z, session_id=session_id, scenario_key=scenario_key, char_name=char_name)
 

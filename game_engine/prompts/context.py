@@ -1335,10 +1335,16 @@ def _scene_context_text(session_id: int, current_location: str,
                     hair_b = str(app_s.get("hair") or app_s.get("hair_color") or "").strip()
                     if hair_b and hair_b.lower() not in ("none", "unknown"):
                         cue_parts.append(hair_b)
+                    eye_b = str(app_s.get("eye_color") or app_s.get("eyes") or "").strip()
+                    if eye_b and eye_b.lower() not in ("none", "unknown", "n/a"):
+                        eye_fmt = eye_b.replace("_", " ").strip()
+                        if "eye" not in eye_fmt.lower():
+                            eye_fmt = f"{eye_fmt} eyes"
+                        cue_parts.append(eye_fmt)
                     outfit_b = str(app_s.get("outfit_style") or "").strip()
                     if outfit_b and outfit_b.lower() not in ("none", "unknown"):
                         cue_parts.append(outfit_b)
-                cue_s = ", ".join(cue_parts)[:96] if cue_parts else "everyday attire"
+                cue_s = ", ".join(cue_parts)[:128] if cue_parts else "everyday attire"
                 act_s = str(src_b.get("activity_tag") or p.get("activity_tag") or "").strip()
                 tell_s = ""
                 if src_b.get("telltale_revealed") and src_b.get("visible_tell_text"):

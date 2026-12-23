@@ -187,7 +187,7 @@ def get_choice_skill_emoji(choice: dict[str, Any]) -> str:
             return "🏕️"
         if any(k in raw_l for k in ("tea", "coffee", "drink", "sip", "tavern", "snack", "eat", "brew", "cup", "ale", "wine", "hearth")):
             return "☕"
-        if any(k in raw_l for k in ("rest", "sit", "relax", "breathe", "sleep", "sofa", "bench", "couch", "chair", "nap")):
+        if re.search(r"\b(?:rest|resting|sit|sitting|relax|relaxing|breathe|sleep|sleeping|sofa|bench|couch|chair|nap|napping)\b", raw_l):
             return "🛋️"
         if any(
             k in raw_l

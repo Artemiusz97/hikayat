@@ -140,25 +140,47 @@ def is_sleep_action(action_label: str) -> bool:
     if not action_label:
         return False
     lbl = str(action_label).lower().strip()
-    keywords = [
+    keywords = (
         "sleep until morning", "sleep through the night", "call it a night",
         "go to sleep", "head to sleep", "sleep in your bed", "sleep in bed",
         "turn in for the night", "rest until morning", "sleep until tomorrow",
-        "[rest] sleep", "sleep until 7", "sleep until 07", "sleep until 8"
-    ]
-    return any(kw in lbl for kw in keywords)
+        "[rest] sleep", "sleep until 7", "sleep until 07", "sleep until 8",
+    )
+    for kw in keywords:
+        if kw.startswith("["):
+            if kw in lbl:
+                return True
+        elif re.search(rf"\b{re.escape(kw)}\b", lbl):
+            return True
+    return False
+
+
+_NAP_HOUR_RE = re.compile(r"\b(\d+)\s*(?:hour|hr)s?\s+nap\b", re.IGNORECASE)
+_NAP_MIN_RE = re.compile(r"\b(\d+)\s*(?:minute|min)s?\s+nap\b", re.IGNORECASE)
+_NAP_INTENT_RE = re.compile(
+    r"(?:^\s*nap\s*$|\b(?:power|short|quick|brief|cat)\s*nap\b|"
+    r"\b(?:take|have|catch|grab|lie\s+down(?:\s+for)?)\s+(?:a\s+)?(?:[a-z0-9\-]+\s+)?nap\b|"
+    r"\bnap\s+(?:for|on|in|until)\b)",
+    re.IGNORECASE,
+)
 
 
 def is_nap_action(action_label: str) -> Tuple[bool, int]:
     """Detects if an action corresponds to taking a nap and returns (is_nap, duration_minutes)."""
-    t = str(action_label or "").lower()
-    if "nap" not in t:
+    t = str(action_label or "").strip().lower()
+    if not t:
         return False, 0
-    m = re.search(r"\b(\d+)\s*(?:hour|hr)s?\s*nap\b", t)
-    if m:
-        hours = int(m.group(1))
+    m_hr = _NAP_HOUR_RE.search(t)
+    if m_hr:
+        hours = int(m_hr.group(1))
         return True, max(30, min(360, hours * 60))
-    if "power nap" in t or "short nap" in t:
+    m_min = _NAP_MIN_RE.search(t)
+    if m_min:
+        mins = int(m_min.group(1))
+        return True, max(15, min(360, mins))
+    if not _NAP_INTENT_RE.search(t):
+        return False, 0
+    if re.search(r"\b(?:power|short|quick|brief|cat)\s*nap\b", t):
         return True, 60
     return True, 120
 

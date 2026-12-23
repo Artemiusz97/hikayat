@@ -35,6 +35,14 @@ from .constants import (
 from .hierarchy import format_tiered_location_string, parse_tiered_location
 from .realms import get_node_realm_id_in_memory, parse_node_state_json
 from .realty_catalog import resolve_realty_entry, resolve_starter_quarters_spec
+from .room_tree import (
+    CONTAINER_SPACE_ROLES,
+    get_dynamic_alcove_eligibility,
+    get_node_space_role,
+    get_owning_unit_in_memory,
+    is_unit_interior_hidden,
+    synthesize_alcove_fallback_name,
+)
 from .residences import (
     SHARED_ABSTRACT_RESIDENCE_NODE,
     get_player_owned_or_starter_property_for_node,
@@ -557,8 +565,31 @@ def find_nearby_discreet_node(
     campus_locked = _is_campus_lockdown_active(int(session_id), curr_node, node_map, sess_dict, scen_key)
     pz, pp, _ = parse_tiered_location(curr_loc_str, scen_key, session_id=int(session_id)) if curr_loc_str else ("", "", "")
     eval_ctx = graph_view.get_access_eval_context(session=sess_dict) if (graph_view is not None and hasattr(graph_view, "get_access_eval_context")) else None
+    curr_owning_unit = get_owning_unit_in_memory(eff_nid, node_map)
+    curr_owning_unit_id = str((curr_owning_unit or {}).get("node_id") or "").strip()
 
-    affiliated: list[tuple[tuple[int, int, int], dict[str, Any]]] = []
+    alcove_edge_targets: set[str] = set()
+    try:
+        cand_edges = (
+            list(graph_view.edges)
+            if (graph_view is not None and getattr(graph_view, "edges", None))
+            else list(db.get_outgoing_edges(int(session_id), eff_nid, include_parent_pathways=False) or [])
+        )
+        for ed in cand_edges:
+            if not isinstance(ed, Mapping) or ed.get("is_locked"):
+                continue
+            if str(ed.get("edge_type") or "").strip().lower() != "alcove_threshold":
+                continue
+            u = str(ed.get("from_node_id") or "").strip()
+            v = str(ed.get("to_node_id") or "").strip()
+            if u == eff_nid and v and v != eff_nid:
+                alcove_edge_targets.add(v)
+            elif v == eff_nid and u and u != eff_nid and int(ed.get("is_bidirectional", ed.get("bidirectional", 1)) or 0) != 0:
+                alcove_edge_targets.add(u)
+    except Exception:
+        alcove_edge_targets = set()
+
+    affiliated: list[tuple[tuple[int, int, int, int], dict[str, Any]]] = []
     other_siblings: list[tuple[tuple[int, int, int], dict[str, Any]]] = []
     same_zone_candidates: list[tuple[int, dict[str, Any]]] = []
 
@@ -568,8 +599,15 @@ def find_nearby_discreet_node(
             continue
         if curr_realm_id and get_node_realm_id_in_memory(nid, node_map) != curr_realm_id:
             continue
+        n_role = get_node_space_role(n)
+        if n_role in CONTAINER_SPACE_ROLES:
+            continue
         st = parse_node_state_json(n)
         if _is_node_hidden_unrevealed(n, st):
+            continue
+        n_unit = get_owning_unit_in_memory(nid, node_map)
+        n_unit_id = str((n_unit or {}).get("node_id") or "").strip()
+        if n_unit and n_unit_id != curr_owning_unit_id and is_unit_interior_hidden(n_unit, node_map, eval_ctx=eval_ctx):
             continue
         n_name = str(n.get("name") or "").strip()
         if classify_venue_privacy_tier(location_str=n_name, node_id=nid, node=n, state_meta=st) != "discreet":
@@ -590,12 +628,22 @@ def find_nearby_discreet_node(
         has_sec_name = any(k in n_name.lower() for k in SECLUDED_SIBLING_NAME_KEYWORDS)
         sort_key = (0 if is_meta_disc else 1, 0 if has_sec_name else 1, idx)
 
-        if curr_parent and n_parent == curr_parent:
-            is_child = bool(st.get("parent_sub_id") == eff_nid) or nid.startswith(eff_nid + "_")
-            if is_child:
-                affiliated.append((sort_key, n))
-            else:
-                other_siblings.append((sort_key, n))
+        is_direct_child_alcove = (n_parent == eff_nid and n_role == "alcove")
+        is_edge_linked_alcove = (nid in alcove_edge_targets and n_role == "alcove")
+        is_direct_child = (n_parent == eff_nid) or nid.startswith(eff_nid + "__")
+        is_legacy_prefixed_sibling = bool(
+            curr_parent and n_parent == curr_parent and nid.startswith(eff_nid + "_")
+        )
+        if is_direct_child_alcove or is_edge_linked_alcove or is_direct_child or is_legacy_prefixed_sibling:
+            pri = (
+                0 if is_direct_child_alcove
+                else 1 if is_edge_linked_alcove
+                else 2 if is_direct_child
+                else 3
+            )
+            affiliated.append(((pri, *sort_key), n))
+        elif curr_parent and n_parent == curr_parent:
+            other_siblings.append((sort_key, n))
         elif curr_zone_id:
             n_zone = _resolve_ancestor_of_type(nid, node_map, "ZONE")
             if n_zone and str(n_zone.get("node_id") or "").strip() == curr_zone_id:
@@ -636,7 +684,9 @@ def find_nearby_discreet_node(
         return None
     chosen_nid = str(chosen.get("node_id") or "").strip()
     chosen_name = str(chosen.get("name") or "").strip()
-    if same_facility and pz and pp:
+    chosen_parent = str(chosen.get("parent_id") or "").strip()
+    chosen_parent_node = node_map.get(chosen_parent)
+    if same_facility and pz and pp and not (chosen_parent_node and str(chosen_parent_node.get("node_type") or "").upper() == "ROOM"):
         loc_str = format_tiered_location_string(pz, pp, chosen_name)
     else:
         loc_str = _format_node_tiered_loc(int(session_id), chosen, node_map, fallback_zone=pz, fallback_fac=pp)
@@ -954,6 +1004,9 @@ def find_private_relocation_destination(
         st = parse_node_state_json(n)
         if _is_node_hidden_unrevealed(n, st):
             continue
+        n_unit = get_owning_unit_in_memory(nid, node_map)
+        if n_unit and is_unit_interior_hidden(n_unit, node_map, eval_ctx=eval_ctx):
+            continue
         n_name = str(n.get("name") or "").strip()
         if classify_venue_privacy_tier(location_str=n_name, node_id=nid, node=n, state_meta=st) != "private":
             continue
@@ -1175,8 +1228,37 @@ def build_discreet_relocation_choice(
         return None
 
     target = find_nearby_discreet_node(int(session_id), eff_nid, sess_dict, graph_view=graph_view)
+    create_alcove_spec: dict[str, Any] | None = None
     if not target:
-        return None
+        _, node_map, _ = _load_nodes_and_realm(int(session_id), eff_nid, graph_view=graph_view)
+        curr_node = node_map.get(eff_nid)
+        if not curr_node:
+            return None
+        curr_meta = parse_node_state_json(curr_node)
+        curr_name = str(curr_node.get("name") or "").strip()
+        if _is_danger_zone(curr_loc_str or curr_name, eff_nid, int(session_id), sess_dict):
+            return None
+        if classify_venue_privacy_tier(location_str=curr_loc_str or curr_name, node_id=eff_nid, node=curr_node, state_meta=curr_meta) != "public":
+            return None
+        eligible, _ = get_dynamic_alcove_eligibility(int(session_id), eff_nid, nodes_by_id=node_map, parent_node=curr_node)
+        if not eligible:
+            return None
+        alc_name = synthesize_alcove_fallback_name(curr_name)
+        alc_low = alc_name.lower()
+        eff_sound = "muffled" if any(k in alc_low for k in ("curtain", "booth", "screen", "stacks", "alcove", "nook")) else "open"
+        create_alcove_spec = {
+            "parent_room_id": eff_nid,
+            "name": alc_name,
+            "sound_transmission": eff_sound,
+        }
+        target = {
+            "node_id": "",
+            "name": alc_name,
+            "location": "",
+            "same_facility": True,
+            "travel_minutes": 1,
+            "tier": "discreet",
+        }
 
     req_dc, on_shift = compute_relocation_dc(
         int(session_id),
@@ -1187,6 +1269,10 @@ def build_discreet_relocation_choice(
         target_tier="discreet",
         same_facility=bool(target.get("same_facility", True)),
     )
+    extra_kw: dict[str, Any] = {}
+    if create_alcove_spec is not None:
+        extra_kw["create_alcove_spec"] = create_alcove_spec
+        extra_kw["_server_stamped"] = True
     return Phase2Choice(
         f'Step into {target["name"]} with {partner_name} for privacy',
         stat="CHA",
@@ -1202,6 +1288,7 @@ def build_discreet_relocation_choice(
         _relocation_tier="discreet",
         _partner_on_shift=on_shift,
         _band=2,
+        **extra_kw,
     )
 
 

@@ -148,6 +148,20 @@ def _prepare_accepted_relocate_action_meta(
             if not sub:
                 a["sub_intent"] = bid_type
                 sub = bid_type
+        chk_obj = a.get("check")
+        chk_tier = str(
+            (chk_obj.get("tier") if isinstance(chk_obj, dict) else getattr(chk_obj, "tier", ""))
+            if chk_obj is not None
+            else a.get("tier", "")
+        ).lower()
+        chk_failed = (
+            chk_tier in ("fail", "failure", "crit_fail", "critical_failure")
+            or (
+                chk_obj is not None
+                and not bool(chk_obj.get("succeeded", True) if isinstance(chk_obj, dict) else getattr(chk_obj, "succeeded", True))
+            )
+            or (a.get("success") is False)
+        )
         if not a.get("target_node_id") and not a.get("target_location"):
             found_node = None
             if sid:
@@ -161,6 +175,32 @@ def _prepare_accepted_relocate_action_meta(
 
                 if sub in ("relocate_discreet", "privacy_nudge"):
                     found_node = find_nearby_discreet_node(int(sid), curr_nid, session, graph_view=sg)
+                    alc_spec = a.get("create_alcove_spec")
+                    if (
+                        found_node is None
+                        and not chk_failed
+                        and isinstance(alc_spec, dict)
+                        and curr_nid
+                        and str(alc_spec.get("parent_room_id") or "").strip() == curr_nid
+                        and not db.is_in_readonly_uow()
+                    ):
+                        from mechanics.world.locations.room_tree import create_dynamic_discreet_alcove
+
+                        next_turn_alc = int((session.get("turn_count") if isinstance(session, dict) else 0) or 0) + 1
+                        created_alc = create_dynamic_discreet_alcove(
+                            int(sid),
+                            curr_nid,
+                            str(alc_spec.get("name") or ""),
+                            turn_number=next_turn_alc,
+                            sound_transmission=str(alc_spec.get("sound_transmission") or "muffled"),
+                            graph_view=sg,
+                        )
+                        if isinstance(created_alc, dict) and created_alc.get("node_id"):
+                            found_node = created_alc
+                            if sg is not None and hasattr(sg, "refresh_from_db"):
+                                sg.refresh_from_db()
+                            elif ctx is not None and hasattr(ctx, "invalidate"):
+                                ctx.invalidate("spatial_graph")
                 else:
                     p_nm = str(
                         a.get("target_npc")
@@ -209,20 +249,6 @@ def _prepare_accepted_relocate_action_meta(
                 a["_relocate_no_target"] = True
         a["_privacy_nudge"] = True
         a["is_privacy_nudge"] = True
-        chk_obj = a.get("check")
-        chk_tier = str(
-            (chk_obj.get("tier") if isinstance(chk_obj, dict) else getattr(chk_obj, "tier", ""))
-            if chk_obj is not None
-            else a.get("tier", "")
-        ).lower()
-        chk_failed = (
-            chk_tier in ("fail", "failure", "crit_fail", "critical_failure")
-            or (
-                chk_obj is not None
-                and not bool(chk_obj.get("succeeded", True) if isinstance(chk_obj, dict) else getattr(chk_obj, "succeeded", True))
-            )
-            or (a.get("success") is False)
-        )
         if not chk_failed:
             if sid and a.get("_requires_residence_unlock") and a.get("_fogged_residence_npc"):
                 try:
@@ -2103,6 +2129,9 @@ def _run_pre_turn_phase_impl(
     _pre_turn_sleep_info = None
     _pre_turn_time_info = None
     _staged_time_op = None
+    _sleep_autowalk_node_id = ""
+    _sleep_autowalk_loc = ""
+    _sleep_autowalk_directive = ""
     scen_key = session.get("scenario", "fantasy") if isinstance(session, dict) else "fantasy"
 
     from mechanics.combat.simulation_room import (
@@ -2507,6 +2536,7 @@ def _run_pre_turn_phase_impl(
             blocked_invalid_exit: bool = False,
         ) -> None:
             nonlocal _pre_turn_sleep_info, _pre_turn_time_info, _staged_time_op, _pre_turn_weather_travel_cue
+            nonlocal _sleep_autowalk_node_id, _sleep_autowalk_loc, _sleep_autowalk_directive
             from mechanics.system.time_engine import (
                 get_location_sleep_context,
                 is_nap_action,
@@ -2528,17 +2558,111 @@ def _run_pre_turn_phase_impl(
                     break
 
             curr_loc_str = effective_location or session.get("current_location", "")
-            sleep_ctx = get_location_sleep_context(
-                curr_loc_str,
-                props=session.get("physical_state", {}).get("props") if isinstance(session.get("physical_state"), dict) else None,
-                scenario=scen_key,
-                session_id=session_id_val,
+            _first_act_dict_sl = actions[0] if (actions and isinstance(actions[0], dict)) else {}
+            _first_act_int_sl = str(
+                (_first_act_dict_sl.get("resolved_intent") or {}).get("intent")
+                if isinstance(_first_act_dict_sl.get("resolved_intent"), dict)
+                else (_first_act_dict_sl.get("intent") or "")
+            ).strip().lower()
+            _is_combat_sl = bool(game_engine.get_active_enemies(session)) if isinstance(session, dict) else False
+            _block_auto_sleep_nap = bool(
+                _in_desire_room
+                or _is_combat_sl
+                or (
+                    sleep_mode not in ("sleep", "nap")
+                    and _first_act_int_sl in ("intimate_act", "affection_touch", "dialogue_init", "romantic_confession")
+                )
             )
+            if _block_auto_sleep_nap:
+                is_sleep = False
+                is_nap, nap_dur = False, 0
+            else:
+                is_nap, nap_dur = is_nap_action(first_lbl)
+                if sleep_mode == "nap" and explicit_skip > 0:
+                    is_nap, nap_dur = True, explicit_skip
+                is_sleep = (
+                    any(is_sleep_action(a.get("label", "") if isinstance(a, dict) else str(a)) for a in (actions or []))
+                    or sleep_mode == "sleep"
+                    or (not is_nap and sleep_mode != "nap" and _first_act_int_sl == "rest_sleep")
+                )
 
-            is_sleep = any(is_sleep_action(a.get("label", "") if isinstance(a, dict) else str(a)) for a in (actions or [])) or sleep_mode == "sleep"
-            is_nap, nap_dur = is_nap_action(first_lbl)
-            if sleep_mode == "nap" and explicit_skip > 0:
-                is_nap, nap_dur = True, explicit_skip
+            # Full sleep from an owned materialized unit's living room or kitchenette
+            # auto-walks into <unit_id>__bedroom before resolving sleep_ctx for 100% bed rest,
+            # provided sleeping in the bedroom is actually permitted (can_sleep=True).
+            # Actual session/stage_info mutation is deferred until before plan_pre_turn() so
+            # session state and stage_info stay synchronized during cast planning.
+            sleep_ctx = None
+            if session_id_val and not _block_auto_sleep_nap and is_sleep and not is_nap and sleep_mode != "nap":
+                cur_nid_sl = str(effective_node_id or session.get("current_node_id") or "").strip()
+                if cur_nid_sl:
+                    from mechanics.world.locations.pathfinding import format_node_hierarchy
+                    from mechanics.world.locations.residences import get_player_owned_or_starter_property_for_node
+                    from mechanics.world.locations.room_tree import (
+                        get_node_space_role,
+                        get_owning_unit_in_memory,
+                    )
+                    _gv_sl = getattr(ctx, "graph_view", None)
+                    if _gv_sl is not None and getattr(_gv_sl, "nodes_by_id", None) and cur_nid_sl in _gv_sl.nodes_by_id:
+                        _nmap_sl = _gv_sl.nodes_by_id
+                    else:
+                        _rows_sl = db.get_session_world_nodes(session_id_val) or []
+                        _nmap_sl = {str(r["node_id"]): dict(r) for r in _rows_sl if r.get("node_id")}
+                    _owning_unit_sl = get_owning_unit_in_memory(cur_nid_sl, _nmap_sl)
+                    if _owning_unit_sl:
+                        _unit_id_sl = str(_owning_unit_sl.get("node_id") or "")
+                        _bed_nid_sl = f"{_unit_id_sl}__bedroom"
+                        _cur_node_sl = _nmap_sl.get(cur_nid_sl)
+                        _cur_name_low = str((_cur_node_sl or {}).get("name") or "").lower()
+                        _cur_slug_low = (
+                            cur_nid_sl[len(_unit_id_sl) + 2:].lower()
+                            if cur_nid_sl.startswith(f"{_unit_id_sl}__")
+                            else ""
+                        )
+                        _is_living_or_kitchen = (
+                            _cur_slug_low in ("living_room", "kitchenette", "kitchen")
+                            or any(
+                                kw in _cur_name_low
+                                for kw in ("living room", "living area", "living lounge", "sitting room", "kitchenette", "kitchen")
+                            )
+                        )
+                        if (
+                            cur_nid_sl != _bed_nid_sl
+                            and _bed_nid_sl in _nmap_sl
+                            and get_node_space_role(_cur_node_sl) != "alcove"
+                            and _is_living_or_kitchen
+                        ):
+                            _owned_prop_sl = get_player_owned_or_starter_property_for_node(
+                                session_id_val, node_id=_unit_id_sl, session=session
+                            )
+                            if _owned_prop_sl:
+                                _bed_loc_sl = format_node_hierarchy(session_id_val, _bed_nid_sl)
+                                _bed_sleep_ctx = get_location_sleep_context(
+                                    _bed_loc_sl,
+                                    props=session.get("physical_state", {}).get("props") if isinstance(session.get("physical_state"), dict) else None,
+                                    scenario=scen_key,
+                                    session_id=session_id_val,
+                                    node_id=_bed_nid_sl,
+                                )
+                                if _bed_sleep_ctx.get("can_sleep", False):
+                                    _old_rm_sl = str((_cur_node_sl or {}).get("name") or "the living area")
+                                    _bed_rm_sl = str((_nmap_sl[_bed_nid_sl]).get("name") or "the bedroom")
+                                    sleep_ctx = _bed_sleep_ctx
+                                    effective_node_id = _bed_nid_sl
+                                    curr_loc_str = _bed_loc_sl
+                                    _sleep_autowalk_node_id = _bed_nid_sl
+                                    _sleep_autowalk_loc = _bed_loc_sl
+                                    _sleep_autowalk_directive = (
+                                        f"[STAGE DIRECTION]: Retiring from {_old_rm_sl} to sleep in {_bed_rm_sl}."
+                                    )
+
+            if sleep_ctx is None:
+                sleep_ctx = get_location_sleep_context(
+                    curr_loc_str,
+                    props=session.get("physical_state", {}).get("props") if isinstance(session.get("physical_state"), dict) else None,
+                    scenario=scen_key,
+                    session_id=session_id_val,
+                    node_id=effective_node_id or session.get("current_node_id"),
+                )
 
             def _scale_realm_minutes(minutes: int, scale: float) -> int:
                 if minutes <= 0 or scale <= 0.0:
@@ -3013,6 +3137,14 @@ def _run_pre_turn_phase_impl(
                 }
                 session["_staged_time_op"] = _staged_time_op
                 ctx.clock.staged_time_op = _staged_time_op
+        if _sleep_autowalk_node_id:
+            _st["effective_node_id"] = _sleep_autowalk_node_id
+            _st["effective_location"] = _sleep_autowalk_loc
+            _st["is_movement"] = True
+            session["current_node_id"] = _sleep_autowalk_node_id
+            session["current_location"] = _sleep_autowalk_loc
+            if _sleep_autowalk_directive and _sleep_autowalk_directive not in (_st.get("stage_directives") or []):
+                _st.setdefault("stage_directives", []).append(_sleep_autowalk_directive)
         _cp = plan_pre_turn(
             session,
             party,

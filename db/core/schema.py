@@ -164,7 +164,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     invite_code         TEXT DEFAULT '',
     is_public           INTEGER DEFAULT 0,
     season_length       INTEGER DEFAULT 21,
-    calendar_state_json TEXT DEFAULT '{}'
+    calendar_state_json TEXT DEFAULT '{}',
+    world_seed          INTEGER DEFAULT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_invite_code ON sessions(invite_code);
 
@@ -425,11 +426,14 @@ CREATE TABLE IF NOT EXISTS world_nodes (
     is_dynamic          INTEGER DEFAULT 0,
     state_json          TEXT DEFAULT '{}',
     created_at          REAL,
+    space_role          TEXT NOT NULL DEFAULT 'room',
+    created_turn        INTEGER NOT NULL DEFAULT 0,
     UNIQUE(session_id, node_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_world_nodes_session ON world_nodes(session_id, node_id);
 CREATE INDEX IF NOT EXISTS idx_world_nodes_parent ON world_nodes(session_id, parent_id);
+CREATE INDEX IF NOT EXISTS idx_world_nodes_parent_role ON world_nodes(session_id, parent_id, space_role);
 
 CREATE TABLE IF NOT EXISTS world_edges (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,

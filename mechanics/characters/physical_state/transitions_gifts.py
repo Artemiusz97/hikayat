@@ -23,7 +23,6 @@ from .defaults import (
     SLOT_UNDER_BOTTOM,
     SLOT_UNDER_TOP,
     STATE_NONE,
-    STATE_REMOVED,
     _extract_equipped_garment_snapshot,
     _infer_initial_undergarments_state,
     _preserve_explicit_none_undergarment,
@@ -36,7 +35,6 @@ from .garments_db import (
     apply_garment_transition,
     find_player_actor_key,
     get_actor_physical_state,
-    normalize_garment_state,
     sync_state_dict_to_db,
 )
 from .venues_barriers import (
@@ -192,15 +190,7 @@ def merge_physical_state_updates(current_state: dict, updates: dict, party: list
                     dropped_items.append(f"{matched_key}'s {holding_val}")
                     existing["holding"] = "Dropped / Empty hands"
 
-            # Invariant 11: Removed garments appear in dropped_items
-            c_now = existing.get("clothing")
-            if isinstance(c_now, dict):
-                for sl, val in c_now.items():
-                    if normalize_garment_state(str(val)) == STATE_REMOVED:
-                        g_drop = f"{matched_key}'s {sl}"
-                        if not any(g_drop.lower() in str(d).lower() for d in dropped_items):
-                            dropped_items.append(g_drop)
-
+            # Removed garments are managed strictly via redress/straighten choices (not floor pickups)
             actors[matched_key] = existing
 
     # 2. Update Props (gated against canonical node room_props when available)

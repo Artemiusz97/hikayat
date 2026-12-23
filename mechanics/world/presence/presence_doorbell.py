@@ -348,8 +348,17 @@ def check_doorbell_etiquette(
         reason: str = "",
         home_node_id: str = "",
         override_reason: str = "",
+        invite_node_id: str = "",
     ) -> dict[str, Any]:
-        return {
+        eff_invite = invite_node_id
+        if allowed and not eff_invite and tgt_nid and local_nodes:
+            from mechanics.world.locations.room_tree import CONTAINER_SPACE_ROLES, get_node_space_role, resolve_landing_node_id
+            tgt_obj = local_nodes.get(tgt_nid)
+            if tgt_obj and get_node_space_role(tgt_obj) in CONTAINER_SPACE_ROLES:
+                landed = resolve_landing_node_id(tgt_nid, local_nodes)
+                if landed and landed != tgt_nid:
+                    eff_invite = landed
+        out = {
             "applicable": applicable,
             "doorbell_status": doorbell_status,
             "status": doorbell_status,
@@ -362,6 +371,9 @@ def check_doorbell_etiquette(
             "reason": reason,
             "override_reason": override_reason,
         }
+        if eff_invite:
+            out["invite_node_id"] = eff_invite
+        return out
 
     if not tgt_nid or tgt_nid == SHARED_ABSTRACT_RESIDENCE_NODE:
         return _result(

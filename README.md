@@ -1,6 +1,6 @@
-# Hikayat (v4.7.0) — Self-Hosted AI Tabletop RPG
+# Hikayat (v4.8.0) — Self-Hosted AI Tabletop RPG
 
-[![Version](https://img.shields.io/badge/version-4.7.0-blue.svg)](releases/CHANGELOG-v4.7.0.md)
+[![Version](https://img.shields.io/badge/version-4.8.0-blue.svg)](releases/CHANGELOG-v4.8.0.md)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![React 18](https://img.shields.io/badge/react-18.2-61dafb.svg)](web/)
 
@@ -36,8 +36,8 @@ Every turn runs through a deterministic server-side pipeline before the narrator
 ### 2. Closed-World NPC Roster & Deterministic Presence Resolution
 Characters belong to a persistent SQLite roster seeded lazily on demand rather than hallucinated on the fly. Before each turn, a deterministic presence resolver evaluates party companions, circadian work and sleep routines, scheduled commitments, quest pins, and private-residence access rules—passing the narrator the exact cast physically in the room so off-screen characters cannot chime in.
 
-### 3. 4-Tier Relational World Graph & Dijkstra Pathfinding
-Geography is modeled across four nested spatial tiers (*Realm → Zone → Facility → Room*) with explicit room exits, floorplan cover anchors, access tiers, curfews, and 1-hop sightline and acoustic propagation between adjacent spaces. Traveling across the map runs Dijkstra's shortest-path algorithm to enforce real transit time, stamina costs, fares, and locked barriers, surfaced in an interactive World Map displaying discovered rooms, access restrictions, quest markers, and known NPC presence.
+### 3. Recursive Spatial Graph, Discreet Alcoves & Breadcrumb World Atlas
+Geography is modeled across four macro tiers (*Realm → Zone → Facility → Room*) with true recursive `ROOM` containment trees up to depth 3 (*Unit/Wing → Room → Alcove*), multi-room residential unit templates, unenclosed discreet alcoves with isolated scene casts and 1-hop threshold acoustics/sightlines, unit-gated fog of war, downward-only access inheritance, and persistent per-campaign `world_seed` stability. Traveling across the map runs Dijkstra's shortest-path algorithm with entrance auto-landing, companion living-room parking, bedroom sleep auto-walk, and role-aware eviction—surfaced in a streamlined **breadcrumb drill-down World Atlas** with icon-only tooltipped badges, quick filters, room-grouped NPC presence popovers, collapsible quest drawers, and dashed alcove outline trees across all 5 languages.
 
 ### 4. Epistemic State Tracking & Server-Side Fog of War
 Hikayat explicitly tracks *who knows what* in normalized tables. Characters who witness an action record it, rumors spread across social connections and decay over time, and NPC statements can be checked for contradictions against what they could actually know. Undiscovered schedules, secrets, occult omens, and unvisited locations are filtered out server-side before reaching either the browser UI or the narrator prompt.
@@ -67,8 +67,8 @@ Time progresses across a configurable 4-season calendar with seasonal daylight c
 ### 5. Social Energy, Personalities, Multi-Track Relationships & In-Game Smartphone
 NPC bonds evolve independently across platonic, professional, rivalry, and romantic tracks alongside family households, social hierarchy, persistent gift ownership, a **33-trait temperament & quirk roster**, **14 hobbies**, **Veil-aware conversation topics**, and **seasonal/weather/festival tastes**. Live conversations track **Social Energy**, **Vibe**, borrowed-time departures, topic steering, and **3-tier venue privacy** with contextual relocation nudges—paired with a **color-coded Action Panel**, dialogue category filter chips, and an opt-in visual social meter (`show_social_meter`, hidden by default for immersion). Witnesses remember what they saw and spread rumors through local circles—letting you persuade, hush, confront, or catch characters in lies. Contemporary and urban campaigns include an in-game smartphone featuring direct messages (sharing the unified Social Energy system), a local social feed, planner, bounties, and storefronts.
 
-### 6. Structured Quests, Forensic Caseboards & Ticking Threat Clocks
-Beyond open-ended sandboxing, Hikayat drives campaigns with structured quest arcs, forensic caseboards for organizing clues and suspects, bounty boards (including time-limited seasonal contracts), and ticking threat clocks that advance regional consequences if crises go unchecked—preventing long-running stories from stalling out.
+### 6. Structured Quests, In-World Agency, Caseboards & Ticking Threat Clocks
+Beyond open-ended sandboxing, Hikayat drives campaigns with structured quest arcs, presence- and location-gated in-world quest resolution choices (confront, accuse, turn in, betray, or dispose of MacGuffins directly in play), forensic caseboards for organizing clues and suspects, bounty boards (including time-limited seasonal contracts), and ticking threat clocks that advance regional consequences if crises go unchecked—preventing long-running stories from stalling out.
 
 ### 7. Genre-Adaptive Worlds & Native 5-Language Play
 Choose from **21 scenario presets** spanning fantasy, dark fantasy, isekai, sci-fi, cyberpunk, steampunk, slice-of-life, high school drama, post-apocalyptic survival, and urban supernatural settings—with currencies, classes, and setting-appropriate systems adapting automatically. Play and switch cleanly across **English, Polish, Malay, German, and Simplified Chinese**, with customizable narrative pacing and prose style.

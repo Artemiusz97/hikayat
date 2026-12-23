@@ -76,20 +76,22 @@ def get_node_ancestors_in_memory(
 def get_node_hierarchy_roles_in_memory(
     node_id: str,
     nodes_by_id: Mapping[str, Mapping[str, Any]],
-) -> dict[str, Optional[dict[str, Any]]]:
+) -> dict[str, Any]:
     """
     Role-based hierarchy resolver supporting variable-depth graphs:
-      - REALM -> ZONE -> FACILITY -> ROOM
-      - REALM -> FACILITY -> ROOM
-      - REALM -> ROOM
+      - REALM -> ZONE -> FACILITY -> ROOM [-> ROOM -> ROOM]
+      - REALM -> FACILITY -> ROOM [-> ROOM -> ROOM]
+      - REALM -> ROOM [-> ROOM]
       - Legacy ZONE -> FACILITY -> ROOM (no REALM)
-    Returns {"realm": ..., "zone": ..., "facility": ..., "room": ...}.
+    Returns {"realm": ..., "zone": ..., "facility": ..., "room": ..., "unit": ..., "room_chain": [...]}.
     """
-    roles: dict[str, Optional[dict[str, Any]]] = {
+    roles: dict[str, Any] = {
         "realm": None,
         "zone": None,
         "facility": None,
         "room": None,
+        "unit": None,
+        "room_chain": [],
     }
     nid = str(node_id or "").strip()
     if not nid or not isinstance(nodes_by_id, Mapping):
@@ -108,6 +110,12 @@ def get_node_hierarchy_roles_in_memory(
             roles["zone"] = item
         elif ntype == "REALM" and roles["realm"] is None:
             roles["realm"] = item
+    if roles["room"] is not None:
+        from ..room_tree import get_owning_unit_in_memory, get_room_chain_in_memory
+
+        room_nid = str(roles["room"].get("node_id") or nid).strip()
+        roles["room_chain"] = get_room_chain_in_memory(room_nid, nodes_by_id)
+        roles["unit"] = get_owning_unit_in_memory(room_nid, nodes_by_id)
     return roles
 
 
@@ -222,6 +230,17 @@ def format_tiered_location_in_memory(
         or target.get("name")
         or nid
     )
+    room_chain = roles.get("room_chain") or []
+    if len(room_chain) >= 2:
+        chain_names = [
+            str(r.get("name") or r.get("node_id") or "").strip()
+            for r in room_chain
+            if str(r.get("name") or r.get("node_id") or "").strip()
+        ]
+        if len(chain_names) >= 2:
+            if chain_names[-1].lower() == "main area":
+                chain_names[-1] = _resolve_main_area(p_name, z_name)
+            return " ➔ ".join([z_name, p_name, *chain_names])
     s_name = str(target.get("name") or "").strip()
     if not s_name or s_name.lower() == "main area":
         s_name = _resolve_main_area(p_name, z_name)

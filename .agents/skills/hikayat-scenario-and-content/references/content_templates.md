@@ -1,4 +1,4 @@
-# Hikayat Content & Schema Templates (`data/`, `mechanics/`)
+# Hikayat Content & Schema Templates (`content/json/`, `mechanics/`)
 
 Minimal valid shapes matching Hikayat's schema loaders (`content/scenario_data.py`, `content/character_data.py`, `mechanics/world/locations/`, `mechanics/items/envelope.py`, `mechanics/items/equipment/metadata.py`).
 
@@ -55,7 +55,52 @@ Every genre/modifier defines `category`, `prompt_instructions`, `allowed_mechani
 
 ---
 
-## 2. Class Template Entry (`content/json/characters/classes/`, e.g. `content/json/characters/classes/fantasy.json`)
+## 1b. Split Starting Hook Entry (`content/json/campaigns/starting_hooks/fantasy.json`)
+
+The 3-step Embarkation wizard reads split per-scenario arrays (or `{ "include": [...], "hooks": [...] }` dicts) with 5-language `locales` (`pl`, `ms`, `de`, `zh` alongside English `title`/`teaser`):
+
+```json
+[
+  {
+    "id": "fantasy_tavern_contract",
+    "title": "Tavern Contract",
+    "teaser": "Lanterns flicker over oak tables as mercenaries trade rumors and an informant signals from the hearthside.",
+    "locales": {
+      "pl": { "title": "Zlecenie w Tawernie", "teaser": "..." },
+      "ms": { "title": "Kontrak di Kedai Tuak", "teaser": "..." },
+      "de": { "title": "Taverne & Aufträge", "teaser": "..." },
+      "zh": { "title": "酒馆委托", "teaser": "..." }
+    },
+    "archetype": "hub_launchpad",
+    "starting_minute": 540,
+    "hook": "at 09:00 AM in a dimly lit, bustling tavern...",
+    "suggested_location": "{session_kingdom} ➔ Adventurers' Guild Hall ➔ Guild Underground Tavern",
+    "directive": "Open Hub Exploration: establish 2-3 NPCs, spatial anchors, and open choices.",
+    "focal_point": "Hearthside corner table near the roaring stone fireplace",
+    "scheduled_roles": ["Tavern Barkeep", "Guild Informant"],
+    "initial_physical_state": {
+      "posture": "sitting",
+      "posture_qualifier": "at the heavy oak table",
+      "holding": "clay ale flagon",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Wax-Sealed Guild Contract",
+      "item_type": "tool",
+      "effect": "A bounty contract from the Adventurers' Guild detailing territorial anomalies"
+    },
+    "visual_cues": "warm hearth firelight, wooden tavern beams, flickering candles, lively tavern interior"
+  }
+]
+```
+
+---
+
+## 2. Class Template Entry (`content/json/characters/classes/fantasy.json`)
+
+Use canonical v4.5.0 **18-slot `starter_gear` keys** (`Main Weapon`, `Off-Hand Weapon`, `Head`, `Face`, `Armor`, `Outer Top`, `Inner Top`, `Bottom`, `Gloves`, `Shoes`, `Shield`, plus optional `Bra`, `Underwear`, `Accessory 1`–`5`) and per-class `locales`:
 
 ```json
 {
@@ -65,14 +110,23 @@ Every genre/modifier defines `category`, `prompt_instructions`, `allowed_mechani
       ["Emblem Focus", "Quest", "Short functional effect text.", 1]
     ],
     "starter_gear": {
+      "Main Weapon": ["Iron Broadsword", "Balanced steel blade.", 2],
+      "Off-Hand Weapon": null,
       "Head": ["Traveler Hood", "Lightweight hood shielding against rain.", 1],
-      "Weapon": ["Iron Broadsword", "Balanced steel blade.", 2],
+      "Face": null,
       "Armor": ["Brigandine Jerkin", "Riveted leather coat.", 2],
-      "Top": ["Woven Linen Tunic", "Breathable tunic worn beneath armor.", 1],
+      "Outer Top": null,
+      "Inner Top": ["Woven Linen Tunic", "Breathable tunic worn beneath armor.", 1],
       "Bottom": ["Sturdy Riding Trousers", "Reinforced wool trousers.", 1],
       "Gloves": ["Leather Half-Gloves", "Supple grip gloves.", 1],
       "Shoes": ["Cobbled Leather Boots", "Weatherproof buckled boots.", 1],
       "Shield": ["Oak Buckler", "Light round parrying shield.", 1]
+    },
+    "locales": {
+      "pl": { "display_name": "...", "description": "..." },
+      "ms": { "display_name": "...", "description": "..." },
+      "de": { "display_name": "...", "description": "..." },
+      "zh": { "display_name": "...", "description": "..." }
     }
   }
 }

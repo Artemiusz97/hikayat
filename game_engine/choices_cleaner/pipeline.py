@@ -47,7 +47,11 @@ _LEADING_CHOICE_STAT_PREFIX_RE = re.compile(
 )
 
 _LEADING_LEAKED_TOPIC_PREFIX_RE = re.compile(
-    r"^(?:(?:topic_id|category)\s*[:=]\s*[^\s|]+\s*\|\s*|(?:get_to_know|friendly_situational|humor_banter|flirt_chemistry|friction_rivalry|callbacks_history|clear_the_air|deep_vulnerability|romantic_warm|direct_reply|intimate_[a-z0-9_]+|ability_[a-z0-9_]+):[a-z0-9_.-]+\s*\|\s*)+",
+    r"^(?:"
+    r"(?:topic_id|category|target_prop_slug|prop_slug|prop_action|intent|sub_intent|ends_dialogue|dismisses_npc|quest_id|mp_cost|gold_spent)\s*[:=]\s*[^\s|]*\s*\|\s*"
+    r"|(?:target|target_npc)\s*[:=]\s*[^|]*\|\s*"
+    r"|(?:get_to_know|friendly_situational|humor_banter|flirt_chemistry|friction_rivalry|callbacks_history|clear_the_air|deep_vulnerability|romantic_warm|direct_reply|intimate_[a-z0-9_]+|ability_[a-z0-9_]+):[a-z0-9_.-]+\s*\|\s*"
+    r")+",
     re.IGNORECASE,
 )
 
@@ -55,6 +59,8 @@ _LEAKED_TOPIC_SEG_RE = re.compile(
     r"(?:topic_id\s*[:=]\s*([^\s|]+)|category\s*[:=]\s*([^\s|]+)|((?:get_to_know|friendly_situational|humor_banter|flirt_chemistry|friction_rivalry|callbacks_history|clear_the_air|deep_vulnerability|romantic_warm|direct_reply|intimate_[a-z0-9_]+|ability_[a-z0-9_]+):[a-z0-9_.-]+))",
     re.IGNORECASE,
 )
+
+_EMPTY_TOPIC_PLACEHOLDERS = frozenset({"", "none", "null", "n/a", "na", "-", "—"})
 
 
 def _extract_leaked_topic_meta(label: str) -> tuple[str, str]:
@@ -67,11 +73,17 @@ def _extract_leaked_topic_meta(label: str) -> tuple[str, str]:
     cat = ""
     for m in _LEAKED_TOPIC_SEG_RE.finditer(m_pref.group(0)):
         if m.group(1) and not tid:
-            tid = m.group(1).strip()
+            cand = m.group(1).strip().strip("\"'").strip()
+            if cand.lower() not in _EMPTY_TOPIC_PLACEHOLDERS:
+                tid = cand
         elif m.group(2) and not cat:
-            cat = m.group(2).strip().lower()
+            cand = m.group(2).strip().strip("\"'").strip().lower()
+            if cand not in _EMPTY_TOPIC_PLACEHOLDERS:
+                cat = cand
         elif m.group(3) and not tid:
-            tid = m.group(3).strip()
+            cand = m.group(3).strip().strip("\"'").strip()
+            if cand.lower() not in _EMPTY_TOPIC_PLACEHOLDERS:
+                tid = cand
     if tid and not cat and ":" in tid:
         cat = tid.split(":", 1)[0].lower()
     return tid, cat
@@ -185,6 +197,7 @@ _SERVER_STAMPED_EXTRA_CHOICE_KEYS = (
     "requires_residence_unlock",
     "fogged_residence_npc",
     "suite_fee",
+    "create_alcove_spec",
 )
 
 

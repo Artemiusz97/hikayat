@@ -13,6 +13,11 @@ from typing import Any, Mapping
 
 from db.world.world_constants import _LEGACY_NODE_ID_ALIASES
 from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
+from mechanics.world.locations.room_tree import (
+    CONTAINER_SPACE_ROLES,
+    get_node_space_role,
+    get_owning_unit_in_memory,
+)
 from mechanics.world.venues.venue_templates import (
     HOSPITALITY_OUTPOST_OVERRIDE_KEYWORDS,
     PRIVATE_RESIDENCE_KEYWORDS,
@@ -410,6 +415,13 @@ def residence_matches_node(
 
     if (
         isinstance(tgt_node, Mapping)
+        and get_node_space_role(tgt_node) in CONTAINER_SPACE_ROLES
+        and is_node_descendant_in_memory(home_nid, tgt_nid, nodes_by_id)
+    ):
+        return True
+
+    if (
+        isinstance(tgt_node, Mapping)
         and str(tgt_node.get("node_type") or "").upper() == "FACILITY"
         and isinstance(home_node, Mapping)
         and home_node.get("parent_id") == tgt_nid
@@ -425,6 +437,8 @@ def is_discreet_or_secluded_room(node: Mapping[str, Any] | None) -> bool:
     st = parse_node_state(dict(node))
     if st.get("is_minor_club_hq") or st.get("is_faction_hq") or st.get("has_merchant_shop") or st.get("has_shop"):
         return False
+    if get_node_space_role(node) == "alcove":
+        return True
     priv = str(node.get("privacy_level") or "").strip().lower()
     return bool(st.get("is_discreet") or priv in ("discreet", "semi_private"))
 
@@ -505,6 +519,8 @@ def resolve_facility_pinned_room(
             and str(nd.get("node_type") or "").upper() == "ROOM"
             and is_node_descendant_in_memory(nid, sched_nid, nodes_by_id)
             and nid not in resident_home_ids
+            and get_node_space_role(nd) not in CONTAINER_SPACE_ROLES
+            and get_owning_unit_in_memory(nid, nodes_by_id) is None
             and not is_private_home_or_wilderness(nd, nid, str(nd.get("name") or ""), None)
         )
         non_secluded_rooms = [
@@ -666,6 +682,8 @@ def schedule_matches_node(
     if is_private_home_or_wilderness(eff_node, eff_node_id, eff_loc, prop_at_node):
         return False
     if is_discreet_or_secluded_room(eff_node):
+        return False
+    if get_owning_unit_in_memory(eff_node_id, nodes_by_id) is not None:
         return False
     return True
 

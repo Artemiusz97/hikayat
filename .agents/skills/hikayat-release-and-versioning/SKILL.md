@@ -5,7 +5,7 @@ description: "Use this skill whenever cutting a Hikayat release, bumping APP_VER
 
 # Hikayat Release, Versioning & Changelog Runbook
 
-Follow this checklist whenever Hikayat ships a version (`v4.5.1` -> `v4.5.2`, `v4.6.0`, `v5.0.0`, ...). Release work spans Python config, npm manifests, docs, SQLite schema parity, the PWA shell, `web/dist/`, and the clean zip archive.
+Follow this checklist whenever Hikayat ships a version (`v4.7.0` -> `v4.7.1`, `v4.8.0`, `v5.0.0`, ...). Release work spans Python config, npm manifests, docs, SQLite schema parity, the PWA shell, `web/dist/`, and the clean zip archive.
 
 ---
 
@@ -67,7 +67,7 @@ python scripts/run_tests.py agent tests/contracts/test_codebase_contracts.py tes
 python scripts/package_release.py --dry-run
 ```
 
-- `run_release_gate.py` is read-only; it checks static findings, `scripts/static_baseline.json` zero-baseline, package dry-run, locale parity, table wiring, prompt hygiene, route auth, contract suites, optional hot-path budgets, Vitest, git/local-only hygiene, `web/dist/` freshness, and live DB fingerprint. Flags: `--json`, `--skip-tests`, `--strict-auth`, `--require-clean`.
+- `run_release_gate.py` is read-only; it checks static findings, `scripts/static_baseline.json` zero-baseline, package dry-run, locale parity, table wiring, prompt hygiene, route auth, contract suites (including `tests/contracts/test_openapi_contract.py`), optional hot-path budgets, `web` ESLint (`npm run lint` + `npm run lint:tests`), Vitest, git/local-only hygiene, `web/dist/` freshness, and live DB fingerprint. Flags: `--json`, `--skip-tests`, `--strict-auth`, `--require-clean`.
 - Then build the clean archive:
   ```bash
   python scripts/package_release.py

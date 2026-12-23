@@ -7,8 +7,9 @@ mutating workspace files, staging git changes, or touching live `hikayat.db`:
   2. `scripts/package_release.py --dry-run` (0 personal path leaks)
   3. Bundled skill checkers: `check_locale_parity.py`, `check_table_wiring.py`,
      `audit_prompt_hygiene.py`, and diagnostic `audit_route_auth.py --json`
-  4. Core contract tests (`HIKAYAT_STRICT=1`, unless `--skip-tests`) and
-     optional local `web/tests/` Vitest smoke suite when present
+  4. Core contract tests including `test_openapi_contract.py` (`HIKAYAT_STRICT=1`,
+     unless `--skip-tests`), `web` ESLint (`npm run lint` + `npm run lint:tests`),
+     and optional local `web/tests/` Vitest smoke suite when present
   5. Git hygiene (no tracked local-only gitignored files, `web/src/` vs `web/dist/` sync)
   6. Live `hikayat.db` mtime/size guard (must remain completely untouched)
 """
@@ -35,6 +36,12 @@ LOCAL_ONLY_TRACKED_PREFIXES: Tuple[str, ...] = (
     "scripts/run_tests.py",
     "scripts/simulate_",
     "scripts/playthrough_bot.py",
+    "scripts/run_e2e_server.py",
+    "web/e2e/",
+    "web/playwright.config.js",
+    "web/playwright-report/",
+    "web/test-results/",
+    "crash_reports/",
     ".desloppify/",
 )
 SECURITY_ROUTE_CHECKS: Tuple[str, ...] = (
@@ -102,6 +109,38 @@ def _run_cmd(
         "summary": " | ".join(first_lines) if first_lines else f"exit={proc.returncode}",
         "stdout": proc.stdout or "",
     }
+
+
+def _run_web_lint() -> Dict[str, Any]:
+    web_dir = REPO_ROOT / "web"
+    npm_bin = (
+        (shutil.which("npm.cmd") or shutil.which("npm"))
+        if os.name == "nt"
+        else shutil.which("npm")
+    )
+    if not npm_bin or not (web_dir / "node_modules").is_dir():
+        return {"ok": True, "summary": "skipped (npm or web/node_modules missing)"}
+
+    cmds: List[Tuple[str, List[str]]] = [("lint", [npm_bin, "run", "lint"])]
+    pkg_json_path = web_dir / "package.json"
+    if (web_dir / "tests").is_dir() and pkg_json_path.is_file():
+        try:
+            pkg_data = json.loads(pkg_json_path.read_text(encoding="utf-8"))
+            if isinstance(pkg_data, dict) and "lint:tests" in (pkg_data.get("scripts") or {}):
+                cmds.append(("lint:tests", [npm_bin, "run", "lint:tests"]))
+        except Exception:
+            pass
+
+    summaries: List[str] = []
+    all_ok = True
+    for label, cmd in cmds:
+        res = _run_cmd(cmd, cwd=web_dir, timeout=120)
+        if res["ok"]:
+            summaries.append(f"{label}=ok")
+        else:
+            all_ok = False
+            summaries.append(f"{label}=fail ({res['summary']})")
+    return {"ok": all_ok, "summary": ", ".join(summaries)}
 
 
 def _run_web_tests() -> Dict[str, Any]:
@@ -301,14 +340,20 @@ def main(argv: List[str] | None = None) -> int:
     }
 
     if not args.skip_tests:
+        contract_targets = [
+            "tests/contracts/test_codebase_contracts.py",
+            "tests/contracts/test_agent_docs_contracts.py",
+            "tests/contracts/test_five_normalized_models_cutover.py",
+        ]
+        openapi_test = REPO_ROOT / "tests" / "contracts" / "test_openapi_contract.py"
+        if openapi_test.is_file():
+            contract_targets.append("tests/contracts/test_openapi_contract.py")
         checks["contract_tests"] = _run_cmd(
             [
                 py,
                 "scripts/run_tests.py",
                 "agent",
-                "tests/contracts/test_codebase_contracts.py",
-                "tests/contracts/test_agent_docs_contracts.py",
-                "tests/contracts/test_five_normalized_models_cutover.py",
+                *contract_targets,
             ],
             env_extra={"HIKAYAT_STRICT": "1"},
             timeout=240,
@@ -325,6 +370,7 @@ def main(argv: List[str] | None = None) -> int:
                 env_extra={"HIKAYAT_STRICT": "1"},
                 timeout=120,
             )
+        checks["web_lint"] = _run_web_lint()
         checks["web_tests"] = _run_web_tests()
 
     checks["git_and_dist_hygiene"] = _check_git_and_dist_hygiene(require_clean=args.require_clean)

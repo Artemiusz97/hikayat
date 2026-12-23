@@ -5,7 +5,7 @@ description: "Use this skill whenever modifying LLM prompts, KV-cache prompt ord
 
 # Hikayat LLM Orchestration, Prose Guardrails & Image Prompt Runbook
 
-Use this guide whenever working on `llm_client/`, `game_engine/prompts/system_prompts.py`, `game_engine/prompts/prompt_layout.py`, `game_engine/turn/narration.py`, `game_engine/text/pronoun_resolver.py`, `game_engine/choices_cleaner/`, `models/llm_schemas.py`, `media/image_client.py`, or `media/image_prompt_composer.py`.
+Use this guide whenever working on `llm_client/`, `game_engine/prompts/system_prompts.py`, `game_engine/prompts/prompt_layout.py`, `game_engine/turn/narration.py`, `game_engine/text/pronoun_resolver.py`, `game_engine/choices_cleaner/`, `models/llm_schemas.py`, `mechanics/system/memory/budget.py`, `media/image_client.py`, `media/image_prompt_composer.py`, or `media/intimate_sdxl.py`.
 
 ---
 
@@ -19,7 +19,7 @@ Hikayat orders prompt blocks strictly from **least volatile to most volatile** s
 2. **`Z1` (`build_session_zone`)**: Scenario, genre/recruitment scoping (`build_scenario_genre_zone_rules`), style/dialogue mode, and `build_language_directive(session, kind=kind)`.
 3. **`Z1b` (`build_world_canon_zone`)**: Places, factions, and roster rules (mutates only when lorebook/directory changes).
 4. **`Z2` & Hybrid Rolling Epoch (`resolve_prompt_epoch`)**: Character sheets, present cast (`STAGE PLAN`), enemies, physical/garment states, and clock. `resolve_prompt_epoch` freezes `Z2` across up to 6 turns in the same scene/mode/settings (`sessions.extra_json["prompt_epoch"]`) and resets immediately on NPC departure or enemy defeat/removal, routing live vitals, live enemy updates, and turn deltas to `Z3`.
-5. **`Z3` (User Message)**: Active quests/waypoints, caseboard clues, epoch delta block, recent history, `[PRE-TURN ...]` deterministic directives, and player action(s).
+5. **`Z3` (User Message) & Dynamic Prompt Budgeting**: Active quests/waypoints, caseboard clues, epoch delta block, recent history, `[PRE-TURN ...]` deterministic directives, `S0` topic steering + Zone-3 Provocative Voice social cues (`game_engine/turn/pre_turn.py`, `mechanics/social/conversation/deck.py`), guarded `@@META cloth:` sync (respecting Commando/Bra-less & child safety), and player action(s). History/output token caps scale via `DynamicTokenBudget` (`mechanics/system/memory/budget.py`) based on `SceneMode`.
 
 ---
 
@@ -53,16 +53,22 @@ When a turn produces empty/emergency fallback prose (`_is_fallback_narrative`), 
    - Wraps resolved 3rd-person pronouns in `<ref char="Name" role="Role">pronoun</ref>` using `build_actor_registry()`.
    - Always call `strip_pronoun_tags()` / `format_pronouns_for_prompt()` before injecting stored history back into LLM prompts so `<ref>` markup never leaks into future completions.
 3. **Hybrid Choice Pipeline (`game_engine/choices_cleaner/`)**:
-   - Deduplicates semantically overlapping LLM choices via `_extract_choice_semantic_stems()`.
+   - Uses Dynamic-First Slot Intent Contracts (3–4 fresh LLM choices + tail anchor preservation) and the 4-layer social context deck (`35/25/20/20`).
+   - Deduplicates semantically overlapping LLM choices via `_extract_choice_semantic_stems()` and strips leaked leading `STAT | DC |` and social `topic_id`/`category` pipe prefixes (`pipeline.py`).
    - Enforces Hikayat's check rules: active dialogue choices require skill checks (`DC 5–8`) except the 1 dedicated `dialogue_exit` choice (`stat: "NONE"`, `requirement: 0`, `"ends_dialogue": true`); quest actions require skill checks; never offer/share items not in the player's carried inventory.
 4. **5-Language Narration (`en`, `pl`, `ms`, `zh`, `de`)**:
    - `build_language_directive(session)` localizes `outcome_narrative`, `next_narrative`, `scene_title`, and choice labels (including Polish protagonist grammatical gender inflections) while keeping all JSON keys, stat codes (`STR`, `PER`, `END`, `CHA`, `INT`, `AGI`, `LUK`, `NONE`), and status codes strictly in English.
 
 ---
 
-## 5. Deterministic Image Prompt Composer (`media/image_prompt_composer.py`)
+## 5. Deterministic Image Prompt Composer (`media/image_prompt_composer.py`, `media/intimate_sdxl.py`)
 
-- Converts structured state (scenario style tokens, `format_species_tags`, canonical appearance, garment/undergarment layers including commando/bra-less fidelity, posture/holding props, 24h clock lighting, and room features) into Danbooru/SDXL/Illustrious tag strings (`DIMENSION_PORTRAIT = "832x1216"`, `DIMENSION_WIDE = "1216x832"`).
+- **`media/image_prompt_composer.py`**: Converts structured state (scenario style tokens, `format_species_tags`, canonical appearance, garment/undergarment layers including commando/bra-less fidelity, posture/holding props, 24h clock lighting, and room features) into Danbooru/SDXL/Illustrious tag strings (`DIMENSION_PORTRAIT = "832x1216"`, `DIMENSION_WIDE = "1216x832"`).
+- **`media/intimate_sdxl.py`**: Composes intimate scene blocks (`compose_intimate_scene_sdxl_block`) with:
+  - `format_intimate_clothing_sdxl_tags`: 6-slot garment-to-Danbooru mapping that strips raw internal state tokens (e.g., `"displaced"`, `"pulled down"`, `"undressed"`).
+  - `format_intimate_expression_sdxl_tags`: tiered arousal/climax/afterglow/demeanor expression tags.
+  - `format_desire_room_and_surface_sdxl_tags`: 5 Desire Room themes (`normal`, `succubus`, `moon`, `japanese`, `lounge`) + alcove and grounded contact-surface scenery.
+  - User-selectable `explicit`/`suggestive` and `pov`/`duo` framing toggles (`normalize_sdxl_intimate_explicitness`, `normalize_sdxl_intimate_framing`), multi-partner support, and strict child-NPC/child-PC stripping.
 - Never leak unrevealed hidden intimate traits into visual tags or third-person narration prior to in-scene disclosure/undressing.
 
 ---
@@ -82,3 +88,4 @@ python scripts/simulate_narrative.py --mode choices --scenario fantasy
 - **Unfrozen retry side effects**: Allowing `run_narration_pass` (`game_engine/turn/narration.py`) to mutate vitals, location, or `npcs_present` violates Invariant D13; always restore mechanical state from `snapshot["applied"]`.
 - **Re-feeding raw `<ref>` tags**: Passing stored history into prompts without `strip_pronoun_tags()` / `format_pronouns_for_prompt()` leaks `<ref char="...">` markup into completions.
 - **Single-access LLM schemas**: Adding fields to `models/llm_schemas.py` without dict access (`obj["field"]`, `obj.get()`) and `""`/`None` coercion breaks local/open-weights model handling.
+- **Leaking raw state tokens or choice metadata prefixes**: Allowing raw garment state tokens (`"displaced"`) into SDXL prompts or leaking `STAT | DC |` / `topic_id` / `category` pipe prefixes into player-facing choice labels violates prose/visual hygiene.

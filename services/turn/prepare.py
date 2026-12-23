@@ -472,6 +472,7 @@ async def _reconcile_client_direct_choice(
         "sub_obj_id",
         "stage_index",
         "is_quest_action",
+        "quest_resolution_action",
         "is_climax_action",
         "is_story_quest",
         "_python_verified_quest",
@@ -514,6 +515,7 @@ async def _reconcile_client_direct_choice(
         "guaranteed_consent",
         "_bid_performance_tier",
         "_bid_performance_multiplier",
+        "create_alcove_spec",
     ):
         cleaned.pop(_strip_k, None)
 
@@ -647,12 +649,34 @@ async def _reconcile_client_direct_choice(
         str(cleaned.get("intent") or "").strip().lower() == "property_purchase"
         or cleaned.get("property_id")
     ):
-        from mechanics.world.locations.realty_catalog import resolve_realty_entry, find_realty_by_node_id
+        from mechanics.world.locations.realty_catalog import (
+            resolve_realty_entry,
+            find_realty_by_node_id,
+            resolve_single_room_unit_template_id,
+        )
         prop_id_req = str(cleaned.get("property_id") or "").strip()
         cat_entry = resolve_realty_entry(prop_id_req, session_or_id=session or session_id) if prop_id_req else None
         if not cat_entry and cleaned.get("target_node_id"):
-            cat_entry = find_realty_by_node_id(str(cleaned["target_node_id"]), session_or_id=session or session_id)
+            _raw_tnid = str(cleaned["target_node_id"]).strip()
+            cat_entry = find_realty_by_node_id(_raw_tnid, session_or_id=session or session_id)
+            if not cat_entry and "__" in _raw_tnid:
+                cat_entry = find_realty_by_node_id(_raw_tnid.split("__", 1)[0], session_or_id=session or session_id)
         if cat_entry:
+            _prop_target_nid = str(cat_entry["bedroom_node_id"])
+            _prop_target_name = str(cat_entry["bedroom_name"])
+            _prop_tpl_id = str(
+                cat_entry.get("unit_template_id")
+                or resolve_single_room_unit_template_id(_prop_target_nid)
+            ).strip()
+            if _prop_tpl_id:
+                from mechanics.world.locations.unit_templates import UNIT_TEMPLATES
+                _tpl_rooms = UNIT_TEMPLATES.get(_prop_tpl_id) or []
+                _ent_spec = next((r for r in _tpl_rooms if r.get("is_entrance")), None) or (
+                    _tpl_rooms[0] if _tpl_rooms else None
+                )
+                if _ent_spec:
+                    _prop_target_nid = f"{cat_entry['bedroom_node_id']}__{_ent_spec['slug']}"
+                    _prop_target_name = str(_ent_spec["name"])
             cleaned["stat"] = "FREE"
             cleaned["requirement"] = 0
             cleaned["mp_cost"] = 0
@@ -660,8 +684,8 @@ async def _reconcile_client_direct_choice(
             cleaned["action_category"] = "movement"
             cleaned["property_id"] = cat_entry["property_id"]
             cleaned["price"] = int(cat_entry["price"])
-            cleaned["target_node_id"] = cat_entry["bedroom_node_id"]
-            cleaned["target_location"] = f"{cat_entry['zone_name']} ➔ {cat_entry['name']} ➔ {cat_entry['bedroom_name']}"
+            cleaned["target_node_id"] = _prop_target_nid
+            cleaned["target_location"] = f"{cat_entry['zone_name']} ➔ {cat_entry['name']} ➔ {_prop_target_name}"
             cleaned["label"] = f"[For Sale — {cat_entry['price']}g] Purchase {cat_entry['name']} Deed"
             return cleaned
         cleaned.pop("property_id", None)
@@ -1599,6 +1623,7 @@ async def prepare_and_roll_action(
                 "clue_pair_ids",
                 "approach",
                 "is_anomaly_inquiry",
+                "create_alcove_spec",
             ):
                 chosen.pop(_priv_k, None)
             _combat_tactic_ok = (
@@ -1632,7 +1657,12 @@ async def prepare_and_roll_action(
                 cand_nid = str(chosen["target_node_id"])
                 wn_row = await adb(db.get_world_node, session_id, cand_nid)
                 if not wn_row:
-                    chosen.pop("target_node_id", None)
+                    if not (
+                        str(chosen.get("intent") or "").strip().lower() == "property_purchase"
+                        and "__" in cand_nid
+                        and await adb(db.get_world_node, session_id, cand_nid.split("__", 1)[0])
+                    ):
+                        chosen.pop("target_node_id", None)
     elif choice_index is not None:
         if not enforce_explicit_mp and isinstance(choices, list) and choices:
             chosen = dict(choices[0])
@@ -2059,16 +2089,44 @@ async def prepare_and_roll_action(
                 req_intent = "general_action"
 
     if session_id and str(chosen.get("intent") or req_intent or "").strip().lower() == "property_purchase":
-        from mechanics.world.locations.realty_catalog import resolve_realty_entry, find_realty_by_node_id
+        from mechanics.world.locations.realty_catalog import (
+            resolve_realty_entry,
+            find_realty_by_node_id,
+            resolve_single_room_unit_template_id,
+        )
         _prop_id_cand = str(chosen.get("property_id") or raw_pick.get("property_id") or "").strip()
         _cat_prop = resolve_realty_entry(_prop_id_cand, session_or_id=session or session_id) if _prop_id_cand else None
         if not _cat_prop and chosen.get("target_node_id"):
-            _cat_prop = find_realty_by_node_id(str(chosen["target_node_id"]), session_or_id=session or session_id)
+            _raw_prop_tnid = str(chosen["target_node_id"]).strip()
+            _cat_prop = find_realty_by_node_id(_raw_prop_tnid, session_or_id=session or session_id)
+            if not _cat_prop and "__" in _raw_prop_tnid:
+                _cat_prop = find_realty_by_node_id(_raw_prop_tnid.split("__", 1)[0], session_or_id=session or session_id)
         if not _cat_prop:
             raise ValueError("Invalid or unavailable property deed.")
         _avail_g = int((char or {}).get("gold") or 0)
         if _avail_g < int(_cat_prop["price"]):
             raise ValueError(f"Insufficient gold to purchase {_cat_prop['name']} ({_cat_prop['price']}g required, {_avail_g}g available).")
+        _prop_target_nid = str(_cat_prop["bedroom_node_id"])
+        _prop_target_loc = f"{_cat_prop['zone_name']} ➔ {_cat_prop['name']} ➔ {_cat_prop['bedroom_name']}"
+        _prop_tpl_id = str(
+            _cat_prop.get("unit_template_id")
+            or resolve_single_room_unit_template_id(_prop_target_nid)
+        ).strip()
+        if _prop_tpl_id:
+            from mechanics.world.locations.pathfinding import format_node_hierarchy
+            from mechanics.world.locations.unit_templates import ensure_unit_interior_materialized
+            _buy_turn = int((session or {}).get("target_turn") or (int((session or {}).get("turn_count") or 0) + 1))
+            _mat_res = await adb(ensure_unit_interior_materialized, session_id, _prop_target_nid, _buy_turn)
+            _ent_nid = str((_mat_res or {}).get("entrance_node_id") or "").strip()
+            if _ent_nid and _ent_nid != _prop_target_nid:
+                _prop_target_nid = _ent_nid
+                _prop_target_loc = await adb(format_node_hierarchy, session_id, _prop_target_nid)
+            elif not _mat_res or not _mat_res.get("materialized"):
+                log.warning(
+                    "Property purchase materialization did not produce an entrance room for %s: %s",
+                    _prop_target_nid,
+                    (_mat_res or {}).get("reason") or "no_entrance",
+                )
         stat = "FREE"
         req_val = 0
         mp_cost = 0
@@ -2079,8 +2137,8 @@ async def prepare_and_roll_action(
         chosen["intent"] = "property_purchase"
         chosen["property_id"] = _cat_prop["property_id"]
         chosen["price"] = int(_cat_prop["price"])
-        chosen["target_node_id"] = _cat_prop["bedroom_node_id"]
-        chosen["target_location"] = f"{_cat_prop['zone_name']} ➔ {_cat_prop['name']} ➔ {_cat_prop['bedroom_name']}"
+        chosen["target_node_id"] = _prop_target_nid
+        chosen["target_location"] = _prop_target_loc
         label_text = f"[For Sale — {_cat_prop['price']}g] Purchase {_cat_prop['name']} Deed"
 
     _initial_req_val = req_val
@@ -2195,6 +2253,65 @@ async def prepare_and_roll_action(
         chosen["_accept_active_bid"] = True
         chosen["accept_active_bid"] = True
         chosen["_free_bid"] = bool(_free_bid)
+    # Strict bounded alcove creation gate: attach create_alcove_spec ONLY on explicit custom
+    # discreet relocation/stealth movement requests with non-furniture spatial cues (never passive prose).
+    if (
+        session_id
+        and is_custom
+        and not _des_in_room_now
+        and not (isinstance(session, dict) and session.get("nearby_enemies"))
+        and not chosen.get("create_alcove_spec")
+        and not chosen.get("target_node_id")
+    ):
+        _alc_int = str(chosen.get("intent") or req_intent or "").strip().lower()
+        _alc_sub = str(chosen.get("sub_intent") or "").strip().lower()
+        _alc_lbl = str(label_text or "").strip()
+        _alc_lbl_low = _alc_lbl.lower()
+        _alc_spatial_m = re.search(
+            r"\b(?:step|slip|duck|tuck|head|move|retreat|slide|pull)\b.{0,32}\b"
+            r"(?:booth|nook|alcove|corner|stacks|patio|balcony|landing|gallery|thicket|clearing|recess|veranda|arbor|grove|cubby|quiet spot|secluded spot|discreet spot|behind\s+(?:the\s+)?[a-z]+)\b",
+            _alc_lbl_low,
+        )
+        if _alc_spatial_m and (
+            _alc_sub in ("relocate_discreet", "privacy_nudge")
+            or _alc_int in ("movement", "travel", "stealth_covert", "social_invite")
+        ):
+            _alc_curr_nid = str((session or {}).get("current_node_id") or "").strip()
+            if _alc_curr_nid:
+                from mechanics.world.locations.relocation import find_nearby_discreet_node
+                from mechanics.world.locations.room_tree import (
+                    _resolve_alcove_name,
+                    get_dynamic_alcove_eligibility,
+                )
+                _existing_disc = await adb(find_nearby_discreet_node, session_id, _alc_curr_nid, session)
+                if not _existing_disc:
+                    _alc_ok, _ = await adb(get_dynamic_alcove_eligibility, session_id, _alc_curr_nid)
+                    if _alc_ok:
+                        _alc_curr_node = await adb(db.get_world_node, session_id, _alc_curr_nid)
+                        _alc_phrase = _alc_lbl
+                        _behind_m = re.search(r"\b(behind\s+(?:the\s+)?[a-z][a-z\s'-]{1,28})", _alc_lbl_low)
+                        _noun_m = re.search(
+                            r"\b((?:quiet|secluded|discreet|curtained|shaded|dark|rear|corner)?\s*"
+                            r"(?:booth|nook|alcove|corner|stacks|patio|balcony|landing|gallery|thicket|clearing|recess|veranda|arbor|grove|cubby))\b",
+                            _alc_lbl_low,
+                        )
+                        if _noun_m:
+                            _alc_phrase = _noun_m.group(1).strip()
+                        elif _behind_m:
+                            _alc_phrase = _behind_m.group(1).strip()
+                        _clean_alc_nm = _resolve_alcove_name(_alc_phrase, str((_alc_curr_node or {}).get("name") or ""))
+                        if _clean_alc_nm:
+                            _eff_alc_snd = (
+                                "muffled"
+                                if any(k in _clean_alc_nm.lower() for k in ("curtain", "booth", "screen", "stacks", "alcove", "nook"))
+                                else "open"
+                            )
+                            chosen["sub_intent"] = _alc_sub if _alc_sub in ("relocate_discreet", "privacy_nudge") else "relocate_discreet"
+                            chosen["create_alcove_spec"] = {
+                                "parent_room_id": _alc_curr_nid,
+                                "name": _clean_alc_nm,
+                                "sound_transmission": _eff_alc_snd,
+                            }
     _bid_perf_tier = "success"
     _bid_perf_mult = 1.0
 
@@ -4066,6 +4183,11 @@ async def prepare_and_roll_action(
         "combat_tactical_archetype": chosen.get("combat_tactical_archetype") or (classification.get("combat_tactical_archetype", "") if is_custom else "") or "",
         "target_node_id": chosen.get("target_node_id") or "",
         "target_location": chosen.get("target_location") or (classification.get("target_location", "") if is_custom else "") or "",
+        "create_alcove_spec": (
+            dict(chosen["create_alcove_spec"])
+            if isinstance(chosen.get("create_alcove_spec"), dict)
+            else None
+        ),
         "target_realm_id": str(chosen.get("target_realm_id") or ""),
         "vessel_realm_id": str(chosen.get("vessel_realm_id") or ""),
         "portal_edge_type": str(chosen.get("portal_edge_type") or ""),

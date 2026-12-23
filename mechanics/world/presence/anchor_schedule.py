@@ -1192,6 +1192,95 @@ def _resolve_home_node(
     return SHARED_ABSTRACT_RESIDENCE_NODE
 
 
+def _resolve_materialized_unit_rooms(
+    home_node: str,
+    nodes_by_id: Mapping[str, Any] | None,
+    session_id: Optional[int],
+) -> tuple[str, str]:
+    """Return (awake_node_id, sleep_node_id) for materialized unit containers, else (home_node, home_node)."""
+    hn = str(home_node or "").strip()
+    if not hn or hn == SHARED_ABSTRACT_RESIDENCE_NODE:
+        return hn, hn
+    eff_map: Mapping[str, Any] | None = nodes_by_id if isinstance(nodes_by_id, Mapping) and nodes_by_id else None
+    if eff_map is None and session_id:
+        try:
+            raw_nodes = db.get_session_world_nodes(int(session_id)) or []
+            eff_map = {str(n["node_id"]): n for n in raw_nodes if isinstance(n, Mapping) and n.get("node_id")}
+        except Exception:
+            eff_map = None
+    if not eff_map:
+        return hn, hn
+    unit_node = eff_map.get(hn)
+    if not isinstance(unit_node, Mapping):
+        return hn, hn
+    from ..locations.room_tree import (
+        CONTAINER_SPACE_ROLES,
+        _parse_state_json,
+        get_children_in_memory,
+        get_node_space_role,
+        resolve_landing_node_id,
+    )
+    if get_node_space_role(unit_node) not in CONTAINER_SPACE_ROLES:
+        return hn, hn
+    children = [
+        c for c in get_children_in_memory(hn, eff_map)
+        if str(c.get("node_type") or "").upper() == "ROOM"
+    ]
+    if not children and _parse_state_json(unit_node).get("unit_materialized") is not True:
+        return hn, hn
+    living_cand = f"{hn}__living_room"
+    awake_nid = living_cand if living_cand in eff_map else resolve_landing_node_id(hn, eff_map)
+    bedroom_cand = f"{hn}__bedroom"
+    if bedroom_cand in eff_map:
+        sleep_nid = bedroom_cand
+    else:
+        bed_child = next(
+            (
+                str(c.get("node_id") or "")
+                for c in children
+                if str(c.get("privacy_level") or "").strip().lower() == "private"
+                and "bed" in f"{c.get('node_id') or ''} {c.get('name') or ''}".lower()
+            ),
+            "",
+        )
+        sleep_nid = bed_child or awake_nid
+    if not awake_nid or awake_nid == hn:
+        return hn, hn
+    return awake_nid, (sleep_nid or awake_nid)
+
+
+def _apply_unit_home_room_staging(
+    schedule: Dict[str, str],
+    home_node: str,
+    awake_home_node: str,
+    sleep_home_node: str,
+    *,
+    current_minute: Optional[int] = None,
+    sleep_windows: list[tuple[int, int]] | None = None,
+    phase_key: str = "",
+    canon_key: str = "",
+) -> Dict[str, str]:
+    """Map materialized unit `home_node` entries to `__living_room` (awake) or `__bedroom` (asleep)."""
+    if not home_node or awake_home_node == home_node:
+        return schedule
+    is_asleep_now = bool(
+        current_minute is not None
+        and sleep_windows
+        and _in_windows(int(current_minute) % 1440, sleep_windows)
+    )
+    out = dict(schedule)
+    for blk, val in out.items():
+        if val != home_node:
+            continue
+        if current_minute is not None and blk in (phase_key, canon_key):
+            out[blk] = sleep_home_node if is_asleep_now else awake_home_node
+        elif blk in ("night", "late_night"):
+            out[blk] = sleep_home_node
+        else:
+            out[blk] = awake_home_node
+    return out
+
+
 def resolve_anchor_schedule_nodes(
     npc: Mapping[str, Any],
     current_day: int = 1,
@@ -1378,6 +1467,26 @@ def resolve_anchor_schedule_nodes(
             )
         ] = pt_venue
         schedule[get_time_block_key(safe_min)] = pt_venue
+    awake_home_nid, sleep_home_nid = _resolve_materialized_unit_rooms(home_node, eff_nodes_map, session_id)
+    if awake_home_nid != home_node:
+        eff_phase_k = ""
+        eff_canon_k = ""
+        if current_minute is not None:
+            sm_u = int(current_minute) % 1440
+            eff_phase_k = get_detailed_npc_time_phase(
+                sm_u, current_day=int(current_day or 1), scen_key=scen_key, calendar_ctx=calendar_ctx
+            )
+            eff_canon_k = get_time_block_key(sm_u)
+        schedule = _apply_unit_home_room_staging(
+            schedule,
+            home_node,
+            awake_home_nid,
+            sleep_home_nid,
+            current_minute=current_minute,
+            sleep_windows=sleep_windows,
+            phase_key=eff_phase_k,
+            canon_key=eff_canon_k,
+        )
     return schedule
 
 

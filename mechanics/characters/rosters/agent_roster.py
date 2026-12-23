@@ -21,6 +21,7 @@ Each Agent includes:
 import hashlib
 import json
 import logging
+import random
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
@@ -1155,8 +1156,9 @@ def generate_anomalous_special_agents_roster(
             factions = db.get_factions(session_id) or []
         except Exception:
             factions = []
+    w_seed = db.get_session_world_seed(int(session_id)) if session_id else 1
     if not factions:
-        factions = namegen.get_scenario_starter_factions(scen_key, hash_val=int(session_id or 1))
+        factions = namegen.get_scenario_starter_factions(scen_key, hash_val=w_seed)
 
     for f in (factions or []):
         arch = str(f.get("faction_archetype_key") or infer_anomalous_faction_archetype(f) or f.get("faction_id") or "").strip()
@@ -1172,7 +1174,11 @@ def generate_anomalous_special_agents_roster(
         ("clandestine_faction", CLANDESTINE_SYNDICATE_BLUEPRINTS),
     ]
 
-    seed_base = int(session_id or 101) * 97 + 31
+    seed_base = (w_seed if session_id else 101) * 97 + 31
+    from mechanics.characters.races import build_stratified_furry_species_bag
+    from content.scenario_data import has_tag as _scen_has_tag
+    _is_furry_scen = _scen_has_tag(scen_key, "furry") or ("furry" in str(scen_key or "").lower())
+    _sib_race_map: Dict[str, str] = {}
     used_names: set[str] = set()
     used_coat_counts = collect_session_species_coat_counts(session_id) if session_id else {}
     roster: List[Dict[str, Any]] = []
@@ -1207,6 +1213,15 @@ def generate_anomalous_special_agents_roster(
                 pass
         if not hq_location:
             hq_location = raw_hq if (raw_hq and not raw_hq.startswith(("loc_", "zone_", "sub_"))) else faction_name
+
+        _fac_species_bag = (
+            build_stratified_furry_species_bag(
+                len(blueprints),
+                random.Random(f"agent_fac:{w_seed}:{faction_id}:{scen_key}"),
+            )
+            if _is_furry_scen
+            else []
+        )
 
         for local_idx, bp in enumerate(blueprints):
             if skew_female:
@@ -1267,7 +1282,14 @@ def generate_anomalous_special_agents_roster(
                 used_names.add(full_name.lower())
 
             npc_id = full_name.lower().replace(" ", "_").replace(".", "")
-            char_race = normalize_race("", scen_key, seed=f"{session_id}:agent:{ forced_surname.lower() if forced_surname else npc_id }")
+            if forced_surname and forced_surname.lower() in _sib_race_map:
+                char_race = _sib_race_map[forced_surname.lower()]
+            elif _is_furry_scen and local_idx < len(_fac_species_bag):
+                char_race = _fac_species_bag[local_idx]
+            else:
+                char_race = normalize_race("", scen_key, seed=f"{w_seed}:agent:{ forced_surname.lower() if forced_surname else npc_id }")
+            if forced_surname and forced_surname.lower() not in _sib_race_map:
+                _sib_race_map[forced_surname.lower()] = char_race
 
             drive, friction, quirk = _pick_agent_persona(faction_id, global_idx, seed_base)
 
@@ -1444,8 +1466,9 @@ def generate_student_special_agents_roster(
             factions = db.get_factions(session_id) or []
         except Exception:
             factions = []
+    w_seed_stu = db.get_session_world_seed(int(session_id)) if session_id else 1
     if not factions:
-        factions = namegen.get_scenario_starter_factions(scen_key, hash_val=int(session_id or 1))
+        factions = namegen.get_scenario_starter_factions(scen_key, hash_val=w_seed_stu)
     for f in (factions or []):
         arch = str(f.get("faction_archetype_key") or infer_anomalous_faction_archetype(f) or f.get("faction_id") or "").strip()
         if arch:
@@ -1459,7 +1482,18 @@ def generate_student_special_agents_roster(
         format_node_hierarchy = None
         resolve_session_location_tokens = None
 
-    seed_base = int(session_id or 101) * 131 + 709
+    seed_base = (w_seed_stu if session_id else 101) * 131 + 709
+    from mechanics.characters.races import build_stratified_furry_species_bag
+    from content.scenario_data import has_tag as _scen_has_tag_stu
+    _is_furry_stu = _scen_has_tag_stu(scen_key, "furry") or ("furry" in str(scen_key or "").lower())
+    _stu_species_bag = (
+        build_stratified_furry_species_bag(
+            len(STUDENT_SPECIAL_AGENT_BLUEPRINTS),
+            random.Random(f"student_agent:{w_seed_stu}:{scen_key}"),
+        )
+        if _is_furry_stu
+        else []
+    )
     seen_names: set[str] = set(used_names) if used_names else set()
     used_coat_counts = collect_session_species_coat_counts(session_id) if session_id else {}
     student_agents: List[Dict[str, Any]] = []
@@ -1513,7 +1547,10 @@ def generate_student_special_agents_roster(
                 used_names.add(full_name.lower())
 
         npc_id = full_name.lower().replace(" ", "_").replace(".", "")
-        char_race = normalize_race("", scen_key, seed=f"{session_id}:student_agent:{npc_id}")
+        if _is_furry_stu and idx < len(_stu_species_bag):
+            char_race = _stu_species_bag[idx]
+        else:
+            char_race = normalize_race("", scen_key, seed=f"{w_seed_stu}:student_agent:{npc_id}")
 
         drive, friction, quirk = _pick_agent_persona(faction_id, idx, seed_base)
 
@@ -1640,7 +1677,9 @@ def _build_merged_anomalous_high_school_directory(
         if c_name.lower() in agent_names_low or c_id in agent_ids_low:
             for attempt in range(25):
                 alt_name = namegen.generate_person_name(
-                    scen_key, gender=item.get("gender", "female"), seed=int(session_id or 1) * 173 + idx * 43 + attempt * 71
+                    scen_key,
+                    gender=item.get("gender", "female"),
+                    seed=(db.get_session_world_seed(int(session_id)) if session_id else 1) * 173 + idx * 43 + attempt * 71,
                 )
                 if item.get("grade") == "Faculty":
                     prefix = c_name.split()[0] if "." in c_name.split()[0] or c_name.split()[0] in ("Coach", "Nurse", "Dean", "Principal", "Chef", "Madame") else "Ms."

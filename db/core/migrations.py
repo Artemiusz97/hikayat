@@ -48,6 +48,7 @@ from .migrations_backfills import (
     _migrate_self_heal_main_area_and_roster_drift_v32,
     _migrate_phone_appointments_to_commitments,
     _migrate_contacts_intimacy_profiles,
+    migrate_recursive_room_trees_v77,
 )
 from .schema import SCHEMA
 
@@ -1236,6 +1237,28 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        76,
+        "add_sessions_world_seed_v76",
+        [
+            "ALTER TABLE sessions ADD COLUMN world_seed INTEGER DEFAULT NULL",
+        ],
+    )
+)
+
+SCHEMA_MIGRATIONS.append(
+    (
+        77,
+        "recursive_room_trees_v77",
+        [
+            "ALTER TABLE world_nodes ADD COLUMN space_role TEXT NOT NULL DEFAULT 'room'",
+            "ALTER TABLE world_nodes ADD COLUMN created_turn INTEGER NOT NULL DEFAULT 0",
+            "CREATE INDEX IF NOT EXISTS idx_world_nodes_parent_role ON world_nodes(session_id, parent_id, space_role)",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 
@@ -1528,6 +1551,12 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
             _migrate_social_energy_milestones_v75(conn)
         except Exception as e:
             log.warning("[migration 75] Warning: social energy milestones backfill encountered: %s", e)
+
+    if 77 in newly_applied:
+        try:
+            migrate_recursive_room_trees_v77(conn)
+        except Exception as e:
+            log.warning("[migration 77] Warning: recursive room trees backfill encountered: %s", e)
 
     try:
         _strip_legacy_session_fk_constraints(conn)

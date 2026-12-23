@@ -451,6 +451,12 @@ def synthesize_choice_from_seed(
         "friction_rivalry:call_bluff": f"Call {target} out directly on what {pron['subj']} {pron['is_are']} holding back",
         "callbacks_history:shared_moment": f"Check in with {target} on how {pron['subj']} {pron['has_have']} been holding up lately",
         "callbacks_history:mutual_ties": f"Ask {target} about mutual acquaintances and local happenings",
+        "friendly_situational:wildcard_str": f"Offer {target} a steady, practical hand with something right here",
+        "get_to_know:wildcard_per": f"Note a subtle detail about {target} and ask the story behind it",
+        "friendly_situational:wildcard_end": f"Share a calm, grounded word with {target} about getting through long days",
+        "get_to_know:wildcard_int": f"Offer {target} a thoughtful observation about {ctx_phrases['role_phrase']}",
+        "humor_banter:wildcard_agi": f"Match {target}'s tempo with quick timing and a playful remark",
+        "humor_banter:wildcard_luk": f"Toss {target} an offbeat, lucky icebreaker to see how {pron['subj']} reacts",
     }
 
     if t_id.startswith("friendly_situational:gossip_"):

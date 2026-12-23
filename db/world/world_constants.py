@@ -580,7 +580,7 @@ _LEGACY_NODE_ID_ALIASES: dict[str, str] = {
     "sub_hosp_pharmacy": "loc_hosp_emergency_triage",
     "sub_hosp_nurses_station": "loc_hosp_inpatient_wing",
     "sub_hosp_private_room": "loc_hosp_inpatient_wing",
-    "sub_hosp_rooftop_garden": "loc_hosp_inpatient_wing",
+    "sub_hosp_rooftop_solarium": "loc_hosp_inpatient_wing",
     "sub_hosp_psych_airlock": "loc_hosp_psych_ward",
     "sub_hosp_cognitive_rooms": "loc_hosp_psych_ward",
     "sub_hosp_therapy_lounge": "loc_hosp_psych_ward",

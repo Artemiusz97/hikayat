@@ -22,7 +22,6 @@ from .constants import (
     MANUAL_RECEIVE_INDICATORS,
     MOUTH_KISS_KEYWORDS,
     NON_GENITAL_BODY_PARTS,
-    NON_GENITAL_VERBS,
     ORAL_GIVE_INDICATORS,
     ORAL_KEYWORDS,
     ORAL_RECEIVE_INDICATORS,
@@ -315,7 +314,9 @@ def classify_intimate_act(
     player_name: str = "Player",
     partner_name: str = "Partner",
     partner_contact: Optional[Dict[str, Any]] = None,
-    narrative_str: str = ""
+    narrative_str: str = "",
+    *,
+    allow_narrative_promotion: bool = True,
 ) -> Dict[str, Any]:
     """
     Classifies an intimate action to determine act type, directionality, and sensitive spot matches.
@@ -330,7 +331,15 @@ def classify_intimate_act(
             "matched_spot": str
         }
     """
-    turn_raw = f"{action_str or ''} {narrative_str or ''}".lower().strip()
+    from mechanics.characters.physical_state import is_erotic_intimate_contact
+    from .constants import EXPLICIT_AFFECTION_VERBS, PHYSICAL_TOUCH_VERBS
+
+    eff_narrative_str = (
+        narrative_str
+        if (allow_narrative_promotion or is_erotic_intimate_contact(intimate_contact_str))
+        else ""
+    )
+    turn_raw = f"{action_str or ''} {eff_narrative_str or ''}".lower().strip()
     if not turn_raw:
         turn_raw = (intimate_contact_str or "").lower().strip()
     p_name_low = player_name.lower().strip()
@@ -375,27 +384,22 @@ def classify_intimate_act(
                 if not (has_continuation or is_prop_retrieval):
                     return res
             # If not currently in an ongoing intimate contact, innocent actions cannot be made intimate by background narrative
-            from mechanics.characters.physical_state import is_erotic_intimate_contact
             if not is_erotic_intimate_contact(intimate_contact_str):
+                has_explicit_affection = bool(
+                    matches_boundary(act_only, MOUTH_KISS_KEYWORDS)
+                    or matches_boundary(act_only, EXPLICIT_AFFECTION_VERBS)
+                    or matches_boundary(act_only, INTIMATE_INTENT_KEYWORDS)
+                )
                 has_partner_ref = bool(
                     (partner_low and partner_low in act_raw)
                     or matches_boundary(act_raw, ("her", "she", "hers", "him", "his", "them", "their"))
-                    or matches_boundary(act_only, MOUTH_KISS_KEYWORDS)
-                    or any(
-                        kw in act_only
-                        for kw in (
-                            "kiss", "kissing", "cuddle", "cuddling", "embrace", "embracing",
-                            "hug", "hugging", "undress", "undressing", "strip", "stripping",
-                            "make love", "seduce", "seducing", "flirt", "flirting"
-                        )
-                    )
+                    or has_explicit_affection
                 )
-                has_act_intimate = has_partner_ref and (
-                    matches_boundary(act_only, NON_GENITAL_VERBS) or
-                    matches_boundary(act_only, NON_GENITAL_BODY_PARTS) or
-                    any(kw in act_only for kw in INTIMATE_INTENT_KEYWORDS) or
-                    matches_boundary(act_only, MOUTH_KISS_KEYWORDS)
+                has_paired_touch = bool(
+                    matches_boundary(act_only, PHYSICAL_TOUCH_VERBS)
+                    and matches_boundary(act_only, NON_GENITAL_BODY_PARTS)
                 )
+                has_act_intimate = has_partner_ref and (has_explicit_affection or has_paired_touch)
                 if not has_act_intimate:
                     return res
 
@@ -435,7 +439,12 @@ def classify_intimate_act(
     # If text explicitly only mentions non-genital parts and verbs without any genital keywords
     has_genital_kw = matches_boundary(clean_text, ALL_GENITAL_KEYWORDS)
     if not is_foreplay_only and not has_genital_kw and not (has_ongoing_genital_ic and has_active_continuation_cue):
-        if matches_boundary(clean_text, NON_GENITAL_VERBS) or matches_boundary(clean_text, NON_GENITAL_BODY_PARTS):
+        has_explicit_aff_clean = matches_boundary(clean_text, EXPLICIT_AFFECTION_VERBS)
+        has_paired_touch_clean = (
+            matches_boundary(clean_text, PHYSICAL_TOUCH_VERBS)
+            and matches_boundary(clean_text, NON_GENITAL_BODY_PARTS)
+        )
+        if has_explicit_aff_clean or has_paired_touch_clean:
             res["act_type"] = "foreplay_nongenital"
             is_foreplay_only = True
 

@@ -868,7 +868,9 @@ def ensure_starter_factions(session_id: int, scenario_key: str = "fantasy") -> l
 
     is_nsfw = scenario_data.is_nsfw_scenario(scen_key)
     is_anom = scenario_data.is_anomalous_incursions_scenario(scen_key)
-    starters = namegen.get_scenario_starter_factions(scen_key, is_nsfw=is_nsfw, hash_val=int(session_id or 1))
+    starters = namegen.get_scenario_starter_factions(
+        scen_key, is_nsfw=is_nsfw, hash_val=db.get_session_world_seed(int(session_id)) if session_id else 1
+    )
 
     school_roster = []
     if is_school_scenario(scen_key) or scenario_data.is_anomalous_high_school_scenario(scen_key):

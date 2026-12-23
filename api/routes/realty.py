@@ -118,15 +118,27 @@ async def _execute_realty_purchase_locked(
         await ensure_realm_comms_available(session_id, session=session)
         if not eff_uid:
             eff_uid = int(session.get("host_user_id") or 0)
+        _buy_turn = int((session or {}).get("turn_count") or 0)
         res = await adb(
             db.atomic_purchase_property,
             session_id,
             eff_uid,
             req.property_id,
             req.set_primary,
+            _buy_turn,
         )
         if not res.get("ok"):
             _raise_for_realty_failure(res)
+        from mechanics.world.locations.realty_catalog import resolve_single_room_unit_template_id
+        _cat_entry = res.get("catalog_entry") or {}
+        _prop_target_nid = str(_cat_entry.get("bedroom_node_id") or "").strip()
+        _prop_tpl_id = str(
+            _cat_entry.get("unit_template_id")
+            or resolve_single_room_unit_template_id(_prop_target_nid)
+        ).strip()
+        if _prop_target_nid and _prop_tpl_id:
+            from mechanics.world.locations.unit_templates import ensure_unit_interior_materialized
+            await adb(ensure_unit_interior_materialized, session_id, _prop_target_nid, _buy_turn)
         payload = await adb(build_realty_payload, session_id, eff_uid)
 
     prop_name = (res.get("catalog_entry") or {}).get("name") or req.property_id

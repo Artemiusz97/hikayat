@@ -1169,12 +1169,12 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
         if has_merch_arch and work_nid:
             _w_node_chk = ctx.nodes_by_id.get(work_nid)
             if is_discreet_or_secluded_room(_w_node_chk):
-                _w_meta_chk = parse_node_state(_w_node_chk)
-                _w_psub = str(_w_meta_chk.get("parent_sub_id") or "").strip()
-                if _w_psub and _w_psub in ctx.nodes_by_id:
-                    work_nid = _w_psub
-                    if sched_nid == str(_w_node_chk.get("node_id") or ""):
-                        sched_nid = _w_psub
+                _w_pid = str((_w_node_chk or {}).get("parent_id") or "").strip()
+                _w_parent = ctx.nodes_by_id.get(_w_pid) if _w_pid else None
+                if _w_parent and str(_w_parent.get("node_type") or "").upper() == "ROOM":
+                    work_nid = _w_pid
+                    if sched_nid == str((_w_node_chk or {}).get("node_id") or ""):
+                        sched_nid = _w_pid
         npc_key_str = str(r_row.get("person_key") or r_row.get("npc_id") or merged_npc.get("name") or "").strip().lower()
         pin_work_nid = resolve_facility_pinned_room(
             work_nid,
@@ -1456,8 +1456,53 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             paired_idx.add(i)
             units.append([i])
 
+    # Soft species-family diversity tie-breaker for ambient Tier-5 units (priority >= 3) when overflowing
     admitted = 0
     overflow = 0
+    if bystander_cap > 0 and sum(len(u) for u in units) > bystander_cap:
+        from mechanics.characters.races import get_species_family
+
+        def _unit_families(u: list[int]) -> list[str]:
+            fams: list[str] = []
+            for u_idx in u:
+                npc_obj = candidates[u_idx]["npc"]
+                fams.append(get_species_family(str(npc_obj.get("race") or (npc_obj.get("basic_info") or {}).get("race") or "")))
+            return fams
+
+        def _is_ambient_unit(u: list[int]) -> bool:
+            return all(int((candidates[u_idx].get("priority") or (0,))[0]) >= 3 for u_idx in u)
+
+        def _unit_tier(u: list[int]) -> int:
+            return min(int((candidates[u_idx].get("priority") or (0,))[0]) for u_idx in u)
+
+        family_counts: dict[str, int] = {}
+        reordered: list[list[int]] = []
+        pending = list(units)
+        while pending:
+            head = pending.pop(0)
+            head_fams = _unit_families(head)
+            if _is_ambient_unit(head) and any(f != "human" and family_counts.get(f, 0) >= 2 for f in head_fams):
+                head_tier = _unit_tier(head)
+                swap_pos = next(
+                    (
+                        p_i for p_i, cand_u in enumerate(pending)
+                        if _is_ambient_unit(cand_u)
+                        and _unit_tier(cand_u) == head_tier
+                        and all(f == "human" or family_counts.get(f, 0) < 2 for f in _unit_families(cand_u))
+                    ),
+                    None,
+                )
+                if swap_pos is not None:
+                    chosen = pending.pop(swap_pos)
+                    pending.append(head)
+                    head = chosen
+                    head_fams = _unit_families(head)
+            reordered.append(head)
+            for f in head_fams:
+                if f != "human":
+                    family_counts[f] = family_counts.get(f, 0) + 1
+        units = reordered
+
     for unit in units:
         if bystander_cap <= 0 or (admitted + len(unit) > bystander_cap):
             overflow += len(unit)

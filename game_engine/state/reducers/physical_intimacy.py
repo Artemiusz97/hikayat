@@ -21,7 +21,6 @@ from mechanics.characters.physical_state import (
     match_actor_key,
 )
 from mechanics.intimacy.intimate_excitement import (
-    apply_s3_garment_loosening,
     calculate_refractory_duration,
     check_and_resolve_refractory_clock,
     classify_intimate_act,
@@ -31,6 +30,7 @@ from mechanics.intimacy.intimate_excitement import (
     infer_stage_from_action,
     is_in_dialogue_movement,
     is_in_refractory_cooldown,
+    is_partner_romantically_receptive,
     reconcile_flow_on_redress_or_move,
     transition_intimacy_stage,
 )
@@ -1420,6 +1420,21 @@ def _resolve_active_intimacy_turn(
     if act_sub_intent == "slow_down":
         return
 
+    _act_intent_pi = ""
+    _act_cat_pi = ""
+    _act_dict_pi: Optional[dict[str, Any]] = None
+    for _a_pi in (pctx.actions or []):
+        if isinstance(_a_pi, dict):
+            _ri_pi = _a_pi.get("resolved_intent") if isinstance(_a_pi.get("resolved_intent"), dict) else {}
+            _act_intent_pi = str(_ri_pi.get("intent") or _a_pi.get("intent") or "").strip().lower()
+            _act_cat_pi = str(_ri_pi.get("category") or _a_pi.get("category") or "").strip().lower()
+            _act_dict_pi = _a_pi
+            break
+
+    has_flow_pre = isinstance(pctx.updated_phys.get("intimacy_flow"), dict)
+    flow_stage_pre = normalize_stage_code(pctx.updated_phys["intimacy_flow"].get("stage"), default="S0") if has_flow_pre else "S0"
+    _allow_nar_promo = bool(was_erotic or is_erotic or flow_stage_pre != "S0")
+
     if is_aftercare_transition:
         _apply_aftercare_transition(pctx, sess_dict, partner_contacts, partner_contact, player_dict, is_female_player, target_p)
     else:
@@ -1429,7 +1444,8 @@ def _resolve_active_intimacy_turn(
             player_name=pctx.player_name,
             partner_name=pctx.partner,
             partner_contact=partner_contact,
-            narrative_str=narrative_text,
+            narrative_str=narrative_text if _allow_nar_promo else "",
+            allow_narrative_promotion=_allow_nar_promo,
         )
         if partner_contacts and len(partner_contacts) >= 2 and act_class["act_type"] in ("none", "foreplay_nongenital"):
             for extra_pc in partner_contacts[1:]:
@@ -1442,7 +1458,8 @@ def _resolve_active_intimacy_turn(
                     player_name=pctx.player_name,
                     partner_name=extra_name,
                     partner_contact=extra_pc,
-                    narrative_str=narrative_text,
+                    narrative_str=narrative_text if _allow_nar_promo else "",
+                    allow_narrative_promotion=_allow_nar_promo,
                 )
                 if extra_class["act_type"] not in ("none", "foreplay_nongenital"):
                     act_class = extra_class
@@ -1456,12 +1473,22 @@ def _resolve_active_intimacy_turn(
         )
         has_flow = isinstance(pctx.updated_phys.get("intimacy_flow"), dict)
         flow_stage = normalize_stage_code(pctx.updated_phys["intimacy_flow"].get("stage"), default="S0") if has_flow else "S0"
-        if has_flow and action_succeeded:
+        _partner_receptive_pi = is_partner_romantically_receptive(partner_contact, action_dict=_act_dict_pi)
+        if has_flow and action_succeeded and (
+            _allow_nar_promo
+            or is_genital_act
+            or _act_intent_pi in ("intimate_act", "affection_touch", "romantic_confession")
+            or _act_cat_pi in ("flirt_chemistry", "lewd_explicit")
+            or act_sub_intent in ("kiss", "foreplay", "flirt", "flirt_chemistry", "romantic_warm")
+        ):
             inferred_st = infer_stage_from_action(
                 act_class["act_type"],
                 act_text,
                 act_sub_intent,
                 current_stage=flow_stage,
+                action_intent=_act_intent_pi,
+                action_category=_act_cat_pi,
+                partner_receptive=_partner_receptive_pi,
             )
             if STAGE_ORDER.get(inferred_st, 0) > STAGE_ORDER.get(flow_stage, 0):
                 pctx.updated_phys["intimacy_flow"] = transition_intimacy_stage(
@@ -1513,25 +1540,6 @@ def _resolve_active_intimacy_turn(
                 include_player=expose_p,
                 include_partner=expose_n,
             )
-        elif is_s3_physical_act and action_succeeded and not in_s1_s2_warmup:
-            actors_s3 = pctx.updated_phys.get("actors") if isinstance(pctx.updated_phys.get("actors"), dict) else {}
-            if actors_s3:
-                p_k_s3 = find_player_actor_key(actors_s3, party=pctx.party, session_id=pctx.session_id) or match_actor_key(pctx.player_name, actors_s3)
-                s3_keys = [p_k_s3] if p_k_s3 else []
-                for pc_s3 in (partner_contacts or ([partner_contact] if partner_contact else [])):
-                    pn_s3 = str(pc_s3.get("name") or "").strip() if isinstance(pc_s3, dict) else ""
-                    if pn_s3:
-                        mk_s3 = match_actor_key(pn_s3, actors_s3)
-                        if mk_s3 and mk_s3 not in s3_keys:
-                            s3_keys.append(mk_s3)
-                if not s3_keys and target_p:
-                    mk_fb = match_actor_key(target_p, actors_s3)
-                    if mk_fb:
-                        s3_keys.append(mk_fb)
-                for ak_s3 in s3_keys:
-                    adata_s3 = actors_s3.get(ak_s3)
-                    if isinstance(adata_s3, dict) and isinstance(adata_s3.get("clothing"), dict):
-                        apply_s3_garment_loosening(adata_s3["clothing"])
 
         prev_ic_low = str(prev_ic).lower()
         if in_s1_s2_warmup:

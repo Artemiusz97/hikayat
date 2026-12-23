@@ -725,9 +725,6 @@ export const LegacySubObjectives = ({ subObjectives = [], onOpenWorldMap, t }) =
 
 export const FogOfWarDossierSection = ({
   questObj,
-  allowTurnIn = true,
-  busyAction,
-  onTurnIn,
   scenario = 'fantasy',
   t,
 }) => {
@@ -939,85 +936,48 @@ export const FogOfWarDossierSection = ({
         </div>
       )}
 
-      {/* Turn-In Disposition Actions */}
-      {allowTurnIn &&
-        questObj?.quest_id &&
-        (() => {
-          const hasAcquiredItem = Boolean(tItem.has_item && tItem.disposition === 'acquired');
-          const hasUnacquiredRequiredItem = Boolean(questObj?.required_item && tItem.has_item && !hasAcquiredItem);
-          const canDeliver =
-            !hasUnacquiredRequiredItem &&
-            (fow.turn_in_rules?.mode === 'direct_client' ||
-              Boolean(
-                fow.climax?.completed ||
-                  fow.main_objective?.completed ||
-                  questObj?.climax_ready ||
-                  !fow.main_objective?.stages?.length
-              ));
-          if (!canDeliver && !hasAcquiredItem) return null;
-          return (
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {canDeliver && (
-                <button
-                  type="button"
-                  disabled={Boolean(busyAction)}
-                  onClick={() => onTurnIn(questObj.quest_id, 'deliver')}
-                  className="px-2.5 py-1 rounded bg-emerald-950/60 hover:bg-emerald-900/70 text-emerald-300 border border-emerald-700/60 text-[11px] font-bold transition-colors"
-                >
-                  📦 {t('quests.deliver_contract', 'Deliver')}
-                </button>
-              )}
-              {canDeliver && twist.is_discovered && twist.side_switch_available && (
-                <button
-                  type="button"
-                  disabled={Boolean(busyAction)}
-                  onClick={() => onTurnIn(questObj.quest_id, 'side_switch')}
-                  className="px-2.5 py-1 rounded bg-purple-950/60 hover:bg-purple-900/70 text-purple-200 border border-purple-600/60 text-[11px] font-bold transition-colors"
-                >
-                  🤝 {t('quests.side_switch', 'Side-Switch (1.25x)')}
-                </button>
-              )}
-              {canDeliver && twist.is_discovered && twist.blackmail_available && (
-                <button
-                  type="button"
-                  disabled={Boolean(busyAction)}
-                  onClick={() => onTurnIn(questObj.quest_id, 'blackmail_client')}
-                  className="px-2.5 py-1 rounded bg-amber-950/60 hover:bg-amber-900/70 text-amber-200 border border-amber-600/60 text-[11px] font-bold transition-colors"
-                >
-                  🕵️ {t('quests.blackmail_client', 'Blackmail (2x)')}
-                </button>
-              )}
-              {hasAcquiredItem && (
-                <>
-                  <button
-                    type="button"
-                    disabled={Boolean(busyAction)}
-                    onClick={() => onTurnIn(questObj.quest_id, 'keep')}
-                    className="px-2.5 py-1 rounded bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-200 border border-cyan-700/50 text-[11px] font-bold transition-colors"
-                  >
-                    🎒 {t('quests.keep_item', 'Keep Item')}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={Boolean(busyAction)}
-                    onClick={() => onTurnIn(questObj.quest_id, 'fence')}
-                    className="px-2.5 py-1 rounded bg-amber-950/50 hover:bg-amber-900/60 text-amber-300 border border-amber-700/50 text-[11px] font-bold transition-colors"
-                  >
-                    💰 {t('quests.fence_item', 'Fence (1.5x)')}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={Boolean(busyAction)}
-                    onClick={() => onTurnIn(questObj.quest_id, 'destroy')}
-                    className="px-2.5 py-1 rounded bg-red-950/50 hover:bg-red-900/60 text-red-300 border border-red-800/50 text-[11px] font-bold transition-colors"
-                  >
-                    🔥 {t('quests.destroy_item', 'Destroy')}
-                  </button>
-                </>
-              )}
-            </div>
-          );
-        })()}
+      {/* In-World Resolution Hints (Turn-in / MacGuffin choices happen strictly in play) */}
+      {(() => {
+        const hasAcquiredItem = Boolean(tItem.has_item && tItem.disposition === 'acquired');
+        const hasUnacquiredRequiredItem = Boolean(questObj?.required_item && tItem.has_item && !hasAcquiredItem);
+        const canDeliver =
+          !hasUnacquiredRequiredItem &&
+          (fow.turn_in_rules?.mode === 'direct_client' ||
+            Boolean(
+              fow.climax?.completed ||
+                fow.main_objective?.completed ||
+                questObj?.climax_ready ||
+                !fow.main_objective?.stages?.length
+            ));
+        if (!canDeliver && !hasAcquiredItem) return null;
+        const clientName = questObj?.client_npc || t('quests.client_fallback', 'the client');
+        const clientLoc = questObj?.client_location
+          ? formatCleanLocation(questObj.client_location)
+          : t('quests.their_location_fallback', 'their location');
+        const itemName = tItem.name || questObj?.required_item || t('quests.item_fallback', 'the item');
+        return (
+          <div className="space-y-1.5 pt-1">
+            {canDeliver && (
+              <div className="rounded-lg border border-emerald-700/35 bg-emerald-950/20 px-2.5 py-1.5 text-[11px] text-emerald-200/90 leading-snug hk-quest-prose">
+                {t('quests.turn_in_in_world_hint', {
+                  client: clientName,
+                  location: clientLoc,
+                  defaultValue: 'Meet {{client}} in person ({{location}}) to deliver or resolve this contract.',
+                })}
+              </div>
+            )}
+            {hasAcquiredItem && (
+              <div className="rounded-lg border border-amber-700/35 bg-amber-950/20 px-2.5 py-1.5 text-[11px] text-amber-200/90 leading-snug hk-quest-prose">
+                {t('quests.macguffin_in_world_hint', {
+                  item: itemName,
+                  defaultValue:
+                    'You carry {{item}} — decide its fate in play (keep, destroy, or sell it at a merchant/fence).',
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 };

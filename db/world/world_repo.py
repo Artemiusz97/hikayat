@@ -6,7 +6,7 @@ import logging
 import time
 import re
 import heapq
-from collections import defaultdict
+from collections import defaultdict, deque
 from contextlib import nullcontext
 from typing import Any
 from ..core import *
@@ -511,6 +511,59 @@ def _is_world_node_hidden_unrevealed(node: dict[str, Any] | None, state: dict[st
     return True
 
 
+def _is_unit_interior_hidden_local(
+    unit_node: dict[str, Any],
+    unit_state: dict[str, Any],
+    *,
+    current_node_id: str = "",
+    current_day: int = 1,
+    owned_node_ids: set[str] | None = None,
+    ancestor_of_current: set[str] | None = None,
+) -> bool:
+    """Pure DB-local unit fog check matching spec §4.4 `is_unit_interior_hidden` semantics."""
+    role = str(unit_node.get("space_role") or unit_state.get("space_role") or "room").strip().lower()
+    if role not in ("unit", "wing"):
+        return False
+    access_tier = str(unit_node.get("access_tier") or "").strip().lower()
+    col_priv = str(unit_node.get("privacy_level") or "").strip().lower()
+    state_priv = str(unit_state.get("privacy_level") or "").strip().lower()
+    if access_tier != "private" and col_priv != "private" and state_priv != "private":
+        return False
+    unit_id = str(unit_node.get("node_id") or "")
+    if not unit_id:
+        return False
+    if owned_node_ids and unit_id in owned_node_ids:
+        return False
+    if ancestor_of_current and unit_id in ancestor_of_current:
+        return False
+    if current_node_id and current_node_id == unit_id:
+        return False
+    if (
+        unit_state.get("discovered") is True
+        or unit_state.get("visited") is True
+        or unit_state.get("is_player_owned") is True
+        or unit_state.get("player_owned") is True
+        or unit_state.get("owned_by_player") is True
+        or unit_state.get("player_has_spare_key") is True
+        or unit_state.get("spare_key_granted") is True
+        or unit_state.get("has_spare_key") is True
+        or unit_state.get("unlocked_permanent") is True
+        or unit_state.get("is_unlocked") is True
+        or unit_state.get("unlocked") is True
+        or unit_state.get("invited") is True
+        or unit_state.get("npc_invited") is True
+        or unit_state.get("player_invited") is True
+    ):
+        return False
+    try:
+        unlocked_until = int(unit_state.get("unlocked_until_day") or 0)
+    except (TypeError, ValueError):
+        unlocked_until = 0
+    if unlocked_until > 0 and unlocked_until >= max(1, int(current_day or 1)):
+        return False
+    return True
+
+
 def _synthesize_session_locations_from_world_nodes(
     session_id: int,
     nodes: list[dict[str, Any]],
@@ -540,6 +593,72 @@ def _synthesize_session_locations_from_world_nodes(
         and _is_world_node_hidden_unrevealed(n, state_map.get(nid, {}))
     }
 
+    has_private_container = False
+    for nid, n in node_map.items():
+        if str(n.get("node_type") or "").upper() != "ROOM":
+            continue
+        n_st = state_map.get(nid, {})
+        role = str(n.get("space_role") or n_st.get("space_role") or "room").strip().lower()
+        if role in ("unit", "wing") and (
+            str(n.get("access_tier") or "").strip().lower() == "private"
+            or str(n.get("privacy_level") or "").strip().lower() == "private"
+            or str(n_st.get("privacy_level") or "").strip().lower() == "private"
+        ):
+            has_private_container = True
+            break
+
+    current_node_id = ""
+    current_day = 1
+    owned_node_ids: set[str] = set()
+    ancestor_of_current: set[str] = set()
+    if has_private_container and session_id:
+        with get_conn() as conn:
+            s_row = conn.execute(
+                "SELECT current_node_id, current_day FROM sessions WHERE id = ?",
+                (session_id,),
+            ).fetchone()
+            if s_row:
+                current_node_id = str(s_row["current_node_id"] or "").strip()
+                current_day = max(1, int(s_row["current_day"] or 1))
+            if conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='player_properties' LIMIT 1"
+            ).fetchone():
+                pp_rows = conn.execute(
+                    "SELECT facility_node_id FROM player_properties WHERE session_id = ?",
+                    (session_id,),
+                ).fetchall()
+                owned_node_ids = {
+                    str(r["facility_node_id"] or "").strip()
+                    for r in pp_rows
+                    if r["facility_node_id"]
+                }
+        cur_ptr = current_node_id
+        seen_anc: set[str] = set()
+        while cur_ptr and cur_ptr not in seen_anc:
+            seen_anc.add(cur_ptr)
+            cur_obj = node_map.get(cur_ptr)
+            if not cur_obj:
+                break
+            pid = str(cur_obj.get("parent_id") or "").strip()
+            if pid:
+                ancestor_of_current.add(pid)
+            cur_ptr = pid
+
+    hidden_unit_ids: set[str] = set()
+    if has_private_container:
+        for nid, n in node_map.items():
+            if str(n.get("node_type") or "").upper() != "ROOM":
+                continue
+            if _is_unit_interior_hidden_local(
+                n,
+                state_map.get(nid, {}),
+                current_node_id=current_node_id,
+                current_day=current_day,
+                owned_node_ids=owned_node_ids,
+                ancestor_of_current=ancestor_of_current,
+            ):
+                hidden_unit_ids.add(nid)
+
     synthesized: list[dict[str, Any]] = []
     facilities_with_rooms: set[str] = set()
 
@@ -552,6 +671,22 @@ def _synthesize_session_locations_from_world_nodes(
         n_state = state_map.get(nid, {})
         if _is_world_node_hidden_unrevealed(n, n_state):
             continue
+
+        if hidden_unit_ids:
+            is_inside_hidden_unit = False
+            ptr = str(n.get("parent_id") or "").strip()
+            seen_u: set[str] = {nid}
+            while ptr and ptr not in seen_u:
+                seen_u.add(ptr)
+                if ptr in hidden_unit_ids:
+                    is_inside_hidden_unit = True
+                    break
+                p_obj = node_map.get(ptr)
+                if not p_obj or str(p_obj.get("node_type") or "").upper() != "ROOM":
+                    break
+                ptr = str(p_obj.get("parent_id") or "").strip()
+            if is_inside_hidden_unit:
+                continue
 
         roles = get_node_hierarchy_roles_in_memory(nid, node_map)
         realm = roles.get("realm")
@@ -674,17 +809,23 @@ def save_world_node(
     curfew_end_min: int | None = None,
     atmosphere: str = "",
     is_dynamic: int = 0,
-    state_json: str | dict | None = None
+    state_json: str | dict | None = None,
+    space_role: str | None = None,
+    created_turn: int | None = None,
 ) -> bool:
-    """Upserts a spatial graph node into world_nodes, preserving state_json if not provided."""
+    """Upserts a spatial graph node into world_nodes, preserving state_json, space_role, and created_turn if not provided."""
     s_json_val = json.dumps(state_json) if isinstance(state_json, dict) else state_json
+    exp_space_role = 1 if space_role is not None else 0
+    ins_space_role = (str(space_role).strip().lower() or "room") if space_role is not None else "room"
+    exp_created_turn = 1 if created_turn is not None else 0
+    ins_created_turn = int(created_turn) if created_turn is not None else 0
     with get_conn() as conn:
         conn.execute(
             """INSERT INTO world_nodes
                (session_id, node_id, parent_id, name, node_type, category, privacy_level,
                 is_enclosed, is_transit_hub, access_tier, curfew_start_min, curfew_end_min,
-                atmosphere, is_dynamic, state_json, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                atmosphere, is_dynamic, state_json, created_at, space_role, created_turn)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(session_id, node_id) DO UPDATE SET
                parent_id=excluded.parent_id,
                name=excluded.name,
@@ -698,11 +839,14 @@ def save_world_node(
                curfew_end_min=excluded.curfew_end_min,
                atmosphere=excluded.atmosphere,
                is_dynamic=excluded.is_dynamic,
-               state_json=CASE WHEN excluded.state_json IS NOT NULL THEN excluded.state_json ELSE COALESCE(world_nodes.state_json, '{}') END""",
+               state_json=CASE WHEN excluded.state_json IS NOT NULL THEN excluded.state_json ELSE COALESCE(world_nodes.state_json, '{}') END,
+               space_role=CASE WHEN ? THEN excluded.space_role ELSE COALESCE(NULLIF(world_nodes.space_role, ''), 'room') END,
+               created_turn=CASE WHEN ? THEN excluded.created_turn ELSE COALESCE(world_nodes.created_turn, 0) END""",
             (
                 session_id, node_id, parent_id, name, node_type, category, privacy_level,
                 is_enclosed, is_transit_hub, access_tier, curfew_start_min, curfew_end_min,
-                atmosphere, is_dynamic, s_json_val, time.time()
+                atmosphere, is_dynamic, s_json_val, time.time(), ins_space_role, ins_created_turn,
+                exp_space_role, exp_created_turn,
             )
         )
     return True
@@ -937,7 +1081,7 @@ _OPEN_SIGHTLINE_EDGE_TYPES: frozenset[str] = frozenset({
     "archway", "courtyard", "pathway", "glass_partition", "glass", "open_arch",
 })
 _OPEN_BLIND_EDGE_TYPES: frozenset[str] = frozenset({
-    "hallway", "internal", "stairs", "stairwell", "corridor",
+    "hallway", "internal", "stairs", "stairwell", "corridor", "alcove_threshold",
 })
 
 
@@ -1244,17 +1388,42 @@ def get_outgoing_edges(session_id: int, from_node_id: str, include_parent_pathwa
         curr_node = get_world_node(session_id, from_node_id)
         if curr_node and curr_node.get("node_type") == "ROOM" and curr_node.get("parent_id"):
             parent_id = curr_node["parent_id"]
-            parent_edges = get_outgoing_edges(session_id, parent_id, include_parent_pathways=False)
-            existing_targets = {e["to_node_id"] for e in edges} | {from_node_id, parent_id}
-            for pe in parent_edges:
-                if pe.get("edge_type") in ("pathway", "cross_zone", "Cross-Zone") and pe["to_node_id"] not in existing_targets:
-                    inherited = dict(pe)
-                    inherited["from_node_id"] = from_node_id
-                    inherited["travel_minutes"] = int(pe.get("travel_minutes", 2)) + 1
-                    inherited["_inherited_parent_edge"] = True
-                    edges.append(inherited)
-                    existing_targets.add(pe["to_node_id"])
-            edges.sort(key=lambda x: x.get("travel_minutes", 0))
+            parent_node = get_world_node(session_id, parent_id)
+            if parent_node and str(parent_node.get("node_type") or "").upper() == "FACILITY":
+                def _node_is_entrance(n_obj: dict[str, Any]) -> bool:
+                    raw_st = n_obj.get("state_json")
+                    st_obj: dict[str, Any] = {}
+                    if isinstance(raw_st, dict):
+                        st_obj = raw_st
+                    elif isinstance(raw_st, str) and raw_st.strip():
+                        try:
+                            parsed = json.loads(raw_st)
+                            if isinstance(parsed, dict):
+                                st_obj = parsed
+                        except (TypeError, ValueError, json.JSONDecodeError):
+                            st_obj = {}
+                    return bool(st_obj.get("is_entrance"))
+
+                nodes_ro, _ = _get_session_world_nodes_ro(session_id)
+                sibling_rooms = [
+                    n for n in nodes_ro
+                    if str(n.get("node_type") or "").upper() == "ROOM"
+                    and str(n.get("parent_id") or "") == str(parent_id)
+                ]
+                has_any_entrance = any(_node_is_entrance(sn) for sn in sibling_rooms)
+                allow_inherit = _node_is_entrance(curr_node) or not has_any_entrance
+                if allow_inherit:
+                    parent_edges = get_outgoing_edges(session_id, parent_id, include_parent_pathways=False)
+                    existing_targets = {e["to_node_id"] for e in edges} | {from_node_id, parent_id}
+                    for pe in parent_edges:
+                        if pe.get("edge_type") in ("pathway", "cross_zone", "Cross-Zone") and pe["to_node_id"] not in existing_targets:
+                            inherited = dict(pe)
+                            inherited["from_node_id"] = from_node_id
+                            inherited["travel_minutes"] = int(pe.get("travel_minutes", 2)) + 1
+                            inherited["_inherited_parent_edge"] = True
+                            edges.append(inherited)
+                            existing_targets.add(pe["to_node_id"])
+                    edges.sort(key=lambda x: x.get("travel_minutes", 0))
 
     return edges
 
@@ -1352,6 +1521,296 @@ def is_node_or_parent_transit_hub(session_id: int, node_id: str) -> bool:
         return True
     ancestors = get_node_ancestors(session_id, node_id)
     return any(bool(a.get("is_transit_hub")) for a in ancestors if a.get("node_type") not in ("ZONE", "REALM"))
+
+
+def _resolve_node_key_in_map(node_id: str, by_id: dict[str, dict[str, Any]]) -> str | None:
+    if not node_id:
+        return None
+    if node_id in by_id:
+        return node_id
+    alias = _LEGACY_NODE_ID_ALIASES.get(node_id)
+    if alias and alias in by_id:
+        return alias
+    for cand in _SCHOOL_CLUB_NODE_ID_FALLBACKS.get(str(node_id).lower(), ()):
+        if cand in by_id:
+            return cand
+    return None
+
+
+def get_node_descendants(
+    session_id: int,
+    root_node_id: str,
+    *,
+    include_self: bool = False,
+    conn: Any = None,
+) -> list[dict]:
+    """Returns BFS-ordered descendant world_nodes under root_node_id with cycle protection."""
+    if not session_id or not root_node_id:
+        return []
+    nodes_ro, by_id = _get_session_world_nodes_ro(int(session_id), conn=conn)
+    start_id = _resolve_node_key_in_map(str(root_node_id), by_id)
+    if not start_id:
+        return []
+    children_by_parent: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for n in nodes_ro:
+        pid = str(n.get("parent_id") or "").strip()
+        if pid:
+            children_by_parent[pid].append(n)
+    result: list[dict[str, Any]] = []
+    visited: set[str] = {start_id}
+    queue: deque[str] = deque([start_id])
+    if include_self:
+        result.append(dict(by_id[start_id]))
+    while queue:
+        cur_id = queue.popleft()
+        for child in children_by_parent.get(cur_id, ()):
+            c_id = str(child.get("node_id") or "").strip()
+            if not c_id or c_id in visited:
+                continue
+            visited.add(c_id)
+            result.append(dict(child))
+            queue.append(c_id)
+    return result
+
+
+def get_owning_facility_node(
+    session_id: int,
+    node_id: str,
+    *,
+    conn: Any = None,
+) -> dict | None:
+    """Walks parent_id upward (cycle-safe) and returns the owning FACILITY node, or None."""
+    if not session_id or not node_id:
+        return None
+    _, by_id = _get_session_world_nodes_ro(int(session_id), conn=conn)
+    start_id = _resolve_node_key_in_map(str(node_id), by_id)
+    if not start_id:
+        return None
+    visited: set[str] = set()
+    cur_id: str | None = start_id
+    while cur_id and cur_id not in visited:
+        visited.add(cur_id)
+        cur_node = by_id.get(cur_id)
+        if not cur_node:
+            break
+        if str(cur_node.get("node_type") or "").upper() == "FACILITY":
+            return dict(cur_node)
+        raw_pid = str(cur_node.get("parent_id") or "").strip()
+        cur_id = _resolve_node_key_in_map(raw_pid, by_id) if raw_pid else None
+    return None
+
+
+def get_room_depth_below_facility(
+    session_id: int,
+    node_id: str,
+    *,
+    conn: Any = None,
+) -> int:
+    """Returns 0 for FACILITY/above/missing, 1 for direct child ROOM, and 2-3 for nested rooms/alcoves."""
+    if not session_id or not node_id:
+        return 0
+    _, by_id = _get_session_world_nodes_ro(int(session_id), conn=conn)
+    start_id = _resolve_node_key_in_map(str(node_id), by_id)
+    if not start_id:
+        return 0
+    cur_node = by_id.get(start_id)
+    if not cur_node or str(cur_node.get("node_type") or "").upper() != "ROOM":
+        return 0
+    depth = 1
+    visited: set[str] = {start_id}
+    raw_pid = str(cur_node.get("parent_id") or "").strip()
+    while raw_pid:
+        p_key = _resolve_node_key_in_map(raw_pid, by_id)
+        if not p_key or p_key in visited:
+            break
+        visited.add(p_key)
+        p_node = by_id.get(p_key)
+        if not p_node or str(p_node.get("node_type") or "").upper() != "ROOM":
+            break
+        depth += 1
+        raw_pid = str(p_node.get("parent_id") or "").strip()
+    return depth
+
+
+def _parse_node_state_safe(raw_state: Any) -> dict[str, Any]:
+    if isinstance(raw_state, dict):
+        return dict(raw_state)
+    if isinstance(raw_state, str) and raw_state.strip():
+        try:
+            parsed = json.loads(raw_state)
+            if isinstance(parsed, dict):
+                return parsed
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return {}
+    return {}
+
+
+def rollback_dynamic_room_nodes_after_turn(
+    session_id: int,
+    turn_number: int,
+    *,
+    conn: Any = None,
+) -> dict[str, int]:
+    """Deletes dynamic ROOM nodes created after turn_number (descendant-first), un-materializes units,
+    and heals sessions.current_node_id / current_location if pointing at a deleted node."""
+    counts = {
+        "room_nodes_deleted": 0,
+        "room_edges_deleted": 0,
+        "units_unmaterialized": 0,
+        "cursor_healed": 0,
+    }
+    if not session_id:
+        return counts
+    t_num = int(turn_number)
+
+    def _run(c: Any) -> dict[str, int]:
+        wn_cols = {
+            str(r["name"] if hasattr(r, "keys") else r[1])
+            for r in c.execute("PRAGMA table_info(world_nodes)").fetchall()
+        }
+        if "created_turn" not in wn_cols:
+            return counts
+        rows = c.execute(
+            "SELECT * FROM world_nodes WHERE session_id = ? ORDER BY id ASC",
+            (session_id,),
+        ).fetchall()
+        if not rows:
+            return counts
+        nodes = [dict(r) for r in rows]
+        by_id = {str(n["node_id"]): n for n in nodes if n.get("node_id")}
+
+        def _depth_in_map(nid: str) -> int:
+            cur = by_id.get(nid)
+            if not cur or str(cur.get("node_type") or "").upper() != "ROOM":
+                return 0
+            d = 1
+            seen: set[str] = {nid}
+            pid = str(cur.get("parent_id") or "").strip()
+            while pid and pid not in seen:
+                seen.add(pid)
+                pn = by_id.get(pid)
+                if not pn or str(pn.get("node_type") or "").upper() != "ROOM":
+                    break
+                d += 1
+                pid = str(pn.get("parent_id") or "").strip()
+            return d
+
+        to_delete = [
+            str(n["node_id"])
+            for n in nodes
+            if str(n.get("node_type") or "").upper() == "ROOM"
+            and int(n.get("is_dynamic") or 0) == 1
+            and int(n.get("created_turn") or 0) > t_num
+        ]
+        to_delete.sort(key=_depth_in_map, reverse=True)
+        deleted_set = set(to_delete)
+
+        if to_delete:
+            ph = ",".join("?" for _ in to_delete)
+            cur_edges = c.execute(
+                f"DELETE FROM world_edges WHERE session_id = ? AND (from_node_id IN ({ph}) OR to_node_id IN ({ph}))",
+                (session_id, *to_delete, *to_delete),
+            )
+            counts["room_edges_deleted"] = int(cur_edges.rowcount or 0)
+            c.execute(
+                f"DELETE FROM session_locations WHERE session_id = ? AND location_id IN ({ph})",
+                (session_id, *to_delete),
+            )
+            deleted_nodes = 0
+            for del_id in to_delete:
+                cur_n = c.execute(
+                    "DELETE FROM world_nodes WHERE session_id = ? AND node_id = ?",
+                    (session_id, del_id),
+                )
+                deleted_nodes += int(cur_n.rowcount or 0)
+            counts["room_nodes_deleted"] = deleted_nodes
+
+        surviving_by_id = {nid: n for nid, n in by_id.items() if nid not in deleted_set}
+        _list_ref_keys = ("dynamic_alcove_ids", "alcove_ids", "materialized_child_ids", "child_room_ids")
+        _scalar_ref_keys = ("entrance_node_id", "bedroom_node_id")
+        for nid, node in surviving_by_id.items():
+            st = _parse_node_state_safe(node.get("state_json"))
+            if not st:
+                continue
+            dirty = False
+            raw_umt = st.get("unit_materialized_turn")
+            try:
+                umt = int(raw_umt) if raw_umt is not None else 0
+            except (TypeError, ValueError):
+                umt = 0
+            if umt > t_num:
+                st.pop("unit_materialized", None)
+                st.pop("unit_materialized_turn", None)
+                counts["units_unmaterialized"] += 1
+                dirty = True
+            if deleted_set:
+                for lk in _list_ref_keys:
+                    val = st.get(lk)
+                    if isinstance(val, list):
+                        filtered = [x for x in val if str(x) not in deleted_set]
+                        if len(filtered) != len(val):
+                            st[lk] = filtered
+                            dirty = True
+                for sk in _scalar_ref_keys:
+                    if str(st.get(sk) or "") in deleted_set:
+                        st.pop(sk, None)
+                        dirty = True
+            if dirty:
+                serialized = json.dumps(st)
+                node["state_json"] = serialized
+                c.execute(
+                    "UPDATE world_nodes SET state_json = ? WHERE session_id = ? AND node_id = ?",
+                    (serialized, session_id, nid),
+                )
+
+        if deleted_set:
+            s_row = c.execute(
+                "SELECT current_node_id FROM sessions WHERE id = ?",
+                (session_id,),
+            ).fetchone()
+            curr_nid = str((s_row["current_node_id"] if s_row else "") or "").strip()
+            if curr_nid and curr_nid in deleted_set:
+                chosen_nid = ""
+                seen_h: set[str] = {curr_nid}
+                ptr = str((by_id.get(curr_nid) or {}).get("parent_id") or "").strip()
+                while ptr and ptr not in seen_h:
+                    seen_h.add(ptr)
+                    if ptr in surviving_by_id:
+                        cand_node = surviving_by_id[ptr]
+                        c_type = str(cand_node.get("node_type") or "").upper()
+                        if c_type == "ROOM":
+                            chosen_nid = ptr
+                            break
+                        if c_type == "FACILITY":
+                            fac_rooms = [
+                                rn for rn in surviving_by_id.values()
+                                if str(rn.get("node_type") or "").upper() == "ROOM"
+                                and str(rn.get("parent_id") or "").strip() == ptr
+                            ]
+                            entrance_pick = next(
+                                (rn for rn in fac_rooms if _parse_node_state_safe(rn.get("state_json")).get("is_entrance")),
+                                fac_rooms[0] if fac_rooms else None,
+                            )
+                            chosen_nid = str(entrance_pick["node_id"]) if entrance_pick else ptr
+                            break
+                    ptr = str((by_id.get(ptr) or {}).get("parent_id") or "").strip()
+                chosen_loc = (
+                    format_node_tiered_location(session_id, chosen_nid, conn=c, nodes_by_id=surviving_by_id)
+                    if chosen_nid
+                    else ""
+                )
+                c.execute(
+                    "UPDATE sessions SET current_node_id = ?, current_location = ?, updated_at = ? WHERE id = ?",
+                    (chosen_nid, chosen_loc, time.time(), session_id),
+                )
+                counts["cursor_healed"] = 1
+
+        return counts
+
+    if conn is not None:
+        return _run(conn)
+    with UnitOfWork() as local_conn:
+        return _run(local_conn)
 
 
 from .world_constants import _LEGACY_NODE_ID_ALIASES
@@ -1454,6 +1913,7 @@ def resolve_node_id_from_location(
 
     # If tier0 explicitly names a REALM (e.g. "The Abyssal Underworld ➔ ..."), prefer that realm if preferred_realm_id wasn't forced
     eff_pref_realm = str(preferred_realm_id or "").strip()
+    explicit_realm = None
     if len(parts) >= 2 and tier0_name:
         explicit_realm = next((n for n in nodes if n.get("node_type") == "REALM" and n["name"].lower() == tier0_name), None)
         if explicit_realm:
@@ -1464,6 +1924,64 @@ def resolve_node_id_from_location(
     def _resolve_against_pool(pool: list[dict]) -> str | None:
         if not pool:
             return None
+        if len(parts) >= 4:
+            children_by_parent: dict[str, list[dict]] = defaultdict(list)
+            for pn in pool:
+                p_pid = str(pn.get("parent_id") or "").strip()
+                if p_pid:
+                    children_by_parent[p_pid].append(pn)
+
+            def _match_typed(cands: list[dict], target_low: str, allowed_types: tuple[str, ...]) -> dict | None:
+                exact = next(
+                    (c for c in cands if c.get("node_type") in allowed_types and str(c.get("name") or "").lower() == target_low),
+                    None,
+                )
+                if exact is not None:
+                    return exact
+                if target_low in ("main area", "area", "main") or len(target_low) < 3:
+                    return None
+                return next(
+                    (
+                        c for c in cands
+                        if c.get("node_type") in allowed_types
+                        and (target_low in str(c.get("name") or "").lower() or str(c.get("name") or "").lower() in target_low)
+                    ),
+                    None,
+                )
+
+            def _walk_room_chain(fac_node: dict, room_segs: list[str]) -> str | None:
+                if prefer_facility:
+                    return fac_node["node_id"]
+                curr = fac_node
+                for seg in room_segs:
+                    nxt = _match_typed(children_by_parent.get(str(curr["node_id"]), ()), seg.lower(), ("ROOM",))
+                    if nxt is None:
+                        return None
+                    curr = nxt
+                return curr["node_id"]
+
+            rem = parts[1:] if (explicit_realm is not None and parts[0].lower() == explicit_realm["name"].lower()) else parts
+            if len(rem) >= 3:
+                z_hit = _match_typed(pool, rem[0].lower(), ("ZONE",))
+                if z_hit is not None:
+                    f_hit = _match_typed(children_by_parent.get(str(z_hit["node_id"]), ()), rem[1].lower(), ("FACILITY",))
+                    if f_hit is not None:
+                        chain_hit = _walk_room_chain(f_hit, rem[2:])
+                        if chain_hit:
+                            return chain_hit
+            if len(rem) >= 2:
+                f_direct = _match_typed(pool, rem[0].lower(), ("FACILITY",))
+                if f_direct is not None:
+                    chain_hit = _walk_room_chain(f_direct, rem[1:])
+                    if chain_hit:
+                        return chain_hit
+            if len(rem) >= 4:
+                f_any = _match_typed(pool, rem[1].lower(), ("FACILITY",))
+                if f_any is not None:
+                    chain_hit = _walk_room_chain(f_any, rem[2:])
+                    if chain_hit:
+                        return chain_hit
+
         prim_node = None
         if prim_name:
             for n in pool:

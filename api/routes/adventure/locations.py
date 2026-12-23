@@ -232,6 +232,7 @@ def _build_locations_payload(
         _format_tiered_location_in_memory,
         build_session_realm_summary,
         find_nearest_access_point_for_realm,
+        get_node_hierarchy_roles_in_memory,
         get_node_realm_id_in_memory,
         get_realm_rules,
     )
@@ -651,10 +652,17 @@ def _build_locations_payload(
             p_copy["known_npcs_here"] = known_npcs_here
             p_copy["known_npcs_total"] = len(known_npcs_here)
             p_copy["unmet_activity_count"] = unmet_activity_count
+            p_copy.setdefault("room_tree", [])
+            p_copy.setdefault("total_room_count", 0)
+            p_copy.setdefault("feature_icons", [])
+            p_copy.setdefault("known_npcs_by_room", [])
             if p_copy.get("is_unpurchased_realty") or str(p_copy.get("access_badge") or "").startswith("For Sale"):
                 p_copy["is_unpurchased_realty"] = True
                 p_copy["sub_locations"] = []
                 p_copy["sub_location_details"] = []
+                p_copy["room_tree"] = []
+                p_copy["total_room_count"] = 0
+                p_copy["known_npcs_by_room"] = []
                 p_copy["direct_quest_markers"] = list(p_copy.get("quest_markers") or [])
                 p_copy["direct_quest_tag"] = p_copy.get("quest_tag", "")
                 p_copy["sub_quest_count"] = 0
@@ -662,42 +670,19 @@ def _build_locations_payload(
 
             primaries.append(p_copy)
 
-            sub_details_updated: list[dict] = []
-            for raw_sub in (p_copy.get("sub_location_details") or []):
-                if not isinstance(raw_sub, dict):
-                    sub_details_updated.append(raw_sub)
-                    continue
-                sub = dict(raw_sub)
-                sub["known_npcs_total"] = len(sub.get("known_npcs_here") or [])
-                sub_is_here = bool(sub.get("is_current_room"))
-                sub_base = 0 if sub_is_here else int(sub.get("travel_minutes", p_copy.get("base_travel_minutes", 0)) or 0)
-                sub_nid = str(sub.get("node_id") or p_node_id or "")
-                sub_is_transit = bool(
-                    sub.get("is_transit_hub")
-                    or (_is_transit_hub_in_mem(sub_nid) if sub_nid else False)
-                    or can_transit_travel
-                )
-                if sub_is_here:
-                    sub["base_travel_minutes"] = 0
-                    sub["weather_delay_minutes"] = 0
-                    sub["weather_delayed"] = False
-                    sub["travel_minutes"] = 0
-                    sub["travel_tag"] = "Here"
-                else:
-                    _apply_location_weather_eta(
-                        sub,
-                        base_minutes=sub_base,
-                        dest_label=str(sub.get("value") or f"{z_name} ➔ {p_copy.get('name', '')} ➔ {sub.get('name', '')}"),
-                        dest_node_id=sub_nid,
-                        is_same_zone_loc=is_same_zone,
-                        dest_is_transit=sub_is_transit,
-                        apply_transit_prefix=True,
-                        only_refresh_tag_on_delay=True,
-                    )
-                sub_details_updated.append(sub)
-                sub_name = sub.get("name", "")
-                sub_val = sub.get("value") or f"{z_name} ➔ {p_copy.get('name', '')} ➔ {sub_name}"
-                for qm in (sub.get("quest_markers") or []):
+            enriched_by_nid: dict[str, dict] = {}
+            _eta_sync_keys = (
+                "base_travel_minutes",
+                "travel_minutes",
+                "weather_delay_minutes",
+                "weather_delayed",
+                "travel_tag",
+            )
+
+            def _record_quest_dest_for_room(room_dict: dict) -> None:
+                sub_name = room_dict.get("name", "")
+                sub_val = room_dict.get("value") or f"{z_name} ➔ {p_copy.get('name', '')} ➔ {sub_name}"
+                for qm in (room_dict.get("quest_markers") or []):
                     m_kind, m_tag = _classify_waypoint_marker(qm)
                     dest_key = (sub_val, qm)
                     if dest_key in seen_dest_keys:
@@ -708,20 +693,115 @@ def _build_locations_payload(
                         "place_name": p_copy.get("name", ""),
                         "place_display_name": p_copy.get("display_name") or p_copy.get("name", ""),
                         "sub_name": sub_name,
+                        "node_id": str(room_dict.get("node_id") or ""),
+                        "space_role": str(room_dict.get("space_role") or "room"),
                         "value": sub_val,
                         "marker": qm,
-                        "quest_tag": m_tag or sub.get("quest_tag") or p_copy.get("quest_tag", ""),
-                        "quest_kind": m_kind or sub.get("quest_kind") or "",
-                        "is_current_place": bool(sub.get("is_current_room")),
-                        "is_current_room": bool(sub.get("is_current_room")),
-                        "is_transit_hub": bool(sub.get("is_transit_hub") or is_transit_hub),
+                        "quest_tag": m_tag or room_dict.get("quest_tag") or p_copy.get("quest_tag", ""),
+                        "quest_kind": m_kind or room_dict.get("quest_kind") or "",
+                        "is_current_place": bool(room_dict.get("is_current_room")),
+                        "is_current_room": bool(room_dict.get("is_current_room")),
+                        "is_transit_hub": bool(room_dict.get("is_transit_hub") or is_transit_hub),
                         "can_travel": can_travel,
-                        "travel_tag": sub.get("travel_tag") or p_copy.get("travel_tag", ""),
-                        "travel_minutes": sub.get("travel_minutes", p_copy.get("travel_minutes", 0)),
-                        "base_travel_minutes": sub.get("base_travel_minutes", p_copy.get("base_travel_minutes", 0)),
-                        "weather_delay_minutes": sub.get("weather_delay_minutes", p_copy.get("weather_delay_minutes", 0)),
-                        "weather_delayed": bool(sub.get("weather_delayed", p_copy.get("weather_delayed", False))),
+                        "travel_tag": room_dict.get("travel_tag") or p_copy.get("travel_tag", ""),
+                        "travel_minutes": room_dict.get("travel_minutes", p_copy.get("travel_minutes", 0)),
+                        "base_travel_minutes": room_dict.get("base_travel_minutes", p_copy.get("base_travel_minutes", 0)),
+                        "weather_delay_minutes": room_dict.get("weather_delay_minutes", p_copy.get("weather_delay_minutes", 0)),
+                        "weather_delayed": bool(room_dict.get("weather_delayed", p_copy.get("weather_delayed", False))),
                     })
+
+            def _enrich_room_node(raw_node: dict) -> dict:
+                node_copy = dict(raw_node)
+                sub_is_here = bool(node_copy.get("is_current_room"))
+                sub_base = 0 if sub_is_here else int(node_copy.get("travel_minutes", p_copy.get("base_travel_minutes", 0)) or 0)
+                sub_nid = str(node_copy.get("node_id") or p_node_id or "")
+                sub_is_transit = bool(
+                    node_copy.get("is_transit_hub")
+                    or (_is_transit_hub_in_mem(sub_nid) if sub_nid else False)
+                    or can_transit_travel
+                )
+                if sub_is_here:
+                    node_copy["base_travel_minutes"] = 0
+                    node_copy["weather_delay_minutes"] = 0
+                    node_copy["weather_delayed"] = False
+                    node_copy["travel_minutes"] = 0
+                    node_copy["travel_tag"] = "Here"
+                else:
+                    _apply_location_weather_eta(
+                        node_copy,
+                        base_minutes=sub_base,
+                        dest_label=str(node_copy.get("value") or f"{z_name} ➔ {p_copy.get('name', '')} ➔ {node_copy.get('name', '')}"),
+                        dest_node_id=sub_nid,
+                        is_same_zone_loc=is_same_zone,
+                        dest_is_transit=sub_is_transit,
+                        apply_transit_prefix=True,
+                        only_refresh_tag_on_delay=True,
+                    )
+                if node_copy.get("known_npcs_total") is None:
+                    node_copy["known_npcs_total"] = len(node_copy.get("known_npcs_here") or [])
+                raw_children = node_copy.get("children") or []
+                if node_copy.get("unit_interior_hidden"):
+                    node_copy["children"] = []
+                else:
+                    node_copy["children"] = [
+                        _enrich_room_node(ch) if isinstance(ch, dict) else ch
+                        for ch in raw_children
+                    ]
+                if sub_nid:
+                    enriched_by_nid[sub_nid] = node_copy
+                _record_quest_dest_for_room(node_copy)
+                return node_copy
+
+            if p_copy.get("room_tree"):
+                p_copy["room_tree"] = [
+                    _enrich_room_node(rn) if isinstance(rn, dict) else rn
+                    for rn in (p_copy.get("room_tree") or [])
+                ]
+
+            sub_details_updated: list[dict] = []
+            for raw_sub in (p_copy.get("sub_location_details") or []):
+                if not isinstance(raw_sub, dict):
+                    sub_details_updated.append(raw_sub)
+                    continue
+                sub = dict(raw_sub)
+                sub_nid_key = str(sub.get("node_id") or "")
+                if sub_nid_key and sub_nid_key in enriched_by_nid:
+                    enr = enriched_by_nid[sub_nid_key]
+                    for _ek in _eta_sync_keys:
+                        if _ek in enr:
+                            sub[_ek] = enr[_ek]
+                    if "known_npcs_total" in enr:
+                        sub["known_npcs_total"] = enr["known_npcs_total"]
+                else:
+                    if sub.get("known_npcs_total") is None:
+                        sub["known_npcs_total"] = len(sub.get("known_npcs_here") or [])
+                    sub_is_here = bool(sub.get("is_current_room"))
+                    sub_base = 0 if sub_is_here else int(sub.get("travel_minutes", p_copy.get("base_travel_minutes", 0)) or 0)
+                    sub_nid = sub_nid_key or str(p_node_id or "")
+                    sub_is_transit = bool(
+                        sub.get("is_transit_hub")
+                        or (_is_transit_hub_in_mem(sub_nid) if sub_nid else False)
+                        or can_transit_travel
+                    )
+                    if sub_is_here:
+                        sub["base_travel_minutes"] = 0
+                        sub["weather_delay_minutes"] = 0
+                        sub["weather_delayed"] = False
+                        sub["travel_minutes"] = 0
+                        sub["travel_tag"] = "Here"
+                    else:
+                        _apply_location_weather_eta(
+                            sub,
+                            base_minutes=sub_base,
+                            dest_label=str(sub.get("value") or f"{z_name} ➔ {p_copy.get('name', '')} ➔ {sub.get('name', '')}"),
+                            dest_node_id=sub_nid,
+                            is_same_zone_loc=is_same_zone,
+                            dest_is_transit=sub_is_transit,
+                            apply_transit_prefix=True,
+                            only_refresh_tag_on_delay=True,
+                        )
+                    _record_quest_dest_for_room(sub)
+                sub_details_updated.append(sub)
             if p_copy.get("sub_location_details"):
                 p_copy["sub_location_details"] = sub_details_updated
 
@@ -892,13 +972,32 @@ def _build_locations_payload(
             for p_it in (z_it.get("primary_locations") or []):
                 p_nid_g = str(p_it.get("node_id") or "")
                 p_gws = list(gw_by_node.get(p_nid_g, []))
+                seen_gw_nids: set[str] = {p_nid_g} if p_nid_g in gw_by_node else set()
                 node_obj_cnt = ap_unique_counts.get(p_nid_g, 0)
+
+                def _attach_gateways_recursive(tree_nodes: list[dict]) -> None:
+                    nonlocal node_obj_cnt
+                    for t_it in tree_nodes:
+                        if not isinstance(t_it, dict):
+                            continue
+                        t_nid_g = str(t_it.get("node_id") or "")
+                        if t_nid_g and t_nid_g in gw_by_node:
+                            t_it["gateways"] = gw_by_node[t_nid_g]
+                            if t_nid_g not in seen_gw_nids:
+                                seen_gw_nids.add(t_nid_g)
+                                p_gws.extend(gw_by_node[t_nid_g])
+                                node_obj_cnt += ap_unique_counts.get(t_nid_g, 0)
+                        _attach_gateways_recursive(t_it.get("children") or [])
+
+                _attach_gateways_recursive(p_it.get("room_tree") or [])
                 for s_it in (p_it.get("sub_location_details") or []):
                     s_nid_g = str(s_it.get("node_id") or "")
                     if s_nid_g in gw_by_node:
                         s_it["gateways"] = gw_by_node[s_nid_g]
-                        p_gws.extend(gw_by_node[s_nid_g])
-                        node_obj_cnt += ap_unique_counts.get(s_nid_g, 0)
+                        if s_nid_g not in seen_gw_nids:
+                            seen_gw_nids.add(s_nid_g)
+                            p_gws.extend(gw_by_node[s_nid_g])
+                            node_obj_cnt += ap_unique_counts.get(s_nid_g, 0)
                 if p_gws:
                     p_it["gateways"] = p_gws
                     p_it["off_realm_objective_count"] = node_obj_cnt
@@ -913,12 +1012,21 @@ def _build_locations_payload(
         "has_weather_delays": bool(max_weather_delay_seen > 0),
     }
 
+    curr_roles = get_node_hierarchy_roles_in_memory(eff_curr_node_id, nodes_by_id) if eff_curr_node_id else {}
+    current_drill_path = {
+        "zone_name": str((curr_roles.get("zone") or curr_roles.get("realm") or {}).get("name") or curr_z or ""),
+        "facility_node_id": str((curr_roles.get("facility") or {}).get("node_id") or ""),
+        "unit_node_id": str((curr_roles.get("unit") or {}).get("node_id") or ""),
+        "room_node_id": str((curr_roles.get("room") or {}).get("node_id") or ""),
+    }
+
     return {
         "session_id": session_id,
         "scenario": scen_key,
         "current_location": current_loc,
         "current_node_id": eff_curr_node_id or "",
         "current_node": curr_node,
+        "current_drill_path": current_drill_path,
         "player_at_transit_hub": player_at_transit_hub,
         "outgoing_edges": outgoing_edges,
         "current_zone": curr_z,

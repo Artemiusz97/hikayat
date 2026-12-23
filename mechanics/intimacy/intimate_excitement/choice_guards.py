@@ -241,6 +241,21 @@ def format_clothing_barrier_directive(newly_displaced_by_actor: Dict[str, List[s
     )
 
 
+def format_clothing_redress_directive(restored_by_actor: Dict[str, List[str]]) -> str:
+    """Build a Zone-3 directive mandating narration of garments being straightened or put back on."""
+    parts: List[str] = []
+    for actor_name, items in (restored_by_actor or {}).items():
+        clean_items = [str(it).strip() for it in (items or []) if str(it).strip()]
+        if actor_name and clean_items:
+            parts.append(f"{actor_name}: {', '.join(clean_items)}")
+    if not parts:
+        return ""
+    return (
+        "[CLOTHING CHANGE DIRECTIVE — REDRESSING]: The following garments are being straightened or put back on "
+        f"({'; '.join(parts)}). You MUST explicitly describe each character adjusting, fastening, or putting those specific garments back on."
+    )
+
+
 def format_micro_spatial_transition_directive(
     prev_act: str,
     new_act: str,

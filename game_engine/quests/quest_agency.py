@@ -386,6 +386,142 @@ def resolve_caseboard_deduction(
     }
 
 
+_AUTHORITY_VENUE_KEYWORDS: tuple[str, ...] = (
+    "agency hq", "headquarters", "bureau", "city hall", "civic court", "guard post",
+    "barracks", "precinct", "police", "tribunal", "courtroom", "magistrate",
+    "student council", "guild hall", "guildhall", "command center", "directorate",
+    "shrine office", "consulate", "embassy", "watch house",
+)
+
+_FENCE_SHADY_KEYWORDS: tuple[str, ...] = (
+    "black market", "pawn", "fence", "exchange", "syndicate", "smuggl",
+    "under-city", "undercity", "catacomb", "backroom", "back room", "night market",
+    "auction", "dockside", "dive bar", "merchant", "shop", "market", "bazaar",
+    "store", "curio", "boutique", "vendor", "trader", "stall",
+)
+
+_MERCHANT_NPC_KEYWORDS: tuple[str, ...] = (
+    "merchant", "shopkeeper", "vendor", "trader", "broker", "fence", "smuggler",
+    "pawnbroker", "appraiser", "clerk", "dealer", "fixer", "quartermaster",
+)
+
+
+def _extract_scene_npc_records(sess: Mapping[str, Any] | None) -> List[Dict[str, Any]]:
+    """Collect normalized `{name, role}` records for NPCs physically present in the active scene."""
+    if not isinstance(sess, Mapping):
+        return []
+    out: List[Dict[str, Any]] = []
+    seen_low: set[str] = set()
+    for list_key in ("current_npcs", "party_npcs", "temporary_companions"):
+        raw = sess.get(list_key)
+        if not isinstance(raw, (list, tuple)):
+            continue
+        for item in raw:
+            if isinstance(item, Mapping):
+                nm = str(item.get("name") or item.get("npc_name") or "").strip()
+                role = str(item.get("role") or (item.get("basic_info") or {}).get("role") or "").strip()
+            elif isinstance(item, str):
+                nm, role = item.strip(), ""
+            else:
+                continue
+            if nm and nm.lower() != "none" and nm.lower() not in seen_low:
+                seen_low.add(nm.lower())
+                out.append({"name": nm, "role": role})
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
+    for dp in get_session_dialogue_partners(dict(sess)):
+        nm = str(dp or "").strip()
+        if nm and nm.lower() != "none" and nm.lower() not in seen_low:
+            seen_low.add(nm.lower())
+            out.append({"name": nm, "role": ""})
+    return out
+
+
+def _is_npc_in_session_scene(sess: Mapping[str, Any] | None, npc_name: str) -> bool:
+    """Return True strictly when *npc_name* is physically present in the active scene."""
+    target = str(npc_name or "").strip()
+    if not target or not isinstance(sess, Mapping):
+        return False
+    from mechanics.characters.physical_state import actor_key_matches
+    for rec in _extract_scene_npc_records(sess):
+        if actor_key_matches(rec["name"], target) or actor_key_matches(target, rec["name"]):
+            return True
+    return False
+
+
+def _location_matches_hint(curr_loc: str, hint_loc: str) -> bool:
+    a = str(curr_loc or "").strip().lower()
+    b = str(hint_loc or "").strip().lower()
+    if not a or not b:
+        return False
+    return b in a or a in b or b.split("➔")[-1].strip() in a
+
+
+def _has_public_witness_or_authority(
+    sess: Mapping[str, Any] | None,
+    q: Mapping[str, Any] | None,
+    dossier: Mapping[str, Any] | None,
+    suspect_name: str,
+) -> bool:
+    """Return True if a formal public accusation can be staged in the current scene."""
+    if not isinstance(sess, Mapping):
+        return False
+    from mechanics.characters.physical_state import actor_key_matches
+    scene_npcs = _extract_scene_npc_records(sess)
+    suspect_clean = str(suspect_name or "").strip()
+    suspect_here = _is_npc_in_session_scene(sess, suspect_clean)
+    other_witnesses = [
+        rec for rec in scene_npcs
+        if not (suspect_clean and (actor_key_matches(rec["name"], suspect_clean) or actor_key_matches(suspect_clean, rec["name"])))
+    ]
+    if suspect_here and len(other_witnesses) >= 1:
+        return True
+    client_npc = str(
+        (q or {}).get("client_npc")
+        or ((dossier or {}).get("cast_bindings") or {}).get("client", {}).get("name")
+        or ""
+    ).strip()
+    if client_npc and _is_npc_in_session_scene(sess, client_npc):
+        return True
+    curr_loc = str(sess.get("current_location") or "").strip()
+    curr_nid = str(sess.get("current_node_id") or "").strip().lower()
+    client_loc = str((q or {}).get("client_location") or "").strip()
+    if client_loc and _location_matches_hint(curr_loc, client_loc):
+        return True
+    probe = f"{curr_loc} {curr_nid}".lower()
+    return any(kw in probe for kw in _AUTHORITY_VENUE_KEYWORDS)
+
+
+def _is_at_fence_or_merchant(sess: Mapping[str, Any] | None, session_id: int = 0) -> bool:
+    """Return True if a merchant/fence NPC is present or the player is at a merchant/shady venue."""
+    if not isinstance(sess, Mapping):
+        return False
+    if isinstance(sess.get("merchant"), Mapping) and sess["merchant"].get("is_active"):
+        return True
+    for rec in _extract_scene_npc_records(sess):
+        role_low = rec["role"].lower()
+        if any(kw in role_low for kw in _MERCHANT_NPC_KEYWORDS):
+            return True
+    curr_loc = str(sess.get("current_location") or "").strip()
+    curr_nid = str(sess.get("current_node_id") or "").strip().lower()
+    probe = f"{curr_loc} {curr_nid}".lower()
+    if any(kw in probe for kw in _FENCE_SHADY_KEYWORDS):
+        return True
+    try:
+        from mechanics.world.locations import location_has_merchant_shop
+        if curr_loc and location_has_merchant_shop(curr_loc, scen_key=str(sess.get("scenario") or "")):
+            return True
+    except Exception:
+        pass
+    if session_id and curr_nid:
+        try:
+            node = db.get_world_node(session_id, curr_nid)
+            if isinstance(node, Mapping) and str(node.get("category") or "").strip().lower() == "commercial":
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def resolve_suspect_accusation(
     session_id: int,
     quest_id: str,
@@ -396,6 +532,7 @@ def resolve_suspect_accusation(
 ) -> Dict[str, Any]:
     """
     Private Confrontation vs. Formal Public Accusation (Decision 16):
+    - Enforces scene presence: private requires suspect in scene; formal requires witnesses, authority hub, or client.
     - Correct culprit -> unlocks Climax confrontation + reveals twist if client/accomplice.
     - Wrong suspect (`mode == 'private'`) -> `-5` rapport with suspect + `+1` `alert_level` (quest stays Active unless Alert maxes).
     - Wrong suspect (`mode == 'formal'`) -> Quest `Failed` immediately + persistent `WorldScar`!
@@ -413,6 +550,23 @@ def resolve_suspect_accusation(
     twist = dict(dossier.get("twist_spec") or {})
     true_culprit = str(climax.get("true_culprit") or "").strip()
     accused_clean = str(suspect_name or "").strip()
+    mode_norm = str(mode or "private").strip().lower()
+
+    if mode_norm == "private":
+        if not _is_npc_in_session_scene(sess, accused_clean):
+            return {
+                "success": False,
+                "status_code": 400,
+                "requires_presence": True,
+                "reason": f"{accused_clean or 'The suspect'} is not present here to confront privately.",
+            }
+    elif not _has_public_witness_or_authority(sess, q, dossier, accused_clean):
+        return {
+            "success": False,
+            "status_code": 400,
+            "requires_presence": True,
+            "reason": "You must be with witnesses, authorities, or the contract client to make a formal public accusation.",
+        }
 
     if true_culprit and accused_clean.lower() == true_culprit.lower():
         climax["is_unlocked"] = True
@@ -645,10 +799,8 @@ def resolve_quest_turn_in_or_betrayal(
         eff_loc = (current_location or str(sess.get("current_location") or "")).strip()
         if t_rules.get("mode") == "direct_client" and eff_loc:
             req_loc = str(q.get("client_location") or "").strip()
-            sess_npcs = [str(x).strip().lower() for x in (sess.get("current_npcs") or []) if x]
-            client_norm = client_npc.strip().lower() if client_npc else ""
-            client_present = bool(client_norm and any(client_norm in x or x in client_norm for x in sess_npcs))
-            if not client_present and req_loc and req_loc.lower() not in eff_loc.lower() and eff_loc.lower() not in req_loc.lower():
+            client_present = bool(client_npc and _is_npc_in_session_scene(sess, client_npc))
+            if not client_present and req_loc and not _location_matches_hint(eff_loc, req_loc):
                 return {
                     "success": False,
                     "status_code": 400,
@@ -725,6 +877,21 @@ def resolve_quest_turn_in_or_betrayal(
     if disp == "side_switch":
         if not (twist.get("has_twist") and twist.get("is_discovered") and twist.get("side_switch_available")):
             return {"success": False, "status_code": 400, "reason": "No uncovered side-switch twist is available on this contract."}
+        twist_target = str(
+            twist.get("ally_npc")
+            or (dossier.get("cast_bindings") or {}).get("target", {}).get("name")
+            or dossier.get("target_npc")
+            or ""
+        ).strip()
+        eff_loc_sw = (current_location or str(sess.get("current_location") or "")).strip()
+        target_loc_sw = str(twist.get("target_location") or climax.get("location") or "").strip()
+        if twist_target and not _is_npc_in_session_scene(sess, twist_target) and not (target_loc_sw and _location_matches_hint(eff_loc_sw, target_loc_sw)):
+            return {
+                "success": False,
+                "status_code": 400,
+                "requires_presence": True,
+                "reason": f"You must meet {twist_target} in person to side-switch on this contract.",
+            }
         if t_item.get("has_item") and t_item.get("name"):
             db.set_item_quest_lock(int(user_id), quest_id, locked=0, session_id=session_id)
             db.remove_item_by_name(int(user_id), str(t_item["name"]), session_id=session_id)
@@ -792,6 +959,15 @@ def resolve_quest_turn_in_or_betrayal(
     if disp == "blackmail_client":
         if not (twist.get("has_twist") and twist.get("is_discovered") and twist.get("blackmail_available")):
             return {"success": False, "status_code": 400, "reason": "Uncover incriminating client twist evidence before attempting blackmail."}
+        eff_loc_bm = (current_location or str(sess.get("current_location") or "")).strip()
+        req_loc_bm = str(q.get("client_location") or "").strip()
+        if client_npc and not _is_npc_in_session_scene(sess, client_npc) and not (req_loc_bm and _location_matches_hint(eff_loc_bm, req_loc_bm)):
+            return {
+                "success": False,
+                "status_code": 400,
+                "requires_presence": True,
+                "reason": f"You must confront {client_npc} in person to attempt blackmail.",
+            }
         char = db.get_character(int(user_id), session_id=session_id) or {}
         cha_val = int(char.get("cha", 5) or 5)
         chk = skill_check.resolve_check(stat_name="CHA", stat_value=cha_val, requirement=6)
@@ -871,6 +1047,13 @@ def resolve_quest_turn_in_or_betrayal(
 
         fenced_gold = 0
         if disp == "fence":
+            if not _is_at_fence_or_merchant(sess, session_id):
+                return {
+                    "success": False,
+                    "status_code": 400,
+                    "requires_presence": True,
+                    "reason": "Visit a merchant, market, or shady contact to fence this item.",
+                }
             db.remove_item_by_name(int(user_id), item_name, session_id=session_id)
             fenced_gold = int(t_item.get("fencing_gold") or round(base_gold * 1.5))
             db.apply_hp_mp_delta(int(user_id), gold_delta=fenced_gold, session_id=session_id)

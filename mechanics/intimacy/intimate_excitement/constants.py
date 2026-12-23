@@ -22,15 +22,30 @@ NON_GENITAL_BODY_PARTS = (
     "body", "fur", "torso", "rib", "ribs", "flank", "flanks", "tail", "collarbone"
 )
 
-# Common non-genital interaction verbs
-NON_GENITAL_VERBS = (
-    "kiss", "kissing", "hug", "hugging", "cuddle", "cuddling", "embrace",
-    "hold close", "holding close", "whisper", "comfort", "soothe", "undress",
-    "stroke cheek", "stroke hair", "brush hair", "hold hands", "interlock fingers",
-    "lay together", "lie together", "pull blankets", "gaze", "look into eyes",
+# Explicit unambiguous romantic/affectionate verbs that may initiate S1/foreplay on their own
+EXPLICIT_AFFECTION_VERBS = (
+    "kiss", "kissing", "hug", "hugging", "cuddle", "cuddling", "embrace", "embracing",
+    "hold close", "holding close", "caress", "caressing", "fondle", "fondling",
+    "grope", "groping", "nuzzle", "nuzzling", "undress", "undressing", "strip", "stripping",
+    "make love", "seduce", "seducing", "flirt", "flirting", "hold hands", "interlock fingers",
+)
+
+# Generic physical verbs that require a body-part noun pairing outside ongoing intimacy
+PHYSICAL_TOUCH_VERBS = (
     "touch", "touching", "caress", "caressing", "stroke", "stroking", "fondle",
     "fondling", "rub", "rubbing", "massage", "massaging", "squeeze", "squeezing",
-    "grope", "groping", "cup", "cupping", "tease", "teasing", "pat", "patting"
+    "grope", "groping", "cup", "cupping", "tease", "teasing",
+)
+
+# Common non-genital interaction verbs (excluding everyday dialogue verbs like whisper/comfort/soothe/gaze/pat)
+NON_GENITAL_VERBS = (
+    "kiss", "kissing", "hug", "hugging", "cuddle", "cuddling", "embrace", "embracing",
+    "hold close", "holding close", "undress", "undressing",
+    "stroke cheek", "stroke hair", "brush hair", "hold hands", "interlock fingers",
+    "lay together", "lie together", "pull blankets", "look into eyes",
+    "touch", "touching", "caress", "caressing", "stroke", "stroking", "fondle",
+    "fondling", "rub", "rubbing", "massage", "massaging", "squeeze", "squeezing",
+    "grope", "groping", "cup", "cupping", "tease", "teasing", "nuzzle", "nuzzling",
 )
 
 INTIMATE_DECAY_GRACE_TURNS = 2
@@ -39,10 +54,10 @@ AROUSED_DECAY_PER_TURN = 5
 AROUSED_STATUS_NAME = "Aroused"
 
 SENSUAL_MAINTENANCE_KEYWORDS = (
-    "kiss", "kissing", "whisper", "whispering", "dirty talk", "caress", "caressing",
+    "kiss", "kissing", "dirty talk", "caress", "caressing",
     "stroke hair", "nuzzle", "nuzzling", "tease", "teasing", "hold close", "holding close",
-    "gaze", "gazing", "embrace", "embracing", "tender", "praise", "praising", "pant", "panting",
-    "comfort", "soothe", "stroke cheek", "brush hair", "interlock fingers"
+    "embrace", "embracing", "pant", "panting",
+    "stroke cheek", "brush hair", "interlock fingers",
 )
 
 INTIMATE_DISENGAGEMENT_KEYWORDS = (
@@ -58,12 +73,12 @@ INTIMATE_DISENGAGEMENT_KEYWORDS = (
 )
 
 INTIMATE_INTENT_KEYWORDS = (
-    "kiss", "hug", "cuddle", "embrace", "touch", "caress", "stroke", "massage",
-    "undress", "fondle", "grope", "cup", "tease", "strip", "love", "seduce",
-    "flirt", "bed", "pleasure", "surrender", "yield", "submit", "take the lead",
-    "lean in", "draw close", "pull close", "whisper", "hold close", "hold her",
+    "kiss", "hug", "cuddle", "embrace", "caress", "fondle", "grope",
+    "undress", "strip", "seduce", "flirt", "nuzzle", "make love",
+    "pleasure", "surrender", "yield", "submit", "take the lead",
+    "lean in", "draw close", "pull close", "hold close", "hold her",
     "hold him", "take her", "take him", "intimate", "erotic", "sex", "intercourse",
-    "naked", "bare", "skin", "body", "lips", "thighs", "chest", "breast", "breasts"
+    "naked", "nude",
 )
 
 ANAL_PENETRATIVE_KEYWORDS = (

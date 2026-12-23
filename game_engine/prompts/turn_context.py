@@ -30,6 +30,8 @@ class SpatialGraphView:
     explicit_directed_edges: set[tuple[str, str]] = field(default_factory=set)
     discovered_nodes: set[str] = field(default_factory=set)
     realm_id_by_node: dict[str, str] = field(default_factory=dict)
+    room_depth_by_id: dict[str, int] = field(default_factory=dict)
+    children_by_parent: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     props_ctx: dict[str, Any] = field(default_factory=dict)
     _path_adj_cache: dict[tuple[bool, bool, frozenset[str]], dict[str, list[tuple[str, int]]]] = field(
         default_factory=dict, repr=False
@@ -52,6 +54,7 @@ class SpatialGraphView:
             get_node_realm_id_in_memory,
             parse_node_state_json,
         )
+        from mechanics.world.locations.room_tree import get_room_depth_below_facility_in_memory
         from mechanics.world.locations.seeds import build_node_props_index
 
         eff_scen = str(scenario_key or "high_school_drama").strip() or "high_school_drama"
@@ -98,6 +101,15 @@ class SpatialGraphView:
 
         realm_id_by_node: dict[str, str] = {
             nid: get_node_realm_id_in_memory(nid, nodes_by_id)
+            for nid in nodes_by_id
+        }
+        children_by_parent: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for n in nodes_by_id.values():
+            pid = str(n.get("parent_id") or "").strip()
+            if pid:
+                children_by_parent[pid].append(n)
+        room_depth_by_id: dict[str, int] = {
+            nid: get_room_depth_below_facility_in_memory(nid, nodes_by_id)
             for nid in nodes_by_id
         }
 
@@ -149,6 +161,8 @@ class SpatialGraphView:
             explicit_directed_edges=explicit_directed_edges,
             discovered_nodes=discovered_nodes,
             realm_id_by_node=realm_id_by_node,
+            room_depth_by_id=room_depth_by_id,
+            children_by_parent=dict(children_by_parent),
             props_ctx=props_ctx,
         )
 
@@ -328,6 +342,7 @@ class SpatialGraphView:
                 include_hidden=include_hidden,
                 allow_cross_realm=allow_cross_realm,
                 realm_id_by_node=self.realm_id_by_node,
+                room_depth_by_id=self.room_depth_by_id,
             )
         return self._path_adj_cache[key]
 
@@ -350,6 +365,27 @@ class SpatialGraphView:
         self._path_adj_cache.clear()
         self._access_eval_ctx = None
         self._access_eval_ctx_has_session = False
+
+    def refresh_from_db(self) -> None:
+        """Rebuilds topology and clears volatile caches after mid-turn node/edge mutations."""
+        if not self.session_id:
+            self.clear_volatile_caches()
+            return
+        rebuilt = type(self).build(self.session_id, self.scenario_key, self.char_name)
+        self.nodes = rebuilt.nodes
+        self.nodes_by_id = rebuilt.nodes_by_id
+        self.state_by_id = rebuilt.state_by_id
+        self.edges = rebuilt.edges
+        self.directed_adj = rebuilt.directed_adj
+        self.undirected_adj = rebuilt.undirected_adj
+        self.edge_lookup = rebuilt.edge_lookup
+        self.explicit_directed_edges = rebuilt.explicit_directed_edges
+        self.discovered_nodes = rebuilt.discovered_nodes
+        self.realm_id_by_node = rebuilt.realm_id_by_node
+        self.room_depth_by_id = rebuilt.room_depth_by_id
+        self.children_by_parent = rebuilt.children_by_parent
+        self.props_ctx = rebuilt.props_ctx
+        self.clear_volatile_caches()
 
 
 def _derive_story_quest(all_quests: list[dict] | None) -> dict | None:

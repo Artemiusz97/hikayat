@@ -5,7 +5,7 @@ description: "Use this skill whenever running pytest, reproducing bugs with seed
 
 # Hikayat Testing, Fuzz Simulation & Release Verification Runbook
 
-Hikayat contains 280+ Python test modules, a Vitest + React Testing Library smoke suite in `web/tests/` (`web/vitest.config.js`), and 6 deterministic fuzzing simulators. Always pick the fastest targeted runner below rather than running the entire test suite blindly. All of `tests/`, `web/tests/`, `pytest.ini`, `scripts/run_tests.py`, `scripts/simulate_*.py`, and `.desloppify/` are **local-only (gitignored)**: run Python tests via `venv/Scripts/python.exe` (Windows) or `venv/bin/python` (POSIX), and never `git add -f` or commit them.
+Hikayat contains 350+ Python test modules, a Vitest + React Testing Library smoke suite in `web/tests/` (`web/vitest.config.js`), and 6 deterministic fuzzing simulators. Always pick the fastest targeted runner below rather than running the entire test suite blindly. All of `tests/`, `web/tests/`, `web/e2e/`, `web/playwright.config.js`, `pytest.ini`, `scripts/run_tests.py`, `scripts/run_e2e_server.py`, `scripts/simulate_*.py`, `crash_reports/`, and `.desloppify/` are **local-only (gitignored)**: run Python tests via `venv/Scripts/python.exe` (Windows) or `venv/bin/python` (POSIX), and never `git add -f` or commit them.
 
 ---
 
@@ -45,7 +45,7 @@ All Python test suites live inside domain packages under `tests/` (zero flat roo
 | :--- | :--- | :--- |
 | Contracts & Invariants | `tests/contracts/` | AST facades, doc links, schemas, query budgets, legacy upgrades (`python scripts/run_tests.py contracts`) |
 | Persistence & Migrations | `tests/db/` | SQLite lifecycle, migrations, save/load cloning, rollbacks (`python scripts/run_tests.py agent tests/db/`) |
-| Gameplay Mechanics | `tests/mechanics/` | Combat, weapons/armor, economy, stealth, intimacy, wardrobes (`python scripts/run_tests.py agent tests/mechanics/`) |
+| Gameplay Mechanics | `tests/mechanics/` (`tests/combat/`, `tests/items/`, `tests/intimacy/`) | Combat, weapons/armor, economy, stealth, intimacy, wardrobes (`python scripts/run_tests.py agent tests/mechanics/`) |
 | World & Calendar | `tests/world/` | 3-tier spatial graph, schedules, weather, festivals, world events (`python scripts/run_tests.py agent tests/world/`) |
 | Social, Epistemic & Phone | `tests/social/` | Relationship graph, contacts, epistemic leaks, phone, commitments (`python scripts/run_tests.py agent tests/social/`) |
 | Quests & Story Arcs | `tests/quests/` | Quest pipeline, bounties, caseboard, chapter plans, FoW (`python scripts/run_tests.py agent tests/quests/`) |
@@ -53,7 +53,7 @@ All Python test suites live inside domain packages under `tests/` (zero flat roo
 | Scenarios & Content | `tests/scenarios/` | 21 scenario matrix, class templates, embarkation, folklore, namegen (`python scripts/run_tests.py agent tests/scenarios/`) |
 | FastAPI Web & Auth | `tests/api/` | REST/WebSocket routes, auth gates, PWA, search, exports (`python scripts/run_tests.py agent tests/api/`) |
 | Headless Simulators | `tests/simulators/` | 6 deterministic AI/fuzzer pytest harnesses (`python scripts/run_tests.py sim`) |
-| Cross-Cutting Audits | `tests/regressions/` | Multi-domain audit waves & bug-sweep regression suites (`python scripts/run_tests.py agent tests/regressions/`) |
+| Cross-Cutting Audits | `tests/regressions/` (`tests/integration/`, `tests/unit/`) | Multi-domain audit waves, integration smoke suites & unit suites (`python scripts/run_tests.py agent tests/regressions/`) |
 
 ---
 
@@ -113,7 +113,7 @@ All 6 simulators automatically create an isolated temporary SQLite DB via `db.is
 
 ## 5. Pre-Release Packaging & One-Shot Gate
 
-Before cutting a release or closing a milestone, run the one-shot read-only release gate (combines `static_check.py`, `package_release.py --dry-run`, all bundled skill checkers, contract suites, optional `tests/contracts/test_hot_path_budgets.py` query-budget suite and `web/tests/` Vitest checks when present, git/dist hygiene, and live `hikayat.db` protection), the frontend smoke suite, or the packager dry-run directly:
+Before cutting a release or closing a milestone, run the one-shot read-only release gate (combines `static_check.py`, `package_release.py --dry-run`, all bundled skill checkers, contract suites including `tests/contracts/test_openapi_contract.py`, optional `tests/contracts/test_hot_path_budgets.py` query-budget suite, `web` ESLint (`npm run lint` + `npm run lint:tests`), `web/tests/` Vitest checks when present, git/dist hygiene, and live `hikayat.db` protection), the frontend smoke suite, or the packager dry-run directly:
 ```bash
 cd web && npm run lint && npm run lint:tests && npm run test:agent
 python .agents/skills/hikayat-sim-and-test/scripts/run_release_gate.py

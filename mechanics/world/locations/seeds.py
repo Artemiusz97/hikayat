@@ -646,8 +646,18 @@ def get_session_school_name(session_id: int = 0, scenario_key: str = "high_schoo
                     return z
 
     from content.namegen import generate_school_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_school_name(scenario=scenario_key, hash_val=h_val)
+
+def _world_seed(session_id: int = 0) -> int | None:
+    """Resolve the session's stable procedural `world_seed` (or None when no session_id)."""
+    return db.get_session_world_seed(int(session_id)) if session_id else None
+
+
+def _world_seed_or_1(session_id: int = 0) -> int:
+    """Resolve the session's stable procedural `world_seed` (defaulting to 1)."""
+    return db.get_session_world_seed(int(session_id)) if session_id else 1
+
 
 def get_session_classroom_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
     """Retrieves or deterministically generates the unique dynamic classroom name for a session."""
@@ -659,7 +669,7 @@ def get_session_classroom_name(session_id: int = 0, scenario_key: str = "high_sc
                     return val
 
     from content.namegen import generate_classroom_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_classroom_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_park_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
@@ -672,7 +682,7 @@ def get_session_park_name(session_id: int = 0, scenario_key: str = "high_school_
                 return p
 
     from content.namegen import generate_park_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_park_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_cafe_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
@@ -685,7 +695,7 @@ def get_session_cafe_name(session_id: int = 0, scenario_key: str = "high_school_
                 return p
 
     from content.namegen import generate_cafe_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_cafe_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_arcade_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
@@ -698,7 +708,7 @@ def get_session_arcade_name(session_id: int = 0, scenario_key: str = "high_schoo
                 return p
 
     from content.namegen import generate_arcade_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_arcade_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_ripperdoc_name(session_id: int = 0, scenario_key: str = "cyberpunk") -> str:
@@ -711,110 +721,110 @@ def get_session_ripperdoc_name(session_id: int = 0, scenario_key: str = "cyberpu
                 return p
 
     from content.namegen import generate_ripperdoc_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_ripperdoc_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_kingdom_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic kingdom name."""
     from content.namegen import generate_kingdom_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_kingdom_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_forest_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic regular forest / woods name."""
     from content.namegen import generate_forest_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_forest_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_ancient_forest_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic primeval ancient forest name."""
     from content.namegen import generate_ancient_forest_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_ancient_forest_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_plains_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic farmlands / plains biome name."""
     from content.namegen import generate_plains_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_plains_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_harbor_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic coastal harbor town name."""
     from content.namegen import generate_harbor_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_harbor_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_tundra_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic frozen snow / tundra biome name."""
     from content.namegen import generate_tundra_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_tundra_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_volcano_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic volcanic ashlands biome name."""
     from content.namegen import generate_volcano_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_volcano_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_shadowlands_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic cursed shadowlands biome name."""
     from content.namegen import generate_shadowlands_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_shadowlands_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_caves_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic deep cave network biome name."""
     from content.namegen import generate_caves_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_caves_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_chasm_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic underworld chasm biome name."""
     from content.namegen import generate_chasm_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_chasm_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_dungeon_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic ancient dungeon complex biome name."""
     from content.namegen import generate_dungeon_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_dungeon_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_mountain_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic mountain range name."""
     from content.namegen import generate_mountain_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_mountain_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_desert_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic desert biome name."""
     from content.namegen import generate_desert_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_desert_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_swamp_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic swamp biome name."""
     from content.namegen import generate_swamp_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_swamp_name(scenario=scenario_key, hash_val=h_val)
 
 
 def get_session_agency_name(session_id: int = 0, scenario_key: str = "urban_anomalies") -> str:
     """Generates a dynamic agency organization name."""
     from content.namegen import generate_agency_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_agency_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_agency_hq_name(session_id: int = 0, scenario_key: str = "urban_anomalies") -> str:
     """Generates a dynamic agency headquarters facility name."""
     from content.namegen import generate_agency_hq_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_agency_hq_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_agency_residence_name(session_id: int = 0, scenario_key: str = "anomalous_incursions") -> str:
     """Generates a dynamic agency residential hall facility name matching the agency acronym."""
     from content.namegen import generate_agency_name, format_org_acronym
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     agency = generate_agency_name(scenario=scenario_key, hash_val=h_val)
     acronym = format_org_acronym(agency)
     return f"{acronym} Residential Hall" if acronym else f"{agency} Residential Hall"
@@ -823,7 +833,7 @@ def get_session_agency_residence_name(session_id: int = 0, scenario_key: str = "
 def get_session_private_agency_name(session_id: int = 0, scenario_key: str = "anomalous_incursions", agency_index: int = 1) -> str:
     """Deterministically resolves the private agency organization name for a session."""
     from content.namegen import generate_private_agency_name
-    h_val = int(session_id) if session_id else 1
+    h_val = _world_seed_or_1(session_id)
     if agency_index == 2:
         priv_1_name = generate_private_agency_name(scenario_key, hash_val=h_val, agency_index=1)
         priv_2_name = generate_private_agency_name(scenario_key, hash_val=h_val, agency_index=2)
@@ -866,14 +876,14 @@ def is_urban_anomalous_scenario(scenario_key: str = "") -> bool:
 def get_session_city_name(session_id: int = 0, scenario_key: str = "anomalous_incursions") -> str:
     """Deterministically resolves the cohesive regional metropolis city name for a session."""
     from content.namegen import generate_urban_city_name
-    h_val = int(session_id) if session_id else 1
+    h_val = _world_seed_or_1(session_id)
     return generate_urban_city_name(scenario=scenario_key, hash_val=h_val)
 
 
 def get_session_urban_zone_name(session_id: int, z_id: str, raw_zone_name: str, scenario_key: str = "anomalous_incursions") -> str:
     """Deterministically generates a procedural Tier-1 Zone name for a session."""
     from content.namegen import generate_urban_zone_name
-    h_val = int(session_id) if session_id else 1
+    h_val = _world_seed_or_1(session_id)
     return generate_urban_zone_name(z_id=z_id, raw_zone_name=raw_zone_name, hash_val=h_val, scenario=scenario_key)
 
 
@@ -887,7 +897,7 @@ def get_session_urban_facility_name(
 ) -> str:
     """Deterministically generates a procedural Tier-2 Primary Facility name for a session."""
     from content.namegen import generate_urban_facility_name
-    h_val = int(session_id) if session_id else 1
+    h_val = _world_seed_or_1(session_id)
     return generate_urban_facility_name(
         z_id=z_id,
         p_id=p_id,
@@ -990,7 +1000,7 @@ def inject_anomalous_faction_hq_facilities(zones: list[dict], session_id: int = 
     )
     import copy
 
-    h_val = int(session_id) if session_id else 1
+    h_val = _world_seed_or_1(session_id)
     priv_1_name = generate_private_agency_name(scenario_key, hash_val=h_val, agency_index=1)
     priv_2_name = generate_private_agency_name(scenario_key, hash_val=h_val, agency_index=2)
     if priv_2_name == priv_1_name:
@@ -1299,31 +1309,31 @@ def inject_anomalous_faction_hq_facilities(zones: list[dict], session_id: int = 
 def get_session_cyber_city_name(session_id: int = 0, scenario_key: str = "cyberpunk") -> str:
     """Generates a dynamic cyberpunk city name."""
     from content.namegen import generate_cyber_city_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_cyber_city_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_planet_name(session_id: int = 0, biome_type: str = "") -> str:
     """Generates a dynamic planet name."""
     from content.namegen import generate_planet_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_planet_name(biome_type=biome_type, hash_val=h_val)
 
 def get_session_station_name(session_id: int = 0) -> str:
     """Generates a dynamic space station name."""
     from content.namegen import generate_space_station_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_space_station_name(hash_val=h_val)
 
 def get_session_seaside_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
     """Generates a dynamic seaside / coastal bay name."""
     from content.namegen import generate_seaside_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_seaside_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_recreation_park_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
     """Generates a dynamic recreational park name."""
     from content.namegen import generate_recreation_park_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_recreation_park_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_commercial_district_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
@@ -1339,7 +1349,7 @@ def get_session_commercial_district_name(session_id: int = 0, scenario_key: str 
                     return z
 
     from content.namegen import generate_commercial_district_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_commercial_district_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_residential_neighborhood_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
@@ -1352,7 +1362,7 @@ def get_session_residential_neighborhood_name(session_id: int = 0, scenario_key:
                 return z
 
     from content.namegen import generate_residential_neighborhood_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_residential_neighborhood_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_athletics_complex_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
@@ -1365,7 +1375,7 @@ def get_session_athletics_complex_name(session_id: int = 0, scenario_key: str = 
                     return val
 
     from content.namegen import generate_school_athletics_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_school_athletics_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_student_commons_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
@@ -1380,7 +1390,7 @@ def get_session_student_commons_name(session_id: int = 0, scenario_key: str = "h
                     return val
 
     from content.namegen import generate_school_commons_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_school_commons_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_cultural_arts_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
@@ -1393,7 +1403,7 @@ def get_session_cultural_arts_name(session_id: int = 0, scenario_key: str = "hig
                     return val
 
     from content.namegen import generate_school_arts_wing_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_school_arts_wing_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_abandoned_campus_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
@@ -1406,13 +1416,13 @@ def get_session_abandoned_campus_name(session_id: int = 0, scenario_key: str = "
                     return val
 
     from content.namegen import generate_school_abandoned_wing_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_school_abandoned_wing_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_airship_name(session_id: int = 0, scenario_key: str = "steampunk") -> str:
     """Generates a dynamic steampunk airship name."""
     from content.namegen import generate_airship_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_airship_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_player_house_name(session_id: int = 0, char_name: str = "", scenario_key: str = "high_school_drama") -> str:
@@ -1445,7 +1455,7 @@ def get_session_player_house_name(session_id: int = 0, char_name: str = "", scen
                     return p
 
     from content.namegen import generate_player_residence_name
-    h_val = int(session_id) if session_id else None
+    h_val = _world_seed(session_id)
     return generate_player_residence_name(char_name=clean_name, scenario=scenario_key, hash_val=h_val)
 
 def get_session_zone_by_tag(session_id: int = 0, tag: str = "residential", scenario_key: str = "high_school_drama") -> str:

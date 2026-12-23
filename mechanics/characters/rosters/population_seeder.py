@@ -521,11 +521,27 @@ def ensure_world_population_seeded(
         if not missing_templates:
             return {"seeded": 0, "ties": 0, "already_seeded": True}
 
-        rng = random.Random(f"world_pop:{sid}:{eff_scen}")
+        w_seed = db.get_session_world_seed(sid, session=session)
+        rng = random.Random(f"world_pop:{w_seed}:{eff_scen}")
         player_gender = _resolve_player_gender(c, session, sid)
         family_groups, res_groups = _build_family_metadata(tie_specs)
         cohabitant_home_nodes: dict[str, str] = {}
         family_surnames: dict[str, str] = {}
+        family_races: dict[str, str] = {}
+
+        from mechanics.characters.races import build_stratified_furry_species_bag
+        from content.scenario_data import has_tag as _scen_has_tag
+        _is_furry_pop = _scen_has_tag(eff_scen, "furry") or ("furry" in eff_scen.lower())
+        _district_bags: dict[str, list[str]] = {}
+        if _is_furry_pop:
+            _by_dist: dict[str, int] = {}
+            for _t in missing_templates:
+                _dk = str(_t.get("district_id") or _t.get("workplace_node_id") or "default")
+                _by_dist[_dk] = _by_dist.get(_dk, 0) + 1
+            for _dk, _cnt in _by_dist.items():
+                _district_bags[_dk] = build_stratified_furry_species_bag(
+                    _cnt, random.Random(f"world_pop_species:{w_seed}:{eff_scen}:{_dk}")
+                )
 
         # Pre-seed known family surnames when backfilling partial saves
         for s_id, fam_grp in family_groups.items():
@@ -557,7 +573,15 @@ def ensure_world_population_seeded(
                 if raw_sur:
                     family_surnames[fam_grp] = namegen.normalize_base_surname(raw_sur)
 
-            race = normalize_race("", eff_scen, seed=f"{sid}:{slot_id}:{full_name}")
+            _dk = str(tmpl.get("district_id") or tmpl.get("workplace_node_id") or "default")
+            if fam_grp and fam_grp in family_races:
+                race = family_races[fam_grp]
+            elif _is_furry_pop and _district_bags.get(_dk):
+                race = _district_bags[_dk].pop(0)
+            else:
+                race = normalize_race("", eff_scen, seed=f"{w_seed}:{slot_id}:{full_name}")
+            if fam_grp and fam_grp not in family_races:
+                family_races[fam_grp] = race
             skeleton = _build_skeleton_payload(
                 tmpl,
                 scen_key=eff_scen,

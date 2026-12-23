@@ -23,7 +23,7 @@ Follow this runbook whenever decomposing large logic modules (`~800–1,500+` li
    - Re-export every public symbol AND every test/caller-imported `_` private helper at the package root (`db/__init__.py`, `game_engine/__init__.py`, `llm_client/__init__.py`, or router facades like `api/routes/codex_phone/__init__.py` exporting `router` for `api/routes/__init__.py` & `server.py`).
    - Run `python scripts/run_tests.py agent tests/contracts/test_codebase_contracts.py` right after splitting so any broken `db.*`, `game_engine.*`, or `llm_client.*` call resolves immediately.
 2. **Live Mutable Proxy Forwarding**:
-   - Whenever submodules read mutable globals (such as `llm_client._http_client`, `llm_client._embed_http_client`, `llm_client._nsfw_http_client`, or `db.DB_PATH`), install `db/core/module_proxy.py` (`install_submodule_proxy`) or accessor syncing so monkeypatching package globals in `tests/conftest.py` propagates live (`test_module_proxies_preserve_submodule_bindings_on_patch_and_delattr`).
+   - Whenever submodules read mutable globals (such as `llm_client._http_client`, `llm_client._embed_http_client`, `llm_client._nsfw_http_client`, or `db.DB_PATH`), install `content/module_proxy.py` (re-exported at `db/core/module_proxy.py`, `install_submodule_proxy`) or accessor syncing so monkeypatching package globals in `tests/conftest.py` propagates live (`test_module_proxies_preserve_submodule_bindings_on_patch_and_delattr`).
 3. **Direct Submodule Coverage Contracts**:
    - Add targeted import and callable checks for newly created submodules in `tests/contracts/test_submodule_direct_contracts.py` so static health analyzers that do not expand `__init__.py` barrels still observe direct submodule coverage.
 
@@ -33,7 +33,7 @@ Follow this runbook whenever decomposing large logic modules (`~800–1,500+` li
 - **Follow Established Decomposition Patterns**:
   - Hooks: `web/src/hooks/useGameSession.js` -> `web/src/hooks/session/{useSessionSocket,useTurnTransport,useSceneImagePoll}.js`.
   - Views: `web/src/views/GameView.jsx` -> `GameViewModals.jsx`, `GameLeftDrawerContent.jsx`, `GameTopLeftControls.jsx`.
-  - Component Tree & Feature Panels (`web/src/components/`): keep top-level folders limited to `ActionPanel/`, `Common/`, `Modals/` (all standalone overlay modals consolidated here), `Phone/` (`PhoneModal.jsx` -> `usePhone{Social,Commerce}Controllers.js`, `PhonePhotoLightbox.jsx`), `Sidebar/` (`WorldOutcomeSidebar.jsx` and `TacticalActionDock.jsx` at root, with domain subfolders `Sidebar/{codex,contacts,quests,character}/` e.g. `CodexPanel.jsx` -> `Codex{Characters,Factions,Agenda,Lore}Tab.jsx`), and `StoryFeed/`.
+  - Component Tree & Feature Panels (`web/src/components/`): keep top-level folders limited to `ActionPanel/`, `Common/`, `Modals/` (all standalone overlay modals consolidated here), `Phone/` (`PhoneModal.jsx` -> `usePhone{Social,Commerce}Controllers.js`, `PhonePhotoLightbox.jsx`), `Sidebar/` (`WorldOutcomeSidebar.jsx` and `TacticalActionDock.jsx` at root, with domain subfolders `Sidebar/{academics,codex,contacts,outcome,quests,character}/` e.g. `CodexPanel.jsx` -> `Codex{Characters,Factions,Agenda,Lore}Tab.jsx`), and `StoryFeed/`.
 - **Preserve UX & Contract Tests**:
   - Wire new overlay modals through `web/src/hooks/useEscapeLayer.js` for deterministic LIFO Escape dismissal.
   - Run source-scanning UI contract suites (`tests/contracts/test_ui_audit_contracts.py`, `tests/mechanics/test_special_actions_overhaul.py`) after moving JSX markup between files.

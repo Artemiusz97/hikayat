@@ -1483,25 +1483,51 @@ def tag_and_enrich_quest_choices(
                     if not any("cover up" in str(c.get("label", "")).lower() for c in choices if isinstance(c, dict)):
                         choices.insert(0, cover_choice)
 
-                # Invariant 2: Contextual Aftercare & Redressing
+                # Invariant 2: Contextual Aftercare & Redressing (ignore natural 'none' on unworn outerwear / male under_top)
                 is_aftercare = "aftercare" in ic_str.lower()
                 is_erotic = is_erotic_intimate_contact(ic_str)
                 if is_aftercare or is_erotic:
-                    is_disheveled_or_stripped = any(
-                        any(w in str(v).lower() for w in ("removed", "none", "disheveled", "displaced"))
-                        for v in player_cloth.values()
+                    from mechanics.characters.physical_state import (
+                        STATE_DISHEVELED,
+                        STATE_DISPLACED,
+                        STATE_REMOVED,
+                        normalize_garment_state,
                     )
-                    if is_disheveled_or_stripped:
+                    slot_states = [
+                        normalize_garment_state(str(v or ""))
+                        for v in player_cloth.values()
+                        if v is not None and str(v).strip()
+                    ]
+                    has_removed_or_displaced = any(
+                        st in (STATE_REMOVED, STATE_DISPLACED) for st in slot_states
+                    )
+                    has_disheveled_only = (not has_removed_or_displaced) and any(
+                        st == STATE_DISHEVELED for st in slot_states
+                    )
+                    if has_removed_or_displaced:
                         get_dressed_choice = {
                             "label": "👔 [Get Dressed] Gather your clothes and redress yourself",
                             "action": "get dressed",
                             "intent": "redress",
+                            "sub_intent": "redress",
                             "is_emergency": False,
                             "is_quest_action": False,
                             "is_story_quest": False,
                         }
                         if not any("get dressed" in str(c.get("label", "")).lower() or "redress" in str(c.get("label", "")).lower() for c in choices if isinstance(c, dict)):
                             choices.append(get_dressed_choice)
+                    elif has_disheveled_only:
+                        straighten_choice = {
+                            "label": "👔 [Straighten Clothes] Straighten your clothes",
+                            "action": "straighten your clothes",
+                            "intent": "redress",
+                            "sub_intent": "redress",
+                            "is_emergency": False,
+                            "is_quest_action": False,
+                            "is_story_quest": False,
+                        }
+                        if not any("straighten" in str(c.get("label", "")).lower() or "redress" in str(c.get("label", "")).lower() for c in choices if isinstance(c, dict)):
+                            choices.append(straighten_choice)
 
                     for c in choices:
                         if isinstance(c, dict):
@@ -2254,6 +2280,21 @@ def tag_and_enrich_quest_choices(
             active_dps=active_dps,
         )
 
+    if session_id and not _in_combat_now:
+        try:
+            inject_in_world_quest_agency_choices(
+                result_choices=result_choices,
+                session_id=session_id,
+                session_row=session_row,
+                current_location=current_location,
+                current_npcs=current_npcs,
+                active_dps=active_dps,
+            )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
     # Strict Final Location Lock Guard:
     # Any choice not verified against an active local waypoint at this location
     # MUST have is_quest_action set to False and all hallucinated quest badges removed.
@@ -2283,6 +2324,210 @@ def tag_and_enrich_quest_choices(
         )
     except Exception:
         pass
+
+    return result_choices
+
+
+def inject_in_world_quest_agency_choices(
+    result_choices: list,
+    session_id: int,
+    session_row: Any = None,
+    current_location: str = "",
+    current_npcs: list | None = None,
+    active_dps: list | None = None,
+) -> list:
+    """Inject presence- and location-gated in-world quest resolution choices.
+
+    Moves suspect confrontation/accusation, contract turn-in/betrayal/blackmail,
+    and MacGuffin disposition actions strictly into scene-valid TurnService choices.
+    """
+    if not session_id or not isinstance(result_choices, list):
+        return result_choices
+
+    from game_engine.quests.quest_agency import (
+        _has_public_witness_or_authority,
+        _is_at_fence_or_merchant,
+        _is_npc_in_session_scene,
+        _location_matches_hint,
+        build_fog_of_war_quest_payload,
+    )
+
+    scene_ctx: dict[str, Any] = dict(session_row) if isinstance(session_row, dict) else {}
+    eff_loc = str(current_location or scene_ctx.get("current_location") or "").strip()
+    if eff_loc:
+        scene_ctx["current_location"] = eff_loc
+    if current_npcs is not None:
+        scene_ctx["current_npcs"] = list(current_npcs)
+    if active_dps is not None:
+        scene_ctx["dialogue_partners"] = list(active_dps)
+
+    active_quests = db.get_session_quests(session_id, status="Active") or []
+    if not active_quests:
+        return result_choices
+
+    seen_keys: set[tuple[str, str, str]] = set()
+    for c in result_choices:
+        if isinstance(c, dict) and c.get("quest_resolution_action"):
+            seen_keys.add((
+                str(c.get("quest_id") or ""),
+                str(c.get("quest_resolution_action") or "").strip().lower(),
+                str(c.get("target_npc") or "").strip().lower(),
+            ))
+
+    session_clues = db.get_session_clues(session_id) or []
+
+    def _add(
+        *,
+        label: str,
+        quest_id: str,
+        is_story: bool,
+        res_action: str,
+        target_npc: str = "",
+    ) -> None:
+        key = (quest_id, res_action.lower(), target_npc.strip().lower())
+        if key in seen_keys:
+            return
+        seen_keys.add(key)
+        result_choices.append({
+            "label": label,
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "intent": "quest_action",
+            "sub_intent": res_action,
+            "target_npc": target_npc,
+            "quest_id": quest_id,
+            "is_quest_action": True,
+            "is_story_quest": is_story,
+            "quest_resolution_action": res_action,
+            "_python_verified_quest": True,
+            "_server_stamped": True,
+        })
+
+    for q in active_quests:
+        if not isinstance(q, dict):
+            continue
+        qid = str(q.get("quest_id") or "").strip()
+        if not qid:
+            continue
+        dos = q.get("dossier") or db.get_quest_dossier(session_id, qid)
+        if not isinstance(dos, dict) or dos.get("status_stage") != "compiled":
+            continue
+
+        is_story = bool(q.get("is_story_quest") or q.get("quest_type") in ("Story Quest", "Main Quest"))
+        fow = build_fog_of_war_quest_payload(
+            session_id, q, dossier=dos, reveal_all=False, session=scene_ctx
+        )
+        climax = fow.get("climax") or {}
+        twist = fow.get("twist") or {}
+        t_item = fow.get("tangible_item") or {}
+        t_rules = fow.get("turn_in_rules") or {}
+        main_obj = fow.get("main_objective") or {}
+        cb = dos.get("cast_bindings") or {}
+
+        has_quest_clue = any(
+            str(cl.get("quest_id") or "") == qid and not cl.get("is_consumed")
+            for cl in session_clues
+            if isinstance(cl, dict)
+        )
+        can_accuse_formally = bool(
+            has_quest_clue or climax.get("is_unlocked") or twist.get("is_discovered")
+        )
+
+        # 1. Presence- & witness/authority-gated suspect confrontations and accusations
+        for suspect in (fow.get("suspect_pool") or []):
+            s_name = str(suspect or "").strip()
+            if not s_name:
+                continue
+            if _is_npc_in_session_scene(scene_ctx, s_name):
+                _add(
+                    label=f"🗣️ [Confront] Confront {s_name} privately",
+                    quest_id=qid,
+                    is_story=is_story,
+                    res_action="accuse_private",
+                    target_npc=s_name,
+                )
+            if can_accuse_formally and _has_public_witness_or_authority(scene_ctx, q, dos, s_name):
+                _add(
+                    label=f"⚖️ [Accuse] Accuse {s_name} publicly",
+                    quest_id=qid,
+                    is_story=is_story,
+                    res_action="accuse_formal",
+                    target_npc=s_name,
+                )
+
+        # 2. Client-location / presence-gated turn-in, side-switch, and blackmail
+        has_acquired_item = bool(t_item.get("has_item") and t_item.get("disposition") == "acquired")
+        has_unacquired_req = bool(q.get("required_item") and t_item.get("has_item") and not has_acquired_item)
+        raw_climax_spec = dos.get("climax_spec") or {}
+        can_deliver = bool(
+            not has_unacquired_req
+            and (
+                t_rules.get("mode") == "direct_client"
+                or raw_climax_spec.get("completed")
+                or main_obj.get("completed")
+                or q.get("climax_ready")
+                or not (main_obj.get("stages") or [])
+            )
+        )
+        client_npc = str(
+            q.get("client_npc")
+            or ((cb.get("client") or {}).get("name") if isinstance(cb.get("client"), dict) else "")
+            or ""
+        ).strip()
+        client_loc = str(q.get("client_location") or "").strip()
+        at_client = bool(
+            (client_npc and _is_npc_in_session_scene(scene_ctx, client_npc))
+            or (client_loc and _location_matches_hint(eff_loc, client_loc))
+        )
+        if can_deliver and at_client:
+            who = client_npc or "the client"
+            _add(
+                label=f"📦 [Deliver] Hand over contract to {who}",
+                quest_id=qid,
+                is_story=is_story,
+                res_action="turn_in_deliver",
+                target_npc=client_npc,
+            )
+            if twist.get("is_discovered") and twist.get("side_switch_available"):
+                _add(
+                    label="🤝 [Side-Switch] Side with the rival contact instead",
+                    quest_id=qid,
+                    is_story=is_story,
+                    res_action="turn_in_side_switch",
+                    target_npc=client_npc,
+                )
+            if twist.get("is_discovered") and twist.get("blackmail_available"):
+                _add(
+                    label=f"🕵️ [Blackmail] Confront {who} and leverage the twist",
+                    quest_id=qid,
+                    is_story=is_story,
+                    res_action="turn_in_blackmail",
+                    target_npc=client_npc,
+                )
+
+        # 3. Acquired MacGuffin dispositions (fence gated on merchant/shady venue)
+        if has_acquired_item:
+            item_nm = str(t_item.get("name") or "the item").strip()
+            _add(
+                label=f"🎒 [Keep] Keep {item_nm} for yourself",
+                quest_id=qid,
+                is_story=is_story,
+                res_action="turn_in_keep",
+            )
+            _add(
+                label=f"🔥 [Destroy] Destroy {item_nm}",
+                quest_id=qid,
+                is_story=is_story,
+                res_action="turn_in_destroy",
+            )
+            if _is_at_fence_or_merchant(scene_ctx, session_id=session_id):
+                _add(
+                    label=f"💰 [Fence] Sell {item_nm} on the black market",
+                    quest_id=qid,
+                    is_story=is_story,
+                    res_action="turn_in_fence",
+                )
 
     return result_choices
 

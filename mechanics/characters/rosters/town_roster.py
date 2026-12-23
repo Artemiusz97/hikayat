@@ -1106,7 +1106,8 @@ def generate_town_roster(
     fmt = fmt_kwargs or get_town_format_kwargs(session_id, scen_key)
     sib_surnames = list(sibling_surnames or [])
     fam_races = dict(family_races or {})
-    seed_base = int(session_id or 12345) * 43 + 709
+    w_seed = db.get_session_world_seed(int(session_id)) if session_id else 12345
+    seed_base = w_seed * 43 + 709
 
     town_entries: List[Dict[str, Any]] = []
     for idx, tmpl in enumerate(TOWN_CITIZEN_TEMPLATES):

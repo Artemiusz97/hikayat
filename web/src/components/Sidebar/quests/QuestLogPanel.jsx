@@ -67,8 +67,6 @@ const QuestLogPanel = ({
     generateBounties,
     bountyAction,
     deduceClues,
-    accuseSuspect,
-    turnInQuest,
     chooseEpilogue,
   } = codexHook;
 
@@ -235,73 +233,6 @@ const QuestLogPanel = ({
       });
     } catch (err) {
       setFeedback({ type: 'error', text: err.message || 'Failed to update contract.' });
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleTurnIn = async (questId, disposition = 'deliver') => {
-    if (!turnInQuest || !questId || busyAction) return;
-    setBusyAction(`turnin:${questId}:${disposition}`);
-    setFeedback(null);
-    try {
-      const res = await turnInQuest(questId, disposition);
-      if (onRefreshCharacter) onRefreshCharacter();
-      setFeedback({
-        type: res?.quest_status === 'Failed' ? 'warn' : 'ok',
-        title: `Contract ${res?.quest_status || 'Resolved'}`,
-        text: res?.gold_awarded
-          ? `Resolved (${disposition.replace('_', ' ')}) — +${formatScenarioCurrency(res.gold_awarded, effScenario)} awarded!`
-          : `Resolved (${disposition.replace('_', ' ')}).`,
-      });
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.message || 'Could not resolve contract.' });
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleAccuseSuspect = async (mode = 'private') => {
-    if (!accuseSuspect || selectedSuspect === '__all__' || busyAction) return;
-    const activeCompiledQuests = [activeStoryQuest, ...sideQuests].filter(
-      (q) => q?.quest_id && q?.fow_dossier?.dossier_stage === 'compiled'
-    );
-    const suspectClues = (clues || []).filter(
-      (c) =>
-        c?.linked_npc &&
-        c.linked_npc.trim().toLowerCase() === selectedSuspect.toLowerCase() &&
-        c.quest_id
-    );
-    const matchedQuestIds = new Set(suspectClues.map((c) => c.quest_id));
-    let targetQuest = activeCompiledQuests.find((q) => matchedQuestIds.has(q.quest_id));
-    if (!targetQuest) {
-      targetQuest = activeCompiledQuests.find((q) =>
-        (q.fow_dossier?.suspect_pool || []).some(
-          (s) => String(s).toLowerCase() === selectedSuspect.toLowerCase()
-        )
-      );
-    }
-    if (!targetQuest) targetQuest = activeCompiledQuests[0];
-    if (!targetQuest) {
-      setFeedback({ type: 'error', text: 'No active compiled investigation dossier found.' });
-      return;
-    }
-    setBusyAction(`accuse:${mode}`);
-    setFeedback(null);
-    try {
-      const res = await accuseSuspect(targetQuest.quest_id, selectedSuspect, mode);
-      if (onRefreshCharacter) onRefreshCharacter();
-      setFeedback({
-        type: res?.correct ? 'ok' : mode === 'formal' ? 'error' : 'warn',
-        title: res?.correct
-          ? 'Culprit Confirmed!'
-          : mode === 'formal'
-            ? 'False Public Accusation!'
-            : 'Private Confrontation',
-        text: res?.message || 'Accusation resolved.',
-      });
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.message || 'Could not resolve accusation.' });
     } finally {
       setBusyAction(null);
     }
@@ -739,9 +670,6 @@ const QuestLogPanel = ({
 
                       <FogOfWarDossierSection
                         questObj={activeStoryQuest}
-                        allowTurnIn={false}
-                        busyAction={busyAction}
-                        onTurnIn={handleTurnIn}
                         scenario={effScenario}
                         t={t}
                       />
@@ -1056,9 +984,6 @@ const QuestLogPanel = ({
 
                               <FogOfWarDossierSection
                                 questObj={q}
-                                allowTurnIn={true}
-                                busyAction={busyAction}
-                                onTurnIn={handleTurnIn}
                                 scenario={effScenario}
                                 t={t}
                               />
@@ -1144,7 +1069,6 @@ const QuestLogPanel = ({
               clueBId={clueBId}
               setClueBId={setClueBId}
               onSynthesizeDeduction={handleSynthesizeDeduction}
-              onAccuseSuspect={handleAccuseSuspect}
               busyAction={busyAction}
               t={t}
             />

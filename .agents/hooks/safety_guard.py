@@ -30,8 +30,15 @@ LOCAL_ONLY_TARGET_RE = re.compile(
     r"launchers[/\\]run_tests\.bat\b|"
     r"requirements-dev\.txt\b|"
     r"scripts[/\\]run_tests\.py\b|"
+    r"scripts[/\\]run_e2e_server\.py\b|"
     r"scripts[/\\]simulate_|"
     r"scripts[/\\]playthrough_bot\.py\b|"
+    r"web[/\\]tests(?:[/\\]|$|\b)|"
+    r"web[/\\]e2e(?:[/\\]|$|\b)|"
+    r"web[/\\]playwright\.config\.js\b|"
+    r"web[/\\]playwright-report(?:[/\\]|$|\b)|"
+    r"web[/\\]test-results(?:[/\\]|$|\b)|"
+    r"crash_reports(?:[/\\]|$|\b)|"
     r"\.desloppify(?:[/\\]|$|\b)"
     r")",
     re.IGNORECASE,
@@ -80,7 +87,8 @@ def evaluate_command(cmd: str) -> Dict[str, Any]:
                 "decision": "deny",
                 "reason": (
                     "Blocked by hikayat-safety-guard: never `git add -f` local-only gitignored files or wildcards "
-                    "(tests/, pytest.ini, scripts/run_tests.py, scripts/simulate_*.py, .desloppify/)."
+                    "(tests/, web/tests/, web/e2e/, web/playwright.config.js, scripts/run_tests.py, "
+                    "scripts/run_e2e_server.py, scripts/simulate_*.py, crash_reports/, .desloppify/)."
                 ),
             }
 

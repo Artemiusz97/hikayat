@@ -190,8 +190,8 @@ def backfill_anomalous_locations_integrity_v57(conn: Any, session_id: int | None
     Migration v57: Idempotently backfills spatial graph & schedule repairs on existing SQLite sessions:
     1. Reparents loc_hilltop_shrine -> zone_woods_reserve (and updates world_edges + session_locations).
     2. Reparents loc_backstage_loft -> loc_drama_club_facility (and updates world_edges + session_locations).
-    3. Keeps sub_hosp_isolation_cell_1309 under loc_general_hospital with parent_sub_id='loc_hosp_floor_13',
-       strips is_discreet, and ensures an internal edge to loc_hosp_floor_13.
+    3. Keeps sub_hosp_isolation_cell_1309 under real parent_id='loc_hosp_floor_13',
+       strips is_discreet and parent_sub_id, and ensures an internal edge to loc_hosp_floor_13.
     4. Syncs canonical room renames (sub_old_storage_3b, loc_sealed_custodian_closet, sub_pier_ferris_wheel).
     5. Repairs category/privacy/access_tier/curfew drift on commercial, civic, and anomalous nodes.
     """
@@ -284,7 +284,7 @@ def backfill_anomalous_locations_integrity_v57(conn: Any, session_id: int | None
             (drama_name, sid),
         )
 
-    # 3. Clean sub_hosp_isolation_cell_1309 (parent_sub_id='loc_hosp_floor_13', strip is_discreet, connect to Floor 13)
+    # 3. Clean sub_hosp_isolation_cell_1309 (real parent_id='loc_hosp_floor_13', strip is_discreet & parent_sub_id, connect to Floor 13)
     cell_rows = conn.execute(
         f"SELECT session_id, state_json FROM world_nodes WHERE node_id = 'sub_hosp_isolation_cell_1309'{sess_clause}",
         params,
@@ -293,9 +293,17 @@ def backfill_anomalous_locations_integrity_v57(conn: Any, session_id: int | None
         sid = int(r["session_id"] if hasattr(r, "keys") else r[0])
         st = parse_node_state({"state_json": r["state_json"] if hasattr(r, "keys") else r[1]})
         st.pop("is_discreet", None)
-        st["parent_sub_id"] = "loc_hosp_floor_13"
+        st.pop("parent_sub_id", None)
+        has_floor_13 = (sid, "loc_hosp_floor_13") in anchors
         has_hosp = (sid, "loc_general_hospital") in anchors
-        if has_hosp:
+        if has_floor_13:
+            conn.execute(
+                "UPDATE world_nodes SET parent_id = 'loc_hosp_floor_13', state_json = ? "
+                "WHERE session_id = ? AND node_id = 'sub_hosp_isolation_cell_1309'",
+                (json.dumps(st), sid),
+            )
+            _upsert_bidir_edge(sid, "loc_hosp_floor_13", "sub_hosp_isolation_cell_1309", 1, "door")
+        elif has_hosp:
             conn.execute(
                 "UPDATE world_nodes SET parent_id = 'loc_general_hospital', state_json = ? "
                 "WHERE session_id = ? AND node_id = 'sub_hosp_isolation_cell_1309'",
@@ -306,8 +314,6 @@ def backfill_anomalous_locations_integrity_v57(conn: Any, session_id: int | None
                 "UPDATE world_nodes SET state_json = ? WHERE session_id = ? AND node_id = 'sub_hosp_isolation_cell_1309'",
                 (json.dumps(st), sid),
             )
-        if (sid, "loc_hosp_floor_13") in anchors:
-            _upsert_bidir_edge(sid, "loc_hosp_floor_13", "sub_hosp_isolation_cell_1309", 1, "door")
         updated += 1
 
     # 4. Canonical room renames & legacy node/path alignment across world_nodes, session_locations,

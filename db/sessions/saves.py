@@ -1112,7 +1112,9 @@ def _build_session_snapshot_in_conn(
             extra_dict = json.loads(extra_raw) if isinstance(extra_raw, str) else dict(extra_raw or {})
             if "world_ending_anomaly" not in extra_dict:
                 from content import namegen
-                extra_dict["world_ending_anomaly"] = namegen.generate_world_ending_anomaly_profile(hash_val=int(session_id or 1))
+                extra_dict["world_ending_anomaly"] = namegen.generate_world_ending_anomaly_profile(
+                    hash_val=db.get_session_world_seed(session_id)
+                )
                 sess_dict["extra_json"] = json.dumps(extra_dict)
                 if mutate_anomaly_profile:
                     conn.execute("UPDATE sessions SET extra_json = ? WHERE id = ?", (sess_dict["extra_json"], session_id))
@@ -1387,6 +1389,14 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
 
         sess_data = dict(sess_dict)
         sess_data.pop("id", None)
+        old_session_id = sess_dict.get("id")
+        if sess_data.get("world_seed") is None and old_session_id is not None:
+            try:
+                old_sid_int = int(old_session_id)
+                if old_sid_int > 0:
+                    sess_data["world_seed"] = old_sid_int
+            except (TypeError, ValueError):
+                pass
         sess_data["character_id"] = char_id
         sess_data.setdefault("schema_epoch", 1)
         sess_data.setdefault("mode", "solo")
@@ -1597,6 +1607,11 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
                             row_dict[key_col] = _rewrite_session_key_id(key_val, old_session_id, new_session_id)
                 if row_hook is not None:
                     row_dict = row_hook(row_dict, load_ctx)
+                if spec.name == "world_nodes":
+                    if row_dict.get("space_role") is None or not str(row_dict.get("space_role")).strip():
+                        row_dict["space_role"] = "room"
+                    if row_dict.get("created_turn") is None:
+                        row_dict["created_turn"] = 0
                 row_dict = {
                     k: (json.dumps(v) if isinstance(v, (dict, list)) else v)
                     for k, v in row_dict.items()
@@ -1654,6 +1669,13 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             )
         except (sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
             _log.warning("Post-load v50 contact discovery backfill skipped for session %s: %s", new_session_id, exc)
+
+        # Backfill Migration 77 recursive room trees before v57 integrity backfill so pre-v77 save slots upgrade cleanly
+        try:
+            from ..core.migrations_backfills import migrate_recursive_room_trees_v77
+            migrate_recursive_room_trees_v77(conn, session_id=new_session_id)
+        except (sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
+            _log.warning("Post-load v77 recursive room tree backfill skipped for session %s: %s", new_session_id, exc)
 
         # Backfill Migration 57 anomalous locations integrity on save load
         try:

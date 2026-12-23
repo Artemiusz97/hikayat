@@ -146,11 +146,12 @@ def _build_s0_player_choice_label(
     poss_p: str,
 ) -> str:
     """Return a player-perspective choice label for an S0 NPC social cue."""
+    want_verb = "want" if subj_p == "they" else "wants"
     labels = {
         "curiosity": f"Open up and share something personal with {npc_name}",
         "companionship": f"Share a light laugh with {npc_name} and trade notes on the day",
         "confiding": f"Invite {npc_name} to share what has been weighing on {poss_p} mind",
-        "restless_activity": f"Ask {npc_name} if {subj_p} wants to take a quick breather together",
+        "restless_activity": f"Ask {npc_name} if {subj_p} {want_verb} to take a quick breather together",
         "romantic_spark": f"Match {npc_name}'s playful warmth and lean into the spark",
     }
     return labels.get(s0_drive, f"Respond warmly to {npc_name}")

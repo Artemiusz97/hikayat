@@ -18,6 +18,7 @@ from mechanics.world import resolve_scene_merchant_ui_state
 from mechanics.characters.rosters.origin_mode import is_child_player_profile
 from mechanics.characters.rosters.roster_tags import is_child_record
 from mechanics.characters.physical_state import (
+    actor_key_matches,
     compute_clothing_summary_badge,
     find_player_actor_key,
     match_actor_key,
@@ -1116,12 +1117,14 @@ def _enrich_session_for_client_body(
                 ):
                     p_meters = last_intimate.get("partner_meters") or []
                     for pm in p_meters:
-                        if isinstance(pm, dict) and match_actor_key(n_name, {pm.get("name", ""): pm}):
-                            partner_meter_data = pm
-                            break
+                        if isinstance(pm, dict):
+                            pm_name = str(pm.get("name") or "").strip()
+                            if pm_name and actor_key_matches(n_name, pm_name):
+                                partner_meter_data = pm
+                                break
                     if not partner_meter_data and last_intimate.get("partner_meter") is not None:
-                        p_name = last_intimate.get("partner_name") or session.get("dialogue_partner") or ""
-                        if match_actor_key(n_name, {p_name: True}):
+                        p_name = str(last_intimate.get("partner_name") or session.get("dialogue_partner") or "").strip()
+                        if p_name and actor_key_matches(n_name, p_name):
                             partner_meter_data = {
                                 "meter": last_intimate.get("partner_meter", 0),
                                 "delta": last_intimate.get("partner_delta", 0),
@@ -1179,7 +1182,12 @@ def _enrich_session_for_client_body(
             if not resolved_stage and _raw_skey_cand:
                 resolved_stage = STAGE_KEY_TO_CODE.get(str(_raw_skey_cand).strip().lower(), "")
 
-            if _explicit_s0_cleared:
+            from mechanics.characters.rosters.roster_tags import is_child_record as _is_child_exc_rec
+            _npc_is_underage_exc = bool(
+                str(n_dict.get("age_group") or "").strip().lower() == "child"
+                or _is_child_exc_rec(n_dict, scen_key=str(session.get("scenario") or ""))
+            )
+            if _explicit_s0_cleared or _npc_is_underage_exc:
                 is_exc_participant = False
                 exc_stage = None
                 exc_stage_key = None
