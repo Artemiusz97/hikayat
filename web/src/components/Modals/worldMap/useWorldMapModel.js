@@ -209,7 +209,6 @@ export const roomNodeMatchesSearch = (node, q) => {
   if (typeof node !== 'object' || node === null) return textMatchesQuery(node, q);
   return Boolean(
     textMatchesQuery(node.name || node.label, q) ||
-    textMatchesQuery(node.value, q) ||
     textMatchesQuery(node.scene_residue, q) ||
     (Array.isArray(node.quest_markers) && node.quest_markers.some(m => textMatchesQuery(m, q))) ||
     (Array.isArray(node.known_npcs_here) && node.known_npcs_here.some(kn => textMatchesQuery(kn?.name, q)))
