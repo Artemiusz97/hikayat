@@ -1078,6 +1078,7 @@ def _match_marker_to_sub_rooms(
     *,
     hidden_desc_to_unit: Mapping[str, str] | None = None,
     hidden_name_to_unit: Mapping[str, list[str]] | None = None,
+    hidden_matched_units: set[str] | None = None,
 ) -> list[int]:
     """Resolves a marker to matching Tier 3 room indices within this building in strict priority order."""
     if not sub_details:
@@ -1119,19 +1120,36 @@ def _match_marker_to_sub_rooms(
                 scoped_hints.append(eh_p)
 
     if scoped_hints:
-        # Check hidden descendant rooms first so a quest inside a locked unit never matches a sibling visible room
+        # 2a. Explicit reference to a locked unit name paired with a hidden descendant room hint
         if hidden_name_to_unit:
-            mapped_units: set[str] = set()
+            qm_low_p2 = str(qm or "").lower()
+            explicit_locked_units: set[str] = set()
             for sh in scoped_hints:
                 for uid in (hidden_name_to_unit.get(sh) or ()):
-                    mapped_units.add(uid)
-            if mapped_units:
-                hidden_hits = [
+                    u_row = next(
+                        (sd for sd in sub_details if str(sd.get("node_id") or "").strip() == uid),
+                        None,
+                    )
+                    u_nm_low = str((u_row or {}).get("name") or "").strip().lower()
+                    if not u_nm_low:
+                        continue
+                    refs_unit = (u_nm_low in qm_low_p2) or any(
+                        u_nm_low in str(e.get("target_location") or "").lower()
+                        or u_nm_low in str(e.get("sub_hint") or "").lower()
+                        for e in entries_for_marker
+                    )
+                    if refs_unit:
+                        explicit_locked_units.add(uid)
+            if explicit_locked_units:
+                explicit_hits = [
                     idx for idx, sd in enumerate(sub_details)
-                    if str(sd.get("node_id") or "").strip() in mapped_units
+                    if str(sd.get("node_id") or "").strip() in explicit_locked_units
                 ]
-                if hidden_hits:
-                    return hidden_hits
+                if explicit_hits:
+                    if hidden_matched_units is not None:
+                        hidden_matched_units.update(explicit_locked_units)
+                    return explicit_hits
+        # 2b. Match visible room names before falling back to hidden descendant names
         exact_hits = [
             idx for idx, sd in enumerate(sub_details)
             if str(sd.get("name") or "").strip().lower() in scoped_hints
@@ -1148,6 +1166,21 @@ def _match_marker_to_sub_rooms(
         ]
         if partial_hits:
             return partial_hits
+        # 2d. Fallback to hidden descendant room names only when no visible room matches
+        if hidden_name_to_unit:
+            mapped_units: set[str] = set()
+            for sh in scoped_hints:
+                for uid in (hidden_name_to_unit.get(sh) or ()):
+                    mapped_units.add(uid)
+            if mapped_units:
+                hidden_hits = [
+                    idx for idx, sd in enumerate(sub_details)
+                    if str(sd.get("node_id") or "").strip() in mapped_units
+                ]
+                if hidden_hits:
+                    if hidden_matched_units is not None:
+                        hidden_matched_units.update(mapped_units)
+                    return hidden_hits
 
     # Priority 3: Explicit room name appearing in marker text
     qm_low = str(qm or "").lower()
@@ -1299,11 +1332,14 @@ def _assign_tier3_markers_for_place(
             mk = wpe.get("marker") or ""
             if mk and mk not in all_markers:
                 all_markers.append(mk)
-    for h_nid in hidden_map_local:
+    hidden_origin_units_by_marker: dict[str, set[str]] = {}
+    for h_nid, u_nid in hidden_map_local.items():
         for wpe in entries_by_node_id.get(h_nid, ()):
             mk = wpe.get("marker") or ""
-            if mk and mk not in all_markers:
-                all_markers.append(mk)
+            if mk:
+                hidden_origin_units_by_marker.setdefault(mk, set()).add(u_nid)
+                if mk not in all_markers:
+                    all_markers.append(mk)
 
     building_node_ids = {
         nid for nid in (
@@ -1360,14 +1396,10 @@ def _assign_tier3_markers_for_place(
             cleaned = _sanitize_rolled_up_marker(cleaned, h_nm, u_nm)
         return cleaned
 
-    def _sanitize_global_hidden(raw_qm: str) -> str:
+    def _sanitize_for_units(raw_qm: str, unit_ids: set[str]) -> str:
         cleaned = raw_qm
-        if not node_by_id:
-            return cleaned
-        for u_nid, h_names in hidden_names_by_unit_id.items():
-            u_nm = str((node_by_id.get(u_nid) or {}).get("name") or "").strip()
-            for h_nm in sorted(h_names, key=len, reverse=True):
-                cleaned = _sanitize_rolled_up_marker(cleaned, h_nm, u_nm)
+        for unit_id in sorted(unit_ids):
+            cleaned = _sanitize_for_unit(cleaned, unit_id)
         return cleaned
 
     room_markers: dict[int, list[str]] = {idx: [] for idx in range(len(sub_details))}
@@ -1375,29 +1407,38 @@ def _assign_tier3_markers_for_place(
     sanitized_all_markers: list[str] = []
 
     for qm in filtered_markers:
+        qm_entries = entries_by_marker.get(qm, ())
+        origin_units = set(hidden_origin_units_by_marker.get(qm, ()))
+        for e in qm_entries:
+            raw_enid = str(e.get("target_node_id") or "").strip()
+            if raw_enid and raw_enid in hidden_map_local:
+                origin_units.add(hidden_map_local[raw_enid])
+        matched_hidden_units: set[str] = set()
         matched_indices = (
             _match_marker_to_sub_rooms(
                 qm,
-                entries_by_marker.get(qm, ()),
+                qm_entries,
                 sub_details,
                 z_nm,
                 p_nm,
                 hidden_desc_to_unit=hidden_map_local,
                 hidden_name_to_unit=hidden_name_to_unit,
+                hidden_matched_units=matched_hidden_units,
             )
             if not is_unpurchased and sub_details
             else []
         )
+        redact_units = origin_units | matched_hidden_units
         if matched_indices:
             for idx in matched_indices:
                 sd_nid = str(sub_details[idx].get("node_id") or "").strip()
-                out_qm = _sanitize_for_unit(qm, sd_nid) if sd_nid in hidden_names_by_unit_id else qm
+                out_qm = _sanitize_for_unit(qm, sd_nid) if (sd_nid in redact_units and sd_nid in hidden_names_by_unit_id) else qm
                 if out_qm not in room_markers[idx]:
                     room_markers[idx].append(out_qm)
                 if out_qm not in sanitized_all_markers:
                     sanitized_all_markers.append(out_qm)
         else:
-            out_qm = _sanitize_global_hidden(qm) if hidden_names_by_unit_id else qm
+            out_qm = _sanitize_for_units(qm, origin_units) if origin_units else qm
             if out_qm not in direct_markers:
                 direct_markers.append(out_qm)
             if out_qm not in sanitized_all_markers:
