@@ -32,7 +32,25 @@
                     "Commendation & Fallen Operative Memorial Plaque"
                   ],
                   "is_entrance": 1,
-                  "sensory": "Crisp ozonated air, quiet shoe-taps across granite, and the low hum of biometric scanners."
+                  "sensory": "Crisp ozonated air, quiet shoe-taps across granite, and the low hum of biometric scanners.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_hq_lobby_columns",
+                      "name": "Behind Mezzanine Marble Columns",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "props": [
+                        "Fluted Marble Support Column",
+                        "Brass Rope Stanchion Post",
+                        "Low Granite Planter Bench",
+                        "Shadowed Wall Sconce"
+                      ],
+                      "sensory": "Cool fluted marble blocking lobby sightlines, soft granite echoes, and muted dispatch hum."
+                    }
+                  ]
                 },
                 {
                   "id": "loc_hq_tactical_armory",
@@ -76,7 +94,26 @@
                     "Stainless Cutlery & Condiment Counter",
                     "Cold-Drink Vending Bank"
                   ],
-                  "sensory": "Roasted dark espresso, warm buttered pastries, and low exhausted operative chatter."
+                  "sensory": "Roasted dark espresso, warm buttered pastries, and low exhausted operative chatter.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_hq_canteen_booths",
+                      "name": "Bureau Canteen Secluded Corner Booths",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "props": [
+                        "Upholstered High-Back Booth Seating",
+                        "Recessed Low-Voltage Table Lamp",
+                        "Acoustic White-Noise Emitter",
+                        "Laminated Bureau Duty Menu"
+                      ],
+                      "sensory": "Muted espresso steam and cushioned leather dampening surrounding canteen chatter.",
+                      "space_role": "alcove",
+                      "sound_transmission": "muffled",
+                      "allow_parent_service": true
+                    }
+                  ]
                 },
                 {
                   "id": "loc_hq_executive_dispatch",
@@ -132,21 +169,6 @@
                     "Heavy Titanium Suppression Pylons"
                   ],
                   "sensory": "Chilled metallic air biting the throat beside the deep sub-audible hum of suppression pylons."
-                },
-                {
-                  "id": "sub_hq_canteen_booths",
-                  "name": "Bureau Canteen Secluded Corner Booths",
-                  "privacy_level": "semi_private",
-                  "is_discreet": true,
-                  "is_enclosed": 1,
-                  "parent_sub_id": "loc_hq_canteen_cafe",
-                  "props": [
-                    "Upholstered High-Back Booth Seating",
-                    "Recessed Low-Voltage Table Lamp",
-                    "Acoustic White-Noise Emitter",
-                    "Laminated Bureau Duty Menu"
-                  ],
-                  "sensory": "Muted espresso steam and cushioned leather dampening surrounding canteen chatter."
                 }
               ],
               "theme": "Fortified Civil Containment & Operations Headquarters",
@@ -218,8 +240,10 @@
                 {
                   "from": "loc_hq_canteen_cafe",
                   "to": "sub_hq_canteen_booths",
-                  "edge_type": "internal",
-                  "travel_minutes": 1
+                  "edge_type": "alcove_threshold",
+                  "travel_minutes": 1,
+                  "sound_transmission": "muffled",
+                  "has_sightline": 0
                 }
               ]
             },
@@ -420,7 +444,25 @@
                     "Mobile Vitals Monitoring Stations",
                     "Muted Corridor Call Lights"
                   ],
-                  "sensory": "Soft cotton sheets, distant IV pump chimes, and quiet fluorescent corridor hum."
+                  "sensory": "Soft cotton sheets, distant IV pump chimes, and quiet fluorescent corridor hum.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_hosp_rooftop_solarium",
+                      "name": "Breezy Rooftop Rehabilitation Solarium",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "props": [
+                        "Sunlit Glass Solarium Enclosure",
+                        "Padded Reclining Recovery Loungers",
+                        "Fern & Pothos Planter Troughs",
+                        "Quiet City Skyline Telescope"
+                      ],
+                      "sensory": "Warm sunlight through clean glass, damp fern soil, and distant city gulls.",
+                      "space_role": "alcove",
+                      "sound_transmission": "open"
+                    }
+                  ]
                 },
                 {
                   "id": "loc_hosp_psych_ward",
@@ -469,21 +511,6 @@
                   ]
                 },
                 {
-                  "id": "sub_hosp_rooftop_solarium",
-                  "name": "Breezy Rooftop Rehabilitation Solarium",
-                  "privacy_level": "semi_private",
-                  "is_discreet": true,
-                  "is_enclosed": 0,
-                  "parent_sub_id": "loc_hosp_inpatient_wing",
-                  "props": [
-                    "Sunlit Glass Solarium Enclosure",
-                    "Padded Reclining Recovery Loungers",
-                    "Fern & Pothos Planter Troughs",
-                    "Quiet City Skyline Telescope"
-                  ],
-                  "sensory": "Warm sunlight through clean glass, damp fern soil, and distant city gulls."
-                },
-                {
                   "id": "sub_hosp_isolation_cell_1309",
                   "name": "Lead-Glass Isolation Chamber 1309",
                   "privacy_level": "restricted",
@@ -530,8 +557,10 @@
                 {
                   "from": "loc_hosp_inpatient_wing",
                   "to": "sub_hosp_rooftop_solarium",
-                  "edge_type": "stairs",
-                  "travel_minutes": 2
+                  "edge_type": "alcove_threshold",
+                  "travel_minutes": 1,
+                  "sound_transmission": "open",
+                  "has_sightline": 0
                 },
                 {
                   "from": "loc_hosp_inpatient_wing",
@@ -685,7 +714,9 @@
                     "Compact Writing Desk",
                     "Blackout Blinds"
                   ],
-                  "sensory": "Freshly aired cotton sheets, dark blackout quiet, and soft ticking wristwatch stillness."
+                  "sensory": "Freshly aired cotton sheets, dark blackout quiet, and soft ticking wristwatch stillness.",
+                  "space_role": "unit",
+                  "unit_template_id": "agent_billet_suite"
                 }
               ]
             }
@@ -1044,7 +1075,9 @@
                     "Metal Coat Rack",
                     "Rain-Streaked Sash Window"
                   ],
-                  "sensory": "Rain tapping against sash glass beside warm ramen steam and quiet fridge hum."
+                  "sensory": "Rain tapping against sash glass beside warm ramen steam and quiet fridge hum.",
+                  "space_role": "unit",
+                  "unit_template_id": "studio_unit"
                 }
               ]
             }
@@ -2111,7 +2144,9 @@
                     "Hotplate Counter",
                     "Radiator Under Frosted Glass"
                   ],
-                  "sensory": "Warm kettle steam, clean canvas cot blankets, and muffled streetcars below."
+                  "sensory": "Warm kettle steam, clean canvas cot blankets, and muffled streetcars below.",
+                  "space_role": "unit",
+                  "unit_template_id": "studio_unit"
                 }
               ]
             }
@@ -2725,7 +2760,9 @@
                     "Compact Galley Sink",
                     "Porthole Storm Window"
                   ],
-                  "sensory": "Cozy cedar cabin panelling sealing out damp salt fog beyond round porthole panes."
+                  "sensory": "Cozy cedar cabin panelling sealing out damp salt fog beyond round porthole panes.",
+                  "space_role": "unit",
+                  "unit_template_id": "studio_unit"
                 }
               ]
             }
@@ -2813,7 +2850,25 @@
                     "Cast-Iron Lamp Over Water",
                     "Cattail Reed Water Margin"
                   ],
-                  "sensory": "Rippling willow shade, quiet duck splashes, and damp moss along cedar rails."
+                  "sensory": "Rippling willow shade, quiet duck splashes, and damp moss along cedar rails.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_park_willow_bench",
+                      "name": "Secluded Willow Creek Bench",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "props": [
+                        "Weathered Cedar Park Bench",
+                        "Curtain of Weeping Willow Fronds",
+                        "Mossy Creekside Stepping Stone",
+                        "Fallen Blossom Petal Drift"
+                      ],
+                      "sensory": "Trailing willow branches screen the bench beside gentle creek ripples and open breeze."
+                    }
+                  ]
                 },
                 {
                   "id": "sub_park_gazebo",
@@ -3083,7 +3138,25 @@
                     "Barcode Card-Catalog Terminal",
                     "Green Banker Reading Lamps"
                   ],
-                  "sensory": "Aged paper bindings, silent carpeted aisles, and faint hiss of floor radiators."
+                  "sensory": "Aged paper bindings, silent carpeted aisles, and faint hiss of floor radiators.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_school_library_rear_stacks",
+                      "name": "Far Rear Reference Stacks",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "muffled",
+                      "props": [
+                        "Bound Reference Encyclopedia Row",
+                        "Dusty Oak Rolling Step-Stool",
+                        "Tucked Corner Reading Carrel",
+                        "Low Shaded Reading Lamp"
+                      ],
+                      "sensory": "Thick paper shelving hushes distant footsteps beneath warm amber study lamps."
+                    }
+                  ]
                 },
                 {
                   "id": "loc_school_rooftop",
@@ -4505,7 +4578,26 @@
                     "Bamboo Counter Stools",
                     "Chalkboard Tide & Specials Sign"
                   ],
-                  "sensory": "Charred garlic shrimp sizzling sharply beside icy crushed tropical fruit mist."
+                  "sensory": "Charred garlic shrimp sizzling sharply beside icy crushed tropical fruit mist.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_seacafe_curtain_booth",
+                      "name": "Velvet-Curtained Window Booth",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "muffled",
+                      "allow_parent_service": true,
+                      "props": [
+                        "Heavy Velvet Privacy Curtain",
+                        "Cushioned Coastal Window Booth",
+                        "Salt-Spray Glass Table",
+                        "Amber Lantern Candle"
+                      ],
+                      "sensory": "Drawn velvet muffling grill sizzle and surf chatter beside warm lantern glass."
+                    }
+                  ]
                 },
                 {
                   "id": "sub_seacafe_rinse",
@@ -5492,7 +5584,9 @@
                     "Low Calligraphy Desk",
                     "Sliding Shoji Screens"
                   ],
-                  "sensory": "Cool minimalist woven tatami quiet lit softly through rice-paper shoji screens."
+                  "sensory": "Cool minimalist woven tatami quiet lit softly through rice-paper shoji screens.",
+                  "space_role": "unit",
+                  "unit_template_id": "cloister_suite"
                 }
               ]
             },
@@ -5889,7 +5983,25 @@
                     "Leatherbound Acquisition Catalog Ledger",
                     "Suspended Bronze Dome Lamp"
                   ],
-                  "sensory": "Hushed marble echoes, pneumatic brass tube whooshes, and damp old vellum."
+                  "sensory": "Hushed marble echoes, pneumatic brass tube whooshes, and damp old vellum.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_uni_library_rear_stacks",
+                      "name": "Far Rear Reference Stacks",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "muffled",
+                      "props": [
+                        "Floor-to-Ceiling Folio Shelves",
+                        "Brass Call-Number Index Drawer",
+                        "Worn Leather Armchair",
+                        "Green-Shade Brass Lamp"
+                      ],
+                      "sensory": "Aged vellum and tall mahogany shelving absorb whispers away from the rotunda."
+                    }
+                  ]
                 },
                 {
                   "id": "sub_uni_reading_hall",
@@ -6696,7 +6808,9 @@
                     "Filtered Water Dispenser",
                     "Steel Gear Workbench"
                   ],
-                  "sensory": "Dead copper-Faraday RF quiet with cool filtered mineral water hum."
+                  "sensory": "Dead copper-Faraday RF quiet with cool filtered mineral water hum.",
+                  "space_role": "unit",
+                  "unit_template_id": "studio_unit"
                 }
               ]
             },

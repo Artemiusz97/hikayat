@@ -24,6 +24,7 @@ from .realty_catalog import (
     is_anomalous_realty_scenario,
     iter_session_realty_catalog,
     resolve_realty_entry,
+    resolve_single_room_unit_template_id,
     resolve_starter_quarters_spec,
 )
 from .residence_fog import (
@@ -641,6 +642,16 @@ def _materialize_npc_residence_tx(
     if bp["reuse_existing_facility"] and fac_id in node_map:
         fac_name = str(node_map[fac_id]["name"])
         if bed_id not in node_map:
+            unit_tpl_id = resolve_single_room_unit_template_id(bed_id)
+            unit_state: dict[str, Any] = {
+                "privacy_level": "private",
+                "is_private_intimate": True,
+                "owner_npc_id": bp["npc_id"],
+                "owner_npc_name": bp["npc_name"],
+            }
+            if unit_tpl_id:
+                unit_state["space_role"] = "unit"
+                unit_state["unit_template_id"] = unit_tpl_id
             db.save_world_node(
                 session_id=int(session_id),
                 node_id=bed_id,
@@ -653,12 +664,9 @@ def _materialize_npc_residence_tx(
                 is_transit_hub=0,
                 access_tier="private",
                 is_dynamic=1,
-                state_json={
-                    "privacy_level": "private",
-                    "is_private_intimate": True,
-                    "owner_npc_id": bp["npc_id"],
-                    "owner_npc_name": bp["npc_name"],
-                },
+                state_json=unit_state,
+                space_role="unit" if unit_tpl_id else "room",
+                created_turn=0,
             )
             if ent_id in node_map:
                 db.save_world_edge(

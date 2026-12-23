@@ -160,6 +160,24 @@
                 "Study Tables",
                 "Book Aisles",
                 "Librarian Counter"
+              ],
+              "sub_locations": [
+                {
+                  "id": "sub_library_rear_stacks",
+                  "name": "Far Rear Reference Stacks",
+                  "space_role": "alcove",
+                  "privacy_level": "semi_private",
+                  "is_discreet": true,
+                  "is_enclosed": 0,
+                  "sound_transmission": "muffled",
+                  "props": [
+                    "Tall Hardwood Reference Shelves",
+                    "Corner Wooden Study Carrel",
+                    "Padded Vinyl Step-Stool",
+                    "Muted Amber Desk Lamp"
+                  ],
+                  "sensory": "Stacked hardcover volumes hush footsteps and whispers near the back wall."
+                }
               ]
             },
             {
@@ -1302,6 +1320,24 @@
                 "Chalkboard Specials Sign",
                 "Bistro Patio Tables",
                 "Striped Canvas Awning"
+              ],
+              "sub_locations": [
+                {
+                  "id": "sub_cafe_ivy_patio",
+                  "name": "Ivy-Screened Alley Patio",
+                  "space_role": "alcove",
+                  "privacy_level": "semi_private",
+                  "is_discreet": true,
+                  "is_enclosed": 0,
+                  "sound_transmission": "open",
+                  "props": [
+                    "Ivy-Covered Wooden Trellis",
+                    "Folded Wrought-Iron Bistro Chair",
+                    "Terracotta Herb Planter Pot",
+                    "Overhead String Bulb Wire"
+                  ],
+                  "sensory": "Cool brick shade and thick climbing ivy screen the side patio under open sky."
+                }
               ]
             },
             {
@@ -1312,6 +1348,25 @@
                 "Ordering Counter & Espresso Bar",
                 "Pastry Display Case",
                 "Plush Corner Booth"
+              ],
+              "sub_locations": [
+                {
+                  "id": "sub_cafe_curtain_booth",
+                  "name": "Velvet-Curtained Window Booth",
+                  "space_role": "alcove",
+                  "privacy_level": "semi_private",
+                  "is_discreet": true,
+                  "is_enclosed": 0,
+                  "sound_transmission": "muffled",
+                  "allow_parent_service": true,
+                  "props": [
+                    "Heavy Velvet Window Drape",
+                    "Tufted Corner Banquette Seat",
+                    "Small Marble Bistro Table",
+                    "Warm Brass Table Lamp"
+                  ],
+                  "sensory": "Velvet drapes soften espresso steam and café murmur beside the sunlit windowpane."
+                }
               ]
             },
             {
@@ -1878,7 +1933,25 @@
                 "Cast-Iron Lamp Over Water",
                 "Cattail Reed Water Margin"
               ],
-              "sensory": "Rippling willow shade, quiet duck splashes, and damp moss along cedar rails."
+              "sensory": "Rippling willow shade, quiet duck splashes, and damp moss along cedar rails.",
+              "sub_locations": [
+                {
+                  "id": "sub_park_willow_bench",
+                  "name": "Secluded Willow Creek Bench",
+                  "space_role": "alcove",
+                  "privacy_level": "semi_private",
+                  "is_discreet": true,
+                  "is_enclosed": 0,
+                  "sound_transmission": "open",
+                  "props": [
+                    "Weathered Cedar Park Bench",
+                    "Curtain of Weeping Willow Fronds",
+                    "Mossy Creekside Stepping Stone",
+                    "Fallen Blossom Petal Drift"
+                  ],
+                  "sensory": "Trailing willow branches screen the bench beside gentle creek ripples and open breeze."
+                }
+              ]
             },
             {
               "id": "sub_park_thicket",

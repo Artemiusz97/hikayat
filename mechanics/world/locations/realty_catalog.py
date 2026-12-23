@@ -14,6 +14,39 @@ TIER_BASE_SLOTS: dict[int, int] = {
     3: 18,
 }
 
+SINGLE_ROOM_UNIT_TEMPLATES: dict[str, str] = {
+    "sub_agency_res_unit": "agent_billet_suite",
+    "sub_temple_res_cell": "cloister_suite",
+    "sub_walkup_studio": "studio_unit",
+    "sub_tenement_studio": "studio_unit",
+    "sub_container_bunk": "studio_unit",
+    "sub_vault_bunker": "studio_unit",
+}
+
+SINGLE_ROOM_UNIT_PREFIX_TEMPLATES: tuple[tuple[str, str], ...] = (
+    ("sub_agency_unit_", "agent_billet_suite"),
+    ("sub_temple_cell_", "cloister_suite"),
+)
+
+# Standalone multi-room estates already author sibling rooms and must not nest unit interiors.
+EXCLUDED_MULTI_ROOM_UNIT_IDS: frozenset[str] = frozenset({
+    "sub_synd_res_studio",
+    "sub_cult_res_cell",
+})
+
+
+def resolve_single_room_unit_template_id(node_id: str) -> str:
+    """Returns the unit_template_id for an eligible single-room residential unit node ID."""
+    nid = str(node_id or "").strip().lower()
+    if not nid or "__" in nid or nid in EXCLUDED_MULTI_ROOM_UNIT_IDS:
+        return ""
+    if nid in SINGLE_ROOM_UNIT_TEMPLATES:
+        return SINGLE_ROOM_UNIT_TEMPLATES[nid]
+    for prefix, tpl_id in SINGLE_ROOM_UNIT_PREFIX_TEMPLATES:
+        if nid.startswith(prefix):
+            return tpl_id
+    return ""
+
 MAX_PROPERTY_SLOT_BONUS: int = 25
 EXTRA_DEED_SLOT_BONUS: int = 2
 SPARE_KEY_MIN_AFFINITY: int = 70
@@ -28,6 +61,7 @@ STARTER_QUARTERS_MAP: dict[str, dict[str, Any]] = {
         "facility_node_id": "fac_agency_residence",
         "entrance_node_id": "sub_agency_res_lobby",
         "bedroom_node_id": "sub_agency_res_unit",
+        "unit_template_id": "agent_billet_suite",
         "name": "Public Agency Residential Hall",
         "room_name": "Assigned Agent Private Quarters",
         "all_room_ids": (
@@ -45,6 +79,7 @@ STARTER_QUARTERS_MAP: dict[str, dict[str, Any]] = {
         "facility_node_id": "fac_downtown_walkup",
         "entrance_node_id": "sub_walkup_stairwell",
         "bedroom_node_id": "sub_walkup_studio",
+        "unit_template_id": "studio_unit",
         "name": "Modest Rented Walk-Up Apartment",
         "room_name": "Rented Studio Unit",
         "all_room_ids": (
@@ -61,6 +96,7 @@ STARTER_QUARTERS_MAP: dict[str, dict[str, Any]] = {
         "facility_node_id": "fac_downtown_walkup",
         "entrance_node_id": "sub_walkup_stairwell",
         "bedroom_node_id": "sub_walkup_studio",
+        "unit_template_id": "studio_unit",
         "name": "Modest Rented Walk-Up Apartment",
         "room_name": "Rented Studio Unit",
         "all_room_ids": (
@@ -77,6 +113,7 @@ STARTER_QUARTERS_MAP: dict[str, dict[str, Any]] = {
         "facility_node_id": "fac_downtown_walkup",
         "entrance_node_id": "sub_walkup_stairwell",
         "bedroom_node_id": "sub_walkup_studio",
+        "unit_template_id": "studio_unit",
         "name": "Modest Rented Walk-Up Apartment",
         "room_name": "Rented Studio Unit",
         "all_room_ids": (
@@ -93,6 +130,7 @@ STARTER_QUARTERS_MAP: dict[str, dict[str, Any]] = {
         "facility_node_id": "fac_temple_residence",
         "entrance_node_id": "sub_temple_res_courtyard",
         "bedroom_node_id": "sub_temple_res_cell",
+        "unit_template_id": "cloister_suite",
         "name": "Outer Cloister Initiate Quarters",
         "room_name": "Private Initiate Cell",
         "all_room_ids": (
@@ -168,6 +206,7 @@ REALTY_CATALOG: dict[str, dict[str, Any]] = {
         "facility_node_id": "fac_tenement_flat",
         "entrance_node_id": "sub_tenement_landing",
         "bedroom_node_id": "sub_tenement_studio",
+        "unit_template_id": "studio_unit",
         "all_room_ids": ("sub_tenement_landing", "sub_tenement_studio"),
         "base_slots": 5,
         "cha_invite_dc_mod": 0,
@@ -186,6 +225,7 @@ REALTY_CATALOG: dict[str, dict[str, Any]] = {
         "facility_node_id": "fac_container_loft",
         "entrance_node_id": "sub_container_catwalk",
         "bedroom_node_id": "sub_container_bunk",
+        "unit_template_id": "studio_unit",
         "all_room_ids": ("sub_container_catwalk", "sub_container_bunk"),
         "base_slots": 5,
         "cha_invite_dc_mod": 0,
@@ -204,6 +244,7 @@ REALTY_CATALOG: dict[str, dict[str, Any]] = {
         "facility_node_id": "fac_vault_safehouse",
         "entrance_node_id": "sub_vault_airlock",
         "bedroom_node_id": "sub_vault_bunker",
+        "unit_template_id": "studio_unit",
         "all_room_ids": ("sub_vault_airlock", "sub_vault_bunker"),
         "base_slots": 5,
         "cha_invite_dc_mod": 0,
