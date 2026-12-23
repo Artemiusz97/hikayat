@@ -114,6 +114,8 @@ export const getNonDefaultAccessBadge = (accessBadge, isCurfewActive, scheduleLo
 
   let label = accessBadge;
   let cls = 'bg-black/45 text-gray-300 border-fantasy-border/60';
+  let iconOnly = false;
+  let iconKey = '';
   if (isForSale) {
     label = `🏷️ ${t('realty.badge_for_sale', 'For Sale')}${accessBadge.includes('—') ? ' — ' + accessBadge.split('—')[1].trim() : ''}`;
     cls = 'bg-amber-950/65 text-amber-200 border-amber-500/60';
@@ -129,11 +131,15 @@ export const getNonDefaultAccessBadge = (accessBadge, isCurfewActive, scheduleLo
   } else if (accessBadge === 'Restricted') {
     label = t('atlas.access_restricted', '⛔ Restricted');
     cls = 'bg-orange-950/65 text-orange-200 border-orange-700/60';
+    iconOnly = true;
+    iconKey = 'restricted';
   } else if (accessBadge === 'Private') {
     label = t('atlas.access_private', '🏠 Private');
     cls = 'bg-purple-950/65 text-purple-200 border-purple-700/60';
+    iconOnly = true;
+    iconKey = 'private';
   }
-  return { label, cls };
+  return iconOnly ? { label, cls, iconOnly: true, iconKey } : { label, cls, iconOnly: false };
 };
 
 export const getSubItemsForPlace = (place) => {
@@ -145,6 +151,178 @@ export const getSubItemsForPlace = (place) => {
 
 export const textMatchesQuery = (text, q) => Boolean(text && String(text).toLowerCase().includes(q));
 
+export const isContainerSpaceRole = (node) =>
+  node?.space_role === 'unit' || node?.space_role === 'wing';
+
+const roomNodeHasQuest = (node) =>
+  Boolean(
+    (Array.isArray(node?.quest_markers) && node.quest_markers.length > 0) ||
+    (Array.isArray(node?.quest_tags) && node.quest_tags.length > 0) ||
+    node?.quest_tag
+  );
+
+const roomNodeHasShop = (node) =>
+  Boolean(
+    node?.has_merchant_shop ||
+    (Array.isArray(node?.feature_icons) && node.feature_icons.includes('shop'))
+  );
+
+const roomNodeHasNpcs = (node) => {
+  if (Array.isArray(node?.known_npcs_here) && node.known_npcs_here.length > 0) {
+    return true;
+  }
+  const hasChildren = Array.isArray(node?.children) && node.children.length > 0;
+  return Boolean(
+    !hasChildren &&
+    !node?.unit_interior_hidden &&
+    Number(node?.known_npcs_total || 0) > 0
+  );
+};
+
+const roomNodeIsDiscreetOrPrivate = (node) => {
+  const icons = Array.isArray(node?.feature_icons) ? node.feature_icons : [];
+  return Boolean(
+    node?.is_discreet ||
+    node?.is_private ||
+    node?.space_role === 'alcove' ||
+    node?.privacy_tier === 'discreet' ||
+    node?.privacy_tier === 'private' ||
+    node?.access_badge === 'Private' ||
+    icons.includes('discreet') ||
+    icons.includes('alcove') ||
+    icons.includes('private')
+  );
+};
+
+export const roomNodeMatchesQuickFilter = (node, quickFilter = 'all') => {
+  if (!quickFilter || quickFilter === 'all') return true;
+  if (!node || typeof node !== 'object') return false;
+  if (quickFilter === 'quests') return roomNodeHasQuest(node);
+  if (quickFilter === 'shops') return roomNodeHasShop(node);
+  if (quickFilter === 'npcs') return roomNodeHasNpcs(node);
+  if (quickFilter === 'discreet') return roomNodeIsDiscreetOrPrivate(node);
+  return true;
+};
+
+export const roomNodeMatchesSearch = (node, q) => {
+  if (!q) return true;
+  if (typeof node !== 'object' || node === null) return textMatchesQuery(node, q);
+  return Boolean(
+    textMatchesQuery(node.name || node.label, q) ||
+    textMatchesQuery(node.value, q) ||
+    textMatchesQuery(node.scene_residue, q) ||
+    (Array.isArray(node.quest_markers) && node.quest_markers.some(m => textMatchesQuery(m, q))) ||
+    (Array.isArray(node.known_npcs_here) && node.known_npcs_here.some(kn => textMatchesQuery(kn?.name, q)))
+  );
+};
+
+export const filterRoomTree = (nodes, quickFilter = 'all', q = '') => {
+  if (!Array.isArray(nodes) || nodes.length === 0) return [];
+  const hasFilter = Boolean(quickFilter && quickFilter !== 'all');
+  const hasQuery = Boolean(q);
+  if (!hasFilter && !hasQuery) return nodes;
+
+  const out = [];
+  for (const node of nodes) {
+    if (!node || typeof node !== 'object') continue;
+    const rawChildren = Array.isArray(node.children) ? node.children : [];
+    const filteredChildren = rawChildren.length > 0
+      ? filterRoomTree(rawChildren, quickFilter, q)
+      : [];
+    const selfMatches =
+      (!hasFilter || roomNodeMatchesQuickFilter(node, quickFilter)) &&
+      (!hasQuery || roomNodeMatchesSearch(node, q));
+    if (selfMatches || filteredChildren.length > 0) {
+      out.push(
+        filteredChildren.length === rawChildren.length &&
+          filteredChildren.every((c, idx) => c === rawChildren[idx])
+          ? node
+          : { ...node, children: filteredChildren }
+      );
+    }
+  }
+  return out;
+};
+
+export const findRoomNodeById = (nodes, targetId) => {
+  if (!targetId || !Array.isArray(nodes)) return null;
+  for (const node of nodes) {
+    if (!node || typeof node !== 'object') continue;
+    if (node.node_id === targetId) return node;
+    if (Array.isArray(node.children) && node.children.length > 0) {
+      const hit = findRoomNodeById(node.children, targetId);
+      if (hit) return hit;
+    }
+  }
+  return null;
+};
+
+export const findRoomPathInTree = (nodes, { nodeId = '', subName = '' } = {}, trail = []) => {
+  if (!Array.isArray(nodes)) return null;
+  const targetNameLow = subName ? String(subName).trim().toLowerCase() : '';
+  for (const node of nodes) {
+    if (!node || typeof node !== 'object') continue;
+    const nextTrail = [...trail, node];
+    if (nodeId && node.node_id === nodeId) return nextTrail;
+    if (!nodeId && targetNameLow && String(node.name || node.label || '').trim().toLowerCase() === targetNameLow) {
+      return nextTrail;
+    }
+    if (Array.isArray(node.children) && node.children.length > 0) {
+      const hit = findRoomPathInTree(node.children, { nodeId, subName }, nextTrail);
+      if (hit) return hit;
+    }
+  }
+  return null;
+};
+
+const roomTreeMatchesQuickFilter = (nodes, quickFilter) => {
+  if (!Array.isArray(nodes)) return false;
+  return nodes.some(
+    (node) =>
+      roomNodeMatchesQuickFilter(node, quickFilter) ||
+      roomTreeMatchesQuickFilter(node?.children, quickFilter)
+  );
+};
+
+export const placeMatchesQuickFilter = (place, quickFilter = 'all') => {
+  if (!quickFilter || quickFilter === 'all') return true;
+  if (!place || typeof place !== 'object') return false;
+  const icons = Array.isArray(place.feature_icons) ? place.feature_icons : [];
+  const rawBadges = String(place.badges || '');
+  if (quickFilter === 'quests') {
+    const direct = Array.isArray(place.direct_quest_markers) ? place.direct_quest_markers : (place.quest_markers || []);
+    if (direct.length > 0 || Number(place.sub_quest_count || 0) > 0) return true;
+  } else if (quickFilter === 'shops') {
+    if (place.has_merchant_shop || icons.includes('shop') || rawBadges.includes('🛍️')) return true;
+  } else if (quickFilter === 'npcs') {
+    if ((Array.isArray(place.known_npcs_here) && place.known_npcs_here.length > 0) || Number(place.known_npcs_total || 0) > 0) {
+      return true;
+    }
+  } else if (quickFilter === 'discreet') {
+    if (
+      place.is_discreet ||
+      place.is_private ||
+      place.access_badge === 'Private' ||
+      icons.includes('discreet') ||
+      icons.includes('alcove') ||
+      icons.includes('private')
+    ) {
+      return true;
+    }
+  }
+  if (Array.isArray(place.room_tree) && roomTreeMatchesQuickFilter(place.room_tree, quickFilter)) {
+    return true;
+  }
+  return getSubItemsForPlace(place).some(sub => roomNodeMatchesQuickFilter(sub, quickFilter));
+};
+
+const roomTreeMatchesSearch = (nodes, q) => {
+  if (!Array.isArray(nodes)) return false;
+  return nodes.some(
+    (node) => roomNodeMatchesSearch(node, q) || roomTreeMatchesSearch(node?.children, q)
+  );
+};
+
 export const placeMatchesSearch = (place, q) => {
   if (!q) return true;
   if (textMatchesQuery(place?.name, q) || textMatchesQuery(place?.display_name, q) || textMatchesQuery(place?.archetype, q) || textMatchesQuery(place?.scene_residue, q)) {
@@ -152,14 +330,50 @@ export const placeMatchesSearch = (place, q) => {
   }
   if ((place?.quest_markers || []).some(m => textMatchesQuery(m, q))) return true;
   if ((place?.known_npcs_here || []).some(kn => textMatchesQuery(kn?.name, q))) return true;
-  return getSubItemsForPlace(place).some(sub => {
-    if (typeof sub !== 'object' || sub === null) return textMatchesQuery(sub, q);
-    return (
-      textMatchesQuery(sub.name || sub.label, q) ||
-      (sub.quest_markers || []).some(m => textMatchesQuery(m, q)) ||
-      (sub.known_npcs_here || []).some(kn => textMatchesQuery(kn?.name, q))
+  if (Array.isArray(place?.room_tree) && roomTreeMatchesSearch(place.room_tree, q)) return true;
+  return getSubItemsForPlace(place).some(sub => roomNodeMatchesSearch(sub, q));
+};
+
+const collectAncestorIdsWithMatchingChildren = (nodes, quickFilter, q, out = {}) => {
+  if (!Array.isArray(nodes)) return out;
+  for (const node of nodes) {
+    if (!node || typeof node !== 'object') continue;
+    if (Array.isArray(node.children) && node.children.length > 0) {
+      const matched = filterRoomTree(node.children, quickFilter, q);
+      if (matched.length > 0 && node.node_id) {
+        out[node.node_id] = true;
+      }
+      collectAncestorIdsWithMatchingChildren(node.children, quickFilter, q, out);
+    }
+  }
+  return out;
+};
+
+const findNearestVisibleAncestorUnit = (pathNodes) => {
+  if (!Array.isArray(pathNodes) || pathNodes.length <= 1) return null;
+  for (let i = pathNodes.length - 2; i >= 0; i -= 1) {
+    const candidate = pathNodes[i];
+    if (isContainerSpaceRole(candidate) && !candidate.unit_interior_hidden && candidate.node_id) {
+      return candidate;
+    }
+  }
+  return null;
+};
+
+const findFacilityByPlace = (zoneObj, { facilityNodeId = '', placeName = '' } = {}) => {
+  const places = zoneObj?.primary_locations || [];
+  if (facilityNodeId) {
+    const byId = places.find(p => p.node_id === facilityNodeId);
+    if (byId) return byId;
+  }
+  if (placeName) {
+    const low = String(placeName).trim().toLowerCase();
+    const byName = places.find(
+      p => (p.name || '').trim().toLowerCase() === low || (p.display_name || '').trim().toLowerCase() === low
     );
-  });
+    if (byName) return byName;
+  }
+  return null;
 };
 
 export const zoneMatchesSearch = (zone, q) => {
@@ -191,6 +405,12 @@ export function useWorldMapModel({
 
   const [mapData, setMapData] = useState(null);
   const [selectedZone, setSelectedZone] = useState(null);
+  const [drillStack, setDrillStack] = useState([]);
+  const [quickFilter, setQuickFilter] = useState('all');
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [activeTooltip, setActiveTooltip] = useState(null);
+  const [expandedRoomIds, setExpandedRoomIds] = useState({});
+  const [openQuestRoomIds, setOpenQuestRoomIds] = useState({});
   const [leftTab, setLeftTab] = useState('regions');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedPlaces, setExpandedPlaces] = useState({});
@@ -206,6 +426,8 @@ export function useWorldMapModel({
   const lastInitialTargetRef = useRef(initialTargetLocation ?? null);
   const lastCurrentZoneRef = useRef(null);
   const searchQueryRef = useRef(searchQuery);
+  const tRef = useRef(t);
+  tRef.current = t;
 
   useEffect(() => {
     searchQueryRef.current = searchQuery;
@@ -228,9 +450,6 @@ export function useWorldMapModel({
       (!wasOpenRef.current && isOpen) ||
       sessionChanged ||
       Boolean(cleanInitialTarget && cleanInitialTarget !== lastInitialTargetRef.current);
-    wasOpenRef.current = isOpen;
-    lastSessionIdRef.current = session?.id;
-    lastInitialTargetRef.current = cleanInitialTarget;
     if (sessionChanged) {
       setMapData(null);
     }
@@ -243,6 +462,9 @@ export function useWorldMapModel({
         signal: controller.signal,
       });
       if (seq !== seqRef.current) return;
+      wasOpenRef.current = isOpen;
+      lastSessionIdRef.current = session?.id;
+      lastInitialTargetRef.current = cleanInitialTarget;
       setMapData(data);
       const zones = data?.zones || [];
       const matchedInitial = extractZoneFromTarget(initialTargetLocation, zones);
@@ -250,11 +472,26 @@ export function useWorldMapModel({
       const currentZoneName = currentZone ? currentZone.zone_name : null;
 
       if (isFreshOpenOrSwitch) {
-        const nextZone = matchedInitial || currentZoneName;
+        const cdp = data?.current_drill_path || null;
+        const drillZoneMatch =
+          !matchedInitial && cdp?.zone_name
+            ? zones.find(z => z.zone_name === cdp.zone_name)?.zone_name || null
+            : null;
+        const nextZone = matchedInitial || drillZoneMatch || currentZoneName;
+        const nextZoneObj = zones.find(z => z.zone_name === nextZone) || null;
         setSelectedZone(nextZone);
         setExpandedPlaces({});
+        setExpandedRoomIds({});
+        setOpenQuestRoomIds({});
+        setQuickFilter('all');
+        setLegendOpen(false);
+        setActiveTooltip(null);
         setSearchQuery('');
         setLeftTab('regions');
+
+        let nextStack = [];
+        const nextExpandedRooms = {};
+        const nextOpenQuests = {};
 
         if (initialTargetLocation) {
           const parsed = parseCleanLocationParts(initialTargetLocation);
@@ -263,9 +500,55 @@ export function useWorldMapModel({
             placeName: parsed.facility || '',
             subName: parsed.subRoom || '',
           });
+          const targetFac = findFacilityByPlace(nextZoneObj, { placeName: parsed.facility });
+          if (targetFac?.node_id) {
+            nextStack = [targetFac.node_id];
+            if (parsed.subRoom && Array.isArray(targetFac.room_tree)) {
+              const path = findRoomPathInTree(targetFac.room_tree, { subName: parsed.subRoom });
+              if (path && path.length > 0) {
+                for (let i = 0; i < path.length - 1; i += 1) {
+                  if (path[i]?.node_id) nextExpandedRooms[path[i].node_id] = true;
+                }
+                const ancUnit = findNearestVisibleAncestorUnit(path);
+                if (ancUnit) nextStack = [targetFac.node_id, ancUnit.node_id];
+                const leaf = path[path.length - 1];
+                if (leaf?.node_id && roomNodeHasQuest(leaf)) {
+                  nextOpenQuests[leaf.node_id] = true;
+                }
+              }
+            }
+          }
         } else {
           setHighlightedTarget(null);
+          if (cdp?.facility_node_id) {
+            const curFac = findFacilityByPlace(nextZoneObj, { facilityNodeId: cdp.facility_node_id });
+            if (curFac?.node_id) {
+              nextStack = [curFac.node_id];
+              if (cdp.unit_node_id && Array.isArray(curFac.room_tree)) {
+                const unitPath = findRoomPathInTree(curFac.room_tree, { nodeId: cdp.unit_node_id });
+                const unitNode = unitPath ? unitPath[unitPath.length - 1] : null;
+                if (unitNode && !unitNode.unit_interior_hidden && unitNode.node_id) {
+                  nextStack = [curFac.node_id, unitNode.node_id];
+                  for (const node of unitPath) {
+                    if (node?.node_id) nextExpandedRooms[node.node_id] = true;
+                  }
+                }
+              }
+              if (cdp.room_node_id && Array.isArray(curFac.room_tree)) {
+                const roomPath = findRoomPathInTree(curFac.room_tree, { nodeId: cdp.room_node_id });
+                if (roomPath) {
+                  for (let i = 0; i < roomPath.length - 1; i += 1) {
+                    if (roomPath[i]?.node_id) nextExpandedRooms[roomPath[i].node_id] = true;
+                  }
+                }
+              }
+            }
+          }
         }
+
+        setDrillStack(nextStack);
+        setExpandedRoomIds(nextExpandedRooms);
+        setOpenQuestRoomIds(nextOpenQuests);
 
         if (nextZone) {
           setMobileView('detail');
@@ -278,11 +561,13 @@ export function useWorldMapModel({
         !searchQueryRef.current.trim()
       ) {
         setSelectedZone(currentZoneName);
+        setDrillStack([]);
+        setActiveTooltip(null);
       }
       lastCurrentZoneRef.current = currentZoneName;
     } catch (err) {
       if (err?.isUserAbort || err?.name === 'AbortError' || seq !== seqRef.current) return;
-      setError(err.message || t('atlas.load_failed', 'Failed to load world map.'));
+      setError(err.message || tRef.current('atlas.load_failed', 'Failed to load world map.'));
     } finally {
       if (seq === seqRef.current) {
         setLoading(false);
@@ -291,7 +576,7 @@ export function useWorldMapModel({
         }
       }
     }
-  }, [isOpen, session?.id, user?.user_id, initialTargetLocation, t]);
+  }, [isOpen, session?.id, user?.user_id, initialTargetLocation]);
 
   // Native <dialog> open/close synchronization (modal mode) or direct fetch (drawer mode)
   useEffect(() => {
@@ -472,15 +757,83 @@ export function useWorldMapModel({
     () => activeZoneObj?.primary_locations || [],
     [activeZoneObj?.primary_locations]
   );
+
+  const activeFacility = useMemo(() => {
+    if (!drillStack.length) return null;
+    const facId = drillStack[0];
+    return primaryPlaces.find(p => p.node_id === facId) || null;
+  }, [drillStack, primaryPlaces]);
+
+  const activeUnit = useMemo(() => {
+    if (drillStack.length < 2 || !activeFacility) return null;
+    const unitNode = findRoomNodeById(activeFacility.room_tree, drillStack[1]);
+    if (!unitNode || unitNode.unit_interior_hidden) return null;
+    return unitNode;
+  }, [drillStack, activeFacility]);
+
+  const activeRootRoomNodes = useMemo(() => {
+    if (activeUnit) return Array.isArray(activeUnit.children) ? activeUnit.children : [];
+    if (activeFacility) return Array.isArray(activeFacility.room_tree) ? activeFacility.room_tree : [];
+    return [];
+  }, [activeFacility, activeUnit]);
+
+  const filteredRoomTree = useMemo(
+    () => filterRoomTree(activeRootRoomNodes, quickFilter, trimmedQuery),
+    [activeRootRoomNodes, quickFilter, trimmedQuery]
+  );
+
   const filteredPlaces = useMemo(() => {
-    if (!trimmedQuery) return primaryPlaces;
-    const matched = primaryPlaces.filter(p => placeMatchesSearch(p, trimmedQuery));
+    const byFilter = quickFilter && quickFilter !== 'all'
+      ? primaryPlaces.filter(p => placeMatchesQuickFilter(p, quickFilter))
+      : primaryPlaces;
+    if (!trimmedQuery) return byFilter;
+    const matched = byFilter.filter(p => placeMatchesSearch(p, trimmedQuery));
     if (matched.length > 0) return matched;
     if (textMatchesQuery(activeZoneObj?.zone_name, trimmedQuery) || textMatchesQuery(activeZoneObj?.theme, trimmedQuery)) {
-      return primaryPlaces;
+      return byFilter;
     }
     return [];
-  }, [primaryPlaces, activeZoneObj, trimmedQuery]);
+  }, [primaryPlaces, activeZoneObj, quickFilter, trimmedQuery]);
+
+  const otherMatchingFacilitiesCount = useMemo(() => {
+    if (drillStack.length === 0 || !activeFacility) return 0;
+    const hasFilter = Boolean(quickFilter && quickFilter !== 'all');
+    if (!hasFilter && !trimmedQuery) return 0;
+    return primaryPlaces.filter((p) => {
+      const isSame = activeFacility.node_id && p.node_id
+        ? p.node_id === activeFacility.node_id
+        : p.name === activeFacility.name;
+      if (isSame) return false;
+      return (
+        (!hasFilter || placeMatchesQuickFilter(p, quickFilter)) &&
+        (!trimmedQuery || placeMatchesSearch(p, trimmedQuery))
+      );
+    }).length;
+  }, [drillStack.length, activeFacility, primaryPlaces, quickFilter, trimmedQuery]);
+
+  // Auto-expand ancestor rooms that hold matching descendants when filter or search changes
+  useEffect(() => {
+    const hasFilter = Boolean(quickFilter && quickFilter !== 'all');
+    if (!hasFilter && !trimmedQuery) return;
+    const toExpand = collectAncestorIdsWithMatchingChildren(
+      activeRootRoomNodes,
+      quickFilter,
+      trimmedQuery
+    );
+    const ids = Object.keys(toExpand);
+    if (ids.length === 0) return;
+    setExpandedRoomIds((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const id of ids) {
+        if (!next[id]) {
+          next[id] = true;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [activeRootRoomNodes, quickFilter, trimmedQuery]);
 
   useEffect(() => {
     if (!isOpen || !highlightedTarget || !activeZoneObj) return;
@@ -503,6 +856,7 @@ export function useWorldMapModel({
 
   const handleTravel = (destValue) => {
     if (!destValue || !onTravel || processingTurn || !canTravel) return;
+    setActiveTooltip(null);
     onClose();
     Promise.resolve(onTravel(destValue)).catch((err) => {
       console.error('Fast travel failed:', err);
@@ -511,19 +865,129 @@ export function useWorldMapModel({
 
   const handleSelectZone = (zoneName) => {
     setSelectedZone(zoneName);
+    setDrillStack([]);
     setHighlightedTarget(null);
+    setActiveTooltip(null);
     if (isCompact) {
       setMobileView('detail');
     }
   };
 
+  const drillIntoFacility = useCallback((facilityNodeId) => {
+    if (!facilityNodeId) return;
+    const target = primaryPlaces.find(p => p.node_id === facilityNodeId);
+    if (!target) return;
+    setDrillStack([target.node_id]);
+    setActiveTooltip(null);
+    if (isCompact) {
+      setMobileView('detail');
+    }
+  }, [primaryPlaces, isCompact]);
+
+  const drillIntoUnit = useCallback((unitNodeId) => {
+    if (!unitNodeId || !activeFacility) return;
+    const path = findRoomPathInTree(activeFacility.room_tree, { nodeId: unitNodeId });
+    const unitNode = path ? path[path.length - 1] : null;
+    if (!unitNode || unitNode.unit_interior_hidden || !isContainerSpaceRole(unitNode)) return;
+    setDrillStack([activeFacility.node_id, unitNode.node_id]);
+    setExpandedRoomIds((prev) => {
+      const next = { ...prev };
+      for (const n of path) {
+        if (n?.node_id) next[n.node_id] = true;
+      }
+      return next;
+    });
+    setActiveTooltip(null);
+  }, [activeFacility]);
+
+  const popDrillTo = useCallback((depth = 0) => {
+    const safeDepth = Math.max(0, Math.floor(Number(depth) || 0));
+    setDrillStack(prev => (safeDepth === 0 ? [] : prev.slice(0, safeDepth)));
+    setActiveTooltip(null);
+  }, []);
+
+  const toggleLegend = useCallback(() => {
+    setLegendOpen(prev => !prev);
+  }, []);
+
+  const openTooltip = useCallback((payload) => {
+    setActiveTooltip(payload || null);
+  }, []);
+
+  const closeTooltip = useCallback(() => {
+    setActiveTooltip(null);
+  }, []);
+
+  const toggleQuestDrawer = useCallback((roomNodeId) => {
+    if (!roomNodeId) return;
+    setOpenQuestRoomIds(prev => ({ ...prev, [roomNodeId]: !prev[roomNodeId] }));
+  }, []);
+
+  const toggleRoomExpanded = useCallback((roomNodeId, currentExpanded) => {
+    if (!roomNodeId) return;
+    setExpandedRoomIds(prev => ({
+      ...prev,
+      [roomNodeId]: currentExpanded !== undefined ? !currentExpanded : !prev[roomNodeId],
+    }));
+  }, []);
+
   const handleLocateQuest = (qd) => {
     if (!qd) return;
     setSelectedZone(qd.zone_name);
+    setActiveTooltip(null);
+
+    const targetZone = zones.find(z => z.zone_name === qd.zone_name) || null;
+    let targetFac = findFacilityByPlace(targetZone, {
+      facilityNodeId: qd.facility_node_id || '',
+      placeName: qd.place_name || '',
+    });
+    if (!targetFac && qd.node_id && targetZone) {
+      targetFac = (targetZone.primary_locations || []).find(
+        p => Boolean(findRoomNodeById(p.room_tree, qd.node_id))
+      ) || null;
+    }
+
     if (qd.place_name) {
       const pKey = `${qd.zone_name}::${qd.place_name}`;
       setExpandedPlaces(prev => ({ ...prev, [pKey]: true }));
     }
+
+    let nextStack = [];
+    const expandIds = {};
+    let drawerNodeId = '';
+
+    if (targetFac?.node_id) {
+      nextStack = [targetFac.node_id];
+      drawerNodeId = qd.node_id || targetFac.node_id;
+      if ((qd.node_id || qd.sub_name) && Array.isArray(targetFac.room_tree)) {
+        let path = qd.node_id
+          ? findRoomPathInTree(targetFac.room_tree, { nodeId: qd.node_id })
+          : null;
+        if (!path && qd.sub_name) {
+          path = findRoomPathInTree(targetFac.room_tree, { subName: qd.sub_name });
+        }
+        if (path && path.length > 0) {
+          for (let i = 0; i < path.length - 1; i += 1) {
+            if (path[i]?.node_id) expandIds[path[i].node_id] = true;
+          }
+          const ancUnit = findNearestVisibleAncestorUnit(path);
+          if (ancUnit) nextStack = [targetFac.node_id, ancUnit.node_id];
+          const leaf = path[path.length - 1];
+          if (leaf?.node_id) drawerNodeId = leaf.node_id;
+        }
+      }
+    } else if (qd.node_id) {
+      drawerNodeId = qd.node_id;
+    }
+
+    setDrillStack(nextStack);
+    if (Object.keys(expandIds).length > 0) {
+      setExpandedRoomIds(prev => ({ ...prev, ...expandIds }));
+    }
+    if (drawerNodeId) {
+      setOpenQuestRoomIds(prev => ({ ...prev, [drawerNodeId]: true }));
+    }
+
     setHighlightedTarget({
       zoneName: qd.zone_name,
       placeName: qd.place_name || '',
@@ -602,6 +1066,25 @@ export function useWorldMapModel({
     filteredQuests,
     primaryPlaces,
     filteredPlaces,
+    drillStack,
+    activeFacility,
+    activeUnit,
+    drillIntoFacility,
+    drillIntoUnit,
+    popDrillTo,
+    quickFilter,
+    setQuickFilter,
+    legendOpen,
+    toggleLegend,
+    activeTooltip,
+    openTooltip,
+    closeTooltip,
+    expandedRoomIds,
+    toggleRoomExpanded,
+    openQuestRoomIds,
+    toggleQuestDrawer,
+    filteredRoomTree,
+    otherMatchingFacilitiesCount,
     handleTravel,
     handleSelectZone,
     handleLocateQuest,
