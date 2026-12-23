@@ -30,6 +30,8 @@ class SpatialGraphView:
     explicit_directed_edges: set[tuple[str, str]] = field(default_factory=set)
     discovered_nodes: set[str] = field(default_factory=set)
     realm_id_by_node: dict[str, str] = field(default_factory=dict)
+    room_depth_by_id: dict[str, int] = field(default_factory=dict)
+    children_by_parent: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     props_ctx: dict[str, Any] = field(default_factory=dict)
     _path_adj_cache: dict[tuple[bool, bool, frozenset[str]], dict[str, list[tuple[str, int]]]] = field(
         default_factory=dict, repr=False
@@ -52,6 +54,7 @@ class SpatialGraphView:
             get_node_realm_id_in_memory,
             parse_node_state_json,
         )
+        from mechanics.world.locations.room_tree import get_room_depth_below_facility_in_memory
         from mechanics.world.locations.seeds import build_node_props_index
 
         eff_scen = str(scenario_key or "high_school_drama").strip() or "high_school_drama"
@@ -98,6 +101,15 @@ class SpatialGraphView:
 
         realm_id_by_node: dict[str, str] = {
             nid: get_node_realm_id_in_memory(nid, nodes_by_id)
+            for nid in nodes_by_id
+        }
+        children_by_parent: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for n in nodes_by_id.values():
+            pid = str(n.get("parent_id") or "").strip()
+            if pid:
+                children_by_parent[pid].append(n)
+        room_depth_by_id: dict[str, int] = {
+            nid: get_room_depth_below_facility_in_memory(nid, nodes_by_id)
             for nid in nodes_by_id
         }
 
@@ -149,6 +161,8 @@ class SpatialGraphView:
             explicit_directed_edges=explicit_directed_edges,
             discovered_nodes=discovered_nodes,
             realm_id_by_node=realm_id_by_node,
+            room_depth_by_id=room_depth_by_id,
+            children_by_parent=dict(children_by_parent),
             props_ctx=props_ctx,
         )
 
@@ -328,6 +342,7 @@ class SpatialGraphView:
                 include_hidden=include_hidden,
                 allow_cross_realm=allow_cross_realm,
                 realm_id_by_node=self.realm_id_by_node,
+                room_depth_by_id=self.room_depth_by_id,
             )
         return self._path_adj_cache[key]
 

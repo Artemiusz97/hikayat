@@ -159,13 +159,15 @@ def _build_path_adjacency(
     include_hidden: bool = False,
     allow_cross_realm: bool = False,
     realm_id_by_node: Optional[Dict[str, str]] = None,
+    room_depth_by_id: Optional[Dict[str, int]] = None,
 ) -> Dict[str, List[Tuple[str, int]]]:
-    """Builds Dijkstra adjacency lists over `edges` plus implicit entrance/isolated FACILITY<->ROOM transitions."""
+    """Builds Dijkstra adjacency lists over `edges` plus depth-1 FACILITY<->ROOM and orphan child ROOM fallbacks."""
     from .realms import (
         PORTAL_EDGE_TYPES,
         get_node_realm_id_in_memory,
         is_node_or_realm_hidden_in_memory,
     )
+    from .room_tree import get_room_depth_below_facility_in_memory
     from mechanics.world.locations.seeds import is_entrance_sublocation
 
     def _realm_id(nid: str) -> str:
@@ -243,12 +245,26 @@ def _build_path_adjacency(
             if not u_hidden:
                 adj[v].append((u, w))
 
-    # Add implicit parent-child transitions between FACILITY and ROOM if no direct edge exists
+    # Add implicit parent-child transitions:
+    # - Depth-1 ROOM <-> owning FACILITY (entrance or isolated room with no edges)
+    # - Disconnected orphan nested ROOM <-> parent ROOM (only when child has zero explicit edges)
     for n in nodes:
         pid = n.get("parent_id")
         nid = n.get("node_id")
+        if not pid or not nid:
+            continue
         p_node = node_map.get(pid)
-        if p_node and p_node.get("node_type") == "FACILITY" and n.get("node_type") == "ROOM":
+        if not p_node or n.get("node_type") != "ROOM":
+            continue
+        p_type = p_node.get("node_type")
+        if p_type == "FACILITY":
+            r_depth = (
+                room_depth_by_id.get(nid)
+                if room_depth_by_id is not None and nid in room_depth_by_id
+                else get_room_depth_below_facility_in_memory(nid, node_map)
+            )
+            if r_depth != 1:
+                continue
             if (pid, nid) not in existing_pairs:
                 s_json = n.get("state_json")
                 s_parsed = (json.loads(s_json) if isinstance(s_json, str) and s_json else s_json) if s_json else {}
@@ -268,6 +284,21 @@ def _build_path_adjacency(
                     if not n_hidden:
                         adj[pid].append((nid, 1))
                         adj[nid].append((pid, 1))
+        elif p_type == "ROOM":
+            if (pid, nid) not in existing_pairs and (nid, pid) not in existing_pairs and nid not in nodes_with_edges:
+                n_hidden = bool(
+                    (is_node_hidden(n) or is_node_or_realm_hidden_in_memory(nid, node_map, discovered))
+                    and nid not in discovered
+                    and not include_hidden
+                )
+                p_hidden = bool(
+                    (is_node_hidden(p_node) or is_node_or_realm_hidden_in_memory(pid, node_map, discovered))
+                    and pid not in discovered
+                    and not include_hidden
+                )
+                if not n_hidden and not p_hidden:
+                    adj[pid].append((nid, 1))
+                    adj[nid].append((pid, 1))
 
     return adj
 
@@ -736,6 +767,56 @@ def evaluate_spatial_route(
         effective_node_id = v
         traversed_nodes.append(v)
 
+    from .room_tree import (
+        CONTAINER_SPACE_ROLES,
+        get_node_space_role,
+        get_owning_unit_in_memory,
+        is_unit_interior_hidden,
+        resolve_landing_node_id,
+    )
+    from .unit_templates import ensure_unit_interior_materialized
+
+    if not gated and len(traversed_nodes) >= 2 and effective_node_id:
+        land_node = _get_node_rt(effective_node_id)
+        if land_node and get_node_space_role(land_node) in CONTAINER_SPACE_ROLES:
+            prev_hop = traversed_nodes[-2]
+            nodes_for_land = (
+                dict(active_gv.nodes_by_id)
+                if active_gv is not None
+                else {
+                    str(n.get("node_id") or ""): n
+                    for n in (db.get_session_world_nodes(session_id) or [])
+                    if n.get("node_id")
+                }
+            )
+            prev_unit = get_owning_unit_in_memory(prev_hop, nodes_for_land)
+            came_from_inside = bool(prev_unit and str(prev_unit.get("node_id") or "") == str(effective_node_id))
+            if not came_from_inside:
+                if persist_db:
+                    land_state = _get_state_rt(effective_node_id)
+                    if land_state.get("unit_template_id") and not land_state.get("unit_materialized"):
+                        mat_turn = int(session.get("target_turn") or (int(session.get("turn_count") or 0) + 1))
+                        mat_res = ensure_unit_interior_materialized(session_id, effective_node_id, turn_number=mat_turn)
+                        if mat_res.get("materialized"):
+                            if active_gv is not None:
+                                active_gv.clear_volatile_caches()
+                                active_gv = None
+                            nodes_for_land = {
+                                str(n.get("node_id") or ""): n
+                                for n in (db.get_session_world_nodes(session_id) or [])
+                                if n.get("node_id")
+                            }
+                landing_id = resolve_landing_node_id(effective_node_id, nodes_for_land)
+                if landing_id and landing_id != effective_node_id:
+                    traversed_nodes.append(landing_id)
+                    already_at_unit_door = (
+                        str(session.get("current_node_id") or "") == str(effective_node_id)
+                        or str(prev_hop) == str(landing_id)
+                    )
+                    effective_node_id = landing_id
+                    if not already_at_unit_door:
+                        accumulated_minutes += 1
+
     if gated and barrier_node_id:
         b_node = _get_node_rt(barrier_node_id)
         v_name = (b_node.get("name") if b_node else barrier_node_id) or barrier_node_id
@@ -811,6 +892,49 @@ def evaluate_spatial_route(
                 waiting_outside.append(comp)
 
         if waiting_outside:
+            park_node_id = ""
+            park_room_name = ""
+            park_location = ""
+            if dest_tier == "private" and session_id and effective_node_id:
+                nodes_for_park = (
+                    dict(active_gv.nodes_by_id)
+                    if active_gv is not None
+                    else {
+                        str(n.get("node_id") or ""): n
+                        for n in (db.get_session_world_nodes(session_id) or [])
+                        if n.get("node_id")
+                    }
+                )
+                owning_unit = get_owning_unit_in_memory(effective_node_id, nodes_for_park)
+                if owning_unit:
+                    owning_unit_id = str(owning_unit.get("node_id") or "")
+                    unit_unlocked = (owning_unit_id in unlocked_nodes) or not is_unit_interior_hidden(
+                        owning_unit,
+                        nodes_for_park,
+                        eval_ctx={"session": session},
+                        player_properties=db.get_player_properties(session_id),
+                        unlocked_nodes=set(unlocked_nodes),
+                    )
+                    if unit_unlocked:
+                        cand_park_id = resolve_landing_node_id(owning_unit_id, nodes_for_park)
+                        cand_park_node = nodes_for_park.get(cand_park_id)
+                        if cand_park_id and cand_park_id != effective_node_id and cand_park_node:
+                            park_node_id = cand_park_id
+                            park_room_name = str(cand_park_node.get("name") or cand_park_id)
+                            park_location = format_node_hierarchy(session_id, cand_park_id, graph_view=active_gv)
+
+            parked_waiting: List[dict] = []
+            for c_entry in waiting_outside:
+                if isinstance(c_entry, dict) and park_node_id:
+                    c_park = dict(c_entry)
+                    c_park["waiting_node_id"] = park_node_id
+                    c_park["waiting_location"] = park_location
+                    c_park["waiting_room_name"] = park_room_name
+                    parked_waiting.append(c_park)
+                else:
+                    parked_waiting.append(c_entry)
+            waiting_outside = parked_waiting
+
             existing_wait = list(session.get("waiting_outside_companions") or [])
             merged_wait: list[dict] = []
             seen_wait: set[str] = set()
@@ -825,9 +949,14 @@ def evaluate_spatial_route(
                 merged_wait.append(c_entry)
             names = ", ".join(c.get("name", "Companion") for c in waiting_outside)
             room_name = (dest_node.get("name") if dest_node else "Private Room") or "Private Room"
-            stage_directives.append(
-                f"[STAGE DIRECTION — PRIVACY GATE]: {names} wait outside in the hallway while the player enters {room_name}."
-            )
+            if park_room_name:
+                stage_directives.append(
+                    f"[STAGE DIRECTION — PRIVACY GATE]: {names} wait in {park_room_name} while the player enters {room_name}."
+                )
+            else:
+                stage_directives.append(
+                    f"[STAGE DIRECTION — PRIVACY GATE]: {names} wait outside in the hallway while the player enters {room_name}."
+                )
             session["waiting_outside_companions"] = merged_wait
             traveling_companions = following_inside
     elif dest_tier == "discreet":
@@ -1016,32 +1145,43 @@ def resolve_safe_open_eviction_destination(
     )
     from .access_gate import get_node_effective_access_info
 
-    start_node = db.get_world_node(session_id, start_nid) if start_nid else None
+    from .realms import get_node_realm_id_in_memory, is_node_or_realm_hidden_in_memory
+    from .room_tree import (
+        CONTAINER_SPACE_ROLES,
+        get_descendants_in_memory,
+        get_node_space_role,
+        get_owning_facility_in_memory,
+        get_owning_unit_in_memory,
+    )
+
+    all_nodes_for_realm = db.get_session_world_nodes(session_id) or []
+    realm_node_map = {n["node_id"]: n for n in all_nodes_for_realm if n.get("node_id")}
+    start_node = realm_node_map.get(start_nid) or (db.get_world_node(session_id, start_nid) if start_nid else None)
     start_parent = (
-        db.get_world_node(session_id, start_node["parent_id"])
+        realm_node_map.get(start_node["parent_id"]) or db.get_world_node(session_id, start_node["parent_id"])
         if (start_node and start_node.get("parent_id"))
         else None
     )
+    owning_fac = get_owning_facility_in_memory(start_nid, realm_node_map) if start_nid else None
+    campus_ref_parent = owning_fac or start_parent
 
     # 1. High School Night Curfew (20:00–07:00): Campus buildings are all under curfew lockdown,
     # so security escorts the player outside to the School Main Gates exterior or public street.
     if is_high_school_setting(scen_key) and (safe_min >= 1200 or safe_min < 420):
         on_campus = is_campus_node_or_location(
-            start_node, start_parent, location_str=current_location, session_id=session_id, scen_key=scen_key
+            start_node, campus_ref_parent, location_str=current_location, session_id=session_id, scen_key=scen_key
         )
-        if on_campus and not is_abandoned_school_node(start_node, start_parent, location_str=current_location):
+        if on_campus and not is_abandoned_school_node(start_node, campus_ref_parent, location_str=current_location):
             from .seeds import get_session_school_name
             school_zone = get_session_school_name(session_id, scen_key) or "Main Academy Campus"
-            if start_nid != "loc_school_gate" and db.get_world_node(session_id, "loc_school_gate"):
-                return ("loc_school_gate", f"{school_zone} ➔ School Main Gates ➔ Outside the Locked Entrance")
+            for gate_nid in ("loc_school_gate", "sub_school_gate"):
+                if start_nid != gate_nid and db.get_world_node(session_id, gate_nid):
+                    return (gate_nid, f"{school_zone} ➔ School Main Gates ➔ Outside the Locked Entrance")
             for street_nid in ("loc_city_square", "loc_local_park", "loc_convenience_store"):
                 if db.get_world_node(session_id, street_nid):
                     return (street_nid, format_node_hierarchy(session_id, street_nid))
             return ("loc_school_gate", f"{school_zone} ➔ School Main Gates ➔ Outside the Locked Entrance")
 
-    from .realms import get_node_realm_id_in_memory, is_node_or_realm_hidden_in_memory
-    all_nodes_for_realm = db.get_session_world_nodes(session_id) or []
-    realm_node_map = {n["node_id"]: n for n in all_nodes_for_realm if n.get("node_id")}
     start_realm_id = get_node_realm_id_in_memory(start_nid, realm_node_map) if start_nid else ""
 
     def _is_safe_open_public(nid: str) -> bool:
@@ -1074,11 +1214,61 @@ def resolve_safe_open_eviction_destination(
             for k in ("foyer", "hallway", "corridor", "lobby", "entrance", "courtyard", "commons", "gate", "plaza", "square", "street")
         )
 
-    # 2. Check previous_node_id if it is currently safe and open
-    if previous_node_id and _is_safe_open_public(previous_node_id):
-        return (previous_node_id, format_node_hierarchy(session_id, previous_node_id))
+    all_nodes = all_nodes_for_realm
 
-    all_nodes = db.get_session_world_nodes(session_id) or []
+    # 1b. Alcove eviction: step straight out to parent ROOM if safe and open
+    if start_node and get_node_space_role(start_node) == "alcove":
+        alc_parent_id = str(start_node.get("parent_id") or "").strip()
+        alc_parent = realm_node_map.get(alc_parent_id)
+        if alc_parent and str(alc_parent.get("node_type") or "").upper() == "ROOM" and _is_safe_open_public(alc_parent_id):
+            return (alc_parent_id, format_node_hierarchy(session_id, alc_parent_id))
+
+    # 1c. Inside residential unit/wing: step cleanly past the container to the building corridor / FACILITY entrance
+    owning_unit = get_owning_unit_in_memory(start_nid, realm_node_map) if start_nid else None
+    unit_interior_ids: Set[str] = set()
+    if owning_unit:
+        unit_id_ev = str(owning_unit.get("node_id") or "")
+        unit_interior_ids.add(unit_id_ev)
+        unit_interior_ids.update(
+            str(d.get("node_id") or "")
+            for d in get_descendants_in_memory(unit_id_ev, realm_node_map)
+            if d.get("node_id")
+        )
+        if previous_node_id and previous_node_id not in unit_interior_ids and _is_safe_open_public(previous_node_id):
+            return (previous_node_id, format_node_hierarchy(session_id, previous_node_id))
+        unit_fac = get_owning_facility_in_memory(unit_id_ev, realm_node_map)
+        if unit_fac:
+            unit_fac_id = str(unit_fac.get("node_id") or "")
+            fac_siblings = [
+                n for n in all_nodes
+                if n.get("parent_id") == unit_fac_id
+                and str(n.get("node_id") or "") != unit_id_ev
+                and str(n.get("node_id") or "") not in unit_interior_ids
+                and get_node_space_role(n) not in CONTAINER_SPACE_ROLES
+            ]
+            for sib in fac_siblings:
+                sib_id = str(sib.get("node_id") or "")
+                if _is_hallway_or_lobby(sib_id) and _is_safe_open_public(sib_id):
+                    return (sib_id, format_node_hierarchy(session_id, sib_id))
+            for sib in fac_siblings:
+                sib_id = str(sib.get("node_id") or "")
+                st_raw = sib.get("state_json")
+                try:
+                    st_d = json.loads(st_raw) if isinstance(st_raw, str) and st_raw else (st_raw if isinstance(st_raw, dict) else {})
+                except Exception:
+                    st_d = {}
+                if (sib.get("is_entrance") == 1 or st_d.get("is_entrance") == 1) and _is_safe_open_public(sib_id):
+                    return (sib_id, format_node_hierarchy(session_id, sib_id))
+            for sib in fac_siblings:
+                sib_id = str(sib.get("node_id") or "")
+                if _is_safe_open_public(sib_id):
+                    return (sib_id, format_node_hierarchy(session_id, sib_id))
+            if _is_safe_open_public(unit_fac_id):
+                return (unit_fac_id, format_node_hierarchy(session_id, unit_fac_id))
+
+    # 2. Check previous_node_id if it is currently safe and open
+    if previous_node_id and previous_node_id not in unit_interior_ids and _is_safe_open_public(previous_node_id):
+        return (previous_node_id, format_node_hierarchy(session_id, previous_node_id))
 
     # 3. Check sibling open hallway/foyer/entrance/courtyard rooms under the same parent facility
     if start_node and start_node.get("parent_id"):
@@ -1402,6 +1592,8 @@ def resolve_unmatched_movement_destination(
     target_location_str: str = "",
     action_text: str = "",
     scen_key: str = "fantasy",
+    *,
+    turn_number: int = 0,
 ) -> dict[str, Any]:
     """
     Resolves freeform movement to a destination not yet matched in world_nodes (D10):
@@ -1496,6 +1688,7 @@ def resolve_unmatched_movement_destination(
         is_enclosed=1,
         access_tier="open",
         is_dynamic=1,
+        created_turn=int(turn_number or 0),
     )
     db.save_world_edge(
         session_id=session_id,

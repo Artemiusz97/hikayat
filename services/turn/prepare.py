@@ -648,12 +648,31 @@ async def _reconcile_client_direct_choice(
         str(cleaned.get("intent") or "").strip().lower() == "property_purchase"
         or cleaned.get("property_id")
     ):
-        from mechanics.world.locations.realty_catalog import resolve_realty_entry, find_realty_by_node_id
+        from mechanics.world.locations.realty_catalog import (
+            resolve_realty_entry,
+            find_realty_by_node_id,
+            resolve_single_room_unit_template_id,
+        )
         prop_id_req = str(cleaned.get("property_id") or "").strip()
         cat_entry = resolve_realty_entry(prop_id_req, session_or_id=session or session_id) if prop_id_req else None
         if not cat_entry and cleaned.get("target_node_id"):
             cat_entry = find_realty_by_node_id(str(cleaned["target_node_id"]), session_or_id=session or session_id)
         if cat_entry:
+            _prop_target_nid = str(cat_entry["bedroom_node_id"])
+            _prop_target_name = str(cat_entry["bedroom_name"])
+            _prop_tpl_id = str(
+                cat_entry.get("unit_template_id")
+                or resolve_single_room_unit_template_id(_prop_target_nid)
+            ).strip()
+            if _prop_tpl_id:
+                from mechanics.world.locations.unit_templates import UNIT_TEMPLATES
+                _tpl_rooms = UNIT_TEMPLATES.get(_prop_tpl_id) or []
+                _ent_spec = next((r for r in _tpl_rooms if r.get("is_entrance")), None) or (
+                    _tpl_rooms[0] if _tpl_rooms else None
+                )
+                if _ent_spec:
+                    _prop_target_nid = f"{cat_entry['bedroom_node_id']}__{_ent_spec['slug']}"
+                    _prop_target_name = str(_ent_spec["name"])
             cleaned["stat"] = "FREE"
             cleaned["requirement"] = 0
             cleaned["mp_cost"] = 0
@@ -661,8 +680,8 @@ async def _reconcile_client_direct_choice(
             cleaned["action_category"] = "movement"
             cleaned["property_id"] = cat_entry["property_id"]
             cleaned["price"] = int(cat_entry["price"])
-            cleaned["target_node_id"] = cat_entry["bedroom_node_id"]
-            cleaned["target_location"] = f"{cat_entry['zone_name']} ➔ {cat_entry['name']} ➔ {cat_entry['bedroom_name']}"
+            cleaned["target_node_id"] = _prop_target_nid
+            cleaned["target_location"] = f"{cat_entry['zone_name']} ➔ {cat_entry['name']} ➔ {_prop_target_name}"
             cleaned["label"] = f"[For Sale — {cat_entry['price']}g] Purchase {cat_entry['name']} Deed"
             return cleaned
         cleaned.pop("property_id", None)
@@ -2060,7 +2079,11 @@ async def prepare_and_roll_action(
                 req_intent = "general_action"
 
     if session_id and str(chosen.get("intent") or req_intent or "").strip().lower() == "property_purchase":
-        from mechanics.world.locations.realty_catalog import resolve_realty_entry, find_realty_by_node_id
+        from mechanics.world.locations.realty_catalog import (
+            resolve_realty_entry,
+            find_realty_by_node_id,
+            resolve_single_room_unit_template_id,
+        )
         _prop_id_cand = str(chosen.get("property_id") or raw_pick.get("property_id") or "").strip()
         _cat_prop = resolve_realty_entry(_prop_id_cand, session_or_id=session or session_id) if _prop_id_cand else None
         if not _cat_prop and chosen.get("target_node_id"):
@@ -2070,6 +2093,29 @@ async def prepare_and_roll_action(
         _avail_g = int((char or {}).get("gold") or 0)
         if _avail_g < int(_cat_prop["price"]):
             raise ValueError(f"Insufficient gold to purchase {_cat_prop['name']} ({_cat_prop['price']}g required, {_avail_g}g available).")
+        _prop_target_nid = str(_cat_prop["bedroom_node_id"])
+        _prop_target_loc = f"{_cat_prop['zone_name']} ➔ {_cat_prop['name']} ➔ {_cat_prop['bedroom_name']}"
+        _prop_tpl_id = str(
+            _cat_prop.get("unit_template_id")
+            or resolve_single_room_unit_template_id(_prop_target_nid)
+        ).strip()
+        if _prop_tpl_id:
+            from mechanics.world.locations.pathfinding import format_node_hierarchy
+            from mechanics.world.locations.unit_templates import UNIT_TEMPLATES, ensure_unit_interior_materialized
+            _buy_turn = int((session or {}).get("target_turn") or (int((session or {}).get("turn_count") or 0) + 1))
+            _mat_res = await adb(ensure_unit_interior_materialized, session_id, _prop_target_nid, _buy_turn)
+            _ent_nid = str(_mat_res.get("entrance_node_id") or "").strip()
+            if _ent_nid and _ent_nid != _prop_target_nid:
+                _prop_target_nid = _ent_nid
+                _prop_target_loc = await adb(format_node_hierarchy, session_id, _prop_target_nid)
+            else:
+                _tpl_rooms = UNIT_TEMPLATES.get(_prop_tpl_id) or []
+                _ent_spec = next((r for r in _tpl_rooms if r.get("is_entrance")), None) or (
+                    _tpl_rooms[0] if _tpl_rooms else None
+                )
+                if _ent_spec:
+                    _prop_target_nid = f"{_cat_prop['bedroom_node_id']}__{_ent_spec['slug']}"
+                    _prop_target_loc = f"{_cat_prop['zone_name']} ➔ {_cat_prop['name']} ➔ {_ent_spec['name']}"
         stat = "FREE"
         req_val = 0
         mp_cost = 0
@@ -2080,8 +2126,8 @@ async def prepare_and_roll_action(
         chosen["intent"] = "property_purchase"
         chosen["property_id"] = _cat_prop["property_id"]
         chosen["price"] = int(_cat_prop["price"])
-        chosen["target_node_id"] = _cat_prop["bedroom_node_id"]
-        chosen["target_location"] = f"{_cat_prop['zone_name']} ➔ {_cat_prop['name']} ➔ {_cat_prop['bedroom_name']}"
+        chosen["target_node_id"] = _prop_target_nid
+        chosen["target_location"] = _prop_target_loc
         label_text = f"[For Sale — {_cat_prop['price']}g] Purchase {_cat_prop['name']} Deed"
 
     _initial_req_val = req_val

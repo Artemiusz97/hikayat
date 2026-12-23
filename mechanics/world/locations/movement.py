@@ -2371,6 +2371,8 @@ def resolve_hybrid_sublocation_or_focal_point(
     current_node_id: Optional[str],
     action_text: str,
     scen_key: str = "fantasy",
+    *,
+    turn_number: int = 0,
 ) -> Dict[str, Any]:
     """
     Executes Option C (Hybrid Sub-Location Resolution):
@@ -2482,6 +2484,7 @@ def resolve_hybrid_sublocation_or_focal_point(
                         access_tier="open",
                         atmosphere="Enclosed interior chamber",
                         is_dynamic=1,
+                        created_turn=int(turn_number or 0),
                     )
                     db.save_world_edge(session_id, fac_id, child_node_id, travel_minutes=1, edge_type="internal", is_bidirectional=1)
                 new_node_id = child_node_id
