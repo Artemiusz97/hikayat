@@ -300,21 +300,21 @@ def ensure_venue_staff_seeded(
     if not is_node_staffable(node, scen_key=eff_scen):
         return []
 
-    if not db.is_in_readonly_uow() and str((node or {}).get("parent_id") or "").strip():
-        p_id_cur = str(node["parent_id"]).strip()
-        for sib in (db.get_session_world_nodes(sid) or []):
-            sib_id = str(sib.get("node_id") or "").strip()
-            if not sib_id or sib_id == nid or str(sib.get("parent_id") or "").strip() != p_id_cur:
+    if not db.is_in_readonly_uow() and str((node or {}).get("node_type") or "").strip().upper() == "ROOM":
+        for child_r in (db.get_session_world_nodes(sid) or []):
+            child_id = str(child_r.get("node_id") or "").strip()
+            if not child_id or child_id == nid or str(child_r.get("parent_id") or "").strip() != nid:
                 continue
-            s_meta = parse_node_state(sib)
-            if str(s_meta.get("parent_sub_id") or "").strip() != nid:
+            if str(child_r.get("node_type") or "").strip().upper() != "ROOM":
                 continue
+            s_meta = parse_node_state(child_r)
             if s_meta.get("is_minor_club_hq") or s_meta.get("has_merchant_shop"):
                 continue
-            s_priv = str(sib.get("privacy_level") or "").strip().lower()
-            if not (s_meta.get("is_discreet") or s_priv in ("private", "discreet", "semi_private")):
+            s_priv = str(child_r.get("privacy_level") or "").strip().lower()
+            s_role = str(child_r.get("space_role") or s_meta.get("space_role") or "").strip().lower()
+            if not (s_role == "alcove" or s_meta.get("is_discreet") or s_priv in ("private", "discreet", "semi_private")):
                 continue
-            for sr in (db.get_world_roster(sid, workplace_node_id=sib_id, include_legacy_rosters=False) or []):
+            for sr in (db.get_world_roster(sid, workplace_node_id=child_id, include_legacy_rosters=False) or []):
                 if str(sr.get("origin") or "").strip().lower() == "venue_seed":
                     b_sr = dict(sr.get("basic_info") or {}) if isinstance(sr.get("basic_info"), Mapping) else {}
                     b_sr["workplace_node_id"] = nid
@@ -792,31 +792,41 @@ def _resolve_shop_context(
 
     if resolved_node_id and session_id > 0 and node and str(node.get("node_type") or "").upper() == "ROOM":
         room_meta = parse_node_state(node)
-        room_probe_loc = _build_room_shop_probe_location(session_id, node, eff_loc)
-        is_priv_room = (
-            bool(room_meta.get("is_player_residence"))
-            or bool(room_meta.get("is_discreet"))
-            or str(node.get("privacy_level") or "").strip().lower() in ("private", "discreet", "semi_private")
-        )
-        explicit_room_flag = bool(room_meta.get("has_merchant_shop") or room_meta.get("has_shop") or room_meta.get("is_minor_club_hq"))
-        room_is_shop = False if room_meta.get("is_player_residence") else bool(
-            explicit_room_flag
-            or (not is_priv_room and bool(room_probe_loc) and location_has_merchant_shop(room_probe_loc, scen_key=eff_scen))
-        )
-        if room_is_shop and node.get("parent_id"):
-            parent = db.get_world_node(session_id, str(node["parent_id"]))
-            if (
-                parent
-                and str(parent.get("node_type") or "").upper() == "FACILITY"
-                and not is_civic_or_multi_wing_hub_node(parent, eff_scen)
-                and is_node_staffable(parent, eff_scen)
-                and (
-                    str(parent.get("category") or "").strip().lower() == "commercial"
-                    or location_has_merchant_shop(str(parent.get("name") or ""), scen_key=eff_scen)
-                )
-                and not db.get_world_roster(session_id, workplace_node_id=resolved_node_id, include_legacy_rosters=False)
-            ):
-                node, resolved_node_id = parent, str(parent["node_id"])
+        room_role = str(node.get("space_role") or room_meta.get("space_role") or "").strip().lower()
+        if room_role == "alcove":
+            if room_meta.get("allow_parent_service") is True and node.get("parent_id"):
+                parent_srv = db.get_world_node(session_id, str(node["parent_id"]))
+                if parent_srv:
+                    node, resolved_node_id = parent_srv, str(parent_srv["node_id"])
+                    room_meta = parse_node_state(node)
+            else:
+                return eff_session, eff_scen, eff_loc, eff_day, eff_min, resolved_node_id, node
+        if str(node.get("node_type") or "").upper() == "ROOM":
+            room_probe_loc = _build_room_shop_probe_location(session_id, node, eff_loc)
+            is_priv_room = (
+                bool(room_meta.get("is_player_residence"))
+                or bool(room_meta.get("is_discreet"))
+                or str(node.get("privacy_level") or "").strip().lower() in ("private", "discreet", "semi_private")
+            )
+            explicit_room_flag = bool(room_meta.get("has_merchant_shop") or room_meta.get("has_shop") or room_meta.get("is_minor_club_hq"))
+            room_is_shop = False if room_meta.get("is_player_residence") else bool(
+                explicit_room_flag
+                or (not is_priv_room and bool(room_probe_loc) and location_has_merchant_shop(room_probe_loc, scen_key=eff_scen))
+            )
+            if room_is_shop and node.get("parent_id"):
+                parent = db.get_world_node(session_id, str(node["parent_id"]))
+                if (
+                    parent
+                    and str(parent.get("node_type") or "").upper() == "FACILITY"
+                    and not is_civic_or_multi_wing_hub_node(parent, eff_scen)
+                    and is_node_staffable(parent, eff_scen)
+                    and (
+                        str(parent.get("category") or "").strip().lower() == "commercial"
+                        or location_has_merchant_shop(str(parent.get("name") or ""), scen_key=eff_scen)
+                    )
+                    and not db.get_world_roster(session_id, workplace_node_id=resolved_node_id, include_legacy_rosters=False)
+                ):
+                    node, resolved_node_id = parent, str(parent["node_id"])
 
     return eff_session, eff_scen, eff_loc, eff_day, eff_min, resolved_node_id, node
 
@@ -1456,6 +1466,17 @@ def _evaluate_shop_staff_availability_core(
     event_bypass = _check_world_event_market_bypass(sid, resolved_node_id, node, eff_loc, has_shop_keyword, eff_scen)
     if event_bypass is not None:
         return event_bypass
+
+    if is_room_node:
+        alc_meta_chk = parse_node_state(node)
+        alc_role_chk = str(node.get("space_role") or alc_meta_chk.get("space_role") or "").strip().lower()
+        if alc_role_chk == "alcove" and alc_meta_chk.get("allow_parent_service") is not True:
+            return _availability_result(
+                available=False,
+                reason="no_merchant",
+                reason_message="No open shopkeeper or traveling merchant is stationed inside this discreet alcove.",
+                facility_node_id=resolved_node_id,
+            )
 
     if is_kiosk_location(eff_loc, node=node):
         return _availability_result(available=True, reason="kiosk_bypass", reason_message="An automated self-service kiosk hums softly, ready to dispense stock.", facility_node_id=resolved_node_id)

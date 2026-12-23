@@ -515,6 +515,7 @@ async def _reconcile_client_direct_choice(
         "guaranteed_consent",
         "_bid_performance_tier",
         "_bid_performance_multiplier",
+        "create_alcove_spec",
     ):
         cleaned.pop(_strip_k, None)
 
@@ -2251,6 +2252,65 @@ async def prepare_and_roll_action(
         chosen["_accept_active_bid"] = True
         chosen["accept_active_bid"] = True
         chosen["_free_bid"] = bool(_free_bid)
+    # Strict bounded alcove creation gate: attach create_alcove_spec ONLY on explicit custom
+    # discreet relocation/stealth movement requests with non-furniture spatial cues (never passive prose).
+    if (
+        session_id
+        and is_custom
+        and not _des_in_room_now
+        and not (isinstance(session, dict) and session.get("nearby_enemies"))
+        and not chosen.get("create_alcove_spec")
+        and not chosen.get("target_node_id")
+    ):
+        _alc_int = str(chosen.get("intent") or req_intent or "").strip().lower()
+        _alc_sub = str(chosen.get("sub_intent") or "").strip().lower()
+        _alc_lbl = str(label_text or "").strip()
+        _alc_lbl_low = _alc_lbl.lower()
+        _alc_spatial_m = re.search(
+            r"\b(?:step|slip|duck|tuck|head|move|retreat|slide|pull)\b.{0,32}\b"
+            r"(?:booth|nook|alcove|corner|stacks|patio|balcony|landing|gallery|thicket|clearing|recess|veranda|arbor|grove|cubby|quiet spot|secluded spot|discreet spot|behind\s+(?:the\s+)?[a-z]+)\b",
+            _alc_lbl_low,
+        )
+        if _alc_spatial_m and (
+            _alc_sub in ("relocate_discreet", "privacy_nudge")
+            or _alc_int in ("movement", "travel", "stealth_covert", "social_invite")
+        ):
+            _alc_curr_nid = str((session or {}).get("current_node_id") or "").strip()
+            if _alc_curr_nid:
+                from mechanics.world.locations.relocation import find_nearby_discreet_node
+                from mechanics.world.locations.room_tree import (
+                    _resolve_alcove_name,
+                    get_dynamic_alcove_eligibility,
+                )
+                _existing_disc = await adb(find_nearby_discreet_node, session_id, _alc_curr_nid, session)
+                if not _existing_disc:
+                    _alc_ok, _ = await adb(get_dynamic_alcove_eligibility, session_id, _alc_curr_nid)
+                    if _alc_ok:
+                        _alc_curr_node = await adb(db.get_world_node, session_id, _alc_curr_nid)
+                        _alc_phrase = _alc_lbl
+                        _behind_m = re.search(r"\b(behind\s+(?:the\s+)?[a-z][a-z\s'-]{1,28})", _alc_lbl_low)
+                        _noun_m = re.search(
+                            r"\b((?:quiet|secluded|discreet|curtained|shaded|dark|rear|corner)?\s*"
+                            r"(?:booth|nook|alcove|corner|stacks|patio|balcony|landing|gallery|thicket|clearing|recess|veranda|arbor|grove|cubby))\b",
+                            _alc_lbl_low,
+                        )
+                        if _noun_m:
+                            _alc_phrase = _noun_m.group(1).strip()
+                        elif _behind_m:
+                            _alc_phrase = _behind_m.group(1).strip()
+                        _clean_alc_nm = _resolve_alcove_name(_alc_phrase, str((_alc_curr_node or {}).get("name") or ""))
+                        if _clean_alc_nm:
+                            _eff_alc_snd = (
+                                "muffled"
+                                if any(k in _clean_alc_nm.lower() for k in ("curtain", "booth", "screen", "stacks", "alcove", "nook"))
+                                else "open"
+                            )
+                            chosen["sub_intent"] = _alc_sub if _alc_sub in ("relocate_discreet", "privacy_nudge") else "relocate_discreet"
+                            chosen["create_alcove_spec"] = {
+                                "parent_room_id": _alc_curr_nid,
+                                "name": _clean_alc_nm,
+                                "sound_transmission": _eff_alc_snd,
+                            }
     _bid_perf_tier = "success"
     _bid_perf_mult = 1.0
 
@@ -4122,6 +4182,11 @@ async def prepare_and_roll_action(
         "combat_tactical_archetype": chosen.get("combat_tactical_archetype") or (classification.get("combat_tactical_archetype", "") if is_custom else "") or "",
         "target_node_id": chosen.get("target_node_id") or "",
         "target_location": chosen.get("target_location") or (classification.get("target_location", "") if is_custom else "") or "",
+        "create_alcove_spec": (
+            dict(chosen["create_alcove_spec"])
+            if isinstance(chosen.get("create_alcove_spec"), dict)
+            else None
+        ),
         "target_realm_id": str(chosen.get("target_realm_id") or ""),
         "vessel_realm_id": str(chosen.get("vessel_realm_id") or ""),
         "portal_edge_type": str(chosen.get("portal_edge_type") or ""),

@@ -449,6 +449,30 @@ def format_llm_location_context(
 
     existing = db.get_session_locations(session_id)
     world_nodes = db.get_session_world_nodes(session_id) if hasattr(db, "get_session_world_nodes") else []
+    nodes_by_id = {
+        str(n.get("node_id") or ""): n
+        for n in (world_nodes or [])
+        if isinstance(n, dict) and str(n.get("node_id") or "")
+    }
+    session = db.get_session_meta(session_id) if session_id else None
+    curr_node_id = session.get("current_node_id") if session else None
+    if not curr_node_id and session_id and current_location_raw:
+        curr_node_id = db.resolve_node_id_from_location(session_id, current_location_raw, prefer_facility=False)
+    curr_node = nodes_by_id.get(str(curr_node_id or "")) or (
+        db.get_world_node(session_id, curr_node_id) if (session_id and curr_node_id) else None
+    )
+    from .realms.hierarchy import format_tiered_location_in_memory
+    from .room_tree import (
+        CONTAINER_SPACE_ROLES,
+        get_node_space_role,
+        get_owning_unit_in_memory,
+        get_room_depth_below_facility_in_memory,
+        is_unit_interior_hidden,
+    )
+    if curr_node_id and nodes_by_id and get_room_depth_below_facility_in_memory(str(curr_node_id), nodes_by_id) >= 2:
+        deep_fmt = format_tiered_location_in_memory(str(curr_node_id), nodes_by_id)
+        if deep_fmt:
+            formatted_current = deep_fmt
 
     zone_atm = ""
     fac_atm = ""
@@ -659,9 +683,6 @@ def format_llm_location_context(
             + "\n\n"
         )
 
-    session = db.get_session_meta(session_id) if session_id else None
-    curr_node_id = session.get("current_node_id") if session else None
-    curr_node = db.get_world_node(session_id, curr_node_id) if (session_id and curr_node_id) else None
     curr_day, curr_min, _ = db.get_session_time(session_id) if session_id else (1, 480, "morning")
 
     graph_section = ""
@@ -669,13 +690,31 @@ def format_llm_location_context(
         outgoing = db.get_outgoing_edges(session_id, curr_node_id)
         edge_lines = []
         from .pathfinding import is_node_hidden
+        curr_owning_unit = get_owning_unit_in_memory(str(curr_node_id), nodes_by_id) if nodes_by_id else None
+        curr_unit_id = str((curr_owning_unit or {}).get("node_id") or "")
+        _fmt_eval_ctx: dict[str, Any] | None = None
         for e in outgoing:
             to_id = e.get("to_node_id")
             if str(e.get("edge_type") or "") == "leyline_spirit_passage" and int(e.get("is_locked") or 0) == 1:
                 continue
-            target_w_node = db.get_world_node(session_id, to_id) if to_id else None
+            target_w_node = nodes_by_id.get(str(to_id or "")) or (db.get_world_node(session_id, to_id) if to_id else None)
             if target_w_node and is_node_hidden(target_w_node):
                 continue
+            if target_w_node and nodes_by_id:
+                t_unit = get_owning_unit_in_memory(str(to_id or ""), nodes_by_id)
+                t_unit_id = str((t_unit or {}).get("node_id") or "")
+                # Never dump interior child rooms of a locked/hidden NPC unit into adjacent edges
+                if t_unit and str(to_id or "") != t_unit_id and t_unit_id != curr_unit_id:
+                    if _fmt_eval_ctx is None:
+                        from .access_gate import build_access_eval_context
+                        _fmt_eval_ctx = build_access_eval_context(
+                            session_id,
+                            scen_key=scenario_key,
+                            session=dict(session) if isinstance(session, dict) else None,
+                            all_nodes=list(nodes_by_id.values()),
+                        )
+                    if is_unit_interior_hidden(t_unit, nodes_by_id, eval_ctx=_fmt_eval_ctx):
+                        continue
             to_name = e.get("to_node_name") or to_id
             t_min = e.get("travel_minutes", 1)
             is_locked = e.get("is_locked", 0)
@@ -686,6 +725,12 @@ def format_llm_location_context(
         sample_node_id = outgoing[0]['to_node_id'] if outgoing else 'node_id'
         is_thub = db.is_node_or_parent_transit_hub(session_id, curr_node_id)
         thub_note = " [Transit Hub Fast-Travel Enabled]" if is_thub else ""
+        curr_role = get_node_space_role(curr_node)
+        role_note = ""
+        if curr_role in CONTAINER_SPACE_ROLES:
+            role_note = " [Unit/Suite]"
+        elif curr_role == "alcove":
+            role_note = " [Unenclosed Discreet Alcove — shielded sightline, sound carries to parent room]"
 
         sensory_memory_text = build_node_sensory_and_memory_block(
             session_id,
@@ -698,7 +743,7 @@ def format_llm_location_context(
 
         graph_section = (
             f"SPATIAL GRAPH TOPOGRAPHY & DIRECTLY CONNECTED EDGES:\n"
-            f"- Current Spatial Node: [{curr_node['node_id']}] '{curr_node['name']}' (Type: {curr_node['node_type']}, Privacy: {curr_node.get('privacy_level', 'semi_private')}, Access: {curr_node.get('access_tier', 'open')}){thub_note}\n"
+            f"- Current Spatial Node: [{curr_node['node_id']}] '{curr_node['name']}' (Type: {curr_node['node_type']}, Privacy: {curr_node.get('privacy_level', 'semi_private')}, Access: {curr_node.get('access_tier', 'open')}){role_note}{thub_note}\n"
             f"{sensory_memory_text}\n"
             f"- Directly Traversable Adjacent Pathways (Edges):\n{edges_text}\n\n"
             f"- SPATIAL MOVEMENT & DIALOGUE GATING RULE:\n"
@@ -1249,7 +1294,6 @@ def build_location_occupancy_index(
         is_discreet_or_secluded_room as _is_discreet_room_occ,
         slugify_key as _slug_occ,
     )
-    from mechanics.world.venues.venue_templates import parse_node_state as _parse_node_st_occ
     from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
     from mechanics.world.presence.schedule_blocks import get_detailed_npc_time_phase, get_time_block_key
 
@@ -1454,10 +1498,10 @@ def build_location_occupancy_index(
         if sched_nid and bool((wr.get("basic_info") or {}).get("merchant_archetypes")):
             _wr_sn_obj = node_by_id.get(sched_nid)
             if _is_discreet_room_occ(_wr_sn_obj):
-                _wr_sn_meta = _parse_node_st_occ(_wr_sn_obj)
-                _wr_psub = str(_wr_sn_meta.get("parent_sub_id") or "").strip()
-                if _wr_psub and _wr_psub in node_by_id:
-                    sched_nid = _wr_psub
+                _wr_sn_pid = str((_wr_sn_obj or {}).get("parent_id") or "").strip()
+                _wr_p_obj = node_by_id.get(_wr_sn_pid) if _wr_sn_pid else None
+                if _wr_p_obj and str(_wr_p_obj.get("node_type") or "").upper() == "ROOM":
+                    sched_nid = _wr_sn_pid
         sched_nid = _apply_reloc_override(wr_nm, str(wr.get("npc_id") or wr.get("person_key") or ""), sched_nid)
         if not sched_nid or sched_nid in (SHARED_ABSTRACT_RESIDENCE_NODE, "loc_rival_academy_away"):
             continue

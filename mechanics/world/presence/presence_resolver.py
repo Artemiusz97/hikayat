@@ -1169,12 +1169,12 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
         if has_merch_arch and work_nid:
             _w_node_chk = ctx.nodes_by_id.get(work_nid)
             if is_discreet_or_secluded_room(_w_node_chk):
-                _w_meta_chk = parse_node_state(_w_node_chk)
-                _w_psub = str(_w_meta_chk.get("parent_sub_id") or "").strip()
-                if _w_psub and _w_psub in ctx.nodes_by_id:
-                    work_nid = _w_psub
-                    if sched_nid == str(_w_node_chk.get("node_id") or ""):
-                        sched_nid = _w_psub
+                _w_pid = str((_w_node_chk or {}).get("parent_id") or "").strip()
+                _w_parent = ctx.nodes_by_id.get(_w_pid) if _w_pid else None
+                if _w_parent and str(_w_parent.get("node_type") or "").upper() == "ROOM":
+                    work_nid = _w_pid
+                    if sched_nid == str((_w_node_chk or {}).get("node_id") or ""):
+                        sched_nid = _w_pid
         npc_key_str = str(r_row.get("person_key") or r_row.get("npc_id") or merged_npc.get("name") or "").strip().lower()
         pin_work_nid = resolve_facility_pinned_room(
             work_nid,

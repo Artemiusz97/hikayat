@@ -26,7 +26,9 @@ from .realty_catalog import (
     resolve_realty_entry,
     resolve_single_room_unit_template_id,
     resolve_starter_quarters_spec,
+    SINGLE_ROOM_UNIT_TEMPLATES,
 )
+from .room_tree import CONTAINER_SPACE_ROLES, _parse_state_json, get_node_space_role
 from .residence_fog import (
     SHARED_ABSTRACT_RESIDENCE_NODE,  # static-check: ignore[unused-import]
     can_materialize_npc_residence,  # static-check: ignore[unused-import]
@@ -97,6 +99,57 @@ def is_adult_special_agent_contact(contact: Mapping[str, Any] | None) -> bool:
     return not is_student
 
 
+def _collect_ancestor_nodes_and_ids(
+    session_id: int,
+    node_id: str,
+    *,
+    world_node: Mapping[str, Any] | None = None,
+    world_node_loaded: bool = False,
+) -> tuple[list[dict[str, Any]], set[str]]:
+    """Walks parent_id upward (cycle-safe) returning (ancestor_nodes_including_self, all_ids)."""
+    target = str(node_id or "").strip()
+    nodes: list[dict[str, Any]] = []
+    ids: set[str] = {target} if target else set()
+    if not target:
+        return nodes, ids
+    first_node: dict[str, Any] | None = None
+    if isinstance(world_node, Mapping):
+        first_node = dict(world_node)
+    elif not world_node_loaded and session_id:
+        try:
+            fetched = db.get_world_node(int(session_id), target)
+            if isinstance(fetched, Mapping):
+                first_node = dict(fetched)
+        except Exception:
+            first_node = None
+    if not first_node:
+        return nodes, ids
+    cur: dict[str, Any] | None = first_node
+    visited: set[str] = set()
+    while isinstance(cur, dict):
+        cid = str(cur.get("node_id") or "").strip()
+        if cid in visited:
+            break
+        if cid:
+            visited.add(cid)
+            ids.add(cid)
+        nodes.append(cur)
+        if str(cur.get("node_type") or "").upper() == "FACILITY":
+            break
+        pid = str(cur.get("parent_id") or "").strip()
+        if not pid or pid in visited:
+            break
+        ids.add(pid)
+        if not session_id:
+            break
+        try:
+            p_row = db.get_world_node(int(session_id), pid)
+            cur = dict(p_row) if isinstance(p_row, Mapping) else None
+        except Exception:
+            cur = None
+    return nodes, ids
+
+
 def get_player_owned_or_starter_property_for_node(
     session_id: int,
     node_id: str,
@@ -120,24 +173,17 @@ def get_player_owned_or_starter_property_for_node(
             return {"property_id": "legacy_player_house", "facility_node_id": "loc_player_house", "tier": 0, "is_starter": 1}
         return None
 
-    parent_id = ""
-    if world_node_loaded:
-        if isinstance(world_node, Mapping):
-            parent_id = str(world_node.get("parent_id") or "")
-    elif isinstance(world_node, Mapping):
-        parent_id = str(world_node.get("parent_id") or "")
-    else:
-        try:
-            w_node = db.get_world_node(int(session_id), target)
-            if w_node:
-                parent_id = str(w_node.get("parent_id") or "")
-        except Exception:
-            parent_id = ""
+    _, ancestor_ids = _collect_ancestor_nodes_and_ids(
+        int(session_id),
+        target,
+        world_node=world_node,
+        world_node_loaded=world_node_loaded,
+    )
 
     props = db.get_player_properties(int(session_id)) if player_properties is None else player_properties
     for p in props:
         fac_id = str(p.get("facility_node_id") or "")
-        if target == fac_id or (parent_id and parent_id == fac_id):
+        if fac_id and fac_id in ancestor_ids:
             enriched = dict(p)
             if not enriched.get("is_starter"):
                 cat = resolve_realty_entry(str(p.get("property_id") or ""), session_or_id=sess)
@@ -146,13 +192,13 @@ def get_player_owned_or_starter_property_for_node(
             return enriched
         if not p.get("is_starter"):
             cat = resolve_realty_entry(str(p.get("property_id") or ""), session_or_id=sess)
-            if cat and target in cat.get("all_room_ids", ()):
+            if cat and (ancestor_ids & set(cat.get("all_room_ids", ()))):
                 enriched = dict(p)
                 enriched["catalog_entry"] = cat
                 return enriched
         else:
             for st_spec in STARTER_QUARTERS_MAP.values():
-                if st_spec["facility_node_id"] == fac_id and target in st_spec.get("all_room_ids", ()):
+                if st_spec["facility_node_id"] == fac_id and (ancestor_ids & set(st_spec.get("all_room_ids", ()))):
                     return dict(p)
 
     # Fallback when starter quarters row hasn't been persisted yet on an in-flight bootstrap
@@ -164,7 +210,7 @@ def get_player_owned_or_starter_property_for_node(
             or ("student_freelancer" if str(sess.get("origin_mode") or "").lower() == "student" else "public_agency")
         )
         st_spec = resolve_starter_quarters_spec(fk, session_or_id=sess)
-        if target == st_spec["facility_node_id"] or parent_id == st_spec["facility_node_id"] or target in st_spec.get("all_room_ids", ()):
+        if st_spec["facility_node_id"] in ancestor_ids or (ancestor_ids & set(st_spec.get("all_room_ids", ()))):
             return {
                 "property_id": st_spec["property_id"],
                 "facility_node_id": st_spec["facility_node_id"],
@@ -179,9 +225,8 @@ def get_player_owned_or_starter_property_for_node(
     try:
         from mechanics.characters.rosters.origin_mode import is_student_operative
         if is_student_operative(sess) and (
-            target == "loc_player_house"
-            or parent_id == "loc_player_house"
-            or target in ("sub_player_front_porch", "sub_player_living_room", "sub_player_bedroom")
+            "loc_player_house" in ancestor_ids
+            or bool(ancestor_ids & {"sub_player_front_porch", "sub_player_living_room", "sub_player_bedroom"})
         ):
             return {
                 "property_id": "starter_parents_house",
@@ -330,10 +375,40 @@ def is_excluded_from_random_incursions(
         except Exception:
             nid = ""
 
-    for candidate in (nid, str(parent_id or "").strip()):
+    anc_nodes, anc_ids = _collect_ancestor_nodes_and_ids(
+        int(session_id or 0),
+        nid,
+        world_node=world_node,
+        world_node_loaded=world_node_loaded,
+    )
+    for anc in anc_nodes:
+        anc_role = get_node_space_role(anc)
+        if anc_role == "alcove":
+            return True
+        if anc_role in CONTAINER_SPACE_ROLES:
+            anc_st = _parse_state_json(anc)
+            anc_cat = str(anc.get("category") or "").strip().lower()
+            anc_nid = str(anc.get("node_id") or "").strip().lower()
+            anc_pid = str(anc.get("parent_id") or "").strip()
+            if (
+                anc_cat == "residential"
+                or bool(anc_st.get("unit_template_id"))
+                or anc_nid in SINGLE_ROOM_UNIT_TEMPLATES
+                or anc_pid in ALL_STATIC_RESIDENTIAL_FACILITY_IDS
+                or anc_nid.startswith(("sub_agency_unit_", "sub_temple_cell_"))
+            ):
+                return True
+
+    candidates = set(anc_ids)
+    if nid:
+        candidates.add(nid)
+    if parent_id:
+        candidates.add(str(parent_id).strip())
+
+    for candidate in candidates:
         if not candidate:
             continue
-        if candidate in ALL_STATIC_RESIDENTIAL_FACILITY_IDS or candidate in (
+        if candidate in ALL_STATIC_RESIDENTIAL_FACILITY_IDS or candidate in SINGLE_ROOM_UNIT_TEMPLATES or candidate in (
             "loc_hidden_kitsune_village",
             "loc_hidden_bunian_village",
             "loc_hidden_ghoul_village",

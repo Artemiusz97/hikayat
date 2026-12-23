@@ -470,7 +470,7 @@ def _is_parent_venue_denied_for_alcove(
     return False
 
 
-def _synthesize_alcove_fallback_name(parent_name: str) -> str:
+def synthesize_alcove_fallback_name(parent_name: str) -> str:
     low = str(parent_name or "").strip().lower()
     if any(k in low for k in ("library", "archive", "reading")):
         return "Quiet Rear Stacks"
@@ -481,6 +481,53 @@ def _synthesize_alcove_fallback_name(parent_name: str) -> str:
     if any(k in low for k in ("hallway", "corridor", "lobby", "foyer")):
         return "Quiet Side Alcove"
     return "Screened Corner Nook"
+
+
+_synthesize_alcove_fallback_name = synthesize_alcove_fallback_name
+
+
+def get_dynamic_alcove_eligibility(
+    session_id: int,
+    parent_room_id: str,
+    *,
+    nodes_by_id: Mapping[str, Any] | None = None,
+    parent_node: Mapping[str, Any] | None = None,
+) -> tuple[bool, str]:
+    """Validates whether parent_room_id can spawn a new bounded dynamic discreet alcove."""
+    pid = str(parent_room_id or "").strip()
+    if not session_id or not pid:
+        return False, "missing_parent"
+    if isinstance(nodes_by_id, Mapping) and nodes_by_id:
+        lookup_by_id: Mapping[str, Any] = nodes_by_id
+    else:
+        all_nodes = db.get_session_world_nodes(session_id) or []
+        lookup_by_id = {
+            str(n.get("node_id") or ""): n
+            for n in all_nodes
+            if isinstance(n, Mapping) and str(n.get("node_id") or "")
+        }
+    parent = parent_node if isinstance(parent_node, Mapping) else lookup_by_id.get(pid)
+    if not isinstance(parent, Mapping) or _get_node_type(parent) != "ROOM":
+        return False, "not_a_room"
+    parent_role = get_node_space_role(parent)
+    if parent_role == "alcove":
+        return False, "parent_is_alcove"
+    if parent_role in CONTAINER_SPACE_ROLES:
+        return False, "parent_is_container"
+    if get_room_depth_below_facility_in_memory(pid, lookup_by_id) + 1 > MAX_ROOM_TREE_DEPTH:
+        return False, "max_depth"
+    parent_state = _parse_state_json(parent)
+    if _is_parent_venue_denied_for_alcove(parent, parent_state, session_id):
+        return False, "venue_denied"
+    dyn_count = sum(
+        1 for c in get_children_in_memory(pid, lookup_by_id)
+        if _get_node_type(c) == "ROOM"
+        and get_node_space_role(c) == "alcove"
+        and int(c.get("is_dynamic") or 0) == 1
+    )
+    if dyn_count >= MAX_DYNAMIC_ALCOVES_PER_ROOM:
+        return False, "alcove_cap_reached"
+    return True, "eligible"
 
 
 def _resolve_alcove_name(raw_name: str, parent_name: str) -> Optional[str]:
@@ -670,5 +717,7 @@ __all__ = [
     "get_descendants_in_memory",
     "resolve_landing_node_id",
     "is_unit_interior_hidden",
+    "synthesize_alcove_fallback_name",
+    "get_dynamic_alcove_eligibility",
     "create_dynamic_discreet_alcove",
 ]

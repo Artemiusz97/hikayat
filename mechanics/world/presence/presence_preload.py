@@ -402,7 +402,13 @@ def preload_presence_context(
             else (f"Zone ➔ {chain[0]} ➔ {chain[1]}" if len(chain) == 2 else (eff_loc or str(target_node.get("name") or "")))
         )
         t_meta = parse_node_state(target_node)
-        is_priv_room = bool(t_meta.get("is_player_residence")) or str(target_node.get("privacy_level") or "").strip().lower() == "private"
+        t_role = str(target_node.get("space_role") or t_meta.get("space_role") or "").strip().lower()
+        is_priv_room = (
+            bool(t_meta.get("is_player_residence"))
+            or t_role == "alcove"
+            or bool(t_meta.get("is_discreet"))
+            or str(target_node.get("privacy_level") or "").strip().lower() in ("private", "discreet", "semi_private")
+        )
         room_is_shop = False if t_meta.get("is_player_residence") else bool(
             t_meta.get("has_merchant_shop")
             or t_meta.get("has_shop")

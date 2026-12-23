@@ -148,6 +148,20 @@ def _prepare_accepted_relocate_action_meta(
             if not sub:
                 a["sub_intent"] = bid_type
                 sub = bid_type
+        chk_obj = a.get("check")
+        chk_tier = str(
+            (chk_obj.get("tier") if isinstance(chk_obj, dict) else getattr(chk_obj, "tier", ""))
+            if chk_obj is not None
+            else a.get("tier", "")
+        ).lower()
+        chk_failed = (
+            chk_tier in ("fail", "failure", "crit_fail", "critical_failure")
+            or (
+                chk_obj is not None
+                and not bool(chk_obj.get("succeeded", True) if isinstance(chk_obj, dict) else getattr(chk_obj, "succeeded", True))
+            )
+            or (a.get("success") is False)
+        )
         if not a.get("target_node_id") and not a.get("target_location"):
             found_node = None
             if sid:
@@ -161,6 +175,32 @@ def _prepare_accepted_relocate_action_meta(
 
                 if sub in ("relocate_discreet", "privacy_nudge"):
                     found_node = find_nearby_discreet_node(int(sid), curr_nid, session, graph_view=sg)
+                    alc_spec = a.get("create_alcove_spec")
+                    if (
+                        found_node is None
+                        and not chk_failed
+                        and isinstance(alc_spec, dict)
+                        and curr_nid
+                        and str(alc_spec.get("parent_room_id") or "").strip() == curr_nid
+                        and not db.is_in_readonly_uow()
+                    ):
+                        from mechanics.world.locations.room_tree import create_dynamic_discreet_alcove
+
+                        next_turn_alc = int((session.get("turn_count") if isinstance(session, dict) else 0) or 0) + 1
+                        created_alc = create_dynamic_discreet_alcove(
+                            int(sid),
+                            curr_nid,
+                            str(alc_spec.get("name") or ""),
+                            turn_number=next_turn_alc,
+                            sound_transmission=str(alc_spec.get("sound_transmission") or "muffled"),
+                            graph_view=sg,
+                        )
+                        if isinstance(created_alc, dict) and created_alc.get("node_id"):
+                            found_node = created_alc
+                            if sg is not None and hasattr(sg, "refresh_from_db"):
+                                sg.refresh_from_db()
+                            elif ctx is not None and hasattr(ctx, "invalidate"):
+                                ctx.invalidate("spatial_graph")
                 else:
                     p_nm = str(
                         a.get("target_npc")
@@ -209,20 +249,6 @@ def _prepare_accepted_relocate_action_meta(
                 a["_relocate_no_target"] = True
         a["_privacy_nudge"] = True
         a["is_privacy_nudge"] = True
-        chk_obj = a.get("check")
-        chk_tier = str(
-            (chk_obj.get("tier") if isinstance(chk_obj, dict) else getattr(chk_obj, "tier", ""))
-            if chk_obj is not None
-            else a.get("tier", "")
-        ).lower()
-        chk_failed = (
-            chk_tier in ("fail", "failure", "crit_fail", "critical_failure")
-            or (
-                chk_obj is not None
-                and not bool(chk_obj.get("succeeded", True) if isinstance(chk_obj, dict) else getattr(chk_obj, "succeeded", True))
-            )
-            or (a.get("success") is False)
-        )
         if not chk_failed:
             if sid and a.get("_requires_residence_unlock") and a.get("_fogged_residence_npc"):
                 try:

@@ -221,6 +221,59 @@ def get_designated_hub_sanctuary_node_id(
     return chosen_nid
 
 
+def _walk_room_ancestors_and_facility(
+    session_id: int,
+    node: Mapping[str, Any] | None,
+    *,
+    node_by_id: Mapping[str, dict[str, Any]] | None = None,
+    get_node_fn: Any = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """Walks parent_id upward (cycle-safe), returning (room_ancestors_nearest_first, owning_facility)."""
+    if not isinstance(node, Mapping) or str(node.get("node_type") or "").upper() != "ROOM":
+        return [], None
+
+    def _fetch(nid: str) -> dict[str, Any] | None:
+        if get_node_fn is not None:
+            return get_node_fn(nid)
+        if isinstance(node_by_id, Mapping):
+            return node_by_id.get(nid)
+        return db.get_world_node(session_id, nid) if session_id else None
+
+    room_ancestors: list[dict[str, Any]] = []
+    fac_node: dict[str, Any] | None = None
+    visited: set[str] = {str(node.get("node_id") or "")}
+    cur_pid = str(node.get("parent_id") or "").strip()
+    while cur_pid and cur_pid not in visited:
+        visited.add(cur_pid)
+        anc = _fetch(cur_pid)
+        if not isinstance(anc, Mapping):
+            break
+        anc_type = str(anc.get("node_type") or "").upper()
+        if anc_type == "FACILITY":
+            fac_node = dict(anc)
+            break
+        if anc_type == "ROOM":
+            room_ancestors.append(dict(anc))
+            cur_pid = str(anc.get("parent_id") or "").strip()
+        else:
+            break
+    return room_ancestors, fac_node
+
+
+def _extract_node_state(
+    session_id: int,
+    node_id: str,
+    *,
+    node_by_id: Mapping[str, dict[str, Any]] | None = None,
+    state_by_id: Mapping[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if state_by_id is not None and node_id in state_by_id:
+        return state_by_id.get(node_id) or {}
+    if node_by_id is not None:
+        return _parse_node_state_json(node_by_id.get(node_id))
+    return db.get_world_node_state(session_id, node_id) or {}
+
+
 def is_safe_sanctuary_node(
     session_id: int,
     node_id: str,
@@ -229,7 +282,7 @@ def is_safe_sanctuary_node(
     state_by_id: Mapping[str, dict[str, Any]] | None = None,
     sanctuary_id: str | None = None,
 ) -> bool:
-    """Returns True if `node_id` (or its parent facility) is the session's Safe Hub Sanctuary."""
+    """Returns True if `node_id` (or any ancestor up to owning facility) is the session's Safe Hub Sanctuary."""
     if not session_id or not node_id:
         return False
     if sanctuary_id is None:
@@ -242,28 +295,21 @@ def is_safe_sanctuary_node(
     if sanctuary_id and target.lower() == sanctuary_id.lower():
         return True
     try:
-        node = node_by_id.get(target) if node_by_id is not None else db.get_world_node(session_id, target)
-        if node:
-            if state_by_id is not None and target in state_by_id:
-                st = state_by_id.get(target) or {}
-            elif node_by_id is not None:
-                st = _parse_node_state_json(node)
-            else:
-                st = db.get_world_node_state(session_id, target) or {}
+        visited: set[str] = set()
+        cur_id = target
+        while cur_id and cur_id not in visited:
+            visited.add(cur_id)
+            if sanctuary_id and cur_id.lower() == sanctuary_id.lower():
+                return True
+            node = node_by_id.get(cur_id) if node_by_id is not None else db.get_world_node(session_id, cur_id)
+            if not node:
+                break
+            st = _extract_node_state(session_id, cur_id, node_by_id=node_by_id, state_by_id=state_by_id)
             if st.get("safe_sanctuary_exempt"):
                 return True
-            parent_id = str(node.get("parent_id") or "")
-            if parent_id:
-                if sanctuary_id and parent_id.lower() == sanctuary_id.lower():
-                    return True
-                if state_by_id is not None and parent_id in state_by_id:
-                    pst = state_by_id.get(parent_id) or {}
-                elif node_by_id is not None:
-                    pst = _parse_node_state_json(node_by_id.get(parent_id))
-                else:
-                    pst = db.get_world_node_state(session_id, parent_id) or {}
-                if pst.get("safe_sanctuary_exempt"):
-                    return True
+            if str(node.get("node_type") or "").upper() == "FACILITY":
+                break
+            cur_id = str(node.get("parent_id") or "").strip()
     except Exception:
         pass
     return False
@@ -455,6 +501,24 @@ def build_access_eval_context(
         except Exception:
             player_properties = []
 
+    spare_key_units: set[str] = {
+        str(x).strip()
+        for x in (sess_row.get("spare_key_units") or ())
+        if str(x or "").strip()
+    }
+    visited_nodes: set[str] = {
+        str(x).strip()
+        for x in (sess_row.get("visited_nodes") or ())
+        if str(x or "").strip()
+    }
+    for nid, st in state_by_id.items():
+        if not isinstance(st, Mapping):
+            continue
+        if st.get("player_has_spare_key") or st.get("spare_key_granted") or st.get("has_spare_key"):
+            spare_key_units.add(nid)
+        if st.get("visited") is True or st.get("discovered") is True or int(st.get("last_visited_day") or 0) > 0:
+            visited_nodes.add(nid)
+
     return {
         "session_id": session_id,
         "session": sess_row,
@@ -468,6 +532,8 @@ def build_access_eval_context(
         "faction_state": faction_state,
         "session_quests": session_quests,
         "player_properties": player_properties,
+        "spare_key_units": spare_key_units,
+        "visited_nodes": visited_nodes,
     }
 
 
@@ -764,42 +830,50 @@ def get_node_effective_access_info(
             except Exception:
                 scen_key = "high_school_drama"
 
-    fac_node = None
-    if node.get("parent_id") and node.get("node_type") == "ROOM":
-        fac_node = (
-            ctx_nodes_by_id.get(node["parent_id"])
-            if isinstance(ctx_nodes_by_id, Mapping)
-            else db.get_world_node(session_id, node["parent_id"])
-        )
+    room_ancestors, fac_node = _walk_room_ancestors_and_facility(
+        session_id,
+        node,
+        node_by_id=ctx_nodes_by_id if isinstance(ctx_nodes_by_id, Mapping) else None,
+    )
+    inherit_ancestors = [*room_ancestors, *([fac_node] if fac_node else [])]
 
-    # Effective access tier
+    # Effective access tier (inherit stricter tier from nearest restricted/private ancestor)
     tier = str(node.get("access_tier") or "open").lower()
-    if fac_node and tier == "open":
-        fac_tier = str(fac_node.get("access_tier") or "open").lower()
-        if fac_tier in ("restricted", "private"):
-            tier = fac_tier
+    if tier == "open":
+        for anc in inherit_ancestors:
+            anc_tier = str(anc.get("access_tier") or "open").lower()
+            if anc_tier in ("restricted", "private"):
+                tier = anc_tier
+                break
 
     # State JSON check for unlocks and residue
     if isinstance(ctx_state_by_id, Mapping):
         state = ctx_state_by_id.get(node_id) or {}
-        fac_state = (ctx_state_by_id.get(fac_node["node_id"]) or {}) if fac_node else {}
+        anc_states = [ctx_state_by_id.get(str(a["node_id"])) or {} for a in inherit_ancestors]
+        fac_state = (ctx_state_by_id.get(str(fac_node["node_id"])) or {}) if fac_node else {}
     else:
         state = db.get_world_node_state(session_id, node_id)
-        fac_state = db.get_world_node_state(session_id, fac_node["node_id"]) if fac_node else {}
+        anc_states = [db.get_world_node_state(session_id, str(a["node_id"])) for a in inherit_ancestors]
+        fac_state = db.get_world_node_state(session_id, str(fac_node["node_id"])) if fac_node else {}
 
     is_unlocked = bool(
         state.get("unlocked_permanent")
         or (state.get("unlocked_until_day") or 0) >= current_day
-        or fac_state.get("unlocked_permanent")
-        or (fac_state.get("unlocked_until_day") or 0) >= current_day
+        or any(
+            ast.get("unlocked_permanent") or (ast.get("unlocked_until_day") or 0) >= current_day
+            for ast in anc_states
+        )
     )
 
-    # Curfew evaluation (static + dynamic world schedule)
+    # Curfew evaluation (static + dynamic world schedule, walking ancestors up to FACILITY)
     c_start = node.get("curfew_start_min")
     c_end = node.get("curfew_end_min")
-    if c_start is None and fac_node:
-        c_start = fac_node.get("curfew_start_min")
-        c_end = fac_node.get("curfew_end_min")
+    if c_start is None:
+        for anc in inherit_ancestors:
+            if anc.get("curfew_start_min") is not None:
+                c_start = anc.get("curfew_start_min")
+                c_end = anc.get("curfew_end_min")
+                break
 
     curfew_active = is_curfew_active(c_start, c_end, current_minute)
     curfew_label = f"{format_minute_to_hhmm(c_start)}–{format_minute_to_hhmm(c_end)}" if (c_start is not None and c_end is not None) else ""
@@ -1064,8 +1138,14 @@ def get_node_effective_access_info(
     else:
         status_badge = "Open"
 
-    residue = state.get("scene_residue") or fac_state.get("scene_residue") or ""
-    residue_log = state.get("scene_residue_log") or fac_state.get("scene_residue_log") or []
+    from .room_tree import get_node_space_role
+    is_local_only_residue = (get_node_space_role(node) == "alcove" or len(room_ancestors) > 0)
+    if is_local_only_residue:
+        residue = state.get("scene_residue") or ""
+        residue_log = state.get("scene_residue_log") or []
+    else:
+        residue = state.get("scene_residue") or fac_state.get("scene_residue") or ""
+        residue_log = state.get("scene_residue_log") or fac_state.get("scene_residue_log") or []
 
     return {
         "access_tier": tier,
@@ -1115,7 +1195,10 @@ def record_node_unlock(
     db.update_world_node_state(session_id, node_id, updates)
     parent_id = str(node.get("parent_id") or "")
     if parent_id and node.get("node_type") == "ROOM" and not parent_id.startswith("bld_school_") and parent_id not in MULTI_WING_UNLOCK_PARENTS:
-        db.update_world_node_state(session_id, parent_id, updates)
+        # Downward-only rule: never propagate unlocks upward across ROOM -> ROOM boundaries.
+        parent_node = db.get_world_node(session_id, parent_id)
+        if parent_node and str(parent_node.get("node_type") or "").upper() == "FACILITY":
+            db.update_world_node_state(session_id, parent_id, updates)
     return True
 
 
@@ -1442,7 +1525,11 @@ def evaluate_node_access_gate(
     )
     time_block = (session.get("time_slot") if isinstance(session, dict) else None) or get_time_block_key(curr_min)
 
-    fac_node = _get_node(node["parent_id"]) if (node.get("parent_id") and node.get("node_type") == "ROOM") else None
+    room_ancestors, fac_node = _walk_room_ancestors_and_facility(
+        session_id,
+        node,
+        get_node_fn=_get_node,
+    )
     display_name = node.get("name") or target_node_id
     fac_name = fac_node.get("name") if fac_node else display_name
     low_id = target_node_id.lower()
@@ -1572,7 +1659,11 @@ def evaluate_node_access_gate(
                 node = pending_node
                 target_node_id = pending_id
                 low_id = pending_id.lower()
-                fac_node = _get_node(node["parent_id"]) if (node.get("parent_id") and node.get("node_type") == "ROOM") else None
+                room_ancestors, fac_node = _walk_room_ancestors_and_facility(
+                    session_id,
+                    node,
+                    get_node_fn=_get_node,
+                )
                 display_name = node.get("name") or target_node_id
                 fac_name = fac_node.get("name") if fac_node else display_name
                 target_on_campus = False
@@ -1920,6 +2011,17 @@ def evaluate_node_access_gate(
         if graph_view is not None
         else None
     )
+    if isinstance(gv_eval_ctx, dict) and isinstance(session, dict):
+        if session.get("spare_key_units") or session.get("visited_nodes"):
+            gv_eval_ctx = dict(gv_eval_ctx)
+            if session.get("spare_key_units"):
+                gv_eval_ctx["spare_key_units"] = set(gv_eval_ctx.get("spare_key_units") or ()) | {
+                    str(x).strip() for x in session["spare_key_units"] if str(x or "").strip()
+                }
+            if session.get("visited_nodes"):
+                gv_eval_ctx["visited_nodes"] = set(gv_eval_ctx.get("visited_nodes") or ()) | {
+                    str(x).strip() for x in session["visited_nodes"] if str(x or "").strip()
+                }
     q_gate_snap = (
         gv_eval_ctx.get("quest_gate_snapshot")
         if isinstance(gv_eval_ctx, dict)
@@ -1941,6 +2043,20 @@ def evaluate_node_access_gate(
             res["late_arrival_warning"] = True
             res["prompt_directive"] = late_arrival_directive
         return res
+
+    # Spare-key unit inheritance across ancestor chain (skipping condemned locks / unbought realty)
+    _ctx_spare_keys: set[str] = set()
+    if isinstance(gv_eval_ctx, Mapping):
+        _ctx_spare_keys.update(str(x).strip() for x in (gv_eval_ctx.get("spare_key_units") or ()) if str(x or "").strip())
+    if isinstance(session, dict) and session.get("spare_key_units"):
+        _ctx_spare_keys.update(str(x).strip() for x in session["spare_key_units"] if str(x or "").strip())
+    if _ctx_spare_keys and not access_info.get("is_condemned_wing_locked"):
+        _chain_ids_sk = {str(target_node_id).strip()} | {
+            str(a.get("node_id") or "").strip() for a in room_ancestors if a.get("node_id")
+        }
+        if _chain_ids_sk & _ctx_spare_keys:
+            if not is_unpurchased_realty_node(session_id, target_node_id, session=session if isinstance(session, dict) else None):
+                return {"gated": False, "unlocked_by": "spare_key"}
 
     tier = access_info["access_tier"]
     curfew_active = access_info["curfew_active"]
@@ -2043,6 +2159,9 @@ def evaluate_node_access_gate(
         contacts = db.get_contacts(session_id) or []
         disp_low = display_name.lower()
         target_node_ids = {str(target_node_id or "").strip().lower()}
+        for _anc_r in room_ancestors:
+            if _anc_r.get("node_id"):
+                target_node_ids.add(str(_anc_r["node_id"]).strip().lower())
         if isinstance(fac_node, dict) and fac_node.get("node_id"):
             target_node_ids.add(str(fac_node["node_id"]).strip().lower())
 
@@ -2207,9 +2326,16 @@ def evaluate_node_access_gate(
                     ):
                         if persist_db:
                             record_node_unlock(session_id, target_node_id, unlock_type="day", current_day=curr_day, reason="resident_welcome")
+                            from .room_tree import CONTAINER_SPACE_ROLES, get_node_space_role
+                            if get_node_space_role(node) in CONTAINER_SPACE_ROLES:
+                                from .unit_templates import ensure_unit_interior_materialized
+                                ensure_unit_interior_materialized(session_id, target_node_id, turn_number=int((session.get("turn_count") if isinstance(session, dict) else 0) or 0))
                             if graph_view is not None:
                                 graph_view.clear_volatile_caches()
-                        return {"gated": False, "unlocked_by": "resident_welcome", "resident_name": res_name}
+                        welcome_res: dict[str, Any] = {"gated": False, "unlocked_by": "resident_welcome", "resident_name": res_name}
+                        if dbell.get("invite_node_id"):
+                            welcome_res["invite_node_id"] = str(dbell["invite_node_id"])
+                        return welcome_res
                 else:
                     if is_high_bond and safe_min < 1320:
                         if persist_db:
@@ -2880,8 +3006,12 @@ def record_turn_scene_residue(
     }
 
     db.update_world_node_state(session_id, node_id, updates)
-    if node.get("parent_id") and node.get("node_type") == "ROOM":
-        db.update_world_node_state(session_id, node["parent_id"], updates)
+    from .room_tree import get_node_space_role
+    parent_id = str(node.get("parent_id") or "").strip()
+    if parent_id and node.get("node_type") == "ROOM" and get_node_space_role(node) != "alcove":
+        parent_node = db.get_world_node(session_id, parent_id)
+        if parent_node and str(parent_node.get("node_type") or "").upper() == "FACILITY":
+            db.update_world_node_state(session_id, parent_id, updates)
 
     return pinned_residue
 

@@ -196,8 +196,19 @@ def _collect_anomalous_bounty_candidate_locations(
                         z_name = (parent["name"] if parent and str(parent.get("node_type") or "").upper() != "REALM" else "Metropolitan Grid")
                         if nid in _ANOMALOUS_CONSOLIDATED_COMPLEX_IDS:
                             for w in rooms_by_parent.get(nid, []):
-                                if w.get("name"):
-                                    candidates.append(f"{z_name} ➔ {n['name']} ➔ {w['name']}")
+                                if not w.get("name"):
+                                    continue
+                                if is_excluded_from_random_incursions(
+                                    session_id,
+                                    node_id=str(w.get("node_id") or ""),
+                                    parent_id=str(w.get("parent_id") or ""),
+                                    session=sess,
+                                    world_node=w,
+                                    world_node_loaded=True,
+                                    player_properties=player_props,
+                                ):
+                                    continue
+                                candidates.append(f"{z_name} ➔ {n['name']} ➔ {w['name']}")
                         elif n.get("name"):
                             candidates.append(f"{z_name} ➔ {n['name']}")
             except Exception:

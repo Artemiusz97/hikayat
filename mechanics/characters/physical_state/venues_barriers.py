@@ -101,6 +101,19 @@ _PRIVATE_NODE_ID_PREFIXES: tuple[str, ...] = (
     "sub_temple_cell_",
     "sub_hotel_",
 )
+_UNIT_CONTAINER_PRIVACY_PREFIXES: tuple[str, ...] = (
+    "sub_agency_unit_",
+    "sub_temple_cell_",
+)
+
+
+def _matches_private_node_id_prefix(low_nid: str) -> bool:
+    """Match private node ID prefixes while letting materialized <unit_id>__* children read their own tier."""
+    if not low_nid.startswith(_PRIVATE_NODE_ID_PREFIXES):
+        return False
+    if "__" in low_nid and low_nid.startswith(_UNIT_CONTAINER_PRIVACY_PREFIXES):
+        return False
+    return True
 
 _SECLUDED_PARENT_SUB_KEYWORDS = (
     "secluded", "booth", "alcove", "balcony", "corner", "quiet",
@@ -567,6 +580,18 @@ def classify_venue_privacy_tier(
     low_nid = eff_nid.lower()
     node_name = str((eff_node or {}).get("name") or "")
     probe = f"{eff_nid} {location_str} {node_name}".lower()
+    node_type_up = str((eff_node or {}).get("node_type") or "").strip().upper()
+    eff_space_role = (
+        str((eff_node or {}).get("space_role") or eff_meta.get("space_role") or "").strip().lower()
+        if (not node_type_up or node_type_up == "ROOM")
+        else ""
+    )
+    priv_lvl = str((eff_node or {}).get("privacy_level") or eff_meta.get("privacy_level") or "").strip().lower()
+    is_alcove_discreet = (
+        eff_space_role == "alcove"
+        and priv_lvl != "private"
+        and not bool(eff_meta.get("is_private_intimate"))
+    )
 
     # Rule A: Downgraded fitting rooms & VIP booths (highest precedence over legacy DB flags)
     if low_nid in DISCREET_DOWNGRADED_NODE_IDS or any(k in probe for k in _DISCREET_OVERRIDE_KEYWORDS):
@@ -574,16 +599,15 @@ def classify_venue_privacy_tier(
 
     # Rule B: Public threshold exclusion (lobbies, porches, corridors never misclassify as private)
     is_meta_discreet = bool(eff_meta.get("is_discreet") or (eff_node or {}).get("is_discreet"))
-    if any(k in probe for k in _PUBLIC_THRESHOLD_KEYWORDS) and not is_meta_discreet:
+    if any(k in probe for k in _PUBLIC_THRESHOLD_KEYWORDS) and not is_meta_discreet and not is_alcove_discreet:
         return "public"
 
     # Rule C: True 'private' tier (0% witness risk)
     # Strip 'headquarters'/'quartermaster' before keyword matching so HQ rooms never misclassify as private 'quarters'.
     priv_probe = re.sub(r"\b(?:headquarters|quartermaster|quarterstaff)\b", "", probe)
-    priv_lvl = str((eff_node or {}).get("privacy_level") or eff_meta.get("privacy_level") or "").strip().lower()
     if (
         low_nid in _PRIVATE_EXACT_NODE_IDS
-        or low_nid.startswith(_PRIVATE_NODE_ID_PREFIXES)
+        or _matches_private_node_id_prefix(low_nid)
         or low_nid.endswith("_bedroom")
         or bool(eff_meta.get("is_private_intimate"))
         or priv_lvl == "private"
@@ -592,11 +616,19 @@ def classify_venue_privacy_tier(
         return "private"
 
     # Rule D: 'discreet' tier (secluded booths/alcoves/wings inside wider facilities)
+    is_nested_secluded = False
+    if session_id and eff_node and eff_node.get("parent_id") and any(k in probe for k in _SECLUDED_PARENT_SUB_KEYWORDS):
+        try:
+            p_node = db.get_world_node(session_id, str(eff_node["parent_id"]))
+            is_nested_secluded = bool(p_node and str(p_node.get("node_type") or "").upper() == "ROOM")
+        except Exception:
+            is_nested_secluded = False
     if (
         is_meta_discreet
+        or is_alcove_discreet
         or priv_lvl in ("discreet", "semi_private")
         or any(k in probe for k in DISCREET_SECLUDED_KEYWORDS)
-        or (bool(eff_meta.get("parent_sub_id")) and any(k in probe for k in _SECLUDED_PARENT_SUB_KEYWORDS))
+        or is_nested_secluded
     ):
         return "discreet"
 

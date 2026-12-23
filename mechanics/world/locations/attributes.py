@@ -144,8 +144,50 @@ def get_location_archetype(primary_name: str, zone_name: str = "", scen_key: str
     return ("Landmark / Area", "🗺️")
 
 
-def location_has_bounty_board(location_str: str, scen_key: str = None) -> bool:
+def _resolve_optional_node(
+    location_str: str,
+    *,
+    node: dict | None = None,
+    session_id: int = 0,
+    node_id: str = "",
+) -> dict | None:
+    if isinstance(node, dict):
+        return node
+    sid = int(session_id or 0)
+    if sid <= 0:
+        return None
+    nid = str(node_id or "").strip()
+    if not nid and location_str:
+        try:
+            nid = str(db.resolve_node_id_from_location(sid, str(location_str), prefer_facility=False) or "").strip()
+        except Exception:
+            nid = ""
+    if not nid:
+        return None
+    try:
+        fetched = db.get_world_node(sid, nid)
+        return dict(fetched) if isinstance(fetched, dict) else None
+    except Exception:
+        return None
+
+
+def location_has_bounty_board(
+    location_str: str,
+    scen_key: str = None,
+    *,
+    node: dict | None = None,
+    session_id: int = 0,
+    node_id: str = "",
+) -> bool:
     """Checks if a location string contains notice board, guild hall, student council, or bounty hub keywords."""
+    if not location_str and node is None and not node_id:
+        return False
+
+    from .room_tree import get_node_space_role
+    eff_node = _resolve_optional_node(location_str, node=node, session_id=session_id, node_id=node_id)
+    if eff_node is not None and get_node_space_role(eff_node) == "alcove":
+        return False
+
     if not location_str:
         return False
 
@@ -455,8 +497,24 @@ def get_available_merchant_types_for_location(
     return _with_optional_festival_stall(stores, location_str, include_festival_stall)
 
 
-def location_has_merchant_shop(location_str: str, scen_key: str = None) -> bool:
+def location_has_merchant_shop(
+    location_str: str,
+    scen_key: str = None,
+    *,
+    node: dict | None = None,
+    session_id: int = 0,
+    node_id: str = "",
+) -> bool:
     """Checks if a location is an actual commercial shop, store, market, café, canteen, or merchant establishment."""
+    if not location_str and node is None and not node_id:
+        return False
+
+    from .room_tree import _parse_state_json, get_node_space_role
+    eff_node = _resolve_optional_node(location_str, node=node, session_id=session_id, node_id=node_id)
+    if eff_node is not None and get_node_space_role(eff_node) == "alcove":
+        if _parse_state_json(eff_node).get("allow_parent_service") is not True:
+            return False
+
     if not location_str:
         return False
 
