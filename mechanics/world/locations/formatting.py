@@ -1123,6 +1123,10 @@ def _match_marker_to_sub_rooms(
         # 2a. Explicit reference to a locked unit name paired with a hidden descendant room hint
         if hidden_name_to_unit:
             qm_low_p2 = str(qm or "").lower()
+            building_entries = [
+                e for e in entries_for_marker
+                if _entry_matches_building(e, zone_name, place_name)
+            ]
             explicit_locked_units: set[str] = set()
             for sh in scoped_hints:
                 for uid in (hidden_name_to_unit.get(sh) or ()):
@@ -1133,12 +1137,18 @@ def _match_marker_to_sub_rooms(
                     u_nm_low = str((u_row or {}).get("name") or "").strip().lower()
                     if not u_nm_low:
                         continue
-                    refs_unit = (u_nm_low in qm_low_p2) or any(
-                        u_nm_low in str(e.get("target_location") or "").lower()
-                        or u_nm_low in str(e.get("sub_hint") or "").lower()
-                        for e in entries_for_marker
+                    u_wb_pat = re.compile(rf"(?<!\w){re.escape(u_nm_low)}(?!\w)", re.IGNORECASE)
+                    refs_in_marker = bool(u_wb_pat.search(qm_low_p2))
+                    refs_in_entry = any(
+                        u_nm_low in [
+                            seg.strip().lower()
+                            for seg in re.split(r"\s*(?:➔|->|>|/)\s*", str(e.get("target_location") or ""))
+                            if seg.strip()
+                        ]
+                        or bool(u_wb_pat.search(str(e.get("sub_hint") or "")))
+                        for e in building_entries
                     )
-                    if refs_unit:
+                    if refs_in_marker or refs_in_entry:
                         explicit_locked_units.add(uid)
             if explicit_locked_units:
                 explicit_hits = [
