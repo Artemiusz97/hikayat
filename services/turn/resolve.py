@@ -3273,10 +3273,13 @@ async def _resolve_action_inner(
             if isinstance(fresh_session, dict) and isinstance(fresh_session.get("party_npcs"), list)
             else []
         )
+        from mechanics.world.venues.mobility import get_session_dialogue_partners as _get_anat_dps
+        _anat_dps = _get_anat_dps(fresh_session) if isinstance(fresh_session, dict) else []
         _anat_violations = game_engine.detect_beastfolk_anatomy_mismatch(
             _prose_for_anat,
             list(_npcs_for_anat) + list(_party_npcs_for_anat),
             party=party,
+            dialogue_partners=_anat_dps,
         )
         if _anat_violations:
             log.info(

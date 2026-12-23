@@ -15,7 +15,32 @@ export const getOddsBadgeClass = (pct) => {
   return 'text-amber-300 bg-amber-950/60 border-amber-700/50';
 };
 
-const OddsBreakdownBadge = ({ pct, oddsBreakdown = null }) => {
+export const getOddsCapsuleTheme = (pct) => {
+  if (pct > 70) {
+    return {
+      outerBorder: 'border-emerald-600/50',
+      bottomBand: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/45',
+    };
+  }
+  if (pct < 40) {
+    return {
+      outerBorder: 'border-rose-600/50',
+      bottomBand: 'bg-rose-950/70 text-rose-300 border-rose-700/45',
+    };
+  }
+  return {
+    outerBorder: 'border-amber-600/50',
+    bottomBand: 'bg-amber-950/70 text-amber-300 border-amber-700/45',
+  };
+};
+
+const OddsBreakdownBadge = ({
+  pct,
+  oddsBreakdown = null,
+  children = null,
+  className = '',
+  ...restProps
+}) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [posStyle, setPosStyle] = useState({ visibility: 'hidden' });
@@ -104,10 +129,18 @@ const OddsBreakdownBadge = ({ pct, oddsBreakdown = null }) => {
 
   useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
 
-  const badgeCls = `px-1.5 py-0.5 rounded border font-mono text-[9.5px] md:text-[0.765rem] font-bold ${getOddsBadgeClass(pct)}`;
+  const hasChildren = children !== null && children !== undefined;
+  const content = hasChildren ? children : `${pct}%`;
+  const triggerCls = hasChildren
+    ? className
+    : `px-1.5 py-0.5 rounded border font-mono text-[9.5px] md:text-[0.765rem] font-bold ${getOddsBadgeClass(pct)}${className ? ` ${className}` : ''}`;
 
   if (!oddsBreakdown || typeof oddsBreakdown !== 'object') {
-    return <span className={badgeCls}>{pct}%</span>;
+    return (
+      <span className={triggerCls} {...restProps}>
+        {content}
+      </span>
+    );
   }
 
   const statName = String(oddsBreakdown.stat || '').toUpperCase();
@@ -129,9 +162,10 @@ const OddsBreakdownBadge = ({ pct, oddsBreakdown = null }) => {
         onMouseLeave={scheduleClose}
         onFocus={openImmediately}
         onBlur={scheduleClose}
-        className={`${badgeCls} cursor-help focus:outline-none focus-visible:ring-1 focus-visible:ring-fantasy-accent`}
+        className={`${triggerCls} cursor-help focus:outline-none focus-visible:ring-1 focus-visible:ring-fantasy-accent`}
+        {...restProps}
       >
-        {pct}%
+        {content}
       </span>
 
       {open &&

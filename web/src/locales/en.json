@@ -385,7 +385,13 @@
     "campaign_end_goals": "Campaign End Goals",
     "chronicle_digest": "Chronicle Digest (Story So Far)",
     "academic_main_badge": "Academic Main Quest",
-    "academic_year_title": "Academic Year"
+    "academic_year_title": "Academic Year",
+    "confront_in_person_hint": "Meet {{suspect}} in person to confront them, or bring your leads before witnesses or authorities to accuse them.",
+    "turn_in_in_world_hint": "Meet {{client}} in person ({{location}}) to deliver or resolve this contract.",
+    "macguffin_in_world_hint": "You carry {{item}} — decide its fate in play (keep, destroy, or sell it at a merchant/fence).",
+    "client_fallback": "the client",
+    "their_location_fallback": "their location",
+    "item_fallback": "the item"
   },
   "quest": {
     "threat_clock": {

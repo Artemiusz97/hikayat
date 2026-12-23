@@ -50,7 +50,7 @@ If the table is scoped to an adventure session (`session_id` column) — or if a
 ## 5. Facade Re-Exports & Async Concurrency Hygiene
 
 1. **Package Root Facade (`db/__init__.py`)**:
-   - Every new public function added to `db/core/`, `db/sessions/sessions_repo.py`, `db/sessions/saves.py`, `db/social/`, `db/sessions/memory.py`, `db/world/world_repo.py`, or `db/characters/inventory.py` **must** be re-exported in `db/__init__.py` so `db.<fn>()` passes `tests/contracts/test_codebase_contracts.py`.
+   - Every new public function added to `db/core/`, `db/sessions/sessions_repo.py`, `db/sessions/saves.py`, `db/sessions/academics.py`, `db/social/`, `db/sessions/memory.py`, `db/world/world_repo.py`, or `db/characters/inventory.py` **must** be re-exported in `db/__init__.py` so `db.<fn>()` passes `tests/contracts/test_codebase_contracts.py`.
 2. **Non-Blocking Async Access, Read Envelopes & Savepoint Safety**:
    - Inside `async def` functions (`api/`, `services/`, `game_engine/turn/`), always execute blocking `db.*` calls via `await adb(...)` using coarse `db.ReadUnitOfWork()` (multi-read snapshots) or `db.UnitOfWork()` (multi-write mutations) closures rather than per-query event-loop hops. Only pure in-memory helpers listed in `db.PURE_IN_MEMORY_DB_HELPERS` may be called directly inside `async def` (enforced by `sync-db-in-async` in `scripts/static_check.py`).
    - Lazy schema helpers must guard repeated runs with `db.ensure_table_group_once()`.

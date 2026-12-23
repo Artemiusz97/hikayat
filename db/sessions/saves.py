@@ -1112,7 +1112,9 @@ def _build_session_snapshot_in_conn(
             extra_dict = json.loads(extra_raw) if isinstance(extra_raw, str) else dict(extra_raw or {})
             if "world_ending_anomaly" not in extra_dict:
                 from content import namegen
-                extra_dict["world_ending_anomaly"] = namegen.generate_world_ending_anomaly_profile(hash_val=int(session_id or 1))
+                extra_dict["world_ending_anomaly"] = namegen.generate_world_ending_anomaly_profile(
+                    hash_val=db.get_session_world_seed(session_id)
+                )
                 sess_dict["extra_json"] = json.dumps(extra_dict)
                 if mutate_anomaly_profile:
                     conn.execute("UPDATE sessions SET extra_json = ? WHERE id = ?", (sess_dict["extra_json"], session_id))
@@ -1387,6 +1389,14 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
 
         sess_data = dict(sess_dict)
         sess_data.pop("id", None)
+        old_session_id = sess_dict.get("id")
+        if sess_data.get("world_seed") is None and old_session_id is not None:
+            try:
+                old_sid_int = int(old_session_id)
+                if old_sid_int > 0:
+                    sess_data["world_seed"] = old_sid_int
+            except (TypeError, ValueError):
+                pass
         sess_data["character_id"] = char_id
         sess_data.setdefault("schema_epoch", 1)
         sess_data.setdefault("mode", "solo")

@@ -5,7 +5,7 @@ description: "Use this skill whenever modifying, extending, or debugging Hikayat
 
 # Hikayat Turn Pipeline & Normalized Social Engine
 
-Use this runbook when working on `services/turn_service.py`, `game_engine/`, `models/llm_schemas.py`, `mechanics/characters/`, `mechanics/social/`, `mechanics/intimacy/`, `mechanics/system/`, or `mechanics/stealth/` (for persistence schemas, migrations, saves, or rollbacks under `db/`, use `hikayat-db-lifecycle-checklist`).
+Use this runbook when working on `services/turn_service.py`, `game_engine/`, `models/llm_schemas.py`, `mechanics/characters/`, `mechanics/social/`, `mechanics/intimacy/`, `mechanics/academics/`, `mechanics/phone/`, `mechanics/system/`, or `mechanics/stealth/` (for persistence schemas, migrations, saves, or rollbacks under `db/`, use `hikayat-db-lifecycle-checklist`).
 
 ---
 
@@ -63,7 +63,25 @@ Any new or altered session-scoped table must be wired into save/load remapping, 
 
 ---
 
-## 3. Verification Checklist
+## 3. Major v4.6–v4.7 Deterministic Subsystems
+
+1. **Social System Overhaul (v4.7.0)**:
+   - `mechanics/social/conversation/social_profile.py`: Unified `NpcSocialProfile`, `9` `SOCIAL_CATEGORIES`, 3-tier dialogue privacy matrix, and custom social action classifier.
+   - `mechanics/world/locations/relocation.py`: Discreet and private venue relocation choice builders and DC evaluation when conversations heat up.
+   - `mechanics/social/relationships/relationships_engine.py` & `departure.py`: Social Energy & Vibe engine, staleness decay, soft daily affinity taper, and `3–5` turn borrowed-time departures.
+   - `mechanics/characters/traits/hobbies_topics.py`: 33-trait roster, `14` hobbies, Veil-aware topics, and seasonal/festival/weather tastes.
+   - `mechanics/social/conversation/deck.py` & `mechanics/phone/player_dm.py`: 4-layer context deck (`35/25/20/20`) and unified Phone DM Social Energy sharing milestone gates and lockout rules.
+2. **NPC Drives, S0–S6 Intimacy & Desire Room (v4.6.0–v4.6.1)**:
+   - `mechanics/social/drives/` (`resolver.py`, `wants.py`, `initiative.py`): In-scene NPC drive resolution, mid-scene progression, and decline composure dips stored in `npc_social_composure.drive_state_json`.
+   - `mechanics/intimacy/intimate_excitement/pre_turn.py` & `choice_guards.py`: S0–S6 staged intimacy progression, pre-turn clothing barrier & micro-spatial transition directives (`scene_position`/`contact_surface`), layered undressing, and partner finishing momentum lock.
+   - `mechanics/intimacy/desire_room/` (`sandbox.py`, `lifecycle.py`, `partners.py`, `venues.py`): Interactive Room of Desires sandbox lifecycle.
+3. **High School Academics & Semester Arcs (v4.6.0)**:
+   - `mechanics/academics/` (`calendar_terms.py`, `timetable.py`, `grading.py`, `attendance.py`, `exams.py`, `semester_arcs.py`, `rollback.py`): 1-turn classes, 17-student leaderboard, 2-paper skippable Term Exams, NG+ rollover, and `WorldScar` campus overrides.
+   - Backed by 4 normalized academic tables (`db/sessions/academics.py`), 8-plot semester arcs (`content/json/narrative/high_school_semester_arcs.json`), and seasonal 12-chapter `CampaignSpine` (`mechanics/narrative/quests/campaign_spine.py`).
+
+---
+
+## 4. Verification Checklist
 ```bash
 python scripts/run_tests.py agent tests/contracts/test_five_normalized_models_cutover.py tests/contracts/test_codebase_contracts.py
 python scripts/run_tests.py impact
@@ -71,8 +89,10 @@ python scripts/run_tests.py impact
 
 ---
 
-## 4. Common Mistakes & Red Flags
+## 5. Common Mistakes & Red Flags
 - **Splitting rollback transactions**: Splitting `_rollback_turn_failure` (`services/turn/resolve.py`) across separate `db.UnitOfWork()` closures or calling helpers that open independent connections / commit mid-rollback leaves partial state behind on failure.
+- **Skipping rollback parity for social/academic state**: Updating `npc_social_composure` (`drive_state_json` / social energy) or the 4 academic tables without keeping `mechanics/academics/rollback.py` and `db/core/registry.py` rollback handlers atomic leaves stale state after turn cancel/retry.
+- **Bypassing child-PC / child-NPC NSFW gates**: Always enforce child safety across social categories, intimacy drives, Desire Room, and Phone DM paths (`mechanics/social/conversation/social_profile.py`, `mechanics/phone/player_dm.py`).
 - **Mutating DB state inside read projections**: Never perform silent repair writes inside pure read endpoints such as `GET /api/adventure/active-session/{user_id}`; keep projections read-only.
 - **Coercing stripped `approach` to `""`**: Preserving `None` (not `""`) when stripping non-combat `approach` in `services/turn/prepare.py` is required for downstream narrative routing.
 - **Omitting the `db.get_equipment()` fallback**: When callers pass an empty `inventory=[]` with a valid `user_id` to `game_engine/prompts/context.py` (`_character_sheet_text`), still hydrate equipment via `db.get_equipment()`.

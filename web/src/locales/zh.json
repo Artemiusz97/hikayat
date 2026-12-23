@@ -385,7 +385,13 @@
     "campaign_end_goals": "战役终极目标",
     "chronicle_digest": "编年史摘要（前情提要）",
     "academic_main_badge": "学业主线",
-    "academic_year_title": "学年历程"
+    "academic_year_title": "学年历程",
+    "confront_in_person_hint": "亲自见到{{suspect}}才能私下对质，或将线索带到目击者或当局面前进行公开指控。",
+    "turn_in_in_world_hint": "亲自前往{{location}}见到{{client}}以交付或结算此委托。",
+    "macguffin_in_world_hint": "你携带了{{item}}——在剧情中决定它的去向（保留、销毁，或在商人/销赃处出售）。",
+    "client_fallback": "委托人",
+    "their_location_fallback": "其所在地点",
+    "item_fallback": "该物品"
   },
   "quest": {
     "threat_clock": {

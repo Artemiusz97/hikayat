@@ -100,6 +100,14 @@ def _match_actor_key(name: str, actors: dict) -> str:
 match_actor_key = _match_actor_key
 
 
+def actor_key_matches(name: str, candidate: str) -> bool:
+    """Return True strictly when *name* resolves to the existing *candidate* key (safe boolean check)."""
+    cand = str(candidate or "").strip()
+    if not cand or not str(name or "").strip():
+        return False
+    return _match_actor_key(name, {cand: True}) == cand
+
+
 def _canonical_clothing_slot(slot_name: str) -> str:
     s = str(slot_name).strip().lower().replace("-", "_").replace(" ", "_")
     if s in ("outerwear", "outer", "outer_top", "cloak", "coat", "overcoat", "blazer", "cape", "robe", "cuirass", "armor_plate"):

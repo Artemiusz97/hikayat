@@ -356,6 +356,78 @@ def reconcile_flow_on_redress_or_move(
         phys_state["excitement"]["active"] = False
 
 
+_S3_ESCALATION_CUES: Tuple[str, ...] = (
+    "unbutton",
+    "undress",
+    "undressing",
+    "strip off",
+    "unclasp bra",
+    "remove bra",
+    "under her bra",
+    "under his shirt",
+    "under her shirt",
+    "straddle",
+    "straddling",
+    "fondle breast",
+    "fondle breasts",
+    "cup breast",
+    "cup breasts",
+    "nipple",
+    "nipples",
+    "panties",
+    "heavy petting",
+    "inner thigh",
+    "inner thighs",
+)
+
+_S2_ESCALATION_CUES: Tuple[str, ...] = (
+    "kiss",
+    "kissing",
+    "embrace",
+    "embracing",
+    "kiss her neck",
+    "kiss his neck",
+    "kiss her lips",
+    "kiss his lips",
+    "collarbone",
+    "pull flush",
+)
+
+
+def is_partner_romantically_receptive(
+    partner_contact: Optional[Dict[str, Any]],
+    *,
+    action_dict: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """Return True when a partner is receptive to verbal flirting entering S1 Soft Romance."""
+    if isinstance(action_dict, dict) and (
+        action_dict.get("accept_active_bid") or action_dict.get("_accept_active_bid")
+    ):
+        return True
+    if not isinstance(partner_contact, dict):
+        return False
+    track = str(
+        partner_contact.get("relationship_track")
+        or partner_contact.get("track")
+        or (partner_contact.get("relations") or {}).get("track")
+        or ""
+    ).strip().lower()
+    if track == "romantic":
+        return True
+    try:
+        score = int(
+            partner_contact.get("relationship_score")
+            if partner_contact.get("relationship_score") is not None
+            else (partner_contact.get("score") or partner_contact.get("affinity_score") or 0)
+        )
+    except (TypeError, ValueError):
+        score = 0
+    if score >= 25:
+        return True
+    drive_name = _resolve_drive_state_name(None, partner_contact)
+    return drive_name in ("wants_romance", "lustful")
+
+
 def infer_stage_from_action(
     act_type: str,
     action_str: str,
@@ -363,11 +435,16 @@ def infer_stage_from_action(
     *,
     current_stage: str = "S0",
     refractory_soft_gated: bool = False,
+    action_intent: str = "",
+    action_category: str = "",
+    partner_receptive: bool = True,
 ) -> str:
     """Map a classified act/sub_intent to its target S1-S5 stage for custom-action promotion."""
     cur_code = normalize_stage_code(current_stage, default="S0")
     sub_low = str(sub_intent or "").strip().lower()
     act_low = str(action_str or "").strip().lower()
+    intent_low = str(action_intent or "").strip().lower()
+    cat_low = str(action_category or "").strip().lower()
     if sub_low in (
         "slow_down",
         "aftercare",
@@ -377,6 +454,23 @@ def infer_stage_from_action(
         "small_talk",
         "ask_partner_desire",
         "player_yielded",
+        "confide",
+        "deduce_clues",
+        "explore",
+        "use_item",
+        "eavesdrop",
+        "hide",
+        "lockpick",
+        "pickpocket",
+        "gamble",
+        "discretion_request",
+        "hush_bribe",
+        "threaten_silence",
+        "deny",
+        "present_proof",
+        "destroy_proof",
+        "use_leverage",
+        "warn_target",
     ):
         return cur_code
     if act_type in ("penetrative", "anal_give", "anal_receive") and not refractory_soft_gated:
@@ -384,27 +478,23 @@ def infer_stage_from_action(
     if act_type in ("oral_give", "oral_receive", "oral_mutual", "manual_give", "manual_receive") or refractory_soft_gated:
         return "S4"
     if act_type == "foreplay_nongenital" or sub_low in ("foreplay", "kiss", "flirt", "flirt_chemistry", "romantic_warm"):
-        if any(
-            cue in act_low
-            for cue in (
-                "unbutton",
-                "undress",
-                "strip",
-                "straddle",
-                "breast",
-                "boob",
-                "nipple",
-                "panties",
-                "bra",
-                "heavy petting",
-                "inner thigh",
-                "under her",
-                "under his",
-            )
-        ):
+        has_s3_physical = matches_boundary(act_low, _S3_ESCALATION_CUES)
+        has_s2_physical = (sub_low == "kiss") or matches_boundary(act_low, _S2_ESCALATION_CUES)
+        is_verbal_only = (
+            (intent_low == "dialogue_init" or cat_low in ("flirt_chemistry", "lewd_explicit"))
+            and not has_s3_physical
+            and not has_s2_physical
+        )
+        if is_verbal_only:
+            if cur_code == "S0" and not partner_receptive:
+                return "S0"
+            return "S1" if cur_code == "S0" else cur_code
+        if has_s3_physical:
             return "S3"
-        if sub_low == "kiss" or any(k in act_low for k in ("kiss", "neck", "collarbone", "lips", "embrace", "flush")):
+        if has_s2_physical:
             return "S2"
+        if cur_code == "S0" and not partner_receptive and intent_low not in ("affection_touch", "intimate_act", "romantic_confession"):
+            return "S0"
         return "S1"
     return cur_code
 
@@ -684,7 +774,7 @@ def _classify_turn_partners(
             "redress": "none",
             "none": "none",
         }
-        mapped_type = _ACT_MAP.get(sub_intent, "foreplay_nongenital")
+        mapped_type = _ACT_MAP.get(sub_intent, "none")
         target_tokens = [t.strip().lower() for t in (target_npc or "").split(",") if t.strip()]
 
         for n_k, _, pc in partner_actor_tuples:
@@ -1358,9 +1448,13 @@ def compute_excitement_step(
         curr_excitement["turn_off_terminated"] = False
 
     act_low = (action_str or "").lower()
+    _check_scoped = (
+        False
+        if flow_stage in ("S0", "S1")
+        else any(matches_boundary(s.lower(), SENSUAL_MAINTENANCE_KEYWORDS) for s in scoped_acts.values() if s)
+    )
     is_sensual_action = bool(
-        (matches_boundary(act_low, SENSUAL_MAINTENANCE_KEYWORDS)
-         or any(matches_boundary(s.lower(), SENSUAL_MAINTENANCE_KEYWORDS) for s in scoped_acts.values() if s))
+        (matches_boundary(act_low, SENSUAL_MAINTENANCE_KEYWORDS) or _check_scoped)
         and not any(neg in act_low for neg in ("without touching", "without kissing", "step away", "look away", "silently without", "awkward"))
     )
 

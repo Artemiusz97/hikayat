@@ -2535,10 +2535,29 @@ def _run_pre_turn_phase_impl(
                 session_id=session_id_val,
             )
 
-            is_sleep = any(is_sleep_action(a.get("label", "") if isinstance(a, dict) else str(a)) for a in (actions or [])) or sleep_mode == "sleep"
-            is_nap, nap_dur = is_nap_action(first_lbl)
-            if sleep_mode == "nap" and explicit_skip > 0:
-                is_nap, nap_dur = True, explicit_skip
+            _first_act_dict_sl = actions[0] if (actions and isinstance(actions[0], dict)) else {}
+            _first_act_int_sl = str(
+                (_first_act_dict_sl.get("resolved_intent") or {}).get("intent")
+                if isinstance(_first_act_dict_sl.get("resolved_intent"), dict)
+                else (_first_act_dict_sl.get("intent") or "")
+            ).strip().lower()
+            _is_combat_sl = bool(game_engine.get_active_enemies(session)) if isinstance(session, dict) else False
+            _block_auto_sleep_nap = bool(
+                _in_desire_room
+                or _is_combat_sl
+                or (
+                    sleep_mode not in ("sleep", "nap")
+                    and _first_act_int_sl in ("intimate_act", "affection_touch", "dialogue_init", "romantic_confession")
+                )
+            )
+            if _block_auto_sleep_nap:
+                is_sleep = False
+                is_nap, nap_dur = False, 0
+            else:
+                is_sleep = any(is_sleep_action(a.get("label", "") if isinstance(a, dict) else str(a)) for a in (actions or [])) or sleep_mode == "sleep"
+                is_nap, nap_dur = is_nap_action(first_lbl)
+                if sleep_mode == "nap" and explicit_skip > 0:
+                    is_nap, nap_dur = True, explicit_skip
 
             def _scale_realm_minutes(minutes: int, scale: float) -> int:
                 if minutes <= 0 or scale <= 0.0:

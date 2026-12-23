@@ -206,7 +206,9 @@ def _build_roster_payload(
     extra_basic_info: dict[str, Any] | None = None,
     scen_key: str = "",
     age_group: str = "",
+    race: str = "",
 ) -> dict[str, Any]:
+    from mechanics.characters.races import roll_scenario_npc_race
     from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_ADULT,
         AGE_GROUP_YOUNG_ADULT,
@@ -229,9 +231,17 @@ def _build_roster_payload(
         if not is_adult_age_group(eff_age):
             eff_age = AGE_GROUP_YOUNG_ADULT
 
+    eff_scen = scen_key or "fantasy"
+    eff_race = str(
+        race
+        or ((extra_basic_info or {}).get("race") if isinstance(extra_basic_info, dict) else "")
+        or ""
+    ).strip() or roll_scenario_npc_race(eff_scen, seed=f"{npc_id}:{name}")
+
     basic: dict[str, Any] = {
         "role": role,
         "occupation": occupation,
+        "race": eff_race,
         "age_group": eff_age,
         "merchant_archetypes": list(merchant_archetypes or ()),
         "is_24h_station": bool(is_24h_station),
@@ -248,6 +258,7 @@ def _build_roster_payload(
         "npc_id": npc_id,
         "name": name,
         "gender": gender,
+        "race": eff_race,
         "role": role,
         "origin": origin,
         "tier_status": "seeded",

@@ -4,9 +4,16 @@ Belongs here: agency/syndicate/entity generators, regional urban city profiles, 
 """
 from __future__ import annotations
 
+import hashlib
 import random
 import re
 from typing import Any
+
+
+def _domain_hash_int(hash_val: int, domain: str) -> int:
+    """Domain-separated SHA-256 hash so city profile, city name, zone, and facility draws are decorrelated."""
+    digest = hashlib.sha256(f"{int(hash_val)}:{domain}".encode("utf-8")).hexdigest()
+    return int(digest[:16], 16)
 
 from .person_generator import (
     _get_scenario_data,
@@ -310,7 +317,7 @@ def get_urban_city_profile(scenario: str = "anomalous_incursions", hash_val: int
     """Deterministically selects a single coherent regional city profile per session."""
     _ = scenario
     if hash_val is not None:
-        return dict(REGIONAL_CITY_PROFILES[abs(int(hash_val)) % len(REGIONAL_CITY_PROFILES)])
+        return dict(REGIONAL_CITY_PROFILES[_domain_hash_int(hash_val, "city_profile") % len(REGIONAL_CITY_PROFILES)])
     return dict(random.choice(REGIONAL_CITY_PROFILES))
 
 
@@ -319,7 +326,7 @@ def generate_urban_city_name(scenario: str = "anomalous_incursions", hash_val: i
     profile = get_urban_city_profile(scenario=scenario, hash_val=hash_val)
     names = profile.get("city_names") or ["Metro City"]
     if hash_val is not None:
-        return str(names[(abs(int(hash_val)) * 13 + 7) % len(names)])
+        return str(names[_domain_hash_int(hash_val, "city_name") % len(names)])
     return str(random.choice(names))
 
 
@@ -539,9 +546,8 @@ def generate_urban_zone_name(z_id: str, raw_zone_name: str, hash_val: int = None
     zone_pools = _PROFILE_ZONE_PREFIX_POOLS.get(p_key) or _PROFILE_ZONE_PREFIX_POOLS["kanto_bay"]
     pool = zone_pools.get(z_id) or zone_pools.get("zone_city_center") or _URBAN_ZONE_PREFIX_POOLS["zone_city_center"]
 
-    z_offset = sum(ord(c) * (idx + 1) for idx, c in enumerate(str(z_id or raw_zone_name)))
     if hash_val is not None:
-        prefix = pool[(abs(int(hash_val)) * 37 + z_offset) % len(pool)]
+        prefix = pool[_domain_hash_int(hash_val, f"zone:{z_id}") % len(pool)]
     else:
         prefix = random.choice(pool)
 
@@ -594,8 +600,8 @@ def generate_urban_facility_name(
         return generate_urban_zone_name("zone_botanical_zoo", base, hash_val=hash_val, scenario=scenario)
 
     seed_pid = LINKED_EPITHET_PARENTS.get(p_id, p_id)
-    p_offset = sum(ord(c) * (idx + 3) for idx, c in enumerate(str(seed_pid or base)))
-    h = abs(int(hash_val)) if hash_val is not None else 1
+    h = _domain_hash_int(hash_val, f"fac:{seed_pid}") if hash_val is not None else 1
+    p_offset = 0
 
     # 0. Private Agency rooms get corporate/boutique floor designations BEFORE Organization HQ wing prefixes
     if p_id.startswith("sub_priv1_"):

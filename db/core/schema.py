@@ -164,7 +164,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     invite_code         TEXT DEFAULT '',
     is_public           INTEGER DEFAULT 0,
     season_length       INTEGER DEFAULT 21,
-    calendar_state_json TEXT DEFAULT '{}'
+    calendar_state_json TEXT DEFAULT '{}',
+    world_seed          INTEGER DEFAULT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_invite_code ON sessions(invite_code);
 

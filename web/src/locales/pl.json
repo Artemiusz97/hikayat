@@ -385,7 +385,13 @@
     "campaign_end_goals": "Cele Finałowe Kampanii",
     "chronicle_digest": "Kronika Wydarzeń (Dotychczasowa Historia)",
     "academic_main_badge": "Główny Wątek Szkolny",
-    "academic_year_title": "Rok Szkolny"
+    "academic_year_title": "Rok Szkolny",
+    "confront_in_person_hint": "Spotkaj się z {{suspect}} osobiście, aby skonfrontować, lub przedstaw poszlaki świadkom albo władzom, aby oskarżyć.",
+    "turn_in_in_world_hint": "Spotkaj się z {{client}} osobiście ({{location}}), aby oddać lub rozstrzygnąć to zlecenie.",
+    "macguffin_in_world_hint": "Masz przy sobie {{item}} — zdecyduj o jego losie w grze (zachowaj, zniszcz lub sprzedaj u kupca/pasera).",
+    "client_fallback": "zleceniodawcą",
+    "their_location_fallback": "ich lokalizacji",
+    "item_fallback": "ten przedmiot"
   },
   "quest": {
     "threat_clock": {

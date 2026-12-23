@@ -57,6 +57,7 @@ from .defaults import (
 from .garments_db import (
     _canonical_clothing_slot,
     _match_actor_key,
+    actor_key_matches,
     apply_garment_transition,
     canonical_actor_key,
     compute_clothing_summary_badge,
@@ -169,6 +170,7 @@ __all__ = [
     "_infer_initial_undergarments_state",
     "_is_name_allowed",
     "_match_actor_key",
+    "actor_key_matches",
     "apply_garment_transition",
     "apply_player_shower_refresh",
     "apply_wearable_gift_to_npc",

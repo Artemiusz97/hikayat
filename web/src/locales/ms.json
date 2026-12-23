@@ -385,7 +385,13 @@
     "campaign_end_goals": "Matlamat Akhir Kempen",
     "chronicle_digest": "Ringkasan Kronik (Kisah Setakat Ini)",
     "academic_main_badge": "Misi Utama Akademik",
-    "academic_year_title": "Tahun Akademik"
+    "academic_year_title": "Tahun Akademik",
+    "confront_in_person_hint": "Temui {{suspect}} secara bersemuka untuk berkonfrontasi, atau bawa petunjuk anda kepada saksi atau pihak berkuasa untuk menuduh.",
+    "turn_in_in_world_hint": "Temui {{client}} secara bersemuka ({{location}}) untuk menyerahkan atau menyelesaikan kontrak ini.",
+    "macguffin_in_world_hint": "Anda membawa {{item}} — tentukan nasibnya semasa bermain (simpan, musnahkan, atau jual kepada peniaga/penerima barang curi).",
+    "client_fallback": "klien",
+    "their_location_fallback": "lokasi mereka",
+    "item_fallback": "item tersebut"
   },
   "quest": {
     "threat_clock": {

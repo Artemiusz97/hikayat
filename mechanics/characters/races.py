@@ -78,20 +78,23 @@ def resolve_animal_family_species(family: str, seed: str = "") -> str:
 
 def resolve_generic_beastfolk_species(seed: str = "") -> str:
     """Deterministically (via seed) resolves generic 'beastfolk', 'anthro', 'furry', or 'half-beast'
-    into one of the canonical beastfolk species according to weighted scenario rates."""
+    into one of the canonical beastfolk species according to family-balanced weighted rates."""
     species_pool = (
-        ["cat"] * 14 +
-        ["fox"] * 14 +
-        ["wolf"] * 12 +
+        # Feline (21)
+        ["cat"] * 9 +
+        ["tiger"] * 4 +
+        ["lion"] * 4 +
+        ["cheetah"] * 4 +
+        # Canid (19)
+        ["fox"] * 8 +
+        ["wolf"] * 6 +
+        ["fennec"] * 5 +
+        # Other 5 animal families (60)
         ["bird"] * 12 +
-        ["tiger"] * 10 +
-        ["lion"] * 8 +
-        ["cheetah"] * 8 +
-        ["fennec"] * 8 +
-        ["bear"] * 6 +
-        ["reptile"] * 4 +
-        ["rabbit"] * 2 +
-        ["mouse"] * 2
+        ["bear"] * 12 +
+        ["rabbit"] * 12 +
+        ["mouse"] * 12 +
+        ["reptile"] * 12
     )
     if seed:
         import hashlib
@@ -169,15 +172,80 @@ FURRY_HIGH_SCHOOL_RACES = [
 ]
 
 # Total Breakdown: 65% Beastfolk, 30% Half-Beast, 5% Human = 100%
+# Family Breakdown: 20% Feline, 18% Canid, 57% Other 5 families (11.4% each), 5% Human
 FURRY_HIGH_SCHOOL_WEIGHTS = [
-    0.05,                           # Human (5%)
-    0.10, 0.10,                     # Cat (10%), Fox (10%) (20% total)
-    0.045, 0.045, 0.045, 0.045, 0.045, # Wolf, Fennec, Tiger, Cheetah, Lion (22.5% total)
-    0.045, 0.045, 0.045, 0.045, 0.045, # Mouse, Rabbit, Bear, Bird, Reptile (22.5% total)
-    0.05, 0.05,                     # Half-Beast Cat (5%), Half-Beast Fox (5%) (10% total)
-    0.02, 0.02, 0.02, 0.02, 0.02,   # Half-Beast Wolf, Tiger, Lion, Cheetah, Fennec (10% total)
-    0.02, 0.02, 0.02, 0.02, 0.02    # Half-Beast Rabbit, Mouse, Bear, Bird, Reptile (10% total)
+    0.05,                               # Human (5%)
+    0.055, 0.055,                       # Beastfolk Cat (5.5%), Fox (5.5%)
+    0.035, 0.0325, 0.0275, 0.0275, 0.0275,  # Wolf, Fennec, Tiger, Cheetah, Lion
+    0.078, 0.078, 0.078, 0.078, 0.078,  # Mouse, Rabbit, Bear, Bird, Reptile (39%)
+    0.025, 0.025,                       # Half-Beast Cat (2.5%), Fox (2.5%)
+    0.0175, 0.0125, 0.0125, 0.0125, 0.015,  # Half-Beast Wolf, Tiger, Lion, Cheetah, Fennec
+    0.036, 0.036, 0.036, 0.036, 0.036,  # Half-Beast Rabbit, Mouse, Bear, Bird, Reptile (18%)
 ]
+
+
+_SPECIES_TO_FAMILY: Dict[str, str] = {
+    "cat": "feline", "tiger": "feline", "lion": "feline", "cheetah": "feline",
+    "fox": "canid", "wolf": "canid", "fennec": "canid",
+    "bird": "avian",
+    "bear": "ursine",
+    "rabbit": "lagomorph",
+    "mouse": "murine",
+    "reptile": "reptilian", "snake": "reptilian", "dragon": "reptilian",
+    "human": "human",
+}
+
+
+def get_species_family(race: str) -> str:
+    """Return the broad biological family bucket for a canonical race string."""
+    raw = str(race or "").strip().lower().replace("-", "_")
+    if not raw or raw == "human":
+        return "human"
+    base = raw.split(":", 1)[-1] if ":" in raw else raw
+    if base in _SPECIES_TO_FAMILY:
+        return _SPECIES_TO_FAMILY[base]
+    for tok, fam in _SPECIES_TO_FAMILY.items():
+        if tok in raw:
+            return fam
+    return base or "human"
+
+
+def build_stratified_furry_species_bag(count: int, rng: random.Random) -> List[str]:
+    """Build a family-stratified list of `count` furry-scenario races so small cohorts stay diverse."""
+    n = max(0, int(count or 0))
+    if n == 0:
+        return []
+    family_buckets: Dict[str, tuple[List[str], List[float]]] = {}
+    for r_code, wt in zip(FURRY_HIGH_SCHOOL_RACES, FURRY_HIGH_SCHOOL_WEIGHTS):
+        fam = get_species_family(r_code)
+        b_races, b_wts = family_buckets.setdefault(fam, ([], []))
+        b_races.append(r_code)
+        b_wts.append(float(wt))
+
+    # Reserve ~5% human slots (at least 1 only for larger cohorts or probabilistic roll)
+    human_slots = n // 20
+    if human_slots == 0 and n >= 4 and rng.random() < (n * 0.05):
+        human_slots = 1
+    out: List[str] = ["human"] * human_slots
+    remaining = n - len(out)
+
+    non_human_fams = [fam for fam in family_buckets if fam != "human"]
+    fam_weights = {fam: sum(family_buckets[fam][1]) for fam in non_human_fams}
+    total_nh_wt = sum(fam_weights.values()) or 1.0
+
+    # Round-robin across shuffled weighted families so every cohort up to 7 hits distinct families first
+    fam_counts = {fam: 0 for fam in non_human_fams}
+    for _ in range(remaining):
+        min_c = min(fam_counts.values())
+        tier_fams = [f for f in non_human_fams if fam_counts[f] == min_c]
+        tier_wts = [fam_weights[f] / total_nh_wt for f in tier_fams]
+        chosen_fam = rng.choices(tier_fams, weights=tier_wts, k=1)[0]
+        fam_counts[chosen_fam] += 1
+        b_races, b_wts = family_buckets[chosen_fam]
+        out.append(rng.choices(b_races, weights=b_wts, k=1)[0])
+
+    rng.shuffle(out)
+    return out
 
 
 def resolve_half_beast(clean: str, seed: str = "") -> str | None:

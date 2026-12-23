@@ -139,6 +139,10 @@ export const getDiscoveredResonanceMeta = (resonance) => {
   return null;
 };
 
+const LEADING_CHOICE_STAT_PREFIX_RE = /^(?:[[<]?\s*(?:STR|PER|END|CHA|INT|AGI|LUK|WIS|VIT|ITEM|NONE|FREE)\s*[\]>]?\s*\|\s*(?:[[<]?\s*(?:(?:DC|REQ|REQUIREMENT)\s*[:=]?\s*)?\d{1,2}\s*[\]>]?\s*\|\s*)?)+/i;
+
+const LEAKED_PIPE_META_PREFIX_RE = /^(?:(?:topic_id|category|target_prop_slug|prop_slug|prop_action|intent|sub_intent|ends_dialogue|dismisses_npc|quest_id|mp_cost|gold_spent)\s*[:=]\s*[^\s|]*\s*\|\s*|(?:target|target_npc)\s*[:=]\s*[^|]*\|\s*|(?:get_to_know|friendly_situational|humor_banter|flirt_chemistry|friction_rivalry|callbacks_history|clear_the_air|deep_vulnerability|romantic_warm|direct_reply|intimate_[a-z0-9_]+|ability_[a-z0-9_]+):[a-z0-9_.-]+\s*\|\s*)+/i;
+
 const LOCALIZED_QUEST_BRACKET_RE = /^(?:(?:⭐|🎯|⚡|💌|🔹|🌙|⏳|🤝|\s)+|\s*\[(?:Story Quest(?:\s*\|[^\]\r\n]+)?|Hauptquest(?:\s*\|[^\]\r\n]+)?|Misi Utama(?:\s*\|[^\]\r\n]+)?|Zadanie Główne(?:\s*\|[^\]\r\n]+)?|主线任务(?:\s*\|[^\]\r\n]+)?|Story Climax(?:\s*-\s*[^\]\r\n]+)?|Höhepunkt der Geschichte(?:\s*-\s*[^\]\r\n]+)?|Kemuncak Cerita(?:\s*-\s*[^\]\r\n]+)?|Punkt Kulminacyjny(?:\s*-\s*[^\]\r\n]+)?|剧情高潮(?:\s*-\s*[^\]\r\n]+)?|Bounty(?:\s*\|[^\]\r\n]+)?|Kopfgeld(?:\s*\|[^\]\r\n]+)?|Ganjaran(?:\s*\|[^\]\r\n]+)?|Zlecenie(?:\s*\|[^\]\r\n]+)?|悬赏(?:\s*\|[^\]\r\n]+)?|Quest|Meetup|Treffen|Pertemuan|Spotkanie|碰头|碰面|会面|Main|Side|Optional[^\]\r\n]*)\]\s*)+/i;
 
 export const cleanChoiceDisplayLabel = (choice, questIcon) => {
@@ -146,7 +150,16 @@ export const cleanChoiceDisplayLabel = (choice, questIcon) => {
   const hasQuestMeta = Boolean(questIcon || choice?.is_quest_action || choice?.is_story_quest || choice?.is_climax_action);
   let stripped = rawDisplayLabel
     .replace(/^(?:🚶|🧭|📍|✨|🔍|🔎|💬|🗣️|🎭|😄|💖|💋|🔥|🎲|📜|🏕️|☕|🛋️|🖐️|🎒|🚪|⛓️|🛡️|👔|🧩|📱|\s)+/u, '')
-    .replace(LOCALIZED_QUEST_BRACKET_RE, '');
+    .trimStart();
+  let prev;
+  do {
+    prev = stripped;
+    stripped = stripped
+      .replace(LEADING_CHOICE_STAT_PREFIX_RE, '')
+      .replace(LEAKED_PIPE_META_PREFIX_RE, '')
+      .trimStart();
+  } while (stripped !== prev);
+  stripped = stripped.replace(LOCALIZED_QUEST_BRACKET_RE, '');
   if (hasQuestMeta) {
     stripped = stripped.replace(/^(?:(?:⭐|🎯|⚡|💌|🔹|🌙|⏳|🤝|🚶|🧭|📍|\s)+|\s*\[[^\]\r\n]+\]\s*)+/i, '');
   }
@@ -393,6 +406,176 @@ export const getChoiceSkillEmoji = (choice) => {
   }
 
   return STAT_EMOJI[stat] || '❔';
+};
+
+export const getChoiceStatBadgeMeta = (choice) => {
+  const rawStat = String(choice?.stat || 'NONE').trim().toUpperCase();
+  const isFree = rawStat === 'NONE' || rawStat === 'FREE' || !rawStat;
+  const isItem = rawStat === 'ITEM';
+  return {
+    stat: isFree ? 'NONE' : rawStat,
+    emoji: isFree ? '' : STAT_EMOJI[rawStat] || '🎲',
+    isFree,
+    isItem,
+  };
+};
+
+const INTERACTION_TRAVEL_PHRASES = [
+  'travel', 'head to', 'head toward', 'depart', 'walk to', 'walk toward', 'exit', 'leave',
+  'slip out', 'make your way', 'return to', 'step out', 'step into', 'go to', 'move to',
+  'journey', 'navigate to', 'step through', 'head through', 'descend into', 'descend the',
+  'cross into', 'enter the', 'venture into', 'slip into',
+  'udaj się do', 'idź do', 'podróżuj', 'kieruj się', 'wejdź do', 'wejdź w', 'przejdź do',
+  'przejdź przez', 'zejdź do', 'wkrocz do', 'odwiedź',
+  'pergi ke', 'menuju ke', 'berjalan ke', 'masuk ke', 'melangkah ke', 'turun ke', 'melintas ke',
+  'lawati', 'kembali ke',
+  '前往', '去往', '走进', '进入', '动身前往', '返回', '穿过', '深入', '下到',
+  'gehe zu', 'gehe nach', 'gehe durch', 'schreite durch', 'reise nach', 'reise zu', 'betrete ',
+  'begib dich', 'steige hinab', 'zurückkehren nach',
+];
+
+const INTERACTION_BOARD_PHRASES = [
+  'contract board', 'notice board', 'bounty board', 'bulletin board', 'quest board', 'bulletin',
+];
+
+const INTERACTION_CLUE_RE = /\b(?:inspect|examine|search|investigate|cross-check|analyze|observe|scan|study|read|attune|sense|verify|trace|track|survey)\b|look around|look at the|check out the|take in the/;
+const INTERACTION_STEALTH_RE = /\b(?:stealth|sneak|lockpick|pickpocket|eavesdrop|hide|slip behind|take cover|crouch|creeping|conceal)\b|pick the lock/;
+const INTERACTION_ROMANTIC_RE = /\b(?:flirt|kiss|hug|compliment|praise|admire|cherish|confess|affection|fond|hold hand|caress|cuddle)\b/;
+const INTERACTION_CAMP_RE = /\b(?:camp|tent)\b/;
+const INTERACTION_DRINK_RE = /\b(?:tea|coffee|drink|sip|tavern|snack|eat|brew|cup|ale|wine|hearth)\b/;
+const INTERACTION_REST_RE = /\b(?:rest|sit|relax|breathe|sleep|sofa|bench|couch|chair|nap)\b/;
+const INTERACTION_PROP_RE = /\b(?:shelf|bookshelf|desk|drawer|door|cabinet|tinker|browse|props|decor|paperwork|documents|records)\b/;
+const INTERACTION_DIALOGUE_RE = /\b(?:talk|speak|discuss|ask|press|tell|consult|comfort|inquire|reassure|address|greet|converse|propose|negotiate|chat|whisper|confer|explain|advise|gauge|interview|confront)\b|say to/;
+const INTERACTION_EXPLORE_RE = /\b(?:scout|delve|forage|patrol|wilderness|ruins|woods|forest|trail)\b/;
+const INTERACTION_GIFT_RE = /\b(?:gift|offer|give|present|hand over)\b/;
+
+export const getChoiceInteractionIcon = (choice, { inDialogue = false, socialMeta = null } = {}) => {
+  if (socialMeta && socialMeta.id !== 'quest') {
+    return {
+      icon: socialMeta.icon,
+      chipClass: socialMeta.chipClass,
+      socialCategoryId: socialMeta.id,
+      titleKey: socialMeta.labelKey,
+      fallbackTitle: socialMeta.fallbackLabel,
+    };
+  }
+
+  const chipClass = socialMeta ? socialMeta.chipClass : 'bg-white/5 border-white/10 text-gray-200';
+  const socialCategoryId = socialMeta?.id || null;
+  const titleKey = socialMeta?.labelKey || null;
+  const fallbackTitle = socialMeta?.fallbackLabel || '';
+
+  const makeResult = (icon) => ({ icon, chipClass, socialCategoryId, titleKey, fallbackTitle });
+  if (!choice || typeof choice !== 'object') return makeResult('✨');
+
+  const rawLabel = String(choice.label || choice.text || choice.action || '');
+  const rawL = rawLabel.toLowerCase();
+  const intent = String(choice.intent || '').trim().toLowerCase();
+  const subIntent = String(choice.sub_intent || '').trim().toLowerCase();
+  const propAction = String(choice.prop_action || '').trim().toLowerCase();
+  const stat = String(choice.stat || 'NONE').trim().toUpperCase();
+
+  if (
+    Boolean(choice.ends_dialogue) ||
+    Boolean(choice._pinned_dialogue_exit) ||
+    intent === 'dialogue_exit' ||
+    isConversationalExitLabel(rawL)
+  ) {
+    return makeResult('🚪');
+  }
+
+  if (
+    Boolean(choice._quest_dialogue_handoff) ||
+    intent === 'movement' ||
+    intent === 'fast_travel' ||
+    Boolean(choice.target_node_id || choice.target_location || choice.target_realm_id) ||
+    INTERACTION_TRAVEL_PHRASES.some((k) => rawL.includes(k)) ||
+    /\b(travel|depart|exit|leave|journey|flee)\b/.test(rawL)
+  ) {
+    return makeResult('🚶');
+  }
+
+  if (
+    Boolean(choice.odds_breakdown?.is_stealth) ||
+    Boolean(choice._tactical_cover_choice) ||
+    intent === 'stealth_covert' ||
+    ['hide', 'lockpick', 'pickpocket'].includes(subIntent) ||
+    INTERACTION_STEALTH_RE.test(rawL)
+  ) {
+    return makeResult('🥷');
+  }
+
+  if (
+    Boolean(choice._intimate_scene_choice) ||
+    ['intimate_act', 'affection_touch', 'romantic_confession'].includes(intent) ||
+    INTERACTION_ROMANTIC_RE.test(rawL)
+  ) {
+    return makeResult('💖');
+  }
+
+  if (['phone_contact_exchange', 'phone_comm', 'media_capture'].includes(intent)) {
+    return makeResult('📱');
+  }
+
+  if (
+    ['party_recruit', 'gift_offer', 'merchant_trade'].includes(intent) ||
+    (stat === 'ITEM' && INTERACTION_GIFT_RE.test(rawL))
+  ) {
+    return makeResult('🤝');
+  }
+
+  if (intent === 'inspect_board' || INTERACTION_BOARD_PHRASES.some((k) => rawL.includes(k))) {
+    return makeResult('📜');
+  }
+
+  if (
+    intent === 'investigate_clue' ||
+    subIntent === 'deduce_clues' ||
+    (Array.isArray(choice.clue_pair_ids) && choice.clue_pair_ids.length > 0) ||
+    propAction === 'search' ||
+    INTERACTION_CLUE_RE.test(rawL)
+  ) {
+    return makeResult('🔍');
+  }
+
+  if (INTERACTION_CAMP_RE.test(rawL)) return makeResult('🏕️');
+  if (INTERACTION_DRINK_RE.test(rawL)) return makeResult('☕');
+  if (intent === 'rest_sleep' || INTERACTION_REST_RE.test(rawL)) return makeResult('🛋️');
+
+  if (
+    stat === 'ITEM' ||
+    subIntent === 'use_item' ||
+    Boolean(choice.target_prop_slug) ||
+    propAction === 'interact' ||
+    propAction === 'move' ||
+    INTERACTION_PROP_RE.test(rawL)
+  ) {
+    return makeResult('🖐️');
+  }
+
+  if (
+    inDialogue ||
+    Boolean(choice._npc_speak_choice || choice._companion_speak_choice || choice.target_npc) ||
+    [
+      'dialogue_init',
+      'dialogue_turn',
+      'dialogue',
+      'social_interaction',
+      'social_invite',
+      'disclosure_inquiry',
+      'epistemic_containment',
+      'join_activity',
+    ].includes(intent) ||
+    INTERACTION_DIALOGUE_RE.test(rawL)
+  ) {
+    return makeResult('💬');
+  }
+
+  if (intent === 'area_scout' || INTERACTION_EXPLORE_RE.test(rawL)) {
+    return makeResult('🧭');
+  }
+
+  return makeResult('✨');
 };
 
 export const getChoiceEmoji = (choice) => {

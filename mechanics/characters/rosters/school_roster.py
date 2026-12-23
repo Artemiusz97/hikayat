@@ -285,7 +285,9 @@ def get_session_nsfw_club_name(session_id: int, scen_key: str = "high_school_dra
     if not scenario_data.is_nsfw_scenario(scen_key):
         return ""
     try:
-        starters = namegen.get_scenario_starter_factions(scen_key, is_nsfw=True, hash_val=int(session_id or 1))
+        starters = namegen.get_scenario_starter_factions(
+            scen_key, is_nsfw=True, hash_val=db.get_session_world_seed(int(session_id)) if session_id else 1
+        )
         for fac in starters:
             if fac.get("category") == "nsfw_club":
                 return str(fac.get("name") or "Velvet Salon Society")
@@ -345,7 +347,8 @@ def get_nsfw_faction_invited_guest_names(
     if not weighted:
         return set()
     weighted.sort(key=lambda item: item[0], reverse=True)
-    guest_count = 1 + ((int(session_id or 1) + int(current_day or 1)) % 2)
+    w_seed_guest = db.get_session_world_seed(int(session_id)) if session_id else 1
+    guest_count = 1 + ((w_seed_guest + int(current_day or 1)) % 2)
     return {nm for _, nm in weighted[:guest_count]}
 
 
@@ -527,7 +530,8 @@ def generate_campus_directory(session_id: int, scen_key: str = "high_school_dram
         "abandoned_name": abandoned_name
     }
 
-    seed_val = int(session_id or 12345) * 31 + 17
+    w_seed = db.get_session_world_seed(int(session_id)) if session_id else 12345
+    seed_val = w_seed * 31 + 17
     used_names: set[str] = set()
     directory: List[Dict[str, Any]] = []
 
@@ -2368,7 +2372,8 @@ def generate_dynamic_student_peer(session_id: int, scen_key: str = "high_school_
         is_female = rng.choice([True, False])
     g = "female" if is_female else "male"
 
-    seed_val = (int(session_id or 1234) * 37 + len(existing) * 19 + (seed if seed is not None else random.randint(1, 999)))
+    w_seed = db.get_session_world_seed(int(session_id)) if session_id else 1234
+    seed_val = (w_seed * 37 + len(existing) * 19 + (seed if seed is not None else random.randint(1, 999)))
     full_name = ""
     for attempt in range(25):
         cand = namegen.generate_person_name(scen_key, gender=g, seed=seed_val + attempt * 101)

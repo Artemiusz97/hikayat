@@ -1,7 +1,8 @@
 from __future__ import annotations
 from contextlib import nullcontext
 import copy
-from typing import Callable, Optional, Any
+import hashlib
+from typing import Callable, Optional, Any, Mapping
 import db
 import json
 import logging
@@ -68,7 +69,8 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                     invite_code: Optional[str] = None,
                     season_length: int = 21,
                     seasonal_mechanics_intensity: Optional[str] = None,
-                    calendar_anchor: Optional[dict] = None) -> int:
+                    calendar_anchor: Optional[dict] = None,
+                    world_seed: Optional[int] = None) -> int:
     from mechanics.world.calendar import (
         DEFAULT_SEASONAL_INTENSITY,
         normalize_season_length,
@@ -144,6 +146,7 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
             if raw_anchor:
                 cal_state["anchor"] = copy.deepcopy(raw_anchor)
         eff_cal_state_json = json.dumps(cal_state) if cal_state else "{}"
+        eff_world_seed = int(world_seed) if world_seed is not None else (secrets.randbits(63) or 1)
         cur = conn.execute(
             """INSERT INTO sessions (mode, capacity, status, turn_order, current_turn_index,
                                       choices_json, history_json, pending_picks_json,
@@ -152,15 +155,15 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                                       scenario, host_user_id, created_at, updated_at,
                                       show_percentages, show_enemy_hp, show_enemy_intent, show_social_meter,
                                       language, narration_language, character_id, slot, schema_epoch,
-                                      invite_code, is_public, season_length, calendar_state_json)
-               VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                      invite_code, is_public, season_length, calendar_state_json, world_seed)
+               VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (mode, capacity, status, json.dumps([host_user_id]), verbosity, eff_pacing,
              dialogue_mode, eff_img_gen,
              scenario, host_user_id, time.time(), time.time(),
              1 if show_percentages else 0, 1 if show_enemy_hp else 0, 1 if show_enemy_intent else 0,
              1 if show_social_meter else 0,
              language or eff_narr_lang, eff_narr_lang, character_id, eff_slot, schema_epoch,
-             eff_invite, eff_public, eff_season_length, eff_cal_state_json),
+             eff_invite, eff_public, eff_season_length, eff_cal_state_json, eff_world_seed),
         )
         session_id = cur.lastrowid
         conn.execute("INSERT INTO session_members (session_id, user_id, joined_at) VALUES (?,?,?)",
@@ -387,7 +390,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
             "faction_reinforcements_used", "show_percentages", "show_enemy_hp", "show_enemy_intent", "show_social_meter",
             "language", "narration_language", "scene_image_url", "character_id", "slot", "schema_epoch",
             "turn_count", "last_digested_turn", "invite_code", "is_public",
-            "season_length", "calendar_state",
+            "season_length", "calendar_state", "world_seed",
         )
         if k in d
     }
@@ -431,7 +434,7 @@ _SESSION_META_COLUMNS = (
     "created_at, updated_at, extra_json, "
     "faction_reinforcements_used, show_percentages, show_enemy_hp, show_enemy_intent, show_social_meter, "
     "language, narration_language, scene_image_url, character_id, slot, schema_epoch, "
-    "turn_count, last_digested_turn, invite_code, is_public, season_length, calendar_state_json"
+    "turn_count, last_digested_turn, invite_code, is_public, season_length, calendar_state_json, world_seed"
 )
 
 
@@ -562,6 +565,43 @@ def get_session_meta(session_id: int, *, include_world_node: bool = False) -> di
         )
     uow_cache_set(cache_key, res, copy_value=True)
     return res
+
+
+def _coerce_world_seed(raw: Any, fallback_session_id: int) -> int:
+    """Normalize an int or string world_seed (e.g. test overrides) into a stable positive int."""
+    if raw is not None and not isinstance(raw, bool):
+        if isinstance(raw, int):
+            if raw != 0:
+                return abs(raw)
+        else:
+            s_val = str(raw).strip()
+            if s_val:
+                try:
+                    n_val = int(s_val)
+                    if n_val != 0:
+                        return abs(n_val)
+                except ValueError:
+                    h_val = int(hashlib.sha256(s_val.encode("utf-8")).hexdigest()[:16], 16)
+                    return (h_val & ((1 << 63) - 1)) or 1
+    return int(fallback_session_id or 1)
+
+
+def get_session_world_seed(session_id: int, *, session: Optional[Mapping[str, Any]] = None) -> int:
+    """Return the session's stable procedural `world_seed` (falling back to `session_id` for legacy NULL saves)."""
+    sid = int(session_id or 0)
+    if isinstance(session, Mapping) and session.get("world_seed") is not None:
+        return _coerce_world_seed(session.get("world_seed"), sid)
+    if sid <= 0:
+        return 1
+    cache_key = ("session_world_seed", sid)
+    hit, cached = uow_cache_get(cache_key)
+    if hit and cached is not None:
+        return int(cached)
+    meta = get_session_meta(sid)
+    raw = (meta or {}).get("world_seed") if isinstance(meta, Mapping) else None
+    val = _coerce_world_seed(raw, sid)
+    uow_cache_set(cache_key, val)
+    return val
 
 
 def get_session_members(session_id: int) -> list:

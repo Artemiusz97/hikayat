@@ -1236,6 +1236,16 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        76,
+        "add_sessions_world_seed_v76",
+        [
+            "ALTER TABLE sessions ADD COLUMN world_seed INTEGER DEFAULT NULL",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 

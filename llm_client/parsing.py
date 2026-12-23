@@ -63,8 +63,9 @@ _SENTINEL_BARE_TOPIC_ID_RE = re.compile(
     r"^(?:get_to_know|friendly_situational|humor_banter|flirt_chemistry|friction_rivalry|callbacks_history|clear_the_air|deep_vulnerability|romantic_warm|direct_reply|intimate_[a-z0-9_]+|ability_[a-z0-9_]+):[a-z0-9_.-]+$",
     re.IGNORECASE,
 )
+_SENTINEL_EMPTY_PLACEHOLDERS = frozenset({"none", "null", "n/a", "na", "-", "—"})
 _SENTINEL_COLON_TOPIC_KV_RE = re.compile(
-    r"^(topic_id|category)\s*:\s*([^\s|]+)$",
+    r"^(topic_id|category)\s*:\s*([^\s|]*)$",
     re.IGNORECASE,
 )
 _REFUSAL_PROSE_RE = re.compile(
@@ -332,7 +333,7 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
     for seg in parts[opt_start:]:
         clean_seg = seg.strip().strip("[]").strip()
         kv_m = re.match(
-            r"^(ends_dialogue|dismisses_npc|topic_id|category|target|target_npc|target_prop_slug|prop_slug|prop_action|intent|sub_intent|mp_cost|gold_spent|dc|req|requirement|quest_id|stat)\s*=\s*(.+)$",
+            r"^(ends_dialogue|dismisses_npc|topic_id|category|target|target_npc|target_prop_slug|prop_slug|prop_action|intent|sub_intent|mp_cost|gold_spent|dc|req|requirement|quest_id|stat)\s*=\s*(.*)$",
             clean_seg,
             re.IGNORECASE,
         ) or _SENTINEL_COLON_TOPIC_KV_RE.match(clean_seg)
@@ -359,7 +360,8 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
             ):
                 v = v.strip("\"'").strip()
             if k in ("ends_dialogue", "dismisses_npc"):
-                choice_obj[k] = v.lower() in ("true", "1", "yes")
+                if v:
+                    choice_obj[k] = v.lower() in ("true", "1", "yes")
             elif k in ("mp_cost", "gold_spent"):
                 try:
                     choice_obj[k] = max(0, int(float(v)))
@@ -379,7 +381,7 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
                     if choice_obj["stat"] == "NONE":
                         choice_obj["requirement"] = 0
             elif k in ("target", "target_npc"):
-                if v and v.lower() not in ("none", "null"):
+                if v and v.lower() not in _SENTINEL_EMPTY_PLACEHOLDERS:
                     choice_obj["target_npc"] = v
             elif k in ("target_prop_slug", "prop_slug"):
                 from models.llm_schemas import _coerce_target_prop_slug
@@ -391,7 +393,7 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
                 norm_act = _coerce_prop_action(v)
                 if norm_act:
                     choice_obj["prop_action"] = norm_act
-            elif v and v.lower() not in ("none", "null"):
+            elif v and v.lower() not in _SENTINEL_EMPTY_PLACEHOLDERS:
                 choice_obj[k] = v
         elif dc_colon_m:
             choice_obj["requirement"] = (

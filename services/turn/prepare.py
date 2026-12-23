@@ -472,6 +472,7 @@ async def _reconcile_client_direct_choice(
         "sub_obj_id",
         "stage_index",
         "is_quest_action",
+        "quest_resolution_action",
         "is_climax_action",
         "is_story_quest",
         "_python_verified_quest",

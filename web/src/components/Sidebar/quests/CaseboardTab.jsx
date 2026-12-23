@@ -46,7 +46,6 @@ const CaseboardTab = ({
   clueBId,
   setClueBId,
   onSynthesizeDeduction,
-  onAccuseSuspect,
   busyAction,
   t,
 }) => {
@@ -158,23 +157,12 @@ const CaseboardTab = ({
             </select>
           </div>
           {selectedSuspect !== '__all__' && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={Boolean(busyAction)}
-                onClick={() => onAccuseSuspect('private')}
-                className="flex-1 py-1.5 px-2 rounded-lg bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-200 border border-cyan-700/50 text-[11px] font-bold transition-colors"
-              >
-                🗣️ {t('quests.confront_privately', 'Confront Privately')}
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(busyAction)}
-                onClick={() => onAccuseSuspect('formal')}
-                className="flex-1 py-1.5 px-2 rounded-lg bg-red-950/60 hover:bg-red-900/70 text-red-200 border border-red-700/60 text-[11px] font-bold transition-colors"
-              >
-                ⚖️ {t('quests.accuse_publicly', 'Accuse Publicly')}
-              </button>
+            <div className="rounded-lg border border-cyan-700/40 bg-cyan-950/25 px-2.5 py-1.5 text-[11px] text-cyan-200/90 leading-snug hk-quest-prose">
+              {t('quests.confront_in_person_hint', {
+                suspect: selectedSuspect,
+                defaultValue:
+                  'Meet {{suspect}} in person to confront them, or bring your leads before witnesses or authorities to accuse them.',
+              })}
             </div>
           )}
         </div>

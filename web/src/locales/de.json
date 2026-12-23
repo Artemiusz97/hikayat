@@ -385,7 +385,13 @@
     "campaign_end_goals": "Endziele der Kampagne",
     "chronicle_digest": "Chronik-Übersicht (Bisherige Handlung)",
     "academic_main_badge": "Akademische Hauptquest",
-    "academic_year_title": "Schuljahr"
+    "academic_year_title": "Schuljahr",
+    "confront_in_person_hint": "Triff {{suspect}} persönlich, um die Person zur Rede zu stellen, oder lege deine Hinweise Zeugen oder Behörden vor, um Anklage zu erheben.",
+    "turn_in_in_world_hint": "Triff {{client}} persönlich ({{location}}), um diesen Auftrag abzugeben oder abzuschließen.",
+    "macguffin_in_world_hint": "Du trägst {{item}} bei dir — entscheide im Spiel über sein Schicksal (behalten, zerstören oder bei einem Händler/Hehler verkaufen).",
+    "client_fallback": "dem Auftraggeber",
+    "their_location_fallback": "dessen Aufenthaltsort",
+    "item_fallback": "den Gegenstand"
   },
   "quest": {
     "threat_clock": {

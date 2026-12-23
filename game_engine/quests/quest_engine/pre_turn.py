@@ -58,7 +58,9 @@ def resolve_pre_turn_quests_and_clues(
 
 
 def _should_defer_dossier_turn_in(session_id: int, quest: dict) -> bool:
-    """Prevents legacy waypoint auto-claim from bypassing direct_client handoff, advance deduction, twists, or MacGuffin choices."""
+    """Prevents legacy waypoint auto-claim from bypassing direct_client handoff, twists, or MacGuffin choices.
+    Pure `in_field` contracts (even with an upfront advance taken) auto-complete and deduct the advance automatically.
+    """
     if not session_id or not isinstance(quest, dict):
         return False
     if quest.get("is_story_quest") or quest.get("quest_type") in ("Story Quest", "Main Quest"):
@@ -71,12 +73,10 @@ def _should_defer_dossier_turn_in(session_id: int, quest: dict) -> bool:
         return False
     t_rules = dos.get("turn_in_rules") or {}
     t_item = dos.get("tangible_item") or {}
-    econ = dos.get("contract_economy") or {}
     twist = dos.get("twist_spec") or {}
     return bool(
         t_rules.get("mode") == "direct_client"
         or (t_item.get("has_item") and t_item.get("disposition") in ("unclaimed", "acquired"))
-        or econ.get("advance_taken")
         or (twist.get("has_twist") and twist.get("is_discovered"))
     )
 
@@ -151,6 +151,63 @@ def _resolve_pre_turn_quests_impl(
         evaluate_quest_state_predicates(session_id=session_id, user_id=party_uids[0] if party_uids else None)
 
     directives = []
+
+    # In-world server-stamped Quest Agency resolution dispatch (Confront/Accuse/Deliver/Blackmail/Side-Switch/MacGuffin)
+    _q_res_action = str(fa.get("quest_resolution_action") or "").strip().lower() if isinstance(fa, dict) else ""
+    if _q_res_action and action_quest_id and session_id:
+        from game_engine.quests.quest_agency import (
+            resolve_quest_turn_in_or_betrayal,
+            resolve_suspect_accusation,
+        )
+        _eff_turn_qa = int(session.get("turn_count") or len(session.get("history") or []) or 1)
+        _qa_uid = int(party_uids[0] if party_uids else 1)
+        if _q_res_action in ("accuse_private", "accuse_formal"):
+            _acc_target = str(fa.get("target_npc") or "").strip()
+            _acc_mode = "private" if _q_res_action == "accuse_private" else "formal"
+            _acc_res = resolve_suspect_accusation(
+                session_id,
+                action_quest_id,
+                _acc_target,
+                mode=_acc_mode,
+                user_id=_qa_uid,
+                turn_number=_eff_turn_qa,
+            )
+            if _acc_res.get("success"):
+                _tag = "QUEST CONFRONTATION OUTCOME" if _acc_mode == "private" else "PUBLIC ACCUSATION OUTCOME"
+                directives.append(
+                    f"[{_tag}]: {_acc_res.get('message', 'Suspect accusation resolved.')} "
+                    "Dramatize this moment in full dialogue and character reaction in the current scene."
+                )
+            else:
+                directives.append(f"[QUEST ACTION BLOCKED]: {_acc_res.get('reason', 'Could not confront suspect here.')}")
+        elif _q_res_action.startswith("turn_in_"):
+            _disp_map = {
+                "turn_in_deliver": "deliver",
+                "turn_in_side_switch": "side_switch",
+                "turn_in_blackmail": "blackmail_client",
+                "turn_in_keep": "keep",
+                "turn_in_fence": "fence",
+                "turn_in_destroy": "destroy",
+            }
+            _qa_disp = _disp_map.get(_q_res_action)
+            if _qa_disp:
+                _ti_res = resolve_quest_turn_in_or_betrayal(
+                    session_id,
+                    action_quest_id,
+                    _qa_uid,
+                    disposition=_qa_disp,
+                    party_user_ids=party_uids,
+                    current_location=cur_loc,
+                    turn_number=_eff_turn_qa,
+                )
+                if _ti_res.get("success"):
+                    directives.append(
+                        f"[CONTRACT RESOLUTION OUTCOME — {_qa_disp.upper()}]: "
+                        f"Status={_ti_res.get('quest_status', 'Resolved')}, payout={_ti_res.get('gold_awarded', 0)}. "
+                        "Narrate the exact in-world handoff, betrayal, blackmail, or item disposal cleanly."
+                    )
+                else:
+                    directives.append(f"[QUEST ACTION BLOCKED]: {_ti_res.get('reason', 'Could not resolve contract here.')}")
 
     # Fast-forward time if wait action selected
     if act_approach in ("wait_for_window", "wait_until_morning") and act_wait_minutes > 0 and session_id:
