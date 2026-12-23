@@ -2269,7 +2269,9 @@
     "unit_hidden_hint": "Interior hidden until unlocked or invited",
     "other_matches_banner": "{{count}} other place in this region matches — View all",
     "other_matches_banner_plural": "{{count}} other places in this region match — View all",
-    "npc_count_title": "{{count}} known present"
+    "npc_count_title": "{{count}} known present",
+    "expand_room": "Expand {{name}}",
+    "collapse_room": "Collapse {{name}}"
   },
   "merchant": {
     "title_fallback": "Merchant Emporium",

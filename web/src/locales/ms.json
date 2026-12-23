@@ -2269,7 +2269,9 @@
     "unit_hidden_hint": "Bahagian dalam tersembunyi sehingga dibuka kunci atau dijemput",
     "other_matches_banner": "{{count}} tempat lain di kawasan ini sepadan — Lihat semua",
     "other_matches_banner_plural": "{{count}} tempat lain di kawasan ini sepadan — Lihat semua",
-    "npc_count_title": "{{count}} dikenali hadir"
+    "npc_count_title": "{{count}} dikenali hadir",
+    "expand_room": "Kembangkan {{name}}",
+    "collapse_room": "Runtuhkan {{name}}"
   },
   "merchant": {
     "title_fallback": "Emporium Saudagar",

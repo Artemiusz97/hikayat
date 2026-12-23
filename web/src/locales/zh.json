@@ -2269,7 +2269,9 @@
     "unit_hidden_hint": "内部未解锁或未受邀前不可见",
     "other_matches_banner": "该区域另有 {{count}} 个匹配地点 — 查看全部",
     "other_matches_banner_plural": "该区域另有 {{count}} 个匹配地点 — 查看全部",
-    "npc_count_title": "{{count}} 名已知角色在场"
+    "npc_count_title": "{{count}} 名已知角色在场",
+    "expand_room": "展开 {{name}}",
+    "collapse_room": "收起 {{name}}"
   },
   "merchant": {
     "title_fallback": "商人集市",

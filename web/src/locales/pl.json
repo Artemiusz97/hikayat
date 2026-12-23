@@ -2269,7 +2269,9 @@
     "unit_hidden_hint": "Wnętrze ukryte do czasu odblokowania lub zaproszenia",
     "other_matches_banner": "Pasuje jeszcze {{count}} inne miejsce w tym regionie — Pokaż wszystkie",
     "other_matches_banner_plural": "Pasują jeszcze {{count}} inne miejsca w tym regionie — Pokaż wszystkie",
-    "npc_count_title": "{{count}} znanych obecnych"
+    "npc_count_title": "{{count}} znanych obecnych",
+    "expand_room": "Rozwiń {{name}}",
+    "collapse_room": "Zwiń {{name}}"
   },
   "merchant": {
     "title_fallback": "Emporium Kupieckie",

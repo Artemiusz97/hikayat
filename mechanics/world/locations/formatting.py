@@ -2382,6 +2382,33 @@ def get_zone_summary_tree(
                     if _d_nid and _d_nid != _u_nid:
                         hidden_desc_to_unit[_d_nid] = _u_nid
 
+            _curr_nid_str = str(curr_node_id or "").strip()
+            hidden_occ_node_ids: set[str] = set(hidden_desc_to_unit.keys())
+            for _u_nid in hidden_unit_ids:
+                if _u_nid == _curr_nid_str:
+                    continue
+                _u_desc_ids = {
+                    str(_d.get("node_id") or "").strip()
+                    for _d in get_descendants_in_memory(_u_nid, node_by_id)
+                    if str(_d.get("node_id") or "").strip()
+                }
+                if _curr_nid_str and _curr_nid_str in _u_desc_ids:
+                    continue
+                hidden_occ_node_ids.add(_u_nid)
+            for _wn in all_nodes:
+                if not isinstance(_wn, dict) or str(_wn.get("node_type") or "").upper() != "ROOM":
+                    continue
+                _w_nid = str(_wn.get("node_id") or "").strip()
+                if not _w_nid or _w_nid == _curr_nid_str:
+                    continue
+                _w_st = eval_ctx["state_by_id"].get(_w_nid) or _parse_room_state_dict(_wn)
+                if _w_st.get("is_hidden") and not _w_st.get("discovered"):
+                    hidden_occ_node_ids.add(_w_nid)
+                    for _wd in get_descendants_in_memory(_w_nid, node_by_id):
+                        _wd_nid = str(_wd.get("node_id") or "").strip()
+                        if _wd_nid and _wd_nid != _curr_nid_str:
+                            hidden_occ_node_ids.add(_wd_nid)
+
             occ_by_node = build_location_occupancy_index(
                 session_id,
                 scen_key=scen_key,
@@ -2389,8 +2416,8 @@ def get_zone_summary_tree(
                 curr_min=curr_min,
                 node_by_id=node_by_id,
                 session=sess_row if isinstance(sess_row, dict) else None,
-                curr_node_id=str(curr_node_id or ""),
-                hidden_node_ids=set(hidden_desc_to_unit.keys()) if hidden_desc_to_unit else None,
+                curr_node_id=_curr_nid_str,
+                hidden_node_ids=hidden_occ_node_ids if hidden_occ_node_ids else None,
             )
 
             # Single-source Dijkstra from current node across world_edges + room/facility links

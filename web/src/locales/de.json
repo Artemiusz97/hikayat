@@ -2269,7 +2269,9 @@
     "unit_hidden_hint": "Innenbereich verborgen, bis entsperrt oder eingeladen",
     "other_matches_banner": "{{count}} weiterer Ort in dieser Region passt — Alle anzeigen",
     "other_matches_banner_plural": "{{count}} weitere Orte in dieser Region passen — Alle anzeigen",
-    "npc_count_title": "{{count}} bekannte anwesend"
+    "npc_count_title": "{{count}} bekannte anwesend",
+    "expand_room": "{{name}} erweitern",
+    "collapse_room": "{{name}} einklappen"
   },
   "merchant": {
     "title_fallback": "Händler-Emporium",

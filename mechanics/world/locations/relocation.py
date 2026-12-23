@@ -631,8 +631,16 @@ def find_nearby_discreet_node(
         is_direct_child_alcove = (n_parent == eff_nid and n_role == "alcove")
         is_edge_linked_alcove = (nid in alcove_edge_targets and n_role == "alcove")
         is_direct_child = (n_parent == eff_nid) or nid.startswith(eff_nid + "__")
-        if is_direct_child_alcove or is_edge_linked_alcove or is_direct_child:
-            pri = 0 if is_direct_child_alcove else (1 if is_edge_linked_alcove else 2)
+        is_legacy_prefixed_sibling = bool(
+            curr_parent and n_parent == curr_parent and nid.startswith(eff_nid + "_")
+        )
+        if is_direct_child_alcove or is_edge_linked_alcove or is_direct_child or is_legacy_prefixed_sibling:
+            pri = (
+                0 if is_direct_child_alcove
+                else 1 if is_edge_linked_alcove
+                else 2 if is_direct_child
+                else 3
+            )
             affiliated.append(((pri, *sort_key), n))
         elif curr_parent and n_parent == curr_parent:
             other_siblings.append((sort_key, n))

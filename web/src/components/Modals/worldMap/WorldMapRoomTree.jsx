@@ -233,7 +233,9 @@ const WorldMapRoomTree = ({
                         onToggleRoomExpanded?.(nodeId, isExpanded);
                       }}
                       aria-expanded={isExpanded}
-                      aria-label={isExpanded ? `Collapse ${nodeName}` : `Expand ${nodeName}`}
+                      aria-label={isExpanded
+                        ? t('atlas.collapse_room', { name: nodeName, defaultValue: `Collapse ${nodeName}` })
+                        : t('atlas.expand_room', { name: nodeName, defaultValue: `Expand ${nodeName}` })}
                       className="inline-flex items-center justify-center h-6 w-6 rounded hover:bg-white/10 text-gray-300 hover:text-gray-100 shrink-0 cursor-pointer"
                     >
                       {isExpanded

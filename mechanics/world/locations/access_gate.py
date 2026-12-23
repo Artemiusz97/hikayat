@@ -867,8 +867,12 @@ def get_node_effective_access_info(
     }
     child_own_tier = str(node.get("access_tier") or "open").strip().lower()
     child_own_rank = _access_tier_rank.get(child_own_tier, 0)
-    child_priv_lvl = str(node.get("privacy_level") or state.get("privacy_level") or "").strip().lower()
-    if child_priv_lvl == "private" and child_own_rank < _access_tier_rank["private"]:
+    child_col_priv = str(node.get("privacy_level") or "").strip().lower()
+    child_state_priv = str(state.get("privacy_level") or "").strip().lower()
+    if (
+        (child_col_priv == "private" or child_state_priv == "private")
+        and child_own_rank < _access_tier_rank["private"]
+    ):
         child_own_rank = _access_tier_rank["private"]
     child_explicitly_locked = bool(state.get("is_locked") or state.get("locked"))
 
@@ -878,6 +882,13 @@ def get_node_effective_access_info(
         anc_type = str(anc_node.get("node_type") or "").upper()
         if anc_type != "FACILITY" and get_node_space_role(anc_node) not in CONTAINER_SPACE_ROLES:
             return False
+        if (
+            anc_type == "FACILITY"
+            and str(anc_node.get("node_id") or "") in ("fac_agency_residence", "fac_temple_residence")
+            and anc_state.get("starter_unlocked")
+            and not anc_state.get("deed_owned")
+        ):
+            return False
         if not (
             anc_state.get("unlocked_permanent")
             or (anc_state.get("unlocked_until_day") or 0) >= current_day
@@ -885,6 +896,13 @@ def get_node_effective_access_info(
             return False
         anc_tier = str(anc_node.get("access_tier") or "open").strip().lower()
         anc_rank = _access_tier_rank.get(anc_tier, 0)
+        anc_col_priv = str(anc_node.get("privacy_level") or "").strip().lower()
+        anc_state_priv = str(anc_state.get("privacy_level") or "").strip().lower()
+        if (
+            (anc_col_priv == "private" or anc_state_priv == "private")
+            and anc_rank < _access_tier_rank["private"]
+        ):
+            anc_rank = _access_tier_rank["private"]
         return child_own_rank <= anc_rank
 
     is_unlocked = bool(

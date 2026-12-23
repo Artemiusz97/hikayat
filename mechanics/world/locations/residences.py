@@ -183,20 +183,24 @@ def get_player_owned_or_starter_property_for_node(
     props = db.get_player_properties(int(session_id)) if player_properties is None else player_properties
     for p in props:
         fac_id = str(p.get("facility_node_id") or "")
-        if fac_id and fac_id in ancestor_ids:
-            enriched = dict(p)
-            if not enriched.get("is_starter"):
+        if not p.get("is_starter"):
+            if fac_id and fac_id in ancestor_ids:
+                enriched = dict(p)
                 cat = resolve_realty_entry(str(p.get("property_id") or ""), session_or_id=sess)
                 if cat:
                     enriched["catalog_entry"] = cat
-            return enriched
-        if not p.get("is_starter"):
+                return enriched
             cat = resolve_realty_entry(str(p.get("property_id") or ""), session_or_id=sess)
             if cat and (ancestor_ids & set(cat.get("all_room_ids", ()))):
                 enriched = dict(p)
                 enriched["catalog_entry"] = cat
                 return enriched
         else:
+            if fac_id and target == fac_id:
+                return dict(p)
+            bed_nid = str(p.get("bedroom_node_id") or "").strip()
+            if bed_nid and bed_nid in ancestor_ids:
+                return dict(p)
             for st_spec in STARTER_QUARTERS_MAP.values():
                 if st_spec["facility_node_id"] == fac_id and (ancestor_ids & set(st_spec.get("all_room_ids", ()))):
                     return dict(p)
@@ -210,7 +214,13 @@ def get_player_owned_or_starter_property_for_node(
             or ("student_freelancer" if str(sess.get("origin_mode") or "").lower() == "student" else "public_agency")
         )
         st_spec = resolve_starter_quarters_spec(fk, session_or_id=sess)
-        if st_spec["facility_node_id"] in ancestor_ids or (ancestor_ids & set(st_spec.get("all_room_ids", ()))):
+        st_fac_id = str(st_spec.get("facility_node_id") or "")
+        st_bed_id = str(st_spec.get("bedroom_node_id") or "")
+        if (
+            (st_fac_id and target == st_fac_id)
+            or (st_bed_id and st_bed_id in ancestor_ids)
+            or bool(ancestor_ids & set(st_spec.get("all_room_ids", ())))
+        ):
             return {
                 "property_id": st_spec["property_id"],
                 "facility_node_id": st_spec["facility_node_id"],

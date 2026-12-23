@@ -7,6 +7,7 @@ import WorldMapLegendBar from './worldMap/WorldMapLegendBar';
 import WorldMapZoneList from './worldMap/WorldMapZoneList';
 import WorldMapBreadcrumbs from './worldMap/WorldMapBreadcrumbs';
 import WorldMapFacilityRow from './worldMap/WorldMapFacilityRow';
+import WorldMapIconTooltip, { getAtlasIconMeta } from './worldMap/WorldMapIconTooltip';
 import WorldMapRoomTree from './worldMap/WorldMapRoomTree';
 
 const WorldMapModal = ({
@@ -298,11 +299,29 @@ const WorldMapModal = ({
                             {t('atlas.here', 'Here')}
                           </span>
                         )}
-                        {activeHeaderAccess && !activeHeaderAccess.iconOnly && (
+                        {activeHeaderAccess && (activeHeaderAccess.iconOnly && activeHeaderAccess.iconKey ? (() => {
+                          const meta = getAtlasIconMeta(activeHeaderAccess.iconKey, t);
+                          return (
+                            <WorldMapIconTooltip
+                              id={`header-${activeHeaderEntity?.node_id || 'active'}-${activeHeaderAccess.iconKey}`}
+                              icon={meta.icon}
+                              ariaLabel={meta.label}
+                              title={meta.label}
+                              description={meta.description}
+                              className={meta.chipCls}
+                              activeTooltip={activeTooltip}
+                              onOpen={openTooltip}
+                              onClose={closeTooltip}
+                              stopPropagation={true}
+                              align="start"
+                              popoverClassName="max-w-[min(16rem,calc(100vw-3rem))]"
+                            />
+                          );
+                        })() : (
                           <span className={`text-[11px] px-2 py-0.5 rounded-full border font-medium leading-snug ${activeHeaderAccess.cls}`}>
                             {activeHeaderAccess.label}
                           </span>
-                        )}
+                        ))}
                       </div>
                       {!activeHeaderIsHere && (
                         <button

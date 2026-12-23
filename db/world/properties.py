@@ -78,12 +78,27 @@ def _set_facility_unlock_state(
 ) -> None:
     if not session_id or not facility_node_id:
         return
+    allowed_set: set[str] | None = None
+    if unlocked and marker_key == "starter_unlocked" and facility_node_id in (
+        "fac_agency_residence",
+        "fac_temple_residence",
+    ):
+        st_map = _realty_attr("STARTER_QUARTERS_MAP")
+        allowed_rooms: set[str] = set()
+        for spec in (st_map or {}).values():
+            if isinstance(spec, dict) and spec.get("facility_node_id") == facility_node_id:
+                allowed_rooms.update(str(rid) for rid in (spec.get("all_room_ids") or ()) if rid)
+        allowed_set = allowed_rooms
     rows = conn.execute(
         "SELECT node_id, state_json FROM world_nodes WHERE session_id = ? AND (node_id = ? OR parent_id = ?)",
         (int(session_id), facility_node_id, facility_node_id),
     ).fetchall()
+    excluded_child_ids: set[str] = set()
     for r in rows:
         nid = r["node_id"]
+        if allowed_set is not None and nid != facility_node_id and nid not in allowed_set:
+            excluded_child_ids.add(str(nid))
+            continue
         try:
             st = json.loads(r["state_json"] or "{}")
             if not isinstance(st, dict):
@@ -102,26 +117,54 @@ def _set_facility_unlock_state(
             (json.dumps(st), int(session_id), nid),
         )
     if unlocked:
-        conn.execute(
-            """UPDATE world_edges
-               SET is_locked = 0
-               WHERE session_id = ?
-                 AND (
-                     from_node_id = ?
-                     OR to_node_id = ?
-                     OR from_node_id IN (SELECT node_id FROM world_nodes WHERE session_id = ? AND parent_id = ?)
-                     OR to_node_id IN (SELECT node_id FROM world_nodes WHERE session_id = ? AND parent_id = ?)
-                 )""",
-            (
-                int(session_id),
-                facility_node_id,
-                facility_node_id,
-                int(session_id),
-                facility_node_id,
-                int(session_id),
-                facility_node_id,
-            ),
-        )
+        if excluded_child_ids:
+            excl_placeholders = ",".join("?" for _ in excluded_child_ids)
+            excl_tuple = tuple(excluded_child_ids)
+            conn.execute(
+                f"""UPDATE world_edges
+                   SET is_locked = 0
+                   WHERE session_id = ?
+                     AND (
+                         from_node_id = ?
+                         OR to_node_id = ?
+                         OR from_node_id IN (SELECT node_id FROM world_nodes WHERE session_id = ? AND parent_id = ?)
+                         OR to_node_id IN (SELECT node_id FROM world_nodes WHERE session_id = ? AND parent_id = ?)
+                     )
+                     AND from_node_id NOT IN ({excl_placeholders})
+                     AND to_node_id NOT IN ({excl_placeholders})""",
+                (
+                    int(session_id),
+                    facility_node_id,
+                    facility_node_id,
+                    int(session_id),
+                    facility_node_id,
+                    int(session_id),
+                    facility_node_id,
+                    *excl_tuple,
+                    *excl_tuple,
+                ),
+            )
+        else:
+            conn.execute(
+                """UPDATE world_edges
+                   SET is_locked = 0
+                   WHERE session_id = ?
+                     AND (
+                         from_node_id = ?
+                         OR to_node_id = ?
+                         OR from_node_id IN (SELECT node_id FROM world_nodes WHERE session_id = ? AND parent_id = ?)
+                         OR to_node_id IN (SELECT node_id FROM world_nodes WHERE session_id = ? AND parent_id = ?)
+                     )""",
+                (
+                    int(session_id),
+                    facility_node_id,
+                    facility_node_id,
+                    int(session_id),
+                    facility_node_id,
+                    int(session_id),
+                    facility_node_id,
+                ),
+            )
 
 
 def _session_dict_from_conn(conn: sqlite3.Connection, session_id: int) -> dict[str, Any]:

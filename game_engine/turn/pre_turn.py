@@ -2599,7 +2599,6 @@ def _run_pre_turn_phase_impl(
                     from mechanics.world.locations.residences import get_player_owned_or_starter_property_for_node
                     from mechanics.world.locations.room_tree import (
                         get_node_space_role,
-                        get_owning_facility_in_memory,
                         get_owning_unit_in_memory,
                     )
                     _gv_sl = getattr(ctx, "graph_view", None)
@@ -2632,14 +2631,9 @@ def _run_pre_turn_phase_impl(
                             and get_node_space_role(_cur_node_sl) != "alcove"
                             and _is_living_or_kitchen
                         ):
-                            _own_fac_sl = get_owning_facility_in_memory(_unit_id_sl, _nmap_sl)
                             _owned_prop_sl = get_player_owned_or_starter_property_for_node(
                                 session_id_val, node_id=_unit_id_sl, session=session
                             )
-                            if not _owned_prop_sl and _own_fac_sl:
-                                _owned_prop_sl = get_player_owned_or_starter_property_for_node(
-                                    session_id_val, node_id=str(_own_fac_sl.get("node_id") or ""), session=session
-                                )
                             if _owned_prop_sl:
                                 _bed_loc_sl = format_node_hierarchy(session_id_val, _bed_nid_sl)
                                 _bed_sleep_ctx = get_location_sleep_context(
