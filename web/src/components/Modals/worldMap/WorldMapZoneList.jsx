@@ -130,7 +130,7 @@ const WorldMapZoneList = ({
                           : ''
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2 w-full min-w-0">
+                    <div className="flex items-start justify-between flex-wrap gap-x-2 gap-y-1 w-full min-w-0">
                       <div className="flex items-start gap-1.5 min-w-0 flex-1">
                         <span className={`${useTwoColumnDrawer ? 'text-xs' : 'text-sm'} leading-snug shrink-0`} aria-hidden="true">
                           {z.is_current ? '🧭' : (z.emoji || '📍')}
@@ -139,9 +139,9 @@ const WorldMapZoneList = ({
                           {z.display_name || z.zone_name}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center justify-end gap-1 min-w-0 max-w-[48%] ml-auto">
                         {hasQuest && primaryQuestMeta && (
-                          <span className={`px-1.5 py-0.5 rounded-full border text-[11px] font-semibold leading-snug break-words text-right ${primaryQuestMeta.badgeCls}`}>
+                          <span className={`px-1.5 py-0.5 rounded-full border text-[11px] font-semibold leading-snug break-words text-right min-w-0 ${primaryQuestMeta.badgeCls}`}>
                             {primaryQuestMeta.icon}{' '}
                             {questCount === 1
                               ? t('atlas.region_quest_count', { count: 1, defaultValue: '1 Quest' })

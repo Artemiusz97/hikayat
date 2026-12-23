@@ -32,7 +32,10 @@ const WorldMapHeader = ({
   const resolvedRealmNames =
     realmNames ?? (mapData?.current_realm?.name ? [mapData.current_realm.name] : null);
   const displayedCurrLoc =
-    cleanCurrLoc && !hasArrowDelimiter(cleanCurrLoc) && roomDepth == null
+    cleanCurrLoc &&
+    !hasArrowDelimiter(cleanCurrLoc) &&
+    resolvedRoomDepth == null &&
+    !resolvedRealmNames?.length
       ? cleanCurrLoc
       : hasArrowDelimiter(cleanCurrLoc) || rawLoc
         ? formatCleanLocation(hasArrowDelimiter(cleanCurrLoc) ? cleanCurrLoc : rawLoc, {
