@@ -846,23 +846,32 @@ def get_node_effective_access_info(
                 tier = anc_tier
                 break
 
+    from .room_tree import CONTAINER_SPACE_ROLES, get_node_space_role
     # State JSON check for unlocks and residue
     if isinstance(ctx_state_by_id, Mapping):
         state = ctx_state_by_id.get(node_id) or {}
-        anc_states = [ctx_state_by_id.get(str(a["node_id"])) or {} for a in inherit_ancestors]
+        anc_pairs = [(a, ctx_state_by_id.get(str(a["node_id"])) or {}) for a in inherit_ancestors]
         fac_state = (ctx_state_by_id.get(str(fac_node["node_id"])) or {}) if fac_node else {}
     else:
         state = db.get_world_node_state(session_id, node_id)
-        anc_states = [db.get_world_node_state(session_id, str(a["node_id"])) for a in inherit_ancestors]
+        anc_pairs = [(a, db.get_world_node_state(session_id, str(a["node_id"]))) for a in inherit_ancestors]
         fac_state = db.get_world_node_state(session_id, str(fac_node["node_id"])) if fac_node else {}
+
+    # Downward unlock inheritance: only FACILITY or container ('unit'|'wing') ancestors cascade downward.
+    # General ROOM floors/hallways (e.g. loc_hosp_floor_13) must never unlock stricter child rooms.
+    def _ancestor_grants_unlock(anc_node: Mapping[str, Any], anc_state: Mapping[str, Any]) -> bool:
+        anc_type = str(anc_node.get("node_type") or "").upper()
+        if anc_type != "FACILITY" and get_node_space_role(anc_node) not in CONTAINER_SPACE_ROLES:
+            return False
+        return bool(
+            anc_state.get("unlocked_permanent")
+            or (anc_state.get("unlocked_until_day") or 0) >= current_day
+        )
 
     is_unlocked = bool(
         state.get("unlocked_permanent")
         or (state.get("unlocked_until_day") or 0) >= current_day
-        or any(
-            ast.get("unlocked_permanent") or (ast.get("unlocked_until_day") or 0) >= current_day
-            for ast in anc_states
-        )
+        or any(_ancestor_grants_unlock(a, ast) for a, ast in anc_pairs)
     )
 
     # Curfew evaluation (static + dynamic world schedule, walking ancestors up to FACILITY)
@@ -1138,8 +1147,10 @@ def get_node_effective_access_info(
     else:
         status_badge = "Open"
 
-    from .room_tree import get_node_space_role
-    is_local_only_residue = (get_node_space_role(node) == "alcove" or len(room_ancestors) > 0)
+    is_local_only_residue = (
+        get_node_space_role(node) in (CONTAINER_SPACE_ROLES | {"alcove"})
+        or len(room_ancestors) > 0
+    )
     if is_local_only_residue:
         residue = state.get("scene_residue") or ""
         residue_log = state.get("scene_residue_log") or []
@@ -2324,17 +2335,33 @@ def evaluate_node_access_gate(
                         is_high_bond
                         or dbell.get("override_reason") in ("storm_shelter", "birthday", "affinity", "cohabitant", "spare_key", "commitment_or_crisis")
                     ):
+                        invite_nid = str(dbell.get("invite_node_id") or "").strip()
                         if persist_db:
                             record_node_unlock(session_id, target_node_id, unlock_type="day", current_day=curr_day, reason="resident_welcome")
-                            from .room_tree import CONTAINER_SPACE_ROLES, get_node_space_role
+                            from .room_tree import CONTAINER_SPACE_ROLES, get_node_space_role, resolve_landing_node_id
                             if get_node_space_role(node) in CONTAINER_SPACE_ROLES:
                                 from .unit_templates import ensure_unit_interior_materialized
-                                ensure_unit_interior_materialized(session_id, target_node_id, turn_number=int((session.get("turn_count") if isinstance(session, dict) else 0) or 0))
+                                mat_res = ensure_unit_interior_materialized(
+                                    session_id,
+                                    target_node_id,
+                                    turn_number=int((session.get("turn_count") if isinstance(session, dict) else 0) or 0),
+                                )
+                                if not invite_nid:
+                                    cand_ent = str((mat_res or {}).get("entrance_node_id") or "").strip()
+                                    if not cand_ent:
+                                        refreshed_nodes = {
+                                            str(n.get("node_id") or ""): n
+                                            for n in (db.get_session_world_nodes(session_id) or [])
+                                            if isinstance(n, Mapping) and n.get("node_id")
+                                        }
+                                        cand_ent = resolve_landing_node_id(target_node_id, refreshed_nodes)
+                                    if cand_ent and cand_ent != target_node_id:
+                                        invite_nid = cand_ent
                             if graph_view is not None:
                                 graph_view.clear_volatile_caches()
                         welcome_res: dict[str, Any] = {"gated": False, "unlocked_by": "resident_welcome", "resident_name": res_name}
-                        if dbell.get("invite_node_id"):
-                            welcome_res["invite_node_id"] = str(dbell["invite_node_id"])
+                        if invite_nid and invite_nid != target_node_id:
+                            welcome_res["invite_node_id"] = invite_nid
                         return welcome_res
                 else:
                     if is_high_bond and safe_min < 1320:
@@ -3006,9 +3033,9 @@ def record_turn_scene_residue(
     }
 
     db.update_world_node_state(session_id, node_id, updates)
-    from .room_tree import get_node_space_role
+    from .room_tree import CONTAINER_SPACE_ROLES, get_node_space_role
     parent_id = str(node.get("parent_id") or "").strip()
-    if parent_id and node.get("node_type") == "ROOM" and get_node_space_role(node) != "alcove":
+    if parent_id and node.get("node_type") == "ROOM" and get_node_space_role(node) not in (CONTAINER_SPACE_ROLES | {"alcove"}):
         parent_node = db.get_world_node(session_id, parent_id)
         if parent_node and str(parent_node.get("node_type") or "").upper() == "FACILITY":
             db.update_world_node_state(session_id, parent_id, updates)

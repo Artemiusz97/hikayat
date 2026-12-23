@@ -178,6 +178,7 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "sub_intent",
     "is_combat_sim_choice",
     "is_desire_room_choice",
+    "create_alcove_spec",
 )
 
 _SERVER_STAMPED_EXTRA_CHOICE_KEYS = (

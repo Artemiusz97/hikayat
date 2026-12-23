@@ -1623,6 +1623,7 @@ async def prepare_and_roll_action(
                 "clue_pair_ids",
                 "approach",
                 "is_anomaly_inquiry",
+                "create_alcove_spec",
             ):
                 chosen.pop(_priv_k, None)
             _combat_tactic_ok = (

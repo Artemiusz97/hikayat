@@ -1415,7 +1415,13 @@ def evaluate_shop_staff_availability(
         merchant_type=merchant_type,
         turn_number=turn_number,
     )
-    if str(merchant_type or "").strip() == "festival_stall" and not result.get("available"):
+    _is_non_service_alcove = bool(
+        isinstance(node, Mapping)
+        and str(node.get("node_type") or "").strip().upper() == "ROOM"
+        and str(node.get("space_role") or parse_node_state(node).get("space_role") or "").strip().lower() == "alcove"
+        and parse_node_state(node).get("allow_parent_service") is not True
+    )
+    if str(merchant_type or "").strip() == "festival_stall" and not result.get("available") and not _is_non_service_alcove:
         from mechanics.economy.merchant import evaluate_festival_stall_availability
 
         eff_lang = str(lang or (eff_session or {}).get("ui_language") or (eff_session or {}).get("language") or "en")
@@ -1453,20 +1459,6 @@ def _evaluate_shop_staff_availability_core(
     if sid > 0:
         heal_stale_civic_hq_staff(sid, scen_key=eff_scen)
     is_room_node = isinstance(node, Mapping) and str(node.get("node_type") or "").strip().upper() == "ROOM"
-    eff_loc_name = str((node or {}).get("name") or eff_loc or "").strip()
-    if is_room_node:
-        room_probe_loc = _build_room_shop_probe_location(sid, node, eff_loc)
-        has_shop_keyword = bool(room_probe_loc and location_has_merchant_shop(room_probe_loc, scen_key=eff_scen))
-    else:
-        has_shop_keyword = bool(
-            (eff_loc_name and location_has_merchant_shop(eff_loc_name, scen_key=eff_scen))
-            or (eff_loc and location_has_merchant_shop(eff_loc, scen_key=eff_scen))
-        )
-
-    event_bypass = _check_world_event_market_bypass(sid, resolved_node_id, node, eff_loc, has_shop_keyword, eff_scen)
-    if event_bypass is not None:
-        return event_bypass
-
     if is_room_node:
         alc_meta_chk = parse_node_state(node)
         alc_role_chk = str(node.get("space_role") or alc_meta_chk.get("space_role") or "").strip().lower()
@@ -1477,6 +1469,23 @@ def _evaluate_shop_staff_availability_core(
                 reason_message="No open shopkeeper or traveling merchant is stationed inside this discreet alcove.",
                 facility_node_id=resolved_node_id,
             )
+
+    eff_loc_name = str((node or {}).get("name") or eff_loc or "").strip()
+    if is_room_node:
+        room_probe_loc = _build_room_shop_probe_location(sid, node, eff_loc)
+        has_shop_keyword = bool(
+            room_probe_loc
+            and location_has_merchant_shop(room_probe_loc, scen_key=eff_scen, node=node, session_id=sid)
+        )
+    else:
+        has_shop_keyword = bool(
+            (eff_loc_name and location_has_merchant_shop(eff_loc_name, scen_key=eff_scen))
+            or (eff_loc and location_has_merchant_shop(eff_loc, scen_key=eff_scen))
+        )
+
+    event_bypass = _check_world_event_market_bypass(sid, resolved_node_id, node, eff_loc, has_shop_keyword, eff_scen)
+    if event_bypass is not None:
+        return event_bypass
 
     if is_kiosk_location(eff_loc, node=node):
         return _availability_result(available=True, reason="kiosk_bypass", reason_message="An automated self-service kiosk hums softly, ready to dispense stock.", facility_node_id=resolved_node_id)

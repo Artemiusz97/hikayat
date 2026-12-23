@@ -1272,10 +1272,10 @@ def _apply_unit_home_room_staging(
     for blk, val in out.items():
         if val != home_node:
             continue
-        if blk == "night":
-            out[blk] = sleep_home_node
-        elif current_minute is not None and blk in (phase_key, canon_key):
+        if current_minute is not None and blk in (phase_key, canon_key):
             out[blk] = sleep_home_node if is_asleep_now else awake_home_node
+        elif blk in ("night", "late_night"):
+            out[blk] = sleep_home_node
         else:
             out[blk] = awake_home_node
     return out
