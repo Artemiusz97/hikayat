@@ -1,6 +1,10 @@
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Map, MapPin, Maximize2, RefreshCw, X } from 'lucide-react';
 import { MotionButton } from '../../Common/MotionPrimitives';
+import { formatCleanLocation, formatFullLocationPath } from '../../../utils/locationFormat';
+
+const hasArrowDelimiter = (value) =>
+  typeof value === 'string' && /(?:➔|->|✖)/.test(value);
 
 const WorldMapHeader = ({
   titleId,
@@ -12,11 +16,34 @@ const WorldMapHeader = ({
   loading,
   canTravel,
   travelBlockedReason,
+  legendOpen = false,
+  onToggleLegend = null,
+  legendId = undefined,
+  realmNames = null,
+  roomDepth = null,
   onRefresh,
   onExpandModal,
   onClose,
 }) => {
   const { t } = useTranslation();
+
+  const rawLoc = mapData?.current_location || '';
+  const resolvedRoomDepth = roomDepth ?? mapData?.current_drill_path?.room_depth ?? null;
+  const resolvedRealmNames =
+    realmNames ?? (mapData?.current_realm?.name ? [mapData.current_realm.name] : null);
+  const displayedCurrLoc =
+    cleanCurrLoc && !hasArrowDelimiter(cleanCurrLoc) && roomDepth == null
+      ? cleanCurrLoc
+      : hasArrowDelimiter(cleanCurrLoc) || rawLoc
+        ? formatCleanLocation(hasArrowDelimiter(cleanCurrLoc) ? cleanCurrLoc : rawLoc, {
+            includeZone: true,
+            style: 'badge',
+            realmNames: resolvedRealmNames,
+            roomDepth: resolvedRoomDepth,
+          })
+        : cleanCurrLoc || t('atlas.unknown_area', 'Unknown Area');
+  const resolvedTooltip =
+    fullCurrLocTooltip || (rawLoc ? formatFullLocationPath(rawLoc) : '');
 
   return (
     <>
@@ -28,8 +55,8 @@ const WorldMapHeader = ({
             </div>
           )}
           <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex items-center flex-wrap gap-2">
-              <h2 id={titleId} className={`hk-atlas-heading font-rpg font-bold ${isDrawer ? 'text-sm' : 'text-base sm:text-lg'} text-gray-100 tracking-wide truncate`}>
+            <div className="flex items-center flex-wrap gap-2 min-w-0">
+              <h2 id={titleId} className={`hk-atlas-heading font-rpg font-bold ${isDrawer ? 'text-sm' : 'text-base sm:text-lg'} text-gray-100 tracking-wide leading-snug break-words`}>
                 {t('atlas.title', 'World Atlas & Fast-Travel')}
               </h2>
               {mapData?.show_realm_badge && mapData?.current_realm && (
@@ -52,17 +79,30 @@ const WorldMapHeader = ({
                 </span>
               )}
             </div>
-            <p className={`${isDrawer ? 'text-xs' : 'text-sm'} text-gray-300 flex items-start gap-1.5 hk-atlas-prose`} title={fullCurrLocTooltip}>
+            <p className={`${isDrawer ? 'text-xs' : 'text-sm'} text-gray-300 flex items-start gap-1.5 hk-atlas-prose min-w-0`} title={resolvedTooltip || undefined}>
               <MapPin size={14} className="text-fantasy-accent shrink-0 mt-0.5" aria-hidden="true" />
-              <span className="min-w-0 truncate">
+              <span className="min-w-0 break-words leading-snug">
                 {!isDrawer && <span className="text-gray-400 mr-1.5">{t('atlas.current_position', 'Current Position:')}</span>}
-                <strong className="text-gray-100 font-semibold">{cleanCurrLoc}</strong>
+                <strong className="text-gray-100 font-semibold">{displayedCurrLoc}</strong>
               </span>
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {typeof onToggleLegend === 'function' && (
+            <MotionButton
+              type="button"
+              onClick={onToggleLegend}
+              aria-label={t('atlas.legend_button_aria', 'Toggle icon legend')}
+              aria-expanded={Boolean(legendOpen)}
+              aria-controls={legendId || undefined}
+              title={t('atlas.legend_button_aria', 'Toggle icon legend')}
+              className={`hk-icon-btn font-bold text-sm leading-none ${isDrawer ? 'h-8 min-w-8' : 'min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px]'}`}
+            >
+              ?
+            </MotionButton>
+          )}
           <MotionButton
             onClick={onRefresh}
             disabled={loading}
