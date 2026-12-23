@@ -82,35 +82,108 @@ export const getLeafLocationLabel = (session, fallback = 'Hikayat') => {
   return parts[parts.length - 1] || session?.scene_title || fallback;
 };
 
-export const formatCleanLocation = (rawLoc, { includeZone = true, style = 'badge' } = {}) => {
+const normalizeRealmNamesSet = (realmNames) => {
+  const out = new Set();
+  if (!realmNames) return out;
+  if (typeof realmNames === 'string') {
+    const single = dedupeLocationStutter(realmNames.trim()).toLowerCase();
+    if (single) out.add(single);
+    return out;
+  }
+  for (const item of realmNames) {
+    const cleaned = dedupeLocationStutter(String(item ?? '').trim()).toLowerCase();
+    if (cleaned) out.add(cleaned);
+  }
+  return out;
+};
+
+export const formatCleanLocation = (
+  rawLoc,
+  { includeZone = true, style = 'badge', realmNames = null, roomDepth = null } = {}
+) => {
   if (!rawLoc) return '';
-  const { zone, facility, subRoom, primary } = parseCleanLocationParts(rawLoc);
-  if (!primary) return '';
+  const cleanRaw = dedupeLocationStutter(String(rawLoc).trim());
+  let parts = cleanRaw
+    .split(/\s*(?:➔|->|✖)\s*/)
+    .map((p) => dedupeLocationStutter(p.trim()))
+    .filter(Boolean);
 
-  const room = subRoom || facility || primary;
-  const distinctZone =
-    zone &&
-    room.toLowerCase() !== zone.toLowerCase() &&
-    !room.toLowerCase().includes(zone.toLowerCase())
-      ? zone
-      : '';
+  while (parts.length > 1 && parts[parts.length - 1].toLowerCase() === 'main area') {
+    parts.pop();
+  }
 
-  if (style === 'short' || !includeZone || !distinctZone) {
+  if (parts.length === 0) return '';
+  if (parts.length === 1) return parts[0];
+
+  const realmSet = normalizeRealmNamesSet(realmNames);
+  while (parts.length >= 4 && realmSet.has(parts[0].toLowerCase())) {
+    parts = parts.slice(1);
+  }
+
+  const parsedDepth =
+    roomDepth !== null && roomDepth !== undefined && typeof roomDepth !== 'boolean'
+      ? Number(roomDepth)
+      : NaN;
+  const effDepth = Number.isInteger(parsedDepth) ? parsedDepth : null;
+
+  if (effDepth !== null && effDepth < 2) {
+    const maxLen = 2 + Math.max(effDepth, 1);
+    while (parts.length > maxLen) {
+      parts = parts.slice(1);
+    }
+  }
+
+  const isDeepRoom =
+    (effDepth !== null && effDepth >= 2 && parts.length >= 3) ||
+    (effDepth === null && parts.length >= 4);
+
+  let room = '';
+  let contextLabel = '';
+  if (isDeepRoom) {
+    room = parts[parts.length - 1];
+    const immediateParent = parts[parts.length - 2];
+    if (immediateParent && room.toLowerCase() !== immediateParent.toLowerCase()) {
+      contextLabel = immediateParent;
+    } else if (
+      parts[0] &&
+      room.toLowerCase() !== parts[0].toLowerCase() &&
+      !room.toLowerCase().includes(parts[0].toLowerCase())
+    ) {
+      contextLabel = parts[0];
+    }
+  } else {
+    const zone = parts[0];
+    const facility = parts[1];
+    if (parts.length === 2) {
+      room = facility;
+    } else {
+      const subRoom = parts[parts.length - 1];
+      room = subRoom.toLowerCase() === facility.toLowerCase() ? facility : subRoom;
+    }
+    contextLabel =
+      zone &&
+      room.toLowerCase() !== zone.toLowerCase() &&
+      !room.toLowerCase().includes(zone.toLowerCase())
+        ? zone
+        : '';
+  }
+
+  if (style === 'short' || !includeZone || !contextLabel) {
     return room;
   }
 
   if (style === 'prose') {
     const roomWithArticle = /^the\s+/i.test(room) ? room : `the ${room}`;
-    return `${roomWithArticle} in ${distinctZone}`;
+    return `${roomWithArticle} in ${contextLabel}`;
   }
 
-  // Default 'badge' style: Room · Zone (full path stays in tooltip via formatFullLocationPath)
-  return `${room} · ${distinctZone}`;
+  // Default 'badge' style: Room · Zone (or Leaf · ImmediateParent for depth >= 2)
+  return `${room} · ${contextLabel}`;
 };
 
 const PROSE_LOC_SEG = `[A-Z0-9\\u00C0-\\u024F\\u1E00-\\u1EFF\\u4E00-\\u9FFF][A-Za-z0-9\\u00C0-\\u024F\\u1E00-\\u1EFF\\u4E00-\\u9FFF.\\-'’:]*(?:\\s+(?:(?:of|the|&|in|der|die|das|des|dem|den|und|im|am|zur|zum|w|z|ze|we|na|do|od|di|ke|dari)\\s+)?[A-Z0-9\\u00C0-\\u024F\\u1E00-\\u1EFF\\u4E00-\\u9FFF][A-Za-z0-9\\u00C0-\\u024F\\u1E00-\\u1EFF\\u4E00-\\u9FFF.\\-'’:]*){0,7}`;
 const PROSE_TIERED_ARROW_RE = new RegExp(
-  `(${PROSE_LOC_SEG})\\s*(?:➔|->|✖)\\s*(${PROSE_LOC_SEG})(?:\\s*(?:➔|->|✖)\\s*(${PROSE_LOC_SEG}))?`,
+  `(${PROSE_LOC_SEG})\\s*(?:➔|->|✖)\\s*(${PROSE_LOC_SEG})(?:\\s*(?:➔|->|✖)\\s*(${PROSE_LOC_SEG}))?(?:\\s*(?:➔|->|✖)\\s*(${PROSE_LOC_SEG}))?(?:\\s*(?:➔|->|✖)\\s*(${PROSE_LOC_SEG}))?`,
   'g'
 );
 
@@ -121,23 +194,20 @@ export const cleanProseLocations = (text, { includeZone = true } = {}) => {
     return deduped;
   }
 
-  return deduped.replace(PROSE_TIERED_ARROW_RE, (_match, seg1, seg2, seg3) => {
-    let s1 = (seg1 || '').trim();
-    let s2 = (seg2 || '').trim();
-    let s3 = (seg3 || '').trim();
+  return deduped.replace(PROSE_TIERED_ARROW_RE, (match, seg1, seg2, seg3, seg4, seg5) => {
+    const segs = [seg1, seg2, seg3, seg4, seg5]
+      .map((s) => (s || '').trim())
+      .filter(Boolean);
+    if (segs.length === 0) return match;
 
     let trailingPunct = '';
-    const lastSeg = s3 || s2;
-    if (lastSeg.endsWith('.') && !/\b[A-Z]\.[A-Z]\.$/.test(lastSeg)) {
+    const lastIdx = segs.length - 1;
+    if (segs[lastIdx].endsWith('.') && !/\b[A-Z]\.[A-Z]\.$/.test(segs[lastIdx])) {
       trailingPunct = '.';
-      if (s3) {
-        s3 = s3.slice(0, -1).trimEnd();
-      } else {
-        s2 = s2.slice(0, -1).trimEnd();
-      }
+      segs[lastIdx] = segs[lastIdx].slice(0, -1).trimEnd();
     }
 
-    const combined = [s1, s2, s3].filter(Boolean).join(' ➔ ');
+    const combined = segs.filter(Boolean).join(' ➔ ');
     const formatted = formatCleanLocation(combined, { includeZone, style: 'prose' });
     return `${formatted}${trailingPunct}`;
   });
