@@ -1643,3 +1643,282 @@ def _migrate_equipment_slots_v71(conn: sqlite3.Connection) -> dict[str, int]:
         stats["effects_updated"] += 1
 
     return stats
+
+
+_V77_UNIT_EXACT_IDS: frozenset[str] = frozenset({
+    "sub_agency_res_unit",
+    "sub_walkup_studio",
+    "sub_temple_res_cell",
+    "sub_tenement_studio",
+    "sub_container_bunk",
+    "sub_vault_bunker",
+})
+_V77_UNIT_PREFIXES: tuple[str, ...] = ("sub_agency_unit_", "sub_temple_cell_")
+_V77_UNIT_EXCLUDED_IDS: frozenset[str] = frozenset({
+    "sub_synd_res_studio",
+    "sub_cult_res_cell",
+})
+_V77_VALID_SOUND: frozenset[str] = frozenset({"open", "muffled", "blocked"})
+_V77_MAX_ROOM_DEPTH: int = 3
+
+
+def _v77_parse_state_dict(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return {}
+    return {}
+
+
+def _v77_room_depth_below_facility(nid: str, nodes_by_id: dict[str, dict[str, Any]]) -> int:
+    node = nodes_by_id.get(nid)
+    if not node or str(node.get("node_type") or "").upper() != "ROOM":
+        return 0
+    depth = 1
+    visited: set[str] = {nid}
+    cur = node
+    while True:
+        pid = str(cur.get("parent_id") or "").strip()
+        if not pid or pid in visited:
+            break
+        visited.add(pid)
+        p_node = nodes_by_id.get(pid)
+        if not p_node or str(p_node.get("node_type") or "").upper() != "ROOM":
+            break
+        depth += 1
+        cur = p_node
+    return depth
+
+
+def _v77_max_room_subtree_height(nid: str, children_by_parent: dict[str, list[str]]) -> int:
+    max_h = 0
+    stack: list[tuple[str, int, set[str]]] = [(nid, 0, {nid})]
+    while stack:
+        cur_id, h, path = stack.pop()
+        if h > max_h:
+            max_h = h
+        for child_id in children_by_parent.get(cur_id, ()):
+            if child_id in path:
+                continue
+            stack.append((child_id, h + 1, path | {child_id}))
+    return max_h
+
+
+def _v77_would_create_cycle(nid: str, target_parent_id: str, nodes_by_id: dict[str, dict[str, Any]]) -> bool:
+    visited: set[str] = {nid}
+    cur_id = target_parent_id
+    while cur_id:
+        if cur_id in visited:
+            return True
+        visited.add(cur_id)
+        cur_node = nodes_by_id.get(cur_id)
+        if not cur_node:
+            break
+        cur_id = str(cur_node.get("parent_id") or "").strip()
+    return False
+
+
+def migrate_recursive_room_trees_v77(
+    conn: sqlite3.Connection,
+    session_id: int | None = None,
+) -> int:
+    """Idempotently promotes valid state_json.parent_sub_id pointers to world_nodes.parent_id,
+    strips parent_sub_id from state_json, ensures 1m bidirectional edges, and backfills space_role."""
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='world_nodes' LIMIT 1"
+    ).fetchone():
+        return 0
+    wn_cols = {
+        str(_row_val(r, "name", 1, ""))
+        for r in conn.execute("PRAGMA table_info(world_nodes)").fetchall()
+    }
+    if not {"session_id", "node_id", "parent_id", "node_type", "state_json"}.issubset(wn_cols):
+        return 0
+    has_space_role = "space_role" in wn_cols
+    has_is_enclosed = "is_enclosed" in wn_cols
+    has_privacy_level = "privacy_level" in wn_cols
+
+    has_edges = bool(
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='world_edges' LIMIT 1"
+        ).fetchone()
+    )
+    edge_cols: set[str] = set()
+    if has_edges:
+        edge_cols = {
+            str(_row_val(r, "name", 1, ""))
+            for r in conn.execute("PRAGMA table_info(world_edges)").fetchall()
+        }
+    has_edge_prop = has_edges and {"sound_transmission", "has_sightline"}.issubset(edge_cols)
+
+    select_parts = ["session_id", "node_id", "parent_id", "node_type", "state_json"]
+    if has_is_enclosed:
+        select_parts.append("is_enclosed")
+    if has_privacy_level:
+        select_parts.append("privacy_level")
+    if has_space_role:
+        select_parts.append("space_role")
+
+    if session_id is not None:
+        rows = conn.execute(
+            f"SELECT {', '.join(select_parts)} FROM world_nodes WHERE session_id = ? ORDER BY id ASC",
+            (int(session_id),),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            f"SELECT {', '.join(select_parts)} FROM world_nodes ORDER BY session_id ASC, id ASC"
+        ).fetchall()
+    if not rows:
+        return 0
+
+    by_session: dict[int, dict[str, dict[str, Any]]] = {}
+    states_by_session: dict[int, dict[str, dict[str, Any]]] = {}
+    for r in rows:
+        item = {col: _row_val(r, col, idx) for idx, col in enumerate(select_parts)}
+        sid = int(item["session_id"])
+        nid = str(item["node_id"] or "").strip()
+        if not nid:
+            continue
+        by_session.setdefault(sid, {})[nid] = item
+        states_by_session.setdefault(sid, {})[nid] = _v77_parse_state_dict(item.get("state_json"))
+
+    now_ts = time.time()
+    changed = 0
+
+    for sid, nodes_by_id in by_session.items():
+        states_by_id = states_by_session[sid]
+        children_by_parent: dict[str, list[str]] = {}
+        for nid, node in nodes_by_id.items():
+            if str(node.get("node_type") or "").upper() != "ROOM":
+                continue
+            pid = str(node.get("parent_id") or "").strip()
+            if pid:
+                children_by_parent.setdefault(pid, []).append(nid)
+
+        # Pass 1: Promote valid state_json.parent_sub_id -> real parent_id and ensure 1m edges
+        for nid, node in nodes_by_id.items():
+            if str(node.get("node_type") or "").upper() != "ROOM":
+                continue
+            st = states_by_id[nid]
+            target_parent = str(st.get("parent_sub_id") or "").strip()
+            if not target_parent:
+                continue
+            if target_parent == nid:
+                continue
+            p_node = nodes_by_id.get(target_parent)
+            if not p_node or str(p_node.get("node_type") or "").upper() != "ROOM":
+                continue
+            old_parent = str(node.get("parent_id") or "").strip()
+            if old_parent != target_parent:
+                if _v77_would_create_cycle(nid, target_parent, nodes_by_id):
+                    continue
+                target_depth = _v77_room_depth_below_facility(target_parent, nodes_by_id)
+                subtree_h = _v77_max_room_subtree_height(nid, children_by_parent)
+                if target_depth + 1 + subtree_h > _V77_MAX_ROOM_DEPTH:
+                    continue
+                if old_parent and old_parent in children_by_parent:
+                    children_by_parent[old_parent] = [
+                        c for c in children_by_parent[old_parent] if c != nid
+                    ]
+                children_by_parent.setdefault(target_parent, []).append(nid)
+                node["parent_id"] = target_parent
+
+            st.pop("parent_sub_id", None)
+            conn.execute(
+                "UPDATE world_nodes SET parent_id = ?, state_json = ? WHERE session_id = ? AND node_id = ?",
+                (target_parent, json.dumps(st), sid, nid),
+            )
+            changed += 1
+
+            if has_edges:
+                raw_enc = node.get("is_enclosed") if has_is_enclosed else 1
+                is_enc = int(raw_enc if raw_enc is not None else 1)
+                raw_priv = str(
+                    (node.get("privacy_level") if has_privacy_level else "")
+                    or st.get("privacy_level")
+                    or ""
+                ).strip().lower()
+                is_alcove_edge = (is_enc == 0) and (bool(st.get("is_discreet")) or raw_priv == "semi_private")
+                edge_type = "alcove_threshold" if is_alcove_edge else "door"
+                raw_st_sound = str(st.get("sound_transmission") or "").strip().lower()
+                sound_tx = (
+                    raw_st_sound
+                    if raw_st_sound in _V77_VALID_SOUND
+                    else ("open" if is_alcove_edge else "muffled")
+                )
+                for src, dst in ((target_parent, nid), (nid, target_parent)):
+                    exists = conn.execute(
+                        "SELECT 1 FROM world_edges WHERE session_id = ? AND from_node_id = ? AND to_node_id = ? LIMIT 1",
+                        (sid, src, dst),
+                    ).fetchone()
+                    if exists:
+                        continue
+                    if has_edge_prop:
+                        conn.execute(
+                            """INSERT OR IGNORE INTO world_edges
+                               (session_id, from_node_id, to_node_id, travel_minutes, edge_type,
+                                is_bidirectional, created_at, sound_transmission, has_sightline)
+                               VALUES (?, ?, ?, 1, ?, 1, ?, ?, 0)""",
+                            (sid, src, dst, edge_type, now_ts, sound_tx),
+                        )
+                    else:
+                        conn.execute(
+                            """INSERT OR IGNORE INTO world_edges
+                               (session_id, from_node_id, to_node_id, travel_minutes, edge_type,
+                                is_bidirectional, created_at)
+                               VALUES (?, ?, ?, 1, ?, 1, ?)""",
+                            (sid, src, dst, edge_type, now_ts),
+                        )
+
+        # Pass 2: Backfill space_role for ROOM rows currently set to default 'room'
+        if not has_space_role:
+            continue
+        for nid, node in nodes_by_id.items():
+            if str(node.get("node_type") or "").upper() != "ROOM":
+                continue
+            cur_role = str(node.get("space_role") or "room").strip().lower()
+            if cur_role and cur_role != "room":
+                continue
+            st = states_by_id[nid]
+            st_role = str(st.get("space_role") or "").strip().lower()
+            new_role = "room"
+            if st_role == "wing":
+                new_role = "wing"
+            elif (
+                nid not in _V77_UNIT_EXCLUDED_IDS
+                and (
+                    nid in _V77_UNIT_EXACT_IDS
+                    or (nid.startswith(_V77_UNIT_PREFIXES) and "__" not in nid)
+                    or bool(str(st.get("unit_template_id") or "").strip())
+                )
+            ):
+                new_role = "unit"
+            else:
+                raw_enc = node.get("is_enclosed") if has_is_enclosed else 1
+                is_enc = int(raw_enc if raw_enc is not None else 1)
+                raw_priv = str(
+                    (node.get("privacy_level") if has_privacy_level else "")
+                    or st.get("privacy_level")
+                    or ""
+                ).strip().lower()
+                if is_enc == 0 and (bool(st.get("is_discreet")) or raw_priv == "semi_private"):
+                    parent_node = nodes_by_id.get(str(node.get("parent_id") or "").strip())
+                    if parent_node and str(parent_node.get("node_type") or "").upper() == "ROOM":
+                        new_role = "alcove"
+            if new_role != "room":
+                conn.execute(
+                    "UPDATE world_nodes SET space_role = ? WHERE session_id = ? AND node_id = ?",
+                    (new_role, sid, nid),
+                )
+                node["space_role"] = new_role
+                changed += 1
+
+    return changed
+
+
+_migrate_recursive_room_trees_v77 = migrate_recursive_room_trees_v77

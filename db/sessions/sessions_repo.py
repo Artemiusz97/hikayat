@@ -1959,6 +1959,10 @@ def rollback_session_normalized_state_after_turn(
             "realms_rehidden": 0,
             "realms_unpacified": 0,
             "vessels_reverted": 0,
+            "room_nodes_deleted": 0,
+            "room_edges_deleted": 0,
+            "units_unmaterialized": 0,
+            "cursor_healed": 0,
             "festival_gossip_deleted": 0,
             "festival_dms_deleted": 0,
             "birthday_gifts_deleted": 0,
@@ -2004,6 +2008,8 @@ def rollback_session_normalized_state_after_turn(
         anomalous_sites_reverted = rollback_anomalous_sites_after_turn(session_id, t_num, conn=conn)
         from mechanics.world.locations.realms import rollback_realm_state_after_turn
         realm_rb = rollback_realm_state_after_turn(session_id, t_num, conn=conn)
+        from ..world.world_repo import rollback_dynamic_room_nodes_after_turn
+        room_tree_rb = rollback_dynamic_room_nodes_after_turn(session_id, t_num, conn=conn)
         intimate_cnt = delete_intimate_events_after_turn(session_id, t_num, conn=conn)
         simple_counts: dict[str, int] = {}
         for spec in get_simple_rollback_specs():
@@ -2868,6 +2874,10 @@ def rollback_session_normalized_state_after_turn(
         "realms_rehidden": realm_rb.get("realms_rehidden", 0),
         "realms_unpacified": realm_rb.get("realms_unpacified", 0),
         "vessels_reverted": realm_rb.get("vessels_reverted", 0),
+        "room_nodes_deleted": room_tree_rb.get("room_nodes_deleted", 0),
+        "room_edges_deleted": room_tree_rb.get("room_edges_deleted", 0),
+        "units_unmaterialized": room_tree_rb.get("units_unmaterialized", 0),
+        "cursor_healed": room_tree_rb.get("cursor_healed", 0),
         "festival_gossip_deleted": festival_gossip_deleted,
         "festival_dms_deleted": festival_dms_deleted,
         "birthday_gifts_deleted": birthday_gifts_deleted,

@@ -1607,6 +1607,11 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
                             row_dict[key_col] = _rewrite_session_key_id(key_val, old_session_id, new_session_id)
                 if row_hook is not None:
                     row_dict = row_hook(row_dict, load_ctx)
+                if spec.name == "world_nodes":
+                    if row_dict.get("space_role") is None or not str(row_dict.get("space_role")).strip():
+                        row_dict["space_role"] = "room"
+                    if row_dict.get("created_turn") is None:
+                        row_dict["created_turn"] = 0
                 row_dict = {
                     k: (json.dumps(v) if isinstance(v, (dict, list)) else v)
                     for k, v in row_dict.items()
@@ -1664,6 +1669,13 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             )
         except (sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
             _log.warning("Post-load v50 contact discovery backfill skipped for session %s: %s", new_session_id, exc)
+
+        # Backfill Migration 77 recursive room trees before v57 integrity backfill so pre-v77 save slots upgrade cleanly
+        try:
+            from ..core.migrations_backfills import migrate_recursive_room_trees_v77
+            migrate_recursive_room_trees_v77(conn, session_id=new_session_id)
+        except (sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
+            _log.warning("Post-load v77 recursive room tree backfill skipped for session %s: %s", new_session_id, exc)
 
         # Backfill Migration 57 anomalous locations integrity on save load
         try:
