@@ -656,7 +656,10 @@ async def _reconcile_client_direct_choice(
         prop_id_req = str(cleaned.get("property_id") or "").strip()
         cat_entry = resolve_realty_entry(prop_id_req, session_or_id=session or session_id) if prop_id_req else None
         if not cat_entry and cleaned.get("target_node_id"):
-            cat_entry = find_realty_by_node_id(str(cleaned["target_node_id"]), session_or_id=session or session_id)
+            _raw_tnid = str(cleaned["target_node_id"]).strip()
+            cat_entry = find_realty_by_node_id(_raw_tnid, session_or_id=session or session_id)
+            if not cat_entry and "__" in _raw_tnid:
+                cat_entry = find_realty_by_node_id(_raw_tnid.split("__", 1)[0], session_or_id=session or session_id)
         if cat_entry:
             _prop_target_nid = str(cat_entry["bedroom_node_id"])
             _prop_target_name = str(cat_entry["bedroom_name"])
@@ -1652,7 +1655,12 @@ async def prepare_and_roll_action(
                 cand_nid = str(chosen["target_node_id"])
                 wn_row = await adb(db.get_world_node, session_id, cand_nid)
                 if not wn_row:
-                    chosen.pop("target_node_id", None)
+                    if not (
+                        str(chosen.get("intent") or "").strip().lower() == "property_purchase"
+                        and "__" in cand_nid
+                        and await adb(db.get_world_node, session_id, cand_nid.split("__", 1)[0])
+                    ):
+                        chosen.pop("target_node_id", None)
     elif choice_index is not None:
         if not enforce_explicit_mp and isinstance(choices, list) and choices:
             chosen = dict(choices[0])
@@ -2087,7 +2095,10 @@ async def prepare_and_roll_action(
         _prop_id_cand = str(chosen.get("property_id") or raw_pick.get("property_id") or "").strip()
         _cat_prop = resolve_realty_entry(_prop_id_cand, session_or_id=session or session_id) if _prop_id_cand else None
         if not _cat_prop and chosen.get("target_node_id"):
-            _cat_prop = find_realty_by_node_id(str(chosen["target_node_id"]), session_or_id=session or session_id)
+            _raw_prop_tnid = str(chosen["target_node_id"]).strip()
+            _cat_prop = find_realty_by_node_id(_raw_prop_tnid, session_or_id=session or session_id)
+            if not _cat_prop and "__" in _raw_prop_tnid:
+                _cat_prop = find_realty_by_node_id(_raw_prop_tnid.split("__", 1)[0], session_or_id=session or session_id)
         if not _cat_prop:
             raise ValueError("Invalid or unavailable property deed.")
         _avail_g = int((char or {}).get("gold") or 0)
@@ -2101,21 +2112,19 @@ async def prepare_and_roll_action(
         ).strip()
         if _prop_tpl_id:
             from mechanics.world.locations.pathfinding import format_node_hierarchy
-            from mechanics.world.locations.unit_templates import UNIT_TEMPLATES, ensure_unit_interior_materialized
+            from mechanics.world.locations.unit_templates import ensure_unit_interior_materialized
             _buy_turn = int((session or {}).get("target_turn") or (int((session or {}).get("turn_count") or 0) + 1))
             _mat_res = await adb(ensure_unit_interior_materialized, session_id, _prop_target_nid, _buy_turn)
-            _ent_nid = str(_mat_res.get("entrance_node_id") or "").strip()
+            _ent_nid = str((_mat_res or {}).get("entrance_node_id") or "").strip()
             if _ent_nid and _ent_nid != _prop_target_nid:
                 _prop_target_nid = _ent_nid
                 _prop_target_loc = await adb(format_node_hierarchy, session_id, _prop_target_nid)
-            else:
-                _tpl_rooms = UNIT_TEMPLATES.get(_prop_tpl_id) or []
-                _ent_spec = next((r for r in _tpl_rooms if r.get("is_entrance")), None) or (
-                    _tpl_rooms[0] if _tpl_rooms else None
+            elif not _mat_res or not _mat_res.get("materialized"):
+                log.warning(
+                    "Property purchase materialization did not produce an entrance room for %s: %s",
+                    _prop_target_nid,
+                    (_mat_res or {}).get("reason") or "no_entrance",
                 )
-                if _ent_spec:
-                    _prop_target_nid = f"{_cat_prop['bedroom_node_id']}__{_ent_spec['slug']}"
-                    _prop_target_loc = f"{_cat_prop['zone_name']} ➔ {_cat_prop['name']} ➔ {_ent_spec['name']}"
         stat = "FREE"
         req_val = 0
         mp_cost = 0

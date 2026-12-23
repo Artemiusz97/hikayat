@@ -548,6 +548,7 @@ def evaluate_spatial_route(
     stage_directives: List[str] = []
     unlocked_edges: List[Tuple[str, str]] = []
     unlocked_nodes: List[str] = []
+    materialized_units: List[str] = []
     consumed_key_items: List[dict] = []
     staged_folklore_ops: Dict[str, Any] = {}
     last_gate_res: Optional[dict] = None
@@ -798,14 +799,25 @@ def evaluate_spatial_route(
                         mat_turn = int(session.get("target_turn") or (int(session.get("turn_count") or 0) + 1))
                         mat_res = ensure_unit_interior_materialized(session_id, effective_node_id, turn_number=mat_turn)
                         if mat_res.get("materialized"):
+                            materialized_units.append(str(effective_node_id))
                             if active_gv is not None:
-                                active_gv.clear_volatile_caches()
-                                active_gv = None
-                            nodes_for_land = {
-                                str(n.get("node_id") or ""): n
-                                for n in (db.get_session_world_nodes(session_id) or [])
-                                if n.get("node_id")
-                            }
+                                if hasattr(active_gv, "refresh_from_db"):
+                                    active_gv.refresh_from_db()
+                                    nodes_for_land = dict(active_gv.nodes_by_id)
+                                else:
+                                    active_gv.clear_volatile_caches()
+                                    active_gv = None
+                                    nodes_for_land = {
+                                        str(n.get("node_id") or ""): n
+                                        for n in (db.get_session_world_nodes(session_id) or [])
+                                        if n.get("node_id")
+                                    }
+                            else:
+                                nodes_for_land = {
+                                    str(n.get("node_id") or ""): n
+                                    for n in (db.get_session_world_nodes(session_id) or [])
+                                    if n.get("node_id")
+                                }
                 landing_id = resolve_landing_node_id(effective_node_id, nodes_for_land)
                 if landing_id and landing_id != effective_node_id:
                     traversed_nodes.append(landing_id)
@@ -908,11 +920,32 @@ def evaluate_spatial_route(
                 owning_unit = get_owning_unit_in_memory(effective_node_id, nodes_for_park)
                 if owning_unit:
                     owning_unit_id = str(owning_unit.get("node_id") or "")
+                    if active_gv is not None and hasattr(active_gv, "get_access_eval_context"):
+                        park_eval_ctx = dict(active_gv.get_access_eval_context(session=session) or {})
+                    else:
+                        from .access_gate import build_access_eval_context
+                        park_eval_ctx = dict(
+                            build_access_eval_context(
+                                session_id,
+                                session=session,
+                                all_nodes=list(nodes_for_park.values()),
+                            ) or {}
+                        )
+                    park_eval_ctx.setdefault("session", session)
+                    if not park_eval_ctx.get("spare_key_units") and session.get("spare_key_units"):
+                        park_eval_ctx["spare_key_units"] = set(session["spare_key_units"])
+                    if not park_eval_ctx.get("visited_nodes") and session.get("visited_nodes"):
+                        park_eval_ctx["visited_nodes"] = set(session["visited_nodes"])
+                    park_props = (
+                        park_eval_ctx.get("player_properties")
+                        if "player_properties" in park_eval_ctx
+                        else db.get_player_properties(session_id)
+                    )
                     unit_unlocked = (owning_unit_id in unlocked_nodes) or not is_unit_interior_hidden(
                         owning_unit,
                         nodes_for_park,
-                        eval_ctx={"session": session},
-                        player_properties=db.get_player_properties(session_id),
+                        eval_ctx=park_eval_ctx,
+                        player_properties=park_props,
                         unlocked_nodes=set(unlocked_nodes),
                     )
                     if unit_unlocked:
@@ -1035,6 +1068,8 @@ def evaluate_spatial_route(
         "traveling_companions": traveling_companions or [],
         "unlocked_edges": unlocked_edges,
         "unlocked_nodes": unlocked_nodes,
+        "materialized_units": materialized_units,
+        "graph_dirty": bool(materialized_units or unlocked_edges or unlocked_nodes),
         "consumed_key_items": consumed_key_items,
         "staged_folklore_ops": staged_folklore_ops,
     }

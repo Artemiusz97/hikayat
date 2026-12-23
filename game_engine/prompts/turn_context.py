@@ -366,6 +366,27 @@ class SpatialGraphView:
         self._access_eval_ctx = None
         self._access_eval_ctx_has_session = False
 
+    def refresh_from_db(self) -> None:
+        """Rebuilds topology and clears volatile caches after mid-turn node/edge mutations."""
+        if not self.session_id:
+            self.clear_volatile_caches()
+            return
+        rebuilt = type(self).build(self.session_id, self.scenario_key, self.char_name)
+        self.nodes = rebuilt.nodes
+        self.nodes_by_id = rebuilt.nodes_by_id
+        self.state_by_id = rebuilt.state_by_id
+        self.edges = rebuilt.edges
+        self.directed_adj = rebuilt.directed_adj
+        self.undirected_adj = rebuilt.undirected_adj
+        self.edge_lookup = rebuilt.edge_lookup
+        self.explicit_directed_edges = rebuilt.explicit_directed_edges
+        self.discovered_nodes = rebuilt.discovered_nodes
+        self.realm_id_by_node = rebuilt.realm_id_by_node
+        self.room_depth_by_id = rebuilt.room_depth_by_id
+        self.children_by_parent = rebuilt.children_by_parent
+        self.props_ctx = rebuilt.props_ctx
+        self.clear_volatile_caches()
+
 
 def _derive_story_quest(all_quests: list[dict] | None) -> dict | None:
     """Derive the active Story Quest from already-hydrated quest dicts matching SQL ordering."""
