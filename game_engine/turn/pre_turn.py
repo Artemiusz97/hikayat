@@ -2586,9 +2586,11 @@ def _run_pre_turn_phase_impl(
                     or (not is_nap and sleep_mode != "nap" and _first_act_int_sl == "rest_sleep")
                 )
 
-            # Full sleep from an owned materialized unit's living room or kitchenette
-            # auto-walks into <unit_id>__bedroom before resolving sleep_ctx for 100% bed rest,
-            # provided sleeping in the bedroom is actually permitted (can_sleep=True).
+            # Full sleep from a living room / salon / tea hall / kitchen inside either a
+            # materialized unit (including open wilderness cabins and owned units) OR an
+            # owned static multi-room home (`loc_player_house`, Tier 2-3 estates, Spirit
+            # Court Villas) auto-walks to the property's bedroom node before resolving
+            # sleep_ctx for full bed rest, provided sleeping there is permitted (`can_sleep`).
             # Actual session/stage_info mutation is deferred until before plan_pre_turn() so
             # session state and stage_info stay synchronized during cast planning.
             sleep_ctx = None
@@ -2596,9 +2598,16 @@ def _run_pre_turn_phase_impl(
                 cur_nid_sl = str(effective_node_id or session.get("current_node_id") or "").strip()
                 if cur_nid_sl:
                     from mechanics.world.locations.pathfinding import format_node_hierarchy
+                    from mechanics.world.locations.realty_catalog import (
+                        STARTER_QUARTERS_MAP,
+                        find_realty_by_node_id,
+                    )
                     from mechanics.world.locations.residences import get_player_owned_or_starter_property_for_node
                     from mechanics.world.locations.room_tree import (
+                        CONTAINER_SPACE_ROLES,
+                        get_descendants_in_memory,
                         get_node_space_role,
+                        get_owning_facility_in_memory,
                         get_owning_unit_in_memory,
                     )
                     _gv_sl = getattr(ctx, "graph_view", None)
@@ -2607,53 +2616,132 @@ def _run_pre_turn_phase_impl(
                     else:
                         _rows_sl = db.get_session_world_nodes(session_id_val) or []
                         _nmap_sl = {str(r["node_id"]): dict(r) for r in _rows_sl if r.get("node_id")}
+                    _cur_node_sl = _nmap_sl.get(cur_nid_sl)
+                    _cur_name_low = str((_cur_node_sl or {}).get("name") or "").lower()
+                    _living_or_kitchen_kws = (
+                        "living room", "living area", "living lounge", "sitting room",
+                        "sitting hall", "hearth room", "hearth & sitting", "hearth",
+                        "salon", "tea hall", "tea room", "tea parlor", "parlor",
+                        "lounge", "sunroom", "kitchenette", "kitchen", "galley", "pantry",
+                    )
+                    _living_or_kitchen_slugs = (
+                        "living_room", "kitchenette", "kitchen", "hearth_room",
+                        "tea_room", "tea_parlor", "sitting_hall", "hearth_hall",
+                        "parlor", "salon", "lounge", "sunroom", "galley",
+                    )
+                    _bed_nid_sl = ""
+                    _can_autowalk_sl = False
+                    _cur_slug_low = ""
                     _owning_unit_sl = get_owning_unit_in_memory(cur_nid_sl, _nmap_sl)
                     if _owning_unit_sl:
                         _unit_id_sl = str(_owning_unit_sl.get("node_id") or "")
-                        _bed_nid_sl = f"{_unit_id_sl}__bedroom"
-                        _cur_node_sl = _nmap_sl.get(cur_nid_sl)
-                        _cur_name_low = str((_cur_node_sl or {}).get("name") or "").lower()
                         _cur_slug_low = (
                             cur_nid_sl[len(_unit_id_sl) + 2:].lower()
                             if cur_nid_sl.startswith(f"{_unit_id_sl}__")
                             else ""
                         )
-                        _is_living_or_kitchen = (
-                            _cur_slug_low in ("living_room", "kitchenette", "kitchen")
-                            or any(
-                                kw in _cur_name_low
-                                for kw in ("living room", "living area", "living lounge", "sitting room", "kitchenette", "kitchen")
-                            )
-                        )
-                        if (
-                            cur_nid_sl != _bed_nid_sl
-                            and _bed_nid_sl in _nmap_sl
-                            and get_node_space_role(_cur_node_sl) != "alcove"
-                            and _is_living_or_kitchen
-                        ):
+                        _default_bed_sl = f"{_unit_id_sl}__bedroom"
+                        if _default_bed_sl in _nmap_sl:
+                            _bed_nid_sl = _default_bed_sl
+                        else:
+                            _unit_desc_sl = [
+                                d for d in get_descendants_in_memory(_unit_id_sl, _nmap_sl)
+                                if str(d.get("node_type") or "").upper() == "ROOM"
+                                and get_node_space_role(d) not in CONTAINER_SPACE_ROLES
+                                and get_node_space_role(d) != "alcove"
+                            ]
+                            _bed_candidates_sl: list[tuple[int, str]] = []
+                            for _d_sl in _unit_desc_sl:
+                                _d_id_sl = str(_d_sl.get("node_id") or "")
+                                _d_slug_sl = (
+                                    _d_id_sl[len(_unit_id_sl) + 2:].lower()
+                                    if _d_id_sl.startswith(f"{_unit_id_sl}__")
+                                    else _d_id_sl.lower()
+                                )
+                                _d_nm_sl = str(_d_sl.get("name") or "").lower()
+                                if (
+                                    _d_slug_sl in ("bedroom", "bunk_bedroom", "master_bedroom", "sleeping_room")
+                                    or "bedroom" in _d_nm_sl
+                                    or "sleeping chamber" in _d_nm_sl
+                                ):
+                                    _priv_rank_sl = 0 if str(_d_sl.get("privacy_level") or "").lower() == "private" else 1
+                                    _bed_candidates_sl.append((_priv_rank_sl, _d_id_sl))
+                            if _bed_candidates_sl:
+                                _bed_candidates_sl.sort()
+                                _bed_nid_sl = _bed_candidates_sl[0][1]
+                        if _bed_nid_sl and cur_nid_sl != _bed_nid_sl:
                             _owned_prop_sl = get_player_owned_or_starter_property_for_node(
                                 session_id_val, node_id=_unit_id_sl, session=session
                             )
-                            if _owned_prop_sl:
-                                _bed_loc_sl = format_node_hierarchy(session_id_val, _bed_nid_sl)
-                                _bed_sleep_ctx = get_location_sleep_context(
-                                    _bed_loc_sl,
-                                    props=session.get("physical_state", {}).get("props") if isinstance(session.get("physical_state"), dict) else None,
-                                    scenario=scen_key,
-                                    session_id=session_id_val,
-                                    node_id=_bed_nid_sl,
-                                )
-                                if _bed_sleep_ctx.get("can_sleep", False):
-                                    _old_rm_sl = str((_cur_node_sl or {}).get("name") or "the living area")
-                                    _bed_rm_sl = str((_nmap_sl[_bed_nid_sl]).get("name") or "the bedroom")
-                                    sleep_ctx = _bed_sleep_ctx
-                                    effective_node_id = _bed_nid_sl
-                                    curr_loc_str = _bed_loc_sl
-                                    _sleep_autowalk_node_id = _bed_nid_sl
-                                    _sleep_autowalk_loc = _bed_loc_sl
-                                    _sleep_autowalk_directive = (
-                                        f"[STAGE DIRECTION]: Retiring from {_old_rm_sl} to sleep in {_bed_rm_sl}."
-                                    )
+                            _unit_tier_sl = str(_owning_unit_sl.get("access_tier") or "").strip().lower()
+                            _can_autowalk_sl = bool(
+                                _owned_prop_sl
+                                or _unit_tier_sl == "open"
+                                or _unit_id_sl.lower() in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi")
+                            )
+                    else:
+                        _fac_sl = get_owning_facility_in_memory(cur_nid_sl, _nmap_sl)
+                        _fac_id_sl = str((_fac_sl or {}).get("node_id") or "").strip()
+                        _owned_prop_sl = get_player_owned_or_starter_property_for_node(
+                            session_id_val, node_id=cur_nid_sl, session=session
+                        )
+                        if not _owned_prop_sl and _fac_id_sl:
+                            _owned_prop_sl = get_player_owned_or_starter_property_for_node(
+                                session_id_val, node_id=_fac_id_sl, session=session
+                            )
+                        if _owned_prop_sl:
+                            _cat_sl = _owned_prop_sl.get("catalog_entry") if isinstance(_owned_prop_sl.get("catalog_entry"), dict) else {}
+                            _bed_nid_sl = str(
+                                _owned_prop_sl.get("bedroom_node_id")
+                                or _cat_sl.get("bedroom_node_id")
+                                or ""
+                            ).strip()
+                            if not _bed_nid_sl and _fac_id_sl:
+                                _realty_sl = find_realty_by_node_id(_fac_id_sl, session_or_id=session)
+                                if _realty_sl and _realty_sl.get("bedroom_node_id"):
+                                    _bed_nid_sl = str(_realty_sl["bedroom_node_id"]).strip()
+                            if not _bed_nid_sl and _fac_id_sl:
+                                for _st_spec_sl in STARTER_QUARTERS_MAP.values():
+                                    if _st_spec_sl.get("facility_node_id") == _fac_id_sl and _st_spec_sl.get("bedroom_node_id"):
+                                        _bed_nid_sl = str(_st_spec_sl["bedroom_node_id"]).strip()
+                                        break
+                            if not _bed_nid_sl and _fac_id_sl == "loc_player_house":
+                                _bed_nid_sl = "sub_player_bedroom"
+                            _can_autowalk_sl = bool(_bed_nid_sl and _bed_nid_sl in _nmap_sl)
+
+                    _cur_id_low_sl = cur_nid_sl.lower()
+                    _is_living_or_kitchen = (
+                        _cur_slug_low in _living_or_kitchen_slugs
+                        or any(_cur_id_low_sl.endswith(f"_{_s_sl}") for _s_sl in _living_or_kitchen_slugs)
+                        or any(kw in _cur_name_low for kw in _living_or_kitchen_kws)
+                    )
+                    if (
+                        _can_autowalk_sl
+                        and _bed_nid_sl
+                        and cur_nid_sl != _bed_nid_sl
+                        and _bed_nid_sl in _nmap_sl
+                        and get_node_space_role(_cur_node_sl) != "alcove"
+                        and _is_living_or_kitchen
+                    ):
+                        _bed_loc_sl = format_node_hierarchy(session_id_val, _bed_nid_sl)
+                        _bed_sleep_ctx = get_location_sleep_context(
+                            _bed_loc_sl,
+                            props=session.get("physical_state", {}).get("props") if isinstance(session.get("physical_state"), dict) else None,
+                            scenario=scen_key,
+                            session_id=session_id_val,
+                            node_id=_bed_nid_sl,
+                        )
+                        if _bed_sleep_ctx.get("can_sleep", False):
+                            _old_rm_sl = str((_cur_node_sl or {}).get("name") or "the living area")
+                            _bed_rm_sl = str((_nmap_sl[_bed_nid_sl]).get("name") or "the bedroom")
+                            sleep_ctx = _bed_sleep_ctx
+                            effective_node_id = _bed_nid_sl
+                            curr_loc_str = _bed_loc_sl
+                            _sleep_autowalk_node_id = _bed_nid_sl
+                            _sleep_autowalk_loc = _bed_loc_sl
+                            _sleep_autowalk_directive = (
+                                f"[STAGE DIRECTION]: Retiring from {_old_rm_sl} to sleep in {_bed_rm_sl}."
+                            )
 
             if sleep_ctx is None:
                 sleep_ctx = get_location_sleep_context(
@@ -4881,6 +4969,67 @@ def _run_pre_turn_phase_impl(
     if stage_info.get("is_movement"):
         session_for_phys["current_location"] = effective_location
         session_for_phys["current_npcs"] = pre_turn_stage_npcs
+    # Pre-turn deterministic player posture/gear/accessory preview so Z3 sees the new state immediately
+    try:
+        import copy as _copy_pt
+        from mechanics.characters.physical_state import (
+            find_player_actor_key as _pt_find_player_actor_key,
+            resolve_gear_and_garment_action as _pt_resolve_gear_action,
+            resolve_posture_shift_from_action as _pt_resolve_posture_shift,
+        )
+        from game_engine.state.helpers import is_check_success as _pt_chk_ok
+
+        _pt_raw_phys = session_for_phys.get("physical_state")
+        if isinstance(_pt_raw_phys, dict) and isinstance(_pt_raw_phys.get("actors"), dict) and actions:
+            _pt_phys = _copy_pt.deepcopy(_pt_raw_phys)
+            _pt_pk = _pt_find_player_actor_key(_pt_phys["actors"], party=party, session_id=int(session.get("id") or 0))
+            if _pt_pk and isinstance(_pt_phys["actors"].get(_pt_pk), dict):
+                _pt_pact = _pt_phys["actors"][_pt_pk]
+                _pt_cloth = _pt_pact.setdefault("clothing", {})
+                _pt_canon = _pt_pact.get("canonical_outfit") if isinstance(_pt_pact.get("canonical_outfit"), dict) else {}
+                _pt_inv = (party[0][1] if (party and isinstance(party[0], (tuple, list)) and len(party[0]) > 1) else [])
+                _pt_wpn_parts = [
+                    str(it.get("name")).strip()
+                    for it in (_pt_inv or [])
+                    if isinstance(it, dict)
+                    and ("equipped" not in it or bool(it.get("equipped")))
+                    and it.get("slot") in ("Main Weapon", "Weapon", "Mainhand", "Main Hand", "Off-Hand Weapon", "Shield", "Offhand", "Off-hand", "Off Hand")
+                    and it.get("name")
+                ]
+                _pt_eq_wpn = " & ".join(_pt_wpn_parts) if _pt_wpn_parts else None
+                _pt_mutated = False
+                for _pa in actions:
+                    if not isinstance(_pa, dict):
+                        continue
+                    if _pa.get("success") is False or not _pt_chk_ok(_pa.get("check"), default_if_none=True):
+                        continue
+                    _pa_txt = str(_pa.get("custom_action_text") or _pa.get("label") or _pa.get("action") or _pa.get("text") or "").strip()
+                    _pt_ps = _pt_resolve_posture_shift(
+                        _pa_txt,
+                        is_stealth=bool(_pa.get("is_stealth") or str(_pa.get("stance") or "").lower() == "stealth"),
+                    )
+                    if _pt_ps is not None:
+                        _pt_pact["posture"] = _pt_ps[1]
+                        _pt_mutated = True
+                    _pt_gg = _pt_resolve_gear_action(
+                        _pa_txt,
+                        current_holding=str(_pt_pact.get("holding") or ""),
+                        clothing=_pt_cloth,
+                        canonical_outfit=_pt_canon,
+                        equipped_weapon=_pt_eq_wpn,
+                    )
+                    for _gk, _gv in _pt_gg["clothing_updates"].items():
+                        _pt_cloth[_gk] = _gv
+                        _pt_mutated = True
+                    if _pt_gg["holding"] is not None:
+                        _pt_pact["holding"] = _pt_gg["holding"]
+                        _pt_mutated = True
+                if _pt_mutated:
+                    session_for_phys["physical_state"] = _pt_phys
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
     phys_prompt_block = build_physical_prompt_block(
         session_for_phys, party,
         is_combat=is_in_combat(session),

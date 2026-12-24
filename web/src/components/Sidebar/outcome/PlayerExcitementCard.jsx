@@ -49,6 +49,8 @@ export const PlayerExcitementCard = ({
   const isTurnOff = statusKey === 'turned_off_recoiling';
   const isRefractory = Boolean(pe.in_refractory && Number(pe.refractory_remaining_minutes || 0) > 0);
   const isWarmup = stageKey === 'soft_romance' || stageKey === 'charged';
+  const rawClimCount = Number(pe.climaxes_count || 0);
+  const climaxesCount = rawClimCount > 0 ? rawClimCount : (pe.climaxed ? 1 : 0);
 
   const stageBadgeClass = isTurnOff || isRefractory
     ? 'bg-amber-500/20 text-amber-200 border border-amber-400/35'
@@ -156,7 +158,18 @@ export const PlayerExcitementCard = ({
 
       <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] leading-snug">
         <span className={`flex flex-wrap items-center gap-1 font-medium ${titleTone}`}>
-          {pe.climaxed && <span aria-hidden="true">💥</span>}
+          {climaxesCount >= 1 && (
+            <span
+              data-testid="player-climax-count"
+              className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/35 font-bold font-mono tabular-nums leading-snug"
+              title={t('scene.climax_count_title', 'Climaxes reached: {{count}}', {
+                count: climaxesCount,
+              })}
+            >
+              <span aria-hidden="true">💥</span>
+              <span>×{climaxesCount}</span>
+            </span>
+          )}
           <span>{statusLabel}</span>
         </span>
         {isRefractory && (

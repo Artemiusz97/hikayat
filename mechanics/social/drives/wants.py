@@ -161,26 +161,26 @@ _STAGE_FALLBACK_WANTS: dict[str, tuple[str, str, str, str]] = {
     "S2": ("s2_charged_kiss", "romantic", "Share a deep, lingering kiss and pull flush together", "kiss"),
     "S3": ("s3_early_undress", "foreplay", "Loosen outer layers and trace slow hands along warm skin", "foreplay"),
     "S4": ("s4_intimate_foreplay", "foreplay", "Build breathless foreplay with unhurried hands and lips", "foreplay"),
-    "S5": ("s5_shared_intercourse", "intercourse", "Draw together into close, unhurried intimacy", "intercourse"),
+    "S5": ("s5_shared_intercourse", "intercourse", "Move directly into active intercourse together", "intercourse"),
     "S6": ("s6_tender_aftercare", "aftercare", "Rest tangled together in quiet, affectionate closeness", "aftercare"),
 }
 
 _WANT_DESC_BY_ACT: dict[str, str] = {
     "giving_oral": "Go down on you and savor every reaction",
-    "receiving_oral": "Feel your lips and tongue teasing them slowly",
-    "swallowing": "Take every drop of your release on their tongue",
-    "facial": "Feel your warm finish across their flushed skin",
-    "missionary": "Lock eyes chest-to-chest in deep, intimate closeness",
-    "cowgirl_riding": "Climb into your lap and set their own rhythm above you",
-    "from_behind": "Arch their back and feel you hold their hips from behind",
-    "spooning": "Curl tight against your chest in warm, wrapped closeness",
+    "receiving_oral": "Feel your mouth and tongue on them",
+    "swallowing": "Take every drop of your cum on their tongue",
+    "facial": "Take your cum across their face",
+    "missionary": "Fuck face-to-face chest-to-chest, locking eyes",
+    "cowgirl_riding": "Climb onto your lap and ride you at their own pace",
+    "from_behind": "Get on their hands and knees and take it from behind",
+    "spooning": "Lie on their side against your chest while you fuck slowly",
     "taking_charge": "Take firm physical control and guide every beat",
     "slow_sensual": "Keep every touch slow, deep, and unhurried",
-    "fast_urgent": "Pick up a breathless, urgent rhythm together",
+    "fast_urgent": "Pick up a hard, urgent pace together",
     "prolonged_teasing": "Draw out the teasing buildup right to the edge",
     "rough_handling": "Feel firm, gripping hands holding them tight",
-    "giving_anal": "Take the lead in slow, deep backdoor intimacy",
-    "receiving_anal": "Open up slowly to deep, patient backdoor intimacy",
+    "giving_anal": "Take the lead in slow, deep anal sex",
+    "receiving_anal": "Open up slowly to deep, patient anal sex",
 }
 
 _BROKEN_ACT_PREFIX_RE = re.compile(
@@ -668,6 +668,9 @@ def select_current_want(
     player_meter: int = 0,
     player_bottom_worn: bool = False,
     partner_bottom_worn: bool = False,
+    partner_just_climaxed: bool = False,
+    partner_climaxed: bool = False,
+    partner_satisfaction: str = "",
 ) -> dict[str, Any]:
     """Select one concrete, stage-matched want grounded in profile items with single-item dossier metadata."""
     c_dict = dict(contact) if isinstance(contact, Mapping) else {}
@@ -740,6 +743,8 @@ def select_current_want(
     if (
         effective_stage in ("S4", "S5")
         and int(partner_meter or 0) >= 75
+        and not partner_just_climaxed
+        and not (partner_climaxed and int(partner_meter or 0) >= 100)
         and _act_norm_m in ("oral_give", "manual_give", "penetrative", "intercourse", "anal_give", "oral_mutual")
         and not disposition == "hostile"
     ):

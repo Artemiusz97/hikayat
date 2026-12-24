@@ -126,6 +126,10 @@ def merge_physical_state_updates(current_state: dict, updates: dict, party: list
             if not isinstance(u_data, dict):
                 continue
             matched_key = _match_actor_key(name, actors)
+            if str(name).strip().lower() in ("player", "you", "user", "protagonist", "pc", "me"):
+                p_found = find_player_actor_key(actors, party=party, session_id=session_id)
+                if p_found and p_found in actors:
+                    matched_key = p_found
             existing = dict(actors.get(matched_key) or {})
 
             if u_data.get("posture"):
@@ -372,8 +376,15 @@ def restore_equipped_outfit(
     session_id: int = 0,
     *,
     session: Optional[dict] = None,
+    preserve_removed_accessories: bool = False,
+    draw_weapon: bool = False,
 ) -> dict:
-    """Restores the equipped clothing layers for party members from their inventory and redresses conscious NPCs."""
+    """Restores equipped clothing layers for party members and redresses conscious NPCs.
+
+    When `preserve_removed_accessories=True`, removed accessory/outerwear slots stay removed
+    (for sibling-room moves within the same building). Weapons are only placed in hand when
+    `draw_weapon=True`.
+    """
     if not isinstance(current_state, dict):
         return current_state
 
@@ -476,19 +487,33 @@ def restore_equipped_outfit(
                 )
             )
 
-            if snap["holding"]:
+            if draw_weapon and snap["holding"]:
                 actors[matched_key]["holding"] = snap["holding"]
+            elif not draw_weapon:
+                actors[matched_key]["holding"] = "Empty hands"
 
-            # Restore canonical/equipped layers
+            # Restore canonical/equipped layers (preserving removed accessories within same building)
             if isinstance(cloth, dict):
-                cloth["outerwear"] = snap["outerwear"]
+                _acc_keep_slots = (SLOT_OUTERWEAR, SLOT_FOOTWEAR, *OPTIONAL_ACCESSORY_GARMENT_SLOTS)
+
+                def _is_kept_removed(slot_key: str) -> bool:
+                    if not preserve_removed_accessories or slot_key not in _acc_keep_slots:
+                        return False
+                    raw_cur = str(cloth.get(slot_key) or "").strip().lower()
+                    return raw_cur.startswith("removed") or raw_cur == "removed"
+
+                if not _is_kept_removed("outerwear"):
+                    cloth["outerwear"] = snap["outerwear"]
                 cloth["top"] = snap["top"]
                 cloth["bottom"] = snap["bottom"]
                 cloth["under_top"] = u_top
                 cloth["under_bottom"] = u_bot
-                cloth["footwear"] = snap["footwear"]
+                if not _is_kept_removed("footwear"):
+                    cloth["footwear"] = snap["footwear"]
                 has_inv_list = isinstance(inv, list) and len(inv) > 0
                 for opt_slot in OPTIONAL_ACCESSORY_GARMENT_SLOTS:
+                    if _is_kept_removed(opt_slot):
+                        continue
                     if opt_slot in snap["optional"]:
                         cloth[opt_slot] = snap["optional"][opt_slot]
                     elif not has_inv_list and canon_outfit.get(opt_slot) and str(canon_outfit[opt_slot]).strip().lower() not in ("", "none"):
@@ -760,7 +785,20 @@ def handle_location_transition(
             new_state["excitement"]["stage_key"] = flow_copy["stage_key"]
         new_state["intimacy_flow"] = flow_copy
     
-    # Auto-redress upon transitioning locations
+    # Auto-redress upon transitioning locations (preserve removed accessories across sibling rooms in same building)
+    from .continuity import are_locations_same_building
+
+    same_building = (
+        False
+        if sleep_mode
+        else are_locations_same_building(
+            session_id,
+            old_node_id=old_node_id,
+            new_node_id=new_node_id,
+            old_loc=old_loc,
+            new_loc=new_loc,
+        )
+    )
     resolved_scen = str(eff_session.get("scenario") or eff_session.get("scenario_key") or "fantasy")
     new_state = restore_equipped_outfit(
         new_state,
@@ -768,6 +806,8 @@ def handle_location_transition(
         scen_key=resolved_scen,
         session_id=session_id,
         session=session if isinstance(session, dict) else None,
+        preserve_removed_accessories=same_building,
+        draw_weapon=False,
     )
     if session is not None or new_loc or old_loc or new_node_id:
         try:

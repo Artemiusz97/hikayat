@@ -48,7 +48,8 @@
                         "Low Granite Planter Bench",
                         "Shadowed Wall Sconce"
                       ],
-                      "sensory": "Cool fluted marble blocking lobby sightlines, soft granite echoes, and muted dispatch hum."
+                      "sensory": "Cool fluted marble blocking lobby sightlines, soft granite echoes, and muted dispatch hum.",
+                      "has_sightline": 0
                     }
                   ]
                 },
@@ -111,7 +112,8 @@
                       "sensory": "Muted espresso steam and cushioned leather dampening surrounding canteen chatter.",
                       "space_role": "alcove",
                       "sound_transmission": "muffled",
-                      "allow_parent_service": true
+                      "allow_parent_service": true,
+                      "has_sightline": 0
                     }
                   ]
                 },
@@ -157,7 +159,26 @@
                     "Soundproofed Agent Sleeping Quarters",
                     "Heavy Steel Footlocker & Kit Trunk"
                   ],
-                  "sensory": "Cotton-fresh laundry detergent, quiet muffled white noise, and dim blackout stillness."
+                  "sensory": "Cotton-fresh laundry detergent, quiet muffled white noise, and dim blackout stillness.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_hq_dorm_reading_nook",
+                      "name": "Curtained Reading Nook",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "muffled",
+                      "has_sightline": 0,
+                      "props": [
+                        "Thick Wool Privacy Drape",
+                        "Low Tufted Reading Armchair",
+                        "Warm Brass Swing-Arm Lamp",
+                        "Compact Paperback Shelf"
+                      ],
+                      "sensory": "Muted flannel warmth tucked behind drawn wool drapery beside a low amber reading bulb."
+                    }
+                  ]
                 },
                 {
                   "id": "loc_hq_containment_sector",
@@ -244,6 +265,14 @@
                   "travel_minutes": 1,
                   "sound_transmission": "muffled",
                   "has_sightline": 0
+                },
+                {
+                  "from": "loc_hq_agent_dormitories",
+                  "to": "sub_hq_dorm_reading_nook",
+                  "edge_type": "alcove_threshold",
+                  "sound_transmission": "muffled",
+                  "has_sightline": 0,
+                  "travel_minutes": 1
                 }
               ]
             },
@@ -460,7 +489,8 @@
                       ],
                       "sensory": "Warm sunlight through clean glass, damp fern soil, and distant city gulls.",
                       "space_role": "alcove",
-                      "sound_transmission": "open"
+                      "sound_transmission": "open",
+                      "has_sightline": 0
                     }
                   ]
                 },
@@ -497,6 +527,25 @@
                     "Spiderwebbed Lead-Glass Observation Window",
                     "Ruptured Biological Containment IV Manifold",
                     "Shattered Acoustic Ceiling Crawlway Dripping Ichor"
+                  ],
+                  "sub_locations": [
+                    {
+                      "id": "sub_hosp_isolation_cell_1309",
+                      "name": "Lead-Glass Isolation Chamber 1309",
+                      "privacy_level": "restricted",
+                      "is_discreet": false,
+                      "is_enclosed": 1,
+                      "access_tier": "restricted",
+                      "is_locked": true,
+                      "props": [
+                        "Padded Restraint Bedding Slab",
+                        "Lead-Lined Reinforced Steel Walls",
+                        "Recessed Intercom Speaker Grille",
+                        "Ceiling Security Camera Dome"
+                      ],
+                      "sensory": "Dead vacuum silence, lead-cold metallic stillness, and the faint static buzz of cameras.",
+                      "space_role": "room"
+                    }
                   ]
                 },
                 {
@@ -509,23 +558,6 @@
                     "Cracked Bone-Saw & Ligature Tray",
                     "Overhead Surgical Halo Lamp Casting Twin Shadows"
                   ]
-                },
-                {
-                  "id": "sub_hosp_isolation_cell_1309",
-                  "name": "Lead-Glass Isolation Chamber 1309",
-                  "privacy_level": "restricted",
-                  "is_discreet": false,
-                  "is_enclosed": 1,
-                  "access_tier": "restricted",
-                  "is_locked": true,
-                  "parent_sub_id": "loc_hosp_floor_13",
-                  "props": [
-                    "Padded Restraint Bedding Slab",
-                    "Lead-Lined Reinforced Steel Walls",
-                    "Recessed Intercom Speaker Grille",
-                    "Ceiling Security Camera Dome"
-                  ],
-                  "sensory": "Dead vacuum silence, lead-cold metallic stillness, and the faint static buzz of cameras."
                 }
               ],
               "theme": "High-Volume Municipal Trauma & Triage Medical Center",
@@ -809,22 +841,27 @@
                     "Private Liquor Cabinet",
                     "Brass Table Lamp & Ash Receiver"
                   ],
-                  "sensory": "Muffled velvet hush, chilled champagne condensation, and faint cigar-clove spice."
-                },
-                {
-                  "id": "sub_jazz_vip_booth",
-                  "name": "Tufted Leather VIP Booth",
-                  "privacy_level": "semi_private",
-                  "is_discreet": true,
-                  "is_enclosed": 1,
-                  "parent_sub_id": "sub_jazz_vip_room",
-                  "props": [
-                    "Tufted Leather Corner Seating",
-                    "Recessed Amber Table Light",
-                    "Brass Champagne Chiller Bucket",
-                    "Scratched Mahogany Cocktail Table"
-                  ],
-                  "sensory": "Intimate tufted leather warmth, low amber tabletop glow, and hushed bass thrum."
+                  "sensory": "Muffled velvet hush, chilled champagne condensation, and faint cigar-clove spice.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_jazz_vip_booth",
+                      "name": "Tufted Leather VIP Booth",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "props": [
+                        "Tufted Leather Corner Seating",
+                        "Recessed Amber Table Light",
+                        "Brass Champagne Chiller Bucket",
+                        "Scratched Mahogany Cocktail Table"
+                      ],
+                      "sensory": "Intimate tufted leather warmth, low amber tabletop glow, and hushed bass thrum.",
+                      "space_role": "alcove",
+                      "sound_transmission": "muffled",
+                      "has_sightline": 0,
+                      "allow_parent_service": true
+                    }
+                  ]
                 }
               ],
               "theme": "Intimate Subterranean Jazz & Cocktail Lounge",
@@ -899,18 +936,27 @@
                     "Charcoal Yakitori Smoke Hood",
                     "Chilled Sake & Draft Dispenser"
                   ],
-                  "sensory": "Rich boiling tonkotsu steam, charred yakitori glaze, and clinking porcelain spoons."
-                },
-                {
-                  "id": "sub_ramen_tatami",
-                  "name": "Noren-Curtained Back Tatami Room",
-                  "props": [
-                    "Indigo Fabric Noren Divider",
-                    "Sunken Kotatsu Low Table",
-                    "Woven Tatami Floor Cushions",
-                    "Calligraphy Menu Scroll"
-                  ],
-                  "sensory": "Dry rush-grass tatami scent, low indigo curtain rustle, and warm kotatsu glow."
+                  "sensory": "Rich boiling tonkotsu steam, charred yakitori glaze, and clinking porcelain spoons.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_ramen_tatami",
+                      "name": "Noren-Curtained Back Tatami Room",
+                      "props": [
+                        "Indigo Fabric Noren Divider",
+                        "Sunken Kotatsu Low Table",
+                        "Woven Tatami Floor Cushions",
+                        "Calligraphy Menu Scroll"
+                      ],
+                      "sensory": "Dry rush-grass tatami scent, low indigo curtain rustle, and warm kotatsu glow.",
+                      "space_role": "alcove",
+                      "is_enclosed": 0,
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "sound_transmission": "muffled",
+                      "has_sightline": 0,
+                      "allow_parent_service": true
+                    }
+                  ]
                 }
               ],
               "theme": "Bustling Narrow Ramen & Izakaya Food Alley",
@@ -1170,7 +1216,27 @@
                     "Floor-to-Ceiling Bookshelf Stack",
                     "Wrought-Iron Mezzanine Balustrade"
                   ],
-                  "sensory": "Aged linen paper bindings, polished oak grain, and quiet page-turns overhead."
+                  "sensory": "Aged linen paper bindings, polished oak grain, and quiet page-turns overhead.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_roastery_window_nook",
+                      "name": "Curtained Window Reading Booth",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "muffled",
+                      "has_sightline": 0,
+                      "props": [
+                        "Tufted Cognac Leather Banquette",
+                        "Walnut Espresso Pedestal Table",
+                        "Pleated Linen Window Drape",
+                        "Shaded Green Glass Reading Lamp"
+                      ],
+                      "sensory": "Roasted espresso aroma and hushed rain-spotted glass tucked behind thick linen drapes.",
+                      "allow_parent_service": true
+                    }
+                  ]
                 }
               ],
               "theme": "Specialty Coffee Roastery & Antiquarian Bookshop",
@@ -1234,7 +1300,26 @@
                     "Suspended Wooden Canopy Walkway",
                     "Deep Amazonian Soil Beds"
                   ],
-                  "sensory": "Thick humid rainforest mist, crushed orchid petals, and rhythmic water drips from palms."
+                  "sensory": "Thick humid rainforest mist, crushed orchid petals, and rhythmic water drips from palms.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_bz_canopy_fern_nook",
+                      "name": "Fern-Screened Canopy Bench",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "props": [
+                        "Towering Tree-Fern Frond Screen",
+                        "Weathered Teak Conservatory Bench",
+                        "Drip-Misted Mossy Stone Planter",
+                        "Bronze Botanical Plaque Post"
+                      ],
+                      "sensory": "Humid jungle mist beading on broad fern fronds around a quiet shaded teak bench."
+                    }
+                  ]
                 },
                 {
                   "id": "loc_bz_abyssal_aquarium",
@@ -1267,7 +1352,27 @@
                     "Espresso & Botanical Tea Counter",
                     "Stuffed Animal Display Kiosks"
                   ],
-                  "sensory": "Warm waffle cones, wisteria sweetness, and cheerful daytime conservatory breezes."
+                  "sensory": "Warm waffle cones, wisteria sweetness, and cheerful daytime conservatory breezes.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_bz_cafe_garden_booth",
+                      "name": "Glasshouse Corner Tea Booth",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "muffled",
+                      "has_sightline": 0,
+                      "props": [
+                        "Cushioned Rattan Corner Settee",
+                        "Wrought-Iron Marble Bistro Table",
+                        "Trellised Hanging Ivy Screen",
+                        "Brass Botanical Menu Holder"
+                      ],
+                      "sensory": "Warm chamomile steam and hushed conservatory glass sheltered behind trailing potted ivy.",
+                      "allow_parent_service": true
+                    }
+                  ]
                 },
                 {
                   "id": "loc_bz_carnivorous_dome",
@@ -1329,6 +1434,22 @@
                   "to": "loc_bz_tank_nine",
                   "edge_type": "door",
                   "travel_minutes": 2
+                },
+                {
+                  "from": "loc_bz_glass_biodomes",
+                  "to": "sub_bz_canopy_fern_nook",
+                  "edge_type": "alcove_threshold",
+                  "sound_transmission": "open",
+                  "has_sightline": 0,
+                  "travel_minutes": 1
+                },
+                {
+                  "from": "loc_bz_terrace_gift_cafe",
+                  "to": "sub_bz_cafe_garden_booth",
+                  "edge_type": "alcove_threshold",
+                  "sound_transmission": "muffled",
+                  "has_sightline": 0,
+                  "travel_minutes": 1
                 }
               ]
             },
@@ -1439,14 +1560,33 @@
                 {
                   "id": "sub_condo_skyline_salon",
                   "name": "Panoramic Skyline Salon & Wet Bar",
-                  "privacy_level": "private",
+                  "privacy_level": "semi_private",
                   "props": [
                     "Floor-to-Ceiling Curtain Glass",
                     "Italian Leather Lounge",
                     "Backlit Onyx Wet Bar",
                     "Turntable Hi-Fi Console"
                   ],
-                  "sensory": "Crisp panoramic air-conditioning, vinyl stylus crackle, and distant skyline glow."
+                  "sensory": "Crisp panoramic air-conditioning, vinyl stylus crackle, and distant skyline glow.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_condo_sky_balcony",
+                      "name": "Glass-Rail Sky Balcony",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "props": [
+                        "Low Charcoal Mesh Lounge Sofa",
+                        "Tempered-Glass Windbreak Rail",
+                        "Slate Side Table & Lantern",
+                        "Potted Olive Tree Planter"
+                      ],
+                      "sensory": "Brisk high-altitude breeze brushing olive leaves far above Uptown's humming avenues."
+                    }
+                  ]
                 },
                 {
                   "id": "sub_condo_master_suite",
@@ -1459,7 +1599,38 @@
                     "Freestanding Soaking Tub",
                     "Illuminated Wardrobe Wall"
                   ],
-                  "sensory": "Soft brushed silk sheets, faint cedarwood closet air, and silent high-altitude night."
+                  "sensory": "Soft brushed silk sheets, faint cedarwood closet air, and silent high-altitude night.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_condo_ensuite_bath",
+                      "name": "Skyline En-Suite Spa Bath",
+                      "space_role": "room",
+                      "is_enclosed": 1,
+                      "privacy_level": "private",
+                      "props": [
+                        "Freestanding Window-Side Soaking Tub",
+                        "Rainfall Glass Shower Enclosure",
+                        "Backlit Floating Stone Vanity",
+                        "Plush Cotton Robe Warmer"
+                      ],
+                      "sensory": "Silky mineral bath steam rising against towering night-lit city skyline reflections.",
+                      "is_private_intimate": true
+                    }
+                  ]
+                },
+                {
+                  "id": "sub_condo_kitchen",
+                  "name": "Travertine Chef Kitchen",
+                  "space_role": "room",
+                  "is_enclosed": 1,
+                  "privacy_level": "semi_private",
+                  "props": [
+                    "Waterfall Travertine Island",
+                    "Flush Matte Induction Cooktop",
+                    "Temperature-Controlled Wine Cooler",
+                    "Brushed-Steel Espresso Station"
+                  ],
+                  "sensory": "Cool brushed stone, faint dark roast coffee, and silent recessed architectural lighting."
                 }
               ]
             }
@@ -1616,18 +1787,23 @@
                     "Marble Measuring Dais & Pin Cushion",
                     "Glass Lookbook & Swatch Desk"
                   ],
-                  "sensory": "Cool French limestone, crisp silk rustle, and subtle white-tea diffuser scent."
-                },
-                {
-                  "id": "sub_couture_fitting",
-                  "name": "Silk-Draped Private Fitting Suite",
-                  "props": [
-                    "Heavy Champagne-Silk Curtain Ring",
-                    "Tri-Fold Beveled Tailor Mirror",
-                    "Tufted Ottoman Fitting Step",
-                    "Chilled Perrier Vanity Tray"
-                  ],
-                  "sensory": "Soft carpeted hush behind heavy drawn champagne velvet curtains."
+                  "sensory": "Cool French limestone, crisp silk rustle, and subtle white-tea diffuser scent.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_couture_fitting",
+                      "name": "Silk-Draped Private Fitting Suite",
+                      "props": [
+                        "Heavy Champagne-Silk Curtain Ring",
+                        "Tri-Fold Beveled Tailor Mirror",
+                        "Tufted Ottoman Fitting Step",
+                        "Chilled Perrier Vanity Tray"
+                      ],
+                      "sensory": "Soft carpeted hush behind heavy drawn champagne velvet curtains.",
+                      "space_role": "room",
+                      "is_enclosed": 1,
+                      "is_discreet": true
+                    }
+                  ]
                 },
                 {
                   "id": "sub_couture_vault",
@@ -1752,7 +1928,7 @@
                 {
                   "id": "sub_mansion_grand_salon",
                   "name": "Double-Height Atrium & Cellar Bar",
-                  "privacy_level": "private",
+                  "privacy_level": "semi_private",
                   "props": [
                     "Floating Cantilever Staircase",
                     "Sunken Velvet Conversation Pit",
@@ -1772,7 +1948,26 @@
                     "Private Champagne Lounge",
                     "Sweeping Metropolis Vista"
                   ],
-                  "sensory": "Wood-smoke firepit warmth drifting over heated mineral infinity water at dusk."
+                  "sensory": "Wood-smoke firepit warmth drifting over heated mineral infinity water at dusk.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_mansion_overlook_alcove",
+                      "name": "Cliffside Lantern Overlook Alcove",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "props": [
+                        "Sunken Travertine Fire-Bowl Lounge",
+                        "Curved Cream Boucle Daybed",
+                        "Smoked-Glass Champagne Table",
+                        "Hedged Cypress Privacy Planters"
+                      ],
+                      "sensory": "Warm cedar fire-glow drifting across heated pool vapor above glittering canyon lights."
+                    }
+                  ]
                 },
                 {
                   "id": "sub_mansion_penthouse_suite",
@@ -1785,7 +1980,38 @@
                     "Rain-Spa Marble Ensuite",
                     "Electrochromic Skyline Glass"
                   ],
-                  "sensory": "Soft eucalyptus bath steam beside panoramic skyline glass dimmed in twilight."
+                  "sensory": "Soft eucalyptus bath steam beside panoramic skyline glass dimmed in twilight.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_mansion_spa_bath",
+                      "name": "Penthouse Marble Spa Bath",
+                      "space_role": "room",
+                      "is_enclosed": 1,
+                      "privacy_level": "private",
+                      "props": [
+                        "Sunken Hydro-Jet Marble Soaking Tub",
+                        "Twin Rainfall Steam-Shower Stalls",
+                        "Illuminated Onyx Double Vanity",
+                        "Heated Plush Cashmere Robe Rack"
+                      ],
+                      "sensory": "Warm bergamot steam curling across mirror-smooth Calacatta stone and hushed water ripples.",
+                      "is_private_intimate": true
+                    }
+                  ]
+                },
+                {
+                  "id": "sub_mansion_chef_kitchen",
+                  "name": "Marble Chef's Show Kitchen",
+                  "space_role": "room",
+                  "is_enclosed": 1,
+                  "privacy_level": "semi_private",
+                  "props": [
+                    "Calacatta Marble Center Island",
+                    "Dual Commercial Induction Ranges",
+                    "Glass-Fronted Climate Wine Wall",
+                    "Polished Brass Espresso Bar"
+                  ],
+                  "sensory": "Cool veined marble reflecting warm brass pendants with faint wild-thyme sweetness."
                 }
               ]
             }
@@ -1953,7 +2179,27 @@
                     "Cigarette-Burned Bar Stools",
                     "Chalk-Dust Cue Rack"
                   ],
-                  "sensory": "Blue chalk dust, sharp slate-table clacks, and faint sour tobacco."
+                  "sensory": "Blue chalk dust, sharp slate-table clacks, and faint sour tobacco.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_pipe_pool_booth",
+                      "name": "Corner Snooker Booth",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "props": [
+                        "Cracked Vinyl Corner Seating",
+                        "Overhead Glass Lamp Shade",
+                        "Tarnished Brass Ashtray",
+                        "Coin-Operated Jukebox Wall Box"
+                      ],
+                      "sensory": "Cracked warm vinyl cushions, muffled bar clink, and brass ash-tray chill.",
+                      "space_role": "alcove",
+                      "sound_transmission": "muffled",
+                      "has_sightline": 0,
+                      "allow_parent_service": true
+                    }
+                  ]
                 },
                 {
                   "id": "sub_pipe_alley",
@@ -1965,21 +2211,6 @@
                     "Flickering Yellow Security Floodlight"
                   ],
                   "sensory": "Wet brick chimney soot, overflowing ash dumpsters, and cold neon drizzle."
-                },
-                {
-                  "id": "sub_pipe_pool_booth",
-                  "name": "Corner Snooker Booth",
-                  "privacy_level": "semi_private",
-                  "is_discreet": true,
-                  "is_enclosed": 1,
-                  "parent_sub_id": "sub_pipe_pool_room",
-                  "props": [
-                    "Cracked Vinyl Corner Seating",
-                    "Overhead Glass Lamp Shade",
-                    "Tarnished Brass Ashtray",
-                    "Coin-Operated Jukebox Wall Box"
-                  ],
-                  "sensory": "Cracked warm vinyl cushions, muffled bar clink, and brass ash-tray chill."
                 }
               ],
               "theme": "Gritty Waterfront Dive Bar & Pool Hall",
@@ -2552,7 +2783,27 @@
                     "Sizzling Flat-Top Greasy Spoon Grill",
                     "Fog-Condensation Street Window"
                   ],
-                  "sensory": "Warm bacon grease, dark filter coffee, and sea mist beading cold diner panes."
+                  "sensory": "Warm bacon grease, dark filter coffee, and sea mist beading cold diner panes.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_harbor_diner_booth",
+                      "name": "Corner Vinyl Harbor Booth",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "muffled",
+                      "has_sightline": 0,
+                      "props": [
+                        "Cracked Red Vinyl Booth Bench",
+                        "Formica Countertop Table",
+                        "Brass Condiment & Sugar Caddy",
+                        "Frosted Harbor-View Windowpane"
+                      ],
+                      "sensory": "Warm clam-chowder steam lingering inside a salt-fogged corner vinyl diner booth.",
+                      "allow_parent_service": true
+                    }
+                  ]
                 }
               ],
               "theme": "Bustling Waterfront Fish Market & Seafood Diner",
@@ -2801,8 +3052,27 @@
                     "Wall Bookshelf",
                     "Warm Floor Lamp"
                   ],
-                  "privacy_level": "private",
-                  "sensory": "Warm toasted coffee, soft cotton upholstery, and gentle sunlit hardwood glow."
+                  "privacy_level": "semi_private",
+                  "sensory": "Warm toasted coffee, soft cotton upholstery, and gentle sunlit hardwood glow.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_player_back_patio",
+                      "name": "Shaded Back Patio",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "props": [
+                        "Cedar Slatted Patio Decking",
+                        "Pair of Wicker Lounge Chairs",
+                        "Potted Herb & Hydrangea Boxes",
+                        "Warm String-Light Trellis Canopy"
+                      ],
+                      "sensory": "Cool evening breeze brushing potted mint leaves beneath dim backyard string lights."
+                    }
+                  ]
                 },
                 {
                   "id": "sub_player_bedroom",
@@ -2816,6 +3086,35 @@
                   "privacy_level": "private",
                   "is_private_intimate": true,
                   "sensory": "Fresh linen stillness, cedar wardrobe air, and quiet morning light past curtains."
+                },
+                {
+                  "id": "sub_player_kitchen",
+                  "name": "Kitchen & Dining Counter",
+                  "space_role": "room",
+                  "is_enclosed": 1,
+                  "privacy_level": "semi_private",
+                  "props": [
+                    "Oak Breakfast Dining Table",
+                    "Gas Stovetop & Ceramic Counter",
+                    "Sticker-Dotted Refrigerator",
+                    "Electric Rice Cooker & Kettle"
+                  ],
+                  "sensory": "Warm toasted garlic, clean dish soap, and morning kettle steam over neat oak counters."
+                },
+                {
+                  "id": "sub_player_bathroom",
+                  "name": "Family Bathroom",
+                  "space_role": "room",
+                  "is_enclosed": 1,
+                  "privacy_level": "private",
+                  "props": [
+                    "Deep Tiled Soaking Tub",
+                    "Fog-Resistant Mirror Vanity",
+                    "Porcelain Basin & Soap Tray",
+                    "Heated Cotton Towel Rack"
+                  ],
+                  "sensory": "Clean cedar soap steam, cool glazed tile, and soft echo of dripping faucet water.",
+                  "is_private_intimate": true
                 }
               ],
               "theme": "Comfortable Suburban Two-Story Residence",
@@ -2866,7 +3165,8 @@
                         "Mossy Creekside Stepping Stone",
                         "Fallen Blossom Petal Drift"
                       ],
-                      "sensory": "Trailing willow branches screen the bench beside gentle creek ripples and open breeze."
+                      "sensory": "Trailing willow branches screen the bench beside gentle creek ripples and open breeze.",
+                      "has_sightline": 0
                     }
                   ]
                 },
@@ -2911,18 +3211,27 @@
                     "Manga Magazine Display Stand",
                     "Surveillance Convex Mirror"
                   ],
-                  "sensory": "Bright fluorescent buzz and cold hum from condensation-beaded beverage doors."
-                },
-                {
-                  "id": "sub_subkonbini_nook",
-                  "name": "Window Eat-In Counter Nook",
-                  "props": [
-                    "High Window Stools",
-                    "USB Phone-Charging Ledge",
-                    "Hot Water Ramen Dispenser",
-                    "Fogged Nighttime Street Glass"
-                  ],
-                  "sensory": "Warm window-counter glow overlooking rain-slicked suburban crosswalk stripes."
+                  "sensory": "Bright fluorescent buzz and cold hum from condensation-beaded beverage doors.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_subkonbini_nook",
+                      "name": "Window Eat-In Counter Nook",
+                      "props": [
+                        "High Window Stools",
+                        "USB Phone-Charging Ledge",
+                        "Hot Water Ramen Dispenser",
+                        "Fogged Nighttime Street Glass"
+                      ],
+                      "sensory": "Warm window-counter glow overlooking rain-slicked suburban crosswalk stripes.",
+                      "space_role": "alcove",
+                      "is_enclosed": 0,
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "allow_parent_service": false
+                    }
+                  ]
                 }
               ],
               "theme": "Bright 24-Hour Neighborhood Convenience Store",
@@ -3068,14 +3377,33 @@
                 {
                   "id": "sub_townhouse_lounge",
                   "name": "Sunlit Open-Plan Lounge & Kitchen",
-                  "privacy_level": "private",
+                  "privacy_level": "semi_private",
                   "props": [
                     "Sectional Linen Sofa",
                     "Quartz Breakfast Island",
                     "Hardwood Bookcase",
                     "Garden Patio French Panes"
                   ],
-                  "sensory": "Warm oak flooring, sunlit quartz island, and faint cinnamon from espresso."
+                  "sensory": "Warm oak flooring, sunlit quartz island, and faint cinnamon from espresso.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_townhouse_patio",
+                      "name": "Maple-Deck Garden Patio",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "props": [
+                        "Stained Cedar Garden Bench",
+                        "Round Teak Patio Table",
+                        "Potted Lavender Terracotta Planters",
+                        "Low Solar Garden Bollards"
+                      ],
+                      "sensory": "Rustling maple shade over dry cedar planks and crisp evening lavender scent."
+                    }
+                  ]
                 },
                 {
                   "id": "sub_townhouse_bedroom",
@@ -3088,7 +3416,38 @@
                     "Warm Bedside Lamps",
                     "Maple-Canopy Window"
                   ],
-                  "sensory": "Calm sunlit linen stillness beside maple leaves brushing upper panes."
+                  "sensory": "Calm sunlit linen stillness beside maple leaves brushing upper panes.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_townhouse_bath",
+                      "name": "Master En-Suite Bathroom",
+                      "space_role": "room",
+                      "is_enclosed": 1,
+                      "privacy_level": "private",
+                      "props": [
+                        "Frameless Glass Walk-In Shower",
+                        "Deep Porcelain Soaking Tub",
+                        "Double Marble Vanity Counter",
+                        "Warm Heated Towel Rail"
+                      ],
+                      "sensory": "Crisp eucalyptus steam drifting over pale marble counters and freshly warmed towels.",
+                      "is_private_intimate": true
+                    }
+                  ]
+                },
+                {
+                  "id": "sub_townhouse_kitchen",
+                  "name": "Open-Plan Island Kitchen",
+                  "space_role": "room",
+                  "is_enclosed": 1,
+                  "privacy_level": "semi_private",
+                  "props": [
+                    "Butcher-Block Prep Island",
+                    "Stainless Gas Range & Hood",
+                    "Matte Pantry & Dish Cabinets",
+                    "Morning Coffee Bar & Mugs"
+                  ],
+                  "sensory": "Warm espresso roast and sunlit butcher-block oak across quiet residential tile."
                 }
               ]
             }
@@ -3154,7 +3513,8 @@
                         "Tucked Corner Reading Carrel",
                         "Low Shaded Reading Lamp"
                       ],
-                      "sensory": "Thick paper shelving hushes distant footsteps beneath warm amber study lamps."
+                      "sensory": "Thick paper shelving hushes distant footsteps beneath warm amber study lamps.",
+                      "has_sightline": 0
                     }
                   ]
                 },
@@ -3163,27 +3523,31 @@
                   "name": "School Rooftop",
                   "access_tier": "restricted",
                   "props": [
-                    "Reinforced Stairwell Roof Hatch Cover",
+                    "Reinforced Galvanized Roof Hatch",
                     "Rusted Corrugated Iron Water Tank",
                     "Rust-Stained Gravel Ballast Curb",
                     "Weathered Wooden Rooftop Bench"
                   ],
-                  "sensory": "Brisk high-ledge breeze, warm gravel concrete, and distant street traffic far below."
-                },
-                {
-                  "id": "sub_school_rooftop_tank_alcove",
-                  "name": "Shadowed Water Tank Alcove",
-                  "privacy_level": "semi_private",
-                  "is_discreet": true,
-                  "is_enclosed": 0,
-                  "parent_sub_id": "loc_school_rooftop",
-                  "props": [
-                    "Shadowed Recess Behind Water Tank",
-                    "Discarded Cigarette Stubs in Gravel",
-                    "Chain-Link Perimeter Fence Section",
-                    "Weathered Plywood Sitter Crate"
-                  ],
-                  "sensory": "Sheltered shade behind vibrating galvanized tank walls humming softly in wind."
+                  "sensory": "Brisk high-ledge breeze, warm gravel concrete, and distant street traffic far below.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_school_rooftop_tank_alcove",
+                      "name": "Shadowed Water Tank Alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "props": [
+                        "Shadowed Recess Behind Water Tank",
+                        "Discarded Cigarette Stubs in Gravel",
+                        "Chain-Link Perimeter Fence Section",
+                        "Weathered Plywood Sitter Crate"
+                      ],
+                      "sensory": "Sheltered shade behind vibrating galvanized tank walls humming softly in wind.",
+                      "space_role": "alcove",
+                      "sound_transmission": "open",
+                      "has_sightline": 0
+                    }
+                  ]
                 }
               ],
               "theme": "Modern Multi-Story High School Academic Building",
@@ -3539,7 +3903,8 @@
                         "Salt-Spray Glass Table",
                         "Amber Lantern Candle"
                       ],
-                      "sensory": "Drawn velvet muffling grill sizzle and surf chatter beside warm lantern glass."
+                      "sensory": "Drawn velvet muffling grill sizzle and surf chatter beside warm lantern glass.",
+                      "has_sightline": 0
                     }
                   ]
                 },
@@ -3618,7 +3983,26 @@
                     "Hollow-Eyed Fiberglass Mascot Statue With Scratched Palms",
                     "Rainwater Fountain Frothing Cold Black Salt-Foam"
                   ],
-                  "sensory": "Upbeat organ tunes, toasted buttered popcorn warmth, and buzzing carnival bulbs."
+                  "sensory": "Upbeat organ tunes, toasted buttered popcorn warmth, and buzzing carnival bulbs.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_tp_midway_lantern_alcove",
+                      "name": "Twilight Boardwalk Lantern Nook",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "props": [
+                        "Festooned Amber Bulb Canopy",
+                        "Painted Timber Boardwalk Bench",
+                        "Planter Box of Coastal Grasses",
+                        "Vintage Carnival Route Sign"
+                      ],
+                      "sensory": "Caramel-corn sweetness and muffled calliope music softening beneath warm strung carnival bulbs."
+                    }
+                  ]
                 },
                 {
                   "id": "loc_tp_coaster_plaza",
@@ -3730,6 +4114,14 @@
                   "to": "loc_tp_mirror_labyrinth",
                   "edge_type": "door",
                   "travel_minutes": 2
+                },
+                {
+                  "from": "loc_tp_main_midway",
+                  "to": "sub_tp_midway_lantern_alcove",
+                  "edge_type": "alcove_threshold",
+                  "sound_transmission": "open",
+                  "has_sightline": 0,
+                  "travel_minutes": 1
                 }
               ]
             },
@@ -3835,12 +4227,32 @@
                     "Outdoor Rinse Shower",
                     "Brass Keypad Latch"
                   ],
-                  "sensory": "Warm driftwood planks beside rhythmic roaring surf and crisp clean sea air."
+                  "sensory": "Warm driftwood planks beside rhythmic roaring surf and crisp clean sea air.",
+                  "privacy_level": "semi_private",
+                  "sub_locations": [
+                    {
+                      "id": "sub_bungalow_cliff_alcove",
+                      "name": "Cliffside Driftwood Nook",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "props": [
+                        "Bleached Driftwood Bench",
+                        "Linen Outdoor Shade Canopy",
+                        "Rope-Wrapped Glass Hurricane Lamp",
+                        "Weathered Sea-Grass Planter Box"
+                      ],
+                      "sensory": "Salt spray mist and booming surf reverberating gently beneath fluttering white linen."
+                    }
+                  ]
                 },
                 {
                   "id": "sub_bungalow_sunroom",
                   "name": "Breezy Coastal Sunroom",
-                  "privacy_level": "private",
+                  "privacy_level": "semi_private",
                   "props": [
                     "Rattan Daybed & Throws",
                     "Sea-Glass Coffee Table",
@@ -3860,7 +4272,38 @@
                     "Ceiling Paddle Fan",
                     "Cliffside Horizon Window"
                   ],
-                  "sensory": "Gentle ceiling-fan rhythm blending ocean surf roar with crisp linen stillness."
+                  "sensory": "Gentle ceiling-fan rhythm blending ocean surf roar with crisp linen stillness.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_bungalow_bath",
+                      "name": "Sea-Mist En-Suite Bath",
+                      "space_role": "room",
+                      "is_enclosed": 1,
+                      "privacy_level": "private",
+                      "props": [
+                        "Limestone Freestanding Soaking Tub",
+                        "Teak Duckboard Rain Shower",
+                        "Sandstone Shell Vanity Basin",
+                        "Woven Sea-Grass Towel Basket"
+                      ],
+                      "sensory": "Warm lime-blossom steam mixed with crisp salt air drifting over damp teak slats.",
+                      "is_private_intimate": true
+                    }
+                  ]
+                },
+                {
+                  "id": "sub_bungalow_galley",
+                  "name": "Coastal Timber Galley Kitchen",
+                  "space_role": "room",
+                  "is_enclosed": 1,
+                  "privacy_level": "semi_private",
+                  "props": [
+                    "Sea-Glass Tile Backsplash Counter",
+                    "Compact Whitewashed Dining Bar",
+                    "Open Cedar Plate Shelving",
+                    "Brass Marine Kettle & Grinder"
+                  ],
+                  "sensory": "Salty ocean breeze meeting fresh citrus zest across sunlit bleached pine counters."
                 }
               ]
             }
@@ -3953,7 +4396,10 @@
                     "Warm Uncurtained Cabin Loft Bunk",
                     "Split-Log Picnic Bench Deck"
                   ],
-                  "sensory": "Cozy dry knotty-pine cabin warmth beside distant woodpecker knocks outside."
+                  "sensory": "Cozy dry knotty-pine cabin warmth beside distant woodpecker knocks outside.",
+                  "space_role": "unit",
+                  "unit_template_id": "mountain_cabin_unit",
+                  "access_tier": "open"
                 }
               ],
               "theme": "Tranquil Mountain Lake & Rustic Log Cabins",
@@ -4228,7 +4674,25 @@
                     "Tatami Prayer Mat Rows",
                     "Polished Hinoki Wood Pillars"
                   ],
-                  "sensory": "Sweet curling temple incense enveloping warm hinoki floor polish and solemn hush."
+                  "sensory": "Sweet curling temple incense enveloping warm hinoki floor polish and solemn hush.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_et_abbot_audience_chamber",
+                      "name": "Abbot Audience Chamber",
+                      "privacy_level": "private",
+                      "is_discreet": true,
+                      "is_enclosed": 1,
+                      "access_tier": "private",
+                      "props": [
+                        "Woven Igusa Tatami Platform",
+                        "Calligraphy Silk Wall Hanging",
+                        "Low Lacquered Cedar Tea Table",
+                        "Heavy Silk Shoji Partition Screen"
+                      ],
+                      "sensory": "Clean woven rush tatami stillness with faint hot matcha bitterness in air.",
+                      "space_role": "room"
+                    }
+                  ]
                 },
                 {
                   "id": "loc_et_five_story_pagoda",
@@ -4240,7 +4704,26 @@
                     "Gilded Bodhisattva Statuary",
                     "Carved Lacquer Sutra Cabinet"
                   ],
-                  "sensory": "Cool shaded centuries-old cypress lacquer stillness and subtle wind-bell chimes."
+                  "sensory": "Cool shaded centuries-old cypress lacquer stillness and subtle wind-bell chimes.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_et_sealed_reliquary_vault",
+                      "name": "Sealed Reliquary & Talismans Vault",
+                      "privacy_level": "private",
+                      "is_discreet": true,
+                      "is_enclosed": 1,
+                      "access_tier": "private",
+                      "is_locked": true,
+                      "props": [
+                        "Gold-Leaf Warded Relic Chest",
+                        "Consecrated Silk Talisman Scrolls",
+                        "Bronze Exorcism Dagger Stand",
+                        "Smoldering Sandalwood Censer"
+                      ],
+                      "sensory": "Cold blessed salt stillness layered thickly with ancient sandalwood ash.",
+                      "space_role": "room"
+                    }
+                  ]
                 },
                 {
                   "id": "loc_et_zen_tea_garden",
@@ -4251,7 +4734,27 @@
                     "Moss-Covered Scholar Rocks",
                     "Cold Stone Tea Brazier"
                   ],
-                  "sensory": "Hushed stone stillness scented gently with roasted green tea and dry moss."
+                  "sensory": "Hushed stone stillness scented gently with roasted green tea and dry moss.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_et_tea_bamboo_nook",
+                      "name": "Bamboo-Screened Tea Nook",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "muffled",
+                      "has_sightline": 0,
+                      "props": [
+                        "Woven Split-Bamboo Folding Screen",
+                        "Low Cedar Chabudai Table",
+                        "Pair of Indigo Floor Cushions",
+                        "Cast-Iron Tetsubin Teapot Warmer"
+                      ],
+                      "sensory": "Steeping roasted hojicha tea tucked behind wind-filtered bamboo slats and mossy raked gravel.",
+                      "allow_parent_service": true
+                    }
+                  ]
                 },
                 {
                   "id": "loc_et_onsen_bathhouse",
@@ -4262,7 +4765,26 @@
                     "Open-Air Maple & Stone Rotenburo Pool",
                     "Chilled Glass Milk Bottle Cooler"
                   ],
-                  "sensory": "Billowing sulfur-sweet hot mineral steam rising off warm hinoki cypress baths."
+                  "sensory": "Billowing sulfur-sweet hot mineral steam rising off warm hinoki cypress baths.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_et_onsen_bamboo_nook",
+                      "name": "Steaming Cedar Screen Alcove",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "muffled",
+                      "has_sightline": 0,
+                      "props": [
+                        "Hinoki Slat Steam Partition",
+                        "Warm River-Stone Footbench",
+                        "Folded Cotton Yukata Towel Basket",
+                        "Bamboo Water Ladle & Bucket"
+                      ],
+                      "sensory": "Sulfur-sweet cedar steam curling quietly behind damp slat screens beside warm wet slate."
+                    }
+                  ]
                 },
                 {
                   "id": "loc_et_weeping_statues",
@@ -4274,39 +4796,6 @@
                     "Crumbling Stone Offering Lanterns Filled With Dry Teeth",
                     "Dank Camphor Carpet Breathing Quiet Grief"
                   ]
-                },
-                {
-                  "id": "sub_et_sealed_reliquary_vault",
-                  "name": "Sealed Reliquary & Talismans Vault",
-                  "privacy_level": "private",
-                  "is_discreet": true,
-                  "is_enclosed": 1,
-                  "access_tier": "private",
-                  "is_locked": true,
-                  "parent_sub_id": "loc_et_five_story_pagoda",
-                  "props": [
-                    "Gold-Leaf Warded Relic Chest",
-                    "Consecrated Silk Talisman Scrolls",
-                    "Bronze Exorcism Dagger Stand",
-                    "Smoldering Sandalwood Censer"
-                  ],
-                  "sensory": "Cold blessed salt stillness layered thickly with ancient sandalwood ash."
-                },
-                {
-                  "id": "sub_et_abbot_audience_chamber",
-                  "name": "Abbot Audience Chamber",
-                  "privacy_level": "private",
-                  "is_discreet": true,
-                  "is_enclosed": 1,
-                  "access_tier": "private",
-                  "parent_sub_id": "loc_et_main_sanctuary",
-                  "props": [
-                    "Woven Igusa Tatami Platform",
-                    "Calligraphy Silk Wall Hanging",
-                    "Low Lacquered Cedar Tea Table",
-                    "Heavy Silk Shoji Partition Screen"
-                  ],
-                  "sensory": "Clean woven rush tatami stillness with faint hot matcha bitterness in air."
                 }
               ],
               "theme": "Historic Mountain Buddhist Temple & Serene Sanctuary",
@@ -4360,6 +4849,22 @@
                   "to": "sub_et_sealed_reliquary_vault",
                   "edge_type": "door",
                   "is_locked": 1,
+                  "travel_minutes": 1
+                },
+                {
+                  "from": "loc_et_zen_tea_garden",
+                  "to": "sub_et_tea_bamboo_nook",
+                  "edge_type": "alcove_threshold",
+                  "sound_transmission": "muffled",
+                  "has_sightline": 0,
+                  "travel_minutes": 1
+                },
+                {
+                  "from": "loc_et_onsen_bathhouse",
+                  "to": "sub_et_onsen_bamboo_nook",
+                  "edge_type": "alcove_threshold",
+                  "sound_transmission": "muffled",
+                  "has_sightline": 0,
                   "travel_minutes": 1
                 }
               ]
@@ -4559,14 +5064,33 @@
                 {
                   "id": "sub_villa_hearth_hall",
                   "name": "Sunken Irori Hearth & Tea Hall",
-                  "privacy_level": "private",
+                  "privacy_level": "semi_private",
                   "props": [
                     "Sunken Charcoal Hearth",
                     "Zaisu Backrest Cushions",
                     "Panoramic Ravine Glass",
                     "Antique Tansu Chest"
                   ],
-                  "sensory": "Smoky sunken charcoal warmth, roasted barley tea, and cool gorge air beyond glass."
+                  "sensory": "Smoky sunken charcoal warmth, roasted barley tea, and cool gorge air beyond glass.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_villa_engawa_alcove",
+                      "name": "Moss-Garden Engawa Nook",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "props": [
+                        "Oiled Cypress Veranda Planking",
+                        "Pair of Tatami-Edge Floor Cushions",
+                        "Bamboo Shishi-Odoshi Water Spout",
+                        "Low Stone Garden Lantern"
+                      ],
+                      "sensory": "Soft bamboo water-clack echoing across damp mountain moss and fragrant cypress eaves."
+                    }
+                  ]
                 },
                 {
                   "id": "sub_villa_hotspring_bath",
@@ -4592,7 +5116,38 @@
                     "Cedar Alcove Tokonoma",
                     "Moon-Viewing Engawa"
                   ],
-                  "sensory": "Lush cypress stillness, warm silk futon softness, and misty ravine silence."
+                  "sensory": "Lush cypress stillness, warm silk futon softness, and misty ravine silence.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_villa_washroom",
+                      "name": "Private Hinoki Washroom",
+                      "space_role": "room",
+                      "is_enclosed": 1,
+                      "privacy_level": "private",
+                      "props": [
+                        "Cedar Bucket & Bath Stool Set",
+                        "Deep Hinoki Interior Soaking Tub",
+                        "Black Slate Vanity Mirror Counter",
+                        "Folded Dyed Linen Towel Shelf"
+                      ],
+                      "sensory": "Fragrant steaming cypress soaking water hushed behind smooth oiled timber slats.",
+                      "is_private_intimate": true
+                    }
+                  ]
+                },
+                {
+                  "id": "sub_villa_kitchen",
+                  "name": "Hinoki Mountain Pantry Kitchen",
+                  "space_role": "room",
+                  "is_enclosed": 1,
+                  "privacy_level": "semi_private",
+                  "props": [
+                    "Soapstone Counter & Brass Sink",
+                    "Cedar Clay-Pot Storage Shelf",
+                    "Low Lacquered Tea & Sake Cabinet",
+                    "Charcoal Shichirin Brazier Niche"
+                  ],
+                  "sensory": "Clean hinoki resin, dried kelp, and faint smoky cedar warmth from the pantry stone."
                 }
               ]
             }
@@ -4943,7 +5498,8 @@
                         "Worn Leather Armchair",
                         "Green-Shade Brass Lamp"
                       ],
-                      "sensory": "Aged vellum and tall mahogany shelving absorb whispers away from the rotunda."
+                      "sensory": "Aged vellum and tall mahogany shelving absorb whispers away from the rotunda.",
+                      "has_sightline": 0
                     }
                   ]
                 },
@@ -5042,7 +5598,27 @@
                     "Steaming Commercial Espresso Machine",
                     "Flyer-Plastered Corkboard"
                   ],
-                  "sensory": "Rich burnt roast espresso, clacking laptop keys, and warm late-night radiator hiss."
+                  "sensory": "Rich burnt roast espresso, clacking laptop keys, and warm late-night radiator hiss.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_uni_cafe_booth",
+                      "name": "Partitioned Corner Study Booth",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "muffled",
+                      "has_sightline": 0,
+                      "props": [
+                        "High-Back Acoustic Felt Booth",
+                        "Scuffed Maple Cafe Table",
+                        "Dual Outlet Charging Strip",
+                        "Small Brass Table Lamp"
+                      ],
+                      "sensory": "Soft espresso-machine hiss muted behind tall acoustic felt booth backs.",
+                      "allow_parent_service": true
+                    }
+                  ]
                 },
                 {
                   "id": "sub_uni_bookstore",
@@ -5431,14 +6007,33 @@
                 {
                   "id": "sub_shophouse_tea_parlor",
                   "name": "Rosewood Tea Parlor & Balcony",
-                  "privacy_level": "private",
+                  "privacy_level": "semi_private",
                   "props": [
                     "Carved Rosewood Tea Table",
                     "Embroidered Floor Cushions",
                     "Porcelain Tea Service",
                     "Shuttered Alley Balcony"
                   ],
-                  "sensory": "Delicate orchid oolong vapor drifting out toward rain-slicked alley shutters."
+                  "sensory": "Delicate orchid oolong vapor drifting out toward rain-slicked alley shutters.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_shophouse_balcony",
+                      "name": "Silk-Lantern Loft Balcony",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "props": [
+                        "Carved Teak Balcony Balustrade",
+                        "Hanging Crimson Paper Lantern",
+                        "Folding Bamboo Stool Pair",
+                        "Blue-Glazed Bonsai Planter"
+                      ],
+                      "sensory": "Cool alley incense drifting upward past swaying red silk lanterns and carved teak."
+                    }
+                  ]
                 },
                 {
                   "id": "sub_shophouse_bedroom",
@@ -5451,7 +6046,38 @@
                     "Warm Silk Sconces",
                     "Painted Folding Screen"
                   ],
-                  "sensory": "Cool camphorwood chest fragrance softening hushed loft night stillness."
+                  "sensory": "Cool camphorwood chest fragrance softening hushed loft night stillness.",
+                  "sub_locations": [
+                    {
+                      "id": "sub_shophouse_bath",
+                      "name": "En-Suite Hinoki Washroom",
+                      "space_role": "room",
+                      "is_enclosed": 1,
+                      "privacy_level": "private",
+                      "props": [
+                        "Deep Hinoki Cypress Soaking Tub",
+                        "Brass Rain-Shower Fixture",
+                        "Stone Basin & Amber Mirror",
+                        "Folded Linen Bathrobe Rack"
+                      ],
+                      "sensory": "Warm wet cypress wood scented with yuzu bath salts behind frosted shoji panes.",
+                      "is_private_intimate": true
+                    }
+                  ]
+                },
+                {
+                  "id": "sub_shophouse_kitchen",
+                  "name": "Timber Tea-Kitchen & Galley",
+                  "space_role": "room",
+                  "is_enclosed": 1,
+                  "privacy_level": "semi_private",
+                  "props": [
+                    "Slate Induction Countertop",
+                    "Lacquer Spice & Tea Canister Rack",
+                    "Compact Two-Seat Walnut Table",
+                    "Copper Pour-Over Kettle Stand"
+                  ],
+                  "sensory": "Toasted sesame oil and jasmine leaves lingering around dark oiled rosewood cabinetry."
                 }
               ]
             }
@@ -6042,23 +6668,26 @@
                     "Floating Azure Kitsunebi Heat-Orbs",
                     "Hinoki Wooden Dipper Buckets & Linen Towels",
                     "Mossy Boulder Waterfall Cascade"
-                  ]
-                },
-                {
-                  "id": "sub_kitsune_bamboo_bath",
-                  "name": "Secluded Bamboo-Screen Hinoki Bath",
-                  "is_enclosed": 1,
-                  "privacy_level": "private",
-                  "is_discreet": true,
-                  "is_hidden": true,
-                  "discovered": false,
-                  "veil_village_key": "kitsune",
-                  "sensory": "Deep aromatic cypress warmth muffled behind emerald bamboo partitions and quiet spring ripples.",
-                  "props": [
-                    "Sunken Fragrant Hinoki Wood Bathtub",
-                    "Woven Emerald Bamboo Privacy Lattice",
-                    "Warm Yuzu Citrus & Cedar Oil Basin",
-                    "Soft Silk Bathrobes on Lacquered Stand"
+                  ],
+                  "sub_locations": [
+                    {
+                      "id": "sub_kitsune_bamboo_bath",
+                      "name": "Secluded Bamboo-Screen Hinoki Bath",
+                      "is_enclosed": 1,
+                      "privacy_level": "private",
+                      "is_discreet": true,
+                      "is_hidden": true,
+                      "discovered": false,
+                      "veil_village_key": "kitsune",
+                      "sensory": "Deep aromatic cypress warmth muffled behind emerald bamboo partitions and quiet spring ripples.",
+                      "props": [
+                        "Sunken Fragrant Hinoki Wood Bathtub",
+                        "Woven Emerald Bamboo Privacy Lattice",
+                        "Warm Yuzu Citrus & Cedar Oil Basin",
+                        "Soft Silk Bathrobes on Lacquered Stand"
+                      ],
+                      "space_role": "room"
+                    }
                   ]
                 }
               ]
@@ -6219,6 +6848,29 @@
                     "Warm Shoji Lanterns & Paper Screens",
                     "Ceramic Fox-Crest Tea Set",
                     "Miniature Moss & White Pebble Garden"
+                  ],
+                  "privacy_level": "semi_private",
+                  "sub_locations": [
+                    {
+                      "id": "sub_kitsune_villa_maple_nook",
+                      "name": "Crimson-Maple Veranda Nook",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "props": [
+                        "Polished Vermilion Veranda Bench",
+                        "Hanging Paper Fox-Fire Lantern",
+                        "Moss-Draped Granite Water Basin",
+                        "Fallen Maple-Leaf Footstone"
+                      ],
+                      "sensory": "Cool twilight mist drifting through crimson maple leaves lit by warm floating lantern light.",
+                      "is_hidden": true,
+                      "discovered": false,
+                      "veil_village_key": "kitsune"
+                    }
                   ]
                 },
                 {
@@ -6237,7 +6889,45 @@
                     "Pressed Cedar Wardrobe & Folded Yukata",
                     "Gilded Shoji Room Divider Screen",
                     "Brass Footwarmer Charcoal Brazier"
+                  ],
+                  "sub_locations": [
+                    {
+                      "id": "sub_kitsune_villa_hinoki_bath",
+                      "name": "Private Hinoki Shrine Bath",
+                      "space_role": "room",
+                      "is_enclosed": 1,
+                      "privacy_level": "private",
+                      "props": [
+                        "Fragrant Hinoki Cypress Bath Tub",
+                        "River-Stone Splash Floor Grating",
+                        "Bamboo Water Spout & Ladle",
+                        "Folded Indigo Yukata Linen Basket"
+                      ],
+                      "sensory": "Mineral spring mist rising softly off steeped hinoki wood and warm smooth river stones.",
+                      "is_private_intimate": true,
+                      "access_tier": "private",
+                      "is_hidden": true,
+                      "discovered": false,
+                      "veil_village_key": "kitsune"
+                    }
                   ]
+                },
+                {
+                  "id": "sub_kitsune_villa_tea_room",
+                  "name": "Lacquer Hearth & Tea Room",
+                  "space_role": "room",
+                  "is_enclosed": 1,
+                  "privacy_level": "semi_private",
+                  "props": [
+                    "Sunken Copper Brazier Table",
+                    "Silk-Cushioned Tatami Mat Floor",
+                    "Painted Autumn-Fox Folding Screen",
+                    "Red-Lacquer Sake & Matcha Tray"
+                  ],
+                  "sensory": "Sweet cedar incense and warm matcha steam glowing beneath golden folding screens.",
+                  "is_hidden": true,
+                  "discovered": false,
+                  "veil_village_key": "kitsune"
                 }
               ]
             }
@@ -6360,23 +7050,28 @@
                     "Carved Meranti Wood Pergola Trellis",
                     "Woven Bamboo Firefly Lamp Pots",
                     "Rainwater-Glistening Stepping Flags"
-                  ]
-                },
-                {
-                  "id": "sub_bunian_waterfall_grotto",
-                  "name": "Silver-Mist Waterfall Grotto & Bath",
-                  "is_enclosed": 0,
-                  "privacy_level": "semi_private",
-                  "is_discreet": true,
-                  "is_hidden": true,
-                  "discovered": false,
-                  "veil_village_key": "bunian",
-                  "sensory": "Thundering soft mist-curtain screening a warm jade mineral pool fragrant with crushed pandan and lime.",
-                  "props": [
-                    "Silver Curtain Cascade & Mineral Pool",
-                    "Limau Purut Kaffir-Lime Infusion Urns",
-                    "Smooth Riverstone Seating Ledge",
-                    "Hanging Curtain of Fragrant Root-Vines"
+                  ],
+                  "sub_locations": [
+                    {
+                      "id": "sub_bunian_waterfall_grotto",
+                      "name": "Silver-Mist Waterfall Grotto & Bath",
+                      "is_enclosed": 0,
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_hidden": true,
+                      "discovered": false,
+                      "veil_village_key": "bunian",
+                      "sensory": "Thundering soft mist-curtain screening a warm jade mineral pool fragrant with crushed pandan and lime.",
+                      "props": [
+                        "Silver Curtain Cascade & Mineral Pool",
+                        "Limau Purut Kaffir-Lime Infusion Urns",
+                        "Smooth Riverstone Seating Ledge",
+                        "Hanging Curtain of Fragrant Root-Vines"
+                      ],
+                      "space_role": "alcove",
+                      "sound_transmission": "open",
+                      "has_sightline": 0
+                    }
                   ]
                 }
               ]
@@ -6537,6 +7232,29 @@
                     "Wrought Brass Pelita Hanging Lamp",
                     "Porcelain Teapot With Pandan-Spiced Tea",
                     "White Cempaka Vine Trellis"
+                  ],
+                  "privacy_level": "semi_private",
+                  "sub_locations": [
+                    {
+                      "id": "sub_bunian_house_orchid_alcove",
+                      "name": "Orchid-Draped Serambi Alcove",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "props": [
+                        "Carved Cengal Timber Rail Bench",
+                        "Hanging Silver-Mist Orchid Garlands",
+                        "Woven Pandanus Floor Mat",
+                        "Brass Oil-Lamp Wall Sconce"
+                      ],
+                      "sensory": "Cool canopy mist perfumed with cempaka blossoms drifting over woven pandanus mats.",
+                      "is_hidden": true,
+                      "discovered": false,
+                      "veil_village_key": "bunian"
+                    }
                   ]
                 },
                 {
@@ -6555,7 +7273,45 @@
                     "Carved Camphor Wood Travelling Wardrobe",
                     "Filigree Copper Rosewater & Incense Tray",
                     "Folded Mengkuang & Silk Prayer-Mat Corner"
+                  ],
+                  "sub_locations": [
+                    {
+                      "id": "sub_bunian_house_bath_spring",
+                      "name": "Dew-Mist Spring Bath",
+                      "space_role": "room",
+                      "is_enclosed": 1,
+                      "privacy_level": "private",
+                      "props": [
+                        "Carved Limestone Petal Bath Pool",
+                        "Floating Jasmine & Frangipani Bowl",
+                        "Polished Ironwood Dressing Bench",
+                        "Soft Woven Cotton Towel Stack"
+                      ],
+                      "sensory": "Fragrant floral spring water steaming gently under lattice-filtered moonlight.",
+                      "is_private_intimate": true,
+                      "access_tier": "private",
+                      "is_hidden": true,
+                      "discovered": false,
+                      "veil_village_key": "bunian"
+                    }
                   ]
+                },
+                {
+                  "id": "sub_bunian_house_sitting_hall",
+                  "name": "Ironwood Sitting & Tea Hall",
+                  "space_role": "room",
+                  "is_enclosed": 1,
+                  "privacy_level": "semi_private",
+                  "props": [
+                    "Low Carved Ironwood Guest Table",
+                    "Gold-Threaded Songket Cushion Row",
+                    "Brass Tepak Sirih Welcome Tray",
+                    "Perforated Floral Lattice Screen"
+                  ],
+                  "sensory": "Warm cardamom tea, polished cengal ironwood, and hushed rain-forest canopy shimmer.",
+                  "is_hidden": true,
+                  "discovered": false,
+                  "veil_village_key": "bunian"
                 }
               ]
             }
@@ -6663,6 +7419,28 @@
                     "Pinned Cedar Spirit-Warden Expedition Board",
                     "Lotus-View Canal Window Booths",
                     "Porcelain Tea Cannisters & Lacquer Menu"
+                  ],
+                  "sub_locations": [
+                    {
+                      "id": "sub_crossroads_tea_nook",
+                      "name": "Lantern-Screened River Tea Nook",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "muffled",
+                      "has_sightline": 0,
+                      "props": [
+                        "Silk-Panel Folding River Screen",
+                        "Low Lacquered Tea Table",
+                        "Embroidered River-Blue Floor Cushions",
+                        "Suspended Amber Paper Lantern"
+                      ],
+                      "sensory": "Soft river lapping and spiced oolong steam cushioned inside translucent silk screens.",
+                      "allow_parent_service": true,
+                      "is_hidden": true,
+                      "discovered": false
+                    }
                   ]
                 },
                 {
@@ -6998,20 +7776,26 @@
                     "Smoked Crystal Decanter Pyramid",
                     "Brass Horn Vintage Gramophone",
                     "Tallow-Drip Silver Chandelier"
-                  ]
-                },
-                {
-                  "id": "sub_ghoul_private_booth",
-                  "name": "Draped Mourning Alcove Booth",
-                  "privacy_level": "semi_private",
-                  "is_discreet": true,
-                  "access_tier": "open",
-                  "is_enclosed": 1,
-                  "props": [
-                    "Heavy Black-Velvet Booth Curtains",
-                    "Low Marble Cocktail Table",
-                    "Amber Beeswax Candle Lantern",
-                    "Monogrammed Silver Ashtray"
+                  ],
+                  "sub_locations": [
+                    {
+                      "id": "sub_ghoul_private_booth",
+                      "name": "Draped Mourning Alcove Booth",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "access_tier": "open",
+                      "is_enclosed": 0,
+                      "props": [
+                        "Heavy Black-Velvet Booth Curtains",
+                        "Low Marble Cocktail Table",
+                        "Amber Beeswax Candle Lantern",
+                        "Monogrammed Silver Ashtray"
+                      ],
+                      "space_role": "alcove",
+                      "sound_transmission": "muffled",
+                      "has_sightline": 0,
+                      "allow_parent_service": true
+                    }
                   ]
                 }
               ]
@@ -7106,7 +7890,7 @@
                   "id": "sub_ghoul_suite_foyer",
                   "name": "Damp Slate Coat-Rack & Lamp Foyer",
                   "is_entrance": 1,
-                  "privacy_level": "private",
+                  "privacy_level": "semi_private",
                   "access_tier": "private",
                   "is_enclosed": 1,
                   "props": [
@@ -7114,6 +7898,25 @@
                     "Amber Oil Table Lantern",
                     "Persian Mourning Runner Rug",
                     "Brass Umbrella Drip-Basin"
+                  ],
+                  "sub_locations": [
+                    {
+                      "id": "sub_ghoul_suite_courtyard_nook",
+                      "name": "Moss-Cypress Courtyard Nook",
+                      "space_role": "alcove",
+                      "privacy_level": "semi_private",
+                      "is_discreet": true,
+                      "is_enclosed": 0,
+                      "sound_transmission": "open",
+                      "has_sightline": 0,
+                      "props": [
+                        "Carved Dark-Slate Courtyard Bench",
+                        "Low Brass Clove-Incense Brazier",
+                        "Draped Silver-Cypress Branches",
+                        "Muted Sodium Courtyard Lantern"
+                      ],
+                      "sensory": "Cool graveyard stillness spiced with damp cypress needles and warm clove ember smoke."
+                    }
                   ]
                 },
                 {
@@ -7128,7 +7931,39 @@
                     "Carved Marble Hearth Fireplace",
                     "Velvet Chaise Longue & Throw",
                     "Leaded Moonlit Lattice Window"
+                  ],
+                  "sub_locations": [
+                    {
+                      "id": "sub_ghoul_suite_washroom",
+                      "name": "Slate & Brass Washroom",
+                      "space_role": "room",
+                      "is_enclosed": 1,
+                      "privacy_level": "private",
+                      "props": [
+                        "Deep Black-Slate Soaking Basin",
+                        "Burnished Brass Goose-Neck Spout",
+                        "Tarnished Silver Mirror Vanity",
+                        "Charcoal Linen Bath Towel Stack"
+                      ],
+                      "sensory": "Quiet rosewater steam curling off dark cool stone inside muted candlelit walls.",
+                      "is_private_intimate": true,
+                      "access_tier": "private"
+                    }
                   ]
+                },
+                {
+                  "id": "sub_ghoul_suite_parlor",
+                  "name": "Obsidian Tea & Clove Parlor",
+                  "space_role": "room",
+                  "is_enclosed": 1,
+                  "privacy_level": "semi_private",
+                  "props": [
+                    "High-Backed Black Velvet Settee",
+                    "Obsidian-Topped Hospitality Table",
+                    "Hammered Silver Coffee Samovar",
+                    "Framed Botanical Ossuary Etching"
+                  ],
+                  "sensory": "Rich smoked cardamom coffee and cool honed slate warmed by velvet wall drapes."
                 }
               ]
             }

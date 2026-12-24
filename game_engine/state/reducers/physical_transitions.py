@@ -358,10 +358,16 @@ def merge_and_ground_scene_actors(pctx: _PhysicalReductionContext) -> None:
 
 
 def apply_combat_focus_exclusion(pctx: _PhysicalReductionContext) -> None:
-    """Enforce mutual exclusion between active combat focus and intimate contact."""
+    """Enforce mutual exclusion between active combat focus and intimate contact, plus auto-holster/re-gear."""
     # 5. Combat vs Intimate mutual exclusion & Vitals synchronization
+    prev_combat_focus = str(
+        (pctx.current_phys.get("combat_focus") if isinstance(pctx.current_phys, dict) else "")
+        or "none"
+    ).strip().lower()
+    was_in_combat = bool(prev_combat_focus and prev_combat_focus != "none")
     active_combat_enemies = game_engine.get_active_enemies(pctx.outcome) or game_engine.get_active_enemies(pctx.session)
     pctx.is_combat = bool(pctx.outcome and (pctx.outcome.get("_combat_log") or pctx.outcome.get("_enemy_attack_notice") or active_combat_enemies))
+    actors = pctx.updated_phys.get("actors") if isinstance(pctx.updated_phys, dict) and isinstance(pctx.updated_phys.get("actors"), dict) else {}
     if pctx.is_combat:
         pctx.updated_phys["intimate_contact"] = "none"
         pctx.updated_phys["climax_state"] = {"partner_climaxed": False, "player_climaxed": False}
@@ -369,8 +375,41 @@ def apply_combat_focus_exclusion(pctx: _PhysicalReductionContext) -> None:
             pctx.updated_phys["combat_focus"] = f"Engaged with {active_combat_enemies[0]['name']}"
         elif not pctx.updated_phys.get("combat_focus") or pctx.updated_phys.get("combat_focus") == "none":
             pctx.updated_phys["combat_focus"] = "Active combat engagement"
+        # Entering combat restores removed tactical/outdoor accessories from canonical outfit
+        if not was_in_combat and actors and pctx.party:
+            for entry in pctx.party:
+                ch = entry[0] if isinstance(entry, (tuple, list)) and entry else entry
+                if not isinstance(ch, dict) or not ch.get("name"):
+                    continue
+                mk = match_actor_key(ch["name"], actors)
+                if mk not in actors or not isinstance(actors[mk], dict):
+                    continue
+                cloth_c = actors[mk].get("clothing")
+                canon_c = actors[mk].get("canonical_outfit")
+                if isinstance(cloth_c, dict) and isinstance(canon_c, dict):
+                    for acc_sl in ("gloves", "head", "face", "footwear"):
+                        cur_v = str(cloth_c.get(acc_sl) or "").strip().lower()
+                        can_v = str(canon_c.get(acc_sl) or "").strip()
+                        if cur_v.startswith("removed") and can_v and can_v.lower() not in ("none", "n/a", "removed"):
+                            cloth_c[acc_sl] = can_v
     else:
         pctx.updated_phys["combat_focus"] = "none"
+        # Exiting combat auto-holsters party weapons to Empty hands (keeps non-weapon room props)
+        if was_in_combat and actors and pctx.party:
+            props_now = {str(k).strip().lower() for k in (pctx.updated_phys.get("props") or {}).keys()}
+            for entry in pctx.party:
+                ch = entry[0] if isinstance(entry, (tuple, list)) and entry else entry
+                if not isinstance(ch, dict) or not ch.get("name"):
+                    continue
+                mk = match_actor_key(ch["name"], actors)
+                if mk not in actors or not isinstance(actors[mk], dict):
+                    continue
+                stance_c = str(actors[mk].get("stance") or "").lower()
+                if stance_c in ("dead", "incapacitated"):
+                    continue
+                h_val = str(actors[mk].get("holding") or "").strip()
+                if h_val and h_val.lower() not in props_now and "empty hand" not in h_val.lower():
+                    actors[mk]["holding"] = "Empty hands"
 
 
 def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext) -> None:
@@ -388,20 +427,34 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
                     (db.get_character_by_id(char["id"], include_overrides=False) if char.get("id") else None)
                     or db.get_character(char.get("user_id", 0), session_id=pctx.session_id)
                 )
-                if fresh_char and fresh_char.get("hp", 1) <= 0:
-                    pctx.updated_phys["actors"][matched_actor]["posture"] = "Prone / Downed (Unconscious)"
-                    pctx.updated_phys["actors"][matched_actor]["holding"] = "Dropped / Empty hands"
-                    pctx.updated_phys["actors"][matched_actor]["stance"] = "Incapacitated"
+                if fresh_char:
+                    cur_hp = int(fresh_char.get("hp", 1) if fresh_char.get("hp") is not None else 1)
+                    max_hp = int(fresh_char.get("max_hp") or max(1, cur_hp))
+                    if cur_hp <= 0:
+                        pctx.updated_phys["actors"][matched_actor]["posture"] = "Prone / Downed (Unconscious)"
+                        pctx.updated_phys["actors"][matched_actor]["holding"] = "Dropped / Empty hands"
+                        pctx.updated_phys["actors"][matched_actor]["stance"] = "Incapacitated"
+                    if pctx.is_combat and cur_hp > 0 and max_hp > 0 and cur_hp * 2 <= max_hp:
+                        pctx.updated_phys["actors"][matched_actor]["is_bloodied"] = 1
+                    elif max_hp > 0 and cur_hp >= max_hp:
+                        pctx.updated_phys["actors"][matched_actor]["is_bloodied"] = 0
 
-    # Also synchronize recruited party companions
+    # Also synchronize recruited party companions (downed & bloodied <= 50% HP in combat)
     for p_npc in ((pctx.session.get("party_npcs") or []) if pctx.session else []):
         if isinstance(p_npc, dict) and p_npc.get("name"):
-            if p_npc.get("hp", 1) <= 0 or p_npc.get("current_hp", 1) <= 0:
-                matched_p = match_actor_key(p_npc["name"], pctx.updated_phys.get("actors", {}))
-                if matched_p in pctx.updated_phys.get("actors", {}):
+            matched_p = match_actor_key(p_npc["name"], pctx.updated_phys.get("actors", {}))
+            if matched_p in pctx.updated_phys.get("actors", {}):
+                raw_hp = p_npc.get("current_hp") if p_npc.get("current_hp") is not None else p_npc.get("hp", 1)
+                c_hp = int(raw_hp if raw_hp is not None else 1)
+                c_max_hp = int(p_npc.get("max_hp") or max(1, c_hp))
+                if c_hp <= 0:
                     pctx.updated_phys["actors"][matched_p]["posture"] = "Prone / Downed (Unconscious)"
                     pctx.updated_phys["actors"][matched_p]["holding"] = "Dropped / Empty hands"
                     pctx.updated_phys["actors"][matched_p]["stance"] = "Incapacitated"
+                if pctx.is_combat and c_hp > 0 and c_max_hp > 0 and c_hp * 2 <= c_max_hp:
+                    pctx.updated_phys["actors"][matched_p]["is_bloodied"] = 1
+                elif c_max_hp > 0 and c_hp >= c_max_hp:
+                    pctx.updated_phys["actors"][matched_p]["is_bloodied"] = 0
 
     # 8. Deceased character & fallen combatant posture synchronization
     deceased_raw = pctx.outcome.get("deceased_characters") or []
@@ -832,5 +885,25 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                         pctx.outcome["choices"] = _filtered
                     if "next_choices" in pctx.outcome:
                         pctx.outcome["next_choices"] = _filtered
+
+        # Universal post-turn physical continuity guard (runs across ALL stages S0-S6)
+        from game_engine.choices_cleaner.physical_guard import filter_and_sanitize_physical_choices
+
+        _live_choices = (
+            pctx.outcome.get("choices")
+            if isinstance(pctx.outcome.get("choices"), list)
+            else pctx.outcome.get("next_choices")
+        )
+        if isinstance(_live_choices, list) and _live_choices:
+            _phys_guarded = filter_and_sanitize_physical_choices(
+                _live_choices,
+                pctx.updated_phys,
+                party=pctx.party,
+                session_id=pctx.session_id,
+            )
+            if "choices" in pctx.outcome:
+                pctx.outcome["choices"] = _phys_guarded
+            if "next_choices" in pctx.outcome:
+                pctx.outcome["next_choices"] = _phys_guarded
     except Exception:
         pass

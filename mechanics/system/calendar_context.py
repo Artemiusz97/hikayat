@@ -387,7 +387,7 @@ def resolve_session_festival_context(
         else bool(include_player_birthdays)
     )
     if eff_include_player_birthdays and not stasis and (characters is not None or sid):
-        eff_chars = list(characters) if characters is not None else (db.get_session_characters(sid) if sid else [])
+        eff_chars = list(characters) if characters is not None else (db.get_session_characters(sid, include_overrides=False) if sid else [])
         active_player_birthdays = resolve_player_birthdays_for_date(cal_date, eff_chars)
 
     return {

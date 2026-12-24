@@ -2350,6 +2350,7 @@ def inject_in_world_quest_agency_choices(
         _is_npc_in_session_scene,
         _location_matches_hint,
         build_fog_of_war_quest_payload,
+        quest_supports_suspect_accusation,
     )
 
     scene_ctx: dict[str, Any] = dict(session_row) if isinstance(session_row, dict) else {}
@@ -2425,36 +2426,58 @@ def inject_in_world_quest_agency_choices(
         main_obj = fow.get("main_objective") or {}
         cb = dos.get("cast_bindings") or {}
 
+        clue_linked_low = {
+            str(cl.get("linked_npc") or "").strip().lower()
+            for cl in session_clues
+            if isinstance(cl, dict)
+            and str(cl.get("quest_id") or "") == qid
+            and not cl.get("is_consumed")
+            and str(cl.get("linked_npc") or "").strip()
+        }
         has_quest_clue = any(
             str(cl.get("quest_id") or "") == qid and not cl.get("is_consumed")
             for cl in session_clues
             if isinstance(cl, dict)
         )
-        can_accuse_formally = bool(
-            has_quest_clue or climax.get("is_unlocked") or twist.get("is_discovered")
-        )
+        can_accuse_formally = bool(has_quest_clue or twist.get("is_discovered"))
 
         # 1. Presence- & witness/authority-gated suspect confrontations and accusations
-        for suspect in (fow.get("suspect_pool") or []):
-            s_name = str(suspect or "").strip()
-            if not s_name:
-                continue
-            if _is_npc_in_session_scene(scene_ctx, s_name):
-                _add(
-                    label=f"🗣️ [Confront] Confront {s_name} privately",
-                    quest_id=qid,
-                    is_story=is_story,
-                    res_action="accuse_private",
-                    target_npc=s_name,
-                )
-            if can_accuse_formally and _has_public_witness_or_authority(scene_ctx, q, dos, s_name):
-                _add(
-                    label=f"⚖️ [Accuse] Accuse {s_name} publicly",
-                    quest_id=qid,
-                    is_story=is_story,
-                    res_action="accuse_formal",
-                    target_npc=s_name,
-                )
+        # Only eligible secret-gate MYSTERY_CASE / SOCIAL_BROKERAGE quests with unresolved culprits
+        if quest_supports_suspect_accusation(q, dos) and not climax.get("is_unlocked"):
+            raw_pool = [
+                str(s or "").strip()
+                for s in (fow.get("suspect_pool") or [])
+                if str(s or "").strip()
+            ]
+            prioritized_suspects = sorted(
+                raw_pool,
+                key=lambda nm: (0 if nm.lower() in clue_linked_low else 1),
+            )
+            priv_added = 0
+            form_added = 0
+            for s_name in prioritized_suspects:
+                if priv_added < 3 and _is_npc_in_session_scene(scene_ctx, s_name):
+                    _add(
+                        label=f"🗣️ [Confront] Confront {s_name} privately",
+                        quest_id=qid,
+                        is_story=is_story,
+                        res_action="accuse_private",
+                        target_npc=s_name,
+                    )
+                    priv_added += 1
+                if (
+                    form_added < 2
+                    and can_accuse_formally
+                    and _has_public_witness_or_authority(scene_ctx, q, dos, s_name)
+                ):
+                    _add(
+                        label=f"⚖️ [Accuse] Accuse {s_name} publicly",
+                        quest_id=qid,
+                        is_story=is_story,
+                        res_action="accuse_formal",
+                        target_npc=s_name,
+                    )
+                    form_added += 1
 
         # 2. Client-location / presence-gated turn-in, side-switch, and blackmail
         has_acquired_item = bool(t_item.get("has_item") and t_item.get("disposition") == "acquired")

@@ -49,6 +49,7 @@ from .migrations_backfills import (
     _migrate_phone_appointments_to_commitments,
     _migrate_contacts_intimacy_profiles,
     migrate_recursive_room_trees_v77,
+    reconcile_three_scenario_room_trees_v78,
 )
 from .schema import SCHEMA
 
@@ -1259,6 +1260,14 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        78,
+        "reconcile_three_scenario_room_trees_v78",
+        [],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 
@@ -1557,6 +1566,12 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
             migrate_recursive_room_trees_v77(conn)
         except Exception as e:
             log.warning("[migration 77] Warning: recursive room trees backfill encountered: %s", e)
+
+    if 78 in newly_applied:
+        try:
+            reconcile_three_scenario_room_trees_v78(conn)
+        except (sqlite3.Error, TypeError, ValueError, KeyError, json.JSONDecodeError) as e:
+            log.warning("[migration 78] Warning: three-scenario room tree reconciliation encountered: %s", e)
 
     try:
         _strip_legacy_session_fk_constraints(conn)

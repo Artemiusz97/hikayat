@@ -212,7 +212,7 @@ def process_scene_npcs(
                     _add_player_name(p_char["name"])
         if session.get("id"):
             try:
-                for sc in (db.get_session_characters(session["id"]) or []):
+                for sc in (db.get_session_characters(session["id"], include_overrides=False) or []):
                     if isinstance(sc, dict) and sc.get("name"):
                         _add_player_name(sc["name"])
             except Exception:

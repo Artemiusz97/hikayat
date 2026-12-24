@@ -106,11 +106,30 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
         name_low = str(name).strip().lower()
         npc_slug = name_low.replace(" ", "_")
         with get_conn() as conn:
+            sid_int = int(session_id)
             try:
-                sd_row = conn.execute(
-                    "SELECT gender, race FROM school_directory WHERE session_id=? AND (lower(name)=? OR npc_id=?) LIMIT 1",
-                    (session_id, name_low, npc_slug)
-                ).fetchone()
+                hit_sd, cached_sd = uow_cache_get(("school_roster", sid_int), conn=conn)
+                if hit_sd and isinstance(cached_sd, list):
+                    sd_row = next(
+                        (
+                            r for r in cached_sd
+                            if str(r.get("name") or "").strip().lower() == name_low
+                            or str(r.get("npc_id") or "") == npc_slug
+                        ),
+                        None,
+                    )
+                else:
+                    hit_eb, cached_eb = uow_cache_get(("contact_enrichment_bundle", sid_int), conn=conn)
+                    if hit_eb and isinstance(cached_eb, tuple) and len(cached_eb) == 3 and isinstance(cached_eb[2], dict):
+                        sd_row = (
+                            (cached_eb[2].get("school_by_name") or {}).get(name_low)
+                            or (cached_eb[2].get("school_by_id") or {}).get(npc_slug)
+                        )
+                    else:
+                        sd_row = conn.execute(
+                            "SELECT gender, race FROM school_directory WHERE session_id=? AND (lower(name)=? OR npc_id=?) LIMIT 1",
+                            (session_id, name_low, npc_slug)
+                        ).fetchone()
                 if sd_row:
                     if sd_row["gender"] and str(sd_row["gender"]).strip().lower() not in ("", "unknown", "none"):
                         canonical_gender = str(sd_row["gender"]).strip().lower()
@@ -119,23 +138,42 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
             except Exception:
                 pass
             try:
-                wr_row = conn.execute(
-                    "SELECT gender, race, appearance_json, traits_json FROM world_roster WHERE session_id=? AND (lower(name)=? OR lower(npc_id)=?) LIMIT 1",
-                    (session_id, name_low, npc_slug)
-                ).fetchone()
+                hit_wr, cached_wr = uow_cache_get(("raw_world_roster", sid_int), conn=conn)
+                if hit_wr and isinstance(cached_wr, list):
+                    wr_row = next(
+                        (
+                            r for r in cached_wr
+                            if str(r.get("name") or "").strip().lower() == name_low
+                            or str(r.get("npc_id") or "").strip().lower() == npc_slug
+                        ),
+                        None,
+                    )
+                else:
+                    wr_row = conn.execute(
+                        "SELECT gender, race, appearance_json, traits_json FROM world_roster WHERE session_id=? AND (lower(name)=? OR lower(npc_id)=?) LIMIT 1",
+                        (session_id, name_low, npc_slug)
+                    ).fetchone()
                 if wr_row:
                     if not canonical_gender and wr_row["gender"] and str(wr_row["gender"]).strip().lower() not in ("", "unknown", "none"):
                         canonical_gender = str(wr_row["gender"]).strip().lower()
                     if not canonical_race and wr_row["race"] and str(wr_row["race"]).strip().lower() not in ("", "unknown", "none"):
                         canonical_race = str(wr_row["race"]).strip()
                     try:
-                        _wr_app_d = json.loads(wr_row["appearance_json"] or "{}")
+                        _wr_app_d = (
+                            wr_row["appearance"]
+                            if isinstance(wr_row, dict) and isinstance(wr_row.get("appearance"), dict)
+                            else json.loads(wr_row["appearance_json"] or "{}")
+                        )
                         if isinstance(_wr_app_d, dict) and _wr_app_d:
                             canonical_app = _wr_app_d
                     except Exception:
                         pass
                     try:
-                        _wr_tr_l = json.loads(wr_row["traits_json"] or "[]")
+                        _wr_tr_l = (
+                            wr_row["traits"]
+                            if isinstance(wr_row, dict) and isinstance(wr_row.get("traits"), list)
+                            else json.loads(wr_row["traits_json"] or "[]")
+                        )
                         if isinstance(_wr_tr_l, list) and _wr_tr_l:
                             canonical_traits = [str(x).strip() for x in _wr_tr_l if str(x or "").strip()]
                     except Exception:
@@ -154,9 +192,17 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
                     pass
 
     with get_conn() as conn:
-        existing = conn.execute(
-            "SELECT id, race, appearance_json, status, gender, traits FROM lorebook WHERE session_id=? AND lower(name)=lower(?)",
-            (session_id, name)).fetchone()
+        hit_lb, cached_lb = uow_cache_get(("raw_lorebook", int(session_id)), conn=conn) if session_id else (False, None)
+        if hit_lb and isinstance(cached_lb, list):
+            name_low_ex = str(name or "").lower()
+            existing = next(
+                (r for r in cached_lb if str(r.get("name") or "").lower() == name_low_ex),
+                None,
+            )
+        else:
+            existing = conn.execute(
+                "SELECT id, race, appearance_json, status, gender, traits FROM lorebook WHERE session_id=? AND lower(name)=lower(?)",
+                (session_id, name)).fetchone()
         if existing:
             existing_race = canonical_race or existing["race"]
             existing_gender = str(existing["gender"] or "").strip()
@@ -517,6 +563,7 @@ def _is_unit_interior_hidden_local(
     *,
     current_node_id: str = "",
     current_day: int = 1,
+    current_minute: int | None = None,
     owned_node_ids: set[str] | None = None,
     ancestor_of_current: set[str] | None = None,
 ) -> bool:
@@ -538,9 +585,12 @@ def _is_unit_interior_hidden_local(
         return False
     if current_node_id and current_node_id == unit_id:
         return False
+    is_rental_suite = (
+        unit_id.lower() in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi")
+        or bool(unit_state.get("suite_fee"))
+    )
     if (
-        unit_state.get("discovered") is True
-        or unit_state.get("visited") is True
+        (not is_rental_suite and (unit_state.get("discovered") is True or unit_state.get("visited") is True))
         or unit_state.get("is_player_owned") is True
         or unit_state.get("player_owned") is True
         or unit_state.get("owned_by_player") is True
@@ -555,12 +605,27 @@ def _is_unit_interior_hidden_local(
         or unit_state.get("player_invited") is True
     ):
         return False
+    cur_d = max(1, int(current_day or 1))
     try:
         unlocked_until = int(unit_state.get("unlocked_until_day") or 0)
     except (TypeError, ValueError):
         unlocked_until = 0
-    if unlocked_until > 0 and unlocked_until >= max(1, int(current_day or 1)):
+    if unlocked_until > 0 and unlocked_until >= cur_d:
         return False
+    try:
+        suite_paid_day = int(unit_state.get("suite_paid_day") or 0)
+    except (TypeError, ValueError):
+        suite_paid_day = 0
+    if suite_paid_day > 0:
+        if suite_paid_day >= cur_d:
+            return False
+        if current_minute is not None:
+            try:
+                safe_min = int(current_minute) % 1440
+            except (TypeError, ValueError):
+                safe_min = -1
+            if safe_min >= 0 and suite_paid_day + 1 == cur_d and safe_min < 720:
+                return False
     return True
 
 
@@ -609,17 +674,21 @@ def _synthesize_session_locations_from_world_nodes(
 
     current_node_id = ""
     current_day = 1
+    current_minute: int | None = None
     owned_node_ids: set[str] = set()
     ancestor_of_current: set[str] = set()
     if has_private_container and session_id:
         with get_conn() as conn:
             s_row = conn.execute(
-                "SELECT current_node_id, current_day FROM sessions WHERE id = ?",
+                "SELECT current_node_id, current_day, current_minute FROM sessions WHERE id = ?",
                 (session_id,),
             ).fetchone()
             if s_row:
                 current_node_id = str(s_row["current_node_id"] or "").strip()
                 current_day = max(1, int(s_row["current_day"] or 1))
+                current_minute = (
+                    int(s_row["current_minute"]) if s_row["current_minute"] is not None else None
+                )
             if conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='player_properties' LIMIT 1"
             ).fetchone():
@@ -654,6 +723,7 @@ def _synthesize_session_locations_from_world_nodes(
                 state_map.get(nid, {}),
                 current_node_id=current_node_id,
                 current_day=current_day,
+                current_minute=current_minute,
                 owned_node_ids=owned_node_ids,
                 ancestor_of_current=ancestor_of_current,
             ):
@@ -1655,6 +1725,7 @@ def rollback_dynamic_room_nodes_after_turn(
     and heals sessions.current_node_id / current_location if pointing at a deleted node."""
     counts = {
         "room_nodes_deleted": 0,
+        "facility_nodes_deleted": 0,
         "room_edges_deleted": 0,
         "units_unmaterialized": 0,
         "cursor_healed": 0,
@@ -1726,6 +1797,40 @@ def rollback_dynamic_room_nodes_after_turn(
             counts["room_nodes_deleted"] = deleted_nodes
 
         surviving_by_id = {nid: n for nid, n in by_id.items() if nid not in deleted_set}
+        fac_to_delete = [
+            str(n["node_id"])
+            for n in surviving_by_id.values()
+            if str(n.get("node_type") or "").upper() == "FACILITY"
+            and int(n.get("is_dynamic") or 0) == 1
+            and int(n.get("created_turn") or 0) > t_num
+            and not any(
+                str(c.get("parent_id") or "").strip() == str(n["node_id"])
+                for c in surviving_by_id.values()
+            )
+        ]
+        if fac_to_delete:
+            f_ph = ",".join("?" for _ in fac_to_delete)
+            cur_f_edges = c.execute(
+                f"DELETE FROM world_edges WHERE session_id = ? AND (from_node_id IN ({f_ph}) OR to_node_id IN ({f_ph}))",
+                (session_id, *fac_to_delete, *fac_to_delete),
+            )
+            counts["room_edges_deleted"] += int(cur_f_edges.rowcount or 0)
+            c.execute(
+                f"DELETE FROM session_locations WHERE session_id = ? AND location_id IN ({f_ph})",
+                (session_id, *fac_to_delete),
+            )
+            deleted_facs = 0
+            for del_fid in fac_to_delete:
+                cur_f = c.execute(
+                    "DELETE FROM world_nodes WHERE session_id = ? AND node_id = ?",
+                    (session_id, del_fid),
+                )
+                deleted_facs += int(cur_f.rowcount or 0)
+            counts["facility_nodes_deleted"] = deleted_facs
+            deleted_set.update(fac_to_delete)
+            for del_fid in fac_to_delete:
+                surviving_by_id.pop(del_fid, None)
+
         _list_ref_keys = ("dynamic_alcove_ids", "alcove_ids", "materialized_child_ids", "child_room_ids")
         _scalar_ref_keys = ("entrance_node_id", "bedroom_node_id")
         for nid, node in surviving_by_id.items():
@@ -1998,19 +2103,67 @@ def resolve_node_id_from_location(
             if prefer_facility:
                 return prim_node["node_id"]
             if leaf_name and leaf_name != prim_name:
-                child = next((rn for rn in pool if rn.get("parent_id") == prim_node["node_id"] and rn["name"].lower() == leaf_name), None)
+                prim_id = str(prim_node["node_id"])
+                direct_children = [rn for rn in pool if str(rn.get("parent_id") or "").strip() == prim_id]
+                child = next((rn for rn in direct_children if str(rn.get("name") or "").lower() == leaf_name), None)
                 if child:
                     return child["node_id"]
+                desc_rooms: list[dict] = []
+                if str(prim_node.get("node_type") or "").upper() == "FACILITY":
+                    pool_children: dict[str, list[dict]] = defaultdict(list)
+                    for pn in pool:
+                        p_pid = str(pn.get("parent_id") or "").strip()
+                        if p_pid:
+                            pool_children[p_pid].append(pn)
+                    visited: set[str] = {prim_id}
+                    queue: deque[str] = deque([prim_id])
+                    while queue:
+                        curr_id = queue.popleft()
+                        for rn in pool_children.get(curr_id, ()):
+                            rn_id = str(rn.get("node_id") or "")
+                            if not rn_id or rn_id in visited:
+                                continue
+                            visited.add(rn_id)
+                            rn_type = str(rn.get("node_type") or "").upper()
+                            if rn_type == "FACILITY":
+                                continue
+                            if rn_type == "ROOM" and str(rn.get("parent_id") or "").strip() != prim_id:
+                                desc_rooms.append(rn)
+                            queue.append(rn_id)
+                desc_child = next((rn for rn in desc_rooms if str(rn.get("name") or "").lower() == leaf_name), None)
+                if desc_child:
+                    return desc_child["node_id"]
                 if leaf_name not in ("main area", "area", "main"):
-                    child = next((rn for rn in pool if rn.get("parent_id") == prim_node["node_id"] and (leaf_name in rn["name"].lower() or rn["name"].lower() in leaf_name)), None)
+                    child = next(
+                        (
+                            rn for rn in direct_children
+                            if (rn_low := str(rn.get("name") or "").lower()) and (leaf_name in rn_low or rn_low in leaf_name)
+                        ),
+                        None,
+                    )
                     if child:
                         return child["node_id"]
-                    if ("gate path" in leaf_name or "entrance path" in leaf_name or "front gate" in leaf_name) and prim_node["node_id"] == "loc_school_gate":
-                        child = next((rn for rn in pool if rn.get("parent_id") == prim_node["node_id"] and rn["node_id"] == "sub_entrance_path"), None)
+                    if len(leaf_name) >= 3:
+                        desc_child = next(
+                            (
+                                rn for rn in desc_rooms
+                                if (rn_low := str(rn.get("name") or "").lower())
+                                and len(rn_low) >= 3
+                                and (leaf_name in rn_low or rn_low in leaf_name)
+                            ),
+                            None,
+                        )
+                        if desc_child:
+                            return desc_child["node_id"]
+                    if ("gate path" in leaf_name or "entrance path" in leaf_name or "front gate" in leaf_name) and prim_id == "loc_school_gate":
+                        child = next((rn for rn in direct_children if rn["node_id"] == "sub_entrance_path"), None)
                         if child:
                             return child["node_id"]
                     if "homeroom" in leaf_name:
-                        child = next((rn for rn in pool if rn.get("parent_id") == prim_node["node_id"] and rn["node_id"] == "loc_homeroom"), None)
+                        child = next(
+                            (rn for rn in (*direct_children, *desc_rooms) if rn["node_id"] in ("loc_homeroom", "sub_homeroom")),
+                            None,
+                        )
                         if child:
                             return child["node_id"]
             return prim_node["node_id"]

@@ -212,6 +212,7 @@ def _parse_and_normalize_raw_choices(
     current_npcs: list | None,
     session_id: int | None,
     is_non_combat: bool,
+    session: dict | None = None,
 ) -> tuple[list[dict], List[str]]:
     """Stage 1: Parse dialogue partners, normalize raw choice entries, and apply appointment embargo."""
     from mechanics.narrative.scene.intent import IntentContext, resolve_action_intent
@@ -601,7 +602,12 @@ def _parse_and_normalize_raw_choices(
 
     if not partners_list and session_id:
         try:
-            _cc_phys = db.get_session_physical_state(session_id) or {}
+            _cc_phys = (
+                (session.get("_physical_state") if isinstance(session, dict) else None)
+                or (session.get("physical_state") if isinstance(session, dict) else None)
+                or db.get_session_physical_state(session_id)
+                or {}
+            )
             _cc_ic = str(_cc_phys.get("intimate_contact", ""))
             if is_erotic_intimate_contact(_cc_ic):
                 if " with " in _cc_ic:
@@ -736,8 +742,8 @@ def _resolve_eligible_party_companions(
 
     phys = (
         sess_obj.get("_physical_state")
-        or (db.get_session_physical_state(session_id) if session_id else None)
         or sess_obj.get("physical_state")
+        or (db.get_session_physical_state(session_id) if session_id else None)
         or {}
     )
     if is_active_intimate:
@@ -2273,6 +2279,7 @@ def clean_choices_impl(
         current_npcs=current_npcs,
         session_id=session_id,
         is_non_combat=is_non_combat,
+        session=session,
     )
     raw_choices_empty = not bool(cleaned)
 
@@ -2333,6 +2340,21 @@ def clean_choices_impl(
         intimate_ctx=intimate_ctx,
         session=session,
     )
+    _phys_for_guard = (
+        (intimate_ctx.get("phys_st") if isinstance(intimate_ctx, dict) else None)
+        or (session.get("physical_state") if isinstance(session, dict) else None)
+        or (db.get_session_physical_state(session_id) if session_id else None)
+    )
+    if isinstance(_phys_for_guard, dict) and _phys_for_guard.get("actors"):
+        from .physical_guard import filter_and_sanitize_physical_choices
+
+        _guard_party = [(char, [])] if isinstance(char, dict) else None
+        finalized = filter_and_sanitize_physical_choices(
+            finalized,
+            _phys_for_guard,
+            party=_guard_party,
+            session_id=int(session_id or 0),
+        )
     return _strip_inactive_room_choices(finalized)
 
 

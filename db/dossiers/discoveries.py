@@ -8,7 +8,7 @@ import sqlite3
 import time
 from typing import Any, Optional
 
-from ..core import get_conn
+from ..core import get_conn, uow_cache_set
 from .profiles import (
     _deserialize_json_field,
     _enrich_dossier_dict,
@@ -344,6 +344,18 @@ def upsert_quest_dossier(
                             continue
                     state_events = _merge_dedup_state_event(state_events, eff_turn, fk, old_v, new_v)
 
+        pitch_stub_j = _json_str(pitch_stub, "{}")
+        cast_bindings_j = _json_str(cast_bindings, "{}")
+        leads_graph_j = _json_str(leads_graph, "[]")
+        clue_graph_j = _json_str(clue_graph, "[]")
+        climax_spec_j = _json_str(climax_spec, "{}")
+        twist_spec_j = _json_str(twist_spec, "{}")
+        tangible_item_j = _json_str(tangible_item, "{}")
+        contract_economy_j = _json_str(contract_economy, "{}")
+        turn_in_rules_j = _json_str(turn_in_rules, "{}")
+        outcomes_matrix_j = _json_str(outcomes_matrix, "{}")
+        burned_approaches_j = _json_str(burned_approaches, "{}")
+        state_events_j = _json_str(state_events, "[]")
         c.execute(
             """INSERT INTO quest_dossiers (
                 session_id, quest_id, engine, family_tier, danger_tier, status_stage,
@@ -385,28 +397,66 @@ def upsert_quest_dossier(
                 danger_tier,
                 status_stage,
                 compiled_at_turn,
-                _json_str(pitch_stub, "{}"),
-                _json_str(cast_bindings, "{}"),
-                _json_str(leads_graph, "[]"),
-                _json_str(clue_graph, "[]"),
-                _json_str(climax_spec, "{}"),
-                _json_str(twist_spec, "{}"),
-                _json_str(tangible_item, "{}"),
-                _json_str(contract_economy, "{}"),
-                _json_str(turn_in_rules, "{}"),
-                _json_str(outcomes_matrix, "{}"),
+                pitch_stub_j,
+                cast_bindings_j,
+                leads_graph_j,
+                clue_graph_j,
+                climax_spec_j,
+                twist_spec_j,
+                tangible_item_j,
+                contract_economy_j,
+                turn_in_rules_j,
+                outcomes_matrix_j,
                 alert_level,
                 max_alert,
                 rescue_shield_used,
                 engaged_flag,
-                _json_str(burned_approaches, "{}"),
-                _json_str(state_events, "[]"),
+                burned_approaches_j,
+                state_events_j,
                 outcome_tier,
                 now,
                 now,
             ),
         )
-        saved = get_quest_dossier(session_id, str(qid), conn=c)
+        if existing and existing.get("id") is not None:
+            raw_row = {
+                "id": existing["id"],
+                "session_id": session_id,
+                "quest_id": str(qid),
+                "engine": eff_engine,
+                "family_tier": eff_family,
+                "danger_tier": danger_tier,
+                "status_stage": status_stage,
+                "compiled_at_turn": compiled_at_turn,
+                "pitch_stub_json": pitch_stub_j,
+                "cast_bindings_json": cast_bindings_j,
+                "leads_graph_json": leads_graph_j,
+                "clue_graph_json": clue_graph_j,
+                "climax_spec_json": climax_spec_j,
+                "twist_spec_json": twist_spec_j,
+                "tangible_item_json": tangible_item_j,
+                "contract_economy_json": contract_economy_j,
+                "turn_in_rules_json": turn_in_rules_j,
+                "outcomes_matrix_json": outcomes_matrix_j,
+                "alert_level": alert_level,
+                "max_alert": max_alert,
+                "rescue_shield_used": rescue_shield_used,
+                "engaged_flag": engaged_flag,
+                "burned_approaches_json": burned_approaches_j,
+                "state_events_json": state_events_j,
+                "outcome_tier": outcome_tier,
+                "created_at": existing.get("created_at") if existing.get("created_at") is not None else now,
+                "updated_at": now,
+            }
+            saved = _enrich_dossier_dict(raw_row)
+        else:
+            row = c.execute(
+                "SELECT * FROM quest_dossiers WHERE session_id = ? AND quest_id = ? LIMIT 1",
+                (session_id, str(qid)),
+            ).fetchone()
+            saved = _enrich_dossier_dict(row)
+        if saved is not None:
+            uow_cache_set(("quest_dossier", int(session_id), str(qid)), saved, conn=c, copy_value=True)
         if sync_projection and saved is not None:
             from ..quests import sync_quest_projection_from_dossier
 

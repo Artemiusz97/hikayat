@@ -59,6 +59,8 @@ def _hydrate_intimate_scene_state(
     sensitive_spots = None
     partner_actors_list: List[Dict[str, Any]] = []
     partner_climaxes_map: Optional[Dict[str, bool]] = None
+    partner_satisfaction_map: Dict[str, str] = {}
+    all_partners_climaxed_hyd = False
     contacts_list: List[Dict[str, Any]] = []
     ic_str = ""
     climax_st: Dict[str, Any] = {}
@@ -102,6 +104,14 @@ def _hydrate_intimate_scene_state(
                         or "partner peaked" in ic_str
                     )
                     exc_st = phys_st.get("excitement", {}) or {}
+                    raw_psat = exc_st.get("partner_satisfaction")
+                    if isinstance(raw_psat, dict):
+                        for _sk, _sv in raw_psat.items():
+                            if _sk and _sv:
+                                partner_satisfaction_map[str(_sk)] = str(_sv).strip().lower()
+                    for _ek_s, _ev_s in (exc_st.get("actors") or {}).items():
+                        if isinstance(_ev_s, dict) and _ev_s.get("satisfaction_state"):
+                            partner_satisfaction_map.setdefault(str(_ek_s), str(_ev_s["satisfaction_state"]).strip().lower())
                     last_act = infer_last_act_from_state(phys_st)
                     premature_finish = (
                         bool(exc_st.get("premature_finish", False))
@@ -351,6 +361,15 @@ def _hydrate_intimate_scene_state(
         )
         eff_variations = unlocked_variations if unlocked_variations else var_count_hint
         staged_s3_plus = flow_stage if flow_stage in ("S3", "S4", "S5", "S6") else ""
+        if partner_actors_list:
+            all_partners_climaxed_hyd = all(bool(pa.get("climaxed")) for pa in partner_actors_list)
+        elif partner_climaxes_map:
+            all_partners_climaxed_hyd = len(partner_climaxes_map) > 0 and all(bool(v) for v in partner_climaxes_map.values())
+        else:
+            all_partners_climaxed_hyd = bool(partner_climaxed)
+        _pl_gender_hyd = str((char.get("gender") if isinstance(char, dict) else "") or "Male")
+        _pl_app_hyd = (char.get("appearance") if isinstance(char, dict) and isinstance(char.get("appearance"), dict) else {})
+        _pl_has_penis_hyd = _pl_app_hyd.get("has_penis") if "has_penis" in _pl_app_hyd else (char.get("has_penis") if isinstance(char, dict) and "has_penis" in char else None)
         bp = build_intimate_choice_blueprints(
             partner_name=primary_partner,
             last_act=last_act,
@@ -378,6 +397,9 @@ def _hydrate_intimate_scene_state(
             contact_surface=str((phys_st or {}).get("contact_surface") or flow_st.get("contact_surface") or ""),
             player_worn_garments=extract_worn_garment_summary(player_clothing, player_canon_outfit),
             partner_worn_garments=extract_worn_garment_summary(partner_clothing, partner_canon_outfit),
+            partner_satisfaction_map=partner_satisfaction_map,
+            player_gender=_pl_gender_hyd,
+            player_has_penis=_pl_has_penis_hyd,
         )
         if raw_choices_empty and bp and isinstance(bp.get("choices"), list):
             for fb_c in bp["choices"]:
@@ -408,6 +430,8 @@ def _hydrate_intimate_scene_state(
         "player_posture": player_posture,
         "partner_posture": partner_posture,
         "partner_climaxes_map": partner_climaxes_map,
+        "partner_satisfaction_map": partner_satisfaction_map,
+        "all_partners_climaxed": all_partners_climaxed_hyd,
         "ic_str": ic_str,
         "climax_st": climax_st,
         "phys_st": phys_st,
@@ -498,6 +522,7 @@ def _filter_and_enrich_dialogue_choices(
     partner_meter = int(intimate_ctx["partner_meter"] or 0)
     player_posture = str(intimate_ctx["player_posture"] or "")
     partner_climaxes_map = intimate_ctx["partner_climaxes_map"]
+    all_partners_climaxed_ctx = bool(intimate_ctx.get("all_partners_climaxed"))
     ic_str = str(intimate_ctx["ic_str"] or "")
     climax_st = intimate_ctx["climax_st"] or {}
     phys_st = intimate_ctx["phys_st"]
@@ -933,6 +958,19 @@ def _filter_and_enrich_dialogue_choices(
                     substantive_choices, bp_body, target_sub_slots
                 ) + exit_choices
 
+        for _ic_st in dialogue_filtered:
+            if _is_genuine_dialogue_exit(_ic_st) or _ic_st.get("_server_stamped") or _ic_st.get("sub_intent"):
+                continue
+            _st_lbl = str(_ic_st.get("label") or "").lower()
+            if "aftercare" in _st_lbl:
+                _ic_st["sub_intent"] = "aftercare"
+            elif any(w in _st_lbl for w in ("intercourse", "push into", "press into", "ease into", "shallow strokes", "stretch around you", "opens around you", "thrust", "drive deeper")):
+                _ic_st["sub_intent"] = "intercourse"
+            elif any(w in _st_lbl for w in ("tongue", "lick", "mouth", "oral", "eat her", "eat him")):
+                _ic_st["sub_intent"] = "oral_receive" if any(p in _st_lbl for p in ("mouth around", "on you", "takes you in")) else "oral_give"
+            elif any(w in _st_lbl for w in ("finger", "fingers", "stroke her", "stroke him")):
+                _ic_st["sub_intent"] = "manual_give"
+
         if not player_has_climaxed:
             sanitized_dialogue = []
             for c in dialogue_filtered:
@@ -951,6 +989,8 @@ def _filter_and_enrich_dialogue_choices(
                             )
                         c["label"] = clean_exit
                         sanitized_dialogue.append(c)
+                    elif all_partners_climaxed_ctx:
+                        sanitized_dialogue.append(c)
                     else:
                         continue
                 else:
@@ -968,9 +1008,12 @@ def _filter_and_enrich_dialogue_choices(
                     dict(fb_c)
                     for fb_c in bp["choices"]
                     if not _is_genuine_dialogue_exit(fb_c)
-                    and not any(
-                        kw in fb_c["label"].lower()
-                        for kw in ("aftercare", "post-coital", "post-climax")
+                    and (
+                        all_partners_climaxed_ctx
+                        or not any(
+                            kw in fb_c["label"].lower()
+                            for kw in ("aftercare", "post-coital", "post-climax")
+                        )
                     )
                 ]
                 sub_now = merge_intimate_substantive_with_blueprints(

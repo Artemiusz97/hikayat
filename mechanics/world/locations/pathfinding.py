@@ -714,6 +714,15 @@ def evaluate_spatial_route(
         )
         if isinstance(gate_res.get("staged_folklore_ops"), dict) and gate_res["staged_folklore_ops"]:
             staged_folklore_ops.update(gate_res["staged_folklore_ops"])
+        if (
+            persist_db
+            and not gate_res.get("gated")
+            and gate_res.get("unlocked_by") in ("love_hotel_suite_payment", "partner_treated_suite")
+            and active_gv is not None
+            and not hasattr(active_gv, "refresh_from_db")
+        ):
+            active_gv.clear_volatile_caches()
+            active_gv = None
         if gate_res.get("gated"):
             gated = True
             barrier_node_id = v
@@ -917,30 +926,30 @@ def evaluate_spatial_route(
                         if n.get("node_id")
                     }
                 )
+                if active_gv is not None and hasattr(active_gv, "get_access_eval_context"):
+                    park_eval_ctx = dict(active_gv.get_access_eval_context(session=session) or {})
+                else:
+                    from .access_gate import build_access_eval_context
+                    park_eval_ctx = dict(
+                        build_access_eval_context(
+                            session_id,
+                            session=session,
+                            all_nodes=list(nodes_for_park.values()),
+                        ) or {}
+                    )
+                park_eval_ctx.setdefault("session", session)
+                if not park_eval_ctx.get("spare_key_units") and session.get("spare_key_units"):
+                    park_eval_ctx["spare_key_units"] = set(session["spare_key_units"])
+                if not park_eval_ctx.get("visited_nodes") and session.get("visited_nodes"):
+                    park_eval_ctx["visited_nodes"] = set(session["visited_nodes"])
+                park_props = (
+                    park_eval_ctx.get("player_properties")
+                    if "player_properties" in park_eval_ctx
+                    else db.get_player_properties(session_id)
+                )
                 owning_unit = get_owning_unit_in_memory(effective_node_id, nodes_for_park)
                 if owning_unit:
                     owning_unit_id = str(owning_unit.get("node_id") or "")
-                    if active_gv is not None and hasattr(active_gv, "get_access_eval_context"):
-                        park_eval_ctx = dict(active_gv.get_access_eval_context(session=session) or {})
-                    else:
-                        from .access_gate import build_access_eval_context
-                        park_eval_ctx = dict(
-                            build_access_eval_context(
-                                session_id,
-                                session=session,
-                                all_nodes=list(nodes_for_park.values()),
-                            ) or {}
-                        )
-                    park_eval_ctx.setdefault("session", session)
-                    if not park_eval_ctx.get("spare_key_units") and session.get("spare_key_units"):
-                        park_eval_ctx["spare_key_units"] = set(session["spare_key_units"])
-                    if not park_eval_ctx.get("visited_nodes") and session.get("visited_nodes"):
-                        park_eval_ctx["visited_nodes"] = set(session["visited_nodes"])
-                    park_props = (
-                        park_eval_ctx.get("player_properties")
-                        if "player_properties" in park_eval_ctx
-                        else db.get_player_properties(session_id)
-                    )
                     unit_unlocked = (owning_unit_id in unlocked_nodes) or not is_unit_interior_hidden(
                         owning_unit,
                         nodes_for_park,
@@ -952,6 +961,59 @@ def evaluate_spatial_route(
                         cand_park_id = resolve_landing_node_id(owning_unit_id, nodes_for_park)
                         cand_park_node = nodes_for_park.get(cand_park_id)
                         if cand_park_id and cand_park_id != effective_node_id and cand_park_node:
+                            park_node_id = cand_park_id
+                            park_room_name = str(cand_park_node.get("name") or cand_park_id)
+                            park_location = format_node_hierarchy(session_id, cand_park_id, graph_view=active_gv)
+                else:
+                    from .residences import get_player_owned_or_starter_property_for_node
+                    from .room_tree import get_descendants_in_memory, get_owning_facility_in_memory
+
+                    owning_fac = get_owning_facility_in_memory(effective_node_id, nodes_for_park)
+                    owning_fac_id = str((owning_fac or {}).get("node_id") or "").strip()
+                    owned_home = (
+                        get_player_owned_or_starter_property_for_node(
+                            session_id,
+                            owning_fac_id,
+                            session=session,
+                            player_properties=park_props,
+                        )
+                        if owning_fac_id
+                        else None
+                    )
+                    if owned_home and owning_fac_id:
+                        _PARK_LIVING_TOKENS = (
+                            "living_room", "living room", "salon", "tea_room", "tea room",
+                            "tea_parlor", "tea parlor", "sitting_hall", "sitting hall",
+                            "hearth_hall", "hearth hall", "lounge", "parlor", "sunroom",
+                        )
+                        _PARK_SECONDARY_EXCL = (
+                            "kitchen", "galley", "pantry", "deck", "veranda", "engawa",
+                            "foyer", "vestibule", "porch", "portico", "gatehouse",
+                        )
+                        park_cands: list[tuple[int, str, dict[str, Any]]] = []
+                        for desc_n in get_descendants_in_memory(owning_fac_id, nodes_for_park):
+                            d_id = str(desc_n.get("node_id") or "").strip()
+                            if not d_id or d_id == effective_node_id:
+                                continue
+                            if str(desc_n.get("node_type") or "").upper() != "ROOM":
+                                continue
+                            if get_node_space_role(desc_n) in CONTAINER_SPACE_ROLES or get_node_space_role(desc_n) == "alcove":
+                                continue
+                            d_priv = str(desc_n.get("privacy_level") or "").strip().lower()
+                            if d_priv != "semi_private":
+                                continue
+                            d_probe = f"{d_id} {desc_n.get('name') or ''}".lower()
+                            if any(tok in d_probe for tok in _PARK_LIVING_TOKENS):
+                                pri = 0
+                            elif not any(tok in d_probe for tok in _PARK_SECONDARY_EXCL):
+                                pri = 1
+                            else:
+                                pri = 2
+                            park_cands.append((pri, d_id, desc_n))
+                        if park_cands:
+                            park_cands.sort(key=lambda item: (item[0], item[1]))
+                            cand_park_id = park_cands[0][1]
+                            cand_park_node = park_cands[0][2]
                             park_node_id = cand_park_id
                             park_room_name = str(cand_park_node.get("name") or cand_park_id)
                             park_location = format_node_hierarchy(session_id, cand_park_id, graph_view=active_gv)

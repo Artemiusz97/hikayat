@@ -213,7 +213,9 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
     enemies_raw = d.pop("nearby_enemies_json", None) or "[]"
     d["nearby_enemies"] = json.loads(enemies_raw if isinstance(enemies_raw, str) else json.dumps(enemies_raw))
     d["current_npcs"] = json.loads(d.pop("current_npcs_json") or "[]")
-    d["merchant"] = json.loads(d.pop("merchant_json") or "{}")
+    raw_merchant_str = d.pop("merchant_json", None) or "{}"
+    uow_cache_set(("session_merchant_json", sid), raw_merchant_str, conn=conn)
+    d["merchant"] = json.loads(raw_merchant_str)
     raw_phys_str = d.pop("physical_state_json", None) or "{}"
     uow_cache_set(("session_physical_state_json", sid), raw_phys_str, conn=conn)
     if include_heavy_state:
@@ -434,7 +436,10 @@ _SESSION_META_COLUMNS = (
     "created_at, updated_at, extra_json, "
     "faction_reinforcements_used, show_percentages, show_enemy_hp, show_enemy_intent, show_social_meter, "
     "language, narration_language, scene_image_url, character_id, slot, schema_epoch, "
-    "turn_count, last_digested_turn, invite_code, is_public, season_length, calendar_state_json, world_seed"
+    "turn_count, last_digested_turn, invite_code, is_public, season_length, calendar_state_json, world_seed, "
+    "merchant_json, party_recruit_cooldowns_json, confession_cooldowns_json, "
+    "event_pity_counter, rumor_pity_counter, minor_event_pity_counter, "
+    "player_scandal_cooldown_until_day, recent_witness_catches_json, npc_gossip_shared_today_json"
 )
 
 
@@ -522,11 +527,48 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
     d.pop("_turn_location_snapshots", None)
     if "daily_incursions" in d and "daily_breaches" not in d:
         d["daily_breaches"] = d["daily_incursions"]
+    raw_merchant_m = d.pop("merchant_json", None) or "{}"
+    uow_cache_set(("session_merchant_json", sid), raw_merchant_m, conn=conn)
+    raw_party_cds_m = d.pop("party_recruit_cooldowns_json", None)
+    raw_conf_cds_m = d.pop("confession_cooldowns_json", None)
+    s_day_m = int(d["current_day"]) if d.get("current_day") is not None else 1
+    s_min_m = int(d["current_minute"]) if d.get("current_minute") is not None else 480
+    uow_cache_set(("session_cooldowns", sid), (raw_party_cds_m, raw_conf_cds_m, s_day_m, s_min_m), conn=conn)
+    ev_pity_m = d.pop("event_pity_counter", 0.0)
+    rum_pity_m = d.pop("rumor_pity_counter", 0.0)
+    min_pity_m = d.pop("minor_event_pity_counter", 0.0)
+    scandal_cd_m = d.pop("player_scandal_cooldown_until_day", 0)
+    raw_wc_m = d.pop("recent_witness_catches_json", None)
+    raw_ng_m = d.pop("npc_gossip_shared_today_json", None)
+    try:
+        wc_list_m = json.loads(raw_wc_m or "[]") if raw_wc_m else []
+        if not isinstance(wc_list_m, list):
+            wc_list_m = []
+    except Exception:
+        wc_list_m = []
+    try:
+        ng_dict_m = json.loads(raw_ng_m or "{}") if raw_ng_m else {}
+        if not isinstance(ng_dict_m, dict):
+            ng_dict_m = {}
+    except Exception:
+        ng_dict_m = {}
+    uow_cache_set(
+        ("session_world_pity_state", sid),
+        {
+            "event_pity_counter": float(ev_pity_m or 0.0),
+            "rumor_pity_counter": float(rum_pity_m or 0.0),
+            "minor_event_pity_counter": float(min_pity_m or 0.0),
+            "player_scandal_cooldown_until_day": int(scandal_cd_m or 0),
+            "recent_witness_catches": wc_list_m,
+            "npc_gossip_shared_today": ng_dict_m,
+        },
+        conn=conn,
+    )
     uow_cache_set(
         ("session_time", sid),
         (
-            int(d["current_day"]) if d.get("current_day") is not None else 1,
-            int(d["current_minute"]) if d.get("current_minute") is not None else 480,
+            s_day_m,
+            s_min_m,
             int(d["consecutive_days_awake"]) if d.get("consecutive_days_awake") is not None else 0,
         ),
         conn=conn,
@@ -2885,16 +2927,25 @@ def rollback_session_normalized_state_after_turn(
     }
 
 
-def get_session_characters(session_id: int | dict) -> list[dict]:
+def get_session_characters(session_id: int | dict, *, include_overrides: bool = True) -> list[dict]:
     """Batch-loads all active party member characters for a session in a single JOIN query (no N+1)."""
     if isinstance(session_id, dict):
         session_id = session_id.get("id")
     if not session_id:
         return []
     cache_key = ("session_characters", int(session_id))
-    hit, cached = uow_cache_get(cache_key)
-    if hit:
-        return uow_fast_copy(cached)
+    if not include_overrides:
+        raw_cache_key = ("session_characters_raw", int(session_id))
+        hit_raw, cached_raw = uow_cache_get(raw_cache_key)
+        if hit_raw:
+            return uow_fast_copy(cached_raw)
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
+    else:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
     from ..characters import _apply_debug_stat_override
     with get_conn() as conn:
         rows = conn.execute(
@@ -2936,6 +2987,16 @@ def get_session_characters(session_id: int | dict) -> list[dict]:
                    LIMIT 1""",
                 (session_id,),
             ).fetchall()
+        if not include_overrides:
+            seen_raw_ids: set[int] = set()
+            raw_out: list[dict] = []
+            for r in rows:
+                d_raw = dict(r)
+                if d_raw.get("id") not in seen_raw_ids:
+                    seen_raw_ids.add(int(d_raw["id"]))
+                    raw_out.append(d_raw)
+            uow_cache_set(("session_characters_raw", int(session_id)), raw_out, conn=conn, copy_value=True)
+            return raw_out
         r_uids = list(dict.fromkeys(int(r["user_id"]) for r in rows if r and r["user_id"] is not None))
         settings_by_uid: dict[int, dict] = {}
         uncached_uids: list[int] = []

@@ -405,6 +405,9 @@ def _sync_stage_actors_to_physical_state(
         "meter": spec["meter"],
         "delta": 0,
         "status": player_s6_status if stage_code == "S6" else spec["status"],
+        "climaxes_count": 1 if stage_code == "S6" else 0,
+        "just_climaxed": False,
+        "satisfaction_state": "satisfied" if stage_code == "S6" else "",
     }
     for pn in partner_names:
         pn_gen = partner_genders.get(pn.lower(), "female")
@@ -417,8 +420,12 @@ def _sync_stage_actors_to_physical_state(
             "meter": spec["meter"],
             "delta": 0,
             "status": pn_s6_status if stage_code == "S6" else spec["status"],
+            "climaxes_count": 1 if stage_code == "S6" else 0,
+            "just_climaxed": False,
+            "satisfaction_state": "satisfied" if stage_code == "S6" else "",
         }
     exc["actors"] = next_exc_actors
+    exc["partner_satisfaction"] = {pn: "satisfied" for pn in partner_names} if stage_code == "S6" else {}
 
     actors = phys.get("actors") if isinstance(phys.get("actors"), dict) else {}
     actors = copy.deepcopy(actors)
@@ -722,7 +729,10 @@ def reset_desire_room_stamina_sandbox(
                 ad["meter"] = 0
                 ad["delta"] = 0
                 ad["status"] = "Warming Up"
-        phys["excitement"] = exc
+                ad["climaxes_count"] = 0
+                ad["just_climaxed"] = False
+                ad["satisfaction_state"] = ""
+        exc["partner_satisfaction"] = {}
 
         partner_npc_ids = [str(nid).strip() for nid in (d_state.get("partner_npc_ids") or []) if str(nid).strip()]
         _clear_drive_cooldown_in_db(eff_sid, partner_npc_ids, conn=c)

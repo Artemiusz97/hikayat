@@ -72,6 +72,8 @@ GHOUL_ENCLOSED_OR_CIVIL_NODES: frozenset[str] = frozenset({
     "sub_ghoul_bell_columbarium",
     "sub_ghoul_suite_foyer",
     "sub_ghoul_suite_bedroom",
+    "sub_ghoul_suite_parlor",
+    "sub_ghoul_suite_washroom",
 })
 
 GHOUL_ASH_PIT_PROWL_NODES: frozenset[str] = frozenset({
@@ -352,6 +354,9 @@ def evaluate_ghoul_sentinel_gate(
         "fac_ghoul_guest_manor",
         "sub_ghoul_suite_foyer",
         "sub_ghoul_suite_bedroom",
+        "sub_ghoul_suite_parlor",
+        "sub_ghoul_suite_washroom",
+        "sub_ghoul_suite_courtyard_nook",
         "sub_ghoul_bell_columbarium",
     )
     if private_gated:

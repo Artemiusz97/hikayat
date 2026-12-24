@@ -441,7 +441,13 @@ def _maybe_save_auto_checkpoint_sync(
                 turn_count=eff_turn,
             )
             if saved_cp is not None:
-                cur_snap = db.get_turn_snapshot(session_id)
+                cur_snap = (
+                    dict(post_sess["last_turn_snapshot"])
+                    if isinstance(post_sess, dict)
+                    and isinstance(post_sess.get("last_turn_snapshot"), dict)
+                    and post_sess.get("last_turn_snapshot")
+                    else db.get_turn_snapshot(session_id)
+                )
                 if isinstance(cur_snap, dict):
                     cur_snap["auto_checkpoint"] = {
                         "trigger": trig_name,
@@ -449,6 +455,8 @@ def _maybe_save_auto_checkpoint_sync(
                         "turn": eff_turn,
                     }
                     db.update_session(session_id, last_turn_snapshot=cur_snap)
+                    if isinstance(post_sess, dict):
+                        post_sess["last_turn_snapshot"] = cur_snap
             return saved_cp
     except Exception as exc:
         log.warning("Post-turn auto-checkpoint failed (non-fatal) for session %s: %s", session_id, exc)

@@ -22,7 +22,13 @@ from .calendar_schedule_ctx import (
     resolve_winter_coastal_pivot_node,
 )
 from .schedule_blocks import get_detailed_npc_time_phase, get_time_block_key
-from .world_schedule import is_campus_node_or_location, is_high_school_setting, is_weekend
+from .world_schedule import (
+    is_campus_node_or_location,
+    is_high_school_setting,
+    is_household_meal_minute,
+    is_weekend,
+    resolve_player_house_family_room,
+)
 
 
 SHIFT_PROFILES: Dict[str, Dict[str, Any]] = {
@@ -1196,11 +1202,11 @@ def _resolve_materialized_unit_rooms(
     home_node: str,
     nodes_by_id: Mapping[str, Any] | None,
     session_id: Optional[int],
-) -> tuple[str, str]:
-    """Return (awake_node_id, sleep_node_id) for materialized unit containers, else (home_node, home_node)."""
+) -> tuple[str, str, str]:
+    """Return (awake_node_id, sleep_node_id, kitchen_node_id) for materialized unit containers."""
     hn = str(home_node or "").strip()
     if not hn or hn == SHARED_ABSTRACT_RESIDENCE_NODE:
-        return hn, hn
+        return hn, hn, hn
     eff_map: Mapping[str, Any] | None = nodes_by_id if isinstance(nodes_by_id, Mapping) and nodes_by_id else None
     if eff_map is None and session_id:
         try:
@@ -1209,10 +1215,10 @@ def _resolve_materialized_unit_rooms(
         except Exception:
             eff_map = None
     if not eff_map:
-        return hn, hn
+        return hn, hn, hn
     unit_node = eff_map.get(hn)
     if not isinstance(unit_node, Mapping):
-        return hn, hn
+        return hn, hn, hn
     from ..locations.room_tree import (
         CONTAINER_SPACE_ROLES,
         _parse_state_json,
@@ -1221,15 +1227,17 @@ def _resolve_materialized_unit_rooms(
         resolve_landing_node_id,
     )
     if get_node_space_role(unit_node) not in CONTAINER_SPACE_ROLES:
-        return hn, hn
+        return hn, hn, hn
     children = [
         c for c in get_children_in_memory(hn, eff_map)
         if str(c.get("node_type") or "").upper() == "ROOM"
     ]
     if not children and _parse_state_json(unit_node).get("unit_materialized") is not True:
-        return hn, hn
+        return hn, hn, hn
     living_cand = f"{hn}__living_room"
     awake_nid = living_cand if living_cand in eff_map else resolve_landing_node_id(hn, eff_map)
+    kitchen_cand = f"{hn}__kitchen"
+    kitchen_nid = kitchen_cand if kitchen_cand in eff_map else awake_nid
     bedroom_cand = f"{hn}__bedroom"
     if bedroom_cand in eff_map:
         sleep_nid = bedroom_cand
@@ -1245,8 +1253,8 @@ def _resolve_materialized_unit_rooms(
         )
         sleep_nid = bed_child or awake_nid
     if not awake_nid or awake_nid == hn:
-        return hn, hn
-    return awake_nid, (sleep_nid or awake_nid)
+        return hn, hn, hn
+    return awake_nid, (sleep_nid or awake_nid), (kitchen_nid or awake_nid)
 
 
 def _apply_unit_home_room_staging(
@@ -1255,25 +1263,59 @@ def _apply_unit_home_room_staging(
     awake_home_node: str,
     sleep_home_node: str,
     *,
+    kitchen_home_node: str = "",
     current_minute: Optional[int] = None,
     sleep_windows: list[tuple[int, int]] | None = None,
     phase_key: str = "",
     canon_key: str = "",
+    nodes_by_id: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, str]:
-    """Map materialized unit `home_node` entries to `__living_room` (awake) or `__bedroom` (asleep)."""
-    if not home_node or awake_home_node == home_node:
+    """Map home entries to kitchen (meal hours), living room (awake), or bedroom (asleep; never for player house)."""
+    if not home_node:
         return schedule
     is_asleep_now = bool(
         current_minute is not None
         and sleep_windows
         and _in_windows(int(current_minute) % 1440, sleep_windows)
     )
+    in_meal_now = bool(not is_asleep_now and is_household_meal_minute(current_minute))
+
+    if home_node in ("loc_player_house", "sub_player_bedroom"):
+        awake_target = resolve_player_house_family_room(
+            None, nodes_by_id, is_asleep=False
+        )
+        sleep_target = resolve_player_house_family_room(
+            None, nodes_by_id, is_asleep=True
+        )
+        meal_target = resolve_player_house_family_room(
+            current_minute, nodes_by_id, is_asleep=is_asleep_now
+        )
+        out = dict(schedule)
+        for blk, val in out.items():
+            if val not in ("loc_player_house", "sub_player_bedroom"):
+                continue
+            if current_minute is not None and blk in (phase_key, canon_key):
+                out[blk] = meal_target
+            elif blk in ("night", "late_night"):
+                out[blk] = sleep_target
+            else:
+                out[blk] = awake_target
+        return out
+
+    if awake_home_node == home_node:
+        return schedule
+    eff_kitchen = kitchen_home_node or awake_home_node
     out = dict(schedule)
     for blk, val in out.items():
         if val != home_node:
             continue
         if current_minute is not None and blk in (phase_key, canon_key):
-            out[blk] = sleep_home_node if is_asleep_now else awake_home_node
+            if is_asleep_now:
+                out[blk] = sleep_home_node
+            elif in_meal_now:
+                out[blk] = eff_kitchen
+            else:
+                out[blk] = awake_home_node
         elif blk in ("night", "late_night"):
             out[blk] = sleep_home_node
         else:
@@ -1349,8 +1391,54 @@ def resolve_anchor_schedule_nodes(
         if isinstance(nodes_by_id, Mapping)
         else (getattr(calendar_ctx, "nodes_by_id", None) if calendar_ctx is not None else None)
     )
+    def _finalize_home_room_staging(
+        sched_map: Dict[str, str],
+        eff_sleep_windows: list[tuple[int, int]],
+    ) -> Dict[str, str]:
+        local_nodes_map: Optional[Mapping[str, Any]] = eff_nodes_map
+        if (
+            local_nodes_map is None
+            and session_id
+            and home_node
+            and home_node != SHARED_ABSTRACT_RESIDENCE_NODE
+        ):
+            try:
+                raw_nodes = db.get_session_world_nodes(int(session_id)) or []
+                local_nodes_map = {
+                    str(n["node_id"]): n
+                    for n in raw_nodes
+                    if isinstance(n, Mapping) and n.get("node_id")
+                }
+            except Exception:
+                local_nodes_map = None
+        awake_home_nid, sleep_home_nid, kitchen_home_nid = _resolve_materialized_unit_rooms(
+            home_node, local_nodes_map, session_id
+        )
+        if awake_home_nid == home_node and home_node not in ("loc_player_house", "sub_player_bedroom"):
+            return sched_map
+        eff_phase_k = ""
+        eff_canon_k = ""
+        if current_minute is not None:
+            sm_u = int(current_minute) % 1440
+            eff_phase_k = get_detailed_npc_time_phase(
+                sm_u, current_day=int(current_day or 1), scen_key=scen_key, calendar_ctx=calendar_ctx
+            )
+            eff_canon_k = get_time_block_key(sm_u)
+        return _apply_unit_home_room_staging(
+            sched_map,
+            home_node,
+            awake_home_nid,
+            sleep_home_nid,
+            kitchen_home_node=kitchen_home_nid,
+            current_minute=current_minute,
+            sleep_windows=eff_sleep_windows,
+            phase_key=eff_phase_k,
+            canon_key=eff_canon_k,
+            nodes_by_id=local_nodes_map,
+        )
+
     if origin_low == "campus_seed" and grade_low != "staff" and is_high_school_setting(scen_key):
-        return _resolve_campus_seed_student_schedule(
+        stu_sched = _resolve_campus_seed_student_schedule(
             eff,
             current_day=int(current_day or 1),
             scen_key=scen_key,
@@ -1363,9 +1451,10 @@ def resolve_anchor_schedule_nodes(
             calendar_ctx=calendar_ctx,
             nodes_by_id=eff_nodes_map,
         )
+        return _finalize_home_room_staging(stu_sched, sleep_windows)
 
     if grade_low == "youth peer" and shift_key == "pedestrian":
-        return _resolve_youth_peer_schedule(
+        yp_sched = _resolve_youth_peer_schedule(
             eff,
             current_day=int(current_day or 1),
             scen_key=scen_key,
@@ -1374,6 +1463,7 @@ def resolve_anchor_schedule_nodes(
             seed_key=seed_key,
             calendar_ctx=calendar_ctx,
         )
+        return _finalize_home_room_staging(yp_sched, sleep_windows)
 
     off_day = _is_rest_or_off_day(
         eff,
@@ -1467,27 +1557,7 @@ def resolve_anchor_schedule_nodes(
             )
         ] = pt_venue
         schedule[get_time_block_key(safe_min)] = pt_venue
-    awake_home_nid, sleep_home_nid = _resolve_materialized_unit_rooms(home_node, eff_nodes_map, session_id)
-    if awake_home_nid != home_node:
-        eff_phase_k = ""
-        eff_canon_k = ""
-        if current_minute is not None:
-            sm_u = int(current_minute) % 1440
-            eff_phase_k = get_detailed_npc_time_phase(
-                sm_u, current_day=int(current_day or 1), scen_key=scen_key, calendar_ctx=calendar_ctx
-            )
-            eff_canon_k = get_time_block_key(sm_u)
-        schedule = _apply_unit_home_room_staging(
-            schedule,
-            home_node,
-            awake_home_nid,
-            sleep_home_nid,
-            current_minute=current_minute,
-            sleep_windows=sleep_windows,
-            phase_key=eff_phase_k,
-            canon_key=eff_canon_k,
-        )
-    return schedule
+    return _finalize_home_room_staging(schedule, sleep_windows)
 
 
 def is_npc_on_active_shift(

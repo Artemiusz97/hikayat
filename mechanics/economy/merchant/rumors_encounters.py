@@ -203,16 +203,22 @@ def apply_merchant_encounter_result(session_id: int, encounter: dict | list | No
     prev_merchant_raw: str | None = None
     prev_merchant_dict: dict | None = None
     if session_id:
-        with db.get_conn() as conn:
-            m_row = conn.execute("SELECT merchant_json FROM sessions WHERE id=?", (session_id,)).fetchone()
-            if m_row and m_row["merchant_json"]:
-                prev_merchant_raw = m_row["merchant_json"] if isinstance(m_row["merchant_json"], str) else json.dumps(m_row["merchant_json"])
-                try:
-                    parsed_m = json.loads(prev_merchant_raw)
-                    if isinstance(parsed_m, dict):
-                        prev_merchant_dict = parsed_m
-                except Exception:
-                    prev_merchant_dict = None
+        hit_m, cached_m = db.uow_cache_get(("session_merchant_json", int(session_id)))
+        if hit_m:
+            raw_m = cached_m
+        else:
+            with db.get_conn() as conn:
+                m_row = conn.execute("SELECT merchant_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+                raw_m = (m_row["merchant_json"] if m_row and m_row["merchant_json"] else "{}")
+                db.uow_cache_set(("session_merchant_json", int(session_id)), raw_m, conn=conn)
+        if raw_m:
+            prev_merchant_raw = raw_m if isinstance(raw_m, str) else json.dumps(raw_m)
+            try:
+                parsed_m = json.loads(prev_merchant_raw)
+                if isinstance(parsed_m, dict):
+                    prev_merchant_dict = parsed_m
+            except Exception:
+                prev_merchant_dict = None
     merchant = dict(prev_merchant_dict) if prev_merchant_dict else {"available": False, "flavor_name": "", "tier": 1, "inventory": []}
     if isinstance(encounter, list):
         encounter = encounter[0] if encounter and isinstance(encounter[0], dict) else {}

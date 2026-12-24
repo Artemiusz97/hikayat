@@ -2019,6 +2019,14 @@ def compile_quest_dossier(
         existing_contacts_by_low=cast_contacts_map,
     )
 
+    is_whodunit_eligible = bool(
+        engine in ("MYSTERY_CASE", "SOCIAL_BROKERAGE")
+        and str(eng_info.get("climax_gate_mode") or "").strip().lower() == "secret"
+        and not is_anom_target
+        and eff_family not in ("dispatch", "rumor", "minor", "micro")
+        and not str(quest_id or "").strip().upper().startswith(("MAND-", "RMR-", "MNR-"))
+        and str(eng_info.get("legacy_blueprint") or "").strip().upper() != "EXPLORATION_HAZARD"
+    )
     cast_bindings = {
         "client": {
             "name": eff_client,
@@ -2056,7 +2064,7 @@ def compile_quest_dossier(
             "race": accomplice_meta["race"],
             "role": accomplice_meta["role"],
             "status": "alive",
-            "is_red_herring_suspect": True,
+            "is_red_herring_suspect": is_whodunit_eligible,
         },
     }
 
@@ -2284,61 +2292,75 @@ def compile_quest_dossier(
             }
         )
 
-    twist_prob = 0.70 if eff_family == "bounty" else (0.55 if eff_family in ("story", "loyalty") else 0.40)
-    twist_spec = roll_dossier_twist_spec(
-        seed_key=f"{session_id}:{quest_id}",
-        engine=engine,
-        slots={"client": eff_client, "target": eff_target, "informant": eff_informant, "accomplice": eff_accomplice},
-        lang=eff_lang,
-        twist_probability=twist_prob,
-    )
+    if is_anom_target or eff_family == "dispatch":
+        twist_spec = {
+            "has_twist": False,
+            "twist_type": "plays_straight",
+            "is_discovered": False,
+            "side_switch_available": False,
+            "blackmail_available": False,
+            "blackmail_multiplier": 1.0,
+            "summary": "",
+        }
+    else:
+        twist_prob = 0.70 if eff_family == "bounty" else (0.55 if eff_family in ("story", "loyalty") else 0.40)
+        twist_spec = roll_dossier_twist_spec(
+            seed_key=f"{session_id}:{quest_id}",
+            engine=engine,
+            slots={"client": eff_client, "target": eff_target, "informant": eff_informant, "accomplice": eff_accomplice},
+            lang=eff_lang,
+            twist_probability=twist_prob,
+        )
 
     true_culprit = eff_client if twist_spec.get("twist_type") == "client_culprit" else (
         eff_accomplice if twist_spec.get("twist_type") == "framed_target" else eff_target
     )
     innocent_suspect = eff_target if true_culprit != eff_target else eff_accomplice
 
-    clue_graph = [
-        {
-            "clue_key": f"{quest_id}_clue_1",
-            "corroboration_group": quest_id,
-            "clue_tier": "corroborating",
-            "clue_id": None,
-            "title": f" Ledger Trace at {climax_loc.split('➔')[-1].strip()}",
-            "lead_text": f"Physical evidence tying recent activity at {climax_loc} to {true_culprit}.",
-            "paired_with": [f"{quest_id}_clue_2"],
-            "conclusion": f"Confirmed Culprit & Lair: {true_culprit} operating through {climax_loc}.",
-            "unlocks_climax": True,
-            "reveals_twist": bool(twist_spec.get("has_twist")),
-            "is_red_herring": False,
-        },
-        {
-            "clue_key": f"{quest_id}_clue_2",
-            "corroboration_group": quest_id,
-            "clue_tier": "corroborating",
-            "clue_id": None,
-            "title": f"Testimony from {eff_informant}",
-            "lead_text": f"Corroborating witness account implicating {true_culprit}.",
-            "paired_with": [f"{quest_id}_clue_1"],
-            "conclusion": f"Confirmed Culprit & Lair: {true_culprit} operating through {climax_loc}.",
-            "unlocks_climax": True,
-            "reveals_twist": bool(twist_spec.get("has_twist")),
-            "is_red_herring": False,
-        },
-        {
-            "clue_key": f"{quest_id}_red_herring",
-            "corroboration_group": quest_id,
-            "clue_tier": "red_herring",
-            "clue_id": None,
-            "title": f"Planted Token near {innocent_suspect}",
-            "lead_text": f"Superficial clue pointing toward {innocent_suspect}, lacking corroboration.",
-            "paired_with": [],
-            "conclusion": "",
-            "unlocks_climax": False,
-            "reveals_twist": False,
-            "is_red_herring": True,
-        },
-    ]
+    if is_anom_target or eff_family == "dispatch":
+        clue_graph = []
+    else:
+        clue_graph = [
+            {
+                "clue_key": f"{quest_id}_clue_1",
+                "corroboration_group": quest_id,
+                "clue_tier": "corroborating",
+                "clue_id": None,
+                "title": f" Ledger Trace at {climax_loc.split('➔')[-1].strip()}",
+                "lead_text": f"Physical evidence tying recent activity at {climax_loc} to {true_culprit}.",
+                "paired_with": [f"{quest_id}_clue_2"],
+                "conclusion": f"Confirmed Culprit & Lair: {true_culprit} operating through {climax_loc}.",
+                "unlocks_climax": True,
+                "reveals_twist": bool(twist_spec.get("has_twist")),
+                "is_red_herring": False,
+            },
+            {
+                "clue_key": f"{quest_id}_clue_2",
+                "corroboration_group": quest_id,
+                "clue_tier": "corroborating",
+                "clue_id": None,
+                "title": f"Testimony from {eff_informant}",
+                "lead_text": f"Corroborating witness account implicating {true_culprit}.",
+                "paired_with": [f"{quest_id}_clue_1"],
+                "conclusion": f"Confirmed Culprit & Lair: {true_culprit} operating through {climax_loc}.",
+                "unlocks_climax": True,
+                "reveals_twist": bool(twist_spec.get("has_twist")),
+                "is_red_herring": False,
+            },
+            {
+                "clue_key": f"{quest_id}_red_herring",
+                "corroboration_group": quest_id,
+                "clue_tier": "red_herring",
+                "clue_id": None,
+                "title": f"Planted Token near {innocent_suspect}",
+                "lead_text": f"Superficial clue pointing toward {innocent_suspect}, lacking corroboration.",
+                "paired_with": [],
+                "conclusion": "",
+                "unlocks_climax": False,
+                "reveals_twist": False,
+                "is_red_herring": True,
+            },
+        ]
 
     macguffin_name = str(
         required_item

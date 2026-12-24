@@ -1462,7 +1462,13 @@ def _evaluate_shop_staff_availability_core(
     if is_room_node:
         alc_meta_chk = parse_node_state(node)
         alc_role_chk = str(node.get("space_role") or alc_meta_chk.get("space_role") or "").strip().lower()
-        if alc_role_chk == "alcove" and alc_meta_chk.get("allow_parent_service") is not True:
+        if (
+            alc_role_chk == "alcove"
+            and alc_meta_chk.get("allow_parent_service") is not True
+            and not bool(alc_meta_chk.get("has_merchant_shop"))
+            and not bool(alc_meta_chk.get("is_minor_club_hq"))
+            and not bool(alc_meta_chk.get("is_faction_hq"))
+        ):
             return _availability_result(
                 available=False,
                 reason="no_merchant",

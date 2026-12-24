@@ -274,7 +274,7 @@ async def _call_llm_json_live(
                         bad_snip, err_hint = last_validation_feedback
                         correction_prompt = (
                             f"Your previous output was invalid ({err_hint[:240]}). "
-                            "Respond using exact @@TITLE:, @@OUTCOME, @@NEXT, and @@CHOICES sections with raw story prose and NO JSON or markdown code fences."
+                            "Respond using exact @@TITLE:, @@OUTCOME, @@NEXT, @@META, and @@CHOICES sections with raw story prose and NO JSON or markdown code fences."
                             if is_sentinel
                             else f"Your previous output failed JSON validation ({err_hint[:240]}). "
                             "Output ONLY a single valid JSON object starting with '{' and ending with '}' matching the required schema."

@@ -45,6 +45,8 @@ from .constants import (
     _SANCTUARY_PREFERRED_KEYWORDS,
 )
 
+from .room_tree import get_owning_unit_in_memory, is_suite_paid_grace_valid
+
 log = logging.getLogger("hikayat.world.access_gate")
 
 
@@ -892,6 +894,7 @@ def get_node_effective_access_info(
         if not (
             anc_state.get("unlocked_permanent")
             or (anc_state.get("unlocked_until_day") or 0) >= current_day
+            or is_suite_paid_grace_valid(anc_state, current_day, current_minute)
         ):
             return False
         anc_tier = str(anc_node.get("access_tier") or "open").strip().lower()
@@ -908,6 +911,7 @@ def get_node_effective_access_info(
     is_unlocked = bool(
         state.get("unlocked_permanent")
         or (state.get("unlocked_until_day") or 0) >= current_day
+        or is_suite_paid_grace_valid(state, current_day, current_minute)
         or any(_ancestor_grants_unlock(a, ast) for a, ast in anc_pairs)
     )
 
@@ -1894,13 +1898,67 @@ def evaluate_node_access_gate(
 
     # 1b. Love Hotel Automated Suite Rental (`$40` Mirrored Suite / `$80` Rooftop Jacuzzi Suite + Partner Waiver)
     node_state_raw = _get_node_state(target_node_id)
-    if low_id in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi") or node_state_raw.get("suite_fee"):
-        suite_fee = int(node_state_raw.get("suite_fee") or (80 if "jacuzzi" in low_id else 40))
-        suite_bonus = 3 if "jacuzzi" in low_id else 1
+    lh_nodes_map: dict[str, dict[str, Any]] = (
+        dict(graph_view.nodes_by_id)
+        if (graph_view is not None and getattr(graph_view, "nodes_by_id", None))
+        else {
+            str(n["node_id"]): dict(n)
+            for n in ([node] + list(room_ancestors))
+            if isinstance(n, Mapping) and n.get("node_id")
+        }
+    )
+    owning_unit_lh = get_owning_unit_in_memory(target_node_id, lh_nodes_map)
+    owning_unit_id_lh = str((owning_unit_lh or {}).get("node_id") or "").strip()
+    owning_unit_low_lh = owning_unit_id_lh.lower()
+    unit_state_lh = (
+        _get_node_state(owning_unit_id_lh)
+        if (owning_unit_id_lh and owning_unit_id_lh != target_node_id)
+        else node_state_raw
+    )
+    unit_is_love_hotel = bool(
+        owning_unit_id_lh
+        and (
+            owning_unit_low_lh in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi")
+            or unit_state_lh.get("suite_fee")
+        )
+    )
+    suite_gate_node_id = owning_unit_id_lh if unit_is_love_hotel else target_node_id
+    suite_gate_low_id = suite_gate_node_id.lower()
+    suite_gate_state = unit_state_lh if unit_is_love_hotel else node_state_raw
+    if (
+        suite_gate_low_id in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi")
+        or suite_gate_state.get("suite_fee")
+    ):
+        suite_fee = int(suite_gate_state.get("suite_fee") or (80 if "jacuzzi" in suite_gate_low_id else 40))
+        suite_bonus = 3 if "jacuzzi" in suite_gate_low_id else 1
+        curr_nid_lh = str((session.get("current_node_id") if isinstance(session, dict) else "") or "").strip()
+        same_suite_hop = False
+        if curr_nid_lh and unit_is_love_hotel:
+            if curr_nid_lh in lh_nodes_map:
+                curr_unit_lh = get_owning_unit_in_memory(curr_nid_lh, lh_nodes_map)
+            else:
+                curr_node_lh = _get_node(curr_nid_lh)
+                if isinstance(curr_node_lh, Mapping):
+                    curr_anc_lh, _ = _walk_room_ancestors_and_facility(
+                        session_id, curr_node_lh, get_node_fn=_get_node
+                    )
+                    tmp_map_lh = {
+                        str(n["node_id"]): dict(n)
+                        for n in ([curr_node_lh] + list(curr_anc_lh))
+                        if isinstance(n, Mapping) and n.get("node_id")
+                    }
+                    curr_unit_lh = get_owning_unit_in_memory(curr_nid_lh, tmp_map_lh)
+                else:
+                    curr_unit_lh = None
+            same_suite_hop = bool(
+                curr_unit_lh and str(curr_unit_lh.get("node_id") or "").strip() == owning_unit_id_lh
+            )
+
         if (
-            (node_state_raw.get("suite_paid_day") or 0) >= curr_day
-            or (node_state_raw.get("unlocked_until_day") or 0) >= curr_day
-            or node_state_raw.get("unlocked_permanent")
+            same_suite_hop
+            or is_suite_paid_grace_valid(suite_gate_state, curr_day, safe_min)
+            or (suite_gate_state.get("unlocked_until_day") or 0) >= curr_day
+            or suite_gate_state.get("unlocked_permanent")
         ):
             if isinstance(session, dict):
                 session["active_love_hotel_suite_bonus"] = suite_bonus
@@ -1927,11 +1985,14 @@ def evaluate_node_access_gate(
             if persist_db:
                 db.update_world_node_state(
                     session_id,
-                    target_node_id,
+                    suite_gate_node_id,
                     {"suite_paid_day": curr_day, "unlocked_until_day": curr_day, "last_unlock_reason": "partner_treated_suite"},
                 )
                 if graph_view is not None:
-                    graph_view.clear_volatile_caches()
+                    if hasattr(graph_view, "refresh_from_db"):
+                        graph_view.refresh_from_db()
+                    else:
+                        graph_view.clear_volatile_caches()
             if isinstance(session, dict):
                 session["active_love_hotel_suite_bonus"] = suite_bonus
             return {
@@ -1966,9 +2027,14 @@ def evaluate_node_access_gate(
             if persist_db:
                 db.update_world_node_state(
                     session_id,
-                    target_node_id,
+                    suite_gate_node_id,
                     {"suite_paid_day": curr_day, "unlocked_until_day": curr_day, "last_unlock_reason": "suite_fee_paid"},
                 )
+                if graph_view is not None:
+                    if hasattr(graph_view, "refresh_from_db"):
+                        graph_view.refresh_from_db()
+                    else:
+                        graph_view.clear_volatile_caches()
             if isinstance(session, dict):
                 session["active_love_hotel_suite_bonus"] = suite_bonus
             return {
@@ -1983,7 +2049,7 @@ def evaluate_node_access_gate(
             }
         else:
             lobby_choices = []
-            if low_id == "sub_love_hotel_jacuzzi" and avail_gold >= 40:
+            if suite_gate_low_id == "sub_love_hotel_jacuzzi" and avail_gold >= 40:
                 lobby_choices.append(Phase2Choice("Rent the Mirrored Luxury Suite ($40) instead", stat="NONE", requirement=0))
             lobby_choices.append(Phase2Choice("Step back into the Automated Touchscreen Check-In Lobby", stat="NONE", requirement=0))
             return {

@@ -1312,6 +1312,8 @@ def calculate_intimate_action_dc_modifier(
     relationship_track: str = "platonic",
     shared_intimate_count: int = 0,
     is_hostile: bool = False,
+    in_desire_room: bool = False,
+    partner_satisfaction: str = "",
 ) -> int:
     """
     Calculates combined DC modifier for intimate choices based on Turn-Offs, Desires & Kinks, Sensitive Spots,
@@ -1366,6 +1368,7 @@ def calculate_intimate_action_dc_modifier(
     capped_penalty = min(MAX_PREFERENCE_DC_PENALTY, pref_penalty)
 
     # 4. Erotic Openness, With-You Comfort & Gap-Moe Contrast Check for intimate interactions
+    openness_bluff_crack_active = False
     if any(k in lbl for k in ("intimate", "kiss", "undress", "touch", "suggestive", "flirt", "seduce", "bed", "naked", "strip", "embrace", "oral", "intercourse", "climax", "caress", "penetrat", "anal", "thrust", "tease", "banter")):
         raw_op = app_dict.get("erotic_openness") or app_dict.get("openness") or "moderate"
         op_tier = normalize_openness_tier(raw_op)
@@ -1422,6 +1425,7 @@ def calculate_intimate_action_dc_modifier(
                 misc_mod += 3
         elif op_tier == "shameless":
             if contrast["archetype"] == "all_talk_tease" and contrast["bluff_crack_active"] and is_explicit_physical:
+                openness_bluff_crack_active = True
                 is_heavy_esc = is_rushed_pace or any(k in lbl for k in ("undress", "strip", "naked", "oral", "intercourse", "penetrat", "thrust", "inside", "anal"))
                 if is_rushed_pace or (is_heavy_esc and not is_gentle_pace):
                     misc_mod += 2
@@ -1431,6 +1435,7 @@ def calculate_intimate_action_dc_modifier(
                 misc_mod -= 4
         elif op_tier == "bold":
             if contrast["archetype"] == "all_talk_tease" and contrast["bluff_crack_active"] and is_explicit_physical:
+                openness_bluff_crack_active = True
                 is_heavy_esc = is_rushed_pace or any(k in lbl for k in ("undress", "strip", "naked", "oral", "intercourse", "penetrat", "thrust", "inside", "anal"))
                 if is_rushed_pace or (is_heavy_esc and not is_gentle_pace):
                     misc_mod += 2
@@ -1490,6 +1495,28 @@ def calculate_intimate_action_dc_modifier(
             elif pp_tier in ("flat", "small"):
                 if is_gentle or any(kw in lbl for kw in ("reassur", "stretch", "easy", "calm")):
                     misc_mod -= 1
+
+    # 6. Consensual Intimacy DC Forgiveness & Unsatisfied Aftercare Pushback
+    sub_low_dc = str(sub_intent or "").strip().lower()
+    sat_low_dc = str(partner_satisfaction or "").strip().lower()
+    is_aftercare_dc = sub_low_dc == "aftercare" or any(
+        kw in lbl for kw in ("aftercare", "post-coital", "post-climax", "pull out and cuddle", "stop and hold", "ease into tender aftercare")
+    )
+    if is_aftercare_dc:
+        if sat_low_dc == "not_satisfied" and not is_hostile:
+            misc_mod += 2
+    elif (
+        is_active_intimacy
+        and not is_hostile
+        and not has_bystanders
+        and pref_penalty == 0
+        and misc_mod <= 0
+        and not openness_bluff_crack_active
+    ):
+        if relationship_score >= 100 or in_desire_room:
+            misc_mod -= 2
+        else:
+            misc_mod -= 1
 
     return capped_penalty + pref_bonus + misc_mod
 

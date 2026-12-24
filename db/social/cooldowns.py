@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import time
-from ..core import get_conn, uow_cache_get
+from ..core import get_conn, uow_cache_get, uow_cache_set
 
 def get_recruitment_cooldown(session_id: int, npc_name: str) -> int:
     with get_conn() as conn:
@@ -79,16 +79,23 @@ def decrement_recruitment_cooldowns(session_id: int):
         if not raw_party or raw_party == "{}":
             return
     with get_conn() as conn:
-        row = conn.execute("SELECT party_recruit_cooldowns_json, current_day, current_minute FROM sessions WHERE id=?", (session_id,)).fetchone()
-        if not row or not row["party_recruit_cooldowns_json"]:
+        row = conn.execute("SELECT party_recruit_cooldowns_json, confession_cooldowns_json, current_day, current_minute FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not row:
+            return
+        curr_day = int(row["current_day"]) if row["current_day"] is not None else 1
+        curr_min = int(row["current_minute"]) if row["current_minute"] is not None else 480
+        if not row["party_recruit_cooldowns_json"]:
+            uow_cache_set(
+                ("session_cooldowns", int(session_id)),
+                (row["party_recruit_cooldowns_json"], row["confession_cooldowns_json"], curr_day, curr_min),
+                conn=conn,
+            )
             return
         try:
             cds = json.loads(row["party_recruit_cooldowns_json"])
         except Exception:
             return
 
-        curr_day = int(row["current_day"]) if row["current_day"] is not None else 1
-        curr_min = int(row["current_minute"]) if row["current_minute"] is not None else 480
         curr_total = curr_day * 1440 + curr_min
 
         new_cds = {}
@@ -103,6 +110,11 @@ def decrement_recruitment_cooldowns(session_id: int):
                     new_cds[k] = v
 
         if new_cds == cds:
+            uow_cache_set(
+                ("session_cooldowns", int(session_id)),
+                (row["party_recruit_cooldowns_json"], row["confession_cooldowns_json"], curr_day, curr_min),
+                conn=conn,
+            )
             return
         conn.execute("UPDATE sessions SET party_recruit_cooldowns_json=?, updated_at=? WHERE id=?",
                      (json.dumps(new_cds), time.time(), session_id))

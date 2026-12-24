@@ -1051,7 +1051,7 @@ def advance_time(
 
         for uid in party_uids:
             try:
-                char = db.get_character(uid, session_id=session_id)
+                char = db.get_character(uid, session_id=session_id, include_overrides=False)
                 if not char:
                     continue
                 raw_status = char.get("status_effects") or "[]"

@@ -137,6 +137,9 @@ def _build_multipartner_blueprints(
     sensitive_spots: Any,
     partner_actors: List[Dict[str, Any]],
     partner_gender: str,
+    partner_satisfaction_map: Optional[Dict[str, str]] = None,
+    player_gender: str = "Male",
+    player_has_penis: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Builds choice blueprints for multi-partner encounters (2 or more active partners)."""
     pA = partner_actors[0]
@@ -407,14 +410,35 @@ def _build_multipartner_blueprints(
                 "is_fallback": False,
             }
 
-        # Slot 4: Shared Exit / Natural Pause
+        # Slot 4: Shared Exit / Natural Pause (plus skill-checked Aftercare when ALL partners climaxed)
+        all_p_climaxed_mp = all(bool(p.get("climaxed")) for p in partner_actors)
         exit_label = f"Ease back gently, pause to catch your breath, and hold {all_p_names_str} close"
         choices = [
             {"label": slot1_lbl, "stat": slot1_stat, "requirement": 6, "mp_cost": 0, "is_fallback": False},
             {"label": slot2_lbl, "stat": slot2_stat, "requirement": 6, "mp_cost": 0, "is_fallback": False},
             slot3,
-            {"label": exit_label, "stat": "NONE", "requirement": 0, "mp_cost": 0, "is_fallback": False},
         ]
+        if all_p_climaxed_mp and not player_climaxed:
+            _sat_m_low = {str(k).strip().lower(): str(v).strip().lower() for k, v in (partner_satisfaction_map or {}).items()}
+            _any_unsat_mp = any(
+                _sat_m_low.get(str(p.get("name") or "").strip().lower(), "") == "not_satisfied"
+                for p in partner_actors
+            )
+            choices.append({
+                "label": (
+                    f"Try to calm {all_p_names_flat} and proceed to tender aftercare"
+                    if _any_unsat_mp
+                    else f"Ease back and proceed to tender aftercare with {all_p_names_flat}"
+                ),
+                "stat": "CHA",
+                "requirement": 7 if _any_unsat_mp else 5,
+                "mp_cost": 0,
+                "is_fallback": False,
+                "sub_intent": "aftercare",
+                "intent": "affection_touch",
+                "ends_dialogue": False,
+            })
+        choices.append({"label": exit_label, "stat": "NONE", "requirement": 0, "mp_cost": 0, "is_fallback": False})
 
     coord_target = f"among {all_p_names_flat}" if len(all_p_names) > 2 else f"between {pA_name} and {pB_name}"
     guide_lines = [
@@ -463,6 +487,10 @@ def _build_single_partner_blueprints(
     player_worn_garments: Optional[Dict[str, str]] = None,
     partner_worn_garments: Optional[Dict[str, str]] = None,
     recent_choice_labels: Optional[List[str]] = None,
+    partner_satisfaction: str = "",
+    partner_satisfaction_map: Optional[Dict[str, str]] = None,
+    player_gender: str = "Male",
+    player_has_penis: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Builds choice blueprints for single-partner (1-on-1) intimate encounters."""
     p_gender_low = str(partner_gender or "Female").lower()
@@ -470,10 +498,64 @@ def _build_single_partner_blueprints(
     p_poss = "his" if is_male_p else "her"
     p_obj = "him" if is_male_p else "her"
     p_subj = "he" if is_male_p else "she"
+    pl_g_low = str(player_gender or "Male").lower()
+    is_female_pl = "female" in pl_g_low or "woman" in pl_g_low
+    can_penetrate_p = bool(player_has_penis) if player_has_penis is not None else (not is_female_pl)
+    eff_p_sat = str(partner_satisfaction or "").strip().lower()
+    if not eff_p_sat and isinstance(partner_satisfaction_map, dict):
+        eff_p_sat = str(partner_satisfaction_map.get(p_name) or "").strip().lower()
+        if not eff_p_sat:
+            _pn_l_sat = str(p_name or "").strip().lower()
+            for _sk_bp, _sv_bp in partner_satisfaction_map.items():
+                if str(_sk_bp).strip().lower() == _pn_l_sat:
+                    eff_p_sat = str(_sv_bp or "").strip().lower()
+                    break
+    _aftercare_dc_sp = 7 if eff_p_sat == "not_satisfied" else 5
+    _aftercare_choice_sp = {
+        "label": (
+            f"Try to calm {p_name} and proceed to tender aftercare"
+            if eff_p_sat == "not_satisfied"
+            else f"Ease back and proceed to tender aftercare with {p_name}"
+        ),
+        "stat": "CHA",
+        "requirement": _aftercare_dc_sp,
+        "mp_cost": 0,
+        "is_fallback": False,
+        "sub_intent": "aftercare",
+        "intent": "affection_touch",
+        "ends_dialogue": False,
+    }
 
-    # 1. Post-Premature Finish Negotiation
-    if player_climaxed and premature_finish:
-        if partner_demanded:
+    # 1. Post-Premature Finish / Unsatisfied Partner Negotiation
+    if player_climaxed and (premature_finish or eff_p_sat == "not_satisfied"):
+        if is_female_pl and eff_p_sat == "not_satisfied":
+            choices = [
+                {
+                    "label": f"Catch your breath and continue right into another round with {p_name}",
+                    "stat": "END",
+                    "requirement": 6,
+                    "mp_cost": 0,
+                    "is_fallback": False,
+                    "round_two": True,
+                    "sub_intent": "round_two",
+                },
+                {
+                    "label": f"Use your hands and mouth tenderly to satisfy {p_name}",
+                    "stat": "AGI",
+                    "requirement": 6,
+                    "mp_cost": 0,
+                    "is_fallback": False,
+                },
+                dict(_aftercare_choice_sp),
+                {
+                    "label": f"Step back gently, excuse yourself, and catch your breath with {p_name}",
+                    "stat": "NONE",
+                    "requirement": 0,
+                    "mp_cost": 0,
+                    "is_fallback": False,
+                },
+            ]
+        elif partner_demanded or eff_p_sat == "not_satisfied":
             finger_opt = {
                 "label": f"Use your fingers to stroke and please {p_name} toward {p_poss} climax",
                 "stat": "AGI",
@@ -488,7 +570,7 @@ def _build_single_partner_blueprints(
                 "mp_cost": 0,
                 "is_fallback": False,
             }
-            hold_opt = {
+            hold_opt = dict(_aftercare_choice_sp) if eff_p_sat == "not_satisfied" else {
                 "label": f"Apologize breathlessly, hold {p_name} close, and promise to make it up to {p_obj}",
                 "stat": "END",
                 "requirement": 6,
@@ -590,7 +672,20 @@ def _build_single_partner_blueprints(
         else:
             slot1_lbl = f"Hold {p_name} by the hips and deepen the teasing rhythm of your tongue"
         slot2_lbl = f"Caress {p_name}'s {spot_phrase} while maintaining steady oral stimulation"
-        if partner_meter >= 70:
+        if partner_climaxed and not player_climaxed:
+            slot3 = {
+                "label": (
+                    f"Rise and continue intercourse slowly with {p_name} through {p_poss} trembling aftershocks"
+                    if can_penetrate_p and not is_male_p
+                    else f"Rise and continue pleasuring {p_name} gently with your hands and mouth"
+                ),
+                "stat": "END",
+                "requirement": 6,
+                "mp_cost": 0,
+                "is_fallback": False,
+                "sub_intent": "intercourse" if can_penetrate_p and not is_male_p else "foreplay",
+            }
+        elif partner_meter >= 70:
             slot3 = {
                 "label": f"Focus your tongue relentlessly on {p_name}'s core to push {p_obj} over the edge",
                 "stat": "END",
@@ -611,8 +706,10 @@ def _build_single_partner_blueprints(
             {"label": slot1_lbl, "stat": "AGI", "requirement": 6, "mp_cost": 0, "is_fallback": False},
             {"label": slot2_lbl, "stat": "PER", "requirement": 6, "mp_cost": 0, "is_fallback": False},
             slot3,
-            {"label": exit_label, "stat": "NONE", "requirement": 0, "mp_cost": 0, "is_fallback": False},
         ]
+        if partner_climaxed and not player_climaxed:
+            choices.append(dict(_aftercare_choice_sp))
+        choices.append({"label": exit_label, "stat": "NONE", "requirement": 0, "mp_cost": 0, "is_fallback": False})
     # 3. Oral Receive (Partner performing oral on player)
     elif act_norm == "oral_receive":
         slot1_lbl = (
@@ -692,7 +789,20 @@ def _build_single_partner_blueprints(
         else:
             slot1_lbl = f"Curl your fingers with a steady, attentive pace to build {p_name}'s pleasure"
         slot2_lbl = f"Kiss and caress {p_name}'s {spot_phrase} while teasing {p_obj} with your hand"
-        if partner_meter >= 70:
+        if partner_climaxed and not player_climaxed:
+            slot3 = {
+                "label": (
+                    f"Move to continue intercourse slowly with {p_name} through {p_poss} trembling aftershocks"
+                    if can_penetrate_p and not is_male_p
+                    else f"Continue pleasuring {p_name} gently with your hands and mouth"
+                ),
+                "stat": "END",
+                "requirement": 6,
+                "mp_cost": 0,
+                "is_fallback": False,
+                "sub_intent": "intercourse" if can_penetrate_p and not is_male_p else "foreplay",
+            }
+        elif partner_meter >= 70:
             slot3 = {
                 "label": f"Quicken your fingers' rhythm to push {p_name} over the edge into climax",
                 "stat": "AGI",
@@ -749,11 +859,12 @@ def _build_single_partner_blueprints(
     # 7. Penetrative Intercourse (Vaginal or Anal)
     elif act_norm in ("penetrative", "anal_give", "anal_receive"):
         if partner_climaxed:
-            slot1_lbl = (
-                f"Hold {p_name} close as {p_subj} catches {p_poss} breath through {p_poss} climax aftershocks"
-                if is_male_p
-                else f"Maintain a steady, deep rhythm and hold {p_name} through {p_poss} climax aftershocks"
-            )
+            if is_male_p:
+                slot1_lbl = f"Hold {p_name} close and continue pleasuring {p_obj} with your hands as {p_subj} catches {p_poss} breath through {p_poss} climax aftershocks"
+            elif can_penetrate_p:
+                slot1_lbl = f"Continue intercourse with a steady, deep rhythm and hold {p_name} through {p_poss} climax aftershocks"
+            else:
+                slot1_lbl = f"Continue pleasuring {p_name} gently with your hands and mouth through {p_poss} climax aftershocks"
         elif player_bottom_worn or partner_bottom_worn:
             slot1_lbl = f"Pull aside blocking lower clothes, maintain a steady rhythm, and lock eyes with {p_name}"
         else:
@@ -773,8 +884,10 @@ def _build_single_partner_blueprints(
             {"label": slot1_lbl, "stat": "END", "requirement": 6, "mp_cost": 0, "is_fallback": False},
             {"label": slot2_lbl, "stat": "CHA", "requirement": 6, "mp_cost": 0, "is_fallback": False},
             {"label": slot3_lbl, "stat": "STR", "requirement": 7, "mp_cost": 0, "is_fallback": False},
-            {"label": exit_label, "stat": "NONE", "requirement": 0, "mp_cost": 0, "is_fallback": False},
         ]
+        if partner_climaxed and not player_climaxed:
+            choices.append(dict(_aftercare_choice_sp))
+        choices.append({"label": exit_label, "stat": "NONE", "requirement": 0, "mp_cost": 0, "is_fallback": False})
     # 8. Non-Genital Foreplay / Kissing / Touching Body
     else:
         desire_hook = f", indulging {first_desire_cue}" if first_desire_cue else ""
@@ -813,6 +926,14 @@ def _build_single_partner_blueprints(
             {"label": slot3_lbl, "stat": "STR", "requirement": 6, "mp_cost": 0, "is_fallback": False},
             {"label": exit_label, "stat": "NONE", "requirement": 0, "mp_cost": 0, "is_fallback": False},
         ]
+
+    if (
+        partner_climaxed
+        and not player_climaxed
+        and not premature_finish
+        and not any(str(c.get("sub_intent") or "").lower() == "aftercare" for c in choices)
+    ):
+        choices.insert(max(0, len(choices) - 1), dict(_aftercare_choice_sp))
 
     if dislikes_receiving_oral:
         for _c in choices:
@@ -1578,19 +1699,32 @@ def _enrich_and_scale_intimate_choices(
         }
         seen_low.add(slow_down_choice["label"].strip().lower())
 
-    reserved_tail = (
-        ([round_two_choice] if round_two_choice else [])
-        + [ask_choice]
-        + ([slow_down_choice] if slow_down_choice else [])
-        + [exit_choice]
+    # Also keep post-climax skill-checked aftercare when unlocked (single or all partners climaxed)
+    _keep_aftercare_bp = next(
+        (dict(c) for c in body_choices if str(c.get("sub_intent") or "").lower() == "aftercare" and c.get("stat") not in ("NONE", "FREE")),
+        None,
     )
-    middle_budget = max(1, slot_target - (1 if slot1 else 0) - len(reserved_tail))
+    if _keep_aftercare_bp:
+        filtered_body = [c for c in filtered_body if str(c.get("sub_intent") or "").lower() != "aftercare" or c.get("stat") in ("NONE", "FREE")]
+
+    non_exit_budget = max(3, slot_target - 1)
+    core_candidates = ([slot1] if slot1 else []) + list(filtered_body)
+    priority_tails = [
+        t for t in (_keep_aftercare_bp, round_two_choice) if t is not None
+    ]
+    optional_tails = [
+        t for t in (ask_choice, slow_down_choice) if t is not None
+    ]
+    min_core_keep = min(len(core_candidates), 3 if _keep_aftercare_bp else 2)
+    chosen_tails = list(priority_tails[: max(0, non_exit_budget - min_core_keep)])
+    for opt_t in optional_tails:
+        if len(chosen_tails) + min_core_keep < non_exit_budget:
+            chosen_tails.append(opt_t)
+    core_budget = max(0, non_exit_budget - len(chosen_tails))
     assembled: List[Dict[str, Any]] = []
-    if slot1:
-        assembled.append(slot1)
-    assembled.extend(filtered_body[:middle_budget])
-    assembled.extend(reserved_tail)
-    assembled = assembled[:slot_target]
+    assembled.extend(core_candidates[:core_budget])
+    assembled.extend(chosen_tails)
+    assembled.append(exit_choice)
 
     default_target = " and ".join(all_p_names) if (multi_p and all_p_names) else p_name
     for c in assembled:
@@ -1642,6 +1776,10 @@ def build_intimate_choice_blueprints(
     player_worn_garments: Optional[Dict[str, str]] = None,
     partner_worn_garments: Optional[Dict[str, str]] = None,
     recent_choice_labels: Optional[List[str]] = None,
+    partner_satisfaction: str = "",
+    partner_satisfaction_map: Optional[Dict[str, str]] = None,
+    player_gender: str = "Male",
+    player_has_penis: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """
     Builds Act-, Posture-, Sensitive-Spot-, Preference-, and Meter-Aware choice blueprints for the
@@ -1676,6 +1814,9 @@ def build_intimate_choice_blueprints(
             sensitive_spots=sensitive_spots,
             partner_actors=partner_actors,
             partner_gender=partner_gender,
+            partner_satisfaction_map=partner_satisfaction_map,
+            player_gender=player_gender,
+            player_has_penis=player_has_penis,
         )
     else:
         res = _build_single_partner_blueprints(
@@ -1709,6 +1850,10 @@ def build_intimate_choice_blueprints(
             player_worn_garments=player_worn_garments,
             partner_worn_garments=partner_worn_garments,
             recent_choice_labels=recent_choice_labels,
+            partner_satisfaction=partner_satisfaction,
+            partner_satisfaction_map=partner_satisfaction_map,
+            player_gender=player_gender,
+            player_has_penis=player_has_penis,
         )
 
     stage_u = str(stage or "").strip().upper()
