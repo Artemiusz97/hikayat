@@ -224,7 +224,14 @@ def backfill_anomalous_locations_integrity_v57(conn: Any, session_id: int | None
             for r in rows
         }
 
-    anchors = _index_nodes(("zone_woods_reserve", "loc_drama_club_facility", "loc_drama_foyer", "loc_general_hospital", "loc_hosp_floor_13"))
+    anchors = _index_nodes((
+        "zone_woods_reserve",
+        "loc_drama_club_facility",
+        "loc_drama_foyer",
+        "loc_auditorium_stage",
+        "loc_general_hospital",
+        "loc_hosp_floor_13",
+    ))
 
     # 1. Reparent loc_hilltop_shrine -> zone_woods_reserve & update edges
     shrine_rows = conn.execute(
@@ -255,7 +262,7 @@ def backfill_anomalous_locations_integrity_v57(conn: Any, session_id: int | None
             (woods_name, sid, shrine_name),
         )
 
-    # 2. Reparent loc_backstage_loft -> loc_drama_club_facility & update edges
+    # 2. Reparent loc_backstage_loft -> loc_auditorium_stage (when present) or loc_drama_club_facility & update edges
     loft_rows = conn.execute(
         f"SELECT session_id, parent_id, name FROM world_nodes WHERE node_id = 'loc_backstage_loft'{sess_clause}",
         params,
@@ -265,20 +272,34 @@ def backfill_anomalous_locations_integrity_v57(conn: Any, session_id: int | None
         drama_name = anchors.get((sid, "loc_drama_club_facility"))
         if not drama_name:
             continue
-        c2 = conn.execute(
-            "UPDATE world_nodes SET parent_id = 'loc_drama_club_facility' "
-            "WHERE session_id = ? AND node_id = 'loc_backstage_loft'",
-            (sid,),
-        )
-        updated += c2.rowcount or 0
+        has_auditorium_stage = (sid, "loc_auditorium_stage") in anchors
+        cur_parent = str((r["parent_id"] if hasattr(r, "keys") else r[1]) or "").strip()
+        target_parent = "loc_auditorium_stage" if has_auditorium_stage else "loc_drama_club_facility"
+        if cur_parent != target_parent:
+            c2 = conn.execute(
+                "UPDATE world_nodes SET parent_id = ? "
+                "WHERE session_id = ? AND node_id = 'loc_backstage_loft'",
+                (target_parent, sid),
+            )
+            updated += c2.rowcount or 0
         conn.execute(
             "DELETE FROM world_edges WHERE session_id = ? AND "
             "((from_node_id IN ('loc_school_clubs', 'bld_school_arts', 'sub_club_corridor', 'loc_clubroom_corridor') AND to_node_id = 'loc_backstage_loft') "
             "OR (from_node_id = 'loc_backstage_loft' AND to_node_id IN ('loc_school_clubs', 'bld_school_arts', 'sub_club_corridor', 'loc_clubroom_corridor')))",
             (sid,),
         )
-        target_anchor = "loc_drama_foyer" if (sid, "loc_drama_foyer") in anchors else "loc_drama_club_facility"
-        _upsert_bidir_edge(sid, target_anchor, "loc_backstage_loft", 1, "door")
+        if has_auditorium_stage:
+            for src, dst in (("loc_auditorium_stage", "loc_backstage_loft"), ("loc_backstage_loft", "loc_auditorium_stage")):
+                conn.execute(
+                    """INSERT INTO world_edges
+                       (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, created_at)
+                       VALUES (?, ?, ?, 1, 'door', 1, ?)
+                       ON CONFLICT(session_id, from_node_id, to_node_id) DO NOTHING""",
+                    (sid, src, dst, now_ts),
+                )
+        else:
+            target_anchor = "loc_drama_foyer" if (sid, "loc_drama_foyer") in anchors else "loc_drama_club_facility"
+            _upsert_bidir_edge(sid, target_anchor, "loc_backstage_loft", 1, "door")
         conn.execute(
             "UPDATE session_locations SET primary_name = ? WHERE session_id = ? AND location_id = 'loc_backstage_loft'",
             (drama_name, sid),
@@ -302,7 +323,36 @@ def backfill_anomalous_locations_integrity_v57(conn: Any, session_id: int | None
                 "WHERE session_id = ? AND node_id = 'sub_hosp_isolation_cell_1309'",
                 (json.dumps(st), sid),
             )
-            _upsert_bidir_edge(sid, "loc_hosp_floor_13", "sub_hosp_isolation_cell_1309", 1, "door")
+            existing_cell_edges = conn.execute(
+                "SELECT from_node_id, to_node_id, edge_type FROM world_edges "
+                "WHERE session_id = ? AND "
+                "((from_node_id = 'loc_hosp_floor_13' AND to_node_id = 'sub_hosp_isolation_cell_1309') "
+                "OR (from_node_id = 'sub_hosp_isolation_cell_1309' AND to_node_id = 'loc_hosp_floor_13'))",
+                (sid,),
+            ).fetchall()
+            if not existing_cell_edges:
+                _upsert_bidir_edge(sid, "loc_hosp_floor_13", "sub_hosp_isolation_cell_1309", 1, "door")
+            else:
+                edge_types_by_pair = {
+                    (
+                        str(er["from_node_id"] if hasattr(er, "keys") else er[0]),
+                        str(er["to_node_id"] if hasattr(er, "keys") else er[1]),
+                    ): str((er["edge_type"] if hasattr(er, "keys") else er[2]) or "").strip()
+                    for er in existing_cell_edges
+                }
+                preserved_type = next(
+                    (et for et in edge_types_by_pair.values() if et == "soundproof"),
+                    next((et for et in edge_types_by_pair.values() if et), "door"),
+                )
+                for src, dst in (("loc_hosp_floor_13", "sub_hosp_isolation_cell_1309"), ("sub_hosp_isolation_cell_1309", "loc_hosp_floor_13")):
+                    if (src, dst) not in edge_types_by_pair:
+                        conn.execute(
+                            """INSERT INTO world_edges
+                               (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, created_at)
+                               VALUES (?, ?, ?, 1, ?, 1, ?)
+                               ON CONFLICT(session_id, from_node_id, to_node_id) DO NOTHING""",
+                            (sid, src, dst, preserved_type, now_ts),
+                        )
         elif has_hosp:
             conn.execute(
                 "UPDATE world_nodes SET parent_id = 'loc_general_hospital', state_json = ? "

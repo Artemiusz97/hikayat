@@ -65,6 +65,7 @@ from .core import (
     vacuum_database,
 )
 from .core import registry
+from .core.migrations_backfills import reconcile_three_scenario_room_trees_v78
 from .core.registry import (
     FTS5_VIRTUAL_TABLES,
     GLOBAL_TABLES,
@@ -1015,6 +1016,7 @@ __all__ = [
     "rebuild_session_digests_fts",
     "recall_chapter_digests",
     "reconcile_structured_quest_split_brain",
+    "reconcile_three_scenario_room_trees_v78",
     "regenerate_session_invite_code",
     "reparent_orphan_zones_to_realm",
     "record_contact_dossier_discoveries",

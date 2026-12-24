@@ -1922,3 +1922,802 @@ def migrate_recursive_room_trees_v77(
 
 
 _migrate_recursive_room_trees_v77 = migrate_recursive_room_trees_v77
+
+
+_V78_TARGET_SCENARIOS: frozenset[str] = frozenset({
+    "anomalous_incursions",
+    "urban_anomalies",
+    "anomalous_high_school",
+    "high_school_drama",
+})
+_V78_STATIC_MERGE_KEYS: tuple[str, ...] = (
+    "allow_parent_service",
+    "unit_template_id",
+    "sound_transmission",
+    "has_sightline",
+    "is_entrance",
+)
+_V78_SEED_META_KEYS: tuple[str, ...] = (
+    "privacy_level",
+    "is_discreet",
+    "is_private_intimate",
+    "is_enclosed",
+    "is_entrance",
+    "gender_restriction",
+    "grade_exclusive",
+    "suite_fee",
+    "nsfw_only",
+    "is_hidden",
+    "discovered",
+    "veil_village_key",
+    "veil_token_item",
+    "is_anomalous",
+    "is_faction_hq",
+    "is_minor_club_hq",
+    "has_bounty_board",
+    "has_merchant_shop",
+    "is_transit_hub",
+    "club_tier",
+    "faction_name",
+    "sound_transmission",
+    "has_sightline",
+    "allow_parent_service",
+)
+_V78_MEGA_COMPLEX_IDS: frozenset[str] = frozenset({
+    "loc_agency_hq",
+    "loc_private_hq_1",
+    "loc_private_hq_2",
+    "loc_cult_sanctum_hq",
+    "loc_clandestine_syndicate_hq",
+    "loc_general_hospital",
+    "loc_theme_park",
+    "loc_eastern_temple",
+    "loc_botanical_zoo",
+})
+_V78_OLD_PARK_THICKET_NAME = "Overgrown Willow Thicket & Secluded Bench"
+_V78_NEW_PARK_THICKET_NAME = "Overgrown Bamboo & Hedgerow Thicket"
+
+
+def _v78_normalize_scenario(raw: Any) -> str:
+    return str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _v78_table_cols(conn: sqlite3.Connection, table_name: str) -> set[str]:
+    exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+        (table_name,),
+    ).fetchone()
+    if not exists:
+        return set()
+    return {
+        str(_row_val(r, "name", 1, ""))
+        for r in conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+    }
+
+
+def _v78_iter_seed_facilities(payload: Mapping[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    out: list[tuple[str, dict[str, Any]]] = []
+    zones: list[Any] = []
+    if isinstance(payload.get("realms"), list):
+        for realm in payload["realms"]:
+            if isinstance(realm, Mapping) and isinstance(realm.get("zones"), list):
+                zones.extend(realm["zones"])
+    elif isinstance(payload.get("zones"), list):
+        zones.extend(payload["zones"])
+    for zone in zones:
+        if not isinstance(zone, Mapping):
+            continue
+        zid = str(zone.get("id") or "").strip()
+        for fac in zone.get("primary_locations") or []:
+            if isinstance(fac, dict) and str(fac.get("id") or "").strip():
+                out.append((zid, fac))
+    return out
+
+
+def _v78_flatten_and_order_subs(
+    fac_id: str,
+    fac_name: str,
+    raw_subs: list[dict[str, Any]],
+) -> tuple[list[tuple[str, dict[str, Any], str | None]], dict[str, str | None]]:
+    """Flattens recursive seed sub_locations matching graph_seeder.py depth ordering."""
+    from mechanics.world.locations.seeds import slugify_location as _slugify
+
+    flat_entries: list[tuple[str, dict[str, Any], str | None]] = []
+
+    def _flatten(items: list[dict[str, Any]], parent_sub_id: str | None) -> None:
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            item_copy = {k: v for k, v in item.items() if k != "sub_locations"}
+            item_id = str(
+                item_copy.get("id")
+                or f"sub_{_slugify(fac_name)}_{_slugify(item_copy.get('name', 'room'))}"
+            ).strip()
+            item_copy["id"] = item_id
+            nested_parent = parent_sub_id or (str(item_copy.get("parent_sub_id") or "").strip() or None)
+            flat_entries.append((item_id, item_copy, nested_parent))
+            nested_children = item.get("sub_locations")
+            if isinstance(nested_children, list) and nested_children:
+                _flatten(nested_children, item_id)
+
+    _flatten(raw_subs, None)
+
+    known_ids = {sid_item for sid_item, _, _ in flat_entries}
+    resolved_parent: dict[str, str | None] = {}
+    order_map: dict[str, int] = {}
+    for idx, (s_id, _, raw_p) in enumerate(flat_entries):
+        order_map.setdefault(s_id, idx)
+        resolved_parent[s_id] = raw_p if (raw_p and raw_p in known_ids and raw_p != s_id) else None
+
+    depth_map: dict[str, int] = {}
+
+    def _depth(target_id: str) -> int:
+        if target_id in depth_map:
+            return depth_map[target_id]
+        visiting: set[str] = set()
+        chain: list[str] = []
+        cur = target_id
+        while cur and cur not in depth_map and cur not in visiting:
+            visiting.add(cur)
+            chain.append(cur)
+            cur = resolved_parent.get(cur) or ""
+        base = depth_map.get(cur, 0) if cur else 0
+        for step_id in reversed(chain):
+            base += 1
+            depth_map[step_id] = base
+        return depth_map.get(target_id, 1)
+
+    for s_id, _, _ in flat_entries:
+        _depth(s_id)
+
+    ordered = sorted(flat_entries, key=lambda item: (depth_map[item[0]], order_map[item[0]]))
+    return ordered, resolved_parent
+
+
+def _v78_build_npc_hint_rows(
+    conn: sqlite3.Connection,
+    sid: int,
+    nid: str,
+    st: dict[str, Any],
+    *,
+    roster_cols: set[str],
+    contact_cols: set[str],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Reads matching world_roster and contacts rows strictly on the passed conn."""
+    owner_id = str(st.get("owner_npc_id") or "").strip()
+    owner_name = str(st.get("owner_npc_name") or "").strip()
+    roster_row: dict[str, Any] | None = None
+    contact_row: dict[str, Any] | None = None
+
+    if {"session_id", "npc_id", "name"}.issubset(roster_cols):
+        r_select = [c for c in ("npc_id", "name", "role", "home_node_id", "basic_info_json") if c in roster_cols]
+        r_sql = f"SELECT {', '.join(r_select)} FROM world_roster WHERE session_id = ? "
+        found = None
+        if "home_node_id" in roster_cols:
+            found = conn.execute(r_sql + "AND home_node_id = ? LIMIT 1", (sid, nid)).fetchone()
+        if found is None and owner_id:
+            found = conn.execute(r_sql + "AND lower(npc_id) = lower(?) LIMIT 1", (sid, owner_id)).fetchone()
+        if found is None and owner_name:
+            found = conn.execute(r_sql + "AND lower(name) = lower(?) LIMIT 1", (sid, owner_name)).fetchone()
+        if found is not None:
+            roster_row = {col: _row_val(found, col, idx) for idx, col in enumerate(r_select)}
+
+    if {"session_id", "npc_id", "name"}.issubset(contact_cols):
+        c_select = [c for c in ("npc_id", "name", "basic_info_json", "relations_json") if c in contact_cols]
+        c_sql = f"SELECT {', '.join(c_select)} FROM contacts WHERE session_id = ? "
+        c_found = None
+        if owner_id:
+            c_found = conn.execute(c_sql + "AND lower(npc_id) = lower(?) LIMIT 1", (sid, owner_id)).fetchone()
+        if c_found is None and roster_row and roster_row.get("npc_id"):
+            c_found = conn.execute(c_sql + "AND lower(npc_id) = lower(?) LIMIT 1", (sid, str(roster_row["npc_id"]))).fetchone()
+        if c_found is None and owner_name:
+            c_found = conn.execute(c_sql + "AND lower(name) = lower(?) LIMIT 1", (sid, owner_name)).fetchone()
+        if c_found is not None:
+            contact_row = {col: _row_val(c_found, col, idx) for idx, col in enumerate(c_select)}
+
+    if roster_row is None and contact_row is None and nid.startswith("sub_npc_res_hh_"):
+        roster_row = {"shared_residence_group": nid[len("sub_npc_res_hh_"):]}
+
+    return roster_row, contact_row
+
+
+def reconcile_three_scenario_room_trees_v78(
+    conn: sqlite3.Connection,
+    session_id: int | None = None,
+) -> dict[str, int]:
+    """
+    Zero-DDL Migration v78: Idempotently reconciles static room trees, wings, alcoves,
+    newly authored bathrooms/kitchens/patios, edges, unlocked NPC residence units, and
+    session location cursors for the three target scenarios strictly on the passed conn.
+    """
+    from collections import deque
+
+    from content.data_paths import load_locations_seed_catalog
+    from mechanics.world.locations.graph_seeder import (
+        get_facility_contextual_sublocations,
+        infer_access_tier,
+        infer_curfew_window,
+        infer_is_enclosed,
+        infer_is_transit_hub,
+        infer_node_privacy,
+        is_entrance_sublocation,
+    )
+    from mechanics.world.locations.realms.hierarchy import format_tiered_location_in_memory
+    from mechanics.world.locations.realty_catalog import (
+        EXCLUDED_MULTI_ROOM_UNIT_IDS,
+        resolve_single_room_unit_template_id,
+    )
+    from mechanics.world.locations.residence_fog import select_npc_residence_unit_template
+    from mechanics.world.locations.room_tree import (
+        MAX_ROOM_TREE_DEPTH,
+        VALID_SPACE_ROLES,
+        resolve_landing_node_id,
+    )
+    from mechanics.world.locations.unit_templates import ensure_unit_interior_materialized
+    from ..world.world_repo import normalize_edge_propagation
+
+    stats: dict[str, int] = {
+        "nodes_inserted": 0,
+        "nodes_updated": 0,
+        "edges_inserted": 0,
+        "units_upgraded": 0,
+        "sessions_healed": 0,
+    }
+
+    sess_cols = _v78_table_cols(conn, "sessions")
+    wn_cols = _v78_table_cols(conn, "world_nodes")
+    we_cols = _v78_table_cols(conn, "world_edges")
+    if not {"id", "scenario", "current_node_id", "current_location"}.issubset(sess_cols):
+        return stats
+    if not {
+        "session_id", "node_id", "parent_id", "name", "node_type", "category",
+        "privacy_level", "is_enclosed", "is_transit_hub", "access_tier",
+        "curfew_start_min", "curfew_end_min", "atmosphere", "is_dynamic",
+        "state_json", "created_at", "space_role", "created_turn",
+    }.issubset(wn_cols):
+        return stats
+    if not {
+        "session_id", "from_node_id", "to_node_id", "travel_minutes", "edge_type",
+        "is_bidirectional", "is_locked", "lock_key_item", "skill_check_type",
+        "skill_check_dc", "created_at", "sound_transmission", "has_sightline",
+    }.issubset(we_cols):
+        return stats
+
+    roster_cols = _v78_table_cols(conn, "world_roster")
+    contact_cols = _v78_table_cols(conn, "contacts")
+
+    if session_id is not None:
+        sess_rows = conn.execute(
+            "SELECT id, scenario, current_node_id, current_location FROM sessions WHERE id = ?",
+            (int(session_id),),
+        ).fetchall()
+    else:
+        sess_rows = conn.execute(
+            "SELECT id, scenario, current_node_id, current_location FROM sessions ORDER BY id ASC"
+        ).fetchall()
+    if not sess_rows:
+        return stats
+
+    seed_catalog = load_locations_seed_catalog()
+    now_ts = time.time()
+
+    wn_select_cols = (
+        "node_id", "parent_id", "name", "node_type", "category", "privacy_level",
+        "is_enclosed", "is_transit_hub", "access_tier", "curfew_start_min",
+        "curfew_end_min", "atmosphere", "is_dynamic", "state_json", "space_role",
+        "created_turn",
+    )
+
+    for s_row in sess_rows:
+        sid = int(_row_val(s_row, "id", 0))
+        scen_norm = _v78_normalize_scenario(_row_val(s_row, "scenario", 1, ""))
+        if scen_norm not in _V78_TARGET_SCENARIOS:
+            continue
+        seed_payload = seed_catalog.get(scen_norm)
+        if not isinstance(seed_payload, Mapping):
+            continue
+
+        node_rows = conn.execute(
+            f"SELECT {', '.join(wn_select_cols)} FROM world_nodes WHERE session_id = ? ORDER BY id ASC",
+            (sid,),
+        ).fetchall()
+        if not node_rows:
+            continue
+
+        nodes_by_id: dict[str, dict[str, Any]] = {}
+        children_by_parent: dict[str, list[str]] = {}
+        for nr in node_rows:
+            nd = {col: _row_val(nr, col, idx) for idx, col in enumerate(wn_select_cols)}
+            nid = str(nd.get("node_id") or "").strip()
+            if not nid:
+                continue
+            nodes_by_id[nid] = nd
+            if str(nd.get("node_type") or "").upper() == "ROOM":
+                pid = str(nd.get("parent_id") or "").strip()
+                if pid:
+                    children_by_parent.setdefault(pid, []).append(nid)
+
+        edge_rows = conn.execute(
+            "SELECT from_node_id, to_node_id FROM world_edges WHERE session_id = ?",
+            (sid,),
+        ).fetchall()
+        edge_pairs: set[tuple[str, str]] = {
+            (str(_row_val(er, "from_node_id", 0, "")), str(_row_val(er, "to_node_id", 1, "")))
+            for er in edge_rows
+        }
+        adj: dict[str, set[str]] = {}
+        for u_e, v_e in edge_pairs:
+            if u_e and v_e:
+                adj.setdefault(u_e, set()).add(v_e)
+
+        def _ensure_edge(
+            u: str,
+            v: str,
+            *,
+            travel_minutes: int = 1,
+            edge_type: str = "door",
+            is_bidirectional: int = 1,
+            is_locked: int = 0,
+            lock_key_item: str = "",
+            skill_check_type: str = "",
+            skill_check_dc: int = 0,
+            sound_transmission: str | None = None,
+            has_sightline: int | bool | None = None,
+        ) -> None:
+            if u not in nodes_by_id or v not in nodes_by_id or u == v:
+                return
+            eff_sound, eff_sight = normalize_edge_propagation(
+                edge_type, sound_transmission, has_sightline
+            )
+            bidir_flag = 1 if int(is_bidirectional) else 0
+            directions = ((u, v), (v, u)) if bidir_flag else ((u, v),)
+            for src, dst in directions:
+                if (src, dst) in edge_pairs:
+                    continue
+                conn.execute(
+                    """INSERT OR IGNORE INTO world_edges
+                       (session_id, from_node_id, to_node_id, travel_minutes, edge_type,
+                        is_bidirectional, is_locked, lock_key_item, skill_check_type,
+                        skill_check_dc, created_at, sound_transmission, has_sightline)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        sid,
+                        src,
+                        dst,
+                        max(1, int(travel_minutes or 1)),
+                        str(edge_type or "door"),
+                        bidir_flag,
+                        1 if int(is_locked) else 0,
+                        str(lock_key_item or ""),
+                        str(skill_check_type or ""),
+                        int(skill_check_dc or 0),
+                        now_ts,
+                        eff_sound,
+                        eff_sight,
+                    ),
+                )
+                edge_pairs.add((src, dst))
+                adj.setdefault(src, set()).add(dst)
+                stats["edges_inserted"] += 1
+
+        # Steps 2-4: Additive insert, non-destructive re-parent/static metadata merge, and edge reconciliation
+        for seed_zone_id, primary in _v78_iter_seed_facilities(seed_payload):
+            fac_id = str(primary.get("id") or "").strip()
+            fac_node = nodes_by_id.get(fac_id)
+            if not fac_node:
+                continue
+            if str(fac_node.get("node_type") or "").upper() != "FACILITY":
+                continue
+            if int(fac_node.get("is_dynamic") or 0) != 0:
+                continue
+
+            fac_name = str(fac_node.get("name") or primary.get("name") or fac_id)
+            fac_state = _v78_parse_state_dict(fac_node.get("state_json"))
+            zone_id = str(fac_node.get("parent_id") or seed_zone_id or "").strip()
+            p_category = str(fac_node.get("category") or "public")
+            p_privacy = str(fac_node.get("privacy_level") or "public")
+            p_access = str(fac_node.get("access_tier") or "open")
+            p_enclosed = int(fac_node.get("is_enclosed") if fac_node.get("is_enclosed") is not None else 1)
+            p_curfew_start = fac_node.get("curfew_start_min")
+            p_curfew_end = fac_node.get("curfew_end_min")
+
+            raw_subs = primary.get("sub_locations") or []
+            if not isinstance(raw_subs, list) or not raw_subs:
+                continue
+            subs = get_facility_contextual_sublocations(fac_name, raw_subs)
+            ordered_entries, resolved_parent_sub = _v78_flatten_and_order_subs(fac_id, fac_name, subs)
+
+            room_access_map: dict[str, str] = {}
+            room_curfew_map: dict[str, tuple[int | None, int | None]] = {}
+            room_role_map: dict[str, str] = {}
+            room_sound_map: dict[str, str | None] = {}
+            room_sight_map: dict[str, int | None] = {}
+            room_locked_map: dict[str, bool] = {}
+            touched_rooms: set[str] = set()
+            entrance_node_id = ""
+            seed_room_ids: list[str] = []
+
+            for s_id, sub, _ in ordered_entries:
+                p_sub_parent = resolved_parent_sub.get(s_id)
+                raw_sub_name = str(sub.get("name") or "Main Area")
+                explicit_role = str(sub.get("space_role") or "").strip().lower()
+                inferred_unit_tpl = (
+                    ""
+                    if s_id in EXCLUDED_MULTI_ROOM_UNIT_IDS
+                    else str(sub.get("unit_template_id") or resolve_single_room_unit_template_id(s_id) or "").strip()
+                )
+                if explicit_role in VALID_SPACE_ROLES:
+                    s_space_role = explicit_role
+                elif inferred_unit_tpl:
+                    s_space_role = "unit"
+                else:
+                    s_space_role = "room"
+
+                is_child_or_discreet = (
+                    bool(p_sub_parent)
+                    or s_space_role == "alcove"
+                    or sub.get("privacy_level") in ("private", "semi_private")
+                )
+                if (sub.get("is_entrance") or is_entrance_sublocation(raw_sub_name)) and not entrance_node_id and not is_child_or_discreet:
+                    entrance_node_id = s_id
+
+                s_seed_meta = {k: sub[k] for k in _V78_SEED_META_KEYS if k in sub}
+                if s_space_role != "room" or "space_role" in sub:
+                    s_seed_meta["space_role"] = s_space_role
+                if inferred_unit_tpl:
+                    s_seed_meta["unit_template_id"] = inferred_unit_tpl
+
+                raw_sound = str(sub.get("sound_transmission") or "").strip().lower()
+                s_sound: str | None = raw_sound if raw_sound in _V77_VALID_SOUND else None
+                s_sight: int | None = None
+                if "has_sightline" in sub and sub["has_sightline"] is not None:
+                    s_sight = int(bool(sub["has_sightline"]))
+
+                if s_space_role == "alcove":
+                    s_seed_meta.setdefault("is_discreet", True)
+                    s_seed_meta.setdefault("privacy_level", "semi_private")
+                    if s_sound is None:
+                        n_low = raw_sub_name.lower()
+                        s_sound = "muffled" if any(k in n_low for k in ("curtain", "booth", "screen")) else "open"
+                    s_seed_meta["sound_transmission"] = s_sound
+                    if s_sight is None:
+                        s_sight = 0
+                    if isinstance(sub.get("props"), list) and sub["props"]:
+                        s_seed_meta["props"] = [str(pr) for pr in sub["props"] if pr]
+                elif p_sub_parent and isinstance(sub.get("props"), list) and sub["props"]:
+                    s_seed_meta["props"] = [str(pr) for pr in sub["props"] if pr]
+
+                if "is_enclosed" in sub and sub["is_enclosed"] is not None:
+                    s_seed_meta["is_enclosed"] = sub["is_enclosed"]
+                if sub.get("is_hidden"):
+                    s_seed_meta["started_hidden"] = True
+
+                s_effective_meta = {
+                    **s_seed_meta,
+                    "is_anomalous": bool(s_seed_meta.get("is_anomalous") or fac_state.get("is_anomalous")),
+                }
+                s_privacy = infer_node_privacy("ROOM", s_id, raw_sub_name, explicit_meta=s_seed_meta) or p_privacy
+                s_access = infer_access_tier(
+                    "ROOM", zone_id, s_id, raw_sub_name, p_category,
+                    sub.get("access_tier", ""), explicit_meta=s_effective_meta,
+                )
+                if s_access == "open" and not s_effective_meta["is_anomalous"]:
+                    p_sub_acc = room_access_map.get(p_sub_parent) if p_sub_parent else None
+                    if p_sub_acc in ("restricted", "private"):
+                        s_access = p_sub_acc
+                    elif p_access in ("restricted", "private"):
+                        s_access = p_access
+
+                s_curfew_start, s_curfew_end = infer_curfew_window(
+                    "ROOM", zone_id, s_id, raw_sub_name, p_category,
+                    sub.get("curfew_start_min"), sub.get("curfew_end_min"),
+                )
+                if s_curfew_start is None and p_sub_parent and p_sub_parent in room_curfew_map:
+                    s_curfew_start, s_curfew_end = room_curfew_map[p_sub_parent]
+                if s_curfew_start is None and p_curfew_start is not None and not fac_id.startswith("bld_school_") and fac_id not in (
+                    "loc_agency_hq", "loc_private_hq_1", "loc_private_hq_2",
+                    "loc_cult_sanctum_hq", "loc_clandestine_syndicate_hq",
+                ):
+                    s_curfew_start, s_curfew_end = p_curfew_start, p_curfew_end
+
+                if "is_enclosed" in s_seed_meta and s_seed_meta["is_enclosed"] is not None:
+                    s_enclosed = int(bool(s_seed_meta["is_enclosed"]))
+                elif s_space_role == "alcove":
+                    s_enclosed = 0
+                    s_seed_meta["is_enclosed"] = 0
+                elif fac_id.startswith("bld_school_") or fac_id in _V78_MEGA_COMPLEX_IDS:
+                    s_enclosed = infer_is_enclosed("ROOM", s_id, raw_sub_name, explicit_meta=s_seed_meta)
+                else:
+                    r_enc = infer_is_enclosed("ROOM", s_id, raw_sub_name, explicit_meta=s_seed_meta)
+                    if r_enc == 0:
+                        s_enclosed = 0
+                    elif any(k in f"{s_id} {raw_sub_name}".lower() for k in ("cabin interior", "boathouse", "storage shed", "changing cabanas", "underpass")):
+                        s_enclosed = 1
+                    else:
+                        s_enclosed = p_enclosed
+
+                s_transit = infer_is_transit_hub("ROOM", zone_id, s_id, raw_sub_name, explicit_meta=s_seed_meta)
+                room_access_map[s_id] = s_access
+                room_curfew_map[s_id] = (s_curfew_start, s_curfew_end)
+                room_role_map[s_id] = s_space_role
+                room_sound_map[s_id] = s_sound
+                room_sight_map[s_id] = s_sight
+                room_locked_map[s_id] = bool(sub.get("is_locked", False))
+                seed_room_ids.append(s_id)
+
+                target_parent = p_sub_parent if (p_sub_parent and p_sub_parent in nodes_by_id) else fac_id
+                existing = nodes_by_id.get(s_id)
+
+                if existing is None:
+                    sensory = str(sub.get("sensory") or sub.get("atmosphere") or "").strip()
+                    state_str = json.dumps(s_seed_meta) if s_seed_meta else "{}"
+                    conn.execute(
+                        """INSERT OR IGNORE INTO world_nodes
+                           (session_id, node_id, parent_id, name, node_type, category,
+                            privacy_level, is_enclosed, is_transit_hub, access_tier,
+                            curfew_start_min, curfew_end_min, atmosphere, is_dynamic,
+                            state_json, created_at, space_role, created_turn)
+                           VALUES (?, ?, ?, ?, 'ROOM', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0)""",
+                        (
+                            sid, s_id, target_parent, raw_sub_name, p_category,
+                            s_privacy, s_enclosed, s_transit, s_access,
+                            s_curfew_start, s_curfew_end, sensory,
+                            state_str, now_ts, s_space_role,
+                        ),
+                    )
+                    nodes_by_id[s_id] = {
+                        "node_id": s_id,
+                        "parent_id": target_parent,
+                        "name": raw_sub_name,
+                        "node_type": "ROOM",
+                        "category": p_category,
+                        "privacy_level": s_privacy,
+                        "is_enclosed": s_enclosed,
+                        "is_transit_hub": s_transit,
+                        "access_tier": s_access,
+                        "curfew_start_min": s_curfew_start,
+                        "curfew_end_min": s_curfew_end,
+                        "atmosphere": sensory,
+                        "is_dynamic": 0,
+                        "state_json": state_str,
+                        "space_role": s_space_role,
+                        "created_turn": 0,
+                    }
+                    children_by_parent.setdefault(target_parent, []).append(s_id)
+                    touched_rooms.add(s_id)
+                    stats["nodes_inserted"] += 1
+                    continue
+
+                # Never touch dynamic user/runtime nodes or non-ROOM records
+                if int(existing.get("is_dynamic") or 0) != 0:
+                    continue
+                if str(existing.get("node_type") or "").upper() != "ROOM":
+                    continue
+
+                old_parent = str(existing.get("parent_id") or "").strip()
+                new_parent = old_parent
+                if target_parent and target_parent != old_parent and target_parent != s_id:
+                    parent_node = nodes_by_id.get(target_parent)
+                    if parent_node is not None and not _v77_would_create_cycle(s_id, target_parent, nodes_by_id):
+                        target_depth = (
+                            _v77_room_depth_below_facility(target_parent, nodes_by_id)
+                            if str(parent_node.get("node_type") or "").upper() == "ROOM"
+                            else 0
+                        )
+                        subtree_h = _v77_max_room_subtree_height(s_id, children_by_parent)
+                        if target_depth + 1 + subtree_h <= MAX_ROOM_TREE_DEPTH:
+                            new_parent = target_parent
+
+                old_role = str(existing.get("space_role") or "room").strip().lower() or "room"
+                old_enc = int(existing.get("is_enclosed") if existing.get("is_enclosed") is not None else 1)
+                old_name = str(existing.get("name") or "")
+                new_name = old_name
+                if (
+                    scen_norm == "high_school_drama"
+                    and s_id == "sub_park_thicket"
+                    and old_name.strip() == _V78_OLD_PARK_THICKET_NAME
+                ):
+                    new_name = _V78_NEW_PARK_THICKET_NAME
+
+                old_st = _v77_parse_state_dict(existing.get("state_json"))
+                new_st = dict(old_st)
+                if "parent_sub_id" in new_st and p_sub_parent and new_parent == p_sub_parent:
+                    new_st.pop("parent_sub_id", None)
+                for m_key in _V78_STATIC_MERGE_KEYS:
+                    if m_key in s_seed_meta:
+                        new_st[m_key] = s_seed_meta[m_key]
+                if s_space_role != "room" or "space_role" in old_st or "space_role" in sub:
+                    new_st["space_role"] = s_space_role
+                if s_space_role == "alcove":
+                    new_st.setdefault("is_discreet", True)
+                if "suite_fee" in sub:
+                    new_st.setdefault("suite_fee", sub["suite_fee"])
+
+                if (
+                    new_parent != old_parent
+                    or s_space_role != old_role
+                    or s_enclosed != old_enc
+                    or new_name != old_name
+                    or new_st != old_st
+                ):
+                    new_state_str = json.dumps(new_st)
+                    conn.execute(
+                        """UPDATE world_nodes
+                           SET parent_id = ?, space_role = ?, is_enclosed = ?, name = ?, state_json = ?
+                           WHERE session_id = ? AND node_id = ?""",
+                        (new_parent, s_space_role, s_enclosed, new_name, new_state_str, sid, s_id),
+                    )
+                    if new_parent != old_parent:
+                        if old_parent in children_by_parent:
+                            children_by_parent[old_parent] = [c for c in children_by_parent[old_parent] if c != s_id]
+                        children_by_parent.setdefault(new_parent, []).append(s_id)
+                        touched_rooms.add(s_id)
+                    existing["parent_id"] = new_parent
+                    existing["space_role"] = s_space_role
+                    existing["is_enclosed"] = s_enclosed
+                    existing["name"] = new_name
+                    existing["state_json"] = new_state_str
+                    stats["nodes_updated"] += 1
+
+            # Resolve facility entrance node (prefer explicit non-child room)
+            present_seed_rooms = [rid for rid in seed_room_ids if rid in nodes_by_id]
+            if not entrance_node_id or entrance_node_id not in nodes_by_id:
+                non_child = [
+                    rid for rid in present_seed_rooms
+                    if not resolved_parent_sub.get(rid) and room_role_map.get(rid) != "alcove"
+                ]
+                entrance_node_id = non_child[0] if non_child else (present_seed_rooms[0] if present_seed_rooms else "")
+            if entrance_node_id:
+                _ensure_edge(fac_id, entrance_node_id, travel_minutes=1, edge_type="door")
+
+            # Wire missing seed room_edges (preserving any existing runtime edges/locks)
+            for re_spec in primary.get("room_edges") or []:
+                if not isinstance(re_spec, dict):
+                    continue
+                u = str(re_spec.get("from") or "").strip()
+                v = str(re_spec.get("to") or "").strip()
+                if u in nodes_by_id and v in nodes_by_id and u != v:
+                    raw_locked = re_spec.get("is_locked")
+                    is_lk = (1 if room_locked_map.get(v) else 0) if raw_locked is None else (1 if int(raw_locked) else 0)
+                    chk_type = str(re_spec.get("skill_check_type") or "") or ("AGI" if is_lk else "")
+                    chk_dc = int(re_spec.get("skill_check_dc") or 0) or (12 if is_lk else 0)
+                    _ensure_edge(
+                        u,
+                        v,
+                        travel_minutes=int(re_spec.get("travel_minutes", 2) or 2),
+                        edge_type=str(re_spec.get("edge_type") or "door"),
+                        is_bidirectional=int(re_spec.get("is_bidirectional", 1)),
+                        is_locked=is_lk,
+                        lock_key_item=str(re_spec.get("lock_key_item") or ""),
+                        skill_check_type=chk_type,
+                        skill_check_dc=chk_dc,
+                        sound_transmission=re_spec.get("sound_transmission"),
+                        has_sightline=re_spec.get("has_sightline"),
+                    )
+
+            def _child_edge_args(child_id: str) -> dict[str, Any]:
+                if room_role_map.get(child_id) == "alcove":
+                    return {
+                        "travel_minutes": 1,
+                        "edge_type": "alcove_threshold",
+                        "sound_transmission": room_sound_map.get(child_id) or "open",
+                        "has_sightline": 0 if room_sight_map.get(child_id) is None else room_sight_map[child_id],
+                    }
+                return {
+                    "travel_minutes": 1,
+                    "edge_type": "door",
+                    "sound_transmission": room_sound_map.get(child_id),
+                    "has_sightline": room_sight_map.get(child_id),
+                }
+
+            # Ensure bidirectional parent edge for every nested room/alcove & newly inserted/re-parented node
+            for s_id in present_seed_rooms:
+                if s_id == entrance_node_id:
+                    continue
+                p_sub = resolved_parent_sub.get(s_id)
+                if p_sub and p_sub in nodes_by_id and p_sub != s_id:
+                    if s_id in touched_rooms or ((p_sub, s_id) not in edge_pairs and (s_id, p_sub) not in edge_pairs):
+                        ekw = _child_edge_args(s_id)
+                        _ensure_edge(p_sub, s_id, **ekw)
+
+            # Ensure BFS reachability from entrance_node_id (wires newly added wings & top-level rooms)
+            corridor_hub = str(primary.get("corridor_hub") or "").strip()
+            if corridor_hub in nodes_by_id and entrance_node_id and corridor_hub != entrance_node_id:
+                _ensure_edge(entrance_node_id, corridor_hub, travel_minutes=1, edge_type="hallway")
+
+            if entrance_node_id and entrance_node_id in nodes_by_id:
+                room_set = set(present_seed_rooms)
+
+                def _bfs(start: str) -> set[str]:
+                    seen: set[str] = {start}
+                    q: deque[str] = deque([start])
+                    while q:
+                        cur_n = q.popleft()
+                        for nb in adj.get(cur_n, ()):
+                            if nb in room_set and nb not in seen:
+                                seen.add(nb)
+                                q.append(nb)
+                    return seen
+
+                reached = _bfs(entrance_node_id)
+                fallback_hub = corridor_hub if (corridor_hub in reached and corridor_hub in room_set) else entrance_node_id
+                for r_id in present_seed_rooms:
+                    if r_id in reached:
+                        continue
+                    p_sub = resolved_parent_sub.get(r_id)
+                    if p_sub and p_sub in reached and p_sub in nodes_by_id:
+                        _ensure_edge(p_sub, r_id, **_child_edge_args(r_id))
+                    elif room_role_map.get(r_id) == "alcove":
+                        _ensure_edge(fallback_hub, r_id, **_child_edge_args(r_id))
+                    else:
+                        _ensure_edge(fallback_hub, r_id, travel_minutes=2, edge_type="door")
+                    reached = _bfs(entrance_node_id)
+                    if corridor_hub in reached and corridor_hub in room_set:
+                        fallback_hub = corridor_hub
+
+        # Step 5: Upgrade unlocked single-room sub_npc_res_* homes to role-aware units (created_turn=0)
+        for nid in list(nodes_by_id):
+            if not nid.startswith("sub_npc_res_") or "__" in nid:
+                continue
+            node = nodes_by_id[nid]
+            if str(node.get("node_type") or "").upper() != "ROOM":
+                continue
+            cur_role = str(node.get("space_role") or "room").strip().lower() or "room"
+            st = _v77_parse_state_dict(node.get("state_json"))
+            has_children = any(
+                str(n.get("node_type") or "").upper() == "ROOM"
+                for n in (nodes_by_id.get(cid) for cid in children_by_parent.get(nid, ()))
+                if n is not None
+            )
+            if cur_role != "room" or st.get("unit_materialized") is True or has_children:
+                continue
+            roster_row, contact_row = _v78_build_npc_hint_rows(
+                conn, sid, nid, st, roster_cols=roster_cols, contact_cols=contact_cols
+            )
+            tpl_id = str(st.get("unit_template_id") or "").strip() or select_npc_residence_unit_template(
+                roster_row, contact_row, scen_norm
+            )
+            st["space_role"] = "unit"
+            st["unit_template_id"] = tpl_id
+            st_json = json.dumps(st)
+            conn.execute(
+                "UPDATE world_nodes SET space_role = 'unit', state_json = ? WHERE session_id = ? AND node_id = ?",
+                (st_json, sid, nid),
+            )
+            node["space_role"] = "unit"
+            node["state_json"] = st_json
+            ensure_unit_interior_materialized(sid, nid, turn_number=0, conn=conn)
+            refreshed = conn.execute(
+                f"SELECT {', '.join(wn_select_cols)} FROM world_nodes WHERE session_id = ? AND (node_id = ? OR parent_id = ? OR node_id LIKE ?)",
+                (sid, nid, nid, f"{nid}__%"),
+            ).fetchall()
+            for rr in refreshed:
+                rnd = {col: _row_val(rr, col, idx) for idx, col in enumerate(wn_select_cols)}
+                rnid = str(rnd.get("node_id") or "").strip()
+                if rnid:
+                    is_new = rnid not in nodes_by_id
+                    nodes_by_id[rnid] = rnd
+                    if is_new and str(rnd.get("node_type") or "").upper() == "ROOM":
+                        rpid = str(rnd.get("parent_id") or "").strip()
+                        if rpid:
+                            children_by_parent.setdefault(rpid, []).append(rnid)
+            stats["units_upgraded"] += 1
+
+        # Step 6: Heal sessions.current_node_id & sessions.current_location
+        cur_nid = str(_row_val(s_row, "current_node_id", 2, "") or "").strip()
+        cur_loc = str(_row_val(s_row, "current_location", 3, "") or "")
+        if cur_nid and cur_nid in nodes_by_id:
+            resolved_nid = resolve_landing_node_id(cur_nid, nodes_by_id)
+            resolved_loc = format_tiered_location_in_memory(resolved_nid, nodes_by_id, session_id=sid)
+            if resolved_nid != cur_nid or (resolved_loc and resolved_loc != cur_loc):
+                conn.execute(
+                    "UPDATE sessions SET current_node_id = ?, current_location = ? WHERE id = ?",
+                    (resolved_nid, resolved_loc or cur_loc, sid),
+                )
+                stats["sessions_healed"] += 1
+
+    return stats
+
+
+def _v78_parse_state_dict(raw: Any) -> dict[str, Any]:
+    return _v77_parse_state_dict(raw)
