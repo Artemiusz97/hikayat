@@ -44,3 +44,15 @@ from .vitals_ledger import (
     record_vitals_event,
     to_serializable_ledger,
 )
+from .bridge import (
+    CombatContext,
+    CombatModifierChip,
+    CombatScenarioAdapter,
+    StandardCombatAdapter,
+    emit_combat_event,
+    gather_combat_context,
+    get_scenario_adapter,
+    register_context_provider,
+    register_scenario_adapter,
+)
+from .adapters import AnomalousCombatAdapter

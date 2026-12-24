@@ -3,8 +3,10 @@ Event Bus for decoupling domain state mutations.
 Allows modules to publish events without tightly coupling to the database or other mechanics.
 """
 
-from dataclasses import dataclass
-from typing import Callable, Type, Dict, List, Any
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Type
 import logging
 
 log = logging.getLogger("hikayat.events")
@@ -16,10 +18,11 @@ class EventBus:
     def subscribe(self, event_type: Type, handler: Callable):
         if event_type not in self._handlers:
             self._handlers[event_type] = []
-        self._handlers[event_type].append(handler)
+        if handler not in self._handlers[event_type]:
+            self._handlers[event_type].append(handler)
         
     def publish(self, event: Any):
-        handlers = self._handlers.get(type(event), [])
+        handlers = list(self._handlers.get(type(event), []))
         for handler in handlers:
             try:
                 handler(event)
@@ -87,4 +90,37 @@ class QuestCompletedEvent:
     quest_id: str
     party_uids: list[int]
     result: dict = None
+    persist_db: bool = True
+
+
+@dataclass
+class CombatStartedEvent:
+    session_id: int
+    turn: int = 0
+    location_node_id: str = ""
+    enemy_names: list[str] = field(default_factory=list)
+    ambushed: bool = False
+    party_uids: list[int] = field(default_factory=list)
+
+
+@dataclass
+class CombatRoundResolvedEvent:
+    session_id: int
+    turn: int = 0
+    round_number: int = 1
+    round_log: list[str] = field(default_factory=list)
+    noise_level: str = "normal"
+    actor_damage_taken: dict[str, int] = field(default_factory=dict)
+    party_uids: list[int] = field(default_factory=list)
+
+
+@dataclass
+class CombatEndedEvent:
+    session_id: int
+    turn: int = 0
+    outcome: str = "victory"
+    combat_report: dict[str, Any] = field(default_factory=dict)
+    location_node_id: str = ""
+    party_uids: list[int] = field(default_factory=list)
+    surviving_witnesses: list[dict[str, Any]] = field(default_factory=list)
     persist_db: bool = True
