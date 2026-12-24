@@ -304,7 +304,7 @@ def is_abandoned_school_node(
         "loc_delinquent_boiler_den",
         "abandoned wing boiler-room den",
         "boiler-room den",
-        "boiler cellar", "loc_abandoned_school_wing", "sub_custodian_boiler_locker", "custodian's boiler-room locker",
+        "boiler cellar", "loc_abandoned_school_wing", "wing_abandoned_boiler", "sub_custodian_boiler_locker", "custodian's boiler-room locker",
     )
     return any(m in combined for m in abandoned_markers)
 
@@ -1889,7 +1889,7 @@ def evaluate_world_schedule_node_access(
             # Open on weekends / school breaks: Sports Facilities, Club HQs / Cultural Arts, Courtyard, Main Gates, and Discreet Sheds/Booths
             weekend_open_markers = (
                 "zone_school_athletics", "zone_school_arts",
-                "bld_school_athletics", "bld_school_arts", "bld_school_commons",
+                "bld_school_athletics", "loc_school_athletics", "wing_athletics_aquatics", "bld_school_arts", "bld_school_commons",
                 "loc_gymnasium", "main gymnasium", "basketball", "bleachers", "locker",
                 "loc_male_shower_room", "loc_female_shower_room", "shower room",
                 "loc_sports_field", "athletic track", "stadium field", "running track", "dugout",
