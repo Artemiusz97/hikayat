@@ -210,8 +210,11 @@ def apply_llm_actor_pose_micro_updates(
         raw_prox = str(pose.get("proximity") or "").strip().lower().replace("-", "_").replace(" ", "_")
         valid_prox = raw_prox if raw_prox in valid_prox_set else ""
         actor_low = actor_clean.lower()
-        if actor_low in ("player", "you") and actor_low not in player_name_meta:
-            continue
+        if actor_low in ("player", "you", "user", "protagonist", "pc", "me") and actor_low not in player_name_meta:
+            if player_name_meta:
+                actor_low = next(iter(player_name_meta.keys()))
+            else:
+                continue
 
         # Player actor handling (Priority 2: yield per actor to Priority 1 / pre-turn structured or step-out anchor)
         if actor_low in player_name_meta:

@@ -305,6 +305,10 @@ _TOP_UNDRESS_WORDS = ("shirt", "blouse", "top", "yukata", "dress", "tunic", "kim
 _UNDER_TOP_UNDRESS_WORDS = ("bra", "bustier", "corset", "bralette")
 _BOTTOM_UNDRESS_WORDS = ("pants", "slacks", "trousers", "skirt", "shorts", "jeans", "bottoms", "leggings", "hakama")
 _UNDER_BOTTOM_UNDRESS_WORDS = ("panties", "briefs", "underwear", "boxers", "thong", "knickers", "lingerie")
+_GLOVES_UNDRESS_WORDS = ("gloves", "glove", "gauntlets", "gauntlet", "mitts", "mittens")
+_FOOTWEAR_UNDRESS_WORDS = ("boots", "boot", "shoes", "shoe", "sneakers", "heels", "sandals", "socks", "stockings", "slippers")
+_HEAD_UNDRESS_WORDS = ("helmet", "hat", "cap", "hood", "helm", "beanie", "beret", "circlet", "headgear")
+_FACE_UNDRESS_WORDS = ("mask", "visor", "goggles", "respirator", "glasses", "spectacles", "blindfold")
 _FULL_STRIP_PHRASES = ("strip everything", "strip completely", "strip bare", "strip naked", "all clothes", "undress completely", "naked", "nude")
 
 
@@ -316,6 +320,20 @@ def resolve_scene_position(
     """Resolve a canonical micro-spatial `scene_position` key from act type and action text."""
     act_norm = str(act_type or "").strip().lower()
     txt = str(action_str or "").strip().lower()
+    if act_norm in ("none", "foreplay_nongenital", ""):
+        from mechanics.characters.physical_state.continuity import resolve_posture_shift_from_action
+
+        ps = resolve_posture_shift_from_action(action_str)
+        if ps is not None:
+            canon_pos = ps[0]
+            if canon_pos == "standing":
+                return "embrace_standing"
+            if canon_pos == "seated":
+                return "seated_lap" if "lap" in txt else ""
+            if canon_pos == "lying":
+                return "reclining_foreplay"
+            if canon_pos == "kneeling":
+                return prev_position if "oral" in str(prev_position or "") else ""
     if any(k in txt for k in ("69", "mutual oral")):
         return "oral_69"
     if act_norm == "oral_mutual":
@@ -428,11 +446,28 @@ def apply_layered_undress_action(
         return changed
 
     names_both = any(k in txt for k in ("both", "layers", "and underwear", "and panties", "and briefs", "and bra"))
+    names_gloves = any(re.search(rf"\b{re.escape(w)}\b", txt) for w in _GLOVES_UNDRESS_WORDS)
+    names_footwear = any(re.search(rf"\b{re.escape(w)}\b", txt) for w in _FOOTWEAR_UNDRESS_WORDS)
+    names_head = any(re.search(rf"\b{re.escape(w)}\b", txt) for w in _HEAD_UNDRESS_WORDS)
+    names_face = any(re.search(rf"\b{re.escape(w)}\b", txt) for w in _FACE_UNDRESS_WORDS)
     names_outer = any(k in txt for k in _OUTER_UNDRESS_WORDS)
     names_top = any(k in txt for k in _TOP_UNDRESS_WORDS)
     names_under_top = any(k in txt for k in _UNDER_TOP_UNDRESS_WORDS)
     names_bottom = any(k in txt for k in _BOTTOM_UNDRESS_WORDS)
     names_under_bottom = any(k in txt for k in _UNDER_BOTTOM_UNDRESS_WORDS)
+
+    if (names_gloves or names_footwear or names_head or names_face) and not (
+        names_outer or names_top or names_under_top or names_bottom or names_under_bottom
+    ):
+        if names_gloves:
+            _peel_slot("gloves", "Removed")
+        if names_footwear:
+            _peel_slot("footwear", "Removed")
+        if names_head:
+            _peel_slot("head", "Removed")
+        if names_face:
+            _peel_slot("face", "Removed")
+        return changed
 
     if names_outer and not (names_bottom or names_under_bottom):
         if not _peel_slot("outerwear", "Removed"):
@@ -577,7 +612,11 @@ def has_state_contradiction_in_choice(
         p in lbl for p in ("aftercare", "post-coital", "post-climax")
     )
     player_finished = bool(player_climaxed or player_spent or player_meter >= 100)
-    if is_aftercare_claim and not player_finished:
+    all_partners_finished_here = bool(
+        (partner_climaxes and isinstance(partner_climaxes, dict) and len(partner_climaxes) > 0 and all(partner_climaxes.values()))
+        or (not partner_climaxes and partner_climaxed)
+    )
+    if is_aftercare_claim and not (player_finished or all_partners_finished_here):
         return True
 
     is_climax_aftershock_claim = any(

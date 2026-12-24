@@ -120,8 +120,10 @@ def _style_voice_directive_for_lang(
     eff_style: str,
     *,
     is_sms: bool = False,
+    pacing: str = "balanced",
 ) -> str:
-    """Return style-aware register & slang localization instructions for a language code."""
+    """Return style-aware register, diction & slang localization instructions for a language code."""
+    vivid_nov = (eff_style == "vivid" and str(pacing or "balanced").strip().lower() == "novelistic")
     if lang == "ms":
         if eff_style == "brainrot":
             base = (
@@ -129,13 +131,13 @@ def _style_voice_directive_for_lang(
                 "  1. Native MY internet/TikTok slang (`koyak`, `padu`, `pishang`, `barai`, `palatau`, `terpaling`, `mantap mat`).\n"
                 "  2. Deadpan literal Malay translations for English meme idioms (`GOAT` -> `kambing`, `cook`/`cooked`/`let him cook` -> `masak`/`kena masak`/`biar dia masak`, `touch grass` -> `sentuh rumput`, `locked in` -> `kunci habis`, `no cap` -> `tiada topi`).\n"
                 "  3. Direct untranslated brainrot loanwords where no literal Malay equivalent exists (`rizz`, `Ohio`, `skibidi`, `gyatt`, `mogging`, `mewing`, `delulu`, `aura`, `sigma`, `fanum tax`).\n"
-                "- Keep physical actions clear and followable; rotate ~2-4 fresh slang hits per paragraph (1-2 in short texts) without spamming one catchphrase every line."
+                "- DICTION: Use blunt, direct literal wording (no coy euphemisms) in both prose and choices; keep physical actions clear and followable; rotate ~2-4 fresh slang hits per paragraph (1-2 in short texts) without spamming one catchphrase every line."
             )
             return base
         if eff_style == "shakespearean":
             return (
                 "- STYLE OVERRIDE (SHAKESPEAREAN — HIKAYAT KLASIK / ISTANA): Use elevated theatrical Classical Malay "
-                "(`hamba`, `tuan hamba`, `gerangan`, `adinda`/`kakanda`, `hatta`, `syahadan`, `arakian`) with dramatic courtly metaphors and poetic rhythm."
+                "(`hamba`, `tuan hamba`, `gerangan`, `adinda`/`kakanda`, `hatta`, `syahadan`, `arakian`) with ornate figurative euphemisms and poetic courtly rhythm in both prose and choices."
             )
         if eff_style == "noir":
             if is_sms:
@@ -143,7 +145,7 @@ def _style_voice_directive_for_lang(
                     "- STYLE OVERRIDE (NOIR SMS): Write casual mobile texting (`awak`/`kau`/`aku`) colored with subtle cynical detective wit — keep text-message brevity and natural rhythm."
                 )
             return (
-                "- STYLE OVERRIDE (NOIR — DETEKTIF KELAM): Write narrator prose with crisp, cynical Bahasa Melayu hardboiled metaphors and rain-and-shadow mood; keep NPC quotes in-persona."
+                "- STYLE OVERRIDE (NOIR — DETEKTIF KELAM): Write narrator prose and choices with crisp, cynical Bahasa Melayu hardboiled metaphors, stylized euphemism, and rain-and-shadow mood; keep NPC quotes in-persona."
             )
         if eff_style == "witty":
             if is_sms:
@@ -151,25 +153,25 @@ def _style_voice_directive_for_lang(
                     "- STYLE OVERRIDE (WITTY SMS): Write casual mobile texting (`awak`/`kau`/`aku`) with dry, clever deadpan irony (no internet meme slang)."
                 )
             return (
-                "- STYLE OVERRIDE (WITTY — SATIRA BERSAHAJA): Write narrator prose with dry, ironic Bahasa Melayu deadpan humor (no modern internet meme slang); keep NPC quotes in-persona."
+                "- STYLE OVERRIDE (WITTY — SATIRA BERSAHAJA): Write narrator prose and choices with dry, ironic Bahasa Melayu deadpan humor and direct literal wording without coy euphemisms (no modern internet meme slang); keep NPC quotes in-persona."
             )
-        return (
-            "- Use natural, conversational Bahasa Melayu mobile texting / social media register (relaxed everyday phrasing such as 'awak'/'kau'/'saya' suited to closeness, natural particles like 'lah'/'kan' when casual — avoid stiff formal textbook prose or unprompted English switching)."
-            if is_sms else
-            "- Use evocative, natural Bahasa Melayu RPG prose ('kamu' or 'anda' adapted to tone and setting, clear modern phrasing)."
-        )
+        if is_sms:
+            return "- Use natural, conversational Bahasa Melayu mobile texting / social media register (relaxed everyday phrasing such as 'awak'/'kau'/'saya' suited to closeness, natural particles like 'lah'/'kan' when casual — avoid stiff formal textbook prose or unprompted English switching)."
+        if vivid_nov:
+            return "- Use evocative literary Bahasa Melayu RPG prose ('kamu' or 'anda'), allowing richer atmospheric metaphor and softer literary diction during slow-burn scenes while keeping actions unambiguous."
+        return "- Use evocative, natural Bahasa Melayu RPG prose ('kamu' or 'anda' adapted to tone and setting, clear modern phrasing) with direct literal wording (no coy euphemisms) in both prose and choices."
 
     if lang == "zh":
         if eff_style == "brainrot":
             return (
                 "- STYLE OVERRIDE (BRAINROT — 中文抽象热梗): Write in high-energy Simplified Chinese Gen-Z / internet meme style ('你' for protagonist), "
                 "blending 抽象梗 (`破防`, `硬控`, `红温`, `汗流浃背`, `纯小丑`, `拉满`, `包的`, `顶级理解`, `小丑竟是我自己`, plus loanwords like `aura`/`rizz` when fitting). "
-                "Keep physical action clear and rotate ~2-4 fresh hits per paragraph without unreadable gibberish."
+                "Use direct literal wording (no coy euphemisms) in both prose and choices; keep physical action clear and rotate ~2-4 fresh hits per paragraph without unreadable gibberish."
             )
         if eff_style == "shakespearean":
             return (
                 "- STYLE OVERRIDE (SHAKESPEAREAN — 古风戏剧半文白): Write in theatrical classical Simplified Chinese stage prose "
-                "(`汝`, `阁下`, `岂非`, `嗟夫`, `何其`, poetic classical metaphors and dramatic rhythm)."
+                "(`汝`, `阁下`, `岂非`, `嗟夫`, `何其`, poetic classical metaphors and figurative euphemisms) in both prose and choices."
             )
         if eff_style == "noir":
             if is_sms:
@@ -177,7 +179,7 @@ def _style_voice_directive_for_lang(
                     "- STYLE OVERRIDE (NOIR SMS): Write casual Simplified Chinese mobile texting colored with cynical noir edge and brief punchy lines."
                 )
             return (
-                "- STYLE OVERRIDE (NOIR — 冷硬派侦探): Write narrator prose in punchy, cynical Simplified Chinese noir ('你'), keeping NPC quotes true to each character."
+                "- STYLE OVERRIDE (NOIR — 冷硬派侦探): Write narrator prose and choices in punchy, cynical Simplified Chinese noir ('你') with moody figurative phrasing and stylized euphemism, keeping NPC quotes true to each character."
             )
         if eff_style == "witty":
             if is_sms:
@@ -185,25 +187,25 @@ def _style_voice_directive_for_lang(
                     "- STYLE OVERRIDE (WITTY SMS): Write casual Simplified Chinese mobile texting with dry, clever deadpan humor (no internet meme slang)."
                 )
             return (
-                "- STYLE OVERRIDE (WITTY — 冷面反讽): Write narrator prose with dry deadpan irony and wit ('你'), avoiding modern internet slang while keeping NPC quotes in-persona."
+                "- STYLE OVERRIDE (WITTY — 冷面反讽): Write narrator prose and choices with dry deadpan irony and direct literal wording (no coy euphemisms, no modern internet slang; '你'), keeping NPC quotes in-persona."
             )
-        return (
-            "- Use natural everyday Simplified Chinese mobile chat / social media phrasing."
-            if is_sms else
-            "- Use natural, evocative Simplified Chinese RPG prose ('你' for second-person)."
-        )
+        if is_sms:
+            return "- Use natural everyday Simplified Chinese mobile chat / social media phrasing."
+        if vivid_nov:
+            return "- Use rich literary Simplified Chinese RPG prose ('你' for second-person), softening toward evocative literary imagery and atmosphere during slow-burn scenes while keeping actions clear."
+        return "- Use natural, evocative Simplified Chinese RPG prose ('你' for second-person) with direct literal wording (no coy euphemisms) in both prose and choices."
 
     if lang == "pl":
         if eff_style == "brainrot":
             return (
                 "- STYLE OVERRIDE (BRAINROT — POLSKI SLANG GEN-Z/ALPHA): Write in chaotic, funny Polish youth/internet slang "
                 "(`rel`, `essa`, `odklejka`, `baza`, `ugotowany`, `dojechany`, `sigma`, `aura`, `rizz`, `delulu`, `Ohio`, `skibidi`) "
-                "while strictly preserving protagonist grammatical gender verb/adjective endings and keeping physical actions clear (~2-4 rotated slang hits per paragraph)."
+                "using direct literal wording (no coy euphemisms) in both prose and choices, while strictly preserving protagonist grammatical gender verb/adjective endings and keeping physical actions clear (~2-4 rotated slang hits per paragraph)."
             )
         if eff_style == "shakespearean":
             return (
                 "- STYLE OVERRIDE (SHAKESPEAREAN — STYL STAROPOLSKI / TEATRALNY): Write in elevated theatrical Polish drama cadence "
-                "(`aliści`, `zaiste`, `waćpan`/`waćpanna`, `azaliż`, poetic stage metaphors) while strictly preserving protagonist grammatical gender endings."
+                "(`aliści`, `zaiste`, `waćpan`/`waćpanna`, `azaliż`, poetic stage metaphors and stylized euphemisms) in both prose and choices while strictly preserving protagonist grammatical gender endings."
             )
         if eff_style == "noir":
             if is_sms:
@@ -211,7 +213,7 @@ def _style_voice_directive_for_lang(
                     "- STYLE OVERRIDE (NOIR SMS): Write natural Polish mobile texting (casual 'ty' form) with dry cynical noir wit."
                 )
             return (
-                "- STYLE OVERRIDE (NOIR — CZARNY KRYMINAŁ): Write narrator prose in punchy, cynical Polish noir style; keep NPC quotes in each character's own voice."
+                "- STYLE OVERRIDE (NOIR — CZARNY KRYMINAŁ): Write narrator prose and choices in punchy, cynical Polish noir style with figurative hardboiled phrasing and stylized euphemism; keep NPC quotes in each character's own voice."
             )
         if eff_style == "witty":
             if is_sms:
@@ -219,25 +221,25 @@ def _style_voice_directive_for_lang(
                     "- STYLE OVERRIDE (WITTY SMS): Write natural Polish mobile texting (casual 'ty' form) with dry deadpan irony (no internet meme slang)."
                 )
             return (
-                "- STYLE OVERRIDE (WITTY — SUCHA SATYRA): Write narrator prose with dry, ironic Pratchett-style Polish wit (no meme slang); keep NPC quotes in-persona."
+                "- STYLE OVERRIDE (WITTY — SUCHA SATYRA): Write narrator prose and choices with dry, ironic Pratchett-style Polish wit and direct literal wording (no coy euphemisms, no meme slang); keep NPC quotes in-persona."
             )
-        return (
-            "- Use natural, everyday Polish mobile texting / social timeline phrasing (casual 'ty' form, natural colloquialisms, zero stiff bookish prose)."
-            if is_sms else
-            "- Use natural, immersive Polish RPG prose."
-        )
+        if is_sms:
+            return "- Use natural, everyday Polish mobile texting / social timeline phrasing (casual 'ty' form, natural colloquialisms, zero stiff bookish prose)."
+        if vivid_nov:
+            return "- Use evocative literary Polish RPG prose, allowing softer atmospheric metaphor and literary phrasing during slow-burn scenes while keeping actions clear."
+        return "- Use natural, immersive Polish RPG prose with direct literal wording (no coy euphemisms) in both prose and choices."
 
     if lang == "de":
         if eff_style == "brainrot":
             return (
                 "- STYLE OVERRIDE (BRAINROT — DEUTSCHES JUGENDWORT / GEN-Z SLANG): Write in chaotic, comedic German internet slang ('du' form) "
                 "blending Jugendwort & meme terms (`digga`, `lost`, `aura`, `wild`, `gecooked`, `stabil`, `cringe`, `rizz`, `delulu`, `locked in`, `skibidi`, `Ohio`). "
-                "Keep physical action followable and rotate ~2-4 fresh hits per paragraph."
+                "Use direct literal wording (no coy euphemisms) in both prose and choices; keep physical action followable and rotate ~2-4 fresh hits per paragraph."
             )
         if eff_style == "shakespearean":
             return (
                 "- STYLE OVERRIDE (SHAKESPEAREAN — KLASSISCHES BÜHNENDEUTSCH): Write in theatrical Early-Modern / Schiller-Goethe German drama cadence "
-                "(`fürwahr`, `wohlan`, `ward`, `dünkt`, elevated stage metaphors) using 'du'/'euch' dramatically."
+                "(`fürwahr`, `wohlan`, `ward`, `dünkt`, elevated stage metaphors and stylized euphemisms) using 'du'/'euch' dramatically in both prose and choices."
             )
         if eff_style == "noir":
             if is_sms:
@@ -245,7 +247,7 @@ def _style_voice_directive_for_lang(
                     "- STYLE OVERRIDE (NOIR SMS): Write casual German mobile texting ('du' form) with dry cynical noir wit."
                 )
             return (
-                "- STYLE OVERRIDE (NOIR — HARTGESOTTENER KRIMI): Write narrator prose in cynical, punchy German noir ('du' form); keep NPC quotes in-persona."
+                "- STYLE OVERRIDE (NOIR — HARTGESOTTENER KRIMI): Write narrator prose and choices in cynical, punchy German noir ('du' form) with figurative hardboiled phrasing and stylized euphemism; keep NPC quotes in-persona."
             )
         if eff_style == "witty":
             if is_sms:
@@ -253,13 +255,13 @@ def _style_voice_directive_for_lang(
                     "- STYLE OVERRIDE (WITTY SMS): Write casual German mobile texting ('du' form) with dry deadpan irony (no internet meme slang)."
                 )
             return (
-                "- STYLE OVERRIDE (WITTY — TROCKENER SPOTT): Write narrator prose with dry deadpan irony ('du' form, zero internet slang); keep NPC quotes in-persona."
+                "- STYLE OVERRIDE (WITTY — TROCKENER SPOTT): Write narrator prose and choices with dry deadpan irony and direct literal wording ('du' form, no coy euphemisms, zero internet slang); keep NPC quotes in-persona."
             )
-        return (
-            "- Use natural everyday German mobile chat / social media phrasing ('du' form)."
-            if is_sms else
-            "- Use natural, immersive German RPG prose ('du' form)."
-        )
+        if is_sms:
+            return "- Use natural everyday German mobile chat / social media phrasing ('du' form)."
+        if vivid_nov:
+            return "- Use evocative literary German RPG prose ('du' form), softening toward richer atmospheric metaphor during slow-burn scenes while keeping actions clear."
+        return "- Use natural, immersive German RPG prose ('du' form) with direct literal wording (no coy euphemisms) in both prose and choices."
 
     # English SMS style override (brainrot / shakespearean / noir / witty in SMS mode)
     if is_sms and eff_style == "brainrot":
@@ -286,7 +288,7 @@ def _style_voice_directive_for_lang(
 def build_language_directive(session: dict, kind: Kind = "turn") -> str:
     from game_engine.prompts.system_prompts import resolve_style_and_pacing
     lang = str(session.get("narration_language") or session.get("language") or "en").lower().strip().split("-")[0]
-    eff_style, _, _ = resolve_style_and_pacing(session)
+    eff_style, eff_pacing, _ = resolve_style_and_pacing(session)
     is_opening = kind == "opening"
     fields_clause = (
         "`narrative`, `scene_title`, and all `choices.label`"
@@ -296,9 +298,9 @@ def build_language_directive(session: dict, kind: Kind = "turn") -> str:
     schema_rule = (
         "Keep all JSON keys (e.g. 'narrative', 'choices'), enum codes ('target_prop_slug', 'prop_action', 'anchor_prop', 'proximity'), stat abbreviations (STR, PER, END, CHA, INT, AGI, LUK, NONE), and status effect codes strictly in English."
         if is_opening else
-        "Keep all section headers (`@@TITLE:`, `@@OUTCOME`, `@@NEXT`, `@@CHOICES`, `@@META`), `@@META` keys (`memory:`, `pose:`, `cast:`, `epistemic:`), structured tags/enums (`topic_id=`, `category=`, `target_prop_slug=`, `prop_action=move|hide|search|interact`, `anchor_prop=`, `proximity=across_room|conversational_distance|side_by_side|personal_space`), and stat abbreviations (STR, PER, END, CHA, INT, AGI, LUK, ITEM, NONE) strictly in English."
+        "Keep all section headers (`@@TITLE:`, `@@OUTCOME`, `@@NEXT`, `@@META`, `@@CHOICES`), `@@META` keys (`memory:`, `pose:`, `cloth:`, `cast:`, `epistemic:`), structured tags/enums (`topic_id=`, `category=`, `target_prop_slug=`, `prop_action=move|hide|search|interact`, `anchor_prop=`, `proximity=across_room|conversational_distance|side_by_side|personal_space`), and stat abbreviations (STR, PER, END, CHA, INT, AGI, LUK, ITEM, NONE) strictly in English."
     )
-    style_line = _style_voice_directive_for_lang(lang, eff_style, is_sms=False)
+    style_line = _style_voice_directive_for_lang(lang, eff_style, is_sms=False, pacing=eff_pacing)
     if lang == "pl":
         lead_gender = session.get("lead_character_gender") or session.get("gender") or "male"
         is_female = _is_female_gender(lead_gender)

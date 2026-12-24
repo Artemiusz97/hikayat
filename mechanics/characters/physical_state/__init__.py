@@ -10,11 +10,27 @@ from content.module_proxy import install_submodule_proxy as _install_submodule_p
 from mechanics.characters.persona.core import is_male_gender
 
 from . import (
+    continuity as _continuity_mod,
     defaults as _defaults_mod,
     garments_db as _garments_db_mod,
     prompt_builder as _prompt_builder_mod,
     transitions_gifts as _transitions_gifts_mod,
     venues_barriers as _venues_barriers_mod,
+)
+from .continuity import (
+    ACCESSORY_AND_OUTERWEAR_SLOTS,
+    EMPTY_HOLDING_VALUES,
+    GENERIC_STANDING_POSTURES,
+    PLAYER_ALIAS_TOKENS,
+    are_locations_same_building,
+    extract_base_posture,
+    infer_prose_self_physical_transitions,
+    is_default_standing_posture,
+    is_tactical_or_outdoor_accessory,
+    normalize_holding_is_empty,
+    resolve_canonical_actor_key,
+    resolve_gear_and_garment_action,
+    resolve_posture_shift_from_action,
 )
 from .defaults import (
     ALL_GARMENT_SLOTS,
@@ -107,6 +123,7 @@ from .venues_barriers import (
 )
 
 _SUBMODULES = (
+    _continuity_mod,
     _defaults_mod,
     _garments_db_mod,
     _venues_barriers_mod,
@@ -115,6 +132,7 @@ _SUBMODULES = (
 )
 _SUBMODULE_NAMES = frozenset(
     {
+        "continuity",
         "defaults",
         "garments_db",
         "venues_barriers",
@@ -131,6 +149,7 @@ _install_submodule_proxy(
 )
 
 __all__ = [
+    "ACCESSORY_AND_OUTERWEAR_SLOTS",
     "ALL_GARMENT_SLOTS",
     "CHEST_INTIMACY_KEYWORDS",
     "COMPOSURE_COMPOSED",
@@ -139,10 +158,13 @@ __all__ = [
     "COMPOSURE_FLUSTERED",
     "DISCREET_DOWNGRADED_NODE_IDS",
     "DISCREET_SECLUDED_KEYWORDS",
+    "EMPTY_HOLDING_VALUES",
     "EROTIC_CONTACT_KEYWORDS",
+    "GENERIC_STANDING_POSTURES",
     "GENITAL_INTIMACY_KEYWORDS",
     "INTIMATE_DISENGAGEMENT_KEYWORDS",
     "OPTIONAL_ACCESSORY_GARMENT_SLOTS",
+    "PLAYER_ALIAS_TOKENS",
     "PRIVATE_VENUE_KEYWORDS",
     "SLOT_BOTTOM",
     "SLOT_FACE",
@@ -174,6 +196,7 @@ __all__ = [
     "apply_garment_transition",
     "apply_player_shower_refresh",
     "apply_wearable_gift_to_npc",
+    "are_locations_same_building",
     "build_physical_prompt_block",
     "can_actor_travel_or_dual_wield",
     "canonical_actor_key",
@@ -185,13 +208,16 @@ __all__ = [
     "detect_intimate_disengagement",
     "enforce_anatomical_barriers_on_act",
     "ensure_lazy_migration",
+    "extract_base_posture",
     "find_player_actor_key",
     "get_actor_garments",
     "get_actor_physical_state",
     "get_all_actor_physical_states",
     "handle_location_transition",
+    "infer_prose_self_physical_transitions",
     "init_default_physical_state",
     "is_actor_restrained",
+    "is_default_standing_posture",
     "is_discreet_venue",
     "is_erotic_intimate_contact",
     "is_male_gender",
@@ -199,13 +225,18 @@ __all__ = [
     "is_private_venue",
     "is_session_in_erotic_dialogue",
     "is_shower_or_locker_location",
+    "is_tactical_or_outdoor_accessory",
     "log",
     "match_actor_key",
     "materialize_session_physical_state",
     "merge_physical_state_updates",
     "normalize_garment_state",
+    "normalize_holding_is_empty",
     "redress_actor_to_canonical",
+    "resolve_canonical_actor_key",
     "resolve_canonical_wardrobe",
+    "resolve_gear_and_garment_action",
+    "resolve_posture_shift_from_action",
     "restore_equipped_outfit",
     "stage_shower_room_actors",
     "sync_state_dict_to_db",

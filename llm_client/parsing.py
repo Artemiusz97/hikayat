@@ -518,14 +518,29 @@ def _parse_sentinel_meta_line(line: str, meta_out: dict[str, Any]) -> None:
         actor = _strip_wrapping_quotes(parts[0])
         if not actor or actor.lower() in ("none", "null", "n/a"):
             return
-        valid_slots = {"outerwear", "top", "bottom", "under_top", "under_bottom"}
+        valid_slots = {
+            "outerwear", "top", "bottom", "under_top", "under_bottom",
+            "footwear", "head", "face", "gloves",
+        }
+        slot_aliases = {
+            "outer": "outerwear", "outer_top": "outerwear", "coat": "outerwear",
+            "jacket": "outerwear", "cloak": "outerwear", "overcoat": "outerwear",
+            "blazer": "outerwear", "cape": "outerwear", "robe": "outerwear",
+            "shoes": "footwear", "boots": "footwear", "heels": "footwear",
+            "sneakers": "footwear", "socks": "footwear", "stockings": "footwear",
+            "helmet": "head", "hat": "head", "cap": "head", "hood": "head", "headwear": "head",
+            "mask": "face", "glasses": "face", "goggles": "face", "visor": "face", "respirator": "face", "facewear": "face",
+            "glove": "gloves", "gauntlets": "gloves", "handwear": "gloves", "mitts": "gloves",
+            "bra": "under_top", "underwear": "under_bottom", "panties": "under_bottom", "boxers": "under_bottom",
+        }
         valid_states = {"worn", "disheveled", "displaced", "removed"}
         cloth_patch: dict[str, str] = {}
         for item in re.split(r"[,;|]", parts[1]):
             kv = re.match(r"^\s*([a-z_]+)\s*=\s*([a-z_ ]+)\s*$", item.strip(), re.IGNORECASE)
             if not kv:
                 continue
-            slot_k = kv.group(1).strip().lower()
+            raw_slot = kv.group(1).strip().lower()
+            slot_k = slot_aliases.get(raw_slot, raw_slot)
             st_v = kv.group(2).strip().lower()
             if slot_k in valid_slots and st_v in valid_states:
                 cloth_patch[slot_k] = st_v
@@ -736,32 +751,49 @@ def _is_sentinel_complete(
         return _is_response_complete(raw_text, finish_reason, response_model=response_model)
     if finish_reason != "length":
         return True
-    # Hit token limit: complete if @@META already arrived, or @@CHOICES has valid non-truncated choices, or combat @@NEXT ended cleanly
+    # Hit token limit: combat passes on META or punctuated NEXT; non-combat ALWAYS requires valid @@CHOICES
     headers = [m.group(1).upper() for m in _SENTINEL_HEADER_RE.finditer(cleaned)]
-    if "META" in headers:
-        return True
-    if any(h in ("CHOICES", "NEXT_CHOICES") for h in headers):
-        if re.search(r"(?:\|\s*$|<[^>]*$)", cleaned):
+    is_combat_model = getattr(response_model, "__name__", "") == "DeterministicCombatNarration"
+    if is_combat_model:
+        if "META" in headers:
+            return True
+        if any(h in ("NEXT", "NEXT_NARRATIVE") for h in headers) and re.search(
+            r'[.!?。！？]["\'\)\]]*\s*$', cleaned
+        ):
+            return True
+        return False
+
+    has_choices_hdr = any(h in ("CHOICES", "NEXT_CHOICES") for h in headers)
+    if has_choices_hdr:
+        meta_after_choices = False
+        if "META" in headers:
+            first_ch_idx = min(
+                (i for i, h in enumerate(headers) if h in ("CHOICES", "NEXT_CHOICES")),
+                default=-1,
+            )
+            last_meta_idx = max(
+                (i for i, h in enumerate(headers) if h == "META"),
+                default=-1,
+            )
+            meta_after_choices = last_meta_idx > first_ch_idx >= 0
+        if not meta_after_choices and re.search(r"(?:\|\s*$|<[^>]*$)", cleaned):
             return False
         parsed_chk = _parse_sentinel_narration(cleaned) or {}
         parsed_choices = parsed_chk.get("next_choices") or []
-        if not parsed_choices or len(parsed_choices) < 2:
+        min_needed = 1 if meta_after_choices else 2
+        if not parsed_choices or len(parsed_choices) < min_needed:
             return False
-        last_lbl = str(parsed_choices[-1].get("label") or "").strip()
-        if not last_lbl:
-            return False
-        if re.search(
-            r"\b(?:the|a|an|to|of|in|on|at|by|for|from|into|with|and|or|as|your|their|his|her|its)\s*$",
-            last_lbl,
-            re.IGNORECASE,
-        ):
-            return False
+        if not meta_after_choices:
+            last_lbl = str(parsed_choices[-1].get("label") or "").strip()
+            if not last_lbl:
+                return False
+            if re.search(
+                r"\b(?:the|a|an|to|of|in|on|at|by|for|from|into|with|and|or|as|your|their|his|her|its)\s*$",
+                last_lbl,
+                re.IGNORECASE,
+            ):
+                return False
         return True
-    if getattr(response_model, "__name__", "") == "DeterministicCombatNarration" and any(
-        h in ("NEXT", "NEXT_NARRATIVE") for h in headers
-    ):
-        if re.search(r'[.!?。！？]["\'\)\]]*\s*$', cleaned):
-            return True
     return False
 
 

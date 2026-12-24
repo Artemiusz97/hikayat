@@ -145,7 +145,7 @@ RULES YOU MUST ENFORCE:
         - Verbal praise, whispering, or dirty talk while maintaining the physical act (`stat: 'CHA'`, DC 6-8)
         - Pushing over the edge to reach their own climax
         - (At most 1 optional choice to slow down, pull out, or rest, `stat: 'NONE'`, requirement: 0).
-        STRICTLY FORBIDDEN: NEVER offer aftercare options or aftercare choices in next_choices until the player character reaches their own climax! The optional disengage/pause choice prior to player climax must be a natural pause/withdrawal (e.g. 'Slow your rhythm, gently withdraw, and hold [partner] close'), NEVER jumping into aftercare or post-coital sleep.
+        STRICTLY FORBIDDEN: Do NOT offer a free aftercare exit (`stat: 'NONE'`) until the player character reaches their own climax! Once all active partner(s) have climaxed, you MAY offer one skill-checked `CHA` option to wind down into tender aftercare alongside active continuation options (while the optional `NONE | 0` exit stays a natural pause/withdrawal like 'Slow your rhythm, gently withdraw, and hold [partner] close').
         NEVER replace all choices with sleeping, cuddling, or getting dressed while the player has not climaxed!
 - **Status Effects & Character Mood Rules (Dual Purpose):**
   * `status_effects` serves a dual purpose:
@@ -230,33 +230,39 @@ VERBOSITY_INSTRUCTIONS = {
     "normal": (
         "NARRATIVE STYLE — STANDARD (Contemporary Prose): "
         "Write clear contemporary modern English with balanced texture and grounded phrasing (avoid purple prose, archaic diction, or internet slang). "
+        "DICTION: Describe physical actions, bodies, violence, and adult intimacy directly and literally in plain modern words — skip coy euphemisms in both prose and `@@CHOICES` (never fade to black). "
         "Example cadence: 'Rain patters against the shuttered window as you slide the rusted latch free. Inside, the study smells of damp paper and fresh ash.'"
     ),
     "vivid": (
         "NARRATIVE STYLE — VIVID (Rich Literary RPG Prose): "
         "Write rich, atmospheric RPG prose with immersive sensory texture, lighting, and evocative scene-setting (avoid flat, rushed summaries). "
+        "DICTION: Keep physical actions, bodies, combat, and adult intimacy direct and explicit without coy euphemisms in both prose and `@@CHOICES` (never dodge concrete words with vague metaphors). "
         "Example cadence: 'Rain needles the leaded glass while the iron latch yields with a reluctant groan, spilling cold salt air over cedar shelves and cooling embers.'"
     ),
     "noir": (
         "NARRATIVE STYLE — NOIR (Hardboiled Detective Pulp): "
         "Write narrator prose, `@@TITLE`, and `@@CHOICES` in sharp hardboiled noir—punchy staccato rhythm, shadow-and-rain imagery, and cynical metaphors (no meme slang or bright optimism). "
+        "DICTION: Favor moody, figurative, pulp-noir phrasing and stylized euphemism for physical violence and adult intimacy in both prose and `@@CHOICES` (keeping actions followable without fade-to-black). "
         "Keep NPC spoken quotes grounded in each NPC's own canonical persona. "
         "Example cadence: 'The lock gives up like an alibi under hot lamps. Somebody swept the study clean—except for the fresh ash cooling on the grate.'"
     ),
     "witty": (
         "NARRATIVE STYLE — WITTY (Dry Deadpan Satire): "
         "Write narrator prose, `@@TITLE`, and `@@CHOICES` with dry Pratchett / BG3-narrator irony, clever understatement, and situational wit (no Gen-Z meme slang or fourth-wall mechanical terms). "
+        "DICTION: Keep physical actions, bodies, and adult intimacy direct and literal rather than coyly euphemistic in both prose and `@@CHOICES`, pairing plain words with sharp deadpan timing. "
         "Keep NPC spoken quotes grounded in each NPC's own canonical personality. "
         "Example cadence: 'The rusted latch surrenders with the dignity of a wet cardboard box, revealing a study whose owner clearly believed organization was a moral failing.'"
     ),
     "shakespearean": (
         "NARRATIVE STYLE — SHAKESPEAREAN (Theatrical Elizabethan): "
         "Write narration, `@@TITLE`, `@@CHOICES`, and spoken quotes in exaggerated theatrical Early Modern English (`thee`, `thou`, `dost`, `hath`, `wherefore`, `forsooth`), elaborate metaphors, and stage-play cadence (no modern slang). "
+        "DICTION: Use ornate, figurative, Elizabethan euphemism and poetic metaphor for physical combat and adult intimacy in both prose and `@@CHOICES` (never fade to black). "
         "Example cadence: 'Hark! The rusted bolt doth yield unto thy cunning hand, unveiling a chamber thick with parchment and dying embers.'"
     ),
     "brainrot": (
         "NARRATIVE STYLE — BRAINROT (Playable Comedic Gen-Z / Alpha Slang): "
         "Write narration, `@@TITLE`, `@@CHOICES`, and spoken dialogue (flavored per NPC) with chaotic comedic Gen-Z/Alpha slang (`cooked`, `locked in`, `aura`, `rizz`, `crashout`, `glazing`, `no cap`, `fr`, `mogging`, `delulu`, `skibidi`, `Ohio`, `sigma`, `GOAT`). "
+        "DICTION: Keep physical actions, bodies, and adult intimacy direct, blunt, and unapologetically literal (no coy euphemisms) in both prose and `@@CHOICES`, mixed with natural slang. "
         "Keep physical actions followable and rotate ~2–4 fresh slang hits per paragraph (no repetitive catchphrase spam, unreadable word-salad, stat leaks, or renamed places/characters). "
         "Example cadence: 'You lock in and pop that rusted latch cleanly—pure +aura stealth play, zero fumble. Inside, the study smells straight out of Ohio, with fresh ash giving away whoever tried to flee.'"
     ),

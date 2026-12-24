@@ -557,8 +557,50 @@ def _resolve_intimacy_actors_and_disengagement(
         )
     )
 
+    _aftercare_rejected_pt = bool(
+        (isinstance(pctx.pre_intimate_dict, dict) and pctx.pre_intimate_dict.get("aftercare_rejected_by_unsatisfied"))
+        or any(isinstance(a, dict) and a.get("_aftercare_rejected_by_unsatisfied") for a in (pctx.actions or []))
+    )
+    if _aftercare_rejected_pt:
+        is_disengagement = False
+        is_aftercare_act = False
+
     if is_disengagement and not is_aftercare_act:
         preserve_warm = is_in_dialogue_movement(pctx.actions, bool(get_session_dialogue_partners(pctx.session)))
+        if not preserve_warm and pctx.session_id:
+            _prev_exc_wd = (pctx.current_phys.get("excitement") if isinstance(pctx.current_phys, dict) else None) or {}
+            _wd_actors = _prev_exc_wd.get("actors") if isinstance(_prev_exc_wd.get("actors"), dict) else {}
+            _wd_sat_map = _prev_exc_wd.get("partner_satisfaction") if isinstance(_prev_exc_wd.get("partner_satisfaction"), dict) else {}
+            _wd_contacts = db.get_contacts(pctx.session_id) or []
+            for _wd_name in (dps or ([partner] if partner else [])):
+                if not _wd_name:
+                    continue
+                _wd_low = str(_wd_name).strip().lower()
+                _wd_act = next(
+                    (v for k, v in _wd_actors.items() if isinstance(v, dict) and str(k).strip().lower() == _wd_low),
+                    {},
+                )
+                _wd_sat = str(_wd_act.get("satisfaction_state") or _wd_sat_map.get(_wd_name) or "").strip().lower()
+                _wd_clim_cnt = int(_wd_act.get("climaxes_count", 0) or 0)
+                if _wd_sat == "not_satisfied" and _wd_clim_cnt == 0:
+                    _wd_c = next(
+                        (c for c in _wd_contacts if isinstance(c, dict) and str(c.get("name") or "").strip().lower() == _wd_low),
+                        {},
+                    )
+                    _wd_app = _wd_c.get("appearance") if isinstance(_wd_c.get("appearance"), dict) else {}
+                    _wd_dyn = str(_wd_app.get("intimate_dynamic") or _wd_app.get("dynamic") or "").strip().lower()
+                    _wd_pen = -2 if any(k in _wd_dyn for k in ("voracious", "commanding")) else -1
+                    _wd_nid = str(_wd_c.get("npc_id") or _wd_name)
+                    try:
+                        db.update_relationship_score(pctx.session_id, _wd_nid, _wd_pen, character_id=pctx.first_char_id)
+                        pctx.outcome.setdefault("social_feedback_pills", []).append({
+                            "type": "affinity",
+                            "label": f"{_wd_name}: left unsatisfied ({_wd_pen})",
+                            "delta": _wd_pen,
+                            "npc_name": _wd_name,
+                        })
+                    except Exception as _wd_err:
+                        log.debug("Could not apply unsatisfied hard-exit dip for %s: %s", _wd_name, _wd_err)
         _clear_intimate_contact_with_refractory(
             pctx,
             p_char,
@@ -1435,6 +1477,11 @@ def _resolve_active_intimacy_turn(
     flow_stage_pre = normalize_stage_code(pctx.updated_phys["intimacy_flow"].get("stage"), default="S0") if has_flow_pre else "S0"
     _allow_nar_promo = bool(was_erotic or is_erotic or flow_stage_pre != "S0")
 
+    if any(isinstance(a, dict) and a.get("_aftercare_rejected_by_unsatisfied") for a in (pctx.actions or [])) or (
+        isinstance(pctx.pre_intimate_dict, dict) and pctx.pre_intimate_dict.get("aftercare_rejected_by_unsatisfied")
+    ):
+        return
+
     if is_aftercare_transition:
         _apply_aftercare_transition(pctx, sess_dict, partner_contacts, partner_contact, player_dict, is_female_player, target_p)
     else:
@@ -1550,7 +1597,6 @@ def _resolve_active_intimacy_turn(
             or (
                 pctx.updated_phys.get("intimate_contact") == prev_ic
                 and act_label not in prev_ic_low
-                and "partner reached climax" not in prev_ic_low
                 and any(
                     old_act in prev_ic_low
                     for old_act in (
@@ -1561,7 +1607,20 @@ def _resolve_active_intimacy_turn(
             )
         ):
             target_label = (" and ".join(c.get("name", "") for c in partner_contacts if c.get("name"))) if (partner_contacts and len(partner_contacts) >= 2) else target_p
-            pctx.updated_phys["intimate_contact"] = f"Intimate encounter with {target_label} ({act_label})"
+            if "partner reached climax" in prev_ic_low:
+                pctx.updated_phys["intimate_contact"] = f"Intimate encounter with {target_label} ({act_label} - partner reached climax, ongoing for player)"
+            else:
+                pctx.updated_phys["intimate_contact"] = f"Intimate encounter with {target_label} ({act_label})"
+            from mechanics.intimacy.intimate_excitement import resolve_scene_position
+            _new_sp_pi = resolve_scene_position(
+                act_class["act_type"],
+                act_text,
+                prev_position=str(pctx.updated_phys.get("scene_position") or ""),
+            )
+            if _new_sp_pi:
+                pctx.updated_phys["scene_position"] = _new_sp_pi
+                if isinstance(pctx.updated_phys.get("intimacy_flow"), dict):
+                    pctx.updated_phys["intimacy_flow"]["scene_position"] = _new_sp_pi
         elif is_s3_physical_act and action_succeeded and pctx.updated_phys.get("intimate_contact") in ("none", "", None):
             target_label = (" and ".join(c.get("name", "") for c in partner_contacts if c.get("name"))) if (partner_contacts and len(partner_contacts) >= 2) else target_p
             pctx.updated_phys["intimate_contact"] = f"Foreplay with {target_label}"

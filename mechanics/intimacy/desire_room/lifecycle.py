@@ -460,11 +460,25 @@ def enter_desire_room(
         if p_name:
             for a_k, a_v in actors.items():
                 if str(a_k).strip().lower() == p_name.lower() and isinstance(a_v, dict):
+                    from mechanics.characters.physical_state import is_tactical_or_outdoor_accessory
+
                     a_copy = copy.deepcopy(a_v)
                     a_copy["posture"] = "lying flat on bed"
                     a_copy["posture_qualifier"] = ""
+                    a_copy["holding"] = "Empty hands"
                     if not a_copy.get("canonical_outfit") and isinstance(a_copy.get("clothing"), dict):
                         a_copy["canonical_outfit"] = copy.deepcopy(a_copy["clothing"])
+                    if isinstance(a_copy.get("clothing"), dict):
+                        c_copy = a_copy["clothing"]
+                        for acc_slot in ("gloves", "footwear", "head", "face"):
+                            raw_acc = str(c_copy.get(acc_slot) or "").strip()
+                            if (
+                                raw_acc
+                                and raw_acc.lower() not in ("none", "n/a", "removed")
+                                and not raw_acc.lower().startswith("removed")
+                                and is_tactical_or_outdoor_accessory(acc_slot, raw_acc)
+                            ):
+                                c_copy[acc_slot] = "Removed"
                     kept_actors[a_k] = a_copy
                     break
             if not kept_actors:

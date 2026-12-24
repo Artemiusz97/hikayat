@@ -1138,6 +1138,10 @@ def _enrich_session_for_client_body(
             exc_status = ""
             exc_status_key = ""
             exc_climaxed = False
+            exc_climaxes_count = 0
+            exc_satisfaction = ""
+            sat_map_root = exc_root.get("partner_satisfaction") if isinstance(exc_root.get("partner_satisfaction"), dict) else {}
+            matched_sat_key = match_actor_key(n_name, sat_map_root) if sat_map_root else ""
 
             if exc_data:
                 exc_meter = int(exc_data.get("meter", 0) or 0)
@@ -1147,9 +1151,16 @@ def _enrich_session_for_client_body(
                 exc_delta = int(raw_delta or 0)
                 exc_status = str(exc_data.get("status") or "")
                 exc_status_key = str(exc_data.get("status_key") or "") or derive_excitement_status_key(exc_status, exc_meter)
+                exc_climaxes_count = int(exc_data.get("climaxes_count", 0) or 0)
+                exc_satisfaction = str(
+                    exc_data.get("satisfaction_state")
+                    or (sat_map_root.get(matched_sat_key) if matched_sat_key else "")
+                    or (partner_meter_data.get("satisfaction_state") if partner_meter_data else "")
+                    or ""
+                ).strip().lower()
                 exc_climaxed = bool(
                     in_partner_climaxes
-                    or int(exc_data.get("climaxes_count", 0) or 0) > 0
+                    or exc_climaxes_count > 0
                     or exc_data.get("climaxed", False)
                     or (partner_meter_data is not None and bool(partner_meter_data.get("climaxed", False)))
                 )
@@ -1158,7 +1169,17 @@ def _enrich_session_for_client_body(
                 exc_delta = int(partner_meter_data.get("delta", 0) or 0)
                 exc_status = str(partner_meter_data.get("status") or "")
                 exc_status_key = str(partner_meter_data.get("status_key") or "") or derive_excitement_status_key(exc_status, exc_meter)
-                exc_climaxed = bool(in_partner_climaxes or partner_meter_data.get("climaxed", False))
+                exc_climaxes_count = int(partner_meter_data.get("climaxes_count", 0) or 0)
+                exc_satisfaction = str(
+                    partner_meter_data.get("satisfaction_state")
+                    or (sat_map_root.get(matched_sat_key) if matched_sat_key else "")
+                    or ""
+                ).strip().lower()
+                exc_climaxed = bool(in_partner_climaxes or exc_climaxes_count > 0 or partner_meter_data.get("climaxed", False))
+            if exc_climaxed and exc_climaxes_count <= 0:
+                exc_climaxes_count = 1
+            if exc_satisfaction not in ("satisfied", "not_satisfied"):
+                exc_satisfaction = ""
 
             _dps_exc_low = {
                 str(x).strip().lower()
@@ -1251,6 +1272,8 @@ def _enrich_session_for_client_body(
                 n_dict["excitement_status"] = exc_status
                 n_dict["excitement_status_key"] = exc_status_key
                 n_dict["excitement_climaxed"] = exc_climaxed
+                n_dict["excitement_climaxes_count"] = exc_climaxes_count
+                n_dict["excitement_satisfaction"] = exc_satisfaction
             elif not (exc_bar_visible or exc_active):
                 for _stale_ek in (
                     "excitement_meter",
@@ -1258,6 +1281,8 @@ def _enrich_session_for_client_body(
                     "excitement_status",
                     "excitement_status_key",
                     "excitement_climaxed",
+                    "excitement_climaxes_count",
+                    "excitement_satisfaction",
                 ):
                     n_dict.pop(_stale_ek, None)
 
@@ -1602,6 +1627,73 @@ def _enrich_session_for_client_body(
     # Player Excitement HUD & Intimate Micro-State Strip Enrichment (strictly child-safe & combat-gated)
     session["player_excitement"] = None
     session["intimate_micro_state"] = None
+    session["player_physical_state"] = None
+    try:
+        from mechanics.characters.physical_state import (
+            ACCESSORY_AND_OUTERWEAR_SLOTS as _HUD_ACC_SLOTS,
+            is_default_standing_posture as _hud_is_def_stand,
+            normalize_holding_is_empty as _hud_is_empty_hold,
+        )
+
+        _pp_phys = phys_st if isinstance(phys_st, dict) else {}
+        _pp_actors = _pp_phys.get("actors") if isinstance(_pp_phys.get("actors"), dict) else {}
+        _pp_char = dict(char) if isinstance(char, dict) else (
+            dict(session["character"]) if isinstance(session.get("character"), dict) else {}
+        )
+        _pp_name = str(_pp_char.get("name") or "").strip()
+        _pp_key = (
+            find_player_actor_key(
+                dict(_pp_actors),
+                party=[(_pp_char, [])] if _pp_char else [],
+                session_id=session.get("id"),
+            )
+            if _pp_actors
+            else ""
+        )
+        if _pp_key not in _pp_actors and _pp_name:
+            _pp_key = match_actor_key(_pp_name, _pp_actors)
+        _pp_act = _pp_actors.get(_pp_key) if (_pp_key and isinstance(_pp_actors.get(_pp_key), dict)) else {}
+        if _pp_act:
+            _pp_posture = str(_pp_act.get("posture") or "").strip()
+            _pp_pos_nd = bool(_pp_posture and not _hud_is_def_stand(_pp_posture))
+            _pp_holding = str(_pp_act.get("holding") or "").strip()
+            _pp_hold_act = bool(
+                _pp_holding
+                and _pp_holding.lower() != "weapon"
+                and not _hud_is_empty_hold(_pp_holding)
+            )
+            _pp_stage_st = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
+            _pp_pa_map = _pp_stage_st.get("player_anchors") if isinstance(_pp_stage_st.get("player_anchors"), dict) else {}
+            _pp_in_cover = any(
+                isinstance(_pa_v, dict) and bool(_pa_v.get("cover_active"))
+                for _pa_v in _pp_pa_map.values()
+            )
+            _pp_wet = bool(_pp_act.get("is_wet"))
+            _pp_bloodied = bool(_pp_act.get("is_bloodied"))
+            _pp_cloth = _pp_act.get("clothing") if isinstance(_pp_act.get("clothing"), dict) else {}
+            _pp_removed_acc = [
+                _sl
+                for _sl in _HUD_ACC_SLOTS
+                if str(_pp_cloth.get(_sl) or "").strip().lower() == "removed"
+                or str(_pp_cloth.get(_sl) or "").strip().lower().startswith("removed")
+            ]
+            session["player_physical_state"] = {
+                "posture": _pp_posture if _pp_pos_nd else "",
+                "posture_is_non_default": _pp_pos_nd,
+                "holding": _pp_holding if _pp_hold_act else "",
+                "holding_is_active": _pp_hold_act,
+                "in_cover": _pp_in_cover,
+                "is_wet": _pp_wet,
+                "is_bloodied": _pp_bloodied,
+                "removed_accessories": _pp_removed_acc,
+                "has_non_default": bool(
+                    _pp_pos_nd or _pp_hold_act or _pp_in_cover or _pp_wet or _pp_bloodied or bool(_pp_removed_acc)
+                ),
+            }
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as _pp_err:
+        logger.debug(f"Could not enrich player_physical_state: {_pp_err}")
     try:
         _hud_phys = phys_st if isinstance(phys_st, dict) else {}
         _hud_actors = _hud_phys.get("actors") if isinstance(_hud_phys.get("actors"), dict) else {}
@@ -1720,12 +1812,19 @@ def _enrich_session_for_client_body(
                 ).strip()
                 or derive_excitement_status_key(_p_status_val, _p_meter_val)
             )
+            _p_climaxes_count_val = int(
+                _hud_p_exc.get("climaxes_count", 0)
+                or (_hud_last_iu.get("player_climaxes_count", 0) if isinstance(_hud_last_iu, dict) else 0)
+                or 0
+            )
             _p_climaxed_val = bool(
                 _hud_climax.get("player_climaxed")
                 or _hud_p_exc.get("climaxed")
-                or int(_hud_p_exc.get("climaxes_count", 0) or 0) > 0
+                or _p_climaxes_count_val > 0
                 or (isinstance(_hud_last_iu, dict) and _hud_last_iu.get("player_climaxed"))
             )
+            if _p_climaxed_val and _p_climaxes_count_val <= 0:
+                _p_climaxes_count_val = 1
             _p_exc_visible = bool(
                 not _p_s0_cleared
                 and (
@@ -1752,6 +1851,7 @@ def _enrich_session_for_client_body(
                     "status": _p_status_val,
                     "status_key": _p_status_key,
                     "climaxed": _p_climaxed_val,
+                    "climaxes_count": _p_climaxes_count_val,
                     "stage": _hud_stage,
                     "stage_key": _hud_stage_key,
                     "in_refractory": _p_in_refr_hud,

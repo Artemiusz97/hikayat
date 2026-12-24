@@ -49,6 +49,7 @@ from .quests.quest_turn_resolver import (
 )
 from .quests.quest_agency import (
     prune_completed_stage_choices,
+    quest_supports_suspect_accusation,
     resolve_caseboard_deduction,
     resolve_suspect_accusation,
     acquire_quest_macguffin,

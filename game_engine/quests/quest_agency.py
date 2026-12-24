@@ -405,9 +405,112 @@ _MERCHANT_NPC_KEYWORDS: tuple[str, ...] = (
     "pawnbroker", "appraiser", "clerk", "dealer", "fixer", "quartermaster",
 )
 
+_ACCUSATION_ELIGIBLE_ENGINES: frozenset[str] = frozenset({"MYSTERY_CASE", "SOCIAL_BROKERAGE"})
+_NON_ACCUSATION_FAMILIES: frozenset[str] = frozenset({"dispatch", "rumor", "minor", "micro"})
+_NON_ACCUSATION_PREFIXES: tuple[str, ...] = ("MAND-", "RMR-", "MNR-")
+_NON_CULPRIT_ARCHETYPE_KEYWORDS: tuple[str, ...] = (
+    "anomalous entity",
+    "anomalous phenomenon",
+    "hunted entity",
+    "live specimen",
+    "spatial distortion",
+    "dungeon mapping",
+    "rune archaeology",
+    "derelict",
+    "toxic",
+    "containment",
+)
+
+
+def _is_anomalous_or_nonperson_actor(
+    entry: Any,
+    name: str = "",
+    quest: Mapping[str, Any] | None = None,
+) -> bool:
+    """Return True when an actor record, name, or quest denotes an anomaly or anonymous dispatch role."""
+    if isinstance(entry, Mapping):
+        if entry.get("is_anomalous_entity"):
+            return True
+        if str(entry.get("npc_type") or "").strip().lower() == "anomaly":
+            return True
+        if str(entry.get("race") or "").strip().lower() == "anomaly":
+            return True
+        if str(entry.get("social_role_type") or "").strip().lower() == "anomaly":
+            return True
+        if str(entry.get("anomalous_npc_tag") or "").strip().lower() == "anomaly_entity":
+            return True
+    name_low = str(name or (entry.get("name") if isinstance(entry, Mapping) else "") or "").strip().lower()
+    if name_low.endswith("dispatch officer"):
+        return True
+    if isinstance(quest, Mapping):
+        notes_low = str(quest.get("quest_notes") or "").lower()
+        if any(mk in notes_low for mk in ("anomaly_bp:", "anomaly_blueprint:", "non_hostile_temperament:")):
+            return True
+        if isinstance(quest.get("anomaly_blueprint"), Mapping) and quest.get("anomaly_blueprint"):
+            return True
+        if str(quest.get("anomaly_blueprint_json") or "").strip() not in ("", "{}"):
+            return True
+        if str(quest.get("quest_id") or "").strip().upper().startswith("MAND-"):
+            return True
+    return False
+
+
+def quest_supports_suspect_accusation(
+    quest: Mapping[str, Any] | None,
+    dossier: Mapping[str, Any] | None,
+) -> bool:
+    """Return True strictly for secret-gate MYSTERY_CASE / SOCIAL_BROKERAGE whodunit quests."""
+    if not isinstance(dossier, Mapping) or dossier.get("status_stage") != "compiled":
+        return False
+    engine = str(dossier.get("engine") or (quest or {}).get("engine") or "").strip().upper()
+    if engine not in _ACCUSATION_ELIGIBLE_ENGINES:
+        return False
+    family = str(dossier.get("family_tier") or "").strip().lower()
+    qid = str((quest or {}).get("quest_id") or dossier.get("quest_id") or "").strip().upper()
+    if family in _NON_ACCUSATION_FAMILIES or qid.startswith(_NON_ACCUSATION_PREFIXES):
+        return False
+    climax = dossier.get("climax_spec") or {}
+    gate = str(climax.get("gate_type") or climax.get("gate_mode") or "").strip().lower()
+    if gate != "secret":
+        return False
+    if isinstance(quest, Mapping):
+        if str(quest.get("blueprint_id") or "").strip().upper() == "EXPLORATION_HAZARD":
+            return False
+        notes_low = str(quest.get("quest_notes") or "").lower()
+        if any(mk in notes_low for mk in ("anomaly_bp:", "anomaly_blueprint:", "non_hostile_temperament:", "mandatory_daily:1")):
+            return False
+        if isinstance(quest.get("anomaly_blueprint"), Mapping) and quest.get("anomaly_blueprint"):
+            return False
+        if str(quest.get("anomaly_blueprint_json") or "").strip() not in ("", "{}"):
+            return False
+        probe = " ".join(
+            str(quest.get(k) or "") for k in ("quest_type", "title", "objective")
+        ).lower()
+        if any(kw in probe for kw in _NON_CULPRIT_ARCHETYPE_KEYWORDS):
+            return False
+    cb = dossier.get("cast_bindings") or {}
+    target_entry = cb.get("target") if isinstance(cb, Mapping) else None
+    target_name = str(target_entry.get("name") or "") if isinstance(target_entry, Mapping) else ""
+    if _is_anomalous_or_nonperson_actor(target_entry, target_name, quest):
+        return False
+    true_culprit = str(climax.get("true_culprit") or "").strip()
+    if not true_culprit:
+        return False
+    if _is_anomalous_or_nonperson_actor(target_entry if target_name.lower() == true_culprit.lower() else None, true_culprit, quest):
+        return False
+    return True
+
+
+def _is_human_witness_record(rec: Mapping[str, Any]) -> bool:
+    if rec.get("is_anomalous_entity"):
+        return False
+    if str(rec.get("npc_type") or "").strip().lower() == "anomaly":
+        return False
+    return True
+
 
 def _extract_scene_npc_records(sess: Mapping[str, Any] | None) -> List[Dict[str, Any]]:
-    """Collect normalized `{name, role}` records for NPCs physically present in the active scene."""
+    """Collect normalized `{name, role, is_anomalous_entity, npc_type}` records for NPCs physically present."""
     if not isinstance(sess, Mapping):
         return []
     out: List[Dict[str, Any]] = []
@@ -420,19 +523,37 @@ def _extract_scene_npc_records(sess: Mapping[str, Any] | None) -> List[Dict[str,
             if isinstance(item, Mapping):
                 nm = str(item.get("name") or item.get("npc_name") or "").strip()
                 role = str(item.get("role") or (item.get("basic_info") or {}).get("role") or "").strip()
+                is_anom = bool(
+                    item.get("is_anomalous_entity")
+                    or str(item.get("npc_type") or "").strip().lower() == "anomaly"
+                    or str(item.get("race") or "").strip().lower() == "anomaly"
+                    or str(item.get("social_role_type") or "").strip().lower() == "anomaly"
+                    or str(item.get("anomalous_npc_tag") or "").strip().lower() == "anomaly_entity"
+                )
+                npc_type = str(item.get("npc_type") or ("anomaly" if is_anom else "npc")).strip().lower()
             elif isinstance(item, str):
-                nm, role = item.strip(), ""
+                nm, role, is_anom, npc_type = item.strip(), "", False, "npc"
             else:
                 continue
             if nm and nm.lower() != "none" and nm.lower() not in seen_low:
                 seen_low.add(nm.lower())
-                out.append({"name": nm, "role": role})
+                out.append({
+                    "name": nm,
+                    "role": role,
+                    "is_anomalous_entity": is_anom,
+                    "npc_type": npc_type,
+                })
     from mechanics.world.venues.mobility import get_session_dialogue_partners
     for dp in get_session_dialogue_partners(dict(sess)):
         nm = str(dp or "").strip()
         if nm and nm.lower() != "none" and nm.lower() not in seen_low:
             seen_low.add(nm.lower())
-            out.append({"name": nm, "role": ""})
+            out.append({
+                "name": nm,
+                "role": "",
+                "is_anomalous_entity": False,
+                "npc_type": "npc",
+            })
     return out
 
 
@@ -462,15 +583,23 @@ def _has_public_witness_or_authority(
     dossier: Mapping[str, Any] | None,
     suspect_name: str,
 ) -> bool:
-    """Return True if a formal public accusation can be staged in the current scene."""
+    """Return True strictly when human witnesses, the client, or staffed authorities are physically present."""
     if not isinstance(sess, Mapping):
         return False
     from mechanics.characters.physical_state import actor_key_matches
-    scene_npcs = _extract_scene_npc_records(sess)
+    human_scene_npcs = [rec for rec in _extract_scene_npc_records(sess) if _is_human_witness_record(rec)]
+    if not human_scene_npcs:
+        return False
     suspect_clean = str(suspect_name or "").strip()
-    suspect_here = _is_npc_in_session_scene(sess, suspect_clean)
+    suspect_here = bool(
+        suspect_clean
+        and any(
+            actor_key_matches(rec["name"], suspect_clean) or actor_key_matches(suspect_clean, rec["name"])
+            for rec in human_scene_npcs
+        )
+    )
     other_witnesses = [
-        rec for rec in scene_npcs
+        rec for rec in human_scene_npcs
         if not (suspect_clean and (actor_key_matches(rec["name"], suspect_clean) or actor_key_matches(suspect_clean, rec["name"])))
     ]
     if suspect_here and len(other_witnesses) >= 1:
@@ -480,15 +609,15 @@ def _has_public_witness_or_authority(
         or ((dossier or {}).get("cast_bindings") or {}).get("client", {}).get("name")
         or ""
     ).strip()
-    if client_npc and _is_npc_in_session_scene(sess, client_npc):
+    if client_npc and any(
+        actor_key_matches(rec["name"], client_npc) or actor_key_matches(client_npc, rec["name"])
+        for rec in human_scene_npcs
+    ):
         return True
     curr_loc = str(sess.get("current_location") or "").strip()
     curr_nid = str(sess.get("current_node_id") or "").strip().lower()
-    client_loc = str((q or {}).get("client_location") or "").strip()
-    if client_loc and _location_matches_hint(curr_loc, client_loc):
-        return True
     probe = f"{curr_loc} {curr_nid}".lower()
-    return any(kw in probe for kw in _AUTHORITY_VENUE_KEYWORDS)
+    return bool(len(other_witnesses) >= 1 and any(kw in probe for kw in _AUTHORITY_VENUE_KEYWORDS))
 
 
 def _is_at_fence_or_merchant(sess: Mapping[str, Any] | None, session_id: int = 0) -> bool:
@@ -543,6 +672,12 @@ def resolve_suspect_accusation(
     dossier = db.get_quest_dossier(session_id, quest_id)
     if not q or not dossier:
         return {"success": False, "status_code": 404, "reason": "Quest dossier not found."}
+    if not quest_supports_suspect_accusation(q, dossier):
+        return {
+            "success": False,
+            "status_code": 400,
+            "reason": "This contract does not involve suspect accusations.",
+        }
 
     sess = db.get_session(session_id) or {}
     eff_turn = int(turn_number if turn_number is not None else db.infer_session_turn(sess))
@@ -550,6 +685,22 @@ def resolve_suspect_accusation(
     twist = dict(dossier.get("twist_spec") or {})
     true_culprit = str(climax.get("true_culprit") or "").strip()
     accused_clean = str(suspect_name or "").strip()
+    cb_chk = dossier.get("cast_bindings") or {}
+    for cb_entry in (cb_chk.values() if isinstance(cb_chk, Mapping) else ()):
+        if isinstance(cb_entry, Mapping):
+            cb_nm = str(cb_entry.get("name") or "").strip()
+            if cb_nm and accused_clean and cb_nm.lower() == accused_clean.lower() and _is_anomalous_or_nonperson_actor(cb_entry, cb_nm, q):
+                return {
+                    "success": False,
+                    "status_code": 400,
+                    "reason": "Anomalous entities cannot be formally accused as suspects.",
+                }
+    if accused_clean and _is_anomalous_or_nonperson_actor(None, accused_clean, q):
+        return {
+            "success": False,
+            "status_code": 400,
+            "reason": "Anomalous entities cannot be formally accused as suspects.",
+        }
     mode_norm = str(mode or "private").strip().lower()
 
     if mode_norm == "private":
@@ -1640,30 +1791,44 @@ def build_fog_of_war_quest_payload(
 
     suspect_pool: List[str] = []
     cb = dos.get("cast_bindings") or {}
-    if reveal_all or climax_unlocked or twist_visible:
-        for r_key in ("target", "accomplice", "client", "informant"):
-            nm = (cb.get(r_key) or {}).get("name") if isinstance(cb.get(r_key), dict) else ""
-            if nm and nm not in suspect_pool:
-                suspect_pool.append(str(nm))
-    else:
-        known_npcs = set()
-        client_nm = (cb.get("client") or {}).get("name") if isinstance(cb.get("client"), dict) else ""
-        if client_nm:
-            known_npcs.add(str(client_nm).strip().lower())
-        for c in (db.get_session_clues(session_id) or []):
-            if c.get("linked_npc"):
-                known_npcs.add(str(c["linked_npc"]).strip().lower())
-        for ld in raw_leads:
-            if ld.get("is_discovered", True) and (
-                ld.get("status") in ("unlocked", "active", "completed") or ld.get("roster_cleared")
-            ):
-                tn = ld.get("target_npc")
-                if tn:
-                    known_npcs.add(str(tn).strip().lower())
-        for r_key in ("client", "informant", "target", "accomplice"):
-            nm = (cb.get(r_key) or {}).get("name") if isinstance(cb.get(r_key), dict) else ""
-            if nm and (r_key == "client" or str(nm).strip().lower() in known_npcs) and nm not in suspect_pool:
-                suspect_pool.append(str(nm))
+    if quest_supports_suspect_accusation(quest, dos):
+        if reveal_all or climax_unlocked or twist_visible:
+            for r_key in ("target", "accomplice", "client", "informant"):
+                cb_entry = cb.get(r_key)
+                nm = str(cb_entry.get("name") or "").strip() if isinstance(cb_entry, dict) else ""
+                if nm and not _is_anomalous_or_nonperson_actor(cb_entry, nm, quest) and nm not in suspect_pool:
+                    suspect_pool.append(nm)
+        else:
+            known_npcs: set[str] = set()
+            clue_linked_npcs: set[str] = set()
+            q_id_cmp = str(quest.get("quest_id") or dos.get("quest_id") or "").strip()
+            for c in (db.get_session_clues(session_id) or []):
+                if not isinstance(c, Mapping):
+                    continue
+                c_qid = str(c.get("quest_id") or "").strip()
+                if c_qid and q_id_cmp and c_qid != q_id_cmp:
+                    continue
+                lnpc = str(c.get("linked_npc") or "").strip().lower()
+                if lnpc:
+                    known_npcs.add(lnpc)
+                    clue_linked_npcs.add(lnpc)
+            for ld in raw_leads:
+                if ld.get("is_discovered", True) and (
+                    ld.get("status") in ("unlocked", "active", "completed") or ld.get("roster_cleared")
+                ):
+                    tn = str(ld.get("target_npc") or "").strip().lower()
+                    if tn:
+                        known_npcs.add(tn)
+            for r_key in ("target", "accomplice", "informant", "client"):
+                cb_entry = cb.get(r_key)
+                nm = str(cb_entry.get("name") or "").strip() if isinstance(cb_entry, dict) else ""
+                if not nm or _is_anomalous_or_nonperson_actor(cb_entry, nm, quest):
+                    continue
+                nm_low = nm.lower()
+                if r_key == "client" and nm_low not in clue_linked_npcs:
+                    continue
+                if nm_low in known_npcs and nm not in suspect_pool:
+                    suspect_pool.append(nm)
 
     sess_for_tc = session if isinstance(session, dict) else ((db.get_session(session_id) or {}) if session_id else {})
     lang_for_tc = (

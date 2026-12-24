@@ -435,7 +435,9 @@ def _character_sheet_text(
         f"INT {char.get('int_', 5)} | AGI {char.get('agi', 5)} | LUK {char.get('luk', 5)}"
     )
     if static_only:
-        lines.append(f"Equipped: {equipped_text}")
+        lines.append(
+            f"Equipped Loadout (see Live Physical State in Z3 for currently holstered or removed items): {equipped_text}"
+        )
     else:
         lines.extend([
             f"{hp_line} | MP: {char.get('mp', 30)}/{char.get('max_mp', 30)} | Gold: {char.get('gold', 50)}",
@@ -1957,6 +1959,11 @@ def _known_world_text(session_id: int, current_location: str,
 def _style_block(session: dict, *, kind: str = "turn") -> str:
     style, pacing, dialogue_mode = resolve_style_and_pacing(session)
     style_text = VERBOSITY_INSTRUCTIONS.get(style, VERBOSITY_INSTRUCTIONS['vivid'])
+    if style == "vivid" and pacing == "novelistic":
+        style_text = (
+            f"{style_text} "
+            "NOVELISTIC BLEND: At novelistic pacing, soften vivid directness into richer evocative literary prose and sensory metaphor while keeping physical actions clear and unambiguous."
+        )
     if kind == "opening":
         style_text = (
             style_text

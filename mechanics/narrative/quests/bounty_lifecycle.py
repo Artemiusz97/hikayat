@@ -411,12 +411,16 @@ def dispatch_anomalous_mandatory_daily_bounty(
     for q in all_quests:
         qid = str(q.get("quest_id") or "")
         if qid.startswith(prefix) and q.get("status") in ("Active", "Completed"):
+            wps = q.get("waypoints") or []
+            wp_loc = ""
+            if isinstance(wps, list) and wps and isinstance(wps[0], dict):
+                wp_loc = str(wps[0].get("target_location") or "").strip()
             return {
                 "quest_id": qid,
                 "title": q.get("title", ""),
                 "quest_type": q.get("quest_type", ""),
                 "objective": q.get("objective", ""),
-                "location": q.get("client_location", "") or "Metropolitan Grid",
+                "location": q.get("target_location", "") or wp_loc or q.get("client_location", "") or "Metropolitan Grid",
                 "deadline_day": day_num,
             }
         # Mark any uncompleted mandatory bounties from earlier days as Failed
@@ -518,6 +522,7 @@ def dispatch_anomalous_mandatory_daily_bounty(
     from mechanics.narrative.scene.dossier_compiler import compile_quest_dossier
     from mechanics.narrative.quests.quest_engines import resolve_quest_engine
     _eng_mand = resolve_quest_engine(chosen_label, objective)["engine"]
+    mand_hq_loc = str(fac_state.get("hq_location") or "") if isinstance(fac_state, dict) else ""
     db.upsert_quest(
         session_id=session_id,
         quest_id=q_id,
@@ -534,7 +539,7 @@ def dispatch_anomalous_mandatory_daily_bounty(
         quest_notes=q_notes,
         blueprint_id=blueprint_id,
         client_npc=f"{fac_label} Dispatch Officer",
-        client_location=target_loc,
+        client_location=mand_hq_loc,
         required_item=req_item,
         required_item_count=1 if req_item else 0,
         deadline_day=day_num,

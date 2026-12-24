@@ -2927,6 +2927,25 @@ async def prepare_and_roll_action(
                             _c_rel_score = int(c_rec.get("relationship_score", c_rec.get("score", 0)) or 0)
                             _c_rel_track = str(c_rec.get("relationship_track") or c_rec.get("track") or "platonic")
                             _c_is_hostile = str(c_rec.get("disposition") or "").strip().lower() == "hostile"
+                            from mechanics.intimacy.desire_room import is_session_in_desire_room as _is_dr_prep
+                            _lbl_low_prep = label_text.lower()
+                            _eff_sub_prep = _chosen_sub
+                            if not _eff_sub_prep and _is_active_int:
+                                _is_hard_wd_prep = any(
+                                    kw in _lbl_low_prep for kw in ("step back", "get dressed", "leave the room", "leave the bed", "part ways", "walk away")
+                                )
+                                if not _is_hard_wd_prep and any(
+                                    kw in _lbl_low_prep for kw in ("aftercare", "pull out and cuddle", "stop and hold", "ease back and cuddle", "wrap up and cuddle", "cuddle instead")
+                                ):
+                                    _eff_sub_prep = "aftercare"
+                            _p_sat_map_prep = _exc_s.get("partner_satisfaction") if isinstance(_exc_s.get("partner_satisfaction"), dict) else {}
+                            _p_sat_prep = str((_dp_exc or {}).get("satisfaction_state") or _p_sat_map_prep.get(dp_name) or "").strip().lower()
+                            if not _p_sat_prep and _p_sat_map_prep:
+                                _dp_low_sat = str(dp_name or "").strip().lower()
+                                for _sk_p, _sv_p in _p_sat_map_prep.items():
+                                    if str(_sk_p).strip().lower() == _dp_low_sat:
+                                        _p_sat_prep = str(_sv_p or "").strip().lower()
+                                        break
 
                             req_val += calculate_intimate_action_dc_modifier(
                                 label_text,
@@ -2937,11 +2956,13 @@ async def prepare_and_roll_action(
                                 has_bystanders=(_has_bystanders if (_is_active_int or _is_genital_or_s3_act) else False),
                                 intent_category=("affection_touch" if (_is_s1_s2_warmup_only and act_cat == "intimate_act") else act_cat),
                                 is_active_intimacy=_is_active_int,
-                                sub_intent=_chosen_sub,
+                                sub_intent=_eff_sub_prep,
                                 relationship_score=_c_rel_score,
                                 relationship_track=_c_rel_track,
                                 shared_intimate_count=_c_shared_cnt,
                                 is_hostile=_c_is_hostile,
+                                in_desire_room=_is_dr_prep(session),
+                                partner_satisfaction=_p_sat_prep,
                             )
                         from content.scenario_data import is_nsfw_scenario as _is_nsfw_prep
                         if _is_nsfw_prep(str(session.get("scenario") or "fantasy")) and (is_romantic_attempt or _is_active_int if stat not in ("NONE", "FREE", "ITEM") else is_romantic_attempt):

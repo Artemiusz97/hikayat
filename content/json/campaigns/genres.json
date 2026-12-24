@@ -1980,10 +1980,10 @@
         "name": "NSFW",
         "category": "modifier",
         "prompt_instructions": [
-            "Write explicit, unfiltered, and sensual descriptions of sexual encounters, romantic tension, and lewd situations throughout the narrative.",
-            "Avoid euphemisms and coy phrasing like 'length,' 'member,' or 'grow' — use direct and explicit anatomical and sexual terms instead (e.g., dick, cock, pussy, tits, ass, fuck, cum).",
-            "Depict sexual acts in full graphic detail: arousal, penetration, oral and anal acts, positions, moans, fluids, and climax should all be describe explicitly rather than implied.",
-            "Include sexually explicit content beyond main scenes — lewd NPC dialogues, gossip, rumors, quests, and environmental details should all reflect the world's promiscuity."
+            "Keep mature, romantic, and sexual content fully open and uninhibited — NEVER fade to black, skip ahead, or self-censor consensual adult intimacy.",
+            "Match the active Narrative Style directive's diction and tone consistently in both prose and choices: use direct literal wording under direct styles, and stylized or figurative wording under literary/stylized styles.",
+            "Depict arousal, anatomy, physical acts, positions, sounds, fluids, and climax completely rather than implying them off-screen.",
+            "Reflect mature adult openness naturally beyond main scenes — lewd banter, gossip, rumors, and world atmosphere should fit the setting when appropriate."
         ],
         "locales": {
             "ms": {

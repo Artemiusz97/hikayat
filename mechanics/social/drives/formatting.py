@@ -66,8 +66,8 @@ def format_stage_direction_z3(
     stage_key = str(stage_target or "").strip().upper()
     if stage_key == "S5":
         beat = (
-            f"{safe_name} has already crossed the threshold into intimate union with mutual readiness; "
-            "narrate that physical transition as having taken place right now while honoring player consent on the next turn."
+            f"{safe_name} has already moved directly into active intercourse with mutual consent; "
+            "narrate that physical transition as happening right now while honoring player consent on the next turn."
         )
     elif stage_key in ("S3", "S4"):
         beat = (

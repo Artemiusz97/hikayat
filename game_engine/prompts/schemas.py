@@ -74,17 +74,18 @@ NARRATIVE_SENTINEL_FORMAT = """Respond using these exact section headers in plai
 <Raw prose paragraphs narrating exclusively the execution and immediate consequence of the NEW action according to the check tier and FAIL-FORWARD rules. Never repeat or recap RECENT HISTORY. Follow STYLE & DIALOGUE directives.>
 
 @@NEXT
-<Raw prose paragraphs establishing the subsequent scene aftermath, environmental atmosphere, NPC reactions/dialogue, and forward tension. Do NOT re-hash @@OUTCOME.>
-
-@@CHOICES
-- STAT | DC | optional_meta | contextual action label matching active PACING word count
-(Example: `- INT | 6 | Sweep the stairwell's packet trail`. Provide 2-5 meaningful choices grounded strictly in the immediate room and present NPCs. Free actions use `NONE | 0`. Write STAT as plain uppercase letters `STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE` and DC as plain `0-12` — NEVER wrap STAT or DC in `< >` angle brackets!)
+<Raw prose paragraphs establishing the subsequent scene aftermath, environmental atmosphere, NPC reactions/dialogue, and forward tension. Do NOT re-hash @@OUTCOME and do NOT pre-execute the player's next gear/clothing decision inside @@NEXT.>
 
 @@META
 memory: <1 concise sentence of notable personal fact/promise an active NPC remembers, or none>
 pose: <Character Name> | <posture> | <held item or Empty hands> | [optional: anchor_prop=<prop_slug_or_spot> | proximity=<across_room|conversational_distance|side_by_side|personal_space>]
+cloth: <Character Name> | <outerwear|top|bottom|under_top|under_bottom|footwear|head|face|gloves>=<worn|disheveled|displaced|removed>
 cast: <arrive|depart|engage> | <Exact NPC Name> | <male|female> | <short physical descriptor> | <brief reason>
-(Omit any @@META line that does not apply this turn.)"""
+(Omit any @@META line that does not apply this turn.)
+
+@@CHOICES
+- STAT | DC | optional_meta | contextual action label matching active PACING word count
+(Example: `- INT | 6 | Sweep the stairwell's packet trail`. Provide 2-5 meaningful choices grounded strictly in the final physical/clothing/posture state committed in @@META — never re-offer an action @@OUTCOME or @@NEXT just completed. Free actions use `NONE | 0`. Write STAT as plain uppercase letters `STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE` and DC as plain `0-12` — NEVER wrap STAT or DC in `< >` angle brackets!)"""
 
 COMBAT_SENTINEL_FORMAT = """Respond using these exact section headers in plain text (NO JSON braces, NO markdown code fences, NO backslash-escaped quotes, NO @@CHOICES section):
 

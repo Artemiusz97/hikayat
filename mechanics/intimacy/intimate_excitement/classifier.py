@@ -449,9 +449,37 @@ def classify_intimate_act(
             is_foreplay_only = True
 
     # Prioritize explicit player action category over narrative recaps of previous turns
+    _pen_verb_target_re = re.compile(
+        r"\b(?:push|press|ease|slip|sink|slide|thrust|drive|bury|move)\w*\s+(?:in(?:to|side)?|deeper\s+into)\s+(?:her|him|them)\b",
+        re.IGNORECASE,
+    )
+    _pen_stroke_re = re.compile(
+        r"\b(?:shallow|slow|deep|steady|short)\s+(?:,?\s*(?:shallow|slow|deep|steady|short)\s+)*(?:strokes?|thrusts?)\b",
+        re.IGNORECASE,
+    )
+    _pen_body_ctx_re = re.compile(
+        r"\b(?:hips?|thighs?|stretch(?:es|ed|ing)?|opens?\s+around|opening\s+around|inside|slick\s+heat|warmth|wetness|entrance)\b",
+        re.IGNORECASE,
+    )
+    _pen_excluded_tool_re = re.compile(r"\b(?:finger|fingers|fingering|hand|hands|palm|tongue|mouth|lips)\b", re.IGNORECASE)
+    _has_pen_regex_act = bool(
+        act_only
+        and not _pen_excluded_tool_re.search(act_only)
+        and (
+            _pen_verb_target_re.search(act_only)
+            or (_pen_stroke_re.search(act_only) and _pen_body_ctx_re.search(act_only))
+        )
+    )
+    _has_pen_regex_clean = bool(
+        not _pen_excluded_tool_re.search(act_only or clean_text)
+        and (
+            _pen_verb_target_re.search(clean_text)
+            or (_pen_stroke_re.search(clean_text) and _pen_body_ctx_re.search(clean_text))
+        )
+    )
     act_is_penetrative_only = bool(
         act_only
-        and matches_boundary(act_only, PENETRATIVE_KEYWORDS)
+        and (matches_boundary(act_only, PENETRATIVE_KEYWORDS) or _has_pen_regex_act)
         and not matches_boundary(act_only, ORAL_KEYWORDS)
         and not matches_boundary(act_only, MANUAL_KEYWORDS)
     )
@@ -591,7 +619,7 @@ def classify_intimate_act(
                 res["partner_stimulated"] = True
 
         # 4. Check Penetrative Intercourse (Vaginal or Anal)
-        elif matches_boundary(clean_text, PENETRATIVE_KEYWORDS):
+        elif matches_boundary(clean_text, PENETRATIVE_KEYWORDS) or _has_pen_regex_clean:
             has_vaginal_override = matches_boundary(clean_text, ("vagina", "pussy", "slit", "folds", "clit", "cunnilingus"))
             is_anal_penetrative = (
                 matches_boundary(clean_text, ANAL_PENETRATIVE_KEYWORDS)

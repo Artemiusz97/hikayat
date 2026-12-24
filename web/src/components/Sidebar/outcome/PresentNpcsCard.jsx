@@ -131,8 +131,60 @@ export const PresentNpcsCard = ({
     </div>
   );
 
+  const phys = session?.player_physical_state;
+  const excitementVisible = Boolean(session?.player_excitement?.visible);
+  const showPhysicalStrip = Boolean(phys?.has_non_default && !excitementVisible);
+  const removedAccLabels = {
+    gloves: t('scene.removed_gloves', 'Gloves off'),
+    head: t('scene.removed_head', 'Headgear off'),
+    face: t('scene.removed_face', 'Mask off'),
+    outerwear: t('scene.removed_outerwear', 'Coat off'),
+    footwear: t('scene.removed_footwear', 'Barefoot'),
+  };
+
   const listBody = (
     <div className="overflow-y-auto overscroll-contain [scrollbar-gutter:stable] custom-scrollbar px-3 py-1.5 flex-1 min-h-0">
+      {showPhysicalStrip && (
+        <div
+          data-testid="player-physical-state-strip"
+          className="mb-1.5 flex flex-wrap items-center gap-1 pb-1.5 border-b border-fantasy-border/25 text-[10px] leading-snug"
+        >
+          {phys.posture_is_non_default && phys.posture && (
+            <span className="hk-chip bg-white/5 border border-fantasy-border/35 text-gray-200 leading-snug">
+              {t('scene.posture_label', 'Posture')}: {phys.posture}
+            </span>
+          )}
+          {phys.holding_is_active && phys.holding && (
+            <span className="hk-chip bg-amber-500/10 border border-amber-400/30 text-amber-100 leading-snug">
+              {t('scene.holding_label', 'Holding')}: {phys.holding}
+            </span>
+          )}
+          {phys.in_cover && (
+            <span className="hk-chip bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 leading-snug">
+              {t('scene.in_cover_badge', 'In Cover')}
+            </span>
+          )}
+          {phys.is_wet && (
+            <span className="hk-chip bg-sky-500/15 border border-sky-400/30 text-sky-200 leading-snug">
+              {t('scene.wet_badge', 'Wet')}
+            </span>
+          )}
+          {phys.is_bloodied && (
+            <span className="hk-chip bg-red-500/15 border border-red-400/35 text-red-200 leading-snug">
+              {t('scene.bloodied_badge', 'Bloodied')}
+            </span>
+          )}
+          {Array.isArray(phys.removed_accessories) &&
+            phys.removed_accessories.map((slot) => (
+              <span
+                key={slot}
+                className="hk-chip bg-rose-500/10 border border-rose-400/25 text-rose-100 leading-snug"
+              >
+                {removedAccLabels[slot] || slot}
+              </span>
+            ))}
+        </div>
+      )}
       <div className="pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
         {t('scene.present', 'Present in Scene')}
       </div>
@@ -221,6 +273,8 @@ export const PresentNpcsCard = ({
                   status: npc?.excitement_status,
                   statusKey: npc?.excitement_status_key,
                   climaxed: Boolean(npc?.excitement_climaxed),
+                  climaxesCount: Number(npc?.excitement_climaxes_count || 0),
+                  satisfactionState: String(npc?.excitement_satisfaction || '').trim().toLowerCase(),
                   active: Boolean(npc?.excitement_active),
                   barVisible: Boolean(npc?.excitement_bar_visible),
                   stage: npc?.excitement_stage || '',
@@ -259,6 +313,8 @@ export const PresentNpcsCard = ({
                             matchedClim ||
                             Number(v.climaxes_count || 0) > 0
                         ),
+                        climaxesCount: Number(v.climaxes_count || 0),
+                        satisfactionState: String(v.satisfaction_state || '').trim().toLowerCase(),
                       }
                     : null;
                   break;
@@ -286,6 +342,8 @@ export const PresentNpcsCard = ({
                 if (pMatch) {
                   actorExc = {
                     ...pMatch,
+                    climaxesCount: Number(pMatch.climaxes_count || 0),
+                    satisfactionState: String(pMatch.satisfaction_state || '').trim().toLowerCase(),
                     barVisible: Boolean(intUp.bar_visible || intUp.active),
                     stage: intUp.stage || '',
                     stageKey: intUpStageKey,
@@ -300,6 +358,10 @@ export const PresentNpcsCard = ({
                     status: intUp.partner_status || '',
                     statusKey: intUp.partner_status_key || '',
                     climaxed: Boolean(intUp.partner_climaxed),
+                    climaxesCount: Number(intUp.partner_climaxes_count || 0),
+                    satisfactionState: String(
+                      (intUp.partner_satisfaction && intUp.partner_satisfaction[name]) || ''
+                    ).trim().toLowerCase(),
                     active: Boolean(intUp.active),
                     barVisible: Boolean(intUp.bar_visible || intUp.active),
                     stage: intUp.stage || '',
@@ -360,6 +422,38 @@ export const PresentNpcsCard = ({
                 );
             const showExcitement =
               !isAnomaly && isBarVisible && excMeter !== null;
+            const rawSatFromPhys = (() => {
+              const satMap = physExc?.partner_satisfaction;
+              if (!satMap || typeof satMap !== 'object') return '';
+              const cleanN = name.toLowerCase().trim();
+              for (const [sk, sv] of Object.entries(satMap)) {
+                if (String(sk || '').toLowerCase().trim() === cleanN) {
+                  return String(sv || '').trim().toLowerCase();
+                }
+              }
+              return '';
+            })();
+            const rawSatState = String(
+              actorExc?.satisfactionState ||
+                (typeof npc === 'object' && npc !== null ? npc?.excitement_satisfaction : '') ||
+                rawSatFromPhys ||
+                ''
+            ).trim().toLowerCase();
+            const satisfactionState =
+              rawSatState === 'satisfied' || rawSatState === 'not_satisfied' ? rawSatState : '';
+            const rawClimCount = Number(
+              actorExc?.climaxesCount ||
+                (typeof npc === 'object' && npc !== null ? npc?.excitement_climaxes_count : 0) ||
+                0
+            );
+            const climaxesCount = rawClimCount > 0 ? rawClimCount : (actorExc?.climaxed ? 1 : 0);
+            const visibleStatusEffects =
+              showExcitement && satisfactionState
+                ? statusEffects.filter((eff) => {
+                    const str = (typeof eff === 'string' ? eff : eff?.name || '').trim().toLowerCase();
+                    return !str.startsWith('satisfied');
+                  })
+                : statusEffects;
             const visibleDriveKey =
               !isAnomaly && typeof npc === 'object' && npc !== null
                 ? String(npc?.visible_drive_state || '')
@@ -715,8 +809,33 @@ export const PresentNpcsCard = ({
                                 {stageLabel}
                               </span>
                             )}
-                            {actorExc?.climaxed && (
-                              <span className="text-amber-300 font-bold">💥</span>
+                            {climaxesCount >= 1 && (
+                              <span
+                                data-testid="npc-climax-count"
+                                className="inline-flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/35 font-bold font-mono tabular-nums leading-snug"
+                                title={t('scene.climax_count_title', 'Climaxes reached: {{count}}', {
+                                  count: climaxesCount,
+                                })}
+                              >
+                                <span aria-hidden="true">💥</span>
+                                <span>×{climaxesCount}</span>
+                              </span>
+                            )}
+                            {satisfactionState === 'satisfied' && (
+                              <span
+                                data-testid="npc-satisfaction-badge"
+                                className="text-[9px] px-1.5 py-0.5 rounded font-semibold leading-snug bg-emerald-500/20 text-emerald-200 border border-emerald-400/35"
+                              >
+                                {t('scene.partner_satisfied', 'Satisfied')}
+                              </span>
+                            )}
+                            {satisfactionState === 'not_satisfied' && (
+                              <span
+                                data-testid="npc-satisfaction-badge"
+                                className="text-[9px] px-1.5 py-0.5 rounded font-semibold leading-snug bg-rose-500/20 text-rose-200 border border-rose-400/35"
+                              >
+                                {t('scene.partner_not_satisfied', 'Not Satisfied')}
+                              </span>
                             )}
                             {statusLabel && (
                               <span
@@ -804,9 +923,9 @@ export const PresentNpcsCard = ({
                 )}
 
                 {/* Row 4: Status Effects */}
-                {statusEffects && statusEffects.length > 0 && (
+                {visibleStatusEffects && visibleStatusEffects.length > 0 && (
                   <div className="flex flex-wrap gap-1">
-                    {statusEffects.map((eff, eIdx) => (
+                    {visibleStatusEffects.map((eff, eIdx) => (
                       <StatusEffectBadge key={eIdx} effect={eff} />
                     ))}
                   </div>

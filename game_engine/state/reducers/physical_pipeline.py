@@ -81,10 +81,16 @@ def _init_physical_reduction_context(
     raw_actor_poses = pctx.outcome.get("actor_poses") or {}
     if isinstance(raw_actor_poses, dict):
         from game_engine.npcs.cast_planner import is_closed_world_session, resolve_present_pose_actor
+        from mechanics.characters.physical_state import resolve_canonical_actor_key
 
+        _cur_actors_pose = (
+            pctx.current_phys.get("actors")
+            if isinstance(pctx.current_phys, dict) and isinstance(pctx.current_phys.get("actors"), dict)
+            else {}
+        )
         _is_cw_pose = is_closed_world_session(pctx.session, pctx.session_id)
         _filter_poses = bool(_is_cw_pose or pctx.outcome.get("_cast_rejections") or isinstance(pctx.outcome.get("npcs_present"), list))
-        _party_names_pose = {"player", "you"}
+        _party_names_pose = {"player", "you", "user", "protagonist", "pc", "me"}
         for _pm_entry in (pctx.party or []):
             _pmc = _pm_entry[0] if isinstance(_pm_entry, (tuple, list)) and _pm_entry else _pm_entry
             if isinstance(_pmc, dict) and _pmc.get("name"):
@@ -102,7 +108,12 @@ def _init_physical_reduction_context(
                 continue
             _a_clean_p = str(a_name).strip()
             _a_low_p = _a_clean_p.lower()
-            _canon_pose_key = _a_clean_p
+            if _a_low_p in ("player", "you", "user", "protagonist", "pc", "me"):
+                _canon_pose_key = resolve_canonical_actor_key(
+                    _a_clean_p, _cur_actors_pose, party=pctx.party, session_id=pctx.session_id
+                )
+            else:
+                _canon_pose_key = _a_clean_p
             if _filter_poses and _a_low_p not in _party_names_pose:
                 _matched_npc_p = resolve_present_pose_actor(
                     _a_clean_p,
@@ -432,54 +443,80 @@ def _commit_post_physical_commitments_and_memories(pctx: _PhysicalReductionConte
                     db.update_contact_open_thread(session_id=pctx.session_id, npc_id=n_name, open_thread=thrd, emotional_tone=emo)
 
 
-def _apply_guarded_meta_clothing_updates(pctx: _PhysicalReductionContext) -> None:
-    """Apply validated `@@META cloth:` updates only in NSFW active intimate scenes, respecting Commando/Bra-less."""
+def _apply_guarded_meta_clothing_updates(pctx: _PhysicalReductionContext) -> set[tuple[str, str]]:
+    """Apply validated `@@META cloth:` updates.
+
+    Accessories/outerwear (`outerwear`, `footwear`, `head`, `face`, `gloves`) are allowed in ALL
+    modes & scenarios (child-safe). Core torso/lower/undergarment layers remain strictly gated to
+    adult NSFW active intimate scenes, respecting Commando/Bra-less.
+    """
+    applied_pairs: set[tuple[str, str]] = set()
     raw_updates = pctx.outcome.get("actor_clothing_updates") if isinstance(pctx.outcome, dict) else None
     if not isinstance(raw_updates, dict) or not raw_updates:
-        return
+        return applied_pairs
     try:
         from content import scenario_data
+        from mechanics.characters.physical_state import (
+            _canonical_clothing_slot,
+            resolve_canonical_actor_key,
+        )
         from mechanics.characters.rosters.origin_mode import is_child_player_profile
         from mechanics.intimacy.intimate_excitement import extract_blocking_garment_label
     except (NameError, UnboundLocalError, ImportError):
         raise
-    if not scenario_data.is_nsfw_scenario(str(pctx.scen_key or "")):
-        return
+
+    phys = pctx.updated_phys if isinstance(pctx.updated_phys, dict) else {}
+    actors = phys.get("actors") if isinstance(phys.get("actors"), dict) else None
+    if not actors:
+        return applied_pairs
+
+    always_safe_slots = {"outerwear", "footwear", "head", "face", "gloves"}
+    intimate_only_slots = {"top", "bottom", "under_top", "under_bottom"}
+    state_map = {"disheveled": "Disheveled", "displaced": "Displaced", "removed": "Removed"}
+
     lead_char = (
         (pctx.party[0][0] if isinstance(pctx.party[0], (tuple, list)) and pctx.party[0] else pctx.party[0])
         if (pctx.party and isinstance(pctx.party, list) and pctx.party[0])
         else {}
     )
-    if is_child_player_profile(pctx.session if isinstance(pctx.session, dict) else {}, lead_char):
-        return
-    phys = pctx.updated_phys if isinstance(pctx.updated_phys, dict) else {}
+    is_nsfw_scen = bool(scenario_data.is_nsfw_scenario(str(pctx.scen_key or "")))
+    is_child_pc = bool(is_child_player_profile(pctx.session if isinstance(pctx.session, dict) else {}, lead_char))
     flow = phys.get("intimacy_flow") if isinstance(phys.get("intimacy_flow"), dict) else {}
     flow_stage = str(flow.get("stage") or "").strip().upper()
-    if flow_stage not in ("S3", "S4", "S5", "S6") and not is_erotic_intimate_contact(phys.get("intimate_contact", "")):
-        return
-    actors = phys.get("actors") if isinstance(phys.get("actors"), dict) else None
-    if not actors:
-        return
+    allow_intimate_slots = bool(
+        is_nsfw_scen
+        and not is_child_pc
+        and (flow_stage in ("S3", "S4", "S5", "S6") or is_erotic_intimate_contact(phys.get("intimate_contact", "")))
+    )
 
-    valid_slots = {"outerwear", "top", "bottom", "under_top", "under_bottom"}
-    state_map = {"disheveled": "Disheveled", "displaced": "Displaced", "removed": "Removed"}
     for actor_raw, patch in raw_updates.items():
         if not isinstance(patch, dict) or not str(actor_raw or "").strip():
             continue
-        matched_k = match_actor_key(str(actor_raw).strip(), actors)
+        matched_k = resolve_canonical_actor_key(
+            str(actor_raw).strip(),
+            actors,
+            party=getattr(pctx, "party", None),
+            session_id=int(
+                getattr(pctx, "session_id", 0)
+                or (pctx.session.get("id") if isinstance(getattr(pctx, "session", None), dict) else 0)
+                or 0
+            ),
+        )
         if not matched_k or matched_k not in actors or not isinstance(actors[matched_k], dict):
             continue
         a_entry = actors[matched_k]
-        if str(a_entry.get("age_group") or "").strip().lower() == "child":
-            continue
+        is_child_actor = str(a_entry.get("age_group") or "").strip().lower() == "child"
         cloth = a_entry.get("clothing")
         if not isinstance(cloth, dict):
             continue
         canon = a_entry.get("canonical_outfit") if isinstance(a_entry.get("canonical_outfit"), dict) else {}
         for raw_slot, raw_st in patch.items():
-            slot_k = str(raw_slot or "").strip().lower()
+            slot_k = _canonical_clothing_slot(str(raw_slot or "").strip().lower())
             st_k = str(raw_st or "").strip().lower()
-            if slot_k not in valid_slots:
+            if slot_k in intimate_only_slots:
+                if not allow_intimate_slots or is_child_actor:
+                    continue
+            elif slot_k not in always_safe_slots:
                 continue
             cur_val = cloth.get(slot_k)
             cur_low = (
@@ -487,22 +524,154 @@ def _apply_guarded_meta_clothing_updates(pctx: _PhysicalReductionContext) -> Non
                 if isinstance(cur_val, dict)
                 else str(cur_val or "").strip().lower()
             )
-            if any(tok in cur_low for tok in ("none", "n/a", "commando", "bra-less", "braless")):
+            if slot_k in intimate_only_slots and any(tok in cur_low for tok in ("none", "n/a", "commando", "bra-less", "braless")):
                 continue
             if st_k in state_map:
-                if extract_blocking_garment_label(cur_val, slot_k, canon) is None and st_k == "disheveled":
+                if slot_k in intimate_only_slots and extract_blocking_garment_label(cur_val, slot_k, canon) is None and st_k == "disheveled":
                     continue
                 target_lbl = state_map[st_k]
                 if isinstance(cur_val, dict):
                     cloth[slot_k] = {**cur_val, "state": st_k}
                 else:
                     cloth[slot_k] = target_lbl
+                applied_pairs.add((matched_k, slot_k))
             elif st_k == "worn":
                 canon_val = canon.get(slot_k)
                 if isinstance(canon_val, str) and canon_val.strip() and not any(
                     tok in canon_val.lower() for tok in ("none", "n/a", "commando", "bra-less", "braless")
                 ):
                     cloth[slot_k] = canon_val.strip()
+                    applied_pairs.add((matched_k, slot_k))
+                elif slot_k in always_safe_slots:
+                    cloth[slot_k] = "Worn"
+                    applied_pairs.add((matched_k, slot_k))
+    return applied_pairs
+
+
+def _apply_player_action_and_prose_continuity(
+    pctx: _PhysicalReductionContext,
+    meta_cloth_pairs: set[tuple[str, str]],
+) -> None:
+    """Apply deterministic posture/gear/accessory updates from succeeded player actions and prose fallbacks."""
+    from mechanics.characters.physical_state import (
+        extract_base_posture,
+        find_player_actor_key,
+        infer_prose_self_physical_transitions,
+        resolve_gear_and_garment_action,
+        resolve_posture_shift_from_action,
+    )
+    from ..helpers import is_check_success
+
+    actors = pctx.updated_phys.get("actors") if isinstance(pctx.updated_phys, dict) else None
+    if not isinstance(actors, dict) or not actors:
+        return
+    p_key = find_player_actor_key(actors, party=pctx.party, session_id=pctx.session_id)
+    if not p_key or not isinstance(actors.get(p_key), dict):
+        return
+    player_act = actors[p_key]
+    cloth = player_act.setdefault("clothing", {})
+    canon = player_act.get("canonical_outfit") if isinstance(player_act.get("canonical_outfit"), dict) else {}
+
+    # Determine equipped weapon label from party inventory
+    eq_weapon: Optional[str] = None
+    if pctx.party and isinstance(pctx.party, list) and pctx.party[0]:
+        inv_list = pctx.party[0][1] if isinstance(pctx.party[0], (tuple, list)) and len(pctx.party[0]) > 1 else []
+        if isinstance(inv_list, list):
+            w_parts = [
+                str(it.get("name")).strip()
+                for it in inv_list
+                if isinstance(it, dict)
+                and ("equipped" not in it or bool(it.get("equipped")))
+                and it.get("slot") in ("Main Weapon", "Weapon", "Mainhand", "Main Hand", "Off-Hand Weapon", "Shield", "Offhand", "Off-hand", "Off Hand")
+                and it.get("name")
+            ]
+            if w_parts:
+                eq_weapon = " & ".join(w_parts)
+
+    raw_poses = pctx.phys_updates.get("actors") if isinstance(pctx.phys_updates.get("actors"), dict) else {}
+    p_pose_update = raw_poses.get(p_key) if isinstance(raw_poses.get(p_key), dict) else {}
+    meta_set_posture = bool(p_pose_update.get("posture"))
+    meta_set_holding = p_pose_update.get("holding") is not None
+    meta_cloth_slots = {sl for ak, sl in meta_cloth_pairs if ak == p_key}
+
+    # Check player action text(s)
+    stealth_st = pctx.session.get("stealth_state") if isinstance(pctx.session, dict) and isinstance(pctx.session.get("stealth_state"), dict) else {}
+    stage_st = pctx.session.get("scene_stage_state") if isinstance(pctx.session, dict) and isinstance(pctx.session.get("scene_stage_state"), dict) else {}
+    pa_map = stage_st.get("player_anchors") if isinstance(stage_st.get("player_anchors"), dict) else {}
+    anchor_label = ""
+    has_cover = False
+    for pa_rec in pa_map.values():
+        if isinstance(pa_rec, dict) and pa_rec.get("cover_active"):
+            has_cover = True
+            anchor_label = str(pa_rec.get("focal_point") or "").strip()
+            break
+
+    for act in (pctx.actions or []):
+        if not isinstance(act, dict):
+            continue
+        if act.get("success") is False or not is_check_success(act.get("check"), default_if_none=True):
+            continue
+        act_text = str(act.get("custom_action_text") or act.get("label") or act.get("action") or act.get("text") or "").strip()
+        is_stealth_act = bool(act.get("is_stealth") or str(act.get("stance") or "").lower() == "stealth")
+        ps = resolve_posture_shift_from_action(
+            act_text,
+            is_stealth=is_stealth_act or str(stealth_st.get("stance") or "").lower() == "stealth",
+            anchor_label=anchor_label,
+        )
+        if ps is not None:
+            canon_pos, fmt_pos = ps
+            player_act["posture"] = fmt_pos
+            meta_set_posture = True
+            if canon_pos == "standing":
+                # Sync stage cover off when explicitly standing up
+                for pa_rec in pa_map.values():
+                    if isinstance(pa_rec, dict) and pa_rec.get("cover_active"):
+                        pa_rec["cover_active"] = False
+                # Sync intimacy scene_position & clear stale oral kneeling act
+                flow_d = pctx.updated_phys.get("intimacy_flow")
+                if isinstance(flow_d, dict) and str(flow_d.get("stage") or "") in ("S1", "S2", "S3", "S4", "S5"):
+                    cur_sp = str(pctx.updated_phys.get("scene_position") or flow_d.get("scene_position") or "")
+                    if cur_sp in ("oral_give_kneeling", "oral_receive_kneeling", "reclining_foreplay", "seated_lap", ""):
+                        pctx.updated_phys["scene_position"] = "embrace_standing"
+                        flow_d["scene_position"] = "embrace_standing"
+                    exc_d = pctx.updated_phys.get("excitement")
+                    if isinstance(exc_d, dict) and exc_d.get("last_act") in ("oral_give", "oral_receive"):
+                        exc_d["last_act"] = "foreplay_nongenital"
+        gg = resolve_gear_and_garment_action(
+            act_text,
+            current_holding=str(player_act.get("holding") or ""),
+            clothing=cloth,
+            canonical_outfit=canon,
+            equipped_weapon=eq_weapon,
+        )
+        for sl_k, sl_v in gg["clothing_updates"].items():
+            cloth[sl_k] = sl_v
+            meta_cloth_slots.add(sl_k)
+        if gg["holding"] is not None:
+            player_act["holding"] = gg["holding"]
+            meta_set_holding = True
+
+    # Stage-manager cover -> crouching sync if posture is still generic standing
+    if has_cover and not meta_set_posture and extract_base_posture(player_act.get("posture")) == "standing":
+        player_act["posture"] = f"Crouching behind {anchor_label}" if anchor_label else "Crouching"
+        meta_set_posture = True
+
+    # Conservative 2nd-person non-quoted prose fallback safety net
+    prose_fb = infer_prose_self_physical_transitions(
+        str(pctx.outcome.get("outcome_narrative") or ""),
+        str(pctx.outcome.get("next_narrative") or ""),
+        player_act,
+        equipped_weapon=eq_weapon,
+        meta_set_posture=meta_set_posture,
+        meta_set_holding=meta_set_holding,
+        meta_cloth_slots=meta_cloth_slots,
+    )
+    for sl_k, sl_v in prose_fb["clothing_updates"].items():
+        cloth[sl_k] = sl_v
+    if prose_fb["holding"] is not None:
+        player_act["holding"] = prose_fb["holding"]
+    if prose_fb["posture"] is not None:
+        player_act["posture"] = prose_fb["posture"]
 
 
 def _reduce_physical_state_and_memories(
@@ -527,7 +696,8 @@ def _reduce_physical_state_and_memories(
     )
     apply_location_and_wardrobe_setup(pctx)
     merge_and_ground_scene_actors(pctx)
-    _apply_guarded_meta_clothing_updates(pctx)
+    _meta_cloth_pairs = _apply_guarded_meta_clothing_updates(pctx)
+    _apply_player_action_and_prose_continuity(pctx, _meta_cloth_pairs)
     apply_combat_focus_exclusion(pctx)
     pctx.defer_in_person_ts = True
     reduce_physical_intimacy_step(pctx)

@@ -584,7 +584,11 @@ def init_default_physical_state(
             is_male=is_male_char,
             undergarments_enabled=undergarments_on,
         )
-        equipped_weapon = snap["holding"] or "Empty hands"
+        equipped_weapon = "Empty hands"
+        if isinstance(opening_scene, dict) and (
+            opening_scene.get("in_combat") or opening_scene.get("nearby_enemies")
+        ):
+            equipped_weapon = snap["holding"] or "Empty hands"
 
         u_top_def, u_bot_def = _infer_initial_undergarments_state(char, eff_scen, session_id=session_id)
         existing_cloth: Dict[str, Any] = {}

@@ -4881,6 +4881,67 @@ def _run_pre_turn_phase_impl(
     if stage_info.get("is_movement"):
         session_for_phys["current_location"] = effective_location
         session_for_phys["current_npcs"] = pre_turn_stage_npcs
+    # Pre-turn deterministic player posture/gear/accessory preview so Z3 sees the new state immediately
+    try:
+        import copy as _copy_pt
+        from mechanics.characters.physical_state import (
+            find_player_actor_key as _pt_find_player_actor_key,
+            resolve_gear_and_garment_action as _pt_resolve_gear_action,
+            resolve_posture_shift_from_action as _pt_resolve_posture_shift,
+        )
+        from game_engine.state.helpers import is_check_success as _pt_chk_ok
+
+        _pt_raw_phys = session_for_phys.get("physical_state")
+        if isinstance(_pt_raw_phys, dict) and isinstance(_pt_raw_phys.get("actors"), dict) and actions:
+            _pt_phys = _copy_pt.deepcopy(_pt_raw_phys)
+            _pt_pk = _pt_find_player_actor_key(_pt_phys["actors"], party=party, session_id=int(session.get("id") or 0))
+            if _pt_pk and isinstance(_pt_phys["actors"].get(_pt_pk), dict):
+                _pt_pact = _pt_phys["actors"][_pt_pk]
+                _pt_cloth = _pt_pact.setdefault("clothing", {})
+                _pt_canon = _pt_pact.get("canonical_outfit") if isinstance(_pt_pact.get("canonical_outfit"), dict) else {}
+                _pt_inv = (party[0][1] if (party and isinstance(party[0], (tuple, list)) and len(party[0]) > 1) else [])
+                _pt_wpn_parts = [
+                    str(it.get("name")).strip()
+                    for it in (_pt_inv or [])
+                    if isinstance(it, dict)
+                    and ("equipped" not in it or bool(it.get("equipped")))
+                    and it.get("slot") in ("Main Weapon", "Weapon", "Mainhand", "Main Hand", "Off-Hand Weapon", "Shield", "Offhand", "Off-hand", "Off Hand")
+                    and it.get("name")
+                ]
+                _pt_eq_wpn = " & ".join(_pt_wpn_parts) if _pt_wpn_parts else None
+                _pt_mutated = False
+                for _pa in actions:
+                    if not isinstance(_pa, dict):
+                        continue
+                    if _pa.get("success") is False or not _pt_chk_ok(_pa.get("check"), default_if_none=True):
+                        continue
+                    _pa_txt = str(_pa.get("custom_action_text") or _pa.get("label") or _pa.get("action") or _pa.get("text") or "").strip()
+                    _pt_ps = _pt_resolve_posture_shift(
+                        _pa_txt,
+                        is_stealth=bool(_pa.get("is_stealth") or str(_pa.get("stance") or "").lower() == "stealth"),
+                    )
+                    if _pt_ps is not None:
+                        _pt_pact["posture"] = _pt_ps[1]
+                        _pt_mutated = True
+                    _pt_gg = _pt_resolve_gear_action(
+                        _pa_txt,
+                        current_holding=str(_pt_pact.get("holding") or ""),
+                        clothing=_pt_cloth,
+                        canonical_outfit=_pt_canon,
+                        equipped_weapon=_pt_eq_wpn,
+                    )
+                    for _gk, _gv in _pt_gg["clothing_updates"].items():
+                        _pt_cloth[_gk] = _gv
+                        _pt_mutated = True
+                    if _pt_gg["holding"] is not None:
+                        _pt_pact["holding"] = _pt_gg["holding"]
+                        _pt_mutated = True
+                if _pt_mutated:
+                    session_for_phys["physical_state"] = _pt_phys
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
     phys_prompt_block = build_physical_prompt_block(
         session_for_phys, party,
         is_combat=is_in_combat(session),

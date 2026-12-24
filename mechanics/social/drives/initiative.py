@@ -113,6 +113,9 @@ class _InitiativeContext:
     allows_flirt: bool = False
     effective_privacy: str = "public"
     mutual_ties: tuple[Mapping[str, Any], ...] = ()
+    partner_just_climaxed: bool = False
+    partner_climaxed: bool = False
+    partner_satisfaction: str = ""
 
     def privacy_ok(self, target_stage: str) -> bool:
         """Return True when target_stage meets public/discreet/private venue rules."""
@@ -148,6 +151,9 @@ class _InitiativeContext:
             player_meter=self.player_meter,
             player_bottom_worn=self.player_bottom_worn,
             partner_bottom_worn=self.partner_bottom_worn,
+            partner_just_climaxed=self.partner_just_climaxed,
+            partner_climaxed=self.partner_climaxed,
+            partner_satisfaction=self.partner_satisfaction,
         )
 
     def pick_safe_s0_want(self, safe_s0_drive: str) -> dict[str, Any]:
@@ -672,8 +678,17 @@ def _resolve_player_yielded(ctx: _InitiativeContext) -> dict[str, Any]:
         if ctx.desire_room_mode:
             r2_capable = bool(ctx.allow_lust)
         else:
-            r2_capable = (ctx.dynamic == "voracious" or ctx.openness == "shameless") and ctx.allow_lust and not ctx.player_in_refractory
-        if r2_capable and (ctx.desire_room_mode or bool(ctx.drive_state.get("round_two_ready")) or ctx.drive == "lustful"):
+            r2_capable = (
+                (ctx.partner_satisfaction == "not_satisfied" or ctx.dynamic == "voracious" or ctx.openness == "shameless")
+                and ctx.allow_lust
+                and not ctx.player_in_refractory
+            )
+        if r2_capable and (
+            ctx.desire_room_mode
+            or ctx.partner_satisfaction == "not_satisfied"
+            or bool(ctx.drive_state.get("round_two_ready"))
+            or ctx.drive == "lustful"
+        ):
             return _build_initiative_result(
                 mode="bid",
                 bid_type="round_two",
@@ -822,7 +837,11 @@ def _resolve_escalated_pacing(ctx: _InitiativeContext) -> dict[str, Any]:
 
 def _resolve_post_climax_or_s6(ctx: _InitiativeContext) -> dict[str, Any] | None:
     if ctx.allow_romantic_or_intimate and ctx.stage_code in ("S4", "S5") and ctx.partner_unfulfilled:
-        if _maybe_partner_demand(ctx) or (ctx.drive == "lustful" and ctx.dynamic in ("commanding", "voracious", "provocateur")):
+        if (
+            ctx.partner_satisfaction == "not_satisfied"
+            or _maybe_partner_demand(ctx)
+            or (ctx.drive == "lustful" and ctx.dynamic in ("commanding", "voracious", "provocateur"))
+        ):
             return _build_initiative_result(
                 mode="bid",
                 bid_type="finish_me",
@@ -838,13 +857,17 @@ def _resolve_post_climax_or_s6(ctx: _InitiativeContext) -> dict[str, Any] | None
         else:
             r2_eligible = (
                 ctx.allow_lust
-                and (ctx.dynamic == "voracious" or ctx.openness == "shameless")
+                and (ctx.partner_satisfaction == "not_satisfied" or ctx.dynamic == "voracious" or ctx.openness == "shameless")
                 and not ctx.player_in_refractory
                 and not ctx.in_block_cooldown
             )
         if r2_eligible:
             digest_r2 = hashlib.md5(f"round_two:{ctx.sid}:{ctx.turn_number}:{ctx.npc_key}".encode("utf-8")).hexdigest()
-            if bool(ctx.drive_state.get("round_two_ready")) or ((int(digest_r2[:8], 16) % 100) / 100.0) < 0.60:
+            if (
+                ctx.partner_satisfaction == "not_satisfied"
+                or bool(ctx.drive_state.get("round_two_ready"))
+                or ((int(digest_r2[:8], 16) % 100) / 100.0) < 0.60
+            ):
                 return _build_initiative_result(
                     mode="bid",
                     bid_type="round_two",
@@ -1123,10 +1146,27 @@ def _build_initiative_context(
                     _ctx_n_bot_worn = has_blocking_lower_garment(_cl_i, _co_i)
         except Exception:
             pass
+    _sat_map_ctx = ex_dict.get("partner_satisfaction") if isinstance(ex_dict.get("partner_satisfaction"), Mapping) else {}
+    _p_sat_ctx = str(
+        (npc_ex.get("satisfaction_state") if isinstance(npc_ex, Mapping) else "")
+        or _sat_map_ctx.get(npc_name)
+        or ""
+    ).strip().lower()
+    if not _p_sat_ctx and _sat_map_ctx:
+        for _sk_ctx, _sv_ctx in _sat_map_ctx.items():
+            if str(_sk_ctx).strip().lower() == npc_name.lower():
+                _p_sat_ctx = str(_sv_ctx or "").strip().lower()
+                break
+    _p_just_clim_ctx = bool(npc_ex.get("just_climaxed")) if isinstance(npc_ex, Mapping) else False
+    _p_clim_ctx = bool(
+        (isinstance(npc_ex, Mapping) and (npc_ex.get("climaxed") or safe_int(npc_ex.get("climaxes_count"), 0) > 0))
+        or c_dict.get("climaxed")
+    )
     p_climaxed = bool(sess.get("player_climaxed") or (isinstance(p_actor, Mapping) and safe_int(p_actor.get("climaxes_count"), 0) > 0))
     partner_unfulfilled = bool(
         sess.get("partner_unfulfilled")
-        or (p_climaxed and safe_int(npc_ex.get("climaxes_count"), 0) == 0 and not bool(c_dict.get("climaxed")))
+        or _p_sat_ctx == "not_satisfied"
+        or (p_climaxed and not _p_clim_ctx)
     )
     in_refractory = bool(sess.get("player_in_refractory") or (isinstance(p_actor, Mapping) and safe_int(p_actor.get("in_refractory"), 0) > 0))
     node_id, node_loc = _extract_relocation_target(nearby_private_node)
@@ -1191,6 +1231,9 @@ def _build_initiative_context(
         allows_flirt=bool(allows_flirt),
         effective_privacy=str(effective_privacy or "public").strip().lower() or "public",
         mutual_ties=tuple(mutual_ties or ()),
+        partner_just_climaxed=_p_just_clim_ctx,
+        partner_climaxed=_p_clim_ctx,
+        partner_satisfaction=_p_sat_ctx,
     )
 
 
