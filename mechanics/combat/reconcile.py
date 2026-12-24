@@ -270,6 +270,10 @@ def reconcile_combat_results(
 
     # Session enemies, NPCs, and Resonance Pips were mutated by precompute_combat_turn (or passed in precomputed)
     if isinstance(precomputed, dict):
+        if isinstance(precomputed.get("_vitals_ledger"), dict):
+            llm_outcome["_vitals_ledger"] = precomputed["_vitals_ledger"]
+        if precomputed.get("_combat_vitals_authoritative"):
+            llm_outcome["_combat_vitals_authoritative"] = True
         if precomputed.get("fled_battle"):
             session["nearby_enemies"] = []
             precomputed["surviving_enemies"] = []

@@ -33,6 +33,82 @@ from .models import (
 )
 
 
+def _commit_vitals_ledger_if_authoritative(
+    session_id: int,
+    outcome: Any,
+    uid_char_cache: Dict[Any, Any],
+    party: Optional[List[Any]] = None,
+) -> bool:
+    """Commit `outcome['_vitals_ledger']` end_hp/end_temp_hp/end_mp exactly once inside an active UnitOfWork."""
+    if not isinstance(outcome, dict) or outcome.get("_combat_vitals_committed"):
+        return False
+    raw_ledger = outcome.get("_vitals_ledger")
+    if not isinstance(raw_ledger, dict):
+        return False
+    if not raw_ledger and not outcome.get("_combat_vitals_authoritative"):
+        return False
+    for raw_key, entry in raw_ledger.items():
+        if not isinstance(entry, dict):
+            continue
+        cid_raw = entry.get("character_id", raw_key)
+        try:
+            cid = int(cid_raw)
+        except (TypeError, ValueError):
+            continue
+        uid_raw = entry.get("user_id")
+        uid_int: Optional[int] = None
+        if uid_raw is not None:
+            try:
+                uid_int = int(uid_raw)
+            except (TypeError, ValueError):
+                uid_int = None
+        cached_char = uid_char_cache.get(uid_int) if uid_int is not None else None
+        if not isinstance(cached_char, dict) and cid > 0:
+            cached_char = db.get_character_by_id(cid)
+            if isinstance(cached_char, dict) and cached_char.get("user_id") is not None:
+                uid_int = int(cached_char["user_id"])
+                uid_char_cache[uid_int] = cached_char
+        if uid_int is None:
+            continue
+        target_cid = int(cached_char["id"]) if isinstance(cached_char, dict) and cached_char.get("id") else cid
+        base_max_hp = int((cached_char or {}).get("max_hp", 100) or 100)
+        base_max_mp = int((cached_char or {}).get("max_mp", 50) or 50)
+        eff_max_hp = max(
+            1,
+            int(entry.get("effective_max_hp") if entry.get("effective_max_hp") is not None else base_max_hp),
+        )
+        eff_max_mp = max(
+            0,
+            int(entry.get("effective_max_mp") if entry.get("effective_max_mp") is not None else base_max_mp),
+        )
+        end_hp = max(0, min(eff_max_hp, int(entry.get("end_hp", base_max_hp) or 0)))
+        end_temp_hp = max(0, int(entry.get("end_temp_hp", 0) or 0))
+        end_mp = max(0, min(eff_max_mp, int(entry.get("end_mp", base_max_mp) or 0)))
+        db.update_character_fields(
+            uid_int,
+            session_id=session_id,
+            character_id=target_cid,
+            hp=end_hp,
+            temp_hp=end_temp_hp,
+            mp=end_mp,
+        )
+        if isinstance(uid_char_cache.get(uid_int), dict):
+            uid_char_cache[uid_int]["hp"] = end_hp
+            uid_char_cache[uid_int]["temp_hp"] = end_temp_hp
+            uid_char_cache[uid_int]["mp"] = end_mp
+        for p_entry in (party or ()):
+            p_char = p_entry[0] if isinstance(p_entry, (tuple, list)) and p_entry else p_entry
+            if isinstance(p_char, dict) and (
+                (p_char.get("id") is not None and int(p_char["id"]) == target_cid)
+                or (uid_int is not None and p_char.get("user_id") is not None and int(p_char["user_id"]) == uid_int)
+            ):
+                p_char["hp"] = end_hp
+                p_char["temp_hp"] = end_temp_hp
+                p_char["mp"] = end_mp
+    outcome["_combat_vitals_committed"] = True
+    return True
+
+
 def _resolve_sync_academic_picks_batch(
     session_id: int,
     fallback_user_id: int,
@@ -2185,6 +2261,8 @@ async def _resolve_action_inner(
                 or outcome.get("_staged_domain_vitals")
                 or outcome.get("_party_defeated_notice")
                 or outcome.get("_intimacy_vitals_applied")
+                or outcome.get("_vitals_ledger")
+                or outcome.get("_combat_vitals_authoritative")
                 or outcome.get("fulfilled_commitments")
             ))
             or any(
@@ -2294,10 +2372,21 @@ async def _resolve_action_inner(
         for _vs_uid, _vs_effs, _vs_sid, _vs_cid in _coalesced_vitals_status.values():
             db.set_status_effects(_vs_uid, _vs_effs, session_id=_vs_sid, character_id=_vs_cid)
 
+        _ledger_authoritative = isinstance(outcome, dict) and bool(
+            outcome.get("_combat_vitals_authoritative")
+            or outcome.get("_combat_vitals_committed")
+            or isinstance(outcome.get("_vitals_ledger"), dict)
+        )
         _hp_delta_accepts_char = _callable_accepts_kwarg(db.apply_hp_mp_delta, "char")
         for _dw_kind, _dw_payload in deferred_tail_writes_local:
             if _dw_kind == "vitals_hp_mp":
                 _vh_uid, _vh_hp, _vh_mp, _vh_gold, _vh_thp, _vh_sid, _vh_cid, _vh_pre_char = _dw_payload
+                if _ledger_authoritative:
+                    _vh_hp = 0
+                    _vh_mp = 0
+                    _vh_thp = 0
+                    if not _vh_gold:
+                        continue
                 _vh_kwargs: Dict[str, Any] = {"character_id": _vh_cid, "session_id": _vh_sid}
                 _vh_base = (
                     _fresh_pre_vitals_chars.get(int(_vh_uid), _vh_pre_char)
@@ -2320,25 +2409,32 @@ async def _resolve_action_inner(
                     and int(_vh_uid) in uid_char_cache
                     and isinstance(uid_char_cache[int(_vh_uid)], dict)
                 ):
-                    for _vk in ("hp", "mp", "temp_hp", "gold"):
+                    _res_sync_keys = ("gold",) if _ledger_authoritative else ("hp", "mp", "temp_hp", "gold")
+                    for _vk in _res_sync_keys:
                         if _vk in _vh_res:
                             uid_char_cache[int(_vh_uid)][_vk] = _vh_res[_vk]
 
+        _commit_vitals_ledger_if_authoritative(session_id, outcome, uid_char_cache, party=party)
+
         _regen_accepts_char = _callable_accepts_kwarg(db.apply_turn_regen, "char")
-        for _dw_kind, _dw_payload in deferred_tail_writes_local:
-            if _dw_kind == "regen":
-                for _rg_uid, _rg_sid, _rg_cid in _dw_payload:
-                    _rg_kwargs: Dict[str, Any] = {}
-                    if _rg_sid is not None or _rg_cid is not None:
-                        _rg_kwargs["session_id"] = _rg_sid
-                        _rg_kwargs["character_id"] = _rg_cid
-                    if _regen_accepts_char and _rg_uid is not None and int(_rg_uid) in uid_char_cache:
-                        _rg_kwargs["char"] = uid_char_cache[int(_rg_uid)]
-                    _rg_res = db.apply_turn_regen(_rg_uid, **_rg_kwargs)
-                    if isinstance(_rg_res, dict) and _rg_uid is not None and int(_rg_uid) in uid_char_cache and isinstance(uid_char_cache[int(_rg_uid)], dict):
-                        for _rk in ("hp", "mp", "temp_hp", "gold"):
-                            if _rk in _rg_res:
-                                uid_char_cache[int(_rg_uid)][_rk] = _rg_res[_rk]
+        if not (
+            isinstance(outcome, dict)
+            and (outcome.get("_combat_vitals_committed") or outcome.get("_combat_vitals_authoritative"))
+        ):
+            for _dw_kind, _dw_payload in deferred_tail_writes_local:
+                if _dw_kind == "regen":
+                    for _rg_uid, _rg_sid, _rg_cid in _dw_payload:
+                        _rg_kwargs: Dict[str, Any] = {}
+                        if _rg_sid is not None or _rg_cid is not None:
+                            _rg_kwargs["session_id"] = _rg_sid
+                            _rg_kwargs["character_id"] = _rg_cid
+                        if _regen_accepts_char and _rg_uid is not None and int(_rg_uid) in uid_char_cache:
+                            _rg_kwargs["char"] = uid_char_cache[int(_rg_uid)]
+                        _rg_res = db.apply_turn_regen(_rg_uid, **_rg_kwargs)
+                        if isinstance(_rg_res, dict) and _rg_uid is not None and int(_rg_uid) in uid_char_cache and isinstance(uid_char_cache[int(_rg_uid)], dict):
+                            for _rk in ("hp", "mp", "temp_hp", "gold"):
+                                if _rk in _rg_res:
+                                    uid_char_cache[int(_rg_uid)][_rk] = _rg_res[_rk]
 
         # 2) Remaining deferred apply_outcome tail writes (zero-SELECT physical state / timestamp / coalesced session fields)
         _phys_tables_changed = False

@@ -7,6 +7,7 @@ the zero-stat-leakage LLM narrative directive.
 """
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import random
@@ -15,6 +16,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import db
 from content import scenario_data
+from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.combat.awakened_resonance import (
     ensure_autonomous_construct,
     init_enemy_stability_profile,
@@ -39,6 +41,7 @@ from .targeting import (
     update_threat_on_action,
 )
 from .types import get_combatant_stat
+from .vitals_ledger import create_vitals_ledger, record_vitals_event
 
 logger = logging.getLogger(__name__)
 _get_entity_stat = get_combatant_stat
@@ -637,19 +640,38 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         if isinstance(x, dict) and x.get("name")
     }
     player_chars: List[Dict[str, Any]] = []
+    working_party: List[Any] = []
+    live_to_working: Dict[int, Dict[str, Any]] = {}
     for idx_p, p in enumerate(party):
-        char_obj = p[0] if isinstance(p, (tuple, list)) else p
+        is_seq = isinstance(p, (tuple, list))
+        char_obj = p[0] if is_seq else p
         if not isinstance(char_obj, dict):
+            working_party.append(p)
             continue
-        _parse_status_list(char_obj)
         nm_low = str(char_obj.get("name") or "").strip().lower()
         is_companion_entry = (
             idx_p > 0
             and char_obj.get("user_id") is None
             and (nm_low in known_npc_names or str(char_obj.get("id") or "").startswith("npc:") or char_obj.get("_is_party_npc"))
         )
+        working_char = copy.deepcopy(char_obj)
+        _parse_status_list(working_char)
+        live_to_working[id(char_obj)] = working_char
+        if is_seq:
+            working_party.append((working_char, *p[1:]))
+        else:
+            working_party.append(working_char)
         if not is_companion_entry:
-            player_chars.append(char_obj)
+            player_chars.append(working_char)
+
+    working_actions: List[Any] = []
+    for raw_act in (actions or []):
+        if isinstance(raw_act, dict) and id(raw_act.get("char")) in live_to_working:
+            act_copy = dict(raw_act)
+            act_copy["char"] = live_to_working[id(raw_act["char"])]
+            working_actions.append(act_copy)
+        else:
+            working_actions.append(raw_act)
 
     acting_char_data = player_chars[0] if player_chars else {}
     acting_char_name = acting_char_data.get("name", "Hero")
@@ -806,13 +828,66 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                     session_id=sess_id_cbt,
                 )
 
+    effective_caps_by_cid: Dict[int, Tuple[int, int]] = {}
+    working_start_snapshots: List[Tuple[Dict[str, Any], int, int, int, int]] = []
+    used_ledger_ids: set[int] = set()
+    pre_eq_lookup = (
+        session.get("_preloaded_equipment_by_uid")
+        if isinstance(session, dict) and isinstance(session.get("_preloaded_equipment_by_uid"), dict)
+        else {}
+    )
+    for idx_pc, _pc in enumerate(player_chars):
+        raw_cid = _pc.get("id")
+        if raw_cid is not None:
+            try:
+                l_cid = int(raw_cid)
+            except (TypeError, ValueError):
+                l_cid = -(idx_pc + 1)
+        elif _pc.get("user_id") is not None:
+            try:
+                cand_uid = int(_pc["user_id"])
+            except (TypeError, ValueError):
+                cand_uid = -(idx_pc + 1)
+            l_cid = cand_uid if cand_uid not in used_ledger_ids else -(idx_pc + 1)
+        else:
+            l_cid = -(idx_pc + 1)
+        while l_cid in used_ledger_ids:
+            l_cid -= 1
+        used_ledger_ids.add(l_cid)
+        base_max_hp = max(1, int(_pc.get("max_hp") if _pc.get("max_hp") is not None else 100))
+        base_max_mp = max(0, int(_pc.get("max_mp") if _pc.get("max_mp") is not None else 50))
+        eff_max_hp = base_max_hp
+        eff_max_mp = base_max_mp
+        if _pc.get("user_id"):
+            try:
+                pc_eq = pre_eq_lookup.get(int(_pc["user_id"]))
+            except (TypeError, ValueError):
+                pc_eq = None
+            if isinstance(pc_eq, dict) and pc_eq:
+                eq_list = [v for v in pc_eq.values() if isinstance(v, dict)]
+                if eq_list:
+                    attrs_cap = calculate_combat_attributes(_pc, eq_list, session_id=sess_id_cbt)
+                    eff_max_hp = max(1, base_max_hp + int(attrs_cap.get("bonus_max_hp") or 0))
+                    eff_max_mp = max(0, base_max_mp + int(attrs_cap.get("bonus_max_mp") or 0))
+        effective_caps_by_cid[l_cid] = (eff_max_hp, eff_max_mp)
+        working_start_snapshots.append(
+            (
+                _pc,
+                l_cid,
+                max(0, int(_pc.get("hp") if _pc.get("hp") is not None else eff_max_hp)),
+                max(0, int(_pc.get("temp_hp") or 0)),
+                max(0, int(_pc.get("mp") if _pc.get("mp") is not None else eff_max_mp)),
+            )
+        )
+    vitals_ledger = create_vitals_ledger(player_chars, effective_caps_by_cid=effective_caps_by_cid)
+
     try:
-        seasonal_bundle = resolve_combat_seasonal_context(session, party=party, acting_char=acting_char_data)
+        seasonal_bundle = resolve_combat_seasonal_context(session, party=working_party, acting_char=acting_char_data)
         seasonal_combat_mods = seasonal_bundle["combat_modifiers"]
         seasonal_weather_ctx = seasonal_bundle["weather_context"]
 
         ctx: Dict[str, Any] = {
-            "session": session, "party": party, "actions": actions, "enemies": enemies,
+            "session": session, "party": working_party, "actions": working_actions, "enemies": enemies,
             "player_chars": player_chars, "acting_char_data": acting_char_data, "acting_char_name": acting_char_name,
             "player_luk_val": player_luk_val, "is_anom_combat": is_anom_combat, "sess_id_cbt": sess_id_cbt, "scen_cbt": scen_cbt,
             "friendly_npcs": friendly_npcs, "active_party_npcs": active_party_npcs, "current_npcs": current_npcs,
@@ -1019,7 +1094,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             persisted_party_npcs.append(p_clean)
         session["party_npcs"] = persisted_party_npcs
         if combat_over:
-            for p_raw in party:
+            for p_raw in working_party:
                 p_obj = p_raw[0] if isinstance(p_raw, (tuple, list)) else p_raw
                 if isinstance(p_obj, dict) and p_obj not in player_chars:
                     reset_combatant_cooldowns(p_obj)
@@ -1069,6 +1144,58 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             f"Narrate their fatal death with grim urban-horror gravity (zero raw HP digits)."
         )
 
+    atk_label = ", ".join(attackers_against_player) if attackers_against_player else "enemy"
+    for wp_char, l_cid, s_hp, s_thp, s_mp in working_start_snapshots:
+        if l_cid not in vitals_ledger:
+            continue
+        wp_name = str(wp_char.get("name") or "Hero")
+        e_hp = max(0, int(wp_char.get("hp") if wp_char.get("hp") is not None else 0))
+        e_thp = max(0, int(wp_char.get("temp_hp") or 0))
+        e_mp = max(0, int(wp_char.get("mp") if wp_char.get("mp") is not None else 0))
+        heal_amt = max(0, int(player_heal_by_name.get(wp_name, 0) or 0))
+        dmg_amt = max(0, int(player_damage_by_name.get(wp_name, 0) or 0))
+        thp_diff = e_thp - s_thp
+        mp_diff = e_mp - s_mp
+        if heal_amt > 0:
+            record_vitals_event(vitals_ledger, l_cid, kind="heal", hp_delta=heal_amt, actor=wp_name)
+        if dmg_amt > 0 or thp_diff < 0:
+            record_vitals_event(
+                vitals_ledger,
+                l_cid,
+                kind="damage",
+                hp_delta=-dmg_amt if dmg_amt > 0 else 0,
+                temp_hp_delta=thp_diff if thp_diff < 0 else 0,
+                actor=atk_label,
+            )
+        if thp_diff > 0:
+            record_vitals_event(vitals_ledger, l_cid, kind="temp_hp", temp_hp_delta=thp_diff, actor=wp_name)
+        if mp_diff != 0:
+            record_vitals_event(
+                vitals_ledger,
+                l_cid,
+                kind="mp_refund" if mp_diff > 0 else "mp_cost",
+                mp_delta=mp_diff,
+                actor=wp_name,
+            )
+        cur_entry = vitals_ledger[l_cid]
+        if cur_entry["end_hp"] != e_hp or cur_entry["end_mp"] != e_mp:
+            if e_hp > cur_entry["end_hp"]:
+                corr_kind = "heal"
+            elif e_hp < cur_entry["end_hp"]:
+                corr_kind = "damage"
+            elif e_mp > cur_entry["end_mp"]:
+                corr_kind = "mp_refund"
+            else:
+                corr_kind = "mp_cost"
+            record_vitals_event(
+                vitals_ledger,
+                l_cid,
+                kind=corr_kind,
+                override_hp=e_hp if cur_entry["end_hp"] != e_hp else None,
+                override_mp=e_mp if cur_entry["end_mp"] != e_mp else None,
+                actor=wp_name,
+            )
+
     return {
         "directive": "\n".join(directive_lines),
         "slain_civilians": slain_civilians,
@@ -1108,4 +1235,6 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         "player_resonance_pips": session.get("player_resonance_pips", {}) if isinstance(session, dict) else {},
         "seasonal_combat_modifiers": seasonal_combat_mods,
         "seasonal_hazard_events": ctx.get("seasonal_hazard_events", []),
+        "_vitals_ledger": vitals_ledger,
+        "_combat_vitals_authoritative": True,
     }

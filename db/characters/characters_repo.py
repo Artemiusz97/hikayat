@@ -1340,6 +1340,8 @@ def apply_hp_mp_delta(
     character_id: int | None = None,
     session_id: int | None = None,
     char: dict | None = None,
+    effective_max_hp: int | None = None,
+    effective_max_mp: int | None = None,
 ):
     if not (isinstance(char, dict) and char.get("id")):
         char = None
@@ -1360,6 +1362,8 @@ def apply_hp_mp_delta(
     
     current_temp_hp = char.get("temp_hp", 0)
     current_hp = char.get("hp", 0)
+    cap_max_hp = int(effective_max_hp) if effective_max_hp is not None else int(char.get("max_hp", 100) or 100)
+    cap_max_mp = int(effective_max_mp) if effective_max_mp is not None else int(char.get("max_mp", 50) or 50)
     
     # Handle damage absorption through Temp HP
     if hp_delta < 0:
@@ -1370,11 +1374,11 @@ def apply_hp_mp_delta(
         else:
             remaining_damage = damage - current_temp_hp
             new_temp_hp = 0
-            new_hp = max(0, min(char.get("max_hp", 100), current_hp - remaining_damage))
+            new_hp = max(0, min(cap_max_hp, current_hp - remaining_damage))
     else:
         # Healing only applies to base HP, never Temp HP
         new_temp_hp = current_temp_hp
-        new_hp = max(0, min(char.get("max_hp", 100), current_hp + hp_delta))
+        new_hp = max(0, min(cap_max_hp, current_hp + hp_delta))
         
     # Apply explicit temp HP buffs/drains
     if temp_hp_delta != 0:
@@ -1383,7 +1387,7 @@ def apply_hp_mp_delta(
         else:
             new_temp_hp = max(0, new_temp_hp + temp_hp_delta)
         
-    new_mp = max(0, min(char.get("max_mp", 50), char.get("mp", 0) + mp_delta))
+    new_mp = max(0, min(cap_max_mp, char.get("mp", 0) + mp_delta))
     new_gold = max(0, char.get("gold", 0) + gold_delta)
     if (
         new_hp == current_hp

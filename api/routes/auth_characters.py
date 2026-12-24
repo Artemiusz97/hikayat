@@ -14,6 +14,7 @@ from ..security import (
     issue_actor_token,
     require_authenticated_user,
     verify_optional_strict_actor,
+    verify_session_participant,
     verify_user_access,
 )
 
@@ -1743,25 +1744,29 @@ async def delete_character_endpoint(user_id: int, character_id: int, request: Re
 
 
 @router.get("/api/character/{user_id}")
-async def get_character(user_id: int, request: Request = None):
+async def get_character(user_id: int, session_id: Optional[int] = None, request: Request = None):
     """Fetches full character sheet, stats, HP/MP, level, and unspent stat points."""
     await verify_user_access(request, user_id)
+    verified_session = None
+    if session_id is not None:
+        verified_session, _ = await verify_session_participant(request, int(session_id), user_id)
     canonical_id = await adb(db.resolve_canonical_user_id, user_id)
-    char = await adb(db.get_character, canonical_id)
+    char = await adb(db.get_character, canonical_id, session_id=int(session_id) if session_id is not None else None)
     if not char:
         raise HTTPException(status_code=404, detail="Character not found")
 
-    active_sid = None
-    active_session = None
-    try:
-        active_sid = await adb(db.get_active_session_id_for_user, canonical_id)
-        if not active_sid and char.get("active_session_id"):
-            active_sid = int(char["active_session_id"])
-        if active_sid:
-            active_session = await adb(db.get_session, int(active_sid))
-    except Exception:
-        active_sid = None
-        active_session = None
+    active_sid = int(session_id) if session_id is not None else None
+    active_session = verified_session
+    if active_sid is None:
+        try:
+            active_sid = await adb(db.get_active_session_id_for_user, canonical_id)
+            if not active_sid and char.get("active_session_id"):
+                active_sid = int(char["active_session_id"])
+            if active_sid:
+                active_session = await adb(db.get_session, int(active_sid))
+        except Exception:
+            active_sid = None
+            active_session = None
 
     char_dict = _format_character_dict(char, session=active_session)
     phys_st = None
@@ -1780,10 +1785,10 @@ async def get_character(user_id: int, request: Request = None):
         pass
     char_dict.setdefault("clothing_status", "Fully Clothed 👕")
     capacity = await adb(db.get_character_inventory_capacity, canonical_id, char_dict, active_sid)
-    items = await adb(db.get_inventory, canonical_id)
+    items = await adb(db.get_inventory, canonical_id, char_dict, session_id=active_sid)
     used_slots = db.compute_inventory_used_slots(items)
 
-    equipment = await adb(db.get_equipment, canonical_id)
+    equipment = await adb(db.get_equipment, canonical_id, char=char_dict, session_id=active_sid)
     equipped_list = [item for item in equipment.values() if item] if equipment else None
     from content.scenario_data import is_non_combat_scenario
     char_scen = char_dict.get("scenario", "fantasy")
