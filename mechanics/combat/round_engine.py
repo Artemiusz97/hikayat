@@ -682,20 +682,21 @@ def execute_dynamic_round(ctx: dict[str, Any], rng: random.Random) -> dict[str, 
             if isinstance(pc, dict)
         }
 
+        step_res: Any = None
         if side == "player":
-            resolve_player_step(ctx, actor, entry.get("action"))
-            acted_cooldown_ids.add(id(actor))
+            step_res = resolve_player_step(ctx, actor, entry.get("action"))
         elif side == "ally":
-            resolve_ally_step(ctx, actor)
-            acted_cooldown_ids.add(id(actor))
+            step_res = resolve_ally_step(ctx, actor)
         else:
-            resolve_enemy_step(
+            step_res = resolve_enemy_step(
                 ctx,
                 actor,
                 armed_prior_ids=armed_prior_ids,
                 cap_solo_1vn=cap_solo_1vn,
                 step_state=enemy_step_state,
             )
+
+        if isinstance(step_res, dict) and step_res.get("cooldowns_ticked"):
             acted_cooldown_ids.add(id(actor))
 
         _sync_step_vitals_to_ledger(ctx, before_player_snaps, actor_label=entry["name"])

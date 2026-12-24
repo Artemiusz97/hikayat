@@ -948,7 +948,7 @@ def get_status_stat_modifiers(entity: Dict[str, Any]) -> Dict[str, float]:
         # - blinded penalty is owned by accuracy_mult=0.6 (Task 4 unifies turn hit math)
         # - explicit [±N ACC] bracket tags and Study Fatigue/Mental Burnout are owned by attributes.py
         # - unbracketed STATUS_REGISTRY acc_flat entries are owned by accuracy_bonus here
-        if parsed.get("registry_matched") and "blinded" in name_lower:
+        if parsed.get("registry_matched") and "blinded" in name_lower and not parsed.get("has_acc_bracket"):
             mods["accuracy_mult"] *= 0.6
         elif (
             parsed["acc_flat"]

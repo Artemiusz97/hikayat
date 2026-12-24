@@ -368,8 +368,6 @@ def resolve_enemy_step(
         dm = float(e_mods["damage_dealt_mult"])
         enemy_atk_attrs["atk"] = max(1, int(round(enemy_atk_attrs.get("atk", 10) * dm)))
         enemy_atk_attrs["matk"] = max(1, int(round(enemy_atk_attrs.get("matk", 10) * dm)))
-    if any(st["name"].lower() == "defensive posture" for st in norm_statuses):
-        enemy_atk_attrs["base_dt"] = enemy_atk_attrs.get("base_dt", 0) + 6
 
     if "Overclocked" in enemy.get("affixes", []):
         enemy_atk_attrs["atk"] = int(enemy_atk_attrs.get("atk", 10) * 1.25)

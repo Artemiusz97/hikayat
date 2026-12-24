@@ -319,7 +319,7 @@ def _execute_companion_tactical_attack(
     if spell_id and calc_dtype in _MAGICAL_CALC_TYPES:
         sp_obj = get_spell(str(spell_id))
         if sp_obj:
-            if tier == "fail":
+            if tier in ("fail", "failure", "crit_fail"):
                 combat_log.append(f"🎯 **{comp_name}** cast **{skill['name']}** on **{target_m['name']}**, but the spell missed.")
                 return 0
             elem_mult = get_elemental_multiplier({calc_dtype: 1.0}, t_armor, t_attrs)
@@ -558,7 +558,7 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             )
         companion_actions.append({"actor": comp_name, "skill_id": str(heal_skill["id"]), "skill_name": str(heal_skill["name"]), "target": t_name, "heal": actual_healed})
         _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-        return {"actor": comp_name, "acted": True, "heal": actual_healed}
+        return {"actor": comp_name, "acted": True, "heal": actual_healed, "cooldowns_ticked": True}
 
     target_m = _pick_safe_target(living_enemies, is_non_lethal_active)
 
@@ -601,7 +601,7 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
             if peel_dmg > 0:
                 ctx.setdefault("_step_hits", []).append({"attacker": comp, "target": target_m, "result": {"hit": True, "damage": peel_dmg, "skip_stability_shred": True}})
-            return {"actor": comp_name, "acted": True, "damage": peel_dmg}
+            return {"actor": comp_name, "acted": True, "damage": peel_dmg, "cooldowns_ticked": True}
 
     # Priority 3: Slot 3 Genre Skill / SPELL_REGISTRY
     if slot3 and int(cds.get(slot3["id"], 0) or 0) <= 0 and comp_mp >= int(slot3.get("mana_cost", 0) or 0):
@@ -620,7 +620,7 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             combat_log.append(f"🛡️ **{comp_name}** cast **{slot3['name']}**, fortifying **{buff_target.get('name', comp_name)}**!")
             companion_actions.append({"actor": comp_name, "skill_id": str(slot3["id"]), "skill_name": str(slot3["name"]), "target": buff_target.get("name")})
             _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-            return {"actor": comp_name, "acted": True}
+            return {"actor": comp_name, "acted": True, "cooldowns_ticked": True}
         elif subdue_safe:
             comp["mp"] = max(0, comp_mp - s3_cost)
             cds[str(slot3["id"])] = int(slot3.get("cooldown", 2) or 2)
@@ -629,7 +629,7 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
             if s3_dmg > 0:
                 ctx.setdefault("_step_hits", []).append({"attacker": comp, "target": target_m, "result": {"hit": True, "damage": s3_dmg, "skip_stability_shred": True}})
-            return {"actor": comp_name, "acted": True, "damage": s3_dmg}
+            return {"actor": comp_name, "acted": True, "damage": s3_dmg, "cooldowns_ticked": True}
 
     # Priority 4: Slot 2 Non-Taunt / Non-Heal Tactical Skill
     if slot2 and int(cds.get(slot2["id"], 0) or 0) <= 0:
@@ -643,7 +643,7 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
                 combat_log.append(f"🛡️ **{comp_name}** took defensive cover to stay safe!")
                 companion_actions.append({"actor": comp_name, "skill_id": "take_cover", "skill_name": slot2["name"], "target": comp_name})
                 _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-                return {"actor": comp_name, "acted": True}
+                return {"actor": comp_name, "acted": True, "cooldowns_ticked": True}
         elif s2_id not in ("intercept_taunt", "field_triage", "take_cover"):
             cds[s2_id] = int(slot2.get("cooldown", 2) or 2)
             s2_dmg = _execute_companion_tactical_attack(ctx, comp, slot2, target_m, scen_cbt)
@@ -651,7 +651,7 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
             if s2_dmg > 0:
                 ctx.setdefault("_step_hits", []).append({"attacker": comp, "target": target_m, "result": {"hit": True, "damage": s2_dmg, "skip_stability_shred": True}})
-            return {"actor": comp_name, "acted": True, "damage": s2_dmg}
+            return {"actor": comp_name, "acted": True, "damage": s2_dmg, "cooldowns_ticked": True}
 
     # Priority 5: Slot 1 Basic Weapon / 0-MP Cantrip
     s1_dmg = _execute_companion_tactical_attack(ctx, comp, slot1, target_m, scen_cbt)
@@ -659,7 +659,7 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
     _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
     if s1_dmg > 0:
         ctx.setdefault("_step_hits", []).append({"attacker": comp, "target": target_m, "result": {"hit": True, "damage": s1_dmg, "is_weapon_attack": True, "skip_stability_shred": True}})
-    return {"actor": comp_name, "acted": True, "damage": s1_dmg}
+    return {"actor": comp_name, "acted": True, "damage": s1_dmg, "cooldowns_ticked": True}
 
 
 def resolve_ally_combat_phase(ctx: Dict[str, Any]) -> None:
