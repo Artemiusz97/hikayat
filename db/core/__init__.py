@@ -98,6 +98,7 @@ from .migrations_backfills import (
     _migrate_world_edges_propagation_v65,
     _migrate_zone_split_and_hidden_villages_v49,
     _strip_legacy_session_fk_constraints,
+    migrate_int_weighted_mp_v79,
     migrate_recursive_room_trees_v77,
 )
 from .lifecycle import (
@@ -179,6 +180,7 @@ __all__ = [
     "is_in_uow",
     "isolate_simulation_db",
     "maybe_run_wal_maintenance",
+    "migrate_int_weighted_mp_v79",
     "migrate_recursive_room_trees_v77",
     "nullify_orphaned_implicated_contacts",
     "preload_prepare_action_bundle",

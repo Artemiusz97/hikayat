@@ -44,7 +44,7 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
     race_description = sanitize_prompt_lore(race_description or "", max_len=RACE_DESC_MAX)
     norm_race = normalize_race(race, scen_key=scenario, seed=name) if race else "human"
     hp = cd.calculate_max_hp(stats["END"])
-    mp = cd.calculate_max_mp(stats["END"])
+    mp = cd.calculate_max_mp(stats["END"], stats.get("INT", cd.BASE_STAT_VALUE))
 
     is_anom = is_anomalous_incursions_scenario(scenario)
     attr_val = str(attribute).strip().lower() if (is_anom and attribute) else None
@@ -635,12 +635,18 @@ def _apply_debug_stat_override(
         heal_character_rear_appearance(app_dict, race=str(char.get("race") or ""))
     char["appearance"] = app_dict
 
-    # Preserve unmodified SQLite base stats & max_hp before Pact or Debug projection
+    # Preserve unmodified SQLite base stats, max_hp & max_mp before Pact or Debug projection
     char.setdefault(
         "_base_stats",
         {s: int(char.get(STAT_COLUMN[s]) or 1) for s in cd.STATS if STAT_COLUMN.get(s)},
     )
     char.setdefault("_base_max_hp", int(char.get("max_hp") or 100))
+    _fallback_max_mp = cd.derive_mp(int(char.get("end_") or 1), int(char.get("int_") or 1))
+    if char.get("max_mp") is None:
+        char["max_mp"] = _fallback_max_mp
+        if char.get("mp") is None:
+            char["mp"] = _fallback_max_mp
+    char.setdefault("_base_max_mp", int(char.get("max_mp") if char.get("max_mp") is not None else _fallback_max_mp))
 
     if settings is None:
         settings = db.get_settings(user_id)
@@ -1363,7 +1369,9 @@ def apply_hp_mp_delta(
     current_temp_hp = char.get("temp_hp", 0)
     current_hp = char.get("hp", 0)
     cap_max_hp = int(effective_max_hp) if effective_max_hp is not None else int(char.get("max_hp", 100) or 100)
-    cap_max_mp = int(effective_max_mp) if effective_max_mp is not None else int(char.get("max_mp", 50) or 50)
+    _raw_char_max_mp = char.get("max_mp")
+    _fallback_max_mp = cd.derive_mp(int(char.get("end_") or 1), int(char.get("int_") or 1))
+    cap_max_mp = int(effective_max_mp) if effective_max_mp is not None else int(_raw_char_max_mp if _raw_char_max_mp is not None else _fallback_max_mp)
     
     # Handle damage absorption through Temp HP
     if hp_delta < 0:
@@ -1413,7 +1421,7 @@ def apply_turn_regen(
     character_id: int | None = None,
     char: dict | None = None,
 ):
-    """Passive HP/MP regen tied to Endurance, applied once per resolved turn."""
+    """Passive HP/MP regen tied to Endurance and Intelligence, applied once per resolved turn."""
     if not (isinstance(char, dict) and char.get("id")):
         char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
     if not char or char.get("hp", 0) <= 0:
@@ -1421,7 +1429,7 @@ def apply_turn_regen(
     return db.apply_hp_mp_delta(
         user_id,
         hp_delta=cd.hp_regen(char["end_"]),
-        mp_delta=cd.mp_regen(char["end_"]),
+        mp_delta=cd.mp_regen(int(char.get("end_") or 1), int(char.get("int_") or 1)),
         character_id=char.get("id"),
         session_id=session_id,
         char=char,
@@ -1541,37 +1549,53 @@ def bump_stat(
     character_id: int | None = None,
 ):
     """Increase a stat and recompute any derived values that depend on it
-    (max HP/MP from END, inventory capacity is computed live from STR so
-    nothing to store there). Clamps to cd.MAX_STAT_VALUE -- this is the one
-    function that ever writes a stat column, so enforcing the cap here
+    (max HP from END, max MP from END + INT, inventory capacity is computed live
+    from STR so nothing to store there). Clamps to cd.MAX_STAT_VALUE -- this is
+    the one function that ever writes a stat column, so enforcing the cap here
     guarantees no code path can push a stat past it."""
     char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
     if not char:
         return
     target_cid = char["id"]
     col = STAT_COLUMN[stat]
-    base_val = int((char.get("_base_stats") or {}).get(stat, char[col]))
+    base_stats = char.get("_base_stats") or {}
+    base_val = int(base_stats.get(stat, char[col]))
     new_value = min(cd.MAX_STAT_VALUE, base_val + amount)
     if new_value == base_val:
         return
     db.update_character_fields(user_id, session_id=session_id, character_id=target_cid, **{col: new_value})
 
-    if stat == "END":
-        old_base_max_hp = int(char.get("_base_max_hp") or char["max_hp"])
-        old_max_mp = char["max_mp"]
-        new_base_max_hp, new_max_mp = cd.derive_hp(new_value), cd.derive_mp(new_value)
-        hp_gain, mp_gain = new_base_max_hp - old_base_max_hp, new_max_mp - old_max_mp
-        eff_char = get_character_by_id(target_cid) or db.get_character(user_id, session_id=session_id)
-        eff_cap_hp = int(eff_char["max_hp"]) if eff_char else new_base_max_hp
-        db.update_character_fields(
-            user_id,
-            session_id=session_id,
-            character_id=target_cid,
-            max_hp=new_base_max_hp,
-            max_mp=new_max_mp,
-            hp=min(eff_cap_hp, max(0, char["hp"] + hp_gain)),
-            mp=min(new_max_mp, char["mp"] + mp_gain),
-        )
+    if stat in ("END", "INT"):
+        base_end = new_value if stat == "END" else int(base_stats.get("END", char.get("end_", 1)) or 1)
+        base_int = new_value if stat == "INT" else int(base_stats.get("INT", char.get("int_", 1)) or 1)
+        old_max_mp = int(char.get("_base_max_mp") if char.get("_base_max_mp") is not None else (char.get("max_mp") or 0))
+        new_max_mp = cd.derive_mp(base_end, base_int)
+        mp_gain = new_max_mp - old_max_mp
+        cur_mp = int(char.get("mp") if char.get("mp") is not None else new_max_mp)
+        new_mp = max(0, min(new_max_mp, cur_mp + mp_gain))
+        if stat == "END":
+            old_base_max_hp = int(char.get("_base_max_hp") or char["max_hp"])
+            new_base_max_hp = cd.derive_hp(new_value)
+            hp_gain = new_base_max_hp - old_base_max_hp
+            eff_char = get_character_by_id(target_cid) or db.get_character(user_id, session_id=session_id)
+            eff_cap_hp = int(eff_char["max_hp"]) if eff_char else new_base_max_hp
+            db.update_character_fields(
+                user_id,
+                session_id=session_id,
+                character_id=target_cid,
+                max_hp=new_base_max_hp,
+                max_mp=new_max_mp,
+                hp=min(eff_cap_hp, max(0, char["hp"] + hp_gain)),
+                mp=new_mp,
+            )
+        else:
+            db.update_character_fields(
+                user_id,
+                session_id=session_id,
+                character_id=target_cid,
+                max_mp=new_max_mp,
+                mp=new_mp,
+            )
 
 def spend_stat_point(
     user_id: int,
@@ -1673,7 +1697,7 @@ def update_character_stats(
     luk_val = int(stats.get('luk') or stats.get('LUK') or base_stats.get('LUK', char.get('luk', 1)))
     
     max_hp = int(stats.get('max_hp')) if stats.get('max_hp') is not None else cd.calculate_max_hp(end_val)
-    max_mp = int(stats.get('max_mana') or stats.get('max_mp')) if (stats.get('max_mana') is not None or stats.get('max_mp') is not None) else cd.calculate_max_mp(end_val)
+    max_mp = int(stats.get('max_mana') or stats.get('max_mp')) if (stats.get('max_mana') is not None or stats.get('max_mp') is not None) else cd.calculate_max_mp(end_val, int_val)
     current_hp = int(char.get('hp') if char.get('hp') is not None else max_hp)
     current_mp = int(char.get('mp') if char.get('mp') is not None else max_mp)
     hp_val = int(stats.get('hp')) if stats.get('hp') is not None else min(current_hp, max_hp)

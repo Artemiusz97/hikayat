@@ -818,7 +818,7 @@ def calculate_combat_attributes(
     raw_max_hp = eff_char.get("max_hp")
     base_max_hp = int(raw_max_hp) if raw_max_hp is not None else cd.derive_hp(end_)
     raw_max_mp = eff_char.get("max_mp")
-    base_max_mp = int(raw_max_mp) if raw_max_mp is not None else cd.derive_mp(end_)
+    base_max_mp = int(raw_max_mp) if raw_max_mp is not None else cd.derive_mp(end_, int_)
     effective_max_hp = max(1, base_max_hp + int(bonus_max_hp or 0))
     effective_max_mp = max(0, base_max_mp + int(bonus_max_mp or 0))
 
