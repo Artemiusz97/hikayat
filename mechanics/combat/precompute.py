@@ -1168,7 +1168,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 actor=atk_label,
             )
         if thp_diff > 0:
-            record_vitals_event(vitals_ledger, l_cid, kind="temp_hp", temp_hp_delta=thp_diff, actor=wp_name)
+            record_vitals_event(vitals_ledger, l_cid, kind="temp_hp", temp_hp_delta=e_thp, actor=wp_name)
         if mp_diff != 0:
             record_vitals_event(
                 vitals_ledger,
@@ -1178,19 +1178,25 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 actor=wp_name,
             )
         cur_entry = vitals_ledger[l_cid]
-        if cur_entry["end_hp"] != e_hp or cur_entry["end_mp"] != e_mp:
+        if cur_entry["end_hp"] != e_hp or cur_entry["end_mp"] != e_mp or cur_entry["end_temp_hp"] != e_thp:
             if e_hp > cur_entry["end_hp"]:
                 corr_kind = "heal"
             elif e_hp < cur_entry["end_hp"]:
                 corr_kind = "damage"
+            elif e_thp != cur_entry["end_temp_hp"]:
+                corr_kind = "temp_hp"
             elif e_mp > cur_entry["end_mp"]:
                 corr_kind = "mp_refund"
             else:
                 corr_kind = "mp_cost"
+            corr_thp_delta = 0
+            if cur_entry["end_temp_hp"] != e_thp:
+                corr_thp_delta = e_thp if e_thp > cur_entry["end_temp_hp"] else (e_thp - cur_entry["end_temp_hp"])
             record_vitals_event(
                 vitals_ledger,
                 l_cid,
                 kind=corr_kind,
+                temp_hp_delta=corr_thp_delta,
                 override_hp=e_hp if cur_entry["end_hp"] != e_hp else None,
                 override_mp=e_mp if cur_entry["end_mp"] != e_mp else None,
                 actor=wp_name,
