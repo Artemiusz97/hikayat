@@ -183,8 +183,22 @@ STATUS_REGISTRY: Dict[str, Dict[str, Any]] = {
 }
 
 
+_STATUS_FALLBACK_NEG_PREFIX_RE = re.compile(
+    r"(?:^|[\s(/])(?:anti[-\s]*|non[-\s]*|not\s+|no\s+|un[-\s]*|counter[-\s]*|cure\s+|remove\s+|resist\s+|immune\s+to\s+)$",
+    re.IGNORECASE,
+)
+_STATUS_FALLBACK_QUALIFIER_SUFFIX_RE = re.compile(
+    r"^(?:\s*[-:/]?\s*)(?:resist(?:ance|ant)?|immun(?:e|ity)|ward|tonic|elixir|potion|salve|antidote|water|ration|food|tea|soup|pack|kit|flask|pill|capsule|vial|serum|balm|cream|spray|gel|meal|drink|snack|brew|cure|relief|protection|shield|guard|proof)\b",
+    re.IGNORECASE,
+)
+
+
 def lookup_status_registry_entry(name: str) -> Optional[Dict[str, Any]]:
-    """Look up a canonical STATUS_REGISTRY entry by clean or bracketed status name."""
+    """Look up a canonical STATUS_REGISTRY entry by clean or bracketed status name.
+
+    Fallback word-boundary matching rejects negation, resistance, and consumable/item qualifiers
+    so tags like 'Poison Resistance', 'Anti-Poison Tonic', or 'Frozen Ration' never false-match.
+    """
     raw = str(name or "").strip()
     if not raw:
         return None
@@ -196,7 +210,15 @@ def lookup_status_registry_entry(name: str) -> Optional[Dict[str, Any]]:
     if no_parens and no_parens in STATUS_REGISTRY:
         return STATUS_REGISTRY[no_parens]
     for key in sorted(STATUS_REGISTRY.keys(), key=len, reverse=True):
-        if len(key) >= 5 and re.search(rf"\b{re.escape(key)}\b", cleaned):
+        if len(key) < 5:
+            continue
+        for match in re.finditer(rf"\b{re.escape(key)}\b", cleaned):
+            prefix = cleaned[:match.start()]
+            suffix = cleaned[match.end():]
+            if _STATUS_FALLBACK_NEG_PREFIX_RE.search(prefix):
+                continue
+            if _STATUS_FALLBACK_QUALIFIER_SUFFIX_RE.match(suffix):
+                continue
             return STATUS_REGISTRY[key]
     return None
 
@@ -257,6 +279,7 @@ def extract_status_effect_modifiers(effect: Any) -> Dict[str, Any]:
         "damage_dealt_mult": float(reg["damage_dealt_mult"]) if reg else 1.0,
         "mp_cost_add": int(reg["mp_cost_add"]) if reg else 0,
         "skip_turn": bool(reg["skip_turn"]) if reg else False,
+        "has_acc_bracket": False,
         "special_deltas": {},
     }
 
@@ -289,6 +312,7 @@ def extract_status_effect_modifiers(effect: Any) -> Dict[str, Any]:
         acc_m = _TAG_ACC_RE.search(raw_tag)
         if acc_m:
             out["acc_flat"] = int(round(_signed_number(acc_m.group(1), acc_m.group(2))))
+            out["has_acc_bracket"] = True
 
         init_m = _TAG_INIT_RE.search(raw_tag)
         if init_m:
@@ -920,10 +944,17 @@ def get_status_stat_modifiers(entity: Dict[str, Any]) -> Dict[str, float]:
         mods["mp_cost_add"] += float(parsed["mp_cost_add"])
         if parsed["skip_turn"]:
             mods["skip_turn"] = 1.0
-        # Preserve legacy blinded accuracy_mult scaling without double-counting into accuracy_bonus
-        if "blinded" in name_lower:
+        # Single-owner accuracy routing (prevents double-counting with attributes.py / player_turn.py):
+        # - blinded penalty is owned by accuracy_mult=0.6 (Task 4 unifies turn hit math)
+        # - explicit [±N ACC] bracket tags and Study Fatigue/Mental Burnout are owned by attributes.py
+        # - unbracketed STATUS_REGISTRY acc_flat entries are owned by accuracy_bonus here
+        if parsed.get("registry_matched") and "blinded" in name_lower:
             mods["accuracy_mult"] *= 0.6
-        elif parsed["acc_flat"]:
+        elif (
+            parsed["acc_flat"]
+            and not parsed.get("has_acc_bracket")
+            and name_lower not in ("study fatigue", "mental burnout")
+        ):
             mods["accuracy_bonus"] += float(parsed["acc_flat"])
 
     return mods

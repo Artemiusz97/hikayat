@@ -706,8 +706,12 @@ def calculate_combat_attributes(
                 flat_eva += int(parsed_eff["eva_flat"] or 10)
                 applied_refreshed_eva = True
         else:
-            flat_acc += int(parsed_eff["acc_flat"])
-            flat_macc += int(parsed_eff["acc_flat"])
+            # Only fold explicit [±N ACC] bracket overrides here; unbracketed registry acc_flat
+            # is owned by get_status_stat_modifiers()["accuracy_bonus"] (and blinded by accuracy_mult=0.6)
+            # so player_turn.py / enemy_turn.py / ally_turn.py do not double-count accuracy modifiers.
+            if parsed_eff.get("has_acc_bracket"):
+                flat_acc += int(parsed_eff["acc_flat"])
+                flat_macc += int(parsed_eff["acc_flat"])
             flat_eva += int(parsed_eff["eva_flat"])
 
         buff_dt += int(parsed_eff["dt_flat"])
