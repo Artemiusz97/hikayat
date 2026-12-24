@@ -150,10 +150,559 @@ def _load_scenario_catalog_dir(directory: Path) -> Dict[str, Any]:
     return result
 
 
+def _edge_pair_key(from_id: str, to_id: str) -> tuple[str, str]:
+    """Return a canonical order-independent key for a room edge endpoint pair."""
+    return (from_id, to_id) if from_id <= to_id else (to_id, from_id)
+
+
+def _index_sub_locations(
+    node: Dict[str, Any], out: Dict[str, Dict[str, Any]] | None = None
+) -> Dict[str, Dict[str, Any]]:
+    """Index all recursive `sub_locations` dicts beneath `node` by string ID."""
+    index: Dict[str, Dict[str, Any]] = out if out is not None else {}
+    for child in node.get("sub_locations") or []:
+        if not isinstance(child, dict):
+            continue
+        cid = str(child.get("id") or "").strip()
+        if cid:
+            index[cid] = child
+        _index_sub_locations(child, index)
+    return index
+
+
+def _apply_id_remap(node: Dict[str, Any], id_remap: Dict[str, str]) -> None:
+    """Apply a single-pass ID remap recursively across node IDs, corridor hubs, and room edges."""
+    if isinstance(node.get("id"), str) and node["id"] in id_remap:
+        node["id"] = id_remap[node["id"]]
+    if isinstance(node.get("corridor_hub"), str) and node["corridor_hub"] in id_remap:
+        node["corridor_hub"] = id_remap[node["corridor_hub"]]
+    for edge in node.get("room_edges") or []:
+        if not isinstance(edge, dict):
+            continue
+        if isinstance(edge.get("from"), str) and edge["from"] in id_remap:
+            edge["from"] = id_remap[edge["from"]]
+        if isinstance(edge.get("to"), str) and edge["to"] in id_remap:
+            edge["to"] = id_remap[edge["to"]]
+    for child in node.get("sub_locations") or []:
+        if isinstance(child, dict):
+            _apply_id_remap(child, id_remap)
+
+
+def _collect_subtree_ids(node: Dict[str, Any], out: set[str]) -> None:
+    """Collect a node's ID and all recursive descendant `sub_locations` IDs."""
+    nid = str(node.get("id") or "").strip()
+    if nid:
+        out.add(nid)
+    for child in node.get("sub_locations") or []:
+        if isinstance(child, dict):
+            _collect_subtree_ids(child, out)
+
+
+def _prune_sub_locations(
+    node: Dict[str, Any], omit_ids: set[str], removed_ids: set[str]
+) -> None:
+    """Remove matching `sub_locations` recursively and record all dropped node IDs."""
+    subs = node.get("sub_locations")
+    if not isinstance(subs, list):
+        return
+    kept: List[Any] = []
+    for child in subs:
+        if not isinstance(child, dict):
+            kept.append(child)
+            continue
+        cid = str(child.get("id") or "").strip()
+        if cid and cid in omit_ids:
+            _collect_subtree_ids(child, removed_ids)
+            continue
+        _prune_sub_locations(child, omit_ids, removed_ids)
+        kept.append(child)
+    node["sub_locations"] = kept
+
+
+def _prune_room_edges(
+    node: Dict[str, Any],
+    removed_ids: set[str],
+    omit_edge_pairs: set[tuple[str, str]],
+) -> None:
+    """Drop `room_edges` incident to removed nodes or matching omitted endpoint pairs."""
+    edges = node.get("room_edges")
+    if isinstance(edges, list):
+        kept_edges: List[Any] = []
+        for edge in edges:
+            if not isinstance(edge, dict):
+                kept_edges.append(edge)
+                continue
+            from_id = str(edge.get("from") or "").strip()
+            to_id = str(edge.get("to") or "").strip()
+            if from_id in removed_ids or to_id in removed_ids:
+                continue
+            if _edge_pair_key(from_id, to_id) in omit_edge_pairs:
+                continue
+            kept_edges.append(edge)
+        node["room_edges"] = kept_edges
+    for child in node.get("sub_locations") or []:
+        if isinstance(child, dict):
+            _prune_room_edges(child, removed_ids, omit_edge_pairs)
+
+
+def _load_fragment_facility(
+    ref_str: str, seed_dir: Path, fragment_cache: Dict[Path, Dict[str, Any]]
+) -> Dict[str, Any]:
+    """Load and deep-copy a single facility dict referenced via `<rel_path>#<facility_id>`."""
+    if "#" not in ref_str:
+        raise ValueError(
+            f"Invalid facility_ref {ref_str!r}: expected '<rel_path>#<facility_id>'"
+        )
+    rel_path_str, frag_id = ref_str.split("#", 1)
+    rel_path_str = rel_path_str.strip()
+    frag_id = frag_id.strip()
+    if not rel_path_str or not frag_id:
+        raise ValueError(
+            f"Invalid facility_ref {ref_str!r}: empty path or facility ID"
+        )
+    if Path(rel_path_str).is_absolute():
+        raise ValueError(
+            f"facility_ref path {rel_path_str!r} must be relative and inside LOCATIONS_SEED_DIR"
+        )
+    base_resolved = seed_dir.resolve()
+    target_path = (base_resolved / rel_path_str).resolve()
+    try:
+        target_path.relative_to(base_resolved)
+    except ValueError as exc:
+        raise ValueError(
+            f"facility_ref path {rel_path_str!r} escapes LOCATIONS_SEED_DIR"
+        ) from exc
+    if not target_path.is_file():
+        raise FileNotFoundError(f"Fragment file not found for {ref_str!r}: {target_path}")
+
+    if target_path not in fragment_cache:
+        parsed = _read_json_file(target_path)
+        if not isinstance(parsed, dict):
+            raise ValueError(f"Expected dict in location fragment {target_path}")
+        fragment_cache[target_path] = parsed
+
+    frag_data = fragment_cache[target_path]
+    if frag_id not in frag_data:
+        raise KeyError(f"Facility {frag_id!r} not found in fragment {rel_path_str!r}")
+    raw_facility = frag_data[frag_id]
+    if not isinstance(raw_facility, dict):
+        raise ValueError(f"Expected dict for facility {frag_id!r} in {rel_path_str!r}")
+    return copy.deepcopy(raw_facility)
+
+
+def _resolve_facility_ref(
+    spec: Dict[str, Any], seed_dir: Path, fragment_cache: Dict[Path, Dict[str, Any]]
+) -> Dict[str, Any]:
+    """Resolve a `facility_ref` directive in the canonical 7-step composition order."""
+    ref_raw = spec.get("facility_ref")
+    if not isinstance(ref_raw, str) or not ref_raw.strip():
+        raise ValueError(f"Invalid 'facility_ref' directive: {ref_raw!r}")
+    ref_str = ref_raw.strip()
+
+    # Step 1: Load and deep-copy fragment facility (path-traversal guarded).
+    facility = _load_fragment_facility(ref_str, seed_dir, fragment_cache)
+
+    # Step 2: Apply id_remap recursively across id, sub_locations[*].id, corridor_hub, room_edges.
+    id_remap_raw = spec.get("id_remap")
+    if id_remap_raw is not None:
+        if not isinstance(id_remap_raw, dict):
+            raise ValueError(f"Expected dict for 'id_remap' in facility_ref {ref_str!r}")
+        id_remap = {str(k): str(v) for k, v in id_remap_raw.items()}
+        if id_remap:
+            _apply_id_remap(facility, id_remap)
+
+    # Step 3: Shallow-merge override_fields (never silently overwrite sub_locations).
+    override_fields = spec.get("override_fields")
+    if override_fields is not None:
+        if not isinstance(override_fields, dict):
+            raise ValueError(f"Expected dict for 'override_fields' in facility_ref {ref_str!r}")
+        if "sub_locations" in override_fields:
+            raise ValueError(
+                f"facility_ref {ref_str!r} cannot overwrite 'sub_locations' via override_fields"
+            )
+        for key, value in override_fields.items():
+            facility[key] = copy.deepcopy(value)
+
+    # Step 4: Apply sub_overrides recursively by post-remap id (KeyError if absent).
+    sub_overrides = spec.get("sub_overrides")
+    if sub_overrides is not None:
+        if not isinstance(sub_overrides, dict):
+            raise ValueError(f"Expected dict for 'sub_overrides' in facility_ref {ref_str!r}")
+        node_index = _index_sub_locations(facility)
+        for target_id, patch in sub_overrides.items():
+            tid = str(target_id)
+            if tid not in node_index:
+                raise KeyError(
+                    f"sub_overrides target {tid!r} not found in facility_ref {ref_str!r}"
+                )
+            if not isinstance(patch, dict):
+                raise ValueError(
+                    f"Expected dict for sub_overrides[{tid!r}] in facility_ref {ref_str!r}"
+                )
+            target_node = node_index[tid]
+            for key, value in patch.items():
+                target_node[key] = copy.deepcopy(value)
+
+    # Step 5: Remove omit_sub_ids recursively and prune incident edges, then drop omit_room_edges.
+    omit_sub_ids_raw = spec.get("omit_sub_ids") or []
+    if not isinstance(omit_sub_ids_raw, list):
+        raise ValueError(f"Expected list for 'omit_sub_ids' in facility_ref {ref_str!r}")
+    omit_ids = {str(nid).strip() for nid in omit_sub_ids_raw if str(nid).strip()}
+    removed_ids: set[str] = set()
+    if omit_ids:
+        _prune_sub_locations(facility, omit_ids, removed_ids)
+
+    omit_edges_raw = spec.get("omit_room_edges") or []
+    if not isinstance(omit_edges_raw, list):
+        raise ValueError(f"Expected list for 'omit_room_edges' in facility_ref {ref_str!r}")
+    omit_edge_pairs: set[tuple[str, str]] = set()
+    for edge in omit_edges_raw:
+        if not isinstance(edge, dict):
+            raise ValueError(f"Expected dict in 'omit_room_edges' for {ref_str!r}")
+        from_id = str(edge.get("from") or "").strip()
+        to_id = str(edge.get("to") or "").strip()
+        if not from_id or not to_id:
+            raise ValueError(
+                f"Expected non-empty 'from' and 'to' in 'omit_room_edges' for {ref_str!r}"
+            )
+        omit_edge_pairs.add(_edge_pair_key(from_id, to_id))
+
+    if removed_ids or omit_edge_pairs:
+        _prune_room_edges(facility, removed_ids, omit_edge_pairs)
+
+    # Step 6: Insert extra_sub_locations (stripping attach_under; KeyError if target missing).
+    extra_subs = spec.get("extra_sub_locations") or []
+    if not isinstance(extra_subs, list):
+        raise ValueError(
+            f"Expected list for 'extra_sub_locations' in facility_ref {ref_str!r}"
+        )
+    fac_id = str(facility.get("id") or "").strip()
+    for raw_extra in extra_subs:
+        if not isinstance(raw_extra, dict):
+            raise ValueError(
+                f"Expected dict in 'extra_sub_locations' for facility_ref {ref_str!r}"
+            )
+        extra_node = copy.deepcopy(raw_extra)
+        attach_under = extra_node.pop("attach_under", None)
+        attach_id = str(attach_under).strip() if attach_under is not None else ""
+        if not attach_id or attach_id == fac_id:
+            parent_node = facility
+        else:
+            node_index = _index_sub_locations(facility)
+            if attach_id not in node_index:
+                raise KeyError(
+                    f"attach_under target {attach_id!r} not found in facility_ref {ref_str!r}"
+                )
+            parent_node = node_index[attach_id]
+        subs = parent_node.get("sub_locations")
+        if subs is None:
+            subs = []
+            parent_node["sub_locations"] = subs
+        elif not isinstance(subs, list):
+            raise ValueError(
+                f"Expected list for 'sub_locations' on {parent_node.get('id')!r}"
+            )
+        subs.append(extra_node)
+
+    # Step 7: Append extra_room_edges (validate both endpoints exist in resolved node ID set).
+    extra_edges = spec.get("extra_room_edges") or []
+    if not isinstance(extra_edges, list):
+        raise ValueError(f"Expected list for 'extra_room_edges' in facility_ref {ref_str!r}")
+    if extra_edges:
+        valid_ids = set(_index_sub_locations(facility).keys())
+        if fac_id:
+            valid_ids.add(fac_id)
+        room_edges = facility.get("room_edges")
+        if room_edges is None:
+            room_edges = []
+            facility["room_edges"] = room_edges
+        elif not isinstance(room_edges, list):
+            raise ValueError(
+                f"Expected list for 'room_edges' on facility_ref {ref_str!r}"
+            )
+        for raw_edge in extra_edges:
+            if not isinstance(raw_edge, dict):
+                raise ValueError(
+                    f"Expected dict in 'extra_room_edges' for facility_ref {ref_str!r}"
+                )
+            from_id = str(raw_edge.get("from") or "").strip()
+            to_id = str(raw_edge.get("to") or "").strip()
+            if not from_id or not to_id:
+                raise ValueError(
+                    f"Expected non-empty 'from' and 'to' in 'extra_room_edges' for {ref_str!r}"
+                )
+            if from_id not in valid_ids:
+                raise KeyError(
+                    f"extra_room_edges 'from' node {from_id!r} not found in facility_ref {ref_str!r}"
+                )
+            if to_id not in valid_ids:
+                raise KeyError(
+                    f"extra_room_edges 'to' node {to_id!r} not found in facility_ref {ref_str!r}"
+                )
+            room_edges.append(copy.deepcopy(raw_edge))
+
+    return facility
+
+
+def _resolve_facility_entry(
+    entry: Any, seed_dir: Path, fragment_cache: Dict[Path, Dict[str, Any]]
+) -> Dict[str, Any]:
+    """Resolve either a `facility_ref` directive dict or a literal facility dict."""
+    if not isinstance(entry, dict):
+        raise ValueError(f"Expected facility dict or facility_ref, got {type(entry).__name__}")
+    if "facility_ref" in entry:
+        return _resolve_facility_ref(entry, seed_dir, fragment_cache)
+    return copy.deepcopy(entry)
+
+
+def _iter_payload_zones(payload: Dict[str, Any]) -> List[tuple[str | None, Dict[str, Any]]]:
+    """Yield `(realm_id, zone_dict)` pairs across `realms` (skipping ephemeral realms) and `zones`."""
+    entries: List[tuple[str | None, Dict[str, Any]]] = []
+    if isinstance(payload.get("realms"), list):
+        for realm in payload["realms"]:
+            if not isinstance(realm, dict):
+                continue
+            realm_id = str(realm.get("id") or "").strip() or None
+            for zone in realm.get("zones") or []:
+                if isinstance(zone, dict):
+                    entries.append((realm_id, zone))
+    if isinstance(payload.get("zones"), list):
+        for zone in payload["zones"]:
+            if isinstance(zone, dict):
+                entries.append((None, zone))
+    return entries
+
+
+def _resolve_inline_facility_refs(
+    payload: Dict[str, Any], seed_dir: Path, fragment_cache: Dict[Path, Dict[str, Any]]
+) -> None:
+    """Resolve any `facility_ref` objects directly inside zone `primary_locations` lists."""
+    for _, zone in _iter_payload_zones(payload):
+        primary_locations = zone.get("primary_locations")
+        if not isinstance(primary_locations, list):
+            continue
+        zone["primary_locations"] = [
+            _resolve_facility_entry(entry, seed_dir, fragment_cache)
+            if isinstance(entry, dict) and "facility_ref" in entry
+            else entry
+            for entry in primary_locations
+        ]
+
+
+def _apply_zone_patches(
+    payload: Dict[str, Any],
+    patches: List[Any],
+    seed_dir: Path,
+    fragment_cache: Dict[Path, Dict[str, Any]],
+) -> None:
+    """Apply declarative `zone_patches` onto matching zones in `payload`."""
+    zones_index = _iter_payload_zones(payload)
+    for patch in patches:
+        if not isinstance(patch, dict):
+            raise ValueError(f"Expected dict in zone_patches, got {type(patch).__name__}")
+        zone_id = str(patch.get("zone_id") or "").strip()
+        if not zone_id:
+            raise ValueError("zone_patch entry missing non-empty 'zone_id'")
+        realm_raw = patch.get("realm_id")
+        realm_id = str(realm_raw).strip() if realm_raw is not None and str(realm_raw).strip() else None
+
+        matches = [
+            zone
+            for entry_realm_id, zone in zones_index
+            if str(zone.get("id") or "").strip() == zone_id
+            and (realm_id is None or entry_realm_id == realm_id)
+        ]
+        if not matches:
+            raise KeyError(f"Zone {zone_id!r} (realm_id={realm_id!r}) not found for zone_patch")
+        if len(matches) > 1:
+            raise ValueError(
+                f"Ambiguous zone_patch target {zone_id!r} across multiple realms; specify realm_id"
+            )
+        zone = matches[0]
+
+        override_fields = patch.get("override_fields")
+        if override_fields is not None:
+            if not isinstance(override_fields, dict):
+                raise ValueError(f"Expected dict for zone_patch override_fields on {zone_id!r}")
+            if "primary_locations" in override_fields:
+                raise ValueError(
+                    f"zone_patch for {zone_id!r} cannot overwrite 'primary_locations' via override_fields"
+                )
+            for key, value in override_fields.items():
+                zone[key] = copy.deepcopy(value)
+
+        primary_locations = zone.get("primary_locations")
+        if primary_locations is None:
+            primary_locations = []
+            zone["primary_locations"] = primary_locations
+        elif not isinstance(primary_locations, list):
+            raise ValueError(f"Expected list for 'primary_locations' in zone {zone_id!r}")
+
+        remove_raw = patch.get("remove_facility_ids") or []
+        if not isinstance(remove_raw, list):
+            raise ValueError(f"Expected list for 'remove_facility_ids' in zone {zone_id!r}")
+        remove_ids = {str(fid).strip() for fid in remove_raw if str(fid).strip()}
+        if remove_ids:
+            primary_locations[:] = [
+                item
+                for item in primary_locations
+                if not (isinstance(item, dict) and str(item.get("id") or "").strip() in remove_ids)
+            ]
+
+        replace_raw = patch.get("replace_facilities") or []
+        if not isinstance(replace_raw, list):
+            raise ValueError(f"Expected list for 'replace_facilities' in zone {zone_id!r}")
+        for entry in replace_raw:
+            fac = _resolve_facility_entry(entry, seed_dir, fragment_cache)
+            fac_id = str(fac.get("id") or "").strip()
+            replaced = False
+            for idx, existing in enumerate(primary_locations):
+                if isinstance(existing, dict) and str(existing.get("id") or "").strip() == fac_id:
+                    primary_locations[idx] = fac
+                    replaced = True
+                    break
+            if not replaced:
+                raise KeyError(
+                    f"replace_facilities target {fac_id!r} not found in zone {zone_id!r}"
+                )
+
+        append_raw = patch.get("append_facilities") or []
+        if not isinstance(append_raw, list):
+            raise ValueError(f"Expected list for 'append_facilities' in zone {zone_id!r}")
+        existing_ids = {
+            str(item.get("id") or "").strip()
+            for item in primary_locations
+            if isinstance(item, dict) and str(item.get("id") or "").strip()
+        }
+        for entry in append_raw:
+            fac = _resolve_facility_entry(entry, seed_dir, fragment_cache)
+            fac_id = str(fac.get("id") or "").strip()
+            if fac_id and fac_id in existing_ids:
+                raise ValueError(
+                    f"Duplicate facility ID {fac_id!r} in append_facilities for zone {zone_id!r}"
+                )
+            primary_locations.append(fac)
+            if fac_id:
+                existing_ids.add(fac_id)
+
+
+def _resolve_location_seed_stem(
+    stem: str,
+    raw_by_stem: Dict[str, Any],
+    resolved_cache: Dict[str, Any],
+    visiting: set[str],
+    seed_dir: Path,
+    fragment_cache: Dict[Path, Dict[str, Any]],
+) -> Any:
+    """Resolve one locations seed file, applying `extends`, inline `facility_ref`, and `zone_patches`."""
+    if stem in resolved_cache:
+        return resolved_cache[stem]
+    if stem in visiting:
+        raise ValueError(f"Cyclic locations_seed extends detected at {stem!r}")
+    if stem not in raw_by_stem:
+        raise KeyError(f"Missing locations_seed source {stem!r} in {seed_dir}")
+
+    visiting.add(stem)
+    try:
+        raw = raw_by_stem[stem]
+        if not isinstance(raw, dict):
+            raise ValueError(f"Expected dict in {seed_dir / f'{stem}.json'}")
+
+        if "extends" in raw and raw["extends"] is not None:
+            base_raw = raw["extends"]
+            if not isinstance(base_raw, str) or not base_raw.strip():
+                raise ValueError(f"Invalid 'extends' value in {stem!r}: {base_raw!r}")
+            base_payload = _resolve_location_seed_stem(
+                base_raw.strip(),
+                raw_by_stem,
+                resolved_cache,
+                visiting,
+                seed_dir,
+                fragment_cache,
+            )
+            payload: Dict[str, Any] = copy.deepcopy(base_payload)
+            for key, value in raw.items():
+                if key not in ("extends", "zone_patches"):
+                    payload[key] = copy.deepcopy(value)
+        else:
+            payload = {
+                key: copy.deepcopy(value)
+                for key, value in raw.items()
+                if key != "zone_patches"
+            }
+
+        _resolve_inline_facility_refs(payload, seed_dir, fragment_cache)
+
+        if "zone_patches" in raw and raw["zone_patches"] is not None:
+            patches = raw["zone_patches"]
+            if not isinstance(patches, list):
+                raise ValueError(f"Expected list for 'zone_patches' in {stem!r}")
+            _apply_zone_patches(payload, patches, seed_dir, fragment_cache)
+
+        resolved_cache[stem] = payload
+        return payload
+    finally:
+        visiting.discard(stem)
+
+
 @functools.lru_cache(maxsize=1)
 def load_locations_seed_catalog() -> Dict[str, Any]:
-    """Load and cache the assembled locations seed catalog from `content/json/locations/seeds/`."""
-    return _load_scenario_catalog_dir(LOCATIONS_SEED_DIR)
+    """Load, compose, and cache the locations seed catalog from `content/json/locations/seeds/`."""
+    directory = LOCATIONS_SEED_DIR
+    if not directory.is_dir():
+        raise FileNotFoundError(f"Catalog directory not found: {directory}")
+
+    meta_path = directory / "_meta.json"
+    preferred_order: List[str] = []
+    if meta_path.is_file():
+        meta_raw = _read_json_file(meta_path)
+        if isinstance(meta_raw, dict):
+            preferred_order = [str(k) for k in (meta_raw.get("order") or [])]
+
+    aliases_path = directory / "_aliases.json"
+    aliases: Dict[str, str] = {}
+    if aliases_path.is_file():
+        aliases_raw = _read_json_file(aliases_path)
+        if not isinstance(aliases_raw, dict):
+            raise ValueError(f"Expected dict in {aliases_path}")
+        aliases = {str(k): str(v) for k, v in aliases_raw.items()}
+
+    raw_by_stem: Dict[str, Any] = {}
+    for file_path in sorted(directory.glob("*.json")):
+        if file_path.name.startswith("_"):
+            continue
+        raw_by_stem[file_path.stem] = _read_json_file(file_path)
+
+    canonical: Dict[str, Any] = {}
+    fragment_cache: Dict[Path, Dict[str, Any]] = {}
+    for stem in sorted(raw_by_stem):
+        _resolve_location_seed_stem(
+            stem, raw_by_stem, canonical, set(), directory, fragment_cache
+        )
+
+    for alias_key, target_key in aliases.items():
+        if target_key not in canonical:
+            raise KeyError(
+                f"Alias {alias_key!r} references missing target {target_key!r} in {directory}"
+            )
+
+    result: Dict[str, Any] = {}
+    for key in preferred_order:
+        if key in canonical:
+            result[key] = canonical[key]
+        elif key in aliases:
+            # Deep-copy alias entries so scenario-specific in-memory tweaks never cross-contaminate.
+            result[key] = copy.deepcopy(canonical[aliases[key]])
+
+    for key in sorted(canonical):
+        if key not in result:
+            result[key] = canonical[key]
+
+    for alias_key, target_key in aliases.items():
+        if alias_key not in result:
+            result[alias_key] = copy.deepcopy(canonical[target_key])
+
+    return result
 
 
 @functools.lru_cache(maxsize=1)
