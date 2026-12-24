@@ -1939,6 +1939,7 @@ _V78_STATIC_MERGE_KEYS: tuple[str, ...] = (
 )
 _V78_SEED_META_KEYS: tuple[str, ...] = (
     "privacy_level",
+    "access_tier",
     "is_discreet",
     "is_private_intimate",
     "is_enclosed",
@@ -2114,6 +2115,10 @@ def _v78_build_npc_hint_rows(
             c_found = conn.execute(c_sql + "AND lower(name) = lower(?) LIMIT 1", (sid, owner_name)).fetchone()
         if c_found is not None:
             contact_row = {col: _row_val(c_found, col, idx) for idx, col in enumerate(c_select)}
+            if "relations_json" in contact_row and not contact_row.get("relations"):
+                parsed_rel = _v77_parse_state_dict(contact_row.get("relations_json"))
+                if parsed_rel:
+                    contact_row["relations"] = parsed_rel
 
     if roster_row is None and contact_row is None and nid.startswith("sub_npc_res_hh_"):
         roster_row = {"shared_residence_group": nid[len("sub_npc_res_hh_"):]}
@@ -2313,6 +2318,11 @@ def reconcile_three_scenario_room_trees_v78(
 
             fac_name = str(fac_node.get("name") or primary.get("name") or fac_id)
             fac_state = _v78_parse_state_dict(fac_node.get("state_json"))
+            fac_revealed = (
+                fac_state.get("is_hidden") is False
+                or fac_state.get("discovered") is True
+                or fac_state.get("deed_owned") is True
+            )
             zone_id = str(fac_node.get("parent_id") or seed_zone_id or "").strip()
             p_category = str(fac_node.get("category") or "public")
             p_privacy = str(fac_node.get("privacy_level") or "public")
@@ -2362,6 +2372,18 @@ def reconcile_three_scenario_room_trees_v78(
                     entrance_node_id = s_id
 
                 s_seed_meta = {k: sub[k] for k in _V78_SEED_META_KEYS if k in sub}
+                if "privacy_level" in s_seed_meta:
+                    norm_p = str(s_seed_meta["privacy_level"] or "").strip().lower()
+                    if norm_p:
+                        s_seed_meta["privacy_level"] = norm_p
+                    else:
+                        s_seed_meta.pop("privacy_level", None)
+                if "access_tier" in s_seed_meta:
+                    norm_a = str(s_seed_meta["access_tier"] or "").strip().lower()
+                    if norm_a:
+                        s_seed_meta["access_tier"] = norm_a
+                    else:
+                        s_seed_meta.pop("access_tier", None)
                 if s_space_role != "room" or "space_role" in sub:
                     s_seed_meta["space_role"] = s_space_role
                 if inferred_unit_tpl:
@@ -2390,7 +2412,14 @@ def reconcile_three_scenario_room_trees_v78(
                 if "is_enclosed" in sub and sub["is_enclosed"] is not None:
                     s_seed_meta["is_enclosed"] = sub["is_enclosed"]
                 if sub.get("is_hidden"):
-                    s_seed_meta["started_hidden"] = True
+                    if fac_revealed:
+                        s_seed_meta["is_hidden"] = False
+                        s_seed_meta["discovered"] = True
+                        if fac_state.get("deed_owned") is True:
+                            s_seed_meta["deed_owned"] = True
+                            s_seed_meta["unlocked_permanent"] = True
+                    else:
+                        s_seed_meta["started_hidden"] = True
 
                 s_effective_meta = {
                     **s_seed_meta,
@@ -2510,6 +2539,12 @@ def reconcile_three_scenario_room_trees_v78(
 
                 old_role = str(existing.get("space_role") or "room").strip().lower() or "room"
                 old_enc = int(existing.get("is_enclosed") if existing.get("is_enclosed") is not None else 1)
+                old_priv = str(existing.get("privacy_level") or "").strip().lower()
+                old_access = str(existing.get("access_tier") or "").strip().lower()
+                seed_priv = str(sub.get("privacy_level") or "").strip().lower()
+                seed_access = str(sub.get("access_tier") or "").strip().lower()
+                new_priv = seed_priv if seed_priv else old_priv
+                new_access = seed_access if seed_access else old_access
                 old_name = str(existing.get("name") or "")
                 new_name = old_name
                 if (
@@ -2526,6 +2561,10 @@ def reconcile_three_scenario_room_trees_v78(
                 for m_key in _V78_STATIC_MERGE_KEYS:
                     if m_key in s_seed_meta:
                         new_st[m_key] = s_seed_meta[m_key]
+                if seed_priv:
+                    new_st["privacy_level"] = seed_priv
+                if seed_access:
+                    new_st["access_tier"] = seed_access
                 if s_space_role != "room" or "space_role" in old_st or "space_role" in sub:
                     new_st["space_role"] = s_space_role
                 if s_space_role == "alcove":
@@ -2537,15 +2576,18 @@ def reconcile_three_scenario_room_trees_v78(
                     new_parent != old_parent
                     or s_space_role != old_role
                     or s_enclosed != old_enc
+                    or new_priv != old_priv
+                    or new_access != old_access
                     or new_name != old_name
                     or new_st != old_st
                 ):
                     new_state_str = json.dumps(new_st)
                     conn.execute(
                         """UPDATE world_nodes
-                           SET parent_id = ?, space_role = ?, is_enclosed = ?, name = ?, state_json = ?
+                           SET parent_id = ?, space_role = ?, is_enclosed = ?,
+                               privacy_level = ?, access_tier = ?, name = ?, state_json = ?
                            WHERE session_id = ? AND node_id = ?""",
-                        (new_parent, s_space_role, s_enclosed, new_name, new_state_str, sid, s_id),
+                        (new_parent, s_space_role, s_enclosed, new_priv, new_access, new_name, new_state_str, sid, s_id),
                     )
                     if new_parent != old_parent:
                         if old_parent in children_by_parent:
@@ -2555,6 +2597,8 @@ def reconcile_three_scenario_room_trees_v78(
                     existing["parent_id"] = new_parent
                     existing["space_role"] = s_space_role
                     existing["is_enclosed"] = s_enclosed
+                    existing["privacy_level"] = new_priv
+                    existing["access_tier"] = new_access
                     existing["name"] = new_name
                     existing["state_json"] = new_state_str
                     stats["nodes_updated"] += 1

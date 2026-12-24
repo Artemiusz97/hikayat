@@ -426,11 +426,16 @@ def _materialize_on_conn(
     unit_node_id: str,
     turn_number: int,
 ) -> dict[str, Any]:
-    rows = conn.execute(
+    cur = conn.execute(
         "SELECT * FROM world_nodes WHERE session_id = ?",
         (session_id,),
-    ).fetchall()
-    all_nodes = [dict(r) for r in rows]
+    )
+    cols = [str(d[0]) for d in (cur.description or ())]
+    rows = cur.fetchall()
+    all_nodes = [
+        dict(r) if isinstance(r, Mapping) else dict(zip(cols, r))
+        for r in rows
+    ]
     nodes_by_id = {
         str(n.get("node_id") or ""): n
         for n in all_nodes
