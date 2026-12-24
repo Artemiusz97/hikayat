@@ -294,6 +294,7 @@ def reconcile_combat_results(
             "_spirit_warden_rescued",
             "_realm_extracted",
             "_combat_sim_defeat_reset",
+            "_combat_origin_node_id",
         ):
             if _pf in precomputed:
                 llm_outcome[_pf] = precomputed[_pf]
@@ -555,18 +556,38 @@ def reconcile_combat_results(
                 llm_outcome["_combat_resolved_notice"] += "\n" + "\n".join(killed_nh_messages)
         # Fail-Forward Suspect Pocket Evidence Extraction on Combat Defeat (Phase 5 A14)
         try:
-            if isinstance(session, dict) and session.get("id"):
+            if isinstance(session, dict) and session.get("id") and not llm_outcome.get("_pocket_evidence_extracted"):
                 import game_engine as _ge_ev
+                _ev_origin_loc = str(llm_outcome.get("_combat_origin_node_id") or session.get("current_location") or "")
+                _seen_clue_titles: set[str] = set()
+                _rep_clues: list[dict[str, str]] = []
+                if isinstance(llm_outcome.get("combat_report"), dict):
+                    _rew_ev = llm_outcome["combat_report"].setdefault("rewards", {})
+                    if isinstance(_rew_ev, dict):
+                        for _ec in (_rew_ev.get("clues_recovered") or ()):
+                            if isinstance(_ec, dict) and str(_ec.get("title") or "").strip():
+                                _t_clean = str(_ec["title"]).strip()
+                                _rep_clues.append({"title": _t_clean})
+                                _seen_clue_titles.add(_t_clean.lower())
                 for _de in (dead_enemies or []):
                     _de_name = str(_de.get("name") if isinstance(_de, dict) else _de).strip()
                     if _de_name:
                         _ev_res = _ge_ev.check_and_extract_defeated_suspect_evidence(
                             int(session["id"]),
                             _de_name,
-                            cur_loc=str(session.get("current_location") or ""),
+                            cur_loc=_ev_origin_loc,
                         )
                         if _ev_res and _ev_res.get("title"):
-                            llm_outcome["_combat_resolved_notice"] += f"\n🔍 **Evidence Recovered:** {_ev_res['title']}"
+                            _title_str = str(_ev_res["title"]).strip()
+                            llm_outcome["_combat_resolved_notice"] += f"\n🔍 **Evidence Recovered:** {_title_str}"
+                            if _title_str.lower() not in _seen_clue_titles:
+                                _seen_clue_titles.add(_title_str.lower())
+                                _rep_clues.append({"title": _title_str})
+                if isinstance(llm_outcome.get("combat_report"), dict) and _rep_clues:
+                    _rew_ev_out = llm_outcome["combat_report"].setdefault("rewards", {})
+                    if isinstance(_rew_ev_out, dict):
+                        _rew_ev_out["clues_recovered"] = _rep_clues
+                llm_outcome["_pocket_evidence_extracted"] = True
         except Exception:
             pass
         # Resolve any linked Hostile Daily Anomaly Breach (excluding killed non-hostile entities)

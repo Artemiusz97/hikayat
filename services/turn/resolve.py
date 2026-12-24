@@ -2881,9 +2881,39 @@ async def _resolve_action_inner(
                     if _dead_ev:
                         _ev_report.setdefault("defeated_enemies", _dead_ev)
                         _ev_report.setdefault("killed_enemies", _dead_ev)
+                    _ev_report["b17_already_neutralized"] = bool(outcome.get("_b17_neutralized"))
+                    _ev_report["evidence_already_extracted"] = bool(outcome.get("_pocket_evidence_extracted"))
                     _ev_report.setdefault(
                         "current_location",
-                        str(outcome.get("location") or session.get("current_location") or ""),
+                        str(
+                            (combat_report.get("extraction") or {}).get("from_location")
+                            or (combat_report.get("retreat") or {}).get("from_location")
+                            or outcome.get("location")
+                            or session.get("current_location")
+                            or ""
+                        ),
+                    )
+                    _dead_ev_names_low = {
+                        str((de.get("name") if isinstance(de, dict) else de) or "").strip().lower()
+                        for de in _dead_ev
+                        if str((de.get("name") if isinstance(de, dict) else de) or "").strip()
+                    }
+                    _raw_witness_npcs = outcome.get("npcs_present")
+                    if _raw_witness_npcs is None:
+                        _raw_witness_npcs = session.get("current_npcs")
+                    _surviving_witnesses = [
+                        npc
+                        for npc in (_raw_witness_npcs or ())
+                        if isinstance(npc, dict)
+                        and str(npc.get("name") or "").strip().lower() not in _dead_ev_names_low
+                        and not npc.get("is_summon")
+                    ]
+                    _battle_node_id = str(
+                        outcome.get("_combat_origin_node_id")
+                        or (snapshot.get("pre_turn") or {}).get("current_node_id")
+                        or session.get("current_node_id")
+                        or outcome.get("current_node_id")
+                        or ""
                     )
                     _party_uids_ev = [
                         int((p_e[0] if isinstance(p_e, (tuple, list)) and p_e else p_e)["user_id"])
@@ -2897,13 +2927,9 @@ async def _resolve_action_inner(
                             turn=int(target_turn),
                             outcome=_rep_outcome,
                             combat_report=_ev_report,
-                            location_node_id=str(
-                                outcome.get("current_node_id")
-                                or (f_sess or session or {}).get("current_node_id")
-                                or ""
-                            ),
+                            location_node_id=_battle_node_id,
                             party_uids=_party_uids_ev,
-                            surviving_witnesses=[],
+                            surviving_witnesses=_surviving_witnesses,
                             persist_db=True,
                         )
                     )
@@ -2911,9 +2937,17 @@ async def _resolve_action_inner(
                         _rew_mut = combat_report.setdefault("rewards", {})
                         if isinstance(_rew_mut, dict):
                             _clues_mut = list(_rew_mut.get("clues_recovered") or ())
+                            _seen_clue_low = {
+                                str(c.get("title") or "").strip().lower()
+                                for c in _clues_mut
+                                if isinstance(c, dict) and str(c.get("title") or "").strip()
+                            }
                             for _ev_cl in _ev_report["evidence_recovered"]:
                                 if isinstance(_ev_cl, dict) and _ev_cl.get("title"):
-                                    _clues_mut.append({"title": str(_ev_cl["title"])})
+                                    _ct = str(_ev_cl["title"]).strip()
+                                    if _ct.lower() not in _seen_clue_low:
+                                        _seen_clue_low.add(_ct.lower())
+                                        _clues_mut.append({"title": _ct})
                             _rew_mut["clues_recovered"] = _clues_mut
                     outcome["_combat_ended_event_persisted"] = True
                 except (NameError, UnboundLocalError, ImportError):

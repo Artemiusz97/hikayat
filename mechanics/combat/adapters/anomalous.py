@@ -235,18 +235,41 @@ class AnomalousCombatAdapter:
         persist_db = bool(ctx.extra.get("persist_db", True))
         if not persist_db:
             staged_collapse: Dict[str, Any] = {}
+            has_active_site = False
             if session_id > 0:
-                staged_collapse = {
-                    "staged": True,
-                    "node_id": str((session or {}).get("current_node_id") or ""),
-                    "location": str((session or {}).get("current_location") or ""),
-                    "day": int((session or {}).get("current_day", 1) or 1),
-                    "turn": len((session or {}).get("history") or []) + 1,
-                }
+                try:
+                    from mechanics.world.anomalies.sites import (
+                        get_site_state_dict,
+                        resolve_anomalous_site,
+                    )
+                    import db
+
+                    nodes = db.get_session_world_nodes(session_id) or []
+                    spec = resolve_anomalous_site(
+                        node_id=str((session or {}).get("current_node_id") or ""),
+                        location_str=str((session or {}).get("current_location") or ""),
+                        session_nodes=nodes,
+                    )
+                    if spec and spec.get("site_type") in ("wild_facility", "embedded_wing"):
+                        st = get_site_state_dict(session_id, str(spec["site_id"]), world_nodes=nodes)
+                        has_active_site = not bool(st.get("pacified"))
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    has_active_site = False
+                if has_active_site:
+                    staged_collapse = {
+                        "staged": True,
+                        "node_id": str((session or {}).get("current_node_id") or ""),
+                        "location": str((session or {}).get("current_location") or ""),
+                        "day": int((session or {}).get("current_day", 1) or 1),
+                        "turn": len((session or {}).get("history") or []) + 1,
+                    }
             return {
                 "extracted": False,
                 "staged": True,
                 "anomalous_extraction": True,
+                "site_collapsed": has_active_site,
                 "collapsed_site": staged_collapse,
             }
 
@@ -254,6 +277,7 @@ class AnomalousCombatAdapter:
             return {
                 "extracted": False,
                 "anomalous_extraction": True,
+                "site_collapsed": False,
                 "collapsed_site": {},
             }
 
@@ -262,6 +286,7 @@ class AnomalousCombatAdapter:
         ext = resolve_anomalous_emergency_extraction(session_id, lead_uid, apply_vitals_to_db=False)
         out = dict(ext) if isinstance(ext, Mapping) else {}
         out["anomalous_extraction"] = True
+        out["site_collapsed"] = bool(out.get("site_collapsed") is True)
         out["collapsed_site"] = {"delegated_to_extraction": True}
         return out
 

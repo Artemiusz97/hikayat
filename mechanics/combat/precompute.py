@@ -1050,10 +1050,10 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         terminal_outcome = "sim_end"
     elif all_enemies_sparring and (fled_battle or not surviving_enemies or all_players_downed):
         terminal_outcome = "spar_end"
+    elif all_players_downed:
+        terminal_outcome = "defeat_extracted"
     elif fled_battle:
         terminal_outcome = "retreat"
-    elif surviving_enemies and all_players_downed:
-        terminal_outcome = "defeat_extracted"
     elif not surviving_enemies and surrendered_enemies and not dead_enemies:
         terminal_outcome = "parley_resolved"
     elif not surviving_enemies:
@@ -1573,36 +1573,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         "- Combat Events this turn:\n  " + "\n  ".join(qualitative_events),
         "- STRICT IMMERSION RULE: Describe these tactical actions and physical consequences in prose without mentioning numeric HP numbers, damage digits, or stat math.",
     ]
-    if terminal_outcome == "defeat_extracted" and extraction_block is not None:
-        from_safe = re.sub(r"\b\d+\b", "", str(extraction_block.get("from_location") or "the battlefield")).strip()
-        rescuer_safe = re.sub(r"\b\d+\b", "", str(extraction_block.get("rescuer") or "the rescue team")).strip()
-        to_safe = re.sub(r"\b\d+\b", "", str(extraction_block.get("to_location") or "the triage site")).strip()
-        directive_lines.extend([
-            "- Terminal Outcome: EMERGENCY EXTRACTION (never narrate permanent death or continued enemy attacks).",
-            f"- First beat: describe the decisive blow and collapse that ended the fight at {from_safe}.",
-            f"- Second beat: describe the emergency rescue as {rescuer_safe} pulls the player out of danger.",
-            f"- Third beat: describe waking battered and stabilized in triage recovery at {to_safe}.",
-        ])
-    elif terminal_outcome == "spar_end":
-        if yielded_enemies:
-            directive_lines.append(resolve_sparring_defeat({"name": yielded_enemies[0]}))
-        directive_lines.append("- Terminal Outcome: Sparring halted cleanly. Lower weapons with mutual respect and reset without lasting injury.")
-    elif terminal_outcome == "sim_end":
-        directive_lines.append("- Terminal Outcome: Simulation halted cleanly. Dematerialize the grid and restore the party without lasting injury.")
-    elif terminal_outcome == "parley_resolved":
-        directive_lines.append(f"- Terminal Outcome: Standoff de-escalated. {', '.join(surrendered_enemies) or 'Hostiles'} dropped weapons and yielded peacefully.")
-    elif terminal_outcome == "retreat":
-        dest_safe = re.sub(r"\b\d+\b", "", str((retreat_block or {}).get("to_location") or "nearby safety")).strip()
-        directive_lines.append(f"- Escape: The party successfully disengaged and escaped into {dest_safe}. Narrate their tactical retreat.")
-    elif terminal_outcome == "victory":
-        if yielded_enemies:
-            directive_lines.append(resolve_sparring_defeat({"name": yielded_enemies[0]}))
-        if fled_enemies:
-            actual_fled = [n for n in fled_enemies if n not in surrendered_enemies]
-            if actual_fled:
-                directive_lines.append(f"- Enemies Fled: {', '.join(actual_fled)} broke rank and fled the battlefield.")
-        directive_lines.append("- Victory: All hostiles are DEFEATED. Forbid enemy counterattacks and narrate the finishing sequence and quiet aftermath.")
-    elif surviving_enemies:
+    if terminal_outcome == "ongoing" and surviving_enemies:
         names = ", ".join(m["name"] for m in surviving_enemies)
         directive_lines.append(f"- Living Enemies: The {names} is/are STILL ALIVE and fighting. Do NOT narrate their defeat.")
         for _se in surviving_enemies:
@@ -1613,6 +1584,12 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                     f"- Boss Telegraph Windup: {_se['name']} is visibly gathering overwhelming power for {_s_lbl}! "
                     f"Narrate the urgent danger and interrupt opportunity qualitatively (zero raw numbers)."
                 )
+    elif terminal_outcome == "spar_end" and yielded_enemies:
+        directive_lines.append(resolve_sparring_defeat({"name": yielded_enemies[0]}))
+    elif terminal_outcome == "victory" and fled_enemies:
+        actual_fled = [n for n in fled_enemies if n not in surrendered_enemies]
+        if actual_fled:
+            directive_lines.append(f"- Enemies Fled: {', '.join(actual_fled)} broke rank and fled the battlefield.")
 
     if slain_civilians:
         slain_desc = ", ".join(f"{sc['name']} (slain by {sc['killer']})" for sc in slain_civilians)
@@ -1653,6 +1630,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         "retreat": retreat_block,
         "non_lethal_enforced": is_non_lethal_active,
         "_pre_resolved_terminal_outcome": combat_over,
+        "_combat_origin_node_id": initial_from_node_id,
         "_cleared_combat_status_sync": cleared_combat_status_sync,
         "player_damage_by_name": player_damage_by_name,
         "player_heal_by_name": player_heal_by_name,

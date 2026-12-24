@@ -475,11 +475,12 @@ def build_zone3_social_directives(
 
 
 def _strip_digits_for_combat_prose(raw: Any, fallback: str = "") -> str:
-    """Strip raw numeric stat tokens, digits, and internal JSON tags for Zone-3 combat prose."""
+    """Strip raw numeric stat tokens, alphanumeric digits, `%`, and internal JSON tags for Zone-3 combat prose."""
     text = str(raw or "").strip()
     text = re.sub(r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON)\]", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\b(?:HP|MP|DC|INIT|DMG|GOLD)\b", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\d+(?:\.\d+)?%?", "", text)
+    text = text.replace("%", "")
+    text = re.sub(r"\b(?:HP|MP|DC|INIT|DMG|GOLD)\b", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\s{2,}", " ", text).strip(" :-,;.")
     return text or fallback
 

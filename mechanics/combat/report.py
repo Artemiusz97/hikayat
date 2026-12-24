@@ -685,11 +685,11 @@ def resolve_scenario_extraction(
                 rescuer = str(adapter_res.get("provider_label") or adapter_res.get("rescuer") or "Bureau Emergency Extraction Team")
                 fee_gold = _coerce_non_neg_int(adapter_res.get("fee_paid", adapter_res.get("fee_gold", 0)), 0)
                 time_skip_minutes = _coerce_non_neg_int(adapter_res.get("minutes_elapsed", adapter_res.get("time_skip_minutes", 120)), 120)
-                site_collapsed = bool(adapter_res.get("collapsed_site") or adapter_res.get("site_collapsed"))
+                site_collapsed = bool(adapter_res.get("site_collapsed") is True)
                 medical_excuse_filed = bool(adapter_res.get("medical_excuse_filed"))
             elif is_student_op:
                 to_node_id, to_location, rescuer, time_skip_minutes, fee_gold, medical_excuse_filed = _build_student_op_fields()
-                site_collapsed = bool(adapter_res.get("collapsed_site"))
+                site_collapsed = bool(adapter_res.get("site_collapsed") is True)
             else:
                 nearest_nid = _find_nearest_medical_node(
                     from_node_id,
@@ -711,7 +711,7 @@ def resolve_scenario_extraction(
                     fee_gold = min(100, int(current_gold * 0.10))
                 rescuer = "Bureau Emergency Extraction Team"
                 time_skip_minutes = 120
-                site_collapsed = bool(adapter_res.get("collapsed_site"))
+                site_collapsed = bool(adapter_res.get("site_collapsed") is True)
         elif is_student_op:
             to_node_id, to_location, rescuer, time_skip_minutes, fee_gold, medical_excuse_filed = _build_student_op_fields()
         else:

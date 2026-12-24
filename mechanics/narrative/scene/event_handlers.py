@@ -167,8 +167,8 @@ def handle_combat_ended(event: CombatEndedEvent) -> None:
     loc_node_id = str(event.location_node_id or "").strip()
     cur_loc = str(report.get("current_location") or "").strip()
 
-    # 1. B17 Witness Neutralization
-    if defeated_npcs or killed_npcs:
+    # 1. B17 Witness Neutralization (skip when apply_outcome already neutralized this turn)
+    if not report.get("b17_already_neutralized") and (defeated_npcs or killed_npcs):
         try:
             from mechanics.social.epistemic.epistemic_engine import (
                 neutralize_witnesses_from_combat_or_skill,
@@ -190,8 +190,12 @@ def handle_combat_ended(event: CombatEndedEvent) -> None:
         except Exception as e:
             log.warning("Error neutralizing combat witnesses for session %s: %s", sid, e)
 
-    # 2. Fail-Forward Suspect Pocket Evidence Recovery (A14)
-    if (event.outcome == "victory" or report.get("extract_evidence")) and (defeated_npcs or killed_npcs):
+    # 2. Fail-Forward Suspect Pocket Evidence Recovery (A14; skip when reconcile already extracted)
+    if (
+        not report.get("evidence_already_extracted")
+        and (event.outcome == "victory" or report.get("extract_evidence"))
+        and (defeated_npcs or killed_npcs)
+    ):
         try:
             import game_engine
 

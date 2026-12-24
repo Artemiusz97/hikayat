@@ -746,10 +746,30 @@ def finalize_post_combat_state(
 
             if session_id and persist_db:
                 with db.UnitOfWork():
+                    _fb_time_delta = int(ext_info.get("time_skip_minutes") or 0)
+                    if _fb_time_delta > 0:
+                        c_day, c_min, c_awake = db.get_session_time(int(session_id))
+                        tot_min = int(c_min) + _fb_time_delta
+                        new_day = int(c_day) + (tot_min // 1440)
+                        new_min = tot_min % 1440
+                        db.update_session_time(int(session_id), new_day, new_min, c_awake)
+                        session["current_day"] = new_day
+                        session["current_minute"] = new_min
+                    if ext_info.get("to_node_id") and ext_info.get("to_location"):
+                        db.update_session(
+                            int(session_id),
+                            current_node_id=str(ext_info["to_node_id"]),
+                            current_location=str(ext_info["to_location"]),
+                            focal_point="",
+                            nearby_enemies=[],
+                        )
+                    else:
+                        db.update_session(int(session_id), focal_point="", nearby_enemies=[])
                     for _se_uid, _se_vals in status_effects_by_uid.items():
                         db.set_status_effects(_se_uid, _se_vals)
                     if party_npcs:
                         db.set_session_party_npcs(session_id, updated_npcs)
+                llm_outcome["_pre_resolved_terminal_outcome"] = True
             elif session_id:
                 if ext_info.get("to_node_id") and ext_info.get("to_location"):
                     staged_pc_ops["rescue_node_id"] = str(ext_info["to_node_id"])
@@ -761,6 +781,7 @@ def finalize_post_combat_state(
                     staged_pc_ops["status_effects_by_uid"] = status_effects_by_uid
                 if party_npcs:
                     staged_pc_ops["party_npcs"] = updated_npcs
+            llm_outcome.setdefault("_combat_origin_node_id", str(ext_info.get("from_node_id") or ""))
 
             llm_outcome["_party_defeated_notice"] = (
                 f"⚠️ **Emergency Extraction!** {ext_info['rescuer']} pulled you out of "
