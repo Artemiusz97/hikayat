@@ -2165,6 +2165,7 @@ def reconcile_three_scenario_room_trees_v78(
         "nodes_inserted": 0,
         "nodes_updated": 0,
         "edges_inserted": 0,
+        "edges_deleted": 0,
         "units_upgraded": 0,
         "sessions_healed": 0,
     }
@@ -2659,10 +2660,42 @@ def reconcile_three_scenario_room_trees_v78(
                 if s_id == entrance_node_id:
                     continue
                 p_sub = resolved_parent_sub.get(s_id)
-                if p_sub and p_sub in nodes_by_id and p_sub != s_id:
+                if (
+                    p_sub
+                    and p_sub in nodes_by_id
+                    and p_sub != s_id
+                    and str(nodes_by_id[s_id].get("parent_id") or "") == p_sub
+                ):
                     if s_id in touched_rooms or ((p_sub, s_id) not in edge_pairs and (s_id, p_sub) not in edge_pairs):
                         ekw = _child_edge_args(s_id)
                         _ensure_edge(p_sub, s_id, **ekw)
+
+            # Remove stale pre-branch v57 foyer-to-loft shortcut once loft is nested under auditorium stage
+            if (
+                fac_id == "loc_drama_club_facility"
+                and "loc_backstage_loft" in nodes_by_id
+                and "loc_drama_foyer" in nodes_by_id
+                and "loc_auditorium_stage" in nodes_by_id
+                and str(nodes_by_id["loc_backstage_loft"].get("parent_id") or "") == "loc_auditorium_stage"
+            ):
+                cur_del = conn.execute(
+                    """DELETE FROM world_edges
+                       WHERE session_id = ?
+                         AND (
+                             (from_node_id = 'loc_drama_foyer' AND to_node_id = 'loc_backstage_loft')
+                             OR (from_node_id = 'loc_backstage_loft' AND to_node_id = 'loc_drama_foyer')
+                         )""",
+                    (sid,),
+                )
+                deleted_cnt = int(cur_del.rowcount or 0)
+                if deleted_cnt > 0:
+                    edge_pairs.discard(("loc_drama_foyer", "loc_backstage_loft"))
+                    edge_pairs.discard(("loc_backstage_loft", "loc_drama_foyer"))
+                    if "loc_drama_foyer" in adj:
+                        adj["loc_drama_foyer"].discard("loc_backstage_loft")
+                    if "loc_backstage_loft" in adj:
+                        adj["loc_backstage_loft"].discard("loc_drama_foyer")
+                    stats["edges_deleted"] += deleted_cnt
 
             # Ensure BFS reachability from entrance_node_id (wires newly added wings & top-level rooms)
             corridor_hub = str(primary.get("corridor_hub") or "").strip()
@@ -2689,7 +2722,12 @@ def reconcile_three_scenario_room_trees_v78(
                     if r_id in reached:
                         continue
                     p_sub = resolved_parent_sub.get(r_id)
-                    if p_sub and p_sub in reached and p_sub in nodes_by_id:
+                    if (
+                        p_sub
+                        and p_sub in reached
+                        and p_sub in nodes_by_id
+                        and str(nodes_by_id[r_id].get("parent_id") or "") == p_sub
+                    ):
                         _ensure_edge(p_sub, r_id, **_child_edge_args(r_id))
                     elif room_role_map.get(r_id) == "alcove":
                         _ensure_edge(fallback_hub, r_id, **_child_edge_args(r_id))

@@ -719,6 +719,7 @@ def evaluate_spatial_route(
             and not gate_res.get("gated")
             and gate_res.get("unlocked_by") in ("love_hotel_suite_payment", "partner_treated_suite")
             and active_gv is not None
+            and not hasattr(active_gv, "refresh_from_db")
         ):
             active_gv.clear_volatile_caches()
             active_gv = None
