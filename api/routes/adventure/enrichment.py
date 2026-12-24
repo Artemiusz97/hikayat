@@ -2543,6 +2543,77 @@ def _enrich_session_for_client_body(
         session["academics_hud"] = None
         session["school_class_prompt"] = None
 
+    # Read-only combat report, modifier chips, and live initiative preview
+    latest_report = session.get("latest_combat_report")
+    if not isinstance(latest_report, dict):
+        extra_map = session.get("extra")
+        if isinstance(extra_map, dict) and isinstance(extra_map.get("latest_combat_report"), dict):
+            latest_report = extra_map["latest_combat_report"]
+        elif isinstance(session.get("extra_json"), str) and "latest_combat_report" in session["extra_json"]:
+            try:
+                parsed_ex = json.loads(session["extra_json"])
+                if isinstance(parsed_ex, dict) and isinstance(parsed_ex.get("latest_combat_report"), dict):
+                    latest_report = parsed_ex["latest_combat_report"]
+            except (json.JSONDecodeError, TypeError, ValueError):
+                latest_report = None
+    session["latest_combat_report"] = latest_report if isinstance(latest_report, dict) else None
+
+    if in_combat:
+        from mechanics.combat.bridge import gather_combat_context
+        from mechanics.combat.initiative import predict_initiative_order
+
+        living_enemies_en = [
+            dict(e)
+            for e in (session.get("nearby_enemies") or ())
+            if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0
+        ]
+        party_combatants_en: list[dict[str, Any]] = []
+        if isinstance(char, dict):
+            c_view = dict(char)
+            c_view.setdefault("side", "player")
+            party_combatants_en.append(c_view)
+        for pm_en in (session.get("party_members") or ()):
+            if not isinstance(pm_en, dict):
+                continue
+            if isinstance(char, dict) and pm_en.get("user_id") is not None and pm_en.get("user_id") == char.get("user_id"):
+                continue
+            pm_view = dict(pm_en)
+            pm_view.setdefault("side", "player")
+            party_combatants_en.append(pm_view)
+        for p_npc_en in (session.get("party_npcs") or ()):
+            if isinstance(p_npc_en, dict) and int(p_npc_en.get("hp", 1) or 0) > 0:
+                npc_view = dict(p_npc_en)
+                npc_view.setdefault("side", "ally")
+                party_combatants_en.append(npc_view)
+
+        try:
+            c_ctx_en = gather_combat_context(
+                session,
+                party_combatants_en,
+                living_enemies_en,
+                scenario_key=scen_key_check,
+            )
+            session["combat_context"] = {
+                "modifier_chips": c_ctx_en.serialized_modifier_chips(),
+                "target_intel": dict(c_ctx_en.target_intel),
+                "cover_by_actor": dict(c_ctx_en.cover_by_actor),
+            }
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as e_cctx:
+            logger.debug(f"Could not enrich combat_context for session: {e_cctx}")
+            session["combat_context"] = {"modifier_chips": [], "target_intel": {}, "cover_by_actor": {}}
+
+        init_pool: list[dict[str, Any]] = list(party_combatants_en)
+        for en_item in living_enemies_en:
+            e_init = dict(en_item)
+            e_init.setdefault("side", "enemy")
+            init_pool.append(e_init)
+        session["predicted_initiative"] = predict_initiative_order(init_pool)
+    else:
+        session["combat_context"] = None
+        session["predicted_initiative"] = []
+
     return session
 
 

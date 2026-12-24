@@ -136,7 +136,21 @@ def finalize_post_combat_state(
 ) -> None:
     """Handles post-turn companion auto-revive, party defeat extraction/recovery, companion scaling, and threat decay."""
     session_id = session.get("id", 0) if session else 0
+    if isinstance(llm_outcome, dict) and llm_outcome.get("_pre_resolved_terminal_outcome"):
+        # Idempotent fast path: precompute_combat_turn already executed terminal extraction/stabilization.
+        if not enemies:
+            session["combat_threat_ledger"] = {}
+            session["combat_boss_telegraph"] = {}
+            llm_outcome["combat_threat_ledger"] = {}
+            llm_outcome["combat_boss_telegraph"] = {}
+            cleanup_anomalous_combat_session_state(session)
+            pre_npcs = session.get("party_npcs")
+            if persist_db and session_id and isinstance(pre_npcs, list):
+                db.set_session_party_npcs(session_id, pre_npcs)
+        return
     party_npcs = db.get_session_party_npcs(session_id) if session_id else []
+    if not party_npcs and isinstance(session, dict) and isinstance(session.get("party_npcs"), list):
+        party_npcs = [dict(c) for c in session["party_npcs"] if isinstance(c, dict)]
     staged_pc_ops: Dict[str, Any] = {}
     status_effects_by_uid: Dict[int, List[str]] = {}
 
@@ -163,11 +177,14 @@ def finalize_post_combat_state(
             if c_proj_hp > 0:
                 all_downed = False
                 break
+        rescuing_companion_name = ""
         if all_downed and party_npcs:
-            for npc in party_npcs:
-                if int(npc.get("hp") or 0) > 0:
+            living_npc = next((npc for npc in party_npcs if isinstance(npc, dict) and int(npc.get("hp") or 0) > 0), None)
+            if living_npc is not None:
+                if len(party) <= 1:
+                    rescuing_companion_name = str(living_npc.get("name") or "").strip()
+                else:
                     all_downed = False
-                    break
 
         if all_downed:
             from .simulation_room import is_session_in_combat_sim
@@ -661,71 +678,101 @@ def finalize_post_combat_state(
                 ]
                 llm_outcome["choices"] = llm_outcome["next_choices"]
         elif all_downed:
-            is_climax = any(
-                e.get("is_boss") or e.get("tier_rank", 1) >= 5 or (isinstance(session, dict) and session.get("is_climax_encounter"))
-                for e in (session.get("nearby_enemies") or session.get("_pre_combat_enemies") or [])
+            from .bridge import get_scenario_adapter
+            from .report import resolve_scenario_extraction
+
+            scen_k = str(session.get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
+            ext_info = resolve_scenario_extraction(
+                session,
+                list(party or ()),
+                adapter=get_scenario_adapter(scen_k),
+                rescuing_companion_name=rescuing_companion_name,
+                persist_db=persist_db,
             )
-            if is_climax:
-                session["status"] = "finished"
-                llm_outcome["is_game_over"] = True
-                llm_outcome["_party_defeated_notice"] = "💀 **The Party Has Fallen!** Slain in climax battle."
-                llm_outcome["next_choices"] = []
-                llm_outcome["choices"] = []
-            else:
-                session["nearby_enemies"] = []
-                llm_outcome["nearby_enemies"] = []
-                cleanup_anomalous_combat_session_state(session)
-                llm_outcome["combat_threat_ledger"] = {}
-                llm_outcome["combat_boss_telegraph"] = {}
+            session["nearby_enemies"] = []
+            llm_outcome["nearby_enemies"] = []
+            cleanup_anomalous_combat_session_state(session)
+            llm_outcome["combat_threat_ledger"] = {}
+            llm_outcome["combat_boss_telegraph"] = {}
+            llm_outcome["is_game_over"] = False
+            llm_outcome["terminal_outcome"] = "defeat_extracted"
+            llm_outcome["extraction"] = ext_info
+            if ext_info.get("to_location"):
+                session["current_location"] = ext_info["to_location"]
+                llm_outcome["location"] = ext_info["to_location"]
+            if ext_info.get("to_node_id"):
+                session["current_node_id"] = ext_info["to_node_id"]
+                llm_outcome["current_node_id"] = ext_info["to_node_id"]
+            session["focal_point"] = ""
+            llm_outcome["focal_point"] = ""
+            fee_gold = int(ext_info.get("fee_gold") or 0)
+            rec_status = str(ext_info.get("recovery_status") or "Extracted / Recovering")
 
-                for p_entry in party:
-                    char = p_entry[0] if isinstance(p_entry, (tuple, list)) and len(p_entry) > 0 else (p_entry if isinstance(p_entry, dict) else {})
-                    uid = char.get("user_id")
-                    max_hp = int(char.get("max_hp") or 30)
-                    revive_hp = max(1, max_hp // 2)
-                    cur_hp = int(char.get("hp") or 0)
-                    matching_co = next((co for co in llm_outcome.get("character_outcomes", []) if isinstance(co, dict) and co.get("name", "").lower() == char.get("name", "").lower()), None)
-                    if matching_co:
-                        matching_co["hp_change"] = revive_hp - cur_hp
-                        matching_co["status_effects"] = ["Exhausted / Recovering"]
-                    else:
-                        llm_outcome.setdefault("character_outcomes", []).append({
-                            "name": char.get("name", "Hero"),
-                            "hp_change": revive_hp - cur_hp,
-                            "mp_change": 0,
-                            "gold_change": 0,
-                            "status_effects": ["Exhausted / Recovering"],
-                        })
-                    if uid:
-                        status_effects_by_uid[int(uid)] = ["Exhausted / Recovering"]
+            for idx_p, p_entry in enumerate(party):
+                char = p_entry[0] if isinstance(p_entry, (tuple, list)) and len(p_entry) > 0 else (p_entry if isinstance(p_entry, dict) else {})
+                uid = char.get("user_id")
+                max_hp = int(char.get("max_hp") or 30)
+                max_mp = int(char.get("max_mp") or 0)
+                revive_hp = max(1, max_hp // 2)
+                revive_mp = 0 if max_mp <= 0 else max(1, max_mp // 2)
+                cur_hp = int(char.get("hp") or 0)
+                cur_mp = int(char.get("mp") or 0)
+                fee_delta = -fee_gold if idx_p == 0 else 0
+                matching_co = next((co for co in llm_outcome.get("character_outcomes", []) if isinstance(co, dict) and co.get("name", "").lower() == char.get("name", "").lower()), None)
+                if matching_co:
+                    matching_co["hp_change"] = revive_hp - cur_hp
+                    matching_co["mp_change"] = revive_mp - cur_mp
+                    matching_co["gold_change"] = int(matching_co.get("gold_change", 0) or 0) + fee_delta
+                    matching_co["status_effects"] = [rec_status]
+                else:
+                    llm_outcome.setdefault("character_outcomes", []).append({
+                        "name": char.get("name", "Hero"),
+                        "hp_change": revive_hp - cur_hp,
+                        "mp_change": revive_mp - cur_mp,
+                        "gold_change": fee_delta,
+                        "status_effects": [rec_status],
+                    })
+                if uid:
+                    status_effects_by_uid[int(uid)] = [rec_status]
 
-                updated_npcs = []
-                if party_npcs:
-                    for c in party_npcs:
-                        c["hp"] = max(1, c.get("max_hp", 20) // 2)
-                        c["status_effects"] = ["Exhausted / Recovering"]
-                        updated_npcs.append(c)
-                    session["current_npcs"] = updated_npcs
+            updated_npcs: list = []
+            if party_npcs:
+                for c in party_npcs:
+                    c["hp"] = max(1, c.get("max_hp", 20) // 2)
+                    c["status_effects"] = [rec_status]
+                    updated_npcs.append(c)
+                session["party_npcs"] = updated_npcs
+                session["current_npcs"] = updated_npcs
 
-                if session_id and persist_db:
-                    with db.UnitOfWork():
-                        for _se_uid, _se_vals in status_effects_by_uid.items():
-                            db.set_status_effects(_se_uid, _se_vals)
-                        if party_npcs:
-                            db.set_session_party_npcs(session_id, updated_npcs)
-                elif session_id:
-                    if status_effects_by_uid:
-                        staged_pc_ops["status_effects_by_uid"] = status_effects_by_uid
+            if session_id and persist_db:
+                with db.UnitOfWork():
+                    for _se_uid, _se_vals in status_effects_by_uid.items():
+                        db.set_status_effects(_se_uid, _se_vals)
                     if party_npcs:
-                        staged_pc_ops["party_npcs"] = updated_npcs
+                        db.set_session_party_npcs(session_id, updated_npcs)
+            elif session_id:
+                if ext_info.get("to_node_id") and ext_info.get("to_location"):
+                    staged_pc_ops["rescue_node_id"] = str(ext_info["to_node_id"])
+                    staged_pc_ops["rescue_location"] = str(ext_info["to_location"])
+                    staged_pc_ops["clear_focal_point"] = True
+                if int(ext_info.get("time_skip_minutes") or 0) > 0:
+                    staged_pc_ops["rescue_time_delta"] = int(ext_info["time_skip_minutes"])
+                if status_effects_by_uid:
+                    staged_pc_ops["status_effects_by_uid"] = status_effects_by_uid
+                if party_npcs:
+                    staged_pc_ops["party_npcs"] = updated_npcs
 
-                llm_outcome["_party_defeated_notice"] = "💀 **Party Defeated!** You were overwhelmed and fell in battle, but were recovered to safety. You awaken stabilized, nursing your injuries."
-                llm_outcome["next_choices"] = [
-                    {"label": "Rest and recuperate from your injuries", "stat": "END", "requirement": 4, "mp_cost": 0},
-                    {"label": "Assess your surroundings and check equipment", "stat": "PER", "requirement": 4, "mp_cost": 0},
-                    {"label": "Consult with companions about what happened", "stat": "CHA", "requirement": 4, "mp_cost": 0},
-                ]
-                llm_outcome["choices"] = llm_outcome["next_choices"]
+            llm_outcome["_party_defeated_notice"] = (
+                f"⚠️ **Emergency Extraction!** {ext_info['rescuer']} pulled you out of "
+                f"{ext_info['from_location']} to **{ext_info['to_location']}**. "
+                "You awaken battered and stabilized."
+            )
+            llm_outcome["next_choices"] = [
+                {"label": "Rest and recuperate from your injuries", "stat": "END", "requirement": 4, "mp_cost": 0},
+                {"label": "Assess your surroundings and check equipment", "stat": "PER", "requirement": 4, "mp_cost": 0},
+                {"label": "Consult with companions about what happened", "stat": "CHA", "requirement": 4, "mp_cost": 0},
+            ]
+            llm_outcome["choices"] = llm_outcome["next_choices"]
 
     if staged_pc_ops and isinstance(llm_outcome, dict):
         llm_outcome["_staged_post_combat_ops"] = staged_pc_ops
@@ -759,13 +806,19 @@ def finalize_post_combat_state(
                 c["max_hp"] = c_max_hp
                 c["max_mp"] = c_max_mp
             reset_combatant_cooldowns(c)
-            c["hp"] = min(c.get("hp", c["max_hp"]), c["max_hp"])
+            c_cur_hp = int(c.get("hp") if c.get("hp") is not None else c["max_hp"])
+            c["hp"] = max(1, int(round(c["max_hp"] * 0.25))) if c_cur_hp <= 0 else min(c_cur_hp, c["max_hp"])
             c["mp"] = min(c.get("mp", c["max_mp"]), c["max_mp"])
             updated_npcs.append(c)
+        from .report import stabilize_downed_companions
+        updated_npcs = stabilize_downed_companions(updated_npcs, clear_statuses=True)
+        for _unpc in updated_npcs:
+            _unpc.pop("_stabilized_after_combat", None)
         if isinstance(session, dict):
             session["party_npcs"] = updated_npcs
         llm_outcome["party_npcs"] = updated_npcs
-        db.set_session_party_npcs(session_id, updated_npcs)
+        if persist_db and session_id:
+            db.set_session_party_npcs(session_id, updated_npcs)
 
     try:
         if not enemies:
@@ -776,10 +829,15 @@ def finalize_post_combat_state(
             for p_comp in (party_npcs or []):
                 if isinstance(p_comp, dict):
                     reset_combatant_cooldowns(p_comp)
-            if session_id and party_npcs and total_xp_gain <= 0:
-                session["party_npcs"] = party_npcs
-                llm_outcome["party_npcs"] = party_npcs
-                db.set_session_party_npcs(session_id, party_npcs)
+            if party_npcs and total_xp_gain <= 0:
+                from .report import stabilize_downed_companions
+                stab_npcs = stabilize_downed_companions(party_npcs, clear_statuses=True)
+                for _snpc in stab_npcs:
+                    _snpc.pop("_stabilized_after_combat", None)
+                session["party_npcs"] = stab_npcs
+                llm_outcome["party_npcs"] = stab_npcs
+                if persist_db and session_id:
+                    db.set_session_party_npcs(session_id, stab_npcs)
             cleanup_anomalous_combat_session_state(session)
         else:
             dead_eids: Set[str] = set()

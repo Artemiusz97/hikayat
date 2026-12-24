@@ -72,6 +72,11 @@ from .round_engine import (
     evaluate_pre_lethal_hooks,
     execute_dynamic_round,
 )
+from .report import (
+    TERMINAL_OUTCOMES,
+    build_combat_report,
+    resolve_scenario_extraction,
+)
 from .player_turn import resolve_player_step
 from .ally_turn import resolve_ally_step
 from .enemy_turn import resolve_enemy_step

@@ -2862,6 +2862,65 @@ async def _resolve_action_inner(
         combat_log = outcome.get("combat_log") or outcome.get("_combat_log")
         if combat_log:
             history_entry["combat_log"] = combat_log
+        combat_report = outcome.get("combat_report") if isinstance(outcome.get("combat_report"), dict) else None
+        if combat_report is not None:
+            _rep_outcome = str(combat_report.get("outcome") or "").strip()
+            if _rep_outcome and _rep_outcome != "ongoing" and not outcome.get("_combat_ended_event_persisted"):
+                try:
+                    from mechanics.combat.bridge import emit_combat_event
+                    from mechanics.narrative.scene.events import CombatEndedEvent
+
+                    _ev_report = dict(combat_report)
+                    _dead_ev = list(outcome.get("_dead_enemies") or ())
+                    if not _dead_ev:
+                        _dead_ev = [
+                            {"name": e.get("name")}
+                            for e in (combat_report.get("enemies") or ())
+                            if isinstance(e, dict) and e.get("status") == "defeated" and e.get("name")
+                        ]
+                    if _dead_ev:
+                        _ev_report.setdefault("defeated_enemies", _dead_ev)
+                        _ev_report.setdefault("killed_enemies", _dead_ev)
+                    _ev_report.setdefault(
+                        "current_location",
+                        str(outcome.get("location") or session.get("current_location") or ""),
+                    )
+                    _party_uids_ev = [
+                        int((p_e[0] if isinstance(p_e, (tuple, list)) and p_e else p_e)["user_id"])
+                        for p_e in (party or ())
+                        if isinstance((p_e[0] if isinstance(p_e, (tuple, list)) and p_e else p_e), dict)
+                        and (p_e[0] if isinstance(p_e, (tuple, list)) and p_e else p_e).get("user_id") is not None
+                    ]
+                    emit_combat_event(
+                        CombatEndedEvent(
+                            session_id=int(session_id),
+                            turn=int(target_turn),
+                            outcome=_rep_outcome,
+                            combat_report=_ev_report,
+                            location_node_id=str(
+                                outcome.get("current_node_id")
+                                or (f_sess or session or {}).get("current_node_id")
+                                or ""
+                            ),
+                            party_uids=_party_uids_ev,
+                            surviving_witnesses=[],
+                            persist_db=True,
+                        )
+                    )
+                    if _ev_report.get("evidence_recovered"):
+                        _rew_mut = combat_report.setdefault("rewards", {})
+                        if isinstance(_rew_mut, dict):
+                            _clues_mut = list(_rew_mut.get("clues_recovered") or ())
+                            for _ev_cl in _ev_report["evidence_recovered"]:
+                                if isinstance(_ev_cl, dict) and _ev_cl.get("title"):
+                                    _clues_mut.append({"title": str(_ev_cl["title"])})
+                            _rew_mut["clues_recovered"] = _clues_mut
+                    outcome["_combat_ended_event_persisted"] = True
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception as _ce_err:
+                    log.warning("CombatEndedEvent persistence failed for session %s: %s", session_id, _ce_err)
+            history_entry["combat_report"] = copy.deepcopy(combat_report)
         if outcome.get("_enemy_attack_notice"):
             history_entry["enemy_attack_notice"] = outcome["_enemy_attack_notice"]
         if outcome.get("intimate_update"):
@@ -2890,6 +2949,8 @@ async def _resolve_action_inner(
             f_sess["history"] = built_hist
             f_sess["turn_count"] = target_turn
             f_sess["world_pulse"] = wp_payload
+            if combat_report is not None:
+                f_sess["latest_combat_report"] = copy.deepcopy(combat_report)
             if isinstance(_epoch_to_save, dict):
                 f_sess["prompt_epoch"] = _epoch_to_save
             if _prewarm_next_ch_to_save is not None:
@@ -2957,6 +3018,8 @@ async def _resolve_action_inner(
             final_extra["_birthday_gift_turn_rows"] = _bg_rows[-30:]
         if isinstance(_epoch_to_save, dict):
             final_extra["prompt_epoch"] = _epoch_to_save
+        if combat_report is not None:
+            final_extra["latest_combat_report"] = copy.deepcopy(combat_report)
         if _prewarm_next_ch_to_save is not None:
             final_extra["_last_prewarmed_chapter"] = _prewarm_next_ch_to_save
         final_sess_fields: Dict[str, Any] = dict(_merged_sess_kwargs)
@@ -3641,6 +3704,7 @@ async def _resolve_action_inner(
         next_narrative=next_narrative,
         cleaned_choices=cleaned_choices,
         season_arrival_toast=_season_toast_holder[0],
+        combat_report=outcome.get("combat_report") if isinstance(outcome, dict) and isinstance(outcome.get("combat_report"), dict) else None,
     )
 
 
@@ -3876,4 +3940,9 @@ async def retry_narration(
         next_narrative=next_narrative,
         cleaned_choices=cleaned_choices,
         season_arrival_toast=None,
+        combat_report=(
+            saved_retry_session.get("latest_combat_report")
+            if isinstance(saved_retry_session, dict) and isinstance(saved_retry_session.get("latest_combat_report"), dict)
+            else None
+        ),
     )

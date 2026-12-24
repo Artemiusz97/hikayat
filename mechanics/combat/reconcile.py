@@ -274,6 +274,46 @@ def reconcile_combat_results(
             llm_outcome["_vitals_ledger"] = precomputed["_vitals_ledger"]
         if precomputed.get("_combat_vitals_authoritative"):
             llm_outcome["_combat_vitals_authoritative"] = True
+        if precomputed.get("terminal_outcome"):
+            llm_outcome["terminal_outcome"] = precomputed["terminal_outcome"]
+        if isinstance(precomputed.get("combat_report"), dict):
+            llm_outcome["combat_report"] = precomputed["combat_report"]
+        if isinstance(precomputed.get("combat_report"), dict) and precomputed["combat_report"].get("extraction") is not None:
+            llm_outcome["extraction"] = dict(precomputed["combat_report"]["extraction"])
+        elif precomputed.get("extraction") is not None:
+            llm_outcome["extraction"] = precomputed["extraction"]
+        if precomputed.get("retreat") is not None:
+            llm_outcome["retreat"] = precomputed["retreat"]
+        if precomputed.get("_pre_resolved_terminal_outcome"):
+            llm_outcome["_pre_resolved_terminal_outcome"] = True
+        if isinstance(precomputed.get("_staged_post_combat_ops"), dict):
+            llm_outcome["_staged_post_combat_ops"] = dict(precomputed["_staged_post_combat_ops"])
+        for _pf in (
+            "_party_defeated_notice",
+            "_anomalous_extracted",
+            "_spirit_warden_rescued",
+            "_realm_extracted",
+            "_combat_sim_defeat_reset",
+        ):
+            if _pf in precomputed:
+                llm_outcome[_pf] = precomputed[_pf]
+        if precomputed.get("terminal_outcome") == "defeat_extracted":
+            llm_outcome["is_game_over"] = False
+            if isinstance(precomputed.get("extraction"), dict):
+                if precomputed["extraction"].get("to_location"):
+                    session["current_location"] = precomputed["extraction"]["to_location"]
+                    llm_outcome["location"] = precomputed["extraction"]["to_location"]
+                if precomputed["extraction"].get("to_node_id"):
+                    session["current_node_id"] = precomputed["extraction"]["to_node_id"]
+                    llm_outcome["current_node_id"] = precomputed["extraction"]["to_node_id"]
+                llm_outcome["focal_point"] = ""
+        elif precomputed.get("terminal_outcome") == "retreat" and isinstance(precomputed.get("retreat"), dict):
+            if precomputed["retreat"].get("to_location"):
+                session["current_location"] = precomputed["retreat"]["to_location"]
+                llm_outcome["location"] = precomputed["retreat"]["to_location"]
+            if precomputed["retreat"].get("to_node_id"):
+                session["current_node_id"] = precomputed["retreat"]["to_node_id"]
+                llm_outcome["current_node_id"] = precomputed["retreat"]["to_node_id"]
         if precomputed.get("fled_battle"):
             session["nearby_enemies"] = []
             precomputed["surviving_enemies"] = []
@@ -485,7 +525,13 @@ def reconcile_combat_results(
 
     yielded_enemies = precomputed.get("yielded_enemies") or precomputed.get("yielded_monsters", [])
     fled_enemies = precomputed.get("fled_enemies") or precomputed.get("fled_monsters", [])
-    if yielded_enemies and not enemies:
+    terminal_outcome = str(precomputed.get("terminal_outcome") or "").strip()
+    if terminal_outcome == "parley_resolved":
+        total_gold_gain = 0
+        suppress_non_hostile_loot = True
+    if terminal_outcome == "defeat_extracted":
+        pass
+    elif yielded_enemies and not enemies:
         llm_outcome["_combat_resolved_notice"] = f"⚔️ Duel Concluded! {', '.join(yielded_enemies)} yielded!"
         llm_outcome["faction_promotion_result"] = "success"
     elif precomputed.get("fled_battle") and not enemies:
@@ -744,7 +790,13 @@ def reconcile_combat_results(
                 llm_outcome["choices"] = llm_choices
 
     # IF ALL ENEMIES DEFEATED -> Clear combat state and ensure dynamic post-combat choices!
-    if not enemies:
+    if not enemies and isinstance(precomputed.get("_recovery_choices"), list) and precomputed["_recovery_choices"]:
+        rec_c = [dict(c) for c in precomputed["_recovery_choices"] if isinstance(c, dict)]
+        llm_outcome["next_choices"] = rec_c
+        llm_outcome["choices"] = rec_c
+        session["current_npcs"] = [npc for npc in session.get("current_npcs", []) if not npc.get("is_summon")]
+        llm_outcome["npcs_present"] = session["current_npcs"]
+    elif not enemies:
         if isinstance(session, dict):
             from mechanics.stealth import clear_all_combat_vanished
             clear_all_combat_vanished(session)
@@ -808,32 +860,47 @@ def reconcile_combat_results(
     player_heal_by_name = precomputed.get("player_heal_by_name", {})
     player_mp_change_by_name = precomputed.get("player_mp_change_by_name", {})
     player_status_sync_by_name = precomputed.get("player_status_sync_by_name", {})
+    replace_statuses_exact = bool(precomputed.get("_cleared_combat_status_sync"))
     all_participant_names = set(
         list(player_damage_by_name.keys())
         + list(player_heal_by_name.keys())
         + list(player_mp_change_by_name.keys())
         + list(player_status_sync_by_name.keys())
     )
+    ledger_by_name = {
+        str(ev.get("name") or "").lower(): ev
+        for ev in (precomputed.get("_vitals_ledger") or {}).values()
+        if isinstance(ev, dict) and ev.get("name")
+    }
 
     for p_name in all_participant_names:
-        p_dmg = player_damage_by_name.get(p_name, 0)
-        p_heal = player_heal_by_name.get(p_name, 0)
-        net_hp = p_heal - p_dmg
-        p_mp_delta = player_mp_change_by_name.get(p_name, 0)
+        is_lead_actor = p_name.lower() == acting_char_name.lower()
+        p_gold_delta = total_gold_gain if (terminal_outcome != "defeat_extracted" or is_lead_actor) else 0
+        led_ev = ledger_by_name.get(p_name.lower())
+        if terminal_outcome in ("defeat_extracted", "sim_end") and isinstance(led_ev, dict):
+            net_hp = int(led_ev.get("hp_delta", 0) or 0)
+            p_mp_delta = int(led_ev.get("mp_delta", 0) or 0)
+        else:
+            p_dmg = player_damage_by_name.get(p_name, 0)
+            p_heal = player_heal_by_name.get(p_name, 0)
+            net_hp = p_heal - p_dmg
+            p_mp_delta = player_mp_change_by_name.get(p_name, 0)
         synced_statuses = list(player_status_sync_by_name.get(p_name) or [])
 
-        items_consumed = precomputed.get("items_consumed", []) if p_name.lower() == acting_char_name.lower() else []
+        items_consumed = precomputed.get("items_consumed", []) if is_lead_actor else []
         found = False
         for co in llm_outcome["character_outcomes"]:
             if isinstance(co, dict) and co.get("name", "").lower() == p_name.lower():
                 co["hp_change"] = net_hp
                 if p_mp_delta != 0 or co.get("mp_change") is None:
                     co["mp_change"] = p_mp_delta
-                co["gold_change"] = co.get("gold_change", 0) + total_gold_gain
-                co["xp_change"] = co.get("xp_change", 0) + total_xp_gain
+                co["gold_change"] = int(co.get("gold_change", 0) or 0) + p_gold_delta
+                co["xp_change"] = int(co.get("xp_change", 0) or 0) + total_xp_gain
                 if items_consumed:
                     co.setdefault("items_lost", []).extend(items_consumed)
-                if synced_statuses:
+                if replace_statuses_exact and p_name in player_status_sync_by_name:
+                    co["status_effects"] = list(synced_statuses)
+                elif synced_statuses:
                     existing_st = co.setdefault("status_effects", [])
                     seen_names = {normalize_status_effect(s)["name"].strip().lower() for s in existing_st}
                     for st_entry in synced_statuses:
@@ -843,24 +910,29 @@ def reconcile_combat_results(
                             seen_names.add(st_low)
                 found = True
                 break
-        if not found and (net_hp != 0 or p_mp_delta != 0 or total_xp_gain > 0 or total_gold_gain != 0 or items_consumed or synced_statuses):
+        if not found and (net_hp != 0 or p_mp_delta != 0 or total_xp_gain > 0 or p_gold_delta != 0 or items_consumed or synced_statuses):
             co_new: Dict[str, Any] = {
                 "name": p_name,
                 "hp_change": net_hp,
                 "mp_change": p_mp_delta,
-                "gold_change": total_gold_gain,
+                "gold_change": p_gold_delta,
                 "xp_change": total_xp_gain,
                 "items_lost": list(items_consumed) if items_consumed else [],
             }
-            if synced_statuses:
+            if synced_statuses or (replace_statuses_exact and p_name in player_status_sync_by_name):
                 co_new["status_effects"] = list(synced_statuses)
             llm_outcome["character_outcomes"].append(co_new)
         if total_xp_gain > 0:
             _auth_xp_map = llm_outcome.setdefault("_auth_combat_xp", {})
             _auth_xp_map[p_name.lower()] = int(_auth_xp_map.get(p_name.lower(), 0) or 0) + int(total_xp_gain)
 
-    if dead_enemies and not enemies:
-        award_post_combat_auto_loot(
+    awarded_items: List[str] = []
+    if (
+        dead_enemies
+        and not enemies
+        and terminal_outcome not in ("parley_resolved", "defeat_extracted", "retreat", "spar_end", "sim_end")
+    ):
+        awarded_items = award_post_combat_auto_loot(
             session,
             party,
             dead_enemies,
@@ -869,6 +941,19 @@ def reconcile_combat_results(
             killed_non_hostiles_count=len(killed_non_hostiles),
             persist_db=persist_db,
         )
+
+    if isinstance(llm_outcome.get("combat_report"), dict):
+        rep_rewards = llm_outcome["combat_report"].setdefault("rewards", {})
+        if isinstance(rep_rewards, dict):
+            rep_rewards["xp"] = max(0, int(total_xp_gain))
+            rep_rewards["gold"] = max(0, int(total_gold_gain)) if terminal_outcome != "parley_resolved" else 0
+            if terminal_outcome == "parley_resolved":
+                rep_rewards["items"] = []
+            elif awarded_items:
+                existing_items = list(rep_rewards.get("items") or [])
+                for it_nm in awarded_items:
+                    existing_items.append({"name": str(it_nm), "qty": 1})
+                rep_rewards["items"] = existing_items
 
     finalize_post_combat_state(
         session=session,

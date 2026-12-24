@@ -28,13 +28,20 @@ from mechanics.stealth import clear_all_combat_vanished
 from content.scenario_data import is_mechanic_enabled
 
 from .ally_turn import resolve_ally_combat_phase  # static-check: ignore[unused-import]
+from .bridge import CombatContext, emit_combat_event, get_scenario_adapter
 from .enemy_turn import resolve_enemy_combat_phase  # static-check: ignore[unused-import]
 from .loadouts import TIER_RANK_TO_ROLE, ensure_combatant_loadout, reset_combatant_cooldowns
 from .player_turn import resolve_player_combat_phase  # static-check: ignore[unused-import]
+from .report import (
+    build_combat_report,
+    is_auto_non_lethal_scenario,
+    resolve_scenario_extraction,
+    stabilize_downed_companions,
+)
 from .round_engine import execute_dynamic_round
 from .reconcile import cleanup_anomalous_combat_session_state
 from .sparring import resolve_sparring_defeat
-from .status_effects import apply_status_effect
+from .status_effects import apply_status_effect, clear_combat_statuses
 from .targeting import (
     arm_boss_telegraph,  # static-check: ignore[unused-import]
     check_boss_telegraph_interrupt,
@@ -729,9 +736,19 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
     items_consumed_this_turn: List[str] = []
 
     is_non_lethal_active = bool(
-        (isinstance(session, dict) and session.get("non_lethal_mode"))
+        is_auto_non_lethal_scenario(scen_cbt)
+        or (isinstance(session, dict) and session.get("non_lethal_mode"))
         or any(isinstance(a, dict) and a.get("is_non_lethal") for a in (actions or []))
     )
+    companion_start_hp_by_name = {
+        str(c.get("name") or "Companion"): max(0, int(c.get("hp") if c.get("hp") is not None else (c.get("max_hp") or 20)))
+        for c in active_party_npcs
+        if isinstance(c, dict)
+    }
+    initial_from_node_id = str(session.get("current_node_id") or "").strip() if isinstance(session, dict) else ""
+    initial_from_location = str(session.get("current_location") or "").strip() if isinstance(session, dict) else ""
+    initial_previous_node_id = str(session.get("previous_node_id") or "").strip() if isinstance(session, dict) else ""
+    all_enemies_sparring = bool(enemies) and all(bool(m.get("sparring")) for m in enemies)
     from mechanics.world.folklore.folklore_mechanics import get_enemy_tether_state, try_resolve_zero_hp_tether
 
     def _register_kill(m: Dict[str, Any]) -> None:
@@ -968,36 +985,21 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
     surviving_enemies: List[Dict[str, Any]] = []
 
     if fled_battle:
-        gold_penalty = 0
-        if isinstance(session, dict):
-            current_gold = int(session.get("gold", 0) or 0)
-            has_downed = any(c.get("hp", 0) <= 0 for c in active_party_npcs)
-            if has_downed and current_gold > 0:
-                gold_penalty = max(1, int(current_gold * 0.20))
-                session["gold"] = max(0, current_gold - gold_penalty)
-                gold_gain = -gold_penalty
-                combat_log.append(f"⚠️ **EMERGENCY EXTRACTION:** You dragged your fallen allies to safety, but lost **{gold_penalty} gold** in abandoned supplies!")
-        for p_comp in active_party_npcs:
-            if p_comp.get("hp", 0) <= 0:
-                p_comp["hp"] = 1
-                _parse_status_list(p_comp)
-                apply_status_effect(p_comp, "Critical Trauma [-25% All Stats] [5 turns]", source="emergency_extraction")
-                combat_log.append(f"🩹 **{p_comp.get('name', 'Companion')}** was rescued at 1 HP but suffers from **Critical Trauma**!")
         session["nearby_enemies"] = []
     else:
         for m in enemies:
             if m["name"] in yielded_enemies:
                 pass
             elif m["name"] in fled_enemies:
-                if (m.get("surrendered") or m["name"] in surrendered_enemies) and not m.get("contained_via_parley"):
+                if m.get("surrendered") or m["name"] in surrendered_enemies:
                     t_rank = m.get("tier_rank")
                     if not t_rank:
                         t_name = str(m.get("tier", "standard")).lower()
                         t_rank = 5 if t_name == "boss" else (4 if t_name == "miniboss" else (3 if t_name == "elite" else (1 if t_name == "minion" else 2)))
-                    base_xp, base_gold = _TIER_REWARD_SCALING.get(t_rank, (75, 25))
+                    base_xp, _base_gold = _TIER_REWARD_SCALING.get(t_rank, (75, 25))
                     mult = m.get("xp_multiplier", 1.0)
+                    # Parley awards 100% XP and 0 corpse gold/loot.
                     xp_gain += int(base_xp * mult)
-                    gold_gain += int(base_gold * mult)
             elif m.get("hp", 0) <= 0:
                 if is_anom_combat and m["name"] not in dead_enemies:
                     if get_enemy_tether_state(m):
@@ -1025,140 +1027,59 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             else:
                 surviving_enemies.append(m)
 
-    for m in surviving_enemies:
-        if m.pop("_primed_intent_this_turn", False):
-            continue
-        m_anom_tag = str(m.get("anomalous_npc_tag") or "").strip().lower()
-        if m_anom_tag == "civilian":
-            w_nm = str((m.get("weapon_profile") or {}).get("name") or "weapon")
-            m["intent"] = f"Brandishing {w_nm} defensively"
-            continue
-        if m_anom_tag == "special_agent":
-            m["intent"] = random.choice(["Calibrating anomalous resonance", "Preparing a tactical ability", "Lining up a mana-infused strike"])
-            continue
-        if m.get("tier_rank", 1) >= 3:
-            arch = m.get("archetype", "Brute")
-            intents = ["Preparing next strike", "Analyzing targets", "Shifting stance"]
-            if arch in ("Stalker", "Assassin", "Dark Elf Assassin"):
-                intents = ["Preparing to Ambush", "Fading into shadows", "Targeting the weak"]
-            elif arch in ("Caster", "Psionic Alien", "Netrunner Spec-Op"):
-                intents = ["Channeling a massive spell", "Drawing arcane energy", "Preparing a burst"]
-            elif arch in ("Brute", "Heavy Mech", "Heavy Borg"):
-                intents = ["Winding up a heavy swing", "Preparing a devastating crush", "Overcharging weapons"]
-            elif arch in ("Guardian", "Corrupted Treant"):
-                intents = ["Assuming a defensive posture", "Shielding allies", "Preparing a counter"]
-            elif arch == "Void Swarm":
-                intents = ["Preparing to swarm", "Multiplying rapidly"]
-            m["intent"] = random.choice(intents)
+    # Pre-LLM terminal outcome classification (AFTER execute_dynamic_round & pre_lethal_hook / Guardian Intercept)
+    from .simulation_room import is_session_in_combat_sim
 
-    if is_anom_combat:
-        for _sm in surviving_enemies:
-            if _sm.get("_breached_this_round"):
-                _sm.pop("_breached_this_round", None)
-            elif _sm.get("is_breached"):
-                tick_enemy_breach_recovery(_sm, combat_log)
-        if surviving_enemies and not fled_battle and anom_passives:
-            reg_pct = float(anom_passives.get("turn_regen_pct", 0.0) or 0.0)
-            if reg_pct > 0 and acting_char_data.get("hp", 0) > 0:
-                ac_caps = (ctx.get("effective_caps_by_name") or {}).get(acting_char_name)
-                ac_max_hp = int(ac_caps[0]) if ac_caps is not None else max(1, int(acting_char_data.get("max_hp", 100) or 100))
-                ac_max_mp = int(ac_caps[1]) if ac_caps is not None else max(0, int(acting_char_data.get("max_mp", 50) or 0))
-                reg_hp = max(1, int(round(ac_max_hp * reg_pct)))
-                reg_mp = max(1, int(round(ac_max_mp * reg_pct)))
-                acting_char_data["hp"] = min(ac_max_hp, acting_char_data.get("hp", 1) + reg_hp)
-                acting_char_data["mp"] = min(ac_max_mp, acting_char_data.get("mp", 0) + reg_mp)
-                player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + reg_hp
-                combat_log.append(f"✨ **Anomalous Vitality Pulse:** Restored **+{reg_hp} HP** and **+{reg_mp} MP**.")
-            curse_drain = int(anom_passives.get("cursed_hp_drain_per_turn", 0) or 0)
-            if curse_drain > 0 and acting_char_data.get("hp", 0) > 1:
-                actual_drain = min(acting_char_data.get("hp", 1) - 1, curse_drain)
-                if actual_drain > 0:
-                    acting_char_data["hp"] -= actual_drain
-                    player_damage_by_name[acting_char_name] = player_damage_by_name.get(acting_char_name, 0) + actual_drain
-                    combat_log.append(f"🩸 **Cursed Relic Drain:** Parasitic resonance drained **-{actual_drain} HP**.")
-
-    combat_over = bool(not surviving_enemies or fled_battle)
-    if not combat_over:
-        hz_events = _apply_combat_genre_overlay_hazard(
-            ctx,
-            combat_log,
-            living_allies=living_allies,
-            surviving_enemies=surviving_enemies,
-        )
-        if hz_events:
-            ctx["seasonal_hazard_events"].extend(hz_events)
-    session["nearby_enemies"] = surviving_enemies
-    session["current_npcs"] = current_npcs
-    if is_anom_combat and isinstance(session, dict):
-        if combat_over:
-            cleanup_anomalous_combat_session_state(session)
-        else:
-            for c_alive in living_allies:
-                if isinstance(c_alive, dict) and c_alive.get("is_autonomous_construct") and c_alive not in current_npcs:
-                    current_npcs.append(c_alive)
-            session["current_npcs"] = current_npcs
-            session["_active_constructs"] = [c for c in living_allies if c.get("is_autonomous_construct")]
-
-    if active_party_npcs and isinstance(session, dict):
-        persisted_party_npcs = []
-        for p_comp in active_party_npcs:
-            p_clean = {k: v for k, v in p_comp.items() if k != "_is_party_npc"}
-            if combat_over:
-                p_clean.pop("_used_ultimate_this_combat", None)
-                reset_combatant_cooldowns(p_clean)
-            persisted_party_npcs.append(p_clean)
-        session["party_npcs"] = persisted_party_npcs
-        if combat_over:
-            for p_raw in working_party:
-                p_obj = p_raw[0] if isinstance(p_raw, (tuple, list)) else p_raw
-                if isinstance(p_obj, dict) and p_obj not in player_chars:
-                    reset_combatant_cooldowns(p_obj)
-        if sess_id_cbt and persist_db:
-            try:
-                db.set_session_party_npcs(sess_id_cbt, persisted_party_npcs)
-            except Exception:
-                pass
-
-    if combat_over and isinstance(session, dict):
-        clear_all_combat_vanished(session)
-
-    qualitative_events = _sanitize_log_for_narrative(combat_log)
-    directive_lines = [
-        "### DETERMINISTIC COMBAT ROUND OUTCOME (Follow in Story Narrative):",
-        "- Combat Events this turn:\n  " + "\n  ".join(qualitative_events),
-        "- STRICT IMMERSION RULE: Describe these tactical actions and physical consequences in prose without mentioning numeric HP numbers, damage digits, or stat math.",
+    in_sim_room = is_session_in_combat_sim(session)
+    living_players_post = [
+        pc for pc in player_chars if isinstance(pc, dict) and int(pc.get("hp") or 0) > 0
     ]
-    if yielded_enemies:
-        directive_lines.append(resolve_sparring_defeat({"name": yielded_enemies[0]}))
-    if surrendered_enemies:
-        directive_lines.append(f"- Enemies Surrendered: {', '.join(surrendered_enemies)} dropped weapons and yielded to the party. Narrate their surrender.")
-    if fled_enemies:
-        actual_fled = [n for n in fled_enemies if n not in surrendered_enemies]
-        if actual_fled:
-            directive_lines.append(f"- Enemies Fled: {', '.join(actual_fled)} broke rank and fled the battlefield.")
-    if fled_battle:
-        directive_lines.append("- Escape: The party successfully disengaged and fled from combat. Narrate their tactical retreat.")
-    elif surviving_enemies:
-        names = ", ".join(m["name"] for m in surviving_enemies)
-        directive_lines.append(f"- Living Enemies: The {names} is/are STILL ALIVE and fighting. Do NOT narrate their defeat.")
-        for _se in surviving_enemies:
-            _tel = _se.get("telegraphed_skill")
-            if isinstance(_tel, dict) and _tel:
-                _s_lbl = str(_tel.get("skill_name") or "devastating strike")
-                directive_lines.append(
-                    f"- Boss Telegraph Windup: {_se['name']} is visibly gathering overwhelming power for {_s_lbl}! "
-                    f"Narrate the urgent danger and interrupt opportunity qualitatively (zero raw numbers)."
-                )
-    elif not yielded_enemies and not fled_enemies:
-        directive_lines.append("- Victory: All hostiles are DEFEATED. Narrate their final defeat and victory.")
+    living_companions_post = [
+        c for c in active_party_npcs if isinstance(c, dict) and int(c.get("hp") or 0) > 0
+    ]
+    is_solo_party = len(player_chars) <= 1
+    all_players_downed = bool(player_chars) and not living_players_post
+    solo_downed_with_companion = is_solo_party and all_players_downed and bool(living_companions_post)
+    rescuing_companion_name = (
+        str(living_companions_post[0].get("name") or "").strip()
+        if solo_downed_with_companion
+        else ""
+    )
 
-    if slain_civilians:
-        slain_desc = ", ".join(f"{sc['name']} (slain by {sc['killer']})" for sc in slain_civilians)
-        directive_lines.append(
-            f"- Civilian Permadeath: {slain_desc} lacked any mana barrier and died permanently in the anomalous assault. "
-            f"Narrate their fatal death with grim urban-horror gravity (zero raw HP digits)."
+    if in_sim_room and (fled_battle or not surviving_enemies or all_players_downed):
+        terminal_outcome = "sim_end"
+    elif all_enemies_sparring and (fled_battle or not surviving_enemies or all_players_downed):
+        terminal_outcome = "spar_end"
+    elif fled_battle:
+        terminal_outcome = "retreat"
+    elif surviving_enemies and all_players_downed:
+        terminal_outcome = "defeat_extracted"
+    elif not surviving_enemies and surrendered_enemies and not dead_enemies:
+        terminal_outcome = "parley_resolved"
+    elif not surviving_enemies:
+        terminal_outcome = "victory"
+    else:
+        terminal_outcome = "ongoing"
+
+    combat_ctx_obj = ctx.get("combat_context")
+    if not isinstance(combat_ctx_obj, CombatContext):
+        combat_ctx_obj = CombatContext(
+            session=session if isinstance(session, dict) else None,
+            combatants=list(living_allies),
+            enemies=list(enemies),
+            scenario_key=scen_cbt,
         )
+    scenario_adapter = ctx.get("scenario_adapter") or get_scenario_adapter(scen_cbt)
 
+    extraction_block: Optional[Dict[str, Any]] = None
+    retreat_block: Optional[Dict[str, Any]] = None
+    staged_pc_ops: Dict[str, Any] = {}
+    party_defeated_notice = ""
+    recovery_choices: Optional[List[Dict[str, Any]]] = None
+    cleared_combat_status_sync = False
+    branch_flags: Dict[str, Any] = {}
+
+    # Flush deferred in-round vitals before applying terminal triage/reset overrides.
     atk_label = ", ".join(attackers_against_player) if attackers_against_player else "enemy"
     in_round_snaps = ctx.get("_in_round_player_snapshots") if isinstance(ctx.get("_in_round_player_snapshots"), dict) else {}
     deferred_re_events = list(ctx.get("_round_end_ledger_events") or ())
@@ -1235,6 +1156,471 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 actor=str(re_ev.get("actor") or ""),
             )
 
+    status_sync_map: Dict[str, List[str]] = dict(ctx.get("player_status_sync_by_name") or {})
+    if terminal_outcome == "defeat_extracted":
+        extraction_block = resolve_scenario_extraction(
+            session,
+            working_party,
+            adapter=scenario_adapter,
+            rescuing_companion_name=rescuing_companion_name,
+            combat_ctx=combat_ctx_obj,
+            persist_db=False,
+        )
+        surviving_enemies = []
+        xp_gain = 0
+        fee_gold = int(extraction_block.get("fee_gold") or 0)
+        gold_gain = -fee_gold
+        rec_status = str(extraction_block.get("recovery_status") or "Extracted / Recovering")
+        ext_branch = str(extraction_block.get("branch") or "standard")
+        if ext_branch == "spirit_frontier":
+            branch_flags["_spirit_warden_rescued"] = True
+            branch_flags["_anomalous_extracted"] = False
+            recovery_choices = [
+                {"label": "Rest beside the ward-stone brazier and recover your breath", "stat": "END", "requirement": 4, "mp_cost": 0},
+                {"label": "Ask Frontier Ward-Captain about Bleedwood threat patterns", "stat": "PER", "requirement": 4, "mp_cost": 0},
+                {"label": "Walk back toward the Dusk Confluence River Tea-Pavilion", "stat": "CHA", "requirement": 4, "mp_cost": 0},
+            ]
+        elif ext_branch == "ephemeral_realm":
+            branch_flags["_realm_extracted"] = True
+            recovery_choices = [
+                {"label": "Catch your breath and inspect your wounds", "stat": "END", "requirement": 4, "mp_cost": 0},
+                {"label": "Check your gear and take stock of the extraction point", "stat": "PER", "requirement": 4, "mp_cost": 0},
+                {"label": "Regroup with companions before planning your next move", "stat": "CHA", "requirement": 4, "mp_cost": 0},
+            ]
+        elif ext_branch == "anomalous":
+            branch_flags["_anomalous_extracted"] = True
+            recovery_choices = [
+                {"label": "Check medical telemetry and stabilize your psychic resonance", "stat": "END", "requirement": 4, "mp_cost": 0},
+                {"label": "Review field logs and inspect your tactical loadout", "stat": "PER", "requirement": 4, "mp_cost": 0},
+                {"label": "Debrief with triage staff before redeploying to the breach", "stat": "CHA", "requirement": 4, "mp_cost": 0},
+            ]
+        else:
+            recovery_choices = [
+                {"label": "Rest and recuperate from your injuries", "stat": "END", "requirement": 4, "mp_cost": 0},
+                {"label": "Assess your surroundings and check equipment", "stat": "PER", "requirement": 4, "mp_cost": 0},
+                {"label": "Consult with companions about what happened", "stat": "CHA", "requirement": 4, "mp_cost": 0},
+            ]
+
+        if isinstance(session, dict):
+            session["nearby_enemies"] = []
+            session["current_location"] = extraction_block["to_location"]
+            session["current_node_id"] = extraction_block["to_node_id"]
+            session["focal_point"] = ""
+            time_delta = int(extraction_block.get("time_skip_minutes") or 0)
+            if time_delta > 0:
+                staged_pc_ops["rescue_time_delta"] = time_delta
+                if sess_id_cbt > 0:
+                    c_day, c_min, _c_awake = db.get_session_time(sess_id_cbt)
+                    tot_min = int(c_min) + time_delta
+                    session["current_day"] = int(c_day) + (tot_min // 1440)
+                    session["current_minute"] = tot_min % 1440
+            if extraction_block.get("to_node_id") and extraction_block.get("to_location"):
+                staged_pc_ops["rescue_node_id"] = str(extraction_block["to_node_id"])
+                staged_pc_ops["rescue_location"] = str(extraction_block["to_location"])
+                staged_pc_ops["clear_focal_point"] = True
+            if extraction_block.get("collapse_realm_id"):
+                staged_pc_ops["collapse_realm_id"] = str(extraction_block["collapse_realm_id"])
+            staged_res = extraction_block.get("staged_adapter_result")
+            if isinstance(staged_res, dict) and isinstance(staged_res.get("collapsed_site"), dict) and staged_res["collapsed_site"].get("staged"):
+                staged_pc_ops["collapse_anomalous_site"] = {
+                    k: v for k, v in staged_res["collapsed_site"].items() if k != "staged"
+                }
+
+        status_effects_by_uid: Dict[int, List[str]] = {}
+        cleared_combat_status_sync = True
+        for wp_char, l_cid, _s_hp, _s_thp, _s_mp in working_start_snapshots:
+            eff_max_hp, eff_max_mp = effective_caps_by_cid.get(
+                l_cid,
+                (
+                    max(1, int(wp_char.get("max_hp") or 30)),
+                    max(0, int(wp_char.get("max_mp") or 0)),
+                ),
+            )
+            triage_hp = max(1, eff_max_hp // 2)
+            triage_mp = 0 if eff_max_mp <= 0 else max(1, eff_max_mp // 2)
+            wp_char["hp"] = triage_hp
+            wp_char["mp"] = triage_mp
+            clear_combat_statuses(wp_char)
+            st_list = [str(s) for s in (wp_char.get("status_effects") or []) if str(s)]
+            if not any(rec_status.lower() in s.lower() for s in st_list):
+                st_list.append(rec_status)
+            wp_char["status_effects"] = st_list
+            wp_name = str(wp_char.get("name") or "Hero")
+            status_sync_map[wp_name] = list(st_list)
+            if wp_char.get("user_id") is not None:
+                status_effects_by_uid[int(wp_char["user_id"])] = list(st_list)
+            if l_cid in vitals_ledger:
+                record_vitals_event(
+                    vitals_ledger,
+                    l_cid,
+                    kind="triage",
+                    override_hp=triage_hp,
+                    override_mp=triage_mp,
+                    actor=str(extraction_block.get("rescuer") or "Emergency Extraction"),
+                )
+        if status_effects_by_uid:
+            staged_pc_ops["status_effects_by_uid"] = status_effects_by_uid
+
+        for p_comp in active_party_npcs:
+            if not isinstance(p_comp, dict):
+                continue
+            clear_combat_statuses(p_comp)
+            c_max = max(1, int(p_comp.get("max_hp") or p_comp.get("hp") or 20))
+            p_comp["hp"] = max(1, c_max // 2)
+            c_sts = [str(s) for s in (p_comp.get("status_effects") or []) if str(s)]
+            if not any(rec_status.lower() in s.lower() for s in c_sts):
+                c_sts.append(rec_status)
+            p_comp["status_effects"] = c_sts
+        if active_party_npcs:
+            staged_pc_ops["party_npcs"] = [{k: v for k, v in c.items() if k != "_is_party_npc"} for c in active_party_npcs]
+
+        party_defeated_notice = (
+            f"⚠️ **Emergency Extraction!** {extraction_block['rescuer']} pulled you out of "
+            f"{extraction_block['from_location']} to **{extraction_block['to_location']}**. "
+            "You awaken battered and stabilized."
+        )
+    elif terminal_outcome == "sim_end":
+        surviving_enemies = []
+        xp_gain = 0
+        gold_gain = 0
+        cleared_combat_status_sync = True
+        branch_flags["_combat_sim_defeat_reset"] = True
+        for wp_char, l_cid, _s_hp, _s_thp, _s_mp in working_start_snapshots:
+            eff_max_hp, eff_max_mp = effective_caps_by_cid.get(
+                l_cid,
+                (
+                    max(1, int(wp_char.get("max_hp") or 30)),
+                    max(0, int(wp_char.get("max_mp") or 0)),
+                ),
+            )
+            wp_char["hp"] = eff_max_hp
+            wp_char["mp"] = eff_max_mp
+            wp_char["status_effects"] = []
+            status_sync_map[str(wp_char.get("name") or "Hero")] = []
+            if l_cid in vitals_ledger:
+                record_vitals_event(
+                    vitals_ledger,
+                    l_cid,
+                    kind="triage",
+                    override_hp=eff_max_hp,
+                    override_mp=eff_max_mp,
+                    actor="Simulation Reset",
+                )
+        for p_comp in active_party_npcs:
+            if isinstance(p_comp, dict):
+                c_max = max(1, int(p_comp.get("max_hp") or p_comp.get("hp") or 50))
+                p_comp["hp"] = c_max
+                p_comp["mp"] = max(0, int(p_comp.get("max_mp") or p_comp.get("mp") or 0))
+                p_comp["status_effects"] = []
+        if isinstance(session, dict):
+            session["nearby_enemies"] = []
+    elif terminal_outcome == "retreat":
+        dest_nid = initial_from_node_id
+        dest_loc = initial_from_location
+        if sess_id_cbt > 0 and initial_from_node_id:
+            try:
+                from mechanics.world.locations.pathfinding import resolve_flee_destination
+                r_nid, r_loc = resolve_flee_destination(sess_id_cbt, initial_from_node_id, initial_previous_node_id or None)
+                if r_nid:
+                    dest_nid = r_nid
+                if r_loc:
+                    dest_loc = r_loc
+            except Exception:
+                pass
+        retreat_block = {
+            "from_location": initial_from_location or "the battlefield",
+            "to_location": dest_loc or initial_from_location or "nearby cover",
+            "to_node_id": dest_nid,
+            "lockdown_blocked": False,
+        }
+        cleared_combat_status_sync = True
+        for wp_char, _l_cid, _s_hp, _s_thp, _s_mp in working_start_snapshots:
+            clear_combat_statuses(wp_char)
+            status_sync_map[str(wp_char.get("name") or "Hero")] = list(wp_char.get("status_effects") or [])
+        active_party_npcs = stabilize_downed_companions(active_party_npcs, clear_statuses=True)
+        if isinstance(session, dict):
+            session["nearby_enemies"] = []
+            if dest_nid:
+                session["current_node_id"] = dest_nid
+            if dest_loc:
+                session["current_location"] = dest_loc
+    elif terminal_outcome in ("victory", "parley_resolved", "spar_end"):
+        cleared_combat_status_sync = True
+        if terminal_outcome == "spar_end":
+            xp_gain = 0
+            gold_gain = 0
+            surviving_enemies = []
+            if isinstance(session, dict):
+                session["nearby_enemies"] = []
+            for wp_char, l_cid, _s_hp, _s_thp, _s_mp in working_start_snapshots:
+                if int(wp_char.get("hp") or 0) <= 0:
+                    wp_char["hp"] = 1
+                    if l_cid in vitals_ledger:
+                        record_vitals_event(vitals_ledger, l_cid, kind="stabilize", override_hp=1, actor="Sparring Halt")
+        for wp_char, _l_cid, _s_hp, _s_thp, _s_mp in working_start_snapshots:
+            clear_combat_statuses(wp_char)
+            status_sync_map[str(wp_char.get("name") or "Hero")] = list(wp_char.get("status_effects") or [])
+        active_party_npcs = stabilize_downed_companions(active_party_npcs, clear_statuses=True)
+        if terminal_outcome == "parley_resolved":
+            gold_gain = 0
+
+    for m in surviving_enemies:
+        if m.pop("_primed_intent_this_turn", False):
+            continue
+        m_anom_tag = str(m.get("anomalous_npc_tag") or "").strip().lower()
+        if m_anom_tag == "civilian":
+            w_nm = str((m.get("weapon_profile") or {}).get("name") or "weapon")
+            m["intent"] = f"Brandishing {w_nm} defensively"
+            continue
+        if m_anom_tag == "special_agent":
+            m["intent"] = random.choice(["Calibrating anomalous resonance", "Preparing a tactical ability", "Lining up a mana-infused strike"])
+            continue
+        if m.get("tier_rank", 1) >= 3:
+            arch = m.get("archetype", "Brute")
+            intents = ["Preparing next strike", "Analyzing targets", "Shifting stance"]
+            if arch in ("Stalker", "Assassin", "Dark Elf Assassin"):
+                intents = ["Preparing to Ambush", "Fading into shadows", "Targeting the weak"]
+            elif arch in ("Caster", "Psionic Alien", "Netrunner Spec-Op"):
+                intents = ["Channeling a massive spell", "Drawing arcane energy", "Preparing a burst"]
+            elif arch in ("Brute", "Heavy Mech", "Heavy Borg"):
+                intents = ["Winding up a heavy swing", "Preparing a devastating crush", "Overcharging weapons"]
+            elif arch in ("Guardian", "Corrupted Treant"):
+                intents = ["Assuming a defensive posture", "Shielding allies", "Preparing a counter"]
+            elif arch == "Void Swarm":
+                intents = ["Preparing to swarm", "Multiplying rapidly"]
+            m["intent"] = random.choice(intents)
+
+    if is_anom_combat:
+        for _sm in surviving_enemies:
+            if _sm.get("_breached_this_round"):
+                _sm.pop("_breached_this_round", None)
+            elif _sm.get("is_breached"):
+                tick_enemy_breach_recovery(_sm, combat_log)
+        if surviving_enemies and not fled_battle and anom_passives:
+            reg_pct = float(anom_passives.get("turn_regen_pct", 0.0) or 0.0)
+            if reg_pct > 0 and acting_char_data.get("hp", 0) > 0:
+                ac_caps = (ctx.get("effective_caps_by_name") or {}).get(acting_char_name)
+                ac_max_hp = int(ac_caps[0]) if ac_caps is not None else max(1, int(acting_char_data.get("max_hp", 100) or 100))
+                ac_max_mp = int(ac_caps[1]) if ac_caps is not None else max(0, int(acting_char_data.get("max_mp", 50) or 0))
+                reg_hp = max(1, int(round(ac_max_hp * reg_pct)))
+                reg_mp = max(1, int(round(ac_max_mp * reg_pct)))
+                acting_char_data["hp"] = min(ac_max_hp, acting_char_data.get("hp", 1) + reg_hp)
+                acting_char_data["mp"] = min(ac_max_mp, acting_char_data.get("mp", 0) + reg_mp)
+                player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + reg_hp
+                combat_log.append(f"✨ **Anomalous Vitality Pulse:** Restored **+{reg_hp} HP** and **+{reg_mp} MP**.")
+            curse_drain = int(anom_passives.get("cursed_hp_drain_per_turn", 0) or 0)
+            if curse_drain > 0 and acting_char_data.get("hp", 0) > 1:
+                actual_drain = min(acting_char_data.get("hp", 1) - 1, curse_drain)
+                if actual_drain > 0:
+                    acting_char_data["hp"] -= actual_drain
+                    player_damage_by_name[acting_char_name] = player_damage_by_name.get(acting_char_name, 0) + actual_drain
+                    combat_log.append(f"🩸 **Cursed Relic Drain:** Parasitic resonance drained **-{actual_drain} HP**.")
+
+    combat_over = terminal_outcome != "ongoing"
+    if not combat_over:
+        hz_events = _apply_combat_genre_overlay_hazard(
+            ctx,
+            combat_log,
+            living_allies=living_allies,
+            surviving_enemies=surviving_enemies,
+        )
+        if hz_events:
+            ctx["seasonal_hazard_events"].extend(hz_events)
+    session["nearby_enemies"] = surviving_enemies
+    session["current_npcs"] = current_npcs
+    if is_anom_combat and isinstance(session, dict):
+        if combat_over:
+            cleanup_anomalous_combat_session_state(session)
+        else:
+            for c_alive in living_allies:
+                if isinstance(c_alive, dict) and c_alive.get("is_autonomous_construct") and c_alive not in current_npcs:
+                    current_npcs.append(c_alive)
+            session["current_npcs"] = current_npcs
+            session["_active_constructs"] = [c for c in living_allies if c.get("is_autonomous_construct")]
+
+    if active_party_npcs and isinstance(session, dict):
+        persisted_party_npcs = []
+        for p_comp in active_party_npcs:
+            p_clean = {k: v for k, v in p_comp.items() if k not in ("_is_party_npc", "_stabilized_after_combat")}
+            if combat_over:
+                p_clean.pop("_used_ultimate_this_combat", None)
+                reset_combatant_cooldowns(p_clean)
+            persisted_party_npcs.append(p_clean)
+        session["party_npcs"] = persisted_party_npcs
+        if combat_over:
+            for p_raw in working_party:
+                p_obj = p_raw[0] if isinstance(p_raw, (tuple, list)) else p_raw
+                if isinstance(p_obj, dict) and p_obj not in player_chars:
+                    reset_combatant_cooldowns(p_obj)
+        if sess_id_cbt and persist_db:
+            try:
+                db.set_session_party_npcs(sess_id_cbt, persisted_party_npcs)
+            except Exception:
+                pass
+
+    if combat_over and isinstance(session, dict):
+        clear_all_combat_vanished(session)
+
+    enemies_report_rows: List[Dict[str, Any]] = []
+    for m in enemies:
+        m_name = str(m.get("name") or "Enemy")
+        if m_name in dead_enemies:
+            e_stat = "defeated"
+        elif m_name in yielded_enemies or m_name in surrendered_enemies or m.get("surrendered"):
+            e_stat = "yielded"
+        elif m_name in fled_enemies:
+            e_stat = "fled"
+        else:
+            e_stat = "active" if terminal_outcome != "victory" else "defeated"
+        t_val = str(m.get("tier") or TIER_RANK_TO_ROLE.get(int(m.get("tier_rank") or 2), "standard"))
+        enemies_report_rows.append({
+            "name": m_name,
+            "status": e_stat,
+            "tier": t_val,
+            "damage_taken": int(enemy_damage_by_name.get(m_name, 0) or 0),
+        })
+
+    party_summary_rows: List[Dict[str, Any]] = []
+    for wp_char, l_cid, s_hp, _s_thp, _s_mp in working_start_snapshots:
+        wp_name = str(wp_char.get("name") or "Hero")
+        eff_max_hp = int(effective_caps_by_cid.get(l_cid, (max(1, int(wp_char.get("max_hp") or 100)), 0))[0])
+        end_hp_val = int(vitals_ledger[l_cid]["end_hp"]) if l_cid in vitals_ledger else max(0, int(wp_char.get("hp") or 0))
+        party_summary_rows.append({
+            "name": wp_name,
+            "start_hp": int(s_hp),
+            "end_hp": end_hp_val,
+            "max_hp": eff_max_hp,
+            "damage_dealt": int(total_enemy_damage if wp_char is acting_char_data else 0),
+            "damage_taken": int(player_damage_by_name.get(wp_name, 0) or 0),
+            "healing_done": int(player_heal_by_name.get(wp_name, 0) or 0),
+            "downed": bool(wp_name in (ctx.get("player_downed_names") or ()) or terminal_outcome == "defeat_extracted"),
+        })
+    for p_comp in active_party_npcs:
+        if not isinstance(p_comp, dict):
+            continue
+        c_nm = str(p_comp.get("name") or "Companion")
+        c_max = max(1, int(p_comp.get("max_hp") or 20))
+        party_summary_rows.append({
+            "name": c_nm,
+            "start_hp": int(companion_start_hp_by_name.get(c_nm, c_max)),
+            "end_hp": max(0, int(p_comp.get("hp") or 0)),
+            "max_hp": c_max,
+            "damage_dealt": int(companion_damage_by_name.get(c_nm, 0) or 0),
+            "damage_taken": 0,
+            "healing_done": 0,
+            "downed": bool(p_comp.get("_stabilized_after_combat") or int(p_comp.get("hp") or 0) <= 0),
+        })
+
+    qualitative_events = _sanitize_log_for_narrative(combat_log)
+    round_log_rows: List[Dict[str, Any]] = []
+    turn_order = list(ctx.get("round_turn_order") or ())
+    for idx_rl, q_line in enumerate(qualitative_events):
+        to_entry = turn_order[idx_rl] if idx_rl < len(turn_order) and isinstance(turn_order[idx_rl], dict) else {}
+        round_log_rows.append({
+            "round": max(1, int(turn_count_cbt or 1)),
+            "order": idx_rl + 1,
+            "actor": str(to_entry.get("name") or acting_char_name),
+            "action": str(to_entry.get("side") or "combat"),
+            "target": "",
+            "result": terminal_outcome,
+            "text": q_line,
+        })
+
+    combat_report = build_combat_report(
+        session_id=sess_id_cbt,
+        turn=max(1, int(turn_count_cbt or 1)),
+        outcome=terminal_outcome,
+        rounds_elapsed=max(1, int(turn_count_cbt or 1)),
+        enemies=enemies_report_rows,
+        party_summary=party_summary_rows,
+        rewards={
+            "xp": max(0, int(xp_gain)),
+            "gold": max(0, int(gold_gain)),
+            "items": [],
+            "clues_recovered": [],
+            "bounties_progressed": [],
+        },
+        extraction=extraction_block,
+        retreat=retreat_block,
+        world_impacts=[],
+        modifiers_applied=combat_ctx_obj.serialized_modifier_chips(),
+        round_log=round_log_rows,
+    )
+    combat_report = scenario_adapter.enrich_combat_report(combat_ctx_obj, combat_report)
+    if combat_over:
+        scenario_adapter.on_combat_end(combat_ctx_obj, combat_report)
+        from mechanics.narrative.scene.events import CombatEndedEvent
+        party_uids_ev = [
+            int(pc["user_id"])
+            for pc in player_chars
+            if isinstance(pc, dict) and pc.get("user_id") is not None
+        ]
+        emit_combat_event(
+            CombatEndedEvent(
+                session_id=sess_id_cbt,
+                turn=max(1, int(turn_count_cbt or 1)),
+                outcome=terminal_outcome,
+                combat_report=combat_report,
+                location_node_id=initial_from_node_id,
+                party_uids=party_uids_ev,
+                surviving_witnesses=[],
+                persist_db=False,
+            )
+        )
+
+    directive_lines = [
+        "### DETERMINISTIC COMBAT ROUND OUTCOME (Follow in Story Narrative):",
+        "- Combat Events this turn:\n  " + "\n  ".join(qualitative_events),
+        "- STRICT IMMERSION RULE: Describe these tactical actions and physical consequences in prose without mentioning numeric HP numbers, damage digits, or stat math.",
+    ]
+    if terminal_outcome == "defeat_extracted" and extraction_block is not None:
+        from_safe = re.sub(r"\b\d+\b", "", str(extraction_block.get("from_location") or "the battlefield")).strip()
+        rescuer_safe = re.sub(r"\b\d+\b", "", str(extraction_block.get("rescuer") or "the rescue team")).strip()
+        to_safe = re.sub(r"\b\d+\b", "", str(extraction_block.get("to_location") or "the triage site")).strip()
+        directive_lines.extend([
+            "- Terminal Outcome: EMERGENCY EXTRACTION (never narrate permanent death or continued enemy attacks).",
+            f"- First beat: describe the decisive blow and collapse that ended the fight at {from_safe}.",
+            f"- Second beat: describe the emergency rescue as {rescuer_safe} pulls the player out of danger.",
+            f"- Third beat: describe waking battered and stabilized in triage recovery at {to_safe}.",
+        ])
+    elif terminal_outcome == "spar_end":
+        if yielded_enemies:
+            directive_lines.append(resolve_sparring_defeat({"name": yielded_enemies[0]}))
+        directive_lines.append("- Terminal Outcome: Sparring halted cleanly. Lower weapons with mutual respect and reset without lasting injury.")
+    elif terminal_outcome == "sim_end":
+        directive_lines.append("- Terminal Outcome: Simulation halted cleanly. Dematerialize the grid and restore the party without lasting injury.")
+    elif terminal_outcome == "parley_resolved":
+        directive_lines.append(f"- Terminal Outcome: Standoff de-escalated. {', '.join(surrendered_enemies) or 'Hostiles'} dropped weapons and yielded peacefully.")
+    elif terminal_outcome == "retreat":
+        dest_safe = re.sub(r"\b\d+\b", "", str((retreat_block or {}).get("to_location") or "nearby safety")).strip()
+        directive_lines.append(f"- Escape: The party successfully disengaged and escaped into {dest_safe}. Narrate their tactical retreat.")
+    elif terminal_outcome == "victory":
+        if yielded_enemies:
+            directive_lines.append(resolve_sparring_defeat({"name": yielded_enemies[0]}))
+        if fled_enemies:
+            actual_fled = [n for n in fled_enemies if n not in surrendered_enemies]
+            if actual_fled:
+                directive_lines.append(f"- Enemies Fled: {', '.join(actual_fled)} broke rank and fled the battlefield.")
+        directive_lines.append("- Victory: All hostiles are DEFEATED. Forbid enemy counterattacks and narrate the finishing sequence and quiet aftermath.")
+    elif surviving_enemies:
+        names = ", ".join(m["name"] for m in surviving_enemies)
+        directive_lines.append(f"- Living Enemies: The {names} is/are STILL ALIVE and fighting. Do NOT narrate their defeat.")
+        for _se in surviving_enemies:
+            _tel = _se.get("telegraphed_skill")
+            if isinstance(_tel, dict) and _tel:
+                _s_lbl = str(_tel.get("skill_name") or "devastating strike")
+                directive_lines.append(
+                    f"- Boss Telegraph Windup: {_se['name']} is visibly gathering overwhelming power for {_s_lbl}! "
+                    f"Narrate the urgent danger and interrupt opportunity qualitatively (zero raw numbers)."
+                )
+
+    if slain_civilians:
+        slain_desc = ", ".join(f"{sc['name']} (slain by {sc['killer']})" for sc in slain_civilians)
+        directive_lines.append(
+            f"- Civilian Permadeath: {slain_desc} lacked any mana barrier and died permanently in the anomalous assault. "
+            f"Narrate their fatal death with grim urban-horror gravity (zero raw HP digits)."
+        )
+
     for wp_char, l_cid, _s_hp, _s_thp, _s_mp in working_start_snapshots:
         if l_cid not in vitals_ledger:
             continue
@@ -1256,15 +1642,22 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 actor=str(wp_char.get("name") or "Hero"),
             )
 
-    return {
+    out_pre: Dict[str, Any] = {
         "directive": "\n".join(directive_lines),
         "slain_civilians": slain_civilians,
         "combat_log": combat_log,
         "fled_battle": fled_battle,
+        "terminal_outcome": terminal_outcome,
+        "combat_report": combat_report,
+        "extraction": extraction_block,
+        "retreat": retreat_block,
+        "non_lethal_enforced": is_non_lethal_active,
+        "_pre_resolved_terminal_outcome": combat_over,
+        "_cleared_combat_status_sync": cleared_combat_status_sync,
         "player_damage_by_name": player_damage_by_name,
         "player_heal_by_name": player_heal_by_name,
         "player_mp_change_by_name": player_mp_change_by_name,
-        "player_status_sync_by_name": ctx.get("player_status_sync_by_name", {}),
+        "player_status_sync_by_name": status_sync_map,
         "companion_damage_by_name": companion_damage_by_name,
         "companion_actions": companion_actions,
         "enemy_damage_by_name": enemy_damage_by_name,
@@ -1298,3 +1691,13 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         "_vitals_ledger": vitals_ledger,
         "_combat_vitals_authoritative": True,
     }
+    if terminal_outcome == "defeat_extracted":
+        out_pre["is_game_over"] = False
+    if staged_pc_ops:
+        out_pre["_staged_post_combat_ops"] = staged_pc_ops
+    if party_defeated_notice:
+        out_pre["_party_defeated_notice"] = party_defeated_notice
+    if recovery_choices is not None:
+        out_pre["_recovery_choices"] = recovery_choices
+    out_pre.update(branch_flags)
+    return out_pre
