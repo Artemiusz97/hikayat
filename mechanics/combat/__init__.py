@@ -29,16 +29,26 @@ from .formulas import (
 from .status_effects import (
     COMBAT_STATUS_CATEGORIES,
     STATUS_REGISTRY,
+    apply_status_effect,
     clear_combat_statuses,
     compute_hybrid_dot_potency,
     extract_status_effect_modifiers,
+    get_status_stat_modifiers,
     lookup_status_registry_entry,
     tick_dot_damage,
+    tick_status_instance_timers,
+)
+from .attributes import (
+    build_equipment_by_slot,
+    calculate_combat_attributes,
+    compute_effective_special_modifiers,
+    format_combat_attributes_text,
 )
 from .enemy_profiles import (
     TIER_OFFENSE_BONUS_TABLE,
 )
 from .vitals_ledger import (
+    VALID_VITALS_EVENT_KINDS,
     VitalsLedgerEntry,
     create_vitals_ledger,
     record_vitals_event,
@@ -75,7 +85,9 @@ from .round_engine import (
 from .report import (
     TERMINAL_OUTCOMES,
     build_combat_report,
+    is_auto_non_lethal_scenario,
     resolve_scenario_extraction,
+    stabilize_downed_companions,
 )
 from .player_turn import resolve_player_step
 from .ally_turn import resolve_ally_step
