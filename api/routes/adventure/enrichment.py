@@ -712,6 +712,7 @@ def _enrich_session_for_client_body(
                 "tactics": tactics,
                 "flee": flee_enriched,
                 "weapon_name": raw_deck.get("weapon_name", "Unarmed"),
+                "equipped_weapon_summary": raw_deck.get("equipped_weapon_summary"),
                 "target": enemy_name,
             }
             decks_by_target[enemy_name] = deck_entry

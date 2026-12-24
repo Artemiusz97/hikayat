@@ -213,7 +213,7 @@ def _record_non_incursion_anomaly_kills(session: dict, party: Optional[list], de
         if p and isinstance(p[0], dict) and p[0].get("user_id")
     ]
     for d in (dead_dicts or []):
-        if not isinstance(d, dict) or d.get("requires_non_lethal_subdue"):
+        if not isinstance(d, dict) or d.get("requires_non_lethal_subdue") or d.get("non_lethal_ko"):
             continue
         if d.get("incursion_id") or d.get("breach_id"):
             continue
@@ -368,7 +368,14 @@ def reconcile_combat_results(
     if dead_enemies or dead_enemy_dicts_rec:
         _dead_hook_entries: List[Any] = []
         _seen_dead_hook_low: set[str] = set()
+        _non_lethal_ko_names_low = {
+            str(d.get("name") or "").strip().lower()
+            for d in dead_enemy_dicts_rec
+            if isinstance(d, dict) and d.get("non_lethal_ko")
+        }
         for _de_rec in list(dead_enemy_dicts_rec or []) + list(dead_enemies or []):
+            if isinstance(_de_rec, dict) and _de_rec.get("non_lethal_ko"):
+                continue
             _de_nm = (
                 str(
                     _de_rec.get("name")
@@ -380,7 +387,7 @@ def reconcile_combat_results(
                 else str(_de_rec or "").strip()
             )
             _de_low = _de_nm.lower()
-            if not _de_low or _de_low in _seen_dead_hook_low:
+            if not _de_low or _de_low in _seen_dead_hook_low or _de_low in _non_lethal_ko_names_low:
                 continue
             _seen_dead_hook_low.add(_de_low)
             _dead_hook_entries.append(_de_rec)
@@ -401,7 +408,7 @@ def reconcile_combat_results(
 
     killed_non_hostiles = [
         d for d in dead_enemy_dicts_rec
-        if isinstance(d, dict) and d.get("requires_non_lethal_subdue") and not d.get("surrendered")
+        if isinstance(d, dict) and d.get("requires_non_lethal_subdue") and not d.get("surrendered") and not d.get("non_lethal_ko")
     ]
     if killed_non_hostiles:
         if len(killed_non_hostiles) >= len(dead_enemies):
@@ -595,7 +602,7 @@ def reconcile_combat_results(
             dead_dicts = precomputed.get("dead_enemy_dicts") or []
             inc_map = {}
             for d in dead_dicts:
-                if isinstance(d, dict) and (d.get("incursion_id") or d.get("breach_id")) and not d.get("requires_non_lethal_subdue"):
+                if isinstance(d, dict) and (d.get("incursion_id") or d.get("breach_id")) and not d.get("requires_non_lethal_subdue") and not d.get("non_lethal_ko"):
                     iid = str(d.get("incursion_id") or d.get("breach_id"))
                     inc_map[iid] = bool(d.get("prevent_vault_capture") or d.get("tether_dispersed_unsealed"))
             if inc_map and isinstance(session, dict) and session.get("id"):
@@ -619,7 +626,7 @@ def reconcile_combat_results(
                 _turn_sb = len(session.get("history") or []) + 1
                 _seen_sites_sb: set[str] = set()
                 for _d_sb in dead_dicts:
-                    if not isinstance(_d_sb, dict) or _d_sb.get("requires_non_lethal_subdue"):
+                    if not isinstance(_d_sb, dict) or _d_sb.get("requires_non_lethal_subdue") or _d_sb.get("non_lethal_ko"):
                         continue
                     if not _d_sb.get("is_site_locus_boss"):
                         continue
@@ -661,7 +668,7 @@ def reconcile_combat_results(
                 lead_uid_obj = party[0][0].get("user_id") if (party and party[0] and isinstance(party[0][0], dict)) else session.get("host_user_id")
                 scen_obj = str(session.get("scenario") or "anomalous_incursions")
                 for d_obj in dead_dicts:
-                    if not isinstance(d_obj, dict) or d_obj.get("requires_non_lethal_subdue"):
+                    if not isinstance(d_obj, dict) or d_obj.get("requires_non_lethal_subdue") or d_obj.get("non_lethal_ko"):
                         continue
                     if d_obj.get("incursion_id") or d_obj.get("breach_id"):
                         continue

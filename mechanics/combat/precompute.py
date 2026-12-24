@@ -673,11 +673,13 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             player_chars.append(working_char)
 
     working_actions: List[Any] = []
+    action_pairs: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
     for raw_act in (actions or []):
         if isinstance(raw_act, dict) and id(raw_act.get("char")) in live_to_working:
             act_copy = dict(raw_act)
             act_copy["char"] = live_to_working[id(raw_act["char"])]
             working_actions.append(act_copy)
+            action_pairs.append((raw_act, act_copy))
         else:
             working_actions.append(raw_act)
 
@@ -941,6 +943,10 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         ctx["rng"] = rng
 
         execute_dynamic_round(ctx, rng)
+        for _raw_act, _act_copy in action_pairs:
+            for _k, _v in _act_copy.items():
+                if _k != "char" and (_k not in _raw_act or _raw_act[_k] != _v):
+                    _raw_act[_k] = _v
     finally:
         if _added_eq_cache_key and isinstance(session, dict):
             session.pop("_preloaded_equipment_by_uid", None)
@@ -984,22 +990,36 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
     gold_gain = 0
     surviving_enemies: List[Dict[str, Any]] = []
 
+    def _enemy_tier_rewards(enemy: Dict[str, Any]) -> Tuple[int, int]:
+        t_rank = enemy.get("tier_rank")
+        if not t_rank:
+            t_name = str(enemy.get("tier", "standard")).lower()
+            t_rank = 5 if t_name == "boss" else (4 if t_name == "miniboss" else (3 if t_name == "elite" else (1 if t_name == "minion" else 2)))
+        return _TIER_REWARD_SCALING.get(t_rank, (75, 25))
+
     if fled_battle:
         session["nearby_enemies"] = []
     else:
         for m in enemies:
             if m["name"] in yielded_enemies:
                 pass
+            elif m.get("surrendered") or m["name"] in surrendered_enemies:
+                base_xp, _base_gold = _enemy_tier_rewards(m)
+                mult = m.get("xp_multiplier", 1.0)
+                # Surrender/parley awards 100% XP and 0 corpse gold/loot (deduplicated against fled_enemies).
+                xp_gain += int(base_xp * mult)
             elif m["name"] in fled_enemies:
-                if m.get("surrendered") or m["name"] in surrendered_enemies:
-                    t_rank = m.get("tier_rank")
-                    if not t_rank:
-                        t_name = str(m.get("tier", "standard")).lower()
-                        t_rank = 5 if t_name == "boss" else (4 if t_name == "miniboss" else (3 if t_name == "elite" else (1 if t_name == "minion" else 2)))
-                    base_xp, _base_gold = _TIER_REWARD_SCALING.get(t_rank, (75, 25))
-                    mult = m.get("xp_multiplier", 1.0)
-                    # Parley awards 100% XP and 0 corpse gold/loot.
-                    xp_gain += int(base_xp * mult)
+                pass
+            elif m.get("is_subdued") and not m.get("requires_non_lethal_subdue"):
+                m["non_lethal_ko"] = True
+                if m["name"] not in dead_enemies:
+                    dead_enemies.append(m["name"])
+                    dead_enemy_dicts.append(dict(m))
+                base_xp, base_gold = _enemy_tier_rewards(m)
+                mult = m.get("xp_multiplier", 1.0)
+                xp_gain += int(base_xp * mult)
+                if not (m.get("sparring") or all_enemies_sparring):
+                    gold_gain += int(base_gold * mult)
             elif m.get("hp", 0) <= 0:
                 if is_anom_combat and m["name"] not in dead_enemies:
                     if get_enemy_tether_state(m):
@@ -1016,11 +1036,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                     dead_enemies.append(m["name"])
                     dead_enemy_dicts.append(dict(m))
                 if not m.get("requires_non_lethal_subdue"):
-                    t_rank = m.get("tier_rank")
-                    if not t_rank:
-                        t_name = str(m.get("tier", "standard")).lower()
-                        t_rank = 5 if t_name == "boss" else (4 if t_name == "miniboss" else (3 if t_name == "elite" else (1 if t_name == "minion" else 2)))
-                    base_xp, base_gold = _TIER_REWARD_SCALING.get(t_rank, (75, 25))
+                    base_xp, base_gold = _enemy_tier_rewards(m)
                     mult = m.get("xp_multiplier", 1.0)
                     xp_gain += int(base_xp * mult)
                     gold_gain += int(base_gold * mult)

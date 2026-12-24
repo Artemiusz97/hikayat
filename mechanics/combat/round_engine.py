@@ -112,6 +112,17 @@ def evaluate_pre_lethal_hooks(
     return adj_dmg, floor_hp, (" ".join(messages) if messages else None)
 
 
+def _is_enemy_incapacitated(enemy: Mapping[str, Any], surrendered_names: Set[str]) -> bool:
+    if int(enemy.get("hp", 0) or 0) <= 0:
+        return True
+    if enemy.get("is_subdued") and not enemy.get("requires_non_lethal_subdue"):
+        return True
+    e_name = enemy.get("name")
+    if e_name and e_name in surrendered_names:
+        return True
+    return False
+
+
 def _snapshot_actor_init_state(actor: Mapping[str, Any]) -> tuple[int, frozenset[str]]:
     init_mod = int(round(get_status_stat_modifiers(dict(actor)).get("init_flat", 0.0)))
     names: Set[str] = set()
@@ -182,6 +193,7 @@ def build_round_queue(
     player_chars = list(ctx.get("player_chars") or [])
     living_allies = list(ctx.get("living_allies") or [])
     enemies = list(ctx.get("enemies") or [])
+    surrendered_names: Set[str] = set(ctx.get("surrendered_enemies") or ())
     armed_ids = armed_prior_ids if armed_prior_ids is not None else set()
 
     is_ambush_opener = bool(
@@ -214,6 +226,8 @@ def build_round_queue(
 
     def _enqueue(actor: Dict[str, Any], side: str, action: Optional[Dict[str, Any]] = None, cid_suffix: str = "") -> None:
         if not isinstance(actor, dict) or int(actor.get("hp", 0) or 0) <= 0:
+            return
+        if side == "enemy" and _is_enemy_incapacitated(actor, surrendered_names):
             return
         init_view = _resolve_actor_for_init(
             actor,
@@ -482,6 +496,8 @@ def _tick_round_end_effects(ctx: Dict[str, Any], acted_cooldown_ids: Set[int]) -
 
     all_seen: Set[int] = set()
     player_ids = {id(p) for p in player_chars if isinstance(p, dict)}
+    enemy_ids = {id(e) for e in enemies if isinstance(e, dict)}
+    surrendered_names: Set[str] = set(ctx.get("surrendered_enemies") or ())
     ordered_actors: List[Dict[str, Any]] = []
     for actor in [*player_chars, *living_allies, *enemies]:
         if isinstance(actor, dict) and id(actor) not in all_seen:
@@ -495,6 +511,8 @@ def _tick_round_end_effects(ctx: Dict[str, Any], acted_cooldown_ids: Set[int]) -
         hp_before = int(actor.get("hp", 0) or 0)
         thp_before = int(actor.get("temp_hp", 0) or 0)
         if hp_before <= 0:
+            continue
+        if id(actor) in enemy_ids and id(actor) not in player_ids and _is_enemy_incapacitated(actor, surrendered_names):
             continue
 
         is_player = id(actor) in player_ids
@@ -609,7 +627,10 @@ def execute_dynamic_round(ctx: dict[str, Any], rng: random.Random) -> dict[str, 
     adapter.on_round_start(combat_ctx)
 
     # 2. Snapshot telegraph windups & solo 1vN cap parameters
-    living_enemies = [e for e in enemies if isinstance(e, dict) and int(e.get("hp", 0) or 0) > 0]
+    surrendered_names: Set[str] = set(ctx.get("surrendered_enemies") or ())
+    living_enemies = [
+        e for e in enemies if isinstance(e, dict) and not _is_enemy_incapacitated(e, surrendered_names)
+    ]
     armed_prior_ids: Set[int] = {
         id(e)
         for e in living_enemies
@@ -651,7 +672,8 @@ def execute_dynamic_round(ctx: dict[str, Any], rng: random.Random) -> dict[str, 
     while remaining_queue:
         if ctx.get("fled_battle"):
             break
-        if not any(int(e.get("hp", 0) or 0) > 0 for e in enemies if isinstance(e, dict)):
+        surrendered_names = set(ctx.get("surrendered_enemies") or ())
+        if not any(isinstance(e, dict) and not _is_enemy_incapacitated(e, surrendered_names) for e in enemies):
             break
         if not any(int(a.get("hp", 0) or 0) > 0 for a in living_allies if isinstance(a, dict)):
             break
@@ -662,6 +684,8 @@ def execute_dynamic_round(ctx: dict[str, Any], rng: random.Random) -> dict[str, 
             continue
 
         side = entry["side"]
+        if side == "enemy" and _is_enemy_incapacitated(actor, surrendered_names):
+            continue
         ctx["round_turn_order"].append(
             {
                 "combatant_id": entry["combatant_id"],
@@ -712,13 +736,14 @@ def execute_dynamic_round(ctx: dict[str, Any], rng: random.Random) -> dict[str, 
 
     # 5. End-of-round Phase-2 boss desperation telegraph arming
     if not ctx.get("fled_battle"):
+        surrendered_names = set(ctx.get("surrendered_enemies") or ())
         turn_count_cbt = int(ctx.get("turn_count_cbt") or 0)
         boss_telegraph_state = ctx.setdefault("boss_telegraph_state", {})
         combat_log = ctx["combat_log"]
         for enemy in enemies:
             if (
                 isinstance(enemy, dict)
-                and int(enemy.get("hp", 0) or 0) > 0
+                and not _is_enemy_incapacitated(enemy, surrendered_names)
                 and not enemy.get("telegraphed_skill")
                 and not enemy.get("_phase2_telegraphed")
             ):
