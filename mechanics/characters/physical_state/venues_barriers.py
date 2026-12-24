@@ -605,7 +605,21 @@ def classify_venue_privacy_tier(
 
     # Rule C: True 'private' tier (0% witness risk)
     # Strip 'headquarters'/'quartermaster' before keyword matching so HQ rooms never misclassify as private 'quarters'.
-    priv_probe = re.sub(r"\b(?:headquarters|quartermaster|quarterstaff)\b", "", probe)
+    # For materialized unit children, match suite keywords strictly against the leaf room name so parent unit
+    # titles (e.g. legacy "Shared Residence Quarters") never coerce living rooms/kitchens/patios to 'private'.
+    is_unit_child_privacy_room = (
+        "__" in low_nid
+        and (
+            low_nid.startswith(_UNIT_CONTAINER_PRIVACY_PREFIXES)
+            or low_nid.startswith("sub_npc_res_")
+        )
+    )
+    priv_src = (
+        (node_name or location_str.rsplit("➔", 1)[-1].strip()).lower()
+        if is_unit_child_privacy_room
+        else probe
+    )
+    priv_probe = re.sub(r"\b(?:headquarters|quartermaster|quarterstaff)\b", "", priv_src)
     if (
         low_nid in _PRIVATE_EXACT_NODE_IDS
         or _matches_private_node_id_prefix(low_nid)

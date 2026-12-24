@@ -446,12 +446,12 @@ def unlock_npc_residence_node(
                     home_nid = f"sub_npc_res_hh_{hh_slug}"
                     display_owners = " & ".join(cohab_names[:2]) if len(cohab_names) >= 2 else npc_name
                     fac_name = f"{display_owners}'s Residence"
-                    sub_name = "Shared Residence Quarters"
+                    sub_name = "Shared Residence"
                 else:
                     fac_id = f"fac_npc_res_{slug}"
                     fac_name = f"{npc_name}'s Residence"
                     home_nid = f"sub_npc_res_{slug}"
-                    sub_name = f"{npc_name}'s Quarters"
+                    sub_name = f"{npc_name}'s Home"
 
                 if fac_id not in existing_nodes:
                     db.save_world_node(
