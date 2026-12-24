@@ -104,6 +104,7 @@ _PRIVATE_NODE_ID_PREFIXES: tuple[str, ...] = (
 _UNIT_CONTAINER_PRIVACY_PREFIXES: tuple[str, ...] = (
     "sub_agency_unit_",
     "sub_temple_cell_",
+    "sub_npc_res_hh_",
 )
 
 

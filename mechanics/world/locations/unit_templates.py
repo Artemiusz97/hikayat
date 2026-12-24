@@ -214,6 +214,145 @@ UNIT_TEMPLATES: dict[str, list[dict[str, Any]]] = {
             "atmosphere": "Sheltered high-rise balcony alcove tucked behind frosted glass overlooking the skyline.",
         },
     ],
+    "family_home_unit": [
+        {
+            "slug": "living_room",
+            "name": "Living Room",
+            "space_role": "room",
+            "is_enclosed": 1,
+            "is_entrance": True,
+            "privacy_level": "semi_private",
+            "atmosphere": "Lived-in family sitting room with a low coffee table, cushioned sofa, and framed photographs.",
+        },
+        {
+            "slug": "kitchen",
+            "name": "Family Kitchen",
+            "space_role": "room",
+            "is_enclosed": 1,
+            "privacy_level": "semi_private",
+            "atmosphere": "Bright household kitchen with warm cabinetry, ceramic bowls, and a tidy breakfast counter.",
+        },
+        {
+            "slug": "bedroom",
+            "name": "Private Bedroom",
+            "space_role": "room",
+            "is_enclosed": 1,
+            "privacy_level": "private",
+            "is_private_intimate": True,
+            "atmosphere": "Quiet personal bedroom lined with a study desk, neat bedding, and drawn fabric curtains.",
+        },
+        {
+            "slug": "bathroom",
+            "name": "Bathroom",
+            "space_role": "room",
+            "is_enclosed": 1,
+            "privacy_level": "private",
+            "is_private_intimate": True,
+            "atmosphere": "Clean residential washroom fitted with a tiled soaking tub, shower wand, and fogged mirror.",
+        },
+        {
+            "slug": "patio",
+            "name": "Back Garden Patio",
+            "space_role": "alcove",
+            "is_enclosed": 0,
+            "privacy_level": "semi_private",
+            "sound_transmission": "open",
+            "attach_under_slug": "living_room",
+            "atmosphere": "Sheltered stone garden patio framed by potted shrubs, laundry poles, and soft evening eaves.",
+        },
+    ],
+    "love_hotel_mirrored_suite": [
+        {
+            "slug": "bedroom",
+            "name": "Mirrored Bed & Lounge",
+            "space_role": "room",
+            "is_enclosed": 1,
+            "is_entrance": True,
+            "privacy_level": "private",
+            "is_private_intimate": True,
+            "atmosphere": "Dimly lit velvet suite featuring a plush king bed, ambient neon trim, and mirrored wall panels.",
+        },
+        {
+            "slug": "bath",
+            "name": "Private Mirrored Shower & Soaking Bath",
+            "space_role": "room",
+            "is_enclosed": 1,
+            "privacy_level": "private",
+            "is_private_intimate": True,
+            "atmosphere": "Steamy tiled bath suite with recessed colored lights, rainfall shower, and a deep soaking tub.",
+        },
+    ],
+    "love_hotel_jacuzzi_suite": [
+        {
+            "slug": "bedroom",
+            "name": "Penthouse Bed & Champagne Lounge",
+            "space_role": "room",
+            "is_enclosed": 1,
+            "is_entrance": True,
+            "privacy_level": "private",
+            "is_private_intimate": True,
+            "atmosphere": "Plush top-floor suite styled with an oversized canopy bed, velvet seating, and chilled glassware.",
+        },
+        {
+            "slug": "bath",
+            "name": "Private Rooftop Jacuzzi Bath",
+            "space_role": "room",
+            "is_enclosed": 1,
+            "privacy_level": "private",
+            "is_private_intimate": True,
+            "atmosphere": "Warm stone bathchamber anchored by a bubbling jetted tub, towel warmer, and soft mood lamps.",
+        },
+        {
+            "slug": "terrace",
+            "name": "Secluded Rooftop Sky Terrace",
+            "space_role": "alcove",
+            "is_enclosed": 0,
+            "privacy_level": "private",
+            "is_private_intimate": True,
+            "sound_transmission": "muffled",
+            "attach_under_slug": "bedroom",
+            "atmosphere": "High-walled rooftop alcove shielded by frosted screens, padded loungers, and distant city lights.",
+        },
+    ],
+    "mountain_cabin_unit": [
+        {
+            "slug": "hearth_room",
+            "name": "Timber Hearth & Sitting Room",
+            "space_role": "room",
+            "is_enclosed": 1,
+            "is_entrance": True,
+            "privacy_level": "semi_private",
+            "atmosphere": "Rustic log sitting room warmed by a cast-iron wood stove, woven rugs, and lantern light.",
+        },
+        {
+            "slug": "bunk_bedroom",
+            "name": "Loft Bunk Bedroom",
+            "space_role": "room",
+            "is_enclosed": 1,
+            "privacy_level": "private",
+            "is_private_intimate": True,
+            "atmosphere": "Snug timber-beamed sleeping loft stocked with wool blankets, cedar bunks, and quiet privacy.",
+        },
+        {
+            "slug": "washroom",
+            "name": "Cedar Washroom",
+            "space_role": "room",
+            "is_enclosed": 1,
+            "privacy_level": "private",
+            "is_private_intimate": True,
+            "atmosphere": "Simple cedar-lined washroom with a porcelain basin, warm shower stall, and dry cotton towels.",
+        },
+        {
+            "slug": "porch",
+            "name": "Pine-Screened Cabin Porch",
+            "space_role": "alcove",
+            "is_enclosed": 0,
+            "privacy_level": "semi_private",
+            "sound_transmission": "open",
+            "attach_under_slug": "hearth_room",
+            "atmosphere": "Covered timber porch sheltered by pine boughs, wooden benches, and mountain air.",
+        },
+    ],
 }
 
 _NODE_UPSERT_SQL = """
@@ -348,7 +487,25 @@ def _materialize_on_conn(
             "created_node_ids": [],
         }
 
-    if get_room_depth_below_facility_in_memory(unit_node_id, nodes_by_id) + 1 > MAX_ROOM_TREE_DEPTH:
+    non_alcove_slugs = {
+        str(s["slug"]).strip()
+        for s in specs
+        if str(s.get("space_role") or "room").strip().lower() != "alcove"
+    }
+    has_nested_attach = False
+    for spec in specs:
+        attach_slug = str(spec.get("attach_under_slug") or "").strip()
+        if not attach_slug:
+            continue
+        has_nested_attach = True
+        if attach_slug not in non_alcove_slugs:
+            raise ValueError(
+                f"Unit template {template_id!r} spec {spec.get('slug')!r} references missing "
+                f"or non-room attach_under_slug {attach_slug!r}"
+            )
+
+    required_depth = 2 if has_nested_attach else 1
+    if get_room_depth_below_facility_in_memory(unit_node_id, nodes_by_id) + required_depth > MAX_ROOM_TREE_DEPTH:
         return {
             "materialized": False,
             "already_materialized": False,
@@ -373,11 +530,13 @@ def _materialize_on_conn(
     created_ids: list[str] = []
     entrance_node_id = ""
     non_alcove_ids: list[str] = []
-    alcove_specs: list[tuple[str, Mapping[str, Any]]] = []
+    alcove_specs: list[tuple[str, str, str, Mapping[str, Any]]] = []
 
     for spec in specs:
         slug = str(spec["slug"]).strip()
         child_id = f"{unit_node_id}__{slug}"
+        attach_slug = str(spec.get("attach_under_slug") or "").strip()
+        parent_id = f"{unit_node_id}__{attach_slug}" if attach_slug else unit_node_id
         name = str(spec["name"]).strip()
         role = str(spec.get("space_role") or "room").strip().lower()
         is_enclosed = int(spec.get("is_enclosed", 1))
@@ -405,7 +564,7 @@ def _materialize_on_conn(
             (
                 session_id,
                 child_id,
-                unit_node_id,
+                parent_id,
                 name,
                 "ROOM",
                 unit_category,
@@ -425,7 +584,7 @@ def _materialize_on_conn(
         )
         created_ids.append(child_id)
         if role == "alcove":
-            alcove_specs.append((child_id, spec))
+            alcove_specs.append((child_id, parent_id, attach_slug, spec))
         else:
             non_alcove_ids.append(child_id)
 
@@ -444,15 +603,18 @@ def _materialize_on_conn(
                 conn, session_id, entrance_node_id, sib_id,
                 edge_type="door", travel_minutes=1, now=now,
             )
-        for alc_id, alc_spec in alcove_specs:
-            _upsert_edge_bidirectional(
-                conn, session_id, entrance_node_id, alc_id,
-                edge_type="alcove_threshold",
-                travel_minutes=1,
-                sound_transmission=str(alc_spec.get("sound_transmission") or "open"),
-                has_sightline=0,
-                now=now,
-            )
+    for alc_id, alc_parent_id, attach_slug, alc_spec in alcove_specs:
+        alc_target_id = alc_parent_id if attach_slug else entrance_node_id
+        if not alc_target_id:
+            continue
+        _upsert_edge_bidirectional(
+            conn, session_id, alc_target_id, alc_id,
+            edge_type="alcove_threshold",
+            travel_minutes=1,
+            sound_transmission=str(alc_spec.get("sound_transmission") or "open"),
+            has_sightline=0,
+            now=now,
+        )
 
     updated_unit_state = dict(unit_state)
     updated_unit_state["unit_materialized"] = True

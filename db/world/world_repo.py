@@ -1655,6 +1655,7 @@ def rollback_dynamic_room_nodes_after_turn(
     and heals sessions.current_node_id / current_location if pointing at a deleted node."""
     counts = {
         "room_nodes_deleted": 0,
+        "facility_nodes_deleted": 0,
         "room_edges_deleted": 0,
         "units_unmaterialized": 0,
         "cursor_healed": 0,
@@ -1726,6 +1727,40 @@ def rollback_dynamic_room_nodes_after_turn(
             counts["room_nodes_deleted"] = deleted_nodes
 
         surviving_by_id = {nid: n for nid, n in by_id.items() if nid not in deleted_set}
+        fac_to_delete = [
+            str(n["node_id"])
+            for n in surviving_by_id.values()
+            if str(n.get("node_type") or "").upper() == "FACILITY"
+            and int(n.get("is_dynamic") or 0) == 1
+            and int(n.get("created_turn") or 0) > t_num
+            and not any(
+                str(c.get("parent_id") or "").strip() == str(n["node_id"])
+                for c in surviving_by_id.values()
+            )
+        ]
+        if fac_to_delete:
+            f_ph = ",".join("?" for _ in fac_to_delete)
+            cur_f_edges = c.execute(
+                f"DELETE FROM world_edges WHERE session_id = ? AND (from_node_id IN ({f_ph}) OR to_node_id IN ({f_ph}))",
+                (session_id, *fac_to_delete, *fac_to_delete),
+            )
+            counts["room_edges_deleted"] += int(cur_f_edges.rowcount or 0)
+            c.execute(
+                f"DELETE FROM session_locations WHERE session_id = ? AND location_id IN ({f_ph})",
+                (session_id, *fac_to_delete),
+            )
+            deleted_facs = 0
+            for del_fid in fac_to_delete:
+                cur_f = c.execute(
+                    "DELETE FROM world_nodes WHERE session_id = ? AND node_id = ?",
+                    (session_id, del_fid),
+                )
+                deleted_facs += int(cur_f.rowcount or 0)
+            counts["facility_nodes_deleted"] = deleted_facs
+            deleted_set.update(fac_to_delete)
+            for del_fid in fac_to_delete:
+                surviving_by_id.pop(del_fid, None)
+
         _list_ref_keys = ("dynamic_alcove_ids", "alcove_ids", "materialized_child_ids", "child_room_ids")
         _scalar_ref_keys = ("entrance_node_id", "bedroom_node_id")
         for nid, node in surviving_by_id.items():

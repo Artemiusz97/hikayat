@@ -1014,7 +1014,7 @@ def find_private_relocation_destination(
             continue
         low_nid = nid.lower()
         # Exclude unowned/other residential bedrooms from hotel_suite bucket
-        if low_nid.startswith(("sub_npc_bed_", "sub_npc_res_hh_", "sub_agency_unit_", "sub_temple_cell_", "sub_player_bedroom")):
+        if low_nid.startswith(("sub_npc_bed_", "sub_npc_res_", "sub_agency_unit_", "sub_temple_cell_", "sub_player_bedroom")):
             continue
         if low_nid.endswith("_bedroom") and low_nid not in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi"):
             continue
