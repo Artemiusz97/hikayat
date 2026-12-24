@@ -22,6 +22,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 import json
 import re
 from content import character_data as cd
+from .formulas import compute_crit_chance
+from .status_effects import extract_status_effect_modifiers
 
 _SPECIAL_STAT_KEYS: tuple[tuple[str, str, str], ...] = (
     ("STR", "str_", "str"),
@@ -405,7 +407,11 @@ def calculate_combat_attributes(
         return {
             "atk": 0, "matk": 0,
             "acc": 0, "macc": 0, "eva": 0, "block_chance": 0,
-            "crit_success": 0.0, "crit_fail": 0.0,
+            "phys_dt": 0, "magic_dt": 0, "phys_dr": 0.0, "magic_dr": 0.0,
+            "def": 0, "defense": 0, "mdef": 0, "magic_defense": 0,
+            "crit_chance": 0, "crit_success": 0.0, "crit_fail": 0.0,
+            "initiative": 0, "gear_init_mod": 0,
+            "effective_max_hp": 0, "effective_max_mp": 0,
             "base_atk": 0, "base_matk": 0,
             "base_acc": 0, "base_macc": 0, "base_eva": 0,
             "innate_phys_dt": 0, "innate_magic_dt": 0, "innate_magic_dr": 0.0,
@@ -502,9 +508,10 @@ def calculate_combat_attributes(
         "earth_res": 0, "water_res": 0, "wind_res": 0,
         "electric_res": 0, "bio_res": 0, "aether_res": 0,
     }
-    # Vitals & regeneration
+    # Vitals, initiative & regeneration
     bonus_max_hp, bonus_max_mp = 0, 0
     hp_regen, mp_regen = 0, 0
+    gear_init_mod = 0
 
     # Check if dedicated combat Armor is equipped
     has_combat_armor = False
@@ -614,6 +621,7 @@ def calculate_combat_attributes(
                 bonus_max_mp += mods.get("max_mp", 0)
                 hp_regen += mods.get("hp_regen", 0)
                 mp_regen += mods.get("mp_regen", 0)
+                gear_init_mod += _safe_int_attr(mods.get("init", mods.get("initiative", mods.get("init_mod", 0))))
 
             if "block_chance" in meta:
                 block_chance += meta.get("block_chance", 0)
@@ -665,6 +673,9 @@ def calculate_combat_attributes(
     buff_dt = 0
     dt_degrade_pct = 0.0
     buff_dr = 0.0
+    status_init_mod = 0
+    status_crit_flat = 0.0
+    status_block_add = 0
     status_effects = character.get("status_effects") or []
     if isinstance(status_effects, str):
         s_raw = status_effects.strip()
@@ -682,69 +693,40 @@ def calculate_combat_attributes(
     applied_fatigue_acc_penalty = False
     applied_refreshed_eva = False
     for eff in status_effects:
-        if isinstance(eff, dict):
-            eff_str = str((eff.get("metadata") or {}).get("raw_tag") or eff.get("name") or "").strip()
-        else:
-            eff_str = str(eff).strip()
-        if not eff_str:
+        parsed_eff = extract_status_effect_modifiers(eff)
+        eff_clean_name = parsed_eff["name"]
+        if not eff_clean_name:
             continue
-        eff_lower = eff_str.lower()
-        eff_clean_name = re.sub(r"\s*\[.*?\]", "", eff_lower).strip()
-        if eff_clean_name in ("study fatigue", "mental burnout") and not applied_fatigue_acc_penalty:
-            flat_acc -= 10
-            applied_fatigue_acc_penalty = True
-        elif eff_clean_name == "refreshed mind" and not applied_refreshed_eva:
-            flat_eva += 10
-            applied_refreshed_eva = True
+        if eff_clean_name in ("study fatigue", "mental burnout"):
+            if not applied_fatigue_acc_penalty:
+                flat_acc += int(parsed_eff["acc_flat"] or -10)
+                applied_fatigue_acc_penalty = True
+        elif eff_clean_name == "refreshed mind":
+            if not applied_refreshed_eva:
+                flat_eva += int(parsed_eff["eva_flat"] or 10)
+                applied_refreshed_eva = True
+        else:
+            flat_acc += int(parsed_eff["acc_flat"])
+            flat_macc += int(parsed_eff["acc_flat"])
+            flat_eva += int(parsed_eff["eva_flat"])
 
-        # Parse positive DT buff: "Iron Skin [+8 DT] [3 turns]" or "[4 DT]"
-        dt_m = re.search(r"\[\+(\d+)\s*DT\]", eff_str, re.IGNORECASE)
-        if dt_m:
-            buff_dt += int(dt_m.group(1))
+        buff_dt += int(parsed_eff["dt_flat"])
+        dt_degrade_pct += float(parsed_eff["dt_degrade_pct"])
+        buff_dr += float(parsed_eff["dr_add"])
+        mult_atk += float(parsed_eff["atk_mult"])
+        mult_matk += float(parsed_eff["matk_mult"])
+        status_init_mod += int(parsed_eff["init_flat"])
+        status_crit_flat += float(parsed_eff["crit_flat"])
+        status_block_add += int(parsed_eff["block_add"])
 
-        # Parse temporary DT degradation / sunder: "Armor Cracked [-10 DT] [3 turns]"
-        dt_debuff_m = re.search(r"\[-(\d+)\s*DT\]", eff_str, re.IGNORECASE)
-        if dt_debuff_m:
-            buff_dt -= int(dt_debuff_m.group(1))
-
-        # Parse temporary DT percentage corrosion: "Acid Corroded [-50% DT] [2 turns]"
-        dt_pct_debuff_m = re.search(r"\[-(\d+)%\s*DT\]", eff_str, re.IGNORECASE)
-        if dt_pct_debuff_m:
-            dt_degrade_pct += int(dt_pct_debuff_m.group(1)) / 100.0
-
-        # Parse patterns like "Subdermal Barrier [+20% DR] [3 turns]" or "[0.20 DR]"
-        dr_m = re.search(r"\[\+?(\d+)%\s*DR\]", eff_str, re.IGNORECASE)
-        if dr_m:
-            buff_dr += int(dr_m.group(1)) / 100.0
-
-        # Parse patterns like "Combat Booster [+25% ATK] [3 turns]"
-        atk_m = re.search(r"\[\+?(\d+)%\s*ATK\]", eff_str, re.IGNORECASE)
-        if atk_m:
-            mult_atk += int(atk_m.group(1)) / 100.0
-
-        # Parse patterns like "Quickstep Phial [+15% EVA] [3 turns]"
-        eva_m = re.search(r"\[\+?(\d+)%?\s*EVA\]", eff_str, re.IGNORECASE)
-        if eva_m:
-            flat_eva += int(eva_m.group(1))
-
-        # Parse temporary S.P.E.C.I.A.L. status modifiers: "[+2 LUK]", "[-1 CHA]", "[+1 END]", etc.
-        for sp_match in _STATUS_SPECIAL_RE.finditer(eff_str):
-            sp_val = int(sp_match.group(1))
-            sp_key = str(sp_match.group(2) or "").upper()
-            if sp_key == "CHA":
-                flat_cha += sp_val
-            elif sp_key == "PER":
-                flat_per += sp_val
-            elif sp_key == "STR":
-                flat_str += sp_val
-            elif sp_key == "END":
-                flat_end += sp_val
-            elif sp_key == "INT":
-                flat_int += sp_val
-            elif sp_key == "AGI":
-                flat_agi += sp_val
-            elif sp_key == "LUK":
-                flat_luk += sp_val
+        sp_deltas = parsed_eff["special_deltas"]
+        flat_cha += int(sp_deltas.get("CHA", 0))
+        flat_per += int(sp_deltas.get("PER", 0))
+        flat_str += int(sp_deltas.get("STR", 0))
+        flat_end += int(sp_deltas.get("END", 0))
+        flat_int += int(sp_deltas.get("INT", 0))
+        flat_agi += int(sp_deltas.get("AGI", 0))
+        flat_luk += int(sp_deltas.get("LUK", 0))
 
 
     # Check canonical combat hand slots and stance via Layer-2 slot engine
@@ -822,6 +804,19 @@ def calculate_combat_attributes(
 
     base_crit_success, crit_fail = cd.crit_chances(effective_luk)
     final_crit_success = round(base_crit_success + flat_crit + crit_bonus_from_weapon, 1)
+    final_crit_chance = compute_crit_chance(
+        effective_luk,
+        weapon_crit_bonus=flat_crit + crit_bonus_from_weapon,
+        status_crit_bonus=status_crit_flat,
+    )
+    final_initiative = (effective_agi * 8) + (effective_per * 2) + gear_init_mod + status_init_mod
+
+    raw_max_hp = eff_char.get("max_hp")
+    base_max_hp = int(raw_max_hp) if raw_max_hp is not None else cd.derive_hp(end_)
+    raw_max_mp = eff_char.get("max_mp")
+    base_max_mp = int(raw_max_mp) if raw_max_mp is not None else cd.derive_mp(end_)
+    effective_max_hp = max(1, base_max_hp + int(bonus_max_hp or 0))
+    effective_max_mp = max(0, base_max_mp + int(bonus_max_mp or 0))
 
     special_modifiers = compute_effective_special_modifiers(
         character,
@@ -894,9 +889,9 @@ def calculate_combat_attributes(
         total_type_dt = {k: int(round(v * scale)) for k, v in total_type_dt.items()}
     total_base_dt = max(0, total_base_dt)
 
-    if buff_dr > 0:
+    if buff_dr != 0.0:
         for ch in ("physical", "magical", "fire", "shock", "ice", "poison", "energy", "earth", "water", "wind"):
-            gear_dr[ch] = min(0.85, gear_dr.get(ch, 0.0) + buff_dr)
+            gear_dr[ch] = max(-0.25, min(0.85, gear_dr.get(ch, 0.0) + buff_dr))
 
     # Add innate DT to the aggregated pool (keyed as "physical_innate" / "magical_innate")
     # These are added into the result dict separately so combat.py can apply them per channel
@@ -905,15 +900,34 @@ def calculate_combat_attributes(
     # Innate magic DR combines with gear-based magic DR (hard-capped per channel in combat.py)
     final_innate_magic_dr = innate_magic_dr
 
+    phys_dt = int(total_base_dt + final_innate_phys_dt)
+    gear_magic_dt = int(total_type_dt.get("magical", total_base_dt))
+    magic_dt = int(gear_magic_dt + final_innate_magic_dt)
+    phys_dr = round(max(-0.50, min(0.85, float(gear_dr.get("physical", 0.0)))), 4)
+    magic_dr = round(max(-0.50, min(0.85, float(gear_dr.get("magical", 0.0)) + final_innate_magic_dr)), 4)
+
     result = {
         "atk": final_atk,
         "matk": final_matk,
         "acc": final_acc,
         "macc": final_macc,
         "eva": final_eva,
-        "block_chance": int(round(block_chance)),
+        "block_chance": int(round(block_chance + status_block_add)),
+        "crit_chance": final_crit_chance,
         "crit_success": final_crit_success,
         "crit_fail": crit_fail,
+        "initiative": final_initiative,
+        "gear_init_mod": gear_init_mod,
+        "phys_dt": phys_dt,
+        "magic_dt": magic_dt,
+        "phys_dr": phys_dr,
+        "magic_dr": magic_dr,
+        "def": phys_dt,
+        "defense": phys_dt,
+        "mdef": magic_dt,
+        "magic_defense": magic_dt,
+        "effective_max_hp": effective_max_hp,
+        "effective_max_mp": effective_max_mp,
         "base_atk": base_atk,
         "base_matk": base_matk,
         "base_acc": base_acc,

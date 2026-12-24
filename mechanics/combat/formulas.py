@@ -12,6 +12,80 @@ def calculate_opposed_dc(player_stat_val: int, enemy_stat_val: int, player_luk: 
     base_dc = 6 + diff - luk_bonus
     return max(2, min(12, base_dc))
 
+
+def compute_hit_chance(
+    attacker_acc: float,
+    defender_eva: float,
+    *,
+    stance_acc_mod: float = 0.0,
+    cover_eva_delta: float = 0.0,
+    status_acc_bonus: float = 0.0,
+    auto_hit: bool = False,
+) -> int:
+    """Compute unified combat hit chance clamped to [15, 95], or 100 when auto_hit is True."""
+    if auto_hit:
+        return 100
+    raw = 20.0 + float(attacker_acc) - float(defender_eva) + float(stance_acc_mod) + float(cover_eva_delta) + float(status_acc_bonus)
+    return max(15, min(95, int(round(raw))))
+
+
+def compute_crit_chance(
+    attacker_luk: int,
+    *,
+    weapon_crit_bonus: float = 0.0,
+    status_crit_bonus: float = 0.0,
+) -> int:
+    """Compute unified combat crit chance clamped to [5, 50]."""
+    raw = 5.0 + float(attacker_luk) * 1.5 + float(weapon_crit_bonus) + float(status_crit_bonus)
+    return max(5, min(50, int(round(raw))))
+
+
+def resolve_attack_roll(
+    hit_chance: int,
+    crit_chance: int,
+    *,
+    rng: random.Random | None = None,
+    auto_hit: bool = False,
+) -> dict[str, Any]:
+    """Resolve a two-stage attack roll (hit/crit_fail check, then separate crit check on hit)."""
+    _rng = rng if rng is not None else random
+    eff_hit = 100 if auto_hit else max(0, min(100, int(hit_chance)))
+    eff_crit = max(0, min(100, int(crit_chance)))
+    if auto_hit:
+        roll = 1
+        hit = True
+    else:
+        roll = int(_rng.randint(1, 100))
+        if roll >= 96:
+            return {
+                "tier": "crit_fail",
+                "hit": False,
+                "roll": roll,
+                "crit_roll": None,
+                "hit_chance": eff_hit,
+                "crit_chance": eff_crit,
+            }
+        if roll > eff_hit:
+            return {
+                "tier": "fail",
+                "hit": False,
+                "roll": roll,
+                "crit_roll": None,
+                "hit_chance": eff_hit,
+                "crit_chance": eff_crit,
+            }
+        hit = True
+    crit_roll = int(_rng.randint(1, 100))
+    tier = "crit_success" if crit_roll <= eff_crit else "success"
+    return {
+        "tier": tier,
+        "hit": hit,
+        "roll": roll,
+        "crit_roll": crit_roll,
+        "hit_chance": eff_hit,
+        "crit_chance": eff_crit,
+    }
+
 TYPE_AFFINITIES: dict[str, dict[str, float]] = {
     "slash": {
         "plate": 0.70, "chainmail": 0.70, "ceramic": 0.75, "composite": 0.75,
@@ -513,51 +587,32 @@ def calculate_tactical_damage(
             )
         return mult
 
-    if is_enemy_attacker:
-        target_hp = max(30, defender_max_hp)
-        offensive_stat = matk if is_magical else atk
-        stat_mult = max(0.60, min(1.60, float(offensive_stat) / 20.0))
-        base_incoming = ((target_hp * random.uniform(0.11, 0.16)) + ((attacker_level or 1) * 0.75)) * stat_mult
-        if convert_pct > 0 and convert_type:
-            phys_portion = max(0.0, 1.0 - convert_pct)
-            raw_phys_in = max(1.0, base_incoming * phys_portion * (elem_mult if is_magical else phys_mult))
-            net_phys_in, is_glancing_p = _apply_dt(raw_phys_in, chosen_dmg_type, active_proj=proj_type)
-            elem_mult_conv = _resolve_converted_elem_mult(str(convert_type))
-            raw_elem_in = max(1.0, base_incoming * convert_pct * elem_mult_conv)
-            net_elem_in, is_glancing_e = _apply_dt(raw_elem_in, convert_type)
-            net_after_dt = net_phys_in + net_elem_in
-            is_glancing = is_glancing_p and is_glancing_e
+    # Symmetric ATK/MATK vs DT/DR resolution (independent of defender max_hp)
+    strike_stat = matk if is_magical else atk
+    base_w_mult = max(0.1, float(weapon_meta.get("multiplier", 1.0)))
+    adjusted_stat = float(strike_stat) * (profile_mult / base_w_mult)
+
+    if convert_pct > 0 and convert_type:
+        phys_portion = max(0.0, 1.0 - convert_pct)
+        if is_non_corporeal and not is_magical:
+            net_phys, is_glancing_p = 0.0, True
         else:
-            raw_incoming = base_incoming * (elem_mult if is_magical else phys_mult)
-            net_after_dt, is_glancing = _apply_dt(raw_incoming, chosen_dmg_type, active_proj=proj_type)
-        base_dmg = max(2.0, net_after_dt)
-        base_dmg = min(base_dmg, target_hp * 0.25)  # keep safety ceiling
+            raw_phys = max(1.0, adjusted_stat * phys_portion * phys_mult)
+            net_phys, is_glancing_p = _apply_dt(raw_phys, chosen_dmg_type, active_proj=proj_type)
+
+        elem_mult_conv = _resolve_converted_elem_mult(str(convert_type))
+        raw_elem = max(1.0, adjusted_stat * convert_pct * elem_mult_conv)
+        net_elem, is_glancing_e = _apply_dt(raw_elem, convert_type)
+
+        net_after_dt = net_phys + net_elem
+        is_glancing = is_glancing_p and is_glancing_e
     else:
-        # Player -> Monster: use active attack profile multiplier
-        strike_stat = matk if is_magical else atk
-        base_w_mult = max(0.1, float(weapon_meta.get("multiplier", 1.0)))
-        adjusted_stat = float(strike_stat) * (profile_mult / base_w_mult)
+        raw_attack = max(2.0, adjusted_stat * (elem_mult if is_magical else phys_mult))
+        net_after_dt, is_glancing = _apply_dt(raw_attack, chosen_dmg_type, active_proj=proj_type)
 
-        if convert_pct > 0 and convert_type:
-            phys_portion = max(0.0, 1.0 - convert_pct)
-            if is_non_corporeal and not is_magical:
-                net_phys, is_glancing_p = 0.0, True
-            else:
-                raw_phys = max(1.0, adjusted_stat * phys_portion * phys_mult)
-                net_phys, is_glancing_p = _apply_dt(raw_phys, chosen_dmg_type, active_proj=proj_type)
+    base_dmg = max(6.0, net_after_dt * 0.72 + (attacker_level * 2.1))
 
-            elem_mult_conv = _resolve_converted_elem_mult(str(convert_type))
-            raw_elem = max(1.0, adjusted_stat * convert_pct * elem_mult_conv)
-            net_elem, is_glancing_e = _apply_dt(raw_elem, convert_type)
-
-            net_after_dt = net_phys + net_elem
-            is_glancing = is_glancing_p and is_glancing_e
-        else:
-            raw_attack = max(2.0, adjusted_stat * (elem_mult if is_magical else phys_mult))
-            net_after_dt, is_glancing = _apply_dt(raw_attack, chosen_dmg_type, active_proj=proj_type)
-
-        base_dmg = max(6.0, net_after_dt * 0.72 + (attacker_level * 2.1))
-
+    if not is_enemy_attacker:
         # Modern Combat Stances (Offensive, Defensive, 2H, Dual-Wield, Stealth)
         if stance in ("offensive", "aggressive"):
             base_dmg *= 1.20
@@ -584,7 +639,7 @@ def calculate_tactical_damage(
     elif tier == "success":
         tier_mult = random.uniform(0.90, 1.10)
     elif tier in ("fail", "failure"):
-        tier_mult = random.uniform(0.15, 0.30)
+        tier_mult = 0.0
     else:
         tier_mult = 1.0
 
@@ -598,14 +653,10 @@ def calculate_tactical_damage(
             final_dmg *= 0.40  # Shield absorbs 60% of damage
 
     final_damage_int = max(1 if tier in ("success", "crit_success") else 0, int(round(final_dmg)))
-    
+
     if is_immune:
         final_damage_int = 0
         effective_matchup = 0.0
-        
-    if is_enemy_attacker and tier in ("success", "crit_success"):
-        max_cap = int(round(defender_max_hp * (0.30 if tier == "crit_success" else 0.22)))
-        final_damage_int = min(final_damage_int, max(4, max_cap))
 
     # Tag Synergy: Tank / Stomp counter-stagger on block or glancing blow (25% chance)
     has_tank = any(t in defender_tags for t in ("tank", "stomp", "heavy", "fortress"))

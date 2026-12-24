@@ -21,6 +21,23 @@ from .enemy_profiles import *
 from .core import *
 from .awakened_resonance import *
 from .simulation_room import *
+from .formulas import (
+    compute_crit_chance,
+    compute_hit_chance,
+    resolve_attack_roll,
+)
+from .status_effects import (
+    COMBAT_STATUS_CATEGORIES,
+    STATUS_REGISTRY,
+    clear_combat_statuses,
+    compute_hybrid_dot_potency,
+    extract_status_effect_modifiers,
+    lookup_status_registry_entry,
+    tick_dot_damage,
+)
+from .enemy_profiles import (
+    TIER_OFFENSE_BONUS_TABLE,
+)
 from .vitals_ledger import (
     VitalsLedgerEntry,
     create_vitals_ledger,
