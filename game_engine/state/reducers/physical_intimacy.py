@@ -277,7 +277,7 @@ def _clear_party_and_contacts_recovery(
         u_lead = _extract_char_uid(entry, sess_dict)
         if not u_lead:
             continue
-        char_rec = db.get_character(u_lead, session_id=pctx.session_id)
+        char_rec = db.get_character(u_lead, session_id=pctx.session_id, include_overrides=False)
         cur_effs = _parse_status_effects(char_rec.get("status_effects") if char_rec else [])
         if only_party_if_present and not any(k in str(s).lower() for s in cur_effs for k in _ALL_INTIMATE_STATUS_KWS):
             continue
@@ -416,7 +416,7 @@ def _refresh_party_refractory_countdown(
         u_lead = _extract_char_uid(entry, sess_dict)
         if not u_lead:
             continue
-        char_rec = db.get_character(u_lead, session_id=pctx.session_id)
+        char_rec = db.get_character(u_lead, session_id=pctx.session_id, include_overrides=False)
         cur_effs = _strip_status_effects(_parse_status_effects(char_rec.get("status_effects") if char_rec else []))
         is_lead = (u_lead == lead_user_id)
         ch_name = ch_lead.get("name", "") if isinstance(ch_lead, dict) else ""

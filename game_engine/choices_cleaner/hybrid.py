@@ -593,8 +593,8 @@ def _build_hybrid_turn_choices_impl(
     phys = (
         result.get("_physical_state")
         or session.get("_physical_state")
-        or (db.get_session_physical_state(session_id) if session_id else None)
         or session.get("physical_state")
+        or (db.get_session_physical_state(session_id) if session_id else None)
         or {}
     )
     result["_physical_state"] = phys

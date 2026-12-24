@@ -826,16 +826,18 @@ def upsert_actor_physical_state(
                     continue
             garment_params.append((session_id, c_key, slot, st, item_name, layer_depth, now))
         if garment_params:
-            c.executemany("""
+            placeholders = ", ".join("(?, ?, ?, ?, ?, ?, ?)" for _ in garment_params)
+            flat_params = [v for row_t in garment_params for v in row_t]
+            c.execute(f"""
                 INSERT INTO actor_garments (
                     session_id, actor_key, slot, state, item_name, layer_depth, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ) VALUES {placeholders}
                 ON CONFLICT(session_id, actor_key, slot) DO UPDATE SET
                     state=excluded.state,
                     item_name=excluded.item_name,
                     layer_depth=excluded.layer_depth,
                     updated_at=excluded.updated_at
-            """, garment_params)
+            """, flat_params)
 
 
 def sync_state_dict_to_db(

@@ -106,11 +106,30 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
         name_low = str(name).strip().lower()
         npc_slug = name_low.replace(" ", "_")
         with get_conn() as conn:
+            sid_int = int(session_id)
             try:
-                sd_row = conn.execute(
-                    "SELECT gender, race FROM school_directory WHERE session_id=? AND (lower(name)=? OR npc_id=?) LIMIT 1",
-                    (session_id, name_low, npc_slug)
-                ).fetchone()
+                hit_sd, cached_sd = uow_cache_get(("school_roster", sid_int), conn=conn)
+                if hit_sd and isinstance(cached_sd, list):
+                    sd_row = next(
+                        (
+                            r for r in cached_sd
+                            if str(r.get("name") or "").strip().lower() == name_low
+                            or str(r.get("npc_id") or "") == npc_slug
+                        ),
+                        None,
+                    )
+                else:
+                    hit_eb, cached_eb = uow_cache_get(("contact_enrichment_bundle", sid_int), conn=conn)
+                    if hit_eb and isinstance(cached_eb, tuple) and len(cached_eb) == 3 and isinstance(cached_eb[2], dict):
+                        sd_row = (
+                            (cached_eb[2].get("school_by_name") or {}).get(name_low)
+                            or (cached_eb[2].get("school_by_id") or {}).get(npc_slug)
+                        )
+                    else:
+                        sd_row = conn.execute(
+                            "SELECT gender, race FROM school_directory WHERE session_id=? AND (lower(name)=? OR npc_id=?) LIMIT 1",
+                            (session_id, name_low, npc_slug)
+                        ).fetchone()
                 if sd_row:
                     if sd_row["gender"] and str(sd_row["gender"]).strip().lower() not in ("", "unknown", "none"):
                         canonical_gender = str(sd_row["gender"]).strip().lower()
@@ -119,23 +138,42 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
             except Exception:
                 pass
             try:
-                wr_row = conn.execute(
-                    "SELECT gender, race, appearance_json, traits_json FROM world_roster WHERE session_id=? AND (lower(name)=? OR lower(npc_id)=?) LIMIT 1",
-                    (session_id, name_low, npc_slug)
-                ).fetchone()
+                hit_wr, cached_wr = uow_cache_get(("raw_world_roster", sid_int), conn=conn)
+                if hit_wr and isinstance(cached_wr, list):
+                    wr_row = next(
+                        (
+                            r for r in cached_wr
+                            if str(r.get("name") or "").strip().lower() == name_low
+                            or str(r.get("npc_id") or "").strip().lower() == npc_slug
+                        ),
+                        None,
+                    )
+                else:
+                    wr_row = conn.execute(
+                        "SELECT gender, race, appearance_json, traits_json FROM world_roster WHERE session_id=? AND (lower(name)=? OR lower(npc_id)=?) LIMIT 1",
+                        (session_id, name_low, npc_slug)
+                    ).fetchone()
                 if wr_row:
                     if not canonical_gender and wr_row["gender"] and str(wr_row["gender"]).strip().lower() not in ("", "unknown", "none"):
                         canonical_gender = str(wr_row["gender"]).strip().lower()
                     if not canonical_race and wr_row["race"] and str(wr_row["race"]).strip().lower() not in ("", "unknown", "none"):
                         canonical_race = str(wr_row["race"]).strip()
                     try:
-                        _wr_app_d = json.loads(wr_row["appearance_json"] or "{}")
+                        _wr_app_d = (
+                            wr_row["appearance"]
+                            if isinstance(wr_row, dict) and isinstance(wr_row.get("appearance"), dict)
+                            else json.loads(wr_row["appearance_json"] or "{}")
+                        )
                         if isinstance(_wr_app_d, dict) and _wr_app_d:
                             canonical_app = _wr_app_d
                     except Exception:
                         pass
                     try:
-                        _wr_tr_l = json.loads(wr_row["traits_json"] or "[]")
+                        _wr_tr_l = (
+                            wr_row["traits"]
+                            if isinstance(wr_row, dict) and isinstance(wr_row.get("traits"), list)
+                            else json.loads(wr_row["traits_json"] or "[]")
+                        )
                         if isinstance(_wr_tr_l, list) and _wr_tr_l:
                             canonical_traits = [str(x).strip() for x in _wr_tr_l if str(x or "").strip()]
                     except Exception:
@@ -154,9 +192,17 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
                     pass
 
     with get_conn() as conn:
-        existing = conn.execute(
-            "SELECT id, race, appearance_json, status, gender, traits FROM lorebook WHERE session_id=? AND lower(name)=lower(?)",
-            (session_id, name)).fetchone()
+        hit_lb, cached_lb = uow_cache_get(("raw_lorebook", int(session_id)), conn=conn) if session_id else (False, None)
+        if hit_lb and isinstance(cached_lb, list):
+            name_low_ex = str(name or "").lower()
+            existing = next(
+                (r for r in cached_lb if str(r.get("name") or "").lower() == name_low_ex),
+                None,
+            )
+        else:
+            existing = conn.execute(
+                "SELECT id, race, appearance_json, status, gender, traits FROM lorebook WHERE session_id=? AND lower(name)=lower(?)",
+                (session_id, name)).fetchone()
         if existing:
             existing_race = canonical_race or existing["race"]
             existing_gender = str(existing["gender"] or "").strip()

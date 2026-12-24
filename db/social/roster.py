@@ -175,10 +175,16 @@ def _matches_npc_key(npc_id: str, name: str, raw_needle: str, slug_needle: str) 
     return bool(slug_needle and (nid == slug_needle or slugify_npc_id(nm) == slug_needle))
 
 
-def _find_roster_row(conn: sqlite3.Connection, session_id: int, npc_key_or_name: str) -> sqlite3.Row | None:
+def _find_roster_row(conn: sqlite3.Connection, session_id: int, npc_key_or_name: str) -> sqlite3.Row | dict[str, Any] | None:
     raw_needle = str(npc_key_or_name or "").strip().lower()
     slug_needle = slugify_npc_id(npc_key_or_name)
     if not raw_needle and not slug_needle:
+        return None
+    hit_wr, cached_wr = uow_cache_get(("raw_world_roster", int(session_id)), conn=conn)
+    if hit_wr and isinstance(cached_wr, list):
+        for candidate in cached_wr:
+            if _matches_npc_key(str(candidate.get("npc_id") or ""), str(candidate.get("name") or ""), raw_needle, slug_needle):
+                return uow_fast_copy(candidate)
         return None
     row = conn.execute(
         """SELECT * FROM world_roster WHERE session_id = ?

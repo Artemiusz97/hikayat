@@ -197,6 +197,43 @@ def _is_in_climax_combat(session: Optional[dict[str, Any]], quest_id: str, clima
     return False
 
 
+def _merge_clock_state_event(
+    events: list[dict[str, Any]],
+    turn: int,
+    kind: str,
+    prev: Any,
+    next_: Any,
+) -> list[dict[str, Any]]:
+    """Insert or coalesce a `(turn, kind)` event, keeping initial `prev` and dropping no-ops."""
+    t_int = int(turn)
+    k_str = str(kind)
+    out = [dict(e) for e in (events or []) if isinstance(e, dict)]
+    for idx in range(len(out) - 1, -1, -1):
+        ev = out[idx]
+        if int(ev.get("turn", -1)) == t_int and str(ev.get("kind") or "") == k_str:
+            orig_prev = ev.get("prev")
+            if orig_prev == next_:
+                del out[idx]
+            else:
+                out[idx] = {
+                    "turn": t_int,
+                    "kind": k_str,
+                    "prev": orig_prev,
+                    "next": copy.deepcopy(next_),
+                }
+            return out
+    if prev != next_:
+        out.append(
+            {
+                "turn": t_int,
+                "kind": k_str,
+                "prev": copy.deepcopy(prev),
+                "next": copy.deepcopy(next_),
+            }
+        )
+    return out
+
+
 def mark_chapter_clock_engaged(
     session_id: int,
     quest_id: str,
@@ -220,10 +257,18 @@ def mark_chapter_clock_engaged(
                 eff_turn=eff_turn,
                 conn=uow_conn,
             )
-    sess = db.get_session_meta(session_id) or {}
     dossier = db.get_quest_dossier(session_id, quest_id, conn=conn)
     if not dossier:
         return False
+    raw_climax = dossier.get("climax_spec") if isinstance(dossier.get("climax_spec"), dict) else {}
+    raw_clk = raw_climax.get("threat_clock") if isinstance(raw_climax.get("threat_clock"), dict) else None
+    if (
+        int(dossier.get("engaged_flag") or 0) != 0
+        and raw_clk is not None
+        and raw_clk.get("last_tick_minute_abs") is not None
+    ):
+        return False
+    sess = db.get_session_meta(session_id) or {}
     q = db.get_minimal_story_quest(session_id, quest_id, conn=conn)
     if current_day is None or current_minute is None:
         current_day, current_minute, _ = db.get_session_time(session_id)
@@ -233,16 +278,17 @@ def mark_chapter_clock_engaged(
     clk = _ensure_clock_dict(climax, eligible)
     changed = False
     turn_num = int(eff_turn if eff_turn is not None else db.get_effective_session_turn(session_id, sess=sess, conn=conn))
+    merged_events = list(dossier.get("state_events") or [])
 
     if int(dossier.get("engaged_flag") or 0) == 0:
-        db.append_dossier_state_event(session_id, quest_id, turn_num, "engaged_flag", 0, 1, conn=conn)
+        merged_events = _merge_clock_state_event(merged_events, turn_num, "engaged_flag", 0, 1)
         changed = True
     if clk.get("last_tick_minute_abs") is None:
         prev_c = copy.deepcopy(climax)
         clk["last_tick_minute_abs"] = abs_now
         clk["pending_minutes"] = 0
         climax["threat_clock"] = clk
-        db.append_dossier_state_event(session_id, quest_id, turn_num, "climax_spec", prev_c, climax, conn=conn)
+        merged_events = _merge_clock_state_event(merged_events, turn_num, "climax_spec", prev_c, climax)
         changed = True
     else:
         climax["threat_clock"] = clk
@@ -253,6 +299,8 @@ def mark_chapter_clock_engaged(
             quest_id,
             engaged_flag=1,
             climax_spec=climax,
+            state_events=merged_events,
+            turn_number=turn_num,
             conn=conn,
         )
     return changed
@@ -413,12 +461,13 @@ def _apply_threshold_consequences(
         clk["last_consequence_note"] = "; ".join(notes)[:160]
     climax["threat_clock"] = clk
 
+    merged_events = list(dossier.get("state_events") or [])
     if prev_climax is not None:
-        db.append_dossier_state_event(session_id, qid, eff_turn, "climax_spec", prev_climax, climax, conn=conn)
+        merged_events = _merge_clock_state_event(merged_events, eff_turn, "climax_spec", prev_climax, climax)
     if leads_changed:
-        db.append_dossier_state_event(session_id, qid, eff_turn, "leads_graph", list(dossier.get("leads_graph") or []), leads, conn=conn)
+        merged_events = _merge_clock_state_event(merged_events, eff_turn, "leads_graph", list(dossier.get("leads_graph") or []), leads)
     if alert_changed:
-        db.append_dossier_state_event(session_id, qid, eff_turn, "alert_level", int(dossier.get("alert_level") or 0), new_alert, conn=conn)
+        merged_events = _merge_clock_state_event(merged_events, eff_turn, "alert_level", int(dossier.get("alert_level") or 0), new_alert)
 
     saved = db.upsert_quest_dossier(
         session_id,
@@ -426,6 +475,8 @@ def _apply_threshold_consequences(
         alert_level=new_alert if alert_changed else None,
         leads_graph=leads if leads_changed else None,
         climax_spec=climax,
+        state_events=merged_events,
+        turn_number=eff_turn,
         conn=conn,
     )
     if sync_needed and saved:
@@ -499,8 +550,21 @@ def tick_threat_clock(
         clk["last_tick_minute_abs"] = abs_now
         clk["pending_minutes"] = 0
         climax["threat_clock"] = clk
-        db.append_dossier_state_event(session_id, qid, eff_turn, "climax_spec", prev_climax, climax, conn=conn)
-        db.upsert_quest_dossier(session_id, qid, climax_spec=climax, conn=conn)
+        merged_events = _merge_clock_state_event(
+            list(dossier.get("state_events") or []),
+            eff_turn,
+            "climax_spec",
+            prev_climax,
+            climax,
+        )
+        db.upsert_quest_dossier(
+            session_id,
+            qid,
+            climax_spec=climax,
+            state_events=merged_events,
+            turn_number=eff_turn,
+            conn=conn,
+        )
         return {"ticked": False, "ticks_added": 0, "initialized": True, "clock": clk, "directives": []}
 
     delta = max(0, abs_now - int(last_abs))
