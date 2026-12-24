@@ -2057,19 +2057,60 @@ def resolve_node_id_from_location(
             if prefer_facility:
                 return prim_node["node_id"]
             if leaf_name and leaf_name != prim_name:
-                child = next((rn for rn in pool if rn.get("parent_id") == prim_node["node_id"] and rn["name"].lower() == leaf_name), None)
+                prim_id = str(prim_node["node_id"])
+                direct_children = [rn for rn in pool if str(rn.get("parent_id") or "").strip() == prim_id]
+                child = next((rn for rn in direct_children if str(rn.get("name") or "").lower() == leaf_name), None)
                 if child:
                     return child["node_id"]
+                pool_children: dict[str, list[dict]] = defaultdict(list)
+                for pn in pool:
+                    p_pid = str(pn.get("parent_id") or "").strip()
+                    if p_pid:
+                        pool_children[p_pid].append(pn)
+                desc_rooms: list[dict] = []
+                visited: set[str] = {prim_id}
+                queue: deque[str] = deque([prim_id])
+                while queue:
+                    curr_id = queue.popleft()
+                    for rn in pool_children.get(curr_id, ()):
+                        rn_id = str(rn.get("node_id") or "")
+                        if not rn_id or rn_id in visited:
+                            continue
+                        visited.add(rn_id)
+                        if rn.get("node_type") == "ROOM" and str(rn.get("parent_id") or "").strip() != prim_id:
+                            desc_rooms.append(rn)
+                        queue.append(rn_id)
+                desc_child = next((rn for rn in desc_rooms if str(rn.get("name") or "").lower() == leaf_name), None)
+                if desc_child:
+                    return desc_child["node_id"]
                 if leaf_name not in ("main area", "area", "main"):
-                    child = next((rn for rn in pool if rn.get("parent_id") == prim_node["node_id"] and (leaf_name in rn["name"].lower() or rn["name"].lower() in leaf_name)), None)
+                    child = next(
+                        (
+                            rn for rn in direct_children
+                            if (rn_low := str(rn.get("name") or "").lower()) and (leaf_name in rn_low or rn_low in leaf_name)
+                        ),
+                        None,
+                    )
                     if child:
                         return child["node_id"]
-                    if ("gate path" in leaf_name or "entrance path" in leaf_name or "front gate" in leaf_name) and prim_node["node_id"] == "loc_school_gate":
-                        child = next((rn for rn in pool if rn.get("parent_id") == prim_node["node_id"] and rn["node_id"] == "sub_entrance_path"), None)
+                    desc_child = next(
+                        (
+                            rn for rn in desc_rooms
+                            if (rn_low := str(rn.get("name") or "").lower()) and (leaf_name in rn_low or rn_low in leaf_name)
+                        ),
+                        None,
+                    )
+                    if desc_child:
+                        return desc_child["node_id"]
+                    if ("gate path" in leaf_name or "entrance path" in leaf_name or "front gate" in leaf_name) and prim_id == "loc_school_gate":
+                        child = next((rn for rn in direct_children if rn["node_id"] == "sub_entrance_path"), None)
                         if child:
                             return child["node_id"]
                     if "homeroom" in leaf_name:
-                        child = next((rn for rn in pool if rn.get("parent_id") == prim_node["node_id"] and rn["node_id"] == "loc_homeroom"), None)
+                        child = next(
+                            (rn for rn in (*direct_children, *desc_rooms) if rn["node_id"] in ("loc_homeroom", "sub_homeroom")),
+                            None,
+                        )
                         if child:
                             return child["node_id"]
             return prim_node["node_id"]
