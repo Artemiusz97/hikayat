@@ -171,11 +171,13 @@ def _index_sub_locations(
 
 
 def _apply_id_remap(node: Dict[str, Any], id_remap: Dict[str, str]) -> None:
-    """Apply a single-pass ID remap recursively across node IDs, corridor hubs, and room edges."""
+    """Apply a single-pass ID remap recursively across node IDs, corridor hubs, parent_sub_id, and room edges."""
     if isinstance(node.get("id"), str) and node["id"] in id_remap:
         node["id"] = id_remap[node["id"]]
     if isinstance(node.get("corridor_hub"), str) and node["corridor_hub"] in id_remap:
         node["corridor_hub"] = id_remap[node["corridor_hub"]]
+    if isinstance(node.get("parent_sub_id"), str) and node["parent_sub_id"] in id_remap:
+        node["parent_sub_id"] = id_remap[node["parent_sub_id"]]
     for edge in node.get("room_edges") or []:
         if not isinstance(edge, dict):
             continue
@@ -302,7 +304,7 @@ def _resolve_facility_ref(
     # Step 1: Load and deep-copy fragment facility (path-traversal guarded).
     facility = _load_fragment_facility(ref_str, seed_dir, fragment_cache)
 
-    # Step 2: Apply id_remap recursively across id, sub_locations[*].id, corridor_hub, room_edges.
+    # Step 2: Apply id_remap recursively across id, sub_locations[*].id, corridor_hub, parent_sub_id, room_edges.
     id_remap_raw = spec.get("id_remap")
     if id_remap_raw is not None:
         if not isinstance(id_remap_raw, dict):
