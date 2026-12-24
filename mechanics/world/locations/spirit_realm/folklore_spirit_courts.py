@@ -83,7 +83,13 @@ SPIRIT_GUEST_COTTAGE_SPEC: Dict[str, Dict[str, Any]] = {
         "zone_id": "zone_spirit_kitsune",
         "name": "Hinoki Shrine Guest-Villa",
         "rest_multiplier": 1.25,
-        "room_ids": ("sub_kitsune_villa_engawa", "sub_kitsune_villa_sleeping_room"),
+        "room_ids": (
+            "sub_kitsune_villa_engawa",
+            "sub_kitsune_villa_maple_nook",
+            "sub_kitsune_villa_tea_room",
+            "sub_kitsune_villa_sleeping_room",
+            "sub_kitsune_villa_hinoki_bath",
+        ),
     },
     "bunian": {
         "property_id": "prop_bunian_guest_house",
@@ -93,7 +99,13 @@ SPIRIT_GUEST_COTTAGE_SPEC: Dict[str, Dict[str, Any]] = {
         "zone_id": "zone_spirit_bunian",
         "name": "Kayangan Banyan Guest-House",
         "rest_multiplier": 1.25,
-        "room_ids": ("sub_bunian_house_veranda", "sub_bunian_house_chamber"),
+        "room_ids": (
+            "sub_bunian_house_veranda",
+            "sub_bunian_house_orchid_alcove",
+            "sub_bunian_house_sitting_hall",
+            "sub_bunian_house_chamber",
+            "sub_bunian_house_bath_spring",
+        ),
     },
     "ghoul": {
         "property_id": "prop_ghoul_guest_manor",
@@ -103,7 +115,13 @@ SPIRIT_GUEST_COTTAGE_SPEC: Dict[str, Dict[str, Any]] = {
         "zone_id": "zone_spirit_ghoul",
         "name": "The Cypress Mausoleum Guest-Suite",
         "rest_multiplier": 1.25,
-        "room_ids": ("sub_ghoul_suite_foyer", "sub_ghoul_suite_bedroom"),
+        "room_ids": (
+            "sub_ghoul_suite_foyer",
+            "sub_ghoul_suite_courtyard_nook",
+            "sub_ghoul_suite_parlor",
+            "sub_ghoul_suite_bedroom",
+            "sub_ghoul_suite_washroom",
+        ),
     },
 }
 

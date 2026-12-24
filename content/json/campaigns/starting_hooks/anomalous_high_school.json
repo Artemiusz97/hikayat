@@ -29,7 +29,7 @@
       "faction": "student_freelancer",
       "starting_minute": 475,
       "hook": "at 07:55 AM in your homeroom at {session_school} as classmates trade gossip before the first bell, your phone buzzing with a quiet Metropolitan Anomaly Watch alert that only you seem to notice",
-      "suggested_location": "{session_school} ➔ Main Academic Building & Classrooms ➔ Homeroom Classroom",
+      "suggested_location": "{session_school} ➔ Main Academic Building & Classrooms ➔ Classroom Wing ➔ Homeroom Classroom",
       "directive": "Open Hub Exploration: Ordinary school morning with 2-3 classmates present, a homeroom teacher arriving soon, and a faint anomalous omen somewhere on campus. Offer social choices, checking the alert discreetly, and heading out once classes end.",
       "focal_point": "Sitting at your desk by the window with your school bag hiding something heavier than textbooks",
       "scheduled_roles": [

@@ -117,7 +117,7 @@
     "archetype": "hub_launchpad",
     "starting_minute": 480,
     "hook": "at 08:00 AM seated at your desk in {session_classroom} as the morning homeroom bell rings across {session_school} and classmates settle in while trading morning gossip",
-    "suggested_location": "{session_school} ➔ Main Campus Building ➔ {session_classroom}",
+    "suggested_location": "{session_school} ➔ Main Campus Building ➔ Classroom Wing ➔ {session_classroom}",
     "directive": "Open Hub Exploration (08:00 AM Homeroom Bell): Establish vibrant morning classroom atmosphere as first period begins at 08:00 AM, classmates whispering nearby, homeroom announcements, and open social/academic choices.",
     "focal_point": "Seated at your window-side wooden desk in {session_classroom}",
     "scheduled_roles": [
@@ -211,7 +211,7 @@
     "archetype": "in_media_res",
     "starting_minute": 480,
     "hook": "at 08:00 AM in the 3F science wing hallway as the first-period bell rings and an accidental morning chemical reaction triggers the fire alarm outside the lab doors",
-    "suggested_location": "{session_school} ➔ Main Campus Building ➔ Chemistry & Science Lab",
+    "suggested_location": "{session_school} ➔ Main Campus Building ➔ Faculty & Science Wing ➔ Chemistry & Science Lab",
     "directive": "In Media Res (08:00 AM Morning Class Crisis): School commotion/crisis at the 08:00 AM bell, teachers directing evacuation, trapped project or missing student, and quick tactical/social choices.",
     "focal_point": "Bracing against the lab workbench as amber alarm strobes flash",
     "scheduled_roles": [

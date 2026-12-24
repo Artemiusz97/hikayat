@@ -1680,16 +1680,406 @@ _SCHOOL_CAMPUS_HQ_KEYWORDS = (
     "drama club", "occult & mystery club", "disciplinary committee", "prefect",
 )
 
-_MAJOR_SCHOOL_CLUB_FACILITY_MAP = [{'id': 'loc_student_council_facility', 'name': 'Student Council Office', 'is_faction_hq': True, 'club_tier': 'major', 'faction_name': 'Student Council', 'theme': 'Executive Student Governance Suite & Council Chambers', 'features': 'Glass notice cases, polished oak council desks, petition boxes, requisition window', 'sensory': 'Quiet scratch of fountain pens, muffled printer hum, faint scent of cedar polish', 'sub_locations': [{'id': 'loc_stuco_foyer', 'name': 'Council Office Reception Foyer', 'is_entrance': 1, 'props': ['Polished Bulletin Glass Case', 'Receptionist Counter Desk', 'Framed Charter of Student Governance', 'Velvet Rope Waiting Bench']}, {'id': 'loc_student_council', 'name': 'Executive Council Chamber', 'is_faction_hq': True, 'club_tier': 'major', 'faction_name': 'Student Council', 'props': ['Presidential Oak Desk', 'Council Conference Table', 'Campus Budget Ledger Cabinet', 'Crest-Carved Dais']}, {'id': 'loc_stuco_notice_board', 'name': 'Campus Directive & Petition Board', 'has_bounty_board': True, 'club_tier': 'major', 'faction_name': 'Student Council', 'props': ['Cork Directive Board', 'Club Charter Petition Box', 'Disciplinary Docket Clipboard', 'Brass Stamp Carousel']}, {'id': 'loc_stuco_quartermaster', 'name': 'Council Requisition & Supply Counter', 'has_merchant_shop': True, 'club_tier': 'major', 'faction_name': 'Student Council', 'props': ['Locked Supply Cage', 'Stationery & Permit Ledger', 'Campus Event Permit Terminal', 'Requisition Stamp Press']}, {'id': 'loc_stuco_archive_vault', 'name': 'Soundproof Presidential Archive Vault', 'is_discreet': True, 'privacy_level': 'private', 'is_enclosed': True, 'props': ['Steel Combination Filing Vault', 'Confidential Student Dossiers', 'Leather Corner Settee', 'Heavy Acoustic Oak Partition']}]}, {'id': 'loc_drama_club_facility', 'name': 'Campus Auditorium & Drama Theater', 'is_faction_hq': True, 'club_tier': 'major', 'faction_name': 'Drama Club', 'theme': 'Grand Collegiate Proscenium Theater & Backstage Wing', 'features': 'Crimson stage curtains, footlight troughs, backstage callboards, costume racks', 'sensory': 'Warm dust in spotlight beams, faint greasepaint and cedarwood scent, hushed stage echoes', 'sub_locations': [{'id': 'loc_drama_foyer', 'name': 'Theater Box-Office & Velvet Foyer', 'is_entrance': 1, 'props': ['Brass Box-Office Window', 'Framed Premiere Playbills', 'Crimson Velvet Rope Barrier', 'Ornate Lobby Chandelier']}, {'id': 'loc_auditorium_stage', 'name': 'Main Auditorium Stage & Orchestra Pit', 'is_faction_hq': True, 'club_tier': 'major', 'faction_name': 'Drama Club', 'props': ['Stage Footlight Troughs', 'Heavy Velvet Proscenium Curtains', "Director's Blocking Chair", 'Tiered Velvet Seating']}, {'id': 'loc_drama_callboard', 'name': 'Backstage Casting & Production Callboard', 'has_bounty_board': True, 'club_tier': 'major', 'faction_name': 'Drama Club', 'props': ['Cork Callboard with Audition Slips', 'Rehearsal Call-Sheet Clipboard', 'Stage Crew Task Schedule', 'Script Revision Shelf']}, {'id': 'loc_drama_wardrobe', 'name': 'Costume Wardrobe & Prop Quartermaster', 'has_merchant_shop': True, 'club_tier': 'major', 'faction_name': 'Drama Club', 'props': ['Rolling Period Costume Racks', 'Theatrical Makeup & Wig Counter', 'Stage-Prop Workbench', 'Tailoring Mannequins']}, {'id': 'loc_drama_dressing_room', 'name': 'Starlet Private Dressing Suite', 'is_discreet': True, 'privacy_level': 'private', 'is_enclosed': True, 'props': ['Bulb-Lit Vanity Mirror', 'Velvet Chaise Lounge', 'Full-Length Tri-Fold Screen', 'Lockable Brass Dressing Latch']}, {'id': 'loc_backstage_loft', 'name': 'Auditorium Backstage Prop Loft', 'is_discreet': True, 'privacy_level': 'semi_private', 'props': ['Catwalk Ladder Access', 'Velvet Stage Curtain Folds', 'Antique Sofa Prop', 'Spotlight Rigging Railing']}]}, {'id': 'loc_nsfw_club_facility', 'name': 'Velvet Basement Salon', 'is_faction_hq': True, 'club_tier': 'major', 'nsfw_only': True, 'is_hidden': True, 'discovered': False, 'access_tier': 'restricted', 'theme': 'Hidden Underground Velvet Salon & After-Hours Boudoir', 'features': 'Soundproof iron cellar doors, brass sconces, chandelier lounge, curtained alcoves', 'sensory': 'Velvet-muffled music, amber perfume and spiced tea, warm candlelit haze', 'sub_locations': [{'id': 'loc_nsfw_boiler_stair', 'name': 'Locked Cellar Door & Velvet Stairwell', 'is_entrance': 1, 'nsfw_only': True, 'access_tier': 'restricted', 'props': ['Concealed Riveted Iron Partition', 'Crimson Stairwell Carpet', 'Brass Keyhole Escutcheon', 'Dim Amber Wall Sconce']}, {'id': 'loc_nsfw_faction_hq', 'name': 'Main Velvet Salon & Chandelier Lounge', 'is_faction_hq': True, 'club_tier': 'major', 'nsfw_only': True, 'access_tier': 'restricted', 'is_private_intimate': True, 'privacy_level': 'private', 'props': ['Concealed Rotating Bookcase', 'Plush Crimson Velvet Loungers', 'Candelabra Refreshment Bar', 'Low Smoked-Glass Table']}, {'id': 'loc_nsfw_request_board', 'name': 'Whispered Favors & Secret Ledger', 'has_bounty_board': True, 'nsfw_only': True, 'is_discreet': True, 'access_tier': 'restricted', 'props': ['Wax-Sealed Velvet Request Board', 'Leatherbound Pledge Ledger', 'Scented Invitation Parchments', 'Privacy Bell Chime']}, {'id': 'loc_nsfw_boutique', 'name': 'Silk & Curio Apothecary Counter', 'has_merchant_shop': True, 'nsfw_only': True, 'access_tier': 'restricted', 'props': ['Display Cabinet of Silk Goods', 'Amber Apothecary Phials', 'Perfume & Massage Oil Tray', 'Discrete Counter Screen']}, {'id': 'loc_nsfw_alcoves', 'name': 'Soundproof Curtain Boudoir Alcoves', 'is_discreet': True, 'is_private_intimate': True, 'privacy_level': 'private', 'is_enclosed': True, 'nsfw_only': True, 'access_tier': 'restricted', 'props': ['Floor-to-Ceiling Velvet Drapes', 'Tufted Satin Daybeds', 'Warm Indirect Candlelight', 'Acoustic-Padded Alcove Walls']}]}]
+_MAJOR_SCHOOL_CLUB_FACILITY_MAP = [
+    {
+        'id': 'loc_student_council_facility',
+        'name': 'Student Council Office',
+        'is_faction_hq': True,
+        'club_tier': 'major',
+        'faction_name': 'Student Council',
+        'theme': 'Executive Student Governance Suite & Council Chambers',
+        'features': 'Glass notice cases, polished oak council desks, petition boxes, requisition window',
+        'sensory': 'Quiet scratch of fountain pens, muffled printer hum, faint scent of cedar polish',
+        'topology': 'floorplan',
+        'corridor_hub': 'loc_stuco_foyer',
+        'sub_locations': [
+            {
+                'id': 'loc_stuco_foyer',
+                'name': 'Council Office Reception Foyer',
+                'is_entrance': 1,
+                'props': ['Polished Bulletin Glass Case', 'Receptionist Counter Desk', 'Framed Charter of Student Governance', 'Velvet Rope Waiting Bench'],
+                'sensory': 'Quiet executive carpet, crisp stationery paper, and faint cedar wax.',
+            },
+            {
+                'id': 'loc_student_council',
+                'name': 'Executive Council Chamber',
+                'is_faction_hq': True,
+                'club_tier': 'major',
+                'faction_name': 'Student Council',
+                'props': ['Presidential Oak Desk', 'Council Conference Table', 'Campus Budget Ledger Cabinet', 'Crest-Carved Dais'],
+                'sensory': 'Polished oak desk shine, quiet fountain-pen scratches, and crisp cedar stationery.',
+            },
+            {
+                'id': 'loc_stuco_notice_board',
+                'name': 'Campus Directive & Petition Board',
+                'has_bounty_board': True,
+                'club_tier': 'major',
+                'faction_name': 'Student Council',
+                'props': ['Cork Directive Board', 'Club Charter Petition Box', 'Disciplinary Docket Clipboard', 'Brass Stamp Carousel'],
+                'sensory': 'Fresh mimeograph toner, crisp corkboard notes, and soft brass bell chime.',
+            },
+            {
+                'id': 'loc_stuco_quartermaster',
+                'name': 'Council Requisition & Supply Counter',
+                'has_merchant_shop': True,
+                'club_tier': 'major',
+                'faction_name': 'Student Council',
+                'props': ['Locked Supply Cage', 'Stationery & Permit Ledger', 'Campus Event Permit Terminal', 'Requisition Stamp Press'],
+                'sensory': 'Neat cardboard boxes, fresh fountain ink, and steady pneumatic stamp clunk.',
+            },
+            {
+                'id': 'loc_stuco_archive_vault',
+                'name': 'Soundproof Presidential Archive Vault',
+                'is_discreet': True,
+                'privacy_level': 'private',
+                'is_enclosed': 1,
+                'props': ['Steel Combination Filing Vault', 'Confidential Student Dossiers', 'Leather Corner Settee', 'Heavy Acoustic Oak Partition'],
+                'sensory': 'Thick acoustic oak silence smelling faintly of bound leather ledgers.',
+            },
+        ],
+        'room_edges': [
+            {'from': 'loc_stuco_foyer', 'to': 'loc_student_council', 'edge_type': 'door', 'travel_minutes': 1},
+            {'from': 'loc_stuco_foyer', 'to': 'loc_stuco_notice_board', 'edge_type': 'archway', 'travel_minutes': 1},
+            {'from': 'loc_stuco_foyer', 'to': 'loc_stuco_quartermaster', 'edge_type': 'archway', 'travel_minutes': 1},
+            {'from': 'loc_student_council', 'to': 'loc_stuco_archive_vault', 'edge_type': 'soundproof', 'sound_transmission': 'blocked', 'has_sightline': 0, 'travel_minutes': 1},
+        ],
+    },
+    {
+        'id': 'loc_drama_club_facility',
+        'name': 'Campus Auditorium & Drama Theater',
+        'is_faction_hq': True,
+        'club_tier': 'major',
+        'faction_name': 'Drama Club',
+        'theme': 'Grand Collegiate Proscenium Theater & Backstage Wing',
+        'features': 'Crimson stage curtains, footlight troughs, backstage callboards, costume racks',
+        'sensory': 'Warm dust in spotlight beams, faint greasepaint and cedarwood scent, hushed stage echoes',
+        'topology': 'floorplan',
+        'corridor_hub': 'loc_auditorium_stage',
+        'sub_locations': [
+            {
+                'id': 'loc_drama_foyer',
+                'name': 'Theater Box-Office & Velvet Foyer',
+                'is_entrance': 1,
+                'props': ['Brass Box-Office Window', 'Framed Premiere Playbills', 'Crimson Velvet Rope Barrier', 'Ornate Lobby Chandelier'],
+                'sensory': 'Warm brass sconce glow, sweet popcorn hint, and hushed crimson velvet carpet.',
+            },
+            {
+                'id': 'loc_auditorium_stage',
+                'name': 'Main Auditorium Stage & Orchestra Pit',
+                'is_faction_hq': True,
+                'club_tier': 'major',
+                'faction_name': 'Drama Club',
+                'props': ['Stage Footlight Troughs', 'Heavy Velvet Proscenium Curtains', "Director's Blocking Chair", 'Tiered Velvet Seating'],
+                'sensory': 'Hot spotlight beam dust hanging over wide resonant empty pine boards.',
+                'sub_locations': [
+                    {
+                        'id': 'loc_drama_dressing_room',
+                        'name': 'Starlet Private Dressing Suite',
+                        'space_role': 'room',
+                        'is_discreet': True,
+                        'privacy_level': 'private',
+                        'is_enclosed': 1,
+                        'props': ['Bulb-Lit Vanity Mirror', 'Velvet Chaise Lounge', 'Full-Length Tri-Fold Screen', 'Lockable Brass Dressing Latch'],
+                        'sensory': 'Hot vanity bulb glow, soft talcum rice-powder, and velvet chaise quiet.',
+                    },
+                    {
+                        'id': 'loc_backstage_loft',
+                        'name': 'Auditorium Backstage Prop Loft',
+                        'space_role': 'room',
+                        'is_discreet': True,
+                        'privacy_level': 'semi_private',
+                        'is_enclosed': 1,
+                        'props': ['Catwalk Ladder Access', 'Velvet Stage Curtain Folds', 'Antique Sofa Prop', 'Spotlight Rigging Railing'],
+                        'sensory': 'Dry theatrical hemp ropes, dusty crimson velvet drapes, and faint warm stage bulbs.',
+                    },
+                ],
+            },
+            {
+                'id': 'loc_drama_callboard',
+                'name': 'Backstage Casting & Production Callboard',
+                'has_bounty_board': True,
+                'club_tier': 'major',
+                'faction_name': 'Drama Club',
+                'props': ['Cork Callboard with Audition Slips', 'Rehearsal Call-Sheet Clipboard', 'Stage Crew Task Schedule', 'Script Revision Shelf'],
+                'sensory': 'Crisp greasepaint tubes, rustling audition slips, and distant backstage clangs.',
+            },
+            {
+                'id': 'loc_drama_wardrobe',
+                'name': 'Costume Wardrobe & Prop Quartermaster',
+                'has_merchant_shop': True,
+                'club_tier': 'major',
+                'faction_name': 'Drama Club',
+                'props': ['Rolling Period Costume Racks', 'Theatrical Makeup & Wig Counter', 'Stage-Prop Workbench', 'Tailoring Mannequins'],
+                'sensory': 'Moth-balled velvet brocade, warm steam iron mist, and cedar hanger clinks.',
+            },
+        ],
+        'room_edges': [
+            {'from': 'loc_drama_foyer', 'to': 'loc_auditorium_stage', 'edge_type': 'archway', 'travel_minutes': 1},
+            {'from': 'loc_auditorium_stage', 'to': 'loc_drama_callboard', 'edge_type': 'archway', 'travel_minutes': 1},
+            {'from': 'loc_auditorium_stage', 'to': 'loc_drama_wardrobe', 'edge_type': 'door', 'travel_minutes': 1},
+            {'from': 'loc_auditorium_stage', 'to': 'loc_drama_dressing_room', 'edge_type': 'door', 'travel_minutes': 1},
+            {'from': 'loc_auditorium_stage', 'to': 'loc_backstage_loft', 'edge_type': 'stairs', 'travel_minutes': 1},
+        ],
+    },
+    {
+        'id': 'loc_nsfw_club_facility',
+        'name': 'Velvet Basement Salon',
+        'is_faction_hq': True,
+        'club_tier': 'major',
+        'nsfw_only': True,
+        'is_hidden': True,
+        'discovered': False,
+        'access_tier': 'restricted',
+        'theme': 'Hidden Underground Velvet Salon & After-Hours Boudoir',
+        'features': 'Soundproof iron cellar doors, brass sconces, chandelier lounge, curtained alcoves',
+        'sensory': 'Velvet-muffled music, amber perfume and spiced tea, warm candlelit haze',
+        'topology': 'floorplan',
+        'corridor_hub': 'loc_nsfw_faction_hq',
+        'sub_locations': [
+            {
+                'id': 'loc_nsfw_boiler_stair',
+                'name': 'Locked Cellar Door & Velvet Stairwell',
+                'is_entrance': 1,
+                'nsfw_only': True,
+                'access_tier': 'restricted',
+                'props': ['Concealed Riveted Iron Partition', 'Crimson Velvet Runner Carpet', 'Brass Keyhole Escutcheon', 'Dim Amber Wall Sconce'],
+                'sensory': 'Cool iron cellar dampness descending swiftly into amber candlelight stillness.',
+            },
+            {
+                'id': 'loc_nsfw_faction_hq',
+                'name': 'Main Velvet Salon & Chandelier Lounge',
+                'is_faction_hq': True,
+                'club_tier': 'major',
+                'nsfw_only': True,
+                'access_tier': 'restricted',
+                'is_private_intimate': True,
+                'privacy_level': 'private',
+                'props': ['Concealed Rotating Bookcase', 'Plush Crimson Velvet Loungers', 'Candelabra Refreshment Bar', 'Low Smoked-Glass Table'],
+                'sensory': 'Spiced bergamot incense, velvet-damped cello notes, and warm candle glow.',
+                'sub_locations': [
+                    {
+                        'id': 'loc_nsfw_alcoves',
+                        'name': 'Soundproof Curtain Boudoir Alcoves',
+                        'space_role': 'alcove',
+                        'is_discreet': True,
+                        'is_private_intimate': True,
+                        'privacy_level': 'private',
+                        'is_enclosed': 0,
+                        'sound_transmission': 'muffled',
+                        'has_sightline': 0,
+                        'nsfw_only': True,
+                        'access_tier': 'restricted',
+                        'props': ['Floor-to-Ceiling Velvet Drapes', 'Tufted Satin Daybeds', 'Warm Indirect Candlelight', 'Acoustic-Padded Alcove Walls'],
+                        'sensory': 'Hushed satin stillness cushioned inside thick candlelit soundproof drapery.',
+                    },
+                ],
+            },
+            {
+                'id': 'loc_nsfw_request_board',
+                'name': 'Whispered Favors & Secret Ledger',
+                'has_bounty_board': True,
+                'nsfw_only': True,
+                'is_discreet': True,
+                'access_tier': 'restricted',
+                'props': ['Wax-Sealed Velvet Request Board', 'Leatherbound Pledge Ledger', 'Scented Invitation Parchments', 'Privacy Bell Chime'],
+                'sensory': 'Sealed beeswax parchment beside hushed burgundy drapery and brass bell chime.',
+            },
+            {
+                'id': 'loc_nsfw_boutique',
+                'name': 'Silk & Curio Apothecary Counter',
+                'has_merchant_shop': True,
+                'nsfw_only': True,
+                'access_tier': 'restricted',
+                'props': ['Display Cabinet of Silk Goods', 'Amber Apothecary Phials', 'Perfume & Massage Oil Tray', 'Discrete Counter Screen'],
+                'sensory': 'Warm sandalwood oil, delicate shimmering silk, and low amber glass gleam.',
+            },
+        ],
+        'room_edges': [
+            {'from': 'loc_nsfw_boiler_stair', 'to': 'loc_nsfw_faction_hq', 'edge_type': 'door', 'travel_minutes': 1},
+            {'from': 'loc_nsfw_faction_hq', 'to': 'loc_nsfw_request_board', 'edge_type': 'archway', 'travel_minutes': 1},
+            {'from': 'loc_nsfw_faction_hq', 'to': 'loc_nsfw_boutique', 'edge_type': 'archway', 'travel_minutes': 1},
+            {'from': 'loc_nsfw_faction_hq', 'to': 'loc_nsfw_alcoves', 'edge_type': 'alcove_threshold', 'sound_transmission': 'muffled', 'has_sightline': 0, 'travel_minutes': 1},
+        ],
+    },
+]
 
-_SCHOOL_ATHLETICS_REQUIRED_ROOMS = [{'id': 'loc_athletics_foyer', 'name': 'Trophy Hall & Gymnasium Foyer', 'is_entrance': 1, 'props': ['Illuminated Silver Trophy Case', 'Varsity Championship Banners', 'Equipment Check-Out Counter', 'Rubber-Matted Athletics Foyer']}, {'id': 'loc_gymnasium', 'name': 'Main Gymnasium & Varsity Court', 'is_faction_hq': True, 'club_tier': 'major', 'faction_name': 'Varsity Athletic Directorate', 'props': ['Polished Hardwood Basketball Court', 'Scoreboard Control Table', 'Equipment & Gym Storeroom', 'Upper Concourse Bleachers']}, {'id': 'loc_athletics_board', 'name': 'Tournament Roster & Challenge Board', 'has_bounty_board': True, 'club_tier': 'major', 'faction_name': 'Varsity Athletic Directorate', 'props': ['Inter-School Match Bracket Board', 'Varsity Time-Trial Leaderboard', "Coach's Conditioning Noticeboard", 'Sign-Up Clipboard Bench']}, {'id': 'loc_athletics_equipment', 'name': 'Varsity Gear & Training Quartermaster', 'has_merchant_shop': True, 'club_tier': 'major', 'faction_name': 'Varsity Athletic Directorate', 'props': ['Varsity Apparel & Gear Rack', 'Sports Electrolyte Chiller', 'Protective Tape & Brace Shelf', 'Quartermaster Issue Window']}, {'id': 'loc_athletics_hydro_room', 'name': 'Locked Physio & Hydrotherapy Suite', 'is_discreet': True, 'privacy_level': 'private', 'is_enclosed': True, 'props': ['Stainless Hydrotherapy Tub', 'Padded Sports Massage Table', 'Frosted Medical Glass Partition', 'Towel & Ice-Pack Warmer']}]
+_SCHOOL_ATHLETICS_REQUIRED_ROOMS = [
+    {
+        'id': 'loc_athletics_foyer',
+        'name': 'Trophy Hall & Gymnasium Foyer',
+        'is_entrance': 1,
+        'props': ['Illuminated Silver Trophy Case', 'Varsity Championship Banners', 'Equipment Check-Out Counter', 'Rubber-Matted Athletics Foyer'],
+        'sensory': 'Fresh varnish gleam over silver trophy cases and crisp gym hallway breeze.',
+    },
+    {
+        'id': 'loc_gymnasium',
+        'name': 'Main Gymnasium & Varsity Court',
+        'is_faction_hq': True,
+        'club_tier': 'major',
+        'faction_name': 'Varsity Athletic Directorate',
+        'props': ['Polished Hardwood Basketball Court', 'Scoreboard Control Table', 'Equipment & Gym Storeroom', 'Upper Concourse Bleachers'],
+        'sensory': 'Vast echoing hardwood floor, chalk rosin dust, and warm high-rafter light.',
+    },
+    {
+        'id': 'loc_athletics_board',
+        'name': 'Tournament Roster & Challenge Board',
+        'has_bounty_board': True,
+        'club_tier': 'major',
+        'faction_name': 'Varsity Athletic Directorate',
+        'props': ['Inter-School Match Bracket Board', 'Varsity Time-Trial Leaderboard', "Coach's Conditioning Noticeboard", 'Sign-Up Clipboard Bench'],
+        'sensory': 'Dry corkboard paper rustle mixed with clean cotton sweatbands and floor wax.',
+    },
+    {
+        'id': 'loc_athletics_equipment',
+        'name': 'Varsity Gear & Training Quartermaster',
+        'has_merchant_shop': True,
+        'club_tier': 'major',
+        'faction_name': 'Varsity Athletic Directorate',
+        'props': ['Varsity Apparel & Gear Rack', 'Sports Electrolyte Chiller', 'Protective Tape & Brace Shelf', 'Quartermaster Issue Window'],
+        'sensory': 'Heavy leather pads, cool electrolyte chillers, and rubber medicine-ball musk.',
+    },
+    {
+        'id': 'loc_athletics_hydro_room',
+        'name': 'Locked Physio & Hydrotherapy Suite',
+        'is_discreet': True,
+        'privacy_level': 'private',
+        'is_enclosed': 1,
+        'props': ['Stainless Hydrotherapy Tub', 'Padded Sports Massage Table', 'Frosted Medical Glass Partition', 'Towel & Ice-Pack Warmer'],
+        'sensory': 'Cool stainless water mist, menthol liniment balm, and quiet tiled walls.',
+    },
+]
 
 _SCHOOL_MINOR_ROOM_SPECS = {
-    "behind_gym": {'id': 'loc_behind_gym_sheds', 'name': 'Behind Gym Storage Sheds', 'is_discreet': True, 'privacy_level': 'semi_private', 'is_faction_hq': True, 'is_minor_club_hq': True, 'has_bounty_board': True, 'has_merchant_shop': True, 'club_tier': 'minor', 'props': ['Exterior Concrete Buttress', 'Brawler Hangout Benches', 'Behind Equipment Shed', 'Graffiti Brick Wall']},
-    "occult": {'id': 'loc_old_storage_3b', 'name': 'Old Storage Room 3-B', 'is_discreet': True, 'privacy_level': 'semi_private', 'is_faction_hq': True, 'is_minor_club_hq': True, 'has_bounty_board': True, 'has_merchant_shop': True, 'club_tier': 'minor', 'faction_name': 'Occult & Mystery Club', 'props': ['Chalk-Traced Ritual Worktable', 'Cork Board of Urban Legends', 'Locked Curio & Talisman Trunk', 'Cardboard Stacks of Old Yearbooks']},
-    "gaming": {'id': 'loc_gaming_clubroom', 'name': 'Esports & Gaming Clubroom', 'privacy_level': 'public', 'is_faction_hq': True, 'is_minor_club_hq': True, 'has_bounty_board': True, 'has_merchant_shop': True, 'club_tier': 'minor', 'faction_name': 'Esports & Gaming Club', 'props': ['Glow-Lit LAN Rig Desks', 'Retro Arcade & Console Corner', 'Tournament Bracket Whiteboard', 'Snack Fridge & Hardware Counter']},
-    "boiler": {'id': 'loc_delinquent_boiler_den', 'name': 'Abandoned Wing Boiler-Room Den', 'is_discreet': True, 'privacy_level': 'semi_private', 'is_faction_hq': True, 'is_minor_club_hq': True, 'has_bounty_board': True, 'has_merchant_shop': True, 'club_tier': 'minor', 'props': ['Idle Cast-Iron Boiler Tank', 'Crate & Carpet Hangout Sofas', 'Chalk-Marked Turf & Favor Board', 'Hidden Contraband Locker']},
+    "behind_gym": {
+        'id': 'loc_behind_gym_sheds',
+        'name': 'Behind Gym Storage Sheds',
+        'space_role': 'alcove',
+        'is_enclosed': 0,
+        'sound_transmission': 'open',
+        'has_sightline': 0,
+        'is_discreet': True,
+        'privacy_level': 'semi_private',
+        'is_faction_hq': True,
+        'is_minor_club_hq': True,
+        'has_bounty_board': True,
+        'has_merchant_shop': True,
+        'club_tier': 'minor',
+        'props': ['Exterior Concrete Buttress', 'Brawler Hangout Benches', 'Behind Equipment Shed', 'Graffiti Brick Wall'],
+        'sensory': 'Sun-warmed quiet brick wall, crushed dry weeds, and sheltered back-yard breeze.',
+    },
+    "occult": {
+        'id': 'loc_old_storage_3b',
+        'name': 'Old Storage Room 3-B',
+        'is_discreet': True,
+        'privacy_level': 'semi_private',
+        'is_faction_hq': True,
+        'is_minor_club_hq': True,
+        'has_bounty_board': True,
+        'has_merchant_shop': True,
+        'club_tier': 'minor',
+        'faction_name': 'Occult & Mystery Club',
+        'props': ['Chalk-Traced Ritual Worktable', 'Cork Board of Urban Legends', 'Locked Curio & Talisman Trunk', 'Cardboard Stacks of Old Yearbooks'],
+        'sensory': 'Dry cardboard archives, faint beeswax candle trace, and quiet shaded shelving.',
+    },
+    "gaming": {
+        'id': 'loc_gaming_clubroom',
+        'name': 'Esports & Gaming Clubroom',
+        'privacy_level': 'public',
+        'is_faction_hq': True,
+        'is_minor_club_hq': True,
+        'has_bounty_board': True,
+        'has_merchant_shop': True,
+        'club_tier': 'minor',
+        'faction_name': 'Esports & Gaming Club',
+        'props': ['Glow-Lit LAN Rig Desks', 'Retro Arcade & Console Corner', 'Tournament Bracket Whiteboard', 'Snack Fridge & Hardware Counter'],
+        'sensory': 'Warm RGB fan hum, energy-drink citrus, and brisk mechanical keyboard clacks.',
+    },
+    "boiler": {
+        'id': 'loc_delinquent_boiler_den',
+        'name': 'Abandoned Wing Boiler-Room Den',
+        'is_entrance': 1,
+        'is_discreet': True,
+        'privacy_level': 'semi_private',
+        'is_faction_hq': True,
+        'is_minor_club_hq': True,
+        'has_bounty_board': True,
+        'has_merchant_shop': True,
+        'club_tier': 'minor',
+        'props': ['Idle Cast-Iron Boiler Tank', 'Crate & Carpet Hangout Sofas', 'Chalk-Marked Turf & Favor Board', 'Hidden Contraband Locker'],
+        'sensory': 'Warm cast-iron pipe radiance blended with worn wool rugs and cheap clove smoke.',
+    },
 }
+
+
+def _collect_sub_ids_recursive(subs: list[dict]) -> set[str]:
+    ids: set[str] = set()
+    for sub in subs or []:
+        if not isinstance(sub, dict):
+            continue
+        sid = str(sub.get("id") or "").strip()
+        if sid:
+            ids.add(sid)
+        nested = sub.get("sub_locations")
+        if isinstance(nested, list) and nested:
+            ids.update(_collect_sub_ids_recursive(nested))
+    return ids
+
+
+def _find_sub_node_recursive(subs: list[dict], target_id: str) -> Optional[dict]:
+    for sub in subs or []:
+        if not isinstance(sub, dict):
+            continue
+        if str(sub.get("id") or "").strip() == target_id:
+            return sub
+        nested = sub.get("sub_locations")
+        if isinstance(nested, list) and nested:
+            found = _find_sub_node_recursive(nested, target_id)
+            if found is not None:
+                return found
+    return None
+
+
+def _prune_sub_ids_recursive(subs: list[dict], drop_ids: set[str], dropped: set[str]) -> list[dict]:
+    kept: list[dict] = []
+    for sub in subs or []:
+        if not isinstance(sub, dict):
+            continue
+        sid = str(sub.get("id") or "").strip()
+        if sid and sid in drop_ids:
+            dropped.add(sid)
+            nested = sub.get("sub_locations")
+            if isinstance(nested, list) and nested:
+                dropped.update(_collect_sub_ids_recursive(nested))
+            continue
+        nested = sub.get("sub_locations")
+        if isinstance(nested, list):
+            sub["sub_locations"] = _prune_sub_ids_recursive(nested, drop_ids, dropped)
+        kept.append(sub)
+    return kept
+
+
+def _prune_dropped_room_edges(facility: dict, dropped_ids: set[str]) -> None:
+    if not dropped_ids:
+        return
+    edges = facility.get("room_edges")
+    if not isinstance(edges, list):
+        return
+    facility["room_edges"] = [
+        edge
+        for edge in edges
+        if not isinstance(edge, dict)
+        or (
+            str(edge.get("from") or "").strip() not in dropped_ids
+            and str(edge.get("to") or "").strip() not in dropped_ids
+        )
+    ]
+
+
+def _has_nested_sub_locations(subs: list[dict]) -> bool:
+    for sub in subs or []:
+        if isinstance(sub, dict) and sub.get("sub_locations"):
+            return True
+    return False
 
 
 def is_major_school_club(faction_name: str, hq_name: str = "") -> bool:
@@ -1734,8 +2124,9 @@ def ensure_school_club_topology_in_zones(
 ) -> list[dict]:
     """
     Normalizes school-campus zones in memory so Major School Clubs always own
-    dedicated Tier 2 facilities (each with 5 core functional Tier 3 rooms) and
-    Minor School Clubs inhabit single all-in-one Tier 3 rooms inside parent wings.
+    dedicated Tier 2 facilities (preserving recursive wing/room/alcove trees and
+    metadata such as space_role/allow_parent_service/is_enclosed) and Minor School
+    Clubs inhabit single all-in-one Tier 3 rooms inside parent wings.
     No-op for non-school scenarios (including Anomalous Incursions).
     """
     if not zones:
@@ -1757,6 +2148,10 @@ def ensure_school_club_topology_in_zones(
         return [dict(z) for z in zones]
 
     import copy as _copy
+    canonical_majors = {mf["id"]: mf for mf in _MAJOR_SCHOOL_CLUB_FACILITY_MAP}
+    major_order = [mf["id"] for mf in _MAJOR_SCHOOL_CLUB_FACILITY_MAP]
+    major_ids = set(major_order)
+
     out_zones: list[dict] = []
     for z in zones:
         z_copy = _copy.deepcopy(z)
@@ -1771,15 +2166,41 @@ def ensure_school_club_topology_in_zones(
         abandoned_id = "loc_abandoned_school_wing" if is_anom_zone else "bld_abandoned_school"
 
         raw_prims = z_copy.get("primary_locations") or []
-        major_ids = {"loc_student_council_facility", "loc_drama_club_facility", "loc_nsfw_club_facility"}
-        prims = [p for p in raw_prims if p.get("id") not in major_ids]
+        existing_majors: dict[str, dict] = {}
+        prims: list[dict] = []
+        for p in raw_prims:
+            pid = str(p.get("id") or "")
+            if pid in major_ids:
+                existing_majors[pid] = p
+            else:
+                prims.append(p)
+
         new_prims: list[dict] = []
         inserted_majors = False
 
         def _append_majors() -> None:
-            for mf in _MAJOR_SCHOOL_CLUB_FACILITY_MAP:
+            for mid in major_order:
+                mf = canonical_majors[mid]
                 if mf.get("nsfw_only") and not allow_nsfw:
                     continue
+                existing = existing_majors.get(mid)
+                if existing is not None:
+                    ex_subs = existing.get("sub_locations") or []
+                    req_ids = _collect_sub_ids_recursive(mf.get("sub_locations") or [])
+                    ex_ids = _collect_sub_ids_recursive(ex_subs)
+                    if req_ids.issubset(ex_ids) or _has_nested_sub_locations(ex_subs):
+                        if not allow_nsfw:
+                            dropped_nsfw: set[str] = set()
+                            nsfw_ids = {
+                                str(s.get("id") or "")
+                                for s in (ex_subs or [])
+                                if isinstance(s, dict) and s.get("nsfw_only")
+                            }
+                            if nsfw_ids:
+                                existing["sub_locations"] = _prune_sub_ids_recursive(ex_subs, nsfw_ids, dropped_nsfw)
+                                _prune_dropped_room_edges(existing, dropped_nsfw)
+                        new_prims.append(existing)
+                        continue
                 new_prims.append(_copy.deepcopy(mf))
 
         for p in prims:
@@ -1789,25 +2210,61 @@ def ensure_school_club_topology_in_zones(
                 p["is_faction_hq"] = True
                 p["club_tier"] = "major"
                 p["faction_name"] = "Varsity Athletic Directorate"
-                req_ids = {r["id"] for r in _SCHOOL_ATHLETICS_REQUIRED_ROOMS} | {"loc_behind_gym_sheds", "sub_gym_foyer", "sub_gym_court"}
-                kept = [s for s in (p.get("sub_locations") or []) if s.get("id") not in req_ids]
-                p["sub_locations"] = _copy.deepcopy(_SCHOOL_ATHLETICS_REQUIRED_ROOMS) + kept + [_copy.deepcopy(_SCHOOL_MINOR_ROOM_SPECS["behind_gym"])]
+                subs = list(p.get("sub_locations") or [])
+                dropped: set[str] = set()
+                subs = _prune_sub_ids_recursive(subs, {"sub_gym_foyer", "sub_gym_court"}, dropped)
+                existing_ids = _collect_sub_ids_recursive(subs)
+                missing_req = [
+                    _copy.deepcopy(r)
+                    for r in _SCHOOL_ATHLETICS_REQUIRED_ROOMS
+                    if r["id"] not in existing_ids
+                ]
+                subs = missing_req + subs
+                if "loc_behind_gym_sheds" not in existing_ids:
+                    track_parent = (
+                        _find_sub_node_recursive(subs, "sub_athletic_track")
+                        or _find_sub_node_recursive(subs, "loc_sports_field")
+                    )
+                    if track_parent is not None:
+                        track_subs = list(track_parent.get("sub_locations") or [])
+                        track_subs.append(_copy.deepcopy(_SCHOOL_MINOR_ROOM_SPECS["behind_gym"]))
+                        track_parent["sub_locations"] = track_subs
+                    else:
+                        subs.append(_copy.deepcopy(_SCHOOL_MINOR_ROOM_SPECS["behind_gym"]))
+                p["sub_locations"] = subs
+                _prune_dropped_room_edges(p, dropped)
                 new_prims.append(p)
             elif pid == clubs_id:
                 p["name"] = "General Student Clubroom Wing" if is_anom_zone else "Cultural & Student Clubroom Wing"
-                drop_ids = {"loc_student_council", "sub_student_council", "loc_auditorium_stage", "sub_occult_clubroom", "loc_old_storage_3b", "loc_gaming_clubroom"}
-                kept = [s for s in (p.get("sub_locations") or []) if s.get("id") not in drop_ids]
-                p["sub_locations"] = kept + [
-                    _copy.deepcopy(_SCHOOL_MINOR_ROOM_SPECS["occult"]),
-                    _copy.deepcopy(_SCHOOL_MINOR_ROOM_SPECS["gaming"]),
-                ]
+                subs = list(p.get("sub_locations") or [])
+                dropped = set()
+                drop_ids = {"loc_student_council", "sub_student_council", "loc_auditorium_stage", "sub_occult_clubroom"}
+                subs = _prune_sub_ids_recursive(subs, drop_ids, dropped)
+                existing_ids = _collect_sub_ids_recursive(subs)
+                if "loc_old_storage_3b" not in existing_ids:
+                    subs.append(_copy.deepcopy(_SCHOOL_MINOR_ROOM_SPECS["occult"]))
+                if "loc_gaming_clubroom" not in existing_ids:
+                    subs.append(_copy.deepcopy(_SCHOOL_MINOR_ROOM_SPECS["gaming"]))
+                p["sub_locations"] = subs
+                _prune_dropped_room_edges(p, dropped)
                 new_prims.append(p)
                 _append_majors()
                 inserted_majors = True
             elif pid == abandoned_id:
-                drop_ids = {"loc_nsfw_faction_hq", "loc_old_storage_3b", "loc_delinquent_boiler_den"}
-                kept = [s for s in (p.get("sub_locations") or []) if s.get("id") not in drop_ids]
-                p["sub_locations"] = kept + [_copy.deepcopy(_SCHOOL_MINOR_ROOM_SPECS["boiler"])]
+                subs = list(p.get("sub_locations") or [])
+                dropped = set()
+                subs = _prune_sub_ids_recursive(subs, {"loc_nsfw_faction_hq", "loc_old_storage_3b"}, dropped)
+                existing_ids = _collect_sub_ids_recursive(subs)
+                if "loc_delinquent_boiler_den" not in existing_ids:
+                    boiler_wing = _find_sub_node_recursive(subs, "wing_abandoned_boiler")
+                    if boiler_wing is not None:
+                        b_subs = list(boiler_wing.get("sub_locations") or [])
+                        b_subs.append(_copy.deepcopy(_SCHOOL_MINOR_ROOM_SPECS["boiler"]))
+                        boiler_wing["sub_locations"] = b_subs
+                    else:
+                        subs.append(_copy.deepcopy(_SCHOOL_MINOR_ROOM_SPECS["boiler"]))
+                p["sub_locations"] = subs
+                _prune_dropped_room_edges(p, dropped)
                 new_prims.append(p)
             else:
                 new_prims.append(p)

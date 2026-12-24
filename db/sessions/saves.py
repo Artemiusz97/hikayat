@@ -1714,6 +1714,13 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         except (sqlite3.Error, TypeError, ValueError) as exc:
             _log.warning("Post-load v65 edge propagation backfill skipped for session %s: %s", new_session_id, exc)
 
+        # Backfill Migration 78 three-scenario room tree reconciliation strictly after v77/v57/v60/v65
+        try:
+            from ..core.migrations_backfills import reconcile_three_scenario_room_trees_v78
+            reconcile_three_scenario_room_trees_v78(conn, session_id=new_session_id)
+        except (sqlite3.Error, TypeError, ValueError, KeyError, json.JSONDecodeError) as exc:
+            _log.warning("Post-load v78 room tree reconciliation skipped for session %s: %s", new_session_id, exc)
+
         # Run registered post-load hooks (FTS5 rebuild, ID remaps, relations materialization, properties)
         ran_post_hooks: set[str] = set()
         for spec in load_specs:

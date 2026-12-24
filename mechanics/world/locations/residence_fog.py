@@ -6,6 +6,7 @@ or active spare-key access.
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
@@ -253,6 +254,89 @@ def can_materialize_npc_residence(
     return False
 
 
+_STUDIO_OCCUPATION_RE = re.compile(
+    r"\b(?:intern|part[_\-\s]?time|drifter|freelancer|barista|clerk|cashier|waiter)\b",
+    re.IGNORECASE,
+)
+_STUDENT_WORD_RE = re.compile(r"\bstudent\b", re.IGNORECASE)
+_STUDENT_GRADES: FrozenSet[str] = frozenset({"freshman", "sophomore", "junior", "senior"})
+
+
+def _as_dict(raw: Any) -> Dict[str, Any]:
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip().startswith("{"):
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, Mapping):
+                return dict(parsed)
+        except Exception:
+            return {}
+    return {}
+
+
+def select_npc_residence_unit_template(
+    npc_row: Mapping[str, Any] | None,
+    contact_row: Mapping[str, Any] | None,
+    scen_key: str,
+) -> str:
+    """Deterministically selects a residential unit template for an unlocked NPC home."""
+    from mechanics.characters.rosters.roster_tags import is_youth_age_group
+
+    npc_d = _as_dict(npc_row)
+    npc_basic = _as_dict(npc_d.get("basic_info")) or _as_dict(npc_d.get("basic_info_json"))
+    npc_rel = _as_dict(npc_d.get("relations"))
+    c_d = _as_dict(contact_row)
+    c_basic = _as_dict(c_d.get("basic_info")) or _as_dict(c_d.get("basic_info_json"))
+    c_rel = _as_dict(c_d.get("relations"))
+    sources = (npc_d, npc_basic, npc_rel, c_d, c_basic, c_rel)
+
+    # 1. Multi-member shared household or cohabiting family
+    for src in sources:
+        if str(src.get("shared_residence_group") or "").strip():
+            return "family_home_unit"
+        if src.get("cohabiting_family") is True:
+            return "family_home_unit"
+
+    # 2. Student / youth peer
+    scen_low = str(scen_key or "").strip().lower()
+    is_school_ctx = any(k in scen_low for k in ("anomalous_high_school", "high_school", "school", "academy"))
+    if not is_school_ctx and scen_low:
+        try:
+            from .seeds import is_school_scenario
+
+            is_school_ctx = bool(is_school_scenario(scen_low))
+        except Exception:
+            is_school_ctx = False
+
+    is_faculty = any(
+        str(src.get("social_role_type") or "").strip().lower() == "faculty_staff"
+        for src in sources
+    )
+    for src in sources:
+        age_val = src.get("age_group")
+        if age_val and is_youth_age_group(age_val):
+            return "family_home_unit"
+        if str(src.get("social_role_type") or "").strip().lower() == "student_peer":
+            return "family_home_unit"
+        if bool(src.get("is_student_agent")):
+            return "family_home_unit"
+        if is_school_ctx and not is_faculty:
+            grade_low = str(src.get("grade") or "").strip().lower()
+            role_txt = str(src.get("role") or src.get("occupation") or src.get("job") or "")
+            if grade_low in _STUDENT_GRADES or bool(src.get("is_student")) or _STUDENT_WORD_RE.search(role_txt):
+                return "family_home_unit"
+
+    # 3. Young-adult / budget / transient occupations
+    for src in sources:
+        for field in ("role", "occupation", "job"):
+            txt = str(src.get(field) or "").strip()
+            if txt and _STUDIO_OCCUPATION_RE.search(txt):
+                return "studio_unit"
+
+    return "one_bedroom_apt"
+
+
 def unlock_npc_residence_node(
     session_id: int,
     npc_key_or_name: str,
@@ -267,6 +351,8 @@ def unlock_npc_residence_node(
     full turn-snapshot rollback parity. Returns the concrete home ROOM node ID.
     """
     from .residences import ensure_npc_residence_materialized, is_adult_special_agent_contact
+    from .room_tree import _parse_state_json, get_node_space_role
+    from .unit_templates import ensure_unit_interior_materialized
 
     sess_id = int(session_id)
     key_str = str(npc_key_or_name or "").strip()
@@ -297,7 +383,7 @@ def unlock_npc_residence_node(
         npc_payload["npc_id"] = key_str
 
     with db.UnitOfWork() as conn:
-        existing_nodes = {n["node_id"]: n for n in db.get_session_world_nodes(sess_id)}
+        existing_nodes = {n["node_id"]: n for n in db.get_session_world_nodes(sess_id, conn=conn)}
         candidate_home = str((db_row or {}).get("home_node_id") or "").strip()
         existing_home_node = existing_nodes.get(candidate_home) if candidate_home else None
         if (
@@ -307,6 +393,8 @@ def unlock_npc_residence_node(
             and str(existing_home_node.get("node_type") or "").upper() == "ROOM"
         ):
             home_nid = candidate_home
+            if home_nid.startswith("sub_npc_res_") and get_node_space_role(existing_home_node) == "unit":
+                ensure_unit_interior_materialized(sess_id, home_nid, turn_number=t_num, conn=conn)
         else:
             home_nid = ""
             if is_adult_special_agent_contact(npc_payload) or bool(npc_payload.get("is_student_agent")):
@@ -358,12 +446,12 @@ def unlock_npc_residence_node(
                     home_nid = f"sub_npc_res_hh_{hh_slug}"
                     display_owners = " & ".join(cohab_names[:2]) if len(cohab_names) >= 2 else npc_name
                     fac_name = f"{display_owners}'s Residence"
-                    sub_name = "Shared Residence Quarters"
+                    sub_name = "Shared Residence"
                 else:
                     fac_id = f"fac_npc_res_{slug}"
                     fac_name = f"{npc_name}'s Residence"
                     home_nid = f"sub_npc_res_{slug}"
-                    sub_name = f"{npc_name}'s Quarters"
+                    sub_name = f"{npc_name}'s Home"
 
                 if fac_id not in existing_nodes:
                     db.save_world_node(
@@ -383,6 +471,7 @@ def unlock_npc_residence_node(
                             "owner_npc_id": key_str,
                             "owner_npc_name": npc_name,
                         },
+                        created_turn=t_num,
                     )
                     if zone_id:
                         db.save_world_edge(
@@ -410,42 +499,64 @@ def unlock_npc_residence_node(
                                 is_bidirectional=1,
                             )
 
-                db.save_world_node(
-                    session_id=sess_id,
-                    node_id=home_nid,
-                    parent_id=fac_id,
-                    name=sub_name,
-                    node_type="ROOM",
-                    category="residential",
-                    privacy_level="private",
-                    is_enclosed=1,
-                    is_transit_hub=0,
-                    access_tier="private",
-                    is_dynamic=1,
-                    state_json={
+                existing_sub = existing_nodes.get(home_nid)
+                existing_sub_state = _parse_state_json(existing_sub) if existing_sub else {}
+                has_existing_children = any(
+                    str(n.get("parent_id") or "").strip() == home_nid
+                    and str(n.get("node_type") or "").strip().upper() == "ROOM"
+                    for n in existing_nodes.values()
+                )
+                already_materialized_unit = bool(
+                    existing_sub
+                    and (existing_sub_state.get("unit_materialized") is True or has_existing_children)
+                )
+                if not already_materialized_unit:
+                    tpl_id = str(existing_sub_state.get("unit_template_id") or "").strip() or select_npc_residence_unit_template(
+                        any_row, contact_row, eff_scen
+                    )
+                    unit_state = dict(existing_sub_state)
+                    unit_state.update({
                         "privacy_level": "private",
                         "is_private_intimate": True,
                         "owner_npc_id": key_str,
                         "owner_npc_name": npc_name,
-                    },
-                )
-                db.save_world_edge(
-                    session_id=sess_id,
-                    from_node_id=fac_id,
-                    to_node_id=home_nid,
-                    travel_minutes=1,
-                    edge_type="door",
-                    is_bidirectional=1,
-                )
-                db.save_session_location(
-                    sess_id,
-                    home_nid,
-                    zone_name,
-                    fac_name,
-                    sub_name,
-                    atmosphere="quiet private quarters",
-                    is_dynamic=1,
-                )
+                        "space_role": "unit",
+                        "unit_template_id": tpl_id,
+                    })
+                    db.save_world_node(
+                        session_id=sess_id,
+                        node_id=home_nid,
+                        parent_id=fac_id,
+                        name=sub_name,
+                        node_type="ROOM",
+                        category="residential",
+                        privacy_level="private",
+                        is_enclosed=1,
+                        is_transit_hub=0,
+                        access_tier="private",
+                        is_dynamic=1,
+                        state_json=unit_state,
+                        space_role="unit",
+                        created_turn=t_num if existing_sub is None else None,
+                    )
+                    db.save_world_edge(
+                        session_id=sess_id,
+                        from_node_id=fac_id,
+                        to_node_id=home_nid,
+                        travel_minutes=1,
+                        edge_type="door",
+                        is_bidirectional=1,
+                    )
+                    ensure_unit_interior_materialized(sess_id, home_nid, turn_number=t_num, conn=conn)
+                    db.save_session_location(
+                        sess_id,
+                        home_nid,
+                        zone_name,
+                        fac_name,
+                        sub_name,
+                        atmosphere="quiet private quarters",
+                        is_dynamic=1,
+                    )
 
         updated = db.set_world_roster_residence_unlocked(
             sess_id,
