@@ -40,6 +40,7 @@ from .room_tree import (
     get_dynamic_alcove_eligibility,
     get_node_space_role,
     get_owning_unit_in_memory,
+    is_suite_paid_grace_valid,
     is_unit_interior_hidden,
     synthesize_alcove_fallback_name,
 )
@@ -1013,10 +1014,24 @@ def find_private_relocation_destination(
         if _is_danger_zone(n_name, nid, int(session_id), sess_dict):
             continue
         low_nid = nid.lower()
+        n_unit_id = str((n_unit or {}).get("node_id") or "").strip()
+        n_unit_low = n_unit_id.lower()
+        n_unit_st = parse_node_state_json(n_unit) if n_unit else {}
+        unit_is_lh_suite = bool(
+            n_unit
+            and (
+                n_unit_low in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi")
+                or bool(n_unit_st.get("suite_fee"))
+            )
+        )
         # Exclude unowned/other residential bedrooms from hotel_suite bucket
         if low_nid.startswith(("sub_npc_bed_", "sub_npc_res_", "sub_agency_unit_", "sub_temple_cell_", "sub_player_bedroom")):
             continue
-        if low_nid.endswith("_bedroom") and low_nid not in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi"):
+        if (
+            low_nid.endswith("_bedroom")
+            and low_nid not in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi")
+            and not unit_is_lh_suite
+        ):
             continue
         if is_unpurchased_realty_node(int(session_id), nid, session=sess_dict, player_properties=player_props) is not None:
             continue
@@ -1025,17 +1040,23 @@ def find_private_relocation_destination(
         if campus_locked and not _node_is_on_campus(int(session_id), n, node_map, scen_key, n_name):
             continue
 
-        is_love_hotel_suite = low_nid in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi") or bool(st.get("suite_fee"))
+        is_love_hotel_suite = (
+            low_nid in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi")
+            or bool(st.get("suite_fee"))
+            or unit_is_lh_suite
+        )
+        eff_st = n_unit_st if unit_is_lh_suite else st
+        eff_low = n_unit_low if unit_is_lh_suite else low_nid
         eff_fee = 0
         treating = False
         if is_love_hotel_suite:
             already_paid = (
-                int(st.get("suite_paid_day") or 0) >= curr_day
-                or int(st.get("unlocked_until_day") or 0) >= curr_day
-                or bool(st.get("unlocked_permanent"))
+                is_suite_paid_grace_valid(eff_st, curr_day, curr_min)
+                or int(eff_st.get("unlocked_until_day") or 0) >= curr_day
+                or bool(eff_st.get("unlocked_permanent"))
             )
             if not already_paid:
-                raw_fee = int(st.get("suite_fee") or (80 if "jacuzzi" in low_nid else 40))
+                raw_fee = int(eff_st.get("suite_fee") or (80 if "jacuzzi" in eff_low else 40))
                 if avail_gold >= raw_fee:
                     eff_fee = raw_fee
                 elif can_partner_treat:

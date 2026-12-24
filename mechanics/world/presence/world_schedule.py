@@ -52,6 +52,42 @@ def _fmt_hhmm(minute: int) -> str:
     return f"{m // 60:02d}:{m % 60:02d}"
 
 
+BREAKFAST_WINDOW: tuple[int, int] = (360, 510)   # 06:00–08:30
+DINNER_WINDOW: tuple[int, int] = (1080, 1200)    # 18:00–20:00
+
+
+def is_household_meal_minute(minute: Optional[int]) -> bool:
+    """True during household breakfast (360–510 / 06:00–08:30) or dinner (1080–1200 / 18:00–20:00)."""
+    if minute is None:
+        return False
+    safe_min = int(minute) % 1440
+    return (
+        BREAKFAST_WINDOW[0] <= safe_min < BREAKFAST_WINDOW[1]
+        or DINNER_WINDOW[0] <= safe_min < DINNER_WINDOW[1]
+    )
+
+
+def resolve_player_house_family_room(
+    current_minute: Optional[int],
+    nodes_by_id: Optional[Mapping[str, Any]] = None,
+    *,
+    is_asleep: bool = False,
+) -> str:
+    """Resolve the room inside `loc_player_house` for household family staging.
+
+    Awake household family gathers in `sub_player_kitchen` during breakfast (`360 <= minute < 510`)
+    and dinner (`1080 <= minute < 1200`), and in `sub_player_living_room` during other waking home
+    hours. Never auto-stages family members inside `sub_player_bedroom`.
+    """
+    has_map = isinstance(nodes_by_id, Mapping) and bool(nodes_by_id)
+    if not is_asleep and is_household_meal_minute(current_minute):
+        if not has_map or "sub_player_kitchen" in nodes_by_id:
+            return "sub_player_kitchen"
+    if not has_map or "sub_player_living_room" in nodes_by_id:
+        return "sub_player_living_room"
+    return "loc_player_house"
+
+
 # Canonical scenario schedule profiles for all current and future genres
 SCENARIO_WORLD_SCHEDULES: Dict[str, Dict[str, Any]] = {
     "high_school": {

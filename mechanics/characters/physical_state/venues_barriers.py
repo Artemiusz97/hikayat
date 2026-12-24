@@ -620,8 +620,34 @@ def classify_venue_privacy_tier(
         else probe
     )
     priv_probe = re.sub(r"\b(?:headquarters|quartermaster|quarterstaff)\b", "", priv_src)
+    in_suite_unit = low_nid.startswith(("sub_love_hotel_mirrored__", "sub_love_hotel_jacuzzi__"))
+    if not in_suite_unit and eff_nid and session_id and (eff_node or {}).get("parent_id"):
+        try:
+            from mechanics.world.locations.room_tree import get_owning_unit_in_memory
+
+            raw_nodes_lh = db.get_session_world_nodes(session_id) or []
+            nmap_lh = {str(n["node_id"]): n for n in raw_nodes_lh if isinstance(n, dict) and n.get("node_id")}
+            own_u = get_owning_unit_in_memory(eff_nid, nmap_lh)
+            if own_u:
+                own_uid_low = str(own_u.get("node_id") or "").strip().lower()
+                own_raw_sj = own_u.get("state_json")
+                own_st: dict[str, Any] = {}
+                if isinstance(own_raw_sj, dict):
+                    own_st = own_raw_sj
+                elif isinstance(own_raw_sj, str) and own_raw_sj.strip().startswith("{"):
+                    try:
+                        parsed_own = json.loads(own_raw_sj)
+                        if isinstance(parsed_own, dict):
+                            own_st = parsed_own
+                    except Exception:
+                        own_st = {}
+                if own_uid_low in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi") or bool(own_st.get("suite_fee")):
+                    in_suite_unit = True
+        except Exception:
+            pass
     if (
         low_nid in _PRIVATE_EXACT_NODE_IDS
+        or in_suite_unit
         or _matches_private_node_id_prefix(low_nid)
         or low_nid.endswith("_bedroom")
         or bool(eff_meta.get("is_private_intimate"))
@@ -806,7 +832,20 @@ def apply_player_shower_refresh(
         if not g_low or (is_male_room and g_low == "male") or (is_female_room and g_low == "female"):
             in_own_shower = True
 
-    in_private_bath = any(k in probe for k in ("bedroom", "private bath", "jacuzzi", "bathhouse", "onsen", "restroom"))
+    _PRIVATE_BATH_TOKENS = (
+        "bedroom", "private bath", "jacuzzi", "bathhouse", "onsen", "restroom",
+        "bathroom", "washroom", "ensuite_bath", "spa_bath", "hinoki_bath",
+        "bath_spring", "mirrored shower", "soaking bath",
+    )
+    in_private_bath = any(k in probe for k in _PRIVATE_BATH_TOKENS)
+    if not (in_own_shower or in_private_bath) and session_id and node_id:
+        try:
+            b_node = db.get_world_node(session_id, node_id)
+            if isinstance(b_node, dict) and b_node.get("name"):
+                probe = f"{probe} {str(b_node['name']).lower()}"
+                in_private_bath = any(k in probe for k in _PRIVATE_BATH_TOKENS)
+        except Exception:
+            pass
     if not (in_own_shower or in_private_bath):
         return {"refreshed": False}
 

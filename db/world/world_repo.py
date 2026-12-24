@@ -517,6 +517,7 @@ def _is_unit_interior_hidden_local(
     *,
     current_node_id: str = "",
     current_day: int = 1,
+    current_minute: int | None = None,
     owned_node_ids: set[str] | None = None,
     ancestor_of_current: set[str] | None = None,
 ) -> bool:
@@ -538,9 +539,12 @@ def _is_unit_interior_hidden_local(
         return False
     if current_node_id and current_node_id == unit_id:
         return False
+    is_rental_suite = (
+        unit_id.lower() in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi")
+        or bool(unit_state.get("suite_fee"))
+    )
     if (
-        unit_state.get("discovered") is True
-        or unit_state.get("visited") is True
+        (not is_rental_suite and (unit_state.get("discovered") is True or unit_state.get("visited") is True))
         or unit_state.get("is_player_owned") is True
         or unit_state.get("player_owned") is True
         or unit_state.get("owned_by_player") is True
@@ -555,12 +559,27 @@ def _is_unit_interior_hidden_local(
         or unit_state.get("player_invited") is True
     ):
         return False
+    cur_d = max(1, int(current_day or 1))
     try:
         unlocked_until = int(unit_state.get("unlocked_until_day") or 0)
     except (TypeError, ValueError):
         unlocked_until = 0
-    if unlocked_until > 0 and unlocked_until >= max(1, int(current_day or 1)):
+    if unlocked_until > 0 and unlocked_until >= cur_d:
         return False
+    try:
+        suite_paid_day = int(unit_state.get("suite_paid_day") or 0)
+    except (TypeError, ValueError):
+        suite_paid_day = 0
+    if suite_paid_day > 0:
+        if suite_paid_day >= cur_d:
+            return False
+        if current_minute is not None:
+            try:
+                safe_min = int(current_minute) % 1440
+            except (TypeError, ValueError):
+                safe_min = -1
+            if safe_min >= 0 and suite_paid_day + 1 == cur_d and safe_min < 720:
+                return False
     return True
 
 
@@ -609,17 +628,21 @@ def _synthesize_session_locations_from_world_nodes(
 
     current_node_id = ""
     current_day = 1
+    current_minute: int | None = None
     owned_node_ids: set[str] = set()
     ancestor_of_current: set[str] = set()
     if has_private_container and session_id:
         with get_conn() as conn:
             s_row = conn.execute(
-                "SELECT current_node_id, current_day FROM sessions WHERE id = ?",
+                "SELECT current_node_id, current_day, current_minute FROM sessions WHERE id = ?",
                 (session_id,),
             ).fetchone()
             if s_row:
                 current_node_id = str(s_row["current_node_id"] or "").strip()
                 current_day = max(1, int(s_row["current_day"] or 1))
+                current_minute = (
+                    int(s_row["current_minute"]) if s_row["current_minute"] is not None else None
+                )
             if conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='player_properties' LIMIT 1"
             ).fetchone():
@@ -654,6 +677,7 @@ def _synthesize_session_locations_from_world_nodes(
                 state_map.get(nid, {}),
                 current_node_id=current_node_id,
                 current_day=current_day,
+                current_minute=current_minute,
                 owned_node_ids=owned_node_ids,
                 ancestor_of_current=ancestor_of_current,
             ):

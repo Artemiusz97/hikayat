@@ -331,6 +331,35 @@ def _extract_owned_ids(raw_props: Any) -> set[str]:
     return owned
 
 
+def is_suite_paid_grace_valid(
+    unit_state: Mapping[str, Any],
+    current_day: int,
+    current_minute: int | None,
+) -> bool:
+    """True when a Love Hotel suite payment covers current_day or morning checkout (< 12:00 PM on day + 1)."""
+    if not isinstance(unit_state, Mapping):
+        return False
+    try:
+        suite_paid_day = int(unit_state.get("suite_paid_day") or 0)
+    except (TypeError, ValueError):
+        suite_paid_day = 0
+    if suite_paid_day <= 0:
+        return False
+    try:
+        cur_d = max(1, int(current_day or 1))
+    except (TypeError, ValueError):
+        cur_d = 1
+    if suite_paid_day >= cur_d:
+        return True
+    if current_minute is None:
+        return False
+    try:
+        safe_min = int(current_minute) % 1440
+    except (TypeError, ValueError):
+        return False
+    return suite_paid_day + 1 == cur_d and safe_min < 720
+
+
 def is_unit_interior_hidden(
     unit_node: Mapping[str, Any],
     nodes_by_id: Mapping[str, Any],
@@ -382,8 +411,12 @@ def is_unit_interior_hidden(
         if str(d.get("node_id") or "").strip()
     }
 
+    is_rental_suite = (
+        unit_id.lower() in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi")
+        or bool(unit_state.get("suite_fee"))
+    )
     eff_visited = visited_nodes if visited_nodes is not None else ctx.get("visited_nodes")
-    if eff_visited and (unit_id in eff_visited or bool(desc_ids & set(eff_visited))):
+    if not is_rental_suite and eff_visited and (unit_id in eff_visited or bool(desc_ids & set(eff_visited))):
         return False
 
     current_node_id = str(
@@ -393,10 +426,13 @@ def is_unit_interior_hidden(
         return False
 
     for flag in _UNIT_REVEAL_BOOL_FLAGS:
+        if is_rental_suite and flag in ("discovered", "visited"):
+            continue
         if unit_state.get(flag) is True:
             return False
 
     raw_day = ctx.get("current_day") if ctx.get("current_day") is not None else ctx_sess.get("current_day")
+    raw_min = ctx.get("current_minute") if ctx.get("current_minute") is not None else ctx_sess.get("current_minute")
     try:
         current_day = max(1, int(raw_day or 1))
     except (TypeError, ValueError):
@@ -406,6 +442,8 @@ def is_unit_interior_hidden(
     except (TypeError, ValueError):
         unlocked_until = 0
     if unlocked_until > 0 and unlocked_until >= current_day:
+        return False
+    if is_suite_paid_grace_valid(unit_state, current_day, raw_min):
         return False
 
     return True
@@ -716,6 +754,7 @@ __all__ = [
     "get_children_in_memory",
     "get_descendants_in_memory",
     "resolve_landing_node_id",
+    "is_suite_paid_grace_valid",
     "is_unit_interior_hidden",
     "synthesize_alcove_fallback_name",
     "get_dynamic_alcove_eligibility",
