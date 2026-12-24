@@ -1395,8 +1395,24 @@ def resolve_anchor_schedule_nodes(
         sched_map: Dict[str, str],
         eff_sleep_windows: list[tuple[int, int]],
     ) -> Dict[str, str]:
+        local_nodes_map: Optional[Mapping[str, Any]] = eff_nodes_map
+        if (
+            local_nodes_map is None
+            and session_id
+            and home_node
+            and home_node != SHARED_ABSTRACT_RESIDENCE_NODE
+        ):
+            try:
+                raw_nodes = db.get_session_world_nodes(int(session_id)) or []
+                local_nodes_map = {
+                    str(n["node_id"]): n
+                    for n in raw_nodes
+                    if isinstance(n, Mapping) and n.get("node_id")
+                }
+            except Exception:
+                local_nodes_map = None
         awake_home_nid, sleep_home_nid, kitchen_home_nid = _resolve_materialized_unit_rooms(
-            home_node, eff_nodes_map, session_id
+            home_node, local_nodes_map, session_id
         )
         if awake_home_nid == home_node and home_node not in ("loc_player_house", "sub_player_bedroom"):
             return sched_map
@@ -1418,7 +1434,7 @@ def resolve_anchor_schedule_nodes(
             sleep_windows=eff_sleep_windows,
             phase_key=eff_phase_k,
             canon_key=eff_canon_k,
-            nodes_by_id=eff_nodes_map,
+            nodes_by_id=local_nodes_map,
         )
 
     if origin_low == "campus_seed" and grade_low != "staff" and is_high_school_setting(scen_key):

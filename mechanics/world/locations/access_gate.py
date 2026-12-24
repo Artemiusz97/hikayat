@@ -1989,7 +1989,10 @@ def evaluate_node_access_gate(
                     {"suite_paid_day": curr_day, "unlocked_until_day": curr_day, "last_unlock_reason": "partner_treated_suite"},
                 )
                 if graph_view is not None:
-                    graph_view.clear_volatile_caches()
+                    if hasattr(graph_view, "refresh_from_db"):
+                        graph_view.refresh_from_db()
+                    else:
+                        graph_view.clear_volatile_caches()
             if isinstance(session, dict):
                 session["active_love_hotel_suite_bonus"] = suite_bonus
             return {
@@ -2028,7 +2031,10 @@ def evaluate_node_access_gate(
                     {"suite_paid_day": curr_day, "unlocked_until_day": curr_day, "last_unlock_reason": "suite_fee_paid"},
                 )
                 if graph_view is not None:
-                    graph_view.clear_volatile_caches()
+                    if hasattr(graph_view, "refresh_from_db"):
+                        graph_view.refresh_from_db()
+                    else:
+                        graph_view.clear_volatile_caches()
             if isinstance(session, dict):
                 session["active_love_hotel_suite_bonus"] = suite_bonus
             return {

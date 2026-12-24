@@ -714,6 +714,14 @@ def evaluate_spatial_route(
         )
         if isinstance(gate_res.get("staged_folklore_ops"), dict) and gate_res["staged_folklore_ops"]:
             staged_folklore_ops.update(gate_res["staged_folklore_ops"])
+        if (
+            persist_db
+            and not gate_res.get("gated")
+            and gate_res.get("unlocked_by") in ("love_hotel_suite_payment", "partner_treated_suite")
+            and active_gv is not None
+        ):
+            active_gv.clear_volatile_caches()
+            active_gv = None
         if gate_res.get("gated"):
             gated = True
             barrier_node_id = v

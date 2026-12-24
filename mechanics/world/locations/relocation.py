@@ -994,6 +994,9 @@ def find_private_relocation_destination(
     except Exception:
         has_nsfw_salon_access = False
 
+    curr_unit = get_owning_unit_in_memory(eff_nid, node_map)
+    curr_unit_id = str((curr_unit or {}).get("node_id") or "").strip()
+
     for n in all_nodes:
         nid = str(n.get("node_id") or "").strip()
         if not nid or nid == eff_nid or nid in seen_nids:
@@ -1049,9 +1052,13 @@ def find_private_relocation_destination(
         eff_low = n_unit_low if unit_is_lh_suite else low_nid
         eff_fee = 0
         treating = False
+        same_suite_hop = bool(
+            unit_is_lh_suite and curr_unit_id and curr_unit_id == n_unit_id
+        )
         if is_love_hotel_suite:
             already_paid = (
-                is_suite_paid_grace_valid(eff_st, curr_day, curr_min)
+                same_suite_hop
+                or is_suite_paid_grace_valid(eff_st, curr_day, curr_min)
                 or int(eff_st.get("unlocked_until_day") or 0) >= curr_day
                 or bool(eff_st.get("unlocked_permanent"))
             )

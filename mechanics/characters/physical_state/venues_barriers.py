@@ -620,34 +620,9 @@ def classify_venue_privacy_tier(
         else probe
     )
     priv_probe = re.sub(r"\b(?:headquarters|quartermaster|quarterstaff)\b", "", priv_src)
-    in_suite_unit = low_nid.startswith(("sub_love_hotel_mirrored__", "sub_love_hotel_jacuzzi__"))
-    if not in_suite_unit and eff_nid and session_id and (eff_node or {}).get("parent_id"):
-        try:
-            from mechanics.world.locations.room_tree import get_owning_unit_in_memory
-
-            raw_nodes_lh = db.get_session_world_nodes(session_id) or []
-            nmap_lh = {str(n["node_id"]): n for n in raw_nodes_lh if isinstance(n, dict) and n.get("node_id")}
-            own_u = get_owning_unit_in_memory(eff_nid, nmap_lh)
-            if own_u:
-                own_uid_low = str(own_u.get("node_id") or "").strip().lower()
-                own_raw_sj = own_u.get("state_json")
-                own_st: dict[str, Any] = {}
-                if isinstance(own_raw_sj, dict):
-                    own_st = own_raw_sj
-                elif isinstance(own_raw_sj, str) and own_raw_sj.strip().startswith("{"):
-                    try:
-                        parsed_own = json.loads(own_raw_sj)
-                        if isinstance(parsed_own, dict):
-                            own_st = parsed_own
-                    except Exception:
-                        own_st = {}
-                if own_uid_low in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi") or bool(own_st.get("suite_fee")):
-                    in_suite_unit = True
-        except Exception:
-            pass
     if (
         low_nid in _PRIVATE_EXACT_NODE_IDS
-        or in_suite_unit
+        or low_nid.startswith(("sub_love_hotel_mirrored__", "sub_love_hotel_jacuzzi__"))
         or _matches_private_node_id_prefix(low_nid)
         or low_nid.endswith("_bedroom")
         or bool(eff_meta.get("is_private_intimate"))
@@ -656,11 +631,60 @@ def classify_venue_privacy_tier(
     ):
         return "private"
 
+    parent_node_cached: Optional[Dict[str, Any]] = None
+    parent_node_loaded = False
+    if eff_nid and session_id and (eff_node or {}).get("parent_id"):
+        try:
+            fetched_parent = db.get_world_node(session_id, str(eff_node["parent_id"]))
+            parent_node_loaded = True
+            if isinstance(fetched_parent, dict):
+                parent_node_cached = fetched_parent
+        except Exception:
+            parent_node_loaded = True
+            parent_node_cached = None
+
+    if isinstance(parent_node_cached, dict) and str(parent_node_cached.get("node_type") or "").upper() == "ROOM":
+        anc_cursor: Optional[Dict[str, Any]] = parent_node_cached
+        seen_anc_ids: set[str] = {eff_nid}
+        for _ in range(4):
+            if not isinstance(anc_cursor, dict):
+                break
+            anc_id = str(anc_cursor.get("node_id") or "").strip()
+            if not anc_id or anc_id in seen_anc_ids:
+                break
+            seen_anc_ids.add(anc_id)
+            if str(anc_cursor.get("node_type") or "").upper() != "ROOM":
+                break
+            anc_raw_sj = anc_cursor.get("state_json")
+            anc_st: dict[str, Any] = {}
+            if isinstance(anc_raw_sj, dict):
+                anc_st = anc_raw_sj
+            elif isinstance(anc_raw_sj, str) and anc_raw_sj.strip().startswith("{"):
+                try:
+                    parsed_anc = json.loads(anc_raw_sj)
+                    if isinstance(parsed_anc, dict):
+                        anc_st = parsed_anc
+                except Exception:
+                    anc_st = {}
+            anc_role = str(anc_cursor.get("space_role") or anc_st.get("space_role") or "room").strip().lower()
+            if anc_role in ("unit", "wing"):
+                if anc_id.lower() in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi") or bool(anc_st.get("suite_fee")):
+                    return "private"
+                break
+            next_pid = str(anc_cursor.get("parent_id") or "").strip()
+            if not next_pid or next_pid in seen_anc_ids:
+                break
+            try:
+                next_anc = db.get_world_node(session_id, next_pid)
+                anc_cursor = next_anc if isinstance(next_anc, dict) else None
+            except Exception:
+                break
+
     # Rule D: 'discreet' tier (secluded booths/alcoves/wings inside wider facilities)
     is_nested_secluded = False
     if session_id and eff_node and eff_node.get("parent_id") and any(k in probe for k in _SECLUDED_PARENT_SUB_KEYWORDS):
         try:
-            p_node = db.get_world_node(session_id, str(eff_node["parent_id"]))
+            p_node = parent_node_cached if parent_node_loaded else db.get_world_node(session_id, str(eff_node["parent_id"]))
             is_nested_secluded = bool(p_node and str(p_node.get("node_type") or "").upper() == "ROOM")
         except Exception:
             is_nested_secluded = False
