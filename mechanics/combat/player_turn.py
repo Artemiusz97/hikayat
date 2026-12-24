@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import random
 import re
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import db
 from mechanics.combat.awakened_resonance import (
@@ -26,31 +26,85 @@ from mechanics.magic.spells.awakened_kits import (
 )
 from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import is_actor_combat_vanished, is_actor_hidden, set_actor_combat_vanished
-from mechanics.system.skill_check import resolve_check
+from mechanics.system.skill_check import resolve_check  # static-check: ignore[unused-import]
 
 from .ally_turn import resolve_extra_player_actions
-from .formulas import calculate_tactical_damage, is_combat_target_wet, try_inflict_status
+from .bridge import CombatContext
+from .formulas import (
+    calculate_tactical_damage,
+    compute_crit_chance,
+    compute_hit_chance,
+    is_combat_target_wet,
+    resolve_attack_roll,
+    try_inflict_status,
+)
 from .player_spells import apply_status_with_boss_surge, resolve_player_spell_action
 from .reconcile import _enemy_has_unsealed_tether
 from .status_effects import apply_status_effect, get_status_stat_modifiers, normalize_status_effect
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
+from .types import get_combatant_stat
 
 
 def _apply_status_or_boss_surge(target_obj: Dict[str, Any], status_tag: str, boss_telegraph_state: Dict[str, Any], combat_log: list[str], source: str = "player_action") -> None:
     apply_status_with_boss_surge(target_obj, None, status_tag, boss_telegraph_state, combat_log, use_try_inflict=False, source=source)
 
 
-def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
-    """Executes Phase 1: primary player action + extra synchronized actions."""
+def _is_flee_action(action: Dict[str, Any], c_type: str) -> bool:
+    lbl_low = str(action.get("label") or "").lower()
+    return bool(
+        c_type == "EVADE_TACTICAL_FLEE"
+        or action.get("action_category") == "flee"
+        or action.get("action_class") == "flee"
+        or "flee" in lbl_low
+        or "disengage" in lbl_low
+    )
+
+
+def _record_step_hit(
+    ctx: Dict[str, Any],
+    attacker: Dict[str, Any],
+    target: Dict[str, Any],
+    damage: int,
+    *,
+    is_weapon_attack: bool = False,
+    pips_already_updated: bool = False,
+) -> None:
+    ctx.setdefault("_step_hits", []).append(
+        {
+            "attacker": attacker,
+            "target": target,
+            "result": {
+                "hit": True,
+                "damage": int(damage or 0),
+                "is_weapon_attack": is_weapon_attack,
+                "skip_stability_shred": True,
+            },
+            "pips_already_updated": pips_already_updated,
+        }
+    )
+
+
+def resolve_player_step(
+    ctx: Dict[str, Any],
+    player_char: Optional[Dict[str, Any]] = None,
+    action: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Execute one single player action step (usable by the interleaved Dynamic-Initiative round engine)."""
     session = ctx["session"]
     party = ctx["party"]
     actions = ctx["actions"]
     enemies = ctx["enemies"]
     living_allies = ctx["living_allies"]
     current_npcs = ctx["current_npcs"]
-    acting_char_data = ctx["acting_char_data"]
-    acting_char_name = ctx["acting_char_name"]
-    player_luk_val = ctx["player_luk_val"]
+    primary_char = ctx["acting_char_data"]
+    acting_char_data = player_char if isinstance(player_char, dict) else primary_char
+    is_primary_player = acting_char_data is primary_char
+    acting_char_name = str(acting_char_data.get("name") or ctx.get("acting_char_name") or "Hero")
+    player_luk_val = int(
+        acting_char_data.get("luk", ctx.get("player_luk_val", 5))
+        if acting_char_data.get("luk") is not None
+        else ctx.get("player_luk_val", 5)
+    )
     is_anom_combat = ctx["is_anom_combat"]
     sess_id_cbt = ctx["sess_id_cbt"]
     combat_log = ctx["combat_log"]
@@ -67,6 +121,21 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
     is_non_lethal_active = ctx["is_non_lethal_active"]
     apply_damage_to_enemy = ctx["apply_damage_to_enemy"]
     register_kill = ctx["register_kill"]
+    _rng = ctx.get("rng") if ctx.get("rng") is not None else random
+    combat_ctx = ctx.get("combat_context")
+
+    # Save primary ctx slots when executing a secondary player step
+    saved_primary_ctx: Dict[str, Any] = {}
+    if not is_primary_player:
+        for k in (
+            "acting_char_data", "acting_char_name", "acting_user_id", "player_luk_val",
+            "action", "player_weapon", "player_armor", "player_attrs", "anom_passives",
+            "weapon_item", "c_type", "is_vanished", "p_attr", "p_arch", "p_med",
+            "pips_map", "uid_pip_key", "turn_hit_landed", "turn_triggered_break",
+            "turn_extra_pips", "turn_cast_ultimate",
+        ):
+            if k in ctx:
+                saved_primary_ctx[k] = ctx[k]
 
     acting_user_id = acting_char_data.get("user_id")
     preloaded_eq = session.get("_preloaded_equipment_by_uid") if isinstance(session, dict) else None
@@ -86,7 +155,10 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
         )
     equipped_list = [item for item in player_equip.values() if item] if player_equip else []
 
-    action = actions[0] if actions else {"choice_type": "MELEE_ATTACK", "label": "Attack"}
+    if action is None:
+        action = actions[0] if actions else {"choice_type": "MELEE_ATTACK", "label": "Attack"}
+    if action.get("quick_belt_item") and not action.get("item"):
+        action = dict(action, item=action["quick_belt_item"], stat="ITEM")
     main_weapon_item = (player_equip.get("Main Weapon") or player_equip.get("Weapon")) if player_equip else None
     offhand_weapon_item = player_equip.get("Off-Hand Weapon") if player_equip else None
     use_offhand_slot = action.get("weapon_slot") == "Off-Hand Weapon" and offhand_weapon_item is not None
@@ -120,10 +192,13 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
     if any(t in player_attrs.get("tags", []) for t in ("precision", "optics", "hud", "smart_link")):
         player_attrs["acc"] += 5
 
-    # Wire canonical StatusEffectInstance stat modifiers for player
+    eff_max_hp = max(1, int(player_attrs.get("effective_max_hp") or acting_char_data.get("max_hp", 100) or 100))
+    eff_max_mp = max(0, int(player_attrs.get("effective_max_mp") if player_attrs.get("effective_max_mp") is not None else acting_char_data.get("max_mp", 50)))
+    ctx.setdefault("effective_caps_by_name", {})[acting_char_name] = (eff_max_hp, eff_max_mp)
+
+    # Single-owner status accuracy routing: keep accuracy_mult (Blinded) and accuracy_bonus separate
+    # for compute_hit_chance(); do NOT bake unbracketed accuracy_bonus into player_attrs["acc"].
     p_mods = get_status_stat_modifiers(acting_char_data)
-    if p_mods.get("accuracy_bonus"):
-        player_attrs["acc"] = int(player_attrs.get("acc", 66) + p_mods["accuracy_bonus"])
     if p_mods.get("damage_dealt_mult", 1.0) != 1.0:
         d_mult = float(p_mods["damage_dealt_mult"])
         player_attrs["atk"] = max(1, int(round(player_attrs.get("atk", 15) * d_mult)))
@@ -210,8 +285,11 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                 pips_map[uid_pip_key] = get_starting_encounter_pips(int(acting_char_data.get("level", 1) or 1))
 
     ctx.update({
-        "action": action,
+        "acting_char_data": acting_char_data,
+        "acting_char_name": acting_char_name,
         "acting_user_id": acting_user_id,
+        "player_luk_val": player_luk_val,
+        "action": action,
         "player_weapon": player_weapon,
         "player_armor": player_armor,
         "player_attrs": player_attrs,
@@ -280,11 +358,11 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                 )
             if br_res.get("mp_refund", 0) > 0:
                 mp_ref = int(br_res["mp_refund"])
-                acting_char_data["mp"] = min(acting_char_data.get("max_mp", 100), acting_char_data.get("mp", 0) + mp_ref)
+                acting_char_data["mp"] = min(eff_max_mp, acting_char_data.get("mp", 0) + mp_ref)
                 player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) + mp_ref
             if br_res.get("squad_heal", 0) > 0:
                 sh_amt = int(br_res["squad_heal"])
-                acting_char_data["hp"] = min(acting_char_data.get("max_hp", 100), acting_char_data.get("hp", 0) + sh_amt)
+                acting_char_data["hp"] = min(eff_max_hp, acting_char_data.get("hp", 0) + sh_amt)
                 player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + sh_amt
             other_foes = [f for f in enemies if f is not m_obj and f.get("hp", 0) > 0]
             if splash := int(br_res.get("aoe_splash_damage", 0) or 0):
@@ -329,11 +407,12 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
     if not target_enemy:
         target_enemy = next((m for m in enemies if m.get("hp", 0) > 0), enemies[0] if enemies else None)
 
+    tier = "none"
     if target_enemy:
         enemy_arch = target_enemy.get("archetype", "Brute")
         enemy_armor = get_enemy_armor_profile(enemy_arch)
         enemy_weapon = get_enemy_weapon_profile(enemy_arch)
-        enemy_attrs = calculate_combat_attributes(target_enemy.get("stats", {}))
+        enemy_attrs = calculate_combat_attributes(target_enemy)
         enemy_attrs.update({
             "weaknesses": target_enemy.get("weaknesses", []),
             "resistances": target_enemy.get("resistances", []),
@@ -413,10 +492,35 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
             tier = action["check"].tier if hasattr(action["check"], "tier") else getattr(action["check"], "get", lambda k, d=None: d)("tier", "success")
         elif "tier" in action:
             tier = action["tier"]
+        elif _is_flee_action(action, c_type):
+            living_foes = [m for m in enemies if int(m.get("hp", 0) or 0) > 0]
+            p_agi = int(player_attrs.get("agi") or get_combatant_stat(acting_char_data, "AGI", 5))
+            max_e_agi = max((get_combatant_stat(m, "AGI", 3) for m in living_foes), default=3)
+            p_luk = int(player_attrs.get("luk") or player_luk_val or 5)
+            flee_chance = max(15, min(95, 50 + (p_agi - max_e_agi) * 8 + (p_luk - 5) * 2))
+            flee_roll = int(_rng.randint(1, 100))
+            tier = "success" if flee_roll <= flee_chance else "fail"
         else:
-            actor_stat = acting_char_data.get(f"{stat_name.lower()}_", acting_char_data.get(stat_name, 5))
-            res = resolve_check(actor_stat, req_val, player_luk_val)
-            tier = res.tier
+            cover_eva_delta = 0.0
+            if isinstance(combat_ctx, CombatContext):
+                t_name = str(target_enemy.get("name") or "")
+                t_cov = float(combat_ctx.cover_by_actor.get(t_name, 0) or 0)
+                if t_cov > 0:
+                    cover_eva_delta = -t_cov
+            eff_acc = float(player_attrs.get("acc", 66)) * float(p_mods.get("accuracy_mult", 1.0))
+            hit_c = compute_hit_chance(
+                eff_acc,
+                float(enemy_attrs.get("eva", 11)),
+                cover_eva_delta=cover_eva_delta,
+                status_acc_bonus=float(p_mods.get("accuracy_bonus", 0.0)),
+            )
+            crit_c = compute_crit_chance(
+                int(player_attrs.get("luk", player_luk_val) or 5),
+                weapon_crit_bonus=float(player_weapon.get("crit_bonus", 0.0)),
+                status_crit_bonus=float(p_mods.get("crit_flat", 0.0)),
+            )
+            roll_res = resolve_attack_roll(hit_c, crit_c, rng=_rng)
+            tier = roll_res["tier"]
 
         if action.get("incursion_non_damage_turn"):
             combat_log.append(
@@ -489,6 +593,8 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                     base_throw_dmg = max(20, int(target_enemy.get("max_hp", 100) * 0.40) + 15)
                 applied_dmg = apply_damage_to_enemy(target_enemy, base_throw_dmg)
                 ctx["total_enemy_damage"] += applied_dmg
+                if applied_dmg > 0:
+                    _record_step_hit(ctx, acting_char_data, target_enemy, applied_dmg, is_weapon_attack=False, pips_already_updated=is_anom_combat)
                 combat_log.append(f"💣 **{acting_char_name}** threw **{action.get('label', 'Explosive')}**: Dealt **{applied_dmg} damage** to {target_enemy['name']}!")
                 if parsed_item.get("inflict_status"):
                     for inf_st in parsed_item["inflict_status"]:
@@ -523,10 +629,16 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                 else:
                     tgt_c = healed_target_char or acting_char_data
                     tgt_nm = str(tgt_c.get("name") or acting_char_name)
-                    tgt_c["hp"] = min(tgt_c.get("max_hp", 100), tgt_c.get("hp", 0) + h_val)
+                    tgt_caps = (ctx.get("effective_caps_by_name") or {}).get(tgt_nm)
+                    if tgt_caps is not None:
+                        tgt_max_hp, tgt_max_mp = int(tgt_caps[0]), int(tgt_caps[1])
+                    else:
+                        tgt_max_hp = eff_max_hp if tgt_c is acting_char_data else max(1, int(tgt_c.get("max_hp", 100) or 100))
+                        tgt_max_mp = eff_max_mp if tgt_c is acting_char_data else max(0, int(tgt_c.get("max_mp", 100) or 100))
+                    tgt_c["hp"] = min(tgt_max_hp, tgt_c.get("hp", 0) + h_val)
                     player_heal_by_name[tgt_nm] = player_heal_by_name.get(tgt_nm, 0) + h_val
                     if m_val > 0:
-                        tgt_c["mp"] = min(tgt_c.get("max_mp", 100), tgt_c.get("mp", 0) + m_val)
+                        tgt_c["mp"] = min(tgt_max_mp, tgt_c.get("mp", 0) + m_val)
                         player_mp_change_by_name[tgt_nm] = player_mp_change_by_name.get(tgt_nm, 0) + m_val
                     tgt_desc = f" on **{tgt_nm}**" if tgt_nm != acting_char_name else ""
                     combat_log.append(f"🧪 **{acting_char_name}** used **{action.get('item_name') or action.get('label', 'Potion')}**{tgt_desc}: Restored **+{h_val} HP**" + (f", **+{m_val} MP**" if m_val > 0 else "") + ".")
@@ -557,12 +669,11 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
             apply_status_effect(acting_char_data, "Defensive Guard [+6 DT, +30% Block] [1 turn]", source="guard")
             player_attrs["base_dt"] = player_attrs.get("base_dt", 0) + 6
             player_attrs["block_chance"] = player_attrs.get("block_chance", 0) + 30
-            max_mp = int(acting_char_data.get("max_mp", 0) or 0)
             guard_mp_note = ""
-            if max_mp > 0:
+            if eff_max_mp > 0:
                 cur_mp = int(acting_char_data.get("mp", 0) or 0)
-                rec_mp = max(2, int(round(max_mp * 0.15)))
-                new_mp = min(max_mp, cur_mp + rec_mp)
+                rec_mp = max(2, int(round(eff_max_mp * 0.15)))
+                new_mp = min(eff_max_mp, cur_mp + rec_mp)
                 gained_mp = max(0, new_mp - cur_mp)
                 acting_char_data["mp"] = new_mp
                 if gained_mp > 0:
@@ -669,6 +780,8 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                 trap_dmg = max(12, int(round(trap_stat * mult)))
                 applied_dmg = apply_damage_to_enemy(target_enemy, trap_dmg)
                 ctx["total_enemy_damage"] += applied_dmg
+                if applied_dmg > 0:
+                    _record_step_hit(ctx, acting_char_data, target_enemy, applied_dmg, is_weapon_attack=False, pips_already_updated=is_anom_combat)
                 if not target_enemy.get("telegraphed_skill"):
                     _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="trap")
                 crit_tag = " *(Critical hit!)*" if tier == "crit_success" else ""
@@ -802,6 +915,8 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                 cs_dmg = max(6, int(round(tactical_res["damage"] * mult)))
                 applied_dmg = apply_damage_to_enemy(target_enemy, cs_dmg)
                 ctx["total_enemy_damage"] += applied_dmg
+                if applied_dmg > 0:
+                    _record_step_hit(ctx, acting_char_data, target_enemy, applied_dmg, is_weapon_attack=True, pips_already_updated=is_anom_combat)
                 lbl_low = str(action.get("label", "")).lower()
                 if any(w in lbl_low for w in ("eye", "eyes", "head", "face", "visor", "sensor", "helm")):
                     part_status = "Blinded [-25% ACC] [2 turns]"
@@ -858,7 +973,7 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                 and tier == "crit_success"
                 and (target_enemy.get("hp", 100) / max(1, target_enemy.get("max_hp", 100))) <= 0.60
             ):
-                if random.random() < 0.30:
+                if _rng.random() < 0.30:
                     m_dmg = target_enemy.get("hp", 100)
 
             if tier in ("crit_success", "success") and m_dmg > 0:
@@ -869,6 +984,14 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                 )
                 apply_damage_to_enemy(target_enemy, m_dmg)
                 _post_resolve_anomalous_hit(target_enemy, _shred_m, _attr_m)
+                _record_step_hit(
+                    ctx,
+                    acting_char_data,
+                    target_enemy,
+                    m_dmg,
+                    is_weapon_attack=True,
+                    pips_already_updated=is_anom_combat,
+                )
 
                 tags_log = []
                 if tactical_res.get("dual_wield") or action_stance == "dual_wield" or action.get("dual_wield"):
@@ -913,7 +1036,7 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
 
         if is_anom_combat and ctx["turn_hit_landed"] and target_enemy and target_enemy.get("hp", 0) > 0:
             for db_proc in (anom_passives.get("on_hit_debuffs") or []):
-                if isinstance(db_proc, dict) and db_proc.get("status") and random.random() < float(db_proc.get("chance", 0.20)):
+                if isinstance(db_proc, dict) and db_proc.get("status") and _rng.random() < float(db_proc.get("chance", 0.20)):
                     try_inflict_status(target_enemy, enemy_attrs, f"{db_proc['status']} [2 turns]", combat_log)
 
     if is_anom_combat and isinstance(session, dict):
@@ -926,4 +1049,33 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
         )
         session["player_resonance_pips"] = pips_map
 
+    step_result: Dict[str, Any] = {
+        "actor": acting_char_name,
+        "tier": tier if target_enemy else "none",
+        "hit": bool(ctx.get("turn_hit_landed")) if is_anom_combat else bool(target_enemy and tier in ("success", "crit_success")),
+        "fled_battle": bool(ctx.get("fled_battle")),
+        "target": target_enemy.get("name") if isinstance(target_enemy, dict) else None,
+    }
+
+    if not is_primary_player:
+        for k in (
+            "acting_char_data", "acting_char_name", "acting_user_id", "player_luk_val",
+            "action", "player_weapon", "player_armor", "player_attrs", "anom_passives",
+            "weapon_item", "c_type", "is_vanished", "p_attr", "p_arch", "p_med",
+            "pips_map", "uid_pip_key", "turn_hit_landed", "turn_triggered_break",
+            "turn_extra_pips", "turn_cast_ultimate",
+        ):
+            if k in saved_primary_ctx:
+                ctx[k] = saved_primary_ctx[k]
+            else:
+                ctx.pop(k, None)
+
+    return step_result
+
+
+def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
+    """Compatibility wrapper: executes Phase 1 primary player action + extra synchronized actions."""
+    actions = ctx.get("actions") or []
+    primary_action = actions[0] if actions else None
+    resolve_player_step(ctx, ctx.get("acting_char_data"), primary_action)
     resolve_extra_player_actions(ctx)

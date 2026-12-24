@@ -27,10 +27,11 @@ from mechanics.combat.enemies import build_companion_stat_sheet, build_enemy_sta
 from mechanics.stealth import clear_all_combat_vanished
 from content.scenario_data import is_mechanic_enabled
 
-from .ally_turn import resolve_ally_combat_phase
-from .enemy_turn import resolve_enemy_combat_phase
+from .ally_turn import resolve_ally_combat_phase  # static-check: ignore[unused-import]
+from .enemy_turn import resolve_enemy_combat_phase  # static-check: ignore[unused-import]
 from .loadouts import TIER_RANK_TO_ROLE, ensure_combatant_loadout, reset_combatant_cooldowns
-from .player_turn import resolve_player_combat_phase
+from .player_turn import resolve_player_combat_phase  # static-check: ignore[unused-import]
+from .round_engine import execute_dynamic_round
 from .reconcile import cleanup_anomalous_combat_session_state
 from .sparring import resolve_sparring_defeat
 from .status_effects import apply_status_effect
@@ -909,9 +910,20 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             "seasonal_hazard_events": [],
         }
 
-        resolve_player_combat_phase(ctx)
-        resolve_ally_combat_phase(ctx)
-        resolve_enemy_combat_phase(ctx)
+        ctx["effective_caps_by_cid"] = effective_caps_by_cid
+        ctx["effective_caps_by_name"] = {
+            str(wp_c.get("name") or "Hero"): effective_caps_by_cid[l_cid]
+            for wp_c, l_cid, *_ in working_start_snapshots
+            if l_cid in effective_caps_by_cid
+        }
+        ctx["ledger_id_by_char_obj"] = {id(wp_c): l_cid for wp_c, l_cid, *_ in working_start_snapshots}
+        ctx["vitals_ledger"] = vitals_ledger
+        ctx["persist_db"] = persist_db
+        ctx["_defer_round_end_ledger"] = True
+        rng = random.Random()
+        ctx["rng"] = rng
+
+        execute_dynamic_round(ctx, rng)
     finally:
         if _added_eq_cache_key and isinstance(session, dict):
             session.pop("_preloaded_equipment_by_uid", None)
@@ -1048,10 +1060,13 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         if surviving_enemies and not fled_battle and anom_passives:
             reg_pct = float(anom_passives.get("turn_regen_pct", 0.0) or 0.0)
             if reg_pct > 0 and acting_char_data.get("hp", 0) > 0:
-                reg_hp = max(1, int(round(acting_char_data.get("max_hp", 100) * reg_pct)))
-                reg_mp = max(1, int(round(acting_char_data.get("max_mp", 50) * reg_pct)))
-                acting_char_data["hp"] = min(acting_char_data.get("max_hp", 100), acting_char_data.get("hp", 1) + reg_hp)
-                acting_char_data["mp"] = min(acting_char_data.get("max_mp", 50), acting_char_data.get("mp", 0) + reg_mp)
+                ac_caps = (ctx.get("effective_caps_by_name") or {}).get(acting_char_name)
+                ac_max_hp = int(ac_caps[0]) if ac_caps is not None else max(1, int(acting_char_data.get("max_hp", 100) or 100))
+                ac_max_mp = int(ac_caps[1]) if ac_caps is not None else max(0, int(acting_char_data.get("max_mp", 50) or 0))
+                reg_hp = max(1, int(round(ac_max_hp * reg_pct)))
+                reg_mp = max(1, int(round(ac_max_mp * reg_pct)))
+                acting_char_data["hp"] = min(ac_max_hp, acting_char_data.get("hp", 1) + reg_hp)
+                acting_char_data["mp"] = min(ac_max_mp, acting_char_data.get("mp", 0) + reg_mp)
                 player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + reg_hp
                 combat_log.append(f"✨ **Anomalous Vitality Pulse:** Restored **+{reg_hp} HP** and **+{reg_mp} MP**.")
             curse_drain = int(anom_passives.get("cursed_hp_drain_per_turn", 0) or 0)
@@ -1145,13 +1160,18 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         )
 
     atk_label = ", ".join(attackers_against_player) if attackers_against_player else "enemy"
+    in_round_snaps = ctx.get("_in_round_player_snapshots") if isinstance(ctx.get("_in_round_player_snapshots"), dict) else {}
+    deferred_re_events = list(ctx.get("_round_end_ledger_events") or ())
     for wp_char, l_cid, s_hp, s_thp, s_mp in working_start_snapshots:
         if l_cid not in vitals_ledger:
             continue
         wp_name = str(wp_char.get("name") or "Hero")
-        e_hp = max(0, int(wp_char.get("hp") if wp_char.get("hp") is not None else 0))
-        e_thp = max(0, int(wp_char.get("temp_hp") or 0))
-        e_mp = max(0, int(wp_char.get("mp") if wp_char.get("mp") is not None else 0))
+        if id(wp_char) in in_round_snaps:
+            e_hp, e_thp, e_mp = in_round_snaps[id(wp_char)]
+        else:
+            e_hp = max(0, int(wp_char.get("hp") if wp_char.get("hp") is not None else 0))
+            e_thp = max(0, int(wp_char.get("temp_hp") or 0))
+            e_mp = max(0, int(wp_char.get("mp") if wp_char.get("mp") is not None else 0))
         heal_amt = max(0, int(player_heal_by_name.get(wp_name, 0) or 0))
         dmg_amt = max(0, int(player_damage_by_name.get(wp_name, 0) or 0))
         thp_diff = e_thp - s_thp
@@ -1200,6 +1220,40 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 override_hp=e_hp if cur_entry["end_hp"] != e_hp else None,
                 override_mp=e_mp if cur_entry["end_mp"] != e_mp else None,
                 actor=wp_name,
+            )
+
+    for re_ev in deferred_re_events:
+        cid_ev = re_ev.get("character_id")
+        if cid_ev in vitals_ledger:
+            record_vitals_event(
+                vitals_ledger,
+                int(cid_ev),
+                kind=str(re_ev.get("kind") or "regen"),
+                hp_delta=int(re_ev.get("hp_delta", 0) or 0),
+                temp_hp_delta=int(re_ev.get("temp_hp_delta", 0) or 0),
+                mp_delta=int(re_ev.get("mp_delta", 0) or 0),
+                actor=str(re_ev.get("actor") or ""),
+            )
+
+    for wp_char, l_cid, _s_hp, _s_thp, _s_mp in working_start_snapshots:
+        if l_cid not in vitals_ledger:
+            continue
+        f_hp = max(0, int(wp_char.get("hp") if wp_char.get("hp") is not None else 0))
+        f_thp = max(0, int(wp_char.get("temp_hp") or 0))
+        f_mp = max(0, int(wp_char.get("mp") if wp_char.get("mp") is not None else 0))
+        cur_f = vitals_ledger[l_cid]
+        if cur_f["end_hp"] != f_hp or cur_f["end_mp"] != f_mp or cur_f["end_temp_hp"] != f_thp:
+            corr_thp = 0
+            if cur_f["end_temp_hp"] != f_thp:
+                corr_thp = f_thp if f_thp > cur_f["end_temp_hp"] else (f_thp - cur_f["end_temp_hp"])
+            record_vitals_event(
+                vitals_ledger,
+                l_cid,
+                kind="heal" if f_hp > cur_f["end_hp"] else ("damage" if f_hp < cur_f["end_hp"] else ("temp_hp" if f_thp != cur_f["end_temp_hp"] else ("mp_refund" if f_mp > cur_f["end_mp"] else "mp_cost"))),
+                temp_hp_delta=corr_thp,
+                override_hp=f_hp if cur_f["end_hp"] != f_hp else None,
+                override_mp=f_mp if cur_f["end_mp"] != f_mp else None,
+                actor=str(wp_char.get("name") or "Hero"),
             )
 
     return {

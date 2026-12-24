@@ -23,9 +23,12 @@ from mechanics.combat.attributes import calculate_combat_attributes
 
 from .formulas import (
     calculate_tactical_damage,
+    compute_crit_chance,
+    compute_hit_chance,
     get_elemental_multiplier,
     get_seasonal_weather_damage_mult,
     is_combat_target_wet,
+    resolve_attack_roll,
 )
 from .loadouts import compute_companion_vitals, ensure_combatant_loadout, tick_combatant_cooldowns
 from .status_effects import HARD_CC_NAMES, apply_status_effect, get_status_stat_modifiers, normalize_status_effect
@@ -273,8 +276,6 @@ def _execute_companion_tactical_attack(
         d_m = float(c_mods["damage_dealt_mult"])
         comp_attrs["atk"] = max(1, int(round(comp_attrs.get("atk", 15) * d_m)))
         comp_attrs["matk"] = max(1, int(round(comp_attrs.get("matk", 15) * d_m)))
-    if c_mods.get("accuracy_bonus"):
-        comp_attrs["acc"] = int(comp_attrs.get("acc", 66) + c_mods["accuracy_bonus"])
 
     base_weapon = dict(comp.get("weapon_profile") or get_enemy_weapon_profile(comp_arch))
     base_weapon.pop("attack_profiles", None)
@@ -289,22 +290,29 @@ def _execute_companion_tactical_attack(
 
     t_arch = target_m.get("archetype", "Brute")
     t_armor = dict(target_m.get("armor_profile") or get_enemy_armor_profile(t_arch))
-    t_attrs = calculate_combat_attributes(target_m.get("stats", {}))
+    t_attrs = calculate_combat_attributes(target_m)
     t_attrs.update({
         "weaknesses": target_m.get("weaknesses", []),
         "resistances": target_m.get("resistances", []),
         "immunities": target_m.get("immunities", []),
         "physicality": target_m.get("physicality", "corporeal"),
     })
-    t_mods = get_status_stat_modifiers(target_m)
-    t_attrs["eva"] = max(0, int(round(t_attrs.get("eva", 10) * float(t_mods.get("accuracy_mult", 1.0)))))
 
-    best_stat = max(["STR", "AGI", "INT", "PER"], key=lambda s: get_combatant_stat(comp, s, default=3))
-    c_val = get_combatant_stat(comp, best_stat, default=3)
-    m_def = get_combatant_stat(target_m, "END", default=3)
-    hit_chance = max(30, min(95, 65 + (c_val - m_def) * 6))
-    roll = random.randint(1, 100)
-    tier = "crit_success" if roll <= 10 else ("success" if roll <= hit_chance else "fail")
+    _rng = ctx.get("rng") if ctx.get("rng") is not None else random
+    # Single-owner status accuracy routing: keep accuracy_mult (Blinded) and accuracy_bonus separate
+    eff_c_acc = float(comp_attrs.get("acc", 66)) * float(c_mods.get("accuracy_mult", 1.0))
+    hit_chance = compute_hit_chance(
+        eff_c_acc,
+        float(t_attrs.get("eva", 11)),
+        status_acc_bonus=float(c_mods.get("accuracy_bonus", 0.0)),
+    )
+    crit_chance = compute_crit_chance(
+        get_combatant_stat(comp, "LUK", default=3),
+        weapon_crit_bonus=float(base_weapon.get("crit_bonus", 0.0)),
+        status_crit_bonus=float(c_mods.get("crit_flat", 0.0)),
+    )
+    roll_res = resolve_attack_roll(hit_chance, crit_chance, rng=_rng)
+    tier = roll_res["tier"]
 
     # Resolve linked SPELL_REGISTRY spell if Slot 3 points to one
     spell_id = skill.get("spell_id")
@@ -369,11 +377,68 @@ def _execute_companion_tactical_attack(
     return 0
 
 
-def resolve_ally_combat_phase(ctx: Dict[str, Any]) -> None:
-    """Executes Phase 2: Autonomous Constructs + Companion 3-Slot Priority AI."""
+def _resolve_single_construct_step(ctx: Dict[str, Any], c_unit: Dict[str, Any]) -> Dict[str, Any]:
+    enemies = ctx["enemies"]
+    combat_log = ctx["combat_log"]
+    companion_actions = ctx["companion_actions"]
+    apply_damage_to_enemy = ctx["apply_damage_to_enemy"]
+    windup = c_unit.get("queued_windup")
+    if not windup:
+        return {"actor": c_unit.get("name", "Construct"), "acted": False}
+    if windup.get("_queued_this_round"):
+        windup.pop("_queued_this_round", None)
+        combat_log.append(f"⚙️ **{c_unit['name']}** charges **{windup['name']}** for next turn!")
+        return {"actor": c_unit.get("name", "Construct"), "acted": True}
+    engageable_c = [
+        e for e in enemies
+        if e.get("hp", 0) > 0 and not (
+            e.get("requires_non_lethal_subdue") and (
+                e.get("is_breached")
+                or e.get("hp", 100) <= 1
+                or (e.get("hp", 100) / max(1, e.get("max_hp", 100))) <= float(e.get("subdue_threshold_pct") or 0.35)
+            )
+        )
+    ]
+    c_unit["queued_windup"] = None
+    if engageable_c:
+        t_foe = engageable_c[0]
+        w_dmg = int(windup.get("damage", 16))
+        apply_damage_to_enemy(t_foe, w_dmg, attacker=c_unit)
+        ctx["total_enemy_damage"] += w_dmg
+        if t_foe.get("hp", 0) > 0 and int(t_foe.get("max_stability", 0) or 0) > 0:
+            c_attr = str(windup.get("attr") or "aether")
+            c_w_mult = get_seasonal_weather_shred_mult(
+                c_attr,
+                ctx.get("seasonal_combat_modifiers"),
+                target_is_wet=is_combat_target_wet(t_foe, ctx),
+            )
+            c_shred = compute_stability_shred(15, c_attr, "vanguard", c_attr, t_foe, weather_shred_mult=c_w_mult)
+            c_br = apply_stability_and_break(t_foe, c_shred, c_attr, w_dmg, combat_log)
+            if c_br.get("triggered_break"):
+                t_foe["_breached_this_round"] = True
+            elif c_br.get("super_break_damage", 0) > 0:
+                sb = int(c_br["super_break_damage"])
+                apply_damage_to_enemy(t_foe, sb, attacker=c_unit)
+                ctx["total_enemy_damage"] += sb
+        combat_log.append(
+            f"🤖 **{c_unit['name']}** executed queued **{windup['name']}** on **{t_foe['name']}**: Dealt **{w_dmg} damage**!"
+        )
+        companion_actions.append({"actor": c_unit.get("name", "Construct"), "skill_id": "windup", "skill_name": windup["name"], "target": t_foe.get("name")})
+        ctx.setdefault("_step_hits", []).append(
+            {
+                "attacker": c_unit,
+                "target": t_foe,
+                "result": {"hit": True, "damage": w_dmg, "is_weapon_attack": True, "skip_stability_shred": True},
+                "pips_already_updated": True,
+            }
+        )
+    return {"actor": c_unit.get("name", "Construct"), "acted": True}
+
+
+def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, Any]:
+    """Execute one single companion, summon, or autonomous construct step."""
     enemies = ctx["enemies"]
     living_allies = ctx["living_allies"]
-    acting_char_name = ctx["acting_char_name"]
     is_anom_combat = ctx["is_anom_combat"]
     is_non_lethal_active = ctx["is_non_lethal_active"]
     scen_cbt = ctx["scen_cbt"]
@@ -388,56 +453,229 @@ def resolve_ally_combat_phase(ctx: Dict[str, Any]) -> None:
     companion_actions = ctx["companion_actions"]
     apply_damage_to_enemy = ctx["apply_damage_to_enemy"]
 
+    if not isinstance(comp, dict) or int(comp.get("hp", 0) or 0) <= 0:
+        return {"acted": False}
+
+    if is_anom_combat and comp.get("is_autonomous_construct"):
+        return _resolve_single_construct_step(ctx, comp)
+
     player_user_ids = {p.get("user_id") for p in player_chars if isinstance(p, dict) and p.get("user_id") is not None}
     player_names = {str(p.get("name") or "").strip().lower() for p in player_chars if isinstance(p, dict)}
 
+    living_enemies = [m for m in enemies if m.get("hp", 0) > 0]
+    if not living_enemies:
+        return {"acted": False}
+
+    if is_anom_combat and not comp.get("is_summon") and (
+        comp.get("anomalous_npc_tag") in ("special_agent", "civilian", "folklore_villager")
+        or comp.get("is_folklore_villager")
+    ):
+        from mechanics.characters.rosters.anomalous_npc_tags import resolve_anomalous_ally_combat_action
+        resolve_anomalous_ally_combat_action(
+            comp=comp,
+            living_enemies=living_enemies,
+            living_allies=living_allies,
+            current_npcs=current_npcs,
+            apply_damage_fn=apply_damage_to_enemy,
+            combat_log=combat_log,
+        )
+        companion_actions.append({"actor": comp.get("name", "Ally"), "skill_id": "anomalous_tag_action", "skill_name": "Anomalous Support"})
+        _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
+        return {"actor": comp.get("name", "Ally"), "acted": True}
+
+    comp_name = comp.get("name", "Companion")
+    comp_arch = comp.get("archetype", "Companion")
+    comp_lvl = max(1, int(comp.get("level", 1) or 1))
+    anom_tag = str(comp.get("anomalous_npc_tag") or "").strip().lower()
+    is_civilian = anom_tag == "civilian"
+
+    if not comp.get("is_summon") and ("max_hp" not in comp or int(comp.get("max_hp") or 0) <= 25):
+        old_max = int(comp.get("max_hp") or 0)
+        old_hp = comp.get("hp")
+        new_max_hp, new_max_mp = compute_companion_vitals(comp_lvl, comp.get("stats") or {}, is_civilian=is_civilian)
+        comp["max_hp"] = new_max_hp
+        comp["max_mp"] = new_max_mp
+        if old_hp is None or (0 < old_max <= 25 and int(old_hp) >= old_max):
+            comp["hp"] = new_max_hp
+        else:
+            comp["hp"] = min(new_max_hp, int(old_hp))
+        if comp.get("mp") is None or (0 < old_max <= 25):
+            comp["mp"] = new_max_mp
+        else:
+            comp["mp"] = min(new_max_mp, int(comp["mp"]))
+
+    if "max_mp" not in comp:
+        comp["max_mp"] = 0 if is_civilian else 20
+    if "mp" not in comp:
+        comp["mp"] = comp["max_mp"]
+
+    tick_combatant_cooldowns(comp)
+    loadout = ensure_combatant_loadout(comp, scenario_key=scen_cbt)
+    cds = comp.setdefault("skill_cooldowns", {})
+    slots = {int(s.get("slot", i + 1)): s for i, s in enumerate(loadout) if isinstance(s, dict)}
+    slot1: Dict[str, Any] = slots.get(1) or {"id": "weapon_strike", "slot": 1, "name": "Weapon Strike", "category": "attack", "mana_cost": 0, "cooldown": 0, "damage_mult": 1.0}
+    slot2: Optional[Dict[str, Any]] = slots.get(2)
+    slot3: Optional[Dict[str, Any]] = slots.get(3)
+
+    comp_mp = int(comp.get("mp", 0) or 0)
+    comp_stats = comp.get("stats", {})
+
+    # Priority 1: Emergency Triage Heal (ally <= 30% HP)
+    critically_wounded = [
+        a for a in living_allies
+        if a.get("hp", 0) > 0 and (float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100)))) <= 0.30
+    ]
+    heal_skill: Optional[Dict[str, Any]] = None
+    if critically_wounded:
+        if slot3 and int(slot3.get("heal_amount", 0) or 0) > 0 and int(cds.get(slot3["id"], 0) or 0) <= 0 and comp_mp >= int(slot3.get("mana_cost", 0) or 0):
+            heal_skill = slot3
+        elif slot2 and int(slot2.get("heal_amount", 0) or 0) > 0 and int(cds.get(slot2["id"], 0) or 0) <= 0 and comp_mp >= int(slot2.get("mana_cost", 0) or 0):
+            heal_skill = slot2
+        elif (comp_arch in ("Caster", "Support", "Medic", "Cleric", "Sage") or comp_stats.get("INT", 3) >= 5) and comp_mp >= 6:
+            heal_skill = {"id": "emergency_aid", "name": "Restorative Aid", "mana_cost": 6, "cooldown": 0, "heal_amount": comp_lvl * 6 + 15}
+
+    if critically_wounded and heal_skill:
+        heal_target = min(critically_wounded, key=lambda a: float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100))))
+        heal_cost = int(heal_skill.get("mana_cost", 0) or 0)
+        heal_amt = int(heal_skill.get("heal_amount") or (comp_lvl * 6 + 15))
+        comp["mp"] = max(0, comp_mp - heal_cost)
+        if int(heal_skill.get("cooldown", 0) or 0) > 0:
+            cds[str(heal_skill["id"])] = int(heal_skill["cooldown"])
+        t_name = str(heal_target.get("name") or "Ally")
+        t_hp = int(heal_target.get("hp", 100) or 0)
+        caps = (ctx.get("effective_caps_by_name") or {}).get(t_name)
+        t_max = int(caps[0]) if caps is not None else max(1, int(heal_target.get("max_hp", 100) or 100))
+        heal_target["hp"] = min(t_max, t_hp + heal_amt)
+        actual_healed = heal_target["hp"] - t_hp
+        if t_name in player_heal_by_name:
+            player_heal_by_name[t_name] += actual_healed
+        combat_log.append(f"✨ **{comp_name}** channeled **{heal_skill['name']}** into **{t_name}**: Restored **+{actual_healed} HP**!")
+        if actual_healed > 0:
+            all_eids = [str(e.get("id") or e.get("name")) for e in living_enemies if e.get("hp", 0) > 0]
+            update_threat_on_action(
+                threat_matrix, str(comp_name), "heal", [], all_eids,
+                effective_healing=actual_healed, sticky_taunts=sticky_taunts,
+            )
+        companion_actions.append({"actor": comp_name, "skill_id": str(heal_skill["id"]), "skill_name": str(heal_skill["name"]), "target": t_name, "heal": actual_healed})
+        _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
+        return {"actor": comp_name, "acted": True, "heal": actual_healed}
+
+    target_m = _pick_safe_target(living_enemies, is_non_lethal_active)
+
+    # Priority 2: Smart Emergency Peel Only (Guardian/Vanguard/Tank Intercept Taunt)
+    if slot2 and slot2.get("id") == "intercept_taunt" and int(cds.get("intercept_taunt", 0) or 0) <= 0:
+        has_stalker_foe = any(
+            any(tok in str(e.get("archetype") or "").lower() for tok in ("stalker", "assassin"))
+            for e in living_enemies
+        )
+        needs_peel = False
+        comp_name_low = str(comp_name or "").strip().lower()
+        for ally in living_allies:
+            a_name_low = str(ally.get("name") or "").strip().lower()
+            if ally is comp or (comp_name_low and a_name_low == comp_name_low):
+                continue
+            a_hp = int(ally.get("hp", 0) or 0)
+            a_max = max(1, int(ally.get("max_hp", 1) or 1))
+            if a_hp <= 0:
+                continue
+            ratio = a_hp / float(a_max)
+            a_arch_low = f"{ally.get('archetype', '')} {ally.get('combat_archetype', '')}".lower()
+            is_vip = (a_name_low in player_names) or any(h in a_arch_low for h in ("healer", "medic", "cleric", "support", "caster"))
+            if (is_vip and ratio < 0.40) or (has_stalker_foe and ratio < 0.25):
+                needs_peel = True
+                break
+
+        if needs_peel:
+            cds["intercept_taunt"] = int(slot2.get("cooldown", 3) or 3)
+            if slot2.get("self_status"):
+                apply_status_effect(comp, str(slot2["self_status"]), source="intercept_taunt")
+            peel_dmg = _execute_companion_tactical_attack(ctx, comp, slot2, target_m, scen_cbt)
+            target_eid = str(target_m.get("id") or target_m.get("name"))
+            all_eids = [str(e.get("id") or e.get("name")) for e in living_enemies if e.get("hp", 0) > 0]
+            update_threat_on_action(
+                threat_matrix, str(comp_name), "taunt", [target_eid], all_eids,
+                damage_dealt=peel_dmg, is_taunt=True, sticky_taunts=sticky_taunts,
+            )
+            combat_log.append(f"🛡️ **{comp_name}** intercepted the assault with **Intercept Taunt**, drawing **{target_m['name']}** away from wounded allies!")
+            companion_actions.append({"actor": comp_name, "skill_id": "intercept_taunt", "skill_name": slot2["name"], "target": target_m.get("name"), "damage": peel_dmg})
+            _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
+            if peel_dmg > 0:
+                ctx.setdefault("_step_hits", []).append({"attacker": comp, "target": target_m, "result": {"hit": True, "damage": peel_dmg, "skip_stability_shred": True}})
+            return {"actor": comp_name, "acted": True, "damage": peel_dmg}
+
+    # Priority 3: Slot 3 Genre Skill / SPELL_REGISTRY
+    if slot3 and int(cds.get(slot3["id"], 0) or 0) <= 0 and comp_mp >= int(slot3.get("mana_cost", 0) or 0):
+        s3_cost = int(slot3.get("mana_cost", 0) or 0)
+        subdue_safe = not (
+            slot3.get("target_type") in ("single_enemy", "all_enemies")
+            and target_m.get("requires_non_lethal_subdue")
+            and (target_m.get("hp", 100) / max(1, target_m.get("max_hp", 100))) <= float(target_m.get("subdue_threshold_pct") or 0.35)
+        )
+        if slot3.get("category") == "support":
+            comp["mp"] = max(0, comp_mp - s3_cost)
+            cds[str(slot3["id"])] = int(slot3.get("cooldown", 2) or 2)
+            buff_target = next((a for a in living_allies if str(a.get("name") or "").strip().lower() in player_names and a.get("hp", 0) > 0), comp)
+            if slot3.get("status_ailment"):
+                apply_status_effect(buff_target, f"{slot3['status_ailment']} [2 turns]", source="ally_support")
+            combat_log.append(f"🛡️ **{comp_name}** cast **{slot3['name']}**, fortifying **{buff_target.get('name', comp_name)}**!")
+            companion_actions.append({"actor": comp_name, "skill_id": str(slot3["id"]), "skill_name": str(slot3["name"]), "target": buff_target.get("name")})
+            _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
+            return {"actor": comp_name, "acted": True}
+        elif subdue_safe:
+            comp["mp"] = max(0, comp_mp - s3_cost)
+            cds[str(slot3["id"])] = int(slot3.get("cooldown", 2) or 2)
+            s3_dmg = _execute_companion_tactical_attack(ctx, comp, slot3, target_m, scen_cbt)
+            companion_actions.append({"actor": comp_name, "skill_id": str(slot3["id"]), "skill_name": str(slot3["name"]), "target": target_m.get("name"), "damage": s3_dmg})
+            _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
+            if s3_dmg > 0:
+                ctx.setdefault("_step_hits", []).append({"attacker": comp, "target": target_m, "result": {"hit": True, "damage": s3_dmg, "skip_stability_shred": True}})
+            return {"actor": comp_name, "acted": True, "damage": s3_dmg}
+
+    # Priority 4: Slot 2 Non-Taunt / Non-Heal Tactical Skill
+    if slot2 and int(cds.get(slot2["id"], 0) or 0) <= 0:
+        s2_id = str(slot2.get("id") or "")
+        if s2_id == "take_cover":
+            c_hp = int(comp.get("hp", 100) or 0)
+            c_max = max(1, int(comp.get("max_hp", 100) or 100))
+            if (c_hp / float(c_max)) < 0.60:
+                cds["take_cover"] = int(slot2.get("cooldown", 3) or 3)
+                apply_status_effect(comp, str(slot2.get("status_ailment") or "Braced [+4 DT] [1 turn]"), source="take_cover")
+                combat_log.append(f"🛡️ **{comp_name}** took defensive cover to stay safe!")
+                companion_actions.append({"actor": comp_name, "skill_id": "take_cover", "skill_name": slot2["name"], "target": comp_name})
+                _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
+                return {"actor": comp_name, "acted": True}
+        elif s2_id not in ("intercept_taunt", "field_triage", "take_cover"):
+            cds[s2_id] = int(slot2.get("cooldown", 2) or 2)
+            s2_dmg = _execute_companion_tactical_attack(ctx, comp, slot2, target_m, scen_cbt)
+            companion_actions.append({"actor": comp_name, "skill_id": s2_id, "skill_name": slot2["name"], "target": target_m.get("name"), "damage": s2_dmg})
+            _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
+            if s2_dmg > 0:
+                ctx.setdefault("_step_hits", []).append({"attacker": comp, "target": target_m, "result": {"hit": True, "damage": s2_dmg, "skip_stability_shred": True}})
+            return {"actor": comp_name, "acted": True, "damage": s2_dmg}
+
+    # Priority 5: Slot 1 Basic Weapon / 0-MP Cantrip
+    s1_dmg = _execute_companion_tactical_attack(ctx, comp, slot1, target_m, scen_cbt)
+    companion_actions.append({"actor": comp_name, "skill_id": str(slot1["id"]), "skill_name": str(slot1["name"]), "target": target_m.get("name"), "damage": s1_dmg})
+    _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
+    if s1_dmg > 0:
+        ctx.setdefault("_step_hits", []).append({"attacker": comp, "target": target_m, "result": {"hit": True, "damage": s1_dmg, "is_weapon_attack": True, "skip_stability_shred": True}})
+    return {"actor": comp_name, "acted": True, "damage": s1_dmg}
+
+
+def resolve_ally_combat_phase(ctx: Dict[str, Any]) -> None:
+    """Compatibility wrapper: executes Phase 2 Autonomous Constructs + Companion 3-Slot Priority AI."""
+    living_allies = ctx["living_allies"]
+    acting_char_name = ctx["acting_char_name"]
+    is_anom_combat = ctx["is_anom_combat"]
+    player_chars = ctx["player_chars"]
+
+    player_user_ids = {p.get("user_id") for p in player_chars if isinstance(p, dict) and p.get("user_id") is not None}
+
     if is_anom_combat:
         for c_unit in [a for a in living_allies if a.get("is_autonomous_construct") and a.get("hp", 0) > 0]:
-            windup = c_unit.get("queued_windup")
-            if not windup:
-                continue
-            if windup.get("_queued_this_round"):
-                windup.pop("_queued_this_round", None)
-                combat_log.append(f"⚙️ **{c_unit['name']}** charges **{windup['name']}** for next turn!")
-                continue
-            engageable_c = [
-                e for e in enemies
-                if e.get("hp", 0) > 0 and not (
-                    e.get("requires_non_lethal_subdue") and (
-                        e.get("is_breached")
-                        or e.get("hp", 100) <= 1
-                        or (e.get("hp", 100) / max(1, e.get("max_hp", 100))) <= float(e.get("subdue_threshold_pct") or 0.35)
-                    )
-                )
-            ]
-            c_unit["queued_windup"] = None
-            if engageable_c:
-                t_foe = engageable_c[0]
-                w_dmg = int(windup.get("damage", 16))
-                apply_damage_to_enemy(t_foe, w_dmg, attacker=c_unit)
-                ctx["total_enemy_damage"] += w_dmg
-                if t_foe.get("hp", 0) > 0 and int(t_foe.get("max_stability", 0) or 0) > 0:
-                    c_attr = str(windup.get("attr") or "aether")
-                    c_w_mult = get_seasonal_weather_shred_mult(
-                        c_attr,
-                        ctx.get("seasonal_combat_modifiers"),
-                        target_is_wet=is_combat_target_wet(t_foe, ctx),
-                    )
-                    c_shred = compute_stability_shred(15, c_attr, "vanguard", c_attr, t_foe, weather_shred_mult=c_w_mult)
-                    c_br = apply_stability_and_break(t_foe, c_shred, c_attr, w_dmg, combat_log)
-                    if c_br.get("triggered_break"):
-                        t_foe["_breached_this_round"] = True
-                    elif c_br.get("super_break_damage", 0) > 0:
-                        sb = int(c_br["super_break_damage"])
-                        apply_damage_to_enemy(t_foe, sb, attacker=c_unit)
-                        ctx["total_enemy_damage"] += sb
-                combat_log.append(
-                    f"🤖 **{c_unit['name']}** executed queued **{windup['name']}** on **{t_foe['name']}**: Dealt **{w_dmg} damage**!"
-                )
-                companion_actions.append({"actor": c_unit.get("name", "Construct"), "skill_id": "windup", "skill_name": windup["name"], "target": t_foe.get("name")})
+            resolve_ally_step(ctx, c_unit)
 
     seen_comp_names: set[str] = {str(acting_char_name or "").strip().lower()}
-    living_companions: List[Dict[str, Any]] = []
     for ally in living_allies:
         if not isinstance(ally, dict) or ally.get("hp", 0) <= 0 or ally.get("is_autonomous_construct"):
             continue
@@ -447,194 +685,4 @@ def resolve_ally_combat_phase(ctx: Dict[str, Any]) -> None:
         if ally.get("user_id") is not None and ally.get("user_id") in player_user_ids:
             continue
         seen_comp_names.add(aname_low)
-        living_companions.append(ally)
-
-    for comp in living_companions:
-        living_enemies = [m for m in enemies if m.get("hp", 0) > 0]
-        if not living_enemies:
-            break
-
-        if is_anom_combat and not comp.get("is_summon") and (
-            comp.get("anomalous_npc_tag") in ("special_agent", "civilian", "folklore_villager")
-            or comp.get("is_folklore_villager")
-        ):
-            from mechanics.characters.rosters.anomalous_npc_tags import resolve_anomalous_ally_combat_action
-            resolve_anomalous_ally_combat_action(
-                comp=comp,
-                living_enemies=living_enemies,
-                living_allies=living_allies,
-                current_npcs=current_npcs,
-                apply_damage_fn=apply_damage_to_enemy,
-                combat_log=combat_log,
-            )
-            companion_actions.append({"actor": comp.get("name", "Ally"), "skill_id": "anomalous_tag_action", "skill_name": "Anomalous Support"})
-            _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-            continue
-
-        comp_name = comp.get("name", "Companion")
-        comp_arch = comp.get("archetype", "Companion")
-        comp_lvl = max(1, int(comp.get("level", 1) or 1))
-        anom_tag = str(comp.get("anomalous_npc_tag") or "").strip().lower()
-        is_civilian = anom_tag == "civilian"
-
-        if not comp.get("is_summon") and ("max_hp" not in comp or int(comp.get("max_hp") or 0) <= 25):
-            old_max = int(comp.get("max_hp") or 0)
-            old_hp = comp.get("hp")
-            new_max_hp, new_max_mp = compute_companion_vitals(comp_lvl, comp.get("stats") or {}, is_civilian=is_civilian)
-            comp["max_hp"] = new_max_hp
-            comp["max_mp"] = new_max_mp
-            if old_hp is None or (0 < old_max <= 25 and int(old_hp) >= old_max):
-                comp["hp"] = new_max_hp
-            else:
-                comp["hp"] = min(new_max_hp, int(old_hp))
-            if comp.get("mp") is None or (0 < old_max <= 25):
-                comp["mp"] = new_max_mp
-            else:
-                comp["mp"] = min(new_max_mp, int(comp["mp"]))
-
-        if "max_mp" not in comp:
-            comp["max_mp"] = 0 if is_civilian else 20
-        if "mp" not in comp:
-            comp["mp"] = comp["max_mp"]
-
-        tick_combatant_cooldowns(comp)
-        loadout = ensure_combatant_loadout(comp, scenario_key=scen_cbt)
-        cds = comp.setdefault("skill_cooldowns", {})
-        slots = {int(s.get("slot", i + 1)): s for i, s in enumerate(loadout) if isinstance(s, dict)}
-        slot1: Dict[str, Any] = slots.get(1) or {"id": "weapon_strike", "slot": 1, "name": "Weapon Strike", "category": "attack", "mana_cost": 0, "cooldown": 0, "damage_mult": 1.0}
-        slot2: Optional[Dict[str, Any]] = slots.get(2)
-        slot3: Optional[Dict[str, Any]] = slots.get(3)
-
-        comp_mp = int(comp.get("mp", 0) or 0)
-        comp_stats = comp.get("stats", {})
-
-        # Priority 1: Emergency Triage Heal (ally <= 30% HP)
-        critically_wounded = [
-            a for a in living_allies
-            if a.get("hp", 0) > 0 and (float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100)))) <= 0.30
-        ]
-        heal_skill: Optional[Dict[str, Any]] = None
-        if critically_wounded:
-            if slot3 and int(slot3.get("heal_amount", 0) or 0) > 0 and int(cds.get(slot3["id"], 0) or 0) <= 0 and comp_mp >= int(slot3.get("mana_cost", 0) or 0):
-                heal_skill = slot3
-            elif slot2 and int(slot2.get("heal_amount", 0) or 0) > 0 and int(cds.get(slot2["id"], 0) or 0) <= 0 and comp_mp >= int(slot2.get("mana_cost", 0) or 0):
-                heal_skill = slot2
-            elif (comp_arch in ("Caster", "Support", "Medic", "Cleric", "Sage") or comp_stats.get("INT", 3) >= 5) and comp_mp >= 6:
-                heal_skill = {"id": "emergency_aid", "name": "Restorative Aid", "mana_cost": 6, "cooldown": 0, "heal_amount": comp_lvl * 6 + 15}
-
-        if critically_wounded and heal_skill:
-            heal_target = min(critically_wounded, key=lambda a: float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100))))
-            heal_cost = int(heal_skill.get("mana_cost", 0) or 0)
-            heal_amt = int(heal_skill.get("heal_amount") or (comp_lvl * 6 + 15))
-            comp["mp"] = max(0, comp_mp - heal_cost)
-            if int(heal_skill.get("cooldown", 0) or 0) > 0:
-                cds[str(heal_skill["id"])] = int(heal_skill["cooldown"])
-            t_hp = int(heal_target.get("hp", 100) or 0)
-            t_max = int(heal_target.get("max_hp", 100) or 100)
-            heal_target["hp"] = min(t_max, t_hp + heal_amt)
-            actual_healed = heal_target["hp"] - t_hp
-            t_name = heal_target.get("name", "Ally")
-            if t_name in player_heal_by_name:
-                player_heal_by_name[t_name] += actual_healed
-            combat_log.append(f"✨ **{comp_name}** channeled **{heal_skill['name']}** into **{t_name}**: Restored **+{actual_healed} HP**!")
-            if actual_healed > 0:
-                all_eids = [str(e.get("id") or e.get("name")) for e in living_enemies if e.get("hp", 0) > 0]
-                update_threat_on_action(
-                    threat_matrix, str(comp_name), "heal", [], all_eids,
-                    effective_healing=actual_healed, sticky_taunts=sticky_taunts,
-                )
-            companion_actions.append({"actor": comp_name, "skill_id": str(heal_skill["id"]), "skill_name": str(heal_skill["name"]), "target": t_name, "heal": actual_healed})
-            _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-            continue
-
-        target_m = _pick_safe_target(living_enemies, is_non_lethal_active)
-
-        # Priority 2: Smart Emergency Peel Only (Guardian/Vanguard/Tank Intercept Taunt)
-        if slot2 and slot2.get("id") == "intercept_taunt" and int(cds.get("intercept_taunt", 0) or 0) <= 0:
-            has_stalker_foe = any(
-                any(tok in str(e.get("archetype") or "").lower() for tok in ("stalker", "assassin"))
-                for e in living_enemies
-            )
-            needs_peel = False
-            comp_name_low = str(comp_name or "").strip().lower()
-            for ally in living_allies:
-                a_name_low = str(ally.get("name") or "").strip().lower()
-                if ally is comp or (comp_name_low and a_name_low == comp_name_low):
-                    continue
-                a_hp = int(ally.get("hp", 0) or 0)
-                a_max = max(1, int(ally.get("max_hp", 1) or 1))
-                if a_hp <= 0:
-                    continue
-                ratio = a_hp / float(a_max)
-                a_arch_low = f"{ally.get('archetype', '')} {ally.get('combat_archetype', '')}".lower()
-                is_vip = (a_name_low in player_names) or any(h in a_arch_low for h in ("healer", "medic", "cleric", "support", "caster"))
-                if (is_vip and ratio < 0.40) or (has_stalker_foe and ratio < 0.25):
-                    needs_peel = True
-                    break
-
-            if needs_peel:
-                cds["intercept_taunt"] = int(slot2.get("cooldown", 3) or 3)
-                if slot2.get("self_status"):
-                    apply_status_effect(comp, str(slot2["self_status"]), source="intercept_taunt")
-                peel_dmg = _execute_companion_tactical_attack(ctx, comp, slot2, target_m, scen_cbt)
-                target_eid = str(target_m.get("id") or target_m.get("name"))
-                all_eids = [str(e.get("id") or e.get("name")) for e in living_enemies if e.get("hp", 0) > 0]
-                update_threat_on_action(
-                    threat_matrix, str(comp_name), "taunt", [target_eid], all_eids,
-                    damage_dealt=peel_dmg, is_taunt=True, sticky_taunts=sticky_taunts,
-                )
-                combat_log.append(f"🛡️ **{comp_name}** intercepted the assault with **Intercept Taunt**, drawing **{target_m['name']}** away from wounded allies!")
-                companion_actions.append({"actor": comp_name, "skill_id": "intercept_taunt", "skill_name": slot2["name"], "target": target_m.get("name"), "damage": peel_dmg})
-                _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-                continue
-
-        # Priority 3: Slot 3 Genre Skill / SPELL_REGISTRY
-        if slot3 and int(cds.get(slot3["id"], 0) or 0) <= 0 and comp_mp >= int(slot3.get("mana_cost", 0) or 0):
-            s3_cost = int(slot3.get("mana_cost", 0) or 0)
-            subdue_safe = not (
-                slot3.get("target_type") in ("single_enemy", "all_enemies")
-                and target_m.get("requires_non_lethal_subdue")
-                and (target_m.get("hp", 100) / max(1, target_m.get("max_hp", 100))) <= float(target_m.get("subdue_threshold_pct") or 0.35)
-            )
-            if slot3.get("category") == "support":
-                comp["mp"] = max(0, comp_mp - s3_cost)
-                cds[str(slot3["id"])] = int(slot3.get("cooldown", 2) or 2)
-                buff_target = next((a for a in living_allies if str(a.get("name") or "").strip().lower() in player_names and a.get("hp", 0) > 0), comp)
-                if slot3.get("status_ailment"):
-                    apply_status_effect(buff_target, f"{slot3['status_ailment']} [2 turns]", source="ally_support")
-                combat_log.append(f"🛡️ **{comp_name}** cast **{slot3['name']}**, fortifying **{buff_target.get('name', comp_name)}**!")
-                companion_actions.append({"actor": comp_name, "skill_id": str(slot3["id"]), "skill_name": str(slot3["name"]), "target": buff_target.get("name")})
-                _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-                continue
-            elif subdue_safe:
-                comp["mp"] = max(0, comp_mp - s3_cost)
-                cds[str(slot3["id"])] = int(slot3.get("cooldown", 2) or 2)
-                s3_dmg = _execute_companion_tactical_attack(ctx, comp, slot3, target_m, scen_cbt)
-                companion_actions.append({"actor": comp_name, "skill_id": str(slot3["id"]), "skill_name": str(slot3["name"]), "target": target_m.get("name"), "damage": s3_dmg})
-                _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-                continue
-
-        # Priority 4: Slot 2 Non-Taunt / Non-Heal Tactical Skill
-        if slot2 and int(cds.get(slot2["id"], 0) or 0) <= 0:
-            s2_id = str(slot2.get("id") or "")
-            if s2_id == "take_cover":
-                c_hp = int(comp.get("hp", 100) or 0)
-                c_max = max(1, int(comp.get("max_hp", 100) or 100))
-                if (c_hp / float(c_max)) < 0.60:
-                    cds["take_cover"] = int(slot2.get("cooldown", 3) or 3)
-                    apply_status_effect(comp, str(slot2.get("status_ailment") or "Braced [+4 DT] [1 turn]"), source="take_cover")
-                    combat_log.append(f"🛡️ **{comp_name}** took defensive cover to stay safe!")
-                    companion_actions.append({"actor": comp_name, "skill_id": "take_cover", "skill_name": slot2["name"], "target": comp_name})
-                    _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-                    continue
-            elif s2_id not in ("intercept_taunt", "field_triage", "take_cover"):
-                cds[s2_id] = int(slot2.get("cooldown", 2) or 2)
-                s2_dmg = _execute_companion_tactical_attack(ctx, comp, slot2, target_m, scen_cbt)
-                companion_actions.append({"actor": comp_name, "skill_id": s2_id, "skill_name": slot2["name"], "target": target_m.get("name"), "damage": s2_dmg})
-                _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-                continue
-
-        # Priority 5: Slot 1 Basic Weapon / 0-MP Cantrip
-        s1_dmg = _execute_companion_tactical_attack(ctx, comp, slot1, target_m, scen_cbt)
-        companion_actions.append({"actor": comp_name, "skill_id": str(slot1["id"]), "skill_name": str(slot1["name"]), "target": target_m.get("name"), "damage": s1_dmg})
-        _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
+        resolve_ally_step(ctx, ally)

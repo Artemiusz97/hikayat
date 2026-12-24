@@ -131,6 +131,8 @@ def resolve_player_spell_action(
                 m_dmg = int(round(m_dmg * 1.5))
             applied_dmg = apply_damage_to_enemy(target_enemy, m_dmg)
             ctx["total_enemy_damage"] += applied_dmg
+            if applied_dmg > 0:
+                ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": target_enemy, "result": {"hit": True, "damage": applied_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
             crit_tag = " *(Critical hit!)*" if tier == "crit_success" else ""
             combat_log.append(f"🔮 **{acting_char_name}** cast magic on **{target_enemy['name']}**: Dealt **{applied_dmg} damage**{crit_tag}.")
         return
@@ -232,6 +234,10 @@ def resolve_player_spell_action(
             return 0
         return dmg
 
+    _eff_caps = (ctx.get("effective_caps_by_name") or {}).get(acting_char_name)
+    _eff_max_hp = int(_eff_caps[0]) if _eff_caps is not None else max(1, int(player_attrs.get("effective_max_hp") or acting_char_data.get("max_hp", 100) or 100))
+    _eff_max_mp = int(_eff_caps[1]) if _eff_caps is not None else max(0, int(player_attrs.get("effective_max_mp") if player_attrs.get("effective_max_mp") is not None else acting_char_data.get("max_mp", 50)))
+
     if discipline == "attack":
         if is_vanished or any("invisib" in normalize_status_effect(s)["name"].lower() for s in acting_char_data.get("status_effects", [])):
             acting_char_data["status_effects"] = [
@@ -256,6 +262,7 @@ def resolve_player_spell_action(
                 apply_damage_to_enemy(m, dmg)
                 if dmg > 0:
                     post_resolve_fn(m, _shred_aoe, _attr_aoe)
+                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
                 ctx["total_enemy_damage"] += dmg
                 glance_tag = " *(Glancing blast!)*" if is_glancing else ""
                 if first:
@@ -285,6 +292,7 @@ def resolve_player_spell_action(
                 apply_damage_to_enemy(m, dmg)
                 if dmg > 0:
                     post_resolve_fn(m, _shred_ch, _attr_ch)
+                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
                 ctx["total_enemy_damage"] += dmg
                 if bounce_idx == 0:
                     combat_log.append(
@@ -335,6 +343,7 @@ def resolve_player_spell_action(
                 )
                 apply_damage_to_enemy(target_enemy, m_dmg)
                 post_resolve_fn(target_enemy, _shred_st, _attr_st)
+                ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": target_enemy, "result": {"hit": True, "damage": m_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
                 ctx["total_enemy_damage"] += m_dmg
                 crit_tag = " *(Critical hit!)*" if tier == "crit_success" else ""
                 combat_log.append(
@@ -353,9 +362,8 @@ def resolve_player_spell_action(
         if ctx["total_enemy_damage"] > 0:
             if "vampiric" in spell_affixes:
                 leech_val = max(1, int(round(ctx["total_enemy_damage"] * 0.25)))
-                max_hp = acting_char_data.get("max_hp", 100)
                 old_hp = acting_char_data.get("hp", 0)
-                acting_char_data["hp"] = min(max_hp, old_hp + leech_val)
+                acting_char_data["hp"] = min(_eff_max_hp, old_hp + leech_val)
                 actual_leech = acting_char_data["hp"] - old_hp
                 player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + actual_leech
                 combat_log.append(f"🩸 **{acting_char_name}** siphoned **{actual_leech} HP** with Vampiric Touch!")
@@ -382,7 +390,7 @@ def resolve_player_spell_action(
             if ctx["total_enemy_damage"] > 0 and spell.get("lifesteal_pct") and not action.get("is_lethal_overdraw"):
                 _ls_val = max(1, int(round(ctx["total_enemy_damage"] * float(spell["lifesteal_pct"]))))
                 _old_h = int(acting_char_data.get("hp", 0) or 0)
-                acting_char_data["hp"] = min(int(acting_char_data.get("max_hp", 100) or 100), _old_h + _ls_val)
+                acting_char_data["hp"] = min(_eff_max_hp, _old_h + _ls_val)
                 _gained_h = acting_char_data["hp"] - _old_h
                 if _gained_h > 0:
                     player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + _gained_h
@@ -438,21 +446,21 @@ def resolve_player_spell_action(
             apply_status_effect(acting_char_data, f"Harmony ({spell['mono_attribute_buff'].title()}) [2 turns]", source="support_spell")
         if spell.get("heal_self_pct") or spell.get("heals_party_pct"):
             _hp_pct_s = float(spell.get("heals_party_pct") or spell.get("heal_self_pct") or 0.25)
-            heal_val = max(4, int(round(acting_char_data.get("max_hp", 70) * _hp_pct_s * emp_mult)))
+            heal_val = max(4, int(round(_eff_max_hp * _hp_pct_s * emp_mult)))
             if not action.get("is_lethal_overdraw"):
-                acting_char_data["hp"] = min(acting_char_data.get("max_hp", 100), acting_char_data.get("hp", 0) + heal_val)
+                acting_char_data["hp"] = min(_eff_max_hp, acting_char_data.get("hp", 0) + heal_val)
                 player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + heal_val
             combat_log.append(f"💚 **{acting_char_name}** invoked **{spell['name']}**: Restored **{heal_val} HP**.")
         elif "heal_amount" in spell:
             heal_val = int(round(spell["heal_amount"] * emp_mult))
             if tier == "crit_success":
                 heal_val = int(round(heal_val * 1.4))
-            acting_char_data["hp"] = min(acting_char_data.get("max_hp", 100), acting_char_data.get("hp", 0) + heal_val)
+            acting_char_data["hp"] = min(_eff_max_hp, acting_char_data.get("hp", 0) + heal_val)
             player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + heal_val
             combat_log.append(f"💚 **{acting_char_name}** cast **{spell['name']}**: Restored **{heal_val} HP**.")
         elif "mp_amount" in spell:
             mp_gain = int(round(spell["mp_amount"] * emp_mult))
-            acting_char_data["mp"] = min(acting_char_data.get("max_mp", 100), acting_char_data.get("mp", 0) + mp_gain)
+            acting_char_data["mp"] = min(_eff_max_mp, acting_char_data.get("mp", 0) + mp_gain)
             player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) + mp_gain
             combat_log.append(f"💙 **{acting_char_name}** cast **{spell['name']}**: Restored **{mp_gain} MP**.")
         else:

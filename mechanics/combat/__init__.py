@@ -56,3 +56,22 @@ from .bridge import (
     register_scenario_adapter,
 )
 from .adapters import AnomalousCombatAdapter
+from .initiative import (
+    ACTION_PRIORITY,
+    SIDE_RANK,
+    compute_initiative_score,
+    get_action_priority,
+    predict_initiative_order,
+    sort_turn_queue,
+)
+from .custom_classifier import (
+    classify_custom_combat_action,
+)
+from .round_engine import (
+    build_round_queue,
+    evaluate_pre_lethal_hooks,
+    execute_dynamic_round,
+)
+from .player_turn import resolve_player_step
+from .ally_turn import resolve_ally_step
+from .enemy_turn import resolve_enemy_step
