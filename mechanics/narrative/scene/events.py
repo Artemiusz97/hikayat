@@ -26,6 +26,8 @@ class EventBus:
         for handler in handlers:
             try:
                 handler(event)
+            except (NameError, UnboundLocalError, ImportError):
+                raise
             except Exception as e:
                 log.exception(f"Error handling event {type(event).__name__}: {e}")
 

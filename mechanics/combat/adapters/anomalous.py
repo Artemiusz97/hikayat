@@ -167,27 +167,46 @@ class AnomalousCombatAdapter:
             ctx.extra["last_break_result"] = br_res
 
         # 2. Ult Pip economy (+1 Pip on weapon or ability hit, +1 on Break, 0 on Ult cast)
-        p_key = _pip_key_for_actor(attacker)
-        session = ctx.session if isinstance(ctx.session, dict) else None
-        pips_map: Dict[str, int] = {}
-        if session is not None and isinstance(session.get("player_resonance_pips"), dict):
-            pips_map = dict(session["player_resonance_pips"])
-        elif isinstance(ctx.extra.get("player_resonance_pips"), dict):
-            pips_map = dict(ctx.extra["player_resonance_pips"])
-        cur_pips = int(pips_map.get(p_key, attacker.get("ult_pips", 0) or 0))
-        new_pips = update_encounter_pips(
-            cur_pips,
-            hit_landed=True,
-            triggered_break_this_turn=bool(br_res.get("triggered_break")),
-            cast_ultimate=bool(result.get("cast_ultimate")),
-            extra_break_pips=int(br_res.get("bonus_pips", 0) or 0),
+        is_enemy_attacker = (
+            not isinstance(attacker, dict)
+            or bool(attacker.get("is_enemy"))
+            or str(attacker.get("entity_type") or "").strip().lower() == "enemy"
+            or any(attacker is e for e in ctx.enemies)
         )
-        pips_map[p_key] = new_pips
-        attacker["ult_pips"] = new_pips
-        result["ult_pips"] = new_pips
-        ctx.extra["player_resonance_pips"] = pips_map
-        if session is not None:
-            session["player_resonance_pips"] = pips_map
+        is_party_attacker = (not is_enemy_attacker) and (
+            not ctx.combatants
+            or any(
+                attacker is c
+                or (
+                    attacker.get("user_id") is not None
+                    and c.get("user_id") == attacker.get("user_id")
+                )
+                for c in ctx.combatants
+                if isinstance(c, dict)
+            )
+        )
+        if is_party_attacker:
+            p_key = _pip_key_for_actor(attacker)
+            session = ctx.session if isinstance(ctx.session, dict) else None
+            pips_map: Dict[str, int] = {}
+            if session is not None and isinstance(session.get("player_resonance_pips"), dict):
+                pips_map = dict(session["player_resonance_pips"])
+            elif isinstance(ctx.extra.get("player_resonance_pips"), dict):
+                pips_map = dict(ctx.extra["player_resonance_pips"])
+            cur_pips = int(pips_map.get(p_key, attacker.get("ult_pips", 0) or 0))
+            new_pips = update_encounter_pips(
+                cur_pips,
+                hit_landed=True,
+                triggered_break_this_turn=bool(br_res.get("triggered_break")),
+                cast_ultimate=bool(result.get("cast_ultimate")),
+                extra_break_pips=int(br_res.get("bonus_pips", 0) or 0),
+            )
+            pips_map[p_key] = new_pips
+            attacker["ult_pips"] = new_pips
+            result["ult_pips"] = new_pips
+            ctx.extra["player_resonance_pips"] = pips_map
+            if session is not None:
+                session["player_resonance_pips"] = pips_map
 
         # 3. Folklore Vessel / Master Tether 0-HP soft-lock-safe resolution
         if isinstance(target, dict) and int(target.get("hp", 0) or 0) <= 0 and get_enemy_tether_state(target):
@@ -202,7 +221,6 @@ class AnomalousCombatAdapter:
         session: Dict[str, Any],
         party: List[Any],
     ) -> Optional[Dict[str, Any]]:
-        from mechanics.world.anomalies.sites import collapse_anomalous_site_on_extraction
         from mechanics.world.events.anomalous import resolve_anomalous_emergency_extraction
 
         session_id = int((session or {}).get("id") or (session or {}).get("session_id") or 0)
@@ -215,35 +233,36 @@ class AnomalousCombatAdapter:
             lead_uid = int(session.get("host_user_id") or 0)
 
         persist_db = bool(ctx.extra.get("persist_db", True))
-        collapsed_site: Dict[str, Any] = {}
-        if session_id > 0 and persist_db:
-            collapsed_site = collapse_anomalous_site_on_extraction(
-                session_id,
-                str(session.get("current_node_id") or ""),
-                str(session.get("current_location") or ""),
-                int(session.get("current_day", 1) or 1),
-                len(session.get("history") or []) + 1,
-            ) or {}
-        elif session_id > 0:
-            collapsed_site = {
+        if not persist_db:
+            staged_collapse: Dict[str, Any] = {}
+            if session_id > 0:
+                staged_collapse = {
+                    "staged": True,
+                    "node_id": str((session or {}).get("current_node_id") or ""),
+                    "location": str((session or {}).get("current_location") or ""),
+                    "day": int((session or {}).get("current_day", 1) or 1),
+                    "turn": len((session or {}).get("history") or []) + 1,
+                }
+            return {
+                "extracted": False,
                 "staged": True,
-                "node_id": str(session.get("current_node_id") or ""),
-                "location": str(session.get("current_location") or ""),
-                "day": int(session.get("current_day", 1) or 1),
-                "turn": len(session.get("history") or []) + 1,
+                "anomalous_extraction": True,
+                "collapsed_site": staged_collapse,
             }
 
         if session_id <= 0:
             return {
                 "extracted": False,
                 "anomalous_extraction": True,
-                "collapsed_site": collapsed_site,
+                "collapsed_site": {},
             }
 
+        # `resolve_anomalous_emergency_extraction` collapses the active site once internally;
+        # avoid calling `collapse_anomalous_site_on_extraction` redundantly beforehand.
         ext = resolve_anomalous_emergency_extraction(session_id, lead_uid, apply_vitals_to_db=False)
         out = dict(ext) if isinstance(ext, Mapping) else {}
         out["anomalous_extraction"] = True
-        out["collapsed_site"] = collapsed_site
+        out["collapsed_site"] = {"delegated_to_extraction": True}
         return out
 
     def on_combat_end(self, ctx: CombatContext, report: Dict[str, Any]) -> None:
