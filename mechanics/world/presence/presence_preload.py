@@ -469,11 +469,26 @@ def preload_presence_context(
             seed_node_id = parent_id
 
     preloaded_school_roster: list[dict[str, Any]] | None = None
+    active_events = (db.get_world_events(sid, entity_type="macro_event") or []) if sid > 0 else []
     if persist_db:
         if sid > 0 and is_population_seeding_supported(eff_scen):
-            ensure_world_population_seeded(sid, eff_scen, session=session, turn_number=0)
+            ensure_world_population_seeded(sid, eff_scen, session=session, turn_number=0, world_nodes=world_nodes)
         if seed_node_id:
-            ensure_venue_staff_seeded(sid, seed_node_id, scen_key=eff_scen, current_day=safe_day, turn_number=eff_turn)
+            active_macro_events = [
+                ev
+                for ev in active_events
+                if isinstance(ev, dict)
+                and str(ev.get("status") or "active").lower() == "active"
+                and not ev.get("is_hidden")
+            ]
+            ensure_venue_staff_seeded(
+                sid,
+                seed_node_id,
+                scen_key=eff_scen,
+                current_day=safe_day,
+                turn_number=eff_turn,
+                world_events=active_macro_events,
+            )
         if is_staffable_facility:
             ensure_roaming_merchants_seeded(sid, scen_key=eff_scen, turn_number=eff_turn)
         if seed_zone_id:
@@ -676,7 +691,6 @@ def preload_presence_context(
     active_commitments = (get_active_commitments(sid, commitment_type="rendezvous", limit=50) or []) if sid > 0 else []
     story_quest = db.get_active_story_quest(sid, resolve_schedule=False) if sid > 0 else None
     story_wps_for_legacy = [wp for wp in active_wps if wp.get("target_node_id")] if active_wps else []
-    active_events = (db.get_world_events(sid, entity_type="macro_event") or []) if sid > 0 else []
     synthetic_npcs_by_key: dict[str, dict[str, Any]] = {}
     quest_cast_by_key: dict[str, dict[str, Any]] = {}
     inactive_quest_ids: set[str] = set()

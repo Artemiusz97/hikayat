@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import random
 import sqlite3
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 import db
 from db.social.roster_adapters import parse_json_dict, slugify_npc_id
@@ -533,6 +533,7 @@ def _seed_eager_venue_slots(
     session: Mapping[str, Any] | None = None,
     turn_number: int = 0,
     conn: sqlite3.Connection | None = None,
+    world_nodes: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[int, bool]:
     """Eagerly seed non-hidden `agency_*`, `school_staff_room`, and `seed_mode == "eager"` venue slots at Turn 0.
 
@@ -541,8 +542,8 @@ def _seed_eager_venue_slots(
     """
     if db.is_in_readonly_uow():
         return 0, False
-    world_nodes = db.get_session_world_nodes(session_id) or []
-    if not world_nodes:
+    nodes = list(world_nodes) if world_nodes is not None else (db.get_session_world_nodes(session_id) or [])
+    if not nodes:
         return 0, False
 
     from mechanics.world.venues.slot_resolver import (
@@ -559,7 +560,7 @@ def _seed_eager_venue_slots(
 
     nodes_by_id = {
         str(n.get("node_id") or "").strip(): n
-        for n in world_nodes
+        for n in nodes
         if isinstance(n, Mapping) and str(n.get("node_id") or "").strip()
     }
 
@@ -584,7 +585,7 @@ def _seed_eager_venue_slots(
 
     saw_eager_node = False
     missing_eager_ids: list[str] = []
-    for node in world_nodes:
+    for node in nodes:
         if not isinstance(node, Mapping):
             continue
         nid = str(node.get("node_id") or "").strip()
@@ -654,6 +655,7 @@ def ensure_world_population_seeded(
     session: Mapping[str, Any] | None = None,
     turn_number: int = 0,
     conn: sqlite3.Connection | None = None,
+    world_nodes: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Stage-0 deterministic bulk seeder (Turn 0 or mid-campaign backfill).
@@ -683,6 +685,7 @@ def ensure_world_population_seeded(
             session=session,
             turn_number=int(turn_number or 0),
             conn=c,
+            world_nodes=world_nodes,
         )
         if already_seeded:
             return {"seeded": 0, "ties": 0, "already_seeded": True, "mode": "venue_slots"}
