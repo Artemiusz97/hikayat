@@ -402,17 +402,19 @@ def bind_hook_cast(
 
     curr_npcs: list[Any] = list(session.get("current_npcs") or [])
     existing_by_name: dict[str, dict[str, Any]] = {}
+    existing_index_by_name: dict[str, int] = {}
     existing_names: set[str] = set()
     occupied_slugs: set[str] = set()
 
-    for npc in curr_npcs:
+    for pos, npc in enumerate(curr_npcs):
         nm = _extract_npc_name(npc)
         if not nm:
             continue
         low = nm.lower()
         existing_names.add(low)
         if isinstance(npc, Mapping):
-            existing_by_name[low] = dict(npc)
+            existing_by_name[low] = npc if isinstance(npc, dict) else dict(npc)
+            existing_index_by_name[low] = pos
             mb = npc.get("micro_blocking")
             if isinstance(mb, Mapping) and mb.get("anchor_prop_slug"):
                 occupied_slugs.add(str(mb["anchor_prop_slug"]))
@@ -481,7 +483,40 @@ def bind_hook_cast(
 
     bindings: list[HookCastBinding] = []
     bound_names: set[str] = set()
-    added_any_npc = False
+    mutated_npcs = False
+
+    def _hydrate_existing_micro_blocking(low_name: str, npc_entry: dict[str, Any], stage_role: str) -> dict[str, Any]:
+        nonlocal mutated_npcs
+        raw_mb = npc_entry.get("micro_blocking")
+        micro = dict(raw_mb) if isinstance(raw_mb, Mapping) and raw_mb else {}
+        changed = False
+        if not micro:
+            micro = derive_initial_micro_blocking(
+                npc_entry,
+                current_location=location,
+                time_slot=time_slot,
+                stage_role=stage_role,
+                occupied_slugs=occupied_slugs,
+            )
+            npc_entry["micro_blocking"] = dict(micro)
+            changed = True
+        spot_val = str(micro.get("spot_and_posture") or "")
+        prop_val = str(micro.get("active_prop") or "")
+        if not npc_entry.get("spot_and_posture") and spot_val:
+            npc_entry["spot_and_posture"] = spot_val
+            changed = True
+        if not npc_entry.get("active_prop") and prop_val:
+            npc_entry["active_prop"] = prop_val
+            changed = True
+        if micro.get("anchor_prop_slug"):
+            occupied_slugs.add(str(micro["anchor_prop_slug"]))
+        if changed:
+            idx_pos = existing_index_by_name.get(low_name)
+            if idx_pos is not None:
+                curr_npcs[idx_pos] = npc_entry
+            existing_by_name[low_name] = npc_entry
+            mutated_npcs = True
+        return micro
 
     for idx, slot in enumerate(slots):
         requested_source = str(slot.get("source") or "role_fallback").strip().lower()
@@ -540,15 +575,7 @@ def bind_hook_cast(
             low_name = npc_name.lower()
             if low_name in existing_by_name:
                 npc_entry = existing_by_name[low_name]
-                micro = dict(npc_entry.get("micro_blocking") or {}) if isinstance(npc_entry.get("micro_blocking"), Mapping) else {}
-                if not micro:
-                    micro = derive_initial_micro_blocking(
-                        npc_entry,
-                        current_location=location,
-                        time_slot=time_slot,
-                        stage_role=eff_stage_role,
-                        occupied_slugs=occupied_slugs,
-                    )
+                micro = _hydrate_existing_micro_blocking(low_name, npc_entry, eff_stage_role)
             else:
                 npc_entry = _build_npc_dict(
                     matched_row,
@@ -568,10 +595,11 @@ def bind_hook_cast(
                 npc_entry["active_prop"] = str(micro.get("active_prop") or "")
                 if micro.get("anchor_prop_slug"):
                     occupied_slugs.add(str(micro["anchor_prop_slug"]))
+                existing_index_by_name[low_name] = len(curr_npcs)
                 curr_npcs.append(npc_entry)
                 existing_names.add(low_name)
                 existing_by_name[low_name] = npc_entry
-                added_any_npc = True
+                mutated_npcs = True
         else:
             spawned = _spawn_fallback_npc(session, fallback_role, location, session_id=session_id)
             if spawned is None:
@@ -584,7 +612,7 @@ def bind_hook_cast(
             matched_source = "role_fallback"
             if low_name in existing_by_name:
                 npc_entry = existing_by_name[low_name]
-                micro = dict(npc_entry.get("micro_blocking") or {}) if isinstance(npc_entry.get("micro_blocking"), Mapping) else {}
+                micro = _hydrate_existing_micro_blocking(low_name, npc_entry, eff_stage_role)
             else:
                 npc_entry = spawned
                 npc_entry["stage_role"] = eff_stage_role
@@ -603,10 +631,11 @@ def bind_hook_cast(
                 npc_entry["active_prop"] = str(micro.get("active_prop") or "")
                 if micro.get("anchor_prop_slug"):
                     occupied_slugs.add(str(micro["anchor_prop_slug"]))
+                existing_index_by_name[low_name] = len(curr_npcs)
                 curr_npcs.append(npc_entry)
                 existing_names.add(low_name)
                 existing_by_name[low_name] = npc_entry
-                added_any_npc = True
+                mutated_npcs = True
 
         bound_names.add(npc_name.lower())
         mem_fact = _record_opening_memory(session_id, npc_name, slot)
@@ -627,7 +656,7 @@ def bind_hook_cast(
             )
         )
 
-    if added_any_npc and isinstance(session, dict):
+    if mutated_npcs and isinstance(session, dict):
         session["current_npcs"] = curr_npcs
         if session_id is not None:
             db.update_session_npcs(session_id, curr_npcs)

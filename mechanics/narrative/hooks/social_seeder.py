@@ -18,7 +18,7 @@ from mechanics.characters.rosters.origin_mode import is_child_player_profile
 from mechanics.characters.rosters.roster_tags import is_child_record
 from mechanics.narrative.hooks.personalizer import strip_stat_and_tag_leaks
 from mechanics.narrative.hooks.schema import HookCastBinding
-from mechanics.social.conversation.pacing import _derive_vibe_tier
+from mechanics.social.conversation.pacing import _derive_vibe_tier, resolve_schedule_block
 from mechanics.system import commitments_engine
 from mechanics.world.calendar.calendar_engine import resolve_calendar_date
 from mechanics.world.folklore.folklore_codex import get_folklore_entry_by_id
@@ -91,21 +91,6 @@ def _render_template(template: str, variables: Mapping[str, str]) -> str:
     rendered = re.sub(r"\s{2,}", " ", rendered).strip()
     rendered = re.sub(r"\s+([.,!?;:])", r"\1", rendered)
     return strip_stat_and_tag_leaks(rendered)
-
-
-def _time_block_for_minute(minute: int) -> str:
-    m = max(0, min(1439, int(minute)))
-    if m < 360:
-        return "late_night"
-    if m < 690:
-        return "morning"
-    if m < 840:
-        return "midday"
-    if m < 1050:
-        return "afternoon"
-    if m < 1260:
-        return "evening"
-    return "night"
 
 
 def _resolve_binding_by_slot(
@@ -406,6 +391,63 @@ def _find_npc_record_in_session(session: Mapping[str, Any], npc_name: str) -> di
     return None
 
 
+def _is_child_player_safe(
+    session_id: int,
+    session: Mapping[str, Any],
+    is_child: bool,
+) -> bool:
+    if is_child or is_child_player_profile(session):
+        return True
+    char_row: dict[str, Any] | None = None
+    char_id = _coerce_positive_int(session.get("character_id"))
+    if char_id is not None:
+        raw_char = db.get_character_by_id(char_id)
+        if isinstance(raw_char, Mapping):
+            char_row = dict(raw_char)
+    else:
+        host_uid = _coerce_positive_int(session.get("host_user_id"))
+        if host_uid is not None:
+            raw_char = db.get_character(host_uid, session_id=session_id)
+            if isinstance(raw_char, Mapping):
+                char_row = dict(raw_char)
+    if char_row is not None:
+        return is_child_player_profile(session, char_row)
+    return False
+
+
+def _is_child_target_npc_safe(
+    session_id: int,
+    session: Mapping[str, Any],
+    binding: HookCastBinding,
+    npc_id: str,
+    scen_key: str,
+) -> bool:
+    if binding.is_child:
+        return True
+    npc_record = _find_npc_record_in_session(session, binding.npc_name)
+    if npc_record is not None and is_child_record(npc_record, scen_key=scen_key):
+        return True
+    if npc_record is None:
+        contact_row = db.get_contact(session_id, npc_id)
+        if isinstance(contact_row, Mapping) and is_child_record(contact_row, scen_key=scen_key):
+            return True
+        wr_row = db.get_world_roster_npc(session_id, binding.npc_name, include_legacy_rosters=True)
+        if isinstance(wr_row, Mapping) and is_child_record(wr_row, scen_key=scen_key):
+            return True
+        target_low = binding.npc_name.strip().lower()
+        target_id_low = npc_id.strip().lower()
+        for row in (db.get_school_roster(session_id) or []):
+            if not isinstance(row, Mapping):
+                continue
+            row_id = str(row.get("npc_id") or "").strip().lower()
+            row_name = str(row.get("name") or "").strip().lower()
+            if (row_id and row_id == target_id_low) or (row_name and row_name == target_low):
+                if is_child_record(row, scen_key=scen_key):
+                    return True
+                break
+    return False
+
+
 def _seed_initial_chemistry(
     session_id: int,
     session: Mapping[str, Any],
@@ -419,21 +461,17 @@ def _seed_initial_chemistry(
 ) -> tuple[bool, str, str]:
     if not is_nsfw_scenario(scen_key):
         return False, "", ""
-    # Double child fence: player check (caller flag + session profile) AND target NPC check.
-    if is_child or is_child_player_profile(session):
+    # Double child fence: player check (caller flag + session + DB char row) AND target NPC check.
+    if _is_child_player_safe(session_id, session, is_child):
         return False, "", ""
 
     binding = _resolve_binding_by_slot(bindings, raw_chem.get("target_slot_index"), default_first=True)
     if binding is None or not binding.npc_name:
         return False, "", ""
-    if binding.is_child:
-        return False, "", ""
-
-    npc_record = _find_npc_record_in_session(session, binding.npc_name)
-    if npc_record is not None and is_child_record(npc_record, scen_key=scen_key):
-        return False, "", ""
     npc_id = _canon_npc_key(binding.npc_name)
     if not npc_id:
+        return False, "", ""
+    if _is_child_target_npc_safe(session_id, session, binding, npc_id, scen_key):
         return False, "", ""
 
     raw_floor = str(raw_chem.get("stage_floor") or "S0").strip().upper()
@@ -453,7 +491,7 @@ def _seed_initial_chemistry(
 
     eff_day = max(1, _coerce_int(current_day, 1))
     eff_min = max(0, min(1439, _coerce_int(current_minute, 480)))
-    block_key = _time_block_for_minute(eff_min)
+    block_key = resolve_schedule_block(eff_min, eff_day, scen_key)
     drive_state: dict[str, Any] = {
         "state": "neutral",
         "s0_drive": "romantic_spark",
@@ -462,8 +500,8 @@ def _seed_initial_chemistry(
         "heat": 28 if eff_cap == "S1" else 16,
         "cooldown_until_block": "",
         "confession_cooldown_until_day": 0,
-        "phone_prime": "flirt",
-        "phone_prime_day": eff_day,
+        "phone_prime": "none",
+        "phone_prime_day": 0,
         "phone_prime_consumed": "",
         "last_bid_turn": 0,
         "stage_floor": eff_floor,
