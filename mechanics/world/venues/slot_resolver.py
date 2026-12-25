@@ -337,14 +337,23 @@ def resolve_zone_demographic_policy(
     )
 
     z_spill = _extract_explicit_bool(z_policy, z_state, zone_node, key="npc_spillover")
-    r_spill = _extract_explicit_bool(r_policy, r_state, realm_node, key="npc_spillover")
+    r_policy_spill = _extract_explicit_bool(r_policy, key="npc_spillover")
+    r_state_spill = _extract_explicit_bool(r_state, realm_node, key="npc_spillover")
+    is_primary_non_hidden = bool(
+        r_state.get("is_primary_realm")
+        or (realm_node.get("is_primary_realm") if isinstance(realm_node, Mapping) else False)
+    ) and not is_hidden_enclave and realm_id != "realm_veiled_spirit_world"
 
     if realm_id == "realm_veiled_spirit_world" or is_hidden_enclave:
         npc_spillover = False
     elif z_spill is not None:
         npc_spillover = z_spill
-    elif r_spill is not None:
-        npc_spillover = r_spill
+    elif r_policy_spill is not None:
+        npc_spillover = r_policy_spill
+    elif r_state_spill is True:
+        npc_spillover = True
+    elif r_state_spill is False and not is_primary_non_hidden:
+        npc_spillover = False
     else:
         npc_spillover = True
 
