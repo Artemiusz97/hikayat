@@ -74,8 +74,8 @@ export const resolveAgeGroupLabel = (npc, basic = {}, isStudent = false, t = nul
   return agInfo.label;
 };
 
-export const isRedundantAgentTierGrade = (gradeVal, isSpecialAgent) => {
-  if (!isSpecialAgent || !gradeVal) return false;
+export const isRedundantAgentTierGrade = (gradeVal, isSpecialAgent, isNonAgentTag = false) => {
+  if ((!isSpecialAgent && !isNonAgentTag) || !gradeVal) return false;
   return /\btier\b|\boperative\b|\bagent\b/i.test(String(gradeVal));
 };
 
@@ -135,6 +135,7 @@ const NpcDossierBody = ({
   isInParty = false,
   isSpecialAgent = false,
   isCivilianTag = false,
+  isFolkloreLocalTag = false,
   isDebugRevealed = false,
   sourceKind: _sourceKind = 'contact',
   activeTab = 'persona',
@@ -833,6 +834,7 @@ const NpcDossierBody = ({
         npc={npc}
         isSpecialAgent={isSpecialAgent}
         isCivilianTag={isCivilianTag}
+        isFolkloreLocalTag={isFolkloreLocalTag || (npc?.anomalous_npc_tag || basic.anomalous_npc_tag) === 'folklore_local'}
         isInParty={isInParty}
         isDeceased={isDeceased}
         isDebugRevealed={isDebugRevealed}

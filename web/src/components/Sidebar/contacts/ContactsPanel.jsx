@@ -259,6 +259,7 @@ const ContactsPanel = ({
             const basic = npc.basic_info || {};
             const anomTag = npc.anomalous_npc_tag || basic.anomalous_npc_tag || null;
             const isSpecialAgent = anomTag === 'special_agent';
+            const isFolkloreLocalTag = anomTag === 'folklore_local';
             const isCivilianTag = anomTag === 'civilian';
             const isDeceased = Boolean(
               npc.deceased ||
@@ -315,6 +316,11 @@ const ContactsPanel = ({
                         {isSpecialAgent && (
                           <span className="text-[9px] px-1.5 py-0.5 bg-cyan-950/70 text-cyan-300 rounded font-bold uppercase border border-cyan-700/50">
                             ⚡ {t('codex.special_agent', 'Special Agent')}
+                          </span>
+                        )}
+                        {isFolkloreLocalTag && (
+                          <span className="text-[9px] px-1.5 py-0.5 bg-amber-950/70 text-amber-200 rounded font-semibold uppercase border border-amber-700/50">
+                            ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
                           </span>
                         )}
                         {isCivilianTag && (
@@ -390,7 +396,7 @@ const ContactsPanel = ({
                 {/* Summary Badges + Actions */}
                 <div className="pt-1.5 space-y-1.5 text-[11px]">
                   <div className="flex flex-wrap items-center gap-1">
-                    {(basic.grade || npc.grade) && !isRedundantAgentTierGrade(basic.grade || npc.grade, isSpecialAgent) && (
+                    {(basic.grade || npc.grade) && !isRedundantAgentTierGrade(basic.grade || npc.grade, isSpecialAgent, isCivilianTag || isFolkloreLocalTag) && (
                       <span className="px-1.5 py-0.5 rounded bg-purple-950/40 text-purple-300 border border-purple-800/40 text-[10.5px]">
                         {formatTitle(basic.grade || npc.grade)}
                       </span>
@@ -518,6 +524,7 @@ const ContactsPanel = ({
                     isInParty={isInParty}
                     isSpecialAgent={isSpecialAgent}
                     isCivilianTag={isCivilianTag}
+                    isFolkloreLocalTag={isFolkloreLocalTag}
                     isDebugRevealed={isDebugRevealed}
                     sourceKind="contact"
                     activeTab={contactTab}

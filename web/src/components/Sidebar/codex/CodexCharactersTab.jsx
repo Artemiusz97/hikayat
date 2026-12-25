@@ -265,6 +265,7 @@ const CodexCharactersTab = ({
     const basic = npc.basic_info || {};
     const anomTag = npc.anomalous_npc_tag || basic.anomalous_npc_tag || null;
     const isSpecialAgent = anomTag === 'special_agent';
+    const isFolkloreLocalTag = anomTag === 'folklore_local';
     const isCivilianTag = anomTag === 'civilian';
     const isDeceased = Boolean(
       npc.deceased ||
@@ -422,7 +423,7 @@ const CodexCharactersTab = ({
     const recentMemories = Array.isArray(npc.recent_memories) ? npc.recent_memories.filter(Boolean) : [];
     const hasRoutine = Boolean(npc.known_routine || npc.known_schedule || npc.schedule_summary);
     const hasWardrobe = Boolean(npc.known_wardrobe || (isDebugRevealed && npc.debug_profile?.known_wardrobe));
-    const hasOperational = Boolean(isInParty || isSpecialAgent || isCivilianTag);
+    const hasOperational = Boolean(isInParty || isSpecialAgent || isCivilianTag || isFolkloreLocalTag);
     const hasPublicNotes = Boolean(
       traits.length > 0 ||
       hobbyEntries.length > 0 ||
@@ -483,6 +484,11 @@ const CodexCharactersTab = ({
                 {isSpecialAgent && (
                   <span className="text-[9px] px-1.5 py-0.5 bg-cyan-950/70 text-cyan-300 rounded font-bold uppercase border border-cyan-700/50">
                     ⚡ {t('codex.special_agent', 'Special Agent')}
+                  </span>
+                )}
+                {isFolkloreLocalTag && (
+                  <span className="text-[9px] px-1.5 py-0.5 bg-amber-950/70 text-amber-200 rounded font-semibold uppercase border border-amber-700/50">
+                    ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
                   </span>
                 )}
                 {isCivilianTag && (
@@ -572,7 +578,7 @@ const CodexCharactersTab = ({
           <div className="flex flex-wrap items-center gap-1">
             {(() => {
               const standingVal = npc.standing || basic.standing || basic.grade || npc.grade;
-              if (!standingVal || isRedundantAgentTierGrade(standingVal, isSpecialAgent)) return null;
+              if (!standingVal || isRedundantAgentTierGrade(standingVal, isSpecialAgent, isCivilianTag || isFolkloreLocalTag)) return null;
               return (
                 <span className={`px-1.5 py-0.5 rounded text-[10.5px] border ${getStandingBadgeClass(standingVal)}`}>
                   {formatTitle(standingVal)}
@@ -1176,6 +1182,7 @@ const CodexCharactersTab = ({
               npc={npc}
               isSpecialAgent={isSpecialAgent}
               isCivilianTag={isCivilianTag}
+              isFolkloreLocalTag={isFolkloreLocalTag}
               isInParty={isInParty}
               isDeceased={isDeceased}
               isDebugRevealed={isDebugRevealed}

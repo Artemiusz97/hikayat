@@ -72,6 +72,7 @@ const NpcProfileSideCard = ({
   const isInParty = partyNpcNames.has(String(npc.name || '').toLowerCase());
   const anomTag = npc.anomalous_npc_tag || basic.anomalous_npc_tag || null;
   const isSpecialAgent = anomTag === 'special_agent';
+  const isFolkloreLocalTag = anomTag === 'folklore_local';
   const isCivilianTag = anomTag === 'civilian';
   const isDeceased = Boolean(
     npc.deceased ||
@@ -186,6 +187,11 @@ const NpcProfileSideCard = ({
               {isSpecialAgent && (
                 <span className="text-[9px] px-1.5 py-0.5 bg-cyan-950/70 text-cyan-300 rounded font-bold uppercase border border-cyan-700/50">
                   ⚡ {t('codex.special_agent', 'Special Agent')}
+                </span>
+              )}
+              {isFolkloreLocalTag && (
+                <span className="text-[9px] px-1.5 py-0.5 bg-amber-950/70 text-amber-200 rounded font-semibold uppercase border border-amber-700/50">
+                  ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
                 </span>
               )}
               {isCivilianTag && (
@@ -317,7 +323,7 @@ const NpcProfileSideCard = ({
         {/* Summary Identity Chips */}
         {(() => {
           const rawGrade = basic.grade || npc.grade;
-          const showGradeChip = Boolean(rawGrade) && !isRedundantAgentTierGrade(rawGrade, isSpecialAgent);
+          const showGradeChip = Boolean(rawGrade) && !isRedundantAgentTierGrade(rawGrade, isSpecialAgent, isCivilianTag || isFolkloreLocalTag);
           const hasAnyChip = Boolean(
             showGradeChip ||
               ageLabel ||
@@ -388,6 +394,7 @@ const NpcProfileSideCard = ({
           isInParty={isInParty}
           isSpecialAgent={isSpecialAgent}
           isCivilianTag={isCivilianTag}
+          isFolkloreLocalTag={isFolkloreLocalTag}
           isDebugRevealed={isDebugRevealed}
           sourceKind={sourceKind}
           activeTab={activeTab}

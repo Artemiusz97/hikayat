@@ -621,6 +621,11 @@ export const PresentNpcsCard = ({
                         ⚡ {t('codex.special_agent', 'Special Agent')}
                       </span>
                     )}
+                    {!isAnomaly && anomTag === 'folklore_local' && (
+                      <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-semibold">
+                        ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
+                      </span>
+                    )}
                     {!isAnomaly && anomTag === 'civilian' && (
                       <span className="hk-chip text-[9px] font-mono uppercase">
                         {t('codex.civilian', 'Civilian')}
