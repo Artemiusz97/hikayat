@@ -204,11 +204,19 @@ def resolve_prologue_profile(
             elif scen_clean.startswith("custom_"):
                 suffix = scen_clean[len("custom_"):]
             if suffix:
-                tags_to_check = [p.strip() for p in suffix.replace(",", "_").split("_") if p.strip()]
+                norm_suffix = _normalize_profile_candidate(suffix, catalog)
+                if norm_suffix in catalog or norm_suffix == "anomalous_high_school":
+                    tags_to_check = [norm_suffix]
+                else:
+                    tags_to_check = [
+                        str(t).strip().lower()
+                        for t in scenario_data.resolve_tag_keys(suffix)
+                        if str(t or "").strip()
+                    ]
         for tag in tags_to_check:
             norm_tag = _normalize_profile_candidate(tag, catalog)
             if "anomalous" in norm_tag or norm_tag == "urban_anomalies":
-                candidate = "anomalous_incursions"
+                candidate = norm_tag
                 break
             if norm_tag in catalog:
                 candidate = norm_tag
@@ -351,6 +359,7 @@ def _select_nearby_node(
     explicit_node_id: str = "",
     max_hops: int = 2,
     prefer_exclude_ids: Sequence[str] = (),
+    priority_keywords: Sequence[str] = (),
 ) -> tuple[str, str]:
     world_nodes = db.get_session_world_nodes(session_id) or []
     if not world_nodes:
@@ -373,19 +382,22 @@ def _select_nearby_node(
     bfs_entries = _build_bfs_neighbors(nodes_by_id, edges, origin_clean, max_hops)
     exclude_set = {str(x).strip() for x in prefer_exclude_ids if str(x or "").strip()}
     keywords_low = [str(k).strip().lower() for k in keywords if str(k or "").strip()]
+    prio_low = [str(k).strip().lower() for k in priority_keywords if str(k or "").strip()]
 
-    # Step 2: keyword match within BFS 0..max_hops (prefer non-excluded ROOMs, then non-sanctuary, then closer hop).
-    kw_candidates: list[tuple[int, int, int, int, str]] = []
+    # Step 2: keyword match within BFS 0..max_hops (prefer priority keywords, non-excluded ROOMs, non-sanctuary, closer hop).
+    kw_candidates: list[tuple[int, int, int, int, int, str]] = []
     for hop, nid, node in bfs_entries:
-        if not _node_matches_keywords(nid, node, keywords_low):
+        is_prio = _node_matches_keywords(nid, node, prio_low)
+        if not is_prio and not _node_matches_keywords(nid, node, keywords_low):
             continue
+        not_prio = 0 if is_prio else 1
         is_excluded = 1 if nid in exclude_set else 0
         not_room = 0 if _is_room_node(node) else 1
         is_sanct = 0 if _is_node_non_sanctuary(session_id, nid, nodes_by_id) else 1
-        kw_candidates.append((is_excluded, not_room, is_sanct, hop, nid))
+        kw_candidates.append((not_prio, is_excluded, not_room, is_sanct, hop, nid))
     if kw_candidates:
         kw_candidates.sort()
-        chosen_id = kw_candidates[0][4]
+        chosen_id = kw_candidates[0][5]
         return (chosen_id, _format_node_location(session_id, chosen_id, nodes_by_id))
 
     # Step 3: nearest non-sanctuary ROOM within BFS 0..max_hops, else opening room, else first visible ROOM.
@@ -458,10 +470,12 @@ def _extract_cast_slot_names(
         indexed: list[tuple[int, str]] = []
         for pos, binding in enumerate(bindings):
             if isinstance(binding, Mapping):
-                slot_idx = int(binding.get("slot_index", pos) or pos)
+                raw_idx = binding.get("slot_index")
+                slot_idx = pos if raw_idx is None else int(raw_idx)
                 npc_name = str(binding.get("npc_name") or "").strip()
             else:
-                slot_idx = int(getattr(binding, "slot_index", pos) or pos)
+                raw_idx = getattr(binding, "slot_index", None)
+                slot_idx = pos if raw_idx is None else int(raw_idx)
                 npc_name = str(getattr(binding, "npc_name", "") or "").strip()
             indexed.append((slot_idx, npc_name))
         indexed.sort(key=lambda pair: pair[0])
@@ -551,9 +565,10 @@ def _build_stage_dict(
     is_private_suite_beat: bool = False,
     deferred_until_exit_or_next_day: bool = False,
 ) -> dict[str, Any]:
-    eff_label = _resolve_override_text(
+    raw_eff_label = _resolve_override_text(
         beat_override, "label", str(slots.get("_lang") or "en"), label
     )
+    eff_label = _format_template(raw_eff_label, slots) if raw_eff_label != label else label
     eff_trigger = trigger
     if isinstance(beat_override, Mapping) and str(beat_override.get("trigger") or "").strip():
         eff_trigger = str(beat_override["trigger"]).strip()
@@ -567,13 +582,13 @@ def _build_stage_dict(
     bc_override = beat_override.get("beat_contract") if isinstance(beat_override, Mapping) else None
     if isinstance(bc_override, Mapping):
         if str(bc_override.get("player_verb") or "").strip():
-            verb = str(bc_override["player_verb"]).strip()
+            verb = _format_template(str(bc_override["player_verb"]), slots)
         if str(bc_override.get("reveal") or "").strip():
-            reveal = str(bc_override["reveal"]).strip()
+            reveal = _format_template(str(bc_override["reveal"]), slots)
         if str(bc_override.get("handover") or "").strip():
-            handover = str(bc_override["handover"]).strip()
+            handover = _format_template(str(bc_override["handover"]), slots)
         if str(bc_override.get("next_pointer") or "").strip():
-            next_ptr = str(bc_override["next_pointer"]).strip()
+            next_ptr = _format_template(str(bc_override["next_pointer"]), slots)
 
     stage: dict[str, Any] = {
         "stage_index": stage_index,
@@ -749,14 +764,36 @@ def compile_prologue_dossier(
     anchor_kws = [str(k) for k in (profile.get("anchor_room_keywords") or ())]
     incident_kws = [str(k) for k in (profile.get("incident_room_keywords") or ())]
 
+    def _room_hint(override: Mapping[str, Any] | None) -> str:
+        return str(override.get("room_hint") or "").strip() if isinstance(override, Mapping) else ""
+
     def _beat_keywords(base_kws: Sequence[str], override: Mapping[str, Any] | None) -> list[str]:
-        hint = str(override.get("room_hint") or "").strip() if isinstance(override, Mapping) else ""
+        hint = _room_hint(override)
         return ([hint] + list(base_kws)) if hint else list(base_kws)
 
     def _explicit_nid(override: Mapping[str, Any] | None) -> str:
         if not isinstance(override, Mapping):
             return ""
         return str(override.get("node_id") or "").strip()
+
+    def _resolve_override_node(
+        origin_nid: str,
+        base_kws: Sequence[str],
+        override: Mapping[str, Any] | None,
+        *,
+        max_hops: int = 2,
+        prefer_exclude_ids: Sequence[str] = (),
+    ) -> tuple[str, str]:
+        hint = _room_hint(override)
+        return _select_nearby_node(
+            session_id,
+            origin_nid,
+            _beat_keywords(base_kws, override),
+            explicit_node_id=_explicit_nid(override),
+            max_hops=max_hops,
+            prefer_exclude_ids=prefer_exclude_ids,
+            priority_keywords=(hint,) if hint else (),
+        )
 
     def _venue_leaf(loc_str: str) -> str:
         return get_clean_leaf_location(loc_str, default="this area")
@@ -775,40 +812,25 @@ def compile_prologue_dossier(
         ov2 = _get_beat_override(prologue_spec, 1)
         ov3 = _get_beat_override(prologue_spec, 2)
 
-        if is_mature:
-            n1_id, n1_loc = opening_node_id, opening_loc
-            exp1 = _explicit_nid(ov1)
-            if exp1:
-                n1_id, n1_loc = resolve_prologue_nearby_node(
-                    session_id, opening_node_id, anchor_kws, explicit_node_id=exp1
-                )
+        exp1 = _explicit_nid(ov1)
+        hint1 = _room_hint(ov1)
+        if exp1 or hint1:
+            n1_id, n1_loc = _resolve_override_node(opening_node_id, anchor_kws, ov1)
         else:
-            exp1 = _explicit_nid(ov1)
-            n1_id, n1_loc = (
-                resolve_prologue_nearby_node(
-                    session_id, opening_node_id, _beat_keywords(anchor_kws, ov1), explicit_node_id=exp1
-                )
-                if exp1
-                else (opening_node_id, opening_loc)
-            )
+            n1_id, n1_loc = opening_node_id, opening_loc
 
-        n2_id, n2_loc = _select_nearby_node(
-            session_id,
+        n2_id, n2_loc = _resolve_override_node(
             opening_node_id,
-            _beat_keywords(incident_kws, ov2),
-            explicit_node_id=_explicit_nid(ov2),
+            incident_kws,
+            ov2,
             max_hops=2,
             prefer_exclude_ids=(opening_node_id,) if opening_node_id else (),
         )
+        exp3 = _explicit_nid(ov3)
+        hint3 = _room_hint(ov3)
         n3_id, n3_loc = (
-            resolve_prologue_nearby_node(
-                session_id,
-                n2_id or opening_node_id,
-                _beat_keywords(incident_kws, ov3),
-                explicit_node_id=_explicit_nid(ov3),
-                max_hops=2,
-            )
-            if _explicit_nid(ov3)
+            _resolve_override_node(n2_id or opening_node_id, incident_kws, ov3, max_hops=2)
+            if (exp3 or hint3)
             else (n2_id, n2_loc)
         )
 
@@ -883,19 +905,17 @@ def compile_prologue_dossier(
         ov2 = _get_beat_override(prologue_spec, 1)
 
         exp1 = _explicit_nid(ov1)
+        hint1 = _room_hint(ov1)
         n1_id, n1_loc = (
-            resolve_prologue_nearby_node(
-                session_id, opening_node_id, _beat_keywords(incident_kws, ov1), explicit_node_id=exp1
-            )
-            if exp1
+            _resolve_override_node(opening_node_id, incident_kws, ov1)
+            if (exp1 or hint1)
             else (opening_node_id, opening_loc)
         )
         exp2 = _explicit_nid(ov2)
+        hint2 = _room_hint(ov2)
         n2_id, n2_loc = (
-            resolve_prologue_nearby_node(
-                session_id, opening_node_id, _beat_keywords(anchor_kws, ov2), explicit_node_id=exp2
-            )
-            if exp2
+            _resolve_override_node(opening_node_id, anchor_kws, ov2)
+            if (exp2 or hint2)
             else (opening_node_id, opening_loc)
         )
         npc1 = _slot_npc(ov1, slot_0_npc if is_mature else "")
@@ -951,28 +971,27 @@ def compile_prologue_dossier(
         ov2 = _get_beat_override(prologue_spec, 1)
 
         exp1 = _explicit_nid(ov1)
-        if is_mature and not exp1:
+        hint1 = _room_hint(ov1)
+        if is_mature and not (exp1 or hint1):
             n1_id, n1_loc = opening_node_id, opening_loc
         else:
-            n1_id, n1_loc = _select_nearby_node(
-                session_id,
+            n1_id, n1_loc = _resolve_override_node(
                 opening_node_id,
-                _beat_keywords(incident_kws, ov1),
-                explicit_node_id=exp1,
+                incident_kws,
+                ov1,
                 max_hops=1,
                 prefer_exclude_ids=(opening_node_id,) if (opening_node_id and not is_mature) else (),
             )
         exp2 = _explicit_nid(ov2)
+        hint2 = _room_hint(ov2)
         n2_id, n2_loc = (
-            resolve_prologue_nearby_node(
-                session_id, n1_id or opening_node_id, _beat_keywords(incident_kws, ov2), explicit_node_id=exp2, max_hops=2
-            )
-            if exp2
+            _resolve_override_node(n1_id or opening_node_id, incident_kws, ov2, max_hops=2)
+            if (exp2 or hint2)
             else (
                 _select_nearby_node(
                     session_id,
                     opening_node_id,
-                    _beat_keywords(incident_kws, ov2),
+                    incident_kws,
                     max_hops=2,
                     prefer_exclude_ids=(opening_node_id,) if opening_node_id else (),
                 )
