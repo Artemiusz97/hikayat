@@ -959,3 +959,92 @@ def adjust_threat_clock_for_combat(
         "max_segments": max_seg,
         "persisted": True,
     }
+
+
+def apply_opening_hook_threat_clock_delta(
+    session_id: int,
+    delta: int,
+    *,
+    current_day: int,
+    current_minute: int,
+    conn: Any = None,
+) -> Dict[str, Any]:
+    """Apply a one-shot deferred opening-hook Threat Clock delta without flipping `engaged_flag`.
+
+    Preserves E1 gating in `tick_threat_clock()` so unengaged chapters never accumulate time ticks.
+    """
+    import db
+
+    sid = int(session_id or 0)
+    eff_delta = int(delta or 0)
+    if sid <= 0 or eff_delta <= 0:
+        return {"applied": False, "delta": 0, "reason": "no_op"}
+
+    if conn is None:
+        with db.UnitOfWork() as uow_conn:
+            return apply_opening_hook_threat_clock_delta(
+                sid,
+                eff_delta,
+                current_day=current_day,
+                current_minute=current_minute,
+                conn=uow_conn,
+            )
+
+    sess = db.get_session_meta(sid) or {}
+    sq = db.get_minimal_story_quest(sid, None, conn=conn)
+    if not sq:
+        return {"applied": False, "delta": 0, "reason": "no_story_quest"}
+    qid = str(sq.get("quest_id") or "")
+    dossier = db.get_quest_dossier(sid, qid, conn=conn)
+    if not dossier or not is_threat_clock_eligible(sess, sq, dossier):
+        return {"applied": False, "delta": 0, "reason": "ineligible"}
+
+    prev_climax = copy.deepcopy(dossier.get("climax_spec") or {})
+    climax = copy.deepcopy(prev_climax)
+    clk = _ensure_clock_dict(climax, True)
+    if clk.get("opening_hook_delta_applied"):
+        return {
+            "applied": False,
+            "delta": 0,
+            "already_applied": True,
+            "quest_id": qid,
+            "filled": int(clk["filled"]),
+            "max_segments": int(clk["max_segments"]),
+            "clock": clk,
+        }
+
+    old_filled = int(clk["filled"])
+    max_seg = int(clk["max_segments"])
+    target_filled = max(0, min(max_seg, old_filled + eff_delta))
+    actual_delta = target_filled - old_filled
+    clk["filled"] = target_filled
+    clk["opening_hook_delta_applied"] = True
+    if actual_delta > 0:
+        clk["pushed_back"] = False
+    climax["threat_clock"] = clk
+
+    eff_turn = int(db.get_effective_session_turn(sid, sess=sess, conn=conn))
+    _ = (current_day, current_minute)
+    cons_res = _apply_threshold_consequences(
+        session_id=sid,
+        dossier=dossier,
+        quest=sq,
+        sess=sess,
+        climax=climax,
+        clk=clk,
+        eff_turn=eff_turn,
+        conn=conn,
+        prev_climax=prev_climax,
+    )
+    final_clk = cons_res.get("clock") or clk
+    return {
+        "applied": actual_delta > 0,
+        "delta": actual_delta,
+        "old_filled": old_filled,
+        "filled": int(final_clk.get("filled", target_filled)),
+        "max_segments": max_seg,
+        "quest_id": qid,
+        "clock": final_clk,
+        "notes": cons_res.get("notes") or [],
+        "directives": cons_res.get("directives") or [],
+    }
