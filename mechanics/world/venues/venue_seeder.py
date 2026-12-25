@@ -2194,12 +2194,21 @@ def _check_hq_requisition_counter_access(
     eff_scen: str,
     merchant_type: str,
     result: Mapping[str, Any],
+    user_id: int | None = None,
 ) -> dict[str, Any] | None:
     if not result.get("available") or str(result.get("reason") or "") == "phone_shop":
         return None
     m_type_clean = str(merchant_type or "").strip()
     if m_type_clean and m_type_clean not in _HQ_REQUISITION_ARCHETYPES:
         return None
+
+    eff_node = node
+    if eff_node is None and int(session_id or 0) > 0:
+        res_nid = str(result.get("facility_node_id") or "").strip()
+        if not res_nid and isinstance(eff_session, Mapping):
+            res_nid = str(eff_session.get("current_node_id") or "").strip()
+        if res_nid:
+            eff_node = db.get_world_node(int(session_id), res_nid)
 
     staff_npc = result.get("staff_npc") if isinstance(result.get("staff_npc"), Mapping) else None
     s_basic = staff_npc.get("basic_info") if (staff_npc and isinstance(staff_npc.get("basic_info"), Mapping)) else {}
@@ -2214,8 +2223,8 @@ def _check_hq_requisition_counter_access(
         if str(a or "").strip()
     }
 
-    if (not faction_scope or not (archs & _HQ_REQUISITION_ARCHETYPES)) and isinstance(node, Mapping):
-        bp = resolve_node_slot_blueprint(node, scen_key=eff_scen)
+    if (not faction_scope or not (archs & _HQ_REQUISITION_ARCHETYPES)) and isinstance(eff_node, Mapping):
+        bp = resolve_node_slot_blueprint(eff_node, scen_key=eff_scen)
         for slot in (bp.get("staff_slots") or ()):
             if not isinstance(slot, Mapping):
                 continue
@@ -2229,21 +2238,27 @@ def _check_hq_requisition_counter_access(
     if not faction_scope or not (archs & _HQ_REQUISITION_ARCHETYPES):
         return None
 
-    eff_node = node
-    if eff_node is None and int(session_id or 0) > 0:
-        res_nid = str(result.get("facility_node_id") or "").strip()
-        if res_nid:
-            eff_node = db.get_world_node(int(session_id), res_nid)
+    out_nid = str(
+        result.get("facility_node_id")
+        or (eff_node.get("node_id") if isinstance(eff_node, Mapping) else "")
+        or ""
+    )
     hq_fac = _resolve_hq_faction_for_slot(session_id, eff_node, faction_scope)
     if not isinstance(hq_fac, dict):
-        return None
+        return _availability_result(
+            available=False,
+            reason="faction_access_denied",
+            reason_message="Unable to verify faction clearance for this requisition counter.",
+            staff_npc=dict(staff_npc) if isinstance(staff_npc, Mapping) else None,
+            facility_node_id=out_nid,
+        )
 
     from mechanics.social.factions.factions_access import validate_faction_hq_action_access
 
-    user_id = (eff_session or {}).get("host_user_id")
+    eff_user_id = user_id if user_id is not None else (eff_session or {}).get("host_user_id")
     allowed, reason_msg, _ = validate_faction_hq_action_access(
         int(session_id or 0),
-        user_id,
+        eff_user_id,
         hq_fac,
         action="quartermaster",
         session=eff_session,
@@ -2254,7 +2269,7 @@ def _check_hq_requisition_counter_access(
             reason="faction_access_denied",
             reason_message=str(reason_msg or "Requisition counter access is restricted."),
             staff_npc=dict(staff_npc) if isinstance(staff_npc, Mapping) else None,
-            facility_node_id=str(result.get("facility_node_id") or (node.get("node_id") if isinstance(node, Mapping) else "") or ""),
+            facility_node_id=out_nid,
         )
     return None
 
@@ -2272,6 +2287,7 @@ def evaluate_shop_staff_availability(
     session: Mapping[str, Any] | None = None,
     *,
     lang: str | None = None,
+    user_id: int | None = None,
 ) -> dict[str, Any]:
     """
     Evaluate closed-world shop availability using staff shift schedules, casualties, roamers,
@@ -2327,6 +2343,7 @@ def evaluate_shop_staff_availability(
         eff_scen=eff_scen,
         merchant_type=merchant_type,
         result=result,
+        user_id=user_id,
     )
     if hq_gate_block is not None:
         return hq_gate_block
@@ -2542,6 +2559,7 @@ def resolve_scene_merchant_ui_state(
     session_id: int | None = None,
     in_combat: bool = False,
     preloaded_shop_availability: Mapping[str, Any] | None = None,
+    user_id: int | None = None,
 ) -> dict[str, Any]:
     """
     Canonical resolver for scene-level merchant/shop UI state across
@@ -2575,6 +2593,7 @@ def resolve_scene_merchant_ui_state(
             eff_scen=scen_key,
             merchant_type="",
             result=shop_avail,
+            user_id=user_id,
         )
         if hq_gate_block is not None:
             shop_avail = hq_gate_block
@@ -2589,6 +2608,7 @@ def resolve_scene_merchant_ui_state(
             current_minute=sess.get("current_minute"),
             turn_number=int(sess.get("turn_count") or 0),
             session=sess,
+            user_id=user_id,
         )
 
     reason = str(shop_avail.get("reason") or "")

@@ -60,9 +60,27 @@ _MUNDANE_CIVILIAN_PATTERNS: List[str] = [
     r"\b(?:mother|father|sister|brother|cousin|uncle|aunt|grandmother|grandfather|parent|spouse|landlord|landlady|shopkeeper|merchant|vendor)\b",
 ]
 
-_WORKPLACE_CLAUSE_RE = re.compile(r"\bat\s+(?:the\s+)?[^.,;]+", re.IGNORECASE)
+_CLAUSE_STOP = r"(?!\bas\s+(?:a|an|the)\b|\bwho\b|\band\b|\bbut\b|[,.;])"
+_ORG_NOUNS = (
+    r"(?:agency|bureau|division|department|ministry|office|directorate|headquarters|hq|"
+    r"team|unit|squad|corp(?:oration)?|conglomerate|firm|order|syndicate|guild|foundation|"
+    r"institute|center|centre|sector|wing|branch|command|precinct)"
+)
+_WORKPLACE_CLAUSE_RE = re.compile(
+    rf"\b(?:employed\s+by|works?\s+(?:at|for|with)|stationed\s+at|assigned\s+to|at)\s+"
+    rf"(?:the\s+)?(?:{_CLAUSE_STOP}.)+",
+    re.IGNORECASE,
+)
+_EMPLOYER_ORG_CLAUSE_RE = re.compile(
+    rf"\b(?:for|with)\s+(?:the\s+)?(?:{_CLAUSE_STOP}.)+?\b{_ORG_NOUNS}\b",
+    re.IGNORECASE,
+)
+_SUPPORT_ORG_CLAUSE_RE = re.compile(
+    rf"\b(?:assists?|supports?|aids?|helps?)\s+(?:the\s+)?(?:{_CLAUSE_STOP}.)+?\b{_ORG_NOUNS}\b",
+    re.IGNORECASE,
+)
 _AGENCY_ORG_PHRASE_RE = re.compile(
-    r"\b(?:public\s+)?(?:anomaly\s+investigation\s+agency|containment\s+bureau)\b",
+    r"\b(?:public\s+)?(?:anomaly\s+investigation\s+agency|containment\s+(?:bureau|agency))\b",
     re.IGNORECASE,
 )
 
@@ -71,6 +89,8 @@ def _strip_workplace_clauses(text: str) -> str:
     if not text:
         return ""
     cleaned = _WORKPLACE_CLAUSE_RE.sub(" ", text)
+    cleaned = _EMPLOYER_ORG_CLAUSE_RE.sub(" ", cleaned)
+    cleaned = _SUPPORT_ORG_CLAUSE_RE.sub(" ", cleaned)
     cleaned = _AGENCY_ORG_PHRASE_RE.sub(" ", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip()
 
