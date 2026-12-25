@@ -564,6 +564,7 @@ def _seed_facility_and_rooms_tx(
             "is_anomalous", "mundane_name", "is_faction_hq", "is_minor_club_hq",
             "has_bounty_board", "has_merchant_shop", "is_transit_hub",
             "club_tier", "faction_name", "topology", "corridor_hub",
+            "venue_profile", "npc_slots", "demographic_policy",
         )
         if k in primary
     }
@@ -738,6 +739,7 @@ def _seed_facility_and_rooms_tx(
                 "has_bounty_board", "has_merchant_shop", "is_transit_hub",
                 "club_tier", "faction_name", "sound_transmission", "has_sightline",
                 "allow_parent_service",
+                "venue_profile", "npc_slots", "demographic_policy",
             )
             if k in sub
         }
@@ -1220,6 +1222,9 @@ def _seed_session_spatial_graph_tx(session_id: int, scenario_key: str = "high_sc
         for rk in DEFAULT_REALM_RULES:
             if rk in realm and realm[rk] is not None:
                 r_rules[rk] = realm[rk]
+        for extra_rk in ("npc_spillover", "demographic_policy"):
+            if extra_rk in realm and realm[extra_rk] is not None:
+                r_rules[extra_rk] = realm[extra_rk]
         is_hidden_r = bool(r_rules.get("is_hidden"))
         if "discovered" not in realm:
             r_rules["discovered"] = not is_hidden_r
@@ -1336,7 +1341,10 @@ def _seed_session_spatial_graph_tx(session_id: int, scenario_key: str = "high_sc
             z_curfew_start, z_curfew_end = infer_curfew_window("ZONE", z_id, z_id, raw_zone_name, z_category, zone.get("curfew_start_min"), zone.get("curfew_end_min"))
             z_state_meta = {
                 k: zone[k]
-                for k in ("is_hidden", "discovered", "is_frontier", "is_hub", "veil_village_key")
+                for k in (
+                    "is_hidden", "discovered", "is_frontier", "is_hub",
+                    "veil_village_key", "demographic_policy", "npc_spillover",
+                )
                 if k in zone
             }
             if z_state_meta.get("is_hidden"):

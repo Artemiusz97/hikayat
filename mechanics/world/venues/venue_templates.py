@@ -409,13 +409,13 @@ _SCENARIO_FLAVOR_ALIASES: dict[str, str] = {
 }
 
 
-def parse_node_state(node: dict[str, Any] | None) -> dict[str, Any]:
+def parse_node_state(node: Mapping[str, Any] | None) -> dict[str, Any]:
     """Decode `node['state_json']` (str or dict) cleanly into a dict."""
-    if not isinstance(node, dict):
+    if not isinstance(node, Mapping):
         return {}
     raw = node.get("state_json")
-    if isinstance(raw, dict):
-        return raw
+    if isinstance(raw, Mapping):
+        return dict(raw)
     if isinstance(raw, str) and raw.strip():
         try:
             parsed = json.loads(raw)
@@ -424,7 +424,7 @@ def parse_node_state(node: dict[str, Any] | None) -> dict[str, Any]:
         except (ValueError, TypeError):
             pass
     alt = node.get("state")
-    return alt if isinstance(alt, dict) else {}
+    return dict(alt) if isinstance(alt, Mapping) else {}
 
 
 def _check_node_kw_flag(location_name: str, node: dict[str, Any] | None, state_keys: tuple[str, ...], keywords: tuple[str, ...]) -> bool:
@@ -451,12 +451,11 @@ def is_24h_venue_for_slot_fill(location_name: str, node: dict[str, Any] | None =
     return _check_node_kw_flag(location_name, node, ("is_24h_station",), SLOT_FILL_24H_KEYWORDS)
 
 
-def is_node_staffable(node: dict[str, Any] | None, scen_key: str = "fantasy") -> bool:
+def is_node_staffable(node: Mapping[str, Any] | None, scen_key: str = "fantasy") -> bool:
     """Determine whether a world_nodes row represents a staffable venue rather than wilderness or private housing."""
-    _ = scen_key
-    if not isinstance(node, dict):
+    if not isinstance(node, Mapping):
         return False
-    node_id = str(node.get("node_id") or "").strip().lower()
+    node_id = str(node.get("node_id") or node.get("id") or "").strip().lower()
     name = str(node.get("name") or "").strip().lower()
     category = str(node.get("category") or "").strip().lower()
     node_type = str(node.get("node_type") or "").strip().upper()
@@ -466,6 +465,23 @@ def is_node_staffable(node: dict[str, Any] | None, scen_key: str = "fantasy") ->
         return False
     if bool(state_json.get("is_player_residence") or state_json.get("unstaffed")):
         return False
+
+    raw_profile = state_json.get("venue_profile")
+    profile_key = str(raw_profile).strip().lower() if raw_profile is not None else ""
+    raw_npc_slots = state_json.get("npc_slots")
+    if profile_key == "none":
+        return False
+    if profile_key or (isinstance(raw_npc_slots, Mapping) and bool(raw_npc_slots)):
+        from mechanics.world.venues.slot_resolver import resolve_node_slot_blueprint
+
+        blueprint = resolve_node_slot_blueprint(node, scen_key=scen_key)
+        if blueprint.get("source") == "none":
+            return False
+        if "staff_slots" in blueprint and (
+            profile_key or (isinstance(raw_npc_slots, Mapping) and isinstance(raw_npc_slots.get("staff_slots"), list))
+        ):
+            return bool(blueprint.get("staff_slots"))
+
     if any(kw in name for kw in PRIVATE_RESIDENCE_KEYWORDS):
         return False
     if (
