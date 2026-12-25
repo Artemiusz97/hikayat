@@ -3467,5 +3467,35 @@
     "status_suspended": "Suspended",
     "scar_status_active": "Active",
     "student_fallback": "Student"
+  },
+  "backdrop": {
+    "title": "Background Image",
+    "auto": "Match theme & realm",
+    "auto_desc": "Follows your theme defaults and current scenario",
+    "auto_active": "Auto · {{name}}",
+    "pattern_only": "Pattern only",
+    "pattern_only_desc": "Hide background artwork for a clean frosted-glass surface",
+    "groups": {
+      "sakura": "Sakura Collection",
+      "realms": "Realms & Menu"
+    },
+    "names": {
+      "sakura_canopy": "Haru Spring Canopy",
+      "sakura_pond": "Kyoto Dawn Pond",
+      "sakura_night_pagoda": "Yozakura Crescent Pagoda",
+      "sakura_night_pond": "Moonlit Kyoto Pond",
+      "menu": "Hikayat Hearth",
+      "fantasy": "Realms of Myth",
+      "dark_fantasy": "Ashen Crowns",
+      "isekai_fantasy": "Sky Guild",
+      "sci_fi": "Outer Rim",
+      "cyberpunk": "Neon Chrome",
+      "steampunk": "Brass & Aether",
+      "high_school_drama": "Rooftop Dusk",
+      "slice_of_life": "Evening Café",
+      "nuclear_post_apocalypse": "Fallout Aurora",
+      "anomalous_incursions": "Metro Rift",
+      "anomalous_high_school": "Anomalous High"
+    }
   }
 }

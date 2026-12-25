@@ -3467,5 +3467,35 @@
     "status_suspended": "Zawieszenie",
     "scar_status_active": "Aktywne",
     "student_fallback": "Uczeń"
+  },
+  "backdrop": {
+    "title": "Obraz tła",
+    "auto": "Dopasuj do motywu i świata",
+    "auto_desc": "Używa domyślnego tła motywu i bieżącego scenariusza",
+    "auto_active": "Auto · {{name}}",
+    "pattern_only": "Tylko wzór",
+    "pattern_only_desc": "Ukryj ilustrację tła dla czystej powierzchni matowego szkła",
+    "groups": {
+      "sakura": "Kolekcja Sakury",
+      "realms": "Światy i menu"
+    },
+    "names": {
+      "sakura_canopy": "Wiosenne korony Haru",
+      "sakura_pond": "Staw w Kioto o świcie",
+      "sakura_night_pagoda": "Pagoda półksiężyca Yozakura",
+      "sakura_night_pond": "Księżycowy staw w Kioto",
+      "menu": "Palenisko Hikayat",
+      "fantasy": "Krainy Mitów",
+      "dark_fantasy": "Popielne Korony",
+      "isekai_fantasy": "Podniebna Gildia",
+      "sci_fi": "Zewnętrzna Rubież",
+      "cyberpunk": "Neonowy Chrom",
+      "steampunk": "Mosiądz i Eter",
+      "high_school_drama": "Zmierzch na Dachu",
+      "slice_of_life": "Wieczorna Kawiarnia",
+      "nuclear_post_apocalypse": "Zorza Pustkowi",
+      "anomalous_incursions": "Szczelina Metropolii",
+      "anomalous_high_school": "Anomalne Liceum"
+    }
   }
 }

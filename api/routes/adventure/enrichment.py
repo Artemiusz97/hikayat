@@ -1319,6 +1319,32 @@ def _enrich_session_for_client_body(
                 or n_dict.get("anomalous_npc_tag") == "anomaly_entity"
             )
             if not is_anom_entity:
+                from mechanics.characters.physical_state import (
+                    normalize_holding_is_empty as _npc_is_empty_hold,
+                )
+
+                _np_actors = (phys_st.get("actors") or {}) if isinstance(phys_st, dict) else {}
+                _np_key = match_actor_key(n_name, _np_actors) if _np_actors else ""
+                _np_act = _np_actors.get(_np_key) if (_np_key and isinstance(_np_actors.get(_np_key), dict)) else {}
+                _np_wet = bool(_np_act.get("is_wet"))
+                _np_bloodied = bool(_np_act.get("is_bloodied"))
+                _np_hold = str(_np_act.get("holding") or "").strip()
+                _np_hold_act = bool(
+                    _np_hold
+                    and _np_hold.lower() != "weapon"
+                    and not _npc_is_empty_hold(_np_hold)
+                )
+                if _np_wet or _np_bloodied or _np_hold_act:
+                    n_dict["physical_conditions"] = {
+                        "is_wet": _np_wet,
+                        "is_bloodied": _np_bloodied,
+                        "holding": _np_hold if _np_hold_act else "",
+                    }
+                else:
+                    n_dict.pop("physical_conditions", None)
+            else:
+                n_dict.pop("physical_conditions", None)
+            if not is_anom_entity:
                 scen_str = str(session.get("scenario") or "")
                 eff_origin = _pick_demo_field([n_dict, matched_wr], ("origin",)).lower()
                 eff_shift = _pick_demo_field(demo_sources, ("shift_profile",)).lower()

@@ -3467,5 +3467,35 @@
     "status_suspended": "Digantung",
     "scar_status_active": "Aktif",
     "student_fallback": "Pelajar"
+  },
+  "backdrop": {
+    "title": "Imej Latar",
+    "auto": "Ikut tema & alam",
+    "auto_desc": "Mengikut lalai tema dan senario semasa",
+    "auto_active": "Auto · {{name}}",
+    "pattern_only": "Corak sahaja",
+    "pattern_only_desc": "Sembunyikan karya latar untuk permukaan kaca kabur yang bersih",
+    "groups": {
+      "sakura": "Koleksi Sakura",
+      "realms": "Alam & Menu"
+    },
+    "names": {
+      "sakura_canopy": "Kanopi Musim Bunga Haru",
+      "sakura_pond": "Kolam Fajar Kyoto",
+      "sakura_night_pagoda": "Pagoda Sabit Yozakura",
+      "sakura_night_pond": "Kolam Kyoto Cahaya Bulan",
+      "menu": "Serambi Hikayat",
+      "fantasy": "Alam Mitos",
+      "dark_fantasy": "Mahkota Abu",
+      "isekai_fantasy": "Persatuan Langit",
+      "sci_fi": "Pinggir Angkasa",
+      "cyberpunk": "Krom Neon",
+      "steampunk": "Loyang & Eter",
+      "high_school_drama": "Senja Bumbung",
+      "slice_of_life": "Kafe Malam",
+      "nuclear_post_apocalypse": "Aurora Runtuhan",
+      "anomalous_incursions": "Rekahan Metro",
+      "anomalous_high_school": "Sekolah Anomali"
+    }
   }
 }

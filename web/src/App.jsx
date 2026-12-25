@@ -341,7 +341,11 @@ function App() {
 
   return (
     <div className="relative h-full w-full overflow-hidden">
-      <ScenarioBackdrop session={inGame ? session : null} isMenu={!inGame} />
+      <ScenarioBackdrop
+        session={inGame ? session : null}
+        isMenu={!inGame}
+        activeTheme={activeTheme}
+      />
       {!isOnline && user && (
         <div
           data-testid="offline-status-banner"

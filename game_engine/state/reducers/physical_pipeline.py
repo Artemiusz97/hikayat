@@ -219,13 +219,14 @@ def _apply_wardrobe_transitions_and_discoveries(
                 int(pctx.w_new_day or 1),
                 int(480 if pctx.w_new_min is None else pctx.w_new_min),
                 session=pctx.wardrobe_session,
-                nodes_by_id={},
+                nodes_by_id=dict(pctx.nodes_by_id) if pctx.nodes_by_id else {},
                 contacts=list(pctx.all_session_contacts or ()),
                 include_birthdays=bool(
                     pctx.all_session_contacts
                     and 1260 <= (int(480 if pctx.w_new_min is None else pctx.w_new_min) % 1440) < 1410
                 ),
             )
+        pctx.w_cal_ctx = _w_cal_ctx
 
         _ic_now = str(pctx.updated_phys.get("intimate_contact") or "none")
         if not is_erotic_intimate_contact(_ic_now) or bool(pctx.w_sleep_mode):
@@ -606,6 +607,14 @@ def _apply_player_action_and_prose_continuity(
             anchor_label = str(pa_rec.get("focal_point") or "").strip()
             break
 
+    # Leaving location clears stale cover_active from player anchors
+    if (pctx.new_loc != pctx.old_loc) or (pctx.w_old_nid and pctx.w_new_nid and pctx.w_old_nid != pctx.w_new_nid):
+        for pa_rec in pa_map.values():
+            if isinstance(pa_rec, dict) and pa_rec.get("cover_active"):
+                pa_rec["cover_active"] = False
+                pctx.stage_cover_dirty = True
+                has_cover = False
+
     for act in (pctx.actions or []):
         if not isinstance(act, dict):
             continue
@@ -627,6 +636,8 @@ def _apply_player_action_and_prose_continuity(
                 for pa_rec in pa_map.values():
                     if isinstance(pa_rec, dict) and pa_rec.get("cover_active"):
                         pa_rec["cover_active"] = False
+                        pctx.stage_cover_dirty = True
+                has_cover = False
                 # Sync intimacy scene_position & clear stale oral kneeling act
                 flow_d = pctx.updated_phys.get("intimacy_flow")
                 if isinstance(flow_d, dict) and str(flow_d.get("stage") or "") in ("S1", "S2", "S3", "S4", "S5"):
@@ -704,14 +715,46 @@ def _reduce_physical_state_and_memories(
     sync_downed_deceased_loot_redress_restraints(pctx)
     _apply_wardrobe_transitions_and_discoveries(pctx, deferred_tail_writes=deferred_tail_writes)
 
+    # Unified deterministic environmental wetness, drying & wash/sleep bloodied reconciliation (zero extra SQL when ctx preloaded)
+    from mechanics.characters.physical_state import reconcile_actor_conditions
+
+    pctx.updated_phys = reconcile_actor_conditions(
+        pctx.updated_phys,
+        session=pctx.session,
+        party=pctx.party,
+        actions=pctx.actions,
+        is_combat=pctx.is_combat,
+        location_str=pctx.new_loc,
+        node_id=pctx.w_new_nid,
+        old_day=pctx.w_old_day,
+        old_min=pctx.w_old_min,
+        new_day=pctx.w_new_day,
+        new_min=pctx.w_new_min,
+        skip_minutes=pctx.w_skip_mins,
+        sleep_mode=pctx.w_sleep_mode,
+        calendar_ctx=pctx.w_cal_ctx,
+        nodes_by_id=pctx.nodes_by_id,
+    )
+
     if deferred_tail_writes is not None:
         if isinstance(pctx.session, dict):
             pctx.session["physical_state"] = pctx.updated_phys
         deferred_tail_writes.append(("physical_state", (pctx.session_id, pctx.updated_phys)))
+        if pctx.stage_cover_dirty and pctx.session_id and isinstance(pctx.session, dict):
+            _st_copy = pctx.session.get("scene_stage_state")
+            if isinstance(_st_copy, dict):
+                deferred_tail_writes.append((
+                    "callable",
+                    lambda _sid=pctx.session_id, _st=dict(_st_copy): db.update_session(_sid, extra={"scene_stage_state": _st}),
+                ))
         if pctx.pending_in_person_ts_npcs:
             deferred_tail_writes.append(("in_person_ts", (pctx.session_id, list(pctx.pending_in_person_ts_npcs))))
     else:
         db.update_session_physical_state(pctx.session_id, pctx.updated_phys)
+        if pctx.stage_cover_dirty and pctx.session_id and isinstance(pctx.session, dict):
+            _st_copy = pctx.session.get("scene_stage_state")
+            if isinstance(_st_copy, dict):
+                db.update_session(pctx.session_id, extra={"scene_stage_state": _st_copy})
         for _ts_npc in pctx.pending_in_person_ts_npcs:
             db.update_contact_in_person_timestamp(pctx.session_id, _ts_npc)
     pctx.outcome["_physical_state"] = pctx.updated_phys

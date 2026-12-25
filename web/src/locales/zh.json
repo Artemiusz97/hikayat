@@ -3467,5 +3467,35 @@
     "status_suspended": "停学中",
     "scar_status_active": "生效中",
     "student_fallback": "学生"
+  },
+  "backdrop": {
+    "title": "背景图片",
+    "auto": "跟随主题与剧本",
+    "auto_desc": "自动匹配当前主题默认背景与剧本场景",
+    "auto_active": "自动 · {{name}}",
+    "pattern_only": "仅显示纹理",
+    "pattern_only_desc": "隐藏背景插画，呈现纯净的磨砂玻璃质感",
+    "groups": {
+      "sakura": "樱花系列",
+      "realms": "世界与主菜单"
+    },
+    "names": {
+      "sakura_canopy": "春樱华盖",
+      "sakura_pond": "京都晨池",
+      "sakura_night_pagoda": "夜樱弯月塔",
+      "sakura_night_pond": "月夜京都池",
+      "menu": "Hikayat 炉火",
+      "fantasy": "神话诸界",
+      "dark_fantasy": "灰烬王冠",
+      "isekai_fantasy": "浮空公会",
+      "sci_fi": "星海边陲",
+      "cyberpunk": "霓虹铬光",
+      "steampunk": "黄铜以太",
+      "high_school_drama": "天台暮色",
+      "slice_of_life": "夜雨咖啡街",
+      "nuclear_post_apocalypse": "废土极光",
+      "anomalous_incursions": "都市裂隙",
+      "anomalous_high_school": "异象学园"
+    }
   }
 }

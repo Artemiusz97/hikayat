@@ -23,6 +23,8 @@
   --acrylic-alpha: 0.50;
   --acrylic-blur: 20px;
   --acrylic-sat: 1.4;
+  --acrylic-backdrop-contrast: 1;
+  --acrylic-backdrop-brightness: 1;
   --acrylic-bg-a: var(--acrylic-alpha);
   --acrylic-reading-a: clamp(0.18, calc(var(--acrylic-alpha) + 0.14), 0.98);
   --acrylic-pill-a: clamp(0.12, calc(var(--acrylic-alpha) - 0.04), 0.95);
@@ -72,6 +74,18 @@
   --acrylic-border-a: 0.72;
   --acrylic-highlight: oklch(1 0 0 / 0.65);
   --backdrop-scrim: radial-gradient(ellipse at center, oklch(0.98 0.005 80 / 0.08) 0%, oklch(0.18 0.02 60 / 0.18) 100%);
+}
+[data-scheme='light'][data-backdrop-tone='medium']:not([data-acrylic='solid']) {
+  --acrylic-backdrop-contrast: 0.90;
+  --acrylic-backdrop-brightness: 1.12;
+}
+[data-scheme='light'][data-backdrop-tone='dark']:not([data-acrylic='solid']) {
+  --acrylic-backdrop-contrast: 0.82;
+  --acrylic-backdrop-brightness: 1.24;
+}
+[data-scheme='dark'][data-backdrop-tone='light']:not([data-acrylic='solid']) {
+  --acrylic-backdrop-contrast: 0.90;
+  --acrylic-backdrop-brightness: 0.86;
 }
 
 html,
@@ -685,6 +699,30 @@ body {
     background: var(--backdrop-scrim);
   }
 
+  /* Scheme-aware outcome prose ink (preserves dark-theme tones, raises light-theme contrast >= AA). */
+  .hk-outcome-crit-success { color: #4ade80; }
+  .hk-outcome-success { color: #3ca370; }
+  .hk-outcome-fail { color: #c86464; }
+  .hk-outcome-crit-fail { color: #f87171; }
+  [data-scheme='light'] .hk-outcome-crit-success { color: #045238; }
+  [data-scheme='light'] .hk-outcome-success { color: #064427; }
+  [data-scheme='light'] .hk-outcome-fail { color: #7a1111; }
+  [data-scheme='light'] .hk-outcome-crit-fail { color: #8c1016; }
+
+  /* Subtle frosted text halo on translucent light panels over medium/dark artwork. */
+  [data-scheme='light'][data-backdrop-tone='medium']:not([data-acrylic='solid'])
+    :is(.hk-acrylic, .hk-acrylic-reading, .hk-acrylic-pill) {
+    text-shadow: 0 0 6px oklch(var(--panel) / 0.65), 0 0 1px oklch(1 0 0 / 0.45);
+  }
+  [data-scheme='light'][data-backdrop-tone='dark']:not([data-acrylic='solid'])
+    :is(.hk-acrylic, .hk-acrylic-reading, .hk-acrylic-pill) {
+    text-shadow: 0 0 8px oklch(var(--panel) / 0.88), 0 0 2px oklch(1 0 0 / 0.72);
+  }
+  :where([data-scheme='light'][data-backdrop-tone]:not([data-acrylic='solid']))
+    :where(.bg-fantasy-accent, .hk-btn-primary, [class*='bg-emerald-600'], [class*='bg-rose-600'], [class*='bg-amber-600'], [class*='bg-red-600'], [class*='bg-blue-600'], [class*='bg-green-600']) {
+    text-shadow: none;
+  }
+
   .hk-pattern-backdrop {
     background-color: oklch(var(--bg-deep));
     background-image:
@@ -758,18 +796,18 @@ body {
   @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     .hk-acrylic {
       background: oklch(var(--panel) / var(--acrylic-bg-a));
-      -webkit-backdrop-filter: blur(var(--acrylic-blur)) saturate(var(--acrylic-sat));
-      backdrop-filter: blur(var(--acrylic-blur)) saturate(var(--acrylic-sat));
+      -webkit-backdrop-filter: blur(var(--acrylic-blur)) saturate(var(--acrylic-sat)) contrast(var(--acrylic-backdrop-contrast, 1)) brightness(var(--acrylic-backdrop-brightness, 1));
+      backdrop-filter: blur(var(--acrylic-blur)) saturate(var(--acrylic-sat)) contrast(var(--acrylic-backdrop-contrast, 1)) brightness(var(--acrylic-backdrop-brightness, 1));
     }
     .hk-acrylic-reading {
       background: oklch(var(--panel) / var(--acrylic-reading-a));
-      -webkit-backdrop-filter: blur(calc(var(--acrylic-blur) + 4px)) saturate(var(--acrylic-sat));
-      backdrop-filter: blur(calc(var(--acrylic-blur) + 4px)) saturate(var(--acrylic-sat));
+      -webkit-backdrop-filter: blur(calc(var(--acrylic-blur) + 4px)) saturate(var(--acrylic-sat)) contrast(var(--acrylic-backdrop-contrast, 1)) brightness(var(--acrylic-backdrop-brightness, 1));
+      backdrop-filter: blur(calc(var(--acrylic-blur) + 4px)) saturate(var(--acrylic-sat)) contrast(var(--acrylic-backdrop-contrast, 1)) brightness(var(--acrylic-backdrop-brightness, 1));
     }
     .hk-acrylic-pill {
       background: oklch(var(--panel) / var(--acrylic-pill-a));
-      -webkit-backdrop-filter: blur(calc(var(--acrylic-blur) - 4px)) saturate(var(--acrylic-sat));
-      backdrop-filter: blur(calc(var(--acrylic-blur) - 4px)) saturate(var(--acrylic-sat));
+      -webkit-backdrop-filter: blur(calc(var(--acrylic-blur) - 4px)) saturate(var(--acrylic-sat)) contrast(var(--acrylic-backdrop-contrast, 1)) brightness(var(--acrylic-backdrop-brightness, 1));
+      backdrop-filter: blur(calc(var(--acrylic-blur) - 4px)) saturate(var(--acrylic-sat)) contrast(var(--acrylic-backdrop-contrast, 1)) brightness(var(--acrylic-backdrop-brightness, 1));
     }
     .hk-acrylic.hk-modal-surface,
     .hk-acrylic.hk-popover {
@@ -2020,8 +2058,8 @@ body {
       inset 0 1px 0 0 oklch(1 0 0 / 0.95),
       inset 0 0 0 1px oklch(1 0 0 / 0.35),
       0 12px 32px -8px oklch(0.35 0.08 230 / 0.22);
-    -webkit-backdrop-filter: blur(var(--acrylic-blur)) saturate(165%) brightness(1.02);
-    backdrop-filter: blur(var(--acrylic-blur)) saturate(165%) brightness(1.02);
+    -webkit-backdrop-filter: blur(var(--acrylic-blur)) saturate(165%) contrast(var(--acrylic-backdrop-contrast, 1)) brightness(var(--acrylic-backdrop-brightness, 1.02));
+    backdrop-filter: blur(var(--acrylic-blur)) saturate(165%) contrast(var(--acrylic-backdrop-contrast, 1)) brightness(var(--acrylic-backdrop-brightness, 1.02));
     border-color: oklch(1 0 0 / 0.5);
   }
 

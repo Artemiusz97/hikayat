@@ -43,6 +43,7 @@ import PhoneNotificationToast, {
 } from '../components/Phone/PhoneNotificationToast';
 import LanguageSwitcher from '../components/Common/LanguageSwitcher';
 import ThemeSwitcher from '../components/Common/ThemeSwitcher';
+import BackdropSwitcher from '../components/Common/BackdropSwitcher';
 import AcrylicModeSwitcher from '../components/Common/AcrylicModeSwitcher';
 import GuestNudgeBanner from '../components/Common/GuestNudgeBanner';
 import {
@@ -1101,9 +1102,12 @@ const GameView = ({
   ];
 
   const menuHeaderSlot = (
-    <div className="flex items-center justify-between gap-1">
-      <ThemeSwitcher compact />
-      <AcrylicModeSwitcher showLabel className="min-w-0 flex-1" />
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <div className="flex items-center gap-0.5 shrink-0">
+        <ThemeSwitcher compact />
+        <BackdropSwitcher session={session} isMenu={false} />
+        <AcrylicModeSwitcher />
+      </div>
       <LanguageSwitcher settingsHook={settings} />
     </div>
   );

@@ -3467,5 +3467,35 @@
     "status_suspended": "Suspendiert",
     "scar_status_active": "Aktiv",
     "student_fallback": "Schüler"
+  },
+  "backdrop": {
+    "title": "Hintergrundbild",
+    "auto": "Design & Welt folgen",
+    "auto_desc": "Folgt den Design-Standards und dem aktuellen Szenario",
+    "auto_active": "Auto · {{name}}",
+    "pattern_only": "Nur Muster",
+    "pattern_only_desc": "Hintergrundgrafik ausblenden für eine klare Milchglas-Oberfläche",
+    "groups": {
+      "sakura": "Sakura-Kollektion",
+      "realms": "Welten & Menü"
+    },
+    "names": {
+      "sakura_canopy": "Haru-Frühlingsblüte",
+      "sakura_pond": "Kyoto-Morgenteich",
+      "sakura_night_pagoda": "Yozakura-Mondsichel-Pagode",
+      "sakura_night_pond": "Mondbeschienener Kyoto-Teich",
+      "menu": "Hikayat-Herd",
+      "fantasy": "Reiche der Mythen",
+      "dark_fantasy": "Aschenkronen",
+      "isekai_fantasy": "Himmelsgilde",
+      "sci_fi": "Äußerer Rand",
+      "cyberpunk": "Neon-Chrom",
+      "steampunk": "Messing & Äther",
+      "high_school_drama": "Dachdämmerung",
+      "slice_of_life": "Abendcafé",
+      "nuclear_post_apocalypse": "Fallout-Aurora",
+      "anomalous_incursions": "Metro-Riss",
+      "anomalous_high_school": "Anomale Schule"
+    }
   }
 }

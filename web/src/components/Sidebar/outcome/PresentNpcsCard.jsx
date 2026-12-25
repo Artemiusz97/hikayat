@@ -670,6 +670,32 @@ export const PresentNpcsCard = ({
                         {clothing}
                       </span>
                     )}
+                    {!isAnomaly &&
+                      (npc?.physical_conditions?.is_wet ||
+                        npc?.physical_conditions?.is_bloodied ||
+                        npc?.physical_conditions?.holding) && (
+                        <span
+                          data-testid="npc-physical-chips"
+                          className="inline-flex flex-wrap items-center gap-1"
+                        >
+                          {npc.physical_conditions.holding && (
+                            <span className="hk-chip bg-amber-500/10 border border-amber-400/30 text-amber-100 text-[9.5px] leading-snug">
+                              {t('scene.holding_label', 'Holding')}:{' '}
+                              {npc.physical_conditions.holding}
+                            </span>
+                          )}
+                          {npc.physical_conditions.is_wet && (
+                            <span className="hk-chip bg-sky-500/15 border border-sky-400/30 text-sky-200 text-[9.5px] leading-snug">
+                              {t('scene.wet_badge', 'Wet')}
+                            </span>
+                          )}
+                          {npc.physical_conditions.is_bloodied && (
+                            <span className="hk-chip bg-red-500/15 border border-red-400/35 text-red-200 text-[9.5px] leading-snug">
+                              {t('scene.bloodied_badge', 'Bloodied')}
+                            </span>
+                          )}
+                        </span>
+                      )}
                   </div>
                 </div>
 
