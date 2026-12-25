@@ -1547,6 +1547,12 @@ def does_action_target_waypoint(
         pro_dos = db.get_quest_dossier(session_id, quest_id)
         is_pro_quest = is_prologue_quest(pro_dos) or is_prologue_quest({"quest_id": quest_id})
 
+    _TRANSIENT_PROLOGUE_OVERLAY_KEYS = frozenset({
+        "_in_active_erotic_dlg",
+        "physical_state",
+        "player_physical_state",
+        "current_location",
+    })
     pro_sess_full: Optional[dict] = None
     if is_pro_quest:
         from mechanics.narrative.quests.prologue_compiler import (
@@ -1558,7 +1564,9 @@ def does_action_target_waypoint(
             if caller_session.get("_in_active_erotic_dlg"):
                 pro_sess_full["_in_active_erotic_dlg"] = True
             for _k, _v in caller_session.items():
-                if _v is not None or _k not in pro_sess_full:
+                if _v is None:
+                    continue
+                if _k in _TRANSIENT_PROLOGUE_OVERLAY_KEYS or _k not in pro_sess_full:
                     pro_sess_full[_k] = _v
         _is_intimate_pro_act = (
             bool(is_nsfw_action)

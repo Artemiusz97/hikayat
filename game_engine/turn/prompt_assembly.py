@@ -571,7 +571,6 @@ def _build_combat_victory_quest_payoff_directive(
         other_open_leads = any(
             isinstance(ld, Mapping)
             and ld is not matched_lead
-            and ld.get("encounter_roster")
             and not ld.get("roster_cleared")
             and str(ld.get("status") or "").lower() not in ("completed", "bypassed", "failed")
             for ld in (dos.get("leads_graph") or ())

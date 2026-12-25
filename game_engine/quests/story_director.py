@@ -361,7 +361,7 @@ def _get_mastermind_profile(spine: Mapping[str, Any] | None) -> Mapping[str, Any
     if not isinstance(spine, Mapping):
         return {}
     top = spine.get("mastermind_profile")
-    if isinstance(top, Mapping):
+    if isinstance(top, Mapping) and top:
         return top
     hidden = spine.get("hidden_bible")
     if isinstance(hidden, Mapping) and isinstance(hidden.get("mastermind_profile"), Mapping):

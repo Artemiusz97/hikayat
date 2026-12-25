@@ -337,7 +337,10 @@ const QuestLogPanel = ({
       icon: ShieldAlert,
       label: t('quests.tab_bounties', 'Bounties'),
       fullLabel: t('quests.bounties', 'Side Bounties'),
-      badge: availableBounties.length > 0 ? availableBounties.length : null,
+      badge:
+        bountyBoardLockedReason !== 'prologue' && availableBounties.length > 0
+          ? availableBounties.length
+          : null,
       badgeTone: 'bg-amber-500/25 text-amber-200',
     },
     {

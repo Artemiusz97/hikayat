@@ -62,7 +62,7 @@ const BountiesTab = ({
         >
           <RefreshCw size={12} className={busyAction === 'generate_board' ? 'animate-spin' : ''} />
           <span>
-            {availableBounties.length === 0
+            {isPrologueLocked || availableBounties.length === 0
               ? t('quests.post_bounties', 'Post Bounties')
               : t('quests.refresh_board', 'Refresh Board')}
           </span>

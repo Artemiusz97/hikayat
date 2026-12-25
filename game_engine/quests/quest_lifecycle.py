@@ -15,6 +15,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import db
 from db import adb
+import localization
 from content import namegen
 from content import scenario_data
 from mechanics.system import skill_check
@@ -772,15 +773,33 @@ def accept_bounty_contract(
     - Spawns tangible locked MacGuffin hook if applicable & syncs waypoints.
     - Optionally resolves upfront `CHA` Gold advance (`haggle_advance=True`).
     """
+    sess = db.get_session(session_id) or {"id": session_id}
+    scen_key = str(sess.get("scenario") or "fantasy")
+    eff_uid = int(user_id) if user_id is not None else int(sess.get("host_user_id") or 0)
+
+    from mechanics.narrative.quests.prologue_compiler import is_bounty_board_locked_for_prologue
+
+    if is_bounty_board_locked_for_prologue(sess):
+        lock_settings = (db.get_settings(eff_uid) or {}) if eff_uid else {}
+        lock_lang = normalize_quest_locale(
+            lock_settings.get("ui_language")
+            or lock_settings.get("language")
+            or sess.get("ui_language")
+            or sess.get("narration_language")
+            or sess.get("language")
+            or "en"
+        )
+        return {
+            "success": False,
+            "status_code": 400,
+            "reason": localization.get_quest_ui_label("bounty_board_locked_prologue", language=lock_lang),
+        }
+
     quest = db.get_quest_by_id(session_id, quest_id)
     if not quest:
         return {"success": False, "status_code": 404, "reason": "Bounty contract not found."}
     if quest.get("status") not in ("Available", "Active"):
         return {"success": False, "status_code": 400, "reason": "Contract is no longer available."}
-
-    sess = db.get_session(session_id) or {"id": session_id}
-    scen_key = str(sess.get("scenario") or "fantasy")
-    eff_uid = int(user_id) if user_id is not None else int(sess.get("host_user_id") or 0)
 
     if scenario_data.is_anomalous_incursions_scenario(scen_key):
         elig = evaluate_anomalous_bounty_eligibility(session_id, eff_uid or None, quest)
@@ -2320,6 +2339,8 @@ def run_deferred_anomalous_watch_roll(
                 sms_text,
                 intent="quest_comms",
             )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             pass
     return {
@@ -2540,6 +2561,50 @@ def _resolve_inciting_hook_delivery_mode(
     return "present_ally"
 
 
+_BRIDGE_COMMS_TEMPLATES: Dict[str, Dict[str, str]] = {
+    "en": {
+        "modern": "New lead on '{title}': {teaser}",
+        "classic": "A sealed dispatch arrives concerning '{title}': {teaser}",
+        "fallback_title": "a new matter",
+        "fallback_teaser": "Word has arrived requiring your attention.",
+        "sender_modern": "Dispatch",
+        "sender_classic": "Guild Handler",
+    },
+    "pl": {
+        "modern": "Nowy trop w sprawie '{title}': {teaser}",
+        "classic": "Nadeszła zapieczętowana depesza w sprawie '{title}': {teaser}",
+        "fallback_title": "nowa sprawa",
+        "fallback_teaser": "Nadeszła wiadomość wymagająca Twojej uwagi.",
+        "sender_modern": "Centrala",
+        "sender_classic": "Opiekun Gildii",
+    },
+    "ms": {
+        "modern": "Petunjuk baharu tentang '{title}': {teaser}",
+        "classic": "Utusan bermeterai tiba mengenai '{title}': {teaser}",
+        "fallback_title": "urusan baharu",
+        "fallback_teaser": "Khabar telah tiba yang memerlukan perhatianmu.",
+        "sender_modern": "Pusat Tugas",
+        "sender_classic": "Pengendali Persatuan",
+    },
+    "de": {
+        "modern": "Neue Spur zu '{title}': {teaser}",
+        "classic": "Eine versiegelte Depesche trifft zu '{title}' ein: {teaser}",
+        "fallback_title": "eine neue Angelegenheit",
+        "fallback_teaser": "Eine Nachricht ist eingetroffen, die deine Aufmerksamkeit erfordert.",
+        "sender_modern": "Zentrale",
+        "sender_classic": "Gildenführer",
+    },
+    "zh": {
+        "modern": "关于“{title}”的新线索：{teaser}",
+        "classic": "一封关于“{title}”的密封急报送达：{teaser}",
+        "fallback_title": "新的委托",
+        "fallback_teaser": "传来需要你留意的新消息。",
+        "sender_modern": "调度中心",
+        "sender_classic": "公会联络官",
+    },
+}
+
+
 def _dispatch_bridge_comms_message(
     session_id: int,
     *,
@@ -2547,20 +2612,23 @@ def _dispatch_bridge_comms_message(
     next_title: str,
     teaser: str,
     scen_key: str,
+    lang: str = "en",
 ) -> Optional[str]:
     if not session_id:
         return None
+    from mechanics.narrative.quests.blueprints import _scrub_comms_text
     from mechanics.system.time_engine import is_modern_setting
 
+    eff_lang = normalize_quest_locale(lang)
+    loc_pack = _BRIDGE_COMMS_TEMPLATES.get(eff_lang) or _BRIDGE_COMMS_TEMPLATES["en"]
     is_modern = is_modern_setting(scen_key) or "school" in str(scen_key or "").lower()
     channel_prefix = "📱 [SMS / DM]" if is_modern else "🦅 [Guild Courier]"
-    clean_title = sanitize_dossier_prose(next_title) or "a new matter"
-    clean_teaser = sanitize_dossier_prose(teaser) or "Word has arrived requiring your attention."
-    if is_modern:
-        body = f"New lead on '{clean_title}': {clean_teaser}"
-    else:
-        body = f"A sealed dispatch arrives concerning '{clean_title}': {clean_teaser}"
-    eff_sender = str(sender_name or ("Dispatch" if is_modern else "Guild Handler")).strip()
+    clean_title = sanitize_dossier_prose(_scrub_comms_text(next_title)) or loc_pack["fallback_title"]
+    clean_teaser = sanitize_dossier_prose(_scrub_comms_text(teaser)) or loc_pack["fallback_teaser"]
+    tmpl = loc_pack["modern"] if is_modern else loc_pack["classic"]
+    body = tmpl.format(title=clean_title, teaser=clean_teaser)
+    default_sender = loc_pack["sender_modern"] if is_modern else loc_pack["sender_classic"]
+    eff_sender = str(sender_name or default_sender).strip()
     try:
         db.save_phone_message(
             session_id=session_id,
@@ -2570,6 +2638,8 @@ def _dispatch_bridge_comms_message(
             intent="quest_comms",
         )
         return f"[INCOMING QUEST COMMS - {channel_prefix}]: {body}"
+    except (NameError, UnboundLocalError, ImportError):
+        raise
     except Exception:
         return None
 
@@ -2639,6 +2709,7 @@ def _activate_chapter_quest_and_dossier(
     lang: str,
     eff_turn: int,
     prologue_thread: str = "",
+    defer_chapter_plan: bool = False,
 ) -> Tuple[str, Dict[str, Any], Dict[str, Any]]:
     """Promote a prewarmed dossier for `next_ch` or compile one deterministically."""
     from mechanics.narrative.quests.chapter_plan import (
@@ -2685,7 +2756,11 @@ def _activate_chapter_quest_and_dossier(
             dossier_stage="compiled",
         )
         db.sync_quest_projection_from_dossier(session_id, next_sq_id, dossier=patched_dossier)
-        if is_full_arc_blueprint_eligible("story", next_engine, next_sq_id) and not (patched_dossier.get("climax_spec") or {}).get("chapter_plan_applied"):
+        if (
+            not defer_chapter_plan
+            and is_full_arc_blueprint_eligible("story", next_engine, next_sq_id)
+            and not (patched_dossier.get("climax_spec") or {}).get("chapter_plan_applied")
+        ):
             schedule_background_chapter_plan(session_id, next_sq_id)
         next_dossier = patched_dossier
         refreshed_next_quest = db.get_quest_by_id(session_id, next_sq_id) or next_quest
@@ -2752,7 +2827,7 @@ def _activate_chapter_quest_and_dossier(
             next_dossier = dict(next_dossier or {})
             next_dossier["climax_spec"] = clx_new
             db.upsert_quest_dossier(session_id, next_sq_id, climax_spec=clx_new, sync_projection=False)
-        if is_full_arc_blueprint_eligible("story", next_engine, next_sq_id):
+        if not defer_chapter_plan and is_full_arc_blueprint_eligible("story", next_engine, next_sq_id):
             schedule_background_chapter_plan(session_id, next_sq_id)
         refreshed_next_quest = db.get_quest_by_id(session_id, next_sq_id) or next_quest
     return next_sq_id, refreshed_next_quest, next_dossier
@@ -2801,20 +2876,21 @@ def activate_bridged_chapter(
     prologue_thread = sanitize_dossier_prose(str(bridge.get("prologue_thread") or (fallout_summary if is_from_prologue else "")))
     pending_tc_delta = _read_bridge_session_field(sess, "pending_ch1_threat_clock_delta", None)
 
-    next_sq_id, refreshed_next_quest, next_dossier = _activate_chapter_quest_and_dossier(
-        session_id,
-        to_ch,
-        spine=spine,
-        is_seasonal_hs=is_seasonal_hs,
-        scen_key=scen_key,
-        lang=lang,
-        eff_turn=eff_turn,
-        prologue_thread=prologue_thread if is_from_prologue else "",
-    )
-    next_title = sanitize_dossier_prose(str((refreshed_next_quest or {}).get("title") or f"Chapter #{to_ch}"))
-
     tc_apply_res: Optional[Dict[str, Any]] = None
     with db.UnitOfWork() as uow_conn:
+        next_sq_id, refreshed_next_quest, next_dossier = _activate_chapter_quest_and_dossier(
+            session_id,
+            to_ch,
+            spine=spine,
+            is_seasonal_hs=is_seasonal_hs,
+            scen_key=scen_key,
+            lang=lang,
+            eff_turn=eff_turn,
+            prologue_thread=prologue_thread if is_from_prologue else "",
+            defer_chapter_plan=True,
+        )
+        next_title = sanitize_dossier_prose(str((refreshed_next_quest or {}).get("title") or f"Chapter #{to_ch}"))
+
         db.set_session_chapter(session_id, to_ch)
         extra_updates: Dict[str, Any] = {
             "campaign_phase": "chapter_active",
@@ -2857,6 +2933,18 @@ def activate_bridged_chapter(
         }
         record_chapter_bridge_state_event(session_id, eff_turn, prev_bridge_state, next_bridge_state, conn=uow_conn)
 
+    from mechanics.narrative.quests.chapter_plan import (
+        is_full_arc_blueprint_eligible,
+        schedule_background_chapter_plan,
+    )
+
+    next_engine_str = str((next_dossier or {}).get("engine") or (refreshed_next_quest or {}).get("engine") or "MYSTERY_CASE")
+    if (
+        is_full_arc_blueprint_eligible("story", next_engine_str, next_sq_id)
+        and not ((next_dossier or {}).get("climax_spec") or {}).get("chapter_plan_applied")
+    ):
+        schedule_background_chapter_plan(session_id, next_sq_id)
+
     # Pre-Flight Ruling 2: Post-promotion hook point for deferred Chapter 1 hooks (with lazy Anomalous fallback).
     hook_res: Any = None
     if is_from_prologue:
@@ -2894,6 +2982,7 @@ def activate_bridged_chapter(
             next_title=next_title,
             teaser=inciting_teaser or fallout_summary,
             scen_key=scen_key,
+            lang=lang,
         )
 
     inciting_dir = build_inciting_hook_directive(
@@ -3200,7 +3289,10 @@ def resolve_chapter_transition(
     # or across later turns while paused at a seasonal High School term-boundary idle gate.
     _raw_last_t = sess.get("_last_transition_turn")
     if qid and sess.get("_last_transition_quest_id") == qid and _raw_last_t is not None and int(_raw_last_t) == eff_turn:
-        return {"chapter": cur_ch, "already_transitioned": True}
+        same_turn_res: Dict[str, Any] = {"chapter": cur_ch, "already_transitioned": True}
+        if is_seasonal_hs and bool(sess.get("semester_arc_idle")):
+            same_turn_res["semester_arc_idle"] = True
+        return same_turn_res
     if quest_ch > 0 and cur_ch > quest_ch:
         return {"chapter": cur_ch, "already_transitioned": True}
     if is_seasonal_hs and (
@@ -3236,8 +3328,7 @@ def resolve_chapter_transition(
             and (not qid or str(_cur_bridge.get("from_quest_id") or "") == qid)
         )
         or (
-            _cur_phase == "chapter_active"
-            and bool(qid)
+            bool(qid)
             and str((db.get_quest_by_id(session_id, qid) or {}).get("status") or "") == "Completed"
         )
     ):
@@ -3315,9 +3406,10 @@ def resolve_chapter_transition(
                         (time.time(), session_id, qid),
                     )
                     transitioned_from_active = True
-                db.append_dossier_state_event(
-                    session_id, qid, eff_turn, "quest_status", "Active", "Completed", conn=conn
-                )
+                if transitioned_from_active:
+                    db.append_dossier_state_event(
+                        session_id, qid, eff_turn, "quest_status", "Active", "Completed", conn=conn
+                    )
             else:
                 transitioned_from_active = True
 
@@ -3944,9 +4036,12 @@ def resolve_chapter_transition(
         sess_extra_updates["semester_arc_idle"] = False
         sess_extra_updates["semester_arc_idle_term"] = None
         sess_extra_updates["semester_arc_idle_message"] = ""
-    db.update_session(session_id, extra=sess_extra_updates)
-    next_bridge_state = _snapshot_bridge_session_state({**sess, **sess_extra_updates})
-    record_chapter_bridge_state_event(session_id, eff_turn, prev_bridge_state, next_bridge_state)
+    with db.UnitOfWork() as uow_conn:
+        db.update_session(session_id, extra=sess_extra_updates)
+        next_bridge_state = _snapshot_bridge_session_state({**sess, **sess_extra_updates})
+        record_chapter_bridge_state_event(
+            session_id, eff_turn, prev_bridge_state, next_bridge_state, conn=uow_conn
+        )
     _append_story_feed_banner(outcome, concluded_banner)
 
     if is_ch10_fallen:

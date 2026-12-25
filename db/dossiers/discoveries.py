@@ -597,7 +597,6 @@ def rollback_quest_dossiers_after_turn(
                     has_prologue_dossier
                     or bool(climax_cur.get("prologue_thread"))
                     or has_future_prologue_promotion
-                    or compiled_turn > 1
                 )
             )
             is_ch1_story = (

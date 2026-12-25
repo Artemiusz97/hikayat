@@ -3016,6 +3016,26 @@ def resolve_post_turn_dossier_hooks(
             summary["quest_combat"] = c_res
             if isinstance(c_res, dict) and c_res.get("chapter_transition"):
                 out["chapter_transition"] = c_res["chapter_transition"]
+                ct_banners = (
+                    c_res["chapter_transition"].get("story_feed_banners")
+                    if isinstance(c_res["chapter_transition"], dict)
+                    else None
+                )
+                if ct_banners:
+                    _cur_banners = list(out.get("_story_feed_banners") or [])
+                    _seen_b = {
+                        (str(b.get("kind") or ""), int(b.get("chapter") or 0), str(b.get("title") or ""))
+                        for b in _cur_banners
+                        if isinstance(b, dict)
+                    }
+                    for _b in ct_banners:
+                        if isinstance(_b, dict):
+                            _bk = (str(_b.get("kind") or ""), int(_b.get("chapter") or 0), str(_b.get("title") or ""))
+                            if _bk not in _seen_b:
+                                _seen_b.add(_bk)
+                                _cur_banners.append(dict(_b))
+                    if _cur_banners:
+                        out["_story_feed_banners"] = _cur_banners
             if isinstance(session, dict):
                 session.pop("_active_quest_encounter", None)
             try:

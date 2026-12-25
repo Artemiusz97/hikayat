@@ -6,6 +6,7 @@ import re
 from typing import Optional
 
 import db
+from mechanics.narrative.quests.blueprints import _scrub_comms_text
 from .templates import ensure_multi_stage_waypoints
 from .matching import (
     check_location_matches_waypoint,
@@ -55,17 +56,29 @@ def build_waypoint_prompt_block(session_id: int, current_location: str, destinat
                 wp_pk = pk_by_qid.get(wp_qid) if isinstance(pk_by_qid, dict) else None
                 payoff_details = []
                 if adv.get("reveal"):
-                    payoff_details.append(str(adv["reveal"]).strip())
+                    clean_rev = _scrub_comms_text(str(adv["reveal"]))
+                    if clean_rev:
+                        payoff_details.append(clean_rev)
                 elif adv.get("key_clue_lead"):
-                    payoff_details.append(str(adv["key_clue_lead"]).strip())
+                    clean_lead = _scrub_comms_text(str(adv["key_clue_lead"]))
+                    if clean_lead:
+                        payoff_details.append(clean_lead)
                 elif adv.get("key_clue_title"):
-                    payoff_details.append(str(adv["key_clue_title"]).strip())
+                    clean_title = _scrub_comms_text(str(adv["key_clue_title"]))
+                    if clean_title:
+                        payoff_details.append(clean_title)
                 elif isinstance(wp_pk, dict) and wp_pk.get("title"):
-                    payoff_details.append(str(wp_pk["title"]).strip())
+                    clean_pk = _scrub_comms_text(str(wp_pk["title"]))
+                    if clean_pk:
+                        payoff_details.append(clean_pk)
                 if adv.get("handover"):
-                    payoff_details.append(f"Handover: {str(adv['handover']).strip()}")
+                    clean_ho = _scrub_comms_text(str(adv["handover"]))
+                    if clean_ho:
+                        payoff_details.append(f"Handover: {clean_ho}")
                 if adv.get("next_pointer"):
-                    payoff_details.append(f"Next: {str(adv['next_pointer']).strip()}")
+                    clean_np = _scrub_comms_text(str(adv["next_pointer"]))
+                    if clean_np:
+                        payoff_details.append(f"Next: {clean_np}")
                 detail_str = f" ({'; '.join(payoff_details)})" if payoff_details else ""
                 if adv.get("fail_forward"):
                     resolved_payoff_notices.append(

@@ -294,6 +294,8 @@ def _build_bfs_neighbors(
     for edge in edges:
         if not isinstance(edge, Mapping):
             continue
+        if int(edge.get("is_locked") or 0) == 1:
+            continue
         u = str(edge.get("from_node_id") or "").strip()
         v = str(edge.get("to_node_id") or "").strip()
         if not u or not v or u == v:
@@ -301,7 +303,9 @@ def _build_bfs_neighbors(
         if u not in nodes_by_id or v not in nodes_by_id:
             continue
         adj.setdefault(u, []).append(v)
-        adj.setdefault(v, []).append(u)
+        is_bidir = int(edge.get("is_bidirectional", 1) if edge.get("is_bidirectional") is not None else 1)
+        if is_bidir != 0:
+            adj.setdefault(v, []).append(u)
 
     visited: set[str] = {origin_node_id}
     queue: deque[tuple[int, str]] = deque([(0, origin_node_id)])
@@ -844,10 +848,12 @@ def compile_prologue_dossier(
         slots3 = {"contact": npc3 or npc1, "venue": v3, "next_venue": v3, "_lang": eff_lang}
 
         lbl1_tmpl = str(
-            loc_pack.get("mature_beat1_label") if is_mature else loc_pack.get("anchor_label") or "Check in with {contact}"
+            ((loc_pack.get("mature_beat1_label") or loc_pack.get("anchor_label")) if is_mature else loc_pack.get("anchor_label"))
+            or "Check in with {contact}"
         )
         lbl2_tmpl = str(
-            loc_pack.get("mature_beat2_label") if is_mature else loc_pack.get("incident_label") or "Inspect {venue}"
+            ((loc_pack.get("mature_beat2_label") or loc_pack.get("incident_label")) if is_mature else loc_pack.get("incident_label"))
+            or "Inspect {venue}"
         )
         lbl3_tmpl = str(loc_pack.get("resolve_label") or "Resolve {venue}")
 
@@ -926,10 +932,12 @@ def compile_prologue_dossier(
         slots2 = {"contact": npc2, "venue": v2, "next_venue": v2, "_lang": eff_lang}
 
         lbl1_tmpl = str(
-            loc_pack.get("mature_beat1_label") if is_mature else loc_pack.get("crisis_label") or "Stabilize {venue}"
+            ((loc_pack.get("mature_beat1_label") or loc_pack.get("crisis_label")) if is_mature else loc_pack.get("crisis_label"))
+            or "Stabilize {venue}"
         )
         lbl2_tmpl = str(
-            loc_pack.get("mature_beat2_label") if is_mature else loc_pack.get("debrief_label") or "Debrief with {contact}"
+            ((loc_pack.get("mature_beat2_label") or loc_pack.get("debrief_label")) if is_mature else loc_pack.get("debrief_label"))
+            or "Debrief with {contact}"
         )
 
         main_stages = [
@@ -1007,10 +1015,12 @@ def compile_prologue_dossier(
         slots2 = {"contact": npc2 or slot_0_npc, "venue": v2, "next_venue": v2, "_lang": eff_lang}
 
         lbl1_tmpl = str(
-            loc_pack.get("mature_beat1_label") if is_mature else loc_pack.get("breach_label") or "Enter {venue}"
+            ((loc_pack.get("mature_beat1_label") or loc_pack.get("breach_label")) if is_mature else loc_pack.get("breach_label"))
+            or "Enter {venue}"
         )
         lbl2_tmpl = str(
-            loc_pack.get("mature_beat2_label") if is_mature else loc_pack.get("chamber_label") or "Resolve {venue}"
+            ((loc_pack.get("mature_beat2_label") or loc_pack.get("chamber_label")) if is_mature else loc_pack.get("chamber_label"))
+            or "Resolve {venue}"
         )
 
         main_stages = [
