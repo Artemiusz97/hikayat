@@ -83,6 +83,97 @@
         "channel": "bureau_dispatch",
         "template": "Amber incident tickers updating near {location_leaf}. {rumor_hint}"
       }
+    },
+    "prologue_spec": {
+      "title": "Morning Rotunda Clearance",
+      "locales": {
+        "en": {
+          "title": "Morning Rotunda Clearance"
+        },
+        "pl": {
+          "title": "Poranna Odprawa w Rotundzie"
+        },
+        "ms": {
+          "title": "Pelepasan Pagi Rotunda"
+        },
+        "de": {
+          "title": "Morgenfreigabe in der Rotunde"
+        },
+        "zh": {
+          "title": "中庭晨间准入简报"
+        }
+      },
+      "beats": [
+        {
+          "label": "Review the amber breach log with {contact} at {venue}",
+          "locales": {
+            "en": {
+              "label": "Review the amber breach log with {contact} at {venue}"
+            },
+            "pl": {
+              "label": "Przejrzyj bursztynowy rejestr naruszeń z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Semak log amaran ambar bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Prüfe das Einsatzprotokoll mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}核对异常态势记录"
+            }
+          },
+          "node_id": "loc_hq_main_lobby",
+          "npc_slot": 0,
+          "trigger": "talk_to_npc"
+        },
+        {
+          "label": "Compare sensor traces with {contact} inside {venue}",
+          "locales": {
+            "en": {
+              "label": "Compare sensor traces with {contact} inside {venue}"
+            },
+            "pl": {
+              "label": "Porównaj odczyty czujników z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Bandingkan jejak pengesan bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Vergleiche die Sensorspuren mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}比对异常传感读数"
+            }
+          },
+          "node_id": "loc_hq_research_division",
+          "npc_slot": 1,
+          "trigger": "action"
+        },
+        {
+          "label": "Verify the dispatch clearance packet at {venue}",
+          "locales": {
+            "en": {
+              "label": "Verify the dispatch clearance packet at {venue}"
+            },
+            "pl": {
+              "label": "Zatwierdź pakiet dyspozycyjny w {venue}"
+            },
+            "ms": {
+              "label": "Sahkan paket pelepasan operasi di {venue}"
+            },
+            "de": {
+              "label": "Bestätige die Einsatzfreigabe in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}核准外勤调度许可单"
+            }
+          },
+          "node_id": "loc_hq_executive_dispatch",
+          "npc_slot": 0,
+          "trigger": "action"
+        }
+      ]
     }
   },
   {
@@ -378,6 +469,97 @@
         "channel": "corp_telemetry",
         "template": "Premium containment retainers posting live at {location_leaf}. {rumor_hint}"
       }
+    },
+    "prologue_spec": {
+      "title": "Atrium Retainer Audit",
+      "locales": {
+        "en": {
+          "title": "Atrium Retainer Audit"
+        },
+        "pl": {
+          "title": "Audyt Kontraktu w Atrium"
+        },
+        "ms": {
+          "title": "Audit Kontrak Atrium"
+        },
+        "de": {
+          "title": "Mandatsprüfung im Atrium"
+        },
+        "zh": {
+          "title": "中庭委托核验简报"
+        }
+      },
+      "beats": [
+        {
+          "label": "Confirm the live breach valuation with {contact} at {venue}",
+          "locales": {
+            "en": {
+              "label": "Confirm the live breach valuation with {contact} at {venue}"
+            },
+            "pl": {
+              "label": "Potwierdź bieżącą wycenę incydentu z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Sahkan penilaian pencerobohan semasa bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Bestätige die Einsatzbewertung mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}确认实时异常报价"
+            }
+          },
+          "node_id": "sub_priv1_entrance",
+          "npc_slot": 0,
+          "trigger": "talk_to_npc"
+        },
+        {
+          "label": "Check the irregular client ticker with {contact} at {venue}",
+          "locales": {
+            "en": {
+              "label": "Check the irregular client ticker with {contact} at {venue}"
+            },
+            "pl": {
+              "label": "Sprawdź nieregularny zapis klienta z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Semak suapan pelanggan ganjil bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Prüfe den auffälligen Klientenfeed mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}核查客户异常遥测"
+            }
+          },
+          "node_id": "sub_priv1_dispatch",
+          "npc_slot": 1,
+          "trigger": "action"
+        },
+        {
+          "label": "Sign off on the baseline sample at {venue}",
+          "locales": {
+            "en": {
+              "label": "Sign off on the baseline sample at {venue}"
+            },
+            "pl": {
+              "label": "Zatwierdź próbkę bazową w {venue}"
+            },
+            "ms": {
+              "label": "Sahkan sampel asas di {venue}"
+            },
+            "de": {
+              "label": "Gib die Vergleichsprobe in {venue} frei"
+            },
+            "zh": {
+              "label": "在{venue}签收基准样本封签"
+            }
+          },
+          "node_id": "sub_priv1_research",
+          "npc_slot": 0,
+          "trigger": "action"
+        }
+      ]
     }
   },
   {
@@ -576,6 +758,97 @@
         "intent": "quest_comms",
         "template": "Morning dossier on the walnut board at {location_leaf}. {rumor_hint}"
       }
+    },
+    "prologue_spec": {
+      "title": "Morning Ledger Briefing",
+      "locales": {
+        "en": {
+          "title": "Morning Ledger Briefing"
+        },
+        "pl": {
+          "title": "Poranny Przegląd Akt"
+        },
+        "ms": {
+          "title": "Taklimat Lejar Pagi"
+        },
+        "de": {
+          "title": "Morgendliche Aktenlage"
+        },
+        "zh": {
+          "title": "晨间卷宗核对简报"
+        }
+      },
+      "beats": [
+        {
+          "label": "Go over the vetted client dossier with {contact} at {venue}",
+          "locales": {
+            "en": {
+              "label": "Go over the vetted client dossier with {contact} at {venue}"
+            },
+            "pl": {
+              "label": "Przejrzyj akta klienta z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Teliti fail pelanggan bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Gehe die Klientenakte mit {contact} in {venue} durch"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}过目私家委托卷宗"
+            }
+          },
+          "node_id": "sub_priv2_entrance",
+          "npc_slot": 0,
+          "trigger": "talk_to_npc"
+        },
+        {
+          "label": "Check the pinned retainer trail with {contact} in {venue}",
+          "locales": {
+            "en": {
+              "label": "Check the pinned retainer trail with {contact} in {venue}"
+            },
+            "pl": {
+              "label": "Sprawdź przypięty trop sprawy z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Periksa petunjuk kes di papan bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Prüfe die angeheftete Fallspur mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}核查案件板线索"
+            }
+          },
+          "node_id": "sub_priv2_dispatch",
+          "npc_slot": 1,
+          "trigger": "action"
+        },
+        {
+          "label": "Verify the warded residue reading at {venue}",
+          "locales": {
+            "en": {
+              "label": "Verify the warded residue reading at {venue}"
+            },
+            "pl": {
+              "label": "Zweryfikuj odczyt zabezpieczonego śladu w {venue}"
+            },
+            "ms": {
+              "label": "Sahkan bacaan sisa terkurung di {venue}"
+            },
+            "de": {
+              "label": "Bestätige die Messung der Reliktspur in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}确认遗物残留校准读数"
+            }
+          },
+          "node_id": "sub_priv2_research",
+          "npc_slot": 0,
+          "trigger": "action"
+        }
+      ]
     }
   },
   {
@@ -1070,6 +1343,97 @@
         "channel": "city_watch",
         "template": "Residents reporting radio static and flickered streetlights downtown. {rumor_hint}"
       }
+    },
+    "prologue_spec": {
+      "title": "Civil Band Static",
+      "locales": {
+        "en": {
+          "title": "Civil Band Static"
+        },
+        "pl": {
+          "title": "Szum na Paśmie Miejskim"
+        },
+        "ms": {
+          "title": "Statik Frekuensi Awam"
+        },
+        "de": {
+          "title": "Störsignal im Stadtfunk"
+        },
+        "zh": {
+          "title": "民用频段晨间杂音"
+        }
+      },
+      "beats": [
+        {
+          "label": "Check the crackling morning tip with {contact} at {venue}",
+          "locales": {
+            "en": {
+              "label": "Check the crackling morning tip with {contact} at {venue}"
+            },
+            "pl": {
+              "label": "Sprawdź poranny sygnał na skanerze z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Semak petunjuk radio pagi bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Prüfe den knisternden Funkhinweis mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}核对监听电台线报"
+            }
+          },
+          "node_id": "sub_walkup_studio",
+          "npc_slot": 1,
+          "trigger": "talk_to_npc"
+        },
+        {
+          "label": "Look into the humming stairwell lights with {contact} at {venue}",
+          "locales": {
+            "en": {
+              "label": "Look into the humming stairwell lights with {contact} at {venue}"
+            },
+            "pl": {
+              "label": "Sprawdź brzęczące światła na klatce z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Periksa lampu koridor berdengung bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Untersuche die summenden Flurlampen mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}查看嗡鸣闪烁的楼道灯"
+            }
+          },
+          "node_id": "sub_walkup_stairwell",
+          "npc_slot": 0,
+          "trigger": "action"
+        },
+        {
+          "label": "Pin down the interference trace at {venue}",
+          "locales": {
+            "en": {
+              "label": "Pin down the interference trace at {venue}"
+            },
+            "pl": {
+              "label": "Ustal źródło zakłóceń w {venue}"
+            },
+            "ms": {
+              "label": "Kesan punca gangguan di {venue}"
+            },
+            "de": {
+              "label": "Bestimme die Störquelle in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}锁定干扰信号的源头"
+            }
+          },
+          "node_id": "sub_walkup_stairwell",
+          "npc_slot": 1,
+          "trigger": "action"
+        }
+      ]
     }
   },
   {
