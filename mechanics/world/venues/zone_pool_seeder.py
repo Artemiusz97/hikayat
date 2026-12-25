@@ -447,6 +447,7 @@ def ensure_zone_citizen_pool_seeded(
     scen_key: str,
     turn_number: int = 0,
     allow_hidden: bool = False,
+    world_nodes: list[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Idempotently seed a compact, deterministic `zone_pool` cast for a zone.
 
@@ -458,7 +459,11 @@ def ensure_zone_citizen_pool_seeded(
     if sid <= 0 or not zid or zid == SHARED_ABSTRACT_RESIDENCE_NODE:
         return []
 
-    all_nodes = [dict(n) for n in (db.get_session_world_nodes(sid) or []) if isinstance(n, Mapping)]
+    all_nodes = (
+        [dict(n) for n in world_nodes if isinstance(n, Mapping)]
+        if world_nodes is not None
+        else [dict(n) for n in (db.get_session_world_nodes(sid) or []) if isinstance(n, Mapping)]
+    )
     nodes_by_id = {str(n.get("node_id") or ""): n for n in all_nodes if n.get("node_id")}
     zone_node = nodes_by_id.get(zid)
     if zone_node is None:

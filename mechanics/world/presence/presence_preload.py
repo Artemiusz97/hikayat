@@ -26,6 +26,7 @@ from mechanics.world.presence.calendar_schedule_ctx import (
     build_calendar_schedule_context,
 )
 from mechanics.world.locations import location_has_merchant_shop
+from mechanics.world.locations.realms import get_node_hierarchy_roles_in_memory
 from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
 from mechanics.world.locations.residences import get_player_owned_or_starter_property_for_node
 from mechanics.world.presence.npc_schedule import is_high_school_setting
@@ -50,6 +51,7 @@ from mechanics.world.venues.venue_templates import (
     is_node_staffable,
     parse_node_state,
 )
+from mechanics.world.venues.zone_pool_seeder import ensure_zone_citizen_pool_seeded
 
 _PLAYER_SELF_TOKENS: frozenset[str] = frozenset({"player", "you", "mc", "protagonist"})
 
@@ -372,6 +374,24 @@ def preload_presence_context(
     eff_record_discovery = bool(record_discovery and persist_db)
     staged_roster_ops: dict[str, list[dict[str, Any]]] = {}
     target_node = nodes_by_id.get(eff_node_id)
+    seed_zone_id = ""
+    zone_discovered = False
+    if sid > 0 and eff_node_id and eff_node_id != SHARED_ABSTRACT_RESIDENCE_NODE and isinstance(target_node, dict):
+        t_ntype = str(target_node.get("node_type") or "").strip().upper()
+        t_state_zp = parse_node_state(target_node)
+        is_bare_zone = (
+            t_ntype == "ZONE"
+            and not t_state_zp.get("venue_profile")
+            and not t_state_zp.get("npc_slots")
+        )
+        if not is_bare_zone:
+            hier_roles = get_node_hierarchy_roles_in_memory(eff_node_id, nodes_by_id)
+            parent_zone = hier_roles.get("zone")
+            if isinstance(parent_zone, dict):
+                cand_zid = str(parent_zone.get("node_id") or "").strip()
+                if cand_zid and cand_zid != SHARED_ABSTRACT_RESIDENCE_NODE:
+                    seed_zone_id = cand_zid
+                    zone_discovered = bool(parse_node_state(parent_zone).get("discovered") is True)
     is_staffable_facility = bool(
         sid > 0
         and eff_node_id
@@ -448,6 +468,15 @@ def preload_presence_context(
             ensure_venue_staff_seeded(sid, seed_node_id, scen_key=eff_scen, current_day=safe_day, turn_number=eff_turn)
         if is_staffable_facility:
             ensure_roaming_merchants_seeded(sid, scen_key=eff_scen, turn_number=eff_turn)
+        if seed_zone_id:
+            ensure_zone_citizen_pool_seeded(
+                sid,
+                seed_zone_id,
+                scen_key=eff_scen,
+                turn_number=eff_turn,
+                allow_hidden=bool(zone_discovered),
+                world_nodes=world_nodes,
+            )
         contacts = safe_get_contacts(sid, ensure_scene=False, resolve_relations=False) if sid > 0 else []
         roster_rows = (db.get_world_roster(sid, include_legacy_rosters=False) or []) if sid > 0 else []
         if sid > 0 and heal_stale_civic_hq_staff(sid, scen_key=eff_scen, roster=roster_rows, nodes_by_id=nodes_by_id, contacts=contacts):
@@ -494,7 +523,7 @@ def preload_presence_context(
                         for r in (db.get_world_roster(sid, include_legacy_rosters=False) or [])
                         if isinstance(r, dict) and r.get("npc_id")
                     }
-                    if (seed_node_id or is_staffable_facility)
+                    if (seed_node_id or is_staffable_facility or seed_zone_id)
                     else set()
                 )
                 if pop_seeded_cnt > 0:
@@ -506,9 +535,18 @@ def preload_presence_context(
                     ensure_venue_staff_seeded(sid, seed_node_id, scen_key=eff_scen, current_day=safe_day, turn_number=eff_turn)
                 if is_staffable_facility:
                     ensure_roaming_merchants_seeded(sid, scen_key=eff_scen, turn_number=eff_turn)
+                if seed_zone_id:
+                    ensure_zone_citizen_pool_seeded(
+                        sid,
+                        seed_zone_id,
+                        scen_key=eff_scen,
+                        turn_number=eff_turn,
+                        allow_hidden=bool(zone_discovered),
+                        world_nodes=world_nodes,
+                    )
                 contacts = safe_get_contacts(sid, ensure_scene=False, resolve_relations=False)
                 roster_rows = db.get_world_roster(sid, include_legacy_rosters=False) or []
-                if seed_node_id or is_staffable_facility:
+                if seed_node_id or is_staffable_facility or seed_zone_id:
                     new_rows = [
                         r for r in roster_rows
                         if isinstance(r, dict)
@@ -525,6 +563,13 @@ def preload_presence_context(
                         staged_roster_ops.setdefault("roaming_merchants", []).append({
                             "scen_key": eff_scen,
                             "turn_number": eff_turn,
+                        })
+                    if seed_zone_id and any(str(r.get("origin") or "").lower() == "zone_pool" for r in new_rows):
+                        staged_roster_ops.setdefault("zone_pool_seeds", []).append({
+                            "zone_node_id": seed_zone_id,
+                            "scen_key": eff_scen,
+                            "turn_number": eff_turn,
+                            "allow_hidden": bool(zone_discovered),
                         })
     else:
         contacts = []

@@ -1492,7 +1492,12 @@ def apply_outcome(
             try:
                 with db.savepoint(uow_conn, "sp_apply_roster_ops"):
                     _r_ops = outcome["_staged_roster_ops"]
-                    from mechanics.world import ensure_roaming_merchants_seeded, ensure_venue_staff_seeded, slot_fill_custom_action_role
+                    from mechanics.world import (
+                        ensure_roaming_merchants_seeded,
+                        ensure_venue_staff_seeded,
+                        ensure_zone_citizen_pool_seeded,
+                        slot_fill_custom_action_role,
+                    )
                     from mechanics.world.venues.venue_templates import is_node_staffable
                     from mechanics.characters.rosters.population_seeder import ensure_world_population_seeded
 
@@ -1525,6 +1530,16 @@ def apply_outcome(
                             session_id,
                             scen_key=str(_rm.get("scen_key") or "fantasy"),
                             turn_number=int(_rm.get("turn_number") or 1),
+                        )
+                    for _zp in (_r_ops.get("zone_pool_seeds") or []):
+                        if not isinstance(_zp, dict) or not _zp.get("zone_node_id"):
+                            continue
+                        ensure_zone_citizen_pool_seeded(
+                            session_id,
+                            str(_zp["zone_node_id"]),
+                            scen_key=str(_zp.get("scen_key") or "fantasy"),
+                            turn_number=int(_zp.get("turn_number") or 0),
+                            allow_hidden=bool(_zp.get("allow_hidden")),
                         )
 
                     for _sf in (_r_ops.get("role_slot_fills") or []):

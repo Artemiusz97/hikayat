@@ -44,6 +44,9 @@ from .venues.venue_seeder import (
     resolve_scene_merchant_ui_state,
     format_venue_crowd_flavor,
 )
+from .venues.zone_pool_seeder import (
+    ensure_zone_citizen_pool_seeded,
+)
 from .presence.presence_resolver import (
     resolve_node_presence,
     check_doorbell_etiquette,
@@ -89,6 +92,7 @@ __all__ = [
     "heal_stale_civic_hq_staff",
     "resolve_scene_merchant_ui_state",
     "format_venue_crowd_flavor",
+    "ensure_zone_citizen_pool_seeded",
     "resolve_node_presence",
     "check_doorbell_etiquette",
     "build_known_routine_payload",

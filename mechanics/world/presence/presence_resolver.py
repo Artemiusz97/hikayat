@@ -34,6 +34,7 @@ from mechanics.world.presence.calendar_schedule_ctx import (
 )
 from mechanics.world.calendar import is_scene_sheltered_or_indoor
 from mechanics.world.locations import location_has_merchant_shop
+from mechanics.world.locations.realms import get_node_hierarchy_roles_in_memory
 from mechanics.world.locations.residence_fog import (
     SHARED_ABSTRACT_RESIDENCE_NODE,
     can_materialize_npc_residence,
@@ -74,6 +75,12 @@ from mechanics.world.presence.presence_preload import (
     _preload_presence_context,
     preload_presence_context,
 )
+from mechanics.world.venues import (
+    ensure_zone_citizen_pool_seeded,
+    evaluate_venue_slot_modifiers,
+    resolve_node_slot_blueprint,
+    select_zone_pool_patrons_for_node,
+)
 from mechanics.world.venues.venue_seeder import format_venue_crowd_flavor
 from mechanics.world.venues.venue_templates import (
     ROAMER_EXCLUDE_KEYWORDS,
@@ -93,6 +100,9 @@ _ARRIVED_GRACE_MINUTES = 120
 MAX_TIER5_BYSTANDERS = 6
 _MAX_DYNAMIC_TIER5_BYSTANDERS = 8
 _PAIR_TIE_TYPES: frozenset[str] = frozenset({"dating", "engaged", "married", "affair", "best_friend", "friend"})
+_FIXED_STAFF_ORIGINS: frozenset[str] = frozenset({
+    "venue_seed", "role_slot_fill", "replacement_hire", "civic_staff", "district_merchant",
+})
 _COZY_STORM_SHELTER_KEYWORDS: tuple[str, ...] = (
     "cafe", "café", "tavern", "inn", "diner", "library", "konbini",
     "convenience", "lounge", "arcade", "shopping_arcade", "shopping arcade",
@@ -1063,6 +1073,191 @@ def _detect_legacy_calendar_override_reason(
     return "", False
 
 
+def _roll_patron_target(
+    blueprint: Mapping[str, Any],
+    modifiers: Mapping[str, Any],
+    *,
+    session_id: int,
+    safe_day: int,
+    block_key: str,
+    node_id: str,
+) -> int:
+    if modifiers.get("suppressed"):
+        return 0
+    mult = float(modifiers.get("patron_multiplier", 1.0))
+    if mult <= 0.0:
+        return 0
+    patron_slots = blueprint.get("patron_slots") if isinstance(blueprint.get("patron_slots"), Mapping) else {}
+    by_block = patron_slots.get("by_block") if isinstance(patron_slots.get("by_block"), Mapping) else {}
+    rng_pair = by_block.get(block_key)
+    if isinstance(rng_pair, (list, tuple)) and len(rng_pair) >= 2:
+        try:
+            lo = max(0, int(rng_pair[0]))
+            hi = max(lo, int(rng_pair[1]))
+        except (TypeError, ValueError):
+            return 0
+    elif isinstance(rng_pair, (int, float)):
+        lo = hi = max(0, int(rng_pair))
+    else:
+        return 0
+    if hi <= 0:
+        return 0
+    if lo == hi:
+        base = lo
+    else:
+        span = hi - lo + 1
+        base = lo + (_rotation_hash(session_id, safe_day, block_key, f"patron_target:{node_id}") % span)
+    if base <= 0:
+        return 0
+    bonus = max(0, int(modifiers.get("patron_bonus") or 0))
+    return max(0, int(round(base * mult)) + bonus)
+
+
+def _select_zone_pool_for_ctx(
+    ctx: _PresenceContext,
+    node: Mapping[str, Any],
+    zone_node: Mapping[str, Any],
+    realm_node: Mapping[str, Any] | None,
+    desired_count: int,
+    existing_ids: set[str],
+) -> list[dict[str, Any]]:
+    if ctx.sid <= 0 or desired_count <= 0:
+        return []
+    staged_zp = (ctx.staged_roster_ops or {}).get("zone_pool_seeds") or []
+    if not ctx.persist_db and staged_zp:
+        with db.UnitOfWork() as uow_conn:
+            with db.savepoint(uow_conn, "sp_preview_zone_pool", rollback_always=True):
+                for op in staged_zp:
+                    if isinstance(op, Mapping) and op.get("zone_node_id"):
+                        ensure_zone_citizen_pool_seeded(
+                            ctx.sid,
+                            str(op["zone_node_id"]),
+                            scen_key=str(op.get("scen_key") or ctx.scen_key),
+                            turn_number=int(op.get("turn_number") or 0),
+                            allow_hidden=bool(op.get("allow_hidden")),
+                            world_nodes=list(ctx.nodes_by_id.values()) if ctx.nodes_by_id else None,
+                        )
+                return select_zone_pool_patrons_for_node(
+                    ctx.sid,
+                    node,
+                    zone_node=zone_node,
+                    realm_node=realm_node,
+                    scen_key=ctx.scen_key,
+                    day=ctx.safe_day,
+                    block_key=ctx.block_key,
+                    desired_count=desired_count,
+                    existing_ids=existing_ids,
+                )
+    return select_zone_pool_patrons_for_node(
+        ctx.sid,
+        node,
+        zone_node=zone_node,
+        realm_node=realm_node,
+        scen_key=ctx.scen_key,
+        day=ctx.safe_day,
+        block_key=ctx.block_key,
+        desired_count=desired_count,
+        existing_ids=existing_ids,
+    )
+
+
+def _group_tier5_units(
+    ctx: _PresenceContext,
+    cands: list[dict[str, Any]],
+) -> list[list[int]]:
+    cands.sort(key=lambda c: c["priority"])
+    by_alias: dict[str, int] = {}
+    for idx, c in enumerate(cands):
+        for ak in c["aliases"] | {c["key"]}:
+            if ak:
+                by_alias[ak] = idx
+
+    paired_idx: set[int] = set()
+    units: list[list[int]] = []
+    for i, c in enumerate(cands):
+        if i in paired_idx:
+            continue
+        partner_j: int | None = None
+        for ak in (c["aliases"] | {c["key"]}):
+            for t in ctx.active_ties_by_person.get(ak, ()):
+                ttype = str(t.get("tie_type") or "").strip().lower()
+                if ttype not in _PAIR_TIE_TYPES:
+                    continue
+                pa = str(t.get("person_a_key") or "").strip().lower()
+                pb = str(t.get("person_b_key") or "").strip().lower()
+                other_k = pb if pa == ak else pa
+                if not other_k or other_k in ctx.tier2_aliases:
+                    continue
+                j = by_alias.get(other_k)
+                if j is not None and j != i and j not in paired_idx:
+                    partner_j = j
+                    break
+            if partner_j is not None:
+                break
+
+        if partner_j is not None:
+            paired_idx.update((i, partner_j))
+            name_i = str(c["npc"].get("name") or "")
+            name_j = str(cands[partner_j]["npc"].get("name") or "")
+            if name_j:
+                c["extra"]["paired_with"] = name_j
+            if name_i:
+                cands[partner_j]["extra"]["paired_with"] = name_i
+            units.append([i, partner_j])
+        else:
+            paired_idx.add(i)
+            units.append([i])
+    return units
+
+
+def _apply_species_diversity_order(
+    cands: list[dict[str, Any]],
+    units: list[list[int]],
+) -> list[list[int]]:
+    from mechanics.characters.races import get_species_family
+
+    def _unit_families(u: list[int]) -> list[str]:
+        fams: list[str] = []
+        for u_idx in u:
+            npc_obj = cands[u_idx]["npc"]
+            fams.append(get_species_family(str(npc_obj.get("race") or (npc_obj.get("basic_info") or {}).get("race") or "")))
+        return fams
+
+    def _is_ambient_unit(u: list[int]) -> bool:
+        return all(int((cands[u_idx].get("priority") or (0,))[0]) >= 3 for u_idx in u)
+
+    def _unit_tier(u: list[int]) -> int:
+        return min(int((cands[u_idx].get("priority") or (0,))[0]) for u_idx in u)
+
+    family_counts: dict[str, int] = {}
+    reordered: list[list[int]] = []
+    pending = list(units)
+    while pending:
+        head = pending.pop(0)
+        head_fams = _unit_families(head)
+        if _is_ambient_unit(head) and any(f != "human" and family_counts.get(f, 0) >= 2 for f in head_fams):
+            head_tier = _unit_tier(head)
+            swap_pos = next(
+                (
+                    p_i for p_i, cand_u in enumerate(pending)
+                    if _is_ambient_unit(cand_u)
+                    and _unit_tier(cand_u) == head_tier
+                    and all(f == "human" or family_counts.get(f, 0) < 2 for f in _unit_families(cand_u))
+                ),
+                None,
+            )
+            if swap_pos is not None:
+                chosen = pending.pop(swap_pos)
+                pending.append(head)
+                head = chosen
+                head_fams = _unit_families(head)
+        reordered.append(head)
+        for f in head_fams:
+            if f != "human":
+                family_counts[f] = family_counts.get(f, 0) + 1
+    return reordered
+
+
 def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
     if not ctx.eff_node_id or ctx.eff_node_id == SHARED_ABSTRACT_RESIDENCE_NODE:
         return
@@ -1112,7 +1307,8 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             continue
         origin_val = str(r_row.get("origin") or "").strip().lower()
         status_val = str(r_row.get("staff_status") or "active").strip().lower()
-        if origin_val == "legacy_adapter" or status_val != "active":
+        # `zone_pool` citizens are pulled on demand in Priority 3-4 via select_zone_pool_patrons_for_node().
+        if origin_val in ("legacy_adapter", "zone_pool") or status_val != "active":
             continue
         r_bi = r_row.get("basic_info") if isinstance(r_row.get("basic_info"), dict) else {}
         if (
@@ -1256,14 +1452,45 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             and has_merch_arch
             and (eff_work_match or (origin_val in ("roaming_merchant", "district_merchant") and sched_match))
         )
-        is_met_or_known = bool(r_row.get("met_in_person")) or aff_val != 0 or origin_val in ("venue_seed", "role_slot_fill", "replacement_hire", "quest_seed", "roaming_merchant")
+        is_on_shift_fixed_staff = bool(
+            not ov
+            and on_shift
+            and eff_work_match
+            and (
+                origin_val in _FIXED_STAFF_ORIGINS
+                or bool(r_bi.get("venue_slot_key"))
+                or bool(r_bi.get("faction_scope"))
+                or bool(r_bi.get("is_unique_proprietor") or r_row.get("is_unique_proprietor"))
+            )
+        )
+        is_off_duty_nearby_staff = bool(
+            sched_match
+            and not is_active_merchant
+            and not is_on_shift_fixed_staff
+            and (origin_val in _FIXED_STAFF_ORIGINS or bool(r_bi.get("venue_slot_key")))
+        )
+        is_special_cast = bool(
+            r_bi.get("is_special_agent")
+            or r_bi.get("is_student_agent")
+            or str(r_bi.get("anomalous_npc_tag") or "").strip().lower() in ("special_agent", "student_agent")
+        )
+        is_met_or_known = bool(
+            r_row.get("met_in_person")
+            or aff_val != 0
+            or is_special_cast
+            or origin_val in ("quest_seed", "roaming_merchant")
+        )
         npc_key_str = str(r_row.get("person_key") or r_row.get("npc_id") or merged_npc.get("name") or "").strip().lower()
-        rot_tie = 0 if (is_dropby or is_active_merchant or is_met_or_known) else _rotation_hash(ctx.sid, ctx.safe_day, ctx.block_key, npc_key_str)
+        rot_tie = (
+            0
+            if (is_dropby or is_active_merchant or is_on_shift_fixed_staff or is_met_or_known)
+            else _rotation_hash(ctx.sid, ctx.safe_day, ctx.block_key, npc_key_str)
+        )
         if is_dropby:
             prio_tier = 0
-        elif is_active_merchant:
+        elif is_active_merchant or is_on_shift_fixed_staff:
             prio_tier = 1
-        elif is_met_or_known:
+        elif is_met_or_known or is_off_duty_nearby_staff:
             prio_tier = 2
         elif origin_val in ("civic_staff", "campus_seed", "district_merchant"):
             prio_tier = 3
@@ -1405,7 +1632,10 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             "key": leg_key,
         })
 
-    # F2: Group active tie pairs atomically before admitting up to venue bystander cap
+    # Pull-First Tier-5 allocation strictly within resolve_venue_bystander_cap():
+    #   Priority 0-1: Drop-bys + active on-shift fixed staff / merchants
+    #   Priority 2:   Known / Special Cast + off-duty nearby staff
+    #   Priority 3-4: Zone-pool regulars (honoring blueprint + modifiers) & remaining ambient roster
     bystander_cap = resolve_venue_bystander_cap(
         ctx.target_node,
         ctx.eff_node_id,
@@ -1413,104 +1643,156 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
         ctx.prop_at_node,
         calendar_ctx=ctx.calendar_ctx,
     )
-    candidates.sort(key=lambda c: c["priority"])
-    by_alias: dict[str, int] = {}
-    for idx, c in enumerate(candidates):
-        for ak in c["aliases"] | {c["key"]}:
-            if ak:
-                by_alias[ak] = idx
+    core_candidates = [c for c in candidates if int((c.get("priority") or (4,))[0]) <= 2]
+    ambient_candidates = [c for c in candidates if int((c.get("priority") or (4,))[0]) >= 3]
 
-    paired_idx: set[int] = set()
-    units: list[list[int]] = []
-    for i, c in enumerate(candidates):
-        if i in paired_idx:
-            continue
-        partner_j: int | None = None
-        for ak in (c["aliases"] | {c["key"]}):
-            for t in ctx.active_ties_by_person.get(ak, ()):
-                ttype = str(t.get("tie_type") or "").strip().lower()
-                if ttype not in _PAIR_TIE_TYPES:
-                    continue
-                pa = str(t.get("person_a_key") or "").strip().lower()
-                pb = str(t.get("person_b_key") or "").strip().lower()
-                other_k = pb if pa == ak else pa
-                if not other_k or other_k in ctx.tier2_aliases:
-                    continue
-                j = by_alias.get(other_k)
-                if j is not None and j != i and j not in paired_idx:
-                    partner_j = j
-                    break
-            if partner_j is not None:
-                break
-
-        if partner_j is not None:
-            paired_idx.update((i, partner_j))
-            name_i = str(c["npc"].get("name") or "")
-            name_j = str(candidates[partner_j]["npc"].get("name") or "")
-            if name_j:
-                c["extra"]["paired_with"] = name_j
-            if name_i:
-                candidates[partner_j]["extra"]["paired_with"] = name_i
-            units.append([i, partner_j])
-        else:
-            paired_idx.add(i)
-            units.append([i])
-
-    # Soft species-family diversity tie-breaker for ambient Tier-5 units (priority >= 3) when overflowing
     admitted = 0
     overflow = 0
-    if bystander_cap > 0 and sum(len(u) for u in units) > bystander_cap:
-        from mechanics.characters.races import get_species_family
-
-        def _unit_families(u: list[int]) -> list[str]:
-            fams: list[str] = []
-            for u_idx in u:
-                npc_obj = candidates[u_idx]["npc"]
-                fams.append(get_species_family(str(npc_obj.get("race") or (npc_obj.get("basic_info") or {}).get("race") or "")))
-            return fams
-
-        def _is_ambient_unit(u: list[int]) -> bool:
-            return all(int((candidates[u_idx].get("priority") or (0,))[0]) >= 3 for u_idx in u)
-
-        def _unit_tier(u: list[int]) -> int:
-            return min(int((candidates[u_idx].get("priority") or (0,))[0]) for u_idx in u)
-
-        family_counts: dict[str, int] = {}
-        reordered: list[list[int]] = []
-        pending = list(units)
-        while pending:
-            head = pending.pop(0)
-            head_fams = _unit_families(head)
-            if _is_ambient_unit(head) and any(f != "human" and family_counts.get(f, 0) >= 2 for f in head_fams):
-                head_tier = _unit_tier(head)
-                swap_pos = next(
-                    (
-                        p_i for p_i, cand_u in enumerate(pending)
-                        if _is_ambient_unit(cand_u)
-                        and _unit_tier(cand_u) == head_tier
-                        and all(f == "human" or family_counts.get(f, 0) < 2 for f in _unit_families(cand_u))
-                    ),
-                    None,
-                )
-                if swap_pos is not None:
-                    chosen = pending.pop(swap_pos)
-                    pending.append(head)
-                    head = chosen
-                    head_fams = _unit_families(head)
-            reordered.append(head)
-            for f in head_fams:
-                if f != "human":
-                    family_counts[f] = family_counts.get(f, 0) + 1
-        units = reordered
-
-    for unit in units:
+    core_units = _group_tier5_units(ctx, core_candidates)
+    for unit in core_units:
         if bystander_cap <= 0 or (admitted + len(unit) > bystander_cap):
             overflow += len(unit)
             for idx in unit:
-                ctx.tier5_overflow_candidates.append(dict(candidates[idx]["npc"]))
+                ctx.tier5_overflow_candidates.append(dict(core_candidates[idx]["npc"]))
             continue
         for idx in unit:
-            c = candidates[idx]
+            c = core_candidates[idx]
+            staged = ctx.stage(c["npc"], 5, "schedule", extra=c["extra"])
+            if staged is not None:
+                admitted += 1
+                if c["r_row"] is not None and not c["extra"].get("is_temporary_override"):
+                    _record_discovery_if_needed(ctx, c["r_row"], day_kind, display_loc)
+
+    t_node_state = parse_node_state(ctx.target_node) if isinstance(ctx.target_node, Mapping) else {}
+    is_bare_zone_node = bool(
+        isinstance(ctx.target_node, Mapping)
+        and str(ctx.target_node.get("node_type") or "").strip().upper() == "ZONE"
+        and not t_node_state.get("venue_profile")
+        and not t_node_state.get("npc_slots")
+    )
+    if bystander_cap > 0 and isinstance(ctx.target_node, Mapping) and not is_bare_zone_node:
+        hier_roles = get_node_hierarchy_roles_in_memory(ctx.eff_node_id, ctx.nodes_by_id)
+        zone_node = hier_roles.get("zone")
+        realm_node = hier_roles.get("realm")
+        blueprint = resolve_node_slot_blueprint(
+            ctx.target_node,
+            scen_key=ctx.scen_key,
+            zone_node=zone_node,
+            realm_node=realm_node,
+        )
+        modifiers = evaluate_venue_slot_modifiers(
+            ctx.target_node,
+            world_events=ctx.active_events,
+            calendar_ctx=ctx.calendar_ctx,
+            world_scars=ctx.session_dict.get("world_scars") or None,
+        )
+        target_patrons = _roll_patron_target(
+            blueprint,
+            modifiers,
+            session_id=ctx.sid,
+            safe_day=ctx.safe_day,
+            block_key=ctx.block_key,
+            node_id=ctx.eff_node_id,
+        )
+        if (
+            isinstance(zone_node, Mapping)
+            and not modifiers.get("suppressed")
+            and float(modifiers.get("patron_multiplier", 1.0)) > 0.0
+            and target_patrons > 0
+        ):
+            exclude_ids: set[str] = set(ctx.casualty_keys) | set(ctx.blocked_sleeping_keys)
+            exclude_ids.update(relocated_away_keys - protected_aliases)
+            for s_key, s_obj in ctx.staged_by_key.items():
+                if s_key:
+                    exclude_ids.add(str(s_key).strip().lower())
+                if isinstance(s_obj, Mapping):
+                    for fld in ("npc_id", "name"):
+                        fv = str(s_obj.get(fld) or "").strip().lower()
+                        if fv:
+                            exclude_ids.add(fv)
+            for ov_c in ctx.tier5_overflow_candidates:
+                for fld in ("npc_id", "name"):
+                    fv = str(ov_c.get(fld) or "").strip().lower()
+                    if fv:
+                        exclude_ids.add(fv)
+
+            remaining_seats = max(0, bystander_cap - admitted)
+            zp_selected = (
+                _select_zone_pool_for_ctx(
+                    ctx,
+                    ctx.target_node,
+                    zone_node,
+                    realm_node,
+                    min(remaining_seats, target_patrons),
+                    exclude_ids,
+                )
+                if remaining_seats > 0
+                else []
+            )
+            zp_selected_ids: set[str] = set()
+            zp_admitted_count = 0
+            zp_by_pair: dict[str, list[dict[str, Any]]] = {}
+            for zp_row in zp_selected:
+                zp_bi = zp_row.get("basic_info") if isinstance(zp_row.get("basic_info"), Mapping) else {}
+                pk = str(zp_bi.get("zone_pool_pair_key") or "").strip()
+                if pk:
+                    zp_by_pair.setdefault(pk, []).append(zp_row)
+            zp_pair_partner: dict[str, str] = {}
+            for pair_rows in zp_by_pair.values():
+                if len(pair_rows) == 2:
+                    id0 = str(pair_rows[0].get("npc_id") or "")
+                    id1 = str(pair_rows[1].get("npc_id") or "")
+                    nm0 = str(pair_rows[0].get("name") or "")
+                    nm1 = str(pair_rows[1].get("name") or "")
+                    if id0 and nm1:
+                        zp_pair_partner[id0] = nm1
+                    if id1 and nm0:
+                        zp_pair_partner[id1] = nm0
+
+            for zp_row in zp_selected:
+                zp_id = str(zp_row.get("npc_id") or "").strip()
+                zp_extra: dict[str, Any] = {"is_zone_pool_patron": True}
+                if zp_id in zp_pair_partner:
+                    zp_extra["paired_with"] = zp_pair_partner[zp_id]
+                if admitted >= bystander_cap:
+                    overflow += 1
+                    ctx.tier5_overflow_candidates.append(dict(zp_row))
+                    continue
+                staged_zp = ctx.stage(zp_row, 5, "schedule", extra=zp_extra)
+                if staged_zp is not None:
+                    admitted += 1
+                    zp_admitted_count += 1
+                    if zp_id:
+                        zp_selected_ids.add(zp_id.lower())
+                    zp_nm = str(zp_row.get("name") or "").strip().lower()
+                    if zp_nm:
+                        zp_selected_ids.add(zp_nm)
+
+            rem_demand = max(0, target_patrons - zp_admitted_count)
+            if rem_demand > 0:
+                zp_overflow_rows = _select_zone_pool_for_ctx(
+                    ctx,
+                    ctx.target_node,
+                    zone_node,
+                    realm_node,
+                    rem_demand,
+                    exclude_ids | zp_selected_ids,
+                )
+                overflow += len(zp_overflow_rows)
+                for ov_zp in zp_overflow_rows:
+                    ctx.tier5_overflow_candidates.append(dict(ov_zp))
+
+    amb_units = _group_tier5_units(ctx, ambient_candidates)
+    if bystander_cap > 0 and (admitted + sum(len(u) for u in amb_units)) > bystander_cap:
+        amb_units = _apply_species_diversity_order(ambient_candidates, amb_units)
+    for unit in amb_units:
+        if bystander_cap <= 0 or (admitted + len(unit) > bystander_cap):
+            overflow += len(unit)
+            for idx in unit:
+                ctx.tier5_overflow_candidates.append(dict(ambient_candidates[idx]["npc"]))
+            continue
+        for idx in unit:
+            c = ambient_candidates[idx]
             staged = ctx.stage(c["npc"], 5, "schedule", extra=c["extra"])
             if staged is not None:
                 admitted += 1
@@ -1617,10 +1899,13 @@ def resolve_node_presence(
 
     present_list = [ctx.staged_by_key[k] for k in ctx.staged_order]
     visual_patches: list[dict[str, Any]] = []
+    _LAZY_HYDRATION_ORIGINS = (
+        "district_merchant", "civic_staff", "roaming_citizen", "campus_seed",
+        "roaming_merchant", "seeded", "quest_seed", "zone_pool",
+    )
     needs_hydration = any(
         (
-            str(npc_entry.get("origin") or "").strip().lower()
-            in ("district_merchant", "civic_staff", "roaming_citizen", "campus_seed", "roaming_merchant", "seeded", "quest_seed")
+            str(npc_entry.get("origin") or "").strip().lower() in _LAZY_HYDRATION_ORIGINS
             or (npc_entry.get("basic_info") if isinstance(npc_entry.get("basic_info"), dict) else {}).get("visual_hydrated") is False
         )
         for npc_entry in present_list
@@ -1637,7 +1922,7 @@ def resolve_node_presence(
     for npc_entry in present_list:
         r_origin = str(npc_entry.get("origin") or "").strip().lower()
         r_basic = npc_entry.get("basic_info") if isinstance(npc_entry.get("basic_info"), dict) else {}
-        if r_origin in ("district_merchant", "civic_staff", "roaming_citizen", "campus_seed", "roaming_merchant", "seeded", "quest_seed") or r_basic.get("visual_hydrated") is False:
+        if r_origin in _LAZY_HYDRATION_ORIGINS or r_basic.get("visual_hydrated") is False:
             patch = hydrate_roster_npc_on_scene(
                 npc_entry,
                 ctx.scen_key,

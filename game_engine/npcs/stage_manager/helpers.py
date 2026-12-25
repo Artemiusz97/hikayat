@@ -481,6 +481,17 @@ def _merge_staged_roster_ops(dest: Optional[dict], src: Optional[dict]) -> dict:
                 seen_ps.add(str(item.get("scen_key") or ""))
                 bucket.append(dict(item))
 
+    if src.get("zone_pool_seeds"):
+        bucket = out.setdefault("zone_pool_seeds", [])
+        seen_zp = {str(x.get("zone_node_id") or "") for x in bucket if isinstance(x, dict)}
+        for item in src["zone_pool_seeds"]:
+            if not isinstance(item, dict):
+                continue
+            zid = str(item.get("zone_node_id") or "")
+            if zid and zid not in seen_zp:
+                seen_zp.add(zid)
+                bucket.append(dict(item))
+
     if src.get("quest_seed_backfills"):
         bucket = out.setdefault("quest_seed_backfills", [])
         seen_qsb = {
