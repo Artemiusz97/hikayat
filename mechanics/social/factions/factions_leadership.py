@@ -193,6 +193,7 @@ def promote_player_in_roster(
 
     new_title = get_rank_title(template, new_rank)
     displaced_entry: Optional[Dict[str, Any]] = None
+    overwritten_entry: Optional[Dict[str, Any]] = None
 
     updated = []
     for entry in roster:
@@ -216,6 +217,13 @@ def promote_player_in_roster(
         if lower_rank >= 1:
             for entry in updated:
                 if entry["rank"] == lower_rank and not entry.get("is_player"):
+                    if not entry.get("is_vacant") and (entry.get("name") or entry.get("npc_id")):
+                        ev_nid = str(entry.get("npc_id") or "").strip().lower()
+                        disp_nid = str(displaced_entry.get("npc_id") or "").strip().lower()
+                        ev_name = str(entry.get("name") or "").strip().lower()
+                        disp_name = str(displaced_entry.get("name") or "").strip().lower()
+                        if (ev_nid and ev_nid != disp_nid) or (not ev_nid and ev_name != disp_name):
+                            overwritten_entry = dict(entry)
                     keep_rank = entry["rank"]
                     keep_title = entry.get("title") or get_rank_title(template, keep_rank)
                     entry.clear()
@@ -231,14 +239,44 @@ def promote_player_in_roster(
     if session_id and faction_id:
         import db
         with _uow_ctx():
-            db.update_faction_leadership_roster(int(session_id), str(faction_id), updated)
+            sid_i = int(session_id)
+            fid_s = str(faction_id)
+            db.update_faction_leadership_roster(sid_i, fid_s, updated)
             reconcile_faction_officer_binding(
-                int(session_id),
-                faction_id=str(faction_id),
+                sid_i,
+                faction_id=fid_s,
                 event="promote",
                 current_day=int(current_day or 1),
                 turn_number=int(turn_number or 1),
             )
+            if overwritten_entry is not None:
+                ov_key = str(overwritten_entry.get("npc_id") or overwritten_entry.get("name") or "").strip()
+                fac_row_ov = db.get_faction(sid_i, fid_s) or {}
+                hq_nid_ov = _resolve_faction_hq_node_id(sid_i, fac_row_ov) if fac_row_ov else ""
+                wr_over = db.get_world_roster_npc(sid_i, ov_key, include_legacy_rosters=False) if ov_key else None
+                if isinstance(wr_over, dict):
+                    ov_bi = wr_over.get("basic_info") if isinstance(wr_over.get("basic_info"), dict) else {}
+                    ov_bi_fid = str(ov_bi.get("faction_id") or "").strip().lower()
+                    if ov_bi_fid in ("", fid_s.lower()):
+                        wr_origin = str(wr_over.get("origin") or "").strip().lower()
+                        wr_wp = str(wr_over.get("workplace_node_id") or "").strip().lower()
+                        clear_wp = bool(
+                            wr_origin == "faction_officer"
+                            and hq_nid_ov
+                            and wr_wp == hq_nid_ov.lower()
+                        )
+                        db.heal_world_roster_npc_employment(
+                            sid_i,
+                            str(wr_over.get("npc_id") or ov_key),
+                            updates={"workplace_node_id": ""} if clear_wp else None,
+                            remove_basic_keys=(
+                                "faction_id",
+                                "faction_name",
+                                "faction_rank",
+                                "faction_title",
+                                "hq_node_id",
+                            ),
+                        )
     return updated
 
 
@@ -515,10 +553,10 @@ def reconcile_faction_officer_binding(
 
                 if evt in ("sync", "promote", "leave") and not entry.get("is_vacant") and (e_nid_low or e_name_low):
                     wr_row = wr_by_id.get(e_nid_low) or wr_by_name.get(e_name_low)
+                    target_rank = int(entry.get("rank") or 1)
+                    target_title = str(entry.get("title") or "")
                     if wr_row:
                         cur_bi = dict(wr_row.get("basic_info") or {})
-                        target_rank = int(entry.get("rank") or 1)
-                        target_title = str(entry.get("title") or "")
                         needs_wr_update = (
                             cur_bi.get("faction_id") != fid
                             or cur_bi.get("faction_name") != fname
@@ -544,6 +582,38 @@ def reconcile_faction_officer_binding(
                                 turn_number=turn_i,
                             )
                             summary["synced"] += 1
+                    elif evt == "leave" and not _is_closed_special_cast_faction(fac):
+                        new_nid = e_nid or slugify_npc_id(e_name)
+                        new_name = e_name or new_nid
+                        if new_nid and new_name:
+                            new_bi: Dict[str, Any] = {
+                                "faction_id": fid,
+                                "faction_name": fname,
+                                "faction_rank": target_rank,
+                                "faction_title": target_title,
+                                "role_key": _derive_role_key(target_title),
+                            }
+                            if hq_node_id:
+                                new_bi["hq_node_id"] = hq_node_id
+                            upserted_rep = db.upsert_world_roster_npc(
+                                sid,
+                                {
+                                    "npc_id": new_nid,
+                                    "name": new_name,
+                                    "gender": str(entry.get("gender") or ""),
+                                    "race": str(entry.get("race") or "human") or "human",
+                                    "role": target_title or "Faction Officer",
+                                    "origin": "faction_officer",
+                                    "shift_profile": "student" if is_school_club_faction(fac) else "day",
+                                    "workplace_node_id": hq_node_id,
+                                    "basic_info": new_bi,
+                                },
+                                turn_number=turn_i,
+                            )
+                            if upserted_rep:
+                                wr_by_id[new_nid.lower()] = upserted_rep
+                                wr_by_name[new_name.lower()] = upserted_rep
+                                summary["synced"] += 1
 
             if changed:
                 db.update_faction_leadership_roster(sid, fid, roster)
@@ -683,6 +753,8 @@ def process_faction_succession_on_day_rollover(
                 for j in range(idx + 1, len(roster)):
                     cand = roster[j]
                     c_rank = int(cand.get("rank") or 0)
+                    if c_rank in skip_ranks:
+                        continue
                     if c_rank >= t_rank or cand.get("is_vacant") or cand.get("is_player"):
                         continue
                     c_nid = str(cand.get("npc_id") or "").strip()

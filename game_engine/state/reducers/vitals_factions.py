@@ -963,8 +963,18 @@ def _reduce_factions(session_id: int, session: dict, outcome: dict, party: list,
                 faction_row = db.get_faction(session_id, promo_faction_id)
                 if faction_row:
                     roster = faction_row.get("leadership_roster", [])
-                    new_roster = promote_player_in_roster(roster, promo_player_name, promo_target_rank, promo_template)
-                    db.update_faction_leadership_roster(session_id, promo_faction_id, new_roster)
+                    promo_day = int((session or {}).get("current_day") or 1)
+                    promo_turn = max(1, int((session or {}).get("turn_count") or 1))
+                    promote_player_in_roster(
+                        roster,
+                        promo_player_name,
+                        promo_target_rank,
+                        promo_template,
+                        session_id=session_id,
+                        faction_id=promo_faction_id,
+                        current_day=promo_day,
+                        turn_number=promo_turn,
+                    )
                     new_title = get_rank_title(promo_template, promo_target_rank)
                     db.set_character_faction_membership(first_char_id, promo_faction_id, promo_target_rank, new_title)
             if isinstance(session, dict):
