@@ -519,7 +519,16 @@
     "macguffin_in_world_hint": "Anda membawa {{item}} — tentukan nasibnya semasa bermain (simpan, musnahkan, atau jual kepada peniaga/penerima barang curi).",
     "client_fallback": "klien",
     "their_location_fallback": "lokasi mereka",
-    "item_fallback": "item tersebut"
+    "item_fallback": "item tersebut",
+    "prologue_badge": "Prolog",
+    "prologue_tip_title": "Prolog — Babak pembukaan sebelum Bab 1",
+    "prologue_tip_body": "Selesaikan babak pembukaan ini untuk membuka Papan Tugasan, laluan sampingan, dan matlamat kempen penuh.",
+    "chapter_concluded_aftermath": "Bab {{chapter}} Tamat — Rentetan",
+    "prologue_concluded_aftermath": "Prolog Tamat — Rentetan",
+    "aftermath_next_lead": "Petunjuk Baharu",
+    "bounty_unlocks_after_prologue": "Dibuka selepas Prolog",
+    "bounty_unlocks_after_prologue_desc": "Selesaikan Prolog untuk membuka tugasan tempatan dan kontrak sampingan.",
+    "prologue_horizon_fallback": "Bongkar gangguan senyap yang mula muncul di luar gerbang."
   },
   "quest": {
     "threat_clock": {
@@ -1549,7 +1558,11 @@
     "filter_combat": "Pertempuran",
     "no_outcomes": "Tiada log hasil lepas direkodkan lagi.",
     "loading_outcomes": "Memuatkan log hasil kempen...",
-    "showing_turn_x_of_y": "Giliran #{{current}} / {{total}}"
+    "showing_turn_x_of_y": "Giliran #{{current}} / {{total}}",
+    "banner_prologue_concluded": "Prolog Tamat",
+    "banner_chapter_concluded": "Bab {{chapter}} Tamat",
+    "banner_fallen_world": "Dunia Runtuh — Bab {{chapter}}",
+    "banner_chapter_opened": "Bab {{chapter}} Bermula"
   },
   "auth": {
     "title": "Hikayat",
@@ -1705,7 +1718,9 @@
     "summary_aria": "Ringkasan Permulaan",
     "summary_label": "Ringkasan",
     "embarking_btn": "Memulakan...",
-    "start_adventure_btn": "Mulakan Pengembaraan"
+    "start_adventure_btn": "Mulakan Pengembaraan",
+    "skip_prologue_label": "Langkau Prolog (Mula di Bab 1)",
+    "skip_prologue_hint": "Terus masuk ke Bab 1 dan buka Papan Tugasan serta-merta."
   },
   "theme": {
     "title": "Tema",

@@ -63,6 +63,11 @@ const QuestLogPanel = ({
     campaignSpine = null,
     campaignEndGoals = [],
     chapterDigest = [],
+    campaignPhase = 'chapter_active',
+    chapterBridge = null,
+    bountyBoardLockedReason = null,
+    campaignEndGoalsVeiled = false,
+    prologueHorizonText = '',
     loading,
     generateBounties,
     bountyAction,
@@ -81,6 +86,7 @@ const QuestLogPanel = ({
   const [feedback, setFeedback] = useState(null);
   const [isStoryExpanded, setIsStoryExpanded] = useState(true);
   const [isAcademicExpanded, setIsAcademicExpanded] = useState(true);
+  const [showPrologueTip, setShowPrologueTip] = useState(false);
   const [expandedSideQuests, setExpandedSideQuests] = useState({});
   const [expandedBounties, setExpandedBounties] = useState({});
   const [tapestryModalOpen, setTapestryModalOpen] = useState(false);
@@ -95,6 +101,7 @@ const QuestLogPanel = ({
     setClueAId('');
     setClueBId('');
     setBountyScopeFilter('all');
+    setShowPrologueTip(false);
     setFeedback(null);
   }, [session?.id]);
 
@@ -167,6 +174,24 @@ const QuestLogPanel = ({
       activeStoryQuest?.fow_dossier?.has_structured_objectives) &&
       storyMainObjective
   );
+  const isPrologueActive =
+    campaignPhase === 'prologue' || Boolean(activeStoryQuest?.is_prologue);
+  const isAftermathActive = campaignPhase === 'chapter_aftermath';
+  const displayedStoryQuest =
+    isPrologueActive && activeStoryQuest
+      ? {
+          ...activeStoryQuest,
+          optional_objectives: [],
+          fow_dossier: activeStoryQuest.fow_dossier
+            ? {
+                ...activeStoryQuest.fow_dossier,
+                optional_objectives: [],
+                threat_clock: null,
+              }
+            : activeStoryQuest.fow_dossier,
+        }
+      : activeStoryQuest;
+
   const completedStoryOptionals = storyOptionalObjectives.filter(
     (o) => o.completed || o.status === 'completed'
   ).length;
@@ -464,6 +489,38 @@ const QuestLogPanel = ({
           {/* TAB 1: ACTIVE STORY & CONTRACTS */}
           {subTab === 'story' && (
             <>
+              {isAftermathActive && (
+                <div
+                  data-testid="chapter-aftermath-card"
+                  className="rounded-xl border border-amber-400/45 bg-amber-950/25 px-3 py-2.5 space-y-1.5"
+                >
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Award size={14} className="text-amber-300 shrink-0" aria-hidden="true" />
+                    <h4 className="font-rpg font-bold text-[13px] leading-snug text-amber-200 break-words">
+                      {chapterBridge?.is_from_prologue
+                        ? t('quests.prologue_concluded_aftermath', 'Prologue Concluded — Aftermath')
+                        : t('quests.chapter_concluded_aftermath', {
+                            chapter: chapterBridge?.from_chapter || currentChapter || 1,
+                            defaultValue: `Chapter ${chapterBridge?.from_chapter || currentChapter || 1} Concluded — Aftermath`,
+                          })}
+                    </h4>
+                  </div>
+                  {chapterBridge?.fallout_summary && (
+                    <p className="text-[12px] text-gray-100/90 leading-relaxed break-words hk-quest-prose">
+                      {cleanProseLocations(chapterBridge.fallout_summary)}
+                    </p>
+                  )}
+                  {chapterBridge?.inciting_teaser && (
+                    <p className="text-[11.5px] text-amber-200/90 leading-snug break-words hk-quest-prose">
+                      <span className="font-semibold uppercase tracking-wider text-[10px] text-amber-300 mr-1">
+                        {t('quests.aftermath_next_lead', 'Emerging Lead')}:
+                      </span>
+                      {cleanProseLocations(chapterBridge.inciting_teaser)}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {activeStoryQuest ? (
                 <div className="bg-gray-500/5 border border-fantasy-accent/35 rounded-xl overflow-hidden">
                   <button
@@ -478,13 +535,22 @@ const QuestLogPanel = ({
                         <span className="text-[10px] px-1.5 py-0.5 bg-fantasy-accent/20 text-fantasy-accent font-bold uppercase rounded border border-fantasy-accent/35 tracking-wider">
                           {t('quests.main_story_badge', 'Main Story')}
                         </span>
-                        {(activeStoryQuest.chapter || currentChapter) && (
-                          <span className="text-[10.5px] text-gray-300 font-mono">
-                            {t('quests.chapter_n', {
-                              chapter: activeStoryQuest.chapter || currentChapter,
-                              defaultValue: `Chapter ${activeStoryQuest.chapter || currentChapter}`,
-                            })}
+                        {isPrologueActive ? (
+                          <span
+                            data-testid="prologue-badge"
+                            className="text-[10px] px-1.5 py-0.5 bg-amber-950/70 text-amber-200 font-bold uppercase rounded border border-amber-500/45 tracking-wider leading-snug"
+                          >
+                            {t('quests.prologue_badge', 'Prologue')}
                           </span>
+                        ) : (
+                          (activeStoryQuest.chapter || currentChapter) && (
+                            <span className="text-[10.5px] text-gray-300 font-mono">
+                              {t('quests.chapter_n', {
+                                chapter: activeStoryQuest.chapter || currentChapter,
+                                defaultValue: `Chapter ${activeStoryQuest.chapter || currentChapter}`,
+                              })}
+                            </span>
+                          )
                         )}
                         {activeStoryQuest.climax_ready && (
                           <span className="text-[10px] px-1.5 py-0.5 bg-rose-950/80 text-rose-300 font-bold uppercase rounded border border-rose-600/60 animate-pulse">
@@ -504,7 +570,7 @@ const QuestLogPanel = ({
                                 ? `✓ ${storyMainObjective.total_stages || 2}/${storyMainObjective.total_stages || 2}`
                                 : `${t('quests.stage_label_short', 'Stage')} ${storyMainObjective.current_stage || 1}/${storyMainObjective.total_stages || 2}`}
                             </span>
-                            {storyOptionalObjectives.length > 0 && (
+                            {!isPrologueActive && storyOptionalObjectives.length > 0 && (
                               <span className="text-[10px] font-mono text-cyan-300 bg-black/50 px-1.5 py-0.5 rounded border border-cyan-800/45">
                                 {completedStoryOptionals}/{storyOptionalObjectives.length}{' '}
                                 {t('quests.optional_short', 'Optional')}
@@ -528,6 +594,39 @@ const QuestLogPanel = ({
                       {isStoryExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                     </span>
                   </button>
+
+                  {isPrologueActive && (
+                    <div className="border-t border-amber-400/25 bg-amber-950/20">
+                      <button
+                        type="button"
+                        data-testid="prologue-tip-toggle"
+                        aria-expanded={showPrologueTip}
+                        onClick={() => setShowPrologueTip((prev) => !prev)}
+                        className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left text-[11px] text-amber-200/95 hover:text-amber-100 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0 leading-snug break-words">
+                          <Sparkles size={12} className="text-amber-300 shrink-0" aria-hidden="true" />
+                          <span>{t('quests.prologue_tip_title', 'Prologue — Opening beat before Chapter 1')}</span>
+                        </span>
+                        {showPrologueTip ? (
+                          <ChevronDown size={13} className="shrink-0 text-amber-300" aria-hidden="true" />
+                        ) : (
+                          <ChevronRight size={13} className="shrink-0 text-amber-300" aria-hidden="true" />
+                        )}
+                      </button>
+                      {showPrologueTip && (
+                        <p
+                          data-testid="prologue-tip-body"
+                          className="px-3 pb-2 text-[11px] text-amber-100/85 leading-snug break-words hk-quest-prose"
+                        >
+                          {t(
+                            'quests.prologue_tip_body',
+                            'Complete this opening beat to unlock the Bounty Board, side routes, and full campaign goals.'
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {!isStoryExpanded && (
                     <button
@@ -654,7 +753,7 @@ const QuestLogPanel = ({
 
                       {hasStructuredStory ? (
                         <StructuredObjectives
-                          questObj={activeStoryQuest}
+                          questObj={displayedStoryQuest}
                           onOpenWorldMap={onOpenWorldMap}
                           scenario={effScenario}
                           t={t}
@@ -669,7 +768,7 @@ const QuestLogPanel = ({
                       )}
 
                       <FogOfWarDossierSection
-                        questObj={activeStoryQuest}
+                        questObj={displayedStoryQuest}
                         scenario={effScenario}
                         t={t}
                       />
@@ -696,7 +795,7 @@ const QuestLogPanel = ({
                     </div>
                   )}
                 </div>
-              ) : !academicMainQuest ? (
+              ) : !academicMainQuest && !isAftermathActive ? (
                 <div className="p-4 bg-black/25 rounded-xl border border-dashed border-fantasy-border text-center text-gray-400 text-xs italic">
                   {t('quests.no_quests', 'No active quests recorded.')}
                 </div>
@@ -1050,6 +1149,7 @@ const QuestLogPanel = ({
               onBountyContract={handleBountyContract}
               bountyScopeFilter={bountyScopeFilter}
               onChangeBountyScopeFilter={setBountyScopeFilter}
+              bountyBoardLockedReason={bountyBoardLockedReason}
               isStudentOrigin={isStudentOrigin}
               busyAction={busyAction}
               scenario={effScenario}
@@ -1081,6 +1181,9 @@ const QuestLogPanel = ({
               maxChapters={maxChapters}
               campaignSpine={campaignSpine}
               campaignEndGoals={campaignEndGoals}
+              campaignPhase={campaignPhase}
+              campaignEndGoalsVeiled={campaignEndGoalsVeiled}
+              prologueHorizonText={prologueHorizonText}
               chapterDigest={chapterDigest}
               busyAction={busyAction}
               onOpenTapestry={() => setTapestryModalOpen(true)}

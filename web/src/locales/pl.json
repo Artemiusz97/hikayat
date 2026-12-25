@@ -519,7 +519,16 @@
     "macguffin_in_world_hint": "Masz przy sobie {{item}} — zdecyduj o jego losie w grze (zachowaj, zniszcz lub sprzedaj u kupca/pasera).",
     "client_fallback": "zleceniodawcą",
     "their_location_fallback": "ich lokalizacji",
-    "item_fallback": "ten przedmiot"
+    "item_fallback": "ten przedmiot",
+    "prologue_badge": "Prolog",
+    "prologue_tip_title": "Prolog — Otwarcie przed Rozdziałem 1",
+    "prologue_tip_body": "Ukończ ten wstęp, aby odblokować Tablicę Zleceń, poboczne ścieżki i pełne cele kampanii.",
+    "chapter_concluded_aftermath": "Rozdział {{chapter}} zakończony — Pokłosie",
+    "prologue_concluded_aftermath": "Prolog zakończony — Pokłosie",
+    "aftermath_next_lead": "Nowy trop",
+    "bounty_unlocks_after_prologue": "Odblokowuje się po Prologu",
+    "bounty_unlocks_after_prologue_desc": "Ukończ Prolog, aby odblokować lokalne zlecenia i kontrakty poboczne.",
+    "prologue_horizon_fallback": "Odkryj ciche poruszenie narastające tuż za bramą."
   },
   "quest": {
     "threat_clock": {
@@ -1549,7 +1558,11 @@
     "filter_combat": "Walka",
     "no_outcomes": "Brak zapisanych dzienników wyników.",
     "loading_outcomes": "Ładowanie dzienników wyników kampanii...",
-    "showing_turn_x_of_y": "Tura #{{current}} / {{total}}"
+    "showing_turn_x_of_y": "Tura #{{current}} / {{total}}",
+    "banner_prologue_concluded": "Prolog zakończony",
+    "banner_chapter_concluded": "Rozdział {{chapter}} zakończony",
+    "banner_fallen_world": "Upadły Świat — Rozdział {{chapter}}",
+    "banner_chapter_opened": "Rozpoczyna się Rozdział {{chapter}}"
   },
   "auth": {
     "title": "Hikayat",
@@ -1705,7 +1718,9 @@
     "summary_aria": "Podsumowanie wyprawy",
     "summary_label": "Podsumowanie",
     "embarking_btn": "Wyruszanie...",
-    "start_adventure_btn": "Rozpocznij przygodę"
+    "start_adventure_btn": "Rozpocznij przygodę",
+    "skip_prologue_label": "Pomiń Prolog (Start od Rozdziału 1)",
+    "skip_prologue_hint": "Przejdź od razu do Rozdziału 1 i natychmiast odblokuj Tablicę Zleceń."
   },
   "theme": {
     "title": "Motyw",

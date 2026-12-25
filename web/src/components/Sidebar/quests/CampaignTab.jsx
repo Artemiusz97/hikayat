@@ -6,29 +6,43 @@ const CampaignTab = ({
   maxChapters = 11,
   campaignSpine = null,
   campaignEndGoals = [],
+  campaignPhase = 'chapter_active',
+  campaignEndGoalsVeiled = false,
+  prologueHorizonText = '',
   chapterDigest = [],
   busyAction,
   onOpenTapestry,
   onChooseEpilogue,
   t,
 }) => {
+  const showPrologueHeader = Boolean(campaignEndGoalsVeiled || campaignPhase === 'prologue');
   return (
     <div className="space-y-3.5">
       {/* Chapter Progress Bar */}
       <div className="pb-2.5 border-b border-fantasy-border/30 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-bold text-fantasy-accent uppercase tracking-wider">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-bold text-fantasy-accent uppercase tracking-wider leading-snug">
             {t('quests.campaign_arc_progress', 'Campaign Arc Progress')}
           </span>
-          <span className="font-mono text-xs font-bold text-gray-100 shrink-0">
-            {t('quests.chapter_n', { chapter: currentChapter || 1, defaultValue: `Chapter ${currentChapter || 1}` })} /{' '}
-            {maxChapters || 11}
-          </span>
+          {showPrologueHeader ? (
+            <span className="font-mono text-xs font-bold text-amber-200 shrink-0">
+              {t('quests.prologue_badge', 'Prologue')}
+            </span>
+          ) : (
+            <span className="font-mono text-xs font-bold text-gray-100 shrink-0">
+              {t('quests.chapter_n', { chapter: currentChapter || 1, defaultValue: `Chapter ${currentChapter || 1}` })} /{' '}
+              {maxChapters || 11}
+            </span>
+          )}
         </div>
         <div className="h-2 w-full bg-black/80 rounded-full overflow-hidden border border-fantasy-border/50">
           <div
             className="h-full bg-gradient-to-r from-fantasy-accent to-amber-400 transition-all duration-500"
-            style={{ width: `${Math.max(8, Math.min(100, ((currentChapter || 1) / (maxChapters || 11)) * 100))}%` }}
+            style={{
+              width: showPrologueHeader
+                ? '6%'
+                : `${Math.max(8, Math.min(100, ((currentChapter || 1) / (maxChapters || 11)) * 100))}%`,
+            }}
           />
         </div>
       </div>
@@ -164,7 +178,25 @@ const CampaignTab = ({
         <span className="text-[10.5px] font-bold text-amber-300 uppercase tracking-wider block">
           🏆 {t('quests.campaign_end_goals', 'Campaign End Goals')}
         </span>
-        {campaignEndGoals.length === 0 ? (
+        {campaignEndGoalsVeiled ? (
+          <div
+            data-testid="veiled-campaign-goals"
+            className="rounded-xl border border-amber-400/35 bg-amber-950/20 px-3 py-2.5 space-y-1"
+          >
+            <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-200 border border-amber-500/45 leading-snug">
+              {t('quests.prologue_badge', 'Prologue')}
+            </span>
+            <p className="text-xs text-gray-100/90 italic leading-relaxed break-words hk-quest-prose">
+              {cleanProseLocations(
+                prologueHorizonText ||
+                  t(
+                    'quests.prologue_horizon_fallback',
+                    'Uncover the quiet disturbance stirring beyond the gate.'
+                  )
+              )}
+            </p>
+          </div>
+        ) : campaignEndGoals.length === 0 ? (
           <p className="text-xs text-gray-400 italic leading-relaxed">
             {t('quests.milestones_empty', 'Long-term victory milestones will crystallize as your adventure unfolds.')}
           </p>

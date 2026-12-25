@@ -519,7 +519,16 @@
     "macguffin_in_world_hint": "你携带了{{item}}——在剧情中决定它的去向（保留、销毁，或在商人/销赃处出售）。",
     "client_fallback": "委托人",
     "their_location_fallback": "其所在地点",
-    "item_fallback": "该物品"
+    "item_fallback": "该物品",
+    "prologue_badge": "序章",
+    "prologue_tip_title": "序章 — 第 1 章前的开篇序幕",
+    "prologue_tip_body": "完成此开篇剧情即可解锁悬赏板、支线途径与完整战役目标。",
+    "chapter_concluded_aftermath": "第 {{chapter}} 章完结 — 余波",
+    "prologue_concluded_aftermath": "序章完结 — 余波",
+    "aftermath_next_lead": "新浮现的线索",
+    "bounty_unlocks_after_prologue": "完成序章后解锁",
+    "bounty_unlocks_after_prologue_desc": "完成序章以解锁当地悬赏与支线委托。",
+    "prologue_horizon_fallback": "揭开城门之外悄然涌动的异样波澜。"
   },
   "quest": {
     "threat_clock": {
@@ -1549,7 +1558,11 @@
     "filter_combat": "战斗",
     "no_outcomes": "暂无已记录的历史结果日志。",
     "loading_outcomes": "正在加载战役结果日志...",
-    "showing_turn_x_of_y": "第 #{{current}} / {{total}} 回合"
+    "showing_turn_x_of_y": "第 #{{current}} / {{total}} 回合",
+    "banner_prologue_concluded": "序章完结",
+    "banner_chapter_concluded": "第 {{chapter}} 章完结",
+    "banner_fallen_world": "陷落之世 — 第 {{chapter}} 章",
+    "banner_chapter_opened": "第 {{chapter}} 章开启"
   },
   "auth": {
     "title": "Hikayat",
@@ -1705,7 +1718,9 @@
     "summary_aria": "启程总览",
     "summary_label": "总览",
     "embarking_btn": "正在启程...",
-    "start_adventure_btn": "开始冒险"
+    "start_adventure_btn": "开始冒险",
+    "skip_prologue_label": "跳过序章（从第 1 章开始）",
+    "skip_prologue_hint": "直接进入第 1 章并立即解锁悬赏板。"
   },
   "theme": {
     "title": "主题",

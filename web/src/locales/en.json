@@ -519,7 +519,16 @@
     "macguffin_in_world_hint": "You carry {{item}} — decide its fate in play (keep, destroy, or sell it at a merchant/fence).",
     "client_fallback": "the client",
     "their_location_fallback": "their location",
-    "item_fallback": "the item"
+    "item_fallback": "the item",
+    "prologue_badge": "Prologue",
+    "prologue_tip_title": "Prologue — Opening beat before Chapter 1",
+    "prologue_tip_body": "Complete this opening beat to unlock the Bounty Board, side routes, and full campaign goals.",
+    "chapter_concluded_aftermath": "Chapter {{chapter}} Concluded — Aftermath",
+    "prologue_concluded_aftermath": "Prologue Concluded — Aftermath",
+    "aftermath_next_lead": "Emerging Lead",
+    "bounty_unlocks_after_prologue": "Unlocks after Prologue",
+    "bounty_unlocks_after_prologue_desc": "Complete the Prologue to unlock local bounties and side contracts.",
+    "prologue_horizon_fallback": "Uncover the quiet disturbance stirring beyond the gate."
   },
   "quest": {
     "threat_clock": {
@@ -1549,7 +1558,11 @@
     "filter_combat": "Combat",
     "no_outcomes": "No past outcome logs recorded yet.",
     "loading_outcomes": "Loading campaign outcome logs...",
-    "showing_turn_x_of_y": "Turn #{{current}} / {{total}}"
+    "showing_turn_x_of_y": "Turn #{{current}} / {{total}}",
+    "banner_prologue_concluded": "Prologue Concluded",
+    "banner_chapter_concluded": "Chapter {{chapter}} Concluded",
+    "banner_fallen_world": "Fallen World — Chapter {{chapter}}",
+    "banner_chapter_opened": "Chapter {{chapter}} Begins"
   },
   "auth": {
     "title": "Hikayat",
@@ -1705,7 +1718,9 @@
     "summary_aria": "Embark Summary",
     "summary_label": "Summary",
     "embarking_btn": "Embarking...",
-    "start_adventure_btn": "Start Adventure"
+    "start_adventure_btn": "Start Adventure",
+    "skip_prologue_label": "Skip Prologue (Start at Chapter 1)",
+    "skip_prologue_hint": "Jump straight into Chapter 1 and unlock the Bounty Board immediately."
   },
   "theme": {
     "title": "Theme",

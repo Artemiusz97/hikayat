@@ -519,7 +519,16 @@
     "macguffin_in_world_hint": "Du trägst {{item}} bei dir — entscheide im Spiel über sein Schicksal (behalten, zerstören oder bei einem Händler/Hehler verkaufen).",
     "client_fallback": "dem Auftraggeber",
     "their_location_fallback": "dessen Aufenthaltsort",
-    "item_fallback": "den Gegenstand"
+    "item_fallback": "den Gegenstand",
+    "prologue_badge": "Prolog",
+    "prologue_tip_title": "Prolog — Auftakt vor Kapitel 1",
+    "prologue_tip_body": "Schließe diesen Auftakt ab, um das Auftragsbrett, Nebenpfade und die vollständigen Kampagnenziele freizuschalten.",
+    "chapter_concluded_aftermath": "Kapitel {{chapter}} abgeschlossen — Nachklang",
+    "prologue_concluded_aftermath": "Prolog abgeschlossen — Nachklang",
+    "aftermath_next_lead": "Neue Spur",
+    "bounty_unlocks_after_prologue": "Nach dem Prolog verfügbar",
+    "bounty_unlocks_after_prologue_desc": "Schließe den Prolog ab, um lokale Kopfgelder und Nebenaufträge freizuschalten.",
+    "prologue_horizon_fallback": "Enthülle die stille Unruhe, die sich jenseits des Tors regt."
   },
   "quest": {
     "threat_clock": {
@@ -1549,7 +1558,11 @@
     "filter_combat": "Kampf",
     "no_outcomes": "Noch keine Ergebnisprotokolle aufgezeichnet.",
     "loading_outcomes": "Kampagnen-Ergebnisprotokolle werden geladen...",
-    "showing_turn_x_of_y": "Zug #{{current}} / {{total}}"
+    "showing_turn_x_of_y": "Zug #{{current}} / {{total}}",
+    "banner_prologue_concluded": "Prolog abgeschlossen",
+    "banner_chapter_concluded": "Kapitel {{chapter}} abgeschlossen",
+    "banner_fallen_world": "Gefallene Welt — Kapitel {{chapter}}",
+    "banner_chapter_opened": "Kapitel {{chapter}} beginnt"
   },
   "auth": {
     "title": "Hikayat",
@@ -1705,7 +1718,9 @@
     "summary_aria": "Aufbruchszusammenfassung",
     "summary_label": "Überblick",
     "embarking_btn": "Breche auf...",
-    "start_adventure_btn": "Abenteuer starten"
+    "start_adventure_btn": "Abenteuer starten",
+    "skip_prologue_label": "Prolog überspringen (Start bei Kapitel 1)",
+    "skip_prologue_hint": "Starte direkt in Kapitel 1 und schalte das Auftragsbrett sofort frei."
   },
   "theme": {
     "title": "Design",

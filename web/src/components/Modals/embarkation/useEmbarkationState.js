@@ -107,6 +107,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
 
   const [mode, setMode] = useState('solo');
   const [isPublic, setIsPublic] = useState(false);
+  const [skipPrologue, setSkipPrologue] = useState(false);
   const [shareLink, setShareLink] = useState('');
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef(null);
@@ -208,6 +209,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
       setError(null);
       setMode('solo');
       setIsPublic(false);
+      setSkipPrologue(false);
 
       apiCall('/api/server/public-url', { signal: publicUrlController.signal }).then((res) => {
         const publicUrl = res?.public_url || res?.url || '';
@@ -780,6 +782,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
         scenario,
         mode,
         is_public: mode !== 'solo' ? isPublic : false,
+        skip_prologue: Boolean(skipPrologue),
         tags: scenario === 'custom' ? customTags : undefined,
         starting_hook_id:
           selectedHookId && selectedHookId !== 'random'
@@ -965,6 +968,8 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     setMode,
     isPublic,
     setIsPublic,
+    skipPrologue,
+    setSkipPrologue,
     shareLink,
     copied,
     copyLink,

@@ -191,6 +191,8 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
             setMode={state.setMode}
             isPublic={state.isPublic}
             setIsPublic={state.setIsPublic}
+            skipPrologue={state.skipPrologue}
+            setSkipPrologue={state.setSkipPrologue}
             shareLink={state.shareLink}
             copied={state.copied}
             copyLink={state.copyLink}

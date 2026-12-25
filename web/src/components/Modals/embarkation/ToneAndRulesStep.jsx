@@ -7,6 +7,8 @@ export default function ToneAndRulesStep({
   setMode,
   isPublic,
   setIsPublic,
+  skipPrologue = false,
+  setSkipPrologue = null,
   shareLink,
   copied,
   copyLink,
@@ -116,6 +118,25 @@ export default function ToneAndRulesStep({
           )}
         </section>
       )}
+
+      <section className="hk-flat-section">
+        <label className="flex items-start gap-2.5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={Boolean(skipPrologue)}
+            onChange={(e) => setSkipPrologue?.(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-fantasy-border/70 bg-black/50 accent-fantasy-accent cursor-pointer"
+          />
+          <span className="min-w-0 space-y-0.5">
+            <span className="block text-xs font-bold text-gray-100 leading-snug break-words">
+              {t('embark.skip_prologue_label', 'Skip Prologue (Start at Chapter 1)')}
+            </span>
+            <span className="block text-[11px] text-gray-400 leading-snug break-words">
+              {t('embark.skip_prologue_hint', 'Jump straight into Chapter 1 and unlock the Bounty Board immediately.')}
+            </span>
+          </span>
+        </label>
+      </section>
 
       <section
         aria-label={t('embark.summary_aria', 'Embark Summary')}

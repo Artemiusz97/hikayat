@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PlayCircle, Square, Volume2 } from 'lucide-react';
 import SceneImageCard from './SceneImageCard';
+import ChapterDividerBanner from './ChapterDividerBanner';
 import CheckBreakdownPopover from './CheckBreakdownPopover';
 import EntityQuickPeekPopover from './EntityQuickPeekPopover';
 import { splitHighlightedSegments, tokenizeProseParagraph } from '../../utils/proseEntityLinker';
@@ -315,11 +316,44 @@ const HistoryCard = ({
     );
   }
 
+  const renderStoryFeedBanners = (banners) => {
+    if (!Array.isArray(banners) || banners.length === 0) return null;
+    const concludedFallouts = new Set(
+      banners
+        .filter(
+          (b) =>
+            b &&
+            (b.kind === 'chapter_concluded' || b.kind === 'prologue_concluded') &&
+            b.fallout_summary
+        )
+        .map((b) => String(b.fallout_summary).trim())
+    );
+    return (
+      <div className="mt-3 space-y-2">
+        {banners.map((banner, bIdx) => {
+          if (!banner || typeof banner !== 'object' || !banner.kind) return null;
+          const dupFallout =
+            banner.kind === 'chapter_opened' &&
+            Boolean(banner.fallout_summary) &&
+            concludedFallouts.has(String(banner.fallout_summary).trim());
+          return (
+            <ChapterDividerBanner
+              key={`${banner.kind}-${banner.chapter ?? 'x'}-${bIdx}`}
+              banner={banner}
+              suppressFallout={dupFallout}
+            />
+          );
+        })}
+      </div>
+    );
+  };
+
   // Opening or pure scene block
   if (entry.type === 'scene') {
     const sceneText = entry.next_narrative || entry.narrative || '';
     const title = entry.scene_title || '';
     const showTitle = Boolean(title && title !== prevSceneTitle);
+    const sceneBanners = Array.isArray(entry?.story_feed_banners) ? entry.story_feed_banners : [];
     return (
       <div className="mb-6">
         {(showTitle || readAloudControls) && (
@@ -347,6 +381,7 @@ const HistoryCard = ({
         <div className="text-gray-100 font-serif text-[13.5px] sm:text-sm md:text-lg tracking-wide">
           {formatNarrative(sceneText, narrativeOptions)}
         </div>
+        {renderStoryFeedBanners(sceneBanners)}
       </div>
     );
   }
@@ -504,6 +539,15 @@ const HistoryCard = ({
             {formatNarrative(nextNarrative, narrativeOptions)}
           </div>
         </div>
+      )}
+
+      {/* Inline Prologue / Chapter Transition Dividers */}
+      {renderStoryFeedBanners(
+        Array.isArray(entry?.story_feed_banners)
+          ? entry.story_feed_banners
+          : Array.isArray(outcome?.story_feed_banners)
+            ? outcome.story_feed_banners
+            : []
       )}
 
       {/* Structured Engine Notices (kept cleanly out of prose paragraphs) */}

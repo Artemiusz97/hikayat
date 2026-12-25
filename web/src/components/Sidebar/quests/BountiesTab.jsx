@@ -2,6 +2,7 @@ import {
   ChevronDown,
   ChevronRight,
   Coins,
+  Lock,
   MapPin,
   PlusCircle,
   RefreshCw,
@@ -19,11 +20,13 @@ const BountiesTab = ({
   onBountyContract,
   bountyScopeFilter = 'all',
   onChangeBountyScopeFilter = null,
+  bountyBoardLockedReason = null,
   isStudentOrigin = false,
   busyAction,
   scenario = 'fantasy',
   t,
 }) => {
+  const isPrologueLocked = bountyBoardLockedReason === 'prologue';
   const currencyMeta = getScenarioCurrency(scenario);
   const currencyLabel = t(`currency.${currencyMeta.key}`, currencyMeta.name);
   const scopePills = [
@@ -49,9 +52,13 @@ const BountiesTab = ({
         </div>
         <button
           type="button"
-          disabled={Boolean(busyAction)}
+          disabled={Boolean(busyAction) || isPrologueLocked}
           onClick={() => onGenerateBoard(true)}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-fantasy-accent/20 hover:bg-fantasy-accent/30 text-fantasy-accent border border-fantasy-accent/40 text-[11px] font-bold transition-all shrink-0"
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-all shrink-0 ${
+            isPrologueLocked
+              ? 'bg-neutral-900/60 text-gray-500 border-neutral-700/60 opacity-60 cursor-not-allowed'
+              : 'bg-fantasy-accent/20 hover:bg-fantasy-accent/30 text-fantasy-accent border-fantasy-accent/40'
+          }`}
         >
           <RefreshCw size={12} className={busyAction === 'generate_board' ? 'animate-spin' : ''} />
           <span>
@@ -62,7 +69,7 @@ const BountiesTab = ({
         </button>
       </div>
 
-      {onChangeBountyScopeFilter && (
+      {!isPrologueLocked && onChangeBountyScopeFilter && (
         <div className="flex flex-wrap items-center gap-1">
           {scopePills.map((pill) => (
             <button
@@ -81,7 +88,23 @@ const BountiesTab = ({
         </div>
       )}
 
-      {availableBounties.length === 0 ? (
+      {isPrologueLocked ? (
+        <div
+          data-testid="bounty-board-prologue-lock"
+          className="text-center py-8 px-4 text-gray-300 border border-dashed border-amber-500/40 bg-amber-950/15 rounded-xl space-y-2"
+        >
+          <Lock size={24} className="mx-auto text-amber-300/80" aria-hidden="true" />
+          <p className="text-xs font-bold text-amber-200 leading-snug break-words">
+            {t('quests.bounty_unlocks_after_prologue', 'Unlocks after Prologue')}
+          </p>
+          <p className="text-[11px] text-gray-400 leading-snug break-words">
+            {t(
+              'quests.bounty_unlocks_after_prologue_desc',
+              'Complete the Prologue to unlock local bounties and side contracts.'
+            )}
+          </p>
+        </div>
+      ) : availableBounties.length === 0 ? (
         <div className="text-center py-8 px-4 text-gray-400 border border-dashed border-fantasy-border/50 rounded-xl space-y-2">
           <ShieldAlert size={24} className="mx-auto opacity-50 text-amber-400" />
           <p className="text-xs text-gray-300">

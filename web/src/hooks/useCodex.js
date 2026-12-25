@@ -19,6 +19,11 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
   const [campaignSpine, setCampaignSpine] = useState(null);
   const [campaignEndGoals, setCampaignEndGoals] = useState([]);
   const [chapterDigest, setChapterDigest] = useState([]);
+  const [campaignPhase, setCampaignPhase] = useState('chapter_active');
+  const [chapterBridge, setChapterBridge] = useState(null);
+  const [bountyBoardLockedReason, setBountyBoardLockedReason] = useState(null);
+  const [campaignEndGoalsVeiled, setCampaignEndGoalsVeiled] = useState(false);
+  const [prologueHorizonText, setPrologueHorizonText] = useState('');
   const [noticeBoardLabel, setNoticeBoardLabel] = useState('Bounty Board');
   const [playerProfile, setPlayerProfile] = useState(null);
   const [encyclopedia, setEncyclopedia] = useState(null);
@@ -51,6 +56,11 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     setCampaignSpine(null);
     setCampaignEndGoals([]);
     setChapterDigest([]);
+    setCampaignPhase('chapter_active');
+    setChapterBridge(null);
+    setBountyBoardLockedReason(null);
+    setCampaignEndGoalsVeiled(false);
+    setPrologueHorizonText('');
     setNoticeBoardLabel('Bounty Board');
     setPlayerProfile(null);
     setEncyclopedia(null);
@@ -130,6 +140,11 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
         setCampaignSpine(qData.campaign_spine || null);
         setCampaignEndGoals(qData.campaign_end_goals || []);
         setChapterDigest(qData.chapter_digest || []);
+        setCampaignPhase(qData.campaign_phase || 'chapter_active');
+        setChapterBridge(qData.chapter_bridge || null);
+        setBountyBoardLockedReason(qData.bounty_board_locked_reason || null);
+        setCampaignEndGoalsVeiled(Boolean(qData.campaign_end_goals_veiled));
+        setPrologueHorizonText(qData.prologue_horizon_text || '');
         if (qData.notice_board_label) {
           setNoticeBoardLabel(qData.notice_board_label);
         }
@@ -216,6 +231,11 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     if (data.campaign_spine) setCampaignSpine(data.campaign_spine);
     if (data.chapter_digest) setChapterDigest(data.chapter_digest);
     if (data.campaign_end_goals) setCampaignEndGoals(data.campaign_end_goals);
+    if ('campaign_phase' in data) setCampaignPhase(data.campaign_phase || 'chapter_active');
+    if ('chapter_bridge' in data) setChapterBridge(data.chapter_bridge || null);
+    if ('bounty_board_locked_reason' in data) setBountyBoardLockedReason(data.bounty_board_locked_reason || null);
+    if ('campaign_end_goals_veiled' in data) setCampaignEndGoalsVeiled(Boolean(data.campaign_end_goals_veiled));
+    if ('prologue_horizon_text' in data) setPrologueHorizonText(data.prologue_horizon_text || '');
     if (data.notice_board_label) setNoticeBoardLabel(data.notice_board_label);
     if (data.player_profile) setPlayerProfile(data.player_profile);
   };
@@ -379,6 +399,11 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     campaignSpine,
     campaignEndGoals,
     chapterDigest,
+    campaignPhase,
+    chapterBridge,
+    bountyBoardLockedReason,
+    campaignEndGoalsVeiled,
+    prologueHorizonText,
     noticeBoardLabel,
     playerProfile,
     encyclopedia,
