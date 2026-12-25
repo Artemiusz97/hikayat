@@ -49,9 +49,11 @@
                         "Shadowed Wall Sconce"
                       ],
                       "sensory": "Cool fluted marble blocking lobby sightlines, soft granite echoes, and muted dispatch hum.",
-                      "has_sightline": 0
+                      "has_sightline": 0,
+                      "venue_profile": "none"
                     }
-                  ]
+                  ],
+                  "venue_profile": "agency_lobby"
                 },
                 {
                   "id": "loc_hq_tactical_armory",
@@ -62,7 +64,8 @@
                     "Arcane Gunsmithing & Maintenance Bench",
                     "High-Caliber Cleaning & Bore-Sighting Rig"
                   ],
-                  "sensory": "Gun-oil, hot cordite solvent, and the steady thrum of dehumidified weapon vaults."
+                  "sensory": "Gun-oil, hot cordite solvent, and the steady thrum of dehumidified weapon vaults.",
+                  "venue_profile": "agency_armory"
                 },
                 {
                   "id": "loc_hq_field_outfitter",
@@ -73,7 +76,8 @@
                     "Heavy Hazmat & Exosuit Storage Racks",
                     "Full-Length Kinetic Sizing Mirror"
                   ],
-                  "sensory": "Freshly pressed aramid cloth, warm cedar wax, and soft whirring stitching rigs."
+                  "sensory": "Freshly pressed aramid cloth, warm cedar wax, and soft whirring stitching rigs.",
+                  "venue_profile": "agency_outfitter"
                 },
                 {
                   "id": "loc_hq_medical_bay",
@@ -84,7 +88,8 @@
                     "Secure Intensive Recovery Ward",
                     "Warded Diagnostic Biomonitor Console"
                   ],
-                  "sensory": "Antiseptic alcohol mixed with faint camphor and steady rhythmic monitor beeps."
+                  "sensory": "Antiseptic alcohol mixed with faint camphor and steady rhythmic monitor beeps.",
+                  "venue_profile": "agency_medbay"
                 },
                 {
                   "id": "loc_hq_canteen_cafe",
@@ -113,9 +118,11 @@
                       "space_role": "alcove",
                       "sound_transmission": "muffled",
                       "allow_parent_service": true,
-                      "has_sightline": 0
+                      "has_sightline": 0,
+                      "venue_profile": "none"
                     }
-                  ]
+                  ],
+                  "venue_profile": "agency_canteen"
                 },
                 {
                   "id": "loc_hq_executive_dispatch",
@@ -126,7 +133,8 @@
                     "Director's Briefing Suite & High-Security Archive",
                     "Encrypted Holographic Projector Table"
                   ],
-                  "sensory": "Humming holographic fans, faint ozone from scramblers, and crisp paper blueprints."
+                  "sensory": "Humming holographic fans, faint ozone from scramblers, and crisp paper blueprints.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "loc_hq_research_division",
@@ -137,7 +145,8 @@
                     "Classified Relic Depository Cabinet",
                     "Lead-Glass Fume Extraction Hood"
                   ],
-                  "sensory": "Cold filtered lab air, faint formaldehyde, and low glass resonance under hood vents."
+                  "sensory": "Cold filtered lab air, faint formaldehyde, and low glass resonance under hood vents.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "loc_hq_training_range",
@@ -148,7 +157,8 @@
                     "Holographic Anomaly Breach Killhouse",
                     "Ammunition Crate & Spent-Casing Bin"
                   ],
-                  "sensory": "Acoustically deadened stillness broken by faint brass clinks and crisp ozone sparks."
+                  "sensory": "Acoustically deadened stillness broken by faint brass clinks and crisp ozone sparks.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "loc_hq_agent_dormitories",
@@ -178,7 +188,8 @@
                       ],
                       "sensory": "Muted flannel warmth tucked behind drawn wool drapery beside a low amber reading bulb."
                     }
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "loc_hq_containment_sector",
@@ -189,7 +200,8 @@
                     "Resonance Stabilization Core & Non-Euclidean Corridor",
                     "Heavy Titanium Suppression Pylons"
                   ],
-                  "sensory": "Chilled metallic air biting the throat beside the deep sub-audible hum of suppression pylons."
+                  "sensory": "Chilled metallic air biting the throat beside the deep sub-audible hum of suppression pylons.",
+                  "venue_profile": "none"
                 }
               ],
               "theme": "Fortified Civil Containment & Operations Headquarters",
@@ -317,7 +329,8 @@
               ],
               "theme": "Bustling Multi-Level Metropolitan Transit Terminal",
               "features": "High vaulted steel ceilings, digital departure timetables, turnstile banks, sweeping concourses",
-              "sensory": "Echoing commuter footsteps, automated chime of arriving trains, smell of warm pretzels and diesel exhaust"
+              "sensory": "Echoing commuter footsteps, automated chime of arriving trains, smell of warm pretzels and diesel exhaust",
+              "venue_profile": "convenience_konbini"
             },
             {
               "id": "loc_sunken_plaza",
@@ -360,7 +373,8 @@
               ],
               "theme": "Open-Air Sunken Terrazzo Galleria & Boutique Plaza",
               "features": "Multi-tier amphitheatre steps, cascading water wall, glass-fronted storefronts, outdoor cafe seating",
-              "sensory": "Gentle splash of flowing water, upbeat background music from retail speakers, murmur of lunchtime crowds"
+              "sensory": "Gentle splash of flowing water, upbeat background music from retail speakers, murmur of lunchtime crowds",
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "loc_municipal_city_hall",
@@ -446,7 +460,8 @@
               ],
               "theme": "Sanctuary Antiquities & Licensed Warded Curio Shop",
               "features": "Dark cedar display cabinets, brass celestial orreries, velvet-lined display trays, silver hanging wards",
-              "sensory": "Aroma of frankincense and beeswax polish, ticking antique mantel clocks, faint psychic tingle in the fingertips"
+              "sensory": "Aroma of frankincense and beeswax polish, ticking antique mantel clocks, faint psychic tingle in the fingertips",
+              "venue_profile": "apothecary_curio"
             },
             {
               "id": "loc_general_hospital",
@@ -617,7 +632,8 @@
                   "is_locked": 1,
                   "travel_minutes": 1
                 }
-              ]
+              ],
+              "venue_profile": "clinic_hospital"
             },
             {
               "id": "loc_platform_zero",
@@ -752,7 +768,18 @@
                 }
               ]
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "urban_metro",
+            "pool_size": 14,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "office_worker": 4,
+              "commuter": 4,
+              "civil_clerk": 2,
+              "tourist": 2
+            }
+          }
         },
         {
           "id": "zone_downtown",
@@ -803,7 +830,8 @@
               ],
               "theme": "Vibrant Multi-Level Neon Shopping Mall & Entertainment Galleria",
               "features": "Criss-crossing illuminated escalators, glass elevator tubes, boutique display windows, open atrium kiosks",
-              "sensory": "Murmur of lively shoppers, scent of roasted coffee and cinnamon pastries, bright ambient pop jingles"
+              "sensory": "Murmur of lively shoppers, scent of roasted coffee and cinnamon pastries, bright ambient pop jingles",
+              "venue_profile": "general_shop"
             },
             {
               "id": "loc_downtown_jazz_bar",
@@ -866,7 +894,8 @@
               ],
               "theme": "Intimate Subterranean Jazz & Cocktail Lounge",
               "features": "Tufted leather booths, polished dark mahogany bar, low brass pendant lights, velvet stage curtains",
-              "sensory": "Smooth upright bass melodies, clink of rocks glasses with ice, warm aroma of bourbon, tobacco, and citrus bitters"
+              "sensory": "Smooth upright bass melodies, clink of rocks glasses with ice, warm aroma of bourbon, tobacco, and citrus bitters",
+              "venue_profile": "bar_nightlife"
             },
             {
               "id": "loc_downtown_game_arcade",
@@ -909,7 +938,8 @@
               ],
               "theme": "24-Hour Neon Arcade & Billiards Hall",
               "features": "Rows of glowing arcade cabinets, rhythmic dance machines, green-felt pool tables, retro pinball rows",
-              "sensory": "Chiptune sound effects and coin drops, flashing cyan and magenta neon, sweet scent of soda syrup and warm circuitry"
+              "sensory": "Chiptune sound effects and coin drops, flashing cyan and magenta neon, sweet scent of soda syrup and warm circuitry",
+              "venue_profile": "arcade"
             },
             {
               "id": "loc_downtown_ramen_alley",
@@ -961,7 +991,8 @@
               ],
               "theme": "Bustling Narrow Ramen & Izakaya Food Alley",
               "features": "Hanging red paper lanterns, wooden counter stools, steaming broth pots, sliding wooden lattice doors",
-              "sensory": "Rich aroma of simmered tonkotsu broth, sizzling yakitori skewers, friendly calls from cooks behind the counter"
+              "sensory": "Rich aroma of simmered tonkotsu broth, sizzling yakitori skewers, friendly calls from cooks behind the counter",
+              "venue_profile": "restaurant"
             },
             {
               "id": "loc_velvet_mirage_club",
@@ -1004,7 +1035,8 @@
               ],
               "theme": "Upscale After-Dark VIP Nightclub & Private Boutique",
               "features": "Plush crimson velvet couches, recessed ultraviolet floor strips, private curtained alcoves, glass champagne bar",
-              "sensory": "Thumping low-frequency synth bass, chilled air with floral perfume, clink of crystal flutes"
+              "sensory": "Thumping low-frequency synth bass, chilled air with floral perfume, clink of crystal flutes",
+              "venue_profile": "bar_nightlife"
             },
             {
               "id": "loc_endless_dept_store",
@@ -1127,7 +1159,18 @@
                 }
               ]
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "downtown_nightlife",
+            "pool_size": 14,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "commuter": 3,
+              "night_owl": 3,
+              "student": 2,
+              "local": 3
+            }
+          }
         },
         {
           "id": "zone_uptown",
@@ -1241,7 +1284,8 @@
               ],
               "theme": "Specialty Coffee Roastery & Antiquarian Bookshop",
               "features": "Cast-iron coffee roaster drum, floor-to-ceiling mahogany bookshelves, rolling ladders, plush reading armchairs",
-              "sensory": "Intense aroma of freshly cracked dark roast beans, hiss of espresso steam, soft rustle of turned book pages"
+              "sensory": "Intense aroma of freshly cracked dark roast beans, hiss of espresso steam, soft rustle of turned book pages",
+              "venue_profile": "cafe"
             },
             {
               "id": "loc_historic_cathedral",
@@ -1451,7 +1495,8 @@
                   "has_sightline": 0,
                   "travel_minutes": 1
                 }
-              ]
+              ],
+              "venue_profile": "gift_shop"
             },
             {
               "id": "loc_whispering_paleontology",
@@ -1634,7 +1679,18 @@
                 }
               ]
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "uptown_cultural",
+            "pool_size": 12,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "remote_worker": 3,
+              "collector": 2,
+              "scholar": 2,
+              "local": 3
+            }
+          }
         },
         {
           "id": "zone_ultra_rich",
@@ -2015,7 +2071,17 @@
                 }
               ]
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "sovereign_elite",
+            "pool_size": 10,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "executive": 4,
+              "patron": 3,
+              "concierge_regular": 2
+            }
+          }
         },
         {
           "id": "zone_low_cost_wards",
@@ -2066,7 +2132,8 @@
               ],
               "theme": "Covert Backstreet Pawn & Contraband Black Market",
               "features": "Reinforced steel security grates, wire-caged transaction counter, cluttered shelves of unlabeled goods, dim bulb",
-              "sensory": "Faint clink of uncatalogued ammunition, smell of machine oil and cheap tobacco, low bargaining murmurs"
+              "sensory": "Faint clink of uncatalogued ammunition, smell of machine oil and cheap tobacco, low bargaining murmurs",
+              "venue_profile": "black_market"
             },
             {
               "id": "loc_underground_fight_ring",
@@ -2152,7 +2219,8 @@
               ],
               "theme": "Under-Funded Lower Ward Community Health Clinic",
               "features": "Vinyl-curtained triage bays, squeaky metal examination gurneys, locked medicine cabinets, flickering tube lighting",
-              "sensory": "Astringent smell of iodine and floor bleach, quiet groans from waiting patients, rhythmic drip of an IV bag"
+              "sensory": "Astringent smell of iodine and floor bleach, quiet groans from waiting patients, rhythmic drip of an IV bag",
+              "venue_profile": "clinic_hospital"
             },
             {
               "id": "loc_rusty_pipe_bar",
@@ -2215,7 +2283,8 @@
               ],
               "theme": "Gritty Waterfront Dive Bar & Pool Hall",
               "features": "Scuffed linoleum flooring, tape-patched vinyl barstools, neon beer signs, dusty liquor shelves",
-              "sensory": "Crack of breaking pool balls, raspy juke-box blues track, smell of spilled draught beer and fried grease"
+              "sensory": "Crack of breaking pool balls, raspy juke-box blues track, smell of spilled draught beer and fried grease",
+              "venue_profile": "bar_nightlife"
             },
             {
               "id": "loc_red_lantern_lounge",
@@ -2258,7 +2327,8 @@
               ],
               "theme": "Cozy Back-Alley Noodle Bar & Mahjong Den",
               "features": "Paper lantern glow, bamboo room dividers, clattering tile tables, wall-mounted ancestor shrine",
-              "sensory": "Rapid click-clack of shuffled mahjong tiles, aroma of ginger, scallions, and hot sesame oil, quiet laughter"
+              "sensory": "Rapid click-clack of shuffled mahjong tiles, aroma of ginger, scallions, and hot sesame oil, quiet laughter",
+              "venue_profile": "bar_nightlife"
             },
             {
               "id": "loc_liminal_residential",
@@ -2381,7 +2451,18 @@
                 }
               ]
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "lower_wards",
+            "pool_size": 12,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "shift_worker": 4,
+              "local": 4,
+              "night_owl": 2,
+              "drifter": 2
+            }
+          }
         },
         {
           "id": "zone_industrial",
@@ -2694,7 +2775,17 @@
                 }
               ]
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "industrial_shift",
+            "pool_size": 10,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "shift_worker": 5,
+              "technician": 3,
+              "courier": 2
+            }
+          }
         },
         {
           "id": "zone_city_docks",
@@ -2808,7 +2899,8 @@
               ],
               "theme": "Bustling Waterfront Fish Market & Seafood Diner",
               "features": "Crushed ice display tables, fresh fish stalls, wooden picnic benches, nautical fishing net decor",
-              "sensory": "Cold salty brine spray, clinking of metal fillet trays, aroma of steaming clam chowder and fried fish"
+              "sensory": "Cold salty brine spray, clinking of metal fillet trays, aroma of steaming clam chowder and fried fish",
+              "venue_profile": "general_shop"
             },
             {
               "id": "loc_drydock_shipyard",
@@ -3017,7 +3109,17 @@
                 }
               ]
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "harbor_docks",
+            "pool_size": 11,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "dockworker": 4,
+              "mariner": 3,
+              "local": 3
+            }
+          }
         },
         {
           "id": "zone_suburbs",
@@ -3236,7 +3338,8 @@
               ],
               "theme": "Bright 24-Hour Neighborhood Convenience Store",
               "features": "Glass-door drink coolers, hot food warmer case, magazine rack, tidy checkout counter with scanner",
-              "sensory": "Cheerful electronic door chime, hum of refrigeration units, aroma of fried chicken and steaming pork buns"
+              "sensory": "Cheerful electronic door chime, hum of refrigeration units, aroma of fried chicken and steaming pork buns",
+              "venue_profile": "convenience_konbini"
             },
             {
               "id": "loc_suburb_laundry",
@@ -3268,7 +3371,8 @@
               ],
               "theme": "All-Night Self-Service Coin Laundromat",
               "features": "Row of spinning front-load washing machines, stacked industrial tumble dryers, folding tables, change machine",
-              "sensory": "Warm humid air smelling of detergent and fabric softener, rhythmic tumbling of clothes, quiet fluorescent hum"
+              "sensory": "Warm humid air smelling of detergent and fabric softener, rhythmic tumbling of clothes, quiet fluorescent hum",
+              "venue_profile": "convenience_konbini"
             },
             {
               "id": "loc_cul_de_sac_9",
@@ -3451,7 +3555,18 @@
                 }
               ]
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "suburban_residential",
+            "pool_size": 12,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "local": 4,
+              "commuter": 3,
+              "homemaker": 3,
+              "student": 2
+            }
+          }
         },
         {
           "id": "zone_school_campus",
@@ -3765,7 +3880,17 @@
               "sensory": "Reversed echoes of your own voice, sudden drops in ambient air pressure, metallic taste of copper on the tongue",
               "is_anomalous": true
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "academy_district",
+            "pool_size": 10,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "student": 4,
+              "commuter": 2,
+              "local": 2
+            }
+          }
         },
         {
           "id": "zone_seaside_beach",
@@ -3859,7 +3984,8 @@
               ],
               "theme": "Historic Wooden Boardwalk Pier & Waterfront Strip",
               "features": "Weathered timber pilings, retro arcade kiosks, soft-serve ice cream stands, wooden railing overlooking the sea",
-              "sensory": "Creak of wooden planks underfoot, bright arcade cabinet chimes, smell of sweet churros and salt water"
+              "sensory": "Creak of wooden planks underfoot, bright arcade cabinet chimes, smell of sweet churros and salt water",
+              "venue_profile": "gift_shop"
             },
             {
               "id": "loc_seaside_cafe",
@@ -3922,7 +4048,8 @@
               ],
               "theme": "Breezy Surfside Cafe & Open-Air Terrace",
               "features": "Bamboo outdoor terrace tables, surfboard wall displays, glass juice bar counter, striped awnings",
-              "sensory": "Whir of ice blenders, upbeat acoustic island music, aroma of dark espresso and toasted coconut"
+              "sensory": "Whir of ice blenders, upbeat acoustic island music, aroma of dark espresso and toasted coconut",
+              "venue_profile": "cafe"
             },
             {
               "id": "loc_coastal_overlook",
@@ -4307,7 +4434,18 @@
                 }
               ]
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "coastal_boardwalk",
+            "pool_size": 11,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "tourist": 4,
+              "local": 3,
+              "surfer": 2,
+              "student": 2
+            }
+          }
         },
         {
           "id": "zone_woods_reserve",
@@ -4639,7 +4777,18 @@
               "sensory": "Rustle of dry oak leaves, gentle trickle of fresh spring water from a bamboo spout, peaceful mountain silence",
               "is_anomalous": true
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "mountain_woods",
+            "pool_size": 10,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "hiker": 4,
+              "camper": 3,
+              "naturalist": 2,
+              "local": 1
+            }
+          }
         },
         {
           "id": "zone_eastern_sanctuary",
@@ -5151,7 +5300,18 @@
                 }
               ]
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "sanctuary_quarter",
+            "pool_size": 12,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "pilgrim": 4,
+              "tourist": 3,
+              "local": 3,
+              "artisan": 2
+            }
+          }
         },
         {
           "id": "zone_airport",
@@ -5202,7 +5362,8 @@
               ],
               "theme": "Trans-Continental International Airport Concourse & Plaza",
               "features": "Panoramic terminal glass overlooking runways, flight departure boards, jet-bridge corridors, customs gates",
-              "sensory": "Distant thrum of jet turbines, rhythmic gate announcements in multiple languages, chime of passenger boarding bells"
+              "sensory": "Distant thrum of jet turbines, rhythmic gate announcements in multiple languages, chime of passenger boarding bells",
+              "venue_profile": "convenience_konbini"
             },
             {
               "id": "loc_ap_control_tower",
@@ -5415,7 +5576,17 @@
               "sensory": "Clanking, rhythmic grinding of conveyor chains, faint whispering emanating from locked leather trunks",
               "is_anomalous": true
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "airport_transit",
+            "pool_size": 12,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "traveler": 5,
+              "crew": 3,
+              "commuter": 2
+            }
+          }
         },
         {
           "id": "zone_university",
@@ -5634,7 +5805,8 @@
               ],
               "theme": "Lively Campus Student Commons & Bookstore",
               "features": "Coffee shop counter, study booths with power outlets, university merchandise displays, bulletin board",
-              "sensory": "Murmur of lively student debates, clatter of coffee mugs, smell of toasted paninis and espresso"
+              "sensory": "Murmur of lively student debates, clatter of coffee mugs, smell of toasted paninis and espresso",
+              "venue_profile": "cafe"
             },
             {
               "id": "loc_uni_parapsych_lab",
@@ -5718,7 +5890,17 @@
               "sensory": "Deep vertigo, sound of footsteps approaching from an impossible ceiling above, flickering emergency lights",
               "is_anomalous": true
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "university_quad",
+            "pool_size": 12,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "scholar": 4,
+              "student": 4,
+              "remote_worker": 2
+            }
+          }
         },
         {
           "id": "zone_chinatown",
@@ -5769,7 +5951,8 @@
               ],
               "theme": "Vibrant Lantern-Lit Street Food Night Market",
               "features": "Hanging strings of red lanterns, sizzling street food carts, canvas canopy stalls, crowded cobblestone street",
-              "sensory": "Sizzling woks with chili oil and garlic, lively shouting of stall vendors, sweet smell of roasted sugar chestnuts"
+              "sensory": "Sizzling woks with chili oil and garlic, lively shouting of stall vendors, sweet smell of roasted sugar chestnuts",
+              "venue_profile": "restaurant"
             },
             {
               "id": "loc_ct_herbal_apothecary",
@@ -5812,7 +5995,8 @@
               ],
               "theme": "Traditional Herbalist & Alchemical Medicine Hall",
               "features": "Floor-to-ceiling rows of labeled wooden apothecary drawers, brass counter scales, glass jars of dried roots",
-              "sensory": "Pungent earthy aroma of dried herbs, ginseng, and camphor, gentle scraping of wooden drawers"
+              "sensory": "Pungent earthy aroma of dried herbs, ginseng, and camphor, gentle scraping of wooden drawers",
+              "venue_profile": "apothecary_curio"
             },
             {
               "id": "loc_ct_martial_dojo",
@@ -6081,7 +6265,18 @@
                 }
               ]
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "old_eastern_quarter",
+            "pool_size": 13,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "local": 4,
+              "night_owl": 3,
+              "artisan": 2,
+              "tourist": 2
+            }
+          }
         },
         {
           "id": "zone_undercity",
@@ -6132,7 +6327,8 @@
               ],
               "theme": "Subterranean Drifter Enclave & Black Bazaar",
               "features": "Makeshift corrugated tin shanties, string lights powered by tapped cables, makeshift trade stalls, oil drum fires",
-              "sensory": "Smoke of burning scrap wood, low murmurs of underground barter, sizzle of mystery meat skewers, humid cave air"
+              "sensory": "Smoke of burning scrap wood, low murmurs of underground barter, sizzle of mystery meat skewers, humid cave air",
+              "venue_profile": "black_market"
             },
             {
               "id": "loc_uc_storm_cisterns",
@@ -6433,7 +6629,18 @@
                 }
               ]
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "undercity_drifter",
+            "pool_size": 10,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "drifter": 4,
+              "scavenger": 3,
+              "smuggler": 2,
+              "night_owl": 1
+            }
+          }
         }
       ]
     },
@@ -6606,7 +6813,8 @@
                     "Lacquered Shrine Haori & Relic Rack",
                     "Simmering Herbal Spirit Cauldron"
                   ],
-                  "sensory": "Sweet crushed herbs, faint glowing starlight phials, and soft suzu bell rings."
+                  "sensory": "Sweet crushed herbs, faint glowing starlight phials, and soft suzu bell rings.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_kitsune_leyline_shrine",
@@ -6626,7 +6834,8 @@
                   ],
                   "sensory": "Crisp starlight chill humming softly against sacred white shinboku bark."
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_kitsune_foxfire_onsen",
@@ -6688,7 +6897,8 @@
                       ],
                       "space_role": "room"
                     }
-                  ]
+                  ],
+                  "venue_profile": "spirit_inn_onsen"
                 }
               ]
             },
@@ -6817,7 +7027,8 @@
                     "Cedar Chests of Hand-Inked Cleansing Ofuda",
                     "Braided White Shimenawa Consecration Cord",
                     "Charcoal Purification Ember Bowl"
-                  ]
+                  ],
+                  "venue_profile": "spirit_market_stall"
                 }
               ]
             },
@@ -6931,7 +7142,27 @@
                 }
               ]
             }
-          ]
+          ],
+          "npc_spillover": false,
+          "demographic_policy": {
+            "pool_key": "kitsune",
+            "species_pool": [
+              "kitsune",
+              "fox spirit",
+              "inari messenger"
+            ],
+            "name_pool": "japanese",
+            "pool_size": 8,
+            "pair_tie_ratio": 0.18,
+            "is_hidden_enclave": true,
+            "npc_spillover": false,
+            "archetype_weights": {
+              "shrine_attendant": 3,
+              "lantern_maker": 2,
+              "mask_apprentice": 2,
+              "tea_patron": 2
+            }
+          }
         },
         {
           "id": "zone_spirit_bunian",
@@ -7004,7 +7235,8 @@
                     "Brass Incense & Benzoin Kemeyan Brazier",
                     "Velvet-Lined Pusaka Relic Chests"
                   ],
-                  "sensory": "Rich sweet benzoin kemeyan smoke swirling smoothly past cold meteoric ironwork."
+                  "sensory": "Rich sweet benzoin kemeyan smoke swirling smoothly past cold meteoric ironwork.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_bunian_orchid_spring",
@@ -7024,7 +7256,8 @@
                   ],
                   "sensory": "Warm mineral spring mist scented delicately with moonlit orchids and damp limestone."
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_bunian_orchid_garden",
@@ -7115,7 +7348,8 @@
                     "Woven Mengkuang Leaf Banquet Mats",
                     "Copper Tiered Delicacy & Kueh Platters",
                     "Suspended Brass Pelita Seven-Wick Lamps"
-                  ]
+                  ],
+                  "venue_profile": "spirit_inn_onsen"
                 }
               ]
             },
@@ -7158,7 +7392,8 @@
                     "Folded Silk Tanjak & Sampin Regalia Shelf",
                     "Brass Kemeyan Purification Censer",
                     "Lacquer Chest of Martial Scroll Treatises"
-                  ]
+                  ],
+                  "venue_profile": "spirit_market_stall"
                 }
               ]
             },
@@ -7315,7 +7550,27 @@
                 }
               ]
             }
-          ]
+          ],
+          "npc_spillover": false,
+          "demographic_policy": {
+            "pool_key": "bunian",
+            "species_pool": [
+              "orang bunian",
+              "forest spirit",
+              "mist kin"
+            ],
+            "name_pool": "malay",
+            "pool_size": 8,
+            "pair_tie_ratio": 0.18,
+            "is_hidden_enclave": true,
+            "npc_spillover": false,
+            "archetype_weights": {
+              "weaver": 3,
+              "courtyard_keeper": 2,
+              "herbalist": 2,
+              "musician": 2
+            }
+          }
         },
         {
           "id": "zone_spirit_crossroads",
@@ -7349,7 +7604,8 @@
                     "Lotus-Brimmed Canal Granite Curbstone",
                     "Brass Coin-Testing Balance & Silk Tablecloth",
                     "Steaming Spiced Sweetmeat & Chestnut Cart"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_crossroads_curio_arcade",
@@ -7363,7 +7619,8 @@
                     "Carved Camphor Wood Broker Counter",
                     "Hanging Bundles of Dried Bleedwood Herbs",
                     "Dual-Script Parchment Price Ledger"
-                  ]
+                  ],
+                  "venue_profile": "spirit_market_stall"
                 },
                 {
                   "id": "sub_crossroads_kitsune_alley",
@@ -7377,7 +7634,8 @@
                     "Azure Fox-Fire Paper Chochin String",
                     "Cypress Ofuda & Charm Display Rack",
                     "Cedar Folding-Screen Counter"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_crossroads_bunian_arcade",
@@ -7391,9 +7649,11 @@
                     "Incense-Steeped Brass Tepak Sirih",
                     "Velvet-Lined Keris Hilt Cabinet",
                     "Carved Rosewood Wayang Lantern"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_crossroads_tea_house",
@@ -7441,7 +7701,8 @@
                       "is_hidden": true,
                       "discovered": false
                     }
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_crossroads_inn_chambers",
@@ -7456,9 +7717,11 @@
                     "Warm Shoji-and-Rattan Room Lamp",
                     "Copper Pitcher of Cool Spring Water",
                     "Lockable Travel Pack & Coat Pegs"
-                  ]
+                  ],
+                  "venue_profile": "spirit_inn_onsen"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_crossroads_boundary_wharf",
@@ -7500,7 +7763,28 @@
                 }
               ]
             }
-          ]
+          ],
+          "npc_spillover": false,
+          "demographic_policy": {
+            "pool_key": "crossroads",
+            "species_pool": [
+              "kitsune",
+              "orang bunian",
+              "ghoul",
+              "folklore spirit",
+              "veiled kin"
+            ],
+            "pool_size": 12,
+            "pair_tie_ratio": 0.18,
+            "is_hidden_enclave": true,
+            "npc_spillover": false,
+            "archetype_weights": {
+              "spirit_trader": 4,
+              "pilgrim": 3,
+              "lantern_bearer": 2,
+              "artisan": 2
+            }
+          }
         },
         {
           "id": "zone_spirit_wilds",
@@ -7639,7 +7923,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "npc_spillover": false
         },
         {
           "id": "zone_spirit_ghoul",
@@ -7700,7 +7985,8 @@
                     "Carved Ivory & Silver Scale",
                     "Wax-Sealed Herb & Myrrh Drawers",
                     "Cold Marble Apothecary Counter"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_ghoul_leyline_crypt",
@@ -7716,7 +8002,8 @@
                     "Chiseled Limestone Wall Niches"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_ghoul_embalming_house",
@@ -7751,7 +8038,8 @@
                     "Blue-Tinted Specimen Reagent Rack",
                     "Slate Weight & Mortar Bench",
                     "Lockbox of Vintage Balm Ampoules"
-                  ]
+                  ],
+                  "venue_profile": "spirit_market_stall"
                 }
               ]
             },
@@ -7796,7 +8084,8 @@
                       "has_sightline": 0,
                       "allow_parent_service": true
                     }
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
               ]
             },
@@ -7967,7 +8256,27 @@
                 }
               ]
             }
-          ]
+          ],
+          "npc_spillover": false,
+          "demographic_policy": {
+            "pool_key": "ghoul",
+            "species_pool": [
+              "ghoul",
+              "ossuary shade",
+              "crypt kin"
+            ],
+            "name_pool": "arabic",
+            "pool_size": 8,
+            "pair_tie_ratio": 0.18,
+            "is_hidden_enclave": true,
+            "npc_spillover": false,
+            "archetype_weights": {
+              "bell_keeper": 3,
+              "incense_tender": 2,
+              "ledger_clerk": 2,
+              "vigil_watcher": 2
+            }
+          }
         },
         {
           "id": "zone_spirit_peaks",
@@ -8091,7 +8400,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "npc_spillover": false
         },
         {
           "id": "zone_spirit_mire",
@@ -8215,7 +8525,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "npc_spillover": false
         },
         {
           "id": "zone_spirit_boneyard",
@@ -8339,7 +8650,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "npc_spillover": false
         }
       ]
     }
