@@ -207,6 +207,8 @@ def resolve_top_level_quest_waypoint(
     act_intent = ctx.act_intent
     act_contract_type = ctx.act_contract_type
     act_gold_cost = ctx.act_gold_cost
+    act_sub_intent = str(fa.get("sub_intent") or "").strip().lower()
+    act_is_nsfw = bool(fa.get("is_nsfw") or fa.get("is_nsfw_action") or fa.get("is_desire_room_choice"))
     directives = ctx.directives
     completed_quests = ctx.completed_quests
     advanced_stages = ctx.advanced_stages
@@ -262,6 +264,9 @@ def resolve_top_level_quest_waypoint(
                 action_sub_obj_id=action_sub_obj_id,
                 action_intent=act_intent,
                 action_contract_type=act_contract_type,
+                action_sub_intent=act_sub_intent,
+                is_nsfw_action=act_is_nsfw,
+                session=session,
             )
             if wp_match:
                 if act_approach in ("wait_for_window", "wait_until_morning"):
@@ -314,6 +319,9 @@ def resolve_top_level_quest_waypoint(
                         action_sub_obj_id=action_sub_obj_id,
                         action_intent=act_intent,
                         action_contract_type=act_contract_type,
+                        action_sub_intent=act_sub_intent,
+                        is_nsfw_action=act_is_nsfw,
+                        session=session,
                     )
                     if res_adv:
                         if res_adv.get("is_bonus_clue"):
@@ -402,7 +410,7 @@ def resolve_top_level_quest_waypoint(
                             "total_stages": int(res_adv.get("total_stages") or 2),
                             "next_waypoint": nxt_wp_top,
                             "all_stages_complete": all_done_top,
-                            "stage_label": str(active_wp.get("stage_label") or res_adv.get("stage_label") or ""),
+                            "stage_label": str((wp_match or active_wp).get("stage_label") or res_adv.get("stage_label") or ""),
                             "reveal": beat_top.get("reveal") or "",
                             "handover": beat_top.get("handover") or str(granted_item or ""),
                             "next_pointer": beat_top.get("next_pointer") or (str(nxt_wp_top.get("stage_label") or "") if not all_done_top else ""),
@@ -413,7 +421,7 @@ def resolve_top_level_quest_waypoint(
                         directives.append(
                             build_quest_beat_payoff_directive(
                                 quest_title=str(q.get("title") or "Quest"),
-                                stage_label=str(active_wp.get("stage_label") or res_adv.get("stage_label") or ""),
+                                stage_label=str((wp_match or active_wp).get("stage_label") or res_adv.get("stage_label") or ""),
                                 reveal=beat_top.get("reveal") or "",
                                 handover=beat_top.get("handover") or str(granted_item or ""),
                                 next_pointer=beat_top.get("next_pointer") or (str(nxt_wp_top.get("stage_label") or "") if not all_done_top else ""),
@@ -505,6 +513,8 @@ def resolve_sub_objective_waypoints(
     act_intent = ctx.act_intent
     act_contract_type = ctx.act_contract_type
     act_gold_cost = ctx.act_gold_cost
+    act_sub_intent = str(fa.get("sub_intent") or "").strip().lower()
+    act_is_nsfw = bool(fa.get("is_nsfw") or fa.get("is_nsfw_action") or fa.get("is_desire_room_choice"))
     directives = ctx.directives
     completed_quests = ctx.completed_quests
     advanced_stages = ctx.advanced_stages
@@ -548,6 +558,9 @@ def resolve_sub_objective_waypoints(
                         action_sub_obj_id=action_sub_obj_id,
                         action_intent=act_intent,
                         action_contract_type=act_contract_type,
+                        action_sub_intent=act_sub_intent,
+                        is_nsfw_action=act_is_nsfw,
+                        session=session,
                     )
                     if wp_match_so:
                         if act_approach in ("wait_for_window", "wait_until_morning"):
@@ -602,6 +615,9 @@ def resolve_sub_objective_waypoints(
                                 action_sub_obj_id=action_sub_obj_id,
                                 action_intent=act_intent,
                                 action_contract_type=act_contract_type,
+                                action_sub_intent=act_sub_intent,
+                                is_nsfw_action=act_is_nsfw,
+                                session=session,
                             )
                             if res_so:
                                 if res_so.get("is_bonus_clue"):
@@ -696,7 +712,7 @@ def resolve_sub_objective_waypoints(
                                         "next_stage": nxt_st,
                                         "total_stages": tot_st,
                                         "next_waypoint": nxt_wp,
-                                        "stage_label": str(so_wp.get("stage_label") or res_so.get("stage_label") or ""),
+                                        "stage_label": str((wp_match_so or so_wp).get("stage_label") or res_so.get("stage_label") or ""),
                                         "reveal": beat_so.get("reveal") or "",
                                         "handover": beat_so.get("handover") or str(granted_item_so or ""),
                                         "next_pointer": beat_so.get("next_pointer") or str(nxt_lbl),
@@ -707,7 +723,7 @@ def resolve_sub_objective_waypoints(
                                     directives.append(
                                         build_quest_beat_payoff_directive(
                                             quest_title=str(q.get("title") or "Quest"),
-                                            stage_label=str(so_wp.get("stage_label") or so.get("text") or ""),
+                                            stage_label=str((wp_match_so or so_wp).get("stage_label") or res_so.get("stage_label") or so.get("text") or ""),
                                             reveal=beat_so.get("reveal") or "",
                                             handover=beat_so.get("handover") or str(granted_item_so or ""),
                                             next_pointer=beat_so.get("next_pointer") or str(nxt_lbl),
@@ -747,7 +763,7 @@ def resolve_sub_objective_waypoints(
                                                 logger.debug("Failed updating relationship score: %s", _rel_err)
                                 if res_so.get("all_stages_complete"):
                                     tot_st_done = int(res_so.get("total_stages") or comp_st_so or 1)
-                                    st_lbl_done = str(so_wp.get("stage_label") or res_so.get("stage_label") or so.get("text") or "")
+                                    st_lbl_done = str((wp_match_so or so_wp).get("stage_label") or res_so.get("stage_label") or so.get("text") or "")
                                     staged_advances[f"{qid}:{so_id}"] = {
                                         "quest_id": qid,
                                         "sub_obj_id": so_id,

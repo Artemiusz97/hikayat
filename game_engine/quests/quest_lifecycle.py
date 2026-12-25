@@ -3246,24 +3246,6 @@ def resolve_chapter_transition(
         from mechanics.narrative.quests.prologue_compiler import PROLOGUE_STANDING_DELTA
 
         pro_title = sanitize_dossier_prose(str(quest.get("title") or (dossier or {}).get("title") or "Prologue"))
-        transitioned_from_active = False
-        if qid:
-            with db.get_conn() as conn:
-                cur_row = conn.execute(
-                    "SELECT status FROM quests WHERE session_id = ? AND quest_id = ?",
-                    (session_id, qid),
-                ).fetchone()
-                if cur_row and str(cur_row["status"]) == "Active":
-                    conn.execute(
-                        "UPDATE quests SET status = 'Completed', updated_at = ? WHERE session_id = ? AND quest_id = ?",
-                        (time.time(), session_id, qid),
-                    )
-                    transitioned_from_active = True
-            db.append_dossier_state_event(session_id, qid, eff_turn, "quest_status", "Active", "Completed")
-        else:
-            transitioned_from_active = True
-
-        # Award starting faction standing (+PROLOGUE_STANDING_DELTA) once upon Prologue conclusion.
         standing_delta = int(climax_spec.get("standing_delta") or 0)
         standing_faction = str(
             climax_spec.get("standing_faction")
@@ -3271,41 +3253,20 @@ def resolve_chapter_transition(
             or _read_bridge_session_field(sess, "starting_faction", "")
             or ""
         ).strip()
-        if transitioned_from_active and standing_delta == 0 and standing_faction:
-            standing_delta = PROLOGUE_STANDING_DELTA
-        if transitioned_from_active and standing_delta > 0 and standing_faction:
-            target_fac_id = ""
-            if scenario_data.is_anomalous_incursions_scenario(scen_key):
-                try:
-                    from mechanics.social.factions.factions_engine import get_anomalous_faction_state
-                    fac_st_pro = get_anomalous_faction_state(
-                        session_id,
-                        user_id=party_user_ids[0] if party_user_ids else sess.get("host_user_id"),
-                    )
-                    target_fac_id = str(fac_st_pro.get("joined_faction_id") or "").strip()
-                except (NameError, UnboundLocalError, ImportError):
-                    raise
-                except Exception:
-                    target_fac_id = ""
-            cand_norm = standing_faction.lower().replace(" ", "_")
-            target_norm = target_fac_id.lower().replace(" ", "_") if target_fac_id else ""
-            with db.get_conn() as conn:
-                fac_row = None
-                if target_norm:
-                    fac_row = conn.execute(
-                        "SELECT id FROM factions WHERE session_id = ? AND lower(faction_id) = ? LIMIT 1",
-                        (session_id, target_norm),
-                    ).fetchone()
-                if fac_row is None:
-                    fac_row = conn.execute(
-                        "SELECT id FROM factions WHERE session_id = ? AND (lower(faction_id) = ? OR lower(name) = ?) LIMIT 1",
-                        (session_id, cand_norm, standing_faction.lower()),
-                    ).fetchone()
-                if fac_row is not None:
-                    conn.execute(
-                        "UPDATE factions SET reputation_score = MAX(-100, MIN(100, reputation_score + ?)), updated_at = ? WHERE id = ?",
-                        (standing_delta, time.time(), fac_row["id"]),
-                    )
+        target_fac_id = ""
+        if standing_faction and scenario_data.is_anomalous_incursions_scenario(scen_key):
+            try:
+                from mechanics.social.factions.factions_engine import get_anomalous_faction_state
+                fac_st_pro = get_anomalous_faction_state(
+                    session_id,
+                    user_id=party_user_ids[0] if party_user_ids else sess.get("host_user_id"),
+                )
+                target_fac_id = str(fac_st_pro.get("joined_faction_id") or "").strip()
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                target_fac_id = ""
+
         pro_fallout = _build_chapter_fallout_summary(
             is_prologue=True,
             outcome_kind="victory",
@@ -3331,17 +3292,6 @@ def resolve_chapter_transition(
             "entered_turn": eff_turn,
             "debrief_done": False,
         }
-        db.set_session_chapter(session_id, 1)
-        db.update_session(
-            session_id,
-            extra={
-                "campaign_phase": "chapter_aftermath",
-                "chapter_bridge": pro_bridge,
-                "campaign_end_goals_veiled": True,
-                "_last_transition_quest_id": qid,
-                "_last_transition_turn": eff_turn,
-            },
-        )
         next_pro_state = _snapshot_bridge_session_state(
             {
                 **sess,
@@ -3350,7 +3300,62 @@ def resolve_chapter_transition(
                 "campaign_end_goals_veiled": True,
             }
         )
-        record_chapter_bridge_state_event(session_id, eff_turn, prev_pro_state, next_pro_state)
+
+        # Keep Prologue completion, +PROLOGUE_STANDING_DELTA reward, and aftermath transition atomic.
+        with db.UnitOfWork() as conn:
+            transitioned_from_active = False
+            if qid:
+                cur_row = conn.execute(
+                    "SELECT status FROM quests WHERE session_id = ? AND quest_id = ?",
+                    (session_id, qid),
+                ).fetchone()
+                if cur_row and str(cur_row["status"]) == "Active":
+                    conn.execute(
+                        "UPDATE quests SET status = 'Completed', updated_at = ? WHERE session_id = ? AND quest_id = ?",
+                        (time.time(), session_id, qid),
+                    )
+                    transitioned_from_active = True
+                db.append_dossier_state_event(
+                    session_id, qid, eff_turn, "quest_status", "Active", "Completed", conn=conn
+                )
+            else:
+                transitioned_from_active = True
+
+            # Award starting faction standing (+PROLOGUE_STANDING_DELTA) once upon Prologue conclusion.
+            if transitioned_from_active and standing_delta == 0 and standing_faction:
+                standing_delta = PROLOGUE_STANDING_DELTA
+            if transitioned_from_active and standing_delta > 0 and standing_faction:
+                cand_norm = standing_faction.lower().replace(" ", "_")
+                target_norm = target_fac_id.lower().replace(" ", "_") if target_fac_id else ""
+                fac_row = None
+                if target_norm:
+                    fac_row = conn.execute(
+                        "SELECT id FROM factions WHERE session_id = ? AND lower(faction_id) = ? LIMIT 1",
+                        (session_id, target_norm),
+                    ).fetchone()
+                if fac_row is None:
+                    fac_row = conn.execute(
+                        "SELECT id FROM factions WHERE session_id = ? AND (lower(faction_id) = ? OR lower(name) = ?) LIMIT 1",
+                        (session_id, cand_norm, standing_faction.lower()),
+                    ).fetchone()
+                if fac_row is not None:
+                    conn.execute(
+                        "UPDATE factions SET reputation_score = MAX(-100, MIN(100, reputation_score + ?)), updated_at = ? WHERE id = ?",
+                        (standing_delta, time.time(), fac_row["id"]),
+                    )
+
+            db.set_session_chapter(session_id, 1)
+            db.update_session(
+                session_id,
+                extra={
+                    "campaign_phase": "chapter_aftermath",
+                    "chapter_bridge": pro_bridge,
+                    "campaign_end_goals_veiled": True,
+                    "_last_transition_quest_id": qid,
+                    "_last_transition_turn": eff_turn,
+                },
+            )
+            record_chapter_bridge_state_event(session_id, eff_turn, prev_pro_state, next_pro_state, conn=conn)
         pro_banner = {
             "kind": "prologue_concluded",
             "chapter": 1,
