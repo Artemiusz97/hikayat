@@ -15,7 +15,12 @@ from .consequences import (
     trigger_pending_retaliation_if_eligible,
 )
 from .items_comms import (
+    _extract_present_npc_names,
+    _is_npc_in_present_list,
+    _resolve_quest_client_name,
     consume_quest_delivery_item_if_needed,
+    record_quest_completion_living_world_ripple,
+    trigger_bounty_complete_debrief_if_eligible,
     trigger_stage2_midquest_comms_if_eligible,
 )
 from .pre_turn_waypoints import (
@@ -419,6 +424,72 @@ def _resolve_pre_turn_quests_impl(
         directives.append(
             f"[MANDATORY QUEST OBJECTIVE COMPLETE]: Quest '{cq.get('title')}' is completed! Narrate the breakthrough/success vividly."
         )
+        from game_engine.quests.story_director import (
+            build_bounty_closure_payoff_directive,
+            resolve_genre_tone_bucket,
+        )
+        from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+
+        _dos_cq = db.get_quest_dossier(session_id, cq_id) if session_id else None
+        _is_story_cq = bool(
+            cq.get("is_story_quest") or cq.get("quest_type") in ("Story Quest", "Main Quest")
+        )
+        _is_pro_cq = is_prologue_quest(cq) or is_prologue_quest(_dos_cq)
+        _t_rules_cq = (
+            _dos_cq.get("turn_in_rules")
+            if isinstance(_dos_cq, dict) and isinstance(_dos_cq.get("turn_in_rules"), dict)
+            else {}
+        )
+        _is_direct_cq = str(_t_rules_cq.get("mode") or "") == "direct_client"
+        _present_cq = _extract_present_npc_names(None, session)
+        _client_cq = _resolve_quest_client_name(cq, _dos_cq)
+        _client_present_cq = _is_npc_in_present_list(_client_cq, _present_cq) if _client_cq else False
+        _raw_sum_cq = str(cq.get("resolution_summary") or cq.get("objective") or "").strip()
+        if not _is_story_cq and not _is_pro_cq and not _is_direct_cq:
+            if not any("[BOUNTY CLOSURE PAYOFF]" in str(d) for d in directives):
+                _raw_tags_cq = session.get("custom_tags") if isinstance(session, dict) else None
+                _tags_cq = list(_raw_tags_cq) if isinstance(_raw_tags_cq, (list, tuple)) else None
+                directives.append(
+                    build_bounty_closure_payoff_directive(
+                        quest_title=str(cq.get("title") or "Bounty"),
+                        client_name=_client_cq,
+                        client_present=_client_present_cq,
+                        outcome_summary=_raw_sum_cq,
+                        tone_bucket=resolve_genre_tone_bucket(
+                            str((session or {}).get("scenario") or "fantasy"),
+                            _tags_cq,
+                        ),
+                    )
+                )
+            if persist_db and session_id:
+                _debrief_dir = trigger_bounty_complete_debrief_if_eligible(
+                    session_id,
+                    cq,
+                    session=session,
+                    present_npcs=_present_cq,
+                    outcome_summary=_raw_sum_cq,
+                )
+                if _debrief_dir:
+                    directives.append(_debrief_dir)
+        if persist_db and session_id:
+            _dos_climax_cq = (
+                _dos_cq.get("climax_spec")
+                if isinstance(_dos_cq, dict) and isinstance(_dos_cq.get("climax_spec"), dict)
+                else {}
+            )
+            _fallout_cq = (
+                str(_dos_climax_cq.get("climax_fallout_hook") or "").strip() or _raw_sum_cq
+                if (_is_story_cq or _is_pro_cq)
+                else _raw_sum_cq
+            )
+            record_quest_completion_living_world_ripple(
+                session_id,
+                cq,
+                turn_number=db.get_effective_session_turn(session_id, sess=session),
+                fallout_summary=_fallout_cq,
+                present_npcs=_present_cq,
+                scenario_key=str((session or {}).get("scenario") or "fantasy"),
+            )
 
     # Interactive Caseboard Deductive Synthesis via explicit turn action (D18: no silent 0-XP auto-consumption)
     deduction_xp_bonus = 0

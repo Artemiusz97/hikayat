@@ -2117,6 +2117,32 @@ def resolve_quest_combat_outcome(
         db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", str(q.get("status") or "Active"), "Completed")
         db.append_dossier_state_event(session_id, quest_id, eff_turn, "outcome_tier", str(dossier.get("outcome_tier") or ""), "partial_success")
         db.upsert_quest_dossier(session_id, quest_id, outcome_tier="partial_success")
+        from game_engine.quests.quest_engine.items_comms import (
+            _extract_present_npc_names,
+            record_quest_completion_living_world_ripple,
+            trigger_bounty_complete_debrief_if_eligible,
+        )
+        _cbt_present_p = _extract_present_npc_names(None, sess)
+        _cbt_ripple_turn_p = (
+            int(turn_number) if turn_number is not None else db.get_effective_session_turn(session_id, sess=sess)
+        )
+        _cbt_sum_p = "The target fled the field before a decisive capture."
+        if not q.get("is_story_quest"):
+            trigger_bounty_complete_debrief_if_eligible(
+                session_id,
+                q,
+                session=sess,
+                present_npcs=_cbt_present_p,
+                outcome_summary=_cbt_sum_p,
+            )
+        record_quest_completion_living_world_ripple(
+            session_id,
+            q,
+            turn_number=_cbt_ripple_turn_p,
+            fallout_summary=_cbt_sum_p,
+            present_npcs=_cbt_present_p,
+            scenario_key=str(sess.get("scenario") or "fantasy"),
+        )
         return {
             "handled": True,
             "quest_status": "Completed",
@@ -2194,6 +2220,43 @@ def resolve_quest_combat_outcome(
     complete_remediation_bounty_if_linked(session_id, quest_id, turn_number=eff_turn)
     if not q.get("is_story_quest"):
         evaluate_skipped_threatened_optionals(session_id, quest_id, dossier=saved_cbt_dos, turn_number=eff_turn)
+
+    from game_engine.quests.quest_engine.items_comms import (
+        _extract_present_npc_names,
+        record_quest_completion_living_world_ripple,
+        trigger_bounty_complete_debrief_if_eligible,
+    )
+    _cbt_present = _extract_present_npc_names(None, sess)
+    _cbt_ripple_turn = (
+        int(turn_number) if turn_number is not None else db.get_effective_session_turn(session_id, sess=sess)
+    )
+    _cbt_is_secret = bool(tier == "twist_resolution")
+    _cbt_sum = (
+        "Target spared under cover after yielding."
+        if _cbt_is_secret
+        else (
+            "Target captured alive in the field."
+            if (surrendered_enemies and surrender_choice == "capture_alive")
+            else (str(climax.get("climax_fallout_hook") or "").strip() or "The threat was neutralized in the field.")
+        )
+    )
+    if not q.get("is_story_quest"):
+        trigger_bounty_complete_debrief_if_eligible(
+            session_id,
+            q,
+            session=sess,
+            present_npcs=_cbt_present,
+            outcome_summary=_cbt_sum,
+        )
+    record_quest_completion_living_world_ripple(
+        session_id,
+        q,
+        turn_number=_cbt_ripple_turn,
+        fallout_summary=_cbt_sum,
+        present_npcs=_cbt_present,
+        is_secret_twist=_cbt_is_secret,
+        scenario_key=str(sess.get("scenario") or "fantasy"),
+    )
 
     ch_res = None
     if q.get("is_story_quest"):

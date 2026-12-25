@@ -423,6 +423,50 @@ def _evaluate_npc_milestones(
     return new_mem, current_intercourse, current_oral, current_manual, track, is_intimate_act, delta_boost
 
 
+def _emit_quest_completion_side_effects(
+    session_id: int,
+    session: dict | None,
+    outcome: dict | None,
+    quest_id: str,
+    *,
+    summary: str = "",
+) -> None:
+    """Idempotently emit remote bounty debrief comms and living-world ripples inside `apply_outcome`."""
+    if not session_id or not quest_id:
+        return
+    from game_engine.quests.quest_engine.items_comms import (
+        _extract_present_npc_names,
+        record_quest_completion_living_world_ripple,
+        trigger_bounty_complete_debrief_if_eligible,
+    )
+
+    q_row = db.get_quest_by_id(session_id, str(quest_id))
+    if not isinstance(q_row, dict):
+        return
+    raw_present = (
+        outcome.get("npcs_present")
+        if isinstance(outcome, dict) and outcome.get("npcs_present") is not None
+        else (outcome.get("current_npcs") if isinstance(outcome, dict) and outcome.get("current_npcs") is not None else None)
+    )
+    present_names = _extract_present_npc_names(raw_present, session)
+    eff_sum = str(summary or q_row.get("resolution_summary") or q_row.get("objective") or "").strip()
+    trigger_bounty_complete_debrief_if_eligible(
+        session_id,
+        q_row,
+        session=session,
+        present_npcs=present_names,
+        outcome_summary=eff_sum,
+    )
+    record_quest_completion_living_world_ripple(
+        session_id,
+        q_row,
+        turn_number=db.get_effective_session_turn(session_id, sess=session),
+        fallout_summary=eff_sum,
+        present_npcs=present_names,
+        scenario_key=str((session or {}).get("scenario") or "fantasy"),
+    )
+
+
 def _reduce_quests_and_waypoints(
     session_id: int,
     session: dict,
@@ -546,6 +590,8 @@ def _reduce_quests_and_waypoints(
         notice = game_engine.apply_quest_update(session_id, qu, party_user_ids=party_uids, outcome=outcome, actions=actions)
         if notice:
             if notice.get("claimed"):
+                if qid:
+                    notice.setdefault("quest_id", str(qid))
                 quest_reward_notices.append(notice)
             if notice.get("newly_completed_sub_quests"):
                 completed_sub_quests.extend(notice["newly_completed_sub_quests"])
@@ -581,10 +627,21 @@ def _reduce_quests_and_waypoints(
             }
             notice = game_engine.apply_quest_update(session_id, synth_update, party_user_ids=party_uids, outcome=outcome, actions=actions)
             if notice and notice.get("claimed"):
+                if active_sq.get("quest_id"):
+                    notice.setdefault("quest_id", str(active_sq["quest_id"]))
                 quest_reward_notices.append(notice)
   
     if quest_reward_notices:
         outcome["_quest_reward_notices"] = quest_reward_notices
+        if session_id:
+            for _rn_fx in quest_reward_notices:
+                if isinstance(_rn_fx, dict) and _rn_fx.get("claimed") and _rn_fx.get("quest_id"):
+                    _emit_quest_completion_side_effects(
+                        session_id,
+                        session,
+                        outcome,
+                        str(_rn_fx["quest_id"]),
+                    )
     if completed_sub_quests:
         outcome["_completed_sub_quests"] = completed_sub_quests
     is_combat = bool(outcome and (outcome.get("_combat_log") or outcome.get("_enemy_attack_notice") or game_engine.get_active_enemies(outcome)))
@@ -701,6 +758,7 @@ def _reduce_deterministic_waypoints(
                     if "_quest_reward_notices" not in outcome:
                         outcome["_quest_reward_notices"] = []
                     outcome["_quest_reward_notices"].append(bounty_reward)
+                    _emit_quest_completion_side_effects(session_id, session, outcome, qid)
         elif not q.get("is_story_quest"):
             # Self-healing: if an active bounty has already completed all waypoints but was not yet claimed
             wps = db.get_quest_waypoints(session_id, qid, None)
@@ -713,6 +771,7 @@ def _reduce_deterministic_waypoints(
                     if "_quest_reward_notices" not in outcome:
                         outcome["_quest_reward_notices"] = []
                     outcome["_quest_reward_notices"].append(bounty_reward)
+                    _emit_quest_completion_side_effects(session_id, session, outcome, qid)
         
         # Check sub-objectives (allow any order, but max 1 completion per turn)
         if not any(k[0] == qid and k[1] is not None for k in advanced_this_turn):
@@ -861,6 +920,7 @@ def _reduce_deterministic_waypoints(
                                             if "_quest_reward_notices" not in outcome:
                                                 outcome["_quest_reward_notices"] = []
                                             outcome["_quest_reward_notices"].append(bounty_reward)
+                                            _emit_quest_completion_side_effects(session_id, session, outcome, qid)
                 
                 # Check sub-objectives (allow any order, but max 1 completion per turn)
                 if not any(k[0] == qid and k[1] is not None for k in advanced_this_turn):

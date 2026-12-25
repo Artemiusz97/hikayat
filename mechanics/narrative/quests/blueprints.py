@@ -946,6 +946,82 @@ def evaluate_companion_assist_for_blueprint(
         }
 
 
+_COMMS_STAT_TAG_RE = re.compile(
+    r"(?:<ref\b[^>]*>(.*?)</ref>"
+    r"|\[(?:ITEM|GEAR|SPELLBOOK)_JSON\][^\n]*"
+    r"|\b(?:HP|MP|DC|XP|ATK|DEF|STR|PER|END|CHA|INT|AGI|LUK|LVL|LV)\s*[:=#+\-]?\s*\d+\b"
+    r"|\b\d+\s*(?:HP|MP|XP|gold|gp|credits?|coins?|yen|rm|pln|eur|usd)\b"
+    r"|[+-]?\d+(?:\.\d+)?\s*%"
+    r"|\b\d+\s*/\s*\d+\b"
+    r"|\b\d{1,2}:\d{2}\b)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+_BOUNTY_COMPLETE_DEBRIEF_TEMPLATES: dict[str, dict[str, tuple[str, str]]] = {
+    "en": {
+        "modern": (
+            "Got word you wrapped up '{title}' — {summary}. Payout's settled on my end. Nice work out there.",
+            "Got word you wrapped up '{title}'. Payout's settled on my end. Nice work out there.",
+        ),
+        "classic": (
+            "Word has reached me that '{title}' is done — {summary}. Your purse is settled in the ledger. Well handled.",
+            "Word has reached me that '{title}' is done. Your purse is settled in the ledger. Well handled.",
+        ),
+    },
+    "pl": {
+        "modern": (
+            "Dotarła do mnie wieść, że sprawa '{title}' jest zamknięta — {summary}. Zapłata jest już rozliczona. Dobra robota.",
+            "Dotarła do mnie wieść, że sprawa '{title}' jest zamknięta. Zapłata jest już rozliczona. Dobra robota.",
+        ),
+        "classic": (
+            "Dotarły wieści, że zlecenie '{title}' zostało wypełnione — {summary}. Należność zapisano już w księdze. Znakomita robota.",
+            "Dotarły wieści, że zlecenie '{title}' zostało wypełnione. Należność zapisano już w księdze. Znakomita robota.",
+        ),
+    },
+    "ms": {
+        "modern": (
+            "Dapat khabar urusan '{title}' sudah selesai — {summary}. Bayaran sudah diuruskan. Syabas.",
+            "Dapat khabar urusan '{title}' sudah selesai. Bayaran sudah diuruskan. Syabas.",
+        ),
+        "classic": (
+            "Khabar telah tiba bahawa tugasan '{title}' telah selesai — {summary}. Upahmu sudah dilangsaikan dalam daftar. Kerja yang baik.",
+            "Khabar telah tiba bahawa tugasan '{title}' telah selesai. Upahmu sudah dilangsaikan dalam daftar. Kerja yang baik.",
+        ),
+    },
+    "de": {
+        "modern": (
+            "Hab gehört, dass '{title}' erledigt ist — {summary}. Bezahlung ist geregelt. Starke Arbeit.",
+            "Hab gehört, dass '{title}' erledigt ist. Bezahlung ist geregelt. Starke Arbeit.",
+        ),
+        "classic": (
+            "Kunde erreichte mich, dass '{title}' vollendet wurde — {summary}. Dein Lohn ist im Register beglichen. Gut gemacht.",
+            "Kunde erreichte mich, dass '{title}' vollendet wurde. Dein Lohn ist im Register beglichen. Gut gemacht.",
+        ),
+    },
+    "zh": {
+        "modern": (
+            "听说你已经办妥了“{title}”——{summary}。报酬这边已经结清，干得漂亮。",
+            "听说你已经办妥了“{title}”。报酬这边已经结清，干得漂亮。",
+        ),
+        "classic": (
+            "消息已传到我耳中，“{title}”已然办结——{summary}。酬金已入账结清，干得出色。",
+            "消息已传到我耳中，“{title}”已然办结。酬金已入账结清，干得出色。",
+        ),
+    },
+}
+
+
+def _scrub_comms_text(text: str) -> str:
+    """Strip internal tags, raw stats, percentages, and clock integers from comms copy."""
+    if not text:
+        return ""
+    cleaned = _COMMS_STAT_TAG_RE.sub(lambda m: m.group(1) or "", str(text))
+    cleaned = re.sub(r"\s*\(\s*\)", "", cleaned)
+    cleaned = re.sub(r"\b(?:at|after)\s*(?=[.,;]|$)", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    return cleaned.strip(" \t\r\n.,;-—")
+
+
 def format_quest_comms_message(
     scen_key: str,
     sender_name: str,
@@ -953,6 +1029,8 @@ def format_quest_comms_message(
     quest_title: str,
     target_npc: str = "",
     target_loc: str = "",
+    lang: str = "en",
+    outcome_summary: str = "",
 ) -> tuple[str, str]:
     """
     Formats a scenario-appropriate incoming Phone DM / Guild Courier message.
@@ -961,8 +1039,20 @@ def format_quest_comms_message(
     from mechanics.system.time_engine import is_modern_setting
     is_modern = is_modern_setting(scen_key) or "school" in str(scen_key).lower()
     channel_prefix = "📱 [SMS / DM]" if is_modern else "🦅 [Guild Courier]"
+    eff_lang = str(lang or "en").strip().lower().split("-", 1)[0][:2]
+    if eff_lang not in _BOUNTY_COMPLETE_DEBRIEF_TEMPLATES:
+        eff_lang = "en"
 
-    if msg_type == "stage2_target_plea":
+    if msg_type == "bounty_complete_debrief":
+        clean_title = _scrub_comms_text(quest_title) or str(quest_title or "Contract").strip()
+        clean_sum = _scrub_comms_text(outcome_summary)
+        channel_key = "modern" if is_modern else "classic"
+        tmpl_with_sum, tmpl_plain = _BOUNTY_COMPLETE_DEBRIEF_TEMPLATES[eff_lang][channel_key]
+        if clean_sum:
+            body = tmpl_with_sum.format(title=clean_title, summary=clean_sum)
+        else:
+            body = tmpl_plain.format(title=clean_title)
+    elif msg_type == "stage2_target_plea":
         if is_modern:
             body = f"Hey... I know you're looking for me regarding '{quest_title}'. Please, don't rush into this! Meet me alone so we can talk this through."
         else:
