@@ -295,9 +295,15 @@ def reconcile_combat_results(
             "_realm_extracted",
             "_combat_sim_defeat_reset",
             "_combat_origin_node_id",
+            "_combat_max_noise_level",
+            "_combat_acoustic_dirty",
+            "_combat_stealth_state",
+            "_combat_wear_events",
         ):
             if _pf in precomputed:
                 llm_outcome[_pf] = precomputed[_pf]
+        if precomputed.get("_combat_acoustic_dirty") and isinstance(precomputed.get("_combat_stealth_state"), dict):
+            session["stealth_state"] = dict(precomputed["_combat_stealth_state"])
         if precomputed.get("terminal_outcome") == "defeat_extracted":
             llm_outcome["is_game_over"] = False
             if isinstance(precomputed.get("extraction"), dict):
@@ -308,7 +314,11 @@ def reconcile_combat_results(
                     session["current_node_id"] = precomputed["extraction"]["to_node_id"]
                     llm_outcome["current_node_id"] = precomputed["extraction"]["to_node_id"]
                 llm_outcome["focal_point"] = ""
-        elif precomputed.get("terminal_outcome") == "retreat" and isinstance(precomputed.get("retreat"), dict):
+        elif (
+            precomputed.get("terminal_outcome") == "retreat"
+            and isinstance(precomputed.get("retreat"), dict)
+            and not precomputed["retreat"].get("lockdown_blocked")
+        ):
             if precomputed["retreat"].get("to_location"):
                 session["current_location"] = precomputed["retreat"]["to_location"]
                 llm_outcome["location"] = precomputed["retreat"]["to_location"]

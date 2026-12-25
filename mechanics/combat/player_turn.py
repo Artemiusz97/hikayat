@@ -32,6 +32,7 @@ from .ally_turn import resolve_extra_player_actions
 from .bridge import CombatContext
 from .bridges.spatial_bridge import (
     LOUD_COMBAT_NOISE_THRESHOLD,
+    _find_actor_physical_record,
     _load_room_props_list,
     _record_triggered_impact as _record_spatial_impact,
     _slugify as _spatial_slugify,
@@ -39,8 +40,10 @@ from .bridges.spatial_bridge import (
     apply_combat_acoustic_alert,
     classify_combat_action_noise,
     clear_actor_cover,
+    compute_break_free_chance,
     compute_combat_vanish_odds,
     compute_effective_cover_modifiers,
+    is_session_realm_locked_down,
     resolve_actor_posture_state,
     resolve_attack_range_band,
     resolve_cover_bonuses,
@@ -578,7 +581,9 @@ def resolve_player_step(
             except Exception:
                 pass
 
-        if "check" in action:
+        if _is_flee_action(action, c_type) and is_session_realm_locked_down(session):
+            tier = "fail"
+        elif "check" in action:
             tier = action["check"].tier if hasattr(action["check"], "tier") else getattr(action["check"], "get", lambda k, d=None: d)("tier", "success")
         elif "tier" in action:
             tier = action["tier"]
@@ -609,10 +614,7 @@ def resolve_player_step(
             else:
                 tier = "fail"
         elif _is_break_free_action:
-            p_str_bf = get_combatant_stat(acting_char_data, "STR", 5)
-            p_agi_bf = get_combatant_stat(acting_char_data, "AGI", 5)
-            m_str_bf = get_combatant_stat(target_enemy, "STR", 3)
-            bf_chance = max(20, min(95, 55 + (max(p_str_bf, p_agi_bf) - m_str_bf) * 8))
+            bf_chance = compute_break_free_chance(acting_char_data, target_enemy)
             tier = "success" if int(_rng.randint(1, 100)) <= bf_chance else "fail"
         elif c_type == "STEALTH_VANISH" or action.get("action_category") == "stealth":
             van_odds = compute_combat_vanish_odds(session, acting_char_data, target_enemy, equipped_items=equipped_list)
@@ -664,6 +666,7 @@ def resolve_player_step(
             )
         elif _is_break_free_action:
             if tier in ("crit_success", "success"):
+                _old_post = resolve_actor_posture_state(session, acting_char_data)
                 _rest_tokens = ("restrained", "restraint", "bound", "tied", "shackled", "handcuffed", "grappled", "pinned down", "tethered")
                 acting_char_data["status_effects"] = [
                     s for s in (acting_char_data.get("status_effects") or [])
@@ -671,17 +674,18 @@ def resolve_player_step(
                 ]
                 acting_char_data["tether_type"] = "none"
                 acting_char_data["tether"] = "none"
-                if isinstance(session, dict) and isinstance(session.get("physical_state"), dict):
+                _ps_key, _ = _find_actor_physical_record(session, acting_char_data)
+                if _ps_key and isinstance(session, dict) and isinstance(session.get("physical_state"), dict):
                     _ps_actors = session["physical_state"].get("actors")
-                    if isinstance(_ps_actors, dict):
-                        for _ak, _av in _ps_actors.items():
-                            if str(_ak).lower() == acting_char_name.lower() and isinstance(_av, dict):
-                                _av["tether_type"] = "none"
-                                _av["tether"] = "none"
+                    if isinstance(_ps_actors, dict) and isinstance(_ps_actors.get(_ps_key), dict):
+                        _ps_actors[_ps_key]["tether_type"] = "none"
+                        _ps_actors[_ps_key]["tether"] = "none"
                 _new_post = resolve_actor_posture_state(session, acting_char_data)
+                _post_init_delta = int(_new_post["init_mod"]) - int(_old_post["init_mod"])
                 if isinstance(combat_ctx, CombatContext):
                     combat_ctx.extra.setdefault("posture_by_actor", {})[acting_char_name] = _new_post
-                    combat_ctx.actor_stat_deltas.setdefault(acting_char_name, {})["init_mod"] = int(_new_post["init_mod"])
+                    _deltas_bucket = combat_ctx.actor_stat_deltas.setdefault(acting_char_name, {})
+                    _deltas_bucket["init_mod"] = int(_deltas_bucket.get("init_mod", 0) or 0) + _post_init_delta
                 ctx["_queue_dirty"] = True
                 ctx.setdefault("player_status_sync_by_name", {})[acting_char_name] = list(acting_char_data.get("status_effects") or [])
                 ctx.setdefault("player_status_replace_names", set()).add(acting_char_name)
@@ -1064,7 +1068,11 @@ def resolve_player_step(
                 combat_log.append(f"👁️ **{acting_char_name}** scanned **{target_enemy['name']}**, but could not expose a clear weakness.")
 
         elif c_type == "EVADE_TACTICAL_FLEE" or action.get("action_category") == "flee" or "flee" in action.get("label", "").lower() or "disengage" in action.get("label", "").lower():
-            if tier in ("crit_success", "success"):
+            if is_session_realm_locked_down(session):
+                combat_log.append(
+                    f"🔒 **{acting_char_name}** tried to disengage, but escape is blocked by the area lockdown — clear all hostiles first!"
+                )
+            elif tier in ("crit_success", "success"):
                 ctx["fled_battle"] = True
                 combat_log.append(f"🏃 **{acting_char_name}** successfully disengaged and fled from combat!")
             else:
@@ -1227,6 +1235,14 @@ def resolve_player_step(
                 combat_log.append(f"💨 **{acting_char_name}** tried to reposition around **{target_enemy['name']}**, but was forced back!")
 
         elif action.get("combat_tactical_archetype") == "called_shot":
+            _cs_band_chk = resolve_attack_range_band(action, player_weapon, action.get("attack_type"))
+            if _cs_band_chk == "melee" and clear_actor_cover(session, acting_char_data, user_id=acting_user_id):
+                if isinstance(combat_ctx, CombatContext):
+                    combat_ctx.cover_by_actor.pop(acting_char_name, None)
+                    _cs_cd_map = combat_ctx.extra.get("cover_details_by_actor")
+                    if isinstance(_cs_cd_map, dict):
+                        _cs_cd_map.pop(acting_char_name, None)
+                combat_log.append(f"🏃 **{acting_char_name}** left cover to close into melee.")
             if is_vanished:
                 acting_char_data["status_effects"] = [
                     s for s in acting_char_data.get("status_effects", [])
@@ -1472,6 +1488,9 @@ def resolve_player_step(
                     persist_db=False,
                 )
                 if _alert_res is not None:
+                    ctx["_combat_acoustic_dirty"] = True
+                    if isinstance(session, dict) and isinstance(session.get("stealth_state"), dict):
+                        ctx["_combat_stealth_state"] = dict(session["stealth_state"])
                     _record_spatial_impact(
                         combat_ctx if isinstance(combat_ctx, CombatContext) else None,
                         session,

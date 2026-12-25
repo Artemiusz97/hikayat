@@ -675,6 +675,7 @@ def resolve_enemy_step(
                                 f"⚡ **Anomalous Retaliation Ward:** **{target_name}**'s gear inflicted **{_r_ail}** on **{enemy['name']}**!"
                             )
 
+            has_combat_armor = bool(t_equipped.get("Armor")) or (target_attrs.get("base_dt", 0) > 2)
             _eff_t_max_hp = int(target_attrs.get("effective_max_hp") or target_max_hp or 100)
             _e_dmg_types = list((enemy_weapon.get("damage_types") or {}).keys())
             _wear_res = apply_combat_garment_and_composure_wear(
@@ -684,9 +685,21 @@ def resolve_enemy_step(
                 effective_max_hp=_eff_t_max_hp,
                 damage_types=_e_dmg_types,
                 defeat_extracted=False,
+                has_combat_armor=has_combat_armor,
                 persist_db=False,
             )
             if _wear_res is not None:
+                ctx.setdefault("_combat_wear_events", []).append(
+                    {
+                        "actor": target_name,
+                        "composure": _wear_res["composure"],
+                        "garments": dict(_wear_res["garments"]),
+                        "damage_taken": int(actual_dmg),
+                        "effective_max_hp": _eff_t_max_hp,
+                        "damage_types": _e_dmg_types,
+                        "defeat_extracted": False,
+                    }
+                )
                 _record_spatial_impact(
                     combat_ctx if isinstance(combat_ctx, CombatContext) else None,
                     session,

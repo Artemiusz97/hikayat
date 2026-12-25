@@ -1037,28 +1037,20 @@ def generate_categorized_combat_actions(
     g_blk = 30 + int(p_attrs.get("shield_defend_block_bonus", 0) or 0)
     from localization import get_combat_bridge_label
     from mechanics.combat.bridges.spatial_bridge import (
+        _resolve_active_actor_cover_bonus,
+        compute_break_free_chance,
+        compute_combat_vanish_odds,
         is_session_realm_locked_down,
         resolve_actor_posture_state,
         resolve_best_room_cover_prop,
     )
-    from mechanics.stealth import resolve_actor_cover_bonus
 
     _cg_lang = str((session or {}).get("narration_language") or (session or {}).get("language") or "en").strip().lower()[:2] or "en"
     _already_in_cover = False
     _best_cover_prop = None
     if isinstance(session, dict):
-        _cg_st = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
-        _cg_anchors = _cg_st.get("player_anchors") if isinstance(_cg_st.get("player_anchors"), dict) else {}
-        _uid_key_cg = f"user_{int(user_id)}" if user_id is not None else ""
-        _char_key_cg = f"char_{str(char.get('name') or '').strip().lower().replace(' ', '_')}"
-        _rec_cg = _cg_anchors.get(_uid_key_cg) or _cg_anchors.get(_char_key_cg) or _cg_anchors.get("player")
-        if isinstance(_rec_cg, dict) and _rec_cg.get("cover_active"):
-            _rec_nid_cg = str(_rec_cg.get("node_id") or "").strip()
-            _cur_nid_cg = str(session.get("current_node_id") or "").strip()
-            if not (_rec_nid_cg and _cur_nid_cg and _rec_nid_cg != _cur_nid_cg):
-                _already_in_cover = True
-        if not _already_in_cover:
-            _already_in_cover = bool(resolve_actor_cover_bonus(session, user_id=user_id, is_stealth_action=False) > 0)
+        _cg_cov_bonus, _ = _resolve_active_actor_cover_bonus(session, char)
+        _already_in_cover = bool(_cg_cov_bonus > 0)
         if not _already_in_cover:
             _best_cover_prop = resolve_best_room_cover_prop(session, user_id=user_id)
 
@@ -1106,11 +1098,12 @@ def generate_categorized_combat_actions(
                 _mag_card["locked_by_restraint"] = True
         _esc_stat = "STR" if _get_stat_val(char, "STR") >= _get_stat_val(char, "AGI") else "AGI"
         _esc_dc = calculate_opposed_dc(_get_stat_val(char, _esc_stat), monster_stats.get("STR", 3), player_luk)
+        _esc_pct = compute_break_free_chance(char, monster)
         tactics.insert(0, _sync_deck_card_fields({
             "label": f"⛓️ {get_combat_bridge_label('mod.break_free', _cg_lang)}",
             "stat": _esc_stat,
             "requirement": _esc_dc,
-            "hit_chance": _dc_to_pct(_esc_dc),
+            "hit_chance": _esc_pct,
             "mp_cost": 0,
             "choice_type": "REPOSITION",
             "combat_tactical_archetype": "break_free",
@@ -1125,7 +1118,13 @@ def generate_categorized_combat_actions(
     # AGI Tactic: Vanish into Shadows (only if not already vanished)
     if not is_vanished:
         dc_vanish = calculate_opposed_dc(_get_stat_val(char, "AGI"), m_per, player_luk)
-        pct_vanish = _dc_to_pct(dc_vanish)
+        _van_odds_cg = compute_combat_vanish_odds(
+            session if isinstance(session, dict) else None,
+            char,
+            monster,
+            equipped_items=equipped_items,
+        )
+        pct_vanish = int(_van_odds_cg["success_chance"])
         tactics.append(_sync_deck_card_fields({
             "label": "💨 Vanish into Shadows",
             "stat": "AGI",

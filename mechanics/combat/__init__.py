@@ -94,6 +94,7 @@ from .bridges import (
     apply_combat_garment_and_composure_wear,
     classify_combat_action_noise,
     clear_actor_cover,
+    compute_break_free_chance,
     compute_combat_vanish_odds,
     compute_effective_cover_modifiers,
     compute_morale_parley_bonus,

@@ -1293,6 +1293,17 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 persist_db=False,
             )
             if _def_wear is not None:
+                ctx.setdefault("_combat_wear_events", []).append(
+                    {
+                        "actor": wp_name,
+                        "composure": _def_wear["composure"],
+                        "garments": dict(_def_wear["garments"]),
+                        "damage_taken": int(player_damage_by_name.get(wp_name, 0) or 0),
+                        "effective_max_hp": eff_max_hp,
+                        "damage_types": [],
+                        "defeat_extracted": True,
+                    }
+                )
                 _rec_sp_imp(
                     combat_ctx_obj,
                     session,
@@ -1375,20 +1386,28 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             initial_previous_node_id,
             from_location=initial_from_location,
         )
-        dest_nid = str(retreat_block.get("to_node_id") or initial_from_node_id)
-        dest_loc = str(retreat_block.get("to_location") or initial_from_location)
-        cleared_combat_status_sync = True
-        for wp_char, _l_cid, _s_hp, _s_thp, _s_mp in working_start_snapshots:
-            clear_combat_statuses(wp_char)
-            clear_actor_cover(session, wp_char, user_id=wp_char.get("user_id"))
-            status_sync_map[str(wp_char.get("name") or "Hero")] = list(wp_char.get("status_effects") or [])
-        active_party_npcs = stabilize_downed_companions(active_party_npcs, clear_statuses=True)
-        if isinstance(session, dict):
-            session["nearby_enemies"] = []
-            if dest_nid:
-                session["current_node_id"] = dest_nid
-            if dest_loc:
-                session["current_location"] = dest_loc
+        if retreat_block.get("lockdown_blocked"):
+            surviving_enemies = [m for m in enemies if int(m.get("hp", 0) or 0) > 0]
+            fled_battle = False
+            terminal_outcome = "ongoing"
+            combat_log.append("🔒 Escape is blocked by the area lockdown — clear all hostiles first!")
+            if isinstance(session, dict):
+                session["nearby_enemies"] = surviving_enemies
+        else:
+            dest_nid = str(retreat_block.get("to_node_id") or initial_from_node_id)
+            dest_loc = str(retreat_block.get("to_location") or initial_from_location)
+            cleared_combat_status_sync = True
+            for wp_char, _l_cid, _s_hp, _s_thp, _s_mp in working_start_snapshots:
+                clear_combat_statuses(wp_char)
+                clear_actor_cover(session, wp_char, user_id=wp_char.get("user_id"))
+                status_sync_map[str(wp_char.get("name") or "Hero")] = list(wp_char.get("status_effects") or [])
+            active_party_npcs = stabilize_downed_companions(active_party_npcs, clear_statuses=True)
+            if isinstance(session, dict):
+                session["nearby_enemies"] = []
+                if dest_nid:
+                    session["current_node_id"] = dest_nid
+                if dest_loc:
+                    session["current_location"] = dest_loc
     elif terminal_outcome in ("victory", "parley_resolved", "spar_end"):
         cleared_combat_status_sync = True
         if terminal_outcome == "spar_end":
@@ -1683,6 +1702,14 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         "non_lethal_enforced": is_non_lethal_active,
         "_pre_resolved_terminal_outcome": combat_over,
         "_combat_origin_node_id": initial_from_node_id,
+        "_combat_max_noise_level": int(ctx.get("round_max_noise", 0) or 0),
+        "_combat_acoustic_dirty": bool(ctx.get("_combat_acoustic_dirty")),
+        "_combat_stealth_state": (
+            dict(ctx["_combat_stealth_state"])
+            if ctx.get("_combat_acoustic_dirty") and isinstance(ctx.get("_combat_stealth_state"), dict)
+            else None
+        ),
+        "_combat_wear_events": list(ctx.get("_combat_wear_events") or ()),
         "_cleared_combat_status_sync": cleared_combat_status_sync,
         "player_damage_by_name": player_damage_by_name,
         "player_heal_by_name": player_heal_by_name,

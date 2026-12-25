@@ -790,6 +790,29 @@ def apply_combat_acoustic_alert(
     }
 
 
+def compute_break_free_chance(
+    actor: Mapping[str, Any],
+    target_enemy: Optional[Mapping[str, Any]] = None,
+) -> int:
+    """Single-source-of-truth escape chance for `Break Free` when Restrained."""
+    def _stat(obj: Mapping[str, Any], key: str, default: int) -> int:
+        stats = obj.get("stats") if isinstance(obj.get("stats"), Mapping) else {}
+        col_map = {"STR": "str_", "AGI": "agi"}
+        raw = stats.get(key)
+        if raw is None:
+            raw = obj.get(col_map.get(key, key.lower()))
+        if raw is None:
+            raw = obj.get(key)
+        if raw is None:
+            raw = obj.get(key.lower())
+        return _safe_int(raw, default)
+
+    p_str = _stat(actor, "STR", 5)
+    p_agi = _stat(actor, "AGI", 5)
+    m_str = _stat(target_enemy, "STR", 3) if isinstance(target_enemy, Mapping) else 3
+    return max(20, min(95, 55 + (max(p_str, p_agi) - m_str) * 8))
+
+
 def apply_combat_garment_and_composure_wear(
     session: Any,
     actor: Mapping[str, Any],
@@ -798,9 +821,14 @@ def apply_combat_garment_and_composure_wear(
     effective_max_hp: int = 0,
     damage_types: Sequence[str] = (),
     defeat_extracted: bool = False,
+    has_combat_armor: bool = False,
     persist_db: bool = False,
 ) -> Optional[Dict[str, Any]]:
-    """Update composure (`disheveled`/`exhausted`) and garments via `apply_garment_transition()`."""
+    """Update composure (`disheveled`/`exhausted`) and garments via `apply_garment_transition()`.
+
+    Returns `None` when the hit does not qualify or when no composure/garment state actually changed.
+    Combat armor protects against non-elemental heavy hits below 35% max HP (fire/acid always wear).
+    """
     if not isinstance(session, dict) or not isinstance(actor, Mapping):
         return None
 
@@ -808,7 +836,8 @@ def apply_combat_garment_and_composure_wear(
     max_hp = max(0, _safe_int(effective_max_hp or actor.get("max_hp"), 0))
     dtype_set = {str(dt or "").strip().lower() for dt in (damage_types or ()) if str(dt or "").strip()}
     is_elem_wear = bool(dtype_set & _WEAR_DAMAGE_TYPES)
-    is_heavy_hit = bool(max_hp > 0 and dmg_val >= max(1, int(round(max_hp * HEAVY_HIT_COMPOSURE_HP_RATIO))))
+    heavy_ratio = 0.35 if (has_combat_armor and not is_elem_wear) else HEAVY_HIT_COMPOSURE_HP_RATIO
+    is_heavy_hit = bool(max_hp > 0 and dmg_val >= max(1, int(round(max_hp * heavy_ratio))))
     if not (defeat_extracted or is_heavy_hit or is_elem_wear):
         return None
 
@@ -831,6 +860,7 @@ def apply_combat_garment_and_composure_wear(
         new_comp = COMPOSURE_EXHAUSTED
     else:
         new_comp = COMPOSURE_DISHEVELED
+    changed = new_comp != curr_comp
     rec["composure"] = new_comp
 
     garments_raw = rec.get("garments")
@@ -848,8 +878,14 @@ def apply_combat_garment_and_composure_wear(
         slots_to_wear.append(SLOT_BOTTOM)
     for slot in slots_to_wear:
         if slot in garments and normalize_garment_state(str(garments.get(slot) or "")) == STATE_WORN:
-            garments = apply_garment_transition(garments, slot, STATE_DISHEVELED)
+            updated_garments = apply_garment_transition(garments, slot, STATE_DISHEVELED)
+            if updated_garments != garments:
+                garments = updated_garments
+                changed = True
     rec["garments"] = garments
+    if not changed:
+        return None
+
     actors_map[target_key] = rec
 
     if persist_db:
@@ -930,7 +966,7 @@ def resolve_combat_retreat(
 
     dest_nid = origin_nid
     dest_loc = origin_loc
-    if sid > 0 and origin_nid:
+    if not lockdown_blocked and sid > 0 and origin_nid:
         try:
             r_nid, r_loc = resolve_flee_destination(sid, origin_nid, prev_nid or None)
             if r_nid:
@@ -944,8 +980,8 @@ def resolve_combat_retreat(
 
     return {
         "from_location": origin_loc,
-        "to_location": dest_loc or origin_loc or "nearby cover",
-        "to_node_id": dest_nid,
+        "to_location": origin_loc if lockdown_blocked else (dest_loc or origin_loc or "nearby cover"),
+        "to_node_id": origin_nid if lockdown_blocked else dest_nid,
         "lockdown_blocked": lockdown_blocked,
     }
 
@@ -1143,12 +1179,46 @@ def handle_spatial_combat_ended(event: CombatEndedEvent) -> None:
             from_location=str(sess.get("current_location") or ""),
         )
 
-    if outcome == "defeat_extracted" and not any(eid.startswith("garment_wear_") for eid in existing_ids):
+    wear_events = report.get("_combat_wear_events")
+    if isinstance(wear_events, list) and wear_events:
+        for w_ev in wear_events:
+            if not isinstance(w_ev, Mapping):
+                continue
+            w_actor = str(w_ev.get("actor") or "").strip()
+            if not w_actor:
+                continue
+            if persist_db and sid > 0:
+                try:
+                    upsert_actor_physical_state(
+                        sid,
+                        w_actor,
+                        {"composure": str(w_ev.get("composure") or COMPOSURE_DISHEVELED), "actor_type": "player"},
+                        garments=dict(w_ev.get("garments") or {}) if isinstance(w_ev.get("garments"), Mapping) else None,
+                    )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception as err:
+                    log.warning("spatial_bridge garment persistence failed for %s: %s", w_actor, err)
+            _append_unique_world_impact(
+                report,
+                {
+                    "id": f"garment_wear_{_slugify(w_actor)}",
+                    "source": "spatial_bridge",
+                    "label_key": "combat.impact.garment_wear",
+                    "label_fallback": get_combat_bridge_label("impact.garment_wear", lang),
+                    "actor": w_actor,
+                    "composure": str(w_ev.get("composure") or COMPOSURE_DISHEVELED),
+                },
+            )
+    elif outcome == "defeat_extracted":
         for p_row in report.get("party_summary") or ():
             if not isinstance(p_row, Mapping):
                 continue
             p_name = str(p_row.get("name") or "").strip()
             if not p_name:
+                continue
+            w_id = f"garment_wear_{_slugify(p_name)}"
+            if w_id in existing_ids and not persist_db:
                 continue
             wear_res = apply_combat_garment_and_composure_wear(
                 sess,
@@ -1158,11 +1228,11 @@ def handle_spatial_combat_ended(event: CombatEndedEvent) -> None:
                 defeat_extracted=True,
                 persist_db=persist_db,
             )
-            if wear_res is not None:
+            if wear_res is not None and w_id not in existing_ids:
                 _append_unique_world_impact(
                     report,
                     {
-                        "id": f"garment_wear_{_slugify(p_name)}",
+                        "id": w_id,
                         "source": "spatial_bridge",
                         "label_key": "combat.impact.garment_wear",
                         "label_fallback": get_combat_bridge_label("impact.garment_wear", lang),
@@ -1171,25 +1241,43 @@ def handle_spatial_combat_ended(event: CombatEndedEvent) -> None:
                     },
                 )
 
-    max_noise = _safe_int(state.get("max_noise_level"), 0)
-    if max_noise >= LOUD_COMBAT_NOISE_THRESHOLD and "acoustic_alert" not in existing_ids:
-        alert_res = apply_combat_acoustic_alert(
-            sess,
-            max_noise,
-            location_node_id=str(event.location_node_id or sess.get("current_node_id") or ""),
-            persist_db=persist_db,
-        )
-        if alert_res is not None:
-            _append_unique_world_impact(
-                report,
-                {
-                    "id": "acoustic_alert",
-                    "source": "spatial_bridge",
-                    "label_key": "combat.impact.acoustic_alert",
-                    "label_fallback": get_combat_bridge_label("impact.acoustic_alert", lang),
-                    "noise": alert_res["noise"],
-                },
+    max_noise = max(
+        _safe_int(state.get("max_noise_level"), 0),
+        _safe_int(report.get("_combat_max_noise_level"), 0),
+    )
+    if max_noise >= LOUD_COMBAT_NOISE_THRESHOLD:
+        carried_st = report.get("_combat_stealth_state")
+        if persist_db and sid > 0 and isinstance(carried_st, Mapping):
+            db.update_session(sid, stealth_state=dict(carried_st))
+            if "acoustic_alert" not in existing_ids:
+                _append_unique_world_impact(
+                    report,
+                    {
+                        "id": "acoustic_alert",
+                        "source": "spatial_bridge",
+                        "label_key": "combat.impact.acoustic_alert",
+                        "label_fallback": get_combat_bridge_label("impact.acoustic_alert", lang),
+                        "noise": max_noise,
+                    },
+                )
+        elif "acoustic_alert" not in existing_ids or persist_db:
+            alert_res = apply_combat_acoustic_alert(
+                sess,
+                max_noise,
+                location_node_id=str(event.location_node_id or sess.get("current_node_id") or ""),
+                persist_db=persist_db,
             )
+            if alert_res is not None and "acoustic_alert" not in existing_ids:
+                _append_unique_world_impact(
+                    report,
+                    {
+                        "id": "acoustic_alert",
+                        "source": "spatial_bridge",
+                        "label_key": "combat.impact.acoustic_alert",
+                        "label_fallback": get_combat_bridge_label("impact.acoustic_alert", lang),
+                        "noise": alert_res["noise"],
+                    },
+                )
 
 
 def _subscribe_bridge_handler(event_type: type, handler: Callable[..., Any]) -> None:
@@ -1226,6 +1314,7 @@ __all__ = [
     "apply_combat_garment_and_composure_wear",
     "classify_combat_action_noise",
     "clear_actor_cover",
+    "compute_break_free_chance",
     "compute_combat_vanish_odds",
     "compute_effective_cover_modifiers",
     "handle_spatial_combat_ended",

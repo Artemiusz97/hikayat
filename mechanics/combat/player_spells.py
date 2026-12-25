@@ -211,6 +211,18 @@ def resolve_player_spell_action(
             "immunities": m.get("immunities", []),
             "physicality": m.get("physicality", "corporeal"),
         })
+        if not spell.get("pierces_dt"):
+            from .bridge import CombatContext as _SpellCombatCtx
+            from .bridges.spatial_bridge import compute_effective_cover_modifiers as _spell_cov_mods
+            _sp_cctx = ctx.get("combat_context")
+            _, _sp_cov_dt = _spell_cov_mods(
+                str(m.get("name") or ""),
+                _sp_cctx if isinstance(_sp_cctx, _SpellCombatCtx) else None,
+                range_band="ranged",
+            )
+            if _sp_cov_dt > 0:
+                m_attrs["innate_phys_dt"] = int(m_attrs.get("innate_phys_dt", 0) or 0) + _sp_cov_dt
+                m_attrs["innate_magic_dt"] = int(m_attrs.get("innate_magic_dt", 0) or 0) + _sp_cov_dt
         sp_dmg_t = str(spell.get("damage_type") or spell.get("source_element") or "magical").lower()
         if str(m.get("physicality") or "").lower() == "non_corporeal" and sp_dmg_t in ("physical", "ballistic", "slash", "blunt", "thrust"):
             return 0, m_armor, m_attrs

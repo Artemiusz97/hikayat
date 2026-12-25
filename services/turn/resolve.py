@@ -2883,6 +2883,12 @@ async def _resolve_action_inner(
                         _ev_report.setdefault("killed_enemies", _dead_ev)
                     _ev_report["b17_already_neutralized"] = bool(outcome.get("_b17_neutralized"))
                     _ev_report["evidence_already_extracted"] = bool(outcome.get("_pocket_evidence_extracted"))
+                    if outcome.get("_combat_max_noise_level"):
+                        _ev_report["_combat_max_noise_level"] = int(outcome["_combat_max_noise_level"])
+                    if isinstance(outcome.get("_combat_stealth_state"), dict):
+                        _ev_report["_combat_stealth_state"] = dict(outcome["_combat_stealth_state"])
+                    if isinstance(outcome.get("_combat_wear_events"), list) and outcome["_combat_wear_events"]:
+                        _ev_report["_combat_wear_events"] = [dict(ev) for ev in outcome["_combat_wear_events"] if isinstance(ev, dict)]
                     _ev_report.setdefault(
                         "current_location",
                         str(
@@ -3179,6 +3185,23 @@ async def _resolve_action_inner(
                 f_sess["calendar_state"] = dict(base_cal_state)
             if isinstance(session, dict):
                 session["calendar_state"] = dict(base_cal_state)
+        if isinstance(outcome, dict) and outcome.get("_combat_acoustic_dirty") and isinstance(outcome.get("_combat_stealth_state"), dict):
+            final_sess_fields["stealth_state"] = copy.deepcopy(outcome["_combat_stealth_state"])
+            if isinstance(f_sess, dict):
+                f_sess["stealth_state"] = copy.deepcopy(outcome["_combat_stealth_state"])
+            if isinstance(session, dict):
+                session["stealth_state"] = copy.deepcopy(outcome["_combat_stealth_state"])
+        if isinstance(outcome, dict) and isinstance(outcome.get("_combat_wear_events"), list) and outcome["_combat_wear_events"]:
+            from mechanics.characters.physical_state import upsert_actor_physical_state as _upsert_combat_wear
+            for _w_ev_res in outcome["_combat_wear_events"]:
+                if isinstance(_w_ev_res, dict) and _w_ev_res.get("actor"):
+                    _upsert_combat_wear(
+                        session_id,
+                        str(_w_ev_res["actor"]),
+                        {"composure": str(_w_ev_res.get("composure") or "disheveled"), "actor_type": "player"},
+                        garments=dict(_w_ev_res.get("garments") or {}) if isinstance(_w_ev_res.get("garments"), dict) else None,
+                        conn=uow_conn,
+                    )
         combined_final_extra = {**_merged_sess_extra, **final_extra}
         if combined_final_extra:
             final_sess_fields["extra"] = combined_final_extra
