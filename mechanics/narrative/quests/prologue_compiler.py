@@ -840,8 +840,8 @@ def compile_prologue_dossier(
         v1, v2, v3 = _venue_leaf(n1_loc), _venue_leaf(n2_loc), _venue_leaf(n3_loc)
 
         slots1 = {"contact": npc1, "venue": v1, "next_venue": v2, "_lang": eff_lang}
-        slots2 = {"contact": npc1, "venue": v2, "next_venue": v3, "_lang": eff_lang}
-        slots3 = {"contact": npc1, "venue": v3, "next_venue": v3, "_lang": eff_lang}
+        slots2 = {"contact": npc2 or npc1, "venue": v2, "next_venue": v3, "_lang": eff_lang}
+        slots3 = {"contact": npc3 or npc1, "venue": v3, "next_venue": v3, "_lang": eff_lang}
 
         lbl1_tmpl = str(
             loc_pack.get("mature_beat1_label") if is_mature else loc_pack.get("anchor_label") or "Check in with {contact}"
@@ -922,7 +922,7 @@ def compile_prologue_dossier(
         npc2 = _slot_npc(ov2, slot_0_npc)
         v1, v2 = _venue_leaf(n1_loc), _venue_leaf(n2_loc)
 
-        slots1 = {"contact": slot_0_npc, "venue": v1, "next_venue": v2, "_lang": eff_lang}
+        slots1 = {"contact": npc1 or slot_0_npc, "venue": v1, "next_venue": v2, "_lang": eff_lang}
         slots2 = {"contact": npc2, "venue": v2, "next_venue": v2, "_lang": eff_lang}
 
         lbl1_tmpl = str(
@@ -1004,7 +1004,7 @@ def compile_prologue_dossier(
         v1, v2 = _venue_leaf(n1_loc), _venue_leaf(n2_loc)
 
         slots1 = {"contact": npc1, "venue": v1, "next_venue": v2, "_lang": eff_lang}
-        slots2 = {"contact": slot_0_npc, "venue": v2, "next_venue": v2, "_lang": eff_lang}
+        slots2 = {"contact": npc2 or slot_0_npc, "venue": v2, "next_venue": v2, "_lang": eff_lang}
 
         lbl1_tmpl = str(
             loc_pack.get("mature_beat1_label") if is_mature else loc_pack.get("breach_label") or "Enter {venue}"
