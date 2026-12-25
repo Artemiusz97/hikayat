@@ -522,16 +522,22 @@ def _try_resolve_faction_bound_slot_holder(
     scen_key: str,
     turn_number: int,
 ) -> dict[str, Any] | None:
-    """Optional hook for Task 6 (`resolve_faction_bound_slot_holder`); returns None until wired."""
-    try:
-        from mechanics.world import venues as _venues_pkg
-
-        hook = getattr(_venues_pkg, "resolve_faction_bound_slot_holder", None)
-        if callable(hook):
-            return hook(session_id, node, slot_spec, scen_key=scen_key, turn_number=turn_number)
-    except (AttributeError, ImportError):
+    """Resolve `bind_faction_rank` via canonical `resolve_faction_bound_slot_holder()` without minting duplicates."""
+    _ = (scen_key, turn_number)
+    bind_spec = slot_spec.get("bind_faction_rank")
+    if not isinstance(bind_spec, Mapping):
         return None
-    return None
+    from mechanics.social.factions.factions_engine import resolve_faction_bound_slot_holder
+
+    facility_nid = str(node.get("node_id") or "").strip()
+    resolved = resolve_faction_bound_slot_holder(session_id, bind_spec, facility_node_id=facility_nid)
+    if not isinstance(resolved, Mapping) or resolved.get("state") != "npc":
+        return None
+    npc_id = str(resolved.get("npc_id") or "").strip()
+    if not npc_id:
+        return None
+    row = db.get_world_roster_npc(session_id, npc_id, include_legacy_rosters=False)
+    return dict(row) if isinstance(row, Mapping) else None
 
 
 def _build_slot_extra_basic_info(
@@ -663,7 +669,11 @@ def ensure_venue_staff_seeded(
         r for r in existing_all
         if str(r.get("origin") or "").strip().lower() in _EXISTING_VENUE_ORIGINS
     ]
-    if existing and not injected_slots:
+    has_non_faction_staff = any(
+        str(r.get("origin") or "").strip().lower() != "faction_officer"
+        for r in existing
+    )
+    if has_non_faction_staff and not injected_slots:
         return existing
 
     existing_slot_keys = {
@@ -677,7 +687,7 @@ def ensure_venue_staff_seeded(
     demo_policy = resolve_zone_demographic_policy(zone_node, realm_node=realm_node, scen_key=eff_scen)
 
     base_slots: list[dict[str, Any]] = []
-    if not existing and is_staffable:
+    if not has_non_faction_staff and is_staffable:
         base_slots = [dict(s) for s in (blueprint.get("staff_slots") or ())[:4] if isinstance(s, Mapping)]
     role_specs = base_slots + [
         s for s in injected_slots if f"{nid}:{str(s.get('slot_key') or '').strip()}" not in existing_slot_keys
@@ -692,6 +702,7 @@ def ensure_venue_staff_seeded(
 
     taken_names, taken_ids = _collect_taken_names_and_ids(sid)
     seeded_rows: list[dict[str, Any]] = list(existing)
+    seeded_ids_low = {str(r.get("npc_id") or "").strip().lower() for r in seeded_rows if r.get("npc_id")}
     for slot_idx, spec in enumerate(role_specs):
         slot_key = str(spec.get("slot_key") or slugify_npc_id(spec.get("role") or f"slot_{slot_idx}")).strip()
         if spec.get("bind_faction_rank"):
@@ -699,7 +710,10 @@ def ensure_venue_staff_seeded(
                 sid, node, spec, scen_key=eff_scen, turn_number=int(turn_number or 0)
             )
             if isinstance(bound_row, dict):
-                seeded_rows.append(bound_row)
+                b_nid_low = str(bound_row.get("npc_id") or "").strip().lower()
+                if b_nid_low and b_nid_low not in seeded_ids_low:
+                    seeded_rows.append(bound_row)
+                    seeded_ids_low.add(b_nid_low)
             continue
 
         is_merchant_slot = _is_merchant_like_entry(spec, check_role_tokens=False) or any(

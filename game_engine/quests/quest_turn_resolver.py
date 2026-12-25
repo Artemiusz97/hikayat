@@ -2401,6 +2401,14 @@ def retire_killed_combatants_in_session(
                 day_changed=max(1, int(current_day or 1)),
                 turn_number=max(1, int(turn_number or 1)),
             )
+            from mechanics.social.factions.factions_engine import reconcile_faction_officer_binding
+            reconcile_faction_officer_binding(
+                sid,
+                npc_id=nm,
+                event="casualty",
+                current_day=max(1, int(current_day or 1)),
+                turn_number=max(1, int(turn_number or 1)),
+            )
         except Exception:
             pass
         try:

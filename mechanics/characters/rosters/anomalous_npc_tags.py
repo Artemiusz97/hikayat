@@ -1223,6 +1223,14 @@ def apply_civilian_permadeath(
             cur_day_pd = int((session or {}).get("current_day") or (db.get_session_time(session_id)[0] if session_id else 1) or 1)
             cur_turn_pd = max(1, int((session or {}).get("turn_count") or 1))
             db.mark_world_roster_staff_status(session_id, clean_name, "dead", day_changed=cur_day_pd, turn_number=cur_turn_pd)
+            from mechanics.social.factions.factions_engine import reconcile_faction_officer_binding
+            reconcile_faction_officer_binding(
+                session_id,
+                npc_id=clean_name,
+                event="casualty",
+                current_day=cur_day_pd,
+                turn_number=cur_turn_pd,
+            )
         except Exception:
             pass
 

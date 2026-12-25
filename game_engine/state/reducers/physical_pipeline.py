@@ -766,3 +766,11 @@ def _reduce_physical_state_and_memories(
     from mechanics.intimacy.desire_room import is_session_in_desire_room
     if not is_session_in_combat_sim(pctx.session) and not is_session_in_desire_room(pctx.session):
         _commit_post_physical_commitments_and_memories(pctx)
+        if pctx.session_id and int(pctx.w_new_day or 1) > int(pctx.w_old_day or 1):
+            from mechanics.social.factions.factions_engine import process_faction_succession_on_day_rollover
+            _succ_turn = _resolve_current_turn_1based(pctx.session, pctx.outcome, ctx=pctx.ctx)
+            process_faction_succession_on_day_rollover(
+                int(pctx.session_id),
+                new_day=int(pctx.w_new_day),
+                turn_number=_succ_turn,
+            )

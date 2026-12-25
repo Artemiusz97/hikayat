@@ -6,17 +6,89 @@ Does not belong here: starter faction seeding (`factions_rosters.py`) or DB repu
 from __future__ import annotations
 
 import random
-from typing import Any, Dict, List, Optional
+from contextlib import nullcontext
+from typing import Any, Dict, List, Mapping, Optional
 
 from content import scenario_data
-from .factions_access import infer_anomalous_faction_archetype
+from db.social.roster_adapters import slugify_npc_id
+from .factions_access import infer_anomalous_faction_archetype, is_school_club_faction
 from .factions_catalog import (
+    ANOMALOUS_FACTION_SPECS,
     FACTION_HIERARCHIES,
     get_faction_tier,
     get_hierarchy,
     get_rank_title,
     guess_hierarchy_template,
+    is_spirit_court_faction,
 )
+
+_ANOMALOUS_ADULT_ARCHETYPES: frozenset[str] = frozenset({
+    "public_agency",
+    "private_agency_1",
+    "private_agency_2",
+    "monastic_order",
+    "cult_faction",
+    "clandestine_faction",
+})
+
+
+def _uow_ctx() -> Any:
+    """Participate in the caller's active UnitOfWork when present; otherwise open one."""
+    import db
+
+    return nullcontext() if db.is_in_uow() else db.UnitOfWork()
+
+
+def _is_anomalous_adult_faction(faction: Mapping[str, Any] | None) -> bool:
+    if not isinstance(faction, Mapping):
+        return False
+    return infer_anomalous_faction_archetype(dict(faction)) in _ANOMALOUS_ADULT_ARCHETYPES
+
+
+def _is_closed_special_cast_faction(faction: Mapping[str, Any] | None) -> bool:
+    if not isinstance(faction, Mapping):
+        return False
+    return _is_anomalous_adult_faction(faction) or is_spirit_court_faction(faction)
+
+
+def _derive_role_key(role_or_title: Any) -> str:
+    raw = str(role_or_title or "").strip()
+    if not raw:
+        return ""
+    for sep in ("—", "–"):
+        if sep in raw:
+            raw = raw.split(sep)[-1].strip()
+    return slugify_npc_id(raw)
+
+
+def _resolve_faction_hq_node_id(session_id: int, faction: Mapping[str, Any]) -> str:
+    import db
+
+    hq_node = str(faction.get("hq_node_id") or "").strip()
+    if hq_node:
+        return hq_node
+    hq_loc = str(faction.get("hq_location_id") or "").strip()
+    if session_id and hq_loc:
+        try:
+            resolved = str(db.resolve_node_id_from_location(int(session_id), hq_loc) or "").strip()
+            if resolved:
+                return resolved
+        except Exception:
+            pass
+    arch = infer_anomalous_faction_archetype(dict(faction))
+    spec_hq = str((ANOMALOUS_FACTION_SPECS.get(arch) or {}).get("hq_id") or "").strip()
+    return spec_hq
+
+
+def _unique_slug_id(name: str, used_ids: set[str]) -> str:
+    base = slugify_npc_id(name) or "faction_officer"
+    cand = base
+    idx = 2
+    while cand.lower() in used_ids:
+        cand = f"{base}_{idx}"
+        idx += 1
+    used_ids.add(cand.lower())
+    return cand
 
 
 # ---------------------------------------------------------------- Procedural Leadership Roster Generator
@@ -64,6 +136,7 @@ def generate_procedural_leadership_roster(arg1: str, arg2: str = "",
 
     tiers = get_hierarchy(template)
     used_names: set = set()
+    used_ids: set[str] = set()
     roster = []
     for tier in reversed(tiers):  # Build from highest rank first
         name = _random_npc_name(used_names, scen_key)
@@ -72,6 +145,7 @@ def generate_procedural_leadership_roster(arg1: str, arg2: str = "",
             "rank": tier["rank"],
             "title": tier["title"],
             "name": name,
+            "npc_id": _unique_slug_id(name, used_ids),
             "is_player": False,
             "is_vacant": False,
         })
@@ -79,23 +153,57 @@ def generate_procedural_leadership_roster(arg1: str, arg2: str = "",
     return roster
 
 
-def promote_player_in_roster(roster: List[Dict[str, Any]], player_name: str,
-                              new_rank: int, template: str) -> List[Dict[str, Any]]:
+def promote_player_in_roster(
+    roster: List[Dict[str, Any]],
+    player_name: str,
+    new_rank: int,
+    template: str,
+    *,
+    session_id: int | None = None,
+    faction_id: str | None = None,
+    is_anomalous_5tier: bool = False,
+    current_day: int = 1,
+    turn_number: int = 1,
+) -> List[Dict[str, Any]]:
     """
     Usurp the NPC at new_rank, place the player there, and shift the displaced NPC down.
-    Returns the updated roster.
+    For Anomalous 1-5 adult factions, never displaces the NPC Director or inserts `is_player`.
+    When `session_id` and `faction_id` are provided, persists and reconciles atomically inside
+    the caller's `db.UnitOfWork()`.
     """
+    eff_anom_5tier = bool(is_anomalous_5tier)
+    if not eff_anom_5tier and session_id and faction_id:
+        import db
+        fac_row = db.get_faction(int(session_id), str(faction_id))
+        if fac_row and _is_anomalous_adult_faction(fac_row):
+            eff_anom_5tier = True
+
+    if eff_anom_5tier:
+        preserved = [dict(e) for e in (roster or [])]
+        preserved.sort(key=lambda x: int(x.get("rank") or 0), reverse=True)
+        if session_id and faction_id:
+            reconcile_faction_officer_binding(
+                int(session_id),
+                faction_id=str(faction_id),
+                event="sync",
+                current_day=int(current_day or 1),
+                turn_number=int(turn_number or 1),
+            )
+        return preserved
+
     new_title = get_rank_title(template, new_rank)
-    displaced_npc = None
+    displaced_entry: Optional[Dict[str, Any]] = None
 
     updated = []
     for entry in roster:
         if entry["rank"] == new_rank:
-            displaced_npc = entry.get("name") if not entry.get("is_player") else None
+            if not entry.get("is_player") and not entry.get("is_vacant") and (entry.get("name") or entry.get("npc_id")):
+                displaced_entry = dict(entry)
             updated.append({
                 "rank": new_rank,
                 "title": new_title,
                 "name": player_name,
+                "npc_id": "",
                 "is_player": True,
                 "is_vacant": False,
             })
@@ -103,22 +211,51 @@ def promote_player_in_roster(roster: List[Dict[str, Any]], player_name: str,
             updated.append(dict(entry))
 
     # Shift displaced NPC to rank - 1 if a slot exists and is held by an NPC
-    if displaced_npc:
+    if displaced_entry:
         lower_rank = new_rank - 1
         if lower_rank >= 1:
             for entry in updated:
                 if entry["rank"] == lower_rank and not entry.get("is_player"):
-                    entry["name"] = displaced_npc
+                    keep_rank = entry["rank"]
+                    keep_title = entry.get("title") or get_rank_title(template, keep_rank)
+                    entry.clear()
+                    entry.update(displaced_entry)
+                    entry["rank"] = keep_rank
+                    entry["title"] = keep_title
+                    entry["is_player"] = False
+                    entry["is_vacant"] = False
+                    entry.pop("vacant_since_day", None)
                     break
 
     updated.sort(key=lambda x: x["rank"], reverse=True)
+    if session_id and faction_id:
+        import db
+        with _uow_ctx():
+            db.update_faction_leadership_roster(int(session_id), str(faction_id), updated)
+            reconcile_faction_officer_binding(
+                int(session_id),
+                faction_id=str(faction_id),
+                event="promote",
+                current_day=int(current_day or 1),
+                turn_number=int(turn_number or 1),
+            )
     return updated
 
 
-def remove_player_from_roster(roster: List[Dict[str, Any]], player_name: str,
-                               template: str, scen_key: str = "") -> List[Dict[str, Any]]:
+def remove_player_from_roster(
+    roster: List[Dict[str, Any]],
+    player_name: str,
+    template: str,
+    scen_key: str = "",
+    *,
+    session_id: int | None = None,
+    faction_id: str | None = None,
+    current_day: int = 1,
+    turn_number: int = 1,
+) -> List[Dict[str, Any]]:
     """Remove the player from the roster and replace their slot with a new procedural NPC."""
-    used = {e["name"] for e in roster if not e.get("is_player")}
+    used = {e["name"] for e in roster if not e.get("is_player") and e.get("name")}
+    used_ids = {str(e.get("npc_id") or "").strip().lower() for e in roster if e.get("npc_id")}
     updated = []
     for entry in roster:
         if entry.get("is_player") and entry.get("name") == player_name:
@@ -128,13 +265,633 @@ def remove_player_from_roster(roster: List[Dict[str, Any]], player_name: str,
                 "rank": entry["rank"],
                 "title": entry["title"],
                 "name": new_name,
+                "npc_id": _unique_slug_id(new_name, used_ids),
                 "is_player": False,
                 "is_vacant": False,
             })
         else:
             updated.append(dict(entry))
     updated.sort(key=lambda x: x["rank"], reverse=True)
+    if session_id and faction_id:
+        import db
+        with _uow_ctx():
+            db.update_faction_leadership_roster(int(session_id), str(faction_id), updated)
+            reconcile_faction_officer_binding(
+                int(session_id),
+                faction_id=str(faction_id),
+                event="leave",
+                current_day=int(current_day or 1),
+                turn_number=int(turn_number or 1),
+            )
     return updated
+
+
+def _resolve_target_faction_for_bind(
+    session_id: int,
+    factions: List[Dict[str, Any]],
+    raw_faction_ref: str,
+    facility_node_id: str,
+) -> Optional[Dict[str, Any]]:
+    import db
+
+    ref_low = str(raw_faction_ref or "").strip().lower()
+    fac_nid_low = str(facility_node_id or "").strip().lower()
+    if not ref_low or ref_low == "@hq_faction":
+        if fac_nid_low:
+            for fac in factions:
+                if str(fac.get("hq_node_id") or "").strip().lower() == fac_nid_low:
+                    return fac
+            by_hq = db.get_faction_by_hq(int(session_id), facility_node_id, preloaded_factions=factions)
+            if isinstance(by_hq, dict):
+                return by_hq
+        return None
+
+    for fac in factions:
+        fid_low = str(fac.get("faction_id") or "").strip().lower()
+        name_low = str(fac.get("name") or "").strip().lower()
+        arch_low = infer_anomalous_faction_archetype(fac)
+        if ref_low in (fid_low, name_low, arch_low):
+            return fac
+    return None
+
+
+def resolve_faction_bound_slot_holder(
+    session_id: int,
+    bind_spec: Mapping[str, Any],
+    *,
+    facility_node_id: str,
+) -> Dict[str, Any]:
+    """Resolve who holds a `bind_faction_rank` venue slot without minting duplicate NPCs.
+
+    Returns `{state: "npc"|"player"|"vacant", npc_id: str|None, faction_id: str|None, rank: int}`.
+    Honors optional `role_key` tie-breaking across multi-agent tiers, defaulting to the
+    first-listed active officer at that rank.
+    """
+    import db
+
+    sid = int(session_id or 0)
+    target_rank = int(bind_spec.get("rank") or 0)
+    if sid <= 0 or target_rank <= 0:
+        return {"state": "vacant", "npc_id": None, "faction_id": None, "rank": target_rank}
+
+    factions = db.get_factions(sid) or []
+    matched = _resolve_target_faction_for_bind(
+        sid,
+        factions,
+        str(bind_spec.get("faction") or ""),
+        str(facility_node_id or ""),
+    )
+    if not matched:
+        return {"state": "vacant", "npc_id": None, "faction_id": None, "rank": target_rank}
+
+    fid = str(matched.get("faction_id") or "")
+    roster = matched.get("leadership_roster") or []
+    at_rank = [e for e in roster if int(e.get("rank") or 0) == target_rank]
+    if any(bool(e.get("is_player")) for e in at_rank):
+        return {"state": "player", "npc_id": None, "faction_id": fid, "rank": target_rank}
+
+    wr_by_id: Dict[str, Dict[str, Any]] = {}
+    for wr in (db.get_world_roster(sid, include_legacy_rosters=False) or []):
+        w_nid = str(wr.get("npc_id") or "").strip().lower()
+        if w_nid:
+            wr_by_id[w_nid] = wr
+
+    active: List[Dict[str, Any]] = []
+    for entry in at_rank:
+        if entry.get("is_vacant"):
+            continue
+        raw_nid = str(entry.get("npc_id") or "").strip()
+        raw_name = str(entry.get("name") or "").strip()
+        if not raw_nid and not raw_name:
+            continue
+        eff_nid = raw_nid or slugify_npc_id(raw_name)
+        wr_row = wr_by_id.get(eff_nid.lower())
+        if wr_row and str(wr_row.get("staff_status") or "active").strip().lower() in ("dead", "arrested"):
+            continue
+        active.append(entry)
+
+    if not active:
+        return {"state": "vacant", "npc_id": None, "faction_id": fid, "rank": target_rank}
+
+    role_key_want = slugify_npc_id(bind_spec.get("role_key") or "")
+    chosen = active[0]
+    if role_key_want:
+        for entry in active:
+            e_rk = slugify_npc_id(entry.get("role_key") or "")
+            if e_rk and e_rk == role_key_want:
+                chosen = entry
+                break
+            eff_nid = str(entry.get("npc_id") or slugify_npc_id(entry.get("name") or "")).strip().lower()
+            wr_row = wr_by_id.get(eff_nid) or {}
+            wr_bi = wr_row.get("basic_info") if isinstance(wr_row.get("basic_info"), dict) else {}
+            wr_rk = slugify_npc_id(wr_bi.get("role_key") or wr_row.get("role") or "")
+            title_rk = _derive_role_key(entry.get("title") or "")
+            if role_key_want in (wr_rk, title_rk):
+                chosen = entry
+                break
+        else:
+            for entry in active:
+                eff_nid = str(entry.get("npc_id") or slugify_npc_id(entry.get("name") or "")).strip().lower()
+                wr_row = wr_by_id.get(eff_nid) or {}
+                hay = f"{entry.get('role_key') or ''} {entry.get('title') or ''} {wr_row.get('role') or ''}".lower()
+                if role_key_want.replace("_", " ") in hay or role_key_want in slugify_npc_id(hay):
+                    chosen = entry
+                    break
+
+    chosen_nid = str(chosen.get("npc_id") or slugify_npc_id(chosen.get("name") or "")).strip()
+    return {"state": "npc", "npc_id": chosen_nid or None, "faction_id": fid, "rank": target_rank}
+
+
+def reconcile_faction_officer_binding(
+    session_id: int,
+    *,
+    faction_id: int | str | None = None,
+    npc_id: str = "",
+    event: str = "sync",
+    current_day: int = 1,
+    turn_number: int = 1,
+) -> Dict[str, Any]:
+    """Reconcile faction `leadership_roster_json` and `world_roster` officer bindings atomically.
+
+    Never mints duplicate NPCs. On `event="casualty"`, immediately marks matching roster slot(s)
+    vacant with `vacant_since_day=current_day`.
+    """
+    import db
+
+    sid = int(session_id or 0)
+    summary: Dict[str, Any] = {"updated_factions": 0, "vacated": [], "synced": 0}
+    if sid <= 0 or db.is_in_readonly_uow():
+        return summary
+
+    evt = str(event or "sync").strip().lower()
+    day_i = max(1, int(current_day or 1))
+    turn_i = max(0, int(turn_number or 0))
+    needle_raw = str(npc_id or "").strip().lower()
+    needle_slug = slugify_npc_id(needle_raw) if needle_raw else ""
+
+    with _uow_ctx():
+        factions = db.get_factions(sid) or []
+        if faction_id is not None and str(faction_id).strip() != "":
+            fid_str = str(faction_id).strip().lower()
+            target_factions = [
+                f for f in factions
+                if str(f.get("faction_id") or "").strip().lower() == fid_str
+                or (str(f.get("id") or "") != "" and str(f.get("id")) == str(faction_id).strip())
+            ]
+        else:
+            target_factions = factions
+
+        if not target_factions:
+            return summary
+
+        wr_rows = db.get_world_roster(sid, include_legacy_rosters=False) or []
+        wr_by_id: Dict[str, Dict[str, Any]] = {}
+        wr_by_name: Dict[str, Dict[str, Any]] = {}
+        for wr in wr_rows:
+            w_nid = str(wr.get("npc_id") or "").strip().lower()
+            w_nm = str(wr.get("name") or "").strip().lower()
+            if w_nid:
+                wr_by_id[w_nid] = wr
+            if w_nm:
+                wr_by_name[w_nm] = wr
+
+        resolved_wr_nid = ""
+        resolved_wr_name = ""
+        if needle_raw:
+            matched_wr = wr_by_id.get(needle_raw) or wr_by_id.get(needle_slug) or wr_by_name.get(needle_raw)
+            if matched_wr:
+                resolved_wr_nid = str(matched_wr.get("npc_id") or "").strip().lower()
+                resolved_wr_name = str(matched_wr.get("name") or "").strip().lower()
+
+        for fac in target_factions:
+            fid = str(fac.get("faction_id") or "")
+            fname = str(fac.get("name") or "")
+            hq_node_id = _resolve_faction_hq_node_id(sid, fac)
+            roster = [dict(e) for e in (fac.get("leadership_roster") or [])]
+            if not roster:
+                continue
+
+            changed = False
+            for entry in roster:
+                if entry.get("is_player"):
+                    continue
+                e_nid = str(entry.get("npc_id") or "").strip()
+                e_nid_low = e_nid.lower()
+                e_name = str(entry.get("name") or "").strip()
+                e_name_low = e_name.lower()
+                e_slug = slugify_npc_id(e_name) if e_name else ""
+
+                matches_target = False
+                if evt == "casualty" and needle_raw:
+                    matches_target = bool(
+                        (e_nid_low and e_nid_low in (needle_raw, needle_slug, resolved_wr_nid))
+                        or (e_name_low and e_name_low in (needle_raw, resolved_wr_name))
+                        or (e_slug and e_slug in (needle_slug, resolved_wr_nid))
+                    )
+                elif evt == "sync" and not entry.get("is_vacant"):
+                    wr_row = wr_by_id.get(e_nid_low) or wr_by_name.get(e_name_low)
+                    if wr_row and str(wr_row.get("staff_status") or "active").strip().lower() in ("dead", "arrested"):
+                        matches_target = True
+
+                if matches_target and not entry.get("is_vacant"):
+                    wr_row = wr_by_id.get(e_nid_low) or wr_by_name.get(e_name_low)
+                    vac_day = day_i
+                    if evt == "sync" and wr_row and int(wr_row.get("staff_status_day") or 0) > 0:
+                        vac_day = int(wr_row["staff_status_day"])
+                    entry["former_npc_id"] = e_nid or (str(wr_row.get("npc_id") or "") if wr_row else "")
+                    entry["former_name"] = e_name
+                    entry["npc_id"] = ""
+                    entry["name"] = ""
+                    entry["is_vacant"] = True
+                    entry["vacant_since_day"] = vac_day
+                    changed = True
+                    summary["vacated"].append({
+                        "faction_id": fid,
+                        "rank": int(entry.get("rank") or 0),
+                        "npc_id": entry["former_npc_id"],
+                        "vacant_since_day": vac_day,
+                    })
+                    continue
+
+                if evt in ("sync", "promote", "leave") and not entry.get("is_vacant") and (e_nid_low or e_name_low):
+                    wr_row = wr_by_id.get(e_nid_low) or wr_by_name.get(e_name_low)
+                    if wr_row:
+                        cur_bi = dict(wr_row.get("basic_info") or {})
+                        target_rank = int(entry.get("rank") or 1)
+                        target_title = str(entry.get("title") or "")
+                        needs_wr_update = (
+                            cur_bi.get("faction_id") != fid
+                            or cur_bi.get("faction_name") != fname
+                            or cur_bi.get("faction_rank") != target_rank
+                            or cur_bi.get("faction_title") != target_title
+                            or (hq_node_id and cur_bi.get("hq_node_id") != hq_node_id)
+                        )
+                        if needs_wr_update:
+                            cur_bi["faction_id"] = fid
+                            cur_bi["faction_name"] = fname
+                            cur_bi["faction_rank"] = target_rank
+                            cur_bi["faction_title"] = target_title
+                            if hq_node_id:
+                                cur_bi["hq_node_id"] = hq_node_id
+                            db.upsert_world_roster_npc(
+                                sid,
+                                {
+                                    "npc_id": wr_row["npc_id"],
+                                    "name": wr_row["name"],
+                                    "origin": wr_row.get("origin") or "faction_officer",
+                                    "basic_info": cur_bi,
+                                },
+                                turn_number=turn_i,
+                            )
+                            summary["synced"] += 1
+
+            if changed:
+                db.update_faction_leadership_roster(sid, fid, roster)
+                summary["updated_factions"] += 1
+
+    return summary
+
+
+def _find_club_replacement_student(
+    school_roster: List[Dict[str, Any]],
+    faction_name: str,
+    used_ids_low: set[str],
+    used_names_low: set[str],
+    dead_ids_low: set[str],
+) -> Optional[Dict[str, Any]]:
+    fac_low = str(faction_name or "").strip().lower()
+    if not fac_low or not school_roster:
+        return None
+    grade_weight = {"Senior": 4, "Junior": 3, "Sophomore": 2, "Freshman": 1}
+    candidates: List[Dict[str, Any]] = []
+    for stu in school_roster:
+        if not isinstance(stu, dict):
+            continue
+        grade = str(stu.get("grade") or "").strip().lower()
+        if grade in ("faculty", "staff", "citizen", "youth peer"):
+            continue
+        nm = str(stu.get("name") or "").strip()
+        nid = str(stu.get("npc_id") or slugify_npc_id(nm)).strip()
+        if not nm or not nid:
+            continue
+        if nid.lower() in used_ids_low or nm.lower() in used_names_low or nid.lower() in dead_ids_low:
+            continue
+        club_low = str(stu.get("club") or "").strip().lower()
+        if not club_low:
+            continue
+        if club_low == fac_low or fac_low in club_low or club_low in fac_low:
+            candidates.append(stu)
+    if not candidates:
+        return None
+    candidates.sort(key=lambda s: grade_weight.get(str(s.get("grade") or ""), 0), reverse=True)
+    return candidates[0]
+
+
+def process_faction_succession_on_day_rollover(
+    session_id: int,
+    *,
+    new_day: int,
+    turn_number: int = 1,
+) -> List[Dict[str, Any]]:
+    """Cascade vacant faction leadership ranks atomically on day rollover.
+
+    - Skips any rank targeted by an active `pending_promotion` trial.
+    - Cascades Rank `N-1 -> N`, updating promoted officer's `workplace_node_id`/`hq_node_id`.
+    - Excludes `is_student_agent` entries from Adult Agency executive cascading succession.
+    - Generic factions mint a fresh Rank-1 `origin="faction_officer"` in `world_roster`.
+    - Closed Special Cast factions (Anomalous agencies / Spirit Courts) leave bottom rank vacant.
+    - High School Clubs pull an unranked matching-club student from `school_directory`.
+    """
+    import db
+
+    sid = int(session_id or 0)
+    day_now = int(new_day or 1)
+    turn_now = max(1, int(turn_number or 1))
+    events: List[Dict[str, Any]] = []
+    if sid <= 0 or db.is_in_readonly_uow():
+        return events
+
+    with _uow_ctx():
+        sess = db.get_session(sid) or {}
+        scen_key = str(sess.get("scenario") or "fantasy")
+        sess_pending = sess.get("pending_promotion") if isinstance(sess.get("pending_promotion"), dict) else {}
+        factions = db.get_factions(sid) or []
+        if not factions:
+            return events
+
+        wr_rows = db.get_world_roster(sid, include_legacy_rosters=False) or []
+        wr_by_id: Dict[str, Dict[str, Any]] = {
+            str(wr.get("npc_id") or "").strip().lower(): wr for wr in wr_rows if wr.get("npc_id")
+        }
+        dead_ids_low: set[str] = {
+            nid for nid, wr in wr_by_id.items()
+            if str(wr.get("staff_status") or "active").strip().lower() in ("dead", "arrested")
+        }
+        taken_ids_low: set[str] = set(wr_by_id.keys())
+        taken_names_low: set[str] = {
+            str(wr.get("name") or "").strip().lower() for wr in wr_rows if wr.get("name")
+        }
+        school_roster_cache: Optional[List[Dict[str, Any]]] = None
+
+        for fac in factions:
+            fid = str(fac.get("faction_id") or "")
+            fname = str(fac.get("name") or "")
+            roster = [dict(e) for e in (fac.get("leadership_roster") or [])]
+            if not roster or not any(bool(e.get("is_vacant")) for e in roster):
+                continue
+
+            skip_ranks: set[int] = set()
+            if sess_pending and str(sess_pending.get("faction_id") or "").strip().lower() == fid.lower():
+                if sess_pending.get("target_rank"):
+                    skip_ranks.add(int(sess_pending["target_rank"]))
+            fac_pending = fac.get("pending_promotion")
+            if isinstance(fac_pending, dict) and fac_pending.get("target_rank"):
+                skip_ranks.add(int(fac_pending["target_rank"]))
+
+            is_anom_adult = _is_anomalous_adult_faction(fac)
+            is_closed = _is_closed_special_cast_faction(fac)
+            is_club = (not is_closed) and is_school_club_faction(fac)
+            hq_node_id = _resolve_faction_hq_node_id(sid, fac)
+
+            roster.sort(key=lambda e: int(e.get("rank") or 0), reverse=True)
+            eligible_vacant_ranks: set[int] = set()
+            for entry in roster:
+                r_num = int(entry.get("rank") or 0)
+                if entry.get("is_vacant") and not entry.get("is_player") and r_num not in skip_ranks:
+                    vac_day = int(entry.get("vacant_since_day") or 0)
+                    if vac_day < day_now:
+                        eligible_vacant_ranks.add(r_num)
+
+            if not eligible_vacant_ranks:
+                continue
+
+            changed = False
+            # Capture vacated officers' former IDs/names BEFORE cascading overwrites those slots
+            former_fac_ids: set[str] = {
+                str(e.get("former_npc_id") or "").strip().lower() for e in roster if e.get("former_npc_id")
+            }
+            former_fac_names: set[str] = {
+                str(e.get("former_name") or "").strip().lower() for e in roster if e.get("former_name")
+            }
+            # 1. Cascade strictly from highest rank down to lowest rank
+            for idx, target in enumerate(roster):
+                t_rank = int(target.get("rank") or 0)
+                if not target.get("is_vacant") or target.get("is_player") or t_rank not in eligible_vacant_ranks:
+                    continue
+
+                cand_idx: Optional[int] = None
+                for j in range(idx + 1, len(roster)):
+                    cand = roster[j]
+                    c_rank = int(cand.get("rank") or 0)
+                    if c_rank >= t_rank or cand.get("is_vacant") or cand.get("is_player"):
+                        continue
+                    c_nid = str(cand.get("npc_id") or "").strip()
+                    c_name = str(cand.get("name") or "").strip()
+                    if not c_nid and not c_name:
+                        continue
+                    eff_c_nid = c_nid or slugify_npc_id(c_name)
+                    if eff_c_nid.lower() in dead_ids_low:
+                        continue
+                    wr_cand = wr_by_id.get(eff_c_nid.lower())
+                    wr_bi = wr_cand.get("basic_info") if (wr_cand and isinstance(wr_cand.get("basic_info"), dict)) else {}
+                    if is_anom_adult and (bool(cand.get("is_student_agent")) or bool(wr_bi.get("is_student_agent"))):
+                        continue
+                    cand_idx = j
+                    break
+
+                if cand_idx is None:
+                    continue
+
+                cand = roster[cand_idx]
+                c_rank = int(cand.get("rank") or 0)
+                keep_title = str(target.get("title") or "")
+                promoted_payload = dict(cand)
+                promoted_nid = str(promoted_payload.get("npc_id") or slugify_npc_id(promoted_payload.get("name") or "")).strip()
+                promoted_payload["rank"] = t_rank
+                promoted_payload["title"] = keep_title
+                promoted_payload["npc_id"] = promoted_nid
+                promoted_payload["is_player"] = False
+                promoted_payload["is_vacant"] = False
+                promoted_payload.pop("vacant_since_day", None)
+                promoted_payload.pop("former_npc_id", None)
+                promoted_payload.pop("former_name", None)
+                roster[idx] = promoted_payload
+
+                # Leave candidate's old slot vacant for further cascading / bottom refill
+                roster[cand_idx] = {
+                    "rank": c_rank,
+                    "title": str(cand.get("title") or ""),
+                    "name": "",
+                    "npc_id": "",
+                    "is_player": False,
+                    "is_vacant": True,
+                    "vacant_since_day": day_now,
+                }
+                eligible_vacant_ranks.discard(t_rank)
+                if c_rank not in skip_ranks:
+                    eligible_vacant_ranks.add(c_rank)
+
+                wr_cand = wr_by_id.get(promoted_nid.lower())
+                if wr_cand or hq_node_id:
+                    merged_bi = dict((wr_cand or {}).get("basic_info") or {})
+                    merged_bi["faction_id"] = fid
+                    merged_bi["faction_name"] = fname
+                    merged_bi["faction_rank"] = t_rank
+                    merged_bi["faction_title"] = keep_title
+                    if hq_node_id:
+                        merged_bi["hq_node_id"] = hq_node_id
+                    upserted = db.upsert_world_roster_npc(
+                        sid,
+                        {
+                            "npc_id": promoted_nid,
+                            "name": str(promoted_payload.get("name") or (wr_cand or {}).get("name") or promoted_nid),
+                            "origin": (wr_cand or {}).get("origin") or "faction_officer",
+                            "role": keep_title or (wr_cand or {}).get("role") or "Faction Officer",
+                            "workplace_node_id": hq_node_id or str((wr_cand or {}).get("workplace_node_id") or ""),
+                            "basic_info": merged_bi,
+                        },
+                        turn_number=turn_now,
+                    )
+                    if upserted:
+                        wr_by_id[promoted_nid.lower()] = upserted
+
+                changed = True
+                events.append({
+                    "faction_id": fid,
+                    "action": "promoted",
+                    "npc_id": promoted_nid,
+                    "from_rank": c_rank,
+                    "to_rank": t_rank,
+                })
+
+            # 2. Refill remaining eligible vacant slots (bottom-rank policy)
+            used_fac_ids = {str(e.get("npc_id") or "").strip().lower() for e in roster if e.get("npc_id")} | former_fac_ids
+            used_fac_names = {str(e.get("name") or "").strip().lower() for e in roster if e.get("name")} | former_fac_names
+
+            for idx, slot in enumerate(roster):
+                s_rank = int(slot.get("rank") or 0)
+                if not slot.get("is_vacant") or slot.get("is_player") or s_rank not in eligible_vacant_ranks:
+                    continue
+
+                if is_closed:
+                    # Closed Special Cast (Anomalous agencies & Spirit Courts) NEVER mint procedural officers
+                    continue
+
+                if is_club:
+                    if school_roster_cache is None:
+                        school_roster_cache = list(db.get_school_roster(sid) or [])
+                    stu = _find_club_replacement_student(
+                        school_roster_cache,
+                        fname,
+                        used_fac_ids,
+                        used_fac_names,
+                        dead_ids_low,
+                    )
+                    if not stu:
+                        continue
+                    s_name = str(stu["name"]).strip()
+                    s_nid = str(stu.get("npc_id") or slugify_npc_id(s_name)).strip()
+                    s_title = str(slot.get("title") or "")
+                    roster[idx] = {
+                        "rank": s_rank,
+                        "title": s_title,
+                        "name": s_name,
+                        "npc_id": s_nid,
+                        "race": stu.get("race", ""),
+                        "gender": stu.get("gender", ""),
+                        "is_player": False,
+                        "is_vacant": False,
+                    }
+                    used_fac_ids.add(s_nid.lower())
+                    used_fac_names.add(s_name.lower())
+                    up_stu = db.upsert_world_roster_npc(
+                        sid,
+                        {
+                            "npc_id": s_nid,
+                            "name": s_name,
+                            "gender": stu.get("gender", ""),
+                            "race": stu.get("race", "human") or "human",
+                            "role": s_title or str(stu.get("role") or "Club Member"),
+                            "origin": "faction_officer",
+                            "shift_profile": "student",
+                            "workplace_node_id": hq_node_id or str(stu.get("primary_facility") or ""),
+                            "basic_info": {
+                                "faction_id": fid,
+                                "faction_name": fname,
+                                "faction_rank": s_rank,
+                                "faction_title": s_title,
+                                "hq_node_id": hq_node_id,
+                                "grade": stu.get("grade", ""),
+                                "club": stu.get("club", fname),
+                            },
+                        },
+                        turn_number=turn_now,
+                    )
+                    if up_stu:
+                        wr_by_id[s_nid.lower()] = up_stu
+                    changed = True
+                    events.append({
+                        "faction_id": fid,
+                        "action": "club_filled",
+                        "npc_id": s_nid,
+                        "rank": s_rank,
+                    })
+                    continue
+
+                # Generic procedural faction: mint fresh Rank-1 `origin="faction_officer"`
+                all_used_names = taken_names_low | used_fac_names
+                all_used_ids = taken_ids_low | used_fac_ids
+                new_name = _random_npc_name({n.title() for n in all_used_names}, scen_key)
+                if new_name.lower() in all_used_names:
+                    new_name = f"{new_name} II"
+                new_nid = _unique_slug_id(new_name, all_used_ids)
+                s_title = str(slot.get("title") or "Field Officer")
+                roster[idx] = {
+                    "rank": s_rank,
+                    "title": s_title,
+                    "name": new_name,
+                    "npc_id": new_nid,
+                    "is_player": False,
+                    "is_vacant": False,
+                }
+                taken_names_low.add(new_name.lower())
+                taken_ids_low.add(new_nid.lower())
+                used_fac_names.add(new_name.lower())
+                used_fac_ids.add(new_nid.lower())
+                up_new = db.upsert_world_roster_npc(
+                    sid,
+                    {
+                        "npc_id": new_nid,
+                        "name": new_name,
+                        "role": s_title,
+                        "origin": "faction_officer",
+                        "shift_profile": "day",
+                        "workplace_node_id": hq_node_id,
+                        "basic_info": {
+                            "faction_id": fid,
+                            "faction_name": fname,
+                            "faction_rank": s_rank,
+                            "faction_title": s_title,
+                            "hq_node_id": hq_node_id,
+                            "role_key": _derive_role_key(s_title),
+                        },
+                    },
+                    turn_number=turn_now,
+                )
+                if up_new:
+                    wr_by_id[new_nid.lower()] = up_new
+                changed = True
+                events.append({
+                    "faction_id": fid,
+                    "action": "minted",
+                    "npc_id": new_nid,
+                    "rank": s_rank,
+                })
+
+            if changed:
+                db.update_faction_leadership_roster(sid, fid, roster)
+
+    return events
 
 
 def get_incumbent_at_rank(roster: List[Dict[str, Any]], target_rank: int) -> Optional[str]:
@@ -432,7 +1189,10 @@ def format_llm_faction_context(factions: List[Dict[str, Any]], max_items: int = 
         officers_str = ""
         from mechanics.characters.races import format_race_display
         roster = f.get("leadership_roster") or []
-        rank4_members = [r for r in roster if r.get("rank") == 4 and r.get("name") and not r.get("is_player")]
+        rank4_members = [
+            r for r in roster
+            if r.get("rank") == 4 and r.get("name") and not r.get("is_player") and not r.get("is_vacant")
+        ]
         if rank4_members:
             l_mem = rank4_members[0]
             l_race = f" ({format_race_display(l_mem['race'])})" if l_mem.get("race") else ""

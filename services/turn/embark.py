@@ -358,10 +358,14 @@ async def start_adventure(
             session["origin_mode"] = eff_origin
 
         # Step 3: Seed factions and spatial graph before resolving the hook.
-        from mechanics.social.factions.factions_engine import ensure_session_factions_seeded
+        from mechanics.social.factions.factions_engine import (
+            bind_starter_faction_officers_to_world_roster,
+            ensure_session_factions_seeded,
+        )
         from mechanics.world.locations.graph_seeder import ensure_session_spatial_graph_seeded
         await adb(ensure_session_factions_seeded, session_id, scenario_key)
         await adb(ensure_session_spatial_graph_seeded, session_id, scenario_key, char_name=char.get("name", ""))
+        await adb(bind_starter_faction_officers_to_world_roster, session_id, scenario_key)
 
         # Step 4: Resolve and lock opening hook ONCE.
         from mechanics.narrative.hooks import hydrate_opening_hook, resolve_and_lock_opening_hook
@@ -417,6 +421,7 @@ async def start_adventure(
                 starting_hook_id=hook_ctx.get("hook_id") or hook_ctx.get("id") or (clean_hook_id if is_explicit_hook_req else None),
                 hook_ctx=hook_ctx,
             )
+            await adb(bind_starter_faction_officers_to_world_roster, session_id, scenario_key)
 
         char_row = await adb(db.get_character, canonical_id, settings=user_settings)
         inv = await adb(db.get_inventory, canonical_id, char=char_row) if char_row else []
@@ -491,6 +496,10 @@ async def start_adventure(
                         )
 
             await adb(_seed_academic_session_sync)
+
+        # Idempotent re-bind so Special Cast rosters seeded in Steps 5-7 bind canonical npc_ids
+        if is_population_seeding_supported(scenario_key) or cal_anchor is not None:
+            await adb(bind_starter_faction_officers_to_world_roster, session_id, scenario_key)
 
         # Step 8: Hydrate opening hook deterministically inside one UnitOfWork.
         hydrated = await adb(
