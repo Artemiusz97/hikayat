@@ -10,10 +10,16 @@ from .slot_resolver import (
     resolve_node_slot_blueprint,
     resolve_zone_demographic_policy,
 )
+from .zone_pool_seeder import (
+    ensure_zone_citizen_pool_seeded,
+    select_zone_pool_patrons_for_node,
+)
 
 __all__ = [
+    "ensure_zone_citizen_pool_seeded",
     "evaluate_venue_slot_modifiers",
     "find_slot_secret",
     "resolve_node_slot_blueprint",
     "resolve_zone_demographic_policy",
+    "select_zone_pool_patrons_for_node",
 ]

@@ -31,6 +31,10 @@ from mechanics.narrative.quests.optional_objectives import (
     validate_optional_specs,
 )
 from mechanics.world.locations.hierarchy import format_short_venue_display, get_clean_leaf_location
+from mechanics.world.venues.zone_pool_seeder import (
+    ensure_zone_citizen_pool_seeded,
+    resolve_zone_id_for_location,
+)
 
 log = logging.getLogger(__name__)
 
@@ -344,6 +348,9 @@ def build_chapter_plan_candidates(
     rooms: List[str] = []
     seen_low: Set[str] = set()
     seen_leaves: Set[str] = set()
+    all_nodes: List[Dict[str, Any]] = []
+    nodes_by_id: Dict[str, Dict[str, Any]] = {}
+    scen_key = "fantasy"
 
     def _add_room(raw_name: Any) -> None:
         nm = str(raw_name or "").strip()
@@ -373,6 +380,8 @@ def build_chapter_plan_candidates(
                         parts.append(s_clean)
                 if len(parts) >= 2:
                     _add_room(" ➔ ".join(parts))
+            sess_meta = db.get_session_meta(session_id) or {}
+            scen_key = str(sess_meta.get("scenario") or scen_key or "fantasy")
             all_nodes = list(db.get_session_world_nodes(session_id) or [])
             nodes_by_id = {
                 str(n["node_id"]): n
@@ -423,10 +432,34 @@ def build_chapter_plan_candidates(
             bucket_lists = nxt_buckets
         rooms = stratified
 
+    # Lazily seed non-hidden target zones when casting witnesses; never bypass hidden enclave fog-of-war.
+    if session_id and nodes_by_id and not db.is_in_readonly_uow():
+        target_locs = [climax_loc]
+        for st in (climax_spec.get("main_stages") or []):
+            if isinstance(st, dict) and st.get("target_location"):
+                target_locs.append(str(st.get("target_location")))
+        target_zone_ids: List[str] = []
+        seen_zids: Set[str] = set()
+        for raw_tloc in target_locs:
+            matched_zid = resolve_zone_id_for_location(
+                raw_tloc,
+                all_nodes,
+                nodes_by_id=nodes_by_id,
+            )
+            if matched_zid and matched_zid not in seen_zids:
+                seen_zids.add(matched_zid)
+                target_zone_ids.append(matched_zid)
+        for t_zid in target_zone_ids:
+            ensure_zone_citizen_pool_seeded(
+                session_id,
+                t_zid,
+                scen_key=scen_key,
+                allow_hidden=False,
+            )
+
     npcs: List[str] = []
     seen_npc: Set[str] = set()
     excluded_low: Set[str] = {"player", "none", "unknown"}
-    scen_key = "fantasy"
     with db.ReadUnitOfWork():
         if session_id:
             sess = db.get_session_meta(session_id) or {}

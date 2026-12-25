@@ -382,10 +382,50 @@ def unlock_npc_residence_node(
         npc_payload["name"] = npc_name
         npc_payload["npc_id"] = key_str
 
+    def _extract_shared_residence_group(*records: Mapping[str, Any] | None) -> str:
+        for rec in records:
+            if not isinstance(rec, Mapping):
+                continue
+            b_rec = rec.get("basic_info")
+            if isinstance(b_rec, Mapping):
+                grp = str(b_rec.get("shared_residence_group") or "").strip()
+                if grp:
+                    return grp
+            grp_top = str(rec.get("shared_residence_group") or "").strip()
+            if grp_top:
+                return grp_top
+        return ""
+
     with db.UnitOfWork() as conn:
         existing_nodes = {n["node_id"]: n for n in db.get_session_world_nodes(sess_id, conn=conn)}
+        res_group_hint = _extract_shared_residence_group(db_row, any_row, contact_row)
+        roster_rows: list[dict[str, Any]] | None = None
         candidate_home = str((db_row or {}).get("home_node_id") or "").strip()
         existing_home_node = existing_nodes.get(candidate_home) if candidate_home else None
+        if (
+            res_group_hint
+            and (
+                not candidate_home
+                or candidate_home == SHARED_ABSTRACT_RESIDENCE_NODE
+                or existing_home_node is None
+                or str(existing_home_node.get("node_type") or "").upper() != "ROOM"
+            )
+        ):
+            roster_rows = list(db.get_world_roster(sess_id, include_legacy_rosters=False, conn=conn) or [])
+            for rr in roster_rows:
+                if _extract_shared_residence_group(rr) != res_group_hint:
+                    continue
+                co_home = str(rr.get("home_node_id") or "").strip()
+                co_node = existing_nodes.get(co_home) if co_home else None
+                if (
+                    co_home
+                    and co_home != SHARED_ABSTRACT_RESIDENCE_NODE
+                    and co_node is not None
+                    and str(co_node.get("node_type") or "").upper() == "ROOM"
+                ):
+                    candidate_home = co_home
+                    existing_home_node = co_node
+                    break
         if (
             candidate_home
             and candidate_home != SHARED_ABSTRACT_RESIDENCE_NODE
@@ -428,17 +468,13 @@ def unlock_npc_residence_node(
                 zone_id: Optional[str] = str(res_zone["node_id"]) if res_zone else None
                 zone_name = str(res_zone.get("name") or "Residential District") if res_zone else "Residential District"
 
-                b_inf = (
-                    (any_row or {}).get("basic_info")
-                    if isinstance((any_row or {}).get("basic_info"), Mapping)
-                    else ((contact_row or {}).get("basic_info") if isinstance((contact_row or {}).get("basic_info"), Mapping) else {})
-                )
-                res_group = str((b_inf or {}).get("shared_residence_group") or "").strip()
+                res_group = res_group_hint
                 cohab_names: list[str] = []
                 if res_group:
-                    for rr in (db.get_world_roster(sess_id, include_legacy_rosters=False, conn=conn) or []):
-                        rb = rr.get("basic_info") if isinstance(rr.get("basic_info"), Mapping) else {}
-                        if str(rb.get("shared_residence_group") or "").strip() == res_group and rr.get("name"):
+                    if roster_rows is None:
+                        roster_rows = list(db.get_world_roster(sess_id, include_legacy_rosters=False, conn=conn) or [])
+                    for rr in roster_rows:
+                        if _extract_shared_residence_group(rr) == res_group and rr.get("name"):
                             cohab_names.append(str(rr["name"]).strip())
                 hh_slug = _slugify_res(res_group) if res_group else ""
                 if hh_slug:
@@ -592,19 +628,15 @@ def unlock_npc_residence_node(
                 conn=conn,
             )
 
-        b_inf_sync = (
-            (any_row or {}).get("basic_info")
-            if isinstance((any_row or {}).get("basic_info"), Mapping)
-            else ((contact_row or {}).get("basic_info") if isinstance((contact_row or {}).get("basic_info"), Mapping) else {})
-        )
-        res_group_sync = str((b_inf_sync or {}).get("shared_residence_group") or "").strip()
+        res_group_sync = res_group_hint
         if res_group_sync and home_nid:
-            for co_row in (db.get_world_roster(sess_id, include_legacy_rosters=False, conn=conn) or []):
+            if roster_rows is None:
+                roster_rows = list(db.get_world_roster(sess_id, include_legacy_rosters=False, conn=conn) or [])
+            for co_row in roster_rows:
                 co_id = str(co_row.get("npc_id") or "").strip()
                 if not co_id or co_id.lower() == key_str.lower():
                     continue
-                co_b = co_row.get("basic_info") if isinstance(co_row.get("basic_info"), Mapping) else {}
-                if str(co_b.get("shared_residence_group") or "").strip() == res_group_sync:
+                if _extract_shared_residence_group(co_row) == res_group_sync:
                     db.upsert_world_roster_npc(
                         sess_id,
                         {"npc_id": co_id, "name": co_row.get("name"), "home_node_id": home_nid},

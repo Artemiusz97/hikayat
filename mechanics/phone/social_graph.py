@@ -32,6 +32,16 @@ def _parse_contact_binfo(contact: dict | None) -> dict:
     return {}
 
 
+def _is_hidden_unmet_zone_pool(row: dict | None) -> bool:
+    """True for `zone_pool` residents who have not yet been met in person."""
+    if not isinstance(row, dict):
+        return False
+    return (
+        str(row.get("origin") or "").strip().lower() == "zone_pool"
+        and not bool(row.get("met_in_person"))
+    )
+
+
 def _is_blocked_or_deceased_contact(contact: dict | None) -> bool:
     if not isinstance(contact, dict):
         return False
@@ -100,8 +110,35 @@ def get_mutual_friends_and_ties(session_id: int, user_id: int, target_dict: dict
             p_key = rg.player_person_key(char.get("id", 0))
             t_key = rg.canonical_person_key(target_dict.get("name", ""))
             graph_mutuals = rg.get_mutual_friends(session_id, p_key, t_key)
+            hidden_zone_pool_keys: set[str] = set()
+            if graph_mutuals:
+                try:
+                    wr_rows = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+                    for wr in wr_rows:
+                        if not _is_hidden_unmet_zone_pool(wr):
+                            continue
+                        w_name = str(wr.get("name") or "").strip()
+                        w_id = str(wr.get("npc_id") or "").strip().lower()
+                        if w_name:
+                            hidden_zone_pool_keys.add(rg.canonical_person_key(w_name))
+                            hidden_zone_pool_keys.add(w_name.lower())
+                        if w_id:
+                            hidden_zone_pool_keys.add(w_id)
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    hidden_zone_pool_keys = set()
             for gm in graph_mutuals:
                 gm_name = gm.get("name")
+                gm_pk = str(gm.get("person_key") or "").strip().lower()
+                gm_nid = str(gm.get("npc_id") or "").strip().lower()
+                if hidden_zone_pool_keys and (
+                    gm_pk in hidden_zone_pool_keys
+                    or gm_nid in hidden_zone_pool_keys
+                    or (gm_name and str(gm_name).strip().lower() in hidden_zone_pool_keys)
+                    or (gm_name and rg.canonical_person_key(str(gm_name)) in hidden_zone_pool_keys)
+                ):
+                    continue
                 if gm_name and gm_name not in mutuals:
                     mutuals.append(gm_name)
     except Exception:
@@ -179,7 +216,11 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
 
     target_rec = None
     # 1a. World roster lookup (for adult/city NPCs across scenarios)
-    world_roster = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+    world_roster = [
+        wr
+        for wr in (db.get_world_roster(session_id, include_legacy_rosters=False) or [])
+        if not _is_hidden_unmet_zone_pool(wr)
+    ]
     for wr in world_roster:
         r_name = str(wr.get("name", "")).lower()
         r_id = str(wr.get("npc_id") or wr.get("person_key") or "").lower()
@@ -721,6 +762,7 @@ def discover_suggested_peer(session_id: int, user_id: int) -> dict | None:
         eligible_adults = [
             r for r in wr
             if _is_adult_world_row(r, scen_key)
+            and not _is_hidden_unmet_zone_pool(r)
             and str(r.get("staff_status") or "active").strip().lower() not in ("deceased", "wiped", "removed")
             and str(r.get("npc_id") or "").lower() not in contact_ids
             and str(r.get("name") or "").strip().lower() not in contact_names_low
@@ -879,6 +921,8 @@ def get_suggested_peers(session_id: int, user_id: int, limit: int = 12) -> list[
                 break
             r_name = str(r.get("name") or "").strip()
             if not r_name or r_name.lower() in seen_names:
+                continue
+            if _is_hidden_unmet_zone_pool(r):
                 continue
             if not _is_adult_world_row(r, scen_key):
                 continue
