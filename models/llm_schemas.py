@@ -2202,6 +2202,8 @@ class ChapterPlan(DictAccessibleModel):
     objective: str = ""
     climax_location: str = ""
     masked_climax_teaser: str = ""
+    chapter_dramatic_question: str = ""
+    climax_fallout_hook: str = ""
     stages: List[ChapterPlanStage] = Field(default_factory=list)
     optional_hooks: List[str] = Field(default_factory=list)
     optional_specs: List[ChapterPlanOptionalSpec] = Field(default_factory=list)
@@ -2222,7 +2224,7 @@ class ChapterPlan(DictAccessibleModel):
             return d
         return {}
 
-    @field_validator("title", "objective", "climax_location", "masked_climax_teaser", mode="before")
+    @field_validator("title", "objective", "climax_location", "masked_climax_teaser", "chapter_dramatic_question", "climax_fallout_hook", mode="before")
     @classmethod
     def coerce_plan_str(cls, v: Any) -> str:
         if v is None or isinstance(v, (dict, list)):

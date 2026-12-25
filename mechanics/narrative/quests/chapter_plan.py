@@ -67,14 +67,64 @@ def is_clue_based_quest(family_tier: str, engine: str) -> bool:
 def is_full_arc_blueprint_eligible(family_tier: str, engine: str = "", quest_id: str = "") -> bool:
     """Decision 1: Story quests, full Bounties (all 8 engines), Companion Loyalty (CLR-), and Faction/World arcs get full-arc blueprints."""
     qid_u = str(quest_id or "").strip().upper()
-    if qid_u.startswith(_MICRO_QUEST_PREFIXES):
+    if qid_u.startswith(_MICRO_QUEST_PREFIXES) or qid_u.startswith("SQ-PRO-"):
         return False
     fam = str(family_tier or "").strip().lower()
-    if fam in ("micro", "rumor", "minor"):
+    if fam in ("micro", "rumor", "minor", "prologue"):
         return False
     if fam in ("story", "bounty", "loyalty", "world_event", "faction", "dispatch"):
         return True
     return qid_u.startswith(("SQ-", "BQ-", "CLR-", "FARC-"))
+
+
+_NARRATIVE_FIELD_MAX_WORDS = 22
+
+
+def _clamp_narrative_words(text: str, max_words: int = _NARRATIVE_FIELD_MAX_WORDS) -> str:
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not clean:
+        return ""
+    words = clean.split()
+    if len(words) <= max_words:
+        return clean
+    return " ".join(words[:max_words]).rstrip(",;:") + "."
+
+
+def _build_chapter_narrative_fallbacks(
+    *,
+    objective: str = "",
+    title: str = "",
+    gate_mode: str = "open",
+    secret_culprit: str = "",
+) -> Tuple[str, str]:
+    """Build deterministic spoiler-safe <=22-word fallbacks for chapter narrative fields."""
+    obj_clean = _LEAK_RE.sub("", str(objective or "")).strip()
+    title_clean = _LEAK_RE.sub("", str(title or "")).strip()
+    if gate_mode == "secret" and secret_culprit:
+        culprit_re = re.compile(re.escape(secret_culprit.strip()), re.IGNORECASE)
+        obj_clean = culprit_re.sub("the hidden culprit", obj_clean)
+        title_clean = culprit_re.sub("the hidden trail", title_clean)
+    focus = _clamp_narrative_words(obj_clean or title_clean or "this unfolding crisis", 12).rstrip(".")
+    dramatic_q = _clamp_narrative_words(f"Can you {focus[0].lower() + focus[1:] if focus else 'uncover the truth'} before opposition closes in?")
+    fallout_h = _clamp_narrative_words(f"Resolving {title_clean or 'this arc'} shifts local allegiances and reveals a deeper thread ahead.")
+    return dramatic_q, fallout_h
+
+
+def _sanitize_chapter_narrative_field(
+    raw_value: Any,
+    fallback: str,
+    *,
+    gate_mode: str = "open",
+    secret_culprit: str = "",
+) -> str:
+    if not isinstance(raw_value, str):
+        return fallback
+    val = re.sub(r"\s+", " ", raw_value.replace("\x00", "")).strip()
+    if len(val) < 8 or _LEAK_RE.search(val):
+        return fallback
+    if gate_mode == "secret" and secret_culprit and secret_culprit.strip().lower() in val.lower():
+        return fallback
+    return _clamp_narrative_words(val, _NARRATIVE_FIELD_MAX_WORDS)
 
 
 _GENERIC_TITLE_PREFIX_RE = re.compile(
@@ -811,6 +861,25 @@ def validate_chapter_plan(
     if require_optionals:
         errors.extend(opt_errors)
 
+    fb_question, fb_fallout = _build_chapter_narrative_fallbacks(
+        objective=objective,
+        title=title,
+        gate_mode=gate_mode,
+        secret_culprit=secret_culprit or target_npc,
+    )
+    clean_dramatic_q = _sanitize_chapter_narrative_field(
+        raw.get("chapter_dramatic_question"),
+        fb_question,
+        gate_mode=gate_mode,
+        secret_culprit=secret_culprit or target_npc,
+    )
+    clean_fallout_h = _sanitize_chapter_narrative_field(
+        raw.get("climax_fallout_hook"),
+        fb_fallout,
+        gate_mode=gate_mode,
+        secret_culprit=secret_culprit or target_npc,
+    )
+
     clean_non_climax = [s for s in clean_stages if not s.get("is_climax_stage")]
     is_valid = len(errors) == 0 and len(clean_non_climax) == len(req_non_climax)
     return is_valid, errors, {
@@ -818,6 +887,8 @@ def validate_chapter_plan(
         "objective": objective,
         "climax_location": climax_location,
         "masked_climax_teaser": teaser,
+        "chapter_dramatic_question": clean_dramatic_q,
+        "climax_fallout_hook": clean_fallout_h,
         "stages": clean_stages,
         "optional_hooks": list(raw.get("optional_hooks") or [])[:4],
         "optional_specs": clean_opt_specs,
@@ -1024,11 +1095,19 @@ def build_causal_deterministic_plan(
     )
 
     teaser = get_masked_climax_teaser(engine, climax_spec, lang=lang)
+    det_dramatic_q, det_fallout_h = _build_chapter_narrative_fallbacks(
+        objective=q_obj,
+        title=q_title,
+        gate_mode=gate_mode_det,
+        secret_culprit=str(climax_spec.get("true_culprit") or target_npc or ""),
+    )
     return {
         "title": q_title,
         "objective": q_obj,
         "climax_location": climax_loc,
         "masked_climax_teaser": teaser,
+        "chapter_dramatic_question": det_dramatic_q,
+        "climax_fallout_hook": det_fallout_h,
         "stages": built_stages,
         "optional_hooks": [o["label"] for o in opt_specs[:3]],
         "optional_specs": opt_specs[:3],
@@ -1155,8 +1234,8 @@ async def generate_chapter_plan_with_resilience(
         f"{opt_rules}"
         f"{culprit_guard}"
         "6. NEVER include raw HP, MP, DC numbers, dice math, or `[ITEM_JSON]` tags in any text.\n"
-        "7. Output ONLY JSON matching schema: {'title': str, 'objective': str, 'masked_climax_teaser': str, 'optional_specs': [{'role': str, 'label': str, 'target_location': str, 'target_npc': str, 'approach_hint': str, 'approaches': [str]}], 'stages': [{'stage_index': int, 'stage_label': str, 'is_climax_stage': bool, 'target_location': str, 'target_npc': str, 'approaches': [str], 'beat_contract': {'player_verb': str, 'reveal': str, 'handover': str, 'next_pointer': str}, 'key_clue': {'title': str, 'lead_text': str}, 'clue_sources': [...]}]}.\n"
-        "8. Invent a fresh, evocative 3-8 word `title` grounded in the quest's venue, threat, or intrigue — NEVER start with 'Chapter #N:', 'Rozdział #N:', 'Bab #N:', 'Kapitel #N:', '第N章', or echo static template subtitles. Keep every title, stage_label, approach_hint, lead_text, and beat_contract string concise (<= 16 words) so the entire JSON fits cleanly in one response."
+        "7. Output ONLY JSON matching schema: {'title': str, 'objective': str, 'masked_climax_teaser': str, 'chapter_dramatic_question': str, 'climax_fallout_hook': str, 'optional_specs': [{'role': str, 'label': str, 'target_location': str, 'target_npc': str, 'approach_hint': str, 'approaches': [str]}], 'stages': [{'stage_index': int, 'stage_label': str, 'is_climax_stage': bool, 'target_location': str, 'target_npc': str, 'approaches': [str], 'beat_contract': {'player_verb': str, 'reveal': str, 'handover': str, 'next_pointer': str}, 'key_clue': {'title': str, 'lead_text': str}, 'clue_sources': [...]}]}.\n"
+        "8. Invent a fresh, evocative 3-8 word `title` grounded in the quest's venue, threat, or intrigue — NEVER start with 'Chapter #N:', 'Rozdział #N:', 'Bab #N:', 'Kapitel #N:', '第N章', or echo static template subtitles. Keep every title, stage_label, approach_hint, lead_text, and beat_contract string concise (<= 16 words), and optional `chapter_dramatic_question` and `climax_fallout_hook` concise (<= 22 words each), so the entire JSON fits cleanly in one response."
     )
     q_title_is_generic = (
         is_generic_chapter_template_title(q_title)
@@ -1562,6 +1641,37 @@ def apply_chapter_plan_to_dossier(
             if not engaged or not str(climax.get("masked_climax_teaser") or "").strip():
                 climax["masked_climax_teaser"] = plan_teaser[:320]
                 any_updated = True
+
+    gate_mode_nar = str(climax.get("gate_type") or climax.get("gate_mode") or "open").lower()
+    if climax.get("is_unlocked"):
+        gate_mode_nar = "open"
+    secret_culprit_nar = str(climax.get("true_culprit") or fresh_dos.get("target_npc") or climax.get("target_npc") or "")
+    fb_dq, fb_fh = _build_chapter_narrative_fallbacks(
+        objective=str(plan.get("objective") or climax.get("main_objective_text") or ""),
+        title=str(plan.get("title") or pitch_stub_cur.get("title") or ""),
+        gate_mode=gate_mode_nar,
+        secret_culprit=secret_culprit_nar,
+    )
+    if not engaged or not str(climax.get("chapter_dramatic_question") or "").strip():
+        eff_dq = _sanitize_chapter_narrative_field(
+            plan.get("chapter_dramatic_question"),
+            fb_dq,
+            gate_mode=gate_mode_nar,
+            secret_culprit=secret_culprit_nar,
+        )
+        if eff_dq and eff_dq != str(climax.get("chapter_dramatic_question") or ""):
+            climax["chapter_dramatic_question"] = eff_dq
+            any_updated = True
+    if not engaged or not str(climax.get("climax_fallout_hook") or "").strip():
+        eff_fh = _sanitize_chapter_narrative_field(
+            plan.get("climax_fallout_hook"),
+            fb_fh,
+            gate_mode=gate_mode_nar,
+            secret_culprit=secret_culprit_nar,
+        )
+        if eff_fh and eff_fh != str(climax.get("climax_fallout_hook") or ""):
+            climax["climax_fallout_hook"] = eff_fh
+            any_updated = True
 
     if not engaged:
         plan_title_raw = str(plan.get("title") or "").strip()

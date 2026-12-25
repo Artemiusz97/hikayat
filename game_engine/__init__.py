@@ -60,6 +60,25 @@ from .quests.quest_agency import (
     build_fog_of_war_quest_prompt_block,
     format_fow_dossier_for_narrator,
 )
+from .quests.story_director import (
+    resolve_genre_tone_bucket,
+    get_prologue_horizon_text,
+    build_gm_story_brief,
+    resolve_story_director_scene_gate,
+    compute_tension_register,
+    build_chapter_story_thread,
+    build_dramatic_tension_dial,
+    build_quest_beat_payoff_directive,
+    build_quest_complication_payoff_directive,
+    build_quest_closure_payoff_directive,
+    build_chapter_wrap_up_payoff_directive,
+    build_bounty_closure_payoff_directive,
+    build_inciting_hook_directive,
+)
+from mechanics.narrative.quests.prologue_compiler import (
+    is_prologue_quest,
+    is_bounty_board_locked_for_prologue,
+)
 from .state import *
 from .turn import *
 from .prompts.turn_context import (
