@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Hand, Lock, RefreshCw, Shield, Skull, Users, Zap } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { playSfx, unlockAudio } from '../../utils/audioEngine';
-import { isUsableConsumable, isHostileConsumable } from '../../utils/consumables';
+import { getAllowedUseActions, isUsableConsumable, isHostileConsumable } from '../../utils/consumables';
 import { groupInventoryItems, isAnomalousNpc, normalizeActorName } from '../../utils/sceneTargets';
 import { resolveChoiceSocialCategory } from './actionLens';
 import ActionChoiceCard from './ActionChoiceCard';
@@ -27,6 +27,17 @@ const RANGE_BAND_LABELS = {
   reach: { key: 'combat.range_reach', fallback: 'Reach' },
   ranged: { key: 'combat.range_ranged', fallback: 'Ranged' },
 };
+
+function buildUseStoryText(item, target) {
+  const itemName = item?.name || 'item';
+  if (!target || target.type === 'self') {
+    return `Use ${itemName} on myself.`;
+  }
+  if (target.type === 'monster') {
+    return `Use ${itemName} against ${target.label || target.name}.`;
+  }
+  return `Use ${itemName} on ${target.label || target.name}.`;
+}
 
 function getItemCleanEffect(item) {
   if (!item || typeof item !== 'object') return '';
@@ -72,6 +83,7 @@ export default function CombatDeckGrid({
   isBusy,
   isRetryBusy,
   isChoicePending,
+  isStealthActive = false,
   onAction,
   onRetry,
   onSessionUpdate = null,
@@ -80,6 +92,7 @@ export default function CombatDeckGrid({
   const { t } = useTranslation();
   const combatTabRefs = useRef({});
   const [togglingNonLethal, setTogglingNonLethal] = useState(false);
+  const [nonLethalError, setNonLethalError] = useState(null);
   const [selectedItemTargetKey, setSelectedItemTargetKey] = useState('self:self');
 
   const isAnomDeck = Boolean(
@@ -208,6 +221,7 @@ export default function CombatDeckGrid({
       session?.user_id;
     if (uid === null || uid === undefined) return;
     setTogglingNonLethal(true);
+    setNonLethalError(null);
     try {
       const res = await apiCall('/api/adventure/toggle_non_lethal', {
         method: 'POST',
@@ -226,6 +240,12 @@ export default function CombatDeckGrid({
               : prev
         );
       }
+    } catch (err) {
+      console.error('Failed to toggle non-lethal mode:', err);
+      setNonLethalError(
+        err?.message ||
+          t('combat.non_lethal_toggle_error', 'Could not update combat lethality mode.')
+      );
     } finally {
       setTogglingNonLethal(false);
     }
@@ -413,6 +433,23 @@ export default function CombatDeckGrid({
           </button>
         </div>
       </div>
+
+      {nonLethalError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-rose-950/75 border border-rose-500/60 text-[11px] text-rose-200"
+        >
+          <span className="leading-snug break-words">{nonLethalError}</span>
+          <button
+            type="button"
+            onClick={() => setNonLethalError(null)}
+            aria-label={t('common.close', 'Close')}
+            className="text-rose-300 hover:text-white px-1 rounded shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Row 2: 5-Tab Bar + Anomalous Resonance Pips Badge */}
       <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -677,15 +714,31 @@ export default function CombatDeckGrid({
                       unlockAudio();
                       playSfx('choiceClick');
                       const tgt = selectedItemTarget || itemTargets[0];
+                      const { mode } = getAllowedUseActions({
+                        item,
+                        targetType: tgt.type,
+                        inCombat: true,
+                      });
+                      const stealthNow = Boolean(
+                        isStealthActive || session?.is_stealth || session?.stealth_state?.active
+                      );
                       onAction({
+                        choice_index: null,
                         action_type: 'quick_belt_item',
                         action_priority: 100,
+                        intent: 'use_item',
                         item_id: item.id,
                         target: tgt.name,
                         target_type: tgt.type,
                         target_name: tgt.name,
+                        target_npc:
+                          tgt.type === 'npc' || tgt.type === 'companion' ? tgt.name : null,
                         target_user_id: tgt.userId ?? null,
-                        combat_target: tgt.type === 'monster' ? tgt.name : selectedTargetName,
+                        use_mode: mode,
+                        combat_target: tgt.type === 'monster' ? tgt.name : null,
+                        is_stealth: stealthNow,
+                        stance: stealthNow ? 'stealth' : null,
+                        custom_action_text: buildUseStoryText(item, tgt),
                       });
                     }}
                     className="bg-emerald-950/20 border border-emerald-500/35 hover:border-amber-400 hover:bg-emerald-900/30"
