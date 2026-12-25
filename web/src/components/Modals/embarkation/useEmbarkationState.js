@@ -67,6 +67,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
   const [customTags, setCustomTags] = useState(['fantasy']);
   const [selectedHookId, setSelectedHookId] = useState('random');
   const [hookArchetypeFilter, setHookArchetypeFilter] = useState('all');
+  const [hookQuickFilter, setHookQuickFilter] = useState('all');
 
   const [classMode, setClassMode] = useState('preset');
   const [charClass, setCharClass] = useState(character?.char_class || 'Warrior');
@@ -192,6 +193,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
       setStep(1);
       setSelectedHookId('random');
       setHookArchetypeFilter('all');
+      setHookQuickFilter('all');
       setClassMode('preset');
       setCustomClassName('');
       setCustomClassDesc('');
@@ -229,9 +231,19 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     let cancelled = false;
     const controller = new AbortController();
     setLoading(true);
-    const query = scenario === 'custom'
-      ? `/api/class-templates?scenario=custom&tags=${encodeURIComponent(tagsParam || 'fantasy')}&lang=${encodeURIComponent(activeUiLang)}`
-      : `/api/class-templates?scenario=${encodeURIComponent(scenario || 'fantasy')}&lang=${encodeURIComponent(activeUiLang)}`;
+    const params = new URLSearchParams();
+    if (scenario === 'custom') {
+      params.set('scenario', 'custom');
+      params.set('tags', tagsParam || 'fantasy');
+    } else {
+      params.set('scenario', scenario || 'fantasy');
+    }
+    params.set('lang', activeUiLang);
+    if (character?.id != null && character.id !== '') {
+      params.set('character_id', String(character.id));
+    }
+    params.set('is_child', isChild ? 'true' : 'false');
+    const query = `/api/class-templates?${params.toString()}`;
 
     apiCall(query, { signal: controller.signal })
       .then((data) => {
@@ -256,7 +268,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
       cancelled = true;
       controller.abort();
     };
-  }, [isOpen, scenario, tagsParam, activeUiLang]);
+  }, [isOpen, scenario, tagsParam, activeUiLang, character?.id, isChild]);
 
   const isAnomalousHighSchool = useMemo(() => {
     if (templates?.is_anomalous_high_school) return true;
@@ -320,7 +332,18 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
 
   useEffect(() => {
     setHookArchetypeFilter('all');
-  }, [scenario, effectiveFaction]);
+    setHookQuickFilter('all');
+  }, [scenario, effectiveFaction, originMode, isChild]);
+
+  useEffect(() => {
+    if (hookQuickFilter === 'all') return;
+    const hasMatch = availableHooks.some(
+      (h) => Array.isArray(h?.feature_badges) && h.feature_badges.includes(hookQuickFilter)
+    );
+    if (!hasMatch) {
+      setHookQuickFilter('all');
+    }
+  }, [availableHooks, hookQuickFilter]);
 
   const selectedHook = useMemo(
     () => (selectedHookId === 'random' ? null : availableHooks.find((h) => h.id === selectedHookId) || null),
@@ -758,7 +781,13 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
         mode,
         is_public: mode !== 'solo' ? isPublic : false,
         tags: scenario === 'custom' ? customTags : undefined,
-        starting_hook_id: selectedHookId && selectedHookId !== 'random' ? selectedHookId : 'random',
+        starting_hook_id:
+          selectedHookId && selectedHookId !== 'random'
+            ? selectedHookId
+            : hookArchetypeFilter !== 'all'
+              && ['hub_launchpad', 'in_media_res', 'delve_threshold'].includes(hookArchetypeFilter)
+              ? `random:${hookArchetypeFilter}`
+              : 'random',
         char_class: effectiveCharClass,
         class_description: classMode === 'custom' && customClassDesc.trim() ? customClassDesc.trim() : undefined,
         weapon_name: finalWeaponName,
@@ -870,6 +899,8 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     setSelectedHookId,
     hookArchetypeFilter,
     setHookArchetypeFilter,
+    hookQuickFilter,
+    setHookQuickFilter,
     availableHooks,
     selectedHook,
     classMode,

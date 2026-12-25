@@ -1124,13 +1124,32 @@ async def get_genres(lang: Optional[str] = None, user_id: Optional[int] = None):
 
 @router.get("/api/class-templates")
 async def get_class_templates(
+    request: Request,
     scenario: Optional[str] = None,
     tags: Optional[str] = None,
     starting_faction: Optional[str] = None,
     lang: Optional[str] = None,
     user_id: Optional[int] = None,
+    character_id: Optional[int] = None,
+    is_child: Optional[bool] = None,
 ):
     """Returns preset class options and starting weapons, supporting custom multi-tag scenarios and all-genre browsing."""
+    eff_is_child = bool(is_child)
+    if character_id is not None:
+        char_row = await adb(db.get_character_by_id, int(character_id))
+        if not char_row:
+            raise HTTPException(status_code=404, detail="Character not found")
+        char_owner_id = int(char_row.get("user_id") or 0)
+        if char_owner_id <= 0:
+            raise HTTPException(status_code=403, detail="Forbidden: character ownership cannot be verified")
+        canonical_owner_id = await verify_user_access(request, char_owner_id)
+        if user_id is not None:
+            canonical_req_uid = int(await adb(db.resolve_canonical_user_id, int(user_id)) or int(user_id))
+            if canonical_req_uid != canonical_owner_id:
+                raise HTTPException(status_code=403, detail="Forbidden: character belongs to another user")
+        from mechanics.characters.rosters.origin_mode import is_child_player_profile
+        eff_is_child = bool(is_child_player_profile(None, char_row))
+
     raw_templates = cd.load_class_templates()
     all_classes = {}
     for s_key, cls_dict in raw_templates.items():
@@ -1284,9 +1303,14 @@ async def get_class_templates(
         tags=tags,
         faction_key=starting_faction,
         lang=eff_lang,
+        is_child=eff_is_child,
     )
     faction_starting_hooks = (
-        scenario_data.list_faction_starting_hooks(resolved_scenario, lang=eff_lang)
+        scenario_data.list_faction_starting_hooks(
+            resolved_scenario,
+            lang=eff_lang,
+            is_child=eff_is_child,
+        )
         if is_anom
         else {}
     )
