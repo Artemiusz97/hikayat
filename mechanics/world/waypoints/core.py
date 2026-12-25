@@ -41,7 +41,7 @@ def build_waypoint_prompt_block(session_id: int, current_location: str, destinat
 
     pre_turn_res = session.get("_pre_turn_quest_res") if isinstance(session, dict) else {}
     staged_advances = pre_turn_res.get("staged_advances") or {} if isinstance(pre_turn_res, dict) else {}
-    preview_key_clue = pre_turn_res.get("preview_key_clue") or {} if isinstance(pre_turn_res, dict) else {}
+    pk_by_qid = pre_turn_res.get("preview_key_clues_by_qid") or {} if isinstance(pre_turn_res, dict) else {}
 
     resolved_payoff_notices = []
     if staged_advances:
@@ -52,13 +52,16 @@ def build_waypoint_prompt_block(session_id: int, current_location: str, destinat
             adv_key = f"{wp_qid}:{wp_so}"
             if adv_key in staged_advances:
                 adv = staged_advances[adv_key]
+                wp_pk = pk_by_qid.get(wp_qid) if isinstance(pk_by_qid, dict) else None
                 payoff_details = []
                 if adv.get("reveal"):
                     payoff_details.append(str(adv["reveal"]).strip())
                 elif adv.get("key_clue_lead"):
                     payoff_details.append(str(adv["key_clue_lead"]).strip())
-                elif isinstance(preview_key_clue, dict) and preview_key_clue.get("title"):
-                    payoff_details.append(str(preview_key_clue["title"]).strip())
+                elif adv.get("key_clue_title"):
+                    payoff_details.append(str(adv["key_clue_title"]).strip())
+                elif isinstance(wp_pk, dict) and wp_pk.get("title"):
+                    payoff_details.append(str(wp_pk["title"]).strip())
                 if adv.get("handover"):
                     payoff_details.append(f"Handover: {str(adv['handover']).strip()}")
                 if adv.get("next_pointer"):

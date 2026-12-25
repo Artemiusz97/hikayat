@@ -252,6 +252,7 @@ def _resolve_pre_turn_quests_impl(
     completed_sub_quests = []
     staged_advances = {}
     preview_key_clue: dict[str, str] = {}
+    preview_key_clues_by_qid: dict[str, dict[str, str]] = {}
     optional_consequences: list[dict] = []
 
     resolves_so_id = None
@@ -286,6 +287,7 @@ def _resolve_pre_turn_quests_impl(
         completed_sub_quests=completed_sub_quests,
         staged_advances=staged_advances,
         preview_key_clue=preview_key_clue,
+        preview_key_clues_by_qid=preview_key_clues_by_qid,
         optional_consequences=optional_consequences,
     )
 
@@ -548,6 +550,7 @@ def _resolve_pre_turn_quests_impl(
         "deduction_xp_bonus": deduction_xp_bonus,
         "staged_advances": staged_advances,
         "preview_key_clue": preview_key_clue,
+        "preview_key_clues_by_qid": preview_key_clues_by_qid,
         "optional_consequences": optional_consequences,
     }
     session["_pre_turn_quest_res"] = res

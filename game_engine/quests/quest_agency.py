@@ -1930,7 +1930,7 @@ def build_fog_of_war_quest_prompt_block(
 
     pre_turn_res = sess_obj.get("_pre_turn_quest_res") if isinstance(sess_obj, dict) else None
     staged_advances = (pre_turn_res.get("staged_advances") or {}) if isinstance(pre_turn_res, dict) else {}
-    preview_kc = (pre_turn_res.get("preview_key_clue") or {}) if isinstance(pre_turn_res, dict) else {}
+    preview_kc_by_qid = (pre_turn_res.get("preview_key_clues_by_qid") or {}) if isinstance(pre_turn_res, dict) else {}
     opt_cons = (pre_turn_res.get("optional_consequences") or []) if isinstance(pre_turn_res, dict) else []
 
     for q in (db.get_session_quests(session_id, status="Active") or [])[:4]:
@@ -1967,10 +1967,14 @@ def build_fog_of_war_quest_prompt_block(
                 ov_fact = sanitize_dossier_prose(str(matching_adv.get("reveal") or matching_adv.get("key_clue_lead") or ""))
                 if ov_fact:
                     just_uncovered_parts.append(ov_fact)
-            if matching_adv is not None and isinstance(preview_kc, dict) and preview_kc.get("lead_text"):
-                pk_txt = sanitize_dossier_prose(str(preview_kc["lead_text"]))
-                if pk_txt and pk_txt not in just_uncovered_parts:
-                    just_uncovered_parts.append(pk_txt)
+                ov_kc_lead = sanitize_dossier_prose(str(matching_adv.get("key_clue_lead") or ""))
+                if ov_kc_lead and ov_kc_lead not in just_uncovered_parts:
+                    just_uncovered_parts.append(ov_kc_lead)
+                q_preview_kc = preview_kc_by_qid.get(qid_str) if isinstance(preview_kc_by_qid, dict) else None
+                if isinstance(q_preview_kc, dict) and q_preview_kc.get("lead_text"):
+                    pk_txt = sanitize_dossier_prose(str(q_preview_kc["lead_text"]))
+                    if pk_txt and pk_txt not in just_uncovered_parts:
+                        just_uncovered_parts.append(pk_txt)
             opt_deltas_q = [oc for oc in opt_cons if isinstance(oc, dict) and str(oc.get("quest_id") or "") == qid_str]
             opt_delta_tags: List[str] = []
             for oc in opt_deltas_q:

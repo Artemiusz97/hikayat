@@ -491,12 +491,33 @@ def _build_combat_victory_quest_payoff_directive(
     *,
     present_npc_names: Sequence[str] = (),
     existing_directive_note: str = "",
+    actions: Sequence[Any] | None = None,
+    preloaded_quest_data: Mapping[str, Any] | None = None,
+    allow_db_fallback: bool = True,
 ) -> str:
-    """Read-only pre-narration closure/wrap-up payoff for quest encounters (`resolve_quest_combat_outcome` remains sole DB mutator)."""
+    """Read-only pre-narration payoff for quest encounters (`resolve_quest_combat_outcome` remains sole DB mutator)."""
     if not isinstance(session, dict) or not isinstance(combat_report, Mapping):
         return ""
     outcome = str(combat_report.get("outcome") or "").strip().lower()
     if outcome not in ("victory", "parley_resolved"):
+        return ""
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+    from game_engine.quests.story_director import (
+        build_bounty_closure_payoff_directive,
+        build_chapter_wrap_up_payoff_directive,
+        build_quest_beat_payoff_directive,
+        build_quest_closure_payoff_directive,
+        resolve_genre_tone_bucket,
+        resolve_story_director_scene_gate,
+    )
+    from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+
+    if (
+        is_session_in_combat_sim(session)
+        or is_session_in_desire_room(session)
+        or resolve_story_director_scene_gate(session, actions) == "suppressed"
+    ):
         return ""
     for tag in ("[QUEST CLOSURE PAYOFF]", "[CHAPTER WRAP-UP PAYOFF]", "[BOUNTY CLOSURE PAYOFF]"):
         if tag in (existing_directive_note or ""):
@@ -508,14 +529,22 @@ def _build_combat_victory_quest_payoff_directive(
     qid = str(q_enc.get("quest_id") or "").strip()
     if not sid or not qid:
         return ""
-    q = db.get_quest_by_id(sid, qid)
-    dos = db.get_quest_dossier(sid, qid)
+    if isinstance(preloaded_quest_data, Mapping):
+        q = preloaded_quest_data.get("quest")
+        dos = preloaded_quest_data.get("dossier")
+        cur_ch = int(preloaded_quest_data.get("current_chapter") or session.get("current_chapter") or 1)
+    elif allow_db_fallback:
+        q = db.get_quest_by_id(sid, qid)
+        dos = db.get_quest_dossier(sid, qid)
+        cur_ch = int(session.get("current_chapter") or db.get_session_chapter(sid) or 1)
+    else:
+        return ""
     if not isinstance(q, dict) or str(q.get("status") or "Active") != "Active" or not isinstance(dos, dict):
         return ""
 
     is_climax_boss = bool(q_enc.get("is_climax_boss"))
     lead_id = str(q_enc.get("lead_id") or "").strip()
-    matched_lead = False
+    matched_lead: Mapping[str, Any] | None = None
     if not is_climax_boss:
         for ld in (dos.get("leads_graph") or ()):
             if not isinstance(ld, Mapping):
@@ -523,18 +552,10 @@ def _build_combat_victory_quest_payoff_directive(
             if not ld.get("encounter_roster"):
                 continue
             if not lead_id or str(ld.get("lead_id") or "").strip() == lead_id:
-                matched_lead = True
+                matched_lead = ld
                 break
-        if not matched_lead:
+        if matched_lead is None:
             return ""
-
-    from game_engine.quests.story_director import (
-        build_bounty_closure_payoff_directive,
-        build_chapter_wrap_up_payoff_directive,
-        build_quest_closure_payoff_directive,
-        resolve_genre_tone_bucket,
-    )
-    from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
 
     raw_tags = session.get("custom_tags")
     tags = list(raw_tags) if isinstance(raw_tags, (list, tuple)) else None
@@ -544,9 +565,62 @@ def _build_combat_victory_quest_payoff_directive(
     fallout = str(climax.get("climax_fallout_hook") or "").strip()
     is_story = bool(q.get("is_story_quest") or q.get("quest_type") in ("Story Quest", "Main Quest"))
     is_pro = is_prologue_quest(dos) or is_prologue_quest(q)
+    turn_in_mode = str(((dos.get("turn_in_rules") or {}) if isinstance(dos.get("turn_in_rules"), Mapping) else {}).get("mode") or "")
+
+    if not is_climax_boss and matched_lead is not None:
+        other_open_leads = any(
+            isinstance(ld, Mapping)
+            and ld is not matched_lead
+            and ld.get("encounter_roster")
+            and not ld.get("roster_cleared")
+            and str(ld.get("status") or "").lower() not in ("completed", "bypassed", "failed")
+            for ld in (dos.get("leads_graph") or ())
+        )
+        incomplete_main_stages = any(
+            isinstance(st, Mapping)
+            and not st.get("completed")
+            and str(st.get("status") or "").lower() not in ("completed", "bypassed")
+            for st in (climax.get("main_stages") or ())
+        )
+        is_concluding_bounty = bool(
+            not is_story
+            and not is_pro
+            and turn_in_mode == "in_field"
+            and not other_open_leads
+            and not incomplete_main_stages
+        )
+        if not is_concluding_bounty:
+            if "[QUEST BEAT PAYOFF]" in (existing_directive_note or "") and q_title.lower() in (existing_directive_note or "").lower():
+                return ""
+            stage_label = str(
+                matched_lead.get("title")
+                or matched_lead.get("label")
+                or matched_lead.get("lead_id")
+                or "Encounter Cleared"
+            )
+            reveal_txt = (
+                "The opposition yielded, opening a path forward."
+                if outcome == "parley_resolved"
+                else "The obstructing force fell, opening the way to the next lead."
+            )
+            next_st_lbl = ""
+            for st in (climax.get("main_stages") or ()):
+                if (
+                    isinstance(st, Mapping)
+                    and not st.get("completed")
+                    and str(st.get("status") or "").lower() not in ("completed", "bypassed")
+                ):
+                    next_st_lbl = str(st.get("stage_label") or st.get("label") or "").strip()
+                    break
+            return build_quest_beat_payoff_directive(
+                quest_title=q_title,
+                stage_label=stage_label,
+                reveal=reveal_txt,
+                next_pointer=next_st_lbl,
+                tone_bucket=tone_bucket,
+            )
 
     if is_climax_boss and (is_story or is_pro):
-        cur_ch = int(session.get("current_chapter") or db.get_session_chapter(sid) or 1)
         return build_chapter_wrap_up_payoff_directive(
             chapter=cur_ch,
             quest_title=q_title,
@@ -556,7 +630,6 @@ def _build_combat_victory_quest_payoff_directive(
             tone_bucket=tone_bucket,
         )
 
-    turn_in_mode = str(((dos.get("turn_in_rules") or {}) if isinstance(dos.get("turn_in_rules"), Mapping) else {}).get("mode") or "")
     if not is_story and turn_in_mode == "in_field":
         client_name = str(q.get("client_npc") or "").strip()
         present_low = {str(n or "").strip().lower() for n in (present_npc_names or ())}
@@ -571,7 +644,7 @@ def _build_combat_victory_quest_payoff_directive(
     fate = (
         "The confrontation ended in a decisive truce."
         if outcome == "parley_resolved"
-        else ("The climax adversary fell decisively." if is_climax_boss else "The obstructing force fell, opening the path to the next truth.")
+        else "The climax adversary fell decisively."
     )
     return build_quest_closure_payoff_directive(
         quest_title=q_title,
@@ -1074,6 +1147,42 @@ async def assemble_and_call_turn_llm(
         else ""
     )
     closing_reminder_str = prompt_layout.build_closing_reminder(session)
+    _pre_cbt_rep_pa = (
+        pre_state.precomputed.get("combat_report")
+        if isinstance(getattr(pre_state, "precomputed", None), Mapping)
+        else None
+    )
+    _preloaded_cbt_quest_payoff: dict[str, Any] | None = None
+    if (
+        isinstance(_pre_cbt_rep_pa, Mapping)
+        and str(_pre_cbt_rep_pa.get("outcome") or "").strip().lower() in ("victory", "parley_resolved")
+        and isinstance(session, dict)
+        and isinstance(session.get("_active_quest_encounter"), Mapping)
+        and "[QUEST CLOSURE PAYOFF]" not in (directive_note or "")
+        and "[CHAPTER WRAP-UP PAYOFF]" not in (directive_note or "")
+        and "[BOUNTY CLOSURE PAYOFF]" not in (directive_note or "")
+    ):
+        from mechanics.combat.simulation_room import is_session_in_combat_sim as _is_cbt_sim_pa
+        from mechanics.intimacy.desire_room import is_session_in_desire_room as _is_desire_pa
+        from game_engine.quests.story_director import resolve_story_director_scene_gate as _sd_gate_pa
+
+        if not (
+            _is_cbt_sim_pa(session)
+            or _is_desire_pa(session)
+            or _sd_gate_pa(session, actions) == "suppressed"
+        ):
+            _q_enc_pa = session["_active_quest_encounter"]
+            _sid_pa = int(session.get("id") or 0)
+            _qid_pa = str(_q_enc_pa.get("quest_id") or "").strip()
+            if _sid_pa and _qid_pa:
+                def _load_cbt_payoff_bundle() -> dict[str, Any]:
+                    with db.ReadUnitOfWork():
+                        _q_pa = db.get_quest_by_id(_sid_pa, _qid_pa)
+                        _dos_pa = db.get_quest_dossier(_sid_pa, _qid_pa)
+                        _ch_pa = int(session.get("current_chapter") or db.get_session_chapter(_sid_pa) or 1)
+                        return {"quest": _q_pa, "dossier": _dos_pa, "current_chapter": _ch_pa}
+
+                _preloaded_cbt_quest_payoff = await adb(_load_cbt_payoff_bundle)
 
     def _assemble_user_prompt(prefix_str: str, seasonal_str: str, dlg_str: str) -> str:
         eff_seas = f"{seasonal_str.rstrip()}\n\n" if str(seasonal_str or "").strip() else ""
@@ -1123,6 +1232,9 @@ async def assemble_and_call_turn_llm(
                 _pre_cbt_rep,
                 present_npc_names=present_npc_names,
                 existing_directive_note=directive_note or "",
+                actions=actions,
+                preloaded_quest_data=_preloaded_cbt_quest_payoff,
+                allow_db_fallback=False,
             )
             if _z3_cbt_payoff:
                 _z3_combat_term = "\n\n".join(p for p in (_z3_combat_term.strip(), _z3_cbt_payoff.strip()) if p)

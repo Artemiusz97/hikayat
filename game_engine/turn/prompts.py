@@ -30,9 +30,6 @@ def _read_session_meta_value(session: dict | None, key: str, default=None):
 
 def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = True) -> tuple[str, str]:
     """Extracted Phase 2A Builder for Story Quests and Bounties."""
-    from mechanics.characters.physical_state import is_erotic_intimate_contact
-    from mechanics.combat.simulation_room import is_session_in_combat_sim
-    from mechanics.intimacy.desire_room import is_session_in_desire_room
     from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
     from game_engine.quests.quest_lifecycle import sanitize_dossier_prose
     from game_engine.quests.story_director import (
@@ -41,11 +38,8 @@ def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = T
         resolve_story_director_scene_gate,
     )
 
-    if is_session_in_desire_room(session) or is_session_in_combat_sim(session):
-        return "", ""
-    _ps_q = (session.get("physical_state") if isinstance(session, dict) else None) or {}
-    _ic_q = str(_ps_q.get("intimate_contact", "") if isinstance(_ps_q, dict) else "")
-    if is_erotic_intimate_contact(_ic_q) or "aftercare" in _ic_q.lower():
+    actions_for_gate = getattr(ctx, "actions", None) if ctx is not None else None
+    if resolve_story_director_scene_gate(session, actions_for_gate) == "suppressed":
         return "", ""
 
     cur_chapter = db.get_session_chapter(session["id"])
@@ -232,13 +226,14 @@ def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = T
         story_quest_context = "No active Story Quest."
 
     pre_turn_quest_res = session.get("_pre_turn_quest_res") if isinstance(session, dict) else None
-    actions_for_gate = getattr(ctx, "actions", None) if ctx is not None else None
     sd_gate = resolve_story_director_scene_gate(
         session,
         actions_for_gate,
         active_quest=story_quest,
         active_dossier=active_dossier,
     )
+    if sd_gate == "suppressed":
+        aftermath_block = ""
     story_thread_block = build_chapter_story_thread(
         session,
         active_dossier,
