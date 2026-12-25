@@ -424,7 +424,7 @@ def record_quest_completion_living_world_ripple(
     fallout_summary: str = "",
     present_npcs: Sequence[Any] | None = None,
     is_secret_twist: bool = False,
-    scenario_key: str = "fantasy",
+    scenario_key: str | None = None,
 ) -> dict[str, int]:
     """Persist idempotent NPC memories, chronicle entries, and phone/rumor buzz for quest completion."""
     from mechanics.narrative.quests.blueprints import has_quest_note_flag
@@ -514,7 +514,7 @@ def record_quest_completion_living_world_ripple(
             pass
 
     sess_meta: Mapping[str, Any] = db.get_session_meta(session_id) or {}
-    eff_scen = str(scenario_key or sess_meta.get("scenario") or "fantasy")
+    eff_scen = str((scenario_key or "").strip() or sess_meta.get("scenario") or "fantasy")
 
     # 2. Session chronicle on Prologue / Chapter conclusions.
     if is_pro or is_chapter:
@@ -584,10 +584,10 @@ def record_quest_completion_living_world_ripple(
             inserted_ids = db.save_gossip_feed(session_id, [post]) or []
             if inserted_ids:
                 gossip_count = len(inserted_ids)
-                cur_extra = sess_meta.get("extra") if isinstance(sess_meta.get("extra"), Mapping) else {}
+                raw_fp_rows = sess_meta.get("_festival_phone_turn_rows")
                 fp_rows = [
                     dict(r)
-                    for r in (cur_extra.get("_festival_phone_turn_rows") or ())
+                    for r in (raw_fp_rows if isinstance(raw_fp_rows, (list, tuple)) else ())
                     if isinstance(r, Mapping)
                 ]
                 fp_rows.append(

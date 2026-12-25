@@ -3292,14 +3292,32 @@ async def _resolve_action_inner(
                     _fp_gids = [int(x) for x in (phone_res.get("gossip_row_ids") or ()) if int(x or 0) > 0]
                     _fp_mids = [int(x) for x in (phone_res.get("message_row_ids") or ()) if int(x or 0) > 0]
                     if _fp_gids or _fp_mids:
-                        _prev_fp_rows = (
-                            _merged_sess_extra.get("_festival_phone_turn_rows")
-                            or (_pre_extra_dict.get("_festival_phone_turn_rows") if isinstance(_pre_extra_dict, dict) else None)
-                            or (db_meta_cal.get("_festival_phone_turn_rows") if isinstance(db_meta_cal, dict) else None)
-                            or []
-                        )
-                        _fp_rows = [dict(r) for r in _prev_fp_rows if isinstance(r, dict)]
-                        _fp_rows.append({"turn": int(target_turn), "gossip_ids": _fp_gids, "message_ids": _fp_mids})
+                        _live_meta_fp = db.get_session_meta(session_id) or {}
+                        _fp_rows: List[Dict[str, Any]] = []
+                        _seen_fp_keys: set[Any] = set()
+                        for _fp_src in (
+                            _pre_extra_dict.get("_festival_phone_turn_rows") if isinstance(_pre_extra_dict, dict) else None,
+                            db_meta_cal.get("_festival_phone_turn_rows") if isinstance(db_meta_cal, dict) else None,
+                            _merged_sess_extra.get("_festival_phone_turn_rows"),
+                            _live_meta_fp.get("_festival_phone_turn_rows") if isinstance(_live_meta_fp, dict) else None,
+                            [{"turn": int(target_turn), "gossip_ids": _fp_gids, "message_ids": _fp_mids}],
+                        ):
+                            if not isinstance(_fp_src, (list, tuple)):
+                                continue
+                            for _r in _fp_src:
+                                if not isinstance(_r, dict):
+                                    continue
+                                try:
+                                    _rk_turn = int(_r.get("turn") or 0)
+                                    _rk_g = tuple(int(x) for x in (_r.get("gossip_ids") or ()) if int(x or 0) > 0)
+                                    _rk_m = tuple(int(x) for x in (_r.get("message_ids") or ()) if int(x or 0) > 0)
+                                except (TypeError, ValueError):
+                                    continue
+                                _rk = (_rk_turn, _rk_g, _rk_m)
+                                if _rk in _seen_fp_keys:
+                                    continue
+                                _seen_fp_keys.add(_rk)
+                                _fp_rows.append(dict(_r))
                         final_extra["_festival_phone_turn_rows"] = _fp_rows[-30:]
             except (NameError, UnboundLocalError, ImportError):
                 raise

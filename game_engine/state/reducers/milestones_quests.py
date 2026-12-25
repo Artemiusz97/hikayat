@@ -444,9 +444,9 @@ def _emit_quest_completion_side_effects(
     if not isinstance(q_row, dict):
         return
     raw_present = (
-        outcome.get("npcs_present")
-        if isinstance(outcome, dict) and outcome.get("npcs_present") is not None
-        else (outcome.get("current_npcs") if isinstance(outcome, dict) and outcome.get("current_npcs") is not None else None)
+        (outcome.get("npcs_present") or outcome.get("current_npcs") or None)
+        if isinstance(outcome, dict)
+        else None
     )
     present_names = _extract_present_npc_names(raw_present, session)
     eff_sum = str(summary or q_row.get("resolution_summary") or q_row.get("objective") or "").strip()
@@ -463,7 +463,7 @@ def _emit_quest_completion_side_effects(
         turn_number=db.get_effective_session_turn(session_id, sess=session),
         fallout_summary=eff_sum,
         present_npcs=present_names,
-        scenario_key=str((session or {}).get("scenario") or "fantasy"),
+        scenario_key=(session or {}).get("scenario") or None,
     )
 
 
