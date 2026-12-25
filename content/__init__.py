@@ -11,7 +11,9 @@ from .data_paths import (
     DIRECTORY_CATALOG_KEYS,
     FESTIVALS_PATH,
     SEASONAL_MECHANICS_PATH,
+    SLOT_SECRETS_PATH,
     STARTING_HOOKS_DIR,
+    VENUE_PROFILES_PATH,
     catalog_path,
     clear_catalog_caches,
     load_anomalous_sites_catalog,
@@ -22,7 +24,9 @@ from .data_paths import (
     load_locations_seed_catalog,
     load_prologue_profiles_catalog,
     load_seasonal_mechanics_catalog,
+    load_slot_secrets_catalog,
     load_starting_hooks_catalog,
+    load_venue_profiles_catalog,
 )
 
 __all__ = [
@@ -31,7 +35,9 @@ __all__ = [
     "DIRECTORY_CATALOG_KEYS",
     "FESTIVALS_PATH",
     "SEASONAL_MECHANICS_PATH",
+    "SLOT_SECRETS_PATH",
     "STARTING_HOOKS_DIR",
+    "VENUE_PROFILES_PATH",
     "catalog_path",
     "clear_catalog_caches",
     "data_paths",
@@ -43,5 +49,7 @@ __all__ = [
     "load_locations_seed_catalog",
     "load_prologue_profiles_catalog",
     "load_seasonal_mechanics_catalog",
+    "load_slot_secrets_catalog",
     "load_starting_hooks_catalog",
+    "load_venue_profiles_catalog",
 ]
