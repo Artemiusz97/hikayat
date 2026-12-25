@@ -40,6 +40,15 @@ _LEAK_RE = re.compile(
     r"(?:\[(?:ITEM|GEAR|SPELLBOOK)_JSON\]|\b(?:HP|MP|DC)\s*[:=]?\s*\d+|\{\s*[a-z_]+\s*\})",
     re.IGNORECASE,
 )
+_NARRATIVE_LEAK_RE = re.compile(
+    r"(?:\[(?:ITEM|GEAR|SPELLBOOK)_JSON\]"
+    r"|\b(?:HP|MP|DC|XP)\s*[:=#]?\s*\d+"
+    r"|\b\d+\s*(?:HP|MP|XP)\b"
+    r"|[+-]?\d+(?:\.\d+)?\s*%"
+    r"|\b\d+\s*/\s*\d+\b"
+    r"|\{\s*[a-z_]+\s*\})",
+    re.IGNORECASE,
+)
 _BACKGROUND_PLAN_TASKS: Set[asyncio.Task[Any]] = set()
 _IN_FLIGHT_PLANS: Set[Tuple[int, str]] = set()
 _IN_FLIGHT_RESTITCHES: Set[Tuple[int, str, str]] = set()
@@ -98,8 +107,8 @@ def _build_chapter_narrative_fallbacks(
     secret_culprit: str = "",
 ) -> Tuple[str, str]:
     """Build deterministic spoiler-safe <=22-word fallbacks for chapter narrative fields."""
-    obj_clean = _LEAK_RE.sub("", str(objective or "")).strip()
-    title_clean = _LEAK_RE.sub("", str(title or "")).strip()
+    obj_clean = re.sub(r"\s{2,}", " ", _NARRATIVE_LEAK_RE.sub("", str(objective or ""))).strip()
+    title_clean = re.sub(r"\s{2,}", " ", _NARRATIVE_LEAK_RE.sub("", str(title or ""))).strip()
     if gate_mode == "secret" and secret_culprit:
         culprit_re = re.compile(re.escape(secret_culprit.strip()), re.IGNORECASE)
         obj_clean = culprit_re.sub("the hidden culprit", obj_clean)
@@ -120,7 +129,7 @@ def _sanitize_chapter_narrative_field(
     if not isinstance(raw_value, str):
         return fallback
     val = re.sub(r"\s+", " ", raw_value.replace("\x00", "")).strip()
-    if len(val) < 8 or _LEAK_RE.search(val):
+    if len(val) < 8 or _NARRATIVE_LEAK_RE.search(val):
         return fallback
     if gate_mode == "secret" and secret_culprit and secret_culprit.strip().lower() in val.lower():
         return fallback

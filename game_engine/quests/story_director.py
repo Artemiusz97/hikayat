@@ -10,6 +10,7 @@ import json
 import re
 from typing import Any, Literal, Mapping, Sequence
 
+from mechanics.characters.physical_state import is_erotic_intimate_contact
 from mechanics.combat.simulation_room import is_session_in_combat_sim
 from mechanics.intimacy.desire_room import is_session_in_desire_room
 from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
@@ -339,6 +340,35 @@ def _extract_session_custom_tags(session: Mapping[str, Any] | None) -> list[str]
     return []
 
 
+def _extract_localized_text(val: Any, lang: str = "en") -> str:
+    """Resolve a localized dict (`{lang: text, 'en': text}`) or plain string to text."""
+    if isinstance(val, Mapping):
+        for key in (lang, "en"):
+            candidate = val.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate.strip()
+        for candidate in val.values():
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate.strip()
+        return ""
+    if val is None:
+        return ""
+    return str(val).strip()
+
+
+def _get_mastermind_profile(spine: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    """Read mastermind_profile from top-level CampaignSpine (with hidden_bible fallback)."""
+    if not isinstance(spine, Mapping):
+        return {}
+    top = spine.get("mastermind_profile")
+    if isinstance(top, Mapping):
+        return top
+    hidden = spine.get("hidden_bible")
+    if isinstance(hidden, Mapping) and isinstance(hidden.get("mastermind_profile"), Mapping):
+        return hidden["mastermind_profile"]
+    return {}
+
+
 def _extract_secret_firewall_terms(
     session: Mapping[str, Any],
     spine: Mapping[str, Any] | None,
@@ -367,11 +397,14 @@ def _extract_secret_firewall_terms(
                 terms.append(t_nm)
 
     chapter = int(_get_session_field(session, "current_chapter", 1) or 1)
+    is_pro = str(_get_session_field(session, "campaign_phase", "")).lower() == "prologue"
     hidden = spine.get("hidden_bible") if isinstance(spine, Mapping) and isinstance(spine.get("hidden_bible"), Mapping) else {}
-    mastermind = hidden.get("mastermind_profile") if isinstance(hidden.get("mastermind_profile"), Mapping) else {}
-    mm_name = str(mastermind.get("name") or "").strip()
-    if mm_name and (secret_active or chapter < 9 or str(_get_session_field(session, "campaign_phase", "")).lower() == "prologue"):
-        terms.append(mm_name)
+    mastermind = _get_mastermind_profile(spine)
+    if secret_active or chapter < 9 or is_pro:
+        for mm_candidate in (mastermind.get("name"), hidden.get("mastermind_name")):
+            mm_name = str(mm_candidate or "").strip()
+            if mm_name:
+                terms.append(mm_name)
 
     dedup: list[str] = []
     seen: set[str] = set()
@@ -466,12 +499,12 @@ def build_gm_story_brief(
     else:
         hidden = spine.get("hidden_bible") if isinstance(spine, Mapping) and isinstance(spine.get("hidden_bible"), Mapping) else {}
         crisis = hidden.get("crisis") if isinstance(hidden.get("crisis"), Mapping) else {}
-        crisis_title = _clean(crisis.get("title") or "")
-        crisis_omen = _clean(crisis.get("omen") or "")
+        crisis_title = _clean(_extract_localized_text(crisis.get("title"), lang))
+        crisis_omen = _clean(_extract_localized_text(crisis.get("omen"), lang))
         if crisis_title or crisis_omen:
             premise_parts = [p for p in (crisis_title, crisis_omen) if p]
             lines.append(f"Arc Premise: {_clamp_words(' — '.join(premise_parts), 34)}")
-        mastermind = hidden.get("mastermind_profile") if isinstance(hidden.get("mastermind_profile"), Mapping) else {}
+        mastermind = _get_mastermind_profile(spine)
         mm_role = _clean(mastermind.get("role") or mastermind.get("archetype") or "")
         if mm_role:
             lines.append(f"Shadow Behind Events: {mm_role} working beneath the surface.")
@@ -544,17 +577,30 @@ def _has_alive_enemies(session: Mapping[str, Any]) -> bool:
     return False
 
 
+def _extract_physical_state(session: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    if not isinstance(session, Mapping):
+        return {}
+    for key in ("_physical_state", "physical_state", "physical_state_json"):
+        raw = _get_session_field(session, key)
+        if isinstance(raw, Mapping) and raw:
+            return raw
+        if isinstance(raw, str) and raw.strip():
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, Mapping) and parsed:
+                    return parsed
+            except (TypeError, ValueError):
+                continue
+    return {}
+
+
 def _is_intimate_or_aftercare_scene(session: Mapping[str, Any], actions: Sequence[Any] | None) -> bool:
-    for flag in ("in_intimacy", "in_aftercare", "intimacy_active", "is_intimate"):
-        if bool(_get_session_field(session, flag, False)):
-            return True
-    stage_val = str(_get_session_field(session, "intimacy_stage", "") or _get_session_field(session, "intimate_stage", "") or "").strip().lower()
-    if stage_val and stage_val not in ("none", "inactive", "off", "0"):
+    if bool(_get_session_field(session, "_in_active_erotic_dlg", False)):
         return True
-    phys = _get_session_field(session, "physical_state")
-    if isinstance(phys, Mapping):
-        ic = str(phys.get("intimate_contact") or "").strip().lower()
-        if ic and ic not in ("none", "null"):
+    phys = _extract_physical_state(session)
+    if phys:
+        ic_str = str(phys.get("intimate_contact") or "").strip()
+        if is_erotic_intimate_contact(ic_str) or "aftercare" in ic_str.lower():
             return True
 
     for act in (actions or ()):
@@ -641,7 +687,8 @@ def resolve_story_director_scene_gate(
 ) -> SceneGate:
     """Gate Story Director prompt density based on active scene mode."""
     sess = session if isinstance(session, Mapping) else {}
-    if is_session_in_desire_room(sess) or is_session_in_combat_sim(sess):
+    sess_dict = sess if isinstance(sess, dict) else dict(sess)
+    if is_session_in_desire_room(sess_dict) or is_session_in_combat_sim(sess_dict):
         return "suppressed"
     if _is_intimate_or_aftercare_scene(sess, actions):
         return "suppressed"
@@ -747,7 +794,7 @@ def compute_tension_register(
         return "Convergence Point"
 
     alert_level = int(climax.get("alert_level") or dos.get("alert_level") or _get_session_field(sess, "alert_level", 0) or 0)
-    max_alert = int(climax.get("max_alert") or climax.get("max_alert_level") or 4)
+    max_alert = int(dos.get("max_alert") or climax.get("max_alert") or climax.get("max_alert_level") or 3)
     tc = climax.get("threat_clock") if isinstance(climax.get("threat_clock"), Mapping) else {}
     tc_enabled = bool(tc.get("enabled")) and not bool(tc.get("paused"))
     tc_filled = int(tc.get("filled") or 0)
