@@ -319,6 +319,19 @@ def _is_composure_suppressed(raw_state: str) -> bool:
     return st in SUPPRESSING_COMPOSURE_STATES or st == "focus_on_road"
 
 
+def _is_post_combat_composure_active(session: Mapping[str, Any], turn_number: int) -> bool:
+    """Return True during the 1-turn post-combat decompression buffer suppressing idle/flirt drives."""
+    if not isinstance(session, Mapping):
+        return False
+    if bool(session.get("post_combat_composure_buffer")):
+        return True
+    raw_until = session.get("post_combat_composure_until_turn")
+    if raw_until is None and isinstance(session.get("extra"), Mapping):
+        raw_until = session["extra"].get("post_combat_composure_until_turn")
+    until_turn = safe_int(raw_until, 0)
+    return bool(until_turn > 0 and max(1, safe_int(turn_number, 1)) <= until_turn)
+
+
 def select_steered_hook(
     contact: Mapping[str, Any] | None,
     *,
@@ -454,7 +467,11 @@ def select_steered_hook(
 
 
 def _is_s0_suppressed_by_context(ctx: _InitiativeContext) -> bool:
-    if is_combat_or_live_enemies(ctx.sess) or ctx.elig.get("combat_suppressed"):
+    if (
+        is_combat_or_live_enemies(ctx.sess)
+        or ctx.elig.get("combat_suppressed")
+        or _is_post_combat_composure_active(ctx.sess, ctx.turn_number)
+    ):
         return True
     exc = str(ctx.elig.get("exclusion_reason") or "").strip().lower()
     if exc in ("hostile", "anomaly_or_nonsapient", "composure_gated"):
@@ -1098,6 +1115,7 @@ def _build_initiative_context(
         or bool(elig.get("companion_suppressed"))
         or bool(elig.get("combat_suppressed"))
         or is_combat_or_live_enemies(sess)
+        or _is_post_combat_composure_active(sess, max(1, safe_int(turn_number, 1)))
     )
     allow_wants = bool(elig.get("allow_wants_romance")) and not blocked_ctx
     allow_lust = bool(elig.get("allow_lustful")) and not blocked_ctx
@@ -1286,7 +1304,11 @@ def resolve_npc_initiative(
         mutual_ties=mutual_ties,
     )
 
-    if is_combat_or_live_enemies(ctx.sess) or ctx.elig.get("combat_suppressed"):
+    if (
+        is_combat_or_live_enemies(ctx.sess)
+        or ctx.elig.get("combat_suppressed")
+        or _is_post_combat_composure_active(ctx.sess, ctx.turn_number)
+    ):
         return _build_initiative_result(s0_drive="none")
     safe_s0 = "none" if ctx.blocked_ctx else _safe_s0_drive(ctx, default="none")
     if ctx.turn_mode == "player_declined":

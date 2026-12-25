@@ -69,6 +69,23 @@ from .bridge import (
     register_scenario_adapter,
 )
 from .adapters import AnomalousCombatAdapter
+from .bridges import (
+    AFFINITY_DEVOTED_THRESHOLD,
+    AFFINITY_TRUSTED_THRESHOLD,
+    CAMARADERIE_ELITE_BOSS_DELTA,
+    CAMARADERIE_STANDARD_DELTA,
+    GUARDIAN_INTERCEPT_DAMAGE_MULT,
+    MORALE_PARLEY_HP_THRESHOLD,
+    SYNERGY_FOLLOWUP_DAMAGE_MULT,
+    TRAIT_AI_GROUPS,
+    compute_morale_parley_bonus,
+    handle_social_combat_ended,
+    register_all_combat_bridges,
+    register_social_bridge,
+    resolve_companion_affinity,
+    resolve_companion_trait_ai_profile,
+    social_context_provider,
+)
 from .initiative import (
     ACTION_PRIORITY,
     SIDE_RANK,

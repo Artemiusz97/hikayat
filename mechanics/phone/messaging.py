@@ -170,6 +170,55 @@ def build_dm_epistemic_context(
     }
 
 
+def send_hospital_checkin_dm(
+    session_id: int,
+    companion_name: str,
+    *,
+    scenario_key: str,
+    location: str,
+    npc_id: str = "",
+    language: str = "en",
+    persist_db: bool = True,
+) -> dict[str, Any]:
+    """Queue a deterministic, zero-LLM hospital check-in DM in phone-enabled scenarios only."""
+    if not scenario_has_smartphone(scenario_key):
+        return {"sent": False, "reason": "no_phone_scenario"}
+    clean_name = str(companion_name or "").strip()
+    if not clean_name:
+        return {"sent": False, "reason": "missing_companion"}
+    clean_id = str(npc_id or clean_name).strip().lower().replace(" ", "_")
+    clean_loc = str(location or "triage").strip() or "triage"
+    from localization import get_combat_bridge_label
+
+    body = get_combat_bridge_label("dm.hospital_checkin", language, location=clean_loc)
+    if not persist_db or int(session_id or 0) <= 0:
+        return {
+            "sent": False,
+            "dry_run": True,
+            "sender_npc_id": clean_id,
+            "sender_name": clean_name,
+            "message": body,
+        }
+    sid = int(session_id)
+    recent = db.get_phone_messages(sid, clean_id, limit=4) or []
+    if recent and str(recent[-1].get("message") or "").strip() == body:
+        return {
+            "sent": False,
+            "duplicate": True,
+            "sender_npc_id": clean_id,
+            "sender_name": clean_name,
+            "message": body,
+        }
+    msg_id = db.save_phone_message(sid, clean_id, sender="npc", message=body, intent="check_in")
+    return {
+        "sent": True,
+        "message_id": msg_id,
+        "sender_npc_id": clean_id,
+        "sender_name": clean_name,
+        "message": body,
+    }
+
+
 def enqueue_autonomy_hangout_ping(session_id: int, ping: dict) -> bool:
     """
     D10: Queues an autonomous DM hangout invite or local gossip text when the scenario supports smartphones,

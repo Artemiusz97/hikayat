@@ -535,6 +535,24 @@ def resolve_player_step(
             flee_chance = max(15, min(95, 50 + (p_agi - max_e_agi) * 8 + (p_luk - 5) * 2))
             flee_roll = int(_rng.randint(1, 100))
             tier = "success" if flee_roll <= flee_chance else "fail"
+        elif action.get("combat_tactical_archetype") == "combat_parley":
+            from mechanics.combat.bridges.social_bridge import compute_morale_parley_bonus
+
+            morale_roll_info = compute_morale_parley_bonus(
+                session,
+                acting_char_data,
+                enemies,
+                living_allies=living_allies,
+                target_enemy=target_enemy,
+            )
+            parley_chance = max(15, min(95, 40 + int(morale_roll_info.get("total_bonus", 0) or 0)))
+            p_roll = int(_rng.randint(1, 100))
+            if p_roll <= max(5, int(parley_chance * 0.2)):
+                tier = "crit_success"
+            elif p_roll <= parley_chance:
+                tier = "success"
+            else:
+                tier = "fail"
         else:
             cover_eva_delta = 0.0
             if isinstance(combat_ctx, CombatContext):
@@ -967,8 +985,21 @@ def resolve_player_step(
                 combat_log.append(f"⚙️ **{acting_char_name}** attempted to use the environment against **{target_enemy['name']}**, but it failed to trigger!")
 
         elif action.get("combat_tactical_archetype") == "combat_parley":
+            from mechanics.combat.bridges.social_bridge import compute_morale_parley_bonus
+
             enemy_tier_rank = int(target_enemy.get("tier_rank", 2) or 2)
             enemy_hp_pct = target_enemy.get("hp", 100) / max(1, target_enemy.get("max_hp", 100))
+            morale_info = compute_morale_parley_bonus(
+                session,
+                acting_char_data,
+                enemies,
+                living_allies=living_allies,
+                target_enemy=target_enemy,
+            )
+            strong_morale_leverage = bool(
+                (morale_info.get("hp_low") or morale_info.get("outnumbered"))
+                and int(morale_info.get("total_bonus", 0) or 0) >= 20
+            )
             if target_enemy.get("requires_non_lethal_subdue"):
                 if tier in ("crit_success", "success"):
                     target_enemy["hp"] = 0
@@ -1013,7 +1044,14 @@ def resolve_player_step(
                     f"🏺 **{target_enemy['name']}** wavers at **{acting_char_name}**'s words, but its bound vessel keeps "
                     f"re-anchoring it—seal the tether before it can be contained!"
                 )
-            elif tier == "crit_success" or (tier == "success" and enemy_tier_rank <= 3 and enemy_hp_pct <= 0.50):
+            elif tier == "crit_success" or (
+                tier == "success"
+                and (
+                    (enemy_tier_rank <= 3 and enemy_hp_pct <= 0.50)
+                    or (enemy_tier_rank <= 4 and strong_morale_leverage and enemy_hp_pct < 0.35)
+                    or (enemy_tier_rank <= 2 and strong_morale_leverage)
+                )
+            ):
                 surrendered_enemies.append(target_enemy["name"])
                 fled_enemies.append(target_enemy["name"])
                 target_enemy["hp"] = 0
@@ -1021,8 +1059,9 @@ def resolve_player_step(
                 if target_enemy.get("is_anomalous_manifestation"):
                     target_enemy["contained_via_parley"] = True
                     surrendered_enemy_dicts.append(dict(target_enemy))
+                leverage_note = " *(Morale Leverage)*" if strong_morale_leverage else ""
                 combat_log.append(
-                    f"🏳️ **{acting_char_name}** broke **{target_enemy['name']}**'s will to fight! "
+                    f"🏳️ **{acting_char_name}** broke **{target_enemy['name']}**'s will to fight{leverage_note}! "
                     f"**{target_enemy['name']}** dropped their weapon and surrendered!"
                 )
             elif tier == "success":

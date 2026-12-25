@@ -1543,6 +1543,11 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             "text": q_line,
         })
 
+    initial_world_impacts: List[Dict[str, Any]] = [
+        dict(imp)
+        for imp in (combat_ctx_obj.extra.get("triggered_impacts") or ())
+        if isinstance(imp, Mapping)
+    ]
     combat_report = build_combat_report(
         session_id=sess_id_cbt,
         turn=max(1, int(turn_count_cbt or 1)),
@@ -1559,7 +1564,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         },
         extraction=extraction_block,
         retreat=retreat_block,
-        world_impacts=[],
+        world_impacts=initial_world_impacts,
         modifiers_applied=combat_ctx_obj.serialized_modifier_chips(),
         round_log=round_log_rows,
     )

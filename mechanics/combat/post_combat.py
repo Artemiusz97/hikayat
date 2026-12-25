@@ -54,6 +54,7 @@ def cleanup_anomalous_combat_session_state(session: Dict[str, Any]) -> None:
         return
     session["_active_constructs"] = []
     session.pop("_construct_initialized_this_combat", None)
+    session.pop("_social_bridge_state", None)
     session["player_resonance_pips"] = {}
     session["combat_threat_ledger"] = {}
     session["combat_boss_telegraph"] = {}

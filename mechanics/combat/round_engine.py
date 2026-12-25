@@ -20,7 +20,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Set
 from .ally_turn import resolve_ally_step
 from .attributes import calculate_combat_attributes
 from .bridge import CombatContext, gather_combat_context, get_scenario_adapter
-from .enemy_turn import resolve_enemy_step
+from .enemy_turn import _build_pre_lethal_callback, resolve_enemy_step
 from .initiative import (
     ACTION_PRIORITY,
     SIDE_RANK,
@@ -31,10 +31,12 @@ from .initiative import (
 from .loadouts import tick_combatant_cooldowns
 from .player_turn import resolve_player_step
 from .status_effects import (
+    HARD_CC_NAMES,
     extract_status_effect_modifiers,
     get_status_stat_modifiers,
     hydrate_weapon_coating,
     is_weapon_coating_status,
+    lookup_status_registry_entry,
     tick_status_instance_timers,
 )
 from .targeting import arm_boss_telegraph, populate_enemy_hud_telemetry
@@ -124,6 +126,59 @@ def _is_enemy_incapacitated(enemy: Mapping[str, Any], surrendered_names: Set[str
     if e_name and e_name in surrendered_names:
         return True
     return False
+
+
+def _active_hard_cc_set(enemy: Mapping[str, Any]) -> frozenset[str]:
+    names: Set[str] = set()
+    for eff in enemy.get("status_effects") or ():
+        nm = extract_status_effect_modifiers(eff)["name"]
+        reg = lookup_status_registry_entry(nm)
+        if nm in HARD_CC_NAMES or (reg and reg.get("hard_cc")):
+            names.add(nm)
+    return frozenset(names)
+
+
+def _maybe_trigger_synergy_followup(
+    ctx: Dict[str, Any],
+    player_actor: Dict[str, Any],
+    step_res: Any,
+    pre_cc_by_enemy: Dict[int, frozenset[str]],
+) -> None:
+    if ctx.get("fled_battle"):
+        return
+    combat_ctx = ctx.get("combat_context")
+    if not isinstance(combat_ctx, CombatContext) or not isinstance(combat_ctx.companion_perks, Mapping):
+        return
+    synergy_fn = combat_ctx.companion_perks.get("synergy_followup")
+    if not callable(synergy_fn):
+        return
+
+    tier_val = str(step_res.get("tier") or "") if isinstance(step_res, dict) else ""
+    enemies = [e for e in (ctx.get("enemies") or ()) if isinstance(e, dict)]
+    cc_target: Optional[Dict[str, Any]] = None
+    for enemy in enemies:
+        after_cc = _active_hard_cc_set(enemy)
+        before_cc = pre_cc_by_enemy.get(id(enemy), frozenset())
+        if after_cc - before_cc:
+            cc_target = enemy
+            break
+
+    trigger_reason = ""
+    if tier_val == "crit_success":
+        trigger_reason = "crit_success"
+    elif cc_target is not None:
+        trigger_reason = "hard_cc"
+    if not trigger_reason:
+        return
+
+    target_enemy = cc_target
+    if target_enemy is None and isinstance(step_res, dict) and step_res.get("target"):
+        t_low = str(step_res["target"]).strip().lower()
+        target_enemy = next(
+            (e for e in enemies if str(e.get("name") or "").strip().lower() == t_low and int(e.get("hp", 0) or 0) > 0),
+            None,
+        )
+    synergy_fn(ctx, player_actor, target_enemy, trigger_reason)
 
 
 def _snapshot_actor_init_state(actor: Mapping[str, Any]) -> tuple[int, frozenset[str]]:
@@ -527,11 +582,14 @@ def _tick_round_end_effects(ctx: Dict[str, Any], acted_cooldown_ids: Set[int]) -
             if coat_applied_now
             else []
         )
+        pre_lethal_dot_cb = _build_pre_lethal_callback(ctx) if is_player else None
         tick_status_instance_timers(
             actor,
             non_lethal_mode=is_non_lethal,
             is_wet=bool(actor.get("is_wet")),
             weather_archetype=weather_arch,
+            pre_lethal_hook=pre_lethal_dot_cb,
+            combat_log=combat_log,
         )
         if isinstance(coat, dict):
             if coat_applied_now:
@@ -735,7 +793,13 @@ def execute_dynamic_round(ctx: dict[str, Any], rng: random.Random) -> dict[str, 
 
         step_res: Any = None
         if side == "player":
+            pre_cc_snap = {
+                id(e): _active_hard_cc_set(e)
+                for e in enemies
+                if isinstance(e, dict)
+            }
             step_res = resolve_player_step(ctx, actor, entry.get("action"))
+            _maybe_trigger_synergy_followup(ctx, actor, step_res, pre_cc_snap)
         elif side == "ally":
             step_res = resolve_ally_step(ctx, actor)
         else:

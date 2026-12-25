@@ -665,6 +665,8 @@ def _apply_dot_damage_to_entity(
     dmg_int: int,
     *,
     non_lethal_mode: bool = False,
+    pre_lethal_hook: Optional[Any] = None,
+    combat_log: Optional[List[str]] = None,
 ) -> int:
     if dmg_int <= 0:
         return 0
@@ -691,7 +693,19 @@ def _apply_dot_damage_to_entity(
         if new_hp == 1 and (cur_hp - actual) < 1:
             entity["is_subdued_ready"] = True
     else:
-        entity["hp"] = max(0, cur_hp - actual)
+        floor_hp = 0
+        if cur_hp > 0 and (cur_hp - actual) <= 0 and pre_lethal_hook is not None:
+            hook_res = pre_lethal_hook(entity, actual, None)
+            if isinstance(hook_res, dict):
+                if hook_res.get("damage") is not None:
+                    actual = max(0, int(hook_res["damage"]))
+                if hook_res.get("floor_hp") is not None:
+                    floor_hp = max(0, int(hook_res["floor_hp"]))
+                if hook_res.get("message") and combat_log is not None:
+                    combat_log.append(str(hook_res["message"]))
+            elif isinstance(hook_res, (int, float)) and not isinstance(hook_res, bool):
+                actual = max(0, int(hook_res))
+        entity["hp"] = max(floor_hp, cur_hp - actual)
     return dmg_int
 
 
@@ -884,6 +898,8 @@ def tick_status_instance_timers(
     *,
     is_wet: bool = False,
     weather_archetype: str = "",
+    pre_lethal_hook: Optional[Any] = None,
+    combat_log: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Ticks turn timers on active status effects and applies DoT damage.
 
@@ -989,9 +1005,15 @@ def tick_status_instance_timers(
             new_effects.append(inst)
         # If remaining <= 0: effect has expired, do not append to new_effects
 
-    # Apply aggregated DoT damage with boss/miniboss 8% cap
+    # Apply aggregated DoT damage with boss/miniboss 8% cap and optional pre-lethal hook
     dmg_int = _cap_dot_for_target(entity, total_dot)
-    _apply_dot_damage_to_entity(entity, dmg_int, non_lethal_mode=non_lethal_mode)
+    _apply_dot_damage_to_entity(
+        entity,
+        dmg_int,
+        non_lethal_mode=non_lethal_mode,
+        pre_lethal_hook=pre_lethal_hook,
+        combat_log=combat_log,
+    )
 
     entity["status_effects"] = new_effects
     return entity

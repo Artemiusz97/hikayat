@@ -165,6 +165,17 @@ _SCENARIO_ADAPTERS: Dict[str, CombatScenarioAdapter] = {}
 _SCENARIO_ADAPTER_PREDICATES: List[Tuple[str, Callable[[str], bool], CombatScenarioAdapter]] = []
 _DEFAULT_ADAPTER: CombatScenarioAdapter = StandardCombatAdapter()
 _BUILTIN_ADAPTERS_REGISTERED: bool = False
+_BUILTIN_BRIDGES_REGISTERED: bool = False
+
+
+def _ensure_builtin_bridges_registered() -> None:
+    global _BUILTIN_BRIDGES_REGISTERED
+    if _BUILTIN_BRIDGES_REGISTERED:
+        return
+    _BUILTIN_BRIDGES_REGISTERED = True
+    from mechanics.combat.bridges import register_all_combat_bridges
+
+    register_all_combat_bridges()
 
 
 def _normalize_actor_list(items: Sequence[Any]) -> List[Dict[str, Any]]:
@@ -511,6 +522,7 @@ def gather_combat_context(
     rng: Optional[random.Random] = None,
 ) -> CombatContext:
     """Run all registered context providers and return the aggregated `CombatContext`."""
+    _ensure_builtin_bridges_registered()
     norm_combatants = _normalize_actor_list(combatants)
     norm_enemies = _normalize_actor_list(enemies)
     ctx = CombatContext(
@@ -589,6 +601,7 @@ def get_scenario_adapter(scenario_key: str) -> CombatScenarioAdapter:
 
 def emit_combat_event(event: Any) -> None:
     """Publish a combat domain event via the scene EventBus (ensuring default handlers are wired)."""
+    _ensure_builtin_bridges_registered()
     import mechanics.narrative.scene.event_handlers as _combat_event_handlers  # noqa: F401
     from mechanics.narrative.scene.events import bus
 

@@ -35,6 +35,101 @@ from .status_effects import HARD_CC_NAMES, apply_status_effect, get_status_stat_
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 from .types import get_combatant_stat
 
+_NEGATIVE_CLEANSE_TOKENS = (
+    "poison", "bleed", "burn", "stagger", "stun", "blind", "crippl",
+    "weak", "corrod", "slow", "froz", "paralyz", "curse", "disrupt",
+)
+
+
+def _resolve_ally_trait_profile(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, Any]:
+    combat_ctx = ctx.get("combat_context")
+    if combat_ctx is not None and hasattr(combat_ctx, "companion_perks"):
+        perks_map = (combat_ctx.companion_perks or {}).get("companions") or {}
+        c_name = str(comp.get("name") or "")
+        entry = perks_map.get(c_name)
+        if isinstance(entry, dict) and isinstance(entry.get("trait_ai"), dict):
+            return entry["trait_ai"]
+    from mechanics.combat.bridges.social_bridge import resolve_companion_trait_ai_profile
+
+    return resolve_companion_trait_ai_profile(comp)
+
+
+def _enemy_is_debuffed_or_exposed(enemy: Dict[str, Any]) -> bool:
+    for eff in enemy.get("status_effects") or ():
+        nm = normalize_status_effect(eff)["name"].lower()
+        if any(tok in nm for tok in ("vulnerab", "stagger", "stun", "blind", "expos", "corrod", "weak", "crippl", "slow", "demoraliz", "bleed", "poison", "burn")):
+            return True
+    return False
+
+
+def _enemy_effective_base_dt(enemy: Dict[str, Any]) -> int:
+    arm = enemy.get("armor_profile") if isinstance(enemy.get("armor_profile"), dict) else None
+    if arm is not None and arm.get("base_dt") is not None:
+        return int(arm.get("base_dt") or 0)
+    return int(get_enemy_armor_profile(str(enemy.get("archetype") or "Brute")).get("base_dt", 0) or 0)
+
+
+def _ally_has_cleanseable_debuff(ally: Dict[str, Any]) -> bool:
+    for eff in ally.get("status_effects") or ():
+        nm = normalize_status_effect(eff)["name"].lower()
+        if any(tok in nm for tok in _NEGATIVE_CLEANSE_TOKENS):
+            return True
+    return False
+
+
+def _skill_can_cleanse(skill: Optional[Dict[str, Any]]) -> bool:
+    if not isinstance(skill, dict):
+        return False
+    return bool(
+        skill.get("cleanses_debuff")
+        or skill.get("cleanses_party")
+        or skill.get("cure_status")
+    )
+
+
+def _pick_safe_target(
+    living_enemies: List[Dict[str, Any]],
+    is_non_lethal_active: bool,
+    trait_profile: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    if is_non_lethal_active:
+        safe_pool = list(living_enemies)
+    else:
+        safe_pool = [
+            e for e in living_enemies
+            if not (
+                e.get("requires_non_lethal_subdue") and (
+                    e.get("is_breached")
+                    or e.get("hp", 100) <= 1
+                    or (e.get("hp", 100) / max(1, e.get("max_hp", 100))) <= float(e.get("subdue_threshold_pct") or 0.35)
+                )
+            )
+        ] or list(living_enemies)
+
+    if isinstance(trait_profile, dict):
+        if trait_profile.get("prefers_debuffed_low_dt"):
+            return max(
+                safe_pool,
+                key=lambda e: (
+                    100 if _enemy_is_debuffed_or_exposed(e) else 0,
+                    -_enemy_effective_base_dt(e),
+                    -int(e.get("hp", 100) or 100),
+                ),
+            )
+        if trait_profile.get("prefers_burst"):
+            return max(
+                safe_pool,
+                key=lambda e: (
+                    int(e.get("tier_rank", 2) or 2) * 20
+                    + int((1.0 - (float(e.get("hp", 100) or 0) / max(1.0, float(e.get("max_hp", 100) or 100)))) * 30),
+                    -int(e.get("hp", 100) or 100),
+                ),
+            )
+
+    if is_non_lethal_active:
+        return min(safe_pool, key=lambda e: e.get("hp", 100))
+    return random.choice(safe_pool)
+
 _MAGICAL_CALC_TYPES = {
     "magical", "energy", "fire", "shock", "electric", "ice",
     "holy", "dark", "poison", "bio", "acid", "water", "earth", "wind", "aether",
@@ -181,20 +276,48 @@ def resolve_extra_player_actions(ctx: Dict[str, Any]) -> None:
         combat_log.append(f"⚔️ **{ex_name}** attacked **{ex_foe['name']}**: Dealt **{ex_dmg} damage**.")
 
 
-def _pick_safe_target(living_enemies: List[Dict[str, Any]], is_non_lethal_active: bool) -> Dict[str, Any]:
+def _pick_safe_target(
+    living_enemies: List[Dict[str, Any]],
+    is_non_lethal_active: bool,
+    trait_profile: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     if is_non_lethal_active:
-        return min(living_enemies, key=lambda e: e.get("hp", 100))
-    safe_pool = [
-        e for e in living_enemies
-        if not (
-            e.get("requires_non_lethal_subdue") and (
-                e.get("is_breached")
-                or e.get("hp", 100) <= 1
-                or (e.get("hp", 100) / max(1, e.get("max_hp", 100))) <= float(e.get("subdue_threshold_pct") or 0.35)
+        safe_pool = list(living_enemies)
+    else:
+        safe_pool = [
+            e for e in living_enemies
+            if not (
+                e.get("requires_non_lethal_subdue") and (
+                    e.get("is_breached")
+                    or e.get("hp", 100) <= 1
+                    or (e.get("hp", 100) / max(1, e.get("max_hp", 100))) <= float(e.get("subdue_threshold_pct") or 0.35)
+                )
             )
-        )
-    ]
-    return random.choice(safe_pool) if safe_pool else living_enemies[0]
+        ] or list(living_enemies)
+
+    if isinstance(trait_profile, dict):
+        if trait_profile.get("prefers_debuffed_low_dt"):
+            return max(
+                safe_pool,
+                key=lambda e: (
+                    100 if _enemy_is_debuffed_or_exposed(e) else 0,
+                    -_enemy_effective_base_dt(e),
+                    -int(e.get("hp", 100) or 100),
+                ),
+            )
+        if trait_profile.get("prefers_burst"):
+            return max(
+                safe_pool,
+                key=lambda e: (
+                    int(e.get("tier_rank", 2) or 2) * 20
+                    + int((1.0 - (float(e.get("hp", 100) or 0) / max(1.0, float(e.get("max_hp", 100) or 100)))) * 30),
+                    -int(e.get("hp", 100) or 100),
+                ),
+            )
+
+    if is_non_lethal_active:
+        return min(safe_pool, key=lambda e: e.get("hp", 100))
+    return random.choice(safe_pool)
 
 
 def _sync_companion_state(
@@ -519,25 +642,58 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
 
     comp_mp = int(comp.get("mp", 0) or 0)
     comp_stats = comp.get("stats", {})
+    trait_profile = _resolve_ally_trait_profile(ctx, comp)
+    triage_threshold = float(trait_profile.get("triage_threshold", 0.30) or 0.30)
+    peel_threshold = float(trait_profile.get("peel_threshold", 0.40) or 0.40)
+    prefers_peel_guard = bool(trait_profile.get("prefers_peel_guard"))
+    prefers_triage_cleanse = bool(trait_profile.get("prefers_triage_cleanse"))
+    prefers_debuffed_low_dt = bool(trait_profile.get("prefers_debuffed_low_dt"))
+    prefers_burst = bool(trait_profile.get("prefers_burst"))
 
-    # Priority 1: Emergency Triage Heal (ally <= 30% HP)
+    # Priority 1: Emergency Triage Heal (ally <= 30% HP; Empathetic/Gentle raises to 55% or cleanses debuffs)
     critically_wounded = [
         a for a in living_allies
-        if a.get("hp", 0) > 0 and (float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100)))) <= 0.30
+        if a.get("hp", 0) > 0 and (float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100)))) <= triage_threshold
     ]
+    debuffed_allies = (
+        [a for a in living_allies if a.get("hp", 0) > 0 and _ally_has_cleanseable_debuff(a)]
+        if prefers_triage_cleanse
+        else []
+    )
     heal_skill: Optional[Dict[str, Any]] = None
-    if critically_wounded:
-        if slot3 and int(slot3.get("heal_amount", 0) or 0) > 0 and int(cds.get(slot3["id"], 0) or 0) <= 0 and comp_mp >= int(slot3.get("mana_cost", 0) or 0):
+    if critically_wounded or debuffed_allies:
+        def _skill_usable_heal(s: Optional[Dict[str, Any]]) -> bool:
+            return bool(
+                s
+                and int(cds.get(s["id"], 0) or 0) <= 0
+                and comp_mp >= int(s.get("mana_cost", 0) or 0)
+                and int(s.get("heal_amount", 0) or 0) > 0
+            )
+
+        def _skill_usable_cleanse(s: Optional[Dict[str, Any]]) -> bool:
+            return bool(
+                s
+                and int(cds.get(s["id"], 0) or 0) <= 0
+                and comp_mp >= int(s.get("mana_cost", 0) or 0)
+                and _skill_can_cleanse(s)
+            )
+
+        if debuffed_allies and _skill_usable_cleanse(slot3):
             heal_skill = slot3
-        elif slot2 and int(slot2.get("heal_amount", 0) or 0) > 0 and int(cds.get(slot2["id"], 0) or 0) <= 0 and comp_mp >= int(slot2.get("mana_cost", 0) or 0):
+        elif debuffed_allies and _skill_usable_cleanse(slot2):
             heal_skill = slot2
-        elif (comp_arch in ("Caster", "Support", "Medic", "Cleric", "Sage") or comp_stats.get("INT", 3) >= 5) and comp_mp >= 6:
+        elif _skill_usable_heal(slot3):
+            heal_skill = slot3
+        elif _skill_usable_heal(slot2):
+            heal_skill = slot2
+        elif critically_wounded and (comp_arch in ("Caster", "Support", "Medic", "Cleric", "Sage") or comp_stats.get("INT", 3) >= 5) and comp_mp >= 6:
             heal_skill = {"id": "emergency_aid", "name": "Restorative Aid", "mana_cost": 6, "cooldown": 0, "heal_amount": comp_lvl * 6 + 15}
 
-    if critically_wounded and heal_skill:
-        heal_target = min(critically_wounded, key=lambda a: float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100))))
+    if (critically_wounded or (debuffed_allies and _skill_can_cleanse(heal_skill))) and heal_skill:
+        triage_pool = critically_wounded if critically_wounded else debuffed_allies
+        heal_target = min(triage_pool, key=lambda a: float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100))))
         heal_cost = int(heal_skill.get("mana_cost", 0) or 0)
-        heal_amt = int(heal_skill.get("heal_amount") or (comp_lvl * 6 + 15))
+        heal_amt = int(heal_skill.get("heal_amount") or ((comp_lvl * 6 + 15) if not _skill_can_cleanse(heal_skill) else 0))
         comp["mp"] = max(0, comp_mp - heal_cost)
         if int(heal_skill.get("cooldown", 0) or 0) > 0:
             cds[str(heal_skill["id"])] = int(heal_skill["cooldown"])
@@ -545,11 +701,20 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
         t_hp = int(heal_target.get("hp", 100) or 0)
         caps = (ctx.get("effective_caps_by_name") or {}).get(t_name)
         t_max = int(caps[0]) if caps is not None else max(1, int(heal_target.get("max_hp", 100) or 100))
-        heal_target["hp"] = min(t_max, t_hp + heal_amt)
-        actual_healed = heal_target["hp"] - t_hp
-        if t_name in player_heal_by_name:
-            player_heal_by_name[t_name] += actual_healed
-        combat_log.append(f"✨ **{comp_name}** channeled **{heal_skill['name']}** into **{t_name}**: Restored **+{actual_healed} HP**!")
+        actual_healed = 0
+        if heal_amt > 0:
+            heal_target["hp"] = min(t_max, t_hp + heal_amt)
+            actual_healed = heal_target["hp"] - t_hp
+            if t_name in player_heal_by_name:
+                player_heal_by_name[t_name] += actual_healed
+        cleansed_note = ""
+        if _skill_can_cleanse(heal_skill) and _ally_has_cleanseable_debuff(heal_target):
+            heal_target["status_effects"] = [
+                eff for eff in (heal_target.get("status_effects") or [])
+                if not any(tok in normalize_status_effect(eff)["name"].lower() for tok in _NEGATIVE_CLEANSE_TOKENS)
+            ]
+            cleansed_note = " and cleansed negative conditions"
+        combat_log.append(f"✨ **{comp_name}** channeled **{heal_skill['name']}** into **{t_name}**: Restored **+{actual_healed} HP**{cleansed_note}!")
         if actual_healed > 0:
             all_eids = [str(e.get("id") or e.get("name")) for e in living_enemies if e.get("hp", 0) > 0]
             update_threat_on_action(
@@ -560,9 +725,9 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
         _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
         return {"actor": comp_name, "acted": True, "heal": actual_healed, "cooldowns_ticked": True}
 
-    target_m = _pick_safe_target(living_enemies, is_non_lethal_active)
+    target_m = _pick_safe_target(living_enemies, is_non_lethal_active, trait_profile=trait_profile)
 
-    # Priority 2: Smart Emergency Peel Only (Guardian/Vanguard/Tank Intercept Taunt)
+    # Priority 2: Smart Emergency Peel Only (Guardian/Vanguard/Tank; Protective peels any injured ally <70% HP)
     if slot2 and slot2.get("id") == "intercept_taunt" and int(cds.get("intercept_taunt", 0) or 0) <= 0:
         has_stalker_foe = any(
             any(tok in str(e.get("archetype") or "").lower() for tok in ("stalker", "assassin"))
@@ -581,6 +746,9 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             ratio = a_hp / float(a_max)
             a_arch_low = f"{ally.get('archetype', '')} {ally.get('combat_archetype', '')}".lower()
             is_vip = (a_name_low in player_names) or any(h in a_arch_low for h in ("healer", "medic", "cleric", "support", "caster"))
+            if prefers_peel_guard and ratio < peel_threshold:
+                needs_peel = True
+                break
             if (is_vip and ratio < 0.40) or (has_stalker_foe and ratio < 0.25):
                 needs_peel = True
                 break
@@ -603,6 +771,24 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
                 ctx.setdefault("_step_hits", []).append({"attacker": comp, "target": target_m, "result": {"hit": True, "damage": peel_dmg, "skip_stability_shred": True}})
             return {"actor": comp_name, "acted": True, "damage": peel_dmg, "cooldowns_ticked": True}
 
+    # Trait AI bonus priority: Cunning/Strategic prioritizes debuffing an un-debuffed foe with Slot 2 before raw Slot 3
+    if (
+        prefers_debuffed_low_dt
+        and slot2
+        and slot2.get("status_ailment")
+        and slot2.get("id") not in ("intercept_taunt", "field_triage", "take_cover")
+        and int(cds.get(slot2["id"], 0) or 0) <= 0
+        and not _enemy_is_debuffed_or_exposed(target_m)
+    ):
+        s2_id = str(slot2["id"])
+        cds[s2_id] = int(slot2.get("cooldown", 2) or 2)
+        s2_dmg = _execute_companion_tactical_attack(ctx, comp, slot2, target_m, scen_cbt)
+        companion_actions.append({"actor": comp_name, "skill_id": s2_id, "skill_name": slot2["name"], "target": target_m.get("name"), "damage": s2_dmg})
+        _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
+        if s2_dmg > 0:
+            ctx.setdefault("_step_hits", []).append({"attacker": comp, "target": target_m, "result": {"hit": True, "damage": s2_dmg, "skip_stability_shred": True}})
+        return {"actor": comp_name, "acted": True, "damage": s2_dmg, "cooldowns_ticked": True}
+
     # Priority 3: Slot 3 Genre Skill / SPELL_REGISTRY
     if slot3 and int(cds.get(slot3["id"], 0) or 0) <= 0 and comp_mp >= int(slot3.get("mana_cost", 0) or 0):
         s3_cost = int(slot3.get("mana_cost", 0) or 0)
@@ -611,7 +797,7 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             and target_m.get("requires_non_lethal_subdue")
             and (target_m.get("hp", 100) / max(1, target_m.get("max_hp", 100))) <= float(target_m.get("subdue_threshold_pct") or 0.35)
         )
-        if slot3.get("category") == "support":
+        if slot3.get("category") == "support" and not (prefers_burst and not prefers_peel_guard and not prefers_triage_cleanse):
             comp["mp"] = max(0, comp_mp - s3_cost)
             cds[str(slot3["id"])] = int(slot3.get("cooldown", 2) or 2)
             buff_target = next((a for a in living_allies if str(a.get("name") or "").strip().lower() in player_names and a.get("hp", 0) > 0), comp)
@@ -621,7 +807,7 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             companion_actions.append({"actor": comp_name, "skill_id": str(slot3["id"]), "skill_name": str(slot3["name"]), "target": buff_target.get("name")})
             _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
             return {"actor": comp_name, "acted": True, "cooldowns_ticked": True}
-        elif subdue_safe:
+        elif slot3.get("category") != "support" and subdue_safe:
             comp["mp"] = max(0, comp_mp - s3_cost)
             cds[str(slot3["id"])] = int(slot3.get("cooldown", 2) or 2)
             s3_dmg = _execute_companion_tactical_attack(ctx, comp, slot3, target_m, scen_cbt)
@@ -634,10 +820,11 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
     # Priority 4: Slot 2 Non-Taunt / Non-Heal Tactical Skill
     if slot2 and int(cds.get(slot2["id"], 0) or 0) <= 0:
         s2_id = str(slot2.get("id") or "")
-        if s2_id == "take_cover":
+        if s2_id == "take_cover" and not trait_profile.get("skip_take_cover"):
             c_hp = int(comp.get("hp", 100) or 0)
             c_max = max(1, int(comp.get("max_hp", 100) or 100))
-            if (c_hp / float(c_max)) < 0.60:
+            cover_thresh = 0.75 if prefers_peel_guard else 0.60
+            if (c_hp / float(c_max)) < cover_thresh:
                 cds["take_cover"] = int(slot2.get("cooldown", 3) or 3)
                 apply_status_effect(comp, str(slot2.get("status_ailment") or "Braced [+4 DT] [1 turn]"), source="take_cover")
                 combat_log.append(f"🛡️ **{comp_name}** took defensive cover to stay safe!")
