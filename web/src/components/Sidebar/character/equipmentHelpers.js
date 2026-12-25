@@ -267,6 +267,36 @@ export function getSeasonalBadgesList(item) {
   return deduped;
 }
 
+const EQUIPMENT_SKIP_MOD_KEYS = new Set([
+  'init',
+  'initiative',
+  'init_mod',
+  'magic_dt',
+  'magic_dr',
+  'magical_res',
+  'magic_res',
+  'phys_dt',
+  'dt',
+  'base_dt',
+  'crit_bonus',
+  'crit',
+  'block_chance',
+  'block',
+  'mp_regen',
+]);
+
+function normalizeMagicDrFraction(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num === 0) return 0;
+  return Math.abs(num) <= 1 ? num : num / 100;
+}
+
+function titleRangeBand(band) {
+  const s = String(band || '').trim().toLowerCase();
+  if (!s) return '—';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 function parseBadgesFallback(badges) {
   const out = { stat_modifiers: {} };
   if (!Array.isArray(badges)) return out;
@@ -283,14 +313,46 @@ function parseBadgesFallback(badges) {
       out.crit_bonus = Number(m[1]);
       continue;
     }
+    m = s.match(/^\+?(-?\d+(?:\.\d+)?)\s*Phys\s*DT$/i);
+    if (m) {
+      out.phys_dt = Number(m[1]);
+      out.base_dt = Number(m[1]);
+      continue;
+    }
+    m = s.match(/^\+?(-?\d+(?:\.\d+)?)\s*Magic\s*DT$/i);
+    if (m) {
+      out.magic_dt = Number(m[1]);
+      continue;
+    }
     m = s.match(/^\+?(-?\d+(?:\.\d+)?)\s*DT$/i);
     if (m) {
       out.base_dt = Number(m[1]);
+      out.phys_dt = Number(m[1]);
+      continue;
+    }
+    m = s.match(/^\+?(-?\d+(?:\.\d+)?)%\s*Magic\s*DR$/i);
+    if (m) {
+      out.magic_dr = Number(m[1]) / 100;
       continue;
     }
     m = s.match(/^\+?(-?\d+(?:\.\d+)?)%\s*Block$/i);
     if (m) {
       out.block_chance = Number(m[1]);
+      continue;
+    }
+    m = s.match(/^\+?(-?\d+(?:\.\d+)?)\s*MP\s*Regen$/i);
+    if (m) {
+      out.mp_regen = Number(m[1]);
+      continue;
+    }
+    m = s.match(/^Range:\s*(.+)$/i);
+    if (m) {
+      out.range_band = m[1].trim().toLowerCase();
+      continue;
+    }
+    m = s.match(/^([+-]?\d+(?:\.\d+)?)\s*INIT$/i);
+    if (m) {
+      out.init_mod = Number(m[1]);
       continue;
     }
     m = s.match(/^([+-]?\d+(?:\.\d+)?)%\s+(.+?)\s+Res$/i);
@@ -346,6 +408,53 @@ function extractItemStatsMeta(item, isWeaponSlot = false) {
     }
   }
 
+  const physDt =
+    item.phys_dt ??
+    item.base_dt ??
+    item.dt ??
+    parsed.phys_dt ??
+    parsed.base_dt ??
+    parsed.dt ??
+    item.type_dt?.physical ??
+    parsed.type_dt?.physical ??
+    badgeFallback.phys_dt ??
+    badgeFallback.base_dt;
+  const magicDt =
+    item.magic_dt ??
+    parsed.magic_dt ??
+    mergedStatMods.magic_dt ??
+    item.type_dt?.magical ??
+    parsed.type_dt?.magical ??
+    badgeFallback.magic_dt;
+  const magicDr = normalizeMagicDrFraction(
+    item.magic_dr ??
+      parsed.magic_dr ??
+      mergedStatMods.magic_dr ??
+      mergedStatMods.magical_res ??
+      mergedStatMods.magic_res ??
+      item.type_dr?.magical ??
+      parsed.type_dr?.magical ??
+      badgeFallback.magic_dr ??
+      0
+  );
+  const initMod =
+    item.init_mod ??
+    parsed.init_mod ??
+    mergedStatMods.init_mod ??
+    mergedStatMods.init ??
+    mergedStatMods.initiative ??
+    badgeFallback.init_mod;
+  const mpRegen =
+    item.mp_regen ??
+    parsed.mp_regen ??
+    mergedStatMods.mp_regen ??
+    badgeFallback.mp_regen;
+  const rangeBand = String(
+    item.range_band || parsed.range_band || badgeFallback.range_band || ''
+  )
+    .trim()
+    .toLowerCase();
+
   return {
     ...parsed,
     ...item,
@@ -361,7 +470,13 @@ function extractItemStatsMeta(item, isWeaponSlot = false) {
       parsed.crit_bonus ??
       parsed.crit ??
       badgeFallback.crit_bonus,
-    base_dt: item.base_dt ?? item.dt ?? parsed.base_dt ?? parsed.dt ?? badgeFallback.base_dt,
+    base_dt: physDt,
+    phys_dt: physDt,
+    magic_dt: magicDt,
+    magic_dr: magicDr,
+    init_mod: initMod,
+    mp_regen: mpRegen,
+    range_band: rangeBand,
     block_chance:
       item.block_chance ?? parsed.block_chance ?? badgeFallback.block_chance,
     stat_modifiers: mergedStatMods,
@@ -390,9 +505,10 @@ function mergeNormalizedStatModifiers(meta) {
     const addNum = Number(sv);
     merged[sk] = Number.isNaN(baseNum) || Number.isNaN(addNum) ? sv : baseNum + addNum;
   }
-  const baseDtVal = Number(meta.base_dt || meta.dt || 0) || 0;
-  if (baseDtVal > 0) {
-    delete merged.dt;
+  for (const key of Object.keys(merged)) {
+    if (EQUIPMENT_SKIP_MOD_KEYS.has(String(key).trim().toLowerCase())) {
+      delete merged[key];
+    }
   }
   return merged;
 }
@@ -401,12 +517,21 @@ function parseRawStatDeltas(rawStatDeltas) {
   if (!rawStatDeltas) return [];
   if (Array.isArray(rawStatDeltas)) {
     return rawStatDeltas
-      .map((row) => ({
-        key: row.label || row.stat || 'STAT',
-        num: Number(row.delta),
-        display: row.new && row.current ? `${row.current} → ${row.new}` : null,
-      }))
-      .filter((r) => !Number.isNaN(r.num) && r.num !== 0);
+      .map((row) => {
+        const key = row.label || row.stat || 'STAT';
+        const display =
+          row.display || (row.new && row.current ? `${row.current} → ${row.new}` : null);
+        if (row.change_type === 'categorical' || row.delta === null) {
+          if (row.current && row.new && row.current !== row.new) {
+            return { key, num: null, display };
+          }
+          return null;
+        }
+        const num = Number(row.delta);
+        if (Number.isNaN(num) || num === 0) return null;
+        return { key, num, display };
+      })
+      .filter(Boolean);
   }
   return Object.entries(rawStatDeltas)
     .map(([statName, deltaVal]) => ({
@@ -473,45 +598,94 @@ export function getStatDeltaRows(item, selectedSlot = null, equipment = {}) {
         display: `${curMult.toFixed(2)}x → ${newMult.toFixed(2)}x`,
       });
     }
-    const curCrit = curItem ? Number(curMeta.crit_bonus ?? 0) || 0 : 0.0;
-    const newCrit = Number(newMeta.crit_bonus ?? 0) || 0.0;
-    const dCrit = Math.round((newCrit - curCrit) * 10) / 10;
-    if (dCrit !== 0) {
-      rows.push({
-        key: 'Crit Bonus',
-        num: dCrit,
-        display: `+${Math.trunc(curCrit)}% → +${Math.trunc(newCrit)}%`,
-      });
-    }
-  } else {
-    const curDt = curItem ? Number(curMeta.base_dt ?? 0) || 0 : 0.0;
-    const newDt = Number(newMeta.base_dt ?? 0) || 0.0;
-    if (
-      curDt ||
-      newDt ||
-      ['Armor', 'Head', 'Gloves', 'Shoes', 'Shield'].includes(compareSlot)
-    ) {
-      const dDt = Math.round((newDt - curDt) * 10) / 10;
-      if (dDt !== 0) {
-        rows.push({
-          key: 'Defense (DT)',
-          num: dDt,
-          display: `${Math.trunc(curDt)} DT → ${Math.trunc(newDt)} DT`,
-        });
-      }
-    }
-    const curBlk = curItem ? Number(curMeta.block_chance ?? 0) || 0 : 0.0;
-    const newBlk = Number(newMeta.block_chance ?? 0) || 0.0;
-    if (compareSlot === 'Shield' || curBlk || newBlk) {
-      const dBlk = Math.round((newBlk - curBlk) * 10) / 10;
-      if (dBlk !== 0) {
-        rows.push({
-          key: 'Block Chance',
-          num: dBlk,
-          display: `${Math.trunc(curBlk)}% → ${Math.trunc(newBlk)}%`,
-        });
-      }
-    }
+  }
+
+  const curInit = curItem ? Number(curMeta.init_mod ?? 0) || 0 : 0;
+  const newInit = Number(newMeta.init_mod ?? 0) || 0;
+  const dInit = Math.round(newInit - curInit);
+  if (dInit !== 0) {
+    const fmtSigned = (v) => (v > 0 ? `+${v}` : `${v}`);
+    rows.push({
+      key: 'INIT',
+      num: dInit,
+      display: `${fmtSigned(curInit)} → ${fmtSigned(newInit)}`,
+    });
+  }
+
+  const curPhysDt = curItem ? Number(curMeta.phys_dt ?? curMeta.base_dt ?? 0) || 0 : 0;
+  const newPhysDt = Number(newMeta.phys_dt ?? newMeta.base_dt ?? 0) || 0;
+  const dPhysDt = Math.round((newPhysDt - curPhysDt) * 10) / 10;
+  if (dPhysDt !== 0) {
+    rows.push({
+      key: 'Phys DT',
+      num: dPhysDt,
+      display: `${Math.trunc(curPhysDt)} DT → ${Math.trunc(newPhysDt)} DT`,
+    });
+  }
+
+  const curMagicDt = curItem ? Number(curMeta.magic_dt ?? 0) || 0 : 0;
+  const newMagicDt = Number(newMeta.magic_dt ?? 0) || 0;
+  const dMagicDt = Math.round((newMagicDt - curMagicDt) * 10) / 10;
+  if (dMagicDt !== 0) {
+    rows.push({
+      key: 'Magic DT',
+      num: dMagicDt,
+      display: `${Math.trunc(curMagicDt)} DT → ${Math.trunc(newMagicDt)} DT`,
+    });
+  }
+
+  const curMdrPct = curItem ? Math.round((Number(curMeta.magic_dr ?? 0) || 0) * 100) : 0;
+  const newMdrPct = Math.round((Number(newMeta.magic_dr ?? 0) || 0) * 100);
+  const dMdr = newMdrPct - curMdrPct;
+  if (dMdr !== 0) {
+    rows.push({
+      key: 'Magic DR/Ward',
+      num: dMdr,
+      display: `${curMdrPct}% → ${newMdrPct}%`,
+    });
+  }
+
+  const curCrit = curItem ? Number(curMeta.crit_bonus ?? 0) || 0 : 0.0;
+  const newCrit = Number(newMeta.crit_bonus ?? 0) || 0.0;
+  const dCrit = Math.round((newCrit - curCrit) * 10) / 10;
+  if (dCrit !== 0) {
+    rows.push({
+      key: 'Crit',
+      num: dCrit,
+      display: `+${Math.trunc(curCrit)}% → +${Math.trunc(newCrit)}%`,
+    });
+  }
+
+  const curBlk = curItem ? Number(curMeta.block_chance ?? 0) || 0 : 0.0;
+  const newBlk = Number(newMeta.block_chance ?? 0) || 0.0;
+  const dBlk = Math.round((newBlk - curBlk) * 10) / 10;
+  if (dBlk !== 0) {
+    rows.push({
+      key: 'Block',
+      num: dBlk,
+      display: `${Math.trunc(curBlk)}% → ${Math.trunc(newBlk)}%`,
+    });
+  }
+
+  const curRange = curItem ? String(curMeta.range_band || '').trim().toLowerCase() : '';
+  const newRange = String(newMeta.range_band || '').trim().toLowerCase();
+  if ((curRange || newRange) && curRange !== newRange) {
+    rows.push({
+      key: 'Range',
+      num: null,
+      display: `${titleRangeBand(curRange)} → ${titleRangeBand(newRange)}`,
+    });
+  }
+
+  const curMpr = curItem ? Number(curMeta.mp_regen ?? 0) || 0 : 0;
+  const newMpr = Number(newMeta.mp_regen ?? 0) || 0;
+  const dMpr = Math.round(newMpr - curMpr);
+  if (dMpr !== 0) {
+    rows.push({
+      key: 'MP Regen',
+      num: dMpr,
+      display: `+${curMpr} → +${newMpr}`,
+    });
   }
 
   const curMods = curItem ? mergeNormalizedStatModifiers(curMeta) : {};

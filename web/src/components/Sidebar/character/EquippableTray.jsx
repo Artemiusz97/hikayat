@@ -364,14 +364,17 @@ const EquippableTray = ({
                         </span>
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
                           {statDeltaRows.map(({ key: statName, num, display }) => {
-                            const isUp = num > 0;
+                            const isCategorical = num === null || num === undefined || Number.isNaN(num);
+                            const isUp = !isCategorical && num > 0;
                             return (
                               <div
                                 key={statName}
                                 className={`px-2 py-1 rounded border font-mono text-[10px] flex items-center justify-between gap-1 ${
-                                  isUp
-                                    ? 'bg-emerald-950/50 border-emerald-700/50 text-emerald-300'
-                                    : 'bg-red-950/50 border-red-800/50 text-red-300'
+                                  isCategorical
+                                    ? 'bg-slate-900/60 border-slate-600/50 text-slate-200'
+                                    : isUp
+                                      ? 'bg-emerald-950/50 border-emerald-700/50 text-emerald-300'
+                                      : 'bg-red-950/50 border-red-800/50 text-red-300'
                                 }`}
                                 title={display || undefined}
                               >
@@ -379,7 +382,11 @@ const EquippableTray = ({
                                   {statName}
                                 </span>
                                 <span className="font-bold shrink-0">
-                                  {isUp ? `🔺 +${num}` : `🔻 ${num}`}
+                                  {isCategorical
+                                    ? display || '—'
+                                    : isUp
+                                      ? `🔺 +${num}`
+                                      : `🔻 ${num}`}
                                 </span>
                               </div>
                             );

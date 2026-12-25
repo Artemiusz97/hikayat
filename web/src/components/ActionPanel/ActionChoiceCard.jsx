@@ -190,7 +190,10 @@ export default function ActionChoiceCard({
       {hasSecondRow && (
         <div className="flex flex-col gap-1">
           {showSubtitle && (
-            <span className="text-[10.5px] text-gray-400 leading-snug break-words">
+            <span
+              className="text-[10.5px] text-gray-400 leading-snug break-words line-clamp-2"
+              title={rawSubtitle}
+            >
               {rawSubtitle}
             </span>
           )}
