@@ -357,29 +357,69 @@ def resolve_and_lock_opening_hook(
         faction_key=faction_key,
         preferred_location=session.get("current_location") if isinstance(session, Mapping) else None,
         hook_id=hook_id,
+        is_child=eff_is_child,
     )
     hook_ctx = normalize_hook_blueprint(raw_hook if isinstance(raw_hook, Mapping) else {})
     _sync_hook_text_fields(hook_ctx)
 
     if eff_is_child and hook_ctx.get("mature_only"):
-        non_mature = [
-            h for h in (scenario_data.list_starting_hooks(eff_scen, faction_key=faction_key) or [])
-            if isinstance(h, Mapping) and not h.get("mature_only")
+        rejected_id = hook_ctx["id"]
+        tried_ids: set[str] = {rejected_id} if rejected_id else set()
+        candidates = [
+            h
+            for h in (scenario_data.list_starting_hooks(eff_scen, faction_key=faction_key) or [])
+            if isinstance(h, Mapping)
+            and not h.get("mature_only")
+            and "mature" not in [str(b).strip().lower() for b in (h.get("feature_badges") or ())]
         ]
-        if non_mature:
-            fallback_id = str(non_mature[0].get("id") or "").strip() or None
-            raw_fallback = call_with_supported_kwargs(
+        safe_fallback: dict[str, Any] | None = None
+        for cand in candidates:
+            cand_id = str(cand.get("id") or "").strip()
+            if not cand_id or cand_id in tried_ids:
+                continue
+            tried_ids.add(cand_id)
+            raw_cand = call_with_supported_kwargs(
                 scenario_data.get_dynamic_starting_hook,
                 eff_scen,
                 session_id=session_id or 0,
                 char_name=char_name,
                 faction_key=faction_key,
-                hook_id=fallback_id,
+                hook_id=cand_id,
+                is_child=eff_is_child,
             )
-            hook_ctx = normalize_hook_blueprint(raw_fallback if isinstance(raw_fallback, Mapping) else {})
-            _sync_hook_text_fields(hook_ctx)
+            cand_ctx = normalize_hook_blueprint(raw_cand if isinstance(raw_cand, Mapping) else {})
+            _sync_hook_text_fields(cand_ctx)
+            if not cand_ctx.get("mature_only"):
+                safe_fallback = cand_ctx
+                break
+        if safe_fallback is not None:
+            hook_ctx = safe_fallback
         else:
-            hook_ctx["mature_only"] = False
+            hook_ctx = normalize_hook_blueprint(
+                {
+                    "id": "",
+                    "hook_id": "",
+                    "title": "",
+                    "teaser": "",
+                    "archetype": "hub_launchpad",
+                    "hook": "",
+                    "hook_text": "",
+                    "suggested_location": "",
+                    "preview_location": "",
+                    "directive": "Open Hub Exploration: Keep the opening scene age-appropriate and grounded in the current surroundings.",
+                    "starting_minute": 480,
+                    "mature_only": False,
+                    "is_explicit_hook": False,
+                    "social_seeds": None,
+                    "tactical_setup": None,
+                    "starting_prop": None,
+                    "cast_slots": [],
+                    "scheduled_roles": [],
+                    "codex_seed": None,
+                    "visual_cues": "",
+                }
+            )
+            _sync_hook_text_fields(hook_ctx)
 
     start_min = _coerce_int(hook_ctx.get("starting_minute"), 480) % 1440
     hook_ctx["starting_minute"] = start_min
@@ -524,42 +564,42 @@ def hydrate_opening_hook(
             tactical = seed_hook_tactical_state(session, party, eff_hook, scen_key=eff_scen)
 
         origin_meta = _build_origin_hook_meta(eff_hook, scenario_key=eff_scen, start_min=start_min)
-        marker: dict[str, Any] = {
-            "version": 1,
-            "hook_id": hook_id,
-            _ORIGIN_META_KEY: origin_meta,
-            "cast_bindings": [asdict(b) for b in cast_bindings],
-            "prop_results": [asdict(p) for p in prop_results],
-            "tactical": asdict(tactical),
-            "social_summary": dict(social_summary),
-            "live_threads": dict(live_threads),
-            "initial_physical_state": dict(synced_phys),
-            "build_angle": build_angle,
-            "sanitized_visual_cues": sanitized_cues,
-            "threat_clock_delta_pending": int(tactical.threat_clock_delta_pending or 0),
-        }
-
-        extra_patch: dict[str, Any] = {
-            _ORIGIN_META_KEY: origin_meta,
-            _HYDRATION_MARKER_KEY: marker,
-            "threat_clock_delta_pending": int(tactical.threat_clock_delta_pending or 0),
-        }
-        if hook_id:
-            extra_patch["selected_starting_hook_id"] = hook_id
-        _mirror_session_extra(session, extra_patch)
-
-        if persist_db and session_id is not None:
-            update_kwargs: dict[str, Any] = {
-                "current_minute": start_min,
-                "extra": extra_patch,
+        if persist_db:
+            marker: dict[str, Any] = {
+                "version": 1,
+                "hook_id": hook_id,
+                _ORIGIN_META_KEY: origin_meta,
+                "cast_bindings": [asdict(b) for b in cast_bindings],
+                "prop_results": [asdict(p) for p in prop_results],
+                "tactical": asdict(tactical),
+                "social_summary": dict(social_summary),
+                "live_threads": dict(live_threads),
+                "initial_physical_state": dict(synced_phys),
+                "build_angle": build_angle,
+                "sanitized_visual_cues": sanitized_cues,
+                "threat_clock_delta_pending": int(tactical.threat_clock_delta_pending or 0),
             }
-            if resolved_nid:
-                update_kwargs["current_node_id"] = resolved_nid
-            if resolved_loc:
-                update_kwargs["current_location"] = resolved_loc
-            if updated_cal is not None:
-                update_kwargs["calendar_state"] = updated_cal
-            db.update_session(session_id, **update_kwargs)
+            extra_patch: dict[str, Any] = {
+                _ORIGIN_META_KEY: origin_meta,
+                _HYDRATION_MARKER_KEY: marker,
+                "threat_clock_delta_pending": int(tactical.threat_clock_delta_pending or 0),
+            }
+            if hook_id:
+                extra_patch["selected_starting_hook_id"] = hook_id
+            _mirror_session_extra(session, extra_patch)
+
+            if session_id is not None:
+                update_kwargs: dict[str, Any] = {
+                    "current_minute": start_min,
+                    "extra": extra_patch,
+                }
+                if resolved_nid:
+                    update_kwargs["current_node_id"] = resolved_nid
+                if resolved_loc:
+                    update_kwargs["current_location"] = resolved_loc
+                if updated_cal is not None:
+                    update_kwargs["calendar_state"] = updated_cal
+                db.update_session(session_id, **update_kwargs)
 
         return HydratedOpeningHook(
             hook_id=hook_id,
