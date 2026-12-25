@@ -6,19 +6,23 @@
     "locales": {
       "pl": {
         "title": "Zlecenie w Tawernie",
-        "teaser": "Latarnie migoczą nad dębowymi stołami, najemnicy wymieniają plotki, a informator daje znak spod paleniska."
+        "teaser": "Latarnie migoczą nad dębowymi stołami, najemnicy wymieniają plotki, a informator daje znak spod paleniska.",
+        "preview_location": "Podziemna Tawerna Gildii"
       },
       "ms": {
         "title": "Kontrak di Kedai Tuak",
-        "teaser": "Lentera berkelip di atas meja kayu ek ketika askar upahan bertukar khabar angin dan pemberi maklumat memberi isyarat dari tepi pendiangan."
+        "teaser": "Lentera berkelip di atas meja kayu ek ketika askar upahan bertukar khabar angin dan pemberi maklumat memberi isyarat dari tepi pendiangan.",
+        "preview_location": "Kedai Tuak Bawah Tanah"
       },
       "de": {
         "title": "Taverne & Aufträge",
-        "teaser": "Laternen flackern über Eichentischen, Söldner tauschen Gerüchte aus und ein Informant winkt vom Kamin herüber."
+        "teaser": "Laternen flackern über Eichentischen, Söldner tauschen Gerüchte aus und ein Informant winkt vom Kamin herüber.",
+        "preview_location": "Keller-Taverne der Gilde"
       },
       "zh": {
         "title": "酒馆委托",
-        "teaser": "灯笼在橡木桌上方摇曳，佣兵们低声交换传闻，一名线人在壁炉旁朝你示意。"
+        "teaser": "灯笼在橡木桌上方摇曳，佣兵们低声交换传闻，一名线人在壁炉旁朝你示意。",
+        "preview_location": "公会地下酒馆"
       }
     },
     "archetype": "hub_launchpad",
@@ -41,10 +45,31 @@
     },
     "starting_prop": {
       "name": "Wax-Sealed Guild Contract",
-      "item_type": "tool",
-      "effect": "A bounty contract from the Adventurers' Guild detailing territorial anomalies"
+      "item_type": "Key Item",
+      "effect": "A bounty contract from the Adventurers' Guild detailing territorial anomalies",
+      "kind": "key_item"
     },
-    "visual_cues": "warm hearth firelight, wooden tavern beams, flickering candles, ambient dust, tankards on tables, lively tavern interior"
+    "visual_cues": "warm hearth firelight, wooden tavern beams, flickering candles, ambient dust, tankards on tables, lively tavern interior",
+    "location_node_id": "sub_guild_tavern",
+    "preview_location": "Guild Underground Tavern",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "tavern barkeep",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Tavern Barkeep",
+        "memory_fact": "Slid a fresh mug your way as contract whispers circled the hearth."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "guild informant",
+        "stage_role": "room_bystander",
+        "fallback_role": "Guild Informant",
+        "memory_fact": "Signaled you quietly from the corner booth near the notice board."
+      }
+    ]
   },
   {
     "id": "fantasy_bazaar_caravans",
@@ -53,19 +78,23 @@
     "locales": {
       "pl": {
         "title": "Wielki Bazar",
-        "teaser": "Jedwabne baldachimy osłaniają gwarny targ pełen kupców korzennych, magicznych osobliwości i nowo przybyłych karawan."
+        "teaser": "Jedwabne baldachimy osłaniają gwarny targ pełen kupców korzennych, magicznych osobliwości i nowo przybyłych karawan.",
+        "preview_location": "Centralna Fontanna i Bazar"
       },
       "ms": {
         "title": "Gerai Bazar Besar",
-        "teaser": "Kanopi sutera memayungi pasar terbuka yang meriah dengan penjaja rempah, barangan mistik, dan kafilah yang baru tiba."
+        "teaser": "Kanopi sutera memayungi pasar terbuka yang meriah dengan penjaja rempah, barangan mistik, dan kafilah yang baru tiba.",
+        "preview_location": "Air Pancut Pusat & Bazar"
       },
       "de": {
         "title": "Stände des Großen Basars",
-        "teaser": "Seidenbaldachine beschatten einen lebendigen Markt voller Gewürzhändler, arkaner Kuriositäten und frisch eingetroffener Karawanen."
+        "teaser": "Seidenbaldachine beschatten einen lebendigen Markt voller Gewürzhändler, arkaner Kuriositäten und frisch eingetroffener Karawanen.",
+        "preview_location": "Marktbrunnen & Basarzeile"
       },
       "zh": {
         "title": "大集市摊位",
-        "teaser": "丝绸篷布遮蔽着喧闹的露天集市，香料商贩、秘法奇物与刚抵达的商队熙来攘往。"
+        "teaser": "丝绸篷布遮蔽着喧闹的露天集市，香料商贩、秘法奇物与刚抵达的商队熙来攘往。",
+        "preview_location": "中央喷泉与集市长街"
       }
     },
     "archetype": "hub_launchpad",
@@ -89,9 +118,30 @@
     "starting_prop": {
       "name": "Merchant Coin Pouch",
       "item_type": "misc",
-      "effect": "A leather pouch jingling with trade coinage and exotic tokens"
+      "effect": "A leather pouch jingling with trade coinage and exotic tokens",
+      "kind": "portable_prop"
     },
-    "visual_cues": "bright morning sun, colorful fabric awnings, drifting spice incense, bustling bazaar crowd, vibrant fantasy marketplace"
+    "visual_cues": "bright morning sun, colorful fabric awnings, drifting spice incense, bustling bazaar crowd, vibrant fantasy marketplace",
+    "location_node_id": "sub_market_arch",
+    "preview_location": "Central Fountain & Bazaar Row",
+    "weather_policy": "live",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "silk merchant",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Silk Merchant",
+        "memory_fact": "Traded caravan price notes with you beneath the silk awning."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "caravan guard",
+        "stage_role": "room_bystander",
+        "fallback_role": "Caravan Guard",
+        "memory_fact": "Kept watch over the fresh freight wagons while sizing up passersby."
+      }
+    ]
   },
   {
     "id": "fantasy_guild_registry",
@@ -100,19 +150,23 @@
     "locales": {
       "pl": {
         "title": "Rejestr Gildii",
-        "teaser": "Zwiadowcy składają świeże raporty pod kamiennymi łukami, a dowódcy wypraw werbują towarzyszy przy księdze zleceń."
+        "teaser": "Zwiadowcy składają świeże raporty pod kamiennymi łukami, a dowódcy wypraw werbują towarzyszy przy księdze zleceń.",
+        "preview_location": "Główna Hala Gildii"
       },
       "ms": {
         "title": "Pendaftaran Dewan Persatuan",
-        "teaser": "Peninjau menyerahkan laporan baharu di bawah gerbang batu yang tinggi sementara ketua ekspedisi mencari rekrut di buku misi."
+        "teaser": "Peninjau menyerahkan laporan baharu di bawah gerbang batu yang tinggi sementara ketua ekspedisi mencari rekrut di buku misi.",
+        "preview_location": "Dewan Utama Persatuan"
       },
       "de": {
         "title": "Gildenhalle & Register",
-        "teaser": "Späher melden unter steinernen Gewölben neue Vorfälle, während Expeditionsleiter am Auftragsbuch Gefährten anwerben."
+        "teaser": "Späher melden unter steinernen Gewölben neue Vorfälle, während Expeditionsleiter am Auftragsbuch Gefährten anwerben.",
+        "preview_location": "Haupthalle der Gilde"
       },
       "zh": {
         "title": "冒险者公会大厅",
-        "teaser": "斥候们在穹顶石柱下汇报边境异动，各路领队正围在委托簿前招募同伴。"
+        "teaser": "斥候们在穹顶石柱下汇报边境异动，各路领队正围在委托簿前招募同伴。",
+        "preview_location": "公会大厅与委托前台"
       }
     },
     "archetype": "hub_launchpad",
@@ -135,10 +189,31 @@
     },
     "starting_prop": {
       "name": "Adventurer Guild Badge",
-      "item_type": "tool",
-      "effect": "A bronze guild insignia granting access to official quest ledgers and outpost waystations"
+      "item_type": "Key Item",
+      "effect": "A bronze guild insignia granting access to official quest ledgers and outpost waystations",
+      "kind": "key_item"
     },
-    "visual_cues": "lofty guild hall, vaulted stone ceilings, sunlight through tall arched windows, parchment notice board, armored guild members"
+    "visual_cues": "lofty guild hall, vaulted stone ceilings, bright daylight through tall arched windows, parchment notice board, armored guild members",
+    "location_node_id": "sub_guild_lobby",
+    "preview_location": "Main Guild Hall & Quest Lobby",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "guild registrar",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Guild Registrar",
+        "memory_fact": "Stamped your ledger entry beneath the vaulted quest arches."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "veteran scout",
+        "stage_role": "room_bystander",
+        "fallback_role": "Veteran Scout",
+        "memory_fact": "Filed fresh border reports within earshot of the front counter."
+      }
+    ]
   },
   {
     "id": "fantasy_watchtower_overlook",
@@ -147,19 +222,23 @@
     "locales": {
       "pl": {
         "title": "Graniczna Strażnica",
-        "teaser": "Poranny wiatr omiata wysoką kamienną warownię, gdzie zwiadowcy grzeją dłonie i wypatrują ruchu w odległej dolinie."
+        "teaser": "Poranny wiatr omiata wysoką kamienną warownię, gdzie zwiadowcy grzeją dłonie i wypatrują ruchu w odległej dolinie.",
+        "preview_location": "Wykuta w Granicie Strażnica"
       },
       "ms": {
         "title": "Menara Kawalan Sempadan",
-        "teaser": "Angin subuh menyapu kubu batu di tanah tinggi ketika renjer sempadan memanaskan tangan sambil meninjau lembah yang luas."
+        "teaser": "Angin subuh menyapu kubu batu di tanah tinggi ketika renjer sempadan memanaskan tangan sambil meninjau lembah yang luas.",
+        "preview_location": "Rumah Gerbang Granit"
       },
       "de": {
         "title": "Grenzwachturm",
-        "teaser": "Morgenwind fegt über eine hochgelegene Steingarnison, während Grenzläufer sich die Hände wärmen und das weite Tal mustern."
+        "teaser": "Morgenwind fegt über eine hochgelegene Steingarnison, während Grenzläufer sich die Hände wärmen und das weite Tal mustern.",
+        "preview_location": "Granit-Torhaus der Bergfeste"
       },
       "zh": {
         "title": "边境瞭望塔",
-        "teaser": "黎明的寒风掠过高山石堡，边境巡林客围着火盆取暖并眺望远方山谷。"
+        "teaser": "黎明的寒风掠过高山石堡，边境巡林客围着火盆取暖并眺望远方山谷。",
+        "preview_location": "花岗岩关隘门楼"
       }
     },
     "archetype": "hub_launchpad",
@@ -183,9 +262,30 @@
     "starting_prop": {
       "name": "Frontier Spyglass",
       "item_type": "tool",
-      "effect": "A brass telescoping lens useful for scouting distant valleys and spotting mountain ambushes"
+      "effect": "A brass telescoping lens useful for scouting distant valleys and spotting mountain ambushes",
+      "kind": "portable_prop"
     },
-    "visual_cues": "crisp morning mountain dawn, stone battlement, glowing iron brazier, sweeping pine valley view, windblown hair"
+    "visual_cues": "crisp morning mountain dawn, stone battlement, glowing iron brazier, sweeping pine valley view, windblown hair",
+    "location_node_id": "sub_granite_gates",
+    "preview_location": "Carved Granite Gatehouse",
+    "weather_policy": "live",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "frontier ranger",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Frontier Ranger",
+        "memory_fact": "Shared the valley lookout with you beside the glowing stone brazier."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "garrison sentinel",
+        "stage_role": "room_bystander",
+        "fallback_role": "Garrison Sentinel",
+        "memory_fact": "Stood watch along the granite parapet scanning the ridge."
+      }
+    ]
   },
   {
     "id": "fantasy_arcane_conservatory",
@@ -194,19 +294,23 @@
     "locales": {
       "pl": {
         "title": "Arkana Konserwatorium",
-        "teaser": "Światło sączy się przez witraże na unoszące się księgi, a uczeni magowie spierają się o niespokojne linie mocy pod kopułą."
+        "teaser": "Światło sączy się przez witraże na unoszące się księgi, a uczeni magowie spierają się o niespokojne linie mocy pod kopułą.",
+        "preview_location": "Apteka Alchemika i Zielarza"
       },
       "ms": {
         "title": "Konservatori Arkana",
-        "teaser": "Cahaya matahari menembusi kaca berwarna ke arah kitab terapung ketika ahli sihir sarjana membincangkan aliran ley yang bergolak."
+        "teaser": "Cahaya matahari menembusi kaca berwarna ke arah kitab terapung ketika ahli sihir sarjana membincangkan aliran ley yang bergolak.",
+        "preview_location": "Apotek Alkemis & Herba"
       },
       "de": {
         "title": "Arkanes Konservatorium",
-        "teaser": "Sonnenlicht fällt durch Buntglas auf schwebende Folianten, während Gelehrtenmagier unter der Kuppel über unruhige Leylinien streiten."
+        "teaser": "Sonnenlicht fällt durch Buntglas auf schwebende Folianten, während Gelehrtenmagier unter der Kuppel über unruhige Leylinien streiten.",
+        "preview_location": "Alchemisten- & Kräuterapotheke"
       },
       "zh": {
         "title": "奥术学院温室",
-        "teaser": "彩绘玻璃透下晨光洒在悬浮魔典上，学者法师们正围绕穹顶下波动的地脉争论不休。"
+        "teaser": "彩绘玻璃透下晨光洒在悬浮魔典上，学者法师们正围绕穹顶下波动的地脉争论不休。",
+        "preview_location": "炼金与草药工坊"
       }
     },
     "archetype": "hub_launchpad",
@@ -230,9 +334,35 @@
     "starting_prop": {
       "name": "Resonating Leyline Crystal",
       "item_type": "tool",
-      "effect": "A tuned crystal prism that pulses softly when near magical anomalies or hidden wards"
+      "effect": "A tuned crystal prism that pulses softly when near magical anomalies or hidden wards",
+      "kind": "portable_prop"
     },
-    "visual_cues": "stained glass kaleidoscope light, floating grimoires, polished marble floors, rotating brass armillary sphere, arcane shimmer"
+    "visual_cues": "stained glass kaleidoscope light, floating grimoires, polished marble floors, rotating brass armillary sphere, arcane shimmer",
+    "location_node_id": "sub_alchemy_stall",
+    "preview_location": "Alchemist & Herbalist Apothecary",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "scholar mage",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Scholar Mage",
+        "memory_fact": "Debated shifting leyline harmonics with you near the brass orrery."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "academy arcanist",
+        "stage_role": "room_bystander",
+        "fallback_role": "Academy Arcanist",
+        "memory_fact": "Recorded flickering crystal readings along the gallery shelf."
+      }
+    ],
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Apothecary notes mention harmonic chimes echoing near old boundary stones whenever leyline pressure shifts."
+    }
   },
   {
     "id": "fantasy_mountain_ambush",
@@ -241,19 +371,23 @@
     "locales": {
       "pl": {
         "title": "Zasadzka na Przełęczy",
-        "teaser": "Odłamki drewna i kurz unoszą się nad wąską górską przełęczą, gdy rabusie atakują wywrócony wóz."
+        "teaser": "Odłamki drewna i kurz unoszą się nad wąską górską przełęczą, gdy rabusie atakują wywrócony wóz.",
+        "preview_location": "Wietrzna Serpentyna Górska"
       },
       "ms": {
         "title": "Serang Hendap Genting",
-        "teaser": "Serpihan kayu dan debu memenuhi laluan sempit di pergunungan apabila penyamun menyerang pedati yang terbalik."
+        "teaser": "Serpihan kayu dan debu memenuhi laluan sempit di pergunungan apabila penyamun menyerang pedati yang terbalik.",
+        "preview_location": "Selekoh Genting Berangin"
       },
       "de": {
         "title": "Hinterhalt am Gebirgspass",
-        "teaser": "Holzsplitter und Staub erfüllen einen engen Bergpass, als Plünderer deinen umgestürzten Transportwagen überfallen."
+        "teaser": "Holzsplitter und Staub erfüllen einen engen Bergpass, als Plünderer deinen umgestürzten Transportwagen überfallen.",
+        "preview_location": "Windige Bergserpentine"
       },
       "zh": {
         "title": "山口伏击",
-        "teaser": "碎裂的木屑与尘烟笼罩着狭窄山道，劫匪正趁着马车倾覆之际发动突袭。"
+        "teaser": "碎裂的木屑与尘烟笼罩着狭窄山道，劫匪正趁着马车倾覆之际发动突袭。",
+        "preview_location": "山道回环险隘"
       }
     },
     "archetype": "in_media_res",
@@ -275,11 +409,65 @@
       "is_wet": 0
     },
     "starting_prop": {
-      "name": "Sturdy Climbing Piton",
-      "item_type": "tool",
-      "effect": "Heavy steel piton and rope coil useful for securing footholds on steep mountain cliffs"
+      "name": "Alchemist Flash-Spark Pouch",
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A volatile chalk-and-flint powder satchel that bursts in a blinding flash, staggering nearby ambushers.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "explosive_fire"
+        ],
+        "damage": 20,
+        "inflict_status": [
+          "Blinded",
+          "Staggered"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "qty": 1
+      }
     },
-    "visual_cues": "dramatic golden hour lighting, splintered wooden wagon, dust plumes, drawn steel weapons, rocky mountain incline"
+    "visual_cues": "dramatic golden hour lighting, splintered wooden wagon, dust plumes, drawn steel weapons, rocky mountain incline",
+    "location_node_id": "sub_cliff_switchback",
+    "preview_location": "Windswept Switchback & Alcove",
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
+    "cast_slots": [
+      {
+        "source": "role_fallback",
+        "role_hint": "wagon driver",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Panicked Wagon Driver",
+        "memory_fact": "Braced beside you behind the shattered wagon wheel during the ambush.",
+        "emotional_tone": "shaken"
+      }
+    ],
+    "tactical_setup": {
+      "mode": "active_skirmish",
+      "cover_prop": "splintered wagon",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "Orc Marauder",
+        "title": "Pass Ambush: Orc Marauder",
+        "lead_text": "Scout notes warn an Orc Marauder leads ridge-road charges from the blind switchback turn."
+      },
+      "enemies": [
+        {
+          "template_hint": "Orc Marauder",
+          "role_tier": "standard"
+        }
+      ]
+    }
   },
   {
     "id": "fantasy_palisade_siege",
@@ -288,19 +476,23 @@
     "locales": {
       "pl": {
         "title": "Nocne Oblężenie Palisady",
-        "teaser": "Pochodnie płoną na drewnianej palisadzie, gdy z mrocznego lasu na zewnętrzną bramę naciera wataha bestii."
+        "teaser": "Pochodnie płoną na drewnianej palisadzie, gdy z mrocznego lasu na zewnętrzną bramę naciera wataha bestii.",
+        "preview_location": "Polana i Obóz przy Szlaku"
       },
       "ms": {
         "title": "Kepungan Kubu Malam",
-        "teaser": "Obor menyala di atas pagar kayu sempadan ketika segerombolan makhluk buas menyerbu keluar dari bayang hutan ke arah pintu luar."
+        "teaser": "Obor menyala di atas pagar kayu sempadan ketika segerombolan makhluk buas menyerbu keluar dari bayang hutan ke arah pintu luar.",
+        "preview_location": "Kawasan Lapang Kem Sempadan"
       },
       "de": {
         "title": "Belagerung der Palisade",
-        "teaser": "Pechfackeln lodern auf einer hölzernen Grenzpalisade, während leuchtende Augen aus dem dunklen Wald auf das Außentor zustürmen."
+        "teaser": "Pechfackeln lodern auf einer hölzernen Grenzpalisade, während leuchtende Augen aus dem dunklen Wald auf das Außentor zustürmen.",
+        "preview_location": "Lichtung & Lager am Waldpfad"
       },
       "zh": {
         "title": "夜袭木栅哨所",
-        "teaser": "松明火把在边境木墙上熊熊燃烧，成群野兽正从幽暗森林阴影中直扑外门。"
+        "teaser": "松明火把在边境木墙上熊熊燃烧，成群野兽正从幽暗森林阴影中直扑外门。",
+        "preview_location": "林缘营地与木栅外门"
       }
     },
     "archetype": "in_media_res",
@@ -322,11 +514,70 @@
       "is_wet": 0
     },
     "starting_prop": {
-      "name": "Pineguard Signal Horn",
-      "item_type": "tool",
-      "effect": "A carved ram horn capable of sounding rallying calls across distant outpost garrisons"
+      "name": "Pineguard Pitch Smoke Vial",
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A stoppered ceramic vial packed with resinous embers that releases thick blinding smoke for swift repositioning.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "smoke_bomb",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "smoke_bomb"
+        ],
+        "damage": 0,
+        "inflict_status": [
+          "Blinded"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "qty": 1
+      }
     },
-    "visual_cues": "night battle, blazing pitch torches, splintering wooden palisade, glowing predator eyes in dark woods, glowing embers"
+    "visual_cues": "night battle, blazing pitch torches, splintering wooden palisade, glowing predator eyes in dark woods, glowing embers",
+    "location_node_id": "sub_trail_clearing",
+    "preview_location": "Trailhead Clearing & Camp",
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "militia scout",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Desperate Militia Scout",
+        "memory_fact": "Held the shuddering timber beam beside you as raiders closed in.",
+        "emotional_tone": "urgent"
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "garrison archer",
+        "stage_role": "room_bystander",
+        "fallback_role": "Garrison Archer",
+        "memory_fact": "Nocked torch-lit arrows above the outer palisade gate."
+      }
+    ],
+    "tactical_setup": {
+      "mode": "active_skirmish",
+      "cover_prop": "timber palisade",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "Goblin Skirmisher",
+        "title": "Perimeter Warning: Goblin Skirmisher",
+        "lead_text": "Outpost torches reveal a Goblin Skirmisher darting out of the forest shadows to test the cracked outer gate bar."
+      },
+      "enemies": [
+        {
+          "template_hint": "Goblin Skirmisher",
+          "role_tier": "standard"
+        }
+      ]
+    }
   },
   {
     "id": "fantasy_flooded_bridge",
@@ -335,19 +586,23 @@
     "locales": {
       "pl": {
         "title": "Pękający Most nad Przełomem",
-        "teaser": "Nagła powódź uderza w kołyszący się kamienny most, krusząc środkowy łuk wprost pod twoimi stopami."
+        "teaser": "Nagła powódź uderza w kołyszący się kamienny most, krusząc środkowy łuk wprost pod twoimi stopami.",
+        "preview_location": "Most nad Przełomem"
       },
       "ms": {
         "title": "Jambatan Gaung Retak",
-        "teaser": "Arus banjir kilat menghentam jambatan batu yang bergoyang lalu meretakkan gerbang tengah di bawah tapak kakimu."
+        "teaser": "Arus banjir kilat menghentam jambatan batu yang bergoyang lalu meretakkan gerbang tengah di bawah tapak kakimu.",
+        "preview_location": "Jambatan Gaung Tali"
       },
       "de": {
         "title": "Geborstene Schluchtbrücke",
-        "teaser": "Eine Sturzflut prallt gegen eine schwankende Steinbrücke und lässt den Mittelbogen unter deinen Stiefeln zerbersten."
+        "teaser": "Eine Sturzflut prallt gegen eine schwankende Steinbrücke und lässt den Mittelbogen unter deinen Stiefeln zerbersten.",
+        "preview_location": "Hängebrücke über der Schlucht"
       },
       "zh": {
         "title": "崩裂的峡谷石桥",
-        "teaser": "突如其来的山洪猛烈冲刷着摇晃的石桥，中央拱券正在你脚下寸寸断裂。"
+        "teaser": "突如其来的山洪猛烈冲刷着摇晃的石桥，中央拱券正在你脚下寸寸断裂。",
+        "preview_location": "峡谷索桥与断拱"
       }
     },
     "archetype": "in_media_res",
@@ -365,14 +620,41 @@
       "holding": "frayed safety tether",
       "stance": "Defensive",
       "composure": "adrenaline_spiked",
-      "is_wet": 1
+      "is_wet": 0
     },
     "starting_prop": {
       "name": "Reinforced Grappling Hook",
       "item_type": "tool",
-      "effect": "A weighted three-pronged steel hook with twenty feet of braided rope"
+      "effect": "A weighted three-pronged steel hook with twenty feet of braided rope",
+      "kind": "portable_prop"
     },
-    "visual_cues": "raging whitewater torrent, water spray, fractured stone archway, dramatic mist, desperate grip on wet stones"
+    "visual_cues": "raging whitewater torrent, water spray, fractured stone archway, dramatic mist, desperate grip on wet stones",
+    "location_node_id": "sub_chasm_bridge",
+    "preview_location": "Gorge Rope-and-Plank Bridge",
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "caravan scout",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Stranded Caravan Scout",
+        "memory_fact": "Clung to the frayed lifeline across from you above the churning gorge.",
+        "emotional_tone": "tense"
+      }
+    ],
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "stone bridge parapet",
+      "cover_tier": "light",
+      "non_lethal_default": true,
+      "threat_clock_delta": 0,
+      "round1_intel": {
+        "target_phrase": "cracked keystone",
+        "title": "Bridge Stress Fracture",
+        "lead_text": "The swaying span leans hard toward the western anchor rope; relieving load off the cracked keystone buys breathing room."
+      }
+    }
   },
   {
     "id": "fantasy_construct_breach",
@@ -381,19 +663,23 @@
     "locales": {
       "pl": {
         "title": "Wyłom w Bramie Stolicy",
-        "teaser": "O zmierzchu biją dzwony alarmowe przed murami stolicy, gdy zbuntowany konstrukt roztrzaskuje żelazną kratę."
+        "teaser": "O zmierzchu biją dzwony alarmowe przed murami stolicy, gdy zbuntowany konstrukt roztrzaskuje żelazną kratę.",
+        "preview_location": "Wielka Brama Zamkowa"
       },
       "ms": {
         "title": "Amukan Konstruk Gerbang",
-        "teaser": "Loceng amaran berbunyi di luar tembok ibu kota apabila konstruk arkana yang mengamuk merempuh pintu besi."
+        "teaser": "Loceng amaran berbunyi di luar tembok ibu kota apabila konstruk arkana yang mengamuk merempuh pintu besi.",
+        "preview_location": "Pintu Gerbang Besar Istana"
       },
       "de": {
         "title": "Durchbruch am Fallgatter",
-        "teaser": "Alarmglocken läuten in der Dämmerung vor den Toren der Hauptstadt, als ein abtrünniges Konstrukt das Eisengitter zerschmettert."
+        "teaser": "Alarmglocken läuten in der Dämmerung vor den Toren der Hauptstadt, als ein abtrünniges Konstrukt das Eisengitter zerschmettert.",
+        "preview_location": "Großes Burgtor & Hof"
       },
       "zh": {
         "title": "王都城门失控",
-        "teaser": "暮色中警钟骤响，一具失控的奥术构装体正撞碎王都外城的铁闸门。"
+        "teaser": "暮色中警钟骤响，一具失控的奥术构装体正撞碎王都外城的铁闸门。",
+        "preview_location": "王城大门与庭院"
       }
     },
     "archetype": "in_media_res",
@@ -415,11 +701,66 @@
       "is_wet": 0
     },
     "starting_prop": {
-      "name": "Arcane Dispelling Glyph",
-      "item_type": "tool",
-      "effect": "A one-use inscribed rune scroll that can short-circuit arcane enchantments and constructs"
+      "name": "Arcane Dispelling Flash-Glyph",
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "An inscribed sigil charge that erupts in neutralizing static, blinding and staggering rogue constructs.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "shock"
+        ],
+        "damage": 24,
+        "inflict_status": [
+          "Blinded",
+          "Staggered"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "qty": 1
+      }
     },
-    "visual_cues": "dusk twilight, clanging bronze alarm bells, crackling blue electrical magic arcs, smoking iron rubble, shattered gate"
+    "visual_cues": "dusk twilight, clanging bronze alarm bells, crackling blue electrical magic arcs, smoking iron rubble, shattered gate",
+    "location_node_id": "sub_palace_gate",
+    "preview_location": "Castle Great Gate & Courtyard",
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "city guard",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Wounded City Guard",
+        "memory_fact": "Called out warning arcs from behind the shattered portcullis rubble.",
+        "emotional_tone": "strained"
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "gate captain",
+        "stage_role": "room_bystander",
+        "fallback_role": "Capital Gate Captain",
+        "memory_fact": "Directed defenders away from the sparking archway."
+      }
+    ],
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "fallen portcullis debris",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "Arcane Golem",
+        "title": "Portcullis Breach: Arcane Golem",
+        "lead_text": "Gate engineers flagged exposed sigil seams on the rogue Arcane Golem whenever its iron arms draw back."
+      }
+    }
   },
   {
     "id": "fantasy_crystal_quake",
@@ -428,19 +769,23 @@
     "locales": {
       "pl": {
         "title": "Wstrząs w Kryształowej Grocie",
-        "teaser": "Podziemny wstrząs rozdziera dno jaskini, sypiąc świecącymi odłamkami nad otwierającą się przepaścią."
+        "teaser": "Podziemny wstrząs rozdziera dno jaskini, sypiąc świecącymi odłamkami nad otwierającą się przepaścią.",
+        "preview_location": "Łuk Pryzmatycznej Groty"
       },
       "ms": {
         "title": "Gempa Gua Kristal",
-        "teaser": "Gegaran bawah tanah membelah lantai gua lalu memecahkan kristal bercahaya dan membuka jurang baharu."
+        "teaser": "Gegaran bawah tanah membelah lantai gua lalu memecahkan kristal bercahaya dan membuka jurang baharu.",
+        "preview_location": "Gerbang Gua Prisma"
       },
       "de": {
         "title": "Beben in der Kristallgrotte",
-        "teaser": "Ein unterirdisches Beben spaltet den Grottenboden, lässt leuchtende Splitter regnen und reißt einen Abgrund auf."
+        "teaser": "Ein unterirdisches Beben spaltet den Grottenboden, lässt leuchtende Splitter regnen und reißt einen Abgrund auf.",
+        "preview_location": "Prisma-Grottenbogen"
       },
       "zh": {
         "title": "晶洞地裂",
-        "teaser": "地下震颤撕裂了晶簇洞穴地面，发光晶屑四溅，一道深渊正从脚下裂开。"
+        "teaser": "地下震颤撕裂了晶簇洞穴地面，发光晶屑四溅，一道深渊正从脚下裂开。",
+        "preview_location": "棱晶洞穴拱口"
       }
     },
     "archetype": "in_media_res",
@@ -464,9 +809,43 @@
     "starting_prop": {
       "name": "Dwarven Mining Pick",
       "item_type": "tool",
-      "effect": "A heavy tempered pickaxe suitable for cutting footholds in stone or prying cave rubble"
+      "effect": "A heavy tempered pickaxe suitable for cutting footholds in stone or prying cave rubble",
+      "kind": "portable_prop"
     },
-    "visual_cues": "vibrant glowing teal crystal shards, dust motes falling from cavern ceiling, dark yawning chasm, cinematic underground lighting"
+    "visual_cues": "vibrant glowing teal crystal shards, dust motes falling from cavern ceiling, dark yawning chasm, cinematic underground lighting",
+    "location_node_id": "sub_grotto_mouth",
+    "preview_location": "Prism Cavern Archway",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "cavern miner",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Trapped Cavern Miner",
+        "memory_fact": "Steadied the shaking ledge beside you as crystal dust poured overhead.",
+        "emotional_tone": "anxious"
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "dwarven prospector",
+        "stage_role": "room_bystander",
+        "fallback_role": "Dwarven Prospector",
+        "memory_fact": "Marked safer basalt footing back toward the cavern mouth."
+      }
+    ],
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "crystal boulder",
+      "cover_tier": "heavy",
+      "non_lethal_default": true,
+      "threat_clock_delta": 0,
+      "round1_intel": {
+        "target_phrase": "fault seam",
+        "title": "Geode Tremor Pattern",
+        "lead_text": "Loose teal prisms vibrate moments before the fault seam shifts, marking which ledge holds weight."
+      }
+    }
   },
   {
     "id": "fantasy_sunken_moonwell",
@@ -475,19 +854,23 @@
     "locales": {
       "pl": {
         "title": "Pieczęć Zatopionej Ruiny",
-        "teaser": "Poranna mgła rozstępuje się przed zarośniętym łukiem zatopionych ruin, gdzie nad cichym źródłem budzą się runy."
+        "teaser": "Poranna mgła rozstępuje się przed zarośniętym łukiem zatopionych ruin, gdzie nad cichym źródłem budzą się runy.",
+        "preview_location": "Święta Niecka Księżycowa"
       },
       "ms": {
         "title": "Meterai Runtuhan Telaga Bulan",
-        "teaser": "Kabus subuh berpecah di hadapan gerbang purba berselirat ivy apabila rune yang terpendam kembali menyala."
+        "teaser": "Kabus subuh berpecah di hadapan gerbang purba berselirat ivy apabila rune yang terpendam kembali menyala.",
+        "preview_location": "Kolam Telaga Bulan Suci"
       },
       "de": {
         "title": "Siegel des Mondbrunnens",
-        "teaser": "Morgennebel teilt sich vor einem efeubewachsenen Ruinenbogen, an dem schlummernde Runen über einem stillen Becken aufflammen."
+        "teaser": "Morgennebel teilt sich vor einem efeubewachsenen Ruinenbogen, an dem schlummernde Runen über einem stillen Becken aufflammen.",
+        "preview_location": "Heiliges Mondbrunnenbecken"
       },
       "zh": {
         "title": "月泉遗迹封印",
-        "teaser": "晨雾在缠满常春藤的古老石拱前散开，沉睡的符文正于幽静泉池旁重新亮起。"
+        "teaser": "晨雾在缠满常春藤的古老石拱前散开，沉睡的符文正于幽静泉池旁重新亮起。",
+        "preview_location": "神圣月泉盆地"
       }
     },
     "archetype": "delve_threshold",
@@ -510,10 +893,36 @@
     },
     "starting_prop": {
       "name": "Runic Charcoal Rubbing",
-      "item_type": "tool",
-      "effect": "A transcription of the ancient gate inscriptions showing lock sequences and warning wards"
+      "item_type": "Key Item",
+      "effect": "A transcription of the ancient gate inscriptions showing lock sequences and warning wards",
+      "kind": "key_item"
     },
-    "visual_cues": "pale dawn mist, ivy-draped stone columns, glowing teal runic glyphs, still moonlit water, ancient mossy stones"
+    "visual_cues": "pale dawn mist, ivy-draped stone columns, glowing teal runic glyphs, still moonlit water, ancient mossy stones",
+    "location_node_id": "sub_sacred_moonwell",
+    "preview_location": "Sacred Moonwell Basin",
+    "weather_policy": "live",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "ancient scribe",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Ancient Scribe",
+        "memory_fact": "Compared fresh charcoal rubbings with you beside the glowing basin."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "expedition scout",
+        "stage_role": "room_bystander",
+        "fallback_role": "Expedition Scout",
+        "memory_fact": "Checked the mossy perimeter arches for disturbed tracks."
+      }
+    ],
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Runic basin inscriptions hint that offerings laid in silence awaken older druidic ward paths."
+    }
   },
   {
     "id": "fantasy_ossuary_gate",
@@ -522,19 +931,23 @@
     "locales": {
       "pl": {
         "title": "Wrota Górskich Katakumb",
-        "teaser": "Chłodny podziemny podmuch szepcze wśród rzeźbionych gargulców przy żelaznej kracie zapieczętowanych grobowców."
+        "teaser": "Chłodny podziemny podmuch szepcze wśród rzeźbionych gargulców przy żelaznej kracie zapieczętowanych grobowców.",
+        "preview_location": "Wejście z Kratą i Obóz"
       },
       "ms": {
         "title": "Gerbang Makam Pergunungan",
-        "teaser": "Tiupan angin bawah tanah yang dingin berbisik melepasi ukiran gargoyle di pintu besi katakomba yang terkurung."
+        "teaser": "Tiupan angin bawah tanah yang dingin berbisik melepasi ukiran gargoyle di pintu besi katakomba yang terkurung.",
+        "preview_location": "Pintu Gerigi & Kem Penjelajah"
       },
       "de": {
         "title": "Tor der Gebirgskatabomben",
-        "teaser": "Kühle unterirdische Zugluft flüstert an steinernen Wasserspeiern vorbei am versiegelten Eisentor der Berggrüfte."
+        "teaser": "Kühle unterirdische Zugluft flüstert an steinernen Wasserspeiern vorbei am versiegelten Eisentor der Berggrüfte.",
+        "preview_location": "Fallgatter-Zugang & Lager"
       },
       "zh": {
         "title": "山岳地下墓穴铁门",
-        "teaser": "刺骨的地底阴风吹过石像鬼雕像，在尘封的山地墓穴铁闸门前低语。"
+        "teaser": "刺骨的地底阴风吹过石像鬼雕像，在尘封的山地墓穴铁闸门前低语。",
+        "preview_location": "铁闸入口与探险营地"
       }
     },
     "archetype": "delve_threshold",
@@ -558,9 +971,35 @@
     "starting_prop": {
       "name": "Ever-Burning Tallow Torch",
       "item_type": "tool",
-      "effect": "A chemically treated torch that resists damp underground drafts and sheds steady yellow light"
+      "effect": "A chemically treated torch that resists damp underground drafts and sheds steady yellow light",
+      "kind": "portable_prop"
     },
-    "visual_cues": "crepuscular sunset fading outside, dark stone archway, flickering orange torchlight, carved stone skulls, cold breath mist"
+    "visual_cues": "crepuscular sunset fading outside, dark stone archway, flickering orange torchlight, carved stone skulls, cold breath mist",
+    "location_node_id": "sub_antechamber_hall",
+    "preview_location": "Portcullis Entry & Explorer Camp",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "grave keeper",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Grave Keeper",
+        "memory_fact": "Unlatched the outer warning chain beside you at the iron grate."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "catacomb guide",
+        "stage_role": "room_bystander",
+        "fallback_role": "Catacomb Guide",
+        "memory_fact": "Checked oil levels on the camp lanterns before descent."
+      }
+    ],
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Grave-keeper logs warn that cold drafts rising up the ossuary steps carry whispers of broken seals."
+    }
   },
   {
     "id": "fantasy_arcane_spire",
@@ -569,19 +1008,23 @@
     "locales": {
       "pl": {
         "title": "Zrujnowana Iglica Magów",
-        "teaser": "Strzaskane marmurowe schody unoszą się nad koronami pradawnych drzew u progu zrujnowanej wieży."
+        "teaser": "Strzaskane marmurowe schody unoszą się nad koronami pradawnych drzew u progu zrujnowanej wieży.",
+        "preview_location": "Krąg Kamieni i Łuk Korzeni"
       },
       "ms": {
         "title": "Menara Arkana Runtuh",
-        "teaser": "Tangga marmar yang retak terapung di atas kanopi hutan purba di ambang menara sihir yang musnah."
+        "teaser": "Tangga marmar yang retak terapung di atas kanopi hutan purba di ambang menara sihir yang musnah.",
+        "preview_location": "Batu Tegak & Gerbang Akar"
       },
       "de": {
         "title": "Zerborstene Arkanspitze",
-        "teaser": "Geborstene Marmorstufen schweben über dem uralten Blätterdach vor der Schwelle eines zerfallenen Magierturms."
+        "teaser": "Geborstene Marmorstufen schweben über dem uralten Blätterdach vor der Schwelle eines zerfallenen Magierturms.",
+        "preview_location": "Steinkreis & Wurzelbogen"
       },
       "zh": {
         "title": "破碎奥术尖塔",
-        "teaser": "断裂的大理石阶梯悬浮在远古林冠之上，前方正是倾颓法师塔的入口前厅。"
+        "teaser": "断裂的大理石阶梯悬浮在远古林冠之上，前方正是倾颓法师塔的入口前厅。",
+        "preview_location": "立石阵与古根拱门"
       }
     },
     "archetype": "delve_threshold",
@@ -604,9 +1047,28 @@
     "starting_prop": {
       "name": "Harmonic Tuning Rod",
       "item_type": "tool",
-      "effect": "A silver rod that vibrates near anti-gravity fields and hidden levitation platforms"
+      "effect": "A silver rod that vibrates near anti-gravity fields and hidden levitation platforms",
+      "kind": "portable_prop"
     },
-    "visual_cues": "morning rays filtering through colossal canopy leaves, floating fractured marble blocks, purple arcane motes, towering spire"
+    "visual_cues": "morning rays filtering through colossal canopy leaves, floating fractured marble blocks, purple arcane motes, towering spire",
+    "location_node_id": "sub_root_circle",
+    "preview_location": "Standing Stones & Root Arch",
+    "weather_policy": "live",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "archaeologist",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Arcane Archaeologist",
+        "memory_fact": "Measured levitation drift beside you along the broken marble steps."
+      }
+    ],
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Floating marble fragments pulse in rhythm with the standing stones beneath the canopy."
+    }
   },
   {
     "id": "fantasy_waterfall_vault",
@@ -615,24 +1077,28 @@
     "locales": {
       "pl": {
         "title": "Krasnoludzka Śluza za Wodospadem",
-        "teaser": "Za grzmiącą kaskadą górskiego wodospadu pokryte osadem krasnoludzkie wrota zębate strzegą zapomnianych sztolni."
+        "teaser": "Za grzmiącą kaskadą górskiego wodospadu pokryte osadem krasnoludzkie wrota zębate strzegą zapomnianych sztolni.",
+        "preview_location": "Stemplowany Tunel Kopalniany"
       },
       "ms": {
         "title": "Pintu Letupan di Sebalik Air Terjun",
-        "teaser": "Di sebalik air terjun gunung yang menderu, pintu gear kerdil bersalut mineral mengawal terowong lombong lama."
+        "teaser": "Di sebalik air terjun gunung yang menderu, pintu gear kerdil bersalut mineral mengawal terowong lombong lama.",
+        "preview_location": "Terowong Kereta Lombong"
       },
       "de": {
         "title": "Zwergisches Wasserfalltor",
-        "teaser": "Hinter einem tosenden Bergwasserfall verbirgt ein verkrustetes Zwergentor aus Zahnrädern vergessene Tiefenstollen."
+        "teaser": "Hinter einem tosenden Bergwasserfall verbirgt ein verkrustetes Zwergentor aus Zahnrädern vergessene Tiefenstollen.",
+        "preview_location": "Holzgestützter Lorenstollen"
       },
       "zh": {
         "title": "瀑布后的矮人闸门",
-        "teaser": "轰鸣的山间瀑布背后，一扇布满矿垢的矮人齿轮巨门静静封锁着遗忘矿道。"
+        "teaser": "轰鸣的山间瀑布背后，一扇布满矿垢的矮人齿轮巨门静静封锁着遗忘矿道。",
+        "preview_location": "木撑矿车隧洞"
       }
     },
     "archetype": "delve_threshold",
     "starting_minute": 900,
-    "hook": "at 03:00 PM behind a thunderous mountain waterfall where an ancient dwarven blast gate stands half-buried beneath mineral crust",
+    "hook": "at 03:00 PM behind a roaring mountain waterfall where an ancient dwarven blast gate stands half-buried beneath mineral crust",
     "suggested_location": "{session_caves} ➔ Forgotten Deep-Vein Mines ➔ Timber-Shored Cart Tunnel",
     "directive": "Delve Threshold: Subterranean industrial vault mystery, heavy dwarven cogs, analyzing runic locks, and gearing up for the delve.",
     "focal_point": "Gazing into the massive keyhole mechanism of the sealed dwarven cog-door",
@@ -645,14 +1111,28 @@
       "holding": "heavy iron wrench",
       "stance": "Neutral",
       "composure": "composed",
-      "is_wet": 1
+      "is_wet": 0
     },
     "starting_prop": {
       "name": "Dwarven Spanner Key",
-      "item_type": "tool",
-      "effect": "A notched brass wrench engineered to turn heavy subterranean pressure gears and vault locks"
+      "item_type": "Key Item",
+      "effect": "A notched brass wrench engineered to turn heavy subterranean pressure gears and vault locks",
+      "kind": "key_item"
     },
-    "visual_cues": "translucent curtain of falling water, wet dark basalt, colossal iron cogs with verdigris patina, amber glow from runes"
+    "visual_cues": "translucent curtain of falling water, wet dark basalt, colossal iron cogs with verdigris patina, amber glow from runes",
+    "location_node_id": "sub_mine_timber",
+    "preview_location": "Timber-Shored Cart Tunnel",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "dwarven locksmith",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Dwarven Locksmith",
+        "memory_fact": "Examined the corroded cog-lock teeth alongside you behind the cascade."
+      }
+    ]
   },
   {
     "id": "fantasy_drowned_grotto",
@@ -661,19 +1141,23 @@
     "locales": {
       "pl": {
         "title": "Zatopiona Grota Morska",
-        "teaser": "Opadający przypływ o zmierzchu odsłania pradawny łuk porośnięty świecącymi pąklami u stóp klifów."
+        "teaser": "Opadający przypływ o zmierzchu odsłania pradawny łuk porośnięty świecącymi pąklami u stóp klifów.",
+        "preview_location": "Zatopiona Kolumnada"
       },
       "ms": {
         "title": "Gua Laut Pasang Surut",
-        "teaser": "Air surut senja mendedahkan gerbang purba yang dipenuhi teritip bercahaya di bawah tebing pantai."
+        "teaser": "Air surut senja mendedahkan gerbang purba yang dipenuhi teritip bercahaya di bawah tebing pantai.",
+        "preview_location": "Tiang Berlumut Tenggelam"
       },
       "de": {
         "title": "Gezeiten-Meeresgrotte",
-        "teaser": "Abfließende Abendwellen enthüllen unter den Küstenklippen einen uralten Torbogen voller leuchtender Seepocken."
+        "teaser": "Abfließende Abendwellen enthüllen unter den Küstenklippen einen uralten Torbogen voller leuchtender Seepocken.",
+        "preview_location": "Versunkene Mooskolonnade"
       },
       "zh": {
         "title": "潮汐海蚀洞",
-        "teaser": "暮色退潮之际，沿海峭壁下露出一座布满幽光藤壶的远古沉没石拱。"
+        "teaser": "暮色退潮之际，沿海峭壁下露出一座布满幽光藤壶的远古沉没石拱。",
+        "preview_location": "沉没苔藓柱廊"
       }
     },
     "archetype": "delve_threshold",
@@ -692,13 +1176,205 @@
       "holding": "coiled waterproof diving line",
       "stance": "Relaxed",
       "composure": "composed",
-      "is_wet": 1
+      "is_wet": 0
     },
     "starting_prop": {
       "name": "Luminescent Sea Pearl",
-      "item_type": "tool",
-      "effect": "An enchanted abalone pearl that glows with cold blue light even when submerged in deep water"
+      "item_type": "Key Item",
+      "effect": "An enchanted abalone pearl that glows with cold blue light even when submerged in deep water",
+      "kind": "key_item"
     },
-    "visual_cues": "dusk coastal sunset, crashing turquoise waves, bioluminescent blue barnacles, sea spray, submerged stone arches"
+    "visual_cues": "dusk coastal sunset, crashing turquoise waves, bioluminescent blue barnacles, sea spray, submerged stone arches",
+    "location_node_id": "sub_drowned_colonnade",
+    "preview_location": "Drowned Mossy Colonnade",
+    "weather_policy": "live",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "coastal smuggler",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Coastal Smuggler",
+        "memory_fact": "Watched the ebbing tide reveal the barnacle-lit archway with you."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "reef diver",
+        "stage_role": "room_bystander",
+        "fallback_role": "Reef Diver",
+        "memory_fact": "Coiled weighted hemp line along the damp slate shelf."
+      }
+    ]
+  },
+  {
+    "id": "fantasy_spirit_court_hollow",
+    "title": "Heart-Tree Spirit Audience",
+    "teaser": "Paper lanterns tremble along living cedar roots where a veiled court envoy awaits your promised dusk parley.",
+    "preview_location": "Elder Druid Heart-Tree Hollow",
+    "locales": {
+      "pl": {
+        "title": "Audiencja w Sercu Drzewa",
+        "teaser": "Papierowe latarnie drżą wśród żywych korzeni cedru, gdzie o zmierzchu czeka wysłannik ukrytego dworu duchów.",
+        "preview_location": "Dziupla Drzewa-Serca"
+      },
+      "ms": {
+        "title": "Perjumpaan Rimba Roh",
+        "teaser": "Lentera kertas bergetar di akar kayu aras hidup tempat utusan alam tersembunyi menanti janji senjamu.",
+        "preview_location": "Rongga Pokok Hati Druid"
+      },
+      "de": {
+        "title": "Audienz im Herzbaum",
+        "teaser": "Papierlaternen beben zwischen lebenden Zedernwurzeln, wo ein verhüllter Gesandter dein Dämmerungsgespräch erwartet.",
+        "preview_location": "Herzbaum-Höhle der Druiden"
+      },
+      "zh": {
+        "title": "心树灵庭暮色之约",
+        "teaser": "纸灯笼在盘绕的古杉根须间微颤，戴面纱的灵庭使者正静候你如约赴会。",
+        "preview_location": "德鲁伊心树树洞"
+      }
+    },
+    "archetype": "delve_threshold",
+    "location_node_id": "sub_elder_hollow",
+    "starting_minute": 1050,
+    "weather_policy": "live",
+    "holding_policy": "scene_prop",
+    "hook": "at 05:30 PM within the secluded living roots of the Elder Druid Heart-Tree Hollow as hanging lanterns flicker and a veiled spirit-court envoy awaits your scheduled dusk audience",
+    "suggested_location": "{session_ancient_forest} ➔ Druidic Tree Sanctuary ➔ Elder Druid Heart-Tree Hollow",
+    "directive": "Delve Threshold (Spirit-Court Audience): Quiet ancient etiquette, veiled court bargains, inspecting threshold offerings, and deciding whether to commit to deeper sanctuary paths.",
+    "focal_point": "Standing beneath the hanging cedar lanterns beside the carved root offering basin",
+    "scheduled_roles": [
+      "Heart-Tree Warden",
+      "Veiled Court Envoy"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "druid warden",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Heart-Tree Warden",
+        "memory_fact": "Opened the woven root curtain for your scheduled dusk audience."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "court envoy",
+        "stage_role": "room_bystander",
+        "fallback_role": "Veiled Court Envoy",
+        "memory_fact": "Watched silently from the cedar alcove beside the offering bowl."
+      }
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "before the carved root offering basin",
+      "holding": "lacquered bell token",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Spirit-Court Bell Token",
+      "effect": "A brass chime token tied with red silk cord granting polite passage into secluded sanctuary hollows",
+      "kind": "key_item",
+      "item_type": "Key Item"
+    },
+    "social_seeds": {
+      "commitment": {
+        "kind": "rendezvous",
+        "title": "Heart-Tree Dusk Audience",
+        "offset_minutes": 90,
+        "duration_minutes": 60,
+        "location_node_id": "sub_elder_hollow",
+        "purpose": "Hear the veiled envoy's terms and confirm the sanctuary seal",
+        "avoid_school_hours": false
+      }
+    },
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Elders note that speaking a promise aloud inside the Heart-Tree Hollow binds guest and host until lantern-out."
+    },
+    "visual_cues": "secluded glowing hollow inside colossal tree roots, warm hanging paper lanterns, cedar incense curls, twilight forest edge, quiet mystical sanctuary"
+  },
+  {
+    "id": "fantasy_smuggler_booth_parley",
+    "title": "Curtained Harbor Booth",
+    "teaser": "Velvet drapes muffle dice chatter in the backroom while a harbor broker waits behind a brass lantern for your ledger trade.",
+    "preview_location": "Curtained Smuggler Booths",
+    "locales": {
+      "pl": {
+        "title": "Zasłonięta Loża w Porcie",
+        "teaser": "Aksamitne zasłony tłumią brzęk kości na zapleczu, gdzie portowy pośrednik czeka przy mosiężnej latarni.",
+        "preview_location": "Zasłonięte Loże Przemytników"
+      },
+      "ms": {
+        "title": "Pondok Tirai Pelabuhan",
+        "teaser": "Tirai baldu meredam bunyi dadu di bilik belakang sementara broker pelabuhan menanti di balik lentera tembaga.",
+        "preview_location": "Gerai Penyeludup Bertirai"
+      },
+      "de": {
+        "title": "Verhangene Hafenloge",
+        "teaser": "Samtvorhänge dämpfen Würfelklappern im Hinterzimmer, während ein Hafenmakler hinter einer Messinglaterne wartet.",
+        "preview_location": "Verhangene Schmugglerlogen"
+      },
+      "zh": {
+        "title": "海港暗帘密谈卡座",
+        "teaser": "丝绒帷幔隔绝了后厅掷骰的喧哗，一名港口经纪人正守着黄铜提灯等待与你交易密账。",
+        "preview_location": "暗帘走私者卡座"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "location_node_id": "sub_tavern_smuggler_booths",
+    "starting_minute": 1170,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "hook": "at 07:30 PM inside the discreet Curtained Smuggler Booths off Sailor's Haven Tavern as heavy drapes muffle the backroom dice den and a harbor broker awaits your scheduled evening trade",
+    "suggested_location": "The Coralreach Maritime Bay ➔ Sailor's Haven Tavern ➔ Backroom Dice & Smuggler Den ➔ Curtained Smuggler Booths",
+    "directive": "Open Hub Exploration (Discreet Sanctuary Alcove): Low-lit private alcove atmosphere, broker rumors, shipping manifests, and open social, intrigue, or harbor-departure choices.",
+    "focal_point": "Seated inside the curtained corner booth beside a low-burning brass table lantern",
+    "scheduled_roles": [
+      "Harbor Broker",
+      "Discreet Taproom Host"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "harbor broker",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Harbor Broker",
+        "memory_fact": "Drew the velvet curtain behind you to discuss unlisted cargo berths."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "taproom host",
+        "stage_role": "room_bystander",
+        "fallback_role": "Discreet Taproom Host",
+        "memory_fact": "Kept an eye on the backroom entrance while pouring spiced rum."
+      }
+    ],
+    "initial_physical_state": {
+      "posture": "sitting",
+      "posture_qualifier": "behind the drawn velvet curtain",
+      "holding": "sealed manifest cylinder",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Salt-Stained Harbor Seal",
+      "item_type": "tool",
+      "effect": "A brass merchant stamp recognized by discreet dockside brokers along the bay",
+      "kind": "portable_prop"
+    },
+    "social_seeds": {
+      "commitment": {
+        "kind": "rendezvous",
+        "title": "Harbor Broker Parley",
+        "offset_minutes": 60,
+        "duration_minutes": 45,
+        "location_node_id": "sub_tavern_smuggler_booths",
+        "purpose": "Exchange berth rumors and review unlisted shipping contracts",
+        "avoid_school_hours": false
+      }
+    },
+    "visual_cues": "cozy curtained wooden booth, warm brass table lantern, dark velvet drapes, carved oak table with rolled sea charts, intimate tavern alcove"
   }
 ]
