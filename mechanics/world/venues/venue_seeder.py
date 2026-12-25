@@ -2099,6 +2099,166 @@ def _evaluate_school_club_shop(
     )
 
 
+_HQ_REQUISITION_ARCHETYPES: frozenset[str] = frozenset({
+    "weapon_merchant",
+    "armor_merchant",
+    "clothes_merchant",
+    "potion_merchant",
+})
+
+_HQ_PREFIX_TO_ARCHETYPE: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("loc_hq_", "loc_agency_hq", "zone_agency_hq"), "public_agency"),
+    (("loc_private_hq_1", "sub_priv1_"), "private_agency_1"),
+    (("loc_private_hq_2", "sub_priv2_"), "private_agency_2"),
+    (("loc_et_", "loc_eastern_temple", "zone_eastern_temple"), "monastic_order"),
+    (("loc_cult_", "sub_cult_"), "cult_faction"),
+    (("loc_clandestine_", "sub_synd_"), "clandestine_faction"),
+)
+
+
+def _resolve_hq_faction_for_slot(
+    session_id: int,
+    node: Mapping[str, Any] | None,
+    faction_scope: str,
+) -> dict[str, Any] | None:
+    sid = int(session_id or 0)
+    scope = str(faction_scope or "").strip()
+    if sid <= 0 or not scope:
+        return None
+
+    from mechanics.social.factions.factions_access import infer_anomalous_faction_archetype
+
+    scope_low = scope.lower()
+    if scope_low != "@hq_faction":
+        direct = db.get_faction(sid, scope)
+        if isinstance(direct, dict):
+            return direct
+        for fac in (db.get_factions(sid) or []):
+            if not isinstance(fac, dict):
+                continue
+            if (
+                str(fac.get("faction_id") or "").strip().lower() == scope_low
+                or infer_anomalous_faction_archetype(fac) == scope_low
+            ):
+                return fac
+        return None
+
+    candidates: list[Mapping[str, Any]] = []
+    seen_ids: set[str] = set()
+    if isinstance(node, Mapping):
+        nid = str(node.get("node_id") or "").strip()
+        candidates.append(node)
+        if nid:
+            seen_ids.add(nid)
+            for anc in (db.get_node_ancestors(sid, nid) or []):
+                if isinstance(anc, Mapping):
+                    aid = str(anc.get("node_id") or "").strip()
+                    if aid and aid not in seen_ids:
+                        seen_ids.add(aid)
+                        candidates.append(anc)
+        pid = str(node.get("parent_id") or "").strip()
+        if pid and pid not in seen_ids:
+            parent_node = db.get_world_node(sid, pid)
+            if isinstance(parent_node, Mapping):
+                seen_ids.add(pid)
+                candidates.append(parent_node)
+
+    for cand in candidates:
+        cid = str(cand.get("node_id") or "").strip()
+        if cid:
+            fac = db.get_faction_by_hq(sid, cid)
+            if isinstance(fac, dict):
+                return fac
+        c_meta = parse_node_state(cand)
+        meta_ref = str(c_meta.get("faction_id") or c_meta.get("faction_name") or "").strip()
+        if meta_ref:
+            fac = db.get_faction(sid, meta_ref)
+            if isinstance(fac, dict):
+                return fac
+
+    for cand in candidates:
+        cid_low = str(cand.get("node_id") or "").strip().lower()
+        for prefixes, arch in _HQ_PREFIX_TO_ARCHETYPE:
+            if any(p in cid_low for p in prefixes):
+                for fac in (db.get_factions(sid) or []):
+                    if isinstance(fac, dict) and infer_anomalous_faction_archetype(fac) == arch:
+                        return fac
+    return None
+
+
+def _check_hq_requisition_counter_access(
+    *,
+    session_id: int,
+    node: Mapping[str, Any] | None,
+    eff_session: Mapping[str, Any] | None,
+    eff_scen: str,
+    merchant_type: str,
+    result: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    if not result.get("available") or str(result.get("reason") or "") == "phone_shop":
+        return None
+    m_type_clean = str(merchant_type or "").strip()
+    if m_type_clean and m_type_clean not in _HQ_REQUISITION_ARCHETYPES:
+        return None
+
+    staff_npc = result.get("staff_npc") if isinstance(result.get("staff_npc"), Mapping) else None
+    s_basic = staff_npc.get("basic_info") if (staff_npc and isinstance(staff_npc.get("basic_info"), Mapping)) else {}
+    faction_scope = str(s_basic.get("faction_scope") or (staff_npc.get("faction_scope") if staff_npc else "") or "").strip()
+    archs = {
+        str(a).strip()
+        for a in (
+            result.get("open_merchant_archetypes")
+            or s_basic.get("merchant_archetypes")
+            or ()
+        )
+        if str(a or "").strip()
+    }
+
+    if (not faction_scope or not (archs & _HQ_REQUISITION_ARCHETYPES)) and isinstance(node, Mapping):
+        bp = resolve_node_slot_blueprint(node, scen_key=eff_scen)
+        for slot in (bp.get("staff_slots") or ()):
+            if not isinstance(slot, Mapping):
+                continue
+            slot_scope = str(slot.get("faction_scope") or "").strip()
+            slot_archs = {str(a).strip() for a in (slot.get("merchant_archetypes") or ()) if str(a or "").strip()}
+            if slot_scope and (slot_archs & _HQ_REQUISITION_ARCHETYPES):
+                faction_scope = slot_scope
+                archs = slot_archs
+                break
+
+    if not faction_scope or not (archs & _HQ_REQUISITION_ARCHETYPES):
+        return None
+
+    eff_node = node
+    if eff_node is None and int(session_id or 0) > 0:
+        res_nid = str(result.get("facility_node_id") or "").strip()
+        if res_nid:
+            eff_node = db.get_world_node(int(session_id), res_nid)
+    hq_fac = _resolve_hq_faction_for_slot(session_id, eff_node, faction_scope)
+    if not isinstance(hq_fac, dict):
+        return None
+
+    from mechanics.social.factions.factions_access import validate_faction_hq_action_access
+
+    user_id = (eff_session or {}).get("host_user_id")
+    allowed, reason_msg, _ = validate_faction_hq_action_access(
+        int(session_id or 0),
+        user_id,
+        hq_fac,
+        action="quartermaster",
+        session=eff_session,
+    )
+    if not allowed:
+        return _availability_result(
+            available=False,
+            reason="faction_access_denied",
+            reason_message=str(reason_msg or "Requisition counter access is restricted."),
+            staff_npc=dict(staff_npc) if isinstance(staff_npc, Mapping) else None,
+            facility_node_id=str(result.get("facility_node_id") or (node.get("node_id") if isinstance(node, Mapping) else "") or ""),
+        )
+    return None
+
+
 def evaluate_shop_staff_availability(
     session_id: int,
     location_str: str = "",
@@ -2153,13 +2313,23 @@ def evaluate_shop_staff_availability(
             facility_node_id=str(result.get("facility_node_id") or resolved_node_id or ""),
         )
         if fs is not None:
-            return _availability_result(
+            result = _availability_result(
                 available=True,
                 reason=fs["reason"],
                 reason_message=fs["reason_message"],
                 staff_npc=fs["staff_npc"],
                 facility_node_id=fs["facility_node_id"],
             )
+    hq_gate_block = _check_hq_requisition_counter_access(
+        session_id=sid,
+        node=node,
+        eff_session=eff_session,
+        eff_scen=eff_scen,
+        merchant_type=merchant_type,
+        result=result,
+    )
+    if hq_gate_block is not None:
+        return hq_gate_block
     return result
 
 
@@ -2293,8 +2463,17 @@ def _evaluate_shop_staff_availability_core(
             or str(node.get("privacy_level") or "").strip().lower() in ("private", "discreet", "semi_private")
         )
         room_has_explicit_flag = bool(room_meta.get("has_merchant_shop") or room_meta.get("has_shop"))
+        room_has_bp_merchant = False
+        if not room_has_explicit_flag and not is_priv_room and not has_shop_keyword and room_meta.get("venue_profile"):
+            bp_room = resolve_node_slot_blueprint(node, scen_key=eff_scen)
+            room_has_bp_merchant = any(
+                bool(s.get("merchant_archetypes"))
+                for s in (bp_room.get("staff_slots") or ())
+                if isinstance(s, Mapping)
+            )
         room_is_shop = False if room_meta.get("is_player_residence") else bool(
-            room_has_explicit_flag or (not is_priv_room and (has_shop_keyword or room_meta.get("is_minor_club_hq")))
+            room_has_explicit_flag
+            or (not is_priv_room and (has_shop_keyword or room_meta.get("is_minor_club_hq") or room_has_bp_merchant))
         )
         if not room_is_shop:
             return _availability_result(
@@ -2343,6 +2522,7 @@ _CLOSED_SHOP_REASONS: frozenset[str] = frozenset({
     "turf_locked",
     "campus_curfew",
     "seasonal_closed",
+    "faction_access_denied",
 })
 
 _OPEN_STAFF_OR_BYPASS_REASONS: frozenset[str] = frozenset({
@@ -2388,6 +2568,16 @@ def resolve_scene_merchant_ui_state(
     has_shop_loc = bool(current_loc and location_has_merchant_shop(current_loc, scen_key=scen_key))
     if preloaded_shop_availability is not None:
         shop_avail = dict(preloaded_shop_availability)
+        hq_gate_block = _check_hq_requisition_counter_access(
+            session_id=sid,
+            node=None,
+            eff_session=sess,
+            eff_scen=scen_key,
+            merchant_type="",
+            result=shop_avail,
+        )
+        if hq_gate_block is not None:
+            shop_avail = hq_gate_block
     else:
         shop_avail = evaluate_shop_staff_availability(
             sid,

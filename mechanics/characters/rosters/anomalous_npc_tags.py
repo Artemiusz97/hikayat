@@ -20,6 +20,7 @@ TAG_SPECIAL_AGENT = "special_agent"
 TAG_CIVILIAN = "civilian"
 TAG_ANOMALY_ENTITY = "anomaly_entity"
 TAG_FOLKLORE_VILLAGER = "folklore_villager"
+TAG_FOLKLORE_LOCAL = "folklore_local"
 
 CIVILIAN_BASE_HP = 100
 CIVILIAN_BASE_MP = 0
@@ -50,6 +51,7 @@ _AWAKENED_OPERATIVE_PATTERNS: List[str] = [
 # Mundane roles that NEVER get Special Agent unless an explicit awakened/mana marker is also present
 _MUNDANE_CIVILIAN_PATTERNS: List[str] = [
     r"\b(?:quartermaster|requisition\s+clerk|armorer|supply\s+officer|logistics\s+clerk|archivist|receptionist|dispatcher|secretary)\b",
+    r"\b(?:duty\s+officer|operations\s+supervisor|intake\s+clerk|intake\s+nurse|canteen\s+barista|tailoring\s+outfitter|facilities\s+tech|front\s+desk)\b",
     r"\b(?:police|police\s+officer|cop|patrol\s+officer|precinct\s+detective|homicide\s+detective|traffic\s+warden|swat)\b",
     r"\b(?:security\s+guard|security\s+officer|campus\s+guard|night\s+watchman|bouncer|bodyguard|mall\s+cop)\b",
     r"\b(?:street\s+thug|gang\s+member|gangster|mugger|hooligan|delinquent|syndicate\s+grunt|cartel\s+thug|pickpocket)\b",
@@ -57,6 +59,20 @@ _MUNDANE_CIVILIAN_PATTERNS: List[str] = [
     r"\b(?:student|teacher|professor|nurse|doctor|surgeon|paramedic|journalist|reporter|civilian|citizen|bystander|resident|neighbor)\b",
     r"\b(?:mother|father|sister|brother|cousin|uncle|aunt|grandmother|grandfather|parent|spouse|landlord|landlady|shopkeeper|merchant|vendor)\b",
 ]
+
+_WORKPLACE_CLAUSE_RE = re.compile(r"\bat\s+(?:the\s+)?[^.,;]+", re.IGNORECASE)
+_AGENCY_ORG_PHRASE_RE = re.compile(
+    r"\b(?:public\s+)?(?:anomaly\s+investigation\s+agency|containment\s+bureau)\b",
+    re.IGNORECASE,
+)
+
+
+def _strip_workplace_clauses(text: str) -> str:
+    if not text:
+        return ""
+    cleaned = _WORKPLACE_CLAUSE_RE.sub(" ", text)
+    cleaned = _AGENCY_ORG_PHRASE_RE.sub(" ", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
 
 _AWAKENED_RE = [re.compile(p, re.IGNORECASE) for p in _AWAKENED_OPERATIVE_PATTERNS]
 _MUNDANE_RE = [re.compile(p, re.IGNORECASE) for p in _MUNDANE_CIVILIAN_PATTERNS]
@@ -157,8 +173,17 @@ def classify_anomalous_npc_tag(
         basic.get("anomalous_npc_tag"),
     ):
         clean_t = str(raw_tag or "").strip().lower()
-        if clean_t in (TAG_SPECIAL_AGENT, TAG_CIVILIAN, TAG_ANOMALY_ENTITY, TAG_FOLKLORE_VILLAGER):
+        if clean_t in (
+            TAG_SPECIAL_AGENT,
+            TAG_CIVILIAN,
+            TAG_ANOMALY_ENTITY,
+            TAG_FOLKLORE_VILLAGER,
+            TAG_FOLKLORE_LOCAL,
+        ):
             return clean_t
+
+    if ent_dict.get("is_folklore_local") or basic.get("is_folklore_local"):
+        return TAG_FOLKLORE_LOCAL
 
     try:
         from mechanics.characters.rosters.folklore_roster import get_folklore_villager_spec, npc_is_folklore_villager
@@ -221,8 +246,10 @@ def classify_anomalous_npc_tag(
             if isinstance(c_rec, dict):
                 cb = _extract_basic_info(c_rec)
                 persisted_c_tag = str(cb.get("anomalous_npc_tag") or c_rec.get("anomalous_npc_tag") or "").strip().lower()
-                if persisted_c_tag in (TAG_SPECIAL_AGENT, TAG_CIVILIAN, TAG_FOLKLORE_VILLAGER):
+                if persisted_c_tag in (TAG_SPECIAL_AGENT, TAG_CIVILIAN, TAG_FOLKLORE_VILLAGER, TAG_FOLKLORE_LOCAL):
                     return persisted_c_tag
+                if cb.get("is_folklore_local") or c_rec.get("is_folklore_local"):
+                    return TAG_FOLKLORE_LOCAL
                 try:
                     from mechanics.characters.rosters.folklore_roster import npc_is_folklore_villager
                     if npc_is_folklore_villager(c_rec):
@@ -251,8 +278,10 @@ def classify_anomalous_npc_tag(
                     or l_meta.get("anomalous_npc_tag")
                     or ""
                 ).strip().lower()
-                if persisted_l_tag in (TAG_SPECIAL_AGENT, TAG_CIVILIAN, TAG_FOLKLORE_VILLAGER):
+                if persisted_l_tag in (TAG_SPECIAL_AGENT, TAG_CIVILIAN, TAG_FOLKLORE_VILLAGER, TAG_FOLKLORE_LOCAL):
                     return persisted_l_tag
+                if l_meta.get("is_folklore_local") or lore_ent.get("is_folklore_local"):
+                    return TAG_FOLKLORE_LOCAL
                 try:
                     from mechanics.characters.rosters.folklore_roster import is_folklore_race
                     if is_folklore_race(str(lore_ent.get("race") or "")):
@@ -280,15 +309,17 @@ def classify_anomalous_npc_tag(
         return TAG_SPECIAL_AGENT
 
     role_and_cls = f"{agent_cls} {role}".strip()
-    combined = f"{name} {role_and_cls} {desc}".strip()
+    awakened_role_and_cls = _strip_workplace_clauses(role_and_cls)
+    sanitized_desc = _strip_workplace_clauses(desc)
+    combined_for_awakened = f"{name} {awakened_role_and_cls} {sanitized_desc}".strip()
 
-    has_awakened_in_role = any(rx.search(role_and_cls) for rx in _AWAKENED_RE)
-    has_awakened_in_desc = any(rx.search(combined) for rx in _AWAKENED_RE)
+    has_awakened_in_role = any(rx.search(awakened_role_and_cls) for rx in _AWAKENED_RE)
+    has_awakened_in_desc = any(rx.search(combined_for_awakened) for rx in _AWAKENED_RE)
     has_mundane_in_role = any(rx.search(role_and_cls) for rx in _MUNDANE_RE)
 
     # HQ quartermasters, clerks, regular police, security guards, street thugs -> Civilian unless explicitly Awakened
     if has_mundane_in_role:
-        if re.search(r"\b(awakened|mana[-\s]wielder|special\s+agent|exorcist|esper|thaumaturge|ritualist|operative|rift\s+runner|illusion\s+breaker|ward\s+scribe|alley\s+breacher)\b", role_and_cls, re.IGNORECASE):
+        if re.search(r"\b(awakened|mana[-\s]wielder|special\s+agent|exorcist|esper|thaumaturge|ritualist|operative|rift\s+runner|illusion\s+breaker|ward\s+scribe|alley\s+breacher)\b", awakened_role_and_cls, re.IGNORECASE):
             return TAG_SPECIAL_AGENT
         return TAG_CIVILIAN
 
@@ -296,10 +327,10 @@ def classify_anomalous_npc_tag(
         return TAG_SPECIAL_AGENT
 
     # Description match only counts if it explicitly describes THE NPC as an operative/awakened (and not a mundane role)
-    if has_awakened_in_desc and not any(rx.search(combined) for rx in _MUNDANE_RE):
+    if has_awakened_in_desc and not any(rx.search(combined_for_awakened) for rx in _MUNDANE_RE):
         if re.search(
-            r"\b(freelance\s+hunter|rogue\s+exorcist|awakened\s+operative|awakened\s+enforcer|mana[-\s]wielder|containment\s+specialist|special\s+agent)\b",
-            combined,
+            r"\b(freelance\s+hunter|rogue\s+exorcist|awakened\s+operative|awakened\s+enforcer|mana[-\s]wielder|containment\s+(?:specialist|agent)|special\s+agent)\b",
+            combined_for_awakened,
             re.IGNORECASE,
         ):
             return TAG_SPECIAL_AGENT
@@ -749,6 +780,25 @@ def hydrate_anomalous_npc_profile(
         or ""
     ).strip()
 
+    if tag == TAG_FOLKLORE_LOCAL:
+        fl_stats = compute_civilian_combat_stats(role_text=role_text, seed_str=f"{session_id}:{name.lower()}")
+        return {
+            "anomalous_npc_tag": TAG_FOLKLORE_LOCAL,
+            "anomalous_tag_label": "Folklore Local",
+            "is_special_agent": False,
+            "is_folklore_villager": False,
+            "is_folklore_local": True,
+            "can_recruit_companion": False,
+            "agent_tier": 0,
+            "rank_title": role_text or "Folklore Local",
+            "agent_class": "",
+            "faction_id": "",
+            "faction_name": "",
+            "innate_abilities": [],
+            "innate_ability_details": [],
+            **fl_stats,
+        }
+
     if tag == TAG_FOLKLORE_VILLAGER:
         from mechanics.characters.rosters.folklore_roster import get_folklore_villager_spec, is_myobu_fox_race
         fk_spec = (
@@ -969,7 +1019,7 @@ def hydrate_anomalous_npc_profile(
         "can_recruit_companion": False,
         "agent_tier": 0,
         "rank_title": "Civilian",
-        "agent_class": "Civilian",
+        "agent_class": "",
         "faction_id": "",
         "faction_name": "",
         "innate_abilities": [],
@@ -990,10 +1040,12 @@ def is_supernatural_anomalous_entity(target: Dict[str, Any]) -> bool:
     basic = _extract_basic_info(target)
     t_tag = str(target.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").strip().lower()
     if (
-        t_tag in (TAG_CIVILIAN, TAG_SPECIAL_AGENT, TAG_FOLKLORE_VILLAGER)
+        t_tag in (TAG_CIVILIAN, TAG_SPECIAL_AGENT, TAG_FOLKLORE_VILLAGER, TAG_FOLKLORE_LOCAL)
         or target.get("is_human_npc")
         or target.get("is_folklore_villager")
         or basic.get("is_folklore_villager")
+        or target.get("is_folklore_local")
+        or basic.get("is_folklore_local")
     ):
         return False
     try:
