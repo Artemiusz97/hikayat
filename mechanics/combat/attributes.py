@@ -174,10 +174,11 @@ def _resolve_item_gear_defaults(item: Mapping[str, Any], meta: Mapping[str, Any]
     elif type_low == "armor" or slot_low == "armor":
         arch_data = ARMOR_ARCHETYPES.get(arch) or {}
 
-    if "init_mod" in meta and meta.get("init_mod") is not None:
+    mod_init_key = next((k for k in ("init", "initiative", "init_mod") if k in mods and mods.get(k) is not None), None)
+    if mod_init_key is not None:
+        item_init = _safe_int_attr(mods.get(mod_init_key))
+    elif "init_mod" in meta and meta.get("init_mod") is not None:
         item_init = _safe_int_attr(meta.get("init_mod"))
-    elif any(k in mods for k in ("init", "initiative", "init_mod")):
-        item_init = _safe_int_attr(mods.get("init", mods.get("initiative", mods.get("init_mod", 0))))
     else:
         item_init = _safe_int_attr(arch_data.get("init_mod", 0))
 
@@ -598,7 +599,8 @@ def calculate_combat_attributes(
                 has_anomalous_gear = True
             _, is_clothing_item = _detect_combat_armor_and_clothing(item, meta)
 
-            if has_combat_armor and is_clothing_item and not is_anom_item:
+            is_suppressed_clothing = bool(has_combat_armor and is_clothing_item and not is_anom_item)
+            if is_suppressed_clothing:
                 clothing_suppressed = True
                 # Skip stats and social modifiers from layered civilian clothing while encased in combat armor
                 mods = {}
@@ -676,14 +678,15 @@ def calculate_combat_attributes(
                 bonus_max_mp += mods.get("max_mp", 0)
                 hp_regen += mods.get("hp_regen", 0)
                 mp_regen += mods.get("mp_regen", 0)
-                item_init, mp_regen_fb, item_stag_res, s_dt_b, s_blk_b, s_blk_red = _resolve_item_gear_defaults(item, meta, mods)
-                gear_init_mod += item_init
-                mp_regen += mp_regen_fb
-                stagger_resist = max(stagger_resist, item_stag_res)
-                shield_defend_dt_bonus += s_dt_b
-                shield_defend_block_bonus += s_blk_b
-                if s_blk_red > 0.0:
-                    shield_block_reduction = s_blk_red
+                if not is_suppressed_clothing:
+                    item_init, mp_regen_fb, item_stag_res, s_dt_b, s_blk_b, s_blk_red = _resolve_item_gear_defaults(item, meta, mods)
+                    gear_init_mod += item_init
+                    mp_regen += mp_regen_fb
+                    stagger_resist = max(stagger_resist, item_stag_res)
+                    shield_defend_dt_bonus += s_dt_b
+                    shield_defend_block_bonus += s_blk_b
+                    if s_blk_red > 0.0:
+                        shield_block_reduction = s_blk_red
 
             if "block_chance" in meta:
                 block_chance += meta.get("block_chance", 0)

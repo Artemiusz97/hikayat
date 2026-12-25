@@ -24,7 +24,7 @@ from mechanics.items.consumables import parse_item_effect
 from mechanics.magic.spells.awakened_kits import (
     derive_default_3axis, get_awakened_basic_strike, normalize_anomalous_attribute,
 )
-from mechanics.combat.attributes import calculate_combat_attributes
+from mechanics.combat.attributes import _resolve_weapon_multipliers, calculate_combat_attributes
 from mechanics.stealth import is_actor_combat_vanished, is_actor_hidden, set_actor_combat_vanished
 from mechanics.system.skill_check import resolve_check  # static-check: ignore[unused-import]
 
@@ -1057,8 +1057,19 @@ def resolve_player_step(
                     and _rng.random() < fu_chance
                 ):
                     off_meta = parse_equipment_metadata(offhand_weapon_item)
+                    main_mult, main_magic_mult, _ = (
+                        _resolve_weapon_multipliers(player_weapon, weapon_item)
+                        if weapon_item
+                        else (1.0, 1.0, 0.0)
+                    )
+                    off_mult, off_magic_mult, _ = _resolve_weapon_multipliers(off_meta, offhand_weapon_item)
+                    off_attrs = dict(player_attrs)
+                    if main_mult > 0.0:
+                        off_attrs["atk"] = max(1, int(round(float(player_attrs.get("atk", 15)) * (off_mult / main_mult))))
+                    if main_magic_mult > 0.0 and off_magic_mult != main_magic_mult:
+                        off_attrs["matk"] = max(1, int(round(float(player_attrs.get("matk", 15)) * (off_magic_mult / main_magic_mult))))
                     off_res = calculate_tactical_damage(
-                        attacker_attrs=player_attrs,
+                        attacker_attrs=off_attrs,
                         defender_attrs=enemy_attrs,
                         weapon_meta=off_meta,
                         armor_meta=enemy_armor,

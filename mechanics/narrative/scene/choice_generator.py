@@ -794,11 +794,19 @@ def generate_categorized_combat_actions(
             pip_status = "3/3 Pips • READY" if can_afford else f"{dots} {ult_pips}/{pip_cost_val} Pips"
             label = f"{spell.get('emoji', '🌟')} {spell['name']} ({pip_status} • 0 MP)"
         else:
-            mp_cost_val = int(spell.get("mp_cost", 0) or 0)
+            base_mp_cost = int(spell.get("mp_cost", 0) or 0)
+            mp_cost_val = base_mp_cost
+            if base_mp_cost > 0 and p_attrs.get("has_magic_channel"):
+                sp_tier = int(spell.get("tier") or 3)
+                discounts = p_attrs.get("spell_mp_discount_by_tier") or {1: 2, 2: 1, 3: 0}
+                mp_discount = int(discounts.get(sp_tier, 0) or 0)
+                if mp_discount > 0:
+                    mp_cost_val = max(1, base_mp_cost - mp_discount)
             pip_cost_val = 0
             can_afford = int(char.get("mp", 0) or 0) >= mp_cost_val
             emp_suffix = " [+20% Relic Sync]" if spell.get("duplicate_empowered") else ""
-            label = format_spell_choice_label(spell, hit_chance, char.get("mp", 0)) + emp_suffix
+            disp_spell = dict(spell, mp_cost=mp_cost_val) if mp_cost_val != base_mp_cost else spell
+            label = format_spell_choice_label(disp_spell, hit_chance, char.get("mp", 0)) + emp_suffix
 
         sp_tags = [disc.title()]
         if target_type in ("aoe", "chain", "support", "summon"):
