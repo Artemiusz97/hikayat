@@ -33,6 +33,10 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
         mp_already_spent = {}
 
     pre_vit = (outcome.get("_pre_turn_vitals") if isinstance(outcome, dict) else None) or {}
+    _combat_vitals_auth = bool(
+        isinstance(outcome, dict)
+        and (outcome.get("_combat_vitals_authoritative") or outcome.get("_combat_vitals_committed"))
+    )
 
     # ── Commit staged pre-turn consumable removals, pickpocket penalties & physical state (D3) ──
     already_removed_consumable_names_by_uid: dict[int, list[str]] = {}
@@ -246,7 +250,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
             for a in (actions or [])
             if isinstance(a, dict) and not a.get("_mp_already_deducted") and _action_belongs_to_char(a, char_entry)
         )
-        needs_temp_hp_expire = (not is_combat) and int(char_entry.get("temp_hp", 0) or 0) > 0
+        needs_temp_hp_expire = (not is_combat) and (not _combat_vitals_auth) and int(char_entry.get("temp_hp", 0) or 0) > 0
         if max(0, act_mp_for_c - spent_for_c) > 0 or needs_temp_hp_expire:
             raw_cos.append({"name": char_entry["name"], "hp_change": 0, "mp_change": 0, "gold_change": 0})
             seen_co_names.add(c_nm_low)
@@ -367,16 +371,21 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
           gold_delta = max(0, auth_gain)
 
       # Non-combat Temp HP expiration and social damage clamping
-      if not is_combat:
+      if not is_combat and not _combat_vitals_auth:
           if char.get("temp_hp", 0) > 0 and temp_hp_delta <= 0:
               temp_hp_delta = -char.get("temp_hp", 0)
           elif temp_hp_delta < 0:
               temp_hp_delta = 0
 
-      _hp_delta_for_tail = hp_delta
-      _mp_delta_for_tail = mp_delta
+      if _combat_vitals_auth:
+          _hp_delta_for_tail = 0
+          _mp_delta_for_tail = 0
+          _temp_hp_delta_for_tail = 0
+      else:
+          _hp_delta_for_tail = hp_delta
+          _mp_delta_for_tail = mp_delta
+          _temp_hp_delta_for_tail = temp_hp_delta
       _gold_delta_for_tail = gold_delta
-      _temp_hp_delta_for_tail = temp_hp_delta
 
       gained = co.get("items_gained", []) or []
       is_game_turn = bool(session_id and session)
@@ -657,6 +666,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
       )
       _can_defer_vitals = (
           deferred_tail_writes is not None
+          and not _combat_vitals_auth
           and not scenario_data.is_anomalous_incursions_scenario(scen_key)
           and not _has_delayed_gold_deduct
           and not any(
@@ -736,13 +746,14 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
               session_id=session_id,
           )
           if isinstance(char, dict) and isinstance(updated_vit_char, dict):
-              for _vk in ("hp", "mp", "gold", "temp_hp"):
+              _vit_sync_keys = ("gold",) if _combat_vitals_auth else ("hp", "mp", "gold", "temp_hp")
+              for _vk in _vit_sync_keys:
                   if _vk in updated_vit_char:
                       char[_vk] = updated_vit_char[_vk]
           _char_alive_for_regen = bool(
               isinstance(updated_vit_char, dict) and int(updated_vit_char.get("hp", 0) or 0) > 0
           )
-      if not is_combat and _char_alive_for_regen:
+      if not is_combat and not _combat_vitals_auth and _char_alive_for_regen:
           if deferred_regen_targets is not None:
               deferred_regen_targets.append((user_id, session_id, char.get("id")))
           else:

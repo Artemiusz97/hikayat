@@ -774,7 +774,28 @@ SPELL_REGISTRY: Dict[str, Dict[str, Any]] = {
 
 
 
+def _default_spell_init_priority(spell: Dict[str, Any]) -> int:
+    """Resolve canonical initiative priority (+20 quick, 0 standard, -25 heavy/AoE) for a spell."""
+    raw = spell.get("init_priority")
+    if raw in (-25, 0, 20):
+        return int(raw)
+    tt = str(spell.get("target_type") or "single").strip().lower()
+    disc = str(spell.get("discipline") or "attack").strip().lower()
+    tier = int(spell.get("tier") or 3)
+    if tt == "aoe" or bool(spell.get("is_ultimate")):
+        return -25
+    if tier == 1 and disc in ("attack", "summon"):
+        return -25
+    if disc == "support" and ("heal_amount" in spell or "mp_amount" in spell or tier == 3):
+        return 20
+    if tier == 3 and disc == "attack" and tt == "single":
+        return 20
+    return 0
+
+
 for spell_id, spell in SPELL_REGISTRY.items():
+    if "init_priority" not in spell or spell.get("init_priority") not in (-25, 0, 20):
+        spell["init_priority"] = _default_spell_init_priority(spell)
     if "tags" not in spell:
         spell["tags"] = {
             "discipline": spell.get("discipline", "attack"),
@@ -812,12 +833,17 @@ try:
     from .procedural import SUMMON_TEMPLATES as _SUMMON_TEMPLATES_REF
     from .spirit_court_perks import register_spirit_court_summons as _register_spirit_court_summons
     _register_spirit_court_summons(SPELL_REGISTRY, _SUMMON_TEMPLATES_REF)
+    for _sp_after in SPELL_REGISTRY.values():
+        if "init_priority" not in _sp_after or _sp_after.get("init_priority") not in (-25, 0, 20):
+            _sp_after["init_priority"] = _default_spell_init_priority(_sp_after)
 except Exception:
     pass
 
 
 def register_spell(spell_def: Dict[str, Any]) -> None:
     if "id" in spell_def:
+        if "init_priority" not in spell_def or spell_def.get("init_priority") not in (-25, 0, 20):
+            spell_def["init_priority"] = _default_spell_init_priority(spell_def)
         # Guarantee streamlined targeting metadata exists
         tt = spell_def.get("target_type", "single")
         if "acc_mod" not in spell_def:
@@ -906,6 +932,8 @@ def get_spell(spell_id: str) -> Optional[Dict[str, Any]]:
             log.warning("Failed lazy [GEAR_JSON] hydration for procedural spell %s: %s", spell_id, e)
     if sp is None:
         return None
+    if "init_priority" not in sp or sp.get("init_priority") not in (-25, 0, 20):
+        sp["init_priority"] = _default_spell_init_priority(sp)
     emp = _ACTIVE_EMPOWERED_SPELLS_CTX.get()
     if emp and spell_id in emp:
         return {**sp, "duplicate_empowered": True}

@@ -62,6 +62,7 @@ from mechanics.items import (
     is_hostile_or_covert_consumable,
 )
 from mechanics.items.envelope import extract_item_envelope
+from mechanics.items.equipment import parse_equipment_metadata
 from mechanics.items.equipment.slots import (
     COMBAT_STANCE_LABELS,
     classify_item_valid_slots,
@@ -70,11 +71,12 @@ from mechanics.items.equipment.slots import (
     normalize_slot_alias,
 )
 from mechanics.items.seasonal_badges import (
+    build_vs_equipped_rows,
     can_item_dry_wet,
     extract_seasonal_item_badges,
+    format_consumable_shop_badges,
     format_equipment_stat_badges,
     is_passive_pack_item,
-    merge_normalized_stat_modifiers,
 )
 from mechanics.economy.merchant import MERCHANT_ARCHETYPES
 from ..security import verify_session_participant, verify_user_access
@@ -221,9 +223,19 @@ def _attach_shop_pricing_multipliers(
     return shop_ctx
 
 
-def _annotate_stock_items(raw_stock: list[dict], shop_ctx: dict, discount_pct: int) -> list[dict]:
-    """Annotate in-stock merchant items with effective prices and faction pricing badges."""
+def _annotate_stock_items(
+    raw_stock: list[dict],
+    shop_ctx: dict,
+    discount_pct: int,
+    *,
+    equipment: dict[str, Any] | None = None,
+    char: dict[str, Any] | None = None,
+) -> list[dict]:
+    """Annotate in-stock merchant items with effective prices, faction pricing, Quick-Belt, and `vs_equipped` badges."""
     annotated: list[dict] = []
+    eq_map = equipment if isinstance(equipment, dict) else {}
+    scen_val = str((char or {}).get("scenario") or "fantasy")
+    gender_val = str((char or {}).get("gender") or "Male")
     for item in raw_stock or []:
         if not isinstance(item, dict) or not str(item.get("name") or "").strip() or _stock_item_qty(item) <= 0:
             continue
@@ -237,17 +249,36 @@ def _annotate_stock_items(raw_stock: list[dict], shop_ctx: dict, discount_pct: i
         env_meta = extract_item_envelope(entry)
         entry["seasonal_badges"] = extract_seasonal_item_badges(entry, eq_meta=env_meta)
         itype_low = str(entry.get("item_type") or env_meta.get("item_type") or "").strip().lower()
-        if itype_low not in ("potion", "food", "drink", "consumable", "misc", "gift", "spellbook", "key item", "quest"):
+        is_consumable_row = itype_low in ("potion", "food", "drink", "consumable") or bool(parse_consumable_metadata(entry))
+        if is_consumable_row:
+            cons_badges = format_consumable_shop_badges(entry)
+            if cons_badges:
+                entry["stat_badges"] = cons_badges
+        elif itype_low not in ("misc", "gift", "spellbook", "key item", "quest"):
+            is_wp = (
+                itype_low in ("weapon", "main weapon", "off-hand weapon")
+                or str(entry.get("slot") or "").strip() in ("Weapon", "Main Weapon", "Off-Hand Weapon")
+            )
             stat_list = format_equipment_stat_badges(
                 env_meta,
-                is_weapon=(
-                    itype_low in ("weapon", "main weapon", "off-hand weapon")
-                    or str(entry.get("slot") or "").strip() in ("Weapon", "Main Weapon", "Off-Hand Weapon")
-                ),
+                is_weapon=is_wp,
                 is_narrative=False,
             )
             if stat_list:
                 entry["stat_badges"] = stat_list
+            valid_slots = classify_item_valid_slots(entry, scenario=scen_val, gender=gender_val)
+            raw_slot = str(entry.get("slot") or env_meta.get("slot") or "").strip()
+            target_slot = valid_slots[0] if valid_slots else (normalize_slot_alias(raw_slot) or "")
+            if target_slot:
+                cur_eq_item = eq_map.get(target_slot)
+                cur_eq_meta = parse_equipment_metadata(cur_eq_item) if isinstance(cur_eq_item, dict) else {}
+                entry["vs_equipped"] = build_vs_equipped_rows(
+                    env_meta,
+                    cur_eq_meta,
+                    target_slot=target_slot,
+                    is_weapon_slot=is_wp,
+                    has_equipped=isinstance(cur_eq_item, dict),
+                )
         annotated.append(entry)
     return annotated
 
@@ -452,7 +483,6 @@ def _enrich_inventory_item(
     scenario: str | None = None,
     is_child: bool | None = None,
 ) -> dict:
-    from mechanics.items.equipment import parse_equipment_metadata
     from mechanics.items import parse_digital_item_metadata, parse_item_effect
     from mechanics.magic.spells import get_spell, get_all_spells
 
@@ -539,19 +569,7 @@ def _enrich_inventory_item(
     elif cons_meta or str(it.get("item_type") or "").lower() in ("potion", "food", "drink", "consumable"):
         category_label = f"Consumable ({it.get('item_type') or 'Item'})"
         parsed_eff = parse_item_effect(it)
-        if parsed_eff.get("hp_restore"):
-            stats_badges.append(f"+{parsed_eff['hp_restore']} HP")
-        if parsed_eff.get("mp_restore"):
-            stats_badges.append(f"+{parsed_eff['mp_restore']} MP")
-        if parsed_eff.get("damage"):
-            stats_badges.append(f"{parsed_eff['damage']} DMG")
-        for bk, bv in (parsed_eff.get("buffs") or {}).items():
-            if bk.endswith("_pct") or bk == "dr":
-                stats_badges.append(f"+{int(float(bv) * 100)}% {bk.replace('_pct', '').upper()}")
-            else:
-                stats_badges.append(f"+{bv} {bk.upper()}")
-        if parsed_eff.get("cure_status"):
-            stats_badges.append(f"Cures {', '.join(parsed_eff['cure_status'])}")
+        stats_badges.extend(format_consumable_shop_badges(it))
         clean_effect = (
             (cons_meta or {}).get("description")
             or (cons_meta or {}).get("desc")
@@ -588,68 +606,13 @@ def _enrich_inventory_item(
     if target_slot and valid_slots and not item_is_narrative:
         cur_item = (equipment or {}).get(target_slot)
         cur_meta = parse_equipment_metadata(cur_item) if isinstance(cur_item, dict) else {}
-
-        if is_weapon_slot:
-            cur_mult = float(cur_meta.get("multiplier", 1.0) if cur_item else 0.0)
-            new_mult = float(eq_meta.get("multiplier", 1.0) or 1.0)
-            d_mult = round(new_mult - cur_mult, 2)
-            vs_equipped.append({
-                "label": "Multiplier",
-                "current": f"{cur_mult:.2f}x",
-                "new": f"{new_mult:.2f}x",
-                "delta": d_mult,
-                "is_upgrade": d_mult > 0,
-            })
-            cur_crit = float(cur_meta.get("crit_bonus", 0) if cur_item else 0.0)
-            new_crit = float(eq_meta.get("crit_bonus", 0) or 0.0)
-            d_crit = round(new_crit - cur_crit, 1)
-            vs_equipped.append({
-                "label": "Crit Bonus",
-                "current": f"+{int(cur_crit)}%",
-                "new": f"+{int(new_crit)}%",
-                "delta": d_crit,
-                "is_upgrade": d_crit > 0,
-            })
-        else:
-            cur_dt = float(cur_meta.get("base_dt", 0) if cur_item else 0.0)
-            new_dt = float(eq_meta.get("base_dt", 0) or 0.0)
-            if cur_dt or new_dt or target_slot in ("Armor", "Head", "Gloves", "Shoes", "Shield"):
-                d_dt = round(new_dt - cur_dt, 1)
-                vs_equipped.append({
-                    "label": "Defense (DT)",
-                    "current": f"{int(cur_dt)} DT",
-                    "new": f"{int(new_dt)} DT",
-                    "delta": d_dt,
-                    "is_upgrade": d_dt > 0,
-                })
-            if target_slot == "Shield" or cur_meta.get("block_chance") or eq_meta.get("block_chance"):
-                cur_blk = float(cur_meta.get("block_chance", 0) if cur_item else 0.0)
-                new_blk = float(eq_meta.get("block_chance", 0) or 0.0)
-                d_blk = round(new_blk - cur_blk, 1)
-                vs_equipped.append({
-                    "label": "Block Chance",
-                    "current": f"{int(cur_blk)}%",
-                    "new": f"{int(new_blk)}%",
-                    "delta": d_blk,
-                    "is_upgrade": d_blk > 0,
-                })
-
-        cur_mods = merge_normalized_stat_modifiers(cur_meta)
-        new_mods = merge_normalized_stat_modifiers(eq_meta)
-
-        for k in sorted(set(cur_mods.keys()) | set(new_mods.keys())):
-            c_val = float(cur_mods.get(k, 0) or 0)
-            n_val = float(new_mods.get(k, 0) or 0)
-            if c_val == 0 and n_val == 0:
-                continue
-            d_val = round(n_val - c_val, 2)
-            vs_equipped.append({
-                "label": k.upper(),
-                "current": f"{c_val:+g}",
-                "new": f"{n_val:+g}",
-                "delta": d_val,
-                "is_upgrade": d_val > 0,
-            })
+        vs_equipped = build_vs_equipped_rows(
+            eq_meta,
+            cur_meta,
+            target_slot=target_slot,
+            is_weapon_slot=is_weapon_slot,
+            has_equipped=isinstance(cur_item, dict),
+        )
 
     it["clean_effect"] = clean_effect
     raw_type_low = str(it.get("item_type") or it.get("type") or "").lower()
@@ -1095,6 +1058,9 @@ def _resolve_unequip_target_slot_sync(
     return canon
 
 
+_COMBAT_SWAPPABLE_SLOTS = frozenset({"Weapon", "Main Weapon", "Off-Hand Weapon", "Shield"})
+
+
 @router.post("/api/inventory/equip")
 async def equip_item(req: EquipRequest, request: Request = None):
     """Equips an inventory item into a slot."""
@@ -1128,6 +1094,10 @@ async def equip_item(req: EquipRequest, request: Request = None):
                     )
                     if canon in cd.EQUIPMENT_SLOTS:
                         target_slot = canon
+                if lock_sid and target_slot not in _COMBAT_SWAPPABLE_SLOTS:
+                    sess_row = db.get_session(int(lock_sid))
+                    if sess_row and is_in_combat(dict(sess_row)):
+                        raise ValueError("Cannot change armor mid-fight")
                 return db.equip_item(
                     req.user_id,
                     req.item_id,
@@ -1175,6 +1145,10 @@ async def unequip_slot(req: UnequipRequest, request: Request = None):
         def _unequip_sync() -> dict[str, Any] | None:
             with db.UnitOfWork():
                 canon_slot = _resolve_unequip_target_slot_sync(raw_slot, req.user_id, lock_sid)
+                if lock_sid and canon_slot not in _COMBAT_SWAPPABLE_SLOTS:
+                    sess_row = db.get_session(int(lock_sid))
+                    if sess_row and is_in_combat(dict(sess_row)):
+                        raise ValueError("Cannot change armor mid-fight")
                 return db.unequip_slot(req.user_id, canon_slot, session_id=lock_sid)
 
         try:
@@ -1780,7 +1754,16 @@ async def get_merchant_shop(
         if bday_treat_bundle is not None:
             treat_item, _treat_key, _treat_yr, _treat_day = bday_treat_bundle
             raw_stock = [treat_item, *raw_stock]
-    stock = _annotate_stock_items(raw_stock, shop_ctx, discount_pct) if is_shop_open else []
+    cur_eq_map = (
+        await adb(db.call_with_supported_kwargs, db.get_equipment, user_id, char=char, session_id=session_id)
+        if is_shop_open
+        else {}
+    )
+    stock = (
+        _annotate_stock_items(raw_stock, shop_ctx, discount_pct, equipment=cur_eq_map, char=char)
+        if is_shop_open
+        else []
+    )
     if is_phone_shop:
         for st_it in stock:
             if isinstance(st_it, dict):
@@ -2103,7 +2086,8 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
             and haggle_shop_ctx.get("player_faction_archetype") == "monastic_order"
         ):
             raw_haggle_stock = [dict(s_it, quantity=1) if isinstance(s_it, dict) and int(s_it.get("quantity", 1) or 1) > 1 else s_it for s_it in raw_haggle_stock[:3]]
-        annotated_stock = _annotate_stock_items(raw_haggle_stock, haggle_shop_ctx, total_discount)
+        cur_eq_map = await adb(db.call_with_supported_kwargs, db.get_equipment, req.user_id, char=char, session_id=req.session_id)
+        annotated_stock = _annotate_stock_items(raw_haggle_stock, haggle_shop_ctx, total_discount, equipment=cur_eq_map, char=char)
 
         return {
             "success": True,
@@ -2630,7 +2614,9 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
             bool(req.is_phone_shop),
             req.user_id,
         )
-        annotated_stock = _annotate_stock_items(stock, post_shop_ctx, discount_pct)
+        eff_char = updated_char or char
+        cur_eq_map = await adb(db.call_with_supported_kwargs, db.get_equipment, req.user_id, char=eff_char, session_id=req.session_id)
+        annotated_stock = _annotate_stock_items(stock, post_shop_ctx, discount_pct, equipment=cur_eq_map, char=eff_char)
         comfort_patch = await _resolve_live_comfort_patch(req.user_id, req.session_id)
 
         return {

@@ -1567,6 +1567,20 @@ async def prepare_and_roll_action(
                 "item_consumed": False,
                 "is_stealth": use_is_stealth,
             }
+            _req_nested_act = raw_pick.get("action") if isinstance(raw_pick.get("action"), dict) else {}
+            _req_act_type_low = str(
+                raw_pick.get("action_type") or _req_nested_act.get("action_type") or ""
+            ).strip().lower()
+            _is_req_quick_belt = bool(
+                _req_act_type_low == "quick_belt_item"
+                or raw_pick.get("quick_belt_item")
+                or raw_pick.get("is_quick_belt")
+                or _req_nested_act.get("quick_belt_item")
+                or _req_nested_act.get("is_quick_belt")
+            )
+            if _is_req_quick_belt and in_combat_early:
+                chosen["action_type"] = "quick_belt_item"
+                chosen["action_priority"] = 100
             if use_is_stealth:
                 is_stealth_req = True
     elif is_item_action and not direct_choice and choice_index is None:

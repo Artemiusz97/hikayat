@@ -50,6 +50,7 @@ const QuickBeltPopover = ({
   isStealthActive = false,
   initialTarget = null,
   onClearInitialTarget = null,
+  onPreviewPriority = null,
 }) => {
   const { t } = useTranslation();
   const [selectedTargetKey, setSelectedTargetKey] = useState('self:self');
@@ -238,15 +239,27 @@ const QuickBeltPopover = ({
     [targetGroups, selectedTargetKey]
   );
 
+  useEffect(() => {
+    if (!isOpen || !inCombat) {
+      onPreviewPriority?.(0);
+      return undefined;
+    }
+    onPreviewPriority?.(100);
+    return () => {
+      onPreviewPriority?.(0);
+    };
+  }, [isOpen, inCombat, onPreviewPriority]);
+
   const handleClose = () => {
     setFeedback(null);
     setBusyItemId(null);
+    onPreviewPriority?.(0);
     onClearInitialTarget?.();
     onClose?.();
   };
 
   const handleQuickUseClick = async (item) => {
-    if (busyItemId || processing) return;
+    if (busyItemId || processing || inCombat) return;
     const execQuickUse =
       onQuickUse ||
       (inventoryHook?.useItem
@@ -284,6 +297,29 @@ const QuickBeltPopover = ({
   const handleStoryUseClick = (item, mode) => {
     if (busyItemId || processing || !onAction) return;
     handleClose();
+    if (inCombat) {
+      onAction({
+        choice_index: null,
+        action_type: 'quick_belt_item',
+        action_priority: 100,
+        intent: 'use_item',
+        item_id: item.id,
+        target: selectedTarget.name,
+        target_type: selectedTarget.type,
+        target_name: selectedTarget.name,
+        target_npc:
+          selectedTarget.type === 'npc' || selectedTarget.type === 'companion'
+            ? selectedTarget.name
+            : null,
+        target_user_id: selectedTarget.userId ?? null,
+        use_mode: mode,
+        combat_target: selectedTarget.type === 'monster' ? selectedTarget.name : null,
+        is_stealth: Boolean(isStealthActive),
+        stance: isStealthActive ? 'stealth' : null,
+        custom_action_text: buildUseStoryText(item, selectedTarget),
+      });
+      return;
+    }
     onAction({
       choice_index: null,
       intent: 'use_item',
@@ -373,8 +409,8 @@ const QuickBeltPopover = ({
           <Swords size={14} className="shrink-0 text-rose-300" />
           <span>
             {t(
-              'quickbelt.combat_turn_note',
-              'Combat active: using a consumable consumes your turn.'
+              'quickbelt.combat_priority_note',
+              'Combat active: Quick-Belt item resolves first (+100 INIT) and consumes your round action.'
             )}
           </span>
         </div>
@@ -535,7 +571,11 @@ const QuickBeltPopover = ({
                       className="px-3 py-1.5 rounded-lg bg-fantasy-accent/20 hover:bg-fantasy-accent/30 border border-fantasy-accent/50 text-fantasy-accent text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40"
                     >
                       <Sparkles size={12} />
-                      <span>{t('quickbelt.use_in_story', 'Use in Story (1 Turn)')}</span>
+                      <span>
+                        {inCombat
+                          ? t('quickbelt.combat_quick_use_btn', 'Use (+100 INIT)')
+                          : t('quickbelt.use_in_story', 'Use in Story (1 Turn)')}
+                      </span>
                     </MotionButton>
                   )}
                 </div>

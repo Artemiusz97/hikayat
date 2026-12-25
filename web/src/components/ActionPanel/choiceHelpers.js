@@ -632,3 +632,310 @@ export const DEFAULT_DECK_TACTICS = [
   { label: '👁️ Analyze Weakness', stat: 'PER', chance: 75, description: 'Study enemy patterns for tactical advantage.' },
   { label: '💨 Evasive Feint', stat: 'AGI', chance: 70, description: 'Outmaneuver and reposition.' },
 ];
+
+const ANOMALOUS_CHECK_ALIASES = new Set([
+  'anomalous_incursions',
+  'nsfw_gore_anomalous_incursions',
+  'furry_anomalous_incursions',
+  'nsfw_furry_gore_anomalous_incursions',
+  'urban_anomalies',
+  'anomalies',
+  'anomaly',
+  'anomalous',
+  'incursions',
+  'incursion',
+  'mcb',
+  'scp',
+  'control',
+  'anomalous_high_school',
+  'anomalous_high',
+  'anomalous_school',
+  'anomaly_school',
+  'anomalous_academy',
+]);
+
+const AUTO_NON_LETHAL_SCENARIOS = new Set([
+  'high_school_drama',
+  'highschool',
+  'high_school',
+  'high_school_romance',
+  'highschool_drama',
+  'slice_of_life',
+]);
+
+const isAnomalousLike = (scenarioKey) => {
+  const s = String(scenarioKey || '').trim().toLowerCase();
+  if (!s || s.startsWith('custom')) return false;
+  return s.includes('anomalous') || ANOMALOUS_CHECK_ALIASES.has(s);
+};
+
+export const isAutoNonLethalScenario = (session) => {
+  if (!session || typeof session !== 'object') return false;
+  if (session.auto_non_lethal === true) return true;
+  if (session.is_non_combat === true && !isAnomalousLike(session.scenario)) return true;
+  const norm = String(session.scenario || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[-\s]+/g, '_');
+  if (!norm || isAnomalousLike(norm)) return false;
+  return AUTO_NON_LETHAL_SCENARIOS.has(norm) || norm.includes('slice_of_life');
+};
+
+const DAMAGE_TYPE_ALIASES = {
+  slash: ['slash', 'slashing', 'hack'],
+  slashing: ['slash', 'slashing', 'hack'],
+  hack: ['slash', 'slashing', 'hack'],
+  thrust: ['thrust', 'pierce', 'piercing', 'stabbing'],
+  pierce: ['thrust', 'pierce', 'piercing', 'stabbing'],
+  piercing: ['thrust', 'pierce', 'piercing', 'stabbing'],
+  stabbing: ['thrust', 'pierce', 'piercing', 'stabbing'],
+  blunt: ['blunt', 'strike', 'crush', 'crushing', 'slam', 'bludgeoning'],
+  bludgeoning: ['blunt', 'strike', 'crush', 'crushing', 'slam', 'bludgeoning'],
+  ranged: ['ranged', 'ballistic', 'shot', 'bullet', 'arrow'],
+  ballistic: ['ranged', 'ballistic', 'shot', 'bullet', 'arrow'],
+  fire: ['fire', 'flame', 'burn', 'heat'],
+  flame: ['fire', 'flame', 'burn', 'heat'],
+  ice: ['ice', 'cold', 'frost', 'chill'],
+  cold: ['ice', 'cold', 'frost', 'chill'],
+  frost: ['ice', 'cold', 'frost', 'chill'],
+  shock: ['shock', 'lightning', 'electric', 'electricity'],
+  lightning: ['shock', 'lightning', 'electric', 'electricity'],
+  electric: ['shock', 'lightning', 'electric', 'electricity'],
+  bio: ['bio', 'poison', 'toxic', 'venom', 'acid', 'corrosive'],
+  poison: ['bio', 'poison', 'toxic', 'venom', 'acid', 'corrosive'],
+  acid: ['bio', 'poison', 'toxic', 'venom', 'acid', 'corrosive'],
+  aether: ['aether', 'hume', 'rift'],
+  holy: ['holy', 'radiant', 'divine', 'sacred'],
+  radiant: ['holy', 'radiant', 'divine', 'sacred'],
+  dark: ['dark', 'shadow', 'necrotic', 'void', 'evil'],
+  shadow: ['dark', 'shadow', 'necrotic', 'void', 'evil'],
+  energy: ['energy', 'plasma', 'laser'],
+  water: ['water', 'aqua', 'hydro', 'tidal', 'ocean', 'torrent', 'rain'],
+  aqua: ['water', 'aqua', 'hydro', 'tidal', 'ocean', 'torrent', 'rain'],
+  earth: ['earth', 'stone', 'rock', 'terra', 'geomantic', 'boulder', 'ground'],
+  stone: ['earth', 'stone', 'rock', 'terra', 'geomantic', 'boulder', 'ground'],
+  terra: ['earth', 'stone', 'rock', 'terra', 'geomantic', 'boulder', 'ground'],
+  wind: ['wind', 'air', 'gale', 'tempest', 'aero', 'zephyr', 'cyclone', 'breeze'],
+  air: ['wind', 'air', 'gale', 'tempest', 'aero', 'zephyr', 'cyclone', 'breeze'],
+  gale: ['wind', 'air', 'gale', 'tempest', 'aero', 'zephyr', 'cyclone', 'breeze'],
+  physical: ['physical'],
+  magical: ['magical', 'arcane', 'sorcery'],
+  arcane: ['magical', 'arcane', 'sorcery'],
+};
+
+const normalizeDiscoveredList = (...candidates) => {
+  for (const list of candidates) {
+    if (Array.isArray(list)) {
+      return list
+        .map((entry) => String(entry || '').trim().toLowerCase())
+        .filter((entry) => entry && entry !== '?');
+    }
+  }
+  return [];
+};
+
+export const getDiscoveredEnemyWeaknesses = (enemy) => {
+  if (!enemy || typeof enemy !== 'object') return [];
+  // Fog-of-war safe: NEVER fall back to raw enemy.weaknesses or enemy.hidden_weakness
+  return normalizeDiscoveredList(
+    enemy.discovered_weaknesses,
+    enemy.revealed_weaknesses,
+    enemy.display_weaknesses
+  );
+};
+
+const getDiscoveredEnemyResistances = (enemy) => {
+  if (!enemy || typeof enemy !== 'object') return [];
+  // Fog-of-war safe: NEVER fall back to raw enemy.resistances
+  return normalizeDiscoveredList(
+    enemy.discovered_resistances,
+    enemy.revealed_resistances,
+    enemy.display_resistances
+  );
+};
+
+const getDiscoveredEnemyImmunities = (enemy) => {
+  if (!enemy || typeof enemy !== 'object') return [];
+  // Fog-of-war safe: NEVER fall back to raw enemy.immunities
+  return normalizeDiscoveredList(
+    enemy.discovered_immunities,
+    enemy.revealed_immunities,
+    enemy.display_immunities
+  );
+};
+
+const extractCardElements = (item) => {
+  if (!item || typeof item !== 'object') return [];
+  const raw = [];
+  if (item.damage_type) raw.push(item.damage_type);
+  if (item.element) raw.push(item.element);
+  if (item.inspect_data?.damage_type) raw.push(item.inspect_data.damage_type);
+  if (item.inspect_data?.element) raw.push(item.inspect_data.element);
+  if (Array.isArray(item.damage_elements)) {
+    raw.push(...item.damage_elements);
+  }
+  if (Array.isArray(item.damage_types)) {
+    raw.push(...item.damage_types);
+  } else if (item.damage_types && typeof item.damage_types === 'object') {
+    raw.push(...Object.keys(item.damage_types));
+  }
+  if (item.attack_type) {
+    const atk = String(item.attack_type).trim().toLowerCase();
+    if (DAMAGE_TYPE_ALIASES[atk]) raw.push(atk);
+  }
+  const seen = new Set();
+  const out = [];
+  raw.forEach((val) => {
+    const key = String(val || '').trim().toLowerCase();
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      out.push(key);
+    }
+  });
+  return out;
+};
+
+const matchesDiscoveredTag = (discoveredTags, element) => {
+  if (!discoveredTags.length || !element) return false;
+  const tagSet = new Set(discoveredTags);
+  const aliases = DAMAGE_TYPE_ALIASES[element] || [element];
+  return aliases.some((alias) => tagSet.has(alias));
+};
+
+export const getDiscoveredTargetMatchups = (target, item) => {
+  if (!target || !item) return [];
+  const elements = extractCardElements(item);
+  if (elements.length === 0) return [];
+
+  const discWeak = getDiscoveredEnemyWeaknesses(target);
+  const discResist = getDiscoveredEnemyResistances(target);
+  const discImmune = getDiscoveredEnemyImmunities(target);
+  if (!discWeak.length && !discResist.length && !discImmune.length) return [];
+
+  const kindsSeen = new Set();
+  const badges = [];
+
+  for (const el of elements) {
+    if (matchesDiscoveredTag(discImmune, el)) {
+      if (!kindsSeen.has('immune')) {
+        kindsSeen.add('immune');
+        badges.push({
+          kind: 'immune',
+          icon: '🚫',
+          labelKey: 'combat.matchup_immune',
+          fallbackLabel: 'Immune',
+          className: 'bg-zinc-900/90 border-zinc-500/70 text-zinc-200',
+          element: el,
+        });
+      }
+      continue;
+    }
+    if (matchesDiscoveredTag(discWeak, el)) {
+      if (!kindsSeen.has('weak')) {
+        kindsSeen.add('weak');
+        badges.push({
+          kind: 'weak',
+          icon: '🔥',
+          labelKey: 'combat.matchup_weak',
+          fallbackLabel: 'Weak',
+          className: 'bg-amber-950/85 border-amber-400/75 text-amber-200',
+          element: el,
+        });
+      }
+      continue;
+    }
+    if (matchesDiscoveredTag(discResist, el)) {
+      if (!kindsSeen.has('resist')) {
+        kindsSeen.add('resist');
+        badges.push({
+          kind: 'resist',
+          icon: '🛡️',
+          labelKey: 'combat.matchup_resist',
+          fallbackLabel: 'Resist',
+          className: 'bg-sky-950/85 border-sky-400/65 text-sky-200',
+          element: el,
+        });
+      }
+    }
+  }
+
+  const order = { immune: 0, weak: 1, resist: 2 };
+  return badges.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
+};
+
+const formatTimeCostChip = (val) => {
+  if (val === undefined || val === null || val === '') return '';
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+    if (val >= 60 && val % 60 === 0) return `${val / 60}h`;
+    return `${Math.round(val)}m`;
+  }
+  const s = String(val).trim();
+  return s && s !== '0' && s !== '0m' ? s : '';
+};
+
+const isInternalNodeId = (str) => /^(?:loc|sub|zone|node|realm)_[a-z0-9_]+$/i.test(String(str || '').trim());
+
+export const extractChoiceMetadataChips = (choice) => {
+  if (!choice || typeof choice !== 'object') return [];
+  const chips = [];
+
+  const timeLabel = formatTimeCostChip(
+    choice.time_cost ?? choice.duration_minutes ?? choice.skip_minutes ?? choice.time_minutes
+  );
+  if (timeLabel) {
+    chips.push({
+      id: 'time',
+      icon: '⏱',
+      label: timeLabel,
+      titleKey: 'combat.meta_time_label',
+      fallbackTitle: 'Time cost',
+      className: 'bg-slate-900/75 border-slate-500/45 text-slate-200',
+    });
+  }
+
+  const rawLoc = String(choice.location_label || choice.destination_name || choice.target_location || '').trim();
+  if (rawLoc && !isInternalNodeId(rawLoc)) {
+    chips.push({
+      id: 'location',
+      icon: '📍',
+      label: rawLoc,
+      titleKey: 'combat.meta_location_label',
+      fallbackTitle: 'Location',
+      className: 'bg-cyan-950/60 border-cyan-500/40 text-cyan-200',
+    });
+  }
+
+  const rawItem = String(choice.item_name || choice.required_item || choice.item_cost_label || '').trim();
+  if (rawItem) {
+    chips.push({
+      id: 'item',
+      icon: '🎒',
+      label: rawItem,
+      titleKey: 'combat.meta_item_label',
+      fallbackTitle: 'Item',
+      className: 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200',
+    });
+  }
+
+  const bondText = String(
+    choice.bond_label ||
+      choice.affinity_label ||
+      choice.bond_hint ||
+      choice.affinity_hint ||
+      choice.relationship_label ||
+      choice.resonance_label ||
+      ''
+  ).trim();
+  if (bondText) {
+    chips.push({
+      id: 'bond',
+      icon: '🤝',
+      label: bondText,
+      titleKey: 'combat.meta_bond_label',
+      fallbackTitle: 'Bond',
+      className: 'bg-rose-950/60 border-rose-400/45 text-rose-200',
+    });
+  }
+
+  return chips;
+};

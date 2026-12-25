@@ -469,6 +469,7 @@ def _enrich_session_for_client_body(
 
     scen_key_hud = scenario_data.resolve_scenario_key(session.get("scenario"))
     is_anom_hud = scenario_data.is_anomalous_incursions_scenario(scen_key_hud)
+    _orig_enemy_weak_map: dict[str, dict[str, Any]] = {}
     if is_anom_hud:
         from mechanics.combat.awakened_resonance import init_enemy_stability_profile, get_actor_resonance_pips
         session["ult_pips"] = get_actor_resonance_pips(session, uid)
@@ -507,6 +508,13 @@ def _enrich_session_for_client_body(
             if not isinstance(raw_e, dict):
                 sanitized_enemies.append(raw_e)
                 continue
+            _raw_nm = str(raw_e.get("name") or "").strip()
+            if _raw_nm:
+                _orig_enemy_weak_map[_raw_nm] = {
+                    "weaknesses": [str(w) for w in (raw_e.get("weaknesses") or ()) if w and str(w) != "?"],
+                    "resistances": [str(r) for r in (raw_e.get("resistances") or ()) if r and str(r) != "?"],
+                    "immunities": [str(i) for i in (raw_e.get("immunities") or ()) if i and str(i) != "?"],
+                }
             e_view = dict(raw_e)
             if int(e_view.get("hp", 1) or 0) > 0 and e_view.get("max_stability") is None:
                 init_enemy_stability_profile(e_view)
@@ -712,6 +720,7 @@ def _enrich_session_for_client_body(
                 "tactics": tactics,
                 "flee": flee_enriched,
                 "weapon_name": raw_deck.get("weapon_name", "Unarmed"),
+                "equipped_weapon_summary": raw_deck.get("equipped_weapon_summary"),
                 "target": enemy_name,
             }
             decks_by_target[enemy_name] = deck_entry
@@ -2101,6 +2110,10 @@ def _enrich_session_for_client_body(
             from mechanics.world.locations.realms import build_session_realm_summary
             r_sum = build_session_realm_summary(int(session["id"]), session.get("current_node_id"))
             curr_r = r_sum.get("current_realm")
+            _curr_exit_mode = str((curr_r or {}).get("exit_mode") or "open")
+            _curr_pacified = bool((curr_r or {}).get("pacified"))
+            _lockdown_active = bool(_curr_exit_mode == "lockdown_until_cleared" and not _curr_pacified)
+            session["lockdown_until_cleared"] = _lockdown_active
             session["realm_hud"] = {
                 "show_realm_badge": bool(r_sum.get("show_realm_badge")),
                 "visible_realm_count": int(r_sum.get("visible_realm_count") or 0),
@@ -2117,6 +2130,9 @@ def _enrich_session_for_client_body(
                 "is_mobile_vessel": bool((curr_r or {}).get("is_mobile_vessel")),
                 "docked_realm_id": str((curr_r or {}).get("docked_realm_id") or ""),
                 "docked_realm_name": str((curr_r or {}).get("docked_realm_name") or ""),
+                "exit_mode": _curr_exit_mode,
+                "pacified": _curr_pacified,
+                "lockdown_until_cleared": _lockdown_active,
             }
         except Exception as e_rh:
             logger.debug(f"Could not enrich realm_hud for session: {e_rh}")
@@ -2568,6 +2584,114 @@ def _enrich_session_for_client_body(
         logger.debug(f"Could not enrich academics state for session: {e_acad}")
         session["academics_hud"] = None
         session["school_class_prompt"] = None
+
+    # Read-only combat report, modifier chips, and live initiative preview
+    latest_report = session.get("latest_combat_report")
+    if not isinstance(latest_report, dict):
+        extra_map = session.get("extra")
+        if isinstance(extra_map, dict) and isinstance(extra_map.get("latest_combat_report"), dict):
+            latest_report = extra_map["latest_combat_report"]
+        elif isinstance(session.get("extra_json"), str) and "latest_combat_report" in session["extra_json"]:
+            try:
+                parsed_ex = json.loads(session["extra_json"])
+                if isinstance(parsed_ex, dict) and isinstance(parsed_ex.get("latest_combat_report"), dict):
+                    latest_report = parsed_ex["latest_combat_report"]
+            except (json.JSONDecodeError, TypeError, ValueError):
+                latest_report = None
+    session["latest_combat_report"] = latest_report if isinstance(latest_report, dict) else None
+
+    if in_combat:
+        from mechanics.combat.bridge import gather_combat_context
+        from mechanics.combat.initiative import predict_initiative_order
+
+        living_enemies_en = [
+            dict(e)
+            for e in (session.get("nearby_enemies") or ())
+            if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0
+        ]
+        party_combatants_en: list[dict[str, Any]] = []
+        if isinstance(char, dict):
+            c_view = dict(char)
+            c_view.setdefault("side", "player")
+            party_combatants_en.append(c_view)
+        for pm_en in (session.get("party_members") or ()):
+            if not isinstance(pm_en, dict):
+                continue
+            if isinstance(char, dict) and pm_en.get("user_id") is not None and pm_en.get("user_id") == char.get("user_id"):
+                continue
+            pm_view = dict(pm_en)
+            pm_view.setdefault("side", "player")
+            party_combatants_en.append(pm_view)
+        for p_npc_en in (session.get("party_npcs") or ()):
+            if isinstance(p_npc_en, dict) and int(p_npc_en.get("hp", 1) or 0) > 0:
+                npc_view = dict(p_npc_en)
+                npc_view.setdefault("side", "ally")
+                party_combatants_en.append(npc_view)
+
+        try:
+            c_ctx_en = gather_combat_context(
+                session,
+                party_combatants_en,
+                living_enemies_en,
+                scenario_key=scen_key_check,
+            )
+            _ti_en = dict(c_ctx_en.target_intel)
+            if _ti_en:
+                for _se_en in (session.get("nearby_enemies") or ()):
+                    if not isinstance(_se_en, dict):
+                        continue
+                    _en_nm = str(_se_en.get("name") or "").strip()
+                    _ti_row = _ti_en.get(_en_nm)
+                    if not isinstance(_ti_row, dict) or not _ti_row.get("matched"):
+                        continue
+                    _orig_t = _orig_enemy_weak_map.get(_en_nm) or {}
+                    _full_w = list(dict.fromkeys([
+                        str(w) for w in (list(_orig_t.get("weaknesses") or ()) + list(_ti_row.get("weaknesses") or ()))
+                        if w and str(w) != "?"
+                    ]))
+                    _full_r = list(dict.fromkeys([
+                        str(r) for r in (list(_orig_t.get("resistances") or ()) + list(_ti_row.get("resistances") or ()))
+                        if r and str(r) != "?"
+                    ]))
+                    _full_i = list(dict.fromkeys([
+                        str(i) for i in (list(_orig_t.get("immunities") or ()) + list(_ti_row.get("immunities") or ()))
+                        if i and str(i) != "?"
+                    ]))
+                    if _full_w:
+                        _se_en["revealed_weaknesses"] = _full_w
+                        _se_en["discovered_weaknesses"] = _full_w
+                        _se_en["display_weaknesses"] = _full_w
+                        _se_en["weaknesses"] = _full_w
+                        if _se_en.get("hidden_weakness"):
+                            _se_en["hidden_weakness_revealed"] = True
+                    if _full_r:
+                        _se_en["discovered_resistances"] = _full_r
+                    if _full_i:
+                        _se_en["discovered_immunities"] = _full_i
+                    _se_en["tactical_intel_active"] = True
+                    _ti_row["weaknesses"] = _full_w
+                    _ti_row["resistances"] = _full_r
+                    _ti_row["immunities"] = _full_i
+            session["combat_context"] = {
+                "modifier_chips": c_ctx_en.serialized_modifier_chips(),
+                "target_intel": _ti_en,
+                "cover_by_actor": dict(c_ctx_en.cover_by_actor),
+            }
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as e_cctx:
+            logger.debug(f"Could not enrich combat_context for session: {e_cctx}")
+            session["combat_context"] = {"modifier_chips": [], "target_intel": {}, "cover_by_actor": {}}
+
+        init_pool: list[dict[str, Any]] = list(party_combatants_en)
+        for en_item in living_enemies_en:
+            e_init = dict(en_item)
+            e_init.setdefault("side", "enemy")
+            init_pool.append(e_init)
+        session["predicted_initiative"] = predict_initiative_order(init_pool)
+    else:
+        session["combat_context"] = None
+        session["predicted_initiative"] = []
 
     return session
 
