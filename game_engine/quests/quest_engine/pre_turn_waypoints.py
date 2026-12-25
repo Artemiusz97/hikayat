@@ -81,6 +81,37 @@ def _extract_stage_payoff_meta(
     return beat_out, kc_preview, open_approaches
 
 
+def _emit_skipped_sequence_break_payoffs(
+    ctx: _PreTurnWaypointContext,
+    q: dict[str, Any],
+    qid: str,
+    wp_match: dict[str, Any] | None,
+) -> None:
+    """Emit full `[QUEST BEAT PAYOFF]` directives for any earlier Prologue beat(s) auto-cleared via sequence-breaking."""
+    if not isinstance(wp_match, dict) or not wp_match.get("_sequence_break"):
+        return
+    skipped_indices = list(wp_match.get("_skipped_stage_indices") or [])
+    skipped_labels = list(wp_match.get("_skipped_stage_labels") or [])
+    if not skipped_indices:
+        return
+    from game_engine.quests.story_director import build_quest_beat_payoff_directive
+    tone_b = _tone_bucket_for_session(ctx.session)
+    for pos, sk_idx in enumerate(skipped_indices):
+        beat_sk, kc_sk, _ = _extract_stage_payoff_meta(ctx.session_id, qid, int(sk_idx))
+        sk_lbl = str(skipped_labels[pos] if pos < len(skipped_labels) else "") or f"Stage {sk_idx}"
+        ctx.directives.append(
+            build_quest_beat_payoff_directive(
+                quest_title=str(q.get("title") or "Quest"),
+                stage_label=sk_lbl,
+                reveal=beat_sk.get("reveal") or "",
+                handover=beat_sk.get("handover") or "",
+                next_pointer=beat_sk.get("next_pointer") or str(wp_match.get("stage_label") or ""),
+                key_clue_lead=kc_sk.get("lead_text") or "",
+                tone_bucket=tone_b,
+            )
+        )
+
+
 def _record_preview_key_clue(
     ctx: _PreTurnWaypointContext,
     q: dict[str, Any],
@@ -356,6 +387,7 @@ def resolve_top_level_quest_waypoint(
                             if dm_dir3:
                                 directives.append(dm_dir3)
 
+                        _emit_skipped_sequence_break_payoffs(ctx, q, qid, wp_match)
                         comp_st_top = int(res_adv.get("completed_stage_index") or res_adv.get("stage_completed") or active_wp.get("stage_index") or 1)
                         nxt_wp_top = res_adv.get("next_waypoint") or {}
                         nxt_st_top = int(nxt_wp_top.get("stage_index") or (comp_st_top + 1)) if nxt_wp_top else comp_st_top
@@ -627,6 +659,7 @@ def resolve_sub_objective_waypoints(
                                 )
                                 if appr_eff.get("directive"):
                                     directives.append(appr_eff["directive"])
+                                _emit_skipped_sequence_break_payoffs(ctx, q, qid, wp_match_so)
                                 comp_st_so = int(res_so.get("matched_clue_stage_index") or res_so.get("completed_stage_index") or res_so.get("stage_completed") or so_wp.get("stage_index") or 1)
                                 beat_so, kc_so, _ = _extract_stage_payoff_meta(session_id, qid, comp_st_so, res_so)
                                 _record_preview_key_clue(ctx, q, qid, kc_so)

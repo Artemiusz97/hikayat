@@ -205,7 +205,9 @@ def process_anomalous_daily_rollover(
 
     acad_state = db.get_academic_state(session_id) if session_id else None
     anomaly_defeated = bool(acad_state and int(acad_state.get("anomaly_defeated") or 0) == 1)
-    suppress_dispatches = bool(anomaly_defeated or is_fast_forward)
+    from mechanics.narrative.quests.prologue_compiler import is_bounty_board_locked_for_prologue
+    prologue_locked = is_bounty_board_locked_for_prologue(sess)
+    suppress_dispatches = bool(anomaly_defeated or is_fast_forward or prologue_locked)
 
     host_uid = (party_uids[0] if party_uids else None) or sess.get("host_user_id")
     state = get_anomalous_faction_state(session_id, user_id=host_uid)
@@ -566,10 +568,14 @@ def bootstrap_anomalous_session(
         },
     )
 
+    from mechanics.narrative.quests.prologue_compiler import is_bounty_board_locked_for_prologue
+    sess_boot = db.get_session_meta(session_id) or {}
+    prologue_locked = is_bounty_board_locked_for_prologue(sess_boot)
+
     fac_state = get_anomalous_faction_state(session_id, user_id=user_id)
     f_arch = str(fac_state.get("faction_archetype_key") or "public_agency")
     mand_q = None
-    if f_arch not in ("freelancer", "student_freelancer"):
+    if not prologue_locked and f_arch not in ("freelancer", "student_freelancer"):
         fac_disp_name = fac_state.get("joined_faction_name", "Agency")
         mand_q = dispatch_anomalous_mandatory_daily_bounty(
             session_id=session_id,
@@ -587,12 +593,14 @@ def bootstrap_anomalous_session(
             except Exception:
                 pass
 
-    inc_res = roll_daily_anomalous_incursions(session_id, 1, scen_key=scenario_key)
-    if inc_res.get("broadcast_sms"):
-        try:
-            db.save_phone_message(session_id, "Metropolitan Anomaly Watch", "npc", inc_res["broadcast_sms"], intent="quest_comms")
-        except Exception:
-            pass
+    inc_res: Dict[str, Any] = {"incursions": []}
+    if not prologue_locked:
+        inc_res = roll_daily_anomalous_incursions(session_id, 1, scen_key=scenario_key)
+        if inc_res.get("broadcast_sms"):
+            try:
+                db.save_phone_message(session_id, "Metropolitan Anomaly Watch", "npc", inc_res["broadcast_sms"], intent="quest_comms")
+            except Exception:
+                pass
 
     return {
         "start_location": start_loc,

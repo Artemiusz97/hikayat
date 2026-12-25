@@ -881,6 +881,18 @@ def _reduce_deterministic_waypoints(
             or str(a.get("incursion_action") or "") in ("converse", "study_pattern")
             for a in actions if isinstance(a, dict)
         )
+        from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+
+        def _is_imr_prologue_beat1(q_obj: dict, wp_obj: dict) -> bool:
+            if int(wp_obj.get("stage_index") or 0) != 1:
+                return False
+            qid_chk = str(q_obj.get("quest_id") or "")
+            if not is_prologue_quest(q_obj):
+                return False
+            dos_chk = db.get_quest_dossier(session_id, qid_chk) if session_id and qid_chk else None
+            arch_chk = str(((dos_chk or {}).get("climax_spec") or {}).get("archetype") or "").strip().lower()
+            return arch_chk == "in_media_res"
+
         if not is_travel_only_act and not (is_movement_act and not is_quest_act) and not is_anomaly_inquiry_act:
             for q in active_quests:
                 qid = q["quest_id"]
@@ -896,7 +908,7 @@ def _reduce_deterministic_waypoints(
                             if not target_npc or not any(target_npc in dp or dp in target_npc for dp in active_dp_names):
                                 active_wp = None
                         if active_wp:
-                            is_combat_wp = any(k in label_lower for k in ("defeat", "battle", "kill", "fight", "slay", "destroy", "overcome"))
+                            is_combat_wp = any(k in label_lower for k in ("defeat", "battle", "kill", "fight", "slay", "destroy", "overcome")) or _is_imr_prologue_beat1(q, active_wp)
                             if not is_combat or (is_combat_wp and outcome.get("_combat_resolved")):
                                 n = try_complete_on_skill_check(
                                     session_id, qid, None, current_location, True, check_tier,
@@ -938,13 +950,14 @@ def _reduce_deterministic_waypoints(
                                         if not target_npc or not any(target_npc in dp or dp in target_npc for dp in active_dp_names):
                                             continue
                                     label_lower = (active_wp.get("stage_label") or "").lower()
-                                    is_combat_wp = any(k in label_lower for k in ("defeat", "battle", "kill", "fight", "slay", "destroy", "overcome"))
+                                    is_imr_pro_b1 = _is_imr_prologue_beat1(q, active_wp)
+                                    is_combat_wp = any(k in label_lower for k in ("defeat", "battle", "kill", "fight", "slay", "destroy", "overcome")) or is_imr_pro_b1
                                     so_text_lower = (so.get("text") or "").lower()
                                     requires_combat_or_delve = any(kw in so_text_lower for kw in ("survive", "defeat", "slay", "kill", "recover", "retrieve", "escape", "delve", "combat", "fight", "confront", "infiltrate"))
       
                                     if has_active_hostiles and requires_combat_or_delve:
                                         continue
-                                    if turn_count <= 1 and any(kw in so_text_lower for kw in ("survive", "recover the", "retrieve the", "slay the", "defeat the", "delve through")):
+                                    if turn_count <= 1 and not is_imr_pro_b1 and any(kw in so_text_lower for kw in ("survive", "recover the", "retrieve the", "slay the", "defeat the", "delve through")):
                                         continue
       
                                     if not is_combat or (is_combat_wp and outcome.get("_combat_resolved")):

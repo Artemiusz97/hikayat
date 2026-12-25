@@ -2133,6 +2133,10 @@ def start_ng_plus_school_year(
             consecutive_days_awake=0,
             extra={
                 "student_grade": next_grade,
+                "campaign_phase": "chapter_active",
+                "chapter_bridge": None,
+                "campaign_end_goals_veiled": False,
+                "pending_ch1_threat_clock_delta": None,
                 "epilogue_ready": False,
                 "epilogue_stage": None,
                 "epilogue_frame": None,
@@ -2278,6 +2282,52 @@ def register_post_prologue_promotion_hook(hook: Optional[Callable[..., Any]]) ->
     """Register or clear the optional post-Prologue-to-Chapter-1 promotion hook."""
     global _post_prologue_promotion_hook
     _post_prologue_promotion_hook = hook
+
+
+def get_post_prologue_promotion_hook() -> Optional[Callable[..., Any]]:
+    """Return the currently registered post-Prologue-to-Chapter-1 promotion hook, if any."""
+    return _post_prologue_promotion_hook
+
+
+def run_deferred_anomalous_watch_roll(
+    session_id: int,
+    session: Optional[Mapping[str, Any]] = None,
+    **_kwargs: Any,
+) -> Dict[str, Any]:
+    """Default post-Prologue hook: roll deferred Anomalous Watch incursions + SMS without firing MAND-D1."""
+    sess = dict(session) if isinstance(session, Mapping) else (db.get_session(session_id) or {})
+    scen_key = str(sess.get("scenario") or "fantasy")
+    if not scenario_data.is_anomalous_incursions_scenario(scen_key):
+        return {"ran": False, "reason": "non_anomalous"}
+    cur_day = max(1, int(sess.get("current_day") or 1))
+    existing_today = [
+        inc
+        for inc in (sess.get("daily_incursions") or sess.get("daily_breaches") or ())
+        if isinstance(inc, Mapping) and int(inc.get("day", 0) or 0) == cur_day
+    ]
+    if existing_today:
+        return {"ran": False, "reason": "already_rolled", "incursions": existing_today}
+    from mechanics.world.events.anomalous import roll_daily_anomalous_incursions
+
+    inc_res = roll_daily_anomalous_incursions(session_id, cur_day, scen_key=scen_key)
+    sms_text = str(inc_res.get("broadcast_sms") or "").strip()
+    if sms_text:
+        try:
+            db.save_phone_message(
+                session_id,
+                "Metropolitan Anomaly Watch",
+                "npc",
+                sms_text,
+                intent="quest_comms",
+            )
+        except Exception:
+            pass
+    return {
+        "ran": True,
+        "day": cur_day,
+        "incursions": list(inc_res.get("incursions") or []),
+        "broadcast_sms": sms_text,
+    }
 
 
 _CHAPTER_BRIDGE_EXTRA_KEYS: Tuple[str, ...] = (
@@ -2807,12 +2857,13 @@ def activate_bridged_chapter(
         }
         record_chapter_bridge_state_event(session_id, eff_turn, prev_bridge_state, next_bridge_state, conn=uow_conn)
 
-    # Pre-Flight Ruling 2: Post-promotion hook point for deferred Chapter 1 hooks (e.g. Anomalous incursions).
+    # Pre-Flight Ruling 2: Post-promotion hook point for deferred Chapter 1 hooks (with lazy Anomalous fallback).
     hook_res: Any = None
-    if is_from_prologue and _post_prologue_promotion_hook is not None:
+    if is_from_prologue:
         sess_post = db.get_session(session_id) or {}
+        eff_hook = _post_prologue_promotion_hook or run_deferred_anomalous_watch_roll
         try:
-            hook_res = _post_prologue_promotion_hook(
+            hook_res = eff_hook(
                 session_id=session_id,
                 session=sess_post,
                 quest=refreshed_next_quest,
@@ -3192,7 +3243,10 @@ def resolve_chapter_transition(
     ):
         return {"chapter": cur_ch, "already_transitioned": True}
     if is_pro:
+        from mechanics.narrative.quests.prologue_compiler import PROLOGUE_STANDING_DELTA
+
         pro_title = sanitize_dossier_prose(str(quest.get("title") or (dossier or {}).get("title") or "Prologue"))
+        transitioned_from_active = False
         if qid:
             with db.get_conn() as conn:
                 cur_row = conn.execute(
@@ -3204,7 +3258,54 @@ def resolve_chapter_transition(
                         "UPDATE quests SET status = 'Completed', updated_at = ? WHERE session_id = ? AND quest_id = ?",
                         (time.time(), session_id, qid),
                     )
+                    transitioned_from_active = True
             db.append_dossier_state_event(session_id, qid, eff_turn, "quest_status", "Active", "Completed")
+        else:
+            transitioned_from_active = True
+
+        # Award starting faction standing (+PROLOGUE_STANDING_DELTA) once upon Prologue conclusion.
+        standing_delta = int(climax_spec.get("standing_delta") or 0)
+        standing_faction = str(
+            climax_spec.get("standing_faction")
+            or _read_bridge_session_field(sess, "anomalous_starting_faction", "")
+            or _read_bridge_session_field(sess, "starting_faction", "")
+            or ""
+        ).strip()
+        if transitioned_from_active and standing_delta == 0 and standing_faction:
+            standing_delta = PROLOGUE_STANDING_DELTA
+        if transitioned_from_active and standing_delta > 0 and standing_faction:
+            target_fac_id = ""
+            if scenario_data.is_anomalous_incursions_scenario(scen_key):
+                try:
+                    from mechanics.social.factions.factions_engine import get_anomalous_faction_state
+                    fac_st_pro = get_anomalous_faction_state(
+                        session_id,
+                        user_id=party_user_ids[0] if party_user_ids else sess.get("host_user_id"),
+                    )
+                    target_fac_id = str(fac_st_pro.get("joined_faction_id") or "").strip()
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    target_fac_id = ""
+            cand_norm = standing_faction.lower().replace(" ", "_")
+            target_norm = target_fac_id.lower().replace(" ", "_") if target_fac_id else ""
+            with db.get_conn() as conn:
+                fac_row = None
+                if target_norm:
+                    fac_row = conn.execute(
+                        "SELECT id FROM factions WHERE session_id = ? AND lower(faction_id) = ? LIMIT 1",
+                        (session_id, target_norm),
+                    ).fetchone()
+                if fac_row is None:
+                    fac_row = conn.execute(
+                        "SELECT id FROM factions WHERE session_id = ? AND (lower(faction_id) = ? OR lower(name) = ?) LIMIT 1",
+                        (session_id, cand_norm, standing_faction.lower()),
+                    ).fetchone()
+                if fac_row is not None:
+                    conn.execute(
+                        "UPDATE factions SET reputation_score = MAX(-100, MIN(100, reputation_score + ?)), updated_at = ? WHERE id = ?",
+                        (standing_delta, time.time(), fac_row["id"]),
+                    )
         pro_fallout = _build_chapter_fallout_summary(
             is_prologue=True,
             outcome_kind="victory",

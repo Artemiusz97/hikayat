@@ -1059,6 +1059,9 @@ def compile_prologue_dossier(
         "is_prologue": True,
         "archetype": archetype,
         "profile_key": profile_key,
+        "opening_node_id": opening_node_id,
+        "opening_location": opening_loc,
+        "start_day": int(_get_session_attr(sess, "current_day", 1) or 1),
         "gate_type": "open",
         "gate_mode": "open",
         "is_unlocked": True,
@@ -1192,13 +1195,294 @@ def compile_prologue_dossier(
     return out
 
 
+import re
+
+_POLISH_STAT_LEAK_RE = re.compile(
+    r"(?:\[(?:ITEM|GEAR|SPELLBOOK)_JSON\]"
+    r"|\b(?:HP|MP|DC|XP)\s*[:=#]?\s*\d+"
+    r"|\b\d+\s*(?:HP|MP|XP)\b"
+    r"|[+-]?\d+(?:\.\d+)?\s*%"
+    r"|\{\s*[a-z_]+\s*\})",
+    re.IGNORECASE,
+)
+
+_INTIMATE_SUB_INTENTS: frozenset[str] = frozenset(
+    {
+        "kiss",
+        "foreplay",
+        "manual_give",
+        "manual_receive",
+        "manual_mutual",
+        "oral_give",
+        "oral_receive",
+        "oral_mutual",
+        "intercourse",
+        "anal_give",
+        "anal_receive",
+        "anal_mutual",
+        "aftercare",
+        "redress",
+        "undress_partner",
+        "undress_self",
+        "round_two",
+        "relocate_private",
+        "relocate_discreet",
+        "desire_room_enter",
+        "desire_room_jump_high_heat",
+        "desire_room_jump_aftercare",
+    }
+)
+
+
+def _is_clean_polish_text(val: Any) -> bool:
+    if not isinstance(val, str):
+        return False
+    clean = val.strip()
+    if len(clean) < 3 or len(clean) > 200:
+        return False
+    return not bool(_POLISH_STAT_LEAK_RE.search(clean))
+
+
+def is_prologue_beat_deferred(
+    dossier: Mapping[str, Any] | None,
+    stage_index: int,
+    session: Mapping[str, Any] | None,
+    *,
+    action_intent: str = "",
+    action_sub_intent: str = "",
+    is_nsfw_action: bool = False,
+) -> bool:
+    """Return True when a `mature_only` Prologue beat must remain dormant."""
+    if not isinstance(dossier, Mapping):
+        return False
+    climax = dossier.get("climax_spec")
+    if not isinstance(climax, Mapping):
+        return False
+    stages = climax.get("main_stages")
+    if not isinstance(stages, Sequence) or isinstance(stages, (str, bytes)):
+        return False
+    target_stage: Mapping[str, Any] | None = None
+    first_stage: Mapping[str, Any] | None = None
+    for idx_z, st in enumerate(stages):
+        if not isinstance(st, Mapping):
+            continue
+        if first_stage is None:
+            first_stage = st
+        st_i = int(st.get("stage_index") or (idx_z + 1))
+        if st_i == int(stage_index):
+            target_stage = st
+    if target_stage is None or not bool(target_stage.get("deferred_until_exit_or_next_day")):
+        return False
+
+    sess = session if isinstance(session, Mapping) else {}
+    # Always keep deferred Beat 2 dormant during active intimacy or aftercare.
+    if bool(_get_session_attr(sess, "_in_active_erotic_dlg", False)):
+        return True
+    if is_nsfw_action:
+        return True
+    intent_low = str(action_intent or "").strip().lower()
+    sub_low = str(action_sub_intent or "").strip().lower()
+    if intent_low in ("intimate_act", "debug_desire_room") or sub_low in _INTIMATE_SUB_INTENTS:
+        return True
+    phys = _get_session_attr(sess, "physical_state") or _get_session_attr(sess, "player_physical_state")
+    if isinstance(phys, Mapping):
+        ic_str = str(phys.get("intimate_contact") or "").strip()
+        if ic_str:
+            from mechanics.characters.physical_state import is_erotic_intimate_contact
+            if is_erotic_intimate_contact(ic_str) or "aftercare" in ic_str.lower():
+                return True
+
+    # Unlock once the day advances past start_day OR the player exits the opening room.
+    start_day = int(climax.get("start_day") or 1)
+    cur_day = int(_get_session_attr(sess, "current_day", 1) or 1)
+    if cur_day > start_day:
+        return False
+
+    opening_node_id = str(
+        climax.get("opening_node_id") or (first_stage.get("target_node_id") if first_stage else "") or ""
+    ).strip()
+    opening_loc = str(
+        climax.get("opening_location") or (first_stage.get("target_location") if first_stage else "") or ""
+    ).strip().lower()
+    cur_node_id = str(_get_session_attr(sess, "current_node_id", "") or "").strip()
+    cur_loc = str(_get_session_attr(sess, "current_location", "") or "").strip().lower()
+
+    if cur_node_id and opening_node_id:
+        return cur_node_id == opening_node_id
+    if cur_loc and opening_loc:
+        return cur_loc == opening_loc
+    return True
+
+
+async def polish_prologue_beats(
+    session_id: int,
+    quest_id: str,
+    dossier: Mapping[str, Any],
+    hook_ctx: Mapping[str, Any],
+    *,
+    timeout_seconds: float = 12.0,
+    max_tokens: int = 700,
+) -> dict[str, Any] | None:
+    """Optionally polish Prologue text labels via 1 utility LLM call (`retries=0`).
+
+    Strictly preserves `target_node_id`, `target_location`, `target_npc`, `approaches`,
+    `completion_trigger`, `world_nodes`, `cast_slots`, rewards, and safety flags.
+    Returns the updated dossier dict on change, or `None` on silent deterministic fallback.
+    """
+    import logging
+    import llm_client
+    from db import adb
+
+    log = logging.getLogger(__name__)
+    if not session_id or not quest_id or not isinstance(dossier, Mapping):
+        return None
+    climax_in = dossier.get("climax_spec")
+    if not isinstance(climax_in, Mapping):
+        return None
+    stages_in = [dict(s) for s in (climax_in.get("main_stages") or ()) if isinstance(s, Mapping)]
+    if not stages_in:
+        return None
+
+    try:
+        sess = await adb(db.get_session_meta, int(session_id)) or {}
+        if str(sess.get("status") or "active").strip().lower() != "active":
+            return None
+        scen_key = str(sess.get("scenario") or hook_ctx.get("scenario") or "fantasy")
+        lang = normalize_quest_locale(sess.get("narration_language") or sess.get("language") or "en")
+        is_nsfw = bool(scenario_data.uses_nsfw_model(scen_key))
+
+        sys_p = (
+            f"Polish ONLY the player-facing Prologue title and beat wording in language '{lang}' "
+            "to fit the opening hook tone. Never leak HP, MP, DC, XP, %, or JSON tags. "
+            "Do NOT change rooms, NPCs, or stage counts. Return strict JSON: "
+            '{"title": str, "stages": [{"stage_index": int, "stage_label": str, '
+            '"player_verb": str, "reveal": str, "handover": str, "next_pointer": str}]}'
+        )
+        usr_p = json.dumps(
+            {
+                "hook_id": str(hook_ctx.get("id") or hook_ctx.get("hook_id") or ""),
+                "hook_title": str(hook_ctx.get("title") or ""),
+                "hook_tone": str(hook_ctx.get("archetype") or ""),
+                "current_title": str(dossier.get("title") or (dossier.get("pitch_stub") or {}).get("title") or ""),
+                "stages": [
+                    {
+                        "stage_index": int(st.get("stage_index") or idx_z),
+                        "stage_label": str(st.get("stage_label") or ""),
+                        "target_npc": str(st.get("target_npc") or ""),
+                        "target_location": str(st.get("target_location") or ""),
+                        "beat_contract": dict(st.get("beat_contract") or {}),
+                    }
+                    for idx_z, st in enumerate(stages_in, 1)
+                ],
+            },
+            ensure_ascii=False,
+        )
+        raw = await llm_client.call_llm_json(
+            sys_p,
+            usr_p,
+            max_tokens=int(max_tokens),
+            retries=0,
+            is_nsfw=is_nsfw,
+            use_utility=True,
+            timeout=float(timeout_seconds),
+        )
+        if not isinstance(raw, dict):
+            return None
+
+        new_title = raw.get("title") if _is_clean_polish_text(raw.get("title")) else None
+        raw_stages = raw.get("stages") if isinstance(raw.get("stages"), list) else []
+        patch_by_idx: dict[int, dict[str, Any]] = {}
+        for item in raw_stages:
+            if not isinstance(item, dict):
+                continue
+            try:
+                s_idx = int(item.get("stage_index") or 0)
+            except (TypeError, ValueError):
+                continue
+            if s_idx > 0:
+                patch_by_idx[s_idx] = item
+
+        if not new_title and not patch_by_idx:
+            return None
+
+        def _apply_sync() -> dict[str, Any] | None:
+            with db.UnitOfWork() as conn:
+                fresh = db.get_quest_dossier(int(session_id), str(quest_id), conn=conn)
+                if not fresh or not is_prologue_quest(fresh):
+                    return None
+                climax_f = copy.deepcopy(dict(fresh.get("climax_spec") or {}))
+                stages_f = [dict(s) for s in (climax_f.get("main_stages") or ()) if isinstance(s, Mapping)]
+                changed = False
+                for idx_z, st in enumerate(stages_f):
+                    s_i = int(st.get("stage_index") or (idx_z + 1))
+                    patch = patch_by_idx.get(s_i)
+                    if not patch:
+                        continue
+                    if _is_clean_polish_text(patch.get("stage_label")):
+                        st["stage_label"] = str(patch["stage_label"]).strip()
+                        changed = True
+                    bc = dict(st.get("beat_contract") or {})
+                    bc_changed = False
+                    for field in ("player_verb", "reveal", "handover", "next_pointer"):
+                        if _is_clean_polish_text(patch.get(field)):
+                            bc[field] = str(patch[field]).strip()
+                            bc_changed = True
+                    if bc_changed:
+                        st["beat_contract"] = bc
+                        changed = True
+                    stages_f[idx_z] = st
+
+                pitch_f = dict(fresh.get("pitch_stub") or {})
+                title_to_save: str | None = None
+                if new_title:
+                    title_to_save = str(new_title).strip()
+                    pitch_f["title"] = title_to_save
+                    changed = True
+                if not changed:
+                    return None
+
+                climax_f["main_stages"] = stages_f
+                if title_to_save:
+                    conn.execute(
+                        "UPDATE quests SET title = ? WHERE session_id = ? AND quest_id = ?",
+                        (title_to_save, int(session_id), str(quest_id)),
+                    )
+                saved = db.upsert_quest_dossier(
+                    int(session_id),
+                    str(quest_id),
+                    climax_spec=climax_f,
+                    pitch_stub=pitch_f,
+                    conn=conn,
+                )
+                if saved:
+                    db.sync_quest_projection_from_dossier(
+                        int(session_id), str(quest_id), dossier=saved, conn=conn
+                    )
+                    out = dict(saved)
+                    if title_to_save:
+                        out["title"] = title_to_save
+                    else:
+                        out["title"] = str(pitch_f.get("title") or "")
+                    return out
+                return None
+
+        return await adb(_apply_sync)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as exc:
+        log.debug("polish_prologue_beats skipped (deterministic fallback kept): %s", exc)
+        return None
+
+
 __all__ = [
     "PROLOGUE_REWARD_GOLD",
     "PROLOGUE_REWARD_XP",
     "PROLOGUE_STANDING_DELTA",
     "compile_prologue_dossier",
     "is_bounty_board_locked_for_prologue",
+    "is_prologue_beat_deferred",
     "is_prologue_quest",
+    "polish_prologue_beats",
     "resolve_prologue_nearby_node",
     "resolve_prologue_profile",
 ]

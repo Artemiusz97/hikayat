@@ -49,6 +49,7 @@ async def start_adventure(
     birthday_origin_season_length: Optional[int] = None,
     schedule_chapter_plan: bool = True,
     is_public: bool = False,
+    skip_prologue: bool = False,
 ) -> Dict[str, Any]:
     """Shared headless new-adventure embarkation pipeline used by HTTP API and playthrough sweeps."""
     canonical_id = await adb(db.resolve_canonical_user_id, user_id)
@@ -375,6 +376,31 @@ async def start_adventure(
             persist_db=True,
         )
 
+        # Step 4b: Lock campaign_phase BEFORE Anomalous bootstrap so Day-1 MAND-/Watch SMS defer cleanly during Prologue.
+        eff_skip_prologue = bool(skip_prologue)
+        if not eff_skip_prologue:
+            pro_extra = {
+                "campaign_phase": "prologue",
+                "chapter_bridge": None,
+                "campaign_end_goals_veiled": True,
+            }
+            await adb(db.update_session, session_id, extra=pro_extra)
+            session.update(pro_extra)
+            if not isinstance(session.get("extra"), dict):
+                session["extra"] = {}
+            session["extra"].update(pro_extra)
+        else:
+            skip_extra = {
+                "campaign_phase": "chapter_active",
+                "chapter_bridge": None,
+                "campaign_end_goals_veiled": False,
+                "pending_ch1_threat_clock_delta": None,
+            }
+            await adb(db.update_session, session_id, extra=skip_extra)
+            session.update(skip_extra)
+            if isinstance(session.get("extra"), dict):
+                session["extra"].update(skip_extra)
+
         # Step 5: Anomalous bootstrap reuses the locked hook_ctx (no double-roll).
         if is_anomalous_scen:
             from mechanics.world.events.anomalous import bootstrap_anomalous_session
@@ -503,8 +529,84 @@ async def start_adventure(
                 log.debug("Ch.1 eager ChapterPlan skipped: %s", _bg_plan_err)
                 return None
 
-        # Step 9 + 9b + 10: Story quest & Campaign Spine, deferred threat clock delta, opening scene generation.
-        if schedule_chapter_plan:
+        # Step 9 + 9b + 10: Prologue (default) or Chapter 1 Story Quest, threat clock delta, opening scene generation.
+        if not eff_skip_prologue:
+            from game_engine.quests import quest_lifecycle as _ql_mod
+            from mechanics.narrative.quests.prologue_compiler import (
+                compile_prologue_dossier,
+                polish_prologue_beats,
+            )
+
+            # Register default deferred Anomalous Watch hook when no explicit hook is configured.
+            if _ql_mod.get_post_prologue_promotion_hook() is None:
+                _ql_mod.register_post_prologue_promotion_hook(_ql_mod.run_deferred_anomalous_watch_roll)
+
+            # Defer opening hook Threat Clock delta until Prologue -> Chapter 1 promotion.
+            pending_extra = {
+                "campaign_phase": "prologue",
+                "campaign_end_goals_veiled": True,
+                "pending_ch1_threat_clock_delta": pending_tc_delta if pending_tc_delta > 0 else None,
+            }
+            await adb(db.update_session, session_id, extra=pending_extra)
+            session.update(pending_extra)
+            if not isinstance(session.get("extra"), dict):
+                session["extra"] = {}
+            session["extra"].update(pending_extra)
+
+            pro_dossier = await adb(
+                compile_prologue_dossier,
+                session_id,
+                session,
+                hook_ctx,
+                hydrated=hydrated,
+                lang=narration_language,
+                turn_number=0,
+            )
+            pro_qid = str((pro_dossier or {}).get("quest_id") or "")
+
+            if schedule_chapter_plan and pro_qid:
+                from services.task_supervisor import task_supervisor
+
+                with active_turn_timer(None):
+                    polish_task = task_supervisor.spawn(
+                        polish_prologue_beats(
+                            session_id,
+                            pro_qid,
+                            pro_dossier,
+                            hook_ctx,
+                            timeout_seconds=12.0,
+                            max_tokens=700,
+                        ),
+                        name=f"polish_prologue_{session_id}",
+                        drain_on_shutdown=False,
+                    )
+                    prewarm_task = task_supervisor.spawn(
+                        _ql_mod.prewarm_chapter_ahead(
+                            session_id,
+                            current_chapter=0,
+                            target_chapter=1,
+                        ),
+                        name=f"prewarm_ch1_from_prologue_{session_id}",
+                        drain_on_shutdown=False,
+                    )
+                    _ = prewarm_task
+                try:
+                    scene = await game_engine.generate_opening_scene(
+                        session, party, hook_ctx=hook_ctx, hydrated=hydrated
+                    )
+                    try:
+                        await polish_task
+                    except Exception as _pol_err:
+                        log.debug("Prologue beat polish skipped: %s", _pol_err)
+                finally:
+                    if not polish_task.done():
+                        polish_task.cancel()
+                        await asyncio.gather(polish_task, return_exceptions=True)
+            else:
+                scene = await game_engine.generate_opening_scene(
+                    session, party, hook_ctx=hook_ctx, hydrated=hydrated
+                )
+        elif schedule_chapter_plan:
             sq_ch1 = await adb(game_engine.ensure_story_quest_exists, session)
             sq_qid = str((sq_ch1 or {}).get("quest_id") or "")
             if pending_tc_delta > 0 and sq_ch1:

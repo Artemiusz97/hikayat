@@ -1015,6 +1015,35 @@ def resolve_quest_approach_failure(
         fam_tier = str(dossier.get("family_tier") or "bounty")
         eng = str(dossier.get("engine") or "MYSTERY_CASE")
         venue = str((dossier.get("climax_spec") or {}).get("location") or sess_eff.get("current_location") or "District")
+        from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+        if is_prologue_quest(q_fresh) or is_prologue_quest(dossier):
+            so_id_int_pro = int(wp_sub_id or 0)
+            adv_res_pro = sync_dossier_main_stage_advance(session_id, qid, stage_idx)
+            is_final_pro = True if (so_id_int_pro != 0 or not ms_list) else bool(int(stage_idx) >= len(ms_list))
+            nxt_wp_pro = db.get_active_waypoint(session_id, qid, so_id_int_pro) if not is_final_pro else None
+            if sub_obj and is_final_pro:
+                sub_obj["completed"] = True
+            db.upsert_quest_dossier(session_id, qid, alert_level=0, turn_number=eff_turn, sync_projection=True)
+            db.reset_quest_strikes(session_id, qid)
+            return {
+                "status": "fail_forward",
+                "failed": False,
+                "stage_advanced": not is_final_pro,
+                "all_stages_complete": is_final_pro,
+                "completed_stage": stage_idx,
+                "next_stage": int(adv_res_pro.get("next_stage_idx") or (stage_idx + 1)),
+                "next_waypoint": dict(nxt_wp_pro) if nxt_wp_pro else None,
+                "alert_level": 0,
+                "max_alert": max_alert,
+                "strikes": 0,
+                "max_strikes": max_alert,
+                "burned_approach": norm_appr,
+                "world_scar": None,
+                "directive": (
+                    f"[PROLOGUE FAIL-FORWARD]: The attempt on '{q_fresh.get('title')}' faltered, "
+                    "creating a tense complication that still pushes the opening thread forward safely."
+                ),
+            }
         scar_spec = (
             ((dossier.get("outcomes_matrix") or {}).get("failure") or {}).get("world_scar")
             or render_world_scar_spec(engine=eng, venue_name=venue)
@@ -1112,6 +1141,27 @@ def resolve_quest_approach_failure(
             "directive": (
                 f"[QUEST COMPLICATION - {strike_res['strikes']}/{strike_res['max_strikes']} STRIKES]: "
                 f"The player failed a check on '{quest.get('title')}'. One more failure will botch the contract."
+            ),
+        }
+
+    from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+    if is_prologue_quest(quest) or is_prologue_quest(dossier):
+        db.reset_quest_strikes(session_id, qid)
+        db.advance_waypoint(session_id, qid, stage_idx, sub_obj_id)
+        nxt_wp_pro_leg = db.get_active_waypoint(session_id, qid, sub_obj_id)
+        return {
+            "status": "fail_forward",
+            "failed": False,
+            "stage_advanced": nxt_wp_pro_leg is not None,
+            "all_stages_complete": nxt_wp_pro_leg is None,
+            "completed_stage": stage_idx,
+            "next_waypoint": dict(nxt_wp_pro_leg) if nxt_wp_pro_leg else None,
+            "strikes": 0,
+            "max_strikes": strike_res["max_strikes"],
+            "world_scar": None,
+            "directive": (
+                f"[PROLOGUE FAIL-FORWARD]: The attempt on '{quest.get('title')}' hit a snag, "
+                "yet events still carry the opening thread forward safely."
             ),
         }
 
