@@ -45,7 +45,6 @@ from mechanics.world.venues.venue_templates import (
     PRIVATE_RESIDENCE_KEYWORDS,
     ROAMER_EXCLUDE_KEYWORDS,
     ROAMER_HUB_KEYWORDS,
-    ROLE_SLOT_FILL_SPECS,
     get_crowd_flavor_text,
     is_civic_or_multi_wing_hub_node,
     is_kiosk_location,
@@ -631,7 +630,8 @@ def ensure_venue_staff_seeded(
         return []
 
     injected_slots = [dict(s) for s in (slot_mods.get("injected_staff_slots") or ()) if isinstance(s, Mapping)]
-    if not is_node_staffable(node, scen_key=eff_scen) and not injected_slots:
+    is_staffable = is_node_staffable(node, scen_key=eff_scen)
+    if not is_staffable and not injected_slots:
         return []
 
     if not db.is_in_readonly_uow() and str(node.get("node_type") or "").strip().upper() == "ROOM":
@@ -677,7 +677,7 @@ def ensure_venue_staff_seeded(
     demo_policy = resolve_zone_demographic_policy(zone_node, realm_node=realm_node, scen_key=eff_scen)
 
     base_slots: list[dict[str, Any]] = []
-    if not existing:
+    if not existing and is_staffable:
         base_slots = [dict(s) for s in (blueprint.get("staff_slots") or ())[:4] if isinstance(s, Mapping)]
     role_specs = base_slots + [
         s for s in injected_slots if f"{nid}:{str(s.get('slot_key') or '').strip()}" not in existing_slot_keys
@@ -1004,6 +1004,26 @@ def _format_concrete_role_title(requested_role: str, matched_key: str) -> str:
     return cleaned.title() if cleaned else matched_key.replace("_", " ").title()
 
 
+_CUSTOM_ROLE_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "apothecary": ("apothecary", "alchemist", "herbalist", "potion maker"),
+    "archivist": ("archivist", "librarian", "bookkeeper", "curator"),
+    "attendant": ("attendant",),
+    "barista": ("barista",),
+    "bartender": ("bartender", "barkeep", "barman", "barmaid", "mixologist"),
+    "blacksmith": ("blacksmith", "weaponsmith", "armorer", "forgemaster", "gunsmith", "smith"),
+    "cashier": ("cashier", "teller"),
+    "chef": ("chef", "cook"),
+    "clerk": ("clerk",),
+    "guard": ("guard", "watchman", "security", "bouncer", "warden", "sentinel"),
+    "manager": ("manager", "supervisor"),
+    "nurse": ("nurse", "healer", "doctor", "medic", "physician", "pharmacist"),
+    "receptionist": ("receptionist", "concierge", "front desk"),
+    "server": ("server", "waiter", "waitress"),
+    "shopkeeper": ("shopkeeper", "merchant", "vendor"),
+    "waitress": ("waitress", "waiter", "server"),
+}
+
+
 def _match_allowed_custom_role(requested_role: str, allowed_roles: list[str]) -> str:
     req_low = re.sub(r"\s+", " ", str(requested_role or "").strip().lower())
     if not req_low or not allowed_roles:
@@ -1017,15 +1037,10 @@ def _match_allowed_custom_role(requested_role: str, allowed_roles: list[str]) ->
     for allowed in allowed_norm:
         if allowed in req_words or re.search(rf"\b{re.escape(allowed)}\b", req_low):
             return allowed
-
-    for spec_key, spec in ROLE_SLOT_FILL_SPECS.items():
-        aliases = tuple(str(a or "").lower() for a in (spec.get("aliases") or ()))
-        if req_low == spec_key or any(alias in req_low for alias in aliases):
-            if spec_key in allowed_set:
-                return spec_key
-            for alias in aliases:
-                if alias in allowed_set:
-                    return alias
+    for allowed in allowed_norm:
+        synonyms = _CUSTOM_ROLE_SYNONYMS.get(allowed, ())
+        if any(re.search(rf"\b{re.escape(syn)}\b", req_low) for syn in synonyms):
+            return allowed
     return ""
 
 
@@ -1294,9 +1309,16 @@ def _spawn_replacement_hire(
     node_name = str(node.get("name") or facility_node_id).strip()
     reopen_day = int(status_day) + max(1, int(reopen_delay))
 
+    zone_node, realm_node = _resolve_node_zone_and_realm(session_id, node)
+    demo_policy = resolve_zone_demographic_policy(zone_node, realm_node=realm_node, scen_key=scen_key)
+    seed_base = f"{_get_session_seed(session, session_id)}:{facility_node_id}:replacement:{status_day}"
+    policy_race = _pick_species_from_policy(demo_policy, f"{seed_base}:species")
+    if not policy_race and str(p_basic.get("anomalous_npc_tag") or "").strip().lower() == "folklore_local":
+        policy_race = str(primary.get("race") or p_basic.get("race") or "").strip()
+
     taken_names, taken_ids = _collect_taken_names_and_ids(session_id)
     npc_id, name, gender = _generate_unique_seeded_profile(
-        seed_base=f"{_get_session_seed(session, session_id)}:{facility_node_id}:replacement:{status_day}",
+        seed_base=seed_base,
         scen_key=scen_key, taken_names=taken_names, taken_ids=taken_ids,
         shift_profile=shift_profile, is_24h=is_24h, is_unique=False,
         facility_node_id=facility_node_id, check_open_day=reopen_day,
@@ -1322,6 +1344,7 @@ def _spawn_replacement_hire(
         venue_name=node_name, staff_status_day=reopen_day, is_24h_station=is_24h,
         scen_key=scen_key,
         extra_basic_info=extra_basic,
+        race=policy_race,
     )
     return db.upsert_world_roster_npc(session_id, payload, turn_number=int(turn_number or 0))
 

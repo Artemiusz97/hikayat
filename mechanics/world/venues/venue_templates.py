@@ -674,7 +674,9 @@ def resolve_slot_fill_role_spec(
     matched_key = ""
     matched_spec: dict[str, Any] | None = None
     for role_key, spec in ROLE_SLOT_FILL_SPECS.items():
-        if req_low == role_key or any(alias in req_low or req_low in alias for alias in spec["aliases"]):
+        if req_low == role_key or any(
+            re.search(rf"\b{re.escape(alias)}\b", req_low) for alias in spec["aliases"]
+        ):
             matched_key = role_key
             matched_spec = spec
             break

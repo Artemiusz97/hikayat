@@ -176,6 +176,7 @@ def _target_matches_node(
     node_name: str,
     *,
     is_scar: bool = False,
+    allow_global: bool = True,
 ) -> bool:
     single_targets = [
         str(val or "").strip().lower()
@@ -206,7 +207,7 @@ def _target_matches_node(
 
     has_targeting = bool(single_targets or list_targets or ev_loc)
     if not has_targeting:
-        return not is_scar
+        return bool(allow_global and not is_scar)
 
     if single_targets and any(t in candidates for t in single_targets):
         return True
@@ -328,7 +329,13 @@ def evaluate_venue_slot_modifiers(
             result["injected_staff_slots"] = []
             return result
 
-        if not _target_matches_node(ev, mods, meta, candidates, node_name, is_scar=False):
+        is_global_lockdown = bool(mods.get("martial_law_lockdown"))
+        explicit_node_match = _target_matches_node(
+            ev, mods, meta, candidates, node_name, is_scar=False, allow_global=False
+        )
+        if not explicit_node_match and not _target_matches_node(
+            ev, mods, meta, candidates, node_name, is_scar=False, allow_global=True
+        ):
             continue
 
         subtype = str(ev.get("event_subtype") or "").strip().lower()
@@ -344,12 +351,14 @@ def evaluate_venue_slot_modifiers(
             subtype in _LOCKDOWN_SUBTYPES
             or ev_type in ("lockdown", "quarantine")
             or mods.get("is_locked")
-            or mods.get("martial_law_lockdown")
+            or is_global_lockdown
             or (lockdown_nodes & candidates)
             or "lockdown" in tkey
             or "quarantine" in tkey
         )
         if is_lockdown:
+            if not explicit_node_match and not is_global_lockdown:
+                continue
             locked_down = True
             severity = str(ev.get("severity") or mods.get("severity") or "").strip().lower()
             raw_cc = mods.get("cordon_count")
@@ -359,7 +368,7 @@ def evaluate_venue_slot_modifiers(
                     parsed_cc = int(raw_cc)
                 except (TypeError, ValueError):
                     parsed_cc = 0
-            ev_count = 2 if (mods.get("martial_law_lockdown") or severity in ("high", "critical", "severe") or parsed_cc >= 2) else 1
+            ev_count = 2 if (is_global_lockdown or severity in ("high", "critical", "severe") or parsed_cc >= 2) else 1
             cordon_count = max(cordon_count, ev_count)
             continue
 
