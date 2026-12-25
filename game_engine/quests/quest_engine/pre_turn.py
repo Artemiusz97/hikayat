@@ -480,8 +480,10 @@ def _resolve_pre_turn_quests_impl(
                 "[STAGE DIRECTION — DEDUCTION INCONCLUSIVE]: You cross-referenced the evidence leads, but couldn't quite connect the full picture yet (leads remain unconsumed)."
             )
 
-    # Two-Phase Chapter Climax System (Phase 5 Q4)
+    # Two-Phase Chapter Climax System (Phase 5 Q4) + Option 1 Inter-Chapter Bridge
     chapter_climax = False
+    story_feed_banners: list[dict] = []
+    chapter_bridge_res: dict | None = None
     cur_ch = int(session.get("current_chapter") or session.get("chapter") or 1) if session else 1
     has_completed_sq = bool(completed_quests and any(q.get("is_story_quest") for q in completed_quests))
 
@@ -495,6 +497,8 @@ def _resolve_pre_turn_quests_impl(
             party_user_ids=party_uids,
             outcome=session if isinstance(session, dict) else None,
         )
+        if ch_res.get("story_feed_banners"):
+            story_feed_banners.extend(dict(b) for b in ch_res["story_feed_banners"] if isinstance(b, dict))
         if ch_res.get("epilogue_ready"):
             if isinstance(session, dict):
                 session["epilogue_ready"] = True
@@ -507,6 +511,16 @@ def _resolve_pre_turn_quests_impl(
                     or "[MANDATORY CAMPAIGN EPILOGUE RESOLUTION]: Chapter 11 playable epilogue completed! Present the 4-Slide Chronicle Tapestry and Post-Game Epilogue choice."
                 )
             )
+            chapter_climax = True
+        elif ch_res.get("campaign_phase") == "chapter_aftermath":
+            if isinstance(session, dict):
+                session["chapter"] = int(ch_res.get("chapter") or cur_ch)
+                session["campaign_phase"] = "chapter_aftermath"
+                session["chapter_bridge"] = ch_res.get("chapter_bridge")
+                session["chapter_climax_phase"] = "resolved"
+            if ch_res.get("directive"):
+                directives.append(str(ch_res["directive"]))
+            chapter_bridge_res = ch_res
             chapter_climax = True
         else:
             next_ch = int(ch_res.get("next_chapter") or ch_res.get("chapter") or (cur_ch + 1))
@@ -521,6 +535,27 @@ def _resolve_pre_turn_quests_impl(
                 )
             chapter_climax = True
     elif session_id:
+        _bridge_phase = str(session.get("campaign_phase") or "").strip().lower() if isinstance(session, dict) else ""
+        if not _bridge_phase and isinstance(session, dict) and isinstance(session.get("extra"), dict):
+            _bridge_phase = str(session["extra"].get("campaign_phase") or "").strip().lower()
+        if _bridge_phase == "chapter_aftermath":
+            from game_engine.quests.quest_lifecycle import evaluate_chapter_bridge_pre_turn
+            _in_cbt_bridge = bool(
+                isinstance(session, dict)
+                and (session.get("is_in_combat") or session.get("in_combat") or session.get("nearby_enemies"))
+            )
+            chapter_bridge_res = evaluate_chapter_bridge_pre_turn(
+                session,
+                actions,
+                persist_db=persist_db,
+                in_combat=_in_cbt_bridge,
+            )
+            for _b_dir in (chapter_bridge_res.get("directives") or []):
+                if _b_dir:
+                    directives.append(str(_b_dir))
+            for _b_ban in (chapter_bridge_res.get("story_feed_banners") or []):
+                if isinstance(_b_ban, dict):
+                    story_feed_banners.append(dict(_b_ban))
         active_sq = db.get_active_story_quest(session_id)
         if active_sq:
             sq_subs = active_sq.get("sub_objectives", []) or []
@@ -552,6 +587,8 @@ def _resolve_pre_turn_quests_impl(
         "preview_key_clue": preview_key_clue,
         "preview_key_clues_by_qid": preview_key_clues_by_qid,
         "optional_consequences": optional_consequences,
+        "story_feed_banners": story_feed_banners,
+        "chapter_bridge_res": chapter_bridge_res,
     }
     session["_pre_turn_quest_res"] = res
     return res

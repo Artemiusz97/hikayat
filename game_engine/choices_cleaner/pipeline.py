@@ -586,7 +586,16 @@ def _parse_and_normalize_raw_choices(
                 if (_is_server_stamped or not session_id)
                 else None,
                 "stage_index": c.get("stage_index") if _verified_quest else None,
-                "contract_type": c.get("contract_type", "") if _verified_quest else "",
+                "contract_type": c.get("contract_type", "")
+                if (
+                    _verified_quest
+                    or (
+                        _is_server_stamped
+                        and str(c.get("contract_type") or "").strip().lower()
+                        in ("chapter_bridge_advance", "chapter_bridge_debrief")
+                    )
+                )
+                else "",
             }
             for _extra_k in _PRESERVED_EXTRA_CHOICE_KEYS:
                 if _extra_k in c and c[_extra_k] is not None:

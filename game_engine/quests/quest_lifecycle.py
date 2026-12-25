@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import importlib
 import importlib.util
 import inspect
@@ -10,7 +11,7 @@ import sqlite3
 import sys
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import db
 from db import adb
@@ -1437,7 +1438,14 @@ async def prewarm_chapter_ahead(
             existing_now = await adb(db.get_prewarmed_quest_dossier, session_id, target_chapter)
             if existing_now and existing_now.get("quest_id"):
                 return str(existing_now["quest_id"])
-            if int(await adb(db.get_session_chapter, session_id) or 1) >= int(target_chapter):
+            live_phase = str(sess_live.get("campaign_phase") or "chapter_active").strip().lower()
+            live_bridge = sess_live.get("chapter_bridge") if isinstance(sess_live.get("chapter_bridge"), dict) else {}
+            live_chapter = int(await adb(db.get_session_chapter, session_id) or 1)
+            allow_prologue_ch1 = int(target_chapter) == 1 and (
+                live_phase == "prologue"
+                or (live_phase == "chapter_aftermath" and bool(live_bridge.get("is_from_prologue")))
+            )
+            if not allow_prologue_ch1 and live_chapter >= int(target_chapter):
                 return None
             pre_dossier = await adb(
                 compile_quest_dossier,
@@ -2263,6 +2271,837 @@ def start_ng_plus_school_year(
     }
 
 
+_post_prologue_promotion_hook: Optional[Callable[..., Any]] = None
+
+
+def register_post_prologue_promotion_hook(hook: Optional[Callable[..., Any]]) -> None:
+    """Register or clear the optional post-Prologue-to-Chapter-1 promotion hook."""
+    global _post_prologue_promotion_hook
+    _post_prologue_promotion_hook = hook
+
+
+_CHAPTER_BRIDGE_EXTRA_KEYS: Tuple[str, ...] = (
+    "campaign_phase",
+    "chapter_bridge",
+    "campaign_end_goals_veiled",
+    "pending_ch1_threat_clock_delta",
+)
+
+_PRIVATE_ROOM_KEYWORDS: Tuple[str, ...] = (
+    "bedroom",
+    "suite",
+    "apartment",
+    "dorm room",
+    "private room",
+    "hotel room",
+    "motel",
+    "quarters",
+    "alcove",
+    "cabin",
+    "sanctum",
+    "bathroom",
+    "restroom",
+    "bath",
+    "study",
+    "office",
+    "home",
+    "condo",
+    "penthouse",
+)
+
+_WILDERNESS_KEYWORDS: Tuple[str, ...] = (
+    "wilderness",
+    "forest",
+    "woods",
+    "ruins",
+    "ruin",
+    "cavern",
+    "cave",
+    "dungeon",
+    "wasteland",
+    "desert",
+    "mountain",
+    "swamp",
+    "marsh",
+    "trail",
+    "ridge",
+    "canyon",
+    "valley",
+    "outskirts",
+    "field",
+    "plains",
+    "moor",
+    "jungle",
+    "tundra",
+    "shoreline",
+    "shore",
+    "cliff",
+    "catacomb",
+    "crypt",
+    "abyss",
+)
+
+
+def _read_bridge_session_field(session: Optional[Mapping[str, Any]], key: str, default: Any = None) -> Any:
+    if not isinstance(session, Mapping):
+        return default
+    if key in session and session.get(key) is not None:
+        return session.get(key)
+    extra = session.get("extra")
+    if isinstance(extra, Mapping) and key in extra and extra.get(key) is not None:
+        return extra.get(key)
+    raw_extra = session.get("extra_json")
+    if isinstance(raw_extra, str) and raw_extra.strip():
+        try:
+            parsed = json.loads(raw_extra)
+            if isinstance(parsed, Mapping) and key in parsed and parsed.get(key) is not None:
+                return parsed.get(key)
+        except (TypeError, ValueError):
+            return default
+    return default
+
+
+def _snapshot_bridge_session_state(sess: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    raw_bridge = _read_bridge_session_field(sess, "chapter_bridge", None)
+    raw_delta = _read_bridge_session_field(sess, "pending_ch1_threat_clock_delta", None)
+    pending_delta: Optional[int] = None
+    if raw_delta is not None:
+        try:
+            pending_delta = int(raw_delta)
+        except (TypeError, ValueError):
+            pending_delta = None
+    return {
+        "campaign_phase": str(_read_bridge_session_field(sess, "campaign_phase", "chapter_active") or "chapter_active"),
+        "chapter_bridge": copy.deepcopy(dict(raw_bridge)) if isinstance(raw_bridge, Mapping) else None,
+        "campaign_end_goals_veiled": bool(_read_bridge_session_field(sess, "campaign_end_goals_veiled", False)),
+        "pending_ch1_threat_clock_delta": pending_delta,
+    }
+
+
+def _append_story_feed_banner(outcome: Optional[Dict[str, Any]], banner: Dict[str, Any]) -> None:
+    if not isinstance(outcome, dict) or not isinstance(banner, dict):
+        return
+    existing = list(outcome.get("_story_feed_banners") or [])
+    key = (str(banner.get("kind") or ""), int(banner.get("chapter") or 0), str(banner.get("title") or ""))
+    if any(
+        (str(b.get("kind") or ""), int(b.get("chapter") or 0), str(b.get("title") or "")) == key
+        for b in existing
+        if isinstance(b, dict)
+    ):
+        return
+    existing.append(dict(banner))
+    outcome["_story_feed_banners"] = existing
+
+
+def _extract_prologue_thread(dossier: Optional[Mapping[str, Any]], fallback: str = "") -> str:
+    if isinstance(dossier, Mapping):
+        climax = dossier.get("climax_spec") if isinstance(dossier.get("climax_spec"), Mapping) else {}
+        parts: List[str] = []
+        for st in reversed(list(climax.get("main_stages") or ())):
+            if not isinstance(st, Mapping):
+                continue
+            bc = st.get("beat_contract") if isinstance(st.get("beat_contract"), Mapping) else {}
+            reveal = sanitize_dossier_prose(str(bc.get("reveal") or ""))
+            handover = sanitize_dossier_prose(str(bc.get("handover") or ""))
+            if reveal:
+                parts.append(reveal)
+            if handover:
+                parts.append(handover)
+            if parts:
+                break
+        if parts:
+            return " ".join(parts).strip()
+        hook = sanitize_dossier_prose(str(climax.get("climax_fallout_hook") or ""))
+        if hook:
+            return hook
+    return sanitize_dossier_prose(str(fallback or ""))
+
+
+def _build_chapter_fallout_summary(
+    *,
+    is_prologue: bool,
+    outcome_kind: str,
+    quest_title: str,
+    dossier: Optional[Mapping[str, Any]],
+) -> str:
+    if is_prologue:
+        extracted = _extract_prologue_thread(dossier)
+        if extracted:
+            return extracted
+        return f"The opening disturbance around {sanitize_dossier_prose(quest_title) or 'the scene'} has settled, leaving a faint lingering clue."
+    if isinstance(dossier, Mapping):
+        climax = dossier.get("climax_spec") if isinstance(dossier.get("climax_spec"), Mapping) else {}
+        hook = sanitize_dossier_prose(str(climax.get("climax_fallout_hook") or ""))
+        if hook:
+            return hook
+    clean_title = sanitize_dossier_prose(quest_title) or "the crisis"
+    if outcome_kind == "fallen_world":
+        return f"The collapse of {clean_title} leaves the realm under dark control as survivors regroup."
+    if outcome_kind == "fail_forward":
+        return f"The fallout from {clean_title} shifts the balance, leaving fresh scars across the district."
+    return f"With {clean_title} resolved, the immediate storm passes while quieter ripples spread."
+
+
+def _build_inciting_teaser(session_id: int, to_chapter: int, spine: Mapping[str, Any]) -> str:
+    prewarmed = db.get_prewarmed_quest_dossier(session_id, to_chapter)
+    if isinstance(prewarmed, Mapping):
+        stub = prewarmed.get("pitch_stub") if isinstance(prewarmed.get("pitch_stub"), Mapping) else {}
+        pitch = sanitize_dossier_prose(str(stub.get("public_pitch") or stub.get("title") or ""))
+        if pitch:
+            return pitch
+    ch_bp = (spine.get("chapters_blueprint") or {}).get(str(to_chapter)) if isinstance(spine, Mapping) else {}
+    if isinstance(ch_bp, Mapping):
+        hint = sanitize_dossier_prose(str(ch_bp.get("title_template") or ch_bp.get("pacing_directive") or ""))
+        if hint:
+            return hint
+    return "A new thread begins to stir."
+
+
+def _normalize_npc_names(raw_npcs: Optional[Sequence[Any]]) -> List[str]:
+    names: List[str] = []
+    for item in (raw_npcs or ()):
+        nm = str(item.get("name") if isinstance(item, Mapping) else item or "").strip()
+        if nm and nm.lower() not in ("none", "null", "unknown") and nm not in names:
+            names.append(nm)
+    return names
+
+
+def _resolve_inciting_hook_delivery_mode(
+    session: Mapping[str, Any],
+    *,
+    present_npcs: Optional[Sequence[Any]] = None,
+    current_location: str = "",
+) -> str:
+    loc_text = str(current_location or session.get("current_location") or "").strip().lower()
+    node = session.get("current_world_node") if isinstance(session.get("current_world_node"), Mapping) else {}
+    node_type = str(node.get("node_type") or node.get("location_category") or "").strip().lower()
+    node_name = str(node.get("name") or "").strip().lower()
+    combined_loc = f"{loc_text} {node_name}".strip()
+    privacy_tier = str(node.get("privacy_tier") or "").strip().lower()
+    is_private_node = bool(node.get("is_private")) or privacy_tier in ("private", "intimate")
+
+    if node_type in ("wilderness", "dungeon", "ruin", "field") or any(k in combined_loc for k in _WILDERNESS_KEYWORDS):
+        return "wilderness_omen"
+
+    eff_npcs = _normalize_npc_names(present_npcs if present_npcs is not None else session.get("current_npcs"))
+    if is_private_node or any(k in combined_loc for k in _PRIVATE_ROOM_KEYWORDS) or not eff_npcs:
+        return "comms"
+
+    return "present_ally"
+
+
+def _dispatch_bridge_comms_message(
+    session_id: int,
+    *,
+    sender_name: str,
+    next_title: str,
+    teaser: str,
+    scen_key: str,
+) -> Optional[str]:
+    if not session_id:
+        return None
+    from mechanics.system.time_engine import is_modern_setting
+
+    is_modern = is_modern_setting(scen_key) or "school" in str(scen_key or "").lower()
+    channel_prefix = "📱 [SMS / DM]" if is_modern else "🦅 [Guild Courier]"
+    clean_title = sanitize_dossier_prose(next_title) or "a new matter"
+    clean_teaser = sanitize_dossier_prose(teaser) or "Word has arrived requiring your attention."
+    if is_modern:
+        body = f"New lead on '{clean_title}': {clean_teaser}"
+    else:
+        body = f"A sealed dispatch arrives concerning '{clean_title}': {clean_teaser}"
+    eff_sender = str(sender_name or ("Dispatch" if is_modern else "Guild Handler")).strip()
+    try:
+        db.save_phone_message(
+            session_id=session_id,
+            contact_npc_id=eff_sender,
+            sender="npc",
+            message=f"{channel_prefix} {body}",
+            intent="quest_comms",
+        )
+        return f"[INCOMING QUEST COMMS - {channel_prefix}]: {body}"
+    except Exception:
+        return None
+
+
+def record_chapter_bridge_state_event(
+    session_id: int,
+    turn_number: int,
+    prev_state: Mapping[str, Any],
+    next_state: Mapping[str, Any],
+    *,
+    conn: Any = None,
+) -> None:
+    """Append a `chapter_bridge` rollback mirror event to `campaign_spines.state_events_json`."""
+    sid = int(session_id or 0)
+    if sid <= 0:
+        return
+    event = {
+        "turn": int(turn_number),
+        "kind": "chapter_bridge",
+        "prev": copy.deepcopy(dict(prev_state)),
+        "next": copy.deepcopy(dict(next_state)),
+    }
+    now = time.time()
+
+    def _run(c: Any) -> None:
+        row = c.execute(
+            "SELECT state_events_json FROM campaign_spines WHERE session_id = ?",
+            (sid,),
+        ).fetchone()
+        if not row:
+            return
+        raw_ev = row["state_events_json"]
+        try:
+            events = json.loads(raw_ev or "[]") if isinstance(raw_ev, str) else list(raw_ev or [])
+        except (TypeError, ValueError):
+            events = []
+        if not isinstance(events, list):
+            events = []
+        events.append(event)
+        c.execute(
+            "UPDATE campaign_spines SET state_events_json = ?, updated_at = ? WHERE session_id = ?",
+            (json.dumps(events, default=str), now, sid),
+        )
+
+    if conn is not None:
+        _run(conn)
+        return
+    with db.UnitOfWork() as c:
+        row_chk = c.execute("SELECT 1 FROM campaign_spines WHERE session_id = ?", (sid,)).fetchone()
+        if not row_chk:
+            sess_meta = db.get_session_meta(sid) or {}
+            compile_or_get_campaign_spine(
+                sid,
+                scen_key=str(sess_meta.get("scenario") or "fantasy"),
+                lang=normalize_quest_locale(sess_meta.get("narration_language") or sess_meta.get("language") or "en"),
+            )
+        _run(c)
+
+
+def _activate_chapter_quest_and_dossier(
+    session_id: int,
+    next_ch: int,
+    *,
+    spine: Mapping[str, Any],
+    is_seasonal_hs: bool,
+    scen_key: str,
+    lang: str,
+    eff_turn: int,
+    prologue_thread: str = "",
+) -> Tuple[str, Dict[str, Any], Dict[str, Any]]:
+    """Promote a prewarmed dossier for `next_ch` or compile one deterministically."""
+    from mechanics.narrative.quests.chapter_plan import (
+        is_full_arc_blueprint_eligible,
+        schedule_background_chapter_plan,
+    )
+
+    prewarmed = db.get_prewarmed_quest_dossier(session_id, next_ch)
+    if prewarmed and prewarmed.get("quest_id"):
+        pre_qid = str(prewarmed["quest_id"])
+        patched_dossier = hot_swap_dossier_entities(session_id, prewarmed)
+        db.promote_prewarmed_dossier(session_id, pre_qid, turn_number=eff_turn)
+
+        stub = dict(patched_dossier.get("pitch_stub") or {})
+        climax_p = dict(patched_dossier.get("climax_spec") or {})
+        if prologue_thread and next_ch == 1:
+            climax_p["prologue_thread"] = prologue_thread
+            patched_dossier["climax_spec"] = climax_p
+            db.upsert_quest_dossier(session_id, pre_qid, climax_spec=climax_p, sync_projection=False)
+        next_sq_id = pre_qid
+        next_title = sanitize_dossier_prose(str(stub.get("title") or f"Chapter #{next_ch}"))
+        next_engine = str(patched_dossier.get("engine") or "MYSTERY_CASE")
+        next_obj = sanitize_dossier_prose(
+            str(climax_p.get("main_objective_text") or climax_p.get("label") or stub.get("public_pitch") or "A new chapter unfolds...")
+        )
+
+        next_quest = db.upsert_quest(
+            session_id=session_id,
+            quest_id=next_sq_id,
+            quest_type="Story Quest",
+            title=next_title,
+            objective=next_obj,
+            progress="0/1 Main Objective",
+            current_clues="",
+            status="Active",
+            reward_xp=250 + (next_ch * 30),
+            reward_gold=60 + (next_ch * 10),
+            is_story_quest=1,
+            clues_required=1,
+            sub_objectives=[],
+            deadline_day=None,
+            deadline_minute=None,
+            engine=next_engine,
+            dossier_stage="compiled",
+        )
+        db.sync_quest_projection_from_dossier(session_id, next_sq_id, dossier=patched_dossier)
+        if is_full_arc_blueprint_eligible("story", next_engine, next_sq_id) and not (patched_dossier.get("climax_spec") or {}).get("chapter_plan_applied"):
+            schedule_background_chapter_plan(session_id, next_sq_id)
+        next_dossier = patched_dossier
+        refreshed_next_quest = db.get_quest_by_id(session_id, next_sq_id) or next_quest
+    else:
+        spine_for_next = db.get_campaign_spine(session_id) or dict(spine)
+        ch_bp = (spine_for_next.get("chapters_blueprint") or {}).get(str(next_ch)) or {}
+        cand_venue = str(ch_bp.get("preferred_location") or "").strip() if is_seasonal_hs else ""
+        if not cand_venue:
+            from mechanics.narrative.scene.dossier_compiler import select_deconflicted_climax_location
+            cand_venue, _ = select_deconflicted_climax_location(
+                session_id, "", family_tier="story", objective_hint=f"Chapter {next_ch}", scen_key=scen_key
+            )
+        storylet = select_chapter_storylet(session_id, next_ch, spine=spine_for_next, lang=lang, venue_name=cand_venue)
+
+        next_sq_id = f"SQ-{uuid.uuid4().hex[:8].upper()}"
+        next_title = sanitize_dossier_prose(str(storylet.get("title") or ch_bp.get("title_template") or f"Chapter #{next_ch}"))
+        next_engine = str(storylet.get("engine") or ch_bp.get("engine") or "MYSTERY_CASE")
+        next_obj = sanitize_dossier_prose(
+            str(storylet.get("objective") or ch_bp.get("pacing_directive") or "A new chapter unfolds...")
+        )
+
+        next_quest = db.upsert_quest(
+            session_id=session_id,
+            quest_id=next_sq_id,
+            quest_type="Story Quest",
+            title=next_title,
+            objective=next_obj,
+            progress="0/1 Main Objective",
+            current_clues="",
+            status="Active",
+            reward_xp=250 + (next_ch * 30),
+            reward_gold=60 + (next_ch * 10),
+            is_story_quest=1,
+            clues_required=1,
+            sub_objectives=[],
+            deadline_day=None,
+            deadline_minute=None,
+            engine=next_engine,
+            dossier_stage="compiled",
+        )
+
+        feat_lt = str(storylet.get("featured_lieutenant") or ch_bp.get("featured_lieutenant") or "")
+        mm_name = str((spine_for_next.get("mastermind_profile") or {}).get("name") or "")
+        target_for_ch = "" if is_seasonal_hs else (mm_name if next_ch == 10 else feat_lt)
+
+        next_dossier = compile_quest_dossier(
+            session_id=session_id,
+            quest_id=next_sq_id,
+            tag_or_archetype=next_engine,
+            title=next_title,
+            objective=next_obj,
+            family_tier="story",
+            chapter=next_ch,
+            turn_number=eff_turn,
+            target_npc=target_for_ch,
+            preferred_location=cand_venue,
+            reward_gold=60 + (next_ch * 10),
+            scen_key=scen_key,
+            lang=lang,
+        )
+        if prologue_thread and next_ch == 1:
+            clx_new = dict((next_dossier or {}).get("climax_spec") or {})
+            clx_new["prologue_thread"] = prologue_thread
+            next_dossier = dict(next_dossier or {})
+            next_dossier["climax_spec"] = clx_new
+            db.upsert_quest_dossier(session_id, next_sq_id, climax_spec=clx_new, sync_projection=False)
+        if is_full_arc_blueprint_eligible("story", next_engine, next_sq_id):
+            schedule_background_chapter_plan(session_id, next_sq_id)
+        refreshed_next_quest = db.get_quest_by_id(session_id, next_sq_id) or next_quest
+    return next_sq_id, refreshed_next_quest, next_dossier
+
+
+def activate_bridged_chapter(
+    session_id: int,
+    *,
+    trigger_reason: str = "turns",
+    present_npcs: Optional[Sequence[Any]] = None,
+    current_location: str = "",
+    party_user_ids: Optional[Sequence[int]] = None,
+    outcome: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Activate the target chapter after a `chapter_aftermath` breathing-room bridge."""
+    from game_engine.quests.story_director import (
+        build_inciting_hook_directive,
+        resolve_genre_tone_bucket,
+    )
+
+    _ = party_user_ids
+    sess = db.get_session(session_id) or {"id": session_id}
+    phase = str(_read_bridge_session_field(sess, "campaign_phase", "chapter_active") or "chapter_active").strip().lower()
+    bridge = _read_bridge_session_field(sess, "chapter_bridge", None)
+    if phase != "chapter_aftermath" or not isinstance(bridge, Mapping):
+        return {
+            "activated": False,
+            "already_active": True,
+            "chapter": int(db.get_session_chapter(session_id) or 1),
+        }
+
+    prev_bridge_state = _snapshot_bridge_session_state(sess)
+    scen_key = str(sess.get("scenario") or "fantasy")
+    lang = normalize_quest_locale(sess.get("narration_language") or sess.get("language") or "en")
+    eff_turn = db.infer_session_turn(sess)
+    spine = compile_or_get_campaign_spine(session_id, scen_key=scen_key, lang=lang)
+    is_seasonal_hs = is_seasonal_high_school_spine(spine)
+    tone_bucket = resolve_genre_tone_bucket(scen_key, sess.get("custom_tags"))
+
+    to_ch = int(bridge.get("to_chapter") or 1)
+    from_ch = int(bridge.get("from_chapter") or to_ch)
+    is_from_prologue = bool(bridge.get("is_from_prologue"))
+    outcome_kind = str(bridge.get("outcome_kind") or "victory")
+    fallout_summary = sanitize_dossier_prose(str(bridge.get("fallout_summary") or ""))
+    inciting_teaser = sanitize_dossier_prose(str(bridge.get("inciting_teaser") or ""))
+    prologue_thread = sanitize_dossier_prose(str(bridge.get("prologue_thread") or (fallout_summary if is_from_prologue else "")))
+    pending_tc_delta = _read_bridge_session_field(sess, "pending_ch1_threat_clock_delta", None)
+
+    next_sq_id, refreshed_next_quest, next_dossier = _activate_chapter_quest_and_dossier(
+        session_id,
+        to_ch,
+        spine=spine,
+        is_seasonal_hs=is_seasonal_hs,
+        scen_key=scen_key,
+        lang=lang,
+        eff_turn=eff_turn,
+        prologue_thread=prologue_thread if is_from_prologue else "",
+    )
+    next_title = sanitize_dossier_prose(str((refreshed_next_quest or {}).get("title") or f"Chapter #{to_ch}"))
+
+    db.set_session_chapter(session_id, to_ch)
+    extra_updates: Dict[str, Any] = {
+        "campaign_phase": "chapter_active",
+        "chapter_bridge": None,
+    }
+    if is_from_prologue:
+        extra_updates["campaign_end_goals_veiled"] = False
+        if pending_tc_delta is not None:
+            extra_updates["pending_ch1_threat_clock_delta"] = None
+    if is_seasonal_hs:
+        extra_updates["semester_arc_idle"] = False
+        extra_updates["semester_arc_idle_term"] = None
+        extra_updates["semester_arc_idle_message"] = ""
+    db.update_session(session_id, extra=extra_updates)
+
+    tc_apply_res: Optional[Dict[str, Any]] = None
+    if is_from_prologue and pending_tc_delta is not None:
+        try:
+            delta_val = int(pending_tc_delta)
+        except (TypeError, ValueError):
+            delta_val = 0
+        if delta_val > 0:
+            from mechanics.narrative.quests.threat_clock import apply_opening_hook_threat_clock_delta
+
+            tc_apply_res = apply_opening_hook_threat_clock_delta(
+                session_id,
+                delta_val,
+                current_day=int(sess.get("current_day") or 1),
+                current_minute=int(sess.get("current_minute") or 480),
+            )
+            if isinstance(next_dossier, dict):
+                refreshed_dos = db.get_quest_dossier(session_id, next_sq_id)
+                if refreshed_dos:
+                    next_dossier = refreshed_dos
+
+    next_bridge_state = {
+        "campaign_phase": "chapter_active",
+        "chapter_bridge": None,
+        "campaign_end_goals_veiled": False if is_from_prologue else prev_bridge_state["campaign_end_goals_veiled"],
+        "pending_ch1_threat_clock_delta": None if is_from_prologue else prev_bridge_state["pending_ch1_threat_clock_delta"],
+    }
+    record_chapter_bridge_state_event(session_id, eff_turn, prev_bridge_state, next_bridge_state)
+
+    # Pre-Flight Ruling 2: Post-promotion hook point for deferred Chapter 1 hooks (e.g. Anomalous incursions).
+    hook_res: Any = None
+    if is_from_prologue and _post_prologue_promotion_hook is not None:
+        sess_post = db.get_session(session_id) or {}
+        try:
+            hook_res = _post_prologue_promotion_hook(
+                session_id=session_id,
+                session=sess_post,
+                quest=refreshed_next_quest,
+                dossier=next_dossier,
+                turn_number=eff_turn,
+                outcome=outcome,
+            )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as _hook_err:
+            logger.warning("post_prologue_promotion_hook failed (non-fatal): %s", _hook_err)
+
+    delivery_mode = _resolve_inciting_hook_delivery_mode(
+        sess,
+        present_npcs=present_npcs,
+        current_location=current_location,
+    )
+    comms_dir: Optional[str] = None
+    if delivery_mode == "comms":
+        sender_name = str(
+            (next_dossier or {}).get("client_npc")
+            or ((next_dossier or {}).get("cast_bindings") or {}).get("client", {}).get("name")
+            or ""
+        ).strip()
+        comms_dir = _dispatch_bridge_comms_message(
+            session_id,
+            sender_name=sender_name,
+            next_title=next_title,
+            teaser=inciting_teaser or fallout_summary,
+            scen_key=scen_key,
+        )
+
+    inciting_dir = build_inciting_hook_directive(
+        next_chapter=to_ch,
+        next_title=next_title,
+        delivery_mode=delivery_mode,  # type: ignore[arg-type]
+        fallout_summary=fallout_summary,
+        prologue_thread=prologue_thread if is_from_prologue else "",
+        hook_teaser=inciting_teaser,
+        tone_bucket=tone_bucket,
+    )
+    combined_directive = f"{inciting_dir}\n{comms_dir}".strip() if comms_dir else inciting_dir
+
+    banner = {
+        "kind": "chapter_opened",
+        "chapter": to_ch,
+        "title": next_title,
+        "outcome_kind": outcome_kind,
+        "is_prologue": False,
+        "fallout_summary": fallout_summary,
+    }
+    _append_story_feed_banner(outcome, banner)
+
+    return {
+        "activated": True,
+        "chapter": to_ch,
+        "previous_chapter": from_ch,
+        "is_from_prologue": is_from_prologue,
+        "trigger_reason": trigger_reason,
+        "delivery_mode": delivery_mode,
+        "comms_directive": comms_dir,
+        "next_quest_id": next_sq_id,
+        "next_quest": refreshed_next_quest,
+        "next_dossier": next_dossier,
+        "prologue_thread": prologue_thread if is_from_prologue else "",
+        "threat_clock_applied": tc_apply_res,
+        "post_promotion_hook_result": hook_res,
+        "story_feed_banners": [banner],
+        "directive": combined_directive,
+    }
+
+
+def evaluate_chapter_bridge_pre_turn(
+    session: Dict[str, Any],
+    actions: Optional[Sequence[Any]],
+    *,
+    persist_db: bool = True,
+    in_combat: bool = False,
+) -> Dict[str, Any]:
+    """Evaluate `chapter_aftermath` countdown, debrief, lead advance, and sleep rollover."""
+    from game_engine.quests.story_director import (
+        build_inciting_hook_directive,
+        resolve_genre_tone_bucket,
+        resolve_story_director_scene_gate,
+    )
+
+    sess = session if isinstance(session, dict) else {}
+    phase = str(_read_bridge_session_field(sess, "campaign_phase", "chapter_active") or "chapter_active").strip().lower()
+    bridge = _read_bridge_session_field(sess, "chapter_bridge", None)
+    if phase != "chapter_aftermath" or not isinstance(bridge, Mapping):
+        return {
+            "active": False,
+            "paused": False,
+            "triggered": False,
+            "directives": [],
+            "story_feed_banners": [],
+        }
+
+    session_id = int(sess.get("id") or 0)
+    sd_gate = resolve_story_director_scene_gate(sess, actions, in_combat=in_combat)
+    has_enemies = False
+    for enemy in (sess.get("nearby_enemies") or ()):
+        if isinstance(enemy, Mapping):
+            hp = enemy.get("hp")
+            if hp is None:
+                has_enemies = True
+                break
+            try:
+                if int(hp) > 0:
+                    has_enemies = True
+                    break
+            except (TypeError, ValueError):
+                has_enemies = True
+                break
+        elif str(enemy or "").strip().lower() not in ("", "none", "null", "[]"):
+            has_enemies = True
+            break
+
+    elapsed = int(bridge.get("aftermath_turns_elapsed") or 0)
+    max_turns = max(1, int(bridge.get("max_aftermath_turns") or 2))
+    paused = bool(
+        in_combat
+        or bool(sess.get("is_in_combat"))
+        or bool(sess.get("in_combat"))
+        or has_enemies
+        or sd_gate == "suppressed"
+    )
+    if paused:
+        return {
+            "active": True,
+            "paused": True,
+            "triggered": False,
+            "aftermath_turns_elapsed": elapsed,
+            "directives": [],
+            "story_feed_banners": [],
+        }
+
+    picked_advance = False
+    picked_debrief = False
+    debrief_npc = ""
+    for act in (actions or ()):
+        if not isinstance(act, Mapping):
+            continue
+        ctype = str(act.get("contract_type") or "").strip().lower()
+        if ctype == "chapter_bridge_advance":
+            picked_advance = True
+        elif ctype == "chapter_bridge_debrief":
+            picked_debrief = True
+            debrief_npc = str(act.get("target_npc") or "").strip()
+
+    entered_day = int(bridge.get("entered_day") or 1)
+    current_day = int(sess.get("current_day") or entered_day)
+    day_rolled = current_day > entered_day
+
+    if picked_advance or day_rolled or elapsed >= max_turns:
+        trigger_reason = "lead" if picked_advance else ("sleep" if day_rolled else "turns")
+        if not persist_db:
+            scen_key = str(sess.get("scenario") or "fantasy")
+            tone_bucket = resolve_genre_tone_bucket(scen_key, sess.get("custom_tags"))
+            delivery_mode = _resolve_inciting_hook_delivery_mode(
+                sess,
+                present_npcs=sess.get("current_npcs"),
+                current_location=str(sess.get("current_location") or ""),
+            )
+            to_ch = int(bridge.get("to_chapter") or 1)
+            preview_dir = build_inciting_hook_directive(
+                next_chapter=to_ch,
+                next_title=str(bridge.get("inciting_teaser") or f"Chapter {to_ch}"),
+                delivery_mode=delivery_mode,  # type: ignore[arg-type]
+                fallout_summary=str(bridge.get("fallout_summary") or ""),
+                prologue_thread=str(bridge.get("prologue_thread") or (bridge.get("fallout_summary") if bridge.get("is_from_prologue") else "")),
+                hook_teaser=str(bridge.get("inciting_teaser") or ""),
+                tone_bucket=tone_bucket,
+            )
+            return {
+                "active": True,
+                "paused": False,
+                "triggered": True,
+                "pending_activation": True,
+                "trigger_reason": trigger_reason,
+                "delivery_mode": delivery_mode,
+                "aftermath_turns_elapsed": elapsed,
+                "directives": [preview_dir],
+                "story_feed_banners": [],
+            }
+        act_res = activate_bridged_chapter(
+            session_id,
+            trigger_reason=trigger_reason,
+            present_npcs=sess.get("current_npcs"),
+            current_location=str(sess.get("current_location") or ""),
+        )
+        sess["campaign_phase"] = "chapter_active"
+        sess["chapter_bridge"] = None
+        sess["chapter"] = int(act_res.get("chapter") or sess.get("chapter") or 1)
+        if act_res.get("is_from_prologue"):
+            sess["campaign_end_goals_veiled"] = False
+            sess.pop("pending_ch1_threat_clock_delta", None)
+        return {
+            "active": True,
+            "paused": False,
+            "triggered": True,
+            "activated": bool(act_res.get("activated")),
+            "trigger_reason": trigger_reason,
+            "activation_result": act_res,
+            "directives": [str(act_res.get("directive") or "")] if act_res.get("directive") else [],
+            "story_feed_banners": list(act_res.get("story_feed_banners") or []),
+        }
+
+    if picked_debrief and not bool(bridge.get("debrief_done")):
+        if not debrief_npc:
+            present = _normalize_npc_names(sess.get("current_npcs"))
+            debrief_npc = present[0] if present else ""
+        debrief_line = (
+            f"[CHAPTER DEBRIEF WITH {debrief_npc or 'ALLY'}]: Pause for a grounded emotional debrief "
+            f"reflecting on '{sanitize_dossier_prose(str(bridge.get('from_title') or 'the recent events'))}' "
+            f"({sanitize_dossier_prose(str(bridge.get('fallout_summary') or ''))})."
+        )
+        if not persist_db:
+            return {
+                "active": True,
+                "paused": False,
+                "triggered": False,
+                "debrief_done": False,
+                "debrief_pending": True,
+                "debrief_npc": debrief_npc,
+                "aftermath_turns_elapsed": elapsed,
+                "directives": [debrief_line],
+                "story_feed_banners": [],
+            }
+        prev_state = _snapshot_bridge_session_state(sess)
+        bridge_mut = copy.deepcopy(dict(bridge))
+        bridge_mut["debrief_done"] = True
+        eff_turn = db.infer_session_turn(sess)
+        db.update_session(session_id, extra={"chapter_bridge": bridge_mut})
+        next_state = _snapshot_bridge_session_state({**sess, "chapter_bridge": bridge_mut})
+        record_chapter_bridge_state_event(session_id, eff_turn, prev_state, next_state)
+        if debrief_npc:
+            db.update_relationship_score(session_id, debrief_npc, delta_score=2)
+            try:
+                mem_fact = (
+                    f"Debriefed after {sanitize_dossier_prose(str(bridge.get('from_title') or 'the recent chapter'))}: "
+                    f"{sanitize_dossier_prose(str(bridge.get('fallout_summary') or ''))}"
+                )[:240]
+                db.add_npc_memory(session_id, debrief_npc, eff_turn, mem_fact, sentiment_delta=2, importance=2)
+            except Exception as _mem_err:
+                logger.debug("Debrief memory skipped (non-fatal): %s", _mem_err)
+        sess["chapter_bridge"] = bridge_mut
+        return {
+            "active": True,
+            "paused": False,
+            "triggered": False,
+            "debrief_done": True,
+            "debrief_npc": debrief_npc,
+            "aftermath_turns_elapsed": elapsed,
+            "directives": [debrief_line],
+            "story_feed_banners": [],
+        }
+
+    # Normal eligible Aftermath turn: increment counter on persist_db=True only.
+    if not persist_db:
+        return {
+            "active": True,
+            "paused": False,
+            "triggered": False,
+            "incremented": False,
+            "pending_increment": True,
+            "aftermath_turns_elapsed": elapsed,
+            "directives": [],
+            "story_feed_banners": [],
+        }
+
+    prev_state = _snapshot_bridge_session_state(sess)
+    bridge_mut = copy.deepcopy(dict(bridge))
+    bridge_mut["aftermath_turns_elapsed"] = elapsed + 1
+    eff_turn = db.infer_session_turn(sess)
+    db.update_session(session_id, extra={"chapter_bridge": bridge_mut})
+    next_state = _snapshot_bridge_session_state({**sess, "chapter_bridge": bridge_mut})
+    record_chapter_bridge_state_event(session_id, eff_turn, prev_state, next_state)
+    sess["chapter_bridge"] = bridge_mut
+    return {
+        "active": True,
+        "paused": False,
+        "triggered": False,
+        "incremented": True,
+        "aftermath_turns_elapsed": elapsed + 1,
+        "directives": [],
+        "story_feed_banners": [],
+    }
+
+
 def resolve_chapter_transition(
     session_id: int,
     quest: Dict[str, Any],
@@ -2320,6 +3159,116 @@ def resolve_chapter_transition(
     ):
         return {"chapter": cur_ch, "already_transitioned": True, "semester_arc_idle": True}
 
+    climax_spec = (dossier or {}).get("climax_spec") or {}
+    from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+    from game_engine.quests.story_director import (
+        build_chapter_wrap_up_payoff_directive,
+        resolve_genre_tone_bucket,
+    )
+
+    tone_bucket = resolve_genre_tone_bucket(scen_key, sess.get("custom_tags"))
+    is_pro = bool(
+        is_prologue_quest(dossier)
+        or is_prologue_quest(quest)
+        or str(_read_bridge_session_field(sess, "campaign_phase", "") or "").strip().lower() == "prologue"
+    )
+    if is_pro:
+        pro_title = sanitize_dossier_prose(str(quest.get("title") or (dossier or {}).get("title") or "Prologue"))
+        if qid:
+            with db.get_conn() as conn:
+                cur_row = conn.execute(
+                    "SELECT status FROM quests WHERE session_id = ? AND quest_id = ?",
+                    (session_id, qid),
+                ).fetchone()
+                if cur_row and str(cur_row["status"]) == "Active":
+                    conn.execute(
+                        "UPDATE quests SET status = 'Completed', updated_at = ? WHERE session_id = ? AND quest_id = ?",
+                        (time.time(), session_id, qid),
+                    )
+            db.append_dossier_state_event(session_id, qid, eff_turn, "quest_status", "Active", "Completed")
+        pro_fallout = _build_chapter_fallout_summary(
+            is_prologue=True,
+            outcome_kind="victory",
+            quest_title=pro_title,
+            dossier=dossier,
+        )
+        pro_thread = _extract_prologue_thread(dossier, fallback=pro_fallout)
+        pro_teaser = _build_inciting_teaser(session_id, 1, spine)
+        prev_pro_state = _snapshot_bridge_session_state(sess)
+        pro_bridge: Dict[str, Any] = {
+            "from_chapter": 1,
+            "to_chapter": 1,
+            "is_from_prologue": True,
+            "from_quest_id": qid,
+            "from_title": pro_title,
+            "outcome_kind": "victory",
+            "fallout_summary": pro_fallout,
+            "prologue_thread": pro_thread,
+            "inciting_teaser": pro_teaser,
+            "aftermath_turns_elapsed": 0,
+            "max_aftermath_turns": 2,
+            "entered_day": int(sess.get("current_day") or 1),
+            "entered_turn": eff_turn,
+            "debrief_done": False,
+        }
+        db.set_session_chapter(session_id, 1)
+        db.update_session(
+            session_id,
+            extra={
+                "campaign_phase": "chapter_aftermath",
+                "chapter_bridge": pro_bridge,
+                "campaign_end_goals_veiled": True,
+                "_last_transition_quest_id": qid,
+                "_last_transition_turn": eff_turn,
+            },
+        )
+        next_pro_state = _snapshot_bridge_session_state(
+            {
+                **sess,
+                "campaign_phase": "chapter_aftermath",
+                "chapter_bridge": pro_bridge,
+                "campaign_end_goals_veiled": True,
+            }
+        )
+        record_chapter_bridge_state_event(session_id, eff_turn, prev_pro_state, next_pro_state)
+        pro_banner = {
+            "kind": "prologue_concluded",
+            "chapter": 1,
+            "title": pro_title,
+            "outcome_kind": "victory",
+            "is_prologue": True,
+            "fallout_summary": pro_fallout,
+        }
+        _append_story_feed_banner(outcome, pro_banner)
+        pro_dir = build_chapter_wrap_up_payoff_directive(
+            chapter=1,
+            quest_title=pro_title,
+            outcome_kind="victory",
+            fallout_summary=pro_fallout,
+            is_prologue=True,
+            tone_bucket=tone_bucket,
+        )
+        pro_payload: Dict[str, Any] = {
+            "chapter": 1,
+            "previous_chapter": 1,
+            "next_chapter": 1,
+            "campaign_phase": "chapter_aftermath",
+            "chapter_bridge": pro_bridge,
+            "is_from_prologue": True,
+            "next_quest_id": None,
+            "next_quest": None,
+            "prewarm_chapter": 1,
+            "fail_forward": False,
+            "hard_game_over": False,
+            "threatened_fallout": [],
+            "world_scar": None,
+            "story_feed_banners": [pro_banner],
+            "directive": pro_dir,
+        }
+        if isinstance(outcome, dict):
+            outcome["chapter_transition"] = pro_payload
+        return pro_payload
+
     # Evaluate selectively threatened Optionals (standard Optionals have zero skip penalty)
     threatened_fallout: List[Dict[str, Any]] = []
     threatened_ch_cap = SEASONAL_HS_MAX_CHAPTERS if is_seasonal_hs else 10
@@ -2343,7 +3292,6 @@ def resolve_chapter_transition(
                 g["status"] = "Completed"
         db.update_session_campaign_goals(session_id, goals)
 
-    climax_spec = (dossier or {}).get("climax_spec") or {}
     is_ahs_student = bool(
         scenario_data.is_anomalous_high_school_scenario(scen_key)
         and scenario_data.is_student_academic_session(scen_key, sess.get("origin_mode"))
@@ -2566,6 +3514,31 @@ def resolve_chapter_transition(
                 "_last_transition_turn": eff_turn,
             },
         )
+        hs_title = sanitize_dossier_prose(str(quest.get("title") or outcome_entry.get("title") or f"Chapter {cur_ch}"))
+        hs_outcome_kind = "fail_forward" if status == "Failed" else "victory"
+        hs_fallout = _build_chapter_fallout_summary(
+            is_prologue=False,
+            outcome_kind=hs_outcome_kind,
+            quest_title=hs_title,
+            dossier=dossier,
+        )
+        hs_banner = {
+            "kind": "chapter_concluded",
+            "chapter": cur_ch,
+            "title": hs_title,
+            "outcome_kind": hs_outcome_kind,
+            "is_prologue": False,
+            "fallout_summary": hs_fallout,
+        }
+        _append_story_feed_banner(outcome, hs_banner)
+        hs_wrap_dir = build_chapter_wrap_up_payoff_directive(
+            chapter=cur_ch,
+            quest_title=hs_title,
+            outcome_kind=hs_outcome_kind,
+            fallout_summary=hs_fallout,
+            is_prologue=False,
+            tone_bucket=tone_bucket,
+        )
         idle_payload: Dict[str, Any] = {
             "chapter": cur_ch,
             "previous_chapter": cur_ch,
@@ -2581,7 +3554,8 @@ def resolve_chapter_transition(
             "hard_game_over": False,
             "threatened_fallout": threatened_fallout,
             "world_scar": world_scar_ev,
-            "directive": f"[{SEMESTER_ARC_IDLE_MESSAGE}]",
+            "story_feed_banners": [hs_banner],
+            "directive": f"[{SEMESTER_ARC_IDLE_MESSAGE}]\n{hs_wrap_dir}",
         }
         if isinstance(outcome, dict):
             outcome["chapter_transition"] = idle_payload
@@ -2743,148 +3717,138 @@ def resolve_chapter_transition(
         }
 
     next_ch = cur_ch + 1
-    # Option C Fast-Path: Consume prewarmed dossier if available
-    prewarmed = db.get_prewarmed_quest_dossier(session_id, next_ch)
-    try:
-        if prewarmed and prewarmed.get("quest_id"):
-            pre_qid = str(prewarmed["quest_id"])
-            patched_dossier = hot_swap_dossier_entities(session_id, prewarmed)
-            db.promote_prewarmed_dossier(session_id, pre_qid, turn_number=eff_turn)
+    from_title = sanitize_dossier_prose(str(quest.get("title") or (dossier or {}).get("title") or f"Chapter {cur_ch}"))
+    outcome_kind = "fallen_world" if is_ch10_fallen else ("fail_forward" if status == "Failed" else "victory")
+    fallout_summary = _build_chapter_fallout_summary(
+        is_prologue=False,
+        outcome_kind=outcome_kind,
+        quest_title=from_title,
+        dossier=dossier,
+    )
+    concluded_banner = {
+        "kind": "chapter_concluded",
+        "chapter": cur_ch,
+        "title": from_title,
+        "outcome_kind": outcome_kind,
+        "is_prologue": False,
+        "fallout_summary": fallout_summary,
+    }
+    wrap_up_dir = build_chapter_wrap_up_payoff_directive(
+        chapter=cur_ch,
+        quest_title=from_title,
+        outcome_kind=outcome_kind,
+        fallout_summary=fallout_summary,
+        is_prologue=False,
+        tone_bucket=tone_bucket,
+    )
 
-            stub = dict(patched_dossier.get("pitch_stub") or {})
-            climax_p = dict(patched_dossier.get("climax_spec") or {})
-            next_sq_id = pre_qid
-            next_title = sanitize_dossier_prose(str(stub.get("title") or f"Chapter #{next_ch}"))
-            next_engine = str(patched_dossier.get("engine") or "MYSTERY_CASE")
-            next_obj = sanitize_dossier_prose(
-                str(climax_p.get("main_objective_text") or climax_p.get("label") or stub.get("public_pitch") or "A new chapter unfolds...")
-            )
+    # Ch. 10 Victory transitions directly into Ch. 11 Playable Epilogue (no multi-turn Aftermath gap).
+    if not is_seasonal_hs and cur_ch == 10 and not is_ch10_fallen:
+        next_sq_id, refreshed_next_quest, next_dossier = _activate_chapter_quest_and_dossier(
+            session_id,
+            next_ch,
+            spine=spine,
+            is_seasonal_hs=False,
+            scen_key=scen_key,
+            lang=lang,
+            eff_turn=eff_turn,
+        )
+        db.set_session_chapter(session_id, next_ch)
+        db.update_session(
+            session_id,
+            extra={
+                "campaign_phase": "chapter_active",
+                "chapter_bridge": None,
+                "_last_transition_quest_id": qid,
+                "_last_transition_turn": eff_turn,
+            },
+        )
+        opened_banner = {
+            "kind": "chapter_opened",
+            "chapter": next_ch,
+            "title": sanitize_dossier_prose(str((refreshed_next_quest or {}).get("title") or f"Chapter #{next_ch}")),
+            "outcome_kind": outcome_kind,
+            "is_prologue": False,
+            "fallout_summary": fallout_summary,
+        }
+        _append_story_feed_banner(outcome, concluded_banner)
+        _append_story_feed_banner(outcome, opened_banner)
+        direct_payload: Dict[str, Any] = {
+            "chapter": next_ch,
+            "previous_chapter": cur_ch,
+            "next_quest_id": next_sq_id,
+            "next_quest": refreshed_next_quest,
+            "next_dossier": next_dossier,
+            "fail_forward": False,
+            "hard_game_over": False,
+            "fallen_world": False,
+            "threatened_fallout": threatened_fallout,
+            "world_scar": world_scar_ev,
+            "story_feed_banners": [concluded_banner, opened_banner],
+            "directive": wrap_up_dir,
+        }
+        if outcome is not None and isinstance(outcome, dict):
+            outcome["chapter_transition"] = direct_payload
+        return direct_payload
 
-            next_quest = db.upsert_quest(
-                session_id=session_id,
-                quest_id=next_sq_id,
-                quest_type="Story Quest",
-                title=next_title,
-                objective=next_obj,
-                progress="0/1 Main Objective",
-                current_clues="",
-                status="Active",
-                reward_xp=250 + (next_ch * 30),
-                reward_gold=60 + (next_ch * 10),
-                is_story_quest=1,
-                clues_required=1,
-                sub_objectives=[],
-                deadline_day=None,
-                deadline_minute=None,
-                engine=next_engine,
-                dossier_stage="compiled",
-            )
-            db.sync_quest_projection_from_dossier(session_id, next_sq_id, dossier=patched_dossier)
-            from mechanics.narrative.quests.chapter_plan import (
-                is_full_arc_blueprint_eligible,
-                schedule_background_chapter_plan,
-            )
-            if is_full_arc_blueprint_eligible("story", next_engine, next_sq_id) and not (patched_dossier.get("climax_spec") or {}).get("chapter_plan_applied"):
-                schedule_background_chapter_plan(session_id, next_sq_id)
-            next_dossier = patched_dossier
-            refreshed_next_quest = db.get_quest_by_id(session_id, next_sq_id) or next_quest
-        else:
-            spine_for_next = db.get_campaign_spine(session_id) or spine
-            ch_bp = (spine_for_next.get("chapters_blueprint") or {}).get(str(next_ch)) or {}
-            cand_venue = str(ch_bp.get("preferred_location") or "").strip() if is_seasonal_hs else ""
-            if not cand_venue:
-                from mechanics.narrative.scene.dossier_compiler import select_deconflicted_climax_location
-                cand_venue, _ = select_deconflicted_climax_location(
-                    session_id, "", family_tier="story", objective_hint=f"Chapter {next_ch}", scen_key=scen_key
-                )
-            storylet = select_chapter_storylet(session_id, next_ch, spine=spine_for_next, lang=lang, venue_name=cand_venue)
-
-            next_sq_id = f"SQ-{uuid.uuid4().hex[:8].upper()}"
-            next_title = sanitize_dossier_prose(str(storylet.get("title") or ch_bp.get("title_template") or f"Chapter #{next_ch}"))
-            next_engine = str(storylet.get("engine") or ch_bp.get("engine") or "MYSTERY_CASE")
-            next_obj = sanitize_dossier_prose(
-                str(storylet.get("objective") or ch_bp.get("pacing_directive") or "A new chapter unfolds...")
-            )
-
-            next_quest = db.upsert_quest(
-                session_id=session_id,
-                quest_id=next_sq_id,
-                quest_type="Story Quest",
-                title=next_title,
-                objective=next_obj,
-                progress="0/1 Main Objective",
-                current_clues="",
-                status="Active",
-                reward_xp=250 + (next_ch * 30),
-                reward_gold=60 + (next_ch * 10),
-                is_story_quest=1,
-                clues_required=1,
-                sub_objectives=[],
-                deadline_day=None,
-                deadline_minute=None,
-                engine=next_engine,
-                dossier_stage="compiled",
-            )
-
-            feat_lt = str(storylet.get("featured_lieutenant") or ch_bp.get("featured_lieutenant") or "")
-            mm_name = str((spine_for_next.get("mastermind_profile") or {}).get("name") or "")
-            target_for_ch = "" if is_seasonal_hs else (mm_name if next_ch == 10 else feat_lt)
-
-            next_dossier = compile_quest_dossier(
-                session_id=session_id,
-                quest_id=next_sq_id,
-                tag_or_archetype=next_engine,
-                title=next_title,
-                objective=next_obj,
-                family_tier="story",
-                chapter=next_ch,
-                turn_number=eff_turn,
-                target_npc=target_for_ch,
-                preferred_location=cand_venue,
-                reward_gold=60 + (next_ch * 10),
-                scen_key=scen_key,
-                lang=lang,
-            )
-            from mechanics.narrative.quests.chapter_plan import (
-                is_full_arc_blueprint_eligible,
-                schedule_background_chapter_plan,
-            )
-            if is_full_arc_blueprint_eligible("story", next_engine, next_sq_id):
-                schedule_background_chapter_plan(session_id, next_sq_id)
-            refreshed_next_quest = db.get_quest_by_id(session_id, next_sq_id) or next_quest
-    except Exception:
-        raise
-
-    db.set_session_chapter(session_id, next_ch)
-    sess_extra_updates: Dict[str, Any] = {"_last_transition_quest_id": qid, "_last_transition_turn": eff_turn}
+    # Option 1 Inter-Chapter Bridge: Ch. 1..9 (incl. HS intra-term) & Ch. 10 Fallen World enter chapter_aftermath.
+    prev_bridge_state = _snapshot_bridge_session_state(sess)
+    inciting_teaser = _build_inciting_teaser(session_id, next_ch, spine)
+    bridge_obj: Dict[str, Any] = {
+        "from_chapter": cur_ch,
+        "to_chapter": next_ch,
+        "is_from_prologue": False,
+        "from_quest_id": qid,
+        "from_title": from_title,
+        "outcome_kind": outcome_kind,
+        "fallout_summary": fallout_summary,
+        "inciting_teaser": inciting_teaser,
+        "aftermath_turns_elapsed": 0,
+        "max_aftermath_turns": 2,
+        "entered_day": int(sess.get("current_day") or 1),
+        "entered_turn": eff_turn,
+        "debrief_done": False,
+    }
+    sess_extra_updates: Dict[str, Any] = {
+        "campaign_phase": "chapter_aftermath",
+        "chapter_bridge": bridge_obj,
+        "_last_transition_quest_id": qid,
+        "_last_transition_turn": eff_turn,
+    }
     if is_seasonal_hs:
         sess_extra_updates["semester_arc_idle"] = False
         sess_extra_updates["semester_arc_idle_term"] = None
         sess_extra_updates["semester_arc_idle_message"] = ""
-    db.update_session(
-        session_id,
-        extra=sess_extra_updates,
-    )
+    db.update_session(session_id, extra=sess_extra_updates)
+    next_bridge_state = _snapshot_bridge_session_state({**sess, **sess_extra_updates})
+    record_chapter_bridge_state_event(session_id, eff_turn, prev_bridge_state, next_bridge_state)
+    _append_story_feed_banner(outcome, concluded_banner)
+
+    if is_ch10_fallen:
+        mm_display = mm_name or "the Mastermind"
+        wrap_up_dir = (
+            f"{wrap_up_dir}\n"
+            f"[MANDATORY PLAYABLE FALLEN-WORLD EPILOGUE (CHAPTER 11)]: {mm_display} prevailed in Chapter 10! "
+            "Give the party a gritty aftermath beat before underground resistance Chapter 11 opens."
+        )
 
     res_payload: Dict[str, Any] = {
-        "chapter": next_ch,
+        "chapter": cur_ch,
         "previous_chapter": cur_ch,
-        "next_quest_id": next_sq_id,
-        "next_quest": refreshed_next_quest,
-        "next_dossier": next_dossier,
+        "next_chapter": next_ch,
+        "campaign_phase": "chapter_aftermath",
+        "chapter_bridge": bridge_obj,
+        "next_quest_id": None,
+        "next_quest": None,
+        "prewarm_chapter": next_ch,
         "fail_forward": bool(status == "Failed"),
         "hard_game_over": False,
         "fallen_world": is_ch10_fallen,
         "threatened_fallout": threatened_fallout,
         "world_scar": world_scar_ev,
+        "story_feed_banners": [concluded_banner],
+        "directive": wrap_up_dir,
     }
-    if is_ch10_fallen:
-        mm_display = mm_name or "the Mastermind"
-        res_payload["directive"] = (
-            f"[MANDATORY PLAYABLE FALLEN-WORLD EPILOGUE (CHAPTER 11)]: {mm_display} prevailed in Chapter 10! "
-            "Instead of an abrupt Game Over, advance into Chapter 11 in a Fallen World where the party survives "
-            "to salvage their inner circle and seed an underground resistance."
-        )
     if outcome is not None and isinstance(outcome, dict):
         outcome["chapter_transition"] = res_payload
     return res_payload

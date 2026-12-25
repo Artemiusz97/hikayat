@@ -440,16 +440,32 @@ def _reduce_quests_and_waypoints(
     pre_q = resolve_pre_turn_quest_res(ctx, session, outcome)
     if isinstance(pre_q, dict) and pre_q.get("_needs_db_commit") and session_id:
         _saved_loc = session.get("current_location")
+        _had_in_combat = "is_in_combat" in session
+        _saved_in_combat = session.get("is_in_combat")
+        _outcome_in_combat = bool(
+            outcome.get("_combat_log")
+            or outcome.get("_enemy_attack_notice")
+            or game_engine.get_active_enemies(outcome)
+        )
         if pre_q.get("_effective_location"):
             session["current_location"] = pre_q["_effective_location"]
         if pre_q.get("_pre_chapter") is not None:
             session["chapter"] = pre_q["_pre_chapter"]
-        pre_q = game_engine.resolve_pre_turn_quests_and_clues(
-            session,
-            party=pre_q.get("_party_snapshot") or [c for c in (db.get_character(u, session_id=session_id) for u in (party_uids or []) if u) if c],
-            actions=actions,
-            persist_db=True,
-        )
+        if _outcome_in_combat:
+            session["is_in_combat"] = True
+        try:
+            pre_q = game_engine.resolve_pre_turn_quests_and_clues(
+                session,
+                party=pre_q.get("_party_snapshot") or [c for c in (db.get_character(u, session_id=session_id) for u in (party_uids or []) if u) if c],
+                actions=actions,
+                persist_db=True,
+            )
+        finally:
+            if _outcome_in_combat:
+                if _had_in_combat:
+                    session["is_in_combat"] = _saved_in_combat
+                else:
+                    session.pop("is_in_combat", None)
         if ctx is not None:
             ctx.world_stage.pre_turn_quest_res = pre_q
         if isinstance(outcome, dict):
@@ -457,6 +473,39 @@ def _reduce_quests_and_waypoints(
         if _saved_loc and not outcome.get("location"):
             session["current_location"] = _saved_loc
     if pre_q and isinstance(pre_q, dict):
+        if pre_q.get("story_feed_banners") and isinstance(outcome, dict):
+            _cur_banners = list(outcome.get("_story_feed_banners") or [])
+            _seen_b = {
+                (str(b.get("kind") or ""), int(b.get("chapter") or 0), str(b.get("title") or ""))
+                for b in _cur_banners
+                if isinstance(b, dict)
+            }
+            for _b in pre_q["story_feed_banners"]:
+                if isinstance(_b, dict):
+                    _bk = (str(_b.get("kind") or ""), int(_b.get("chapter") or 0), str(_b.get("title") or ""))
+                    if _bk not in _seen_b:
+                        _seen_b.add(_bk)
+                        _cur_banners.append(dict(_b))
+            if _cur_banners:
+                outcome["_story_feed_banners"] = _cur_banners
+        if pre_q.get("chapter_bridge_res") and isinstance(outcome, dict):
+            outcome["_chapter_bridge_res"] = pre_q["chapter_bridge_res"]
+        if isinstance(outcome, dict):
+            _bridge_dirs = [
+                str(_d).strip()
+                for _d in (pre_q.get("directives") or [])
+                if _d and any(
+                    _tag in str(_d)
+                    for _tag in (
+                        "[CHAPTER WRAP-UP PAYOFF]",
+                        "[NEXT CHAPTER BUILD-UP & INCITING HOOK]",
+                        "[CHAPTER DEBRIEF WITH ",
+                        "[CHAPTER AFTERMATH INTERLUDE]",
+                    )
+                )
+            ]
+            if _bridge_dirs:
+                outcome["_chapter_bridge_directive"] = "\n\n".join(_bridge_dirs)
         for rn in pre_q.get("reward_notices", []):
             if rn not in quest_reward_notices:
                 quest_reward_notices.append(rn)

@@ -2264,24 +2264,34 @@ async def _resolve_action_inner(
                     else session.get("_last_prewarmed_chapter")
                 )
                 if last_pw_ch != next_ch:
-                    active_sq = db.get_active_story_quest(session_id, resolve_schedule=False)
-                    if active_sq:
-                        sq_dos = db.get_quest_dossier(session_id, str(active_sq.get("quest_id") or ""))
-                        climax_sp = (sq_dos or {}).get("climax_spec") or {}
-                        m_stages = climax_sp.get("main_stages") or []
-                        stage2_active = any(
-                            (int(ms.get("stage_index") or 0) >= 2 and ms.get("status") in ("active", "completed"))
-                            for ms in m_stages
-                        ) or any(
-                            bool(int(so.get("completed_stages") or 0) >= 1 or int(so.get("stage_index") or 1) >= 2)
-                            for so in (active_sq.get("sub_objectives") or [])
-                            if isinstance(so, dict)
-                        )
-                        if stage2_active:
-                            session["_last_prewarmed_chapter"] = next_ch
-                            turn_ctx.world_stage.last_prewarmed_chapter = next_ch
-                            _prewarm_next_ch_to_save = next_ch
-                            prewarm_args = (cur_ch, next_ch)
+                    _pw_phase = str(session.get("campaign_phase") or "").strip().lower()
+                    _pw_bridge = session.get("chapter_bridge") if isinstance(session.get("chapter_bridge"), dict) else {}
+                    if _pw_phase == "chapter_aftermath" and _pw_bridge.get("to_chapter"):
+                        _tgt_bridge_ch = int(_pw_bridge["to_chapter"])
+                        if last_pw_ch != _tgt_bridge_ch:
+                            session["_last_prewarmed_chapter"] = _tgt_bridge_ch
+                            turn_ctx.world_stage.last_prewarmed_chapter = _tgt_bridge_ch
+                            _prewarm_next_ch_to_save = _tgt_bridge_ch
+                            prewarm_args = (cur_ch, _tgt_bridge_ch)
+                    else:
+                        active_sq = db.get_active_story_quest(session_id, resolve_schedule=False)
+                        if active_sq:
+                            sq_dos = db.get_quest_dossier(session_id, str(active_sq.get("quest_id") or ""))
+                            climax_sp = (sq_dos or {}).get("climax_spec") or {}
+                            m_stages = climax_sp.get("main_stages") or []
+                            stage2_active = any(
+                                (int(ms.get("stage_index") or 0) >= 2 and ms.get("status") in ("active", "completed"))
+                                for ms in m_stages
+                            ) or any(
+                                bool(int(so.get("completed_stages") or 0) >= 1 or int(so.get("stage_index") or 1) >= 2)
+                                for so in (active_sq.get("sub_objectives") or [])
+                                if isinstance(so, dict)
+                            )
+                            if stage2_active:
+                                session["_last_prewarmed_chapter"] = next_ch
+                                turn_ctx.world_stage.last_prewarmed_chapter = next_ch
+                                _prewarm_next_ch_to_save = next_ch
+                                prewarm_args = (cur_ch, next_ch)
 
         _uc_scen_low = str((session or {}).get("scenario") or "").strip().lower()
         _needs_fresh_uc = (
@@ -2897,6 +2907,7 @@ async def _resolve_action_inner(
             "witnessed_by": witnesses,
             "is_fallback": bool(outcome.get("_is_fallback_narrative") or outcome.get("is_fallback")),
             **({"scene_notices": list(outcome["scene_notices"])} if isinstance(outcome.get("scene_notices"), list) and outcome["scene_notices"] else {}),
+            **({"story_feed_banners": list(outcome["_story_feed_banners"])} if isinstance(outcome.get("_story_feed_banners"), list) and outcome["_story_feed_banners"] else {}),
             **({"is_combat_sim": True} if _is_sim_turn_res else {}),
             **({"is_desire_room": True} if _is_des_turn_res else {}),
         }
@@ -3142,6 +3153,8 @@ async def _resolve_action_inner(
             "rumor_pity_counter": float((f_sess or {}).get("rumor_pity_counter") or 0.0),
             "minor_event_pity_counter": float((f_sess or {}).get("minor_event_pity_counter") or 0.0),
         }
+        if outcome.get("_chapter_bridge_directive"):
+            snapshot["chapter_bridge_directive"] = outcome["_chapter_bridge_directive"]
         if isinstance(f_sess, dict):
             f_sess["last_turn_snapshot"] = snapshot
 

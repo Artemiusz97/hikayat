@@ -105,6 +105,117 @@ def _build_active_combat_override(
     )
 
 
+_CHAPTER_BRIDGE_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "debrief": "Debrief with {npc} about what just happened",
+        "advance": "Follow the emerging lead",
+        "advance_with_teaser": "Follow the lead: {teaser}",
+    },
+    "pl": {
+        "debrief": "Porozmawiaj z {npc} o tym, co właśnie się stało",
+        "advance": "Podążaj za nowym tropem",
+        "advance_with_teaser": "Sprawdź trop: {teaser}",
+    },
+    "ms": {
+        "debrief": "Bincang dengan {npc} tentang apa yang baru berlaku",
+        "advance": "Ikuti petunjuk yang muncul",
+        "advance_with_teaser": "Ikuti petunjuk: {teaser}",
+    },
+    "de": {
+        "debrief": "Sprich mit {npc} über das gerade Geschehene",
+        "advance": "Der neuen Spur folgen",
+        "advance_with_teaser": "Spur folgen: {teaser}",
+    },
+    "zh": {
+        "debrief": "与{npc}复盘刚才发生的事",
+        "advance": "追查浮现的新线索",
+        "advance_with_teaser": "追查线索：{teaser}",
+    },
+}
+
+
+def _read_bridge_field(session: dict, key: str, default: Any = None) -> Any:
+    if key in session and session.get(key) is not None:
+        return session.get(key)
+    extra = session.get("extra")
+    if isinstance(extra, dict) and key in extra and extra.get(key) is not None:
+        return extra.get(key)
+    raw_extra = session.get("extra_json")
+    if isinstance(raw_extra, str) and raw_extra.strip():
+        import json as _json_cb
+
+        try:
+            parsed = _json_cb.loads(raw_extra)
+            if isinstance(parsed, dict) and key in parsed and parsed.get(key) is not None:
+                return parsed.get(key)
+        except (TypeError, ValueError):
+            return default
+    return default
+
+
+def _collect_chapter_bridge_buttons(
+    session: dict,
+    eff_npcs: list,
+    new_partners: list,
+) -> list[dict]:
+    """Return at most 2 localized anchor buttons during `chapter_aftermath`."""
+    phase = str(_read_bridge_field(session, "campaign_phase", "chapter_active") or "chapter_active").strip().lower()
+    bridge = _read_bridge_field(session, "chapter_bridge", None)
+    if phase != "chapter_aftermath" or not isinstance(bridge, dict):
+        return []
+    lang = str(
+        session.get("narration_language")
+        or session.get("ui_language")
+        or session.get("language")
+        or "en"
+    ).strip().lower()[:2]
+    tbl = _CHAPTER_BRIDGE_LABELS.get(lang, _CHAPTER_BRIDGE_LABELS["en"])
+    out: list[dict] = []
+
+    present_names: list[str] = []
+    for raw_n in list(new_partners or []) + list(eff_npcs or []):
+        nm = str(raw_n.get("name") if isinstance(raw_n, dict) else raw_n or "").strip()
+        if nm and nm.lower() not in ("none", "null", "unknown") and nm not in present_names:
+            present_names.append(nm)
+
+    if present_names and not bool(bridge.get("debrief_done")):
+        ally = present_names[0]
+        out.append(
+            {
+                "label": tbl["debrief"].format(npc=ally),
+                "stat": "NONE",
+                "requirement": 0,
+                "mp_cost": 0,
+                "intent": "chapter_bridge_debrief",
+                "contract_type": "chapter_bridge_debrief",
+                "target_npc": ally,
+                "_priority_slot": True,
+                "_server_stamped": True,
+                "_deterministic_supplement": True,
+            }
+        )
+
+    teaser = str(bridge.get("inciting_teaser") or "").strip()
+    if teaser and len(teaser) <= 48:
+        adv_label = tbl["advance_with_teaser"].format(teaser=teaser)
+    else:
+        adv_label = tbl["advance"]
+    out.append(
+        {
+            "label": adv_label,
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "intent": "chapter_bridge_advance",
+            "contract_type": "chapter_bridge_advance",
+            "_priority_slot": True,
+            "_server_stamped": True,
+            "_deterministic_supplement": True,
+        }
+    )
+    return out[:2]
+
+
 def _collect_priority_engine_buttons(
     *,
     raw_choices: list | None,
@@ -891,6 +1002,18 @@ def _build_hybrid_turn_choices_impl(
         scen_key=scen_key,
         party=party,
     )
+    if not has_access_barrier and not in_active_intimate_turn and not _in_desire_hybrid and not _in_sim_hybrid:
+        bridge_btns = _collect_chapter_bridge_buttons(session, eff_npcs, new_partners)
+        if bridge_btns:
+            existing_ctypes = {
+                str(b.get("contract_type") or "").strip().lower()
+                for b in priority_buttons
+                if isinstance(b, dict)
+            }
+            fresh_bridge = [
+                b for b in bridge_btns if str(b.get("contract_type") or "").lower() not in existing_ctypes
+            ]
+            priority_buttons = (fresh_bridge + priority_buttons)[:2]
 
     # 4c. Active Non-Intimate Conversation -> 3-Band Architecture
     if in_active_dialogue_turn and not in_active_intimate_turn and not has_access_barrier:

@@ -741,6 +741,7 @@ def rollback_quest_dossiers_after_turn(
                 ending_axes = dict(s.get("ending_axes") or {})
                 chronicle_tapestry = dict(s.get("chronicle_tapestry") or {})
                 mastermind_profile = dict(s.get("mastermind_profile") or {})
+                bridge_restore_state: Optional[dict[str, Any]] = None
                 for ev in reversed(future_s_events):
                     k = str(ev.get("kind") or "")
                     prev_val = ev.get("prev")
@@ -760,6 +761,8 @@ def rollback_quest_dossiers_after_turn(
                         mastermind_profile = dict(prev_val)
                     elif k == "nemeses" and isinstance(prev_val, list):
                         surviving_nemeses = list(prev_val)
+                    elif k == "chapter_bridge" and isinstance(prev_val, dict):
+                        bridge_restore_state = dict(prev_val)
 
                 c.execute(
                     """UPDATE campaign_spines
@@ -781,6 +784,34 @@ def rollback_quest_dossiers_after_turn(
                         session_id,
                     ),
                 )
+                if bridge_restore_state is not None:
+                    ex_row = c.execute(
+                        "SELECT extra_json FROM sessions WHERE id = ?",
+                        (session_id,),
+                    ).fetchone()
+                    extra_obj: dict[str, Any] = {}
+                    if ex_row and ex_row["extra_json"]:
+                        try:
+                            parsed_ex = json.loads(ex_row["extra_json"])
+                            if isinstance(parsed_ex, dict):
+                                extra_obj = parsed_ex
+                        except Exception:
+                            extra_obj = {}
+                    for b_key in (
+                        "campaign_phase",
+                        "chapter_bridge",
+                        "campaign_end_goals_veiled",
+                        "pending_ch1_threat_clock_delta",
+                    ):
+                        if b_key in bridge_restore_state:
+                            if bridge_restore_state[b_key] is None:
+                                extra_obj.pop(b_key, None)
+                            else:
+                                extra_obj[b_key] = bridge_restore_state[b_key]
+                    c.execute(
+                        "UPDATE sessions SET extra_json = ?, updated_at = ? WHERE id = ?",
+                        (json.dumps(extra_obj, default=str), now, session_id),
+                    )
                 spines_rolled += 1
 
         return {"dossiers_rolled_back": dossiers_rolled, "spines_rolled_back": spines_rolled}

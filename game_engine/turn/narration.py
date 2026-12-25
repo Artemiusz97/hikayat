@@ -651,6 +651,8 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         if stationary_dir
         else ""
     )
+    bridge_dir = str(snapshot.get("chapter_bridge_directive") or "").strip() if isinstance(snapshot, dict) else ""
+    bridge_directive = f"\n\n{bridge_dir}" if bridge_dir else ""
     closing_tail = game_engine.build_closing_reminder(session)
 
     def _assemble_retry_user_prompt(
@@ -673,7 +675,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         )
         return (
             f"Context & Lore:\n{ctx_str}\n\n{frz_blk}"
-            f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}{child_block_directive}{anatomy_directive}{stationary_directive}\n\n"
+            f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}{child_block_directive}{anatomy_directive}{stationary_directive}{bridge_directive}\n\n"
             f"{closing_tail}"
         )
 
