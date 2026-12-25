@@ -7,6 +7,17 @@
       "theme": "Modern Multistory High School Academic Campus",
       "features": "Polished linoleum corridors, grade-level classroom wings, school infirmary, faculty staff room, comprehensive library, athletic facilities, student commons, cultural arts union, and a derelict old campus annex.",
       "sensory": "Echoes of rhythmic school bells, muffled lectures from classroom doors, crisp scent of cedar chalkboards and textbook paper, and bright daylight streaming through tall windows.",
+      "demographic_policy": {
+        "pool_key": "academy_district",
+        "species_pool": ["human"],
+        "pool_size": 10,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "student": 4,
+          "commuter": 2,
+          "local": 2
+        }
+      },
       "primary_locations": [
         {
           "facility_ref": "_fragments/campus_facilities.json#loc_school_academic",
@@ -34,6 +45,24 @@
             },
             "loc_rooftop": {
               "access_tier": "open"
+            },
+            "loc_staff_room": {
+              "npc_slots": {
+                "staff_slots": [
+                  {
+                    "slot_key": "teacher_math",
+                    "secondary_station_node_id": "loc_homeroom"
+                  },
+                  {
+                    "slot_key": "teacher_literature",
+                    "secondary_station_node_id": "loc_library"
+                  },
+                  {
+                    "slot_key": "teacher_language",
+                    "secondary_station_node_id": "loc_homeroom"
+                  }
+                ]
+              }
             }
           },
           "omit_room_edges": [
@@ -170,10 +199,23 @@
       "theme": "Bustling Urban Downtown, City Square & Nightlife Strip",
       "features": "Lively pedestrian city square, trendy fashion boutiques, cozy cafés and sit-down restaurants, glowing arcades, evening lantern bazaars, and neon entertainment venues.",
       "sensory": "Upbeat arcade melodies, aroma of espresso and sizzling street-market skewers, fountain spray in the square, and warm neon signs illuminating evening sidewalks.",
+      "demographic_policy": {
+        "pool_key": "downtown_nightlife",
+        "species_pool": ["human"],
+        "pool_size": 14,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "commuter": 3,
+          "night_owl": 3,
+          "student": 2,
+          "local": 3
+        }
+      },
       "primary_locations": [
         {
           "id": "loc_city_square",
           "name": "City Square",
+          "venue_profile": "plaza_commons",
           "sub_locations": [
             {
               "id": "sub_bus_shelter",
@@ -236,6 +278,7 @@
         {
           "id": "loc_cafe",
           "name": "Local Café",
+          "venue_profile": "cafe",
           "sub_locations": [
             {
               "id": "sub_cafe_patio",
@@ -313,6 +356,7 @@
         {
           "id": "loc_restaurant",
           "name": "Downtown Diner & Family Restaurant",
+          "venue_profile": "restaurant",
           "sub_locations": [
             {
               "id": "sub_rest_host",
@@ -370,6 +414,7 @@
         {
           "id": "loc_arcade",
           "name": "Game Arcade",
+          "venue_profile": "arcade",
           "sub_locations": [
             {
               "id": "sub_arcade_foyer",
@@ -415,6 +460,7 @@
         {
           "id": "loc_karaoke",
           "name": "Karaoke Lounge",
+          "venue_profile": "bar_nightlife",
           "sub_locations": [
             {
               "id": "sub_karaoke_lobby",
@@ -471,6 +517,7 @@
         {
           "id": "loc_convenience_store",
           "name": "Convenience Store",
+          "venue_profile": "convenience_konbini",
           "sub_locations": [
             {
               "id": "sub_konbini_front",
@@ -517,6 +564,7 @@
         {
           "id": "loc_clothing_store",
           "name": "Casual Streetwear & Apparel Shop",
+          "venue_profile": "gift_shop",
           "sub_locations": [
             {
               "id": "sub_cloth_front",
@@ -560,6 +608,7 @@
         {
           "id": "loc_brand_clothing_store",
           "name": "Luxury Designer Boutique",
+          "venue_profile": "gift_shop",
           "sub_locations": [
             {
               "id": "sub_brand_atrium",
@@ -603,6 +652,7 @@
         {
           "id": "loc_accessories_store",
           "name": "Accessories & Bijoux Emporium",
+          "venue_profile": "gift_shop",
           "sub_locations": [
             {
               "id": "sub_acc_counter",
@@ -640,6 +690,7 @@
         {
           "id": "loc_gift_store",
           "name": "Curio & Gift Shop",
+          "venue_profile": "gift_shop",
           "sub_locations": [
             {
               "id": "sub_gift_front",
@@ -677,6 +728,7 @@
         {
           "id": "loc_night_market",
           "name": "Lantern Night Market & Bazaar",
+          "venue_profile": "restaurant",
           "sub_locations": [
             {
               "id": "sub_bazaar_arch",
@@ -715,6 +767,7 @@
           "id": "loc_nightclub",
           "name": "Neon Pulse Nightclub",
           "nsfw_only": true,
+          "venue_profile": "bar_nightlife",
           "sub_locations": [
             {
               "id": "sub_club_bar",
@@ -774,6 +827,7 @@
           "id": "loc_adult_store",
           "name": "Velvet Curtain Adult Boutique",
           "nsfw_only": true,
+          "venue_profile": "general_shop",
           "sub_locations": [
             {
               "id": "sub_adult_front",
@@ -820,6 +874,7 @@
           "id": "loc_love_hotel",
           "name": "Mirage Boutique Love Hotel",
           "nsfw_only": true,
+          "venue_profile": "none",
           "sub_locations": [
             {
               "id": "sub_love_hotel_lobby",
@@ -873,10 +928,23 @@
       "theme": "Quiet Leafy Suburban Neighborhood",
       "features": "Narrow paved streets with walled residences, tranquil neighborhood playground parks, utility poles strung with wires, and tidy front gardens.",
       "sensory": "Warm ambient sunlight casting soft shadows, gentle rustle of leaves in the breeze, distant chime of neighborhood clocks, and a calm, peaceful quiet.",
+      "demographic_policy": {
+        "pool_key": "suburban_residential",
+        "species_pool": ["human"],
+        "pool_size": 12,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "local": 4,
+          "commuter": 3,
+          "homemaker": 3,
+          "student": 2
+        }
+      },
       "primary_locations": [
         {
           "id": "loc_player_house",
           "name": "Player's House",
+          "venue_profile": "none",
           "sub_locations": [
             {
               "id": "sub_player_front_porch",
@@ -1094,6 +1162,18 @@
       "theme": "Breezy Coastal Bay & Waterfront Promenade",
       "features": "Expansive golden sand beach, wooden boardwalk pier, whitewashed coastal lighthouse, and breezy waterfront snack shacks.",
       "sensory": "Rhythmic sound of crashing ocean waves, salty sea spray on the skin, wheeling seagulls calling overhead, and warm seaside sun.",
+      "demographic_policy": {
+        "pool_key": "coastal_boardwalk",
+        "species_pool": ["human"],
+        "pool_size": 11,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "tourist": 4,
+          "local": 3,
+          "surfer": 2,
+          "student": 2
+        }
+      },
       "primary_locations": [
         {
           "id": "loc_sandy_beach",
@@ -1143,6 +1223,7 @@
         {
           "id": "loc_coastal_pier",
           "name": "Boardwalk Pier & Lighthouse",
+          "venue_profile": "gift_shop",
           "sub_locations": [
             {
               "id": "sub_pier_promenade",
@@ -1198,6 +1279,7 @@
         {
           "id": "loc_seaside_cafe",
           "name": "Seaside Beach Shack",
+          "venue_profile": "cafe",
           "sub_locations": [
             {
               "id": "sub_shack_counter",
@@ -1263,6 +1345,18 @@
       "theme": "Scenic Woodland Nature Reserve, Sakura Groves & Lakefront Park",
       "features": "Leafy woodland walking trails, lakeside boathouse piers, blooming sakura groves, traditional park shrine steps, barbecue picnic lawns, campsite cabins, and a panoramic hilltop lookout.",
       "sensory": "Crisp woodland breeze scented with cherry blossoms and cedar, gentle lapping of lake water, chirping songbirds, and sunlit valley views.",
+      "demographic_policy": {
+        "pool_key": "mountain_woods",
+        "species_pool": ["human"],
+        "pool_size": 10,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "hiker": 4,
+          "camper": 3,
+          "naturalist": 2,
+          "local": 1
+        }
+      },
       "primary_locations": [
         {
           "id": "loc_campsite",

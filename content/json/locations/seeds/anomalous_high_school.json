@@ -5,7 +5,18 @@
       "realm_id": "realm_city_metro",
       "zone_id": "zone_school_campus",
       "override_fields": {
-        "features": "Grade-level classroom blocks (1-A to 4-A), staff room, infirmary, science lab, gymnasium, pool and dojo, clubroom wing and auditorium, cherry-blossom courtyard, padlocked old campus clock tower."
+        "features": "Grade-level classroom blocks (1-A to 4-A), staff room, infirmary, science lab, gymnasium, pool and dojo, clubroom wing and auditorium, cherry-blossom courtyard, padlocked old campus clock tower.",
+        "demographic_policy": {
+          "pool_key": "academy_district",
+          "species_pool": ["human"],
+          "pool_size": 10,
+          "pair_tie_ratio": 0.18,
+          "archetype_weights": {
+            "student": 4,
+            "commuter": 2,
+            "local": 2
+          }
+        }
       },
       "replace_facilities": [
         {

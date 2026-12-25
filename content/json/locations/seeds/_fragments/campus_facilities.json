@@ -53,6 +53,7 @@
       {
         "id": "sub_school_library",
         "name": "School Library & Study Stacks",
+        "venue_profile": "school_library",
         "props": [
           "Towering Hardwood Periodical Stacks",
           "Oak Quiet-Study Carrel Desk",
@@ -136,6 +137,18 @@
         "sensory": "Sweet floral hand-soap mist, bright vanity bulbs, and crisp tile acoustics."
       },
       {
+        "id": "loc_custodian_room",
+        "name": "Custodial & Maintenance Office",
+        "venue_profile": "school_custodian_room",
+        "props": [
+          "Steel Mop-Wringer Cart & Bucket",
+          "Keyed Master Maintenance Locker",
+          "Pegboard of Circuit Tools & Pliers",
+          "Fluorescent Desk & Boiler Logbook"
+        ],
+        "sensory": "Sharp pine floor-cleaner resin, damp cotton mop heads, and low electrical panel hum."
+      },
+      {
         "id": "wing_school_classrooms",
         "name": "Classroom Wing",
         "space_role": "wing",
@@ -152,6 +165,7 @@
           {
             "id": "sub_homeroom",
             "name": "Homeroom Classroom",
+            "venue_profile": "school_classroom",
             "props": [
               "Assigned Window-Row Oak Desk",
               "Dusty Green Slate Chalkboard",
@@ -165,6 +179,7 @@
             "id": "loc_freshman_class",
             "name": "Freshman Classroom 1-A",
             "grade_exclusive": "Freshman",
+            "venue_profile": "school_classroom",
             "props": [
               "Chalkboard Timetable",
               "Freshman Student Desks",
@@ -177,6 +192,7 @@
             "id": "loc_sophomore_class",
             "name": "Sophomore Classroom 2-A",
             "grade_exclusive": "Sophomore",
+            "venue_profile": "school_classroom",
             "props": [
               "Front Blackboard & Chime",
               "Sophomore Student Desks",
@@ -189,6 +205,7 @@
             "id": "loc_junior_class",
             "name": "Junior Classroom 3-B",
             "grade_exclusive": "Junior",
+            "venue_profile": "school_classroom",
             "props": [
               "College Prep Bulletin Wall",
               "Junior Student Desks",
@@ -201,6 +218,7 @@
             "id": "loc_senior_class",
             "name": "Senior Classroom 4-A",
             "grade_exclusive": "Senior",
+            "venue_profile": "school_classroom",
             "props": [
               "Graduation Countdown Calendar",
               "Senior Exam-Prep Desks",
@@ -213,6 +231,7 @@
             "id": "loc_empty_class",
             "name": "Empty Classroom",
             "is_discreet": true,
+            "venue_profile": "none",
             "props": [
               "Stacked Unused Wooden Desks",
               "Front Row Desks",
@@ -240,6 +259,7 @@
           {
             "id": "loc_science_lab",
             "name": "Chemistry & Science Lab",
+            "venue_profile": "none",
             "props": [
               "Chemical Eye-Wash Basin",
               "Lab Workbenches",
@@ -252,6 +272,7 @@
           {
             "id": "loc_school_infirmary",
             "name": "School Infirmary",
+            "venue_profile": "school_infirmary",
             "props": [
               "Partition Privacy Screen",
               "Curtained Rest Beds",
@@ -263,6 +284,7 @@
           {
             "id": "loc_staff_room",
             "name": "Teachers' Staff Room",
+            "venue_profile": "school_staff_room",
             "props": [
               "Faculty Tea & Coffee Counter",
               "Homeroom Teacher's Desk",
@@ -302,6 +324,12 @@
       {
         "from": "loc_school_hallway",
         "to": "loc_female_restroom",
+        "edge_type": "door",
+        "travel_minutes": 1
+      },
+      {
+        "from": "loc_school_hallway",
+        "to": "loc_custodian_room",
         "edge_type": "door",
         "travel_minutes": 1
       },
@@ -885,6 +913,7 @@
       {
         "id": "sub_school_cafeteria",
         "name": "Student Cafeteria & Co-op Store",
+        "venue_profile": "school_cafeteria",
         "props": [
           "Long Steam-Table Hot Meal Counter",
           "Stacked Orange Trays & Chopstick Box",
