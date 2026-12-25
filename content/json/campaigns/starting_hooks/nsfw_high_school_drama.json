@@ -1,0 +1,253 @@
+{
+  "include": [
+    "high_school_drama"
+  ],
+  "hooks": [
+    {
+      "id": "nsfw_hs_wisteria_alcove",
+      "title": "After-Hours Wisteria Nook",
+      "teaser": "Golden dusk settles over an overgrown courtyard trellis where a classmate lingers with something left unsaid.",
+      "preview_location": "Overgrown Wisteria Trellis Nook",
+      "locales": {
+        "pl": {
+          "title": "Zakątek pod Wisterią po Lekcjach",
+          "teaser": "Złoty zmierzch zapada nad zarośniętą pergolą na dziedzińcu, gdzie czeka ktoś z niedokończoną rozmową.",
+          "preview_location": "Zarośnięty Zakątek z Wisterią"
+        },
+        "ms": {
+          "title": "Sudut Wisteria Selepas Sekolah",
+          "teaser": "Senja keemasan menyelubungi para-para taman tersembunyi tempat rakan sekelas menunggu dengan rahsia yang belum terungkap.",
+          "preview_location": "Sudut Para-Para Wisteria"
+        },
+        "de": {
+          "title": "Blauregen-Nische nach Schulschluss",
+          "teaser": "Goldene Dämmerung legt sich über eine überwachsene Hofpergola, in der jemand auf ein ruhiges Gespräch wartet.",
+          "preview_location": "Überwachsene Blauregen-Nische"
+        },
+        "zh": {
+          "title": "放学后的紫藤花架角落",
+          "teaser": "暮色漫过偏僻的中庭紫藤花架，一名熟悉的同学正静静等候，似乎有未说完的心意。",
+          "preview_location": "幽静紫藤花架角落"
+        }
+      },
+      "archetype": "hub_launchpad",
+      "mature_only": true,
+      "location_node_id": "loc_courtyard_trellis",
+      "starting_minute": 980,
+      "weather_policy": "live",
+      "holding_policy": "scene_prop",
+      "hook": "at 04:20 PM tucked beneath the overgrown wisteria trellis nook behind the central courtyard as campus foot traffic thins and a classmate lingers close with warm, unhurried quiet",
+      "suggested_location": "{session_school} ➔ Central Courtyard & Dining Plaza ➔ Central Courtyard ➔ Overgrown Wisteria Trellis Nook",
+      "directive": "Slow-Burn Romantic Launchpad (S0-S1): Intimate, respectful after-hours tension with privacy, subtle lingering glances, and gentle social choices (deepen conversation, tease playfully, relocate off-campus, or keep it light).",
+      "focal_point": "Sharing the secluded stone bench beneath trailing wisteria vines",
+      "scheduled_roles": [
+        "Classmate"
+      ],
+      "cast_slots": [
+        {
+          "source": "school_roster",
+          "role_hint": "classmate",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Classmate",
+          "memory_fact": "Lingered beneath the quiet wisteria trellis with you after classes emptied out.",
+          "emotional_tone": "warm"
+        }
+      ],
+      "social_seeds": {
+        "phone_sms": {
+          "sender_role": "classmate",
+          "intent": "chat",
+          "target_slot_index": 0,
+          "template": "Found a quiet spot by {location_leaf} if you aren't rushing home yet."
+        },
+        "initial_chemistry": {
+          "target_slot_index": 0,
+          "stage_floor": "S0",
+          "stage_cap": "S1",
+          "affinity_delta": 12,
+          "vibe_tag": "warm_tension",
+          "drive_kind": "flirt_closeness"
+        }
+      },
+      "initial_physical_state": {
+        "posture": "sitting",
+        "posture_qualifier": "on the secluded wooden bench under the trellis",
+        "holding": "warm canned tea",
+        "stance": "Relaxed",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Folded Linen Handkerchief",
+        "item_type": "misc",
+        "kind": "portable_prop",
+        "effect": "A neatly pressed handkerchief faintly scented with cedar and laundry soap"
+      },
+      "visual_cues": "secluded overgrown wisteria courtyard trellis, soft late-afternoon twilight glow, stone bench framed by trailing blossoms, quiet intimate atmosphere"
+    },
+    {
+      "id": "nsfw_hs_dressing_suite",
+      "title": "Backstage Dressing Suite",
+      "teaser": "Vanity lamps cast warm amber light inside the quiet auditorium suite after rehearsal wraps for the evening.",
+      "preview_location": "Starlet Private Dressing Suite",
+      "locales": {
+        "pl": {
+          "title": "Cicha Garderoba za Kulisami",
+          "teaser": "Lampki przy lustrze rzucają ciepłe światło w cichej garderobie po zakończeniu wieczornej próby.",
+          "preview_location": "Prywatna Garderoba Aktorska"
+        },
+        "ms": {
+          "title": "Bilik Persalinan Belakang Pentas",
+          "teaser": "Lampu meja solek memancarkan cahaya ambar lembut di suite tenang selepas latihan teater berakhir.",
+          "preview_location": "Suite Persalinan Peribadi"
+        },
+        "de": {
+          "title": "Stille Garderobe hinter der Bühne",
+          "teaser": "Schminklampen werfen warmes Licht in die ruhige Suite, nachdem die Abendprobe beendet ist.",
+          "preview_location": "Private Künstlergarderobe"
+        },
+        "zh": {
+          "title": "后台静谧化妆休息室",
+          "teaser": "排练散场后，柔和的暖黄镜灯映亮安静的剧场后台套间，只剩你与对方尚未离开。",
+          "preview_location": "演员私人化妆套间"
+        }
+      },
+      "archetype": "hub_launchpad",
+      "mature_only": true,
+      "location_node_id": "loc_drama_dressing_room",
+      "starting_minute": 1030,
+      "weather_policy": "indoor_sheltered",
+      "holding_policy": "scene_prop",
+      "hook": "at 05:10 PM inside the quiet backstage dressing suite of {session_school}'s auditorium as warm vanity lights glow and a club lead asks you to stay a few minutes after rehearsal",
+      "suggested_location": "{session_school} ➔ Campus Auditorium & Drama Theater ➔ Main Auditorium Stage & Orchestra Pit ➔ Starlet Private Dressing Suite",
+      "directive": "Slow-Burn Romantic Launchpad (S0-S1): Quiet private backstage warmth, soft mirror lighting, unhurried banter, and respectful choices to flirt, help tidy scripts, or suggest walking out together.",
+      "focal_point": "Leaning beside the softly lit vanity mirror stacked with scripts and folded ribbons",
+      "scheduled_roles": [
+        "Drama Club Lead"
+      ],
+      "cast_slots": [
+        {
+          "source": "school_roster",
+          "role_hint": "club president",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Drama Club Lead",
+          "memory_fact": "Asked you to stay a quiet minute longer by the vanity mirror after rehearsal.",
+          "emotional_tone": "warm"
+        }
+      ],
+      "social_seeds": {
+        "phone_sms": {
+          "sender_role": "classmate",
+          "intent": "chat",
+          "target_slot_index": 0,
+          "template": "Stage lights are off—still in {location_leaf} if you want to run lines quietly."
+        },
+        "initial_chemistry": {
+          "target_slot_index": 0,
+          "stage_floor": "S0",
+          "stage_cap": "S1",
+          "affinity_delta": 14,
+          "vibe_tag": "warm_tension",
+          "drive_kind": "flirt_closeness"
+        }
+      },
+      "initial_physical_state": {
+        "posture": "leaning",
+        "posture_qualifier": "against the edge of the illuminated vanity desk",
+        "holding": "annotated stage script",
+        "stance": "Relaxed",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Velvet-Ribbon Rehearsal Script",
+        "item_type": "misc",
+        "kind": "portable_prop",
+        "effect": "A dog-eared stage script marked with handwritten penciled notes in the margins"
+      },
+      "visual_cues": "warm amber vanity mirror bulbs, private theater dressing suite, velvet curtains, wooden desk with scripts and costume ribbons, quiet evening interior"
+    },
+    {
+      "id": "nsfw_hs_velvet_cafe_booth",
+      "title": "Velvet-Curtained Window Booth",
+      "teaser": "Drawn crimson curtains soften city streetglow around a discreet corner café booth built for quiet confessions.",
+      "preview_location": "Velvet-Curtained Window Booth",
+      "locales": {
+        "pl": {
+          "title": "Kawiarniana Loża za Zasłoną",
+          "teaser": "Aksamitne zasłony tłumią wieczorny gwar miasta wokół dyskretnego stolika idealnego na szczerą rozmowę.",
+          "preview_location": "Zasłonięta Loża przy Oknie"
+        },
+        "ms": {
+          "title": "Ruang Kopi Bertirai Baldu",
+          "teaser": "Tirai baldu merah meredam cahaya kota di sudut kafe tersembunyi yang tenang untuk perbualan akrab.",
+          "preview_location": "Ruang Tingkap Bertirai Baldu"
+        },
+        "de": {
+          "title": "Samtverhangene Fensternische",
+          "teaser": "Schwere Samtvorhänge dämpfen das Abendlicht rund um eine diskrete Cafénische für leise Gespräche.",
+          "preview_location": "Samt-Fensternische"
+        },
+        "zh": {
+          "title": "丝绒帘幕靠窗卡座",
+          "teaser": "深色丝绒帘幕半掩着街灯微光，安静的咖啡馆角落卡座正适合一场慢热的私密交谈。",
+          "preview_location": "丝绒帘幕靠窗卡座"
+        }
+      },
+      "archetype": "hub_launchpad",
+      "mature_only": true,
+      "location_node_id": "sub_cafe_curtain_booth",
+      "starting_minute": 1060,
+      "weather_policy": "indoor_sheltered",
+      "holding_policy": "scene_prop",
+      "hook": "at 05:40 PM seated across a small table inside the velvet-curtained corner booth of Café Monolith downtown as low jazz plays and quiet evening tension settles between you",
+      "suggested_location": "Minami Downtown Core ➔ Café Monolith ➔ Main Espresso & Seating Lounge ➔ Velvet-Curtained Window Booth",
+      "directive": "Slow-Burn Romantic Launchpad (S0-S1): Discreet downtown café booth, soft amber table lamp, cozy proximity, and unhurried choices to lean into banter, confess curiosity, or plan a private evening stroll.",
+      "focal_point": "Tucked behind the heavy velvet curtain beside a glowing amber table lamp",
+      "scheduled_roles": [
+        "Classmate"
+      ],
+      "cast_slots": [
+        {
+          "source": "school_roster",
+          "role_hint": "classmate",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Classmate",
+          "memory_fact": "Chose the curtained corner booth at Café Monolith so you could talk undisturbed.",
+          "emotional_tone": "warm"
+        }
+      ],
+      "social_seeds": {
+        "phone_sms": {
+          "sender_role": "classmate",
+          "intent": "chat",
+          "target_slot_index": 0,
+          "template": "Grabbed the back spot at {location_leaf}. No one will bother us here."
+        },
+        "initial_chemistry": {
+          "target_slot_index": 0,
+          "stage_floor": "S0",
+          "stage_cap": "S1",
+          "affinity_delta": 14,
+          "vibe_tag": "warm_tension",
+          "drive_kind": "flirt_closeness"
+        }
+      },
+      "initial_physical_state": {
+        "posture": "sitting",
+        "posture_qualifier": "in the velvet-curtained booth",
+        "holding": "warm porcelain latte cup",
+        "stance": "Relaxed",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Stamped Café Loyalty Card",
+        "item_type": "misc",
+        "kind": "portable_prop",
+        "effect": "A thick cream card stamped at Café Monolith with two espresso rings from past shared visits"
+      },
+      "visual_cues": "cozy curtained café corner booth, deep crimson velvet drapes, warm amber table lamp, steaming ceramic latte mugs, dusk window glow"
+    }
+  ]
+}

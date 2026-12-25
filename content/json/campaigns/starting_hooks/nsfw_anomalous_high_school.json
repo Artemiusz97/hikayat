@@ -1,0 +1,173 @@
+{
+  "include": [
+    "anomalous_high_school"
+  ],
+  "hooks": [
+    {
+      "id": "nsfw_ahs_library_stacks",
+      "title": "After-Hours Reference Stacks",
+      "teaser": "Muted reading lamps glow deep inside the empty reference aisle where a classmate whispers beside an old folklore ledger.",
+      "preview_location": "Far Rear Reference Stacks",
+      "locales": {
+        "pl": {
+          "title": "Wieczorne Regały Biblioteki",
+          "teaser": "Przytłumione lampki lśnią w pustej alejce biblioteki, gdzie kolega szepcze nad starym rejestrem legend.",
+          "preview_location": "Tylne Regały Księgozbioru"
+        },
+        "ms": {
+          "title": "Rak Rujukan Selepas Waktu",
+          "teaser": "Lampu bacaan malap menyinari lorong perpustakaan sunyi tempat rakan sekelas berbisik di sisi buku cerita rakyat lama.",
+          "preview_location": "Rak Rujukan Paling Belakang"
+        },
+        "de": {
+          "title": "Späte Ruhe zwischen den Bücherregalen",
+          "teaser": "Gedimmte Leselampen erhellen den leeren Gang, in dem ein Mitschüler leise über einem alten Folkloreband verweilt.",
+          "preview_location": "Hintere Referenzregale"
+        },
+        "zh": {
+          "title": "放学后的藏书深巷",
+          "teaser": "昏黄台灯照亮空荡的图书馆最深处，身旁同学轻声翻阅民俗档案，呼吸与距离悄然拉近。",
+          "preview_location": "图书馆后排参考书架"
+        }
+      },
+      "archetype": "hub_launchpad",
+      "faction": "student_freelancer",
+      "mature_only": true,
+      "location_node_id": "sub_school_library_rear_stacks",
+      "starting_minute": 1005,
+      "weather_policy": "indoor_sheltered",
+      "holding_policy": "scene_prop",
+      "hook": "at 04:45 PM tucked between the tall oak shelves of the far rear reference stacks at {session_school} as evening settles and a curious classmate leans close to compare quiet notes",
+      "suggested_location": "{session_school} ➔ Main Academic Building & Classrooms ➔ School Library & Study Stacks ➔ Far Rear Reference Stacks",
+      "directive": "Slow-Burn Romantic Launchpad (S0-S1): Secluded after-hours campus stacks, whispered tension between folklore study and warm closeness, offering gentle flirting, quiet sharing, or relocating off-campus.",
+      "focal_point": "Tucked behind tall oak shelving beside a single warm brass reading lamp",
+      "scheduled_roles": [
+        "Curious Classmate"
+      ],
+      "cast_slots": [
+        {
+          "source": "school_roster",
+          "role_hint": "classmate",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Curious Classmate",
+          "memory_fact": "Slipped into the far rear reference stacks to talk quietly with you after closing bell.",
+          "emotional_tone": "warm"
+        }
+      ],
+      "social_seeds": {
+        "phone_sms": {
+          "sender_role": "classmate",
+          "intent": "chat",
+          "target_slot_index": 0,
+          "template": "All clear in {location_leaf}. Brought those notes you wanted to check."
+        },
+        "initial_chemistry": {
+          "target_slot_index": 0,
+          "stage_floor": "S0",
+          "stage_cap": "S1",
+          "affinity_delta": 12,
+          "vibe_tag": "warm_tension",
+          "drive_kind": "flirt_closeness"
+        }
+      },
+      "initial_physical_state": {
+        "posture": "sitting",
+        "posture_qualifier": "side by side at the narrow rear reading table",
+        "holding": "annotated folklore notebook",
+        "stance": "Relaxed",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Pressed Bookmark Charm",
+        "item_type": "misc",
+        "kind": "portable_prop",
+        "effect": "A laminated pressed-flower bookmark holding a neatly penned after-school phone note"
+      },
+      "visual_cues": "secluded rear library bookshelves, tall oak stacks, single warm brass reading lamp, hushed evening interior, intimate quiet study atmosphere"
+    },
+    {
+      "id": "nsfw_ahs_wisteria_nook",
+      "title": "Hidden Wisteria Courtyard Nook",
+      "teaser": "Campus bells fall silent around an overgrown wisteria trellis where a confidant waits out of view of the main paths.",
+      "preview_location": "Overgrown Wisteria Trellis Nook",
+      "locales": {
+        "pl": {
+          "title": "Ukryty Zakątek z Wisterią",
+          "teaser": "Szkolne dzwonki cichną przy zarośniętej pergoli, gdzie zaufany towarzysz czeka z dala od głównych ścieżek.",
+          "preview_location": "Zarośnięty Zakątek z Wisterią"
+        },
+        "ms": {
+          "title": "Sudut Wisteria Tersembunyi",
+          "teaser": "Loceng sekolah sunyi di sekitar para-para wisteria rimbun tempat teman rapat menunggu jauh dari laluan utama.",
+          "preview_location": "Sudut Para-Para Wisteria"
+        },
+        "de": {
+          "title": "Versteckte Blauregen-Ecke",
+          "teaser": "Die Schulglocken verstummen an einer überwachsenen Pergola, wo ein vertrauter Mensch abseits der Hauptwege wartet.",
+          "preview_location": "Überwachsene Blauregen-Nische"
+        },
+        "zh": {
+          "title": "幽静紫藤庭院暗角",
+          "teaser": "下课铃彻底远去，避开人流的紫藤花架下，一位知情同伴正静候着与你独处的片刻。",
+          "preview_location": "幽静紫藤花架角落"
+        }
+      },
+      "archetype": "hub_launchpad",
+      "faction": "student_freelancer",
+      "mature_only": true,
+      "location_node_id": "loc_courtyard_trellis",
+      "starting_minute": 1035,
+      "weather_policy": "live",
+      "holding_policy": "scene_prop",
+      "hook": "at 05:15 PM sheltered beneath the overgrown wisteria trellis nook at {session_school} as twilight settles quietly over the empty courtyard and a trusted peer leans close with half-hidden relief",
+      "suggested_location": "{session_school} ➔ South Pavilion Central Courtyard & Campus Cafeteria ➔ Cherry-Blossom Courtyard & Benches ➔ Overgrown Wisteria Trellis Nook",
+      "directive": "Slow-Burn Romantic Launchpad (S0-S1): Quiet campus dusk privacy shared between two people who carry the same secret burden; keep choices grounded, tender, and unhurried.",
+      "focal_point": "Tucked beside the vine-draped stone pillar overlooking the empty courtyard",
+      "scheduled_roles": [
+        "Trusted Peer"
+      ],
+      "cast_slots": [
+        {
+          "source": "school_roster",
+          "role_hint": "classmate",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Trusted Peer",
+          "memory_fact": "Met you quietly under the wisteria trellis once campus finally cleared out.",
+          "emotional_tone": "warm"
+        }
+      ],
+      "social_seeds": {
+        "phone_sms": {
+          "sender_role": "classmate",
+          "intent": "chat",
+          "target_slot_index": 0,
+          "template": "Everyone cleared out—waiting under {location_leaf} if you want a quiet minute off the radar."
+        },
+        "initial_chemistry": {
+          "target_slot_index": 0,
+          "stage_floor": "S0",
+          "stage_cap": "S1",
+          "affinity_delta": 14,
+          "vibe_tag": "warm_tension",
+          "drive_kind": "flirt_closeness"
+        }
+      },
+      "initial_physical_state": {
+        "posture": "sitting",
+        "posture_qualifier": "on the shaded stone bench beneath the vines",
+        "holding": "warm vending-machine cocoa",
+        "stance": "Relaxed",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Warded Ribbon Keychain",
+        "item_type": "misc",
+        "kind": "portable_prop",
+        "effect": "A braided ribbon charm disguised as a student trinket that warms gently near subtle Veil echoes"
+      },
+      "visual_cues": "secluded vine-draped courtyard trellis, quiet dusk twilight glow, empty campus benches, warm intimate calm atmosphere"
+    }
+  ]
+}

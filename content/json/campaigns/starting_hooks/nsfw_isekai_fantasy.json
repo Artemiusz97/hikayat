@@ -1,0 +1,240 @@
+{
+  "include": [
+    "isekai_fantasy"
+  ],
+  "hooks": [
+    {
+      "id": "nsfw_isekai_canopy_balcony",
+      "title": "Dusk Canopy Balcony",
+      "teaser": "Lanterns glow beneath ancient silver boughs on a secluded balcony overlooking the silent elven sanctuary.",
+      "preview_location": "Sun-Dappled Canopy Balcony",
+      "locales": {
+        "pl": {
+          "title": "Balkon w Koronach Drzew o Zmierzchu",
+          "teaser": "Latarnie lśnią pod srebrnymi gałęziami na ustronnym balkonie z widokiem na ciche elfickie sanktuarium.",
+          "preview_location": "Balkon w Koronie Drzew"
+        },
+        "ms": {
+          "title": "Balkoni Kanopi Senja",
+          "teaser": "Lentera bercahaya di bawah dahan perak purba di balkoni terpencil menghadap kawasan suci bunian yang sunyi.",
+          "preview_location": "Balkoni Kanopi Bercahaya"
+        },
+        "de": {
+          "title": "Laubkronen-Balkon in der Dämmerung",
+          "teaser": "Laternen glimmen unter uralten Silberästen auf einem abgeschiedenen Balkon über dem stillen Elfensanktuarium.",
+          "preview_location": "Sonnendurchfluteter Baumkronen-Balkon"
+        },
+        "zh": {
+          "title": "暮色树冠私密露台",
+          "teaser": "古树银枝下的提灯轻晃，俯瞰精灵圣境的幽静露台上晚风轻拂，氛围暧昧而宁静。",
+          "preview_location": "斑驳树冠露台"
+        }
+      },
+      "archetype": "hub_launchpad",
+      "mature_only": true,
+      "location_node_id": "sub_isekai_elder_balcony",
+      "starting_minute": 1080,
+      "weather_policy": "live",
+      "holding_policy": "scene_prop",
+      "hook": "at 06:00 PM on a secluded high-elf canopy balcony draped in sheer linen above the glowing World-Tree sanctuary as an attentive envoy lingers beside the balustrade",
+      "suggested_location": "{session_ancient_forest} ➔ Elven World-Tree Sanctuary ➔ High-Elf Council Pavilion ➔ Sun-Dappled Canopy Balcony",
+      "directive": "Slow-Burn Romantic Launchpad (S0-S1): Ethereal canopy twilight, linen privacy drapes, gentle otherworlder curiosity, and unhurried flirtation or quiet bonding choices.",
+      "focal_point": "Leaning side by side against the carved silverwood balcony rail above lantern-lit boughs",
+      "scheduled_roles": [
+        "Elven Envoy"
+      ],
+      "cast_slots": [
+        {
+          "source": "world_roster",
+          "role_hint": "elven envoy",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Elven Envoy",
+          "memory_fact": "Stepped onto the quiet canopy balcony to ask softly about your home world.",
+          "emotional_tone": "warm"
+        }
+      ],
+      "social_seeds": {
+        "initial_chemistry": {
+          "target_slot_index": 0,
+          "stage_floor": "S0",
+          "stage_cap": "S1",
+          "affinity_delta": 14,
+          "vibe_tag": "warm_tension",
+          "drive_kind": "flirt_closeness"
+        }
+      },
+      "initial_physical_state": {
+        "posture": "leaning",
+        "posture_qualifier": "against the carved silverwood balustrade",
+        "holding": "crystal goblet of floral nectar",
+        "stance": "Relaxed",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Silverwood Balcony Token",
+        "item_type": "Key Item",
+        "kind": "key_item",
+        "effect": "A carved leaf charm granting quiet after-hours entry to the High-Elf Council's upper terraces"
+      },
+      "visual_cues": "secluded carved wood canopy balcony, sheer flowing curtains, soft glowing fairy lanterns, dusk twilight over giant tree boughs, romantic calm atmosphere"
+    },
+    {
+      "id": "nsfw_isekai_moonwell_retreat",
+      "title": "Moonlit Spirit Moonwell",
+      "teaser": "Silver water mirrors floating blossoms inside a hushed sacred glade where a sanctuary keeper welcomes your company.",
+      "preview_location": "Sacred Spirit Moonwell",
+      "locales": {
+        "pl": {
+          "title": "Księżycowa Studnia Duchów",
+          "teaser": "Srebrna woda odbija dryfujące płatki w cichej polanie, gdzie strażniczka sanktuarium dotrzymuje ci towarzystwa.",
+          "preview_location": "Święta Księżycowa Studnia"
+        },
+        "ms": {
+          "title": "Telaga Bulan Roh Tenang",
+          "teaser": "Air perak memantulkan kelopak terapung di rimba suci yang sunyi tempat penjaga mengalu-alukan kehadiranmu.",
+          "preview_location": "Telaga Bulan Roh Suci"
+        },
+        "de": {
+          "title": "Mondbeschienener Geistbrunnen",
+          "teaser": "Silbernes Wasser spiegelt treibende Blüten in einer stillen Lichtung, wo eine Hüterin deine Gesellschaft sucht.",
+          "preview_location": "Heiliger Geister-Mondbrunnen"
+        },
+        "zh": {
+          "title": "月光幽泉圣境",
+          "teaser": "银白泉面倒映着飘浮花瓣，静谧圣林深处，神殿守望者正低声邀你留步歇息。",
+          "preview_location": "神圣精灵月泉"
+        }
+      },
+      "archetype": "delve_threshold",
+      "mature_only": true,
+      "location_node_id": "sub_isekai_moonwell",
+      "starting_minute": 1290,
+      "weather_policy": "live",
+      "holding_policy": "scene_prop",
+      "hook": "at 09:30 PM at the quiet stone rim of the Sacred Spirit Moonwell as luminescent petals drift across the silver pool and a sanctuary keeper speaks softly beside you",
+      "suggested_location": "{session_ancient_forest} ➔ Elven World-Tree Sanctuary ➔ Sacred Spirit Moonwell",
+      "directive": "Slow-Burn Romantic Threshold (S0-S1): Serene moonlit forest glade, soft luminescent water reflections, gentle unspoken pull, and unhurried choices to linger, share secrets, or step deeper into the sanctuary.",
+      "focal_point": "Kneeling beside the luminous stone rim of the quiet moonwell pool",
+      "scheduled_roles": [
+        "Sanctuary Keeper"
+      ],
+      "cast_slots": [
+        {
+          "source": "world_roster",
+          "role_hint": "sanctuary keeper",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Sanctuary Keeper",
+          "memory_fact": "Sat beside you at the moonwell rim as silver light rippled across the pool.",
+          "emotional_tone": "warm"
+        }
+      ],
+      "social_seeds": {
+        "initial_chemistry": {
+          "target_slot_index": 0,
+          "stage_floor": "S0",
+          "stage_cap": "S1",
+          "affinity_delta": 12,
+          "vibe_tag": "warm",
+          "drive_kind": "flirt_closeness"
+        }
+      },
+      "codex_seed": {
+        "kind": "veil_rumor",
+        "tradition_hint": "auto_scenario",
+        "clue_summary": "Sanctuary lore whispers the Moonwell mirrors the warmth of two travelers who share its stillness."
+      },
+      "initial_physical_state": {
+        "posture": "kneeling",
+        "posture_qualifier": "on the mossy marble edge of the moonwell",
+        "holding": "glowing spirit-flower blossom",
+        "stance": "Relaxed",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Luminescent Petal Vial",
+        "item_type": "misc",
+        "kind": "portable_prop",
+        "effect": "A glass phial filled with shimmering moonwell dew and softly glowing floating petals"
+      },
+      "visual_cues": "moonlit sacred forest pool, glowing silver water ripples, bioluminescent blossoms floating, ancient carved stones, serene intimate night atmosphere"
+    },
+    {
+      "id": "nsfw_isekai_oasis_baths",
+      "title": "Emerald Oasis Spring Retreat",
+      "teaser": "Warm mineral steam curls beneath silk privacy drapes at a secluded desert-oasis bathhouse after dusk.",
+      "preview_location": "Emerald Oasis Spring & Baths",
+      "locales": {
+        "pl": {
+          "title": "Szmaragdowe Termy w Oazie",
+          "teaser": "Ciepła para unosi się pod jedwabnymi zasłonami w ustronnej łaźni oazy po zapadnięciu zmroku.",
+          "preview_location": "Szmaragdowe Źródło i Łaźnie"
+        },
+        "ms": {
+          "title": "Kolam Mata Air Oasis Zamrud",
+          "teaser": "Wap mineral hangat naik di sebalik tirai sutera di tempat mandi oasis terpencil selepas senja.",
+          "preview_location": "Mata Air & Kolam Oasis Zamrud"
+        },
+        "de": {
+          "title": "Smaragdbäder der Oase",
+          "teaser": "Warmer Mineraldampf steigt unter Seidenvorhängen in einem abgeschiedenen Oasenbad nach Einbruch der Dunkelheit auf.",
+          "preview_location": "Smaragd-Oasenquelle & Bäder"
+        },
+        "zh": {
+          "title": "翡翠绿洲夜色汤泉",
+          "teaser": "入夜后的绿洲温泉轻烟袅袅，垂落丝幔隔出一方私密水池，伴你同行的旅伴正含笑递来热毛巾。",
+          "preview_location": "翡翠绿洲温泉浴池"
+        }
+      },
+      "archetype": "hub_launchpad",
+      "mature_only": true,
+      "location_node_id": "sub_isekai_spring_pool",
+      "starting_minute": 1140,
+      "weather_policy": "live",
+      "holding_policy": "scene_prop",
+      "hook": "at 07:00 PM beside the steaming emerald spring baths of Mirage Oasis behind silk privacy curtains as lanterns ripple over warm mineral water and a companion shares quiet evening banter",
+      "suggested_location": "Golden Sands ➔ Mirage Oasis Trade Hub ➔ Emerald Oasis Spring & Baths",
+      "directive": "Slow-Burn Romantic Launchpad (S0-S1): Steaming silk-draped bathhouse sanctuary, relaxed intimacy and playful teasing, with respectful choices to unwind, trade stories, or step closer.",
+      "focal_point": "Resting on the tiled marble rim beside billowing warm spring steam and amber oil lamps",
+      "scheduled_roles": [
+        "Guild Companion"
+      ],
+      "cast_slots": [
+        {
+          "source": "world_roster",
+          "role_hint": "companion",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Guild Companion",
+          "memory_fact": "Reserved the curtained oasis bathhouse alcove for a quiet evening soak.",
+          "emotional_tone": "warm"
+        }
+      ],
+      "social_seeds": {
+        "initial_chemistry": {
+          "target_slot_index": 0,
+          "stage_floor": "S0",
+          "stage_cap": "S1",
+          "affinity_delta": 14,
+          "vibe_tag": "warm_tension",
+          "drive_kind": "flirt_closeness"
+        }
+      },
+      "initial_physical_state": {
+        "posture": "sitting",
+        "posture_qualifier": "on the warm tiled pool rim",
+        "holding": "folded linen bath towel",
+        "stance": "Relaxed",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Scented Mirage Bath Oils",
+        "item_type": "misc",
+        "kind": "portable_prop",
+        "effect": "A ceramic stoppered flask of jasmine and sandalwood mineral oils favored by oasis travelers"
+      },
+      "visual_cues": "steaming emerald oasis spring bath, draped silk curtains, flickering amber brass lanterns, warm stone tiles, peaceful evening retreat"
+    }
+  ]
+}

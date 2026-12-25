@@ -3,16 +3,14 @@
   "isekai": "isekai_fantasy",
   "high_school": "high_school_drama",
   "post_apocalypse": "nuclear_post_apocalypse",
-  "nsfw_isekai_fantasy": "isekai_fantasy",
-  "nsfw_high_school_drama": "high_school_drama",
   "furry_high_school_drama": "high_school_drama",
-  "nsfw_furry_high_school_drama": "high_school_drama",
+  "nsfw_furry_high_school_drama": "nsfw_high_school_drama",
   "urban_anomalies": "anomalous_incursions",
-  "anomalous_incursions_nsfw": "anomalous_incursions",
-  "nsfw_gore_anomalous_incursions": "anomalous_incursions",
+  "anomalous_incursions_nsfw": "nsfw_anomalous_incursions",
+  "nsfw_gore_anomalous_incursions": "nsfw_anomalous_incursions",
   "furry_anomalous_incursions": "anomalous_incursions",
-  "nsfw_furry_gore_anomalous_incursions": "anomalous_incursions",
-  "nsfw_gore_anomalous_high_school": "anomalous_high_school",
+  "nsfw_furry_gore_anomalous_incursions": "nsfw_anomalous_incursions",
+  "nsfw_gore_anomalous_high_school": "nsfw_anomalous_high_school",
   "furry_anomalous_high_school": "anomalous_high_school",
-  "nsfw_furry_gore_anomalous_high_school": "anomalous_high_school"
+  "nsfw_furry_gore_anomalous_high_school": "nsfw_anomalous_high_school"
 }
