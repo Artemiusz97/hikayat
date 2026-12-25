@@ -469,14 +469,23 @@ const CharacterSheet = ({
     { key: 'luk', label: 'LUK', name: 'LUK', val: character.luk ?? 1, fullLabel: t('stats.luk', 'Luck'), desc: t('stats.luk_desc', 'Critical chance & serendipitous rolls'), icon: '🍀' },
   ];
 
+  const rawMagicDr = ca.magic_dr ?? 0;
+  const magicDrPct =
+    Math.abs(Number(rawMagicDr)) <= 1 && Number(rawMagicDr) !== 0
+      ? Number((Number(rawMagicDr) * 100).toFixed(1))
+      : Number(rawMagicDr || 0);
+
   const combatGrid = [
     { label: 'ATK', val: ca.attack_power ?? ca.atk ?? 0 },
     { label: 'MATK', val: ca.magic_attack ?? ca.matk ?? ca.spell_power ?? 0 },
-    { label: 'DEF', val: ca.defense ?? ca.def ?? 0 },
-    { label: 'MDEF', val: ca.magic_defense ?? ca.mdef ?? ca.magic_resist ?? 0 },
-    { label: 'Crit%', val: `${ca.crit_chance ?? ca.crit_pct ?? ca.crit ?? 0}%` },
+    { label: 'DEF', val: ca.phys_dt ?? ca.defense ?? ca.def ?? 0 },
+    { label: 'MDEF', val: ca.magic_dt ?? ca.magic_defense ?? ca.mdef ?? ca.magic_resist ?? 0 },
+    { label: 'MDR%', val: `${magicDrPct}%` },
+    { label: 'ACC%', val: `${ca.acc ?? ca.accuracy ?? 0}%` },
+    { label: 'Crit%', val: `${ca.crit_chance ?? ca.crit_success ?? ca.crit_pct ?? ca.crit ?? 0}%` },
     { label: 'EVA%', val: `${ca.evasion_chance ?? ca.evasion_pct ?? ca.evasion ?? ca.eva ?? 0}%` },
     { label: 'Block%', val: `${ca.block_chance ?? ca.block_pct ?? ca.block ?? 0}%` },
+    { label: 'INIT', val: ca.initiative ?? ca.init ?? 0 },
   ];
 
   const nextLevelXp = Math.max(100, (character.level || 1) * 100);

@@ -92,7 +92,7 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter, seasonLengt
   const pointsRemaining = maxTotalPoints - totalAllocated;
 
   const derivedHp = 200 + stats.end * 100;
-  const derivedMp = 50 + stats.end * 25;
+  const derivedMp = 50 + stats.int * 20 + stats.end * 5;
   const derivedCap = 30 + stats.str * 3;
   // Level-1, gear-free mirrors of content/character_data.py + mechanics/combat/attributes.py.
   const derivedAtk = 10 + stats.str * 10 + stats.agi * 2;
