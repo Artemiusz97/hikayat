@@ -173,9 +173,9 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter, seasonLengt
   const statEffects = {
     STR: t('creator.stat_effects.STR', 'Strength determines physical power, carry capacity, and melee damage.'),
     PER: t('creator.stat_effects.PER', 'Perception affects accuracy, observation skills, and detecting hidden objects.'),
-    END: t('creator.stat_effects.END', 'Endurance governs health points (HP), stamina, and resistance to damage/poison.'),
+    END: t('creator.stat_effects.END', 'Endurance governs health points (HP), minor MP, stamina, and resistance to damage/poison.'),
     CHA: t('creator.stat_effects.CHA', 'Charisma improves social interactions, persuasion, and trading prices.'),
-    INT: t('creator.stat_effects.INT', 'Intelligence affects magical ability, hacking, learning speed, and skill points.'),
+    INT: t('creator.stat_effects.INT', 'Intelligence increases Max MP, magical ability, hacking, learning speed, and skill points.'),
     AGI: t('creator.stat_effects.AGI', 'Agility improves evasion, stealth, initiative in combat, and movement speed.'),
     LUK: t('creator.stat_effects.LUK', 'Luck influences critical hit chance, finding rare loot, and random encounters.'),
   };

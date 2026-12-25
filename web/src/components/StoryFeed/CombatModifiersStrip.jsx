@@ -97,7 +97,7 @@ const CombatModifiersStrip = ({ modifierChips = [], showPercentages = true }) =>
               <span className="opacity-75 text-[9.5px]">{scopeLabel}</span>
             )}
             {numericText && (
-              <span className="font-mono tabular-nums font-bold px-1 py-0.2 rounded bg-black/35 text-[10px]">
+              <span className="font-mono tabular-nums font-bold px-1 py-0.5 rounded bg-black/35 text-[10px]">
                 {numericText}
               </span>
             )}

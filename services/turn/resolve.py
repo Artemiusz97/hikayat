@@ -2521,6 +2521,28 @@ async def _resolve_action_inner(
                         else:
                             f_sess[_su_k] = _su_v
 
+        if isinstance(outcome, dict) and isinstance(outcome.get("_combat_wear_events"), list) and outcome["_combat_wear_events"]:
+            from mechanics.characters.physical_state import upsert_actor_physical_state as _upsert_combat_wear
+            _persisted_any_wear = False
+            for _w_ev_res in outcome["_combat_wear_events"]:
+                if isinstance(_w_ev_res, dict) and _w_ev_res.get("actor"):
+                    _w_garms = (
+                        dict(_w_ev_res["garments"])
+                        if isinstance(_w_ev_res.get("garments"), dict) and _w_ev_res["garments"]
+                        else None
+                    )
+                    _upsert_combat_wear(
+                        session_id,
+                        str(_w_ev_res["actor"]),
+                        {"composure": str(_w_ev_res.get("composure") or "disheveled"), "actor_type": "player"},
+                        garments=_w_garms,
+                        conn=uow_conn,
+                    )
+                    _persisted_any_wear = True
+            if _persisted_any_wear:
+                _phys_tables_changed = True
+                outcome["_combat_wear_persisted"] = True
+
         try:
             _sps_kwargs: Dict[str, Any] = {}
             if not _phys_tables_changed and _callable_accepts_kwarg(
@@ -2922,6 +2944,8 @@ async def _resolve_action_inner(
                         _ev_report["_combat_stealth_state"] = dict(outcome["_combat_stealth_state"])
                     if isinstance(outcome.get("_combat_wear_events"), list) and outcome["_combat_wear_events"]:
                         _ev_report["_combat_wear_events"] = [dict(ev) for ev in outcome["_combat_wear_events"] if isinstance(ev, dict)]
+                        if outcome.get("_combat_wear_persisted"):
+                            _ev_report["_combat_wear_persisted"] = True
                     for _pc_key in (
                         "_combat_enemies_snapshot",
                         "_combat_non_lethal_ko",
@@ -3267,17 +3291,6 @@ async def _resolve_action_inner(
                 f_sess["stealth_state"] = copy.deepcopy(outcome["_combat_stealth_state"])
             if isinstance(session, dict):
                 session["stealth_state"] = copy.deepcopy(outcome["_combat_stealth_state"])
-        if isinstance(outcome, dict) and isinstance(outcome.get("_combat_wear_events"), list) and outcome["_combat_wear_events"]:
-            from mechanics.characters.physical_state import upsert_actor_physical_state as _upsert_combat_wear
-            for _w_ev_res in outcome["_combat_wear_events"]:
-                if isinstance(_w_ev_res, dict) and _w_ev_res.get("actor"):
-                    _upsert_combat_wear(
-                        session_id,
-                        str(_w_ev_res["actor"]),
-                        {"composure": str(_w_ev_res.get("composure") or "disheveled"), "actor_type": "player"},
-                        garments=dict(_w_ev_res.get("garments") or {}) if isinstance(_w_ev_res.get("garments"), dict) else None,
-                        conn=uow_conn,
-                    )
         if isinstance(outcome, dict) and "_next_combat_round" in outcome:
             final_extra["combat_round"] = outcome["_next_combat_round"]
         combined_final_extra = {**_merged_sess_extra, **final_extra}

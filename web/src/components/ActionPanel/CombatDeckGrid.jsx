@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Hand, Lock, RefreshCw, Shield, Skull, Users, Zap } from 'lucide-react';
+import { Hand, Lock, RefreshCw, Shield, Skull, Users } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { playSfx, unlockAudio } from '../../utils/audioEngine';
 import { getAllowedUseActions, isUsableConsumable, isHostileConsumable } from '../../utils/consumables';
@@ -800,12 +800,6 @@ export default function CombatDeckGrid({
                     }`}
                   >
                     🌟 {item.pip_cost || 3} Pips • 0 MP
-                  </span>
-                );
-              } else if (autoHit && isFree && mpCost > 0) {
-                specialRight = (
-                  <span className="text-blue-400 font-mono flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-950/50 border border-blue-800/40">
-                    <Zap size={10} aria-hidden="true" /> {mpCost}
                   </span>
                 );
               }

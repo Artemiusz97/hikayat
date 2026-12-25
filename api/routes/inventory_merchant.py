@@ -2086,7 +2086,8 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
             and haggle_shop_ctx.get("player_faction_archetype") == "monastic_order"
         ):
             raw_haggle_stock = [dict(s_it, quantity=1) if isinstance(s_it, dict) and int(s_it.get("quantity", 1) or 1) > 1 else s_it for s_it in raw_haggle_stock[:3]]
-        annotated_stock = _annotate_stock_items(raw_haggle_stock, haggle_shop_ctx, total_discount)
+        cur_eq_map = await adb(db.call_with_supported_kwargs, db.get_equipment, req.user_id, char=char, session_id=req.session_id)
+        annotated_stock = _annotate_stock_items(raw_haggle_stock, haggle_shop_ctx, total_discount, equipment=cur_eq_map, char=char)
 
         return {
             "success": True,
@@ -2613,7 +2614,9 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
             bool(req.is_phone_shop),
             req.user_id,
         )
-        annotated_stock = _annotate_stock_items(stock, post_shop_ctx, discount_pct)
+        eff_char = updated_char or char
+        cur_eq_map = await adb(db.call_with_supported_kwargs, db.get_equipment, req.user_id, char=eff_char, session_id=req.session_id)
+        annotated_stock = _annotate_stock_items(stock, post_shop_ctx, discount_pct, equipment=cur_eq_map, char=eff_char)
         comfort_patch = await _resolve_live_comfort_patch(req.user_id, req.session_id)
 
         return {

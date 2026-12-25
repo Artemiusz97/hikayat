@@ -810,7 +810,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                         )
                         p_name = target_player.get("name", "Hero")
                         player_damage_by_name[p_name] = player_damage_by_name.get(p_name, 0) + actual_burst
-                        combat_log.append(f"💥 **DEATH THROES!** **{m['name']}** violently detonated! Dealt **{burst_dmg} explosive damage** to **{p_name}**!")
+                        combat_log.append(f"💥 **DEATH THROES!** **{m['name']}** violently detonated! Dealt **{actual_burst} explosive damage** to **{p_name}**!")
 
     def _apply_damage_to_enemy(m: Dict[str, Any], dmg: int, attacker: Any = None) -> int:
         if attacker is None:

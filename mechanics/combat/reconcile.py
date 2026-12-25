@@ -251,6 +251,18 @@ def _record_non_incursion_anomaly_kills(session: dict, party: Optional[list], de
             logger.warning("Folklore codex kill record failed for %s: %s", d.get("name"), rec_err)
 
 
+def _enemy_display_name(rec: Any) -> str:
+    """Resolve an enemy record's display name with entity_name / public_name fallbacks."""
+    if isinstance(rec, dict):
+        return str(
+            rec.get("name")
+            or rec.get("entity_name")
+            or rec.get("public_name")
+            or ""
+        ).strip()
+    return str(rec or "").strip()
+
+
 def reconcile_combat_results(
     session: dict,
     llm_outcome: dict,
@@ -388,29 +400,42 @@ def reconcile_combat_results(
     if dead_enemies or dead_enemy_dicts_rec:
         _dead_hook_entries: List[Any] = []
         _seen_dead_hook_low: set[str] = set()
-        _non_lethal_ko_names_low = {
-            str(d.get("name") or "").strip().lower()
-            for d in dead_enemy_dicts_rec
-            if isinstance(d, dict) and d.get("non_lethal_ko")
-        }
-        for _de_rec in list(dead_enemy_dicts_rec or []) + list(dead_enemies or []):
+        _non_lethal_counts_low: Dict[str, int] = {}
+        _lethal_dict_counts_low: Dict[str, int] = {}
+        for _d_cnt in dead_enemy_dicts_rec:
+            if not isinstance(_d_cnt, dict):
+                continue
+            _d_low = _enemy_display_name(_d_cnt).lower()
+            if not _d_low:
+                continue
+            if _d_cnt.get("non_lethal_ko"):
+                _non_lethal_counts_low[_d_low] = _non_lethal_counts_low.get(_d_low, 0) + 1
+            else:
+                _lethal_dict_counts_low[_d_low] = _lethal_dict_counts_low.get(_d_low, 0) + 1
+        for _de_rec in dead_enemy_dicts_rec:
             if isinstance(_de_rec, dict) and _de_rec.get("non_lethal_ko"):
                 continue
-            _de_nm = (
-                str(
-                    _de_rec.get("name")
-                    or _de_rec.get("entity_name")
-                    or _de_rec.get("public_name")
-                    or ""
-                ).strip()
-                if isinstance(_de_rec, dict)
-                else str(_de_rec or "").strip()
-            )
-            _de_low = _de_nm.lower()
-            if not _de_low or _de_low in _seen_dead_hook_low or _de_low in _non_lethal_ko_names_low:
+            _de_low = _enemy_display_name(_de_rec).lower()
+            if not _de_low or _de_low in _seen_dead_hook_low:
                 continue
             _seen_dead_hook_low.add(_de_low)
             _dead_hook_entries.append(_de_rec)
+        _remaining_nl = dict(_non_lethal_counts_low)
+        _remaining_lethal_dict = dict(_lethal_dict_counts_low)
+        for _de_str in dead_enemies:
+            _de_low = _enemy_display_name(_de_str).lower()
+            if not _de_low:
+                continue
+            if _remaining_lethal_dict.get(_de_low, 0) > 0:
+                _remaining_lethal_dict[_de_low] -= 1
+                continue
+            if _remaining_nl.get(_de_low, 0) > 0:
+                _remaining_nl[_de_low] -= 1
+                continue
+            if _de_low in _seen_dead_hook_low:
+                continue
+            _seen_dead_hook_low.add(_de_low)
+            _dead_hook_entries.append(_de_str)
         if _dead_hook_entries:
             llm_outcome["_dead_enemies"] = _dead_hook_entries
     total_gold_gain = precomputed.get("gold_gain", 0)
@@ -540,6 +565,17 @@ def reconcile_combat_results(
                 )
             except Exception:
                 confiscate_anomalous_loot = False
+    terminal_outcome = str(precomputed.get("terminal_outcome") or "").strip()
+    if terminal_outcome == "parley_resolved":
+        total_gold_gain = 0
+        suppress_non_hostile_loot = True
+        llm_outcome.pop("_combat_gold", None)
+        if int(llm_outcome.get("gold_change") or 0) > 0:
+            llm_outcome["gold_change"] = 0
+        if isinstance(llm_outcome.get("character_outcomes"), list):
+            for _p_co in llm_outcome["character_outcomes"]:
+                if isinstance(_p_co, dict) and int(_p_co.get("gold_change") or 0) > 0:
+                    _p_co["gold_change"] = 0
     if confiscate_anomalous_loot:
         total_gold_gain = 0
     if total_gold_gain > 0:
@@ -553,10 +589,6 @@ def reconcile_combat_results(
 
     yielded_enemies = precomputed.get("yielded_enemies") or precomputed.get("yielded_monsters", [])
     fled_enemies = precomputed.get("fled_enemies") or precomputed.get("fled_monsters", [])
-    terminal_outcome = str(precomputed.get("terminal_outcome") or "").strip()
-    if terminal_outcome == "parley_resolved":
-        total_gold_gain = 0
-        suppress_non_hostile_loot = True
     if terminal_outcome == "defeat_extracted":
         pass
     elif yielded_enemies and not enemies:
@@ -585,7 +617,15 @@ def reconcile_combat_results(
         try:
             if isinstance(session, dict) and session.get("id") and not llm_outcome.get("_pocket_evidence_extracted"):
                 import game_engine as _ge_ev
-                _ev_origin_loc = str(llm_outcome.get("_combat_origin_node_id") or session.get("current_location") or "")
+                _rep_obj = llm_outcome.get("combat_report") if isinstance(llm_outcome.get("combat_report"), dict) else {}
+                _ext_obj = _rep_obj.get("extraction") if isinstance(_rep_obj.get("extraction"), dict) else {}
+                _ev_origin_loc = str(
+                    llm_outcome.get("_combat_origin_location")
+                    or _ext_obj.get("from_location")
+                    or session.get("current_location")
+                    or llm_outcome.get("_combat_origin_node_id")
+                    or ""
+                )
                 _seen_clue_titles: set[str] = set()
                 _rep_clues: list[dict[str, str]] = []
                 if isinstance(llm_outcome.get("combat_report"), dict):
@@ -666,7 +706,20 @@ def reconcile_combat_results(
                     )
                     if isinstance(_pac_sb, dict) and _pac_sb.get("message"):
                         llm_outcome["_combat_resolved_notice"] += f"\n{_pac_sb['message']}"
-                _wp_bonus_rec = max((float(d.get("anomalous_loot_bonus") or 0.0) for d in dead_dicts if isinstance(d, dict)), default=0.0)
+                _wp_bonus_rec = (
+                    0.0
+                    if terminal_outcome == "parley_resolved"
+                    else max(
+                        (
+                            float(d.get("anomalous_loot_bonus") or 0.0)
+                            for d in dead_dicts
+                            if isinstance(d, dict)
+                            and not d.get("requires_non_lethal_subdue")
+                            and not d.get("non_lethal_ko")
+                        ),
+                        default=0.0,
+                    )
+                )
                 if _wp_bonus_rec > 0 and not confiscate_anomalous_loot and _lead_uid_sb and random.random() < _wp_bonus_rec:
                     from mechanics.items import generate_random_equipment
                     _wp_tier = 1 if random.random() < 0.35 else 2

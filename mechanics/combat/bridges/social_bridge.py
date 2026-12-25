@@ -908,13 +908,29 @@ def handle_social_combat_ended(event: CombatEndedEvent) -> None:
                 except Exception:
                     lead_cid = 0
 
+            existing_contacts: List[Dict[str, Any]] = []
+            if persist_db and sid > 0:
+                try:
+                    existing_contacts = [
+                        dict(c) for c in (db.get_contacts(sid, ensure_scene=False) or ()) if isinstance(c, Mapping)
+                    ]
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    existing_contacts = []
+
             awarded_any = False
             for comp in party_npcs:
                 c_name = str(comp.get("name") or "").strip()
                 c_low = c_name.lower()
                 if summary_by_name and c_low not in summary_by_name:
                     continue
-                c_slug = str(comp.get("npc_id") or _slugify(c_name))
+                matched_contact = _match_contact(comp, existing_contacts)
+                if isinstance(matched_contact, Mapping) and str(matched_contact.get("npc_id") or "").strip():
+                    c_slug = str(matched_contact["npc_id"]).strip()
+                else:
+                    raw_cid = str(comp.get("npc_id") or comp.get("npc_key") or "").strip()
+                    c_slug = str(db.canon_social_npc_id(raw_cid or c_name) or _slugify(raw_cid or c_name))
                 if persist_db and sid > 0:
                     try:
                         db.upsert_contact(

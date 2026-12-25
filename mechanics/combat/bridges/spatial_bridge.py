@@ -863,26 +863,34 @@ def apply_combat_garment_and_composure_wear(
     changed = new_comp != curr_comp
     rec["composure"] = new_comp
 
-    garments_raw = rec.get("garments")
-    if isinstance(garments_raw, Mapping):
-        garments = dict(garments_raw)
+    has_clothing = "clothing" in rec and isinstance(rec.get("clothing"), Mapping)
+    has_legacy_garments = not has_clothing and isinstance(rec.get("garments"), Mapping)
+    if has_clothing:
+        garments = dict(rec["clothing"])
+    elif has_legacy_garments:
+        garments = dict(rec["garments"])
     else:
-        garments = {
-            SLOT_OUTERWEAR: STATE_WORN,
-            SLOT_TOP: STATE_WORN,
-            SLOT_BOTTOM: STATE_WORN,
-        }
+        garments = {}
 
+    transitioned_garments: Dict[str, Any] = {}
     slots_to_wear: List[str] = [SLOT_OUTERWEAR, SLOT_TOP]
     if defeat_extracted or is_elem_wear:
         slots_to_wear.append(SLOT_BOTTOM)
     for slot in slots_to_wear:
-        if slot in garments and normalize_garment_state(str(garments.get(slot) or "")) == STATE_WORN:
-            updated_garments = apply_garment_transition(garments, slot, STATE_DISHEVELED)
-            if updated_garments != garments:
-                garments = updated_garments
-                changed = True
-    rec["garments"] = garments
+        if slot in garments:
+            raw_val = str(garments.get(slot) or "")
+            if normalize_garment_state(raw_val) == STATE_WORN:
+                orig_item = raw_val.strip() if raw_val.strip().lower() not in (STATE_WORN, "clothed", "on", "") else None
+                updated_garments = apply_garment_transition(garments, slot, STATE_DISHEVELED, item_name=orig_item)
+                if updated_garments != garments:
+                    for k_g, v_g in updated_garments.items():
+                        if garments.get(k_g) != v_g:
+                            transitioned_garments[k_g] = v_g
+                    garments = updated_garments
+                    changed = True
+    rec["clothing"] = dict(garments)
+    if has_legacy_garments:
+        rec["garments"] = dict(garments)
     if not changed:
         return None
 
@@ -896,7 +904,7 @@ def apply_combat_garment_and_composure_wear(
                     sid,
                     actor_name,
                     {"composure": new_comp, "actor_type": "player"},
-                    garments=garments,
+                    garments=dict(transitioned_garments) if transitioned_garments else None,
                 )
             except (NameError, UnboundLocalError, ImportError):
                 raise
@@ -906,7 +914,7 @@ def apply_combat_garment_and_composure_wear(
     return {
         "actor": actor_name,
         "composure": new_comp,
-        "garments": dict(garments),
+        "garments": dict(transitioned_garments),
         "reason": "defeat_extracted" if defeat_extracted else ("elemental_wear" if is_elem_wear else "heavy_hit"),
     }
 
@@ -1180,6 +1188,7 @@ def handle_spatial_combat_ended(event: CombatEndedEvent) -> None:
         )
 
     wear_events = report.get("_combat_wear_events")
+    wear_already_persisted = bool(report.get("_combat_wear_persisted"))
     if isinstance(wear_events, list) and wear_events:
         for w_ev in wear_events:
             if not isinstance(w_ev, Mapping):
@@ -1187,13 +1196,15 @@ def handle_spatial_combat_ended(event: CombatEndedEvent) -> None:
             w_actor = str(w_ev.get("actor") or "").strip()
             if not w_actor:
                 continue
-            if persist_db and sid > 0:
+            if persist_db and sid > 0 and not wear_already_persisted:
                 try:
+                    w_garms_raw = w_ev.get("garments")
+                    w_garms = dict(w_garms_raw) if isinstance(w_garms_raw, Mapping) and w_garms_raw else None
                     upsert_actor_physical_state(
                         sid,
                         w_actor,
                         {"composure": str(w_ev.get("composure") or COMPOSURE_DISHEVELED), "actor_type": "player"},
-                        garments=dict(w_ev.get("garments") or {}) if isinstance(w_ev.get("garments"), Mapping) else None,
+                        garments=w_garms,
                     )
                 except (NameError, UnboundLocalError, ImportError):
                     raise
