@@ -168,6 +168,12 @@ def _serialize_shop_entry(
             "elem_convert_pct",
             "elem_convert_type",
             "armor_class",
+            "init_mod",
+            "range_band",
+            "magic_dt",
+            "magic_dr",
+            "block_chance",
+            "mp_regen",
             "style",
             "social_flags",
             "full_body",
@@ -183,7 +189,12 @@ def _serialize_shop_entry(
             meta["social_affinity_bonus"] = int(spec["social_affinity_bonus"])
         effect_str = serialize_item(meta)
 
-    return {
+    from mechanics.items.seasonal_badges import (
+        format_consumable_shop_badges,
+        format_equipment_stat_badges,
+    )
+
+    entry = {
         "id": str(spec.get("id") or ""),
         "name": name,
         "item_type": item_type,
@@ -207,6 +218,15 @@ def _serialize_shop_entry(
         "metadata": meta,
         "effect": effect_str,
     }
+    if kind in ("consumable", "mystery"):
+        shop_badges = format_consumable_shop_badges(entry)
+    else:
+        is_wp = item_type.lower() in ("weapon", "main weapon", "off-hand weapon") or slot in ("Weapon", "Main Weapon", "Off-Hand Weapon")
+        shop_badges = format_equipment_stat_badges(meta, is_weapon=is_wp, is_narrative=False)
+    if shop_badges:
+        entry["stat_badges"] = shop_badges
+        entry["badges"] = list(shop_badges)
+    return entry
 
 
 def get_festival_discounts_map() -> Dict[str, float]:

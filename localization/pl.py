@@ -767,3 +767,76 @@ SOCIAL_OVERHAUL_LABELS = {
     },
 }
 
+COMBAT_CLASSIFIER_KEYWORDS = {
+    "quick": (
+        "szybki", "szybko", "pchnięcie", "szybkie cięcie", "błyskawicz",
+        "krótki cios", "zwinny", "żądło", "dźgnięcie",
+    ),
+    "defend": (
+        "schowaj", "ukryj", "osłoń", "osłona", "osłoną", "blok", "blokuj",
+        "unik", "unikaj", "garda", "obrona", "broń się", "schyl",
+        "za ladą", "za osłoną", "zasłona", "tarcza", "paruj",
+    ),
+    "heavy": (
+        "potężny", "potężnie", "zamach", "zmiażdż", "uderzenie z góry",
+        "rozłup", "szarża", "ciężki", "ciężko", "z całej siły", "gruchoczący",
+    ),
+    "flee": (
+        "uciekaj", "uciec", "uciekam", "ucieczka", "odwrót", "wycofaj",
+        "wycofuję", "wiej", "zmykam",
+    ),
+    "parley": (
+        "rozmawiaj", "negocjuj", "uspokój", "pertraktuj", "poddaj",
+        "przekonaj", "rozmowa", "rozejm", "zaczep", "prowokuj",
+    ),
+    "item": (
+        "użyj", "wypij", "rzuć", "zastosuj", "nałóż", "bandaż",
+        "mikstura", "eliksir", "flakon", "granat",
+    ),
+}
+
+COMBAT_BRIDGE_LABELS = {
+    "mod.weather_active": "Pogoda",
+    "mod.wet": "Przemoczony",
+    "mod.study_fatigue": "Zmęczenie nauką",
+    "mod.mental_burnout": "Wypalenie umysłowe",
+    "mod.refreshed_mind": "Wypoczęty umysł",
+    "mod.ambush": "Zaskoczenie zasadzką",
+    "mod.combat_vanished": "Zniknięcie",
+    "mod.hidden": "Ukryta zasadzka",
+    "mod.cover": "Osłona",
+    "mod.cover_light": "Lekka osłona",
+    "mod.cover_heavy": "Ciężka osłona",
+    "mod.prone": "Powalony",
+    "mod.restrained": "Unieruchomiony",
+    "mod.low_light": "Słabe oświetlenie",
+    "mod.acoustic_alert": "Alarm akustyczny",
+    "mod.brace_take_cover": "Zaprzyj się i skryj za: {prop}",
+    "mod.break_free": "Wyrwij się",
+    "mod.synergy_followup": "Zaufana synergia",
+    "mod.guardian_intercept": "Przechwycenie strażnika",
+    "mod.morale_parley": "Przewaga moralna",
+    "mod.composure_buffer": "Opanowanie po walce",
+    "mod.tactical_intel": "Rozpoznanie taktyczne",
+    "mod.masked_identity": "Zamaskowana tożsamość",
+    "mod.authority_standing": "Autorytet frakcji",
+    "impact.camaraderie": "Braterstwo drużyny (+{amount})",
+    "impact.synergy_followup": "Atak synergii zaufanego towarzysza",
+    "impact.guardian_intercept": "Oddane przechwycenie strażnika",
+    "impact.hospital_checkin_dm": "Wiadomość kontrolna ze szpitala",
+    "impact.composure_buffer": "Chwila wytchnienia po walce",
+    "impact.garment_wear": "Stan ubioru i opanowania",
+    "impact.acoustic_alert": "Podniesiono alarm akustyczny",
+    "impact.tactical_intel": "Dane wywiadowcze z tablicy spraw",
+    "impact.witness_rumor": "Świadkowie roznieśli pogłoski o walce",
+    "impact.witness_crime": "Świadkowie zgłosili przestępstwo",
+    "impact.peerpulse_buzz": "Echa starcia na PeerPulse",
+    "impact.threat_clock_up": "Zegar zagrożenia przyspieszył (+1)",
+    "impact.threat_clock_down": "Zegar zagrożenia cofnięty (-1)",
+    "impact.medical_excuse": "Złożono szkolne zwolnienie lekarskie",
+    "dm.hospital_checkin": "Hej — słyszałem, że wyciągnięto cię z tamtej walki i trafiłeś na oddział w: {location}. Odpocznij i daj znać, jak staniesz na nogi.",
+    "peerpulse.combat_notable": "Wieści z {location}: właśnie zakończyło się głośne starcie i wszyscy wciąż komentują jego przebieg.",
+    "peerpulse.combat_extraction": "Podobno ktoś musiał dziś pilnie trafić do {location} po ciężkim starciu — oby szybko wrócił do sił.",
+}
+
+

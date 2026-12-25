@@ -243,6 +243,61 @@ def _slot_is_commando_or_none(raw_val: Any, state_low: str, keyword: str) -> boo
     return False
 
 
+_ACCESSORY_REMOVED_NEG_MAP: dict[str, tuple[str, ...]] = {
+    "gloves": ("gloves",),
+    "head": ("helmet", "hat", "hood", "headwear"),
+    "face": ("mask", "respirator", "goggles", "visor"),
+    "footwear": ("shoes", "boots", "footwear"),
+    "outerwear": ("coat", "jacket", "cloak"),
+}
+
+_EYEWEAR_CANON_WORDS: tuple[str, ...] = ("glasses", "spectacles", "monocle", "eyewear")
+
+
+def format_accessory_slot_sdxl_tags(
+    clothing_state: Mapping[str, Any] | Dict[str, Any],
+    *,
+    canonical_outfit: Optional[Mapping[str, Any]] = None,
+    include_outerwear_pos: bool = False,
+) -> Tuple[List[str], List[str]]:
+    """Emit worn tags and removal negative tags for accessory/outerwear slots (`gloves`, `head`, `face`, `footwear`, `outerwear`)."""
+    pos: List[str] = []
+    neg: List[str] = []
+    if not isinstance(clothing_state, Mapping):
+        return pos, neg
+    canon = canonical_outfit if isinstance(canonical_outfit, Mapping) else {}
+    for slot in ("gloves", "head", "face", "footwear", "outerwear"):
+        raw_val = clothing_state.get(slot)
+        if raw_val is None and slot not in canon:
+            continue
+        item_name, st_low = _extract_slot_name_and_state(raw_val, canonical_outfit, slot)
+        raw_st = (
+            str(raw_val.get("state") or raw_val.get("status") or "").strip().lower()
+            if isinstance(raw_val, Mapping)
+            else str(raw_val or "").strip().lower()
+        )
+        explicitly_removed = _slot_is_removed(raw_st) or raw_st.startswith("removed")
+        if explicitly_removed:
+            if slot == "face":
+                c_low = str(canon.get("face") or item_name or "").lower()
+                if any(w in c_low for w in _EYEWEAR_CANON_WORDS):
+                    _append_unique(neg, "glasses")
+                else:
+                    for nt in _ACCESSORY_REMOVED_NEG_MAP["face"]:
+                        _append_unique(neg, nt)
+            else:
+                for nt in _ACCESSORY_REMOVED_NEG_MAP.get(slot, ()):
+                    _append_unique(neg, nt)
+            continue
+        if slot == "outerwear" and not include_outerwear_pos:
+            continue
+        if slot == "footwear":
+            continue
+        if item_name and st_low not in ("none", "removed", "off", "n/a", "worn", "clothed"):
+            _append_unique(pos, item_name)
+    return pos, neg
+
+
 def format_intimate_clothing_sdxl_tags(
     clothing_state: Mapping[str, Any] | None,
     canonical_outfit: Mapping[str, Any] | None = None,
@@ -398,6 +453,16 @@ def format_intimate_clothing_sdxl_tags(
 
     if foot_name and not foot_removed and not fully_nude:
         _append_unique(pos, foot_name)
+
+    acc_pos, acc_neg = format_accessory_slot_sdxl_tags(
+        clothing_state,
+        canonical_outfit=canonical_outfit,
+        include_outerwear_pos=False,
+    )
+    for ap in acc_pos:
+        _append_unique(pos, ap)
+    for an in acc_neg:
+        _append_unique(neg, an)
 
     return pos, neg
 
@@ -771,6 +836,7 @@ def compose_intimate_scene_sdxl_block(
 __all__ = [
     "normalize_sdxl_intimate_explicitness",
     "normalize_sdxl_intimate_framing",
+    "format_accessory_slot_sdxl_tags",
     "format_intimate_clothing_sdxl_tags",
     "format_intimate_expression_sdxl_tags",
     "format_desire_room_and_surface_sdxl_tags",

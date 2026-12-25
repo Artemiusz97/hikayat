@@ -765,3 +765,76 @@ SOCIAL_OVERHAUL_LABELS = {
     },
 }
 
+COMBAT_CLASSIFIER_KEYWORDS = {
+    "quick": (
+        "schnell", "rasch", "blitz", "stich", "flink", "stoß", "kurzer",
+        "zustoßen", "leichter schlag",
+    ),
+    "defend": (
+        "hinter", "ducken", "ducke", "schutz", "deckung", "abwehr", "abwehren",
+        "parier", "blocken", "blocke", "schild", "ausweich", "versteck",
+        "verteidig", "in deckung",
+    ),
+    "heavy": (
+        "wuchtig", "schwer", "schmetter", "niederschmetter", "überkopf",
+        "hieb", "zerschmetter", "stürm", "voller wucht", "brutal",
+    ),
+    "flee": (
+        "fliehen", "fliehe", "flucht", "rückzug", "weglaufen", "laufe weg",
+        "entkommen", "zurückziehen", "absetzen",
+    ),
+    "parley": (
+        "verhandel", "rede", "beruhig", "aufgeb", "überred", "waffenstillstand",
+        "spotten", "ablenken", "besänftig",
+    ),
+    "item": (
+        "benutze", "nutze", "trinke", "werfe", "auftragen", "verband",
+        "trank", "elixier", "flasche", "granate",
+    ),
+}
+
+COMBAT_BRIDGE_LABELS = {
+    "mod.weather_active": "Wetter",
+    "mod.wet": "Durchnässt",
+    "mod.study_fatigue": "Lernmüdigkeit",
+    "mod.mental_burnout": "Mentale Erschöpfung",
+    "mod.refreshed_mind": "Erfrischter Geist",
+    "mod.ambush": "Hinterhalt-Überraschung",
+    "mod.combat_vanished": "Verschwunden",
+    "mod.hidden": "Verborgener Hinterhalt",
+    "mod.cover": "Deckung",
+    "mod.cover_light": "Leichte Deckung",
+    "mod.cover_heavy": "Schwere Deckung",
+    "mod.prone": "Liegend",
+    "mod.restrained": "Gefesselt",
+    "mod.low_light": "Schwaches Licht",
+    "mod.acoustic_alert": "Akustik-Alarm",
+    "mod.brace_take_cover": "Deckung hinter {prop} suchen",
+    "mod.break_free": "Befreien",
+    "mod.synergy_followup": "Vertraute Synergie",
+    "mod.guardian_intercept": "Wächter-Eingriff",
+    "mod.morale_parley": "Moralischer Druck",
+    "mod.composure_buffer": "Kampf-Nachruhe",
+    "mod.tactical_intel": "Taktische Aufklärung",
+    "mod.masked_identity": "Maskierte Identität",
+    "mod.authority_standing": "Fraktionsautorität",
+    "impact.camaraderie": "Kameradschaft der Gruppe (+{amount})",
+    "impact.synergy_followup": "Vertrauter Synergie-Nachstoß",
+    "impact.guardian_intercept": "Ergebener Wächter-Eingriff",
+    "impact.hospital_checkin_dm": "Nachfrage aus dem Krankenhaus",
+    "impact.composure_buffer": "Ruhepuffer nach dem Kampf",
+    "impact.garment_wear": "Kleidungszustand & Fassung",
+    "impact.acoustic_alert": "Akustischer Alarm ausgelöst",
+    "impact.tactical_intel": "Taktische Ermittlungsdaten",
+    "impact.witness_rumor": "Kampfgerücht durch Zeugen",
+    "impact.witness_crime": "Verbrechen durch Zeugen gemeldet",
+    "impact.peerpulse_buzz": "PeerPulse-Kampfgespräch",
+    "impact.threat_clock_up": "Bedrohungsuhr vorgerückt (+1)",
+    "impact.threat_clock_down": "Bedrohungsuhr zurückgedreht (-1)",
+    "impact.medical_excuse": "Schul-Attest eingereicht",
+    "dm.hospital_checkin": "Hey — habe gehört, dass du nach dem Kampf evakuiert und in {location} versorgt wurdest. Ruh dich aus und sag Bescheid, wenn du wieder fit bist.",
+    "peerpulse.combat_notable": "Gerüchte rund um {location}: Ein heftiges Gefecht ist gerade zu Ende gegangen und alle reden darüber.",
+    "peerpulse.combat_extraction": "Anscheinend musste heute jemand nach einem harten Treffer eilig nach {location} gebracht werden — gute Besserung!",
+}
+
+

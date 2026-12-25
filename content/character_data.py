@@ -28,12 +28,12 @@ STAT_EFFECTS = {
            "and the success rate of Strength-based actions.",
     "PER": "Ranged weapon accuracy, chance to notice hidden details, and the "
            "success rate of Perception-based actions.",
-    "END": "Total HP (base 200, +100/pt) and HP regen (+1/pt), total Mana (base 50, +25/pt) and Mana regen (+1/2 pts), and the "
+    "END": "Total HP (base 200, +100/pt) and HP regen (+1/pt), minor Mana (+5/pt) and Mana regen (+1/4 pts), and the "
            "success rate of Endurance-based actions.",
     "CHA": "Enemy morale in combat, success at talking your way out of "
            "trouble, and the success rate of Charisma-based actions.",
-    "INT": "XP gained per action, magic proficiency, overall effectiveness "
-           "against enemies, and the success rate of Intelligence-based actions.",
+    "INT": "Total Mana (base 50, +20/pt) and Mana regen (+1/2 pts), XP gained per action, magic proficiency, "
+           "overall effectiveness against enemies, and the success rate of Intelligence-based actions.",
     "AGI": "How often enemies miss you, your attack rate/initiative, and the "
            "success rate of Agility-based actions.",
     "LUK": "Critical hit chance, chance of enemy mishaps, chance of finding "
@@ -944,8 +944,10 @@ def derive_hp(endurance: int) -> int:
     return 200 + endurance * 100
 
 
-def derive_mp(endurance: int) -> int:
-    return 50 + endurance * 25
+def derive_mp(endurance: int, intelligence: int | None = None) -> int:
+    if intelligence is None:
+        return 50 + int(endurance) * 25
+    return 50 + int(intelligence) * 20 + int(endurance) * 5
 
 
 calculate_max_hp = derive_hp
@@ -956,8 +958,8 @@ def hp_regen(endurance: int) -> int:
     return max(1, endurance)
 
 
-def mp_regen(endurance: int) -> int:
-    return max(1, endurance // 2)
+def mp_regen(endurance: int, intelligence: int = 1) -> int:
+    return max(1, (int(intelligence) // 2) + (int(endurance) // 4))
 
 
 def inventory_capacity(strength: int, bonus_slots: int = 0) -> int:
@@ -1064,7 +1066,8 @@ def parse_equipment_metadata(item: dict) -> dict:
 def reconcile_character_outcomes(char: dict, outcome: dict, is_non_combat: bool = False, allow_mp_loss: bool = True, allow_gold_loss: bool = True) -> dict:
     """Deterministically validates and bounds HP/MP/Gold deltas and status effects reported by LLM or engine."""
     max_hp = char.get("max_hp", derive_hp(char.get("end_", 1)))
-    max_mp = char.get("max_mp", derive_mp(char.get("end_", 1)))
+    _raw_max_mp = char.get("max_mp")
+    max_mp = _raw_max_mp if _raw_max_mp is not None else derive_mp(char.get("end_") or 1, char.get("int_") or 1)
     
     current_hp = char.get("hp", max_hp)
     current_mp = char.get("mp", max_mp)

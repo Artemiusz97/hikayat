@@ -6,9 +6,9 @@ Handles Damage Thresholds, Temp HP absorption, Universal 1 HP Mercy Clamps, and 
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
-from .status_effects import apply_status_effect
+from .status_effects import apply_status_effect, extract_status_effect_modifiers
 
 
 def apply_damage_to_combatant(
@@ -19,6 +19,7 @@ def apply_damage_to_combatant(
     is_anom_combat: bool = False,
     non_lethal_mode: bool = False,
     pierce_temp_hp: bool = False,
+    pre_lethal_hook: Optional[Callable[[Dict[str, Any], int, Optional[Dict[str, Any]]], Any]] = None,
 ) -> int:
     """Applies incoming damage to any combatant (Player, Companion, or Enemy) with unified rules:
     
@@ -42,20 +43,30 @@ def apply_damage_to_combatant(
     if is_anom_combat and target.get("is_breached") and not target.get("_breached_this_round"):
         dmg = max(1, int(round(dmg * 1.35)))
 
-    # Status Effect Damage Taken Multipliers (e.g. Staggered +25% damage taken)
+    # Status Effect Damage Taken Multipliers (e.g. Staggered 1.25x, Defending 0.70x)
     stagger_mult = 1.0
     for eff in (target.get("status_effects") or []):
         if isinstance(eff, dict):
             meta = eff.get("metadata") or {}
-            if meta.get("damage_taken_mult"):
+            if meta.get("damage_taken_mult") is not None:
                 stagger_mult *= float(meta["damage_taken_mult"])
             elif meta.get("stagger_vulnerable"):
                 stagger_mult *= 1.25
-            elif "stagger" in str(eff.get("name", "")).lower():
+            else:
+                parsed_eff = extract_status_effect_modifiers(eff)
+                eff_dt_mult = float(parsed_eff.get("damage_taken_mult", 1.0) or 1.0)
+                if eff_dt_mult != 1.0:
+                    stagger_mult *= eff_dt_mult
+                elif "stagger" in str(eff.get("name", "")).lower():
+                    stagger_mult *= 1.25
+        elif isinstance(eff, str):
+            parsed_eff = extract_status_effect_modifiers(eff)
+            eff_dt_mult = float(parsed_eff.get("damage_taken_mult", 1.0) or 1.0)
+            if eff_dt_mult != 1.0:
+                stagger_mult *= eff_dt_mult
+            elif "stagger" in eff.lower():
                 stagger_mult *= 1.25
-        elif isinstance(eff, str) and "stagger" in eff.lower():
-            stagger_mult *= 1.25
-    if stagger_mult > 1.0:
+    if stagger_mult != 1.0 and stagger_mult > 0.0:
         dmg = max(1, int(round(dmg * stagger_mult)))
 
     # 2. Temp HP Absorption
@@ -164,6 +175,19 @@ def apply_damage_to_combatant(
             )
         return actual_dmg
 
-    # 5. Core HP reduction
-    target["hp"] = max(0, new_hp)
-    return actual_dmg
+    # 5. Core HP reduction (with optional pre-lethal hook evaluated before hitting 0 HP)
+    floor_hp = 0
+    if new_hp <= 0 and pre_lethal_hook is not None:
+        hook_res = pre_lethal_hook(target, actual_dmg, attacker)
+        if isinstance(hook_res, dict):
+            if hook_res.get("damage") is not None:
+                actual_dmg = max(0, int(hook_res["damage"]))
+            if hook_res.get("floor_hp") is not None:
+                floor_hp = max(0, int(hook_res["floor_hp"]))
+            if hook_res.get("message") and combat_log is not None:
+                combat_log.append(str(hook_res["message"]))
+        elif isinstance(hook_res, (int, float)) and not isinstance(hook_res, bool):
+            actual_dmg = max(0, int(hook_res))
+        new_hp = curr_hp - actual_dmg
+    target["hp"] = max(floor_hp, new_hp)
+    return max(0, curr_hp - target["hp"])

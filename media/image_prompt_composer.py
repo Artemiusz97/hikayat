@@ -24,6 +24,7 @@ from mechanics.intimacy import (
 from mechanics.intimacy.desire_room.constants import DESIRE_ROOM_NODE_IDS
 from media.intimate_sdxl import (
     compose_intimate_scene_sdxl_block,
+    format_accessory_slot_sdxl_tags,
     format_intimate_clothing_sdxl_tags,
     normalize_sdxl_intimate_explicitness,
     normalize_sdxl_intimate_framing,
@@ -45,8 +46,10 @@ from mechanics.characters.rosters.roster_tags import (
 )
 from mechanics.characters.physical_state import (
     canonical_actor_key,
+    extract_base_posture,
     find_player_actor_key,
     match_actor_key,
+    normalize_holding_is_empty,
 )
 from mechanics.world.calendar import (
     SPIRIT_REALM_ID,
@@ -301,6 +304,25 @@ def _synthesize_sdxl_wardrobe_tags(
             has_state_change = True
             break
 
+    acc_pos_9, acc_neg_9 = format_accessory_slot_sdxl_tags(
+        clothing_state,
+        canonical_outfit=canonical_outfit,
+        include_outerwear_pos=False,
+    )
+    if negatives_out is not None:
+        for _an in acc_neg_9:
+            if _an and _an not in negatives_out:
+                negatives_out.append(_an)
+
+    def _strip_removed_tokens(tag_list: list[str]) -> list[str]:
+        if not acc_neg_9:
+            return tag_list
+        blocked = {t.strip().lower() for t in acc_neg_9 if t and t.strip()}
+        return [
+            t for t in tag_list
+            if not any(b in t.lower() for b in blocked)
+        ]
+
     if intimate_context or has_state_change:
         pos_tags, neg_tags = format_intimate_clothing_sdxl_tags(
             clothing_state,
@@ -318,7 +340,7 @@ def _synthesize_sdxl_wardrobe_tags(
                     negatives_out.append(nt)
         if not out and fallback_outfit:
             out.append(fallback_outfit)
-        return out
+        return _strip_removed_tokens(out)
 
     outer = str(clothing_state.get("outerwear") or "").strip()
     top = str(clothing_state.get("top") or "").strip()
@@ -338,15 +360,19 @@ def _synthesize_sdxl_wardrobe_tags(
 
     for piece in (outer, top, bot, foot):
         low = piece.lower()
-        if not piece or low in _RAW_WARDROBE_STATE_WORDS:
+        if not piece or low in _RAW_WARDROBE_STATE_WORDS or low.startswith("removed"):
             continue
         cleaned = piece.replace("[provocative]", "").replace("[dress_code_violation]", "").strip()
         if cleaned and cleaned.lower() not in _RAW_WARDROBE_STATE_WORDS and cleaned not in out:
             out.append(cleaned)
 
+    for ap in acc_pos_9:
+        if ap and ap not in out:
+            out.append(ap)
+
     if not out and fallback_outfit:
         out.append(fallback_outfit)
-    return out
+    return _strip_removed_tokens(out)
 
 def format_stature_tags(stature: str = "", race: str = "") -> str:
     """Emit subtle Danbooru/SDXL solo stature tags for tall/towering figures (skipping feral myobu_fox)."""
@@ -703,6 +729,23 @@ def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool 
             for w_tok in wet_tokens:
                 if w_tok not in tags:
                     tags.append(w_tok)
+        if bool(npc_data.get("_is_bloodied")) and not is_folklore_beast:
+            is_adult_blood = (not is_child_npc) and (not _is_nude_npc) and bool(npc_data.get("_is_adult_combat"))
+            blood_tokens = (
+                ("subtle blood smudge", "bruised", "battle-worn")
+                if is_adult_blood
+                else ("scuffed clothes", "bandages", "battle-worn")
+            )
+            for b_tok in blood_tokens:
+                if b_tok not in tags:
+                    tags.append(b_tok)
+        # Strip seasonal tokens conflicting with explicitly removed accessory slots
+        if cloth_negs:
+            _cn_low = {c.strip().lower() for c in cloth_negs if c and c.strip()}
+            tags = [
+                t for t in tags
+                if not any(b in t.lower() for b in _cn_low if b in ("gloves", "hat", "helmet", "hood", "mask", "glasses", "coat", "jacket", "cloak", "shoes", "boots"))
+            ]
 
     if npc_data.get("pact_id"):
         try:
@@ -792,13 +835,16 @@ def format_pose_tags(pose_dict: Dict[str, Any], location: str = "", focal_point:
     loc_focal = f"{location} {focal_point}".lower()
 
     if posture:
-        if "seat" in posture or "sit" in posture:
+        base_pos = extract_base_posture(posture)
+        if "seat" in posture or "sit" in posture or base_pos == "seated":
             tags.append("seated at desk" if ("class" in loc_focal or "desk" in loc_focal) else "sitting down")
-        elif "kneel" in posture:
+        elif "crouch" in posture or "cover" in posture or "duck" in posture or base_pos == "crouching":
+            tags.append("crouching, taking cover")
+        elif "kneel" in posture or base_pos == "kneeling":
             tags.append("kneeling")
-        elif "lean" in posture:
+        elif "lean" in posture or base_pos == "leaning":
             tags.append("leaning back")
-        elif "prone" in posture or "lying" in posture:
+        elif "prone" in posture or "lying" in posture or base_pos == "lying":
             tags.append("lying on back")
         else:
             tags.append(posture)
@@ -817,7 +863,7 @@ def format_pose_tags(pose_dict: Dict[str, Any], location: str = "", focal_point:
         else:
             tags.append("standing, facing viewer")
 
-    if holding and holding not in ("none", "empty hands", "empty"):
+    if holding and not normalize_holding_is_empty(holding):
         tags.append(f"holding {holding}")
 
     return _join_tags(tags) or "standing, facing viewer"
@@ -2027,6 +2073,8 @@ def compose_turn_image_prompt(
         profile["_active_outfit_preset"] = _f_actor.get("active_outfit_preset", "")
         profile["_wardrobe_meta"] = _f_actor.get("wardrobe_meta", {})
         profile["_is_wet"] = bool(_f_actor.get("is_wet"))
+        profile["_is_bloodied"] = bool(_f_actor.get("is_bloodied"))
+        profile["_is_adult_combat"] = bool(is_nsfw_scen and (bool(nearby_enemies) or str((physical_state.get("combat_focus") if isinstance(physical_state, Mapping) else "") or "").lower() not in ("", "none")))
         profile["_is_temporal_stasis"] = is_stasis_img
         if not is_stasis_img and not (isinstance(profile["_wardrobe_meta"], dict) and profile["_wardrobe_meta"].get("seasonal_sdxl_tags")):
             try:
@@ -2199,12 +2247,15 @@ def compose_turn_image_prompt(
         eff_neg = DEFAULT_NEGATIVE_PROMPT
         if has_child_focal:
             solo_prompt = _strip_child_nsfw_tags(solo_prompt)
-            eff_neg = _join_tags(DEFAULT_NEGATIVE_PROMPT, _CHILD_NEGATIVE_EXTRA)
+            eff_neg = _join_tags(DEFAULT_NEGATIVE_PROMPT, _CHILD_NEGATIVE_EXTRA, profile.get("_sdxl_clothing_negatives") or [])
         elif is_nsfw_scen and not eff_intimate:
             eff_neg = _join_tags(
                 DEFAULT_NEGATIVE_PROMPT,
                 _nsfw_non_intimate_sfw_neg([str(_f_actor.get("active_outfit_preset") or "")]),
+                profile.get("_sdxl_clothing_negatives") or [],
             )
+        elif profile.get("_sdxl_clothing_negatives"):
+            eff_neg = _join_tags(DEFAULT_NEGATIVE_PROMPT, profile.get("_sdxl_clothing_negatives") or [])
         return ComposedImagePrompt(
             prompt=solo_prompt,
             negative_prompt=eff_neg,
@@ -2232,6 +2283,11 @@ def compose_turn_image_prompt(
     p2["_wardrobe_meta"] = _a2.get("wardrobe_meta", {})
     p1["_is_wet"] = bool(_a1.get("is_wet"))
     p2["_is_wet"] = bool(_a2.get("is_wet"))
+    p1["_is_bloodied"] = bool(_a1.get("is_bloodied"))
+    p2["_is_bloodied"] = bool(_a2.get("is_bloodied"))
+    _is_adult_cbt_m = bool(is_nsfw_scen and (bool(nearby_enemies) or str((physical_state.get("combat_focus") if isinstance(physical_state, Mapping) else "") or "").lower() not in ("", "none")))
+    p1["_is_adult_combat"] = _is_adult_cbt_m
+    p2["_is_adult_combat"] = _is_adult_cbt_m
     p1["_is_temporal_stasis"] = is_stasis_img
     p2["_is_temporal_stasis"] = is_stasis_img
     if not is_stasis_img:
@@ -2430,7 +2486,12 @@ def compose_turn_image_prompt(
     eff_neg = DEFAULT_NEGATIVE_PROMPT
     if has_child_focal:
         multi_prompt = _strip_child_nsfw_tags(multi_prompt)
-        eff_neg = _join_tags(DEFAULT_NEGATIVE_PROMPT, _CHILD_NEGATIVE_EXTRA)
+        eff_neg = _join_tags(
+            DEFAULT_NEGATIVE_PROMPT,
+            _CHILD_NEGATIVE_EXTRA,
+            p1.get("_sdxl_clothing_negatives") or [],
+            p2.get("_sdxl_clothing_negatives") or [],
+        )
     elif is_nsfw_scen and not eff_intimate:
         eff_neg = _join_tags(
             DEFAULT_NEGATIVE_PROMPT,
@@ -2438,6 +2499,14 @@ def compose_turn_image_prompt(
                 str(_a1.get("active_outfit_preset") or ""),
                 str(_a2.get("active_outfit_preset") or ""),
             ]),
+            p1.get("_sdxl_clothing_negatives") or [],
+            p2.get("_sdxl_clothing_negatives") or [],
+        )
+    elif (p1.get("_sdxl_clothing_negatives") or p2.get("_sdxl_clothing_negatives")):
+        eff_neg = _join_tags(
+            DEFAULT_NEGATIVE_PROMPT,
+            p1.get("_sdxl_clothing_negatives") or [],
+            p2.get("_sdxl_clothing_negatives") or [],
         )
 
     return ComposedImagePrompt(

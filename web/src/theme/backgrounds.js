@@ -7,6 +7,8 @@ import {
 
 export { SEASONAL_BACKDROP_MINUTES, getSeasonalDaylightBounds };
 
+export const DEFAULT_BACKDROP_MODE = 'auto';
+
 export const IN_GAME_BACKGROUND_IDS = [
   'fantasy',
   'dark_fantasy',
@@ -21,11 +23,132 @@ export const IN_GAME_BACKGROUND_IDS = [
   'anomalous_high_school',
 ];
 
-export const BACKGROUND_IDS = ['menu', ...IN_GAME_BACKGROUND_IDS];
+export const SAKURA_BACKGROUND_IDS = [
+  'sakura_canopy',
+  'sakura_pond',
+  'sakura_night_pagoda',
+  'sakura_night_pond',
+];
+
+export const BACKGROUND_IDS = ['menu', ...IN_GAME_BACKGROUND_IDS, ...SAKURA_BACKGROUND_IDS];
 
 export const BACKGROUND_URLS = Object.fromEntries(
   BACKGROUND_IDS.map((id) => [id, `/backgrounds/${id}.webp`])
 );
+
+export const THEME_DEFAULT_BACKDROPS = {
+  sakura: { menu: 'sakura_canopy', game: 'sakura_pond' },
+  sakura_night: { menu: 'sakura_night_pagoda', game: 'sakura_night_pond' },
+};
+
+// Measured average relative luminance tiers for adaptive frosted-glass contrast.
+export const BACKDROP_TONES = {
+  dark_fantasy: 'dark',
+  anomalous_incursions: 'dark',
+  anomalous_high_school: 'dark',
+  sci_fi: 'dark',
+  sakura_night_pagoda: 'dark',
+  sakura_night_pond: 'dark',
+  cyberpunk: 'dark',
+  nuclear_post_apocalypse: 'medium',
+  menu: 'medium',
+  steampunk: 'medium',
+  high_school_drama: 'medium',
+  slice_of_life: 'medium',
+  isekai_fantasy: 'medium',
+  fantasy: 'medium',
+  sakura_pond: 'light',
+  sakura_canopy: 'light',
+};
+
+export function resolveBackdropTone(backdropId, { hasAmbientScene = false } = {}) {
+  const base = BACKDROP_TONES[backdropId] || 'medium';
+  if (hasAmbientScene && base === 'light') {
+    return 'medium';
+  }
+  return base;
+}
+
+const TRUE_COLOR_BACKGROUND_SET = new Set(SAKURA_BACKGROUND_IDS);
+
+export function isTrueColorBackdrop(id) {
+  return TRUE_COLOR_BACKGROUND_SET.has(id);
+}
+
+const BACKDROP_DEFAULT_LABELS = {
+  sakura_canopy: 'Haru Spring Canopy',
+  sakura_pond: 'Kyoto Dawn Pond',
+  sakura_night_pagoda: 'Yozakura Crescent Pagoda',
+  sakura_night_pond: 'Moonlit Kyoto Pond',
+  menu: 'Hikayat Hearth',
+  fantasy: 'Realms of Myth',
+  dark_fantasy: 'Ashen Crowns',
+  isekai_fantasy: 'Sky Guild',
+  sci_fi: 'Outer Rim',
+  cyberpunk: 'Neon Chrome',
+  steampunk: 'Brass & Aether',
+  high_school_drama: 'Rooftop Dusk',
+  slice_of_life: 'Evening Café',
+  nuclear_post_apocalypse: 'Fallout Aurora',
+  anomalous_incursions: 'Metro Rift',
+  anomalous_high_school: 'Anomalous High',
+};
+
+export const BACKDROP_META = Object.fromEntries(
+  BACKGROUND_IDS.map((id) => [
+    id,
+    {
+      id,
+      url: BACKGROUND_URLS[id],
+      labelKey: `backdrop.names.${id}`,
+      defaultLabel: BACKDROP_DEFAULT_LABELS[id] || id,
+    },
+  ])
+);
+
+export const BACKDROP_GROUPS = [
+  {
+    id: 'sakura',
+    labelKey: 'backdrop.groups.sakura',
+    defaultLabel: 'Sakura Collection',
+    backdropIds: SAKURA_BACKGROUND_IDS,
+  },
+  {
+    id: 'realms',
+    labelKey: 'backdrop.groups.realms',
+    defaultLabel: 'Realms & Menu',
+    backdropIds: ['menu', ...IN_GAME_BACKGROUND_IDS],
+  },
+];
+
+export function isValidBackdropMode(mode) {
+  return mode === DEFAULT_BACKDROP_MODE || Boolean(mode && BACKGROUND_URLS[mode]);
+}
+
+export function resolveAutoBackdropId({
+  session = null,
+  isMenu = false,
+  activeTheme = null,
+} = {}) {
+  if (activeTheme && THEME_DEFAULT_BACKDROPS[activeTheme]) {
+    return isMenu
+      ? THEME_DEFAULT_BACKDROPS[activeTheme].menu
+      : THEME_DEFAULT_BACKDROPS[activeTheme].game;
+  }
+  return resolveScenarioBackdrop(isMenu ? null : session);
+}
+
+export function resolveActiveBackdropId({
+  session = null,
+  isMenu = false,
+  activeTheme = null,
+  backdropMode = DEFAULT_BACKDROP_MODE,
+} = {}) {
+  if (backdropMode && backdropMode !== DEFAULT_BACKDROP_MODE && BACKGROUND_URLS[backdropMode]) {
+    return backdropMode;
+  }
+  return resolveAutoBackdropId({ session, isMenu, activeTheme });
+}
 
 const IN_GAME_SET = new Set(IN_GAME_BACKGROUND_IDS);
 

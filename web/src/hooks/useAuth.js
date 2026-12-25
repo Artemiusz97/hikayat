@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { apiCall } from '../api/client';
 import { clearOfflineChroniclesForUser } from '../utils/offlineChronicleStore';
+import { isValidSessionId } from '../utils/session';
 
 const CF_USER_STORAGE_KEY = 'cf_user';
 
@@ -68,6 +69,7 @@ export const useAuth = () => {
   const charFetchAbortRef = useRef(null);
   const rosterFetchSeqRef = useRef(0);
   const rosterFetchAbortRef = useRef(null);
+  const activeSessionIdRef = useRef(null);
   const userRef = useRef(user);
   userRef.current = user;
 
@@ -211,7 +213,7 @@ export const useAuth = () => {
     }
   }, []);
 
-  const fetchActiveCharacter = useCallback(async (epoch = authEpochRef.current, signal = null) => {
+  const fetchActiveCharacter = useCallback(async (epoch = authEpochRef.current, signal = null, explicitSessionId = undefined) => {
     const curUser = userRef.current;
     if (!curUser || signal?.aborted || epoch !== authEpochRef.current) return;
     const seq = ++charFetchSeqRef.current;
@@ -226,9 +228,13 @@ export const useAuth = () => {
       charFetchAbortRef.current = localAbort;
     }
     const effSignal = signal || localAbort?.signal;
+    const effSessionId = explicitSessionId !== undefined ? explicitSessionId : activeSessionIdRef.current;
+    const sessionQuery = isValidSessionId(effSessionId)
+      ? `?session_id=${encodeURIComponent(String(effSessionId))}`
+      : '';
     let wasAborted = false;
     try {
-      const data = await apiCall(`/api/character/${curUser.user_id}`, effSignal ? { signal: effSignal } : {});
+      const data = await apiCall(`/api/character/${curUser.user_id}${sessionQuery}`, effSignal ? { signal: effSignal } : {});
       if (effSignal?.aborted || epoch !== authEpochRef.current || seq !== charFetchSeqRef.current) {
         wasAborted = true;
         return;
@@ -439,6 +445,7 @@ export const useAuth = () => {
     }
     authEpochRef.current += 1;
     cancelAuthFetches();
+    activeSessionIdRef.current = null;
     try {
       localStorage.removeItem(CF_USER_STORAGE_KEY);
     } catch {}
@@ -458,6 +465,16 @@ export const useAuth = () => {
     logout();
     return res;
   }, [logout]);
+
+  // Track active session id emitted by useGameSession so character refreshes stay session-scoped
+  useEffect(() => {
+    const handleActiveSessionChange = (event) => {
+      const nextSid = event?.detail?.sessionId;
+      activeSessionIdRef.current = isValidSessionId(nextSid) ? nextSid : null;
+    };
+    window.addEventListener('hikayat:active-session-change', handleActiveSessionChange);
+    return () => window.removeEventListener('hikayat:active-session-change', handleActiveSessionChange);
+  }, []);
 
   // Global 401 listener from non-auth API calls
   useEffect(() => {
@@ -531,6 +548,7 @@ export const useAuth = () => {
 
       authEpochRef.current += 1;
       cancelAuthFetches();
+      activeSessionIdRef.current = null;
       userRef.current = next;
       setCharacter(null);
       setCharacters([]);
@@ -563,8 +581,9 @@ export const useAuth = () => {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    activeSessionIdRef.current = null;
     await fetchCharacters();
-    await fetchActiveCharacter();
+    await fetchActiveCharacter(authEpochRef.current, null, null);
     return res;
   };
 
@@ -574,8 +593,9 @@ export const useAuth = () => {
       method: 'POST',
       body: JSON.stringify({ user_id: user.user_id, character_id: charId }),
     });
+    activeSessionIdRef.current = null;
     await fetchCharacters();
-    await fetchActiveCharacter();
+    await fetchActiveCharacter(authEpochRef.current, null, null);
     return res;
   };
 
@@ -584,12 +604,17 @@ export const useAuth = () => {
     const res = await apiCall(`/api/character/${user.user_id}/${characterId}`, {
       method: 'DELETE',
     });
+    activeSessionIdRef.current = null;
     await fetchCharacters();
-    await fetchActiveCharacter();
+    await fetchActiveCharacter(authEpochRef.current, null, null);
     return res;
   };
 
-  const refreshCharacter = useCallback(() => fetchActiveCharacter(), [fetchActiveCharacter]);
+  const refreshCharacter = useCallback((sessionId = undefined) => {
+    const normalizedSid =
+      sessionId === null ? null : isValidSessionId(sessionId) ? sessionId : undefined;
+    return fetchActiveCharacter(authEpochRef.current, null, normalizedSid);
+  }, [fetchActiveCharacter]);
   const refreshCharacters = useCallback(() => fetchCharacters(), [fetchCharacters]);
 
   return {

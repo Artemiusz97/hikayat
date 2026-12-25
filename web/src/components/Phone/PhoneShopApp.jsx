@@ -312,7 +312,7 @@ const PhoneShopApp = ({
             const structSeasonalLabels = (Array.isArray(item.seasonal_badges) ? item.seasonal_badges : [])
               .filter((b) => b && b.key && b.key !== 'festival_limited' && b.key !== 'festival_gift')
               .map((b) => t(`inventory.seasonal_badge.${b.key}`, b.label || b.key));
-            const badges = [...new Set([...seasonalBadges, ...structSeasonalLabels, ...rawBadges])].slice(0, 4);
+            const badges = [...new Set([...seasonalBadges, ...structSeasonalLabels, ...rawBadges])];
             return (
               <div
                 key={`${item.name || 'item'}-${idx}`}

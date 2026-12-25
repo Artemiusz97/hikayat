@@ -767,3 +767,75 @@ SOCIAL_OVERHAUL_LABELS = {
     },
 }
 
+COMBAT_CLASSIFIER_KEYWORDS = {
+    "quick": (
+        "cepat", "pantas", "tikam", "tusuk", "tumbuk laju", "cergas",
+        "kilat", "cucuk",
+    ),
+    "defend": (
+        "elak", "tahan", "perisai", "tunduk", "sembunyi", "di balik",
+        "berlindung", "lindung", "pertahan", "tepis", "lindung diri",
+    ),
+    "heavy": (
+        "kuat", "hayun", "hentam", "pukul kuat", "rempuh", "hancur",
+        "tebasan berat", "serbu", "sekuat hati", "hentak",
+    ),
+    "flee": (
+        "lari", "cabut", "undur", "melarikan", "berundur", "lepas diri",
+        "beredar cepat",
+    ),
+    "parley": (
+        "pujuk", "runding", "bincang", "tenang", "menyerah", "rayu",
+        "damai", "ejek", "cakap",
+    ),
+    "item": (
+        "guna", "minum", "baling", "lontar", "sapu", "pembalut",
+        "posyen", "eliksir", "botol", "bom",
+    ),
+}
+
+COMBAT_BRIDGE_LABELS = {
+    "mod.weather_active": "Cuaca",
+    "mod.wet": "Basah",
+    "mod.study_fatigue": "Letih Belajar",
+    "mod.mental_burnout": "Kelesuan Mental",
+    "mod.refreshed_mind": "Minda Segar",
+    "mod.ambush": "Serangan Hendap",
+    "mod.combat_vanished": "Menghilang",
+    "mod.hidden": "Hendap Tersembunyi",
+    "mod.cover": "Perlindungan",
+    "mod.cover_light": "Perlindungan Ringan",
+    "mod.cover_heavy": "Perlindungan Berat",
+    "mod.prone": "Tiarap",
+    "mod.restrained": "Terikat",
+    "mod.low_light": "Cahaya Malap",
+    "mod.acoustic_alert": "Amaran Akustik",
+    "mod.brace_take_cover": "Bersiap & Berlindung di balik {prop}",
+    "mod.break_free": "Lepaskan Diri",
+    "mod.synergy_followup": "Sinergi Dipercayai",
+    "mod.guardian_intercept": "Halangan Penjaga",
+    "mod.morale_parley": "Tekanan Moral",
+    "mod.composure_buffer": "Ketenangan Pasca-Tempur",
+    "mod.tactical_intel": "Risikan Taktikal",
+    "mod.masked_identity": "Identiti Bertopeng",
+    "mod.authority_standing": "Autoriti Faksi",
+    "impact.camaraderie": "Semangat Setia Kawan (+{amount})",
+    "impact.synergy_followup": "Serangan Susulan Sinergi",
+    "impact.guardian_intercept": "Halangan Penjaga Setia",
+    "impact.hospital_checkin_dm": "Mesej Tanya Khabar Hospital",
+    "impact.composure_buffer": "Penampan Ketenangan Pasca-Tempur",
+    "impact.garment_wear": "Kesan Pakaian & Ketenangan",
+    "impact.acoustic_alert": "Amaran Bunyi Tercetus",
+    "impact.tactical_intel": "Risikan Papan Kes",
+    "impact.witness_rumor": "Khabar Angin Saksi Pertempuran",
+    "impact.witness_crime": "Laporan Jenayah Saksi",
+    "impact.peerpulse_buzz": "Hebahan Tempur PeerPulse",
+    "impact.threat_clock_up": "Jam Ancaman Meningkat (+1)",
+    "impact.threat_clock_down": "Jam Ancaman Berkurang (-1)",
+    "impact.medical_excuse": "Pengecualian Perubatan Sekolah Difailkan",
+    "dm.hospital_checkin": "Hai — dengar cerita awak terpaksa dibawa keluar ke {location} selepas pertarungan tadi. Berehatlah dulu dan beritahu saya bila sudah pulih.",
+    "peerpulse.combat_notable": "Khabar sekitar {location}: pertarungan sengit baru sahaja berakhir dan orang ramai masih memperkatakannya.",
+    "peerpulse.combat_extraction": "Dengar ada seseorang terpaksa dikejarkan ke {location} selepas terkena serangan hebat hari ini — semoga cepat sembuh.",
+}
+
+

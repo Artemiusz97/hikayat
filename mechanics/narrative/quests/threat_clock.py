@@ -819,3 +819,143 @@ def pushback_threat_clock_from_optional(
         db.append_dossier_state_event(session_id, quest_id, eff_turn, "climax_spec", prev_climax, climax, conn=conn)
         db.upsert_quest_dossier(session_id, quest_id, climax_spec=climax, conn=conn)
     return res
+
+
+def _is_decisive_vanguard_or_boss_victory(enemies: Optional[list[dict[str, Any]]] | Any) -> bool:
+    for foe in enemies or ():
+        if not isinstance(foe, dict):
+            continue
+        tier_low = str(foe.get("tier") or "").strip().lower()
+        try:
+            tier_rank = int(foe.get("tier_rank") or 0)
+        except (TypeError, ValueError):
+            tier_rank = 0
+        if (
+            tier_low in ("boss", "miniboss", "vanguard", "elite")
+            or tier_rank >= 3
+            or foe.get("is_boss")
+            or foe.get("is_climax_boss")
+            or foe.get("is_site_locus_boss")
+            or foe.get("is_vanguard")
+            or foe.get("from_threat_clock")
+        ):
+            return True
+    return False
+
+
+def adjust_threat_clock_for_combat(
+    session_id: int,
+    outcome: str,
+    *,
+    enemies: Any = (),
+    turn_number: Optional[int] = None,
+    persist_db: bool = True,
+    conn: Any = None,
+) -> Dict[str, Any]:
+    """Adjust an eligible active story-quest Threat Clock for combat outcome.
+
+    - `defeat_extracted`: `+1` segment (clamped `[0, max_segments]`)
+    - decisive vanguard/boss `victory`: `-1` segment (clamped `[0, max_segments]`)
+    Performs zero SQLite mutations when `persist_db=False`.
+    """
+    import db
+
+    clean_outcome = str(outcome or "").strip().lower()
+    if clean_outcome == "defeat_extracted":
+        desired_delta = 1
+    elif clean_outcome == "victory" and _is_decisive_vanguard_or_boss_victory(enemies):
+        desired_delta = -1
+    else:
+        return {"eligible": False, "delta": 0, "filled": 0, "max_segments": THREAT_CLOCK_MAX_SEGMENTS, "persisted": False}
+
+    sid = int(session_id or 0)
+    if sid <= 0:
+        return {"eligible": False, "delta": 0, "filled": 0, "max_segments": THREAT_CLOCK_MAX_SEGMENTS, "persisted": False}
+
+    if persist_db and conn is None:
+        with db.UnitOfWork() as uow_conn:
+            return adjust_threat_clock_for_combat(
+                sid,
+                clean_outcome,
+                enemies=enemies,
+                turn_number=turn_number,
+                persist_db=True,
+                conn=uow_conn,
+            )
+
+    sess = db.get_session_meta(sid) or {}
+    sq = db.get_minimal_story_quest(sid, None, conn=conn)
+    if not sq:
+        return {"eligible": False, "delta": 0, "filled": 0, "max_segments": THREAT_CLOCK_MAX_SEGMENTS, "persisted": False}
+    qid = str(sq.get("quest_id") or "")
+    dossier = db.get_quest_dossier(sid, qid, conn=conn)
+    if not dossier or not is_threat_clock_eligible(sess, sq, dossier):
+        return {"eligible": False, "delta": 0, "filled": 0, "max_segments": THREAT_CLOCK_MAX_SEGMENTS, "persisted": False}
+
+    prev_climax = copy.deepcopy(dossier.get("climax_spec") or {})
+    climax = copy.deepcopy(prev_climax)
+    clk = _ensure_clock_dict(climax, True)
+    old_filled = int(clk["filled"])
+    max_seg = int(clk["max_segments"])
+    target_filled = max(0, min(max_seg, old_filled + desired_delta))
+    actual_delta = target_filled - old_filled
+    if actual_delta == 0:
+        return {
+            "eligible": True,
+            "quest_id": qid,
+            "delta": 0,
+            "old_filled": old_filled,
+            "filled": old_filled,
+            "max_segments": max_seg,
+            "persisted": False,
+        }
+
+    if not persist_db:
+        return {
+            "eligible": True,
+            "quest_id": qid,
+            "delta": actual_delta,
+            "old_filled": old_filled,
+            "filled": target_filled,
+            "max_segments": max_seg,
+            "persisted": False,
+        }
+
+    eff_turn = int(turn_number if turn_number is not None else db.get_effective_session_turn(sid, sess=sess, conn=conn))
+    if actual_delta > 0:
+        clk["filled"] = target_filled
+        clk["pushed_back"] = False
+        climax["threat_clock"] = clk
+        cons_res = _apply_threshold_consequences(
+            session_id=sid,
+            dossier=dossier,
+            quest=sq,
+            sess=sess,
+            climax=climax,
+            clk=clk,
+            eff_turn=eff_turn,
+            conn=conn,
+            prev_climax=prev_climax,
+        )
+        final_clk = cons_res.get("clock") or clk
+        return {
+            "eligible": True,
+            "quest_id": qid,
+            "delta": actual_delta,
+            "old_filled": old_filled,
+            "filled": int(final_clk.get("filled", target_filled)),
+            "max_segments": max_seg,
+            "notes": cons_res.get("notes") or [],
+            "persisted": True,
+        }
+
+    updated_clk = decrement_threat_clock(sid, qid, delta=abs(actual_delta), turn_number=eff_turn, conn=conn) or clk
+    return {
+        "eligible": True,
+        "quest_id": qid,
+        "delta": actual_delta,
+        "old_filled": old_filled,
+        "filled": int(updated_clk.get("filled", target_filled)),
+        "max_segments": max_seg,
+        "persisted": True,
+    }

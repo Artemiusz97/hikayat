@@ -1,6 +1,6 @@
-# Hikayat (v4.8.1) — Self-Hosted AI Tabletop RPG
+# Hikayat (v4.8.2) — Self-Hosted AI Tabletop RPG
 
-[![Version](https://img.shields.io/badge/version-4.8.1-blue.svg)](releases/CHANGELOG-v4.8.1.md)
+[![Version](https://img.shields.io/badge/version-4.8.2-blue.svg)](releases/CHANGELOG-v4.8.2.md)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![React 18](https://img.shields.io/badge/react-18.2-61dafb.svg)](web/)
 
@@ -55,8 +55,8 @@ Multi-step turn mutations execute inside atomic SQLite transactions with clean r
 ### 1. Free-Form Actions Backed by SPECIAL RPG Mechanics
 Combine natural free-text actions or context-aware scene choices with a 7-attribute **SPECIAL** character system (*Strength, Perception, Endurance, Charisma, Intelligence, Agility, Luck*), 18 scenario-aware equipment slots, and zero-turn scene examination. Attributes mechanically govern carry capacity, examination insight, XP scaling, evasion, critical hits, and merchant pricing, while individual skill-check breakdowns remain inspectable on demand without cluttering the story.
 
-### 2. Tactical Turn-Based Combat with Telegraphed Intent & Armor DT/DR
-Combat transitions into a structured turn-based battle loop with stamina, cooldowns, skills, and Fallout-style flat Damage Threshold (DT) paired with percentage Damage Resistance (DR). Enemies telegraph upcoming moves so you can time blocks, dodges, interrupts, or counters, and victory automatically deposits earned loot into your inventory so rewards are never lost to narration gaps.
+### 2. Tactical Turn-Based Combat with Dynamic Initiative, Unified Math & Living World Bridges
+Combat runs through a deterministic interleaved initiative round engine with symmetric damage math, Fallout-style flat Damage Threshold (DT) paired with percentage Damage Resistance (DR), canonical status effects, hybrid DoTs, boss telegraphs, and pre-LLM terminal resolution with scenario-aware extraction and structured post-combat reports. The **Unified Tactical Card Deck** organizes Attack, Magic/Abilities, Tactics, inline Quick-Belt Items (`+100 INIT`), and Scene actions alongside fog-of-war matchup pills, while three Living World combat bridges connect companions, room cover/garment wear, caseboard intel, witnesses, threat clocks, PeerPulse buzz, and school medical excuses directly to every fight.
 
 ### 3. Rule-Driven Stealth & Per-NPC Alert Escalation
 Entering stealth adapts scene options toward sneaking, distractions, pickpocketing, and ambushes. Armor weight, room lighting, cover, companion footsteps, weather, and risky actions feed into an individual alert state machine for every nearby NPC (*Unaware → Suspicious → Searching → Detected*), rewarding careful positioning and timing.
@@ -84,9 +84,9 @@ Play solo or run synchronized co-op campaigns via shareable invite links or publ
 2. **Create Your Character**: Customize your character's identity, build, and starting appearance, then allocate points across the 7 **SPECIAL** attributes:
    * **Strength (STR)**: Melee damage and carry capacity.
    * **Perception (PER)**: Ranged accuracy, environmental awareness, examination detail, and spotting clues.
-   * **Endurance (END)**: Maximum HP, MP, and innate damage resilience.
+   * **Endurance (END)**: Maximum HP, minor MP, stamina, and innate damage resilience.
    * **Charisma (CHA)**: Social skill checks, NPC disposition, and merchant pricing.
-   * **Intelligence (INT)**: Magic effectiveness, tactical options, and XP gain.
+   * **Intelligence (INT)**: Maximum MP, magic effectiveness, tactical options, and XP gain.
    * **Agility (AGI)**: Evasion, turn initiative, and stealth movement.
    * **Luck (LUK)**: Critical hit chances, rare loot discovery, and hazard avoidance.
 3. **Choose a World**: Launch into any of the **21 scenario presets**—from fantasy, dark fantasy, isekai, sci-fi, cyberpunk, and steampunk to slice-of-life, high school drama, post-apocalyptic survival, and urban supernatural campaigns.

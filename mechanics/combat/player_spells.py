@@ -21,6 +21,7 @@ from .formulas import (
     get_elemental_multiplier,
     get_seasonal_weather_damage_mult,
     is_combat_target_wet,
+    matches_damage_type,
     try_inflict_status,
 )
 from .status_effects import (
@@ -30,6 +31,42 @@ from .status_effects import (
     normalize_status_effect,
 )
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
+
+
+def compute_hybrid_spell_heal(
+    spell: Dict[str, Any],
+    target_max_hp: int,
+    caster_matk: float,
+) -> int:
+    """Compute hybrid flat + target_max_hp + caster_matk spell healing.
+
+    Note SPELL_REGISTRY uses tier 3=Basic (floor 25), tier 2=Advanced (floor 65),
+    tier 1=Master (floor 150).
+    """
+    raw_floor = int(spell.get("heal_amount") or 0)
+    tier_raw = spell.get("tier")
+    try:
+        tier_num = int(tier_raw) if tier_raw is not None else 0
+    except (TypeError, ValueError):
+        tier_num = 0
+    if tier_num == 1 or raw_floor >= 100:
+        floor_hp, hp_pct, matk_mult = max(150, raw_floor), 0.50, 1.5
+    elif tier_num == 2 or raw_floor >= 50:
+        floor_hp, hp_pct, matk_mult = max(65, raw_floor), 0.30, 1.0
+    else:
+        floor_hp, hp_pct, matk_mult = max(25, raw_floor), 0.15, 0.6
+    scaled = int(round(hp_pct * max(0, int(target_max_hp or 0)) + matk_mult * max(0.0, float(caster_matk or 0.0))))
+    return max(floor_hp, scaled)
+
+
+def _is_raw_spell_weakness_hit(
+    damage_type: str,
+    raw_elem_mult: float,
+    defender_attrs: Dict[str, Any],
+) -> bool:
+    if matches_damage_type(defender_attrs.get("immunities", []), damage_type):
+        return False
+    return bool(raw_elem_mult > 1.0 or matches_damage_type(defender_attrs.get("weaknesses", []), damage_type))
 
 
 def apply_status_with_boss_surge(
@@ -115,9 +152,16 @@ def resolve_player_spell_action(
             )
             return
 
-    mp_cost = int((spell.get("mp_cost", action.get("mp_cost", 0)) if spell else action.get("mp_cost", 0)) or 0)
+    base_mp_cost = int((spell.get("mp_cost", action.get("mp_cost", 0)) if spell else action.get("mp_cost", 0)) or 0)
+    mp_cost = base_mp_cost
     if not is_awk_basic and not action.get("is_basic_strike"):
         mp_cost += get_status_spell_mp_cost_delta(acting_char_data.get("status_effects"))
+        if base_mp_cost > 0 and isinstance(spell, dict) and player_attrs.get("has_magic_channel"):
+            sp_tier = int(spell.get("tier") or 3)
+            discounts = player_attrs.get("spell_mp_discount_by_tier") or {1: 2, 2: 1, 3: 0}
+            mp_discount = int(discounts.get(sp_tier, 0) or 0)
+            if mp_discount > 0:
+                mp_cost = max(1, mp_cost - mp_discount)
     if mp_cost > 0:
         acting_char_data["mp"] = max(0, acting_char_data.get("mp", 0) - mp_cost)
         player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) - mp_cost
@@ -131,6 +175,8 @@ def resolve_player_spell_action(
                 m_dmg = int(round(m_dmg * 1.5))
             applied_dmg = apply_damage_to_enemy(target_enemy, m_dmg)
             ctx["total_enemy_damage"] += applied_dmg
+            if applied_dmg > 0:
+                ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": target_enemy, "result": {"hit": True, "damage": applied_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
             crit_tag = " *(Critical hit!)*" if tier == "crit_success" else ""
             combat_log.append(f"🔮 **{acting_char_name}** cast magic on **{target_enemy['name']}**: Dealt **{applied_dmg} damage**{crit_tag}.")
         return
@@ -176,10 +222,23 @@ def resolve_player_spell_action(
             "immunities": m.get("immunities", []),
             "physicality": m.get("physicality", "corporeal"),
         })
+        if not spell.get("pierces_dt"):
+            from .bridge import CombatContext as _SpellCombatCtx
+            from .bridges.spatial_bridge import compute_effective_cover_modifiers as _spell_cov_mods
+            _sp_cctx = ctx.get("combat_context")
+            _, _sp_cov_dt = _spell_cov_mods(
+                str(m.get("name") or ""),
+                _sp_cctx if isinstance(_sp_cctx, _SpellCombatCtx) else None,
+                range_band="ranged",
+            )
+            if _sp_cov_dt > 0:
+                m_attrs["innate_phys_dt"] = int(m_attrs.get("innate_phys_dt", 0) or 0) + _sp_cov_dt
+                m_attrs["innate_magic_dt"] = int(m_attrs.get("innate_magic_dt", 0) or 0) + _sp_cov_dt
         sp_dmg_t = str(spell.get("damage_type") or spell.get("source_element") or "magical").lower()
         if str(m.get("physicality") or "").lower() == "non_corporeal" and sp_dmg_t in ("physical", "ballistic", "slash", "blunt", "thrust"):
             return 0, m_armor, m_attrs
-        elem_mult = get_elemental_multiplier({sp_dmg_t: 1.0}, m_armor, m_attrs)
+        raw_elem_mult = get_elemental_multiplier({sp_dmg_t: 1.0}, m_armor, m_attrs)
+        elem_mult = raw_elem_mult
         seasonal_cmods = ctx.get("seasonal_combat_modifiers") or {}
         if is_anom_combat and isinstance(session, dict):
             try:
@@ -218,6 +277,16 @@ def resolve_player_spell_action(
         )
         if spell.get("strips_shields") and int(m.get("temp_hp", 0) or 0) > 0:
             m["temp_hp"] = 0
+        if _is_raw_spell_weakness_hit(sp_dmg_t, raw_elem_mult, m_attrs):
+            from .bridges.world_bridge import is_tactical_intel_round_one as _sp_is_intel_r1
+
+            if _sp_is_intel_r1(ctx, session):
+                _sp_cctx_intel = ctx.get("combat_context")
+                _sp_ti_map = getattr(_sp_cctx_intel, "target_intel", None)
+                if isinstance(_sp_ti_map, dict):
+                    _sp_ti = _sp_ti_map.get(str(m.get("name") or "").strip())
+                    if isinstance(_sp_ti, dict) and _sp_ti.get("matched"):
+                        base_dmg = int(round(base_dmg * float(_sp_ti.get("weakness_dmg_mult", 1.0) or 1.0)))
         base_dmg = int(round(base_dmg * damage_mult))
         return base_dmg, m_armor, m_attrs
 
@@ -231,6 +300,10 @@ def resolve_player_spell_action(
                 return max(1, int(round(dmg * 0.5)))
             return 0
         return dmg
+
+    _eff_caps = (ctx.get("effective_caps_by_name") or {}).get(acting_char_name)
+    _eff_max_hp = int(_eff_caps[0]) if _eff_caps is not None else max(1, int(player_attrs.get("effective_max_hp") or acting_char_data.get("max_hp", 100) or 100))
+    _eff_max_mp = int(_eff_caps[1]) if _eff_caps is not None else max(0, int(player_attrs.get("effective_max_mp") if player_attrs.get("effective_max_mp") is not None else acting_char_data.get("max_mp", 50)))
 
     if discipline == "attack":
         if is_vanished or any("invisib" in normalize_status_effect(s)["name"].lower() for s in acting_char_data.get("status_effects", [])):
@@ -256,6 +329,7 @@ def resolve_player_spell_action(
                 apply_damage_to_enemy(m, dmg)
                 if dmg > 0:
                     post_resolve_fn(m, _shred_aoe, _attr_aoe)
+                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
                 ctx["total_enemy_damage"] += dmg
                 glance_tag = " *(Glancing blast!)*" if is_glancing else ""
                 if first:
@@ -285,6 +359,7 @@ def resolve_player_spell_action(
                 apply_damage_to_enemy(m, dmg)
                 if dmg > 0:
                     post_resolve_fn(m, _shred_ch, _attr_ch)
+                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
                 ctx["total_enemy_damage"] += dmg
                 if bounce_idx == 0:
                     combat_log.append(
@@ -306,7 +381,8 @@ def resolve_player_spell_action(
                     f"🛡️ **{target_enemy['name']}** is **Non-Corporeal** — physical resonance from **{spell['name']}** phased harmlessly through it (0 damage)!"
                 )
             else:
-                elem_mult = get_elemental_multiplier({sp_dmg_st: 1.0}, enemy_armor, enemy_attrs)
+                raw_elem_mult_st = get_elemental_multiplier({sp_dmg_st: 1.0}, enemy_armor, enemy_attrs)
+                elem_mult = raw_elem_mult_st
                 amp_map_st = player_attrs.get("elemental_amp") or {}
                 if isinstance(amp_map_st, dict) and sp_dmg_st in amp_map_st:
                     elem_mult *= (1.0 + min(0.60, max(0.0, float(amp_map_st[sp_dmg_st]))))
@@ -325,6 +401,16 @@ def resolve_player_spell_action(
                     armor_type_dt={} if spell.get("pierces_dt") else enemy_armor.get("type_dt", {}),
                     armor_base_dt=0 if spell.get("pierces_dt") else enemy_armor.get("base_dt", 0),
                 )
+                if m_dmg > 0 and _is_raw_spell_weakness_hit(sp_dmg_st, raw_elem_mult_st, enemy_attrs):
+                    from .bridges.world_bridge import is_tactical_intel_round_one as _sp_is_intel_r1_st
+
+                    if _sp_is_intel_r1_st(ctx, session):
+                        _sp_cctx_st = ctx.get("combat_context")
+                        _sp_ti_map_st = getattr(_sp_cctx_st, "target_intel", None)
+                        if isinstance(_sp_ti_map_st, dict):
+                            _sp_ti_st = _sp_ti_map_st.get(str(target_enemy.get("name") or "").strip())
+                            if isinstance(_sp_ti_st, dict) and _sp_ti_st.get("matched"):
+                                m_dmg = int(round(m_dmg * float(_sp_ti_st.get("weakness_dmg_mult", 1.0) or 1.0)))
                 m_dmg = _resolve_hit_tier(m_dmg, tier)
 
             if m_dmg > 0:
@@ -335,6 +421,7 @@ def resolve_player_spell_action(
                 )
                 apply_damage_to_enemy(target_enemy, m_dmg)
                 post_resolve_fn(target_enemy, _shred_st, _attr_st)
+                ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": target_enemy, "result": {"hit": True, "damage": m_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
                 ctx["total_enemy_damage"] += m_dmg
                 crit_tag = " *(Critical hit!)*" if tier == "crit_success" else ""
                 combat_log.append(
@@ -353,9 +440,8 @@ def resolve_player_spell_action(
         if ctx["total_enemy_damage"] > 0:
             if "vampiric" in spell_affixes:
                 leech_val = max(1, int(round(ctx["total_enemy_damage"] * 0.25)))
-                max_hp = acting_char_data.get("max_hp", 100)
                 old_hp = acting_char_data.get("hp", 0)
-                acting_char_data["hp"] = min(max_hp, old_hp + leech_val)
+                acting_char_data["hp"] = min(_eff_max_hp, old_hp + leech_val)
                 actual_leech = acting_char_data["hp"] - old_hp
                 player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + actual_leech
                 combat_log.append(f"🩸 **{acting_char_name}** siphoned **{actual_leech} HP** with Vampiric Touch!")
@@ -382,7 +468,7 @@ def resolve_player_spell_action(
             if ctx["total_enemy_damage"] > 0 and spell.get("lifesteal_pct") and not action.get("is_lethal_overdraw"):
                 _ls_val = max(1, int(round(ctx["total_enemy_damage"] * float(spell["lifesteal_pct"]))))
                 _old_h = int(acting_char_data.get("hp", 0) or 0)
-                acting_char_data["hp"] = min(int(acting_char_data.get("max_hp", 100) or 100), _old_h + _ls_val)
+                acting_char_data["hp"] = min(_eff_max_hp, _old_h + _ls_val)
                 _gained_h = acting_char_data["hp"] - _old_h
                 if _gained_h > 0:
                     player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + _gained_h
@@ -438,21 +524,22 @@ def resolve_player_spell_action(
             apply_status_effect(acting_char_data, f"Harmony ({spell['mono_attribute_buff'].title()}) [2 turns]", source="support_spell")
         if spell.get("heal_self_pct") or spell.get("heals_party_pct"):
             _hp_pct_s = float(spell.get("heals_party_pct") or spell.get("heal_self_pct") or 0.25)
-            heal_val = max(4, int(round(acting_char_data.get("max_hp", 70) * _hp_pct_s * emp_mult)))
+            heal_val = max(4, int(round(_eff_max_hp * _hp_pct_s * emp_mult)))
             if not action.get("is_lethal_overdraw"):
-                acting_char_data["hp"] = min(acting_char_data.get("max_hp", 100), acting_char_data.get("hp", 0) + heal_val)
+                acting_char_data["hp"] = min(_eff_max_hp, acting_char_data.get("hp", 0) + heal_val)
                 player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + heal_val
             combat_log.append(f"💚 **{acting_char_name}** invoked **{spell['name']}**: Restored **{heal_val} HP**.")
         elif "heal_amount" in spell:
-            heal_val = int(round(spell["heal_amount"] * emp_mult))
+            base_hybrid = compute_hybrid_spell_heal(spell, _eff_max_hp, float(player_attrs.get("matk", 20) or 20))
+            heal_val = int(round(base_hybrid * emp_mult))
             if tier == "crit_success":
                 heal_val = int(round(heal_val * 1.4))
-            acting_char_data["hp"] = min(acting_char_data.get("max_hp", 100), acting_char_data.get("hp", 0) + heal_val)
+            acting_char_data["hp"] = min(_eff_max_hp, acting_char_data.get("hp", 0) + heal_val)
             player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + heal_val
             combat_log.append(f"💚 **{acting_char_name}** cast **{spell['name']}**: Restored **{heal_val} HP**.")
         elif "mp_amount" in spell:
             mp_gain = int(round(spell["mp_amount"] * emp_mult))
-            acting_char_data["mp"] = min(acting_char_data.get("max_mp", 100), acting_char_data.get("mp", 0) + mp_gain)
+            acting_char_data["mp"] = min(_eff_max_mp, acting_char_data.get("mp", 0) + mp_gain)
             player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) + mp_gain
             combat_log.append(f"💙 **{acting_char_name}** cast **{spell['name']}**: Restored **{mp_gain} MP**.")
         else:

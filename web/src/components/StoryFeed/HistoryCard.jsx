@@ -183,8 +183,8 @@ export const getOutcomeTierTheme = (rawTier, rawTierLabel, rawStat) => {
   if (isCritSuccess) {
     return {
       key: 'crit_success',
-      badgeClass: 'bg-green-950/80 text-green-300 border-green-400/60 shadow-[0_0_8px_rgba(74,222,128,0.18)]',
-      textClass: 'text-[#4ade80]', // Bright green for Critical Success
+      badgeClass: 'bg-green-950/85 text-green-300 border-green-400/60 shadow-[0_0_8px_rgba(74,222,128,0.18)]',
+      textClass: 'hk-outcome-crit-success',
       accentBorderClass: 'border-green-400/60',
       icon: '🎲',
       defaultLabel: 'CRITICAL SUCCESS',
@@ -194,7 +194,7 @@ export const getOutcomeTierTheme = (rawTier, rawTierLabel, rawStat) => {
     return {
       key: 'crit_fail',
       badgeClass: 'bg-red-950/90 text-red-300 border-red-500/70 shadow-[0_0_8px_rgba(248,113,113,0.2)]',
-      textClass: 'text-[#f87171]', // Bright red for Critical Failure
+      textClass: 'hk-outcome-crit-fail',
       accentBorderClass: 'border-red-500/70',
       icon: '🎲',
       defaultLabel: 'CRITICAL FAILURE',
@@ -203,8 +203,8 @@ export const getOutcomeTierTheme = (rawTier, rawTierLabel, rawStat) => {
   if (isFail) {
     return {
       key: 'fail',
-      badgeClass: 'bg-[#2a1215]/90 text-[#d88282] border-red-900/70',
-      textClass: 'text-[#c86464]', // Dark red for Failure
+      badgeClass: 'bg-red-950/85 text-red-200 border-red-700/70',
+      textClass: 'hk-outcome-fail',
       accentBorderClass: 'border-red-900/70',
       icon: '🎲',
       defaultLabel: 'FAILURE',
@@ -213,8 +213,8 @@ export const getOutcomeTierTheme = (rawTier, rawTierLabel, rawStat) => {
   // Standard Success -> Dark green
   return {
     key: 'success',
-    badgeClass: 'bg-[#0f291e]/90 text-[#68c496] border-emerald-800/70',
-    textClass: 'text-[#3ca370]', // Dark green for Success
+    badgeClass: 'bg-emerald-950/85 text-emerald-200 border-emerald-700/70',
+    textClass: 'hk-outcome-success',
     accentBorderClass: 'border-emerald-700/60',
     icon: '🎲',
     defaultLabel: isSuccess ? 'SUCCESS' : 'RESOLVED',

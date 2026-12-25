@@ -462,21 +462,30 @@ const CharacterSheet = ({
   const coreStats = [
     { key: 'str_', label: 'STR', name: 'STR', val: character.str_ ?? 1, fullLabel: t('stats.str', 'Strength'), desc: t('stats.str_desc', 'Melee damage & carrying capacity'), icon: '💪' },
     { key: 'agi', label: 'AGI', name: 'AGI', val: character.agi ?? 1, fullLabel: t('stats.agi', 'Agility'), desc: t('stats.agi_desc', 'Turn initiative & evasion chance'), icon: '🏹' },
-    { key: 'int_', label: 'INT', name: 'INT', val: character.int_ ?? 1, fullLabel: t('stats.int', 'Intelligence'), desc: t('stats.int_desc', 'Spell power & EXP multiplier'), icon: '🧠' },
-    { key: 'end_', label: 'END', name: 'END', val: character.end_ ?? 1, fullLabel: t('stats.end', 'Endurance'), desc: t('stats.end_desc', 'Maximum HP, Mana & stamina pool'), icon: '🛡️' },
+    { key: 'int_', label: 'INT', name: 'INT', val: character.int_ ?? 1, fullLabel: t('stats.int', 'Intelligence'), desc: t('stats.int_desc', 'Max MP (primary), magic power & XP gain multiplier'), icon: '🧠' },
+    { key: 'end_', label: 'END', name: 'END', val: character.end_ ?? 1, fullLabel: t('stats.end', 'Endurance'), desc: t('stats.end_desc', 'Max HP, minor MP & damage threshold'), icon: '🛡️' },
     { key: 'per_', label: 'PER', name: 'PER', val: character.per_ ?? 1, fullLabel: t('stats.per', 'Perception'), desc: t('stats.per_desc', 'Noticing clues & ranged accuracy'), icon: '👁️' },
     { key: 'cha', label: 'CHA', name: 'CHA', val: character.cha ?? 1, fullLabel: t('stats.cha', 'Charisma'), desc: t('stats.cha_desc', 'Social persuasion & charm'), icon: '🗣️' },
     { key: 'luk', label: 'LUK', name: 'LUK', val: character.luk ?? 1, fullLabel: t('stats.luk', 'Luck'), desc: t('stats.luk_desc', 'Critical chance & serendipitous rolls'), icon: '🍀' },
   ];
 
+  const rawMagicDr = ca.magic_dr ?? 0;
+  const magicDrPct =
+    Math.abs(Number(rawMagicDr)) <= 1 && Number(rawMagicDr) !== 0
+      ? Number((Number(rawMagicDr) * 100).toFixed(1))
+      : Number(rawMagicDr || 0);
+
   const combatGrid = [
     { label: 'ATK', val: ca.attack_power ?? ca.atk ?? 0 },
     { label: 'MATK', val: ca.magic_attack ?? ca.matk ?? ca.spell_power ?? 0 },
-    { label: 'DEF', val: ca.defense ?? ca.def ?? 0 },
-    { label: 'MDEF', val: ca.magic_defense ?? ca.mdef ?? ca.magic_resist ?? 0 },
-    { label: 'Crit%', val: `${ca.crit_chance ?? ca.crit_pct ?? ca.crit ?? 0}%` },
+    { label: 'DEF', val: ca.phys_dt ?? ca.defense ?? ca.def ?? 0 },
+    { label: 'MDEF', val: ca.magic_dt ?? ca.magic_defense ?? ca.mdef ?? ca.magic_resist ?? 0 },
+    { label: 'MDR%', val: `${magicDrPct}%` },
+    { label: 'ACC%', val: `${ca.acc ?? ca.accuracy ?? 0}%` },
+    { label: 'Crit%', val: `${ca.crit_chance ?? ca.crit_success ?? ca.crit_pct ?? ca.crit ?? 0}%` },
     { label: 'EVA%', val: `${ca.evasion_chance ?? ca.evasion_pct ?? ca.evasion ?? ca.eva ?? 0}%` },
     { label: 'Block%', val: `${ca.block_chance ?? ca.block_pct ?? ca.block ?? 0}%` },
+    { label: 'INIT', val: ca.initiative ?? ca.init ?? 0 },
   ];
 
   const nextLevelXp = Math.max(100, (character.level || 1) * 100);

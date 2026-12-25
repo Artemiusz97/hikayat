@@ -1212,8 +1212,12 @@ def _sync_equipment_to_physical_state(
         current_scen = str(char.get("scenario") or "fantasy")
         gender = str(char.get("gender") or "")
         is_child = False
+        in_combat = False
         with get_conn() as conn:
-            s_row = conn.execute("SELECT id, status, scenario, extra_json FROM sessions WHERE id=?", (cand_sid,)).fetchone()
+            s_row = conn.execute(
+                "SELECT id, status, scenario, extra_json, nearby_enemies_json FROM sessions WHERE id=?",
+                (cand_sid,),
+            ).fetchone()
             if s_row and s_row["status"] in ("active", "waiting"):
                 active_sid = int(s_row["id"])
                 sess_dict = dict(s_row)
@@ -1229,6 +1233,28 @@ def _sync_equipment_to_physical_state(
                 current_scen = str(sess_dict.get("scenario") or current_scen)
                 from mechanics.characters.rosters.origin_mode import is_child_player_profile
                 is_child = is_child_player_profile(sess_dict, char)
+                try:
+                    raw_enemies = s_row["nearby_enemies_json"]
+                    parsed_enemies = json.loads(raw_enemies) if isinstance(raw_enemies, str) and raw_enemies.strip() else []
+                    has_live_enemy = False
+                    if isinstance(parsed_enemies, list):
+                        for en in parsed_enemies:
+                            if not isinstance(en, dict):
+                                continue
+                            en_st = str(en.get("status") or "").strip().lower()
+                            en_hp = en.get("hp", en.get("current_hp", 1))
+                            try:
+                                hp_pos = int(en_hp if en_hp is not None else 1) > 0
+                            except (TypeError, ValueError):
+                                hp_pos = True
+                            if hp_pos and en_st not in ("dead", "defeated", "fled", "incapacitated"):
+                                has_live_enemy = True
+                                break
+                    if has_live_enemy:
+                        from content import scenario_data as _sd_inv
+                        in_combat = bool(_sd_inv.is_mechanic_enabled(current_scen, "tactical_combat"))
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    in_combat = False
             elif not is_in_readonly_uow():
                 conn.execute("UPDATE characters SET active_session_id=NULL WHERE id=?", (char["id"],))
         if not active_sid:
@@ -1276,14 +1302,28 @@ def _sync_equipment_to_physical_state(
             for it in (main_w, off_w, shield)
             if isinstance(it, dict) and it.get("name")
         ]
-        if held_names:
-            state_patch["holding"] = " & ".join(held_names)
-        elif (
-            bool(mutated_slots & {"Main Weapon", "Off-Hand Weapon", "Shield"})
-            or changed_slot is None
-            or not existing_actor
-        ):
+        weapon_slot_mutated = bool(mutated_slots & {"Main Weapon", "Off-Hand Weapon", "Shield"})
+        is_full_sync = bool(changed_slot is None or not existing_actor)
+        if in_combat:
+            if held_names:
+                state_patch["holding"] = " & ".join(held_names)
+            elif weapon_slot_mutated or is_full_sync:
+                state_patch["holding"] = "Empty hands"
+        elif not existing_actor:
             state_patch["holding"] = "Empty hands"
+        elif weapon_slot_mutated:
+            prev_hold = str(existing_actor.get("holding") or "").strip()
+            if not held_names:
+                if not ps.normalize_holding_is_empty(prev_hold) and ps.classify_holding_kind(prev_hold) != "portable_prop":
+                    state_patch["holding"] = "Empty hands"
+            else:
+                if not ps.normalize_holding_is_empty(prev_hold) and ps.classify_holding_kind(prev_hold) == "weapon":
+                    state_patch["holding"] = " & ".join(held_names)
+
+        # Outfit-swap hygiene outside combat clears stale wet/bloodied conditions
+        if not in_combat and bool(mutated_slots & {"Inner Top", "Bottom", "Outer Top", "Armor"}):
+            state_patch["is_bloodied"] = 0
+            state_patch["is_wet"] = 0
 
         arm = equipment.get("Armor")
         outer_top = equipment.get("Outer Top")
@@ -1325,93 +1365,113 @@ def _sync_equipment_to_physical_state(
                 if isinstance(gv, list):
                     eq_garment_tags[str(gk)] = list(gv)
 
-        # Armor + Outer Top -> outerwear (direct 1:1 coverage rules)
+        # Armor + Outer Top -> outerwear (slot-scoped: never clobber untouched live states)
         arm_coverage = derive_armor_coverage(arm, arm_meta) if isinstance(arm, dict) else ""
-        if arm and arm_coverage != "concealable":
-            arm_name = str(arm.get("name", ""))
-            if outer_top:
-                outer_name = str(outer_top.get("name", ""))
-                garments["outerwear"] = {"state": "worn", "item_name": f"{outer_name} over {arm_name}"}
-                eq_garment_tags["outerwear"] = _merge_flat_tags(
-                    _extract_flat_item_tags(outer_top_meta, outer_top),
-                    _extract_flat_item_tags(arm_meta, arm),
-                )
-            else:
-                garments["outerwear"] = {"state": "worn", "item_name": arm_name}
+        if is_full_sync or bool(mutated_slots & {"Armor", "Outer Top"}):
+            if arm and arm_coverage != "concealable":
+                arm_name = str(arm.get("name", ""))
+                if outer_top:
+                    outer_name = str(outer_top.get("name", ""))
+                    garments["outerwear"] = {"state": "worn", "item_name": f"{outer_name} over {arm_name}"}
+                    eq_garment_tags["outerwear"] = _merge_flat_tags(
+                        _extract_flat_item_tags(outer_top_meta, outer_top),
+                        _extract_flat_item_tags(arm_meta, arm),
+                    )
+                else:
+                    garments["outerwear"] = {"state": "worn", "item_name": arm_name}
+                    eq_garment_tags["outerwear"] = _extract_flat_item_tags(arm_meta, arm)
+            elif outer_top:
+                garments["outerwear"] = {"state": "worn", "item_name": str(outer_top.get("name", ""))}
+                outer_tags = _extract_flat_item_tags(outer_top_meta, outer_top)
+                if arm:
+                    outer_tags = _merge_flat_tags(outer_tags, _extract_flat_item_tags(arm_meta, arm))
+                eq_garment_tags["outerwear"] = outer_tags
+            elif arm:
+                garments["outerwear"] = {"state": "worn", "item_name": str(arm.get("name", ""))}
                 eq_garment_tags["outerwear"] = _extract_flat_item_tags(arm_meta, arm)
-        elif outer_top:
-            garments["outerwear"] = {"state": "worn", "item_name": str(outer_top.get("name", ""))}
-            outer_tags = _extract_flat_item_tags(outer_top_meta, outer_top)
-            if arm:
-                outer_tags = _merge_flat_tags(outer_tags, _extract_flat_item_tags(arm_meta, arm))
-            eq_garment_tags["outerwear"] = outer_tags
-        elif arm:
-            garments["outerwear"] = {"state": "worn", "item_name": str(arm.get("name", ""))}
-            eq_garment_tags["outerwear"] = _extract_flat_item_tags(arm_meta, arm)
-        elif bool(mutated_slots & {"Armor", "Outer Top"}) or changed_slot is None or not existing_actor:
-            garments["outerwear"] = {"state": "none", "item_name": ""}
-            eq_garment_tags.pop("outerwear", None)
+            else:
+                garments["outerwear"] = {"state": "none", "item_name": ""}
+                eq_garment_tags.pop("outerwear", None)
 
-        # Inner Top -> top
-        if inner_top:
-            garments["top"] = {"state": "worn", "item_name": str(inner_top.get("name", ""))}
-            eq_garment_tags["top"] = _extract_flat_item_tags(inner_top_meta, inner_top)
-        elif "Inner Top" in mutated_slots or changed_slot is None or not existing_actor:
-            garments["top"] = {"state": "worn", "item_name": "Clothed"}
-            eq_garment_tags.pop("top", None)
+        # Inner Top -> top (slot-scoped)
+        if is_full_sync or "Inner Top" in mutated_slots:
+            if inner_top:
+                garments["top"] = {"state": "worn", "item_name": str(inner_top.get("name", ""))}
+                eq_garment_tags["top"] = _extract_flat_item_tags(inner_top_meta, inner_top)
+            else:
+                garments["top"] = {"state": "worn", "item_name": "Clothed"}
+                eq_garment_tags.pop("top", None)
 
-        # Bottom -> bottom (or covered by full_body Inner Top)
-        if inner_top and is_full_body_garment(inner_top, inner_top_meta):
-            garments["bottom"] = {"state": "worn", "item_name": f"Covered ({inner_top.get('name', '')})"}
-            eq_garment_tags["bottom"] = _extract_flat_item_tags(inner_top_meta, inner_top)
-        elif bot:
-            garments["bottom"] = {"state": "worn", "item_name": str(bot.get("name", ""))}
-            eq_garment_tags["bottom"] = _extract_flat_item_tags(bot_meta, bot)
-        elif "Bottom" in mutated_slots or changed_slot is None or not existing_actor:
-            garments["bottom"] = {"state": "worn", "item_name": "Clothed"}
-            eq_garment_tags.pop("bottom", None)
+        # Bottom -> bottom (slot-scoped; also updated when full-body Inner Top mutates)
+        prev_bot_val = ""
+        if isinstance(existing_actor, dict):
+            ex_g = existing_actor.get("clothing") if isinstance(existing_actor.get("clothing"), dict) else {}
+            raw_bv = ex_g.get("bottom")
+            prev_bot_val = str(raw_bv.get("item_name") if isinstance(raw_bv, dict) else raw_bv or "")
+        inner_covers_bot = bool(inner_top and is_full_body_garment(inner_top, inner_top_meta))
+        if (
+            is_full_sync
+            or "Bottom" in mutated_slots
+            or ("Inner Top" in mutated_slots and (inner_covers_bot or prev_bot_val.lower().startswith("covered (")))
+        ):
+            if inner_covers_bot:
+                garments["bottom"] = {"state": "worn", "item_name": f"Covered ({inner_top.get('name', '')})"}
+                eq_garment_tags["bottom"] = _extract_flat_item_tags(inner_top_meta, inner_top)
+            elif bot:
+                garments["bottom"] = {"state": "worn", "item_name": str(bot.get("name", ""))}
+                eq_garment_tags["bottom"] = _extract_flat_item_tags(bot_meta, bot)
+            else:
+                garments["bottom"] = {"state": "worn", "item_name": "Clothed"}
+                eq_garment_tags.pop("bottom", None)
 
-        # Head / Face / Gloves -> direct 1:1
+        # Head / Face / Gloves -> direct 1:1 (slot-scoped)
         for slot_key, garment_key, item_obj, item_meta in (
             ("Head", "head", head, head_meta),
             ("Face", "face", face, face_meta),
             ("Gloves", "gloves", gloves, gloves_meta),
         ):
+            if not (is_full_sync or slot_key in mutated_slots):
+                continue
             if item_obj:
                 garments[garment_key] = {"state": "worn", "item_name": str(item_obj.get("name", ""))}
                 eq_garment_tags[garment_key] = _extract_flat_item_tags(item_meta, item_obj)
-            elif slot_key in mutated_slots or changed_slot is None or not existing_actor:
+            else:
                 garments[garment_key] = {"state": "none", "item_name": ""}
                 eq_garment_tags.pop(garment_key, None)
 
-        # Shoes -> footwear
-        if shoes:
-            garments["footwear"] = {"state": "worn", "item_name": str(shoes.get("name", ""))}
-            eq_garment_tags["footwear"] = _extract_flat_item_tags(shoes_meta, shoes)
-        elif "Shoes" in mutated_slots or changed_slot is None or not existing_actor:
-            garments["footwear"] = {"state": "worn", "item_name": "Worn"}
-            eq_garment_tags.pop("footwear", None)
+        # Shoes -> footwear (slot-scoped)
+        if is_full_sync or "Shoes" in mutated_slots:
+            if shoes:
+                garments["footwear"] = {"state": "worn", "item_name": str(shoes.get("name", ""))}
+                eq_garment_tags["footwear"] = _extract_flat_item_tags(shoes_meta, shoes)
+            else:
+                garments["footwear"] = {"state": "worn", "item_name": "Worn"}
+                eq_garment_tags.pop("footwear", None)
 
-        # NSFW Undergarments (Non-Stripping Legacy Rule):
+        # NSFW Undergarments (Non-Stripping Legacy Rule + slot-scoped):
         # NEVER strip migrated under_top/under_bottom="Worn" on changed_slot=None or unrelated slots.
-        if is_undergarment_slots_enabled(current_scen, is_child=is_child):
+        if is_undergarment_slots_enabled(current_scen, is_child=is_child) and (
+            is_full_sync or bool(mutated_slots & {"Bra", "Underwear"})
+        ):
             bra_is_set = bool(bra and is_full_undergarment_set(bra, bra_meta))
-            if bra:
-                garments["under_top"] = {"state": "worn", "item_name": str(bra.get("name", ""))}
-                eq_garment_tags["under_top"] = _extract_flat_item_tags(bra_meta, bra)
-                if bra_is_set:
-                    garments["under_bottom"] = {"state": "worn", "item_name": str(bra.get("name", ""))}
-                    eq_garment_tags["under_bottom"] = _extract_flat_item_tags(bra_meta, bra)
-            elif "Bra" in mutated_slots and not is_male_gender(gender):
-                garments["under_top"] = {"state": "none", "item_name": "None (Bra-less)"}
-                eq_garment_tags.pop("under_top", None)
+            if (is_full_sync or "Bra" in mutated_slots):
+                if bra:
+                    garments["under_top"] = {"state": "worn", "item_name": str(bra.get("name", ""))}
+                    eq_garment_tags["under_top"] = _extract_flat_item_tags(bra_meta, bra)
+                    if bra_is_set:
+                        garments["under_bottom"] = {"state": "worn", "item_name": str(bra.get("name", ""))}
+                        eq_garment_tags["under_bottom"] = _extract_flat_item_tags(bra_meta, bra)
+                elif "Bra" in mutated_slots and not is_male_gender(gender):
+                    garments["under_top"] = {"state": "none", "item_name": "None (Bra-less)"}
+                    eq_garment_tags.pop("under_top", None)
 
-            if underwear:
-                garments["under_bottom"] = {"state": "worn", "item_name": str(underwear.get("name", ""))}
-                eq_garment_tags["under_bottom"] = _extract_flat_item_tags(underwear_meta, underwear)
-            elif "Underwear" in mutated_slots and not bra_is_set:
-                garments["under_bottom"] = {"state": "none", "item_name": "None (Commando)"}
-                eq_garment_tags.pop("under_bottom", None)
+            if (is_full_sync or "Underwear" in mutated_slots):
+                if underwear:
+                    garments["under_bottom"] = {"state": "worn", "item_name": str(underwear.get("name", ""))}
+                    eq_garment_tags["under_bottom"] = _extract_flat_item_tags(underwear_meta, underwear)
+                elif "Underwear" in mutated_slots and not bra_is_set:
+                    garments["under_bottom"] = {"state": "none", "item_name": "None (Commando)"}
+                    eq_garment_tags.pop("under_bottom", None)
 
         existing_wmeta["equipped_garment_tags"] = eq_garment_tags
         state_patch["wardrobe_meta"] = existing_wmeta

@@ -21,6 +21,7 @@ EFFORT_POINTS: Dict[str, float] = {
     "regular": 4.0,
     "daydream": 1.0,
     "excused": 2.0,
+    "medical_excuse": 0.0,
     "skipped": -4.0,
     "skipped_crackdown": -6.0,
 }
