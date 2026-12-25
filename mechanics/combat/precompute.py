@@ -752,6 +752,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
     initial_previous_node_id = str(session.get("previous_node_id") or "").strip() if isinstance(session, dict) else ""
     all_enemies_sparring = bool(enemies) and all(bool(m.get("sparring")) for m in enemies)
     from mechanics.world.folklore.folklore_mechanics import get_enemy_tether_state, try_resolve_zero_hp_tether
+    round_ctx_ref: Dict[str, Any] = {}
 
     def _register_kill(m: Dict[str, Any]) -> None:
         if m.get("hp", 0) <= 0 and m["name"] not in dead_enemies and m["name"] not in yielded_enemies and m["name"] not in fled_enemies:
@@ -774,8 +775,19 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                     burst_dmg = max(10, int(m.get("max_hp", 60) * 0.25))
                     target_player = living_allies[0] if living_allies else None
                     if target_player:
+                        vol_pre_lethal = None
+                        cur_round_ctx = round_ctx_ref.get("ctx")
+                        if isinstance(cur_round_ctx, dict) and any(target_player is pc for pc in (cur_round_ctx.get("player_chars") or ())):
+                            from .enemy_turn import _build_pre_lethal_callback
+
+                            vol_pre_lethal = _build_pre_lethal_callback(cur_round_ctx)
                         actual_burst = apply_damage_to_combatant(
-                            target=target_player, dmg=burst_dmg, attacker=m, combat_log=combat_log, is_anom_combat=is_anom_combat
+                            target=target_player,
+                            dmg=burst_dmg,
+                            attacker=m,
+                            combat_log=combat_log,
+                            is_anom_combat=is_anom_combat,
+                            pre_lethal_hook=vol_pre_lethal,
                         )
                         p_name = target_player.get("name", "Hero")
                         player_damage_by_name[p_name] = player_damage_by_name.get(p_name, 0) + actual_burst
@@ -942,6 +954,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         ctx["_defer_round_end_ledger"] = True
         rng = random.Random()
         ctx["rng"] = rng
+        round_ctx_ref["ctx"] = ctx
 
         execute_dynamic_round(ctx, rng)
         for _raw_act, _act_copy in action_pairs:
@@ -1476,6 +1489,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 pass
 
     if combat_over and isinstance(session, dict):
+        session.pop("_social_bridge_state", None)
         clear_all_combat_vanished(session)
 
     enemies_report_rows: List[Dict[str, Any]] = []

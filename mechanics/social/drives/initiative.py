@@ -1115,7 +1115,6 @@ def _build_initiative_context(
         or bool(elig.get("companion_suppressed"))
         or bool(elig.get("combat_suppressed"))
         or is_combat_or_live_enemies(sess)
-        or _is_post_combat_composure_active(sess, max(1, safe_int(turn_number, 1)))
     )
     allow_wants = bool(elig.get("allow_wants_romance")) and not blocked_ctx
     allow_lust = bool(elig.get("allow_lustful")) and not blocked_ctx
@@ -1304,13 +1303,10 @@ def resolve_npc_initiative(
         mutual_ties=mutual_ties,
     )
 
-    if (
-        is_combat_or_live_enemies(ctx.sess)
-        or ctx.elig.get("combat_suppressed")
-        or _is_post_combat_composure_active(ctx.sess, ctx.turn_number)
-    ):
+    if is_combat_or_live_enemies(ctx.sess) or ctx.elig.get("combat_suppressed"):
         return _build_initiative_result(s0_drive="none")
-    safe_s0 = "none" if ctx.blocked_ctx else _safe_s0_drive(ctx, default="none")
+    composure_buffer_active = _is_post_combat_composure_active(ctx.sess, ctx.turn_number)
+    safe_s0 = "none" if (ctx.blocked_ctx or composure_buffer_active) else _safe_s0_drive(ctx, default="none")
     if ctx.turn_mode == "player_declined":
         return _build_initiative_result(s0_drive=safe_s0)
     if ctx.turn_mode == "bid_accepted":
@@ -1327,14 +1323,18 @@ def resolve_npc_initiative(
     if player_escalated:
         return _resolve_escalated_pacing(ctx)
 
-    for resolver_fn in (
-        _resolve_post_climax_or_s6,
-        _resolve_proactive_milestone_bid,
-        _resolve_active_drive_step,
-    ):
-        res = resolver_fn(ctx)
-        if res is not None:
-            return res
+    pc_res = _resolve_post_climax_or_s6(ctx)
+    if pc_res is not None:
+        return pc_res
+
+    if not composure_buffer_active:
+        for resolver_fn in (
+            _resolve_proactive_milestone_bid,
+            _resolve_active_drive_step,
+        ):
+            res = resolver_fn(ctx)
+            if res is not None:
+                return res
 
     s0_res = _resolve_s0_cadence_bid(ctx, last_s0_bid_turn)
     if s0_res is not None:
@@ -1344,5 +1344,5 @@ def resolve_npc_initiative(
         mode="none",
         stage_target=ctx.stage_code,
         bluff_crack_triggered=ctx.bluff_cracked_now,
-        s0_drive=("none" if ctx.blocked_ctx else _safe_s0_drive(ctx, default="none")),
+        s0_drive=safe_s0,
     )

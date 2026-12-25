@@ -276,50 +276,6 @@ def resolve_extra_player_actions(ctx: Dict[str, Any]) -> None:
         combat_log.append(f"⚔️ **{ex_name}** attacked **{ex_foe['name']}**: Dealt **{ex_dmg} damage**.")
 
 
-def _pick_safe_target(
-    living_enemies: List[Dict[str, Any]],
-    is_non_lethal_active: bool,
-    trait_profile: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    if is_non_lethal_active:
-        safe_pool = list(living_enemies)
-    else:
-        safe_pool = [
-            e for e in living_enemies
-            if not (
-                e.get("requires_non_lethal_subdue") and (
-                    e.get("is_breached")
-                    or e.get("hp", 100) <= 1
-                    or (e.get("hp", 100) / max(1, e.get("max_hp", 100))) <= float(e.get("subdue_threshold_pct") or 0.35)
-                )
-            )
-        ] or list(living_enemies)
-
-    if isinstance(trait_profile, dict):
-        if trait_profile.get("prefers_debuffed_low_dt"):
-            return max(
-                safe_pool,
-                key=lambda e: (
-                    100 if _enemy_is_debuffed_or_exposed(e) else 0,
-                    -_enemy_effective_base_dt(e),
-                    -int(e.get("hp", 100) or 100),
-                ),
-            )
-        if trait_profile.get("prefers_burst"):
-            return max(
-                safe_pool,
-                key=lambda e: (
-                    int(e.get("tier_rank", 2) or 2) * 20
-                    + int((1.0 - (float(e.get("hp", 100) or 0) / max(1.0, float(e.get("max_hp", 100) or 100)))) * 30),
-                    -int(e.get("hp", 100) or 100),
-                ),
-            )
-
-    if is_non_lethal_active:
-        return min(safe_pool, key=lambda e: e.get("hp", 100))
-    return random.choice(safe_pool)
-
-
 def _sync_companion_state(
     comp: Dict[str, Any],
     active_party_npcs: List[Dict[str, Any]],
@@ -690,7 +646,11 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             heal_skill = {"id": "emergency_aid", "name": "Restorative Aid", "mana_cost": 6, "cooldown": 0, "heal_amount": comp_lvl * 6 + 15}
 
     if (critically_wounded or (debuffed_allies and _skill_can_cleanse(heal_skill))) and heal_skill:
-        triage_pool = critically_wounded if critically_wounded else debuffed_allies
+        if _skill_can_cleanse(heal_skill) and debuffed_allies:
+            wounded_and_debuffed = [a for a in debuffed_allies if a in critically_wounded]
+            triage_pool = wounded_and_debuffed if wounded_and_debuffed else debuffed_allies
+        else:
+            triage_pool = critically_wounded if critically_wounded else debuffed_allies
         heal_target = min(triage_pool, key=lambda a: float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100))))
         heal_cost = int(heal_skill.get("mana_cost", 0) or 0)
         heal_amt = int(heal_skill.get("heal_amount") or ((comp_lvl * 6 + 15) if not _skill_can_cleanse(heal_skill) else 0))
