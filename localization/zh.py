@@ -161,6 +161,11 @@ FOLKLORE_SANCTUARY_LABELS = {
 QUEST_UI_LABELS = {
     "quest_travel_to": "前往{dest}",
     "quest_wrap_up_and_head_to": "结束与{npc}的交谈，前往{dest}",
+    "chapter_bridge_advance_choice": "追查浮现的新线索",
+    "chapter_bridge_advance_with_teaser": "追查线索：{teaser}",
+    "chapter_bridge_debrief_choice": "与{npc}复盘刚才发生的事",
+    "prologue_horizon_default": "揭开城门之外悄然涌动的异样波澜。",
+    "bounty_board_locked_prologue": "完成序章即可解锁悬赏板。",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {

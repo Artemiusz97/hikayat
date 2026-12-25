@@ -169,6 +169,11 @@ FOLKLORE_SANCTUARY_LABELS = {
 QUEST_UI_LABELS = {
     "quest_travel_to": "Pergi ke {dest}",
     "quest_wrap_up_and_head_to": "Tamatkan perbualan dengan {npc} dan menuju ke {dest}",
+    "chapter_bridge_advance_choice": "Ikuti petunjuk yang muncul",
+    "chapter_bridge_advance_with_teaser": "Ikuti petunjuk: {teaser}",
+    "chapter_bridge_debrief_choice": "Bincang dengan {npc} tentang apa yang baru berlaku",
+    "prologue_horizon_default": "Bongkar gangguan senyap yang mula muncul di luar gerbang.",
+    "bounty_board_locked_prologue": "Selesaikan Prolog untuk membuka Papan Tugasan.",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {

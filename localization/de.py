@@ -167,6 +167,11 @@ FOLKLORE_SANCTUARY_LABELS = {
 QUEST_UI_LABELS = {
     "quest_travel_to": "Begib dich zu {dest}",
     "quest_wrap_up_and_head_to": "Verabschiede dich von {npc} und begib dich zu {dest}",
+    "chapter_bridge_advance_choice": "Der neuen Spur folgen",
+    "chapter_bridge_advance_with_teaser": "Spur folgen: {teaser}",
+    "chapter_bridge_debrief_choice": "Sprich mit {npc} über das gerade Geschehene",
+    "prologue_horizon_default": "Enthülle die stille Unruhe, die sich jenseits des Tors regt.",
+    "bounty_board_locked_prologue": "Schließe den Prolog ab, um das Auftragsbrett freizuschalten.",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {

@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 import asyncio
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 import inspect
 import json
@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 
 import db
 from db import adb
+import game_engine
 from mechanics.system import skill_check
 from mechanics.system.text_bounds import (
     CALENDAR_PIN_TEXT_MAX,
@@ -1425,6 +1426,7 @@ class StartAdventureRequest(BaseModel):
     character_id: Optional[int] = None
     async_start: Optional[bool] = False
     is_public: Optional[bool] = None
+    skip_prologue: bool = False
 
     @field_validator(
         "char_class",
@@ -1781,6 +1783,98 @@ class CalendarPinUpdateRequest(BaseModel):
     @classmethod
     def normalize_pin_text(cls, v: Any) -> Any:
         return _normalize_text_for_bounds(v)
+
+
+_VALID_CAMPAIGN_PHASES: frozenset[str] = frozenset({"prologue", "chapter_aftermath", "chapter_active"})
+
+
+def _read_session_bridge_attr(session: Mapping[str, Any] | None, key: str, default: Any = None) -> Any:
+    if not isinstance(session, Mapping):
+        return default
+    if key in session and session.get(key) is not None:
+        return session.get(key)
+    extra = session.get("extra")
+    if isinstance(extra, Mapping) and key in extra and extra.get(key) is not None:
+        return extra.get(key)
+    raw_extra = session.get("extra_json")
+    if isinstance(raw_extra, str) and raw_extra.strip():
+        try:
+            parsed = json.loads(raw_extra)
+            if isinstance(parsed, Mapping) and key in parsed and parsed.get(key) is not None:
+                return parsed.get(key)
+        except (TypeError, ValueError):
+            return default
+    return default
+
+
+def resolve_session_ui_language(
+    session: Mapping[str, Any] | None,
+    user_settings: Mapping[str, Any] | None = None,
+    ui_lang: str | None = None,
+) -> str:
+    """Resolve effective 2-letter UI language from explicit override, user settings, or session."""
+    sess = session if isinstance(session, Mapping) else {}
+    settings = user_settings if isinstance(user_settings, Mapping) else {}
+    raw = (
+        ui_lang
+        or settings.get("ui_language")
+        or settings.get("language")
+        or sess.get("ui_language")
+        or sess.get("narration_language")
+        or sess.get("language")
+        or "en"
+    )
+    return str(raw or "en").strip().lower()[:2] or "en"
+
+
+def project_campaign_bridge_fields(
+    session: Mapping[str, Any] | None,
+    *,
+    scen_key: str = "",
+    lang: str = "en",
+    custom_tags: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Build canonical Prologue, chapter bridge, bounty-lock, and veiled-goal projection fields."""
+    sess = session if isinstance(session, Mapping) else {}
+    raw_phase = str(_read_session_bridge_attr(sess, "campaign_phase", "chapter_active") or "").strip().lower()
+    campaign_phase = raw_phase if raw_phase in _VALID_CAMPAIGN_PHASES else "chapter_active"
+
+    raw_bridge = _read_session_bridge_attr(sess, "chapter_bridge", None)
+    chapter_bridge: Optional[Dict[str, Any]] = dict(raw_bridge) if isinstance(raw_bridge, Mapping) else None
+
+    eff_sess_probe: Dict[str, Any] = {
+        **dict(sess),
+        "campaign_phase": campaign_phase,
+        "chapter_bridge": chapter_bridge,
+    }
+    bounty_locked_reason: Optional[str] = (
+        "prologue" if game_engine.is_bounty_board_locked_for_prologue(eff_sess_probe) else None
+    )
+
+    raw_veiled = _read_session_bridge_attr(sess, "campaign_end_goals_veiled", None)
+    campaign_end_goals_veiled = bool(raw_veiled) or (bounty_locked_reason == "prologue")
+
+    eff_scen = str(scen_key or _read_session_bridge_attr(sess, "scenario", "fantasy") or "fantasy")
+    eff_tags = custom_tags
+    if eff_tags is None:
+        raw_tags = _read_session_bridge_attr(sess, "custom_tags", None)
+        if isinstance(raw_tags, (list, tuple)):
+            eff_tags = [str(t).strip() for t in raw_tags if str(t or "").strip()]
+        elif isinstance(raw_tags, str) and raw_tags.strip():
+            eff_tags = [p.strip() for p in raw_tags.split(",") if p.strip()]
+    prologue_horizon_text = (
+        game_engine.get_prologue_horizon_text(eff_scen, lang=lang, custom_tags=eff_tags)
+        if campaign_end_goals_veiled
+        else ""
+    )
+
+    return {
+        "campaign_phase": campaign_phase,
+        "chapter_bridge": chapter_bridge,
+        "bounty_board_locked_reason": bounty_locked_reason,
+        "campaign_end_goals_veiled": campaign_end_goals_veiled,
+        "prologue_horizon_text": prologue_horizon_text,
+    }
 
 
 

@@ -152,6 +152,11 @@ FOLKLORE_SANCTUARY_LABELS = {
 QUEST_UI_LABELS = {
     "quest_travel_to": "Travel to {dest}",
     "quest_wrap_up_and_head_to": "Wrap up with {npc} and head to {dest}",
+    "chapter_bridge_advance_choice": "Follow the emerging lead",
+    "chapter_bridge_advance_with_teaser": "Follow the lead: {teaser}",
+    "chapter_bridge_debrief_choice": "Debrief with {npc} about what just happened",
+    "prologue_horizon_default": "Uncover the quiet disturbance stirring beyond the gate.",
+    "bounty_board_locked_prologue": "Complete the Prologue to unlock the Bounty Board.",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {

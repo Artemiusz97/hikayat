@@ -40,6 +40,8 @@ from ...deps import (
     enrich_session_party_members,
     logger,
     manager,
+    project_campaign_bridge_fields,
+    resolve_session_ui_language,
 )
 from .in_flight import (
     _LAST_TURN_ERRORS,
@@ -2692,6 +2694,24 @@ def _enrich_session_for_client_body(
     else:
         session["combat_context"] = None
         session["predicted_initiative"] = []
+
+    _bridge_lang = resolve_session_ui_language(session, user_settings=user_settings, ui_lang=ui_lang)
+    _bridge_fields = project_campaign_bridge_fields(
+        session,
+        scen_key=scen_key_check,
+        lang=_bridge_lang,
+    )
+    session.update(_bridge_fields)
+    if _bridge_fields["campaign_end_goals_veiled"]:
+        session["campaign_end_goals"] = []
+        if "campaign_end_goals_json" in session:
+            session["campaign_end_goals_json"] = "[]"
+    elif "campaign_end_goals" not in session and sid_int > 0:
+        session["campaign_end_goals"] = list(db.get_session_campaign_goals(sid_int) or [])
+    if isinstance(session.get("active_story_quest"), dict):
+        _enr_asq = dict(session["active_story_quest"])
+        _enr_asq["is_prologue"] = bool(game_engine.is_prologue_quest(_enr_asq))
+        session["active_story_quest"] = _enr_asq
 
     return session
 

@@ -169,6 +169,11 @@ FOLKLORE_SANCTUARY_LABELS = {
 QUEST_UI_LABELS = {
     "quest_travel_to": "Udaj się do {dest}",
     "quest_wrap_up_and_head_to": "Zakończ rozmowę z {npc} i udaj się do {dest}",
+    "chapter_bridge_advance_choice": "Podążaj za nowym tropem",
+    "chapter_bridge_advance_with_teaser": "Sprawdź trop: {teaser}",
+    "chapter_bridge_debrief_choice": "Porozmawiaj z {npc} o tym, co właśnie się stało",
+    "prologue_horizon_default": "Odkryj ciche poruszenie narastające tuż za bramą.",
+    "bounty_board_locked_prologue": "Ukończ Prolog, aby odblokować Tablicę Zleceń.",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {
