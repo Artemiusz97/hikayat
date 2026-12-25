@@ -688,7 +688,11 @@ def ensure_venue_staff_seeded(
 
     base_slots: list[dict[str, Any]] = []
     if not has_non_faction_staff and is_staffable:
-        base_slots = [dict(s) for s in (blueprint.get("staff_slots") or ())[:4] if isinstance(s, Mapping)]
+        all_bp_slots = [dict(s) for s in (blueprint.get("staff_slots") or ()) if isinstance(s, Mapping)]
+        base_slots = [
+            s for idx_s, s in enumerate(all_bp_slots)
+            if idx_s < 4 or str(s.get("seed_mode") or "").strip().lower() == "eager"
+        ]
     role_specs = base_slots + [
         s for s in injected_slots if f"{nid}:{str(s.get('slot_key') or '').strip()}" not in existing_slot_keys
     ]

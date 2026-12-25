@@ -438,6 +438,21 @@ async def start_adventure(
         )
         if is_population_seeding_supported(scenario_key):
             await adb(ensure_world_population_seeded, session_id, scenario_key, session=session, turn_number=0)
+        if scenario_data.is_school_scenario(scenario_key) or is_anom_hs:
+            def _seed_eager_staff_room_sync() -> None:
+                if db.get_world_node(session_id, "loc_staff_room"):
+                    from mechanics.world import ensure_venue_staff_seeded
+
+                    ensure_venue_staff_seeded(
+                        session_id,
+                        "loc_staff_room",
+                        scen_key=scenario_key,
+                        current_day=1,
+                        turn_number=0,
+                        session=session,
+                    )
+
+            await adb(_seed_eager_staff_room_sync)
         from mechanics.world.venues.world_forge_seeder import forge_world_state
         await forge_world_state(session, party)
 

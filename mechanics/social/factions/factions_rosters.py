@@ -56,18 +56,20 @@ def _match_school_roster_to_faction(
     fac_lower = faction_name.lower()
     excl_low = {str(x).strip().lower() for x in (exclude_names or set()) if x}
 
-    # Exclude Faculty from student clubs, councils, and gangs unless explicitly a faculty faction
+    # Exclude Faculty and town citizens from student clubs, councils, and gangs unless explicitly a faculty faction
     is_faculty_faction = any(k in fac_lower for k in ("faculty", "staff", "teacher", "administration", "board"))
+    non_student_grades = ("faculty", "citizen", "youth peer", "staff", "adult", "civilian")
     pool = [
         c for c in school_roster
         if (str(c.get("grade", "")).strip().lower() == "faculty") == is_faculty_faction
         and str(c.get("grade", "")).strip().lower() not in ("citizen", "youth peer")
+        and (is_faculty_faction or str(c.get("grade", "")).strip().lower() not in non_student_grades)
         and str(c.get("name", "")).strip().lower() not in excl_low
     ]
-    if not pool and not excl_low:
+    if not pool and not excl_low and not is_faculty_faction:
         pool = [
             c for c in school_roster
-            if str(c.get("grade", "")).strip().lower() not in ("faculty", "citizen", "youth peer")
+            if str(c.get("grade", "")).strip().lower() not in non_student_grades
         ]
 
     is_nsfw_club_faction = (
@@ -130,7 +132,7 @@ def _match_school_roster_to_faction(
                 fac_str = str(c.get("primary_facility", "")).lower()
                 club_str = str(c.get("club", "")).lower()
                 comb_turf = f"{fac_str} {club_str} {r_low}"
-                if clique in ("Rebels", "Slackers") or re.search(r"\b(delinquent|rebel|slacker)\b", r_low):
+                if clique in ("Rebels", "Slackers") or "delinquent" in club_str or re.search(r"\b(delinquent|rebel|slacker)\b", r_low):
                     if (is_boiler_turf and ("boiler" in comb_turf or "abandoned" in comb_turf)) or (
                         is_shed_turf and ("behind gym" in comb_turf or "shed" in comb_turf)
                     ):

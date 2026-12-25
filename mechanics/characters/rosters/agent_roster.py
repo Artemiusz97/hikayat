@@ -1658,16 +1658,36 @@ def _build_merged_anomalous_high_school_directory(
     scen_key: str,
     agent_roster: List[Dict[str, Any]],
     player_gender: str = "",
+    *,
+    reuse_existing_dir: bool = False,
 ) -> List[Dict[str, Any]]:
     """
-    Merges the Civilian Campus & Town Directory (`generate_campus_directory`) with ONLY the
+    Merges the student-only High School directory (`generate_campus_directory`) with ONLY the
     20 Student Special Agents for `anomalous_high_school` (never the 48 Adult Special Agents).
-    Ensures civilian records carry explicit `age_group` ("adult" vs "teen"), `standing`, and `anomalous_npc_tag="civilian"`.
+    When `reuse_existing_dir=True` and `school_directory` already holds the full student roster,
+    reuses those rows instead of regenerating a second non-deterministic name set.
     """
-    from mechanics.characters.rosters.school_roster import generate_campus_directory
-    civilians = generate_campus_directory(session_id, scen_key=scen_key, player_gender=player_gender)
+    from mechanics.characters.rosters.school_roster import NSFW_FACTION_TEMPLATES, generate_campus_directory
+
     agent_names_low = {str(a.get("name") or "").strip().lower() for a in agent_roster}
     agent_ids_low = {str(a.get("npc_id") or "").strip().lower() for a in agent_roster}
+    expected_civ_count = 64 + (len(NSFW_FACTION_TEMPLATES) if scenario_data.is_nsfw_scenario(scen_key) else 0)
+    civilians: List[Dict[str, Any]] = []
+    if reuse_existing_dir and session_id:
+        cur_rows = db.get_school_roster(session_id) or []
+        existing_regular = [
+            r for r in cur_rows
+            if isinstance(r, dict)
+            and str(r.get("grade") or "") in ("Freshman", "Sophomore", "Junior", "Senior")
+            and not r.get("is_special_agent")
+            and not r.get("is_student_agent")
+            and str(r.get("npc_id") or "").strip().lower() not in agent_ids_low
+            and str(r.get("name") or "").strip().lower() not in agent_names_low
+        ]
+        if len(existing_regular) >= 48:
+            civilians = existing_regular[:expected_civ_count]
+    if not civilians:
+        civilians = generate_campus_directory(session_id, scen_key=scen_key, player_gender=player_gender)
 
     merged: List[Dict[str, Any]] = []
     for idx, civ in enumerate(civilians):
@@ -1784,7 +1804,7 @@ def ensure_anomalous_agent_roster(session_id: int | dict | str | None, scen_key:
                     db.delete_school_roster_entries(session_id, sorted(adult_agent_ids & cur_ids))
                 if not cur_dir or missing_student_agents:
                     merged_dir = _build_merged_anomalous_high_school_directory(
-                        session_id, scen_key, existing_roster, player_gender=player_gender
+                        session_id, scen_key, existing_roster, player_gender=player_gender, reuse_existing_dir=True
                     )
                     db.save_school_roster(session_id, merged_dir)
             except Exception:
@@ -1801,6 +1821,16 @@ def ensure_anomalous_agent_roster(session_id: int | dict | str | None, scen_key:
     from mechanics.social.factions.factions_engine import get_anomalous_faction_state, infer_anomalous_faction_archetype
     fac_state = get_anomalous_faction_state(session_id)
     player_faction_arch = str(fac_state.get("faction_archetype_key") or "public_agency").strip()
+
+    # Re-entrancy guard: get_anomalous_faction_state -> ensure_starter_factions may have already seeded the roster
+    refreshed_sess = db.get_session(session_id) or {}
+    refreshed_roster = refreshed_sess.get("anomalous_agent_roster") or (
+        refreshed_sess.get("extra", {}).get("anomalous_agent_roster")
+        if isinstance(refreshed_sess.get("extra"), dict)
+        else None
+    )
+    if isinstance(refreshed_roster, list) and len(refreshed_roster) == expected_agent_count:
+        return refreshed_roster
 
     factions = db.get_factions(session_id) or []
     roster = generate_anomalous_special_agents_roster(session_id, scen_key=scen_key, factions=factions, player_gender=player_gender)
@@ -1828,7 +1858,7 @@ def ensure_anomalous_agent_roster(session_id: int | dict | str | None, scen_key:
     if is_hybrid_hs:
         try:
             merged_dir = _build_merged_anomalous_high_school_directory(
-                session_id, scen_key, roster, player_gender=player_gender
+                session_id, scen_key, roster, player_gender=player_gender, reuse_existing_dir=True
             )
             db.save_school_roster(session_id, merged_dir)
         except Exception:

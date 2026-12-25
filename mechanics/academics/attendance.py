@@ -446,6 +446,33 @@ def initialize_academic_session(
 
     homeroom_classmates = _ensure_homeroom_classmates(sid, scenario_key)
 
+    if not db.is_in_readonly_uow():
+        try:
+            existing_staff = db.get_world_roster(
+                sid, workplace_node_id="loc_staff_room", include_legacy_rosters=False
+            )
+            has_roster_faculty = any(
+                str(r.get("staff_status") or "active").strip().lower() == "active"
+                and str(r.get("origin") or "").strip().lower() != "school_directory"
+                for r in existing_staff
+            )
+            has_legacy_faculty = any(
+                str(r.get("grade") or "").strip().lower() == "faculty"
+                for r in db.get_school_roster(sid)
+            )
+            if not has_roster_faculty and not has_legacy_faculty and db.get_world_node(sid, "loc_staff_room"):
+                from mechanics.world import ensure_venue_staff_seeded
+
+                ensure_venue_staff_seeded(
+                    sid,
+                    "loc_staff_room",
+                    scen_key=scenario_key,
+                    current_day=1,
+                    turn_number=int(turn_number),
+                )
+        except sqlite3.OperationalError:
+            pass
+
     if is_anomalous_high_school_scenario(scenario_key):
         sess_meta = db.get_session_meta(sid) or {}
         if not is_student_academic_session(scenario_key, _resolve_origin_mode(sess_meta)):
