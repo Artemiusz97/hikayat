@@ -33,6 +33,8 @@ from mechanics.world.presence.npc_schedule import is_high_school_setting
 from mechanics.world.presence.presence_graph import (
     adapt_legacy_entry_for_presence,
     is_deceased_or_arrested,
+    is_discreet_or_secluded_room,
+    is_private_home_or_wilderness,
     merge_npc_records,
     npc_aliases,
     parse_dict,
@@ -384,7 +386,13 @@ def preload_presence_context(
             and not t_state_zp.get("venue_profile")
             and not t_state_zp.get("npc_slots")
         )
-        if not is_bare_zone:
+        is_no_patron_node = (
+            is_bare_zone
+            or str(t_state_zp.get("venue_profile") or "").strip().lower() == "none"
+            or is_private_home_or_wilderness(target_node, eff_node_id, eff_loc, None)
+            or is_discreet_or_secluded_room(target_node)
+        )
+        if not is_no_patron_node:
             hier_roles = get_node_hierarchy_roles_in_memory(eff_node_id, nodes_by_id)
             parent_zone = hier_roles.get("zone")
             if isinstance(parent_zone, dict):

@@ -1125,6 +1125,8 @@ def _select_zone_pool_for_ctx(
         return []
     staged_zp = (ctx.staged_roster_ops or {}).get("zone_pool_seeds") or []
     if not ctx.persist_db and staged_zp:
+        if db.is_in_readonly_uow():
+            return []
         with db.UnitOfWork() as uow_conn:
             with db.savepoint(uow_conn, "sp_preview_zone_pool", rollback_always=True):
                 for op in staged_zp:
@@ -1716,30 +1718,31 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
                     if fv:
                         exclude_ids.add(fv)
 
-            remaining_seats = max(0, bystander_cap - admitted)
-            zp_selected = (
-                _select_zone_pool_for_ctx(
-                    ctx,
-                    ctx.target_node,
-                    zone_node,
-                    realm_node,
-                    min(remaining_seats, target_patrons),
-                    exclude_ids,
-                )
-                if remaining_seats > 0
-                else []
+            zp_candidates = _select_zone_pool_for_ctx(
+                ctx,
+                ctx.target_node,
+                zone_node,
+                realm_node,
+                target_patrons,
+                exclude_ids,
             )
-            zp_selected_ids: set[str] = set()
-            zp_admitted_count = 0
             zp_by_pair: dict[str, list[dict[str, Any]]] = {}
-            for zp_row in zp_selected:
+            for zp_row in zp_candidates:
                 zp_bi = zp_row.get("basic_info") if isinstance(zp_row.get("basic_info"), Mapping) else {}
                 pk = str(zp_bi.get("zone_pool_pair_key") or "").strip()
                 if pk:
                     zp_by_pair.setdefault(pk, []).append(zp_row)
             zp_pair_partner: dict[str, str] = {}
-            for pair_rows in zp_by_pair.values():
-                if len(pair_rows) == 2:
+            zp_units: list[list[dict[str, Any]]] = []
+            seen_pair_keys: set[str] = set()
+            for zp_row in zp_candidates:
+                zp_bi = zp_row.get("basic_info") if isinstance(zp_row.get("basic_info"), Mapping) else {}
+                pk = str(zp_bi.get("zone_pool_pair_key") or "").strip()
+                if pk and len(zp_by_pair.get(pk) or ()) == 2:
+                    if pk in seen_pair_keys:
+                        continue
+                    seen_pair_keys.add(pk)
+                    pair_rows = zp_by_pair[pk]
                     id0 = str(pair_rows[0].get("npc_id") or "")
                     id1 = str(pair_rows[1].get("npc_id") or "")
                     nm0 = str(pair_rows[0].get("name") or "")
@@ -1748,39 +1751,27 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
                         zp_pair_partner[id0] = nm1
                     if id1 and nm0:
                         zp_pair_partner[id1] = nm0
+                    zp_units.append(pair_rows)
+                else:
+                    zp_units.append([zp_row])
 
-            for zp_row in zp_selected:
-                zp_id = str(zp_row.get("npc_id") or "").strip()
-                zp_extra: dict[str, Any] = {"is_zone_pool_patron": True}
-                if zp_id in zp_pair_partner:
-                    zp_extra["paired_with"] = zp_pair_partner[zp_id]
-                if admitted >= bystander_cap:
-                    overflow += 1
-                    ctx.tier5_overflow_candidates.append(dict(zp_row))
+            for zp_unit in zp_units:
+                if admitted + len(zp_unit) > bystander_cap:
+                    overflow += len(zp_unit)
+                    for ov_zp in zp_unit:
+                        ctx.tier5_overflow_candidates.append(dict(ov_zp))
                     continue
-                staged_zp = ctx.stage(zp_row, 5, "schedule", extra=zp_extra)
-                if staged_zp is not None:
-                    admitted += 1
-                    zp_admitted_count += 1
-                    if zp_id:
-                        zp_selected_ids.add(zp_id.lower())
-                    zp_nm = str(zp_row.get("name") or "").strip().lower()
-                    if zp_nm:
-                        zp_selected_ids.add(zp_nm)
-
-            rem_demand = max(0, target_patrons - zp_admitted_count)
-            if rem_demand > 0:
-                zp_overflow_rows = _select_zone_pool_for_ctx(
-                    ctx,
-                    ctx.target_node,
-                    zone_node,
-                    realm_node,
-                    rem_demand,
-                    exclude_ids | zp_selected_ids,
-                )
-                overflow += len(zp_overflow_rows)
-                for ov_zp in zp_overflow_rows:
-                    ctx.tier5_overflow_candidates.append(dict(ov_zp))
+                for zp_row in zp_unit:
+                    zp_id = str(zp_row.get("npc_id") or "").strip()
+                    zp_extra: dict[str, Any] = {"is_zone_pool_patron": True}
+                    if zp_id in zp_pair_partner:
+                        zp_extra["paired_with"] = zp_pair_partner[zp_id]
+                    staged_zp = ctx.stage(zp_row, 5, "schedule", extra=zp_extra)
+                    if staged_zp is not None:
+                        admitted += 1
+                    else:
+                        overflow += 1
+                        ctx.tier5_overflow_candidates.append(dict(zp_row))
 
     amb_units = _group_tier5_units(ctx, ambient_candidates)
     if bystander_cap > 0 and (admitted + sum(len(u) for u in amb_units)) > bystander_cap:
