@@ -5,7 +5,7 @@ Does not belong here: SQLite savepoint wrapping, chapter climax transitions, or 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import logging
 from typing import Any, Callable
 
@@ -18,6 +18,82 @@ from .items_comms import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _tone_bucket_for_session(session: dict[str, Any] | None) -> str:
+    from game_engine.quests.story_director import resolve_genre_tone_bucket
+
+    if not isinstance(session, dict):
+        return "fantasy"
+    raw_tags = session.get("custom_tags")
+    tags = list(raw_tags) if isinstance(raw_tags, (list, tuple)) else None
+    return resolve_genre_tone_bucket(str(session.get("scenario") or "fantasy"), tags)
+
+
+def _extract_stage_payoff_meta(
+    session_id: int,
+    quest_id: str,
+    stage_index: int,
+    res_meta: dict[str, Any] | None = None,
+) -> tuple[dict[str, str], dict[str, str], list[str]]:
+    """Read-only lookup for stage `beat_contract`, `key_clue` preview, and open approaches."""
+    beat_out = {"reveal": "", "handover": "", "next_pointer": ""}
+    kc_preview = {"title": "", "lead_text": "", "discovery_text": ""}
+    open_approaches: list[str] = []
+    if not session_id or not quest_id:
+        return beat_out, kc_preview, open_approaches
+    dos = db.get_quest_dossier(session_id, quest_id)
+    if not isinstance(dos, dict):
+        return beat_out, kc_preview, open_approaches
+    climax = dos.get("climax_spec") if isinstance(dos.get("climax_spec"), dict) else {}
+    stages = [s for s in (climax.get("main_stages") or []) if isinstance(s, dict)]
+    target_st = None
+    for st in stages:
+        if int(st.get("stage_index") or 0) == int(stage_index):
+            target_st = st
+            break
+    if target_st is None:
+        return beat_out, kc_preview, open_approaches
+    bc = target_st.get("beat_contract") if isinstance(target_st.get("beat_contract"), dict) else {}
+    beat_out["reveal"] = str(bc.get("reveal") or "").strip()
+    beat_out["handover"] = str(bc.get("handover") or "").strip()
+    beat_out["next_pointer"] = str(bc.get("next_pointer") or "").strip()
+
+    kc = target_st.get("key_clue") if isinstance(target_st.get("key_clue"), dict) else {}
+    kc_preview["title"] = str(kc.get("title") or target_st.get("stage_label") or "").strip()
+    kc_preview["lead_text"] = str(kc.get("lead_text") or beat_out["reveal"] or "").strip()
+
+    matched_src_id = str((res_meta or {}).get("matched_clue_source_id") or "").strip()
+    matched_src_dict = (res_meta or {}).get("matched_clue_source") if isinstance((res_meta or {}).get("matched_clue_source"), dict) else {}
+    disc_txt = str(matched_src_dict.get("discovery_text") or "").strip()
+    sources = [s for s in (target_st.get("clue_sources") or []) if isinstance(s, dict)]
+    for src in sources:
+        src_id = str(src.get("source_id") or "").strip()
+        if matched_src_id and src_id == matched_src_id and not disc_txt:
+            disc_txt = str(src.get("discovery_text") or src.get("approach_hint") or "").strip()
+        if str(src.get("status") or "open").lower() == "open":
+            hint = str(src.get("approach_hint") or src.get("label") or "").strip()
+            if hint:
+                open_approaches.append(hint)
+    if not disc_txt and sources:
+        disc_txt = str(sources[0].get("discovery_text") or sources[0].get("approach_hint") or "").strip()
+    kc_preview["discovery_text"] = disc_txt
+    return beat_out, kc_preview, open_approaches
+
+
+def _optional_effect_lines(opt_delta: dict[str, Any]) -> list[str]:
+    effects: list[str] = []
+    if int(opt_delta.get("aid_dc_reduction") or 0) > 0:
+        effects.append("the final confrontation is weakened")
+    if opt_delta.get("bypass_unlocked"):
+        effects.append("a bypass route into the climax is now unlocked")
+    if opt_delta.get("threat_clock_pushed_back"):
+        effects.append("mounting opposition pressure has been pushed back")
+    if opt_delta.get("discovered_clue"):
+        effects.append("fresh corroborating evidence emerged for the case")
+    if opt_delta.get("alternative_deal"):
+        effects.append("an alternative bargain reshapes the outcome")
+    return effects
 
 
 @dataclass
@@ -50,6 +126,8 @@ class _PreTurnWaypointContext:
     waypoint_notices: list[dict[str, Any]]
     completed_sub_quests: list[dict[str, Any]]
     staged_advances: dict[str, dict[str, Any]]
+    preview_key_clue: dict[str, str] = field(default_factory=dict)
+    optional_consequences: list[dict[str, Any]] = field(default_factory=list)
 
 
 def resolve_top_level_quest_waypoint(
@@ -242,6 +320,7 @@ def resolve_top_level_quest_waypoint(
                         )
                         if appr_eff.get("directive"):
                             directives.append(appr_eff["directive"])
+                        granted_item = None
                         if not res_adv.get("all_stages_complete"):
                             if ("anomaly_bp:" in str(q.get("quest_notes") or "") or "anomaly_blueprint:" in str(q.get("quest_notes") or "")) and "dossier_revealed:1" not in str(q.get("quest_notes") or ""):
                                 try:
@@ -249,7 +328,7 @@ def resolve_top_level_quest_waypoint(
                                     reveal_anomaly_dossier(session_id, quest_id=qid)
                                 except Exception:
                                     pass
-                            grant_stage_acquisition_item_if_needed(
+                            granted_item = grant_stage_acquisition_item_if_needed(
                                 session_id=session_id,
                                 quest=q,
                                 completed_stage_index=res_adv.get("completed_stage_index", 1),
@@ -260,7 +339,41 @@ def resolve_top_level_quest_waypoint(
                             if dm_dir3:
                                 directives.append(dm_dir3)
 
-                        if res_adv.get("all_stages_complete") and not ctx.should_defer_turn_in(session_id, q):
+                        comp_st_top = int(res_adv.get("completed_stage_index") or res_adv.get("stage_completed") or active_wp.get("stage_index") or 1)
+                        nxt_wp_top = res_adv.get("next_waypoint") or {}
+                        nxt_st_top = int(nxt_wp_top.get("stage_index") or (comp_st_top + 1)) if nxt_wp_top else comp_st_top
+                        all_done_top = bool(res_adv.get("all_stages_complete"))
+                        beat_top, kc_top, _ = _extract_stage_payoff_meta(session_id, qid, comp_st_top, res_adv)
+                        if not ctx.preview_key_clue and (kc_top.get("lead_text") or kc_top.get("discovery_text")):
+                            ctx.preview_key_clue.update(kc_top)
+                        staged_advances[f"{qid}:None"] = {
+                            "quest_id": qid,
+                            "sub_obj_id": None,
+                            "completed_stage": comp_st_top,
+                            "next_stage": nxt_st_top,
+                            "total_stages": int(res_adv.get("total_stages") or 2),
+                            "next_waypoint": nxt_wp_top,
+                            "all_stages_complete": all_done_top,
+                            "stage_label": str(active_wp.get("stage_label") or res_adv.get("stage_label") or ""),
+                            "reveal": beat_top.get("reveal") or "",
+                            "handover": beat_top.get("handover") or str(granted_item or ""),
+                            "next_pointer": beat_top.get("next_pointer") or (str(nxt_wp_top.get("stage_label") or "") if not all_done_top else ""),
+                            "key_clue_lead": kc_top.get("lead_text") or "",
+                        }
+                        from game_engine.quests.story_director import build_quest_beat_payoff_directive
+                        directives.append(
+                            build_quest_beat_payoff_directive(
+                                quest_title=str(q.get("title") or "Quest"),
+                                stage_label=str(active_wp.get("stage_label") or res_adv.get("stage_label") or ""),
+                                reveal=beat_top.get("reveal") or "",
+                                handover=beat_top.get("handover") or str(granted_item or ""),
+                                next_pointer=beat_top.get("next_pointer") or (str(nxt_wp_top.get("stage_label") or "") if not all_done_top else ""),
+                                key_clue_lead=kc_top.get("lead_text") or "",
+                                tone_bucket=_tone_bucket_for_session(session),
+                            )
+                        )
+
+                        if all_done_top and not ctx.should_defer_turn_in(session_id, q):
                             completed_quests.append(q)
                 else:
                     strike_res = handle_failed_quest_skill_check(
@@ -273,6 +386,18 @@ def resolve_top_level_quest_waypoint(
                     )
                     if strike_res and strike_res.get("directive"):
                         directives.append(strike_res["directive"])
+                    if strike_res:
+                        from game_engine.quests.story_director import build_quest_complication_payoff_directive
+                        fail_st_top = int(active_wp.get("stage_index") or 1)
+                        _, _, open_apprs_top = _extract_stage_payoff_meta(session_id, qid, fail_st_top)
+                        directives.append(
+                            build_quest_complication_payoff_directive(
+                                quest_title=str(q.get("title") or "Quest"),
+                                complication_text=str(strike_res.get("directive") or "The approach hit unexpected resistance."),
+                                open_approaches=open_apprs_top,
+                                tone_bucket=_tone_bucket_for_session(session),
+                            )
+                        )
                     if strike_res and strike_res.get("stage_advanced"):
                         advanced_keys.append((qid, None))
                         if qid not in quests_advanced_this_turn:
@@ -485,6 +610,11 @@ def resolve_sub_objective_waypoints(
                                 )
                                 if appr_eff.get("directive"):
                                     directives.append(appr_eff["directive"])
+                                comp_st_so = int(res_so.get("matched_clue_stage_index") or res_so.get("completed_stage_index") or res_so.get("stage_completed") or so_wp.get("stage_index") or 1)
+                                beat_so, kc_so, _ = _extract_stage_payoff_meta(session_id, qid, comp_st_so, res_so)
+                                if not ctx.preview_key_clue and (kc_so.get("lead_text") or kc_so.get("discovery_text")):
+                                    ctx.preview_key_clue.update(kc_so)
+                                granted_item_so = None
                                 if not res_so.get("all_stages_complete"):
                                     if ("anomaly_bp:" in str(q.get("quest_notes") or "") or "anomaly_blueprint:" in str(q.get("quest_notes") or "")) and "dossier_revealed:1" not in str(q.get("quest_notes") or ""):
                                         try:
@@ -492,7 +622,7 @@ def resolve_sub_objective_waypoints(
                                             reveal_anomaly_dossier(session_id, quest_id=qid)
                                         except Exception:
                                             pass
-                                    grant_stage_acquisition_item_if_needed(
+                                    granted_item_so = grant_stage_acquisition_item_if_needed(
                                         session_id=session_id,
                                         quest=q,
                                         completed_stage_index=res_so.get("completed_stage_index", 1),
@@ -517,7 +647,24 @@ def resolve_sub_objective_waypoints(
                                         "next_stage": nxt_st,
                                         "total_stages": tot_st,
                                         "next_waypoint": nxt_wp,
+                                        "stage_label": str(so_wp.get("stage_label") or res_so.get("stage_label") or ""),
+                                        "reveal": beat_so.get("reveal") or "",
+                                        "handover": beat_so.get("handover") or str(granted_item_so or ""),
+                                        "next_pointer": beat_so.get("next_pointer") or str(nxt_lbl),
+                                        "key_clue_lead": kc_so.get("lead_text") or "",
                                     }
+                                    from game_engine.quests.story_director import build_quest_beat_payoff_directive
+                                    directives.append(
+                                        build_quest_beat_payoff_directive(
+                                            quest_title=str(q.get("title") or "Quest"),
+                                            stage_label=str(so_wp.get("stage_label") or so.get("text") or ""),
+                                            reveal=beat_so.get("reveal") or "",
+                                            handover=beat_so.get("handover") or str(granted_item_so or ""),
+                                            next_pointer=beat_so.get("next_pointer") or str(nxt_lbl),
+                                            key_clue_lead=kc_so.get("lead_text") or "",
+                                            tone_bucket=_tone_bucket_for_session(session),
+                                        )
+                                    )
                                     if persist_db and session_id:
                                         stg_arch = str(so.get("archetype") or q.get("quest_type") or "Objective").lower()
                                         stg_npc = str(nxt_wp.get("target_npc") or so.get("target_npc") or "")
@@ -563,6 +710,17 @@ def resolve_sub_objective_waypoints(
                             if strike_res and strike_res.get("directive"):
                                 directives.append(strike_res["directive"])
                             if strike_res:
+                                from game_engine.quests.story_director import build_quest_complication_payoff_directive
+                                fail_st_so = int(so_wp.get("stage_index") or 1)
+                                _, _, open_apprs_so = _extract_stage_payoff_meta(session_id, qid, fail_st_so)
+                                directives.append(
+                                    build_quest_complication_payoff_directive(
+                                        quest_title=str(q.get("title") or "Quest"),
+                                        complication_text=str(strike_res.get("directive") or "The approach hit unexpected resistance."),
+                                        open_approaches=open_apprs_so,
+                                        tone_bucket=_tone_bucket_for_session(session),
+                                    )
+                                )
                                 is_dire = strike_res.get("status") == "dire_cost"
                                 if is_dire:
                                     so_done = bool(strike_res.get("all_stages_complete", True))
@@ -625,6 +783,29 @@ def resolve_sub_objective_waypoints(
                                     check_result_tier=check_tier,
                                     party_user_ids=party_uids,
                                 )
+                                if isinstance(_opt_res, dict) and _opt_res.get("success"):
+                                    _opt_delta = {
+                                        "quest_id": qid,
+                                        "optional_id": str(_opt_res.get("optional_id") or so.get("optional_id") or ""),
+                                        "role": str(_opt_res.get("role") or so.get("role") or "aid"),
+                                        "aid_dc_reduction": int(_opt_res.get("aid_dc_reduction") or 0),
+                                        "bypass_unlocked": bool(_opt_res.get("bypass_unlocked")),
+                                        "threat_clock_pushed_back": bool(_opt_res.get("threat_clock_pushed_back")),
+                                        "discovered_clue": _opt_res.get("discovered_clue"),
+                                        "alternative_deal": str(_opt_res.get("outcome_tier") or "") == "alternative_deal",
+                                    }
+                                    ctx.optional_consequences.append(_opt_delta)
+                                    _opt_effects = _optional_effect_lines(_opt_delta)
+                                    if _opt_effects:
+                                        from game_engine.quests.story_director import build_quest_beat_payoff_directive
+                                        directives.append(
+                                            build_quest_beat_payoff_directive(
+                                                quest_title=str(q.get("title") or "Quest"),
+                                                stage_label=str(so.get("text") or "Optional Objective"),
+                                                optional_effects=_opt_effects,
+                                                tone_bucket=_tone_bucket_for_session(session),
+                                            )
+                                        )
                                 _q_ref = db.get_quest_by_id(session_id, qid)
                                 if _q_ref and isinstance(_q_ref.get("sub_objectives"), list):
                                     sub_objs = _q_ref["sub_objectives"]

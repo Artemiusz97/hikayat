@@ -7,41 +7,93 @@ from mechanics.characters.persona import *
 from mechanics.intimacy import *
 import game_engine
 
+def _read_session_meta_value(session: dict | None, key: str, default=None):
+    """Read a session flag from top-level dict, `extra`, or parsed `extra_json`."""
+    if not isinstance(session, dict):
+        return default
+    if key in session and session.get(key) is not None:
+        return session.get(key)
+    extra = session.get("extra")
+    if isinstance(extra, dict) and key in extra and extra.get(key) is not None:
+        return extra.get(key)
+    raw_extra = session.get("extra_json")
+    if isinstance(raw_extra, str) and raw_extra.strip():
+        try:
+            import json as _json_sd
+            parsed = _json_sd.loads(raw_extra)
+            if isinstance(parsed, dict) and key in parsed and parsed.get(key) is not None:
+                return parsed.get(key)
+        except (TypeError, ValueError):
+            return default
+    return default
+
+
 def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = True) -> tuple[str, str]:
     """Extracted Phase 2A Builder for Story Quests and Bounties."""
-    try:
-        from mechanics.characters.physical_state import is_erotic_intimate_contact
-        _ps_q = (session.get("physical_state") if isinstance(session, dict) else None) or {}
-        _ic_q = str(_ps_q.get("intimate_contact", "") if isinstance(_ps_q, dict) else "")
-        if is_erotic_intimate_contact(_ic_q):
-            return "", ""
-    except Exception:
-        pass
+    from mechanics.characters.physical_state import is_erotic_intimate_contact
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+    from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+    from game_engine.quests.quest_lifecycle import sanitize_dossier_prose
+    from game_engine.quests.story_director import (
+        build_chapter_story_thread,
+        build_dramatic_tension_dial,
+        resolve_story_director_scene_gate,
+    )
+
+    if is_session_in_desire_room(session) or is_session_in_combat_sim(session):
+        return "", ""
+    _ps_q = (session.get("physical_state") if isinstance(session, dict) else None) or {}
+    _ic_q = str(_ps_q.get("intimate_contact", "") if isinstance(_ps_q, dict) else "")
+    if is_erotic_intimate_contact(_ic_q) or "aftercare" in _ic_q.lower():
+        return "", ""
+
     cur_chapter = db.get_session_chapter(session["id"])
+    campaign_phase = str(_read_session_meta_value(session, "campaign_phase", "chapter_active") or "chapter_active").strip().lower()
+    goals_veiled_flag = bool(_read_session_meta_value(session, "campaign_end_goals_veiled", False))
 
     campaign_goals = db.get_session_campaign_goals(session["id"])
-
-
-
-    goals_lines = []
-
-    for g in campaign_goals:
-
-        pct = g.get("progress_pct", 0)
-
-        bar = "█" * (pct // 10) + "░" * (10 - (pct // 10))
-
-        goals_lines.append(f"- [{g['id']}] **{g['title']}** `[{bar}] {pct}%`\n  *{g.get('description', '')}*")
-
-    goals_context = "\n".join(goals_lines) if goals_lines else "• No campaign end goals established yet."
-
-
 
     prev_story_quest = ctx.story_quest if hasattr(ctx, "story_quest") else None
     created_or_updated = game_engine.ensure_story_quest_exists(session)
     if prev_story_quest is None and created_or_updated and hasattr(ctx, "invalidate"):
         ctx.invalidate("story_quest")
     story_quest = ctx.story_quest
+    active_dossier = None
+    if isinstance(story_quest, dict):
+        if isinstance(story_quest.get("dossier"), dict):
+            active_dossier = story_quest["dossier"]
+        elif story_quest.get("quest_id") and session.get("id"):
+            active_dossier = db.get_quest_dossier(session["id"], str(story_quest["quest_id"]))
+
+    goals_veiled = bool(
+        goals_veiled_flag
+        or campaign_phase == "prologue"
+        or is_prologue_quest(story_quest)
+        or is_prologue_quest(active_dossier)
+    )
+    if goals_veiled:
+        goals_context = "• Long-term campaign goals remain veiled until the opening arc concludes."
+    else:
+        goals_lines = []
+        for g in campaign_goals:
+            pct = g.get("progress_pct", 0)
+            bar = "█" * (pct // 10) + "░" * (10 - (pct // 10))
+            goals_lines.append(f"- [{g['id']}] **{g['title']}** `[{bar}] {pct}%`\n  *{g.get('description', '')}*")
+        goals_context = "\n".join(goals_lines) if goals_lines else "• No campaign end goals established yet."
+
+    aftermath_block = ""
+    if campaign_phase == "chapter_aftermath":
+        bridge = _read_session_meta_value(session, "chapter_bridge", None)
+        fallout_raw = ""
+        if isinstance(bridge, dict):
+            fallout_raw = str(bridge.get("fallout_summary") or bridge.get("summary") or "").strip()
+        fallout_clean = sanitize_dossier_prose(fallout_raw) if fallout_raw else "Recent events are still settling around the party."
+        aftermath_block = (
+            "[CHAPTER AFTERMATH INTERLUDE]\n"
+            f"Fallout Settling: {fallout_clean}\n"
+            "Give the scene room to breathe before introducing the next arc's opening thread."
+        )
 
     wp_map: dict[tuple[str, int | None], dict] = {}
     if ctx and getattr(ctx, "active_waypoints", None):
@@ -115,7 +167,7 @@ def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = T
 
         climax_note = ""
 
-        goals_all_complete = campaign_goals and all(g.get("progress_pct", 0) >= 100 for g in campaign_goals)
+        goals_all_complete = (not goals_veiled) and bool(campaign_goals) and all(g.get("progress_pct", 0) >= 100 for g in campaign_goals)
 
         if goals_all_complete and all_sub_objs_done:
 
@@ -167,7 +219,7 @@ def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = T
 
             f"- **Sub-Quests (Players can tackle in any order):**\n{sub_objs_context}\n"
 
-            f"- **Investigation Notes ({clue_count} discovered, narrative flavor only):**\n"
+            f"- **Canon Discoveries ({clue_count} established — weave into deductions & NPC reactions):**\n"
 
             f"{concise_clues}"
 
@@ -178,6 +230,31 @@ def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = T
     else:
 
         story_quest_context = "No active Story Quest."
+
+    pre_turn_quest_res = session.get("_pre_turn_quest_res") if isinstance(session, dict) else None
+    actions_for_gate = getattr(ctx, "actions", None) if ctx is not None else None
+    sd_gate = resolve_story_director_scene_gate(
+        session,
+        actions_for_gate,
+        active_quest=story_quest,
+        active_dossier=active_dossier,
+    )
+    story_thread_block = build_chapter_story_thread(
+        session,
+        active_dossier,
+        pre_turn_quest_res=pre_turn_quest_res,
+        gate=sd_gate,
+    )
+    tension_dial_block = build_dramatic_tension_dial(
+        session,
+        active_dossier=active_dossier,
+        pre_turn_quest_res=pre_turn_quest_res,
+        gate=sd_gate,
+        actions=actions_for_gate,
+    )
+    extra_director_parts = [p for p in (aftermath_block, story_thread_block, tension_dial_block) if p]
+    if extra_director_parts:
+        story_quest_context = "\n\n".join([story_quest_context, *extra_director_parts]).strip()
 
 
 

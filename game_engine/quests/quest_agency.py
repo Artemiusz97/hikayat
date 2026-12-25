@@ -1928,12 +1928,26 @@ def build_fog_of_war_quest_prompt_block(
         or "en"
     )
 
+    pre_turn_res = sess_obj.get("_pre_turn_quest_res") if isinstance(sess_obj, dict) else None
+    staged_advances = (pre_turn_res.get("staged_advances") or {}) if isinstance(pre_turn_res, dict) else {}
+    preview_kc = (pre_turn_res.get("preview_key_clue") or {}) if isinstance(pre_turn_res, dict) else {}
+    opt_cons = (pre_turn_res.get("optional_consequences") or []) if isinstance(pre_turn_res, dict) else []
+
     for q in (db.get_session_quests(session_id, status="Active") or [])[:4]:
         dos = q.get("dossier")
         if not dos or dos.get("status_stage") != "compiled":
             continue
         if dos.get("engine") == "INTIMATE_LIAISON" and in_intimate_scene:
             continue
+        qid_str = str(q.get("quest_id") or "")
+        matching_adv = None
+        if isinstance(staged_advances, dict):
+            matching_adv = staged_advances.get(f"{qid_str}:0") or staged_advances.get(f"{qid_str}:None")
+            if matching_adv is None:
+                for adv_k, adv_v in staged_advances.items():
+                    if str(adv_k).startswith(f"{qid_str}:") and isinstance(adv_v, dict):
+                        matching_adv = adv_v
+                        break
         fow = build_fog_of_war_quest_payload(session_id, q, dossier=dos, reveal_all=False, session=sess_obj)
         if fow.get("has_structured_objectives") and fow.get("main_objective"):
             mo = fow["main_objective"]
@@ -1943,8 +1957,31 @@ def build_fog_of_war_quest_prompt_block(
                 if isinstance(cur_st_obj, dict) and cur_st_obj.get("stage_label")
                 else (mo.get("title") or "Final resolution")
             )
+            just_uncovered_parts: List[str] = []
+            if isinstance(matching_adv, dict):
+                nxt_wp_ov = matching_adv.get("next_waypoint") or {}
+                if matching_adv.get("all_stages_complete"):
+                    cur_st_lbl = "Ready for final confrontation"
+                elif isinstance(nxt_wp_ov, dict) and nxt_wp_ov.get("stage_label"):
+                    cur_st_lbl = sanitize_dossier_prose(str(nxt_wp_ov["stage_label"]))
+                ov_fact = sanitize_dossier_prose(str(matching_adv.get("reveal") or matching_adv.get("key_clue_lead") or ""))
+                if ov_fact:
+                    just_uncovered_parts.append(ov_fact)
+            if matching_adv is not None and isinstance(preview_kc, dict) and preview_kc.get("lead_text"):
+                pk_txt = sanitize_dossier_prose(str(preview_kc["lead_text"]))
+                if pk_txt and pk_txt not in just_uncovered_parts:
+                    just_uncovered_parts.append(pk_txt)
+            opt_deltas_q = [oc for oc in opt_cons if isinstance(oc, dict) and str(oc.get("quest_id") or "") == qid_str]
+            opt_delta_tags: List[str] = []
+            for oc in opt_deltas_q:
+                if int(oc.get("aid_dc_reduction") or 0) > 0:
+                    opt_delta_tags.append("confrontation weakened")
+                if oc.get("bypass_unlocked"):
+                    opt_delta_tags.append("bypass unlocked")
+                if oc.get("threat_clock_pushed_back"):
+                    opt_delta_tags.append("opposition pressure pushed back")
             open_src_hints: List[str] = []
-            if isinstance(cur_st_obj, dict):
+            if isinstance(cur_st_obj, dict) and not matching_adv:
                 for raw_src in (cur_st_obj.get("clue_sources") or []):
                     if not isinstance(raw_src, dict) or str(raw_src.get("status") or "").lower() != "open":
                         continue
@@ -1955,6 +1992,8 @@ def build_fog_of_war_quest_prompt_block(
                     elif hint_txt:
                         open_src_hints.append(hint_txt)
             leads_part = f" | Open Clue Avenues: {'; '.join(open_src_hints[:3])}" if open_src_hints else ""
+            uncov_part = f" | Just Uncovered: {'; '.join(just_uncovered_parts[:2])}" if just_uncovered_parts else ""
+            opt_eff_part = f" | Advantage: {'; '.join(dict.fromkeys(opt_delta_tags))}" if opt_delta_tags else ""
             disc_opts = [
                 f"{opt['title']} [{str(opt.get('role') or 'aid').upper()}]"
                 for opt in (fow.get("optional_objectives") or [])
@@ -1964,7 +2003,7 @@ def build_fog_of_war_quest_prompt_block(
             twist_note = f" | Uncovered Twist: {fow['twist']['summary']}" if (fow.get("twist") or {}).get("is_discovered") else ""
             lines.append(
                 f"- {sanitize_dossier_prose(q.get('title', 'Contract'))} "
-                f"(Main Stage: {cur_st_lbl}{leads_part}{opt_part}{twist_note})"
+                f"(Main Stage: {cur_st_lbl}{leads_part}{uncov_part}{opt_eff_part}{opt_part}{twist_note})"
             )
             tc = fow.get("threat_clock")
             if isinstance(tc, dict) and tc.get("enabled"):

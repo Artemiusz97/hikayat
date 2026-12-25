@@ -251,6 +251,8 @@ def _resolve_pre_turn_quests_impl(
     waypoint_notices = []
     completed_sub_quests = []
     staged_advances = {}
+    preview_key_clue: dict[str, str] = {}
+    optional_consequences: list[dict] = []
 
     resolves_so_id = None
     if actions and isinstance(actions[0], dict):
@@ -283,6 +285,8 @@ def _resolve_pre_turn_quests_impl(
         waypoint_notices=waypoint_notices,
         completed_sub_quests=completed_sub_quests,
         staged_advances=staged_advances,
+        preview_key_clue=preview_key_clue,
+        optional_consequences=optional_consequences,
     )
 
     for q in active_quests:
@@ -543,6 +547,8 @@ def _resolve_pre_turn_quests_impl(
         "chapter_climax": chapter_climax,
         "deduction_xp_bonus": deduction_xp_bonus,
         "staged_advances": staged_advances,
+        "preview_key_clue": preview_key_clue,
+        "optional_consequences": optional_consequences,
     }
     session["_pre_turn_quest_res"] = res
     return res

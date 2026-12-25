@@ -59,7 +59,11 @@ TURN NARRATION RULES:
   * `@@OUTCOME` executes ONLY the NEW player action right now—never recap or re-quote `RECENT HISTORY`. `@@NEXT` moves into immediate aftermath and tension without repeating `@@OUTCOME`.
   * Give characters distinct voices and concrete anecdotes. BANNED: protagonist sycophancy ("You're different from the others", "It's... refreshing", "mask slipping" in casual talk) and artificial stutters ("I-I...", "w-what...") unless canonically stuttering.
 - **Caseboard Confrontations:** When speaking with a suspect linked to a verified deduction in `INVESTIGATION EVIDENCE CASEBOARD`, offer a prominent `[REVEAL EVIDENCE]` or `[CONFRONT]` choice in `@@CHOICES`.
-- **Social Hierarchy & Reverse Superior Protocol:** Honor `[ROOM HIERARCHY & PROTOCOL]` and `[DIALOGUE HIERARCHY DIRECTIVE]` in spoken quotes (domain/culture titles and formal T-V pronouns `Sie`/`Pan`/`Pani`/`Tuanku`/`Patik`/`您`) while keeping the active narrator prose style. For `reverse_superior`, apply honorific titles strictly inside spoken NPC quotes while narrator prose preserves `PROTAGONIST TITLE EXCLUSIVITY` using `"you"`."""
+- **Social Hierarchy & Reverse Superior Protocol:** Honor `[ROOM HIERARCHY & PROTOCOL]` and `[DIALOGUE HIERARCHY DIRECTIVE]` in spoken quotes (domain/culture titles and formal T-V pronouns `Sie`/`Pan`/`Pani`/`Tuanku`/`Patik`/`您`) while keeping the active narrator prose style. For `reverse_superior`, apply honorific titles strictly inside spoken NPC quotes while narrator prose preserves `PROTAGONIST TITLE EXCLUSIVITY` using `"you"`.
+- **Story Payoffs:**
+  * `@@OUTCOME`: dramatize `[QUEST BEAT PAYOFF]`/`[QUEST CLOSURE PAYOFF]` shifts.
+  * `@@NEXT`: advance `[CHAPTER STORY THREAD]`/`[DRAMATIC TENSION DIAL]`.
+  * Ignore `[GM STORY BRIEF]` in intimacy, Desire Room, or Combat Sim."""
 
 COMBAT_TURN_MODE_RULES = """You are the Game Master in COMBAT ENCOUNTER state.
 Active hostile enemies are locked in battle with the party!
@@ -541,14 +545,53 @@ def build_world_canon_zone(
     *,
     prompt_profile: str | None = None,
 ) -> str:
-    """Z1b: slow-changing world facts. Same bytes turn after turn until the lorebook or profile changes."""
+    """Z1b: slow-changing world facts + chapter-stable GM story brief (never reads intimacy/scene volatility)."""
+    import db
     import game_engine
+    from game_engine.quests.story_director import build_gm_story_brief
     from mechanics.system.memory.budget import resolve_session_prompt_profile
 
     eff_profile = resolve_session_prompt_profile(session, explicit_profile=prompt_profile)
     limit = WORLD_CANON_COMPACT_MAX_CHARS if eff_profile == "compact" else WORLD_CANON_MAX_CHARS
-    text = game_engine._world_canon_text(session["id"], world=world)
-    return f"{WORLD_CANON_HEADER}\n{_cap(text, limit)}" if text.strip() else ""
+    sid = int(session.get("id") or 0) if isinstance(session, dict) else 0
+    text = game_engine._world_canon_text(sid, world=world) if sid else ""
+
+    spine: dict[str, Any] | None = None
+    active_dossier: dict[str, Any] | None = None
+    brief_sess: dict[str, Any] = dict(session) if isinstance(session, dict) else {}
+    if sid > 0:
+        spine = db.get_campaign_spine(sid)
+        active_sq = db.get_active_story_quest(sid, resolve_schedule=False)
+        if isinstance(active_sq, dict):
+            raw_dos = active_sq.get("dossier")
+            if isinstance(raw_dos, dict):
+                active_dossier = raw_dos
+            elif active_sq.get("quest_id"):
+                active_dossier = db.get_quest_dossier(sid, str(active_sq["quest_id"]))
+        if "current_chapter" not in brief_sess or brief_sess.get("current_chapter") is None:
+            brief_sess["current_chapter"] = db.get_session_chapter(sid)
+        if "campaign_end_goals" not in brief_sess:
+            raw_extra = brief_sess.get("extra") if isinstance(brief_sess.get("extra"), dict) else {}
+            if not raw_extra and isinstance(brief_sess.get("extra_json"), str) and brief_sess["extra_json"].strip():
+                import json
+                try:
+                    parsed_ex = json.loads(brief_sess["extra_json"])
+                    if isinstance(parsed_ex, dict):
+                        raw_extra = parsed_ex
+                except (TypeError, ValueError):
+                    raw_extra = {}
+            phase_val = str(brief_sess.get("campaign_phase") or raw_extra.get("campaign_phase") or "").strip().lower()
+            veiled_val = bool(brief_sess.get("campaign_end_goals_veiled") or raw_extra.get("campaign_end_goals_veiled"))
+            if veiled_val or phase_val == "prologue":
+                brief_sess["campaign_end_goals"] = db.get_session_campaign_goals(sid)
+
+    brief = build_gm_story_brief(brief_sess, spine=spine, active_dossier=active_dossier)
+    if text.strip() and brief:
+        canon_limit = max(200, limit - len(brief) - 2)
+        return f"{WORLD_CANON_HEADER}\n{_cap(text, canon_limit)}\n\n{brief}"
+    if text.strip():
+        return f"{WORLD_CANON_HEADER}\n{_cap(text, limit)}"
+    return brief
 
 def assemble_system_prompt(*zones: str) -> str:
     return SEP.join(z for z in zones if z)

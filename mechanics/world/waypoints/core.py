@@ -41,6 +41,7 @@ def build_waypoint_prompt_block(session_id: int, current_location: str, destinat
 
     pre_turn_res = session.get("_pre_turn_quest_res") if isinstance(session, dict) else {}
     staged_advances = pre_turn_res.get("staged_advances") or {} if isinstance(pre_turn_res, dict) else {}
+    preview_key_clue = pre_turn_res.get("preview_key_clue") or {} if isinstance(pre_turn_res, dict) else {}
 
     resolved_payoff_notices = []
     if staged_advances:
@@ -51,10 +52,28 @@ def build_waypoint_prompt_block(session_id: int, current_location: str, destinat
             adv_key = f"{wp_qid}:{wp_so}"
             if adv_key in staged_advances:
                 adv = staged_advances[adv_key]
-                resolved_payoff_notices.append(
-                    f"  [QUEST BEAT RESOLVED — MANDATORY PAYOFF]: The prior stage for '{wp.get('quest_title', 'Quest')}' was completed this turn! "
-                    f"Narrate the breakthrough/discovery vividly and transition smoothly to the next objective."
-                )
+                payoff_details = []
+                if adv.get("reveal"):
+                    payoff_details.append(str(adv["reveal"]).strip())
+                elif adv.get("key_clue_lead"):
+                    payoff_details.append(str(adv["key_clue_lead"]).strip())
+                elif isinstance(preview_key_clue, dict) and preview_key_clue.get("title"):
+                    payoff_details.append(str(preview_key_clue["title"]).strip())
+                if adv.get("handover"):
+                    payoff_details.append(f"Handover: {str(adv['handover']).strip()}")
+                if adv.get("next_pointer"):
+                    payoff_details.append(f"Next: {str(adv['next_pointer']).strip()}")
+                detail_str = f" ({'; '.join(payoff_details)})" if payoff_details else ""
+                if adv.get("fail_forward"):
+                    resolved_payoff_notices.append(
+                        f"  [QUEST BEAT RESOLVED — FAIL-FORWARD PAYOFF]: The stage for '{wp.get('quest_title', 'Quest')}' shifted via complication{detail_str}! "
+                        f"Narrate the setback and resulting pivot vividly."
+                    )
+                else:
+                    resolved_payoff_notices.append(
+                        f"  [QUEST BEAT RESOLVED — MANDATORY PAYOFF]: The prior stage for '{wp.get('quest_title', 'Quest')}' was completed this turn{detail_str}! "
+                        f"Narrate the breakthrough/discovery vividly and transition smoothly to the next objective."
+                    )
                 nxt_wp = adv.get("next_waypoint")
                 if nxt_wp and not adv.get("all_stages_complete"):
                     nxt_wp_merged = dict(wp)
