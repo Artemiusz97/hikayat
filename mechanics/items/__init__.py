@@ -7,6 +7,7 @@ from __future__ import annotations
 from mechanics.items.weapons import (
     WEAPON_ARCHETYPES,
     NON_COMBAT_WEAPON_ARCHETYPES,
+    get_weapon_attack_profiles,
     normalize_weapon_scenario,
     generate_random_equipment as _gen_weapon,
     generate_starting_weapons,

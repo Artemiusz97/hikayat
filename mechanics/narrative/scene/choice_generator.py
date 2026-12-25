@@ -328,7 +328,7 @@ def _emit_weapon_attack_cards(
                 "label": "🔫 Dual Barrage",
                 "stat": "PER",
                 "requirement": 0,
-                "hit_chance": base_hit,
+                "hit_chance": compute_hit_chance(acc_val, m_eva, stance_acc_mod=0),
                 "mp_cost": 0,
                 "choice_type": "RANGED_ATTACK",
                 "attack_type": "ranged",
@@ -336,8 +336,8 @@ def _emit_weapon_attack_cards(
                 "dual_wield": True,
                 "stance": "dual_wield",
                 "action_priority": ACTION_PRIORITY["standard"],
-                "tactical_tags": ["Ranged", "Dual-Wield", "+15% Dmg"],
-                "label_detail": f"Dual-wield barrage with {weapon_name} & {offhand_name}: +15% flurry damage",
+                "tactical_tags": ["Ranged", "Dual-Wield", "+4 INIT", "15% Follow-Up"],
+                "label_detail": f"Dual-wield barrage with {weapon_name} & {offhand_name} (+4 INIT, -5 ACC, 15% off-hand follow-up)",
             })
             attacks.append({
                 "label": "🎯 Lead Shot",
@@ -379,8 +379,8 @@ def _emit_weapon_attack_cards(
                 "dual_wield": True,
                 "stance": "dual_wield",
                 "action_priority": ACTION_PRIORITY["standard"],
-                "tactical_tags": ["Melee", "Dual-Wield", "+15% Dmg"],
-                "label_detail": f"Dual-wield flurry with {weapon_name} & {offhand_name}: +15% flurry damage",
+                "tactical_tags": ["Melee", "Dual-Wield", "+4 INIT", "15% Follow-Up"],
+                "label_detail": f"Dual-wield flurry with {weapon_name} & {offhand_name} (+4 INIT, -5 ACC, 15% off-hand follow-up)",
             })
             attacks.append({
                 "label": "🗡️ Off-Hand Strike",
@@ -423,8 +423,8 @@ def _emit_weapon_attack_cards(
                 "dual_wield": True,
                 "stance": "dual_wield",
                 "action_priority": ACTION_PRIORITY["standard"],
-                "tactical_tags": ["Dual-Wield", "+15% Dmg"],
-                "label_detail": f"Combined dual-wield flurry with {weapon_name} & {offhand_name}: +15% flurry damage",
+                "tactical_tags": ["Dual-Wield", "+4 INIT", "15% Follow-Up"],
+                "label_detail": f"Combined dual-wield flurry with {weapon_name} & {offhand_name} (+4 INIT, -5 ACC, 15% off-hand follow-up)",
             })
             lead_title = "Lead Shot" if main_kind == "ranged" else ("Lead Arcane Cast" if main_kind == "magic" else "Lead Strike")
             lead_icon = "🎯" if main_kind == "ranged" else ("🔮" if main_kind == "magic" else "🗡️")
@@ -460,78 +460,22 @@ def _emit_weapon_attack_cards(
             })
         return [_sync_deck_card_fields(c) for c in attacks]
 
+    from mechanics.items.weapons import get_weapon_attack_profiles
+
     is_slot_versatile_2h = combat_stance == "versatile_2h"
+    is_slot_2h = combat_stance in ("versatile_2h", "two_handed")
     slot_extra: dict[str, Any] = {"weapon_slot": "Off-Hand Weapon"} if is_offhand_only else {}
     stance_extra: dict[str, Any] = {"stance": "2H"} if is_slot_versatile_2h else {}
-    grip_suffix = " (2H)" if is_slot_versatile_2h else ""
-    grip_detail = " with two-handed grip (+15% dmg & +4% crit)" if is_slot_versatile_2h else ""
-    grip_tags = ["2H", "+15% Dmg"] if is_slot_versatile_2h else []
+    grip_detail = " with two-handed grip (+20% dmg, +10% AP, -4 INIT)" if is_slot_2h else ""
+    grip_tags = ["2H", "+20% Dmg", "+10% AP"] if is_slot_2h else []
 
-    if "slash" in attack_types:
-        attacks.append({
-            "label": f"{'⚔️' if is_slot_versatile_2h else '🗡️'} Slash{grip_suffix}",
-            "stat": "STR",
-            "requirement": 0,
-            "hit_chance": base_hit,
-            "mp_cost": 0,
-            "choice_type": "MELEE_SLASHING_PIERCING",
-            "attack_type": "slash",
-            "action_category": "attack",
-            "action_priority": ACTION_PRIORITY["standard"],
-            "tactical_tags": ["Melee", "Slash", *grip_tags],
-            "label_detail": f"Sweeping slash with {weapon_name}{grip_detail}",
-            **stance_extra,
-            **slot_extra,
-        })
-    if "thrust" in attack_types:
-        attacks.append({
-            "label": f"{'⚔️' if is_slot_versatile_2h else '🔱'} Thrust{grip_suffix}",
-            "stat": "AGI",
-            "requirement": 0,
-            "hit_chance": compute_hit_chance(acc_val, m_eva, stance_acc_mod=5),
-            "mp_cost": 0,
-            "choice_type": "MELEE_SLASHING_PIERCING",
-            "attack_type": "thrust",
-            "action_category": "attack",
-            "action_priority": ACTION_PRIORITY["standard"],
-            "tactical_tags": ["Melee", "Thrust", "+5% Hit", *grip_tags],
-            "label_detail": f"Precise thrusting strike with {weapon_name} (+5% hit){grip_detail}",
-            **stance_extra,
-            **slot_extra,
-        })
-    if "hack" in attack_types:
-        attacks.append({
-            "label": f"{'⚔️' if is_slot_versatile_2h else '🪓'} Cleave{grip_suffix if is_slot_versatile_2h else ' / Hack'}",
-            "stat": "STR",
-            "requirement": 0,
-            "hit_chance": base_hit,
-            "mp_cost": 0,
-            "choice_type": "MELEE_SLASHING_PIERCING",
-            "attack_type": "hack",
-            "action_category": "attack",
-            "action_priority": ACTION_PRIORITY["standard"],
-            "tactical_tags": ["Melee", "Hack", *grip_tags],
-            "label_detail": f"Heavy cleaving chop with {weapon_name}{grip_detail}",
-            **stance_extra,
-            **slot_extra,
-        })
-    if "blunt" in attack_types or "club" in attack_types:
-        attacks.append({
-            "label": f"{'⚔️' if is_slot_versatile_2h else '🔨'} Strike{grip_suffix if is_slot_versatile_2h else ' / Sweep'}",
-            "stat": "STR",
-            "requirement": 0,
-            "hit_chance": base_hit,
-            "mp_cost": 0,
-            "choice_type": "MELEE_BLUNT",
-            "attack_type": "blunt",
-            "action_category": "attack",
-            "action_priority": ACTION_PRIORITY["standard"],
-            "tactical_tags": ["Melee", "Blunt", *grip_tags],
-            "label_detail": f"Crushing impact strike with {weapon_name}{grip_detail}",
-            **stance_extra,
-            **slot_extra,
-        })
-    if "magic_channel" in attack_types:
+    profile_meta = dict(weapon_meta or {})
+    if attack_types and "attack_types" not in profile_meta:
+        profile_meta["attack_types"] = list(attack_types)
+    profiles = get_weapon_attack_profiles(profile_meta)
+
+    has_pure_magic = "magic_channel" in attack_types and not any(t in ("slash", "thrust", "hack", "blunt", "club", "ranged", "firearm") for t in attack_types)
+    if has_pure_magic:
         attacks.append({
             "label": "🔮 Arcane Burst",
             "stat": "INT",
@@ -546,54 +490,96 @@ def _emit_weapon_attack_cards(
             "label_detail": f"Channel focused arcane burst through {weapon_name}",
             **slot_extra,
         })
-    if "ranged" in attack_types or "firearm" in attack_types:
-        attacks.append({
-            "label": "🎯 Aimed Shot",
-            "stat": "PER",
-            "requirement": 0,
-            "hit_chance": compute_hit_chance(acc_val, m_eva, stance_acc_mod=5),
-            "mp_cost": 0,
-            "choice_type": "RANGED_ATTACK",
-            "attack_type": "ranged",
-            "action_category": "attack",
-            "action_priority": ACTION_PRIORITY["standard"],
-            "tactical_tags": ["Ranged", "+5% Hit"],
-            "label_detail": f"Steady aimed shot with {weapon_name} (+5% accuracy)",
-            **slot_extra,
-        })
-        attacks.append({
-            "label": "⚡ Quick Shot",
-            "stat": "AGI",
-            "requirement": 0,
-            "hit_chance": compute_hit_chance(acc_val, m_eva, stance_acc_mod=-10),
-            "mp_cost": 0,
-            "choice_type": "RANGED_ATTACK",
-            "attack_type": "ranged",
-            "action_category": "attack",
-            "stance": "quick",
-            "action_priority": ACTION_PRIORITY["quick"],
-            "tactical_tags": ["Ranged", "+20 Priority", "-10% Hit"],
-            "label_detail": f"Rapid snap shot with {weapon_name} (+20 priority, -10% accuracy)",
-            **slot_extra,
-        })
+    else:
+        for prof in profiles:
+            p_id = str(prof["id"])
+            p_label = str(prof["label"])
+            p_prio = int(prof["init_priority"])
+            p_acc = int(prof["acc_mod"])
+            p_mult = float(prof["dmg_mult"])
+            p_ap = float(prof["ap_bonus"])
+            p_crit = int(prof.get("crit_bonus", 0) or 0)
+            p_crit_st = prof.get("on_crit_status")
+            p_atk_t = str(prof["attack_type"])
+            p_band = str(prof["range_band"]).title()
 
-    if len(attacks) < 2:
-        attacks.append({
-            "label": "💥 Heavy Power Strike",
-            "stat": "STR",
-            "requirement": 0,
-            "hit_chance": compute_hit_chance(acc_val, m_eva, stance_acc_mod=-10),
-            "mp_cost": 0,
-            "choice_type": "MELEE_SLASHING_PIERCING",
-            "attack_type": attack_types[0] if attack_types else "slash",
-            "action_category": "attack",
-            "intent_code": "heavy",
-            "action_priority": ACTION_PRIORITY["heavy"],
-            "tactical_tags": ["Heavy", "-25 Priority", "-10% Hit", *grip_tags],
-            "label_detail": f"Committed heavy strike with {weapon_name} (-25 priority, -10% accuracy){grip_detail}",
-            **stance_extra,
-            **slot_extra,
-        })
+            icon = "⚡" if p_id in ("quick", "snap_shot") else ("🎯" if p_id == "aimed_shot" else ("💥" if p_id == "heavy" else ("🔫" if p_band == "Ranged" else "⚔️")))
+            tags = [p_band, p_atk_t.title()]
+            if p_prio != 0:
+                tags.append(f"{p_prio:+d} INIT")
+            if p_acc != 0:
+                tags.append(f"{p_acc:+d}% Hit")
+            if p_mult != 1.0:
+                tags.append(f"{p_mult:.2f}x Dmg")
+            if p_ap > 0.0:
+                tags.append(f"+{int(round(p_ap * 100))}% AP")
+            if p_crit > 0:
+                tags.append(f"+{p_crit}% Crit")
+            if p_crit_st:
+                tags.append(f"Crit: {p_crit_st}")
+            tags.extend(grip_tags)
+
+            detail_bits = [f"{p_label} with {weapon_name}"]
+            mod_bits = []
+            if p_prio != 0:
+                mod_bits.append(f"{p_prio:+d} INIT")
+            if p_acc != 0:
+                mod_bits.append(f"{p_acc:+d} ACC")
+            if p_mult != 1.0:
+                mod_bits.append(f"{p_mult:.2f}x dmg")
+            if p_ap > 0.0:
+                mod_bits.append(f"+{int(round(p_ap * 100))}% AP")
+            if p_crit > 0:
+                mod_bits.append(f"+{p_crit}% crit")
+            if p_crit_st:
+                mod_bits.append(f"{p_crit_st} on crit")
+            if mod_bits:
+                detail_bits.append(f"({', '.join(mod_bits)})")
+            detail_str = " ".join(detail_bits) + grip_detail
+
+            card: dict[str, Any] = {
+                "label": f"{icon} {p_label}",
+                "stat": str(prof["stat"]),
+                "requirement": 0,
+                "hit_chance": compute_hit_chance(acc_val, m_eva, stance_acc_mod=p_acc),
+                "mp_cost": 0,
+                "choice_type": str(prof["choice_type"]),
+                "attack_type": p_atk_t,
+                "action_category": "attack",
+                "profile_id": p_id,
+                "dmg_mult": p_mult,
+                "ap_bonus": p_ap,
+                "acc_mod": p_acc,
+                "crit_bonus": p_crit,
+                "action_priority": p_prio,
+                "tactical_tags": tags,
+                "label_detail": detail_str,
+                **stance_extra,
+                **slot_extra,
+            }
+            if p_crit_st:
+                card["on_crit_status"] = str(p_crit_st)
+            if p_id in ("quick", "snap_shot"):
+                card["stance"] = "quick"
+            elif p_id == "heavy":
+                card["intent_code"] = "heavy"
+            attacks.append(card)
+
+        if "magic_channel" in attack_types:
+            attacks.append({
+                "label": "🔮 Arcane Burst",
+                "stat": "INT",
+                "requirement": 0,
+                "hit_chance": base_hit,
+                "mp_cost": 0,
+                "choice_type": "MAGIC_SPELL",
+                "attack_type": "magical",
+                "action_category": "attack",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "tactical_tags": ["Arcane", "Channel"],
+                "label_detail": f"Channel focused arcane burst through {weapon_name}",
+                **slot_extra,
+            })
 
     return [_sync_deck_card_fields(c) for c in attacks]
 
@@ -838,7 +824,7 @@ def generate_categorized_combat_actions(
             "spell_id": spell["id"],
             "choice_type": "MAGIC_SPELL",
             "action_category": "magic",
-            "action_priority": ACTION_PRIORITY["standard"],
+            "action_priority": int(spell.get("init_priority", ACTION_PRIORITY["standard"])),
             "is_chain": target_type == "chain",
             "discipline": disc,
             "tactical_tags": sp_tags,
@@ -1039,6 +1025,8 @@ def generate_categorized_combat_actions(
         "label_detail": "Provoke and demoralize the enemy (-15% to -25% ATK) while drawing aggro",
     }))
 
+    g_dt = 6 + int(p_attrs.get("shield_defend_dt_bonus", 0) or 0)
+    g_blk = 30 + int(p_attrs.get("shield_defend_block_bonus", 0) or 0)
     tactics.append(_sync_deck_card_fields({
         "label": "🛡️ Defensive Guard & Brace",
         "stat": "END",
@@ -1049,8 +1037,8 @@ def generate_categorized_combat_actions(
         "choice_type": "DEFENSIVE_GUARD",
         "action_category": "tactics",
         "action_priority": ACTION_PRIORITY["defend"],
-        "tactical_tags": ["AUTO", "+80 Priority", "+6 DT", "+30% Block"],
-        "label_detail": "Brace defensively (+6 DT, +30% Block, +15% MP focus; guaranteed AUTO, +80 priority)",
+        "tactical_tags": ["AUTO", "+80 Priority", f"+{g_dt} DT", f"+{g_blk}% Block"],
+        "label_detail": f"Brace defensively (+{g_dt} DT, +{g_blk}% Block, +15% MP focus; guaranteed AUTO, +80 priority)",
     }))
 
     # AGI Tactic: Vanish into Shadows (only if not already vanished)

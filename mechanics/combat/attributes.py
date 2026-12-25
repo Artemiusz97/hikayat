@@ -155,6 +155,57 @@ def _resolve_weapon_multipliers(w_meta: Mapping[str, Any], item: Dict[str, Any])
     return weapon_mult, magic_weapon_mult, crit_bonus
 
 
+def _resolve_item_gear_defaults(item: Mapping[str, Any], meta: Mapping[str, Any], mods: Mapping[str, Any]) -> tuple[int, int, float, int, int, float]:
+    """Return (init_mod, mp_regen_fallback, stagger_resist, defend_dt_bonus, defend_block_bonus, block_reduction)."""
+    from mechanics.items.armors import ARMOR_ARCHETYPES
+    from mechanics.items.shields import SHIELD_ARCHETYPES
+    from mechanics.items.weapons import NON_COMBAT_WEAPON_ARCHETYPES, WEAPON_ARCHETYPES
+
+    arch = str(meta.get("archetype") or "").strip().lower()
+    slot_low = str(meta.get("slot") or item.get("slot") or "").strip().lower()
+    type_low = str(meta.get("item_type") or item.get("item_type") or "").strip().lower()
+    tier = _safe_int_attr(meta.get("tier", 3), 3)
+
+    arch_data: Mapping[str, Any] = {}
+    if type_low == "weapon" or "weapon" in slot_low:
+        arch_data = WEAPON_ARCHETYPES.get(arch) or NON_COMBAT_WEAPON_ARCHETYPES.get(arch) or {}
+    elif type_low == "shield" or slot_low == "shield":
+        arch_data = SHIELD_ARCHETYPES.get(arch) or {}
+    elif type_low == "armor" or slot_low == "armor":
+        arch_data = ARMOR_ARCHETYPES.get(arch) or {}
+
+    if "init_mod" in meta and meta.get("init_mod") is not None:
+        item_init = _safe_int_attr(meta.get("init_mod"))
+    elif any(k in mods for k in ("init", "initiative", "init_mod")):
+        item_init = _safe_int_attr(mods.get("init", mods.get("initiative", mods.get("init_mod", 0))))
+    else:
+        item_init = _safe_int_attr(arch_data.get("init_mod", 0))
+
+    mp_regen_fallback = 0
+    if "mp_regen" not in mods:
+        if "mp_regen" in meta and meta.get("mp_regen") is not None:
+            mp_regen_fallback = _safe_int_attr(meta.get("mp_regen"))
+        elif isinstance(arch_data.get("mp_regen_by_tier"), Mapping):
+            mp_regen_fallback = _safe_int_attr(arch_data["mp_regen_by_tier"].get(tier, 1))
+
+    if "stagger_resist" in meta and meta.get("stagger_resist") is not None:
+        stagger_resist = float(meta.get("stagger_resist") or 0.0)
+    else:
+        stagger_resist = float(arch_data.get("stagger_resist", 0.0) or 0.0)
+
+    is_shield = type_low == "shield" or slot_low == "shield"
+    if is_shield:
+        def_dt_b = _safe_int_attr(meta.get("defend_dt_bonus", arch_data.get("defend_dt_bonus", 0)))
+        def_blk_b = _safe_int_attr(meta.get("defend_block_bonus", arch_data.get("defend_block_bonus", 0)))
+        blk_red = float(meta.get("block_reduction", arch_data.get("block_reduction", 0.40)) or 0.40)
+    else:
+        def_dt_b = 0
+        def_blk_b = 0
+        blk_red = 0.0
+
+    return item_init, mp_regen_fallback, stagger_resist, def_dt_b, def_blk_b, blk_red
+
+
 def _detect_combat_armor_and_clothing(item: Mapping[str, Any], meta: Mapping[str, Any]) -> tuple[bool, bool]:
     """Return (is_combat_armor_piece, is_civilian_clothing_item) consistently."""
     from mechanics.items.clothing import CLOTHING_BOTTOMS, CLOTHING_INNER_TOPS, CLOTHING_OUTER_TOPS
@@ -512,6 +563,10 @@ def calculate_combat_attributes(
     bonus_max_hp, bonus_max_mp = 0, 0
     hp_regen, mp_regen = 0, 0
     gear_init_mod = 0
+    stagger_resist = 0.0
+    shield_defend_dt_bonus = 0
+    shield_defend_block_bonus = 0
+    shield_block_reduction = 0.40
 
     # Check if dedicated combat Armor is equipped
     has_combat_armor = False
@@ -621,7 +676,14 @@ def calculate_combat_attributes(
                 bonus_max_mp += mods.get("max_mp", 0)
                 hp_regen += mods.get("hp_regen", 0)
                 mp_regen += mods.get("mp_regen", 0)
-                gear_init_mod += _safe_int_attr(mods.get("init", mods.get("initiative", mods.get("init_mod", 0))))
+                item_init, mp_regen_fb, item_stag_res, s_dt_b, s_blk_b, s_blk_red = _resolve_item_gear_defaults(item, meta, mods)
+                gear_init_mod += item_init
+                mp_regen += mp_regen_fb
+                stagger_resist = max(stagger_resist, item_stag_res)
+                shield_defend_dt_bonus += s_dt_b
+                shield_defend_block_bonus += s_blk_b
+                if s_blk_red > 0.0:
+                    shield_block_reduction = s_blk_red
 
             if "block_chance" in meta:
                 block_chance += meta.get("block_chance", 0)
@@ -752,31 +814,47 @@ def calculate_combat_attributes(
     equipped_weapon_handedness = None
     dual_wield_active = False
     finesse_single_wield_applied = False
+    style_ap_bonus = 0.0
+    offhand_followup_chance = 0.0
+    has_magic_channel = False
+    spell_crit_bonus = 0.0
 
     if main_item and main_weapon_meta is not None:
         weapon_mult, magic_weapon_mult, crit_bonus_from_weapon = _resolve_weapon_multipliers(main_weapon_meta, main_item)
         equipped_weapon_handedness = main_weapon_meta.get("handedness", "1H")
+        if _is_magic_channel_weapon(dict(main_weapon_meta), main_item):
+            has_magic_channel = True
+            spell_crit_bonus += float(main_weapon_meta.get("spell_crit_bonus", crit_bonus_from_weapon) or 0.0)
     elif combat_stance == "offhand_only" and offhand_item and offhand_weapon_meta is not None:
         weapon_mult, magic_weapon_mult, crit_bonus_from_weapon = _resolve_weapon_multipliers(offhand_weapon_meta, offhand_item)
         equipped_weapon_handedness = offhand_weapon_meta.get("handedness", "1H")
+        if _is_magic_channel_weapon(dict(offhand_weapon_meta), offhand_item):
+            has_magic_channel = True
+            spell_crit_bonus += float(offhand_weapon_meta.get("spell_crit_bonus", crit_bonus_from_weapon) or 0.0)
 
-    # Slot-Driven Loadout Stance Resolution
+    # Slot-Driven Loadout Stance Resolution (replaces legacy 1.15x Dual-Wield/2H multipliers)
     if combat_stance == "dual_wield":
         dual_wield_active = True
-        weapon_mult *= 1.15
+        gear_init_mod += 4
+        offhand_followup_chance = 0.15
+        flat_acc -= 5
         if offhand_weapon_meta is not None:
             crit_bonus_from_weapon += float(offhand_weapon_meta.get("crit_bonus", 0.0))
-        flat_acc -= 3
-        flat_eva -= 2
-    elif combat_stance == "versatile_2h":
-        weapon_mult *= 1.15
-        crit_bonus_from_weapon += 4.0
-        flat_acc += 2
-        flat_eva -= 2
-        versatile_bonus_applied = True
+            if offhand_item and _is_magic_channel_weapon(dict(offhand_weapon_meta), offhand_item):
+                has_magic_channel = True
+                spell_crit_bonus += float(offhand_weapon_meta.get("spell_crit_bonus", offhand_weapon_meta.get("crit_bonus", 0.0)) or 0.0)
+    elif combat_stance in ("versatile_2h", "two_handed"):
+        weapon_mult *= 1.20
+        gear_init_mod -= 4
+        style_ap_bonus = 0.10
+        if combat_stance == "versatile_2h":
+            crit_bonus_from_weapon += 4.0
+            versatile_bonus_applied = True
     elif combat_stance == "finesse_1h":
         flat_eva += 2
         finesse_single_wield_applied = True
+
+    spell_mp_discount_by_tier = {1: 2, 2: 1, 3: 0} if has_magic_channel else {1: 0, 2: 0, 3: 0}
 
     # Effective SPECIAL after gear and temporary status effects
     effective_str = max(1, str_ + flat_str)
@@ -917,6 +995,15 @@ def calculate_combat_attributes(
         "macc": final_macc,
         "eva": final_eva,
         "block_chance": int(round(block_chance + status_block_add)),
+        "block_reduction": shield_block_reduction,
+        "shield_defend_dt_bonus": shield_defend_dt_bonus,
+        "shield_defend_block_bonus": shield_defend_block_bonus,
+        "stagger_resist": round(min(0.75, stagger_resist), 4),
+        "style_ap_bonus": round(style_ap_bonus, 4),
+        "offhand_followup_chance": round(offhand_followup_chance, 4),
+        "has_magic_channel": has_magic_channel,
+        "spell_crit_bonus": round(spell_crit_bonus, 2),
+        "spell_mp_discount_by_tier": spell_mp_discount_by_tier,
         "crit_chance": final_crit_chance,
         "crit_success": final_crit_success,
         "crit_fail": crit_fail,

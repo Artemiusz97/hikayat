@@ -469,8 +469,10 @@ def resolve_enemy_step(
         for s in (chosen_target.get("status_effects") or [])
     )
     if not has_guard_status and t_user_id == acting_user_id and (c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard"):
-        target_attrs["base_dt"] = target_attrs.get("base_dt", 0) + 6
-        target_attrs["block_chance"] = min(90, target_attrs.get("block_chance", 0) + 30)
+        g_dt = 6 + int(target_attrs.get("shield_defend_dt_bonus", 0) or 0)
+        g_blk = 30 + int(target_attrs.get("shield_defend_block_bonus", 0) or 0)
+        target_attrs["base_dt"] = target_attrs.get("base_dt", 0) + g_dt
+        target_attrs["block_chance"] = min(90, target_attrs.get("block_chance", 0) + g_blk)
 
     has_optics = any(t in enemy_atk_attrs.get("tags", []) for t in ("precision", "optics", "hud", "smart_link"))
     stance_acc_mod = 5.0 if has_optics else 0.0
@@ -591,7 +593,7 @@ def resolve_enemy_step(
         e_dmg = int(e_dmg * 1.35)
         if target_name in player_names:
             if not (c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard"):
-                try_inflict_status(chosen_target, target_attrs, "Staggered [2 turns]", combat_log)
+                try_inflict_status(chosen_target, target_attrs, "Staggered [2 turns]", combat_log, rng=_rng)
 
     if e_res["blocked"]:
         combat_log.append(f"🛡️ **{target_name}** blocked **{enemy['name']}**'s strike with their shield!")

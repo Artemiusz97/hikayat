@@ -7,6 +7,7 @@ non-stacking hard crowd-control guardrails, defensive gear immunities, and turn 
 from __future__ import annotations
 
 import json
+import random
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
@@ -124,6 +125,7 @@ def _reg_entry(
 STATUS_REGISTRY: Dict[str, Dict[str, Any]] = {
     # Buffs
     "fortified": _reg_entry(category="buff", dt_flat=6, dr_add=0.08),
+    "invulnerable": _reg_entry(category="buff", dt_flat=18, dr_add=0.35, damage_taken_mult=0.50),
     "empowered": _reg_entry(category="buff", atk_mult=0.20, matk_mult=0.20),
     "haste": _reg_entry(category="buff", init_flat=25, eva_flat=10),
     "enraged": _reg_entry(category="buff", damage_dealt_mult=1.30),
@@ -134,11 +136,15 @@ STATUS_REGISTRY: Dict[str, Dict[str, Any]] = {
     "defending": _reg_entry(category="stance", dt_flat=10, dr_add=0.20, block_add=10, damage_taken_mult=0.70),
     # Debuffs
     "slowed": _reg_entry(category="debuff", init_flat=-25, eva_flat=-10),
+    "grounded": _reg_entry(category="debuff", init_flat=-15, eva_flat=-10),
     "crippled": _reg_entry(category="debuff", init_flat=-20, damage_dealt_mult=0.85),
     "weakened": _reg_entry(category="debuff", damage_dealt_mult=0.80),
     "enfeebled": _reg_entry(category="debuff", damage_dealt_mult=0.80),
     "demoralized": _reg_entry(category="debuff", damage_dealt_mult=0.85),
     "exposed": _reg_entry(category="debuff", damage_taken_mult=1.15),
+    "weakness implant": _reg_entry(category="debuff", damage_taken_mult=1.20),
+    "disrupted": _reg_entry(category="debuff", acc_flat=-12, mp_cost_add=2, damage_dealt_mult=0.90),
+    "shocked": _reg_entry(category="debuff", init_flat=-10, acc_flat=-8, damage_taken_mult=1.10),
     "blinded": _reg_entry(category="debuff", acc_flat=-20),
     "swarmed": _reg_entry(category="debuff", acc_flat=-10),
     "chilled": _reg_entry(category="debuff", acc_flat=-8, damage_dealt_mult=0.92, init_flat=-10),
@@ -561,6 +567,7 @@ def apply_status_effect(
     source: str = "",
     target_attrs: Optional[Dict[str, Any]] = None,
     combat_log: Optional[List[str]] = None,
+    rng: Optional[random.Random] = None,
 ) -> bool:
     """Applies a status effect to an entity with immunity checks and stacking rules.
 
@@ -602,6 +609,17 @@ def apply_status_effect(
             if combat_log is not None:
                 combat_log.append(f"🛡️ **{target_name}**'s sealed Hazmat gear repelled the toxic hazard (*{instance['name']}*)!")
             return False
+
+    # Heavy armor stagger resistance (-25% stagger chance by default)
+    if "stagger" in name_lower:
+        stagger_resist = max(0.0, min(0.75, float(attrs.get("stagger_resist", 0.0) or 0.0)))
+        if stagger_resist > 0.0:
+            _rng = rng if rng is not None else random
+            if _rng.random() < stagger_resist:
+                target_name = entity.get("name", "The target")
+                if combat_log is not None:
+                    combat_log.append(f"🛡️ **{target_name}**'s heavy armor resisted the stagger!")
+                return False
 
     # Ensure status_effects list exists
     effects_list = entity.get("status_effects")

@@ -1,7 +1,7 @@
 from __future__ import annotations
 import random
 import re
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Mapping, Optional
 
 from mechanics.items.tags import derive_weapon_tags, is_narrative_item, make_narrative_metadata
 from mechanics.items.envelope import serialize_item
@@ -229,7 +229,54 @@ NON_COMBAT_WEAPON_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     }
 }
 
+_WEAPON_ARCHETYPE_COMBAT_DEFAULTS: Dict[str, tuple[int, str, float]] = {
+    # archetype: (init_mod, range_band, armor_penetration)
+    "dagger": (6, "melee", 0.10),
+    "shortsword": (6, "melee", 0.05),
+    "wand": (2, "ranged", 0.00),
+    "pistol": (0, "ranged", 0.15),
+    "throwing": (6, "ranged", 0.05),
+    "sword": (0, "melee", 0.05),
+    "axe": (-8, "melee", 0.15),
+    "mace": (-4, "melee", 0.20),
+    "spear": (0, "reach", 0.15),
+    "revolver": (0, "ranged", 0.20),
+    "greatsword": (-8, "melee", 0.20),
+    "polearm": (-4, "reach", 0.20),
+    "warhammer": (-8, "melee", 0.30),
+    "staff": (2, "reach", 0.05),
+    "bow": (-2, "ranged", 0.10),
+    "crossbow": (-6, "ranged", 0.25),
+    "rifle": (-8, "ranged", 0.25),
+    "shotgun": (-8, "ranged", 0.15),
+    "machinegun": (-8, "ranged", 0.20),
+    "explosive": (-8, "ranged", 0.30),
+    "musket": (-6, "ranged", 0.20),
+    "katana": (0, "melee", 0.10),
+    "rapier": (6, "melee", 0.15),
+    "cleaver": (-2, "melee", 0.10),
+    "baton": (6, "melee", 0.05),
+    "bat": (-4, "melee", 0.10),
+    "whip": (6, "reach", 0.00),
+    "submachinegun": (2, "ranged", 0.10),
+    "railgun": (-8, "ranged", 0.35),
+    "flamethrower": (-8, "ranged", 0.25),
+    "fist_weapon": (6, "melee", 0.05),
+    "improvised": (6, "melee", 0.00),
+}
+
 for arch, data in list(WEAPON_ARCHETYPES.items()) + list(NON_COMBAT_WEAPON_ARCHETYPES.items()):
+    # Populate per-archetype initiative, range band, and base armor penetration defaults
+    if arch in _WEAPON_ARCHETYPE_COMBAT_DEFAULTS:
+        d_init, d_band, d_ap = _WEAPON_ARCHETYPE_COMBAT_DEFAULTS[arch]
+    else:
+        d_init = 6 if data.get("mass") == "light" else (0 if data.get("mass") == "medium" else -8)
+        d_band = "ranged" if "ranged" in (data.get("attack_types") or []) else "melee"
+        d_ap = 0.0
+    data.setdefault("init_mod", d_init)
+    data.setdefault("range_band", d_band)
+    data.setdefault("armor_penetration", d_ap)
+
     # Ensure attack_profiles exist for every archetype
     if "attack_profiles" not in data:
         base_dmg_type = list(data.get("default_damage", {"physical": 1.0}).keys())[0]
@@ -2542,6 +2589,7 @@ def build_custom_weapon_item(
     if "base_eva" in base_data and base_data["base_eva"]:
         stat_mods["eva"] = int(base_data["base_eva"])
 
+    ap_val = min(0.75, max(ap_val, float(base_data.get("armor_penetration", 0.0))))
     if ap_val > 0 and not use_non_combat:
         stat_mods["armor_penetration"] = ap_val
 
@@ -2598,6 +2646,8 @@ def build_custom_weapon_item(
         "base_acc": int(base_data.get("base_acc", 0)),
         "base_macc": int(base_data.get("base_macc", 0)),
         "base_eva": int(base_data.get("base_eva", 0)),
+        "init_mod": int(base_data.get("init_mod", 0)),
+        "range_band": str(base_data.get("range_band", "melee")),
         "attack_types": attack_types,
         "attack_profiles": atk_profiles,
         "damage_types": dmg_types,
@@ -2649,6 +2699,154 @@ def build_custom_weapon_item(
         res_item["effect"] = serialize_item(res_item["metadata"])
 
     return res_item
+
+
+_RANGED_PROFILE_ARCHETYPES = frozenset({
+    "bow", "crossbow", "pistol", "revolver", "rifle", "shotgun",
+    "machinegun", "submachinegun", "musket", "throwing", "railgun",
+    "explosive", "flamethrower", "gun", "firearm", "carbine", "smg", "sniper",
+})
+
+
+def get_weapon_attack_profiles(weapon_meta: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Return split Melee or Ranged tactical attack profiles for a weapon metadata dict.
+
+    Melee:
+      - quick (+20 INIT, +10 ACC, 0.85x)
+      - standard (0 INIT, 0 ACC, 1.00x)
+      - heavy (-25 INIT, -5 ACC, 1.35x, +0.15 AP, Stagger/Expose on crit)
+    Ranged:
+      - snap_shot (+20 INIT, -5 ACC, 0.85x)
+      - standard (0 INIT, 0 ACC, 1.00x)
+      - aimed_shot (-25 INIT, +12 ACC, +10% Crit, 1.25x, +0.15 AP)
+    """
+    meta = dict(weapon_meta or {})
+    arch = str(meta.get("archetype") or "").strip().lower()
+    base_data = WEAPON_ARCHETYPES.get(arch) or NON_COMBAT_WEAPON_ARCHETYPES.get(arch) or {}
+    atk_types = [str(t or "").strip().lower() for t in (meta.get("attack_types") or base_data.get("attack_types") or [])]
+    explicit_band = str(meta.get("range_band") or "").strip().lower()
+    default_band = str(base_data.get("range_band") or "").strip().lower()
+    if explicit_band in ("melee", "reach", "ranged"):
+        range_band = explicit_band
+    elif default_band in ("melee", "reach", "ranged"):
+        range_band = default_band
+    elif any(t in ("ranged", "firearm") for t in atk_types) or arch in _RANGED_PROFILE_ARCHETYPES:
+        range_band = "ranged"
+    else:
+        range_band = "melee"
+
+    dmg_map = meta.get("damage_types") or base_data.get("default_damage") or {"physical": 1.0}
+    pri_dmg_type = next(iter(dmg_map.keys()), "physical") if isinstance(dmg_map, Mapping) else "physical"
+    is_ranged = (
+        any(t in ("ranged", "firearm") for t in atk_types)
+        or arch in _RANGED_PROFILE_ARCHETYPES
+        or (range_band == "ranged" and "magic_channel" not in atk_types)
+    )
+    if is_ranged:
+        return [
+            {
+                "id": "snap_shot",
+                "label": "Snap Shot",
+                "init_priority": 20,
+                "acc_mod": -5,
+                "dmg_mult": 0.85,
+                "ap_bonus": 0.0,
+                "crit_bonus": 0,
+                "on_crit_status": None,
+                "range_band": "ranged",
+                "attack_type": "ranged",
+                "damage_type": str(pri_dmg_type),
+                "choice_type": "RANGED_ATTACK",
+                "stat": "AGI",
+            },
+            {
+                "id": "standard",
+                "label": "Standard Shot",
+                "init_priority": 0,
+                "acc_mod": 0,
+                "dmg_mult": 1.00,
+                "ap_bonus": 0.0,
+                "crit_bonus": 0,
+                "on_crit_status": None,
+                "range_band": "ranged",
+                "attack_type": "ranged",
+                "damage_type": str(pri_dmg_type),
+                "choice_type": "RANGED_ATTACK",
+                "stat": "PER",
+            },
+            {
+                "id": "aimed_shot",
+                "label": "Aimed Shot",
+                "init_priority": -25,
+                "acc_mod": 12,
+                "dmg_mult": 1.25,
+                "ap_bonus": 0.15,
+                "crit_bonus": 10,
+                "on_crit_status": None,
+                "range_band": "ranged",
+                "attack_type": "ranged",
+                "damage_type": str(pri_dmg_type),
+                "choice_type": "RANGED_ATTACK",
+                "stat": "PER",
+            },
+        ]
+
+    melee_types = [t for t in atk_types if t in ("slash", "thrust", "hack", "blunt", "club")]
+    if not melee_types:
+        melee_types = ["blunt" if arch in ("staff", "mace", "warhammer", "bat", "baton", "fist_weapon") else "slash"]
+    std_type = melee_types[0]
+    quick_type = "thrust" if "thrust" in melee_types else std_type
+    heavy_type = "hack" if "hack" in melee_types else ("blunt" if "blunt" in melee_types else std_type)
+    heavy_crit_status = "Staggered" if heavy_type in ("blunt", "club", "hack") else "Exposed"
+    eff_band = "reach" if range_band == "reach" else "melee"
+
+    return [
+        {
+            "id": "quick",
+            "label": "Quick Strike",
+            "init_priority": 20,
+            "acc_mod": 10,
+            "dmg_mult": 0.85,
+            "ap_bonus": 0.0,
+            "crit_bonus": 0,
+            "on_crit_status": None,
+            "range_band": eff_band,
+            "attack_type": quick_type,
+            "damage_type": str(pri_dmg_type),
+            "choice_type": "MELEE_BLUNT" if quick_type in ("blunt", "club") else "MELEE_SLASHING_PIERCING",
+            "stat": "AGI",
+        },
+        {
+            "id": "standard",
+            "label": "Standard Strike",
+            "init_priority": 0,
+            "acc_mod": 0,
+            "dmg_mult": 1.00,
+            "ap_bonus": 0.0,
+            "crit_bonus": 0,
+            "on_crit_status": None,
+            "range_band": eff_band,
+            "attack_type": std_type,
+            "damage_type": str(pri_dmg_type),
+            "choice_type": "MELEE_BLUNT" if std_type in ("blunt", "club") else "MELEE_SLASHING_PIERCING",
+            "stat": "STR",
+        },
+        {
+            "id": "heavy",
+            "label": "Heavy Blow",
+            "init_priority": -25,
+            "acc_mod": -5,
+            "dmg_mult": 1.35,
+            "ap_bonus": 0.15,
+            "crit_bonus": 0,
+            "on_crit_status": heavy_crit_status,
+            "range_band": eff_band,
+            "attack_type": heavy_type,
+            "damage_type": str(pri_dmg_type),
+            "choice_type": "MELEE_BLUNT" if heavy_type in ("blunt", "club") else "MELEE_SLASHING_PIERCING",
+            "stat": "STR",
+        },
+    ]
 
 
 def get_weapon_archetype_options() -> List[Dict[str, str]]:
@@ -2821,8 +3019,8 @@ def generate_random_equipment(
     else:
         tags_dict = dict(base_data["tags"])
 
-    # Check for armor piercing affixes
-    ap_val = 0.0
+    # Check for armor piercing affixes and archetype base AP
+    ap_val = float(base_data.get("armor_penetration", 0.0)) if not use_non_combat else 0.0
     for affix_key, val in ARMOR_PIERCING_AFFIXES.items():
         if affix_key in name_lower:
             ap_val = max(ap_val, val)
@@ -2864,6 +3062,8 @@ def generate_random_equipment(
         "handedness": eff_handedness,
         "multiplier": base_data["multiplier"],
         "crit_bonus": base_data.get("crit_bonus", 0),
+        "init_mod": int(base_data.get("init_mod", 0)),
+        "range_band": str(base_data.get("range_band", "melee")),
         "attack_types": list(base_data["attack_types"]),
         "attack_profiles": atk_profiles,
         "damage_types": dmg_types,

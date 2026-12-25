@@ -342,11 +342,30 @@ def get_elemental_multiplier(
 
 
 
+def _resolve_base_weapon_ap(weapon_meta: Mapping[str, Any]) -> float:
+    """Resolve weapon base armor penetration with archetype fallback for legacy items."""
+    if "armor_penetration" in weapon_meta and weapon_meta.get("armor_penetration") is not None:
+        return float(weapon_meta.get("armor_penetration") or 0.0)
+    if "armor_piercing" in weapon_meta and weapon_meta.get("armor_piercing") is not None:
+        return float(weapon_meta.get("armor_piercing") or 0.0)
+    stat_mods = weapon_meta.get("stat_modifiers")
+    if isinstance(stat_mods, Mapping) and stat_mods.get("armor_penetration") is not None:
+        return float(stat_mods.get("armor_penetration") or 0.0)
+    arch = str(weapon_meta.get("archetype") or "").strip().lower()
+    if arch:
+        from mechanics.items.weapons import WEAPON_ARCHETYPES
+        arch_data = WEAPON_ARCHETYPES.get(arch)
+        if arch_data:
+            return float(arch_data.get("armor_penetration", 0.0) or 0.0)
+    return 0.0
+
+
 def try_inflict_status(
     target: dict,
     target_attrs: dict,
     status_str: Union[str, dict],
-    combat_log: Optional[list] = None
+    combat_log: Optional[list] = None,
+    rng: Optional[random.Random] = None,
 ) -> bool:
     """Inflicts a status effect on the target, checking for defensive gear tag immunities
     (e.g. Hazmat / gas_mask repelling toxic, corrosive, acid, poison, or radiation hazards).
@@ -354,7 +373,7 @@ def try_inflict_status(
     Returns True if applied, False if repelled.
     """
     from .status_effects import apply_status_effect
-    return apply_status_effect(target, status_str, target_attrs=target_attrs, combat_log=combat_log)
+    return apply_status_effect(target, status_str, target_attrs=target_attrs, combat_log=combat_log, rng=rng)
 
 
 def calculate_tactical_damage(
@@ -551,9 +570,9 @@ def calculate_tactical_damage(
             effective_dt = gear_dt + innate_phys_dt
 
         # Armor Penetration resolution (strictly capped at 75% max = 0.75)
-        raw_ap = float(weapon_meta.get("armor_penetration", weapon_meta.get("armor_piercing", 0.0)))
-        if raw_ap <= 0:
-            raw_ap = float(weapon_meta.get("stat_modifiers", {}).get("armor_penetration", 0.0))
+        raw_ap = _resolve_base_weapon_ap(weapon_meta)
+        if not is_enemy_attacker:
+            raw_ap += float(attacker_attrs.get("style_ap_bonus", 0.0) or 0.0)
         ap_ratio = min(0.75, max(0.0, raw_ap))
         if ap_ratio > 0:
             effective_dt = max(0.0, effective_dt * (1.0 - ap_ratio))
@@ -650,7 +669,8 @@ def calculate_tactical_damage(
     if block_chance > 0 and tier != "crit_success" and can_block:
         if random.randint(1, 100) <= block_chance:
             is_blocked = True
-            final_dmg *= 0.40  # Shield absorbs 60% of damage
+            block_red = max(0.0, min(0.75, float(defender_attrs.get("block_reduction", 0.40) or 0.40)))
+            final_dmg *= (1.0 - block_red)  # Shield absorbs 40% of damage
 
     final_damage_int = max(1 if tier in ("success", "crit_success") else 0, int(round(final_dmg)))
 
@@ -665,9 +685,9 @@ def calculate_tactical_damage(
         if random.random() < 0.25:
             stagger_inflicted = True
 
-    raw_ap = float(weapon_meta.get("armor_penetration", weapon_meta.get("armor_piercing", 0.0)))
-    if raw_ap <= 0:
-        raw_ap = float(weapon_meta.get("stat_modifiers", {}).get("armor_penetration", 0.0))
+    raw_ap = _resolve_base_weapon_ap(weapon_meta)
+    if not is_enemy_attacker:
+        raw_ap += float(attacker_attrs.get("style_ap_bonus", 0.0) or 0.0)
     if (is_ambush or is_backstab) and not is_enemy_attacker:
         raw_ap = max(0.50, raw_ap)
     final_ap = min(0.75, max(0.0, raw_ap))

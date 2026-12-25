@@ -1095,6 +1095,9 @@ def _resolve_unequip_target_slot_sync(
     return canon
 
 
+_COMBAT_SWAPPABLE_SLOTS = frozenset({"Weapon", "Main Weapon", "Off-Hand Weapon", "Shield"})
+
+
 @router.post("/api/inventory/equip")
 async def equip_item(req: EquipRequest, request: Request = None):
     """Equips an inventory item into a slot."""
@@ -1128,6 +1131,10 @@ async def equip_item(req: EquipRequest, request: Request = None):
                     )
                     if canon in cd.EQUIPMENT_SLOTS:
                         target_slot = canon
+                if lock_sid and target_slot not in _COMBAT_SWAPPABLE_SLOTS:
+                    sess_row = db.get_session(int(lock_sid))
+                    if sess_row and is_in_combat(dict(sess_row)):
+                        raise ValueError("Cannot change armor mid-fight")
                 return db.equip_item(
                     req.user_id,
                     req.item_id,
@@ -1175,6 +1182,10 @@ async def unequip_slot(req: UnequipRequest, request: Request = None):
         def _unequip_sync() -> dict[str, Any] | None:
             with db.UnitOfWork():
                 canon_slot = _resolve_unequip_target_slot_sync(raw_slot, req.user_id, lock_sid)
+                if lock_sid and canon_slot not in _COMBAT_SWAPPABLE_SLOTS:
+                    sess_row = db.get_session(int(lock_sid))
+                    if sess_row and is_in_combat(dict(sess_row)):
+                        raise ValueError("Cannot change armor mid-fight")
                 return db.unequip_slot(req.user_id, canon_slot, session_id=lock_sid)
 
         try:

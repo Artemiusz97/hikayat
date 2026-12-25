@@ -32,6 +32,32 @@ from .status_effects import (
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 
 
+def compute_hybrid_spell_heal(
+    spell: Dict[str, Any],
+    target_max_hp: int,
+    caster_matk: float,
+) -> int:
+    """Compute hybrid flat + target_max_hp + caster_matk spell healing.
+
+    Note SPELL_REGISTRY uses tier 3=Basic (floor 25), tier 2=Advanced (floor 65),
+    tier 1=Master (floor 150).
+    """
+    raw_floor = int(spell.get("heal_amount") or 0)
+    tier_raw = spell.get("tier")
+    try:
+        tier_num = int(tier_raw) if tier_raw is not None else 0
+    except (TypeError, ValueError):
+        tier_num = 0
+    if tier_num == 1 or raw_floor >= 100:
+        floor_hp, hp_pct, matk_mult = max(150, raw_floor), 0.50, 1.5
+    elif tier_num == 2 or raw_floor >= 50:
+        floor_hp, hp_pct, matk_mult = max(65, raw_floor), 0.30, 1.0
+    else:
+        floor_hp, hp_pct, matk_mult = max(25, raw_floor), 0.15, 0.6
+    scaled = int(round(hp_pct * max(0, int(target_max_hp or 0)) + matk_mult * max(0.0, float(caster_matk or 0.0))))
+    return max(floor_hp, scaled)
+
+
 def apply_status_with_boss_surge(
     enemy_obj: Dict[str, Any],
     enemy_attrs: Optional[Dict[str, Any]],
@@ -115,9 +141,16 @@ def resolve_player_spell_action(
             )
             return
 
-    mp_cost = int((spell.get("mp_cost", action.get("mp_cost", 0)) if spell else action.get("mp_cost", 0)) or 0)
+    base_mp_cost = int((spell.get("mp_cost", action.get("mp_cost", 0)) if spell else action.get("mp_cost", 0)) or 0)
+    mp_cost = base_mp_cost
     if not is_awk_basic and not action.get("is_basic_strike"):
         mp_cost += get_status_spell_mp_cost_delta(acting_char_data.get("status_effects"))
+        if base_mp_cost > 0 and isinstance(spell, dict) and player_attrs.get("has_magic_channel"):
+            sp_tier = int(spell.get("tier") or 3)
+            discounts = player_attrs.get("spell_mp_discount_by_tier") or {1: 2, 2: 1, 3: 0}
+            mp_discount = int(discounts.get(sp_tier, 0) or 0)
+            if mp_discount > 0:
+                mp_cost = max(1, mp_cost - mp_discount)
     if mp_cost > 0:
         acting_char_data["mp"] = max(0, acting_char_data.get("mp", 0) - mp_cost)
         player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) - mp_cost
@@ -452,7 +485,8 @@ def resolve_player_spell_action(
                 player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + heal_val
             combat_log.append(f"💚 **{acting_char_name}** invoked **{spell['name']}**: Restored **{heal_val} HP**.")
         elif "heal_amount" in spell:
-            heal_val = int(round(spell["heal_amount"] * emp_mult))
+            base_hybrid = compute_hybrid_spell_heal(spell, _eff_max_hp, float(player_attrs.get("matk", 20) or 20))
+            heal_val = int(round(base_hybrid * emp_mult))
             if tier == "crit_success":
                 heal_val = int(round(heal_val * 1.4))
             acting_char_data["hp"] = min(_eff_max_hp, acting_char_data.get("hp", 0) + heal_val)

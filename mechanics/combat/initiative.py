@@ -157,6 +157,15 @@ def get_action_priority(
             return ACTION_PRIORITY["parley"]
         if intent_code == "heavy":
             return ACTION_PRIORITY["heavy"]
+        spell_id = str(action.get("spell_id") or "").strip()
+        if spell_id:
+            from mechanics.magic.spells.registry import get_spell
+            sp = get_spell(spell_id)
+            if isinstance(sp, Mapping) and sp.get("init_priority") is not None:
+                try:
+                    return int(sp["init_priority"])
+                except (TypeError, ValueError):
+                    pass
 
     if side == "enemy" and isinstance(combatant, Mapping):
         if str(combatant.get("intent_code") or "").strip().lower() == "heavy":

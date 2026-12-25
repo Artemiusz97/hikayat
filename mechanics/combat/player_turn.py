@@ -31,6 +31,7 @@ from mechanics.system.skill_check import resolve_check  # static-check: ignore[u
 from .ally_turn import resolve_extra_player_actions
 from .bridge import CombatContext
 from .formulas import (
+    _resolve_base_weapon_ap,
     calculate_tactical_damage,
     compute_crit_chance,
     compute_hit_chance,
@@ -507,16 +508,28 @@ def resolve_player_step(
                 t_cov = float(combat_ctx.cover_by_actor.get(t_name, 0) or 0)
                 if t_cov > 0:
                     cover_eva_delta = -t_cov
+            is_spell_action = bool(
+                c_type in ("MAGIC_SPELL", "MAGIC_ATTACK")
+                or action.get("action_category") == "magic"
+                or "spell_id" in action
+            )
+            profile_acc_mod = float(action.get("acc_mod", 0.0) or 0.0)
+            profile_crit_bonus = float(action.get("crit_bonus", 0.0) or 0.0)
             eff_acc = float(player_attrs.get("acc", 66)) * float(p_mods.get("accuracy_mult", 1.0))
             hit_c = compute_hit_chance(
                 eff_acc,
                 float(enemy_attrs.get("eva", 11)),
+                stance_acc_mod=profile_acc_mod,
                 cover_eva_delta=cover_eva_delta,
                 status_acc_bonus=float(p_mods.get("accuracy_bonus", 0.0)),
             )
+            if is_spell_action and player_attrs.get("has_magic_channel"):
+                w_crit_bonus = float(player_attrs.get("spell_crit_bonus", player_weapon.get("crit_bonus", 0.0)))
+            else:
+                w_crit_bonus = float(player_weapon.get("crit_bonus", 0.0)) + profile_crit_bonus
             crit_c = compute_crit_chance(
                 int(player_attrs.get("luk", player_luk_val) or 5),
-                weapon_crit_bonus=float(player_weapon.get("crit_bonus", 0.0)),
+                weapon_crit_bonus=w_crit_bonus,
                 status_crit_bonus=float(p_mods.get("crit_flat", 0.0)),
             )
             roll_res = resolve_attack_roll(hit_c, crit_c, rng=_rng)
@@ -666,9 +679,11 @@ def resolve_player_step(
                 combat_log.append(f"🎒 **{acting_char_name}** used item: {action.get('label', 'Item')}.")
 
         elif c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard":
-            apply_status_effect(acting_char_data, "Defensive Guard [+6 DT, +30% Block] [1 turn]", source="guard")
-            player_attrs["base_dt"] = player_attrs.get("base_dt", 0) + 6
-            player_attrs["block_chance"] = player_attrs.get("block_chance", 0) + 30
+            g_dt = 6 + int(player_attrs.get("shield_defend_dt_bonus", 0) or 0)
+            g_blk = 30 + int(player_attrs.get("shield_defend_block_bonus", 0) or 0)
+            apply_status_effect(acting_char_data, f"Defensive Guard [+{g_dt} DT, +{g_blk}% Block] [1 turn]", source="guard")
+            player_attrs["base_dt"] = player_attrs.get("base_dt", 0) + g_dt
+            player_attrs["block_chance"] = player_attrs.get("block_chance", 0) + g_blk
             guard_mp_note = ""
             if eff_max_mp > 0:
                 cur_mp = int(acting_char_data.get("mp", 0) or 0)
@@ -680,7 +695,7 @@ def resolve_player_step(
                     player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) + gained_mp
                     guard_mp_note = f" Restored **+{gained_mp} MP** via Guard Focus!"
             combat_log.append(
-                f"🛡️ **{acting_char_name}** braces and assumes a defensive guard! (+6 DT and +30% Block chance for incoming attacks!){guard_mp_note}"
+                f"🛡️ **{acting_char_name}** braces and assumes a defensive guard! (+{g_dt} DT and +{g_blk}% Block chance for incoming attacks!){guard_mp_note}"
             )
 
         elif c_type == "DIPLOMACY_TAUNT" or action.get("action_category") == "taunt":
@@ -939,10 +954,15 @@ def resolve_player_step(
         else:
             action_stance = action.get("stance")
             attack_type = action.get("attack_type")
+            eff_weapon_meta = dict(player_weapon)
+            profile_ap_bonus = float(action.get("ap_bonus", 0.0) or 0.0)
+            if profile_ap_bonus > 0.0:
+                base_w_ap = _resolve_base_weapon_ap(eff_weapon_meta)
+                eff_weapon_meta["armor_penetration"] = min(0.75, base_w_ap + profile_ap_bonus)
             tactical_res = calculate_tactical_damage(
                 attacker_attrs=player_attrs,
                 defender_attrs=enemy_attrs,
-                weapon_meta=player_weapon,
+                weapon_meta=eff_weapon_meta,
                 armor_meta=enemy_armor,
                 tier=tier,
                 attacker_level=acting_char_data.get("level", 1),
@@ -953,8 +973,11 @@ def resolve_player_step(
                 target_is_wet=is_combat_target_wet(target_enemy, ctx),
             )
             m_dmg = tactical_res["damage"]
+            profile_dmg_mult = float(action.get("dmg_mult", 1.0) or 1.0)
+            if m_dmg > 0 and profile_dmg_mult != 1.0:
+                m_dmg = max(1, int(round(m_dmg * profile_dmg_mult)))
             if tactical_res["blocked"]:
-                combat_log.append(f"🛡️ **{target_enemy['name']}** raised their guard, mitigating 60% damage!")
+                combat_log.append(f"🛡️ **{target_enemy['name']}** raised their guard, mitigating 40% damage!")
 
             _target_tier_rank = int(target_enemy.get("tier_rank") or 0)
             _target_tier_str = str(target_enemy.get("tier") or "").strip().lower()
@@ -995,9 +1018,9 @@ def resolve_player_step(
 
                 tags_log = []
                 if tactical_res.get("dual_wield") or action_stance == "dual_wield" or action.get("dual_wield"):
-                    tags_log.append("*(Dual-Wield Flurry! +15% damage)*")
+                    tags_log.append("*(Dual-Wield Flurry!)*")
                 if tactical_res.get("versatile_2h"):
-                    tags_log.append("*(Two-Handed Grip! +15% damage)*")
+                    tags_log.append("*(Two-Handed Grip! +20% damage, +10% AP)*")
                 if tactical_res.get("flanking_backstab"):
                     tags_log.append("*(Flanking Backstab! +50% damage)*")
                     acting_char_data["status_effects"] = [
@@ -1017,6 +1040,42 @@ def resolve_player_step(
                     tags_log.append(f"*(Armor Pierced {ap_pct}%)*")
                 tag_str = (" " + " ".join(tags_log)) if tags_log else ""
                 combat_log.append(f"⚔️ **{acting_char_name}** attacked **{target_enemy['name']}**: Dealt **{m_dmg} damage**{tag_str}.")
+
+                on_crit_status = action.get("on_crit_status")
+                if tier == "crit_success" and on_crit_status and target_enemy.get("hp", 0) > 0:
+                    _apply_status_or_boss_surge(
+                        target_enemy, f"{on_crit_status} [2 turns]", boss_telegraph_state, combat_log, source="heavy_crit"
+                    )
+
+                fu_chance = float(player_attrs.get("offhand_followup_chance", 0.0) or 0.0)
+                if (
+                    player_attrs.get("dual_wield")
+                    and not use_offhand_slot
+                    and offhand_weapon_item is not None
+                    and target_enemy.get("hp", 0) > 0
+                    and fu_chance > 0.0
+                    and _rng.random() < fu_chance
+                ):
+                    off_meta = parse_equipment_metadata(offhand_weapon_item)
+                    off_res = calculate_tactical_damage(
+                        attacker_attrs=player_attrs,
+                        defender_attrs=enemy_attrs,
+                        weapon_meta=off_meta,
+                        armor_meta=enemy_armor,
+                        tier="success",
+                        attacker_level=acting_char_data.get("level", 1),
+                        defender_max_hp=target_enemy.get("max_hp", 100),
+                        seasonal_combat_mods=seasonal_cmods,
+                        target_is_wet=is_combat_target_wet(target_enemy, ctx),
+                    )
+                    fu_dmg = max(1, int(round(off_res["damage"] * 0.65)))
+                    apply_damage_to_enemy(target_enemy, fu_dmg)
+                    ctx["total_enemy_damage"] += fu_dmg
+                    _record_step_hit(ctx, acting_char_data, target_enemy, fu_dmg, is_weapon_attack=True, pips_already_updated=is_anom_combat)
+                    off_disp = off_meta.get("name") or offhand_weapon_item.get("name") or "Off-Hand"
+                    combat_log.append(
+                        f"⚔️ **{acting_char_name}** lands an **Off-Hand Follow-Up** with **{off_disp}** on **{target_enemy['name']}**: Dealt **{fu_dmg} damage**!"
+                    )
             else:
                 if tactical_res.get("flanking_backstab") or is_vanished:
                     acting_char_data["status_effects"] = [

@@ -89,6 +89,7 @@ from .report import (
     resolve_scenario_extraction,
     stabilize_downed_companions,
 )
+from .player_spells import compute_hybrid_spell_heal
 from .player_turn import resolve_player_step
 from .ally_turn import resolve_ally_step
 from .enemy_turn import resolve_enemy_step
