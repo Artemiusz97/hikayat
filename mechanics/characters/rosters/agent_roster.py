@@ -1780,7 +1780,9 @@ def ensure_anomalous_agent_roster(session_id: int | dict | str | None, scen_key:
                 }
                 missing_student_agents = bool(student_agent_ids - cur_ids)
                 has_adult_agents = bool(adult_agent_ids & cur_ids)
-                if not cur_dir or missing_student_agents or has_adult_agents:
+                if has_adult_agents:
+                    db.delete_school_roster_entries(session_id, sorted(adult_agent_ids & cur_ids))
+                if not cur_dir or missing_student_agents:
                     merged_dir = _build_merged_anomalous_high_school_directory(
                         session_id, scen_key, existing_roster, player_gender=player_gender
                     )

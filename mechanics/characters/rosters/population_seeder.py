@@ -494,6 +494,36 @@ def _is_anomalous_cutover_scenario(scen_key: str) -> bool:
     )
 
 
+def _load_venue_roster_index(
+    conn: sqlite3.Connection | None,
+    session_id: int,
+    venue_origins: frozenset[str],
+) -> tuple[set[str], dict[str, set[str]]]:
+    """Single upfront query returning `(staffed_node_ids, existing_ids_by_node)`."""
+    staffed_node_ids: set[str] = set()
+    existing_ids_by_node: dict[str, set[str]] = {}
+    if conn is None:
+        return staffed_node_ids, existing_ids_by_node
+    try:
+        rows = conn.execute(
+            "SELECT workplace_node_id, npc_id, origin FROM world_roster WHERE session_id = ? AND workplace_node_id != ''",
+            (session_id,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return staffed_node_ids, existing_ids_by_node
+    for row in rows:
+        wp_id = str(row["workplace_node_id"] or "").strip()
+        if not wp_id:
+            continue
+        nid_low = str(row["npc_id"] or "").strip().lower()
+        if nid_low:
+            existing_ids_by_node.setdefault(wp_id, set()).add(nid_low)
+        origin = str(row["origin"] or "").strip().lower()
+        if origin in venue_origins and origin != "faction_officer":
+            staffed_node_ids.add(wp_id)
+    return staffed_node_ids, existing_ids_by_node
+
+
 def _seed_anomalous_eager_venue_slots(
     session_id: int,
     scen_key: str,
@@ -501,21 +531,29 @@ def _seed_anomalous_eager_venue_slots(
     session: Mapping[str, Any] | None = None,
     turn_number: int = 0,
     conn: sqlite3.Connection | None = None,
-) -> int:
-    """Eagerly seed non-hidden `agency_*` / `seed_mode == "eager"` venue slots at Turn 0."""
-    _ = conn
+) -> tuple[int, bool]:
+    """Eagerly seed non-hidden `agency_*` / `seed_mode == "eager"` venue slots at Turn 0.
+
+    Returns `(seeded_total, all_already_seeded)` and short-circuits in O(1) SQL queries
+    when every eager support-wing node already holds non-faction venue staff.
+    """
     if db.is_in_readonly_uow():
-        return 0
+        return 0, False
     world_nodes = db.get_session_world_nodes(session_id) or []
     if not world_nodes:
-        return 0
+        return 0, False
 
     from mechanics.world.venues.slot_resolver import (
         resolve_node_slot_blueprint,
         resolve_zone_demographic_policy,
     )
-    from mechanics.world.venues.venue_seeder import ensure_venue_staff_seeded
+    from mechanics.world.venues.venue_seeder import (
+        _EXISTING_VENUE_ORIGINS,
+        ensure_venue_staff_seeded,
+    )
     from mechanics.world.venues.venue_templates import parse_node_state
+
+    staffed_node_ids, existing_ids_by_node = _load_venue_roster_index(conn, session_id, _EXISTING_VENUE_ORIGINS)
 
     nodes_by_id = {
         str(n.get("node_id") or "").strip(): n
@@ -542,7 +580,8 @@ def _seed_anomalous_eager_venue_slots(
             pid = str(parent.get("parent_id") or "").strip()
         return z_node, r_node
 
-    seeded_total = 0
+    saw_eager_node = False
+    missing_eager_ids: list[str] = []
     for node in world_nodes:
         if not isinstance(node, Mapping):
             continue
@@ -556,6 +595,11 @@ def _seed_anomalous_eager_venue_slots(
         if bool(state.get("is_hidden")) and state.get("discovered") is not True:
             continue
 
+        if nid in staffed_node_ids:
+            if profile_key.startswith("agency_"):
+                saw_eager_node = True
+            continue
+
         z_node, r_node = _find_zone_and_realm(node)
         if r_node is not None and str(r_node.get("node_id") or "").strip().lower() == "realm_veiled_spirit_world":
             continue
@@ -563,20 +607,27 @@ def _seed_anomalous_eager_venue_slots(
         if demo_policy.get("is_hidden_enclave") or not demo_policy.get("npc_spillover", True):
             continue
 
-        blueprint = resolve_node_slot_blueprint(node, scen_key=scen_key, zone_node=z_node, realm_node=r_node)
-        staff_slots = blueprint.get("staff_slots") or ()
-        is_eager = profile_key.startswith("agency_") or any(
-            isinstance(s, Mapping) and str(s.get("seed_mode") or "").strip().lower() == "eager"
-            for s in staff_slots
-        )
+        if profile_key.startswith("agency_"):
+            is_eager = True
+        else:
+            blueprint = resolve_node_slot_blueprint(node, scen_key=scen_key, zone_node=z_node, realm_node=r_node)
+            staff_slots = blueprint.get("staff_slots") or ()
+            is_eager = any(
+                isinstance(s, Mapping) and str(s.get("seed_mode") or "").strip().lower() == "eager"
+                for s in staff_slots
+            )
         if not is_eager:
             continue
 
-        existing_ids = {
-            str(r.get("npc_id") or "").strip().lower()
-            for r in (db.get_world_roster(session_id, workplace_node_id=nid, include_legacy_rosters=False) or [])
-            if isinstance(r, Mapping) and r.get("npc_id")
-        }
+        saw_eager_node = True
+        missing_eager_ids.append(nid)
+
+    if saw_eager_node and not missing_eager_ids:
+        return 0, True
+
+    seeded_total = 0
+    for nid in missing_eager_ids:
+        existing_ids = existing_ids_by_node.get(nid, set())
         rows = ensure_venue_staff_seeded(
             session_id,
             nid,
@@ -590,7 +641,7 @@ def _seed_anomalous_eager_venue_slots(
             for r in (rows or ())
             if isinstance(r, Mapping) and str(r.get("npc_id") or "").strip().lower() not in existing_ids
         )
-    return seeded_total
+    return seeded_total, False
 
 
 def ensure_world_population_seeded(
@@ -622,13 +673,15 @@ def ensure_world_population_seeded(
             return {"seeded": 0, "ties": 0, "skipped": True}
 
         if _is_anomalous_cutover_scenario(eff_scen):
-            eager_count = _seed_anomalous_eager_venue_slots(
+            eager_count, already_seeded = _seed_anomalous_eager_venue_slots(
                 sid,
                 eff_scen,
                 session=session,
                 turn_number=int(turn_number or 0),
                 conn=c,
             )
+            if already_seeded:
+                return {"seeded": 0, "ties": 0, "already_seeded": True, "mode": "venue_slots"}
             return {"seeded": eager_count, "ties": 0, "skipped": False, "mode": "venue_slots"}
 
         templates, secrets_map, tie_specs = _select_catalog_and_ties(eff_scen)
