@@ -308,9 +308,14 @@ def is_prohibited_teen_civilian_workplace(
     probe = f"{venue_name or ''} {faction_name or ''} {nid}".lower()
     if "student council office" in probe:
         return False
-    if any(tok in probe for tok in _PROHIBITED_WORKPLACE_KEYWORDS):
+    probe_safe = re.sub(
+        r"\b(?:tea|coffee|bakery|cafe|café|game)\s+(?:lounge|bar)\b",
+        " ",
+        probe,
+    )
+    if any(tok in probe_safe for tok in _PROHIBITED_WORKPLACE_KEYWORDS):
         return True
-    if re.search(r"\b(police|fire)\s+station\b", probe) or re.search(r"\bbar\b", probe):
+    if re.search(r"\b(police|fire)\s+station\b", probe_safe) or re.search(r"\bbar\b", probe_safe):
         return True
     return False
 

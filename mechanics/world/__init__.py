@@ -36,6 +36,7 @@ from .presence.npc_schedule import (
     get_detailed_npc_time_phase,
 )
 from .venues.venue_seeder import (
+    assign_or_resolve_student_part_time_overlay,
     ensure_venue_staff_seeded,
     ensure_roaming_merchants_seeded,
     slot_fill_custom_action_role,
@@ -85,6 +86,7 @@ __all__ = [
     "is_schedule_transition_imminent",
     "get_time_block_key",
     "get_detailed_npc_time_phase",
+    "assign_or_resolve_student_part_time_overlay",
     "ensure_venue_staff_seeded",
     "ensure_roaming_merchants_seeded",
     "slot_fill_custom_action_role",

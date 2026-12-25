@@ -19,6 +19,7 @@ from mechanics.world.presence.anchor_schedule import (
     SHIFT_PROFILES,
     is_npc_on_active_shift,
     resolve_anchor_effective_node,
+    resolve_counter_clerk_handoff,
 )
 from mechanics.world.presence.calendar_schedule_ctx import (
     build_calendar_schedule_context,
@@ -1763,6 +1764,302 @@ def _find_matching_active_roamer(
     return fallback_hit
 
 
+_STUDENT_PART_TIME_CAP = 6
+_REGULAR_STUDENT_GRADES: frozenset[str] = frozenset({"freshman", "sophomore", "junior", "senior"})
+
+
+def _collect_excluded_student_agent_keys(
+    session_id: int,
+    session: Mapping[str, Any] | None,
+) -> tuple[set[str], set[str]]:
+    """Collect lowercase IDs, slugs, and names of all Special Agents (incl. AHS's 20 Student Special Agents)."""
+    excl_ids: set[str] = set()
+    excl_names: set[str] = set()
+    raw_agents: list[Any] = []
+    if isinstance(session, Mapping):
+        if isinstance(session.get("anomalous_agent_roster"), list):
+            raw_agents.extend(session["anomalous_agent_roster"])
+        extra = session.get("extra")
+        if isinstance(extra, Mapping) and isinstance(extra.get("anomalous_agent_roster"), list):
+            raw_agents.extend(extra["anomalous_agent_roster"])
+    if not raw_agents and session_id > 0:
+        raw_agents.extend(db.get_anomalous_agent_roster(session_id) or [])
+
+    for ag in raw_agents:
+        if not isinstance(ag, Mapping):
+            continue
+        ag_basic = ag.get("basic_info") if isinstance(ag.get("basic_info"), Mapping) else {}
+        is_agent = bool(
+            ag.get("is_student_agent")
+            or ag.get("is_special_agent")
+            or ag_basic.get("is_student_agent")
+            or ag_basic.get("is_special_agent")
+            or str(ag.get("anomalous_npc_tag") or ag_basic.get("anomalous_npc_tag") or "").strip().lower() == "special_agent"
+        )
+        if not is_agent:
+            continue
+        raw_id = str(ag.get("npc_id") or "").strip().lower()
+        if raw_id:
+            excl_ids.add(raw_id)
+            slug_id = slugify_npc_id(raw_id)
+            if slug_id:
+                excl_ids.add(slug_id)
+        raw_name = str(ag.get("name") or "").strip().lower()
+        if raw_name:
+            excl_names.add(raw_name)
+            slug_nm = slugify_npc_id(raw_name)
+            if slug_nm:
+                excl_ids.add(slug_nm)
+    return excl_ids, excl_names
+
+
+def _build_student_overlay_dict(
+    row: Mapping[str, Any],
+    *,
+    facility_node_id: str,
+    slot_key: str,
+    pattern: str,
+    job_title: str,
+    pt_shift: Mapping[str, Any],
+) -> dict[str, Any]:
+    basic = row.get("basic_info") if isinstance(row.get("basic_info"), Mapping) else {}
+    return {
+        "npc_id": str(row.get("npc_id") or ""),
+        "name": str(row.get("name") or ""),
+        "grade": str(basic.get("grade") or row.get("grade") or ""),
+        "part_time_node_id": str(facility_node_id),
+        "part_time_slot_key": str(slot_key),
+        "part_time_pattern": str(pattern),
+        "part_time_job": str(job_title),
+        "part_time_shift": dict(pt_shift),
+        "staff_npc": dict(row),
+    }
+
+
+def assign_or_resolve_student_part_time_overlay(
+    session_id: int,
+    facility_node_id: str,
+    slot_key: str,
+    *,
+    scen_key: str,
+) -> dict[str, Any] | None:
+    """Assign or resolve a regular student part-time overlay on top of an adult clerk slot.
+
+    Enforces `allow_student_part_time`, `employment_policy` guardrails, a strict cap of 6
+    regular students per session, read-only purity, and exclusion of all AHS Special Agents
+    by cross-referencing `anomalous_agent_roster`. Leaves adult base clerk rows untouched.
+    """
+    from mechanics.characters.rosters.employment_policy import (
+        is_allowed_teen_part_time_venue,
+        is_prohibited_teen_civilian_role,
+        is_prohibited_teen_civilian_workplace,
+        is_special_agent_npc,
+    )
+    from mechanics.characters.rosters.roster_tags import AGE_GROUP_TEEN
+    from mechanics.characters.rosters.town_roster import (
+        get_student_part_time_spec,
+        remap_town_node_for_scenario,
+    )
+
+    sid = int(session_id or 0)
+    nid = str(facility_node_id or "").strip()
+    skey = str(slot_key or "").strip()
+    if sid <= 0 or not nid or not skey:
+        return None
+
+    session = db.get_session(sid) or {}
+    eff_scen = str(scen_key or session.get("scenario") or "").strip()
+    if not (is_school_scenario(eff_scen) or scenario_data.has_school_campus_mechanics(eff_scen)):
+        return None
+
+    node = db.get_world_node(sid, nid)
+    if not isinstance(node, dict):
+        return None
+    node_meta = parse_node_state(node)
+    if bool(node_meta.get("nsfw_only")):
+        return None
+
+    zone_node, realm_node = _resolve_node_zone_and_realm(sid, node)
+    bp = resolve_node_slot_blueprint(node, scen_key=eff_scen, zone_node=zone_node, realm_node=realm_node)
+    target_slot = next(
+        (s for s in (bp.get("staff_slots") or ()) if isinstance(s, Mapping) and str(s.get("slot_key") or "").strip() == skey),
+        None,
+    )
+    if not isinstance(target_slot, Mapping) or not bool(target_slot.get("allow_student_part_time")):
+        return None
+    if str(target_slot.get("age_policy") or "").strip().lower() == "adult_only":
+        return None
+
+    node_name = str(node.get("name") or "").strip()
+    slot_role = str(target_slot.get("role") or target_slot.get("public_role") or "Clerk").strip()
+    slot_occ = str(target_slot.get("occupation") or "").strip()
+    if (
+        is_prohibited_teen_civilian_workplace(nid, node_name)
+        or not is_allowed_teen_part_time_venue(nid, node_name, slot_role)
+        or is_prohibited_teen_civilian_role(slot_role, slot_occ)
+    ):
+        return None
+
+    excl_ids, excl_names = _collect_excluded_student_agent_keys(sid, session)
+    all_roster = db.get_world_roster(sid, include_legacy_rosters=False) or []
+    roster_by_id: dict[str, dict[str, Any]] = {}
+    assigned_overlay_ids: set[str] = set()
+
+    for row in all_roster:
+        if not isinstance(row, Mapping):
+            continue
+        r_id = str(row.get("npc_id") or "").strip().lower()
+        r_slug = slugify_npc_id(r_id or row.get("name"))
+        r_name = str(row.get("name") or "").strip().lower()
+        if r_slug:
+            roster_by_id[r_slug] = dict(row)
+        if r_id:
+            roster_by_id[r_id] = dict(row)
+        if r_id in excl_ids or r_slug in excl_ids or r_name in excl_names or is_special_agent_npc(row):
+            continue
+        r_basic = row.get("basic_info") if isinstance(row.get("basic_info"), Mapping) else {}
+        pt_nid = str(r_basic.get("part_time_node_id") or row.get("part_time_node_id") or "").strip()
+        pt_skey = str(r_basic.get("part_time_slot_key") or row.get("part_time_slot_key") or "").strip()
+        if pt_nid and pt_skey:
+            assigned_overlay_ids.add(r_slug or r_id)
+            if pt_nid == nid and pt_skey == skey:
+                pt_shift = r_basic.get("part_time_shift") if isinstance(r_basic.get("part_time_shift"), Mapping) else {}
+                pattern = str(r_basic.get("part_time_pattern") or pt_shift.get("pattern") or "MWF")
+                job_title = str(r_basic.get("part_time_job") or pt_shift.get("job_title") or f"Part-Time {slot_role}")
+                return _build_student_overlay_dict(
+                    row,
+                    facility_node_id=nid,
+                    slot_key=skey,
+                    pattern=pattern,
+                    job_title=job_title,
+                    pt_shift=pt_shift,
+                )
+
+    if len(assigned_overlay_ids) >= _STUDENT_PART_TIME_CAP or db.is_in_readonly_uow():
+        return None
+
+    school_dir = db.get_school_roster(sid) or []
+    session_seed = _get_session_seed(session, sid)
+    candidates: list[tuple[int, int, str, dict[str, Any], dict[str, Any] | None]] = []
+    for entry in school_dir:
+        if not isinstance(entry, Mapping):
+            continue
+        grade_low = str(entry.get("grade") or "").strip().lower()
+        if grade_low not in _REGULAR_STUDENT_GRADES:
+            continue
+        if (
+            entry.get("is_student_agent")
+            or entry.get("is_special_agent")
+            or is_special_agent_npc(entry)
+        ):
+            continue
+        raw_id = str(entry.get("npc_id") or "").strip().lower()
+        slug_id = slugify_npc_id(raw_id or entry.get("name"))
+        raw_name = str(entry.get("name") or "").strip().lower()
+        name_slug = slugify_npc_id(raw_name)
+        if (
+            not slug_id
+            or raw_id in excl_ids
+            or slug_id in excl_ids
+            or name_slug in excl_ids
+            or raw_name in excl_names
+            or slug_id in assigned_overlay_ids
+            or raw_id in assigned_overlay_ids
+        ):
+            continue
+        existing_row = roster_by_id.get(slug_id) or roster_by_id.get(raw_id)
+        if isinstance(existing_row, Mapping):
+            if str(existing_row.get("origin") or "").strip().lower() != "campus_seed":
+                continue
+            if str(existing_row.get("staff_status") or "active").strip().lower() != "active":
+                continue
+        pt_spec = get_student_part_time_spec(dict(entry))
+        spec_matches_venue = bool(
+            isinstance(pt_spec, Mapping)
+            and remap_town_node_for_scenario(str(pt_spec.get("venue_node_id") or ""), eff_scen) == nid
+        )
+        rank = 0 if spec_matches_venue else 1
+        tie = _derive_seed_int(f"{session_seed}:{nid}:{skey}:{slug_id}")
+        candidates.append((rank, tie, slug_id, dict(entry), dict(pt_spec) if spec_matches_venue and isinstance(pt_spec, Mapping) else None))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+    _rank, _tie, chosen_id, chosen, matched_spec = candidates[0]
+
+    if matched_spec and isinstance(matched_spec.get("weekday_mods"), (list, tuple)):
+        pattern = "MWF" if 1 in matched_spec["weekday_mods"] else "TTh"
+    else:
+        pattern = "MWF" if (len(assigned_overlay_ids) % 2 == 0) else "TTh"
+
+    weekday_mods = [1, 3, 5] if pattern == "MWF" else [2, 4]
+    weekend_mods = [6] if pattern == "MWF" else [0]
+    raw_job = str((matched_spec or {}).get("job_title") or slot_role).strip()
+    job_title = raw_job if raw_job.lower().startswith("part-time") else f"Part-Time {raw_job}"
+    shift_activity = str(
+        (matched_spec or {}).get("shift_activity")
+        or f"Working a part-time shift as {job_title} behind the counter at {node_name or nid}"
+    )
+
+    pt_shift: dict[str, Any] = {
+        "venue_node_id": nid,
+        "slot_key": skey,
+        "pattern": pattern,
+        "job_title": job_title,
+        "weekday_mods": weekday_mods,
+        "weekend_mods": weekend_mods,
+        "weekday_start": 1020,
+        "weekday_end": 1290,
+        "weekend_start": 720,
+        "weekend_end": 1020,
+        "shift_activity": shift_activity,
+    }
+
+    existing_chosen = roster_by_id.get(chosen_id) or {}
+    existing_basic = dict(existing_chosen.get("basic_info") or {}) if isinstance(existing_chosen.get("basic_info"), Mapping) else {}
+    merged_basic: dict[str, Any] = {
+        **existing_basic,
+        "grade": str(chosen.get("grade") or existing_basic.get("grade") or ""),
+        "club": str(chosen.get("club") or existing_basic.get("club") or ""),
+        "clique": str(chosen.get("clique") or existing_basic.get("clique") or ""),
+        "age_group": AGE_GROUP_TEEN,
+        "is_student": True,
+        "is_contact_eligible": True,
+        "part_time_node_id": nid,
+        "part_time_slot_key": skey,
+        "part_time_pattern": pattern,
+        "part_time_job": job_title,
+        "part_time_shift": pt_shift,
+    }
+
+    payload: dict[str, Any] = {
+        "npc_id": str(existing_chosen.get("npc_id") or chosen_id),
+        "name": str(chosen.get("name") or existing_chosen.get("name") or chosen_id),
+        "gender": str(chosen.get("gender") or existing_chosen.get("gender") or ""),
+        "race": str(chosen.get("race") or existing_chosen.get("race") or "human"),
+        "role": str(chosen.get("role") or existing_chosen.get("role") or "Student"),
+        "origin": "campus_seed",
+        "tier_status": str(existing_chosen.get("tier_status") or "seeded"),
+        "workplace_node_id": str(existing_chosen.get("workplace_node_id") or ""),
+        "home_node_id": str(existing_chosen.get("home_node_id") or SHARED_ABSTRACT_RESIDENCE_NODE),
+        "shift_profile": "student",
+        "staff_status": str(existing_chosen.get("staff_status") or "active"),
+        "staff_status_day": int(existing_chosen.get("staff_status_day") or 0),
+        "is_unique_proprietor": False,
+        "basic_info": merged_basic,
+    }
+    saved = db.upsert_world_roster_npc(sid, payload, turn_number=int(session.get("turn_count") or 0))
+    final_row = dict(saved) if isinstance(saved, Mapping) else payload
+    return _build_student_overlay_dict(
+        final_row,
+        facility_node_id=nid,
+        slot_key=skey,
+        pattern=pattern,
+        job_title=job_title,
+        pt_shift=pt_shift,
+    )
+
+
 def _evaluate_facility_staff(
     *,
     sid: int,
@@ -1827,50 +2124,90 @@ def _evaluate_facility_staff(
         )
         if on_sh and (not sh_nid or sh_nid == resolved_node_id):
             on_shift_staff.append(s)
-    if on_shift_staff:
-        chosen = next((s for s in on_shift_staff if str(s.get("origin") or "").lower() == "replacement_hire"), on_shift_staff[0])
-        reason = "replacement_hired" if str(chosen.get("origin") or "").lower() == "replacement_hire" else "active_staff"
-        resident_names = frozenset(
-            str(s.get("name") or "").strip().lower() for s in on_shift_staff if s.get("name")
-        )
-        guest_hits = _collect_shared_hub_vendors(
-            sid,
+    from mechanics.characters.rosters.town_roster import get_student_part_time_spec, remap_town_node_for_scenario
+
+    all_roster_pt = db.get_world_roster(sid, include_legacy_rosters=False) or []
+    relevant_slot_keys = {
+        str((r.get("basic_info") or {}).get("venue_slot_key") or "").split(":", 1)[-1].strip()
+        for r in relevant_staff
+        if isinstance(r.get("basic_info"), Mapping) and (r.get("basic_info") or {}).get("venue_slot_key")
+    }
+    student_overlay_cands: list[dict[str, Any]] = []
+    for pt_cand in all_roster_pt:
+        if str(pt_cand.get("origin") or "").strip().lower() != "campus_seed":
+            continue
+        pt_basic = pt_cand.get("basic_info") if isinstance(pt_cand.get("basic_info"), Mapping) else {}
+        pt_skey = str(pt_basic.get("part_time_slot_key") or pt_cand.get("part_time_slot_key") or "").strip()
+        if m_type and pt_skey and relevant_slot_keys and pt_skey not in relevant_slot_keys:
+            continue
+        pt_nid_raw = str(pt_basic.get("part_time_node_id") or pt_cand.get("part_time_node_id") or "").strip()
+        if not pt_nid_raw:
+            pt_spec_meta = get_student_part_time_spec(dict(pt_cand))
+            pt_nid_raw = str((pt_spec_meta or {}).get("venue_node_id") or "").strip()
+        if pt_nid_raw and remap_town_node_for_scenario(pt_nid_raw, eff_scen) == resolved_node_id:
+            student_overlay_cands.append(pt_cand)
+
+    if on_shift_staff or student_overlay_cands:
+        active_clerk, handoff_reason = resolve_counter_clerk_handoff(
             resolved_node_id,
-            str(node.get("name") or ""),
-            eff_scen,
-            eff_day,
-            eff_min,
-            merchant_type="",
-            node=node,
-            session=session,
+            on_shift_staff,
+            student_overlay_cands,
+            current_day=eff_day,
+            current_minute=eff_min,
+            scen_key=eff_scen,
+            session_id=sid,
             calendar_ctx=calendar_ctx,
-            exclude_names=resident_names,
         )
-        chosen_out = dict(chosen)
-        chosen_basic = dict(chosen_out.get("basic_info") or {}) if isinstance(chosen_out.get("basic_info"), Mapping) else {}
-        merged_archs: list[str] = []
-        for a in (chosen_basic.get("merchant_archetypes") or ()):
-            sa = str(a or "").strip()
-            if sa and sa not in merged_archs:
-                merged_archs.append(sa)
-        shared_vendors: list[dict[str, Any]] = []
-        for gv, _ov, gv_archs in guest_hits:
-            shared_vendors.append(gv)
-            for a in gv_archs:
-                sa = str(a or "").strip()
-                if sa and sa not in merged_archs:
-                    merged_archs.append(sa)
-        chosen_basic["merchant_archetypes"] = merged_archs
-        chosen_out["basic_info"] = chosen_basic
-        return _availability_result(
-            available=True,
-            reason=reason,
-            reason_message=f"{chosen_out.get('name') or 'The shopkeeper'} greets you from behind the counter.",
-            staff_npc=chosen_out,
-            facility_node_id=resolved_node_id,
-            open_merchant_archetypes=merged_archs,
-            shared_vendors=shared_vendors,
-        ), True
+        if active_clerk is not None and (on_shift_staff or handoff_reason == "part_time_staff"):
+            resident_names = frozenset(
+                str(s.get("name") or "").strip().lower() for s in on_shift_staff if s.get("name")
+            )
+            guest_hits = _collect_shared_hub_vendors(
+                sid,
+                resolved_node_id,
+                str(node.get("name") or ""),
+                eff_scen,
+                eff_day,
+                eff_min,
+                merchant_type="",
+                node=node,
+                session=session,
+                calendar_ctx=calendar_ctx,
+                exclude_names=resident_names,
+            )
+            chosen_out = dict(active_clerk)
+            chosen_basic = dict(chosen_out.get("basic_info") or {}) if isinstance(chosen_out.get("basic_info"), Mapping) else {}
+            merged_archs: list[str] = []
+            for base_src in ([chosen_out] + list(on_shift_staff)) if handoff_reason == "part_time_staff" else [chosen_out]:
+                base_bi = base_src.get("basic_info") if isinstance(base_src.get("basic_info"), Mapping) else {}
+                for a in (base_bi.get("merchant_archetypes") or ()):
+                    sa = str(a or "").strip()
+                    if sa and sa not in merged_archs:
+                        merged_archs.append(sa)
+            shared_vendors: list[dict[str, Any]] = []
+            for gv, _ov, gv_archs in guest_hits:
+                shared_vendors.append(gv)
+                for a in gv_archs:
+                    sa = str(a or "").strip()
+                    if sa and sa not in merged_archs:
+                        merged_archs.append(sa)
+            chosen_basic["merchant_archetypes"] = merged_archs
+            chosen_out["basic_info"] = chosen_basic
+            clerk_msg = (
+                f"{chosen_out.get('name') or 'A student part-timer'} waves from behind the counter."
+                if handoff_reason == "part_time_staff"
+                else f"{chosen_out.get('name') or 'The shopkeeper'} greets you from behind the counter."
+            )
+            if handoff_reason != "part_time_staff" or on_shift_staff:
+                return _availability_result(
+                    available=True,
+                    reason=handoff_reason,
+                    reason_message=clerk_msg,
+                    staff_npc=chosen_out,
+                    facility_node_id=resolved_node_id,
+                    open_merchant_archetypes=merged_archs,
+                    shared_vendors=shared_vendors,
+                ), True
 
     if is_winter_season(calendar_ctx) and resolved_node_id == "loc_seaside_cafe":
         return _availability_result(
@@ -1947,21 +2284,23 @@ def _evaluate_facility_staff(
                 reason_message="The newly hired shopkeeper has closed for the night; the shutters are locked outside operating hours.",
             ), True
 
-    from mechanics.characters.rosters.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
-
-    all_roster_pt = db.get_world_roster(sid, include_legacy_rosters=False) or []
-    for pt_cand in all_roster_pt:
-        if str(pt_cand.get("origin") or "").strip().lower() != "campus_seed":
-            continue
-        if str(pt_cand.get("staff_status") or "active").strip().lower() != "active":
-            continue
-        pt_spec = is_student_on_part_time_shift(pt_cand, eff_day, eff_min, session_id=sid, calendar_ctx=calendar_ctx)
-        if pt_spec and remap_town_node_for_scenario(str(pt_spec.get("venue_node_id") or ""), eff_scen) == resolved_node_id:
+    if student_overlay_cands:
+        pt_only, pt_reason = resolve_counter_clerk_handoff(
+            resolved_node_id,
+            [],
+            student_overlay_cands,
+            current_day=eff_day,
+            current_minute=eff_min,
+            scen_key=eff_scen,
+            session_id=sid,
+            calendar_ctx=calendar_ctx,
+        )
+        if pt_only is not None and pt_reason == "part_time_staff":
             return _availability_result(
                 available=True,
                 reason="part_time_staff",
-                reason_message=f"{pt_cand.get('name') or 'A student part-timer'} waves from behind the counter.",
-                staff_npc=pt_cand,
+                reason_message=f"{pt_only.get('name') or 'A student part-timer'} waves from behind the counter.",
+                staff_npc=pt_only,
                 facility_node_id=resolved_node_id,
             ), True
 

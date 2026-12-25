@@ -505,6 +505,94 @@ def _apply_anomalous_shop_overlays(
     return stock
 
 
+def _resolve_active_hs_shop_clerk(
+    session: Dict[str, Any],
+    scen_key: str,
+    party: list,
+    merchant_type: str,
+    lead_uid: Any,
+) -> Optional[Dict[str, Any]]:
+    """Resolve the active HS shop clerk inside a single read UoW, honoring student overlays and inactive status."""
+    from mechanics.characters.rosters.employment_policy import is_special_agent_npc
+    from mechanics.characters.rosters.town_roster import (
+        get_active_shop_clerk_for_location,
+        is_student_on_part_time_shift,
+        remap_town_node_for_scenario,
+    )
+
+    sid = int(session["id"])
+    with db.ReadUnitOfWork():
+        clerk = get_active_shop_clerk_for_location(
+            session_id=sid,
+            location_str=str(session.get("current_location") or ""),
+            merchant_type=merchant_type,
+            user_id=lead_uid,
+        )
+        wr_rows = db.get_world_roster(sid, include_legacy_rosters=False) or []
+        if clerk and clerk.get("is_student_part_timer"):
+            clerk_nm_low = str(clerk.get("name") or "").strip().lower()
+            clerk_wr = next(
+                (r for r in wr_rows if str(r.get("name") or "").strip().lower() == clerk_nm_low),
+                None,
+            )
+            if isinstance(clerk_wr, dict) and str(clerk_wr.get("staff_status") or "active").strip().lower() != "active":
+                clerk = None
+
+        curr_day, curr_min, _ = db.get_session_time(sid)
+        curr_nid = str(session.get("current_node_id") or "").strip()
+        if not curr_nid and session.get("current_location"):
+            curr_nid = str(
+                db.resolve_node_id_from_location(sid, str(session.get("current_location") or ""), prefer_facility=True)
+                or ""
+            ).strip()
+        if curr_nid:
+            lead_cid = 0
+            if party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict):
+                lead_cid = int(party[0][0].get("id") or 0)
+            elif lead_uid:
+                lead_ch = db.get_character(lead_uid, session_id=sid)
+                lead_cid = int((lead_ch or {}).get("id") or 0)
+            for wr_cand in wr_rows:
+                if str(wr_cand.get("origin") or "").strip().lower() != "campus_seed":
+                    continue
+                if str(wr_cand.get("staff_status") or "active").strip().lower() != "active":
+                    continue
+                if is_special_agent_npc(wr_cand):
+                    continue
+                wr_bi = wr_cand.get("basic_info") if isinstance(wr_cand.get("basic_info"), dict) else {}
+                ov_nid = str(wr_bi.get("part_time_node_id") or "").strip()
+                ov_skey = str(wr_bi.get("part_time_slot_key") or "").strip()
+                if not (ov_nid and ov_skey):
+                    continue
+                if remap_town_node_for_scenario(ov_nid, scen_key) != curr_nid:
+                    continue
+                ov_pt = is_student_on_part_time_shift(
+                    wr_cand,
+                    int(curr_day or 1),
+                    int(curr_min if curr_min is not None else 480),
+                    session_id=sid,
+                )
+                if not ov_pt:
+                    continue
+                ov_contact = db.get_contact(sid, wr_cand["npc_id"], character_id=lead_cid)
+                if not ov_contact:
+                    ov_contact = db.get_contact(sid, wr_cand["name"], character_id=lead_cid)
+                ov_aff = int((ov_contact or {}).get("relationship_score") or wr_cand.get("affinity_score") or 0)
+                ov_disc = ov_aff >= 40
+                ov_grade = str(wr_bi.get("grade") or wr_cand.get("grade") or "Student").strip()
+                clerk = {
+                    "name": wr_cand["name"],
+                    "role": ov_pt["job_title"],
+                    "description": f"{wr_cand['name']} ({ov_grade} classmate working as {ov_pt['job_title']}). {ov_pt['shift_activity']}.",
+                    "is_student_part_timer": True,
+                    "affinity": ov_aff,
+                    "price_multiplier": 0.90 if ov_disc else 1.0,
+                    "pricing_badge": "10% Classmate Hookup" if ov_disc else None,
+                }
+                break
+        return clerk
+
+
 async def generate_merchant_shop(
     party: list,
     merchant_name: str,
@@ -586,17 +674,18 @@ async def generate_merchant_shop(
         from mechanics.world.locations import is_school_scenario
         if (is_school_scenario(scen_key) or scenario_data.has_school_campus_mechanics(scen_key)) and isinstance(session, dict) and session.get("id"):
             try:
-                from mechanics.characters.rosters.town_roster import get_active_shop_clerk_for_location
                 lead_uid = None
                 if party and isinstance(party[0], (tuple, list)) and len(party[0]) > 1:
                     lead_uid = party[0][1]
                 elif isinstance(party[0], dict) if party else False:
                     lead_uid = party[0].get("user_id")
-                active_hs_clerk = get_active_shop_clerk_for_location(
-                    session_id=int(session["id"]),
-                    location_str=str(session.get("current_location") or ""),
-                    merchant_type=merchant_type,
-                    user_id=lead_uid,
+                active_hs_clerk = await db.adb(
+                    _resolve_active_hs_shop_clerk,
+                    session,
+                    scen_key,
+                    party,
+                    merchant_type,
+                    lead_uid,
                 )
                 if active_hs_clerk and (
                     not merchant_name
@@ -604,6 +693,8 @@ async def generate_merchant_shop(
                 ):
                     merchant_name = active_hs_clerk["name"]
                     merchant_description = active_hs_clerk.get("description") or merchant_description
+            except (NameError, UnboundLocalError, ImportError):
+                raise
             except Exception:
                 active_hs_clerk = None
 

@@ -16,6 +16,7 @@ from .zone_pool_seeder import (
 )
 
 __all__ = [
+    "assign_or_resolve_student_part_time_overlay",
     "ensure_zone_citizen_pool_seeded",
     "evaluate_venue_slot_modifiers",
     "find_slot_secret",
@@ -23,3 +24,11 @@ __all__ = [
     "resolve_zone_demographic_policy",
     "select_zone_pool_patrons_for_node",
 ]
+
+
+def __getattr__(name: str):
+    if name == "assign_or_resolve_student_part_time_overlay":
+        from .venue_seeder import assign_or_resolve_student_part_time_overlay
+
+        return assign_or_resolve_student_part_time_overlay
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

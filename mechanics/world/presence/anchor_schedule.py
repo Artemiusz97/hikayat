@@ -1750,6 +1750,67 @@ def is_npc_on_active_shift(
     return False, ""
 
 
+def resolve_counter_clerk_handoff(
+    facility_node_id: str,
+    adult_staff: List[Mapping[str, Any]],
+    student_overlays: List[Mapping[str, Any]],
+    *,
+    current_day: int,
+    current_minute: int,
+    scen_key: str = "high_school_drama",
+    session_id: Optional[int] = None,
+    calendar_ctx: Any = None,
+) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Hand off a commercial counter between a student part-time overlay and the adult base clerk.
+
+    Student staffs M/W/F or T/Th 17:00-21:30 and assigned weekend 12:00-17:00 unless
+    past 21:30 curfew, on an off-day, `in_party`/inactive, or committed on a date;
+    otherwise the adult shift clerk covers seamlessly.
+    """
+    from mechanics.characters.rosters.employment_policy import is_special_agent_npc
+    from mechanics.characters.rosters.town_roster import (
+        is_student_on_part_time_shift,
+        remap_town_node_for_scenario,
+    )
+
+    target_nid = str(facility_node_id or "").strip()
+    safe_day = max(1, int(current_day or 1))
+    safe_min = int(current_minute if current_minute is not None else 600) % 1440
+    eff_sid = int(session_id or 0)
+
+    for stu in student_overlays:
+        if not isinstance(stu, Mapping):
+            continue
+        if _is_inactive_staff(stu) or is_special_agent_npc(stu):
+            continue
+        stu_basic = stu.get("basic_info") if isinstance(stu.get("basic_info"), Mapping) else {}
+        pt_nid = str(stu.get("part_time_node_id") or stu_basic.get("part_time_node_id") or "").strip()
+        if pt_nid and target_nid and remap_town_node_for_scenario(pt_nid, scen_key) != target_nid:
+            continue
+        pt_spec = is_student_on_part_time_shift(
+            dict(stu),
+            safe_day,
+            safe_min,
+            session_id=eff_sid,
+            calendar_ctx=calendar_ctx,
+        )
+        if not pt_spec:
+            continue
+        spec_nid = remap_town_node_for_scenario(str(pt_spec.get("venue_node_id") or pt_nid), scen_key)
+        if not target_nid or spec_nid == target_nid:
+            return dict(stu), "part_time_staff"
+
+    if adult_staff:
+        chosen = next(
+            (s for s in adult_staff if str(s.get("origin") or "").strip().lower() == "replacement_hire"),
+            adult_staff[0],
+        )
+        reason = "replacement_hired" if str(chosen.get("origin") or "").strip().lower() == "replacement_hire" else "active_staff"
+        return dict(chosen), reason
+
+    return None, ""
+
+
 def resolve_anchor_effective_node(
     npc: Mapping[str, Any],
     current_day: int = 1,
