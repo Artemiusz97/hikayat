@@ -135,7 +135,8 @@ def get_action_priority(
         act_class = str(action.get("action_class") or "").strip().lower()
         if act_class in ACTION_PRIORITY:
             return ACTION_PRIORITY[act_class]
-        if action.get("quick_belt_item") or action.get("is_quick_belt"):
+        act_type = str(action.get("action_type") or "").strip().lower()
+        if act_type == "quick_belt_item" or action.get("quick_belt_item") or action.get("is_quick_belt"):
             return ACTION_PRIORITY["quick_belt"]
 
         c_type = str(action.get("choice_type") or "").strip().upper()

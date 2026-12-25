@@ -522,6 +522,16 @@ def _tick_round_end_effects(ctx: Dict[str, Any], acted_cooldown_ids: Set[int]) -
             is_wet=bool(actor.get("is_wet")),
             weather_archetype=weather_arch,
         )
+        coat = actor.get("weapon_coating")
+        if isinstance(coat, dict):
+            if coat.get("applied_this_round"):
+                coat.pop("applied_this_round", None)
+            else:
+                rem_rounds = int(coat.get("rounds", 0) or 0) - 1
+                if rem_rounds <= 0:
+                    actor.pop("weapon_coating", None)
+                else:
+                    coat["rounds"] = rem_rounds
         hp_after_dot = int(actor.get("hp", 0) or 0)
         thp_after_dot = int(actor.get("temp_hp", 0) or 0)
         dot_hp_loss = max(0, hp_before - hp_after_dot)

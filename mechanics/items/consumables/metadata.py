@@ -14,7 +14,7 @@ POTION_PURPOSE_TAGS = ["health", "mana", "buff", "debuff", "cure", "throwable", 
 POTION_EFFECT_TAGS = [
     "healing", "mana_restore", "attack_buff", "defense_buff", "resistance_buff", "evasion_buff", "charisma_buff",
     "cure_poison", "cure_bleed", "cure_burn", "cleanse_all", "explosive_fire", "corrosive_acid",
-    "toxic_cloud", "paralyze", "sleep"
+    "toxic_cloud", "paralyze", "sleep", "smoke_bomb", "flashbang", "weapon_coating"
 ]
 
 FOOD_TASTE_TAGS = [
@@ -38,7 +38,7 @@ DRINK_EFFECT_TAGS = [
 ]
 
 POTION_SCALING = {
-    "healing": {3: 35, 2: 65, 1: 150},
+    "healing": {3: 35, 2: 75, 1: 150},
     "mana_restore": {3: 20, 2: 45, 1: 80},
     "attack_buff": {3: 0.15, 2: 0.25, 1: 0.40},   # +15% / +25% / +40% ATK Multiplier
     "defense_buff": {3: 4, 2: 8, 1: 14},           # +4 / +8 / +14 Flat DT (Damage Threshold)
@@ -48,6 +48,183 @@ POTION_SCALING = {
     "explosive_fire": {3: 35, 2: 60, 1: 100},
     "corrosive_acid": {3: 35, 2: 60, 1: 100},
 }
+
+HYBRID_RESTORE_SPECS: Dict[int, tuple[int, float]] = {
+    1: (150, 0.65),
+    2: (75, 0.38),
+    3: (35, 0.20),
+}
+
+_COATING_ELEMENT_ALIASES: Dict[str, str] = {
+    "fire": "fire",
+    "flame": "fire",
+    "flames": "fire",
+    "pyro": "fire",
+    "frost": "ice",
+    "ice": "ice",
+    "cryo": "ice",
+    "cold": "ice",
+    "shock": "shock",
+    "electric": "shock",
+    "lightning": "shock",
+    "volt": "shock",
+    "poison": "poison",
+    "venom": "poison",
+    "acid": "acid",
+    "corrosive": "acid",
+    "holy": "holy",
+    "radiant": "holy",
+    "dark": "dark",
+    "shadow": "dark",
+    "water": "water",
+    "earth": "earth",
+    "wind": "wind",
+    "aether": "aether",
+}
+
+_COATING_NAME_RE = re.compile(
+    r"\b(fire|flame|flames|frost|ice|cryo|shock|electric|lightning|poison|venom|acid|holy|radiant|dark|shadow|water|earth|wind|aether)\s+(?:weapon\s+)?(?:coating|oil|resin|infusion|varnish)\b"
+    r"|\boil\s+of\s+(flames?|fire|frost|ice|lightning|shock|venom|poison|acid)\b",
+    re.IGNORECASE,
+)
+
+
+def get_hybrid_restore_spec(tier: int) -> tuple[int, float]:
+    """Return `(flat_floor, pct_of_max)` for a consumable tier (1=Supreme, 2=Potent, 3=Minor)."""
+    try:
+        t_val = int(tier)
+    except (TypeError, ValueError):
+        t_val = 3
+    if t_val < 1:
+        t_val = 1
+    elif t_val > 3:
+        t_val = 3
+    return HYBRID_RESTORE_SPECS.get(t_val, (35, 0.20))
+
+
+def compute_consumable_restore(tier: int, target_max: int) -> int:
+    """Compute hybrid Quick-Belt restore: T3 max(35, 20%), T2 max(75, 38%), T1 max(150, 65%)."""
+    floor_val, pct = get_hybrid_restore_spec(tier)
+    safe_max = max(0, int(target_max or 0))
+    return max(floor_val, int(round(pct * safe_max)))
+
+
+def resolve_tactical_consumable_profile(item: Dict[str, Any]) -> Dict[str, Any]:
+    """Resolve tactical Quick-Belt hooks: cure_status, Smoke Bomb, Flashbang, and 3-round weapon coatings."""
+    meta = parse_consumable_metadata(item) or {}
+    name_low = str(item.get("name") or "").strip().lower()
+    raw_eff = str(item.get("effect") or "").strip()
+    eff_low = "" if raw_eff.startswith("[") else raw_eff.lower()
+    probe = f"{name_low} {eff_low}".strip()
+
+    purpose_tags = {str(t).strip().lower() for t in (meta.get("purpose_tags") or ())}
+    effect_tags = {str(t).strip().lower() for t in (meta.get("effect_tags") or ())}
+    raw_tags = meta.get("tags") or item.get("tags") or ()
+    flat_tags: set[str] = set()
+    if isinstance(raw_tags, (list, tuple, set)):
+        flat_tags = {str(t).strip().lower() for t in raw_tags if str(t).strip()}
+    elif isinstance(raw_tags, dict):
+        for v in raw_tags.values():
+            if isinstance(v, (list, tuple, set)):
+                flat_tags.update(str(x).strip().lower() for x in v if str(x).strip())
+            elif isinstance(v, str) and v.strip():
+                flat_tags.add(v.strip().lower())
+    all_tags = purpose_tags | effect_tags | flat_tags
+    tactical_meta = str(meta.get("tactical_kind") or item.get("tactical_kind") or "").strip().lower()
+
+    is_smoke_bomb = bool(
+        tactical_meta == "smoke_bomb"
+        or "smoke_bomb" in all_tags
+        or "smoke bomb" in probe
+    )
+    is_flashbang = bool(
+        tactical_meta == "flashbang"
+        or "flashbang" in all_tags
+        or "flashbang" in probe
+    )
+
+    coating_spec: Optional[Dict[str, Any]] = None
+    raw_coat = meta.get("weapon_coating") or item.get("weapon_coating")
+    raw_coat_elem = str(
+        meta.get("coating_element")
+        or meta.get("coat_element")
+        or item.get("coating_element")
+        or item.get("coat_element")
+        or (raw_coat.get("element") if isinstance(raw_coat, dict) else (raw_coat if isinstance(raw_coat, str) else ""))
+        or ""
+    ).strip().lower()
+    if not raw_coat_elem:
+        for tg in effect_tags | flat_tags:
+            if tg.startswith("coat_") or tg.startswith("coating_"):
+                cand = tg.split("_", 1)[1].strip().lower()
+                if cand in _COATING_ELEMENT_ALIASES:
+                    raw_coat_elem = cand
+                    break
+    if not raw_coat_elem and (
+        tactical_meta == "weapon_coating"
+        or "weapon_coating" in all_tags
+        or meta.get("elem_convert_type")
+    ):
+        raw_coat_elem = str(meta.get("elem_convert_type") or "").strip().lower()
+    if not raw_coat_elem:
+        m_coat = _COATING_NAME_RE.search(name_low)
+        if m_coat:
+            raw_coat_elem = str(m_coat.group(1) or m_coat.group(2) or "").strip().lower()
+    if raw_coat_elem:
+        canon_elem = _COATING_ELEMENT_ALIASES.get(raw_coat_elem, raw_coat_elem)
+        rounds_raw = raw_coat.get("rounds", 3) if isinstance(raw_coat, dict) else meta.get("coating_rounds", 3)
+        pct_raw = raw_coat.get("convert_pct", 1.0) if isinstance(raw_coat, dict) else meta.get("elem_convert_pct", 1.0)
+        try:
+            coat_rounds = max(1, int(rounds_raw or 3))
+        except (TypeError, ValueError):
+            coat_rounds = 3
+        try:
+            coat_pct = max(0.1, min(1.0, float(pct_raw if pct_raw is not None else 1.0)))
+        except (TypeError, ValueError):
+            coat_pct = 1.0
+        coating_spec = {
+            "element": canon_elem,
+            "rounds": coat_rounds,
+            "convert_pct": coat_pct,
+        }
+
+    cure_list = [str(c).strip() for c in (meta.get("cure_status") or ()) if str(c).strip()]
+    cure_low = {c.lower() for c in cure_list}
+    if "cure_poison" in effect_tags and "poisoned" not in cure_low:
+        cure_list.append("Poisoned")
+        cure_low.add("poisoned")
+    if "cure_bleed" in effect_tags and "bleeding" not in cure_low:
+        cure_list.append("Bleeding")
+        cure_low.add("bleeding")
+    if "cure_burn" in effect_tags and "burned" not in cure_low:
+        cure_list.append("Burned")
+        cure_low.add("burned")
+    if "cleanse_all" in effect_tags and not cure_list:
+        cure_list.append("all")
+
+    inflict_list = [str(s).strip() for s in (meta.get("inflict_status") or ()) if str(s).strip()]
+    inflict_low = {s.lower() for s in inflict_list}
+    tactical_kind: Optional[str] = None
+    vanish_eva_bonus = 0
+    if is_smoke_bomb:
+        tactical_kind = "smoke_bomb"
+        vanish_eva_bonus = int(meta.get("vanish_eva_bonus") or 20)
+    elif is_flashbang:
+        tactical_kind = "flashbang"
+        for req_st in ("Blinded", "Staggered"):
+            if req_st.lower() not in inflict_low:
+                inflict_list.append(req_st)
+                inflict_low.add(req_st.lower())
+    elif coating_spec is not None:
+        tactical_kind = "weapon_coating"
+
+    return {
+        "tactical_kind": tactical_kind,
+        "vanish_eva_bonus": vanish_eva_bonus,
+        "weapon_coating": coating_spec,
+        "cure_status": cure_list,
+        "inflict_status": inflict_list,
+    }
 
 FOOD_SCALING = {
     "healing": {3: 15, 2: 40, 1: 90},
@@ -390,42 +567,74 @@ def parse_item_effect(item: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     # 1. Check structured consumable metadata
+    tactical = resolve_tactical_consumable_profile(item)
     meta = parse_consumable_metadata(item)
     if meta:
         tier = meta.get("tier", 3)
+        hp_val = int(meta.get("hp_restore", 0) or 0)
+        mp_val = int(meta.get("mp_restore", 0) or 0)
+        dmg_val = int(meta.get("damage", 0) or 0)
+        eff_tags_low = {str(t).strip().lower() for t in (meta.get("effect_tags") or ())}
         cat = "utility"
-        if meta.get("damage", 0) > 0 or "throwable" in meta.get("purpose_tags", []):
+        if (
+            dmg_val > 0
+            or "throwable" in meta.get("purpose_tags", [])
+            or tactical["tactical_kind"] in ("smoke_bomb", "flashbang")
+        ):
             cat = "throwable"
-        elif meta.get("buffs"):
+        elif meta.get("buffs") or tactical["tactical_kind"] == "weapon_coating":
             cat = "buff"
-        elif meta.get("mp_restore", 0) > 0 and meta.get("hp_restore", 0) == 0:
+        elif mp_val > 0 and hp_val == 0:
             cat = "mana"
-        elif meta.get("hp_restore", 0) > 0 or meta.get("cure_status"):
+        elif hp_val > 0 or tactical["cure_status"]:
             cat = "healing"
 
         buffs_dict = dict(meta.get("buffs") or {})
+        hybrid_restore = bool(
+            hp_val > 0 or mp_val > 0 or "healing" in eff_tags_low or "mana_restore" in eff_tags_low
+        )
+        qb_eligible = bool(
+            hybrid_restore
+            or dmg_val > 0
+            or buffs_dict
+            or tactical["cure_status"]
+            or tactical["inflict_status"]
+            or tactical["tactical_kind"] is not None
+        )
 
         return {
             "tier": tier,
-            "hp_restore": meta.get("hp_restore", 0),
-            "mp_restore": meta.get("mp_restore", 0),
-            "damage": meta.get("damage", 0),
-            "cure_status": list(meta.get("cure_status") or []),
-            "inflict_status": list(meta.get("inflict_status") or []),
+            "hp_restore": hp_val,
+            "mp_restore": mp_val,
+            "damage": dmg_val,
+            "cure_status": list(tactical["cure_status"]),
+            "inflict_status": list(tactical["inflict_status"]),
             "buffs": buffs_dict,
-            "category": cat
+            "category": cat,
+            "tactical_kind": tactical["tactical_kind"],
+            "vanish_eva_bonus": tactical["vanish_eva_bonus"],
+            "weapon_coating": tactical["weapon_coating"],
+            "hybrid_restore": hybrid_restore,
+            "action_priority": 100 if qb_eligible else 0,
         }
 
     # 2. Minimal default fallback for unknown un-encoded items
+    fb_kind = tactical["tactical_kind"]
+    fb_cat = "throwable" if fb_kind in ("smoke_bomb", "flashbang") else ("buff" if fb_kind == "weapon_coating" else "utility")
     return {
         "tier": parse_item_tier(item),
         "hp_restore": 0,
         "mp_restore": 0,
         "damage": 0,
-        "cure_status": [],
-        "inflict_status": [],
+        "cure_status": list(tactical["cure_status"]),
+        "inflict_status": list(tactical["inflict_status"]),
         "buffs": {},
-        "category": "utility"
+        "category": fb_cat,
+        "tactical_kind": fb_kind,
+        "vanish_eva_bonus": tactical["vanish_eva_bonus"],
+        "weapon_coating": tactical["weapon_coating"],
+        "hybrid_restore": False,
+        "action_priority": 100 if (fb_kind is not None or tactical["cure_status"]) else 0,
     }
 
 
@@ -585,7 +794,8 @@ def classify_consumable_usage_mode(item: Dict[str, Any]) -> str:
     if (
         int(parsed.get("damage", 0) or 0) > 0
         or "throwable" in purpose_tags
-        or any(t in {"explosive_fire", "corrosive_acid", "toxic_cloud"} for t in effect_tags)
+        or parsed.get("tactical_kind") in ("smoke_bomb", "flashbang")
+        or any(t in {"explosive_fire", "corrosive_acid", "toxic_cloud", "smoke_bomb", "flashbang"} for t in effect_tags)
     ):
         return "throwable"
 
@@ -627,6 +837,7 @@ def classify_consumable_usage_mode(item: Dict[str, Any]) -> str:
         int(parsed.get("hp_restore", 0) or 0) > 0
         or int(parsed.get("mp_restore", 0) or 0) > 0
         or bool(parsed.get("cure_status"))
+        or parsed.get("tactical_kind") == "weapon_coating"
         or any(k in buffs for k in mech_buff_keys)
         or is_mystery_festival
         or is_omikuji_slip

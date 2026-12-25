@@ -486,11 +486,18 @@ def calculate_tactical_damage(
     )
 
     match_swing_type = "" if is_magical else active_type
-    if is_non_corporeal and not is_magical:
-        if has_non_phys_conv:
-            is_immune = matches_damage_type(target_immunities, str(convert_type))
-        else:
-            is_immune = True
+    phys_portion_immune = False
+    elem_portion_immune = False
+    if has_non_phys_conv and not is_magical:
+        phys_portion_immune = bool(
+            is_non_corporeal
+            or convert_pct >= 1.0
+            or matches_damage_type(target_immunities, chosen_dmg_type, match_swing_type)
+        )
+        elem_portion_immune = bool(matches_damage_type(target_immunities, str(convert_type)))
+        is_immune = elem_portion_immune if convert_pct >= 1.0 else (phys_portion_immune and elem_portion_immune)
+    elif is_non_corporeal and not is_magical:
+        is_immune = True
     else:
         is_immune = matches_damage_type(target_immunities, chosen_dmg_type, match_swing_type)
 
@@ -613,15 +620,18 @@ def calculate_tactical_damage(
 
     if convert_pct > 0 and convert_type:
         phys_portion = max(0.0, 1.0 - convert_pct)
-        if is_non_corporeal and not is_magical:
+        if is_non_corporeal and not is_magical or phys_portion <= 0.0 or phys_portion_immune:
             net_phys, is_glancing_p = 0.0, True
         else:
             raw_phys = max(1.0, adjusted_stat * phys_portion * phys_mult)
             net_phys, is_glancing_p = _apply_dt(raw_phys, chosen_dmg_type, active_proj=proj_type)
 
-        elem_mult_conv = _resolve_converted_elem_mult(str(convert_type))
-        raw_elem = max(1.0, adjusted_stat * convert_pct * elem_mult_conv)
-        net_elem, is_glancing_e = _apply_dt(raw_elem, convert_type)
+        if elem_portion_immune:
+            net_elem, is_glancing_e = 0.0, True
+        else:
+            elem_mult_conv = _resolve_converted_elem_mult(str(convert_type))
+            raw_elem = max(1.0, adjusted_stat * convert_pct * elem_mult_conv)
+            net_elem, is_glancing_e = _apply_dt(raw_elem, convert_type)
 
         net_after_dt = net_phys + net_elem
         is_glancing = is_glancing_p and is_glancing_e

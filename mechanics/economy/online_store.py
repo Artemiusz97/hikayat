@@ -146,64 +146,47 @@ def get_eligible_phone_store_categories(
 
 
 def compute_phone_item_badges(item: Mapping[str, Any]) -> list[str]:
-    """Compute concise player-facing effect badges (<=4) for an online store item card."""
+    """Compute concise player-facing effect badges exposing combat stats & Quick-Belt previews for online stores."""
+    from mechanics.items.seasonal_badges import (
+        format_consumable_shop_badges,
+        format_equipment_stat_badges,
+    )
+
     badges: list[str] = []
     meta = extract_item_envelope(
         item,
         prefixes=("[CONSUMABLE_JSON]", "[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]"),
     )
+    itype_low = str(item.get("item_type") or meta.get("item_type") or "").strip().lower()
+    slot_str = str(item.get("slot") or meta.get("slot") or "").strip()
+    is_weapon_row = (
+        itype_low in ("weapon", "main weapon", "off-hand weapon")
+        or slot_str in ("Weapon", "Main Weapon", "Off-Hand Weapon")
+    )
+    is_equip_row = is_weapon_row or itype_low in ("armor", "shield", "head", "headwear", "face", "facewear", "gloves", "shoes", "accessory", "clothing")
+    is_consumable_row = itype_low in ("potion", "food", "drink", "consumable") or bool(
+        item.get("hp_restore") or item.get("mp_restore") or meta.get("hp_restore") or meta.get("mp_restore") or meta.get("effect_tags")
+    )
 
-    hp = int(item.get("hp_restore") or meta.get("hp_restore") or 0)
-    mp = int(item.get("mp_restore") or meta.get("mp_restore") or 0)
-    if hp > 0:
-        badges.append(f"+{hp} HP")
-    if mp > 0:
-        badges.append(f"+{mp} MP")
-    dmg_mult = meta.get("multiplier") if meta.get("multiplier") is not None else (meta.get("damage_mult") or meta.get("atk_mult"))
-    if dmg_mult:
-        try:
-            badges.append(f"{float(dmg_mult):.2g}x DMG")
-        except (TypeError, ValueError):
-            pass
-    elif meta.get("attack") or meta.get("atk") or (meta.get("stat_modifiers") or {}).get("atk"):
-        atk_v = int(meta.get("attack") or meta.get("atk") or (meta.get("stat_modifiers") or {}).get("atk") or 0)
-        if atk_v > 0:
-            badges.append(f"+{atk_v} ATK")
-    dt_val = int(meta.get("base_dt") or meta.get("dt") or meta.get("defense") or 0)
-    if dt_val > 0:
-        badges.append(f"+{dt_val} DT")
+    if is_consumable_row:
+        badges.extend(format_consumable_shop_badges(item))
+    elif is_equip_row:
+        badges.extend(format_equipment_stat_badges(meta, is_weapon=is_weapon_row, is_narrative=False))
 
-    buffs = meta.get("buffs") if isinstance(meta.get("buffs"), Mapping) else {}
-    stat_mods = meta.get("stat_modifiers") if isinstance(meta.get("stat_modifiers"), Mapping) else {}
     social_mods = meta.get("social_modifiers") if isinstance(meta.get("social_modifiers"), Mapping) else {}
     aff = int(meta.get("social_affinity_bonus") or item.get("social_affinity_bonus") or 0)
-    if aff > 0 or str(item.get("item_type") or "").lower() == "gift":
+    if aff > 0 or itype_low == "gift":
         badges.append("+Affinity")
-    if buffs.get("cha") or stat_mods.get("cha") or social_mods.get("cha"):
-        val = int(buffs.get("cha") or stat_mods.get("cha") or social_mods.get("cha") or 1)
-        badges.append(f"+{val} CHA")
-    if buffs.get("int") or stat_mods.get("int"):
-        val = int(buffs.get("int") or stat_mods.get("int") or 1)
-        badges.append(f"+{val} INT")
-    if buffs.get("luk") or stat_mods.get("luk") or stat_mods.get("luck"):
-        val = int(buffs.get("luk") or stat_mods.get("luk") or stat_mods.get("luck") or 1)
-        badges.append(f"+{val} LUK")
-    if buffs.get("end") or stat_mods.get("end"):
-        val = int(buffs.get("end") or stat_mods.get("end") or 1)
-        badges.append(f"+{val} END")
-    if buffs.get("eva") or stat_mods.get("eva") or social_mods.get("eva"):
-        val = int(buffs.get("eva") or stat_mods.get("eva") or social_mods.get("eva") or 1)
-        badges.append(f"+{val}% EVA")
-    if meta.get("cure_status"):
-        badges.append("Cleanse")
+    if social_mods.get("cha") and not any("CHA" in b for b in badges):
+        badges.append(f"+{int(social_mods['cha'])} CHA")
     for s_badge in extract_seasonal_badge_labels(item, eq_meta=meta):
         if s_badge not in badges:
             badges.append(s_badge)
-    if str(item.get("category") or "").lower() == "adult" or str(item.get("item_type") or "").lower() in ("lingerie", "bra", "underwear", "novelty"):
+    if str(item.get("category") or "").lower() == "adult" or itype_low in ("lingerie", "bra", "underwear", "novelty"):
         badges.append("NSFW")
-    if str(item.get("item_type") or "").lower() == "spellbook":
+    if itype_low == "spellbook":
         badges.append("Spell")
-    return list(dict.fromkeys(badges))[:4]
+    return list(dict.fromkeys(badges))
 
 
 def is_legacy_flat_phone_stock(inventory: list[dict] | None) -> bool:

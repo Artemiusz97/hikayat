@@ -20,7 +20,7 @@ from mechanics.combat.awakened_resonance import (
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
 from mechanics.items.equipment import parse_equipment_metadata
 from mechanics.items.anomalous_gear import aggregate_equipped_anomalous_passives
-from mechanics.items.consumables import parse_item_effect
+from mechanics.items.consumables import compute_consumable_restore, parse_item_effect, parse_item_tier
 from mechanics.magic.spells.awakened_kits import (
     derive_default_3axis, get_awakened_basic_strike, normalize_anomalous_attribute,
 )
@@ -41,7 +41,7 @@ from .formulas import (
 )
 from .player_spells import apply_status_with_boss_surge, resolve_player_spell_action
 from .reconcile import _enemy_has_unsealed_tether
-from .status_effects import apply_status_effect, get_status_stat_modifiers, normalize_status_effect
+from .status_effects import apply_status_effect, clear_combat_statuses, get_status_stat_modifiers, normalize_status_effect
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 from .types import get_combatant_stat
 
@@ -158,8 +158,31 @@ def resolve_player_step(
 
     if action is None:
         action = actions[0] if actions else {"choice_type": "MELEE_ATTACK", "label": "Attack"}
-    if action.get("quick_belt_item") and not action.get("item"):
-        action = dict(action, item=action["quick_belt_item"], stat="ITEM")
+    orig_action = action
+    is_quick_belt_action = bool(
+        str(action.get("action_type") or "").strip().lower() == "quick_belt_item"
+        or action.get("quick_belt_item")
+        or action.get("is_quick_belt")
+    )
+    if is_quick_belt_action:
+        qb_val = action.get("quick_belt_item")
+        eff_qb_item = action.get("item") or (qb_val if isinstance(qb_val, dict) else None)
+        if not eff_qb_item and isinstance(qb_val, str) and qb_val.strip():
+            qb_low = qb_val.strip().lower()
+            for p_entry in (party or []):
+                if isinstance(p_entry, (tuple, list)) and len(p_entry) > 1 and isinstance(p_entry[1], list):
+                    p_match = next(
+                        (itm for itm in p_entry[1] if isinstance(itm, dict) and str(itm.get("name") or "").strip().lower() == qb_low),
+                        None,
+                    )
+                    if p_match is not None:
+                        eff_qb_item = p_match
+                        break
+        action = dict(action)
+        action["stat"] = "ITEM"
+        if eff_qb_item is not None:
+            action["item"] = eff_qb_item
+            action.setdefault("item_name", eff_qb_item.get("name"))
     main_weapon_item = (player_equip.get("Main Weapon") or player_equip.get("Weapon")) if player_equip else None
     offhand_weapon_item = player_equip.get("Off-Hand Weapon") if player_equip else None
     use_offhand_slot = action.get("weapon_slot") == "Off-Hand Weapon" and offhand_weapon_item is not None
@@ -195,7 +218,11 @@ def resolve_player_step(
 
     eff_max_hp = max(1, int(player_attrs.get("effective_max_hp") or acting_char_data.get("max_hp", 100) or 100))
     eff_max_mp = max(0, int(player_attrs.get("effective_max_mp") if player_attrs.get("effective_max_mp") is not None else acting_char_data.get("max_mp", 50)))
-    ctx.setdefault("effective_caps_by_name", {})[acting_char_name] = (eff_max_hp, eff_max_mp)
+    eff_caps_map = ctx.setdefault("effective_caps_by_name", {})
+    if equipped_list_for_calc or acting_char_name not in eff_caps_map:
+        eff_caps_map[acting_char_name] = (eff_max_hp, eff_max_mp)
+    else:
+        eff_max_hp, eff_max_mp = eff_caps_map[acting_char_name]
 
     # Single-owner status accuracy routing: keep accuracy_mult (Blinded) and accuracy_bonus separate
     # for compute_hit_chance(); do NOT bake unbracketed accuracy_bonus into player_attrs["acc"].
@@ -560,24 +587,45 @@ def resolve_player_step(
         elif stat_name == "ITEM":
             label_lower = action.get("label", "").lower()
             item_obj = action.get("item") or {}
-            parsed_item = parse_item_effect(item_obj) if item_obj else parse_item_effect({"name": action.get("label", ""), "effect": ""})
+            parsed_item = (
+                parse_item_effect(item_obj)
+                if item_obj
+                else parse_item_effect({"name": action.get("item_name") or action.get("label", ""), "effect": ""})
+            )
+            item_display_name = str(item_obj.get("name") or action.get("item_name") or action.get("label") or "Item")
 
             item_available = True
-            if not action.get("item_consumed") and acting_user_id:
-                consume_item_name = (action.get("item") or {}).get("name") or action.get("item_name")
+            if not orig_action.get("item_consumed") and acting_user_id:
+                consume_item_name = item_obj.get("name") or action.get("item_name")
+                consume_item_id = item_obj.get("id") or action.get("item_id")
                 if not consume_item_name:
-                    m_use = re.search(r"^(?:Use|Throw)\s+(.+?)(?:\s+on|\s+at|$)", action.get("label", ""), re.IGNORECASE)
+                    m_use = re.search(r"^(?:Use|Drink|Throw)\s+(.+?)(?:\s+on|\s+at|$)", action.get("label", ""), re.IGNORECASE)
                     consume_item_name = m_use.group(1).strip() if m_use else action.get("label", "").strip()
-                if consume_item_name:
+                if consume_item_name or consume_item_id is not None:
                     found_in_inv = False
-                    if party and isinstance(party[0], (tuple, list)) and len(party[0]) > 1:
-                        p_inv = party[0][1]
-                        if isinstance(p_inv, list):
-                            for idx, itm in enumerate(p_inv):
-                                if isinstance(itm, dict) and itm.get("name", "").strip().lower() == consume_item_name.lower():
-                                    p_inv.pop(idx)
-                                    found_in_inv = True
-                                    break
+                    acting_inv: Optional[list] = None
+                    if party:
+                        for p_entry in party:
+                            if not isinstance(p_entry, (tuple, list)) or len(p_entry) < 2 or not isinstance(p_entry[1], list):
+                                continue
+                            p_char_obj = p_entry[0] if isinstance(p_entry[0], dict) else {}
+                            if p_char_obj is acting_char_data or (
+                                acting_user_id is not None and p_char_obj.get("user_id") == acting_user_id
+                            ):
+                                acting_inv = p_entry[1]
+                                break
+                        if acting_inv is None and isinstance(party[0], (tuple, list)) and len(party[0]) > 1 and isinstance(party[0][1], list):
+                            acting_inv = party[0][1]
+                    if acting_inv is not None:
+                        for idx, itm in enumerate(acting_inv):
+                            if not isinstance(itm, dict):
+                                continue
+                            id_match = consume_item_id is not None and itm.get("id") == consume_item_id
+                            name_match = bool(consume_item_name) and itm.get("name", "").strip().lower() == str(consume_item_name).lower()
+                            if id_match or name_match:
+                                acting_inv.pop(idx)
+                                found_in_inv = True
+                                break
                     elif acting_user_id:
                         inv_rows = db.call_with_supported_kwargs(
                             db.get_inventory,
@@ -585,7 +633,8 @@ def resolve_player_step(
                             session_id=sess_id_cbt,
                         )
                         found_in_inv = any(
-                            i.get("name", "").strip().lower() == consume_item_name.lower()
+                            (consume_item_id is not None and i.get("id") == consume_item_id)
+                            or (bool(consume_item_name) and i.get("name", "").strip().lower() == str(consume_item_name).lower())
                             for i in inv_rows
                         )
                     else:
@@ -593,14 +642,53 @@ def resolve_player_step(
 
                     if not found_in_inv:
                         item_available = False
-                        combat_log.append(f"⚠️ **{acting_char_name}** reached for **{consume_item_name}**, but had none left in inventory!")
+                        combat_log.append(f"⚠️ **{acting_char_name}** reached for **{consume_item_name or item_display_name}**, but had none left in inventory!")
                     else:
+                        orig_action["item_consumed"] = True
                         action["item_consumed"] = True
-                        items_consumed_this_turn.append(consume_item_name)
+                        items_consumed_this_turn.append(str(consume_item_name or item_display_name))
 
+            tactical_kind = parsed_item.get("tactical_kind")
             if not item_available:
                 pass
-            elif parsed_item.get("damage", 0) > 0 or any(w in label_lower for w in ["bomb", "grenade", "flask", "throw", "acid", "poison", "molotov", "damage"]):
+            elif tactical_kind == "smoke_bomb":
+                eva_b = int(parsed_item.get("vanish_eva_bonus") or 20)
+                if isinstance(session, dict):
+                    set_actor_combat_vanished(session, True, user_id=acting_user_id, also_set_hidden=True)
+                apply_status_effect(acting_char_data, f"Hidden in Shadows [+{eva_b} EVA] [2 turns]", source="smoke_bomb")
+                ctx.setdefault("player_status_sync_by_name", {})[acting_char_name] = list(acting_char_data.get("status_effects") or [])
+                combat_log.append(
+                    f"💨 **{acting_char_name}** popped **{item_display_name}**, vanishing into dense smoke (+{eva_b} EVA)!"
+                )
+            elif tactical_kind == "flashbang":
+                if parsed_item.get("damage", 0) > 0:
+                    fb_dmg = apply_damage_to_enemy(target_enemy, int(parsed_item["damage"]))
+                    ctx["total_enemy_damage"] += fb_dmg
+                    if fb_dmg > 0:
+                        _record_step_hit(ctx, acting_char_data, target_enemy, fb_dmg, is_weapon_attack=False, pips_already_updated=is_anom_combat)
+                _apply_status_or_boss_surge(target_enemy, "Blinded [2 turns]", boss_telegraph_state, combat_log, source="flashbang")
+                _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="flashbang")
+                ctx["_queue_dirty"] = True
+                combat_log.append(
+                    f"💥 **{acting_char_name}** tossed **{item_display_name}** at **{target_enemy['name']}**, inflicting **Blinded** and **Staggered**!"
+                )
+            elif tactical_kind == "weapon_coating" and isinstance(parsed_item.get("weapon_coating"), dict):
+                wc = parsed_item["weapon_coating"]
+                c_elem = str(wc.get("element") or "fire").strip().lower()
+                c_rounds = max(1, int(wc.get("rounds") or 3))
+                c_pct = max(0.1, min(1.0, float(wc.get("convert_pct", 1.0) or 1.0)))
+                acting_char_data["weapon_coating"] = {
+                    "element": c_elem,
+                    "rounds": c_rounds,
+                    "convert_pct": c_pct,
+                    "applied_this_round": True,
+                }
+                apply_status_effect(acting_char_data, f"{c_elem.title()} Coating [{c_rounds} turns]", source="weapon_coating")
+                ctx.setdefault("player_status_sync_by_name", {})[acting_char_name] = list(acting_char_data.get("status_effects") or [])
+                combat_log.append(
+                    f"✨ **{acting_char_name}** applied **{item_display_name}**: Weapon attacks deal **{c_elem.title()}** damage for {c_rounds} rounds!"
+                )
+            elif parsed_item.get("damage", 0) > 0 or any(w in label_lower for w in ["grenade", "flask", "throw", "acid", "poison", "molotov", "damage"]):
                 base_throw_dmg = parsed_item.get("damage", 0)
                 if base_throw_dmg <= 0:
                     base_throw_dmg = max(20, int(target_enemy.get("max_hp", 100) * 0.40) + 15)
@@ -608,13 +696,14 @@ def resolve_player_step(
                 ctx["total_enemy_damage"] += applied_dmg
                 if applied_dmg > 0:
                     _record_step_hit(ctx, acting_char_data, target_enemy, applied_dmg, is_weapon_attack=False, pips_already_updated=is_anom_combat)
-                combat_log.append(f"💣 **{acting_char_name}** threw **{action.get('label', 'Explosive')}**: Dealt **{applied_dmg} damage** to {target_enemy['name']}!")
+                combat_log.append(f"💣 **{acting_char_name}** threw **{item_display_name}**: Dealt **{applied_dmg} damage** to {target_enemy['name']}!")
                 if parsed_item.get("inflict_status"):
                     for inf_st in parsed_item["inflict_status"]:
                         _apply_status_or_boss_surge(target_enemy, str(inf_st), boss_telegraph_state, combat_log, source="item_throw")
-            elif parsed_item.get("hp_restore", 0) > 0 or parsed_item.get("mp_restore", 0) > 0:
-                h_val = parsed_item.get("hp_restore", 0)
-                m_val = parsed_item.get("mp_restore", 0)
+            elif parsed_item.get("hp_restore", 0) > 0 or parsed_item.get("mp_restore", 0) > 0 or parsed_item.get("cure_status") or parsed_item.get("buffs"):
+                raw_h_val = int(parsed_item.get("hp_restore", 0) or 0)
+                raw_m_val = int(parsed_item.get("mp_restore", 0) or 0)
+                item_tier = int(parsed_item.get("tier") or (parse_item_tier(item_obj) if item_obj else 3))
                 act_t_type = str(action.get("target_type") or "self").strip().lower()
                 act_t_name = str(action.get("target_name") or action.get("target_npc") or "").strip().lower()
                 act_t_uid = action.get("target_user_id")
@@ -634,11 +723,43 @@ def resolve_player_step(
                             healed_target_npc = npc
                             break
 
+                item_notes: list[str] = []
+                cure_list = list(parsed_item.get("cure_status") or ())
                 if healed_target_npc is not None:
-                    n_max_hp = int(healed_target_npc.get("max_hp", 40) or 40)
-                    n_hp = int(healed_target_npc.get("hp", n_max_hp) if healed_target_npc.get("hp") is not None else n_max_hp)
-                    healed_target_npc["hp"] = min(n_max_hp, n_hp + h_val)
-                    combat_log.append(f"🧪 **{acting_char_name}** used **{action.get('item_name') or action.get('label', 'Potion')}** on **{healed_target_npc['name']}**: Restored **+{h_val} HP**.")
+                    n_max_hp = max(1, int(healed_target_npc.get("max_hp", 40) or 40))
+                    n_max_mp = max(0, int(healed_target_npc.get("max_mp", 20) or 20))
+                    h_val = max(raw_h_val, compute_consumable_restore(item_tier, n_max_hp)) if raw_h_val > 0 else 0
+                    m_val = max(raw_m_val, compute_consumable_restore(item_tier, n_max_mp)) if raw_m_val > 0 else 0
+                    if h_val > 0:
+                        n_hp = int(healed_target_npc.get("hp", n_max_hp) if healed_target_npc.get("hp") is not None else n_max_hp)
+                        new_n_hp = min(n_max_hp, n_hp + h_val)
+                        healed_target_npc["hp"] = new_n_hp
+                        actual_n_h = max(0, new_n_hp - n_hp)
+                        if actual_n_h > 0:
+                            item_notes.append(f"+{actual_n_h} HP")
+                        all_eids = [str(e.get("id") or e.get("name")) for e in enemies if e.get("hp", 0) > 0]
+                        update_threat_on_action(threat_matrix, str(acting_char_name), "heal", [], all_eids, effective_healing=actual_n_h, sticky_taunts=sticky_taunts)
+                    if m_val > 0:
+                        n_mp = int(healed_target_npc.get("mp", n_max_mp) if healed_target_npc.get("mp") is not None else n_max_mp)
+                        new_n_mp = min(n_max_mp, n_mp + m_val)
+                        healed_target_npc["mp"] = new_n_mp
+                        actual_n_m = max(0, new_n_mp - n_mp)
+                        if actual_n_m > 0:
+                            item_notes.append(f"+{actual_n_m} MP")
+                    if cure_list:
+                        cure_low = {str(c).strip().lower() for c in cure_list}
+                        if "all" in cure_low:
+                            clear_combat_statuses(healed_target_npc)
+                        else:
+                            healed_target_npc["status_effects"] = [
+                                s for s in (healed_target_npc.get("status_effects") or [])
+                                if not any(ck in normalize_status_effect(s)["name"].lower() for ck in cure_low)
+                            ]
+                        item_notes.append(f"cleansed {', '.join(cure_list)}")
+                    combat_log.append(
+                        f"🧪 **{acting_char_name}** used **{item_display_name}** on **{healed_target_npc['name']}**"
+                        + (f": {', '.join(item_notes)}." if item_notes else ".")
+                    )
                 else:
                     tgt_c = healed_target_char or acting_char_data
                     tgt_nm = str(tgt_c.get("name") or acting_char_name)
@@ -648,35 +769,62 @@ def resolve_player_step(
                     else:
                         tgt_max_hp = eff_max_hp if tgt_c is acting_char_data else max(1, int(tgt_c.get("max_hp", 100) or 100))
                         tgt_max_mp = eff_max_mp if tgt_c is acting_char_data else max(0, int(tgt_c.get("max_mp", 100) or 100))
-                    tgt_c["hp"] = min(tgt_max_hp, tgt_c.get("hp", 0) + h_val)
-                    player_heal_by_name[tgt_nm] = player_heal_by_name.get(tgt_nm, 0) + h_val
+                    h_val = max(raw_h_val, compute_consumable_restore(item_tier, tgt_max_hp)) if raw_h_val > 0 else 0
+                    m_val = max(raw_m_val, compute_consumable_restore(item_tier, tgt_max_mp)) if raw_m_val > 0 else 0
+                    if h_val > 0:
+                        old_hp = int(tgt_c.get("hp", 0) or 0)
+                        new_hp = min(tgt_max_hp, old_hp + h_val)
+                        actual_h = max(0, new_hp - old_hp)
+                        tgt_c["hp"] = new_hp
+                        if actual_h > 0:
+                            player_heal_by_name[tgt_nm] = player_heal_by_name.get(tgt_nm, 0) + actual_h
+                            item_notes.append(f"Restored **+{actual_h} HP**")
+                            all_eids = [str(e.get("id") or e.get("name")) for e in enemies if e.get("hp", 0) > 0]
+                            update_threat_on_action(threat_matrix, str(acting_char_name), "heal", [], all_eids, effective_healing=actual_h, sticky_taunts=sticky_taunts)
                     if m_val > 0:
-                        tgt_c["mp"] = min(tgt_max_mp, tgt_c.get("mp", 0) + m_val)
-                        player_mp_change_by_name[tgt_nm] = player_mp_change_by_name.get(tgt_nm, 0) + m_val
+                        old_mp = int(tgt_c.get("mp", 0) or 0)
+                        new_mp = min(tgt_max_mp, old_mp + m_val)
+                        actual_m = max(0, new_mp - old_mp)
+                        tgt_c["mp"] = new_mp
+                        if actual_m > 0:
+                            player_mp_change_by_name[tgt_nm] = player_mp_change_by_name.get(tgt_nm, 0) + actual_m
+                            item_notes.append(f"**+{actual_m} MP**")
+                    if cure_list:
+                        cure_low = {str(c).strip().lower() for c in cure_list}
+                        if "all" in cure_low:
+                            clear_combat_statuses(tgt_c)
+                        else:
+                            tgt_c["status_effects"] = [
+                                s for s in (tgt_c.get("status_effects") or [])
+                                if not any(ck in normalize_status_effect(s)["name"].lower() for ck in cure_low)
+                            ]
+                        ctx.setdefault("player_status_sync_by_name", {})[tgt_nm] = list(tgt_c.get("status_effects") or [])
+                        item_notes.append(f"cleansed **{', '.join(cure_list)}**")
+                    if parsed_item.get("buffs"):
+                        buffs = parsed_item["buffs"]
+                        log_buffs = []
+                        dur = 3
+                        if "dt" in buffs:
+                            apply_status_effect(tgt_c, f"Iron Skin [+{buffs['dt']} DT] [{dur} turns]", source="item")
+                            log_buffs.append(f"+{buffs['dt']} DT")
+                        if "dr" in buffs:
+                            apply_status_effect(tgt_c, f"Aegis Warding [+{int(buffs['dr'] * 100)}% DR] [{dur} turns]", source="item")
+                            log_buffs.append(f"+{int(buffs['dr'] * 100)}% DR")
+                        if "atk_pct" in buffs:
+                            apply_status_effect(tgt_c, f"Combat Booster [+{int(buffs['atk_pct'] * 100)}% ATK] [{dur} turns]", source="item")
+                            log_buffs.append(f"+{int(buffs['atk_pct'] * 100)}% ATK")
+                        if "eva" in buffs:
+                            apply_status_effect(tgt_c, f"Quickstep [+{buffs['eva']}% EVA] [{dur} turns]", source="item")
+                            log_buffs.append(f"+{buffs['eva']}% EVA")
+                        if log_buffs:
+                            item_notes.append(f"Gained **{', '.join(log_buffs)}** for {dur} turns")
                     tgt_desc = f" on **{tgt_nm}**" if tgt_nm != acting_char_name else ""
-                    combat_log.append(f"🧪 **{acting_char_name}** used **{action.get('item_name') or action.get('label', 'Potion')}**{tgt_desc}: Restored **+{h_val} HP**" + (f", **+{m_val} MP**" if m_val > 0 else "") + ".")
-                if h_val > 0:
-                    all_eids = [str(e.get("id") or e.get("name")) for e in enemies if e.get("hp", 0) > 0]
-                    update_threat_on_action(threat_matrix, str(acting_char_name), "heal", [], all_eids, effective_healing=h_val, sticky_taunts=sticky_taunts)
-            elif parsed_item.get("buffs"):
-                buffs = parsed_item["buffs"]
-                log_buffs = []
-                dur = 3
-                if "dt" in buffs:
-                    apply_status_effect(acting_char_data, f"Iron Skin [+{buffs['dt']} DT] [{dur} turns]", source="item")
-                    log_buffs.append(f"+{buffs['dt']} DT")
-                if "dr" in buffs:
-                    apply_status_effect(acting_char_data, f"Aegis Warding [+{int(buffs['dr'] * 100)}% DR] [{dur} turns]", source="item")
-                    log_buffs.append(f"+{int(buffs['dr'] * 100)}% DR")
-                if "atk_pct" in buffs:
-                    apply_status_effect(acting_char_data, f"Combat Booster [+{int(buffs['atk_pct'] * 100)}% ATK] [{dur} turns]", source="item")
-                    log_buffs.append(f"+{int(buffs['atk_pct'] * 100)}% ATK")
-                if "eva" in buffs:
-                    apply_status_effect(acting_char_data, f"Quickstep [+{buffs['eva']}% EVA] [{dur} turns]", source="item")
-                    log_buffs.append(f"+{buffs['eva']}% EVA")
-                combat_log.append(f"✨ **{acting_char_name}** consumed **{action.get('label', 'Booster')}**: Gained **{', '.join(log_buffs)}** for {dur} turns.")
+                    combat_log.append(
+                        f"🧪 **{acting_char_name}** used **{item_display_name}**{tgt_desc}"
+                        + (f": {', '.join(item_notes)}." if item_notes else ".")
+                    )
             else:
-                combat_log.append(f"🎒 **{acting_char_name}** used item: {action.get('label', 'Item')}.")
+                combat_log.append(f"🎒 **{acting_char_name}** used item: {item_display_name}.")
 
         elif c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard":
             g_dt = 6 + int(player_attrs.get("shield_defend_dt_bonus", 0) or 0)
@@ -915,10 +1063,15 @@ def resolve_player_step(
             if tier in ("crit_success", "success"):
                 reduced_armor = dict(enemy_armor)
                 reduced_armor["base_dt"] = int(reduced_armor.get("base_dt", 0) * 0.60)
+                cs_weapon_meta = dict(player_weapon)
+                active_coat_cs = acting_char_data.get("weapon_coating")
+                if isinstance(active_coat_cs, dict) and int(active_coat_cs.get("rounds", 0) or 0) > 0 and active_coat_cs.get("element"):
+                    cs_weapon_meta["elem_convert_type"] = str(active_coat_cs["element"]).strip().lower()
+                    cs_weapon_meta["elem_convert_pct"] = float(active_coat_cs.get("convert_pct", 1.0) or 1.0)
                 tactical_res = calculate_tactical_damage(
                     attacker_attrs=player_attrs,
                     defender_attrs=enemy_attrs,
-                    weapon_meta=player_weapon,
+                    weapon_meta=cs_weapon_meta,
                     armor_meta=reduced_armor,
                     tier="success",
                     attacker_level=acting_char_data.get("level", 1),
@@ -955,6 +1108,10 @@ def resolve_player_step(
             action_stance = action.get("stance")
             attack_type = action.get("attack_type")
             eff_weapon_meta = dict(player_weapon)
+            active_coat = acting_char_data.get("weapon_coating")
+            if isinstance(active_coat, dict) and int(active_coat.get("rounds", 0) or 0) > 0 and active_coat.get("element"):
+                eff_weapon_meta["elem_convert_type"] = str(active_coat["element"]).strip().lower()
+                eff_weapon_meta["elem_convert_pct"] = float(active_coat.get("convert_pct", 1.0) or 1.0)
             profile_ap_bonus = float(action.get("ap_bonus", 0.0) or 0.0)
             if profile_ap_bonus > 0.0:
                 base_w_ap = _resolve_base_weapon_ap(eff_weapon_meta)

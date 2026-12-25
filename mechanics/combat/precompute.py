@@ -1682,6 +1682,8 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         "player_resonance_pips": session.get("player_resonance_pips", {}) if isinstance(session, dict) else {},
         "seasonal_combat_modifiers": seasonal_combat_mods,
         "seasonal_hazard_events": ctx.get("seasonal_hazard_events", []),
+        "round_turn_order": list(ctx.get("round_turn_order") or []),
+        "player_downed_names": list(ctx.get("player_downed_names") or []),
         "_vitals_ledger": vitals_ledger,
         "_combat_vitals_authoritative": True,
     }

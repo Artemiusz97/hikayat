@@ -26,6 +26,10 @@ from .metadata import (
     parse_item_effect,
     classify_consumable_usage_mode,
     is_hostile_or_covert_consumable,
+    HYBRID_RESTORE_SPECS,
+    get_hybrid_restore_spec,
+    compute_consumable_restore,
+    resolve_tactical_consumable_profile,
 )
 from .generators import (
     generate_potion_name,
@@ -66,6 +70,10 @@ __all__ = [
     "parse_item_effect",
     "classify_consumable_usage_mode",
     "is_hostile_or_covert_consumable",
+    "HYBRID_RESTORE_SPECS",
+    "get_hybrid_restore_spec",
+    "compute_consumable_restore",
+    "resolve_tactical_consumable_profile",
     "generate_potion_name",
     "generate_food_name",
     "generate_drink_name",

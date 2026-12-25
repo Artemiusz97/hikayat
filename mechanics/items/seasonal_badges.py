@@ -6,6 +6,15 @@ from typing import Any, Dict, List, Mapping
 
 from mechanics.items.envelope import extract_item_envelope
 
+_EQUIPMENT_SKIP_MOD_KEYS = frozenset({
+    "init", "initiative", "init_mod",
+    "magic_dt", "magic_dr", "magical_res", "magic_res",
+    "phys_dt", "dt", "base_dt",
+    "crit_bonus", "crit",
+    "block_chance", "block",
+    "mp_regen",
+})
+
 _PASSIVE_PACK_TAGS = frozenset({"umbrella_passive", "parasol_passive", "warmer_passive"})
 
 _BADGE_SPECS: tuple[tuple[str, str, str], ...] = (
@@ -170,13 +179,150 @@ def format_stat_badge(stat_key: str, stat_val: Any) -> str:
     return f"{float(stat_val):+g} {key_str.upper()}"
 
 
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _normalize_dr_fraction(raw: Any) -> float:
+    val = _safe_float(raw, 0.0)
+    if abs(val) > 1.0:
+        val /= 100.0
+    return round(val, 4)
+
+
+def _lookup_item_archetype_defaults(eq_meta: Mapping[str, Any], *, is_weapon: bool = False, slot: str = "") -> Mapping[str, Any]:
+    """Return weapon/armor/shield archetype defaults from sibling Layer-2 catalogs."""
+    arch = str(eq_meta.get("archetype") or "").strip().lower()
+    if not arch:
+        return {}
+    itype_low = str(eq_meta.get("item_type") or "").strip().lower()
+    slot_low = str(slot or eq_meta.get("slot") or "").strip().lower()
+    if is_weapon or itype_low in ("weapon", "main weapon", "off-hand weapon") or "weapon" in slot_low:
+        from mechanics.items.weapons import NON_COMBAT_WEAPON_ARCHETYPES, WEAPON_ARCHETYPES
+        return WEAPON_ARCHETYPES.get(arch) or NON_COMBAT_WEAPON_ARCHETYPES.get(arch) or {}
+    if itype_low == "shield" or slot_low == "shield":
+        from mechanics.items.shields import SHIELD_ARCHETYPES
+        return SHIELD_ARCHETYPES.get(arch) or {}
+    from mechanics.items.armors import ARMOR_ARCHETYPES
+    return ARMOR_ARCHETYPES.get(arch) or {}
+
+
+def resolve_effective_equipment_profile(
+    eq_meta: Mapping[str, Any] | None,
+    *,
+    is_weapon: bool = False,
+    slot: str = "",
+) -> Dict[str, Any]:
+    """Resolve canonical equipment comparison fields across Merchants, SchoolMart, and Festival Shops."""
+    meta = dict(eq_meta) if isinstance(eq_meta, Mapping) else {}
+    if not meta:
+        return {
+            "init_mod": 0,
+            "phys_dt": 0,
+            "magic_dt": 0,
+            "magic_dr": 0.0,
+            "crit_bonus": 0.0,
+            "block_chance": 0.0,
+            "range_band": "",
+            "mp_regen": 0,
+            "multiplier": 0.0,
+            "has_range_band": False,
+        }
+    mods = merge_normalized_stat_modifiers(meta)
+    type_dt = meta.get("type_dt") if isinstance(meta.get("type_dt"), Mapping) else {}
+    type_dr = meta.get("type_dr") if isinstance(meta.get("type_dr"), Mapping) else {}
+    arch_data = _lookup_item_archetype_defaults(meta, is_weapon=is_weapon, slot=slot)
+    tier = int(_safe_float(meta.get("tier", 3), 3.0))
+
+    mod_init_key = next((k for k in ("init", "initiative", "init_mod") if k in mods and mods.get(k) is not None), None)
+    if mod_init_key is not None:
+        init_mod = int(round(_safe_float(mods.get(mod_init_key))))
+    elif meta.get("init_mod") is not None:
+        init_mod = int(round(_safe_float(meta.get("init_mod"))))
+    else:
+        init_mod = int(round(_safe_float(arch_data.get("init_mod", 0))))
+
+    phys_dt = int(round(_safe_float(meta.get("base_dt", meta.get("dt", type_dt.get("physical", 0))))))
+    if meta.get("magic_dt") is not None:
+        magic_dt = int(round(_safe_float(meta.get("magic_dt"))))
+    elif mods.get("magic_dt") is not None:
+        magic_dt = int(round(_safe_float(mods.get("magic_dt"))))
+    elif type_dt.get("magical") is not None:
+        magic_dt = int(round(_safe_float(type_dt.get("magical"))))
+    elif isinstance(arch_data.get("type_dt"), Mapping) and arch_data["type_dt"].get("magical") is not None:
+        magic_dt = int(round(_safe_float(arch_data["type_dt"].get("magical"))))
+    else:
+        magic_dt = 0
+
+    if meta.get("magic_dr") is not None:
+        magic_dr = _normalize_dr_fraction(meta.get("magic_dr"))
+    elif mods.get("magic_dr") is not None:
+        magic_dr = _normalize_dr_fraction(mods.get("magic_dr"))
+    elif mods.get("magical_res") is not None:
+        magic_dr = _normalize_dr_fraction(mods.get("magical_res"))
+    elif mods.get("magic_res") is not None:
+        magic_dr = _normalize_dr_fraction(mods.get("magic_res"))
+    elif type_dr.get("magical") is not None:
+        magic_dr = _normalize_dr_fraction(type_dr.get("magical"))
+    elif meta.get("dr") is not None:
+        magic_dr = _normalize_dr_fraction(meta.get("dr"))
+    else:
+        magic_dr = 0.0
+
+    crit_bonus = _safe_float(
+        meta.get("crit_bonus")
+        if meta.get("crit_bonus") is not None
+        else (mods.get("crit_bonus") if mods.get("crit_bonus") is not None else mods.get("crit", 0.0))
+    )
+    block_chance = _safe_float(
+        meta.get("block_chance")
+        if meta.get("block_chance") is not None
+        else (mods.get("block_chance") if mods.get("block_chance") is not None else mods.get("block", 0.0))
+    )
+
+    raw_band = str(meta.get("range_band") or arch_data.get("range_band") or "").strip().lower()
+    if not raw_band and is_weapon:
+        atk_types = [str(t).strip().lower() for t in (meta.get("attack_types") or arch_data.get("attack_types") or ())]
+        raw_band = "ranged" if "ranged" in atk_types else "melee"
+
+    if mods.get("mp_regen") is not None:
+        mp_regen = int(round(_safe_float(mods.get("mp_regen"))))
+    elif meta.get("mp_regen") is not None:
+        mp_regen = int(round(_safe_float(meta.get("mp_regen"))))
+    elif isinstance(arch_data.get("mp_regen_by_tier"), Mapping):
+        mp_regen = int(round(_safe_float(arch_data["mp_regen_by_tier"].get(tier, 0))))
+    else:
+        mp_regen = 0
+
+    raw_mult = meta.get("multiplier")
+    if raw_mult is None:
+        raw_mult = meta.get("damage_mult", 1.0 if is_weapon else 0.0)
+    mult = _safe_float(raw_mult, 1.0 if is_weapon else 0.0)
+
+    return {
+        "init_mod": init_mod,
+        "phys_dt": phys_dt,
+        "magic_dt": magic_dt,
+        "magic_dr": magic_dr,
+        "crit_bonus": crit_bonus,
+        "block_chance": block_chance,
+        "range_band": raw_band,
+        "mp_regen": mp_regen,
+        "multiplier": mult,
+        "has_range_band": bool(raw_band),
+    }
+
+
 def format_equipment_stat_badges(
     eq_meta: Mapping[str, Any] | None,
     *,
     is_weapon: bool = False,
     is_narrative: bool = False,
 ) -> List[str]:
-    """Build clean non-duplicated equipment stat badges including elemental splits and resistances."""
+    """Build clean non-duplicated equipment stat badges exposing INIT, Phys/Magic DT, Magic DR, Crit, Block, Range, and MP Regen."""
     if not isinstance(eq_meta, Mapping):
         return []
     badges: List[str] = []
@@ -187,26 +333,35 @@ def format_equipment_stat_badges(
                 badges.append(format_stat_badge(mk, mv))
         return badges
 
+    prof = resolve_effective_equipment_profile(eq_meta, is_weapon=is_weapon)
     if is_weapon:
-        raw_mult = eq_meta.get("multiplier")
-        if raw_mult is None:
-            raw_mult = eq_meta.get("damage_mult", 1.0)
-        mult = float(raw_mult or 1.0)
-        crit = int(eq_meta.get("crit_bonus", 0) or 0)
         hand = eq_meta.get("handedness", "1H")
-        badges.append(f"{mult:.2f}x DMG")
-        if crit:
-            badges.append(f"+{crit}% Crit")
+        badges.append(f"{prof['multiplier']:.2f}x DMG")
+        if prof["crit_bonus"]:
+            badges.append(f"+{prof['crit_bonus']:g}% Crit")
         badges.append(str(hand))
+        if prof["range_band"]:
+            badges.append(f"Range: {prof['range_band'].title()}")
         conv_pct = float(eq_meta.get("elem_convert_pct") or 0.0)
         conv_type = str(eq_meta.get("elem_convert_type") or "").strip()
         if conv_pct > 0 and conv_type:
             badges.append(f"{int(round(conv_pct * 100))}% {conv_type.title()}")
+    elif prof["crit_bonus"]:
+        badges.append(f"+{prof['crit_bonus']:g}% Crit")
 
-    if eq_meta.get("base_dt"):
-        badges.append(f"+{int(eq_meta['base_dt'])} DT")
-    if eq_meta.get("block_chance"):
-        badges.append(f"+{int(eq_meta['block_chance'])}% Block")
+    if prof["init_mod"] != 0:
+        badges.append(f"{prof['init_mod']:+d} INIT")
+    if prof["phys_dt"]:
+        badges.append(f"+{prof['phys_dt']} Phys DT")
+    if prof["magic_dt"]:
+        badges.append(f"+{prof['magic_dt']} Magic DT")
+    if prof["magic_dr"]:
+        badges.append(f"+{int(round(prof['magic_dr'] * 100))}% Magic DR")
+    if prof["block_chance"]:
+        badges.append(f"+{prof['block_chance']:g}% Block")
+    if prof["mp_regen"]:
+        badges.append(f"+{prof['mp_regen']} MP Regen")
+
     if eq_meta.get("is_anomalous"):
         badges.append(f"⚡ Anomalous ({str(eq_meta.get('element') or 'Arcane').title()})")
     granted_sp = eq_meta.get("granted_spell")
@@ -214,6 +369,190 @@ def format_equipment_stat_badges(
         badges.append(f"✨ Grants: {granted_sp['name']}")
 
     for mk, mv in merge_normalized_stat_modifiers(eq_meta).items():
-        if mv:
-            badges.append(format_stat_badge(mk, mv))
+        if not mv or str(mk or "").strip().lower() in _EQUIPMENT_SKIP_MOD_KEYS:
+            continue
+        badges.append(format_stat_badge(mk, mv))
     return badges
+
+
+def format_consumable_shop_badges(item: Mapping[str, Any] | None) -> List[str]:
+    """Return Quick-Belt hybrid restore (`max(flat, X%)`), tactical effect, and `+100 INIT` badges for shop previews."""
+    if not isinstance(item, Mapping):
+        return []
+    from mechanics.items.consumables.metadata import (
+        get_hybrid_restore_spec,
+        parse_consumable_metadata,
+        parse_item_effect,
+    )
+
+    badges: List[str] = []
+    meta = parse_consumable_metadata(dict(item)) or {}
+    parsed = parse_item_effect(dict(item))
+    tier = int(parsed.get("tier") or item.get("tier") or 3)
+    floor_val, pct = get_hybrid_restore_spec(tier)
+    pct_int = int(round(pct * 100))
+    eff_tags = {str(t).strip().lower() for t in (meta.get("effect_tags") or ())}
+
+    hp_val = int(item.get("hp_restore") or parsed.get("hp_restore") or 0)
+    mp_val = int(item.get("mp_restore") or parsed.get("mp_restore") or 0)
+    if hp_val > 0 or "healing" in eff_tags:
+        badges.append(f"HP: max({floor_val}, {pct_int}%)")
+    if mp_val > 0 or "mana_restore" in eff_tags:
+        badges.append(f"MP: max({floor_val}, {pct_int}%)")
+    if int(parsed.get("damage") or 0) > 0:
+        badges.append(f"{int(parsed['damage'])} DMG")
+
+    t_kind = parsed.get("tactical_kind")
+    if t_kind == "smoke_bomb":
+        badges.append(f"+{int(parsed.get('vanish_eva_bonus') or 20)} Vanish")
+    elif t_kind == "flashbang":
+        badges.append("Blinded + Staggered")
+    elif t_kind == "weapon_coating" and isinstance(parsed.get("weapon_coating"), Mapping):
+        wc = parsed["weapon_coating"]
+        badges.append(f"{str(wc.get('element') or '').title()} Coat ({int(wc.get('rounds') or 3)}r)")
+
+    if parsed.get("cure_status"):
+        badges.append("Cleanse")
+    for bk, bv in (parsed.get("buffs") or {}).items():
+        if str(bk).endswith("_pct") or bk == "dr":
+            badges.append(f"+{int(round(float(bv) * 100))}% {str(bk).replace('_pct', '').upper()}")
+        else:
+            badges.append(f"+{bv} {str(bk).upper()}")
+
+    if int(parsed.get("action_priority") or 0) >= 100 or hp_val > 0 or mp_val > 0:
+        badges.append("+100 INIT")
+    return list(dict.fromkeys(badges))
+
+
+def build_vs_equipped_rows(
+    eq_meta: Mapping[str, Any] | None,
+    cur_meta: Mapping[str, Any] | None,
+    *,
+    target_slot: str,
+    is_weapon_slot: bool,
+    has_equipped: bool,
+) -> List[Dict[str, Any]]:
+    """Build consistent `vs_equipped` comparison rows exposing INIT, Phys DT, Magic DT, Magic DR/Ward, Crit, Block, Range, and MP Regen."""
+    new_prof = resolve_effective_equipment_profile(eq_meta, is_weapon=is_weapon_slot, slot=target_slot)
+    cur_prof = (
+        resolve_effective_equipment_profile(cur_meta, is_weapon=is_weapon_slot, slot=target_slot)
+        if has_equipped
+        else {
+            "init_mod": 0,
+            "phys_dt": 0,
+            "magic_dt": 0,
+            "magic_dr": 0.0,
+            "crit_bonus": 0.0,
+            "block_chance": 0.0,
+            "range_band": "",
+            "mp_regen": 0,
+            "multiplier": 0.0,
+            "has_range_band": False,
+        }
+    )
+
+    rows: List[Dict[str, Any]] = []
+    if is_weapon_slot:
+        d_mult = round(new_prof["multiplier"] - cur_prof["multiplier"], 2)
+        rows.append({
+            "label": "Multiplier",
+            "current": f"{cur_prof['multiplier']:.2f}x",
+            "new": f"{new_prof['multiplier']:.2f}x",
+            "delta": d_mult,
+            "is_upgrade": d_mult > 0,
+        })
+
+    d_init = int(new_prof["init_mod"] - cur_prof["init_mod"])
+    rows.append({
+        "label": "INIT",
+        "current": f"{cur_prof['init_mod']:+d}",
+        "new": f"{new_prof['init_mod']:+d}",
+        "delta": d_init,
+        "is_upgrade": d_init > 0,
+    })
+
+    d_phys = int(new_prof["phys_dt"] - cur_prof["phys_dt"])
+    rows.append({
+        "label": "Phys DT",
+        "current": f"{cur_prof['phys_dt']} DT",
+        "new": f"{new_prof['phys_dt']} DT",
+        "delta": d_phys,
+        "is_upgrade": d_phys > 0,
+    })
+
+    d_mdt = int(new_prof["magic_dt"] - cur_prof["magic_dt"])
+    rows.append({
+        "label": "Magic DT",
+        "current": f"{cur_prof['magic_dt']} DT",
+        "new": f"{new_prof['magic_dt']} DT",
+        "delta": d_mdt,
+        "is_upgrade": d_mdt > 0,
+    })
+
+    cur_mdr_pct = int(round(cur_prof["magic_dr"] * 100))
+    new_mdr_pct = int(round(new_prof["magic_dr"] * 100))
+    d_mdr = new_mdr_pct - cur_mdr_pct
+    rows.append({
+        "label": "Magic DR/Ward",
+        "current": f"{cur_mdr_pct}%",
+        "new": f"{new_mdr_pct}%",
+        "delta": d_mdr,
+        "is_upgrade": d_mdr > 0,
+    })
+
+    d_crit = round(new_prof["crit_bonus"] - cur_prof["crit_bonus"], 1)
+    rows.append({
+        "label": "Crit",
+        "current": f"+{cur_prof['crit_bonus']:g}%",
+        "new": f"+{new_prof['crit_bonus']:g}%",
+        "delta": d_crit,
+        "is_upgrade": d_crit > 0,
+    })
+
+    d_blk = round(new_prof["block_chance"] - cur_prof["block_chance"], 1)
+    rows.append({
+        "label": "Block",
+        "current": f"{cur_prof['block_chance']:g}%",
+        "new": f"{new_prof['block_chance']:g}%",
+        "delta": d_blk,
+        "is_upgrade": d_blk > 0,
+    })
+
+    if is_weapon_slot or cur_prof["range_band"] or new_prof["range_band"]:
+        cur_r = cur_prof["range_band"].title() if cur_prof["range_band"] else "—"
+        new_r = new_prof["range_band"].title() if new_prof["range_band"] else "—"
+        rows.append({
+            "label": "Range",
+            "current": cur_r,
+            "new": new_r,
+            "delta": 0 if cur_r == new_r else 1,
+            "is_upgrade": False,
+        })
+
+    d_mpr = int(new_prof["mp_regen"] - cur_prof["mp_regen"])
+    rows.append({
+        "label": "MP Regen",
+        "current": f"+{cur_prof['mp_regen']}",
+        "new": f"+{new_prof['mp_regen']}",
+        "delta": d_mpr,
+        "is_upgrade": d_mpr > 0,
+    })
+
+    cur_mods = merge_normalized_stat_modifiers(cur_meta if has_equipped else {})
+    new_mods = merge_normalized_stat_modifiers(eq_meta)
+    for k in sorted(set(cur_mods.keys()) | set(new_mods.keys())):
+        if str(k or "").strip().lower() in _EQUIPMENT_SKIP_MOD_KEYS:
+            continue
+        c_val = _safe_float(cur_mods.get(k, 0))
+        n_val = _safe_float(new_mods.get(k, 0))
+        if c_val == 0 and n_val == 0:
+            continue
+        d_val = round(n_val - c_val, 2)
+        rows.append({
+            "label": k.upper(),
+            "current": f"{c_val:+g}",
+            "new": f"{n_val:+g}",
+            "delta": d_val,
+            "is_upgrade": d_val > 0,
+        })
+    return rows
