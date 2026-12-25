@@ -48,6 +48,7 @@ from .bridges.spatial_bridge import (
     resolve_attack_range_band,
     resolve_cover_bonuses,
 )
+from .bridges.world_bridge import is_tactical_intel_round_one
 from .custom_classifier import classify_custom_combat_action
 from .formulas import (
     _resolve_base_weapon_ap,
@@ -513,7 +514,7 @@ def resolve_player_step(
             "physicality": target_enemy.get("physicality", "corporeal"),
         })
         _target_intel_r1: Dict[str, Any] = {}
-        if isinstance(combat_ctx, CombatContext) and int(ctx.get("turn_count_cbt") or 1) <= 1:
+        if isinstance(combat_ctx, CombatContext) and is_tactical_intel_round_one(ctx, session):
             _ti_cand = combat_ctx.target_intel.get(str(target_enemy.get("name") or "").strip())
             if isinstance(_ti_cand, dict) and _ti_cand.get("matched"):
                 _target_intel_r1 = _ti_cand
@@ -609,6 +610,11 @@ def resolve_player_step(
                 enemies,
                 living_allies=living_allies,
                 target_enemy=target_enemy,
+                authority_stand_down=(
+                    combat_ctx.extra.get("authority_stand_down")
+                    if isinstance(combat_ctx, CombatContext)
+                    else None
+                ),
             )
             parley_chance = max(15, min(95, 40 + int(morale_roll_info.get("total_bonus", 0) or 0)))
             p_roll = int(_rng.randint(1, 100))

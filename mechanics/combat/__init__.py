@@ -106,6 +106,7 @@ from .bridges import (
     handle_spatial_combat_round_resolved,
     handle_world_combat_ended,
     is_session_realm_locked_down,
+    is_tactical_intel_round_one,
     register_all_combat_bridges,
     register_social_bridge,
     register_spatial_bridge,

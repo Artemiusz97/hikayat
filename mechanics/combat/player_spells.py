@@ -21,6 +21,7 @@ from .formulas import (
     get_elemental_multiplier,
     get_seasonal_weather_damage_mult,
     is_combat_target_wet,
+    matches_damage_type,
     try_inflict_status,
 )
 from .status_effects import (
@@ -56,6 +57,16 @@ def compute_hybrid_spell_heal(
         floor_hp, hp_pct, matk_mult = max(25, raw_floor), 0.15, 0.6
     scaled = int(round(hp_pct * max(0, int(target_max_hp or 0)) + matk_mult * max(0.0, float(caster_matk or 0.0))))
     return max(floor_hp, scaled)
+
+
+def _is_raw_spell_weakness_hit(
+    damage_type: str,
+    raw_elem_mult: float,
+    defender_attrs: Dict[str, Any],
+) -> bool:
+    if matches_damage_type(defender_attrs.get("immunities", []), damage_type):
+        return False
+    return bool(raw_elem_mult > 1.0 or matches_damage_type(defender_attrs.get("weaknesses", []), damage_type))
 
 
 def apply_status_with_boss_surge(
@@ -226,7 +237,8 @@ def resolve_player_spell_action(
         sp_dmg_t = str(spell.get("damage_type") or spell.get("source_element") or "magical").lower()
         if str(m.get("physicality") or "").lower() == "non_corporeal" and sp_dmg_t in ("physical", "ballistic", "slash", "blunt", "thrust"):
             return 0, m_armor, m_attrs
-        elem_mult = get_elemental_multiplier({sp_dmg_t: 1.0}, m_armor, m_attrs)
+        raw_elem_mult = get_elemental_multiplier({sp_dmg_t: 1.0}, m_armor, m_attrs)
+        elem_mult = raw_elem_mult
         seasonal_cmods = ctx.get("seasonal_combat_modifiers") or {}
         if is_anom_combat and isinstance(session, dict):
             try:
@@ -265,13 +277,16 @@ def resolve_player_spell_action(
         )
         if spell.get("strips_shields") and int(m.get("temp_hp", 0) or 0) > 0:
             m["temp_hp"] = 0
-        if elem_mult > 1.0 and int(ctx.get("turn_count_cbt") or 1) <= 1:
-            _sp_cctx_intel = ctx.get("combat_context")
-            _sp_ti_map = getattr(_sp_cctx_intel, "target_intel", None)
-            if isinstance(_sp_ti_map, dict):
-                _sp_ti = _sp_ti_map.get(str(m.get("name") or "").strip())
-                if isinstance(_sp_ti, dict) and _sp_ti.get("matched"):
-                    base_dmg = int(round(base_dmg * float(_sp_ti.get("weakness_dmg_mult", 1.0) or 1.0)))
+        if _is_raw_spell_weakness_hit(sp_dmg_t, raw_elem_mult, m_attrs):
+            from .bridges.world_bridge import is_tactical_intel_round_one as _sp_is_intel_r1
+
+            if _sp_is_intel_r1(ctx, session):
+                _sp_cctx_intel = ctx.get("combat_context")
+                _sp_ti_map = getattr(_sp_cctx_intel, "target_intel", None)
+                if isinstance(_sp_ti_map, dict):
+                    _sp_ti = _sp_ti_map.get(str(m.get("name") or "").strip())
+                    if isinstance(_sp_ti, dict) and _sp_ti.get("matched"):
+                        base_dmg = int(round(base_dmg * float(_sp_ti.get("weakness_dmg_mult", 1.0) or 1.0)))
         base_dmg = int(round(base_dmg * damage_mult))
         return base_dmg, m_armor, m_attrs
 
@@ -366,7 +381,8 @@ def resolve_player_spell_action(
                     f"🛡️ **{target_enemy['name']}** is **Non-Corporeal** — physical resonance from **{spell['name']}** phased harmlessly through it (0 damage)!"
                 )
             else:
-                elem_mult = get_elemental_multiplier({sp_dmg_st: 1.0}, enemy_armor, enemy_attrs)
+                raw_elem_mult_st = get_elemental_multiplier({sp_dmg_st: 1.0}, enemy_armor, enemy_attrs)
+                elem_mult = raw_elem_mult_st
                 amp_map_st = player_attrs.get("elemental_amp") or {}
                 if isinstance(amp_map_st, dict) and sp_dmg_st in amp_map_st:
                     elem_mult *= (1.0 + min(0.60, max(0.0, float(amp_map_st[sp_dmg_st]))))
@@ -385,6 +401,16 @@ def resolve_player_spell_action(
                     armor_type_dt={} if spell.get("pierces_dt") else enemy_armor.get("type_dt", {}),
                     armor_base_dt=0 if spell.get("pierces_dt") else enemy_armor.get("base_dt", 0),
                 )
+                if m_dmg > 0 and _is_raw_spell_weakness_hit(sp_dmg_st, raw_elem_mult_st, enemy_attrs):
+                    from .bridges.world_bridge import is_tactical_intel_round_one as _sp_is_intel_r1_st
+
+                    if _sp_is_intel_r1_st(ctx, session):
+                        _sp_cctx_st = ctx.get("combat_context")
+                        _sp_ti_map_st = getattr(_sp_cctx_st, "target_intel", None)
+                        if isinstance(_sp_ti_map_st, dict):
+                            _sp_ti_st = _sp_ti_map_st.get(str(target_enemy.get("name") or "").strip())
+                            if isinstance(_sp_ti_st, dict) and _sp_ti_st.get("matched"):
+                                m_dmg = int(round(m_dmg * float(_sp_ti_st.get("weakness_dmg_mult", 1.0) or 1.0)))
                 m_dmg = _resolve_hit_tier(m_dmg, tier)
 
             if m_dmg > 0:

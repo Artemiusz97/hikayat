@@ -280,8 +280,9 @@ def compute_morale_parley_bonus(
     living_allies: Sequence[Mapping[str, Any]] = (),
     target_enemy: Optional[Mapping[str, Any]] = None,
     factions: Optional[Sequence[Mapping[str, Any]]] = None,
+    authority_stand_down: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Compute morale-driven Parley / Intimidate leverage from CHA, faction standing, HP <35%, and outnumbering."""
+    """Compute morale-driven Parley / Intimidate leverage from CHA, faction standing, HP <35%, outnumbering, and authority stand-down."""
     actor = acting_char if isinstance(acting_char, Mapping) else {}
     cha_val = get_combatant_stat(dict(actor), "CHA", default=5)
     cha_bonus = max(0, cha_val - 3) * 4
@@ -338,8 +339,36 @@ def compute_morale_parley_bonus(
                     best_standing = st
                     matched_faction = str(fac.get("name") or fid)
 
-    total_bonus = cha_bonus + hp_low_bonus + outnumbered_bonus + fac_bonus
-    dc_bonus = (2 if hp_low else 0) + (1 if outnumbered else 0) + max(0, fac_bonus // 10) + max(0, (cha_val - 5) // 2)
+    auth_active = False
+    auth_bonus = 0
+    if isinstance(authority_stand_down, Mapping) and _safe_int(authority_stand_down.get("standing"), 0) >= 50:
+        a_fid = str(authority_stand_down.get("faction_id") or "").strip().lower()
+        a_fnm = str(authority_stand_down.get("faction_name") or "").strip().lower()
+        a_enemy = str(authority_stand_down.get("enemy") or "").strip().lower()
+        for foe in focus_enemies:
+            f_fid = str(foe.get("faction_id") or foe.get("faction") or "").strip().lower()
+            f_slug = f_fid.replace(" ", "_")
+            f_nm = str(foe.get("name") or "").strip().lower()
+            if (
+                (a_fid and (a_fid == f_slug or a_fid == f_fid))
+                or (a_fnm and f_fid and (f_fid in a_fnm or a_fnm in f_fid))
+                or (a_enemy and f_nm == a_enemy)
+            ):
+                auth_active = True
+                break
+    if not auth_active and best_standing >= 50:
+        auth_active = True
+    if auth_active:
+        auth_bonus = 20
+
+    total_bonus = cha_bonus + hp_low_bonus + outnumbered_bonus + fac_bonus + auth_bonus
+    dc_bonus = (
+        (2 if hp_low else 0)
+        + (1 if outnumbered else 0)
+        + max(0, fac_bonus // 10)
+        + (2 if auth_active else 0)
+        + max(0, (cha_val - 5) // 2)
+    )
     return {
         "cha": cha_val,
         "cha_bonus": cha_bonus,
@@ -350,6 +379,8 @@ def compute_morale_parley_bonus(
         "hp_low_bonus": hp_low_bonus,
         "outnumbered": outnumbered,
         "outnumbered_bonus": outnumbered_bonus,
+        "authority_stand_down": auth_active,
+        "authority_bonus": auth_bonus,
         "total_bonus": total_bonus,
         "dc_bonus": dc_bonus,
     }

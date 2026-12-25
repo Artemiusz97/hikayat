@@ -2019,6 +2019,38 @@ async def _resolve_action_inner(
             if (_acad_post_day, _acad_post_min) > (_acad_pre_day, _acad_pre_min):
                 try:
                     from mechanics.academics import attendance as _acad_att_res
+                    _is_ext_turn_acad = (
+                        isinstance(outcome, dict)
+                        and str(
+                            outcome.get("terminal_outcome")
+                            or (outcome.get("combat_report") or {}).get("outcome")
+                            or ""
+                        ).strip().lower()
+                        == "defeat_extracted"
+                    )
+                    if _is_ext_turn_acad:
+                        # File pass-exempt medical excuse BEFORE missed-session detection so
+                        # school-hours extraction isn't penalized as 'skipped' (-4.0/-6.0 pts).
+                        _ext_lead_uid = int(user_id or 0)
+                        if party:
+                            _p0 = party[0][0] if isinstance(party[0], (tuple, list)) and party[0] else party[0]
+                            if isinstance(_p0, dict) and _p0.get("user_id") is not None:
+                                _ext_lead_uid = int(_p0["user_id"])
+                        if _ext_lead_uid > 0:
+                            _pre_ext_day_acad = int(outcome.get("_combat_pre_ext_day") or _acad_pre_day)
+                            _pre_ext_min_raw = outcome.get("_combat_pre_ext_minute")
+                            _pre_ext_min_acad = int(
+                                _pre_ext_min_raw if _pre_ext_min_raw is not None else _acad_pre_min
+                            )
+                            _acad_att_res.file_medical_excuse_for_extraction(
+                                session_id,
+                                _ext_lead_uid,
+                                current_day=_pre_ext_day_acad,
+                                current_minute=_pre_ext_min_acad,
+                                turn_number=target_turn,
+                                session=session,
+                                persist_db=True,
+                            )
                     _acad_in_combat = bool(
                         game_engine.get_active_enemies(outcome if isinstance(outcome, dict) else session)
                         or game_engine.get_active_enemies(session)
@@ -2903,7 +2935,27 @@ async def _resolve_action_inner(
                         if _pc_key in outcome and outcome[_pc_key] is not None:
                             _ev_report[_pc_key] = outcome[_pc_key]
                     if isinstance(combat_report.get("extraction"), dict):
-                        _ev_report["extraction"] = dict(combat_report["extraction"])
+                        _ext_copy = dict(combat_report["extraction"])
+                        _ext_copy["medical_excuse_filed"] = False
+                        _ext_copy["threat_clock_delta"] = 0
+                        _ev_report["extraction"] = _ext_copy
+                    if isinstance(_ev_report.get("world_impacts"), list):
+                        _preview_hook3_prefixes = (
+                            "witness_",
+                            "peerpulse_",
+                            "threat_clock_up_",
+                            "threat_clock_down_",
+                            "medical_excuse_",
+                        )
+                        _ev_report["world_impacts"] = [
+                            _wi
+                            for _wi in _ev_report["world_impacts"]
+                            if not (
+                                isinstance(_wi, dict)
+                                and _wi.get("source") == "world_bridge"
+                                and any(str(_wi.get("id") or "").startswith(_p) for _p in _preview_hook3_prefixes)
+                            )
+                        ]
                     _ev_report.setdefault(
                         "current_location",
                         str(
@@ -3226,6 +3278,8 @@ async def _resolve_action_inner(
                         garments=dict(_w_ev_res.get("garments") or {}) if isinstance(_w_ev_res.get("garments"), dict) else None,
                         conn=uow_conn,
                     )
+        if isinstance(outcome, dict) and "_next_combat_round" in outcome:
+            final_extra["combat_round"] = outcome["_next_combat_round"]
         combined_final_extra = {**_merged_sess_extra, **final_extra}
         if combined_final_extra:
             final_sess_fields["extra"] = combined_final_extra

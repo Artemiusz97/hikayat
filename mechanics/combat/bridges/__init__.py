@@ -54,6 +54,7 @@ from .world_bridge import (
     TACTICAL_INTEL_ACC_BONUS,
     TACTICAL_INTEL_WEAKNESS_DMG_MULT,
     handle_world_combat_ended,
+    is_tactical_intel_round_one,
     register_world_bridge,
     world_context_provider,
 )
@@ -105,6 +106,7 @@ __all__ = [
     "handle_spatial_combat_round_resolved",
     "handle_world_combat_ended",
     "is_session_realm_locked_down",
+    "is_tactical_intel_round_one",
     "register_all_combat_bridges",
     "register_social_bridge",
     "register_spatial_bridge",

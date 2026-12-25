@@ -712,6 +712,11 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         or session.get("turn_count")
         or 0
     )
+    _raw_cbt_round = session.get("combat_round") if isinstance(session, dict) else None
+    try:
+        combat_round = max(1, int(_raw_cbt_round)) if _raw_cbt_round is not None else 1
+    except (TypeError, ValueError):
+        combat_round = 1
 
     friendly_npcs, active_party_npcs, current_npcs, living_allies, active_constructs = _hydrate_friendly_allies(
         session, player_chars, is_anom_combat, sess_id_cbt, scen_cbt, lead_lvl_cbt
@@ -948,7 +953,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             "fled_battle": False, "items_consumed_this_turn": items_consumed_this_turn,
             "is_non_lethal_active": is_non_lethal_active, "threat_ledger": threat_ledger, "threat_matrix": threat_matrix,
             "sticky_taunts": sticky_taunts, "boss_telegraph_state": boss_telegraph_state,
-            "turn_count_cbt": turn_count_cbt, "apply_damage_to_enemy": _apply_damage_to_enemy, "register_kill": _register_kill,
+            "turn_count_cbt": turn_count_cbt, "combat_round": combat_round, "apply_damage_to_enemy": _apply_damage_to_enemy, "register_kill": _register_kill,
             "player_status_sync_by_name": {},
             "player_status_replace_names": set(),
             "seasonal_combat_modifiers": seasonal_combat_mods,
@@ -1536,11 +1541,16 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             except Exception:
                 pass
 
+    next_combat_round: Optional[int] = None
     if combat_over and isinstance(session, dict):
+        session.pop("combat_round", None)
         session.pop("_social_bridge_state", None)
         session.pop("_spatial_bridge_state", None)
         session.pop("_world_bridge_state", None)
         clear_all_combat_vanished(session)
+    elif isinstance(session, dict):
+        next_combat_round = combat_round + 1
+        session["combat_round"] = next_combat_round
 
     enemies_report_rows: List[Dict[str, Any]] = []
     for m in enemies:
@@ -1760,6 +1770,8 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         "_combat_pre_ext_day": int(initial_day),
         "_combat_pre_ext_minute": int(initial_minute),
         "_combat_origin_location": initial_from_location,
+        "_combat_round": combat_round,
+        "_next_combat_round": next_combat_round,
         "_cleared_combat_status_sync": cleared_combat_status_sync,
         "player_damage_by_name": player_damage_by_name,
         "player_heal_by_name": player_heal_by_name,

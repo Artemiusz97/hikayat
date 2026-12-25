@@ -73,6 +73,36 @@ def _get_world_bridge_state(session: Any) -> Dict[str, Any]:
     return state
 
 
+def _current_combat_round(ctx: Mapping[str, Any] | None, session: Mapping[str, Any] | None = None) -> int:
+    if isinstance(ctx, Mapping) and ctx.get("combat_round") is not None:
+        return max(1, _safe_int(ctx.get("combat_round"), 1))
+    if isinstance(session, Mapping) and session.get("combat_round") is not None:
+        return max(1, _safe_int(session.get("combat_round"), 1))
+    if isinstance(ctx, Mapping) and ctx.get("turn_count_cbt") is not None:
+        return max(1, _safe_int(ctx.get("turn_count_cbt"), 1))
+    return 1
+
+
+def is_tactical_intel_round_one(ctx: Mapping[str, Any] | None, session: Mapping[str, Any] | None = None) -> bool:
+    """Return True strictly on per-encounter Round 1 (independent of campaign session turn_count)."""
+    return _current_combat_round(ctx, session) <= 1
+
+
+def _strip_world_impact_prefixes(report: Dict[str, Any], prefixes: Sequence[str]) -> None:
+    impacts = report.get("world_impacts")
+    if not isinstance(impacts, list):
+        return
+    report["world_impacts"] = [
+        imp
+        for imp in impacts
+        if not (
+            isinstance(imp, Mapping)
+            and imp.get("source") == "world_bridge"
+            and any(str(imp.get("id") or "").startswith(p) for p in prefixes)
+        )
+    ]
+
+
 def _append_unique_world_impact(report: Dict[str, Any], entry: Dict[str, Any]) -> None:
     impacts = report.get("world_impacts")
     if not isinstance(impacts, list):
@@ -190,6 +220,7 @@ def world_context_provider(
     )
     if intel_map:
         impacts = ctx.extra.setdefault("triggered_impacts", [])
+        is_round_1 = is_tactical_intel_round_one(None, sess)
         for foe in enemies or ():
             if not isinstance(foe, dict):
                 continue
@@ -198,37 +229,39 @@ def world_context_provider(
             if not isinstance(matched, Mapping) or not matched.get("matched"):
                 continue
             entry = dict(matched)
-            entry["acc_bonus"] = TACTICAL_INTEL_ACC_BONUS
-            entry["weakness_dmg_mult"] = TACTICAL_INTEL_WEAKNESS_DMG_MULT
+            entry["acc_bonus"] = TACTICAL_INTEL_ACC_BONUS if is_round_1 else 0
+            entry["weakness_dmg_mult"] = TACTICAL_INTEL_WEAKNESS_DMG_MULT if is_round_1 else 1.0
+            entry["round_one_bonus_active"] = is_round_1
             existing = ctx.target_intel.setdefault(f_name, {})
             existing.update(entry)
             _apply_intel_reveal_to_enemy(foe, entry)
 
-            f_slug = _slugify(f_name)
-            ctx.add_chip(
-                CombatModifierChip(
-                    id=f"world_intel_{f_slug}",
-                    source="world_bridge",
-                    label_key="combat.mod.tactical_intel",
-                    label_fallback=get_combat_bridge_label("mod.tactical_intel", lang),
-                    stat="ACC",
-                    delta=f"+{TACTICAL_INTEL_ACC_BONUS}",
-                    tone="buff",
-                    actor_scope=f_name,
+            if is_round_1:
+                f_slug = _slugify(f_name)
+                ctx.add_chip(
+                    CombatModifierChip(
+                        id=f"world_intel_{f_slug}",
+                        source="world_bridge",
+                        label_key="combat.mod.tactical_intel",
+                        label_fallback=get_combat_bridge_label("mod.tactical_intel", lang),
+                        stat="ACC",
+                        delta=f"+{TACTICAL_INTEL_ACC_BONUS}",
+                        tone="buff",
+                        actor_scope=f_name,
+                    )
                 )
-            )
-            imp_id = f"tactical_intel_{f_slug}"
-            if not any(isinstance(i, Mapping) and i.get("id") == imp_id for i in impacts):
-                impacts.append(
-                    {
-                        "id": imp_id,
-                        "source": "world_bridge",
-                        "label_key": "combat.impact.tactical_intel",
-                        "label_fallback": get_combat_bridge_label("impact.tactical_intel", lang),
-                        "target": f_name,
-                        "intel_source": str(entry.get("source") or "caseboard"),
-                    }
-                )
+                imp_id = f"tactical_intel_{f_slug}"
+                if not any(isinstance(i, Mapping) and i.get("id") == imp_id for i in impacts):
+                    impacts.append(
+                        {
+                            "id": imp_id,
+                            "source": "world_bridge",
+                            "label_key": "combat.impact.tactical_intel",
+                            "label_fallback": get_combat_bridge_label("impact.tactical_intel", lang),
+                            "target": f_name,
+                            "intel_source": str(entry.get("source") or "caseboard"),
+                        }
+                    )
 
     # 2. Face concealment governing recognition/anonymization
     from mechanics.social.epistemic.epistemic_engine import _is_face_concealed
@@ -423,6 +456,8 @@ def handle_world_combat_ended(event: CombatEndedEvent) -> None:
                     "tag": str(pp_post.get("tag") or "combat_notable"),
                 },
             )
+        elif persist_db:
+            _strip_world_impact_prefixes(report, ("peerpulse_",))
 
     # 3. Eligible story-quest Threat Clock (+1 extraction, -1 decisive vanguard/boss victory)
     extra_map = _parse_extra_dict(sess)
@@ -471,10 +506,15 @@ def handle_world_combat_ended(event: CombatEndedEvent) -> None:
                         "delta": tc_delta,
                     },
                 )
+        elif persist_db and not already_ticked:
+            if isinstance(report.get("extraction"), dict):
+                report["extraction"]["threat_clock_delta"] = 0
+            _strip_world_impact_prefixes(report, ("threat_clock_up_", "threat_clock_down_"))
 
     # 4. School-hours pass-exempt medical excuse (high_school_drama / anomalous_high)
     if outcome == "defeat_extracted" and sid > 0:
         lead_uid = _safe_int(event.party_uids[0], 0) if event.party_uids else _safe_int(sess.get("host_user_id"), 0)
+        med_res: Dict[str, Any] = {"filed": False, "eligible": False}
         if lead_uid > 0:
             from mechanics.academics.attendance import file_medical_excuse_for_extraction
 
@@ -487,9 +527,11 @@ def handle_world_combat_ended(event: CombatEndedEvent) -> None:
                 session=sess,
                 persist_db=persist_db,
             )
-            if med_res.get("filed") or (not persist_db and med_res.get("eligible")):
-                if isinstance(report.get("extraction"), dict):
-                    report["extraction"]["medical_excuse_filed"] = True
+        if persist_db:
+            filed_ok = bool(med_res.get("filed"))
+            if isinstance(report.get("extraction"), dict):
+                report["extraction"]["medical_excuse_filed"] = filed_ok
+            if filed_ok:
                 _append_unique_world_impact(
                     report,
                     {
@@ -499,6 +541,20 @@ def handle_world_combat_ended(event: CombatEndedEvent) -> None:
                         "label_fallback": get_combat_bridge_label("impact.medical_excuse", lang),
                     },
                 )
+            else:
+                _strip_world_impact_prefixes(report, ("medical_excuse_",))
+        elif med_res.get("filed") or med_res.get("eligible"):
+            if isinstance(report.get("extraction"), dict):
+                report["extraction"]["medical_excuse_filed"] = True
+            _append_unique_world_impact(
+                report,
+                {
+                    "id": f"medical_excuse_{_slugify(report_id)}",
+                    "source": "world_bridge",
+                    "label_key": "combat.impact.medical_excuse",
+                    "label_fallback": get_combat_bridge_label("impact.medical_excuse", lang),
+                },
+            )
 
 
 def _subscribe_bridge_handler(event_type: type, handler: Callable[..., Any]) -> None:
@@ -522,6 +578,7 @@ __all__ = [
     "TACTICAL_INTEL_ACC_BONUS",
     "TACTICAL_INTEL_WEAKNESS_DMG_MULT",
     "handle_world_combat_ended",
+    "is_tactical_intel_round_one",
     "register_world_bridge",
     "world_context_provider",
 ]

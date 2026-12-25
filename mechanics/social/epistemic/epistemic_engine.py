@@ -15,6 +15,7 @@ Handles:
 """
 
 import random
+import re
 from typing import Any, Mapping, Sequence
 
 import db
@@ -642,27 +643,23 @@ _CIVILIAN_GUARD_TOKENS: tuple[str, ...] = (
     "civilian", "bystander", "merchant", "student", "teacher", "guard",
     "police", "officer", "watch", "patrol", "clerk", "villager", "citizen",
 )
+_CIVILIAN_GUARD_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(tok) for tok in _CIVILIAN_GUARD_TOKENS) + r")\b",
+    re.IGNORECASE,
+)
 
 
-def _is_enemy_civilian_or_guard(enemy: Mapping[str, Any]) -> bool:
+def _has_explicit_civilian_or_guard_flag(enemy: Mapping[str, Any]) -> bool:
     if enemy.get("is_civilian") or enemy.get("is_guard") or enemy.get("is_hostile_target") is False:
         return True
     e_type = str(enemy.get("entity_type") or "").strip().lower()
     if e_type in ("civilian", "guard", "npc"):
         return True
     tag = str(enemy.get("anomalous_npc_tag") or "").strip().lower()
-    if tag in ("civilian", "guard", "police", "officer"):
-        return True
-    blob = " ".join(
-        str(enemy.get(k) or "").strip().lower()
-        for k in ("role", "archetype", "name")
-    )
-    return any(tok in blob for tok in _CIVILIAN_GUARD_TOKENS)
+    return tag in ("civilian", "guard", "police", "officer")
 
 
-def _is_enemy_monster_or_bounty(enemy: Mapping[str, Any]) -> bool:
-    if _is_enemy_civilian_or_guard(enemy):
-        return False
+def _has_explicit_monster_or_bounty_flag(enemy: Mapping[str, Any]) -> bool:
     if (
         enemy.get("is_monster")
         or enemy.get("is_anomalous_manifestation")
@@ -680,6 +677,24 @@ def _is_enemy_monster_or_bounty(enemy: Mapping[str, Any]) -> bool:
         if any(str(c or "").strip().lower() in _MONSTER_ENTITY_TYPES for c in cats):
             return True
     return False
+
+
+def _is_enemy_civilian_or_guard(enemy: Mapping[str, Any]) -> bool:
+    if _has_explicit_civilian_or_guard_flag(enemy):
+        return True
+    if _has_explicit_monster_or_bounty_flag(enemy):
+        return False
+    blob = " ".join(
+        str(enemy.get(k) or "").strip()
+        for k in ("role", "archetype", "name")
+    )
+    return bool(_CIVILIAN_GUARD_RE.search(blob))
+
+
+def _is_enemy_monster_or_bounty(enemy: Mapping[str, Any]) -> bool:
+    if _has_explicit_civilian_or_guard_flag(enemy):
+        return False
+    return _has_explicit_monster_or_bounty_flag(enemy)
 
 
 def record_combat_witness_facts(
@@ -701,12 +716,13 @@ def record_combat_witness_facts(
 ) -> dict[str, Any]:
     """Publish context-aware public-venue combat witness facts to the epistemic matrix.
 
-    - Self-defense, monster, or bounty fights emit a neutral rumor/rep fact (never `"crime"`).
+    - Self-defense, monster, bounty, and peaceful `parley_resolved` outcomes emit a neutral rumor/rep fact (never `"crime"`).
     - Unprovoked attacks on civilians/guards or lethal kills in civilized zones emit a `"crime"`
-      fact (`severity=1` for Non-Lethal KO, `severity=3` for lethal kill).
+      fact (`severity=1` for Non-Lethal KO / retreat / failed attempt, `severity=3` for lethal kill on victory).
     - Masked/face-concealed actors publish `culprit_actor_key="unknown"`.
     """
     sid = int(session_id or 0)
+    clean_outcome = str(outcome or "").strip().lower()
     eff_nid = str(
         location_node_id
         or session.get("current_node_id")
@@ -748,7 +764,7 @@ def record_combat_witness_facts(
     unprovoked_flag = bool(payload_dict.get("unprovoked_attack"))
 
     is_crime = False
-    if not is_self_defense and not has_monster_or_bounty:
+    if clean_outcome != "parley_resolved" and not is_self_defense and not has_monster_or_bounty:
         if has_civilian_or_guard and (not was_provoked or not non_lethal_ko):
             is_crime = True
         elif unprovoked_flag:
@@ -763,29 +779,60 @@ def record_combat_witness_facts(
     node_slug = _norm_key(eff_nid) or "scene"
     subject = _actor_key(enemy_list[0]) if enemy_list else ""
     subj_name = str(enemy_list[0].get("name") or "target") if enemy_list else "opponents"
+    loc_label = eff_loc or node_slug
 
     if is_crime:
-        is_lethal = (not non_lethal_ko) and (str(outcome or "").strip().lower() == "victory")
+        is_lethal = (not non_lethal_ko) and (clean_outcome == "victory")
         category = "crime"
-        severity = 3 if is_lethal else 1
-        heat_score = 85 if is_lethal else 45
-        fact_key = f"crime_combat_{'lethal' if is_lethal else 'ko'}_{node_slug}_{t_num}"
-        summary = (
-            f"Witnessed lethal attack on {subj_name} in {eff_loc or node_slug}"
-            if is_lethal
-            else f"Witnessed assault (non-lethal KO) on {subj_name} in {eff_loc or node_slug}"
-        )
+        if is_lethal:
+            severity = 3
+            heat_score = 85
+            fact_key = f"crime_combat_lethal_{node_slug}_{t_num}"
+            summary = f"Witnessed lethal attack on {subj_name} in {loc_label}"
+        elif clean_outcome == "retreat":
+            severity = 1
+            heat_score = 40
+            fact_key = f"crime_combat_retreat_{node_slug}_{t_num}"
+            summary = f"Witnessed altercation against {subj_name} before culprit fled {loc_label}"
+        elif clean_outcome == "defeat_extracted":
+            severity = 1
+            heat_score = 40
+            fact_key = f"crime_combat_attempt_{node_slug}_{t_num}"
+            summary = f"Witnessed failed assault on {subj_name} before extraction from {loc_label}"
+        else:
+            severity = 1
+            heat_score = 45
+            fact_key = f"crime_combat_ko_{node_slug}_{t_num}"
+            summary = f"Witnessed assault (non-lethal KO) on {subj_name} in {loc_label}"
         confidence = "firsthand"
-        meta = {"combat_fact": True, "kind": "crime", "non_lethal_ko": bool(non_lethal_ko)}
+        meta = {
+            "combat_fact": True,
+            "kind": "crime",
+            "outcome": clean_outcome,
+            "non_lethal_ko": bool(non_lethal_ko),
+        }
     else:
         # Allowed epistemic_facts categories never include 'rumor'; 'secret' keeps neutral combat rep out of crime!
         category = "secret"
         severity = 1
-        heat_score = 25
+        heat_score = 20 if clean_outcome == "parley_resolved" else 25
         fact_key = f"rumor_combat_{node_slug}_{t_num}"
-        summary = f"Public skirmish against {subj_name} reported at {eff_loc or node_slug}"
+        if clean_outcome == "parley_resolved":
+            summary = f"Public standoff with {subj_name} resolved peacefully at {loc_label}"
+        elif clean_outcome == "retreat":
+            summary = f"Public skirmish with {subj_name} ended in retreat at {loc_label}"
+        elif clean_outcome == "defeat_extracted":
+            summary = f"Public skirmish with {subj_name} ended in emergency extraction at {loc_label}"
+        else:
+            summary = f"Public skirmish against {subj_name} reported at {loc_label}"
         confidence = "rumor"
-        meta = {"combat_fact": True, "combat_rumor": True, "kind": "neutral_rumor", "rep_tone": "neutral"}
+        meta = {
+            "combat_fact": True,
+            "combat_rumor": True,
+            "kind": "neutral_rumor",
+            "outcome": clean_outcome,
+            "rep_tone": "neutral",
+        }
 
     events_out: list[dict[str, Any]] = []
     seen_holders: set[str] = set()

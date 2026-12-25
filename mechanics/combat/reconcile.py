@@ -307,6 +307,8 @@ def reconcile_combat_results(
             "_combat_pre_ext_day",
             "_combat_pre_ext_minute",
             "_combat_origin_location",
+            "_combat_round",
+            "_next_combat_round",
         ):
             if _pf in precomputed:
                 llm_outcome[_pf] = precomputed[_pf]

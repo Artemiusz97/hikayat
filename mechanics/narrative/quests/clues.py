@@ -142,44 +142,35 @@ def evaluate_clue_deduction(clue_a: dict, clue_b: dict, scen_key: str = "fantasy
 
 
 _VERIFIED_CODEX_STAGES: frozenset[str] = frozenset({"verified", "contained"})
-_INTEL_STOP_WORDS: frozenset[str] = frozenset({
-    "the", "and", "for", "with", "from", "that", "this", "have", "been",
-    "were", "into", "near", "some", "found", "clue", "lead", "note",
-    "verified", "target", "enemy", "report", "dossier", "entry", "combat",
-})
 
 
-def _extract_enemy_match_terms(enemy: Mapping[str, Any]) -> tuple[list[str], set[str], str]:
+def _extract_enemy_match_terms(enemy: Mapping[str, Any]) -> tuple[list[str], str]:
+    """Extract strict enemy match phrases (name, blueprint names, faction) and codex_id.
+
+    Excludes generic `archetype` and never splits phrases into single words so clues
+    like "Iron Gate" or "Brute" cannot leak Fog-of-War intel onto unrelated enemies.
+    """
     bp = enemy.get("anomaly_blueprint") if isinstance(enemy.get("anomaly_blueprint"), Mapping) else {}
     codex_id = str(enemy.get("codex_id") or bp.get("codex_id") or "").strip().lower()
     raw_phrases = [
         str(enemy.get("name") or "").strip().lower(),
-        str(enemy.get("archetype") or "").strip().lower(),
-        str(enemy.get("faction") or "").strip().lower(),
-        str(enemy.get("faction_id") or "").strip().lower().replace("_", " "),
         str(bp.get("name") or "").strip().lower(),
         str(bp.get("canonical_name") or "").strip().lower(),
+        str(enemy.get("faction") or "").strip().lower(),
+        str(enemy.get("faction_id") or "").strip().lower().replace("_", " "),
     ]
-    phrases = [p for p in raw_phrases if len(p) >= 3]
-    tokens: set[str] = set()
-    for p in phrases:
-        for tok in re.findall(r"[a-z0-9]{4,}", p):
-            if tok not in _INTEL_STOP_WORDS:
-                tokens.add(tok)
-    return phrases, tokens, codex_id
+    phrases = list(dict.fromkeys(p for p in raw_phrases if len(p) >= 3))
+    return phrases, codex_id
 
 
-def _text_matches_enemy(text: str, phrases: Sequence[str], tokens: set[str]) -> bool:
+def _phrase_matches_text(text: str, phrases: Sequence[str]) -> bool:
     low = str(text or "").strip().lower()
     if not low:
         return False
     for phrase in phrases:
-        if phrase in low:
+        if re.search(r"\b" + re.escape(phrase) + r"\b", low):
             return True
-    if not tokens:
-        return False
-    text_tokens = set(re.findall(r"[a-z0-9]{4,}", low)) - _INTEL_STOP_WORDS
-    return bool(tokens & text_tokens)
+    return False
 
 
 def get_verified_combat_intel(
@@ -254,14 +245,14 @@ def get_verified_combat_intel(
     intel_by_enemy: Dict[str, Dict[str, Any]] = {}
     for enemy in enemy_list:
         e_name = str(enemy["name"]).strip()
-        phrases, tokens, codex_id = _extract_enemy_match_terms(enemy)
+        phrases, codex_id = _extract_enemy_match_terms(enemy)
 
         matched_payload: Optional[Dict[str, Any]] = None
         for clue in verified_clues:
             linked_npc = str(clue.get("linked_npc") or "").strip().lower()
             clue_blob = f"{clue.get('title', '')} {clue.get('lead_text', '')} {linked_npc}"
-            npc_hit = bool(linked_npc and any(linked_npc == p or linked_npc in p or p in linked_npc for p in phrases if p))
-            if npc_hit or _text_matches_enemy(clue_blob, phrases, tokens):
+            npc_hit = bool(linked_npc and _phrase_matches_text(linked_npc, phrases))
+            if npc_hit or _phrase_matches_text(clue_blob, phrases):
                 matched_payload = {
                     "matched": True,
                     "source": "caseboard",
@@ -292,7 +283,7 @@ def get_verified_combat_intel(
             for rec in verified_records:
                 rec_cid = str(rec.get("codex_id") or "").strip().lower()
                 rec_blob = f"{rec.get('name', '')} {rec.get('canonical_name', '')} {rec.get('entity_key', '')}"
-                if (codex_id and rec_cid and codex_id == rec_cid) or _text_matches_enemy(rec_blob, phrases, tokens):
+                if (codex_id and rec_cid and codex_id == rec_cid) or _phrase_matches_text(rec_blob, phrases):
                     matched_payload = {
                         "matched": True,
                         "source": "codex",
