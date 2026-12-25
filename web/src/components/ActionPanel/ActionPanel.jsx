@@ -53,6 +53,8 @@ const ActionPanel = forwardRef(({
   prefillActionText = '',
   prefillActionPulse = 0,
   onConsumePrefillAction = null,
+  onPreviewPriority = null,
+  inventoryItems = null,
 }, ref) => {
   const { t } = useTranslation();
   const {
@@ -168,7 +170,10 @@ const ActionPanel = forwardRef(({
     [session?.combat_decks_by_target, session?.combat_deck, selectedTargetName]
   );
   const deckAttacks = useMemo(() => combatDeck.attacks || DEFAULT_DECK_ATTACKS, [combatDeck.attacks]);
-  const deckSpells = useMemo(() => combatDeck.spells || EMPTY_DECK_SPELLS, [combatDeck.spells]);
+  const deckSpells = useMemo(
+    () => combatDeck.spells || combatDeck.magic || EMPTY_DECK_SPELLS,
+    [combatDeck.spells, combatDeck.magic]
+  );
   const deckTactics = useMemo(() => combatDeck.tactics || DEFAULT_DECK_TACTICS, [combatDeck.tactics]);
   const fleeChoice = combatDeck.flee || {
     label: '🏃 Flee Battle',
@@ -641,15 +646,21 @@ const ActionPanel = forwardRef(({
           {inCombat ? (
             <CombatDeckGrid
               session={session}
+              character={session?.character || null}
+              currentUserId={currentUserId}
+              livingEnemies={livingEnemies}
               activeTargetObj={activeTargetObj}
               selectedTargetName={selectedTargetName}
+              onSelectTarget={onSelectCombatTarget}
               onCycleTarget={handleCycleTarget}
               combatTab={combatTab}
               setCombatTab={setCombatTab}
+              equippedWeaponSummary={combatDeck.equipped_weapon_summary || null}
               choices={choices}
               deckAttacks={deckAttacks}
               deckSpells={deckSpells}
               deckTactics={deckTactics}
+              inventoryItems={inventoryItems ?? session?.inventory ?? []}
               fleeChoice={fleeChoice}
               showPercentages={showPercentages}
               showEnemyHp={showEnemyHp}
@@ -660,6 +671,8 @@ const ActionPanel = forwardRef(({
               isChoicePending={isChoicePending}
               onAction={onAction}
               onRetry={onRetry}
+              onSessionUpdate={onSessionUpdate}
+              onPreviewPriority={onPreviewPriority}
             />
           ) : (
             <>

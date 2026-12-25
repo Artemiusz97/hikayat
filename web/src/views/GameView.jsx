@@ -177,6 +177,7 @@ const GameView = ({
 
   const [phoneToasts, setPhoneToasts] = useState([]);
   const [seasonArrivalToast, setSeasonArrivalToast] = useState(null);
+  const [combatPreviewPriority, setCombatPreviewPriority] = useState(0);
   const seasonToastSeenRef = useRef(new Set());
   const lastSeasonToastMetaRef = useRef({ sid: null, turn: -1, day: -1 });
   const seasonToastTimerRef = useRef(null);
@@ -223,6 +224,12 @@ const GameView = ({
       (session?.nearby_enemies || []).some((e) => e && (e.hp ?? 1) > 0) ||
       (session?.monsters || []).some((m) => m && (m.hp ?? 1) > 0)
   );
+
+  useEffect(() => {
+    if (!inCombat) {
+      setCombatPreviewPriority(0);
+    }
+  }, [inCombat, session?.id]);
 
   const ui = useGameViewUiState({
     session,
@@ -1262,6 +1269,7 @@ const GameView = ({
         showEnemyHp={(settings.settings?.show_enemy_hp ?? 1) === 1}
         showEnemyIntent={(settings.settings?.show_enemy_intent ?? 1) === 1}
         showPercentages={(settings.settings?.show_percentages ?? 1) === 1}
+        combatPreviewPriority={combatPreviewPriority}
         rollRevealAnimation={rollRevealAnimation}
         entityIndex={proseEntityIndex}
         proseEntityLinks={proseEntityLinks}
@@ -1323,6 +1331,8 @@ const GameView = ({
       prefillActionText={ui.prefillActionText}
       prefillActionPulse={ui.prefillActionPulse}
       onConsumePrefillAction={ui.handleConsumePrefillAction}
+      onPreviewPriority={setCombatPreviewPriority}
+      inventoryItems={inventory?.items || []}
     />
   );
 
@@ -1803,6 +1813,7 @@ const GameView = ({
         phone={phone}
         settings={settings}
         inCombat={inCombat}
+        onPreviewPriority={setCombatPreviewPriority}
         isStealthActive={turnActions.isStealthActive}
         waitingForParty={waitingForParty}
         processingTurn={turnActions.turnBusy}

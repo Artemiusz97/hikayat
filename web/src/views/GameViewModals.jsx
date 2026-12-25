@@ -31,6 +31,7 @@ const GameViewModals = ({
   phone,
   settings,
   inCombat,
+  onPreviewPriority = null,
   isStealthActive,
   waitingForParty = false,
   processingTurn,
@@ -318,7 +319,10 @@ const GameViewModals = ({
       <LazyMount open={quickBeltModalOpen}>
         <QuickBeltPopover
           isOpen={quickBeltModalOpen}
-          onClose={() => setQuickBeltModalOpen(false)}
+          onClose={() => {
+            onPreviewPriority?.(0);
+            setQuickBeltModalOpen(false);
+          }}
           items={inventory?.items}
           inventoryHook={inventory}
           session={session}
@@ -326,6 +330,7 @@ const GameViewModals = ({
           currentUserId={user?.user_id}
           presentNpcs={session?.current_npcs || []}
           inCombat={inCombat}
+          onPreviewPriority={onPreviewPriority}
           isStealthActive={isStealthActive}
           initialTarget={useItemInitialTarget}
           onClearInitialTarget={() => setUseItemInitialTarget(null)}
