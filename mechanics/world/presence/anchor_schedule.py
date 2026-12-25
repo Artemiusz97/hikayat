@@ -1767,21 +1767,31 @@ def resolve_counter_clerk_handoff(
     past 21:30 curfew, on an off-day, `in_party`/inactive, or committed on a date;
     otherwise the adult shift clerk covers seamlessly.
     """
-    from mechanics.characters.rosters.employment_policy import is_special_agent_npc
+    from mechanics.characters.rosters.employment_policy import (
+        collect_excluded_special_agent_keys,
+        is_special_agent_npc,
+    )
     from mechanics.characters.rosters.town_roster import (
         is_student_on_part_time_shift,
         remap_town_node_for_scenario,
     )
+    from db.social.roster_adapters import slugify_npc_id
 
     target_nid = str(facility_node_id or "").strip()
     safe_day = max(1, int(current_day or 1))
     safe_min = int(current_minute if current_minute is not None else 600) % 1440
     eff_sid = int(session_id or 0)
+    excl_ids, excl_names = collect_excluded_special_agent_keys(eff_sid) if eff_sid > 0 else (set(), set())
 
     for stu in student_overlays:
         if not isinstance(stu, Mapping):
             continue
         if _is_inactive_staff(stu) or is_special_agent_npc(stu):
+            continue
+        stu_id = str(stu.get("npc_id") or "").strip().lower()
+        stu_slug = slugify_npc_id(stu_id or stu.get("name"))
+        stu_name = str(stu.get("name") or "").strip().lower()
+        if stu_id in excl_ids or stu_slug in excl_ids or slugify_npc_id(stu_name) in excl_ids or stu_name in excl_names:
             continue
         stu_basic = stu.get("basic_info") if isinstance(stu.get("basic_info"), Mapping) else {}
         pt_nid = str(stu.get("part_time_node_id") or stu_basic.get("part_time_node_id") or "").strip()

@@ -513,15 +513,22 @@ def _resolve_active_hs_shop_clerk(
     lead_uid: Any,
 ) -> Optional[Dict[str, Any]]:
     """Resolve the active HS shop clerk inside a single read UoW, honoring student overlays and inactive status."""
-    from mechanics.characters.rosters.employment_policy import is_special_agent_npc
+    from db.social.roster_adapters import slugify_npc_id
+    from mechanics.characters.rosters.employment_policy import (
+        collect_excluded_special_agent_keys,
+        is_special_agent_npc,
+    )
     from mechanics.characters.rosters.town_roster import (
         get_active_shop_clerk_for_location,
         is_student_on_part_time_shift,
         remap_town_node_for_scenario,
     )
+    from mechanics.world.presence.anchor_schedule import _is_inactive_staff, is_npc_on_active_shift
+    from mechanics.world.venues.slot_resolver import resolve_node_slot_blueprint
 
     sid = int(session["id"])
     with db.ReadUnitOfWork():
+        excl_ids, excl_names = collect_excluded_special_agent_keys(sid, session)
         clerk = get_active_shop_clerk_for_location(
             session_id=sid,
             location_str=str(session.get("current_location") or ""),
@@ -529,22 +536,60 @@ def _resolve_active_hs_shop_clerk(
             user_id=lead_uid,
         )
         wr_rows = db.get_world_roster(sid, include_legacy_rosters=False) or []
-        if clerk and clerk.get("is_student_part_timer"):
-            clerk_nm_low = str(clerk.get("name") or "").strip().lower()
-            clerk_wr = next(
-                (r for r in wr_rows if str(r.get("name") or "").strip().lower() == clerk_nm_low),
-                None,
-            )
-            if isinstance(clerk_wr, dict) and str(clerk_wr.get("staff_status") or "active").strip().lower() != "active":
-                clerk = None
-
         curr_day, curr_min, _ = db.get_session_time(sid)
+        safe_day = int(curr_day or 1)
+        safe_min = int(curr_min if curr_min is not None else 480)
         curr_nid = str(session.get("current_node_id") or "").strip()
         if not curr_nid and session.get("current_location"):
             curr_nid = str(
                 db.resolve_node_id_from_location(sid, str(session.get("current_location") or ""), prefer_facility=True)
                 or ""
             ).strip()
+        slot_archs_by_key: Dict[str, set[str]] = {}
+        if curr_nid:
+            node_obj = db.get_world_node(sid, curr_nid)
+            bp_slots = (
+                (resolve_node_slot_blueprint(node_obj, scen_key=scen_key).get("staff_slots") or ())
+                if isinstance(node_obj, dict)
+                else ()
+            )
+            for sl in bp_slots:
+                if not isinstance(sl, dict):
+                    continue
+                sk = str(sl.get("slot_key") or "").strip()
+                if sk:
+                    slot_archs_by_key[sk] = {
+                        str(a).strip() for a in (sl.get("merchant_archetypes") or ()) if str(a or "").strip()
+                    }
+            for wr_a in wr_rows:
+                wr_a_bi = wr_a.get("basic_info") if isinstance(wr_a.get("basic_info"), dict) else {}
+                vsk = str(wr_a_bi.get("venue_slot_key") or "").strip()
+                if vsk.startswith(f"{curr_nid}:"):
+                    sk_row = vsk.split(":", 1)[1].strip()
+                    if sk_row and wr_a_bi.get("merchant_archetypes"):
+                        slot_archs_by_key[sk_row] = {
+                            str(a).strip() for a in (wr_a_bi.get("merchant_archetypes") or ()) if str(a or "").strip()
+                        }
+
+        m_type_clean = str(merchant_type or "").strip()
+        if clerk and clerk.get("is_student_part_timer"):
+            clerk_nm_low = str(clerk.get("name") or "").strip().lower()
+            clerk_slug = slugify_npc_id(clerk_nm_low)
+            clerk_wr = next(
+                (r for r in wr_rows if str(r.get("name") or "").strip().lower() == clerk_nm_low),
+                None,
+            )
+            clerk_wr_bi = clerk_wr.get("basic_info") if (isinstance(clerk_wr, dict) and isinstance(clerk_wr.get("basic_info"), dict)) else {}
+            clerk_skey = str(clerk_wr_bi.get("part_time_slot_key") or "").strip()
+            clerk_archs = slot_archs_by_key.get(clerk_skey) or set()
+            if (
+                clerk_nm_low in excl_names
+                or clerk_slug in excl_ids
+                or (isinstance(clerk_wr, dict) and (_is_inactive_staff(clerk_wr) or is_special_agent_npc(clerk_wr)))
+                or (m_type_clean and clerk_archs and m_type_clean not in clerk_archs)
+            ):
+                clerk = None
+
         if curr_nid:
             lead_cid = 0
             if party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict):
@@ -552,12 +597,16 @@ def _resolve_active_hs_shop_clerk(
             elif lead_uid:
                 lead_ch = db.get_character(lead_uid, session_id=sid)
                 lead_cid = int((lead_ch or {}).get("id") or 0)
+
             for wr_cand in wr_rows:
                 if str(wr_cand.get("origin") or "").strip().lower() != "campus_seed":
                     continue
-                if str(wr_cand.get("staff_status") or "active").strip().lower() != "active":
+                if _is_inactive_staff(wr_cand) or is_special_agent_npc(wr_cand):
                     continue
-                if is_special_agent_npc(wr_cand):
+                cand_id = str(wr_cand.get("npc_id") or "").strip().lower()
+                cand_slug = slugify_npc_id(cand_id or wr_cand.get("name"))
+                cand_nm = str(wr_cand.get("name") or "").strip().lower()
+                if cand_id in excl_ids or cand_slug in excl_ids or slugify_npc_id(cand_nm) in excl_ids or cand_nm in excl_names:
                     continue
                 wr_bi = wr_cand.get("basic_info") if isinstance(wr_cand.get("basic_info"), dict) else {}
                 ov_nid = str(wr_bi.get("part_time_node_id") or "").strip()
@@ -566,10 +615,13 @@ def _resolve_active_hs_shop_clerk(
                     continue
                 if remap_town_node_for_scenario(ov_nid, scen_key) != curr_nid:
                     continue
+                ov_archs = slot_archs_by_key.get(ov_skey) or set()
+                if m_type_clean and ov_archs and m_type_clean not in ov_archs:
+                    continue
                 ov_pt = is_student_on_part_time_shift(
                     wr_cand,
-                    int(curr_day or 1),
-                    int(curr_min if curr_min is not None else 480),
+                    safe_day,
+                    safe_min,
                     session_id=sid,
                 )
                 if not ov_pt:
@@ -577,7 +629,8 @@ def _resolve_active_hs_shop_clerk(
                 ov_contact = db.get_contact(sid, wr_cand["npc_id"], character_id=lead_cid)
                 if not ov_contact:
                     ov_contact = db.get_contact(sid, wr_cand["name"], character_id=lead_cid)
-                ov_aff = int((ov_contact or {}).get("relationship_score") or wr_cand.get("affinity_score") or 0)
+                rel_score = ov_contact.get("relationship_score") if isinstance(ov_contact, dict) else None
+                ov_aff = int(rel_score) if rel_score is not None else int(wr_cand.get("affinity_score") or 0)
                 ov_disc = ov_aff >= 40
                 ov_grade = str(wr_bi.get("grade") or wr_cand.get("grade") or "Student").strip()
                 clerk = {
@@ -590,6 +643,39 @@ def _resolve_active_hs_shop_clerk(
                     "pricing_badge": "10% Classmate Hookup" if ov_disc else None,
                 }
                 break
+
+            if clerk is None:
+                m_type_clean = str(merchant_type or "").strip()
+                for wr_adult in wr_rows:
+                    if str(wr_adult.get("origin") or "").strip().lower() not in ("venue_seed", "replacement_hire", "district_merchant"):
+                        continue
+                    if _is_inactive_staff(wr_adult):
+                        continue
+                    adult_wp = remap_town_node_for_scenario(str(wr_adult.get("workplace_node_id") or ""), scen_key)
+                    if adult_wp != curr_nid:
+                        continue
+                    adult_bi = wr_adult.get("basic_info") if isinstance(wr_adult.get("basic_info"), dict) else {}
+                    adult_archs = {str(a).strip() for a in (adult_bi.get("merchant_archetypes") or ()) if str(a or "").strip()}
+                    if m_type_clean and adult_archs and m_type_clean not in adult_archs:
+                        continue
+                    on_sh, _ = is_npc_on_active_shift(
+                        wr_adult,
+                        current_minute=safe_min,
+                        current_day=safe_day,
+                        scen_key=scen_key,
+                        session_id=sid,
+                    )
+                    if on_sh:
+                        clerk = {
+                            "name": wr_adult["name"],
+                            "role": str(wr_adult.get("role") or "Shop Clerk"),
+                            "description": f"{wr_adult['name']} ({wr_adult.get('role') or 'Shop Clerk'})",
+                            "is_student_part_timer": False,
+                            "affinity": int(wr_adult.get("affinity_score") or 0),
+                            "price_multiplier": 1.0,
+                            "pricing_badge": None,
+                        }
+                        break
         return clerk
 
 

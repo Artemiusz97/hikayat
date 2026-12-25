@@ -778,6 +778,21 @@ def ensure_venue_staff_seeded(
         row = db.upsert_world_roster_npc(sid, payload, turn_number=int(turn_number or 0))
         if isinstance(row, dict):
             seeded_rows.append(row)
+
+    if (
+        seeded_rows
+        and not db.is_in_readonly_uow()
+        and (is_school_scenario(eff_scen) or scenario_data.has_school_campus_mechanics(eff_scen))
+    ):
+        for spec in role_specs:
+            if not isinstance(spec, Mapping) or not bool(spec.get("allow_student_part_time")):
+                continue
+            pt_slot_key = str(spec.get("slot_key") or "").strip()
+            if pt_slot_key:
+                assign_or_resolve_student_part_time_overlay(
+                    sid, nid, pt_slot_key, scen_key=eff_scen
+                )
+
     return seeded_rows
 
 
@@ -1773,44 +1788,9 @@ def _collect_excluded_student_agent_keys(
     session: Mapping[str, Any] | None,
 ) -> tuple[set[str], set[str]]:
     """Collect lowercase IDs, slugs, and names of all Special Agents (incl. AHS's 20 Student Special Agents)."""
-    excl_ids: set[str] = set()
-    excl_names: set[str] = set()
-    raw_agents: list[Any] = []
-    if isinstance(session, Mapping):
-        if isinstance(session.get("anomalous_agent_roster"), list):
-            raw_agents.extend(session["anomalous_agent_roster"])
-        extra = session.get("extra")
-        if isinstance(extra, Mapping) and isinstance(extra.get("anomalous_agent_roster"), list):
-            raw_agents.extend(extra["anomalous_agent_roster"])
-    if not raw_agents and session_id > 0:
-        raw_agents.extend(db.get_anomalous_agent_roster(session_id) or [])
+    from mechanics.characters.rosters.employment_policy import collect_excluded_special_agent_keys
 
-    for ag in raw_agents:
-        if not isinstance(ag, Mapping):
-            continue
-        ag_basic = ag.get("basic_info") if isinstance(ag.get("basic_info"), Mapping) else {}
-        is_agent = bool(
-            ag.get("is_student_agent")
-            or ag.get("is_special_agent")
-            or ag_basic.get("is_student_agent")
-            or ag_basic.get("is_special_agent")
-            or str(ag.get("anomalous_npc_tag") or ag_basic.get("anomalous_npc_tag") or "").strip().lower() == "special_agent"
-        )
-        if not is_agent:
-            continue
-        raw_id = str(ag.get("npc_id") or "").strip().lower()
-        if raw_id:
-            excl_ids.add(raw_id)
-            slug_id = slugify_npc_id(raw_id)
-            if slug_id:
-                excl_ids.add(slug_id)
-        raw_name = str(ag.get("name") or "").strip().lower()
-        if raw_name:
-            excl_names.add(raw_name)
-            slug_nm = slugify_npc_id(raw_name)
-            if slug_nm:
-                excl_ids.add(slug_nm)
-    return excl_ids, excl_names
+    return collect_excluded_special_agent_keys(session_id, session)
 
 
 def _build_student_overlay_dict(
