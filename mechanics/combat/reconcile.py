@@ -889,6 +889,11 @@ def reconcile_combat_results(
     player_mp_change_by_name = precomputed.get("player_mp_change_by_name", {})
     player_status_sync_by_name = precomputed.get("player_status_sync_by_name", {})
     replace_statuses_exact = bool(precomputed.get("_cleared_combat_status_sync"))
+    replace_names_exact = {
+        str(nm).strip().lower()
+        for nm in (precomputed.get("_player_status_replace_names") or ())
+        if str(nm).strip()
+    }
     all_participant_names = set(
         list(player_damage_by_name.keys())
         + list(player_heal_by_name.keys())
@@ -914,6 +919,10 @@ def reconcile_combat_results(
             net_hp = p_heal - p_dmg
             p_mp_delta = player_mp_change_by_name.get(p_name, 0)
         synced_statuses = list(player_status_sync_by_name.get(p_name) or [])
+        is_exact_status_replace = (
+            (replace_statuses_exact or p_name.strip().lower() in replace_names_exact)
+            and p_name in player_status_sync_by_name
+        )
 
         items_consumed = precomputed.get("items_consumed", []) if is_lead_actor else []
         found = False
@@ -926,7 +935,7 @@ def reconcile_combat_results(
                 co["xp_change"] = int(co.get("xp_change", 0) or 0) + total_xp_gain
                 if items_consumed:
                     co.setdefault("items_lost", []).extend(items_consumed)
-                if replace_statuses_exact and p_name in player_status_sync_by_name:
+                if is_exact_status_replace:
                     co["status_effects"] = list(synced_statuses)
                 elif synced_statuses:
                     existing_st = co.setdefault("status_effects", [])
@@ -938,7 +947,7 @@ def reconcile_combat_results(
                             seen_names.add(st_low)
                 found = True
                 break
-        if not found and (net_hp != 0 or p_mp_delta != 0 or total_xp_gain > 0 or p_gold_delta != 0 or items_consumed or synced_statuses):
+        if not found and (net_hp != 0 or p_mp_delta != 0 or total_xp_gain > 0 or p_gold_delta != 0 or items_consumed or synced_statuses or is_exact_status_replace):
             co_new: Dict[str, Any] = {
                 "name": p_name,
                 "hp_change": net_hp,
@@ -947,7 +956,7 @@ def reconcile_combat_results(
                 "xp_change": total_xp_gain,
                 "items_lost": list(items_consumed) if items_consumed else [],
             }
-            if synced_statuses or (replace_statuses_exact and p_name in player_status_sync_by_name):
+            if synced_statuses or is_exact_status_replace:
                 co_new["status_effects"] = list(synced_statuses)
             llm_outcome["character_outcomes"].append(co_new)
         if total_xp_gain > 0:

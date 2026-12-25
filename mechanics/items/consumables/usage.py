@@ -1125,9 +1125,23 @@ def apply_item_to_target(
             wc = parsed["weapon_coating"]
             c_elem = str(wc.get("element") or "fire").strip().lower()
             c_rounds = max(1, int(wc.get("rounds") or 3))
+            c_pct = max(0.1, min(1.0, float(wc.get("convert_pct", 1.0) or 1.0)))
+            pct_tag = f" [{int(round(c_pct * 100))}%]" if c_pct < 1.0 else ""
+            existing_effs = db.get_status_effects(user_id, character_id=char.get("id"), session_id=eff_sid_use) or []
+            from mechanics.combat.status_effects import is_weapon_coating_status
+
+            for st_e in existing_effs:
+                if is_weapon_coating_status(st_e):
+                    st_lbl = (
+                        str((st_e.get("metadata") or {}).get("raw_tag") or st_e.get("name") or "").strip()
+                        if isinstance(st_e, dict)
+                        else str(st_e or "").strip()
+                    )
+                    if st_lbl:
+                        db.remove_status_effect(user_id, st_lbl, character_id=char.get("id"), session_id=eff_sid_use)
             db.add_status_effect(
                 user_id,
-                f"{c_elem.title()} Coating [{c_rounds} turns]",
+                f"{c_elem.title()} Coating{pct_tag} [{c_rounds} turns]",
                 character_id=char.get("id"),
                 session_id=eff_sid_use,
             )

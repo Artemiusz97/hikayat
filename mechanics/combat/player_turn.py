@@ -41,7 +41,14 @@ from .formulas import (
 )
 from .player_spells import apply_status_with_boss_surge, resolve_player_spell_action
 from .reconcile import _enemy_has_unsealed_tether
-from .status_effects import apply_status_effect, clear_combat_statuses, get_status_stat_modifiers, normalize_status_effect
+from .status_effects import (
+    apply_status_effect,
+    clear_combat_statuses,
+    get_status_stat_modifiers,
+    hydrate_weapon_coating,
+    is_weapon_coating_status,
+    normalize_status_effect,
+)
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 from .types import get_combatant_stat
 
@@ -677,14 +684,20 @@ def resolve_player_step(
                 c_elem = str(wc.get("element") or "fire").strip().lower()
                 c_rounds = max(1, int(wc.get("rounds") or 3))
                 c_pct = max(0.1, min(1.0, float(wc.get("convert_pct", 1.0) or 1.0)))
+                pct_tag = f" [{int(round(c_pct * 100))}%]" if c_pct < 1.0 else ""
+                acting_char_data["status_effects"] = [
+                    s for s in (acting_char_data.get("status_effects") or [])
+                    if not is_weapon_coating_status(s)
+                ]
                 acting_char_data["weapon_coating"] = {
                     "element": c_elem,
                     "rounds": c_rounds,
                     "convert_pct": c_pct,
                     "applied_this_round": True,
                 }
-                apply_status_effect(acting_char_data, f"{c_elem.title()} Coating [{c_rounds} turns]", source="weapon_coating")
+                apply_status_effect(acting_char_data, f"{c_elem.title()} Coating{pct_tag} [{c_rounds} turns]", source="weapon_coating")
                 ctx.setdefault("player_status_sync_by_name", {})[acting_char_name] = list(acting_char_data.get("status_effects") or [])
+                ctx.setdefault("player_status_replace_names", set()).add(acting_char_name)
                 combat_log.append(
                     f"✨ **{acting_char_name}** applied **{item_display_name}**: Weapon attacks deal **{c_elem.title()}** damage for {c_rounds} rounds!"
                 )
@@ -799,6 +812,7 @@ def resolve_player_step(
                                 if not any(ck in normalize_status_effect(s)["name"].lower() for ck in cure_low)
                             ]
                         ctx.setdefault("player_status_sync_by_name", {})[tgt_nm] = list(tgt_c.get("status_effects") or [])
+                        ctx.setdefault("player_status_replace_names", set()).add(tgt_nm)
                         item_notes.append(f"cleansed **{', '.join(cure_list)}**")
                     if parsed_item.get("buffs"):
                         buffs = parsed_item["buffs"]
@@ -1064,7 +1078,7 @@ def resolve_player_step(
                 reduced_armor = dict(enemy_armor)
                 reduced_armor["base_dt"] = int(reduced_armor.get("base_dt", 0) * 0.60)
                 cs_weapon_meta = dict(player_weapon)
-                active_coat_cs = acting_char_data.get("weapon_coating")
+                active_coat_cs = hydrate_weapon_coating(acting_char_data)
                 if isinstance(active_coat_cs, dict) and int(active_coat_cs.get("rounds", 0) or 0) > 0 and active_coat_cs.get("element"):
                     cs_weapon_meta["elem_convert_type"] = str(active_coat_cs["element"]).strip().lower()
                     cs_weapon_meta["elem_convert_pct"] = float(active_coat_cs.get("convert_pct", 1.0) or 1.0)
@@ -1108,7 +1122,7 @@ def resolve_player_step(
             action_stance = action.get("stance")
             attack_type = action.get("attack_type")
             eff_weapon_meta = dict(player_weapon)
-            active_coat = acting_char_data.get("weapon_coating")
+            active_coat = hydrate_weapon_coating(acting_char_data)
             if isinstance(active_coat, dict) and int(active_coat.get("rounds", 0) or 0) > 0 and active_coat.get("element"):
                 eff_weapon_meta["elem_convert_type"] = str(active_coat["element"]).strip().lower()
                 eff_weapon_meta["elem_convert_pct"] = float(active_coat.get("convert_pct", 1.0) or 1.0)

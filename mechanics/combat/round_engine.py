@@ -13,6 +13,7 @@ Dynamic-Initiative interleaved combat round engine:
 """
 from __future__ import annotations
 
+import copy
 import random
 from typing import Any, Callable, Dict, List, Mapping, Optional, Set
 
@@ -32,6 +33,8 @@ from .player_turn import resolve_player_step
 from .status_effects import (
     extract_status_effect_modifiers,
     get_status_stat_modifiers,
+    hydrate_weapon_coating,
+    is_weapon_coating_status,
     tick_status_instance_timers,
 )
 from .targeting import arm_boss_telegraph, populate_enemy_hud_telemetry
@@ -516,22 +519,36 @@ def _tick_round_end_effects(ctx: Dict[str, Any], acted_cooldown_ids: Set[int]) -
             continue
 
         is_player = id(actor) in player_ids
+        coat = hydrate_weapon_coating(actor)
+        coat_applied_now = bool(isinstance(coat, dict) and coat.get("applied_this_round"))
+        had_coating_status = any(is_weapon_coating_status(s) for s in (actor.get("status_effects") or ()))
+        saved_coating_entries = (
+            [copy.deepcopy(s) for s in (actor.get("status_effects") or ()) if is_weapon_coating_status(s)]
+            if coat_applied_now
+            else []
+        )
         tick_status_instance_timers(
             actor,
             non_lethal_mode=is_non_lethal,
             is_wet=bool(actor.get("is_wet")),
             weather_archetype=weather_arch,
         )
-        coat = actor.get("weapon_coating")
         if isinstance(coat, dict):
-            if coat.get("applied_this_round"):
+            if coat_applied_now:
                 coat.pop("applied_this_round", None)
+                if saved_coating_entries:
+                    non_coat = [s for s in (actor.get("status_effects") or ()) if not is_weapon_coating_status(s)]
+                    actor["status_effects"] = non_coat + saved_coating_entries
             else:
                 rem_rounds = int(coat.get("rounds", 0) or 0) - 1
                 if rem_rounds <= 0:
                     actor.pop("weapon_coating", None)
                 else:
                     coat["rounds"] = rem_rounds
+        if is_player and had_coating_status:
+            p_nm_coat = str(actor.get("name") or "Hero")
+            ctx.setdefault("player_status_sync_by_name", {})[p_nm_coat] = list(actor.get("status_effects") or [])
+            ctx.setdefault("player_status_replace_names", set()).add(p_nm_coat)
         hp_after_dot = int(actor.get("hp", 0) or 0)
         thp_after_dot = int(actor.get("temp_hp", 0) or 0)
         dot_hp_loss = max(0, hp_before - hp_after_dot)

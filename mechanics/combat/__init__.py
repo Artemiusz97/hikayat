@@ -34,7 +34,10 @@ from .status_effects import (
     compute_hybrid_dot_potency,
     extract_status_effect_modifiers,
     get_status_stat_modifiers,
+    hydrate_weapon_coating,
+    is_weapon_coating_status,
     lookup_status_registry_entry,
+    parse_weapon_coating_from_statuses,
     tick_dot_damage,
     tick_status_instance_timers,
 )

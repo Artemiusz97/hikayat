@@ -267,8 +267,6 @@ def resolve_effective_equipment_profile(
         magic_dr = _normalize_dr_fraction(mods.get("magic_res"))
     elif type_dr.get("magical") is not None:
         magic_dr = _normalize_dr_fraction(type_dr.get("magical"))
-    elif meta.get("dr") is not None:
-        magic_dr = _normalize_dr_fraction(meta.get("dr"))
     else:
         magic_dr = 0.0
 
@@ -525,7 +523,9 @@ def build_vs_equipped_rows(
             "label": "Range",
             "current": cur_r,
             "new": new_r,
-            "delta": 0 if cur_r == new_r else 1,
+            "delta": None,
+            "change_type": "categorical",
+            "display": f"{cur_r} → {new_r}" if cur_r != new_r else new_r,
             "is_upgrade": False,
         })
 

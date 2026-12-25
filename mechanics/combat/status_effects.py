@@ -752,6 +752,104 @@ def tick_dot_damage(
     return dmg_int
 
 
+_WEAPON_COATING_ELEMENT_ALIASES: Dict[str, str] = {
+    "fire": "fire",
+    "flame": "fire",
+    "flames": "fire",
+    "pyro": "fire",
+    "frost": "ice",
+    "ice": "ice",
+    "cryo": "ice",
+    "cold": "ice",
+    "shock": "shock",
+    "electric": "shock",
+    "lightning": "shock",
+    "volt": "shock",
+    "poison": "poison",
+    "venom": "poison",
+    "acid": "acid",
+    "corrosive": "acid",
+    "holy": "holy",
+    "radiant": "holy",
+    "dark": "dark",
+    "shadow": "dark",
+    "water": "water",
+    "earth": "earth",
+    "wind": "wind",
+    "aether": "aether",
+}
+
+_WEAPON_COATING_TAG_RE = re.compile(
+    r"^([a-z]+)\s+coating(?:\s+\[(\d+)%\])?(?:\s+\[(\d+)\s*turns?\])?$",
+    re.IGNORECASE,
+)
+
+
+def parse_weapon_coating_from_statuses(status_effects: Any) -> Optional[Dict[str, Any]]:
+    """Parse an active `<Elem> Coating [N turns]` (optional `[P%]`) status into a weapon coating dict."""
+    if not status_effects:
+        return None
+    entries = _coerce_status_entries(status_effects)
+    for entry in reversed(entries):
+        if isinstance(entry, Mapping):
+            raw_label = str((entry.get("metadata") or {}).get("raw_tag") or entry.get("name") or "").strip()
+            fallback_rounds = entry.get("remaining_duration")
+        else:
+            raw_label = str(entry or "").strip()
+            fallback_rounds = None
+        if not raw_label:
+            continue
+        match = _WEAPON_COATING_TAG_RE.match(raw_label)
+        if not match:
+            continue
+        raw_elem = str(match.group(1) or "").strip().lower()
+        canon_elem = _WEAPON_COATING_ELEMENT_ALIASES.get(raw_elem, raw_elem)
+        pct_raw = match.group(2)
+        turns_raw = match.group(3)
+        if fallback_rounds is not None:
+            try:
+                rounds = int(fallback_rounds)
+            except (TypeError, ValueError):
+                rounds = int(turns_raw) if turns_raw is not None else 3
+        elif turns_raw is not None:
+            rounds = int(turns_raw)
+        else:
+            rounds = 3
+        if rounds <= 0:
+            continue
+        pct = max(0.1, min(1.0, int(pct_raw) / 100.0)) if pct_raw is not None else 1.0
+        return {
+            "element": canon_elem,
+            "rounds": rounds,
+            "convert_pct": pct,
+        }
+    return None
+
+
+def is_weapon_coating_status(entry: Any) -> bool:
+    """Return True if a status entry represents an active elemental weapon coating tag."""
+    if isinstance(entry, Mapping):
+        raw_label = str((entry.get("metadata") or {}).get("raw_tag") or entry.get("name") or "").strip()
+    else:
+        raw_label = str(entry or "").strip()
+    return bool(raw_label and _WEAPON_COATING_TAG_RE.match(raw_label))
+
+
+def hydrate_weapon_coating(actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Ensure `actor['weapon_coating']` is hydrated from persisted `<Elem> Coating [N turns]` tags."""
+    if not isinstance(actor, dict):
+        return None
+    existing = actor.get("weapon_coating")
+    if isinstance(existing, dict) and existing.get("element") and int(existing.get("rounds", 0) or 0) > 0:
+        return existing
+    parsed = parse_weapon_coating_from_statuses(actor.get("status_effects"))
+    if parsed is not None:
+        actor["weapon_coating"] = parsed
+        return parsed
+    actor.pop("weapon_coating", None)
+    return None
+
+
 def clear_combat_statuses(entity: Dict[str, Any]) -> List[str]:
     """Remove combat-scoped statuses (buff, debuff, cc, dot, stance, combat) while preserving non-combat tags."""
     if not isinstance(entity, dict):
