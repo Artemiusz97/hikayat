@@ -102,12 +102,87 @@ def _default_ending_axes() -> Dict[str, Any]:
     }
 
 
+def _build_hook_binding(
+    session_id: int,
+    scen_key: str,
+    *,
+    session: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    sess_map: Mapping[str, Any] = session if isinstance(session, Mapping) else {}
+    if not sess_map and session_id:
+        try:
+            import db
+            loaded_meta = db.get_session_meta(int(session_id))
+            if isinstance(loaded_meta, Mapping):
+                sess_map = loaded_meta
+        except Exception:
+            sess_map = {}
+
+    extra_map = sess_map.get("extra") if isinstance(sess_map.get("extra"), Mapping) else {}
+    origin_meta_raw = extra_map.get("origin_hook_meta") or sess_map.get("origin_hook_meta")
+    origin_meta: Mapping[str, Any] = origin_meta_raw if isinstance(origin_meta_raw, Mapping) else {}
+
+    sel_hook_id = str(
+        extra_map.get("selected_starting_hook_id")
+        or sess_map.get("selected_starting_hook_id")
+        or origin_meta.get("hook_id")
+        or ""
+    ).strip()
+    if sel_hook_id.lower() == "random":
+        sel_hook_id = ""
+
+    fac_key = str(
+        extra_map.get("anomalous_starting_faction")
+        or sess_map.get("anomalous_starting_faction")
+        or extra_map.get("starting_faction")
+        or sess_map.get("starting_faction")
+        or ""
+    ).strip()
+    if not fac_key and isinstance(sess_map.get("anomalous_faction_state"), Mapping):
+        fac_key = str(sess_map["anomalous_faction_state"].get("faction_archetype_key") or "").strip()
+
+    hook_info: Dict[str, Any] = {}
+    try:
+        from content.module_proxy import call_with_supported_kwargs
+        raw_hook = call_with_supported_kwargs(
+            scenario_data.get_dynamic_starting_hook,
+            scen_key,
+            session_id=int(session_id or 1),
+            faction_key=fac_key or None,
+            hook_id=sel_hook_id or None,
+        )
+        if isinstance(raw_hook, dict):
+            hook_info = {
+                "hook_id": str(raw_hook.get("id") or raw_hook.get("hook_id") or sel_hook_id or origin_meta.get("hook_id") or ""),
+                "archetype": str(raw_hook.get("archetype") or origin_meta.get("archetype") or "hub_launchpad"),
+                "suggested_location": str(raw_hook.get("suggested_location") or origin_meta.get("preview_location") or ""),
+                "focal_point": str(raw_hook.get("focal_point") or ""),
+            }
+            if fac_key:
+                hook_info["faction_key"] = fac_key
+    except Exception:
+        if origin_meta:
+            hook_info = {
+                "hook_id": str(origin_meta.get("hook_id") or sel_hook_id or ""),
+                "archetype": str(origin_meta.get("archetype") or "hub_launchpad"),
+                "suggested_location": str(origin_meta.get("preview_location") or ""),
+                "focal_point": "",
+            }
+            if fac_key:
+                hook_info["faction_key"] = fac_key
+        else:
+            hook_info = {}
+    return hook_info
+
+
 def _roll_hidden_campaign_bible(
     session_id: int,
     scen_key: str,
     mastermind_name: str,
     lieutenants: List[Dict[str, Any]],
     anomaly: Optional[Dict[str, Any]] = None,
+    *,
+    session: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     catalog = load_campaign_storylets_catalog()
     bucket_key = get_scenario_bible_bucket(scen_key)
@@ -134,17 +209,7 @@ def _roll_hidden_campaign_bible(
         picked_crisis["goal"]["en"] = str(anomaly.get("cult_goal") or picked_crisis["goal"].get("en") or "awaken the World-Ending Anomaly")
         picked_crisis["omen"]["en"] = str(anomaly.get("foreshadow_sign") or picked_crisis["omen"].get("en") or "geometric distortions")
 
-    hook_info: Dict[str, Any] = {}
-    try:
-        raw_hook = scenario_data.get_dynamic_starting_hook(scen_key, session_id=int(session_id or 1))
-        if isinstance(raw_hook, dict):
-            hook_info = {
-                "archetype": str(raw_hook.get("archetype") or "hub_launchpad"),
-                "suggested_location": str(raw_hook.get("suggested_location") or ""),
-                "focal_point": str(raw_hook.get("focal_point") or ""),
-            }
-    except Exception:
-        hook_info = {}
+    hook_info = _build_hook_binding(session_id, scen_key, session=session)
 
     lt_lead = lieutenants[0]["name"] if lieutenants else "the Vanguard Envoy"
     return {
@@ -268,6 +333,8 @@ def _build_seasonal_hs_chapters_blueprint(
     rolled_arc_ids: List[str],
     lang: str = "en",
     school_year: int = 1,
+    *,
+    session: Optional[Mapping[str, Any]] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     from content.data_paths import load_high_school_semester_arcs_catalog
 
@@ -363,6 +430,7 @@ def _build_seasonal_hs_chapters_blueprint(
         "school_year_number": int(school_year),
         "rolled_arc_ids": list(rolled_arc_ids),
         "terms": terms_meta,
+        "hook_binding": _build_hook_binding(session_id, scen_key, session=session),
     }
     return chapters, hidden_bible
 
@@ -677,7 +745,12 @@ def compile_or_get_campaign_spine(
                     lts = list(existing.get("lieutenants_roster") or [])
                     anom_ex = ensure_world_ending_anomaly_blueprint(session_id, session=sess_tmp) if scenario_data.is_anomalous_incursions_scenario(eff_s) else None
                     hb = existing.get("hidden_bible") or _roll_hidden_campaign_bible(
-                        session_id, eff_s, str(mm.get("name") or "The Hidden Architect"), lts, anomaly=anom_ex
+                        session_id,
+                        eff_s,
+                        str(mm.get("name") or "The Hidden Architect"),
+                        lts,
+                        anomaly=anom_ex,
+                        session=sess_tmp,
                     )
                     ea = existing.get("ending_axes") or _default_ending_axes()
                     patched = db.upsert_campaign_spine(session_id, eff_s, hidden_bible=hb, ending_axes=ea)
@@ -708,6 +781,7 @@ def compile_or_get_campaign_spine(
             rolled_arc_ids=rolled_arcs,
             lang=eff_lang,
             school_year=school_year,
+            session=sess,
         )
         mastermind: Dict[str, Any] = {}
         lieutenants: List[Dict[str, Any]] = []
@@ -787,6 +861,7 @@ def compile_or_get_campaign_spine(
         mastermind_name=mm_name,
         lieutenants=lieutenants,
         anomaly=anomaly,
+        session=sess,
     )
     crisis_cfg = hidden_bible.get("crisis") or {}
 

@@ -1858,7 +1858,12 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
                 extra_dict = json.loads(sess_row["extra_json"]) or {}
             except Exception:
                 extra_dict = {}
+        prop_grants = extra_dict.pop("opening_starting_prop_grants", None)
         prop_name = str(extra_dict.pop("opening_starting_prop_name", "") or "").strip()
+        extra_dict.pop("opening_hook_hydration_v1", None)
+        extra_dict.pop("origin_hook_meta", None)
+        extra_dict.pop("threat_clock_delta_pending", None)
+        extra_dict.pop("non_lethal_default", None)
         sel_hook = str(extra_dict.get("selected_starting_hook_id") or "").strip()
         if not sel_hook or sel_hook.lower() == "random":
             extra_dict.pop("selected_starting_hook_id", None)
@@ -1891,7 +1896,41 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
         extra_dict.pop("leyline_unlocked_turn", None)
         extra_dict.pop("leyline_unlock_reason", None)
         extra_dict.pop("prompt_epoch", None)
-        if prop_name:
+        if isinstance(prop_grants, list) and prop_grants:
+            deleted_targets: set[tuple[int, str]] = set()
+            for entry in prop_grants:
+                if not isinstance(entry, dict):
+                    continue
+                g_name = str(entry.get("name") or "").strip()
+                if not g_name:
+                    continue
+                g_cid = entry.get("character_id")
+                g_uid = entry.get("user_id")
+                try:
+                    resolved_cid = int(g_cid) if g_cid is not None and not isinstance(g_cid, bool) else 0
+                except (TypeError, ValueError):
+                    resolved_cid = 0
+                if resolved_cid <= 0 and g_uid is not None and not isinstance(g_uid, bool):
+                    try:
+                        uid_int = int(g_uid)
+                    except (TypeError, ValueError):
+                        uid_int = 0
+                    if uid_int > 0:
+                        c_row = conn.execute(
+                            "SELECT id FROM characters WHERE user_id=? AND is_active=1 ORDER BY id DESC LIMIT 1",
+                            (uid_int,),
+                        ).fetchone()
+                        if c_row:
+                            resolved_cid = int(c_row["id"])
+                if resolved_cid > 0:
+                    d_key = (resolved_cid, g_name.lower())
+                    if d_key not in deleted_targets:
+                        deleted_targets.add(d_key)
+                        conn.execute(
+                            "DELETE FROM inventory WHERE character_id=? AND LOWER(name)=LOWER(?)",
+                            (resolved_cid, g_name),
+                        )
+        elif prop_name:
             char_id = sess_row["character_id"] if sess_row and sess_row["character_id"] else None
             if not char_id and eff_uid:
                 char_row = conn.execute(
@@ -3422,32 +3461,81 @@ def snapshot_opening_retry_state(session_id: int) -> dict[str, Any] | None:
             except sqlite3.OperationalError:
                 pass
         removed_prop: dict[str, Any] | None = None
+        removed_props: list[dict[str, Any]] = []
         try:
             extra_dict = json.loads(sess_dict.get("extra_json") or "{}") or {}
         except Exception:
             extra_dict = {}
+        prop_grants = extra_dict.get("opening_starting_prop_grants")
         prop_name = str(extra_dict.get("opening_starting_prop_name") or "").strip()
-        char_id = sess_dict.get("character_id")
-        if prop_name and not char_id:
-            eff_uid = sess_dict.get("host_user_id")
-            if eff_uid:
-                char_row = conn.execute(
-                    "SELECT id FROM characters WHERE user_id=? AND is_active=1 ORDER BY id DESC LIMIT 1",
-                    (eff_uid,),
+        if isinstance(prop_grants, list) and prop_grants:
+            seen_inv_ids: set[int] = set()
+            seen_targets: set[tuple[int, str]] = set()
+            for entry in prop_grants:
+                if not isinstance(entry, dict):
+                    continue
+                g_name = str(entry.get("name") or "").strip()
+                if not g_name:
+                    continue
+                g_cid = entry.get("character_id")
+                g_uid = entry.get("user_id")
+                try:
+                    resolved_cid = int(g_cid) if g_cid is not None and not isinstance(g_cid, bool) else 0
+                except (TypeError, ValueError):
+                    resolved_cid = 0
+                if resolved_cid <= 0 and g_uid is not None and not isinstance(g_uid, bool):
+                    try:
+                        uid_int = int(g_uid)
+                    except (TypeError, ValueError):
+                        uid_int = 0
+                    if uid_int > 0:
+                        c_row = conn.execute(
+                            "SELECT id FROM characters WHERE user_id=? AND is_active=1 ORDER BY id DESC LIMIT 1",
+                            (uid_int,),
+                        ).fetchone()
+                        if c_row:
+                            resolved_cid = int(c_row["id"])
+                if resolved_cid > 0:
+                    t_key = (resolved_cid, g_name.lower())
+                    if t_key in seen_targets:
+                        continue
+                    seen_targets.add(t_key)
+                    inv_rows = conn.execute(
+                        "SELECT * FROM inventory WHERE character_id=? AND LOWER(name)=LOWER(?) ORDER BY id ASC",
+                        (resolved_cid, g_name),
+                    ).fetchall()
+                    for ir in inv_rows:
+                        ir_d = dict(ir)
+                        ir_id = int(ir_d.get("id") or 0)
+                        if ir_id not in seen_inv_ids:
+                            seen_inv_ids.add(ir_id)
+                            removed_props.append(ir_d)
+            if removed_props:
+                removed_prop = removed_props[0]
+        else:
+            char_id = sess_dict.get("character_id")
+            if prop_name and not char_id:
+                eff_uid = sess_dict.get("host_user_id")
+                if eff_uid:
+                    char_row = conn.execute(
+                        "SELECT id FROM characters WHERE user_id=? AND is_active=1 ORDER BY id DESC LIMIT 1",
+                        (eff_uid,),
+                    ).fetchone()
+                    char_id = char_row["id"] if char_row else None
+            if prop_name and char_id:
+                inv_row = conn.execute(
+                    "SELECT * FROM inventory WHERE character_id=? AND LOWER(name)=LOWER(?) ORDER BY id DESC LIMIT 1",
+                    (int(char_id), prop_name),
                 ).fetchone()
-                char_id = char_row["id"] if char_row else None
-        if prop_name and char_id:
-            inv_row = conn.execute(
-                "SELECT * FROM inventory WHERE character_id=? AND LOWER(name)=LOWER(?) ORDER BY id DESC LIMIT 1",
-                (int(char_id), prop_name),
-            ).fetchone()
-            if inv_row:
-                removed_prop = dict(inv_row)
+                if inv_row:
+                    removed_prop = dict(inv_row)
+                    removed_props.append(removed_prop)
         return {
             "session_id": sid,
             "session": sess_dict,
             "child_tables": child_tables,
             "removed_prop": removed_prop,
+            "removed_props": removed_props,
         }
 
 
@@ -3495,34 +3583,40 @@ def restore_opening_retry_state(snapshot: dict[str, Any] | None) -> None:
                     f"INSERT OR IGNORE INTO {table_name} ({col_list}) VALUES ({placeholders})",
                     values_list,
                 )
-        removed_prop = snapshot.get("removed_prop")
-        if isinstance(removed_prop, dict) and removed_prop.get("character_id") and removed_prop.get("name"):
-            # `inventory` stores one row per item instance (no quantity column), so check the
-            # captured row `id` first to restore a deleted stacked copy without false-skipping
-            # when another identically named item still exists.
-            prop_row_id = removed_prop.get("id")
-            if prop_row_id is not None:
-                exists_inv = conn.execute(
-                    "SELECT 1 FROM inventory WHERE id=? LIMIT 1",
-                    (int(prop_row_id),),
-                ).fetchone()
-            else:
-                exists_inv = conn.execute(
-                    "SELECT 1 FROM inventory WHERE character_id=? AND LOWER(name)=LOWER(?) LIMIT 1",
-                    (int(removed_prop["character_id"]), str(removed_prop["name"])),
-                ).fetchone()
-            if not exists_inv:
-                valid_inv_cols = {
-                    r[1] for r in conn.execute("PRAGMA table_info(inventory)").fetchall()
-                } - {"id"}
-                icols = [k for k in removed_prop.keys() if k in valid_inv_cols]
-                if icols:
-                    placeholders = ", ".join("?" for _ in icols)
-                    col_list = ", ".join(icols)
-                    conn.execute(
-                        f"INSERT INTO inventory ({col_list}) VALUES ({placeholders})",
-                        [removed_prop[c] for c in icols],
-                    )
+        props_to_restore = snapshot.get("removed_props")
+        if not isinstance(props_to_restore, list):
+            single_prop = snapshot.get("removed_prop")
+            props_to_restore = [single_prop] if isinstance(single_prop, dict) else []
+        if props_to_restore:
+            valid_inv_cols = {
+                r[1] for r in conn.execute("PRAGMA table_info(inventory)").fetchall()
+            } - {"id"}
+            for removed_prop in props_to_restore:
+                if not (isinstance(removed_prop, dict) and removed_prop.get("character_id") and removed_prop.get("name")):
+                    continue
+                # `inventory` stores one row per item instance (no quantity column), so check the
+                # captured row `id` first to restore a deleted stacked copy without false-skipping
+                # when another identically named item still exists.
+                prop_row_id = removed_prop.get("id")
+                if prop_row_id is not None:
+                    exists_inv = conn.execute(
+                        "SELECT 1 FROM inventory WHERE id=? LIMIT 1",
+                        (int(prop_row_id),),
+                    ).fetchone()
+                else:
+                    exists_inv = conn.execute(
+                        "SELECT 1 FROM inventory WHERE character_id=? AND LOWER(name)=LOWER(?) LIMIT 1",
+                        (int(removed_prop["character_id"]), str(removed_prop["name"])),
+                    ).fetchone()
+                if not exists_inv:
+                    icols = [k for k in removed_prop.keys() if k in valid_inv_cols]
+                    if icols:
+                        placeholders = ", ".join("?" for _ in icols)
+                        col_list = ", ".join(icols)
+                        conn.execute(
+                            f"INSERT INTO inventory ({col_list}) VALUES ({placeholders})",
+                            [removed_prop[c] for c in icols],
+                        )
         valid_sess_cols = {
             r[1] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()
         } - {"id"}

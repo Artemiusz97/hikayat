@@ -1139,8 +1139,20 @@ async def _execute_opening_retry_locked(
         actor_char = party[0][0] if party else {"user_id": eff_uid or 0, "name": "Adventurer", "max_hp": 100, "per_": 5, "luk": 5}
 
         # Turn 0: Opening scene retry
-        # Capture Anomalous scenario starting faction & origin metadata BEFORE reset_session_for_opening_retry wipes child tables
+        # Capture Anomalous scenario starting faction, origin, hook, and calendar anchor BEFORE reset wipes child tables
+        import json as _rt_json
+        from mechanics.characters.rosters.origin_mode import is_child_player_profile
+        from mechanics.narrative.hooks import hydrate_opening_hook, resolve_and_lock_opening_hook
+        from mechanics.social.factions.factions_engine import ensure_session_factions_seeded
+        from mechanics.world.locations.graph_seeder import ensure_session_spatial_graph_seeded
+        from mechanics.characters.rosters.population_seeder import (
+            ensure_world_population_seeded,
+            is_population_seeding_supported,
+        )
+        from mechanics.world.venues.world_forge_seeder import forge_world_state
+
         _retry_scen = str(session.get("scenario") or "fantasy")
+        _prev_extra = session.get("extra") if isinstance(session.get("extra"), dict) else {}
         _prev_fac_state = session.get("anomalous_faction_state") if isinstance(session.get("anomalous_faction_state"), dict) else {}
         _prev_origin = str(session.get("origin_mode") or "")
         _prev_grade = str(session.get("student_grade") or "Sophomore")
@@ -1149,37 +1161,185 @@ async def _execute_opening_retry_locked(
             or _prev_fac_state.get("faction_archetype_key")
             or ("student_freelancer" if _prev_origin == "student" else "public_agency")
         )
-        # Purge Turn 0 child rows + previously granted starting_prop so stale entities/props never bleed into fresh scene rolls
+        _prev_hook_id = str(
+            session.get("selected_starting_hook_id") or _prev_extra.get("selected_starting_hook_id") or ""
+        ).strip()
+        if _prev_hook_id.lower() == "random":
+            _prev_hook_id = ""
+        _prev_cal_state = session.get("calendar_state") if isinstance(session.get("calendar_state"), dict) else {}
+        _has_cal_anchor = isinstance(_prev_cal_state.get("anchor"), dict) and bool(_prev_cal_state.get("anchor"))
+        _eff_academic_origin = _prev_origin or (
+            _prev_faction if scenario_data.is_anomalous_high_school_scenario(_retry_scen) else ""
+        )
+        _retry_user_settings = await adb(db.get_user_settings, eff_uid) if eff_uid else {}
+        _retry_char_app: dict[str, Any] = {}
+        if isinstance(actor_char, dict):
+            raw_r_app = actor_char.get("appearance")
+            if isinstance(raw_r_app, dict):
+                _retry_char_app = raw_r_app
+            elif isinstance(raw_r_app, str) and raw_r_app.strip():
+                try:
+                    parsed_r_app = _rt_json.loads(raw_r_app)
+                    if isinstance(parsed_r_app, dict):
+                        _retry_char_app = parsed_r_app
+                except (ValueError, TypeError):
+                    _retry_char_app = {}
+        _is_child_retry = is_child_player_profile(
+            {
+                **session,
+                "origin_mode": _prev_origin,
+                "player_age_group": (_retry_user_settings or {}).get("player_age_group")
+                or _retry_char_app.get("age_group"),
+            },
+            actor_char if isinstance(actor_char, dict) else None,
+        )
+
+        # Purge Turn 0 child rows + all previously granted starting props so stale entities/props never bleed into fresh scene rolls
         pre_retry_snap = await adb(db.snapshot_opening_retry_state, req.session_id)
         await adb(db.reset_session_for_opening_retry, req.session_id, eff_uid or 0)
-        if scenario_data.is_anomalous_incursions_scenario(_retry_scen):
-            from mechanics.world.events.anomalous import bootstrap_anomalous_session
-            await adb(
-                bootstrap_anomalous_session,
-                req.session_id,
-                _retry_scen,
-                eff_uid or 0,
-                _prev_faction,
-                actor_char.get("name", "") if isinstance(actor_char, dict) else "",
-                _prev_origin,
-                _prev_grade,
-            )
-        session = await adb(db.get_session, req.session_id) or session
-        _, reloaded_party = await adb(db.preload_turn_party_bundle, req.session_id)
-        if not reloaded_party and eff_uid:
-            c = await adb(db.get_character, eff_uid, session_id=req.session_id)
-            if c:
-                inv = await adb(db.get_inventory, eff_uid, char=c)
-                reloaded_party = [(dict(c), list(inv or []))]
-        if reloaded_party:
-            party = reloaded_party
-        elif not party:
-            party = []
-        actor_char = party[0][0] if party else actor_char
-        session["current_npcs"] = []
-        session["dialogue_partner"] = None
-        session["nearby_enemies"] = []
         try:
+            session = dict(await adb(db.get_session, req.session_id) or session)
+            _, reloaded_party = await adb(db.preload_turn_party_bundle, req.session_id)
+            if not reloaded_party and eff_uid:
+                c = await adb(db.get_character, eff_uid, session_id=req.session_id)
+                if c:
+                    inv = await adb(db.get_inventory, eff_uid, char=c)
+                    reloaded_party = [(dict(c), list(inv or []))]
+            if reloaded_party:
+                party = reloaded_party
+            elif not party:
+                party = []
+            actor_char = party[0][0] if party else actor_char
+            _retry_char_name = actor_char.get("name", "") if isinstance(actor_char, dict) else ""
+            session["current_npcs"] = []
+            session["dialogue_partner"] = None
+            session["nearby_enemies"] = []
+            if _prev_origin:
+                session["origin_mode"] = _prev_origin
+
+            # Step 3: Re-seed factions and spatial graph before resolving hook.
+            await adb(ensure_session_factions_seeded, req.session_id, _retry_scen)
+            await adb(ensure_session_spatial_graph_seeded, req.session_id, _retry_scen, char_name=_retry_char_name)
+
+            # Step 4: Resolve and lock opening hook ONCE (preserving explicit hook; re-rolling random).
+            hook_ctx = await adb(
+                resolve_and_lock_opening_hook,
+                session,
+                scenario_key=_retry_scen,
+                char_name=_retry_char_name,
+                faction_key=_prev_faction if scenario_data.is_anomalous_incursions_scenario(_retry_scen) else None,
+                hook_id=_prev_hook_id or None,
+                is_child=_is_child_retry,
+                persist_db=True,
+            )
+
+            # Step 5: Anomalous bootstrap reuses locked hook_ctx (no double-roll).
+            if scenario_data.is_anomalous_incursions_scenario(_retry_scen):
+                from mechanics.world.events.anomalous import bootstrap_anomalous_session
+                await adb(
+                    db.call_with_supported_kwargs,
+                    bootstrap_anomalous_session,
+                    req.session_id,
+                    _retry_scen,
+                    eff_uid or 0,
+                    _prev_faction,
+                    _retry_char_name,
+                    _prev_origin,
+                    _prev_grade,
+                    starting_hook_id=hook_ctx.get("hook_id") or hook_ctx.get("id") or (_prev_hook_id or None),
+                    hook_ctx=hook_ctx,
+                )
+                session = dict(await adb(db.get_session, req.session_id) or session)
+                session["current_npcs"] = []
+                session["dialogue_partner"] = None
+                session["nearby_enemies"] = []
+
+            # Step 6: Seed world population (Turn 0) & forge macro world state.
+            if is_population_seeding_supported(_retry_scen):
+                await adb(
+                    ensure_world_population_seeded, req.session_id, _retry_scen, session=session, turn_number=0
+                )
+            await forge_world_state(session, party)
+
+            # Step 7: Re-seed academics with locked starting_minute if session has a calendar anchor.
+            if _has_cal_anchor:
+                def _reseed_academic_retry_sync() -> None:
+                    from mechanics.academics import attendance as _acad_attendance
+                    import localization as _retry_loc
+
+                    acad_party: list[dict[str, Any]] = []
+                    for _pc_entry in (party or ()):
+                        _pc_row = _pc_entry[0] if isinstance(_pc_entry, (tuple, list)) and _pc_entry else _pc_entry
+                        if isinstance(_pc_row, dict):
+                            _p_uid = _pc_row.get("user_id") if _pc_row.get("user_id") is not None else (eff_uid or 0)
+                            acad_party.append({
+                                "user_id": int(_p_uid),
+                                "actor_key": f"player:{int(_p_uid)}",
+                                "display_name": str(_pc_row.get("name") or "Student"),
+                                "name": str(_pc_row.get("name") or "Student"),
+                                "char_id": _pc_row.get("id"),
+                            })
+                    _start_min = (
+                        int(hook_ctx["starting_minute"])
+                        if hook_ctx.get("starting_minute") is not None
+                        else int(session.get("current_minute") if session.get("current_minute") is not None else 480)
+                    )
+                    with db.UnitOfWork():
+                        _init_res = _acad_attendance.initialize_academic_session(
+                            req.session_id,
+                            _retry_scen,
+                            _eff_academic_origin,
+                            acad_party,
+                            _start_min,
+                            turn_number=0,
+                        )
+                        if _init_res and _init_res.get("initialized"):
+                            _r_lang = str(session.get("narration_language") or session.get("language") or "en")
+                            db.upsert_quest(
+                                req.session_id,
+                                quest_id=f"acad_main_{req.session_id}",
+                                quest_type=_retry_loc.get_academic_string("academic_main_badge", language=_r_lang),
+                                title=_retry_loc.get_academic_string("academic_year_title", language=_r_lang),
+                                objective="Complete all four school terms from Autumn Term 1 through the Final Exam in Term 4.",
+                                progress="Term 1 Autumn",
+                                status="Active",
+                                reward_xp=250,
+                                reward_gold=100,
+                                is_story_quest=0,
+                                clues_required=0,
+                                sub_objectives=[
+                                    {"id": 1, "label": "Term 1 Autumn", "status": "active", "completed": False},
+                                    {"id": 2, "label": "Term 2 Winter", "status": "pending", "completed": False},
+                                    {"id": 3, "label": "Term 3 Spring", "status": "pending", "completed": False},
+                                    {"id": 4, "label": "Term 4 Final Exam", "status": "pending", "completed": False},
+                                ],
+                            )
+
+                await adb(_reseed_academic_retry_sync)
+
+            # Step 8: Hydrate opening hook deterministically inside one UnitOfWork.
+            hydrated = await adb(
+                hydrate_opening_hook,
+                session,
+                party,
+                hook_ctx,
+                is_child=_is_child_retry,
+                persist_db=True,
+            )
+            if not _prev_hook_id:
+                await adb(db.update_session, req.session_id, extra={"selected_starting_hook_id": None})
+                session.pop("selected_starting_hook_id", None)
+                if isinstance(session.get("extra"), dict):
+                    session["extra"].pop("selected_starting_hook_id", None)
+            if hydrated.prop_results:
+                _, reloaded_party_after = await adb(db.preload_turn_party_bundle, req.session_id)
+                if reloaded_party_after:
+                    party = reloaded_party_after
+                    actor_char = party[0][0] if party else actor_char
+
+            pending_tc_delta = int(getattr(getattr(hydrated, "tactical", None), "threat_clock_delta_pending", 0) or 0)
+            retry_weather_policy = str(hook_ctx.get("weather_policy") or "live")
+
             async def _run_eager_retry_plan(sq_qid: str) -> Any:
                 try:
                     from mechanics.narrative.quests.chapter_plan import compile_or_apply_eager_quest_plan
@@ -1190,11 +1350,23 @@ async def _execute_opening_retry_locked(
                     logger.debug("Ch.1 retry eager ChapterPlan skipped: %s", _bg_retry_err)
                     return None
 
+            # Step 9 + 9b + 10: Story quest & Campaign Spine, deferred threat clock delta, opening scene generation.
             sq_retry = await adb(game_engine.ensure_story_quest_exists, session)
             sq_retry_id = str((sq_retry or {}).get("quest_id") or "")
+            if pending_tc_delta > 0 and sq_retry:
+                from mechanics.narrative.quests.threat_clock import apply_opening_hook_threat_clock_delta
+                await adb(
+                    apply_opening_hook_threat_clock_delta,
+                    req.session_id,
+                    pending_tc_delta,
+                    current_day=int(session.get("current_day") or 1),
+                    current_minute=int(session.get("current_minute") or 480),
+                )
             if sq_retry_id:
                 scene, eager_retry_plan = await asyncio.gather(
-                    game_engine.generate_opening_scene(session, party),
+                    game_engine.generate_opening_scene(
+                        session, party, hook_ctx=hook_ctx, hydrated=hydrated
+                    ),
                     _run_eager_retry_plan(sq_retry_id),
                 )
                 if eager_retry_plan:
@@ -1204,7 +1376,10 @@ async def _execute_opening_retry_locked(
                     except Exception as _apply_retry_err:
                         logger.debug("Ch.1 retry eager ChapterPlan apply skipped: %s", _apply_retry_err)
             else:
-                scene = await game_engine.generate_opening_scene(session, party)
+                scene = await game_engine.generate_opening_scene(
+                    session, party, hook_ctx=hook_ctx, hydrated=hydrated
+                )
+            # Step 11: Commit opening scene preserving authoritative enemies, cast, and weather policy.
             await TurnService.commit_opening_scene(
                 req.session_id,
                 session,
@@ -1212,6 +1387,7 @@ async def _execute_opening_retry_locked(
                 scene,
                 char_row=actor_char if isinstance(actor_char, dict) else None,
                 scenario_key=_retry_scen,
+                weather_policy=retry_weather_policy,
             )
         except Exception as e:
             logger.error(f"Error retrying opening scene: {e}", exc_info=True)
