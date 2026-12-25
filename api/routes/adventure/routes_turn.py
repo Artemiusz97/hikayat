@@ -1250,6 +1250,8 @@ async def _execute_opening_retry_locked(
                     hook_ctx=hook_ctx,
                 )
                 session = dict(await adb(db.get_session, req.session_id) or session)
+                if _prev_origin and not session.get("origin_mode"):
+                    session["origin_mode"] = _prev_origin
                 session["current_npcs"] = []
                 session["dialogue_partner"] = None
                 session["nearby_enemies"] = []
@@ -1326,7 +1328,14 @@ async def _execute_opening_retry_locked(
                 is_child=_is_child_retry,
                 persist_db=True,
             )
-            if not _prev_hook_id:
+            if _prev_hook_id.lower().startswith("random:"):
+                _prev_rand_tok = _prev_hook_id.lower()
+                await adb(db.update_session, req.session_id, extra={"selected_starting_hook_id": _prev_rand_tok})
+                if not isinstance(session.get("extra"), dict):
+                    session["extra"] = {}
+                session["extra"]["selected_starting_hook_id"] = _prev_rand_tok
+                session["selected_starting_hook_id"] = _prev_rand_tok
+            elif not _prev_hook_id:
                 await adb(db.update_session, req.session_id, extra={"selected_starting_hook_id": None})
                 session.pop("selected_starting_hook_id", None)
                 if isinstance(session.get("extra"), dict):

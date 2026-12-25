@@ -253,6 +253,10 @@ def _build_npc_dict(
     race = str(record.get("race") or basic.get("race") or "human").strip() or "human"
     grade = str(record.get("grade") or basic.get("grade") or "").strip()
     age_group = str(record.get("age_group") or basic.get("age_group") or "").strip()
+    raw_age = record.get("age")
+    if raw_age is None or raw_age == "":
+        raw_age = basic.get("age")
+    has_raw_age = raw_age is not None and raw_age != "" and not isinstance(raw_age, bool)
     club = str(record.get("club") or basic.get("club") or "").strip()
     clique = str(record.get("clique") or basic.get("clique") or "").strip()
     faction = str(record.get("faction") or record.get("faction_key") or basic.get("faction") or "").strip()
@@ -264,6 +268,8 @@ def _build_npc_dict(
         basic["role"] = role
     if age_group and "age_group" not in basic:
         basic["age_group"] = age_group
+    if has_raw_age and basic.get("age") in (None, ""):
+        basic["age"] = raw_age
     if grade and "grade" not in basic:
         basic["grade"] = grade
     if gender and "gender" not in basic:
@@ -298,6 +304,8 @@ def _build_npc_dict(
     }
     if hh_role:
         entry["household_role"] = hh_role
+    if has_raw_age:
+        entry["age"] = raw_age
     return entry
 
 

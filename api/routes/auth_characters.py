@@ -1148,7 +1148,13 @@ async def get_class_templates(
             if canonical_req_uid != canonical_owner_id:
                 raise HTTPException(status_code=403, detail="Forbidden: character belongs to another user")
         from mechanics.characters.rosters.origin_mode import is_child_player_profile
-        eff_is_child = bool(is_child_player_profile(None, char_row))
+        owner_settings = await adb(db.get_user_settings, canonical_owner_id)
+        eff_is_child = bool(is_child) or bool(
+            is_child_player_profile(
+                {"player_age_group": (owner_settings or {}).get("player_age_group")},
+                char_row,
+            )
+        )
 
     raw_templates = cd.load_class_templates()
     all_classes = {}

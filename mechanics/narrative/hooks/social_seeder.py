@@ -15,7 +15,7 @@ from content.scenario_data import (
 )
 from mechanics.academics.calendar_terms import is_regular_school_day, is_term_exam_day
 from mechanics.characters.rosters.origin_mode import is_child_player_profile
-from mechanics.characters.rosters.roster_tags import is_child_record
+from mechanics.characters.rosters.roster_tags import is_child_record, resolve_record_age_group
 from mechanics.narrative.hooks.personalizer import strip_stat_and_tag_leaks
 from mechanics.narrative.hooks.schema import HookCastBinding
 from mechanics.social.conversation.pacing import _derive_vibe_tier, resolve_schedule_block
@@ -427,7 +427,7 @@ def _is_child_target_npc_safe(
     npc_record = _find_npc_record_in_session(session, binding.npc_name)
     if npc_record is not None and is_child_record(npc_record, scen_key=scen_key):
         return True
-    if npc_record is None:
+    if npc_record is None or not resolve_record_age_group(npc_record, default_derive=False):
         contact_row = db.get_contact(session_id, npc_id)
         if isinstance(contact_row, Mapping) and is_child_record(contact_row, scen_key=scen_key):
             return True

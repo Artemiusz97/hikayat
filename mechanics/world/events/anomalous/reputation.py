@@ -510,7 +510,8 @@ def bootstrap_anomalous_session(
     ensure_anomalous_agent_roster(session_id, scenario_key)
     ensure_world_ending_anomaly_blueprint(session_id)
     starter_hook_id = "hook_anom_student_hub" if starting_faction == "student_freelancer" else "hook_anom_agency_hub"
-    eff_hook_ctx: Optional[Dict[str, Any]] = hook_ctx if isinstance(hook_ctx, dict) else None
+    has_pre_resolved_hook_ctx = isinstance(hook_ctx, dict)
+    eff_hook_ctx: Optional[Dict[str, Any]] = hook_ctx if has_pre_resolved_hook_ctx else None
     if eff_hook_ctx is None:
         eff_hook_id = str(starting_hook_id or "").strip()
         if not eff_hook_id and session_id:
@@ -533,7 +534,10 @@ def bootstrap_anomalous_session(
                     eff_hook_ctx = cand_ctx
             except Exception:
                 eff_hook_ctx = None
-    if isinstance(eff_hook_ctx, dict) and eff_hook_ctx.get("is_explicit_hook"):
+    if isinstance(eff_hook_ctx, dict) and (
+        eff_hook_ctx.get("is_explicit_hook")
+        or (has_pre_resolved_hook_ctx and bool(str(eff_hook_ctx.get("location_node_id") or "").strip()))
+    ):
         resolved_nid = ""
         explicit_nid = str(eff_hook_ctx.get("location_node_id") or "").strip()
         if explicit_nid and db.get_world_node(session_id, explicit_nid):

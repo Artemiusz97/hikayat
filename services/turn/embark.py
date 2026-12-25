@@ -343,9 +343,13 @@ async def start_adventure(
         await adb(db.set_session_active, session_id, [canonical_id])
 
         clean_hook_id = str(starting_hook_id or "").strip()[:80]
-        is_explicit_hook_req = bool(clean_hook_id and clean_hook_id.lower() != "random")
+        clean_hook_low = clean_hook_id.lower()
+        is_random_archetype_req = clean_hook_low.startswith("random:")
+        is_explicit_hook_req = bool(clean_hook_id and clean_hook_low != "random" and not is_random_archetype_req)
         if is_explicit_hook_req:
             await adb(db.update_session, session_id, extra={"selected_starting_hook_id": clean_hook_id})
+        elif is_random_archetype_req:
+            await adb(db.update_session, session_id, extra={"selected_starting_hook_id": clean_hook_low})
 
         session_row = await adb(db.get_session, session_id)
         session = dict(session_row)
@@ -366,7 +370,7 @@ async def start_adventure(
             scenario_key=scenario_key,
             char_name=char.get("name", ""),
             faction_key=chosen_starting_faction or None,
-            hook_id=clean_hook_id if is_explicit_hook_req else None,
+            hook_id=clean_hook_id if is_explicit_hook_req else (clean_hook_low if is_random_archetype_req else None),
             is_child=is_child_embark,
             persist_db=True,
         )
@@ -471,7 +475,13 @@ async def start_adventure(
             is_child=is_child_embark,
             persist_db=True,
         )
-        if not is_explicit_hook_req:
+        if is_random_archetype_req:
+            await adb(db.update_session, session_id, extra={"selected_starting_hook_id": clean_hook_low})
+            if not isinstance(session.get("extra"), dict):
+                session["extra"] = {}
+            session["extra"]["selected_starting_hook_id"] = clean_hook_low
+            session["selected_starting_hook_id"] = clean_hook_low
+        elif not is_explicit_hook_req:
             await adb(db.update_session, session_id, extra={"selected_starting_hook_id": None})
             session.pop("selected_starting_hook_id", None)
             if isinstance(session.get("extra"), dict):
