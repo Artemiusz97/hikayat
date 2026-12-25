@@ -43,6 +43,7 @@ QUEST_ENGINES_PATH: Path = NARRATIVE_DIR / "quest_engines.json"
 CAMPAIGN_STORYLETS_PATH: Path = NARRATIVE_DIR / "campaign_storylets.json"
 WORLD_EVENTS_PATH: Path = NARRATIVE_DIR / "world_events.json"
 HIGH_SCHOOL_SEMESTER_ARCS_PATH: Path = NARRATIVE_DIR / "high_school_semester_arcs.json"
+PROLOGUE_PROFILES_PATH: Path = NARRATIVE_DIR / "prologue_profiles.json"
 
 # World
 CALENDAR_WEATHER_PATH: Path = WORLD_DIR / "calendar_weather.json"
@@ -79,6 +80,7 @@ ALL_CATALOG_PATHS: Dict[str, Path] = {
     "campaign_storylets": CAMPAIGN_STORYLETS_PATH,
     "world_events": WORLD_EVENTS_PATH,
     "high_school_semester_arcs": HIGH_SCHOOL_SEMESTER_ARCS_PATH,
+    "prologue_profiles": PROLOGUE_PROFILES_PATH,
     "calendar_weather": CALENDAR_WEATHER_PATH,
     "physical_continuity_lexicon": PHYSICAL_CONTINUITY_LEXICON_PATH,
     "festivals": FESTIVALS_PATH,
@@ -814,6 +816,12 @@ def load_high_school_semester_arcs_catalog() -> Dict[str, Any]:
 
 
 @functools.lru_cache(maxsize=1)
+def load_prologue_profiles_catalog() -> Dict[str, Any]:
+    """Load and cache the static 5-locale Prologue profile catalog."""
+    return _read_json_file(PROLOGUE_PROFILES_PATH)
+
+
+@functools.lru_cache(maxsize=1)
 def load_starting_hooks_catalog() -> Dict[str, List[Dict[str, Any]]]:
     """Load and cache the assembled starting hooks catalog from `content/json/campaigns/starting_hooks/`."""
     if not STARTING_HOOKS_DIR.is_dir():
@@ -928,6 +936,7 @@ def clear_catalog_caches() -> None:
     load_festivals_catalog.cache_clear()
     load_seasonal_mechanics_catalog.cache_clear()
     load_high_school_semester_arcs_catalog.cache_clear()
+    load_prologue_profiles_catalog.cache_clear()
     load_starting_hooks_catalog.cache_clear()
     for hook in list(_CATALOG_CLEAR_HOOKS):
         try:
@@ -957,6 +966,7 @@ __all__ = [
     "FOLKLORE_VILLAGES_PATH",
     "GENRES_PATH",
     "HIGH_SCHOOL_SEMESTER_ARCS_PATH",
+    "PROLOGUE_PROFILES_PATH",
     "JSON_DIR",
     "LOCATIONS_DIR",
     "LOCATIONS_SEED_DIR",
@@ -981,6 +991,7 @@ __all__ = [
     "load_festivals_catalog",
     "load_folklore_codex_catalog",
     "load_high_school_semester_arcs_catalog",
+    "load_prologue_profiles_catalog",
     "load_locations_seed_catalog",
     "load_seasonal_mechanics_catalog",
     "load_starting_hooks_catalog",

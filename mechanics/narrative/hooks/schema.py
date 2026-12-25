@@ -36,6 +36,7 @@ SPOILER_HOOK_KEYS: frozenset[str] = frozenset(
         "weather_bias",
         "weather_policy",
         "holding_policy",
+        "prologue_spec",
     }
 )
 

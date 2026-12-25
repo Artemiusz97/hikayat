@@ -20,6 +20,7 @@ from .data_paths import (
     load_festivals_catalog,
     load_folklore_codex_catalog,
     load_locations_seed_catalog,
+    load_prologue_profiles_catalog,
     load_seasonal_mechanics_catalog,
     load_starting_hooks_catalog,
 )
@@ -40,6 +41,7 @@ __all__ = [
     "load_festivals_catalog",
     "load_folklore_codex_catalog",
     "load_locations_seed_catalog",
+    "load_prologue_profiles_catalog",
     "load_seasonal_mechanics_catalog",
     "load_starting_hooks_catalog",
 ]
