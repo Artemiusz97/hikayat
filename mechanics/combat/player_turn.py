@@ -30,6 +30,22 @@ from mechanics.system.skill_check import resolve_check  # static-check: ignore[u
 
 from .ally_turn import resolve_extra_player_actions
 from .bridge import CombatContext
+from .bridges.spatial_bridge import (
+    LOUD_COMBAT_NOISE_THRESHOLD,
+    _load_room_props_list,
+    _record_triggered_impact as _record_spatial_impact,
+    _slugify as _spatial_slugify,
+    anchor_actor_cover,
+    apply_combat_acoustic_alert,
+    classify_combat_action_noise,
+    clear_actor_cover,
+    compute_combat_vanish_odds,
+    compute_effective_cover_modifiers,
+    resolve_actor_posture_state,
+    resolve_attack_range_band,
+    resolve_cover_bonuses,
+)
+from .custom_classifier import classify_custom_combat_action
 from .formulas import (
     _resolve_base_weapon_ap,
     calculate_tactical_damage,
@@ -443,6 +459,45 @@ def resolve_player_step(
         target_enemy = next((m for m in enemies if m.get("hp", 0) > 0), enemies[0] if enemies else None)
 
     tier = "none"
+    _actor_posture = resolve_actor_posture_state(session, acting_char_data)
+    _is_break_free_action = bool(
+        action.get("is_break_free")
+        or action.get("combat_tactical_archetype") == "break_free"
+        or str(action.get("sub_intent") or "").strip().lower() == "break_free"
+    )
+    _custom_txt_p = str(action.get("custom_action_text") or "").strip()
+    _custom_classified: Optional[Dict[str, Any]] = None
+    if _custom_txt_p:
+        _room_props_cls = _load_room_props_list(session)
+        _p_lang = str((session or {}).get("narration_language") or (session or {}).get("language") or "en") if isinstance(session, dict) else "en"
+        _custom_classified = classify_custom_combat_action(_custom_txt_p, language=_p_lang, room_props=_room_props_cls)
+    _custom_cover_prop = (
+        action.get("matched_prop")
+        if isinstance(action.get("matched_prop"), dict)
+        else ((_custom_classified or {}).get("matched_prop") if isinstance((_custom_classified or {}).get("matched_prop"), dict) else None)
+    )
+    _custom_wants_cover = bool(
+        _custom_cover_prop
+        and (
+            (_custom_classified or {}).get("action_class") == "defend"
+            or any(kw in _custom_txt_p.lower() for kw in ("cover", "behind", "duck", "crouch", "hide", "shelter"))
+        )
+    )
+    _is_spell_action_chk = bool(
+        c_type in ("MAGIC_SPELL", "MAGIC_ATTACK")
+        or action.get("action_category") == "magic"
+        or "spell_id" in action
+    )
+    _is_defensive_action = bool(c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard" or _custom_wants_cover)
+    _is_offensive_blocked_by_restraint = bool(
+        _actor_posture["locks_offense"]
+        and not _is_break_free_action
+        and not _is_defensive_action
+        and stat_name != "ITEM"
+        and c_type not in ("DIPLOMACY_TAUNT", "WEAKNESS_EXPLOIT", "EVADE_TACTICAL_FLEE", "STEALTH_VANISH")
+        and action.get("combat_tactical_archetype") != "combat_parley"
+        and str(action.get("discipline") or "").lower() not in ("heal", "support", "buff", "shield", "cleanse")
+    )
     if target_enemy:
         enemy_arch = target_enemy.get("archetype", "Brute")
         enemy_armor = get_enemy_armor_profile(enemy_arch)
@@ -553,13 +608,29 @@ def resolve_player_step(
                 tier = "success"
             else:
                 tier = "fail"
+        elif _is_break_free_action:
+            p_str_bf = get_combatant_stat(acting_char_data, "STR", 5)
+            p_agi_bf = get_combatant_stat(acting_char_data, "AGI", 5)
+            m_str_bf = get_combatant_stat(target_enemy, "STR", 3)
+            bf_chance = max(20, min(95, 55 + (max(p_str_bf, p_agi_bf) - m_str_bf) * 8))
+            tier = "success" if int(_rng.randint(1, 100)) <= bf_chance else "fail"
+        elif c_type == "STEALTH_VANISH" or action.get("action_category") == "stealth":
+            van_odds = compute_combat_vanish_odds(session, acting_char_data, target_enemy, equipped_items=equipped_list)
+            tier = "success" if int(_rng.randint(1, 100)) <= int(van_odds["success_chance"]) else "fail"
         else:
-            cover_eva_delta = 0.0
-            if isinstance(combat_ctx, CombatContext):
-                t_name = str(target_enemy.get("name") or "")
-                t_cov = float(combat_ctx.cover_by_actor.get(t_name, 0) or 0)
-                if t_cov > 0:
-                    cover_eva_delta = -t_cov
+            _atk_range_band = resolve_attack_range_band(action, player_weapon, action.get("attack_type"))
+            _cov_eva, _cov_dt = compute_effective_cover_modifiers(
+                str(target_enemy.get("name") or ""),
+                combat_ctx if isinstance(combat_ctx, CombatContext) else None,
+                range_band=_atk_range_band,
+            )
+            cover_eva_delta = float(-_cov_eva)
+            if _cov_dt > 0:
+                enemy_attrs["innate_phys_dt"] = int(enemy_attrs.get("innate_phys_dt", 0) or 0) + _cov_dt
+                enemy_attrs["innate_magic_dt"] = int(enemy_attrs.get("innate_magic_dt", 0) or 0) + _cov_dt
+            _t_posture = resolve_actor_posture_state(session, target_enemy)
+            _t_post_eva = _t_posture["melee_eva_mod"] if _atk_range_band == "melee" else _t_posture["ranged_eva_mod"]
+            _eff_enemy_eva = max(0.0, float(enemy_attrs.get("eva", 11)) + float(_t_post_eva))
             is_spell_action = bool(
                 c_type in ("MAGIC_SPELL", "MAGIC_ATTACK")
                 or action.get("action_category") == "magic"
@@ -570,7 +641,7 @@ def resolve_player_step(
             eff_acc = float(player_attrs.get("acc", 66)) * float(p_mods.get("accuracy_mult", 1.0))
             hit_c = compute_hit_chance(
                 eff_acc,
-                float(enemy_attrs.get("eva", 11)),
+                _eff_enemy_eva,
                 stance_acc_mod=profile_acc_mod,
                 cover_eva_delta=cover_eva_delta,
                 status_acc_bonus=float(p_mods.get("accuracy_bonus", 0.0)),
@@ -587,7 +658,37 @@ def resolve_player_step(
             roll_res = resolve_attack_roll(hit_c, crit_c, rng=_rng)
             tier = roll_res["tier"]
 
-        if action.get("incursion_non_damage_turn"):
+        if _is_offensive_blocked_by_restraint:
+            combat_log.append(
+                f"⛓️ **{acting_char_name}** is **Restrained** and cannot execute offensive actions until they **Break Free**!"
+            )
+        elif _is_break_free_action:
+            if tier in ("crit_success", "success"):
+                _rest_tokens = ("restrained", "restraint", "bound", "tied", "shackled", "handcuffed", "grappled", "pinned down", "tethered")
+                acting_char_data["status_effects"] = [
+                    s for s in (acting_char_data.get("status_effects") or [])
+                    if not any(tok in normalize_status_effect(s)["name"].lower() for tok in _rest_tokens)
+                ]
+                acting_char_data["tether_type"] = "none"
+                acting_char_data["tether"] = "none"
+                if isinstance(session, dict) and isinstance(session.get("physical_state"), dict):
+                    _ps_actors = session["physical_state"].get("actors")
+                    if isinstance(_ps_actors, dict):
+                        for _ak, _av in _ps_actors.items():
+                            if str(_ak).lower() == acting_char_name.lower() and isinstance(_av, dict):
+                                _av["tether_type"] = "none"
+                                _av["tether"] = "none"
+                _new_post = resolve_actor_posture_state(session, acting_char_data)
+                if isinstance(combat_ctx, CombatContext):
+                    combat_ctx.extra.setdefault("posture_by_actor", {})[acting_char_name] = _new_post
+                    combat_ctx.actor_stat_deltas.setdefault(acting_char_name, {})["init_mod"] = int(_new_post["init_mod"])
+                ctx["_queue_dirty"] = True
+                ctx.setdefault("player_status_sync_by_name", {})[acting_char_name] = list(acting_char_data.get("status_effects") or [])
+                ctx.setdefault("player_status_replace_names", set()).add(acting_char_name)
+                combat_log.append(f"⛓️ **{acting_char_name}** broke free from their restraints!")
+            else:
+                combat_log.append(f"⛓️ **{acting_char_name}** struggled against their restraints, but remains **Restrained**!")
+        elif action.get("incursion_non_damage_turn"):
             combat_log.append(
                 f"🛡️ **{acting_char_name}** focused on containment procedures against **{target_enemy['name']}** without dealing lethal damage!"
             )
@@ -858,7 +959,7 @@ def resolve_player_step(
             else:
                 combat_log.append(f"🎒 **{acting_char_name}** used item: {item_display_name}.")
 
-        elif c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard":
+        elif c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard" or _custom_wants_cover:
             g_dt = 6 + int(player_attrs.get("shield_defend_dt_bonus", 0) or 0)
             g_blk = 30 + int(player_attrs.get("shield_defend_block_bonus", 0) or 0)
             apply_status_effect(acting_char_data, f"Defensive Guard [+{g_dt} DT, +{g_blk}% Block] [1 turn]", source="guard")
@@ -874,9 +975,29 @@ def resolve_player_step(
                 if gained_mp > 0:
                     player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) + gained_mp
                     guard_mp_note = f" Restored **+{gained_mp} MP** via Guard Focus!"
-            combat_log.append(
-                f"🛡️ **{acting_char_name}** braces and assumes a defensive guard! (+{g_dt} DT and +{g_blk}% Block chance for incoming attacks!){guard_mp_note}"
-            )
+            _cov_prop_to_anchor: Optional[Dict[str, Any]] = None
+            if action.get("grants_cover") and action.get("cover_prop_name"):
+                _cov_prop_to_anchor = {
+                    "name": str(action["cover_prop_name"]),
+                    "slug": str(action.get("cover_prop_slug") or _spatial_slugify(str(action["cover_prop_name"]))),
+                    "cover_bonus": int(action.get("cover_bonus") or 2),
+                }
+            elif _custom_cover_prop is not None and _custom_wants_cover:
+                _cov_prop_to_anchor = dict(_custom_cover_prop)
+            if _cov_prop_to_anchor is not None:
+                _anch = anchor_actor_cover(session, acting_char_data, _cov_prop_to_anchor, user_id=acting_user_id)
+                _anch_bonus = int(_anch.get("cover_bonus") or 2)
+                if isinstance(combat_ctx, CombatContext):
+                    combat_ctx.cover_by_actor[acting_char_name] = _anch_bonus
+                    combat_ctx.extra.setdefault("cover_details_by_actor", {})[acting_char_name] = resolve_cover_bonuses(_anch_bonus)
+                _cov_tier_txt = "Heavy" if _anch_bonus >= 4 else "Light"
+                combat_log.append(
+                    f"🛡️ **{acting_char_name}** ducks behind **{_anch.get('focal_point', _cov_prop_to_anchor['name'])}** ({_cov_tier_txt} Cover) and braces defensively! (+{g_dt} DT and +{g_blk}% Block chance){guard_mp_note}"
+                )
+            else:
+                combat_log.append(
+                    f"🛡️ **{acting_char_name}** braces and assumes a defensive guard! (+{g_dt} DT and +{g_blk}% Block chance for incoming attacks!){guard_mp_note}"
+                )
 
         elif c_type == "DIPLOMACY_TAUNT" or action.get("action_category") == "taunt":
             if tier in ("crit_success", "success"):
@@ -1160,6 +1281,14 @@ def resolve_player_step(
         else:
             action_stance = action.get("stance")
             attack_type = action.get("attack_type")
+            _melee_band_chk = resolve_attack_range_band(action, player_weapon, attack_type)
+            if _melee_band_chk == "melee" and clear_actor_cover(session, acting_char_data, user_id=acting_user_id):
+                if isinstance(combat_ctx, CombatContext):
+                    combat_ctx.cover_by_actor.pop(acting_char_name, None)
+                    _cd_map = combat_ctx.extra.get("cover_details_by_actor")
+                    if isinstance(_cd_map, dict):
+                        _cd_map.pop(acting_char_name, None)
+                combat_log.append(f"🏃 **{acting_char_name}** left cover to close into melee.")
             eff_weapon_meta = dict(player_weapon)
             active_coat = hydrate_weapon_coating(acting_char_data)
             if isinstance(active_coat, dict) and int(active_coat.get("rounds", 0) or 0) > 0 and active_coat.get("element"):
@@ -1318,6 +1447,39 @@ def resolve_player_step(
             for db_proc in (anom_passives.get("on_hit_debuffs") or []):
                 if isinstance(db_proc, dict) and db_proc.get("status") and _rng.random() < float(db_proc.get("chance", 0.20)):
                     try_inflict_status(target_enemy, enemy_attrs, f"{db_proc['status']} [2 turns]", combat_log)
+
+        if not _is_offensive_blocked_by_restraint and not _is_break_free_action:
+            _sp_for_noise = None
+            if action.get("spell_id"):
+                from mechanics.magic.spells import get_spell as _get_sp_noise
+                _sp_for_noise = _get_sp_noise(str(action["spell_id"]))
+            _act_noise = classify_combat_action_noise(
+                action,
+                weapon_meta=player_weapon,
+                spell=_sp_for_noise,
+                combat_log=combat_log,
+            )
+            if _act_noise >= LOUD_COMBAT_NOISE_THRESHOLD:
+                ctx["round_max_noise"] = max(int(ctx.get("round_max_noise", 0) or 0), _act_noise)
+                if isinstance(session, dict):
+                    _sb_st = session.setdefault("_spatial_bridge_state", {})
+                    if isinstance(_sb_st, dict):
+                        _sb_st["max_noise_level"] = max(int(_sb_st.get("max_noise_level", 0) or 0), _act_noise)
+                _alert_res = apply_combat_acoustic_alert(
+                    session,
+                    _act_noise,
+                    location_node_id=str(session.get("current_node_id") or "") if isinstance(session, dict) else "",
+                    persist_db=False,
+                )
+                if _alert_res is not None:
+                    _record_spatial_impact(
+                        combat_ctx if isinstance(combat_ctx, CombatContext) else None,
+                        session,
+                        impact_id="acoustic_alert",
+                        label_key="combat.impact.acoustic_alert",
+                        fallback_key="impact.acoustic_alert",
+                        extra_fields={"noise": _alert_res["noise"]},
+                    )
 
     if is_anom_combat and isinstance(session, dict):
         pips_map[uid_pip_key] = update_encounter_pips(

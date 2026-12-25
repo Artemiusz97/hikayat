@@ -2076,6 +2076,10 @@ def _enrich_session_for_client_body(
             from mechanics.world.locations.realms import build_session_realm_summary
             r_sum = build_session_realm_summary(int(session["id"]), session.get("current_node_id"))
             curr_r = r_sum.get("current_realm")
+            _curr_exit_mode = str((curr_r or {}).get("exit_mode") or "open")
+            _curr_pacified = bool((curr_r or {}).get("pacified"))
+            _lockdown_active = bool(_curr_exit_mode == "lockdown_until_cleared" and not _curr_pacified)
+            session["lockdown_until_cleared"] = _lockdown_active
             session["realm_hud"] = {
                 "show_realm_badge": bool(r_sum.get("show_realm_badge")),
                 "visible_realm_count": int(r_sum.get("visible_realm_count") or 0),
@@ -2092,6 +2096,9 @@ def _enrich_session_for_client_body(
                 "is_mobile_vessel": bool((curr_r or {}).get("is_mobile_vessel")),
                 "docked_realm_id": str((curr_r or {}).get("docked_realm_id") or ""),
                 "docked_realm_name": str((curr_r or {}).get("docked_realm_name") or ""),
+                "exit_mode": _curr_exit_mode,
+                "pacified": _curr_pacified,
+                "lockdown_until_cleared": _lockdown_active,
             }
         except Exception as e_rh:
             logger.debug(f"Could not enrich realm_hud for session: {e_rh}")

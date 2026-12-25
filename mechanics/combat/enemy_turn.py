@@ -19,6 +19,14 @@ from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import is_actor_combat_vanished
 
 from .bridge import CombatContext
+from .bridges.spatial_bridge import (
+    _record_triggered_impact as _record_spatial_impact,
+    _slugify as _spatial_slugify,
+    apply_combat_garment_and_composure_wear,
+    compute_effective_cover_modifiers,
+    resolve_actor_posture_state,
+    resolve_attack_range_band,
+)
 from .formulas import (
     calculate_tactical_damage,
     compute_crit_chance,
@@ -502,16 +510,24 @@ def resolve_enemy_step(
                 e_amp_cur[str(ek).lower()] = min(0.60, round(float(e_amp_cur.get(str(ek).lower(), 0.0) or 0.0) + float(ev or 0.0), 3))
             enemy_atk_attrs["elemental_amp"] = e_amp_cur
 
-    cover_eva_delta = 0.0
-    if isinstance(combat_ctx, CombatContext):
-        cov_val = float(combat_ctx.cover_by_actor.get(target_name, 0) or 0)
-        if cov_val > 0:
-            cover_eva_delta = -cov_val
+    _e_range_band = "ranged" if is_magic_intent else resolve_attack_range_band(None, enemy_weapon)
+    _e_cov_eva, _e_cov_dt = compute_effective_cover_modifiers(
+        target_name,
+        combat_ctx if isinstance(combat_ctx, CombatContext) else None,
+        range_band=_e_range_band,
+    )
+    cover_eva_delta = float(-_e_cov_eva)
+    if _e_cov_dt > 0:
+        target_attrs["innate_phys_dt"] = int(target_attrs.get("innate_phys_dt", 0) or 0) + _e_cov_dt
+        target_attrs["innate_magic_dt"] = int(target_attrs.get("innate_magic_dt", 0) or 0) + _e_cov_dt
+    _t_posture_e = resolve_actor_posture_state(session, chosen_target)
+    _t_post_eva_e = _t_posture_e["melee_eva_mod"] if _e_range_band == "melee" else _t_posture_e["ranged_eva_mod"]
+    _eff_target_eva_e = max(0.0, float(target_attrs.get("eva", 11)) + float(_t_post_eva_e))
 
     eff_e_acc = float(enemy_atk_attrs.get("acc", 66)) * float(e_mods.get("accuracy_mult", 1.0))
     hit_chance = compute_hit_chance(
         eff_e_acc,
-        float(target_attrs.get("eva", 11)),
+        _eff_target_eva_e,
         stance_acc_mod=stance_acc_mod,
         cover_eva_delta=cover_eva_delta,
         status_acc_bonus=float(e_mods.get("accuracy_bonus", 0.0)),
@@ -659,17 +675,28 @@ def resolve_enemy_step(
                                 f"⚡ **Anomalous Retaliation Ward:** **{target_name}**'s gear inflicted **{_r_ail}** on **{enemy['name']}**!"
                             )
 
-            has_combat_armor = bool(t_equipped.get("Armor")) or (target_attrs.get("base_dt", 0) > 2)
-            if not has_combat_armor:
-                is_severe = (
-                    actual_dmg >= 8
-                    or e_tier == "crit_success"
-                    or any(d in enemy_weapon.get("damage_types", {}) for d in ("fire", "acid", "slashing"))
-                    or any(a in enemy_weapon.get("attack_types", []) for a in ("slash", "hack", "thrust"))
+            _eff_t_max_hp = int(target_attrs.get("effective_max_hp") or target_max_hp or 100)
+            _e_dmg_types = list((enemy_weapon.get("damage_types") or {}).keys())
+            _wear_res = apply_combat_garment_and_composure_wear(
+                session,
+                chosen_target,
+                damage_taken=actual_dmg,
+                effective_max_hp=_eff_t_max_hp,
+                damage_types=_e_dmg_types,
+                defeat_extracted=False,
+                persist_db=False,
+            )
+            if _wear_res is not None:
+                _record_spatial_impact(
+                    combat_ctx if isinstance(combat_ctx, CombatContext) else None,
+                    session,
+                    impact_id=f"garment_wear_{_spatial_slugify(target_name)}",
+                    label_key="combat.impact.garment_wear",
+                    fallback_key="impact.garment_wear",
+                    actor=target_name,
+                    extra_fields={"composure": _wear_res["composure"]},
                 )
-                if is_severe and try_inflict_status(chosen_target, target_attrs, "Torn / Scorched Clothes [-1 CHA] [2 turns]", combat_log):
-                    combat_log.append(f"🧵 **{target_name}**'s civilian clothes were torn and scorched by the blow! (-1 CHA for 2 turns)")
-                    ctx.setdefault("player_status_sync_by_name", {})[target_name] = list(chosen_target.get("status_effects", []))
+                combat_log.append(f"🧵 **{target_name}**'s outfit was disheveled by the blow!")
         else:
             companion_damage_by_name[target_name] = companion_damage_by_name.get(target_name, 0) + actual_dmg
             _sync_companion_after_hit(chosen_target, target_name, ctx["current_npcs"], active_party_npcs)

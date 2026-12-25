@@ -1279,6 +1279,29 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             status_sync_map[wp_name] = list(st_list)
             if wp_char.get("user_id") is not None:
                 status_effects_by_uid[int(wp_char["user_id"])] = list(st_list)
+            from .bridges.spatial_bridge import (
+                _record_triggered_impact as _rec_sp_imp,
+                _slugify as _sp_slug,
+                apply_combat_garment_and_composure_wear,
+            )
+            _def_wear = apply_combat_garment_and_composure_wear(
+                session,
+                wp_char,
+                damage_taken=int(player_damage_by_name.get(wp_name, 0) or 0),
+                effective_max_hp=eff_max_hp,
+                defeat_extracted=True,
+                persist_db=False,
+            )
+            if _def_wear is not None:
+                _rec_sp_imp(
+                    combat_ctx_obj,
+                    session,
+                    impact_id=f"garment_wear_{_sp_slug(wp_name)}",
+                    label_key="combat.impact.garment_wear",
+                    fallback_key="impact.garment_wear",
+                    actor=wp_name,
+                    extra_fields={"composure": _def_wear["composure"]},
+                )
             if l_cid in vitals_ledger:
                 record_vitals_event(
                     vitals_ledger,
@@ -1345,27 +1368,19 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         if isinstance(session, dict):
             session["nearby_enemies"] = []
     elif terminal_outcome == "retreat":
-        dest_nid = initial_from_node_id
-        dest_loc = initial_from_location
-        if sess_id_cbt > 0 and initial_from_node_id:
-            try:
-                from mechanics.world.locations.pathfinding import resolve_flee_destination
-                r_nid, r_loc = resolve_flee_destination(sess_id_cbt, initial_from_node_id, initial_previous_node_id or None)
-                if r_nid:
-                    dest_nid = r_nid
-                if r_loc:
-                    dest_loc = r_loc
-            except Exception:
-                pass
-        retreat_block = {
-            "from_location": initial_from_location or "the battlefield",
-            "to_location": dest_loc or initial_from_location or "nearby cover",
-            "to_node_id": dest_nid,
-            "lockdown_blocked": False,
-        }
+        from .bridges.spatial_bridge import clear_actor_cover, resolve_combat_retreat
+        retreat_block = resolve_combat_retreat(
+            session,
+            initial_from_node_id,
+            initial_previous_node_id,
+            from_location=initial_from_location,
+        )
+        dest_nid = str(retreat_block.get("to_node_id") or initial_from_node_id)
+        dest_loc = str(retreat_block.get("to_location") or initial_from_location)
         cleared_combat_status_sync = True
         for wp_char, _l_cid, _s_hp, _s_thp, _s_mp in working_start_snapshots:
             clear_combat_statuses(wp_char)
+            clear_actor_cover(session, wp_char, user_id=wp_char.get("user_id"))
             status_sync_map[str(wp_char.get("name") or "Hero")] = list(wp_char.get("status_effects") or [])
         active_party_npcs = stabilize_downed_companions(active_party_npcs, clear_statuses=True)
         if isinstance(session, dict):
@@ -1490,6 +1505,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
 
     if combat_over and isinstance(session, dict):
         session.pop("_social_bridge_state", None)
+        session.pop("_spatial_bridge_state", None)
         clear_all_combat_vanished(session)
 
     enemies_report_rows: List[Dict[str, Any]] = []

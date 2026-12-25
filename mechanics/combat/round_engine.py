@@ -19,7 +19,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Set
 
 from .ally_turn import resolve_ally_step
 from .attributes import calculate_combat_attributes
-from .bridge import CombatContext, gather_combat_context, get_scenario_adapter
+from .bridge import CombatContext, emit_combat_event, gather_combat_context, get_scenario_adapter
+from .bridges.spatial_bridge import LOUD_COMBAT_NOISE_THRESHOLD, resolve_actor_posture_state
 from .enemy_turn import _build_pre_lethal_callback, resolve_enemy_step
 from .initiative import (
     ACTION_PRIORITY,
@@ -227,12 +228,23 @@ def _resolve_actor_for_init(
     return view
 
 
-def _resolve_context_init_mod(actor: Mapping[str, Any], combat_ctx: Optional[CombatContext]) -> int:
+def _resolve_context_init_mod(
+    actor: Mapping[str, Any],
+    combat_ctx: Optional[CombatContext],
+    *,
+    session: Any = None,
+) -> int:
     mod = int(actor.get("context_init_mod", 0) or 0)
+    name = str(actor.get("name") or "").strip()
+    tracked_posture = False
     if isinstance(combat_ctx, CombatContext):
-        name = str(actor.get("name") or "").strip()
+        posture_map = combat_ctx.extra.get("posture_by_actor")
+        if name and isinstance(posture_map, Mapping) and name in posture_map:
+            tracked_posture = True
         if name and isinstance(combat_ctx.actor_stat_deltas.get(name), Mapping):
             mod += int(combat_ctx.actor_stat_deltas[name].get("init_mod", 0) or 0)
+    if not tracked_posture:
+        mod += int(resolve_actor_posture_state(session if isinstance(session, Mapping) else None, actor)["init_mod"])
     return mod
 
 
@@ -304,7 +316,7 @@ def build_round_queue(
         if is_ambush_opener and side == "player" and action_prio == ACTION_PRIORITY["standard"]:
             action_prio = ACTION_PRIORITY["ambush"]
         status_init_mod, status_names = _snapshot_actor_init_state(actor)
-        context_init_mod = _resolve_context_init_mod(actor, combat_ctx)
+        context_init_mod = _resolve_context_init_mod(actor, combat_ctx, session=session)
         jitter = int(rng.randint(0, 6))
         eff_agi = int(init_view.get("effective_agi") if init_view.get("effective_agi") is not None else get_combatant_stat(init_view, "AGI", 3))
         score = compute_initiative_score(
@@ -374,7 +386,7 @@ def _resort_remaining_queue_if_needed(
     for entry in remaining_queue:
         actor = entry["actor"]
         new_init_mod, new_names = _snapshot_actor_init_state(actor)
-        new_ctx_mod = _resolve_context_init_mod(actor, combat_ctx)
+        new_ctx_mod = _resolve_context_init_mod(actor, combat_ctx, session=ctx.get("session"))
         if (
             new_init_mod != entry["status_init_mod"]
             or new_ctx_mod != entry["context_init_mod"]
@@ -861,6 +873,19 @@ def execute_dynamic_round(ctx: dict[str, Any], rng: random.Random) -> dict[str, 
         for pc in player_chars
         if isinstance(pc, dict) and int(pc.get("hp", 0) or 0) <= 0
     ]
+    from mechanics.narrative.scene.events import CombatRoundResolvedEvent
+    _r_noise = int(ctx.get("round_max_noise", 0) or 0)
+    emit_combat_event(
+        CombatRoundResolvedEvent(
+            session_id=int(ctx.get("sess_id_cbt") or 0),
+            turn=int(ctx.get("turn_count_cbt") or 0),
+            round_number=max(1, int(ctx.get("turn_count_cbt") or 1)),
+            round_log=list(ctx.get("combat_log") or ()),
+            noise_level="loud" if _r_noise >= LOUD_COMBAT_NOISE_THRESHOLD else "normal",
+            actor_damage_taken={str(k): int(v or 0) for k, v in (ctx.get("player_damage_by_name") or {}).items()},
+            party_uids=[int(pc["user_id"]) for pc in player_chars if isinstance(pc, dict) and pc.get("user_id") is not None],
+        )
+    )
     populate_enemy_hud_telemetry(enemies, ctx.get("threat_ledger"), living_allies)
     return ctx
 

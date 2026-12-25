@@ -161,6 +161,7 @@ STATUS_REGISTRY: Dict[str, Dict[str, Any]] = {
     "stun": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
     "staggered": _reg_entry(category="cc", damage_taken_mult=1.25, hard_cc=True),
     "prone": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
+    "restrained": _reg_entry(category="cc", hard_cc=True),
     "paralyzed": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
     "frozen": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
     "asleep": _reg_entry(category="cc", skip_turn=True, hard_cc=True),

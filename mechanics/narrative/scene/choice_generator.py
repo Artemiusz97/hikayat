@@ -1035,7 +1035,34 @@ def generate_categorized_combat_actions(
 
     g_dt = 6 + int(p_attrs.get("shield_defend_dt_bonus", 0) or 0)
     g_blk = 30 + int(p_attrs.get("shield_defend_block_bonus", 0) or 0)
-    tactics.append(_sync_deck_card_fields({
+    from localization import get_combat_bridge_label
+    from mechanics.combat.bridges.spatial_bridge import (
+        is_session_realm_locked_down,
+        resolve_actor_posture_state,
+        resolve_best_room_cover_prop,
+    )
+    from mechanics.stealth import resolve_actor_cover_bonus
+
+    _cg_lang = str((session or {}).get("narration_language") or (session or {}).get("language") or "en").strip().lower()[:2] or "en"
+    _already_in_cover = False
+    _best_cover_prop = None
+    if isinstance(session, dict):
+        _cg_st = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
+        _cg_anchors = _cg_st.get("player_anchors") if isinstance(_cg_st.get("player_anchors"), dict) else {}
+        _uid_key_cg = f"user_{int(user_id)}" if user_id is not None else ""
+        _char_key_cg = f"char_{str(char.get('name') or '').strip().lower().replace(' ', '_')}"
+        _rec_cg = _cg_anchors.get(_uid_key_cg) or _cg_anchors.get(_char_key_cg) or _cg_anchors.get("player")
+        if isinstance(_rec_cg, dict) and _rec_cg.get("cover_active"):
+            _rec_nid_cg = str(_rec_cg.get("node_id") or "").strip()
+            _cur_nid_cg = str(session.get("current_node_id") or "").strip()
+            if not (_rec_nid_cg and _cur_nid_cg and _rec_nid_cg != _cur_nid_cg):
+                _already_in_cover = True
+        if not _already_in_cover:
+            _already_in_cover = bool(resolve_actor_cover_bonus(session, user_id=user_id, is_stealth_action=False) > 0)
+        if not _already_in_cover:
+            _best_cover_prop = resolve_best_room_cover_prop(session, user_id=user_id)
+
+    _guard_card: dict[str, Any] = {
         "label": "🛡️ Defensive Guard & Brace",
         "stat": "END",
         "requirement": 0,
@@ -1047,7 +1074,53 @@ def generate_categorized_combat_actions(
         "action_priority": ACTION_PRIORITY["defend"],
         "tactical_tags": ["AUTO", "+80 Priority", f"+{g_dt} DT", f"+{g_blk}% Block"],
         "label_detail": f"Brace defensively (+{g_dt} DT, +{g_blk}% Block, +15% MP focus; guaranteed AUTO, +80 priority)",
-    }))
+    }
+    if _best_cover_prop is not None:
+        _cov_tier_lbl = get_combat_bridge_label(
+            "mod.cover_heavy" if _best_cover_prop["cover_tier"] == "heavy" else "mod.cover_light",
+            _cg_lang,
+        )
+        _guard_card["label"] = f"🛡️ {get_combat_bridge_label('mod.brace_take_cover', _cg_lang, prop=_best_cover_prop['name'])}"
+        _guard_card["cover_prop_name"] = _best_cover_prop["name"]
+        _guard_card["cover_prop_slug"] = _best_cover_prop["slug"]
+        _guard_card["cover_bonus"] = int(_best_cover_prop["cover_bonus"])
+        _guard_card["cover_tier"] = _best_cover_prop["cover_tier"]
+        _guard_card["target_prop_slug"] = _best_cover_prop["slug"]
+        _guard_card["grants_cover"] = True
+        _guard_card["tactical_tags"] = ["AUTO", "+80 Priority", _cov_tier_lbl, f"+{g_dt} DT", f"+{g_blk}% Block"]
+        _guard_card["label_detail"] = (
+            f"Take {_cov_tier_lbl} behind {_best_cover_prop['name']} and brace (+{g_dt} DT, +{g_blk}% Block, +15% MP focus; AUTO, +80 priority)"
+        )
+    tactics.append(_sync_deck_card_fields(_guard_card))
+
+    # Restrained posture locks offensive slots and surfaces Break Free
+    _posture_cg = resolve_actor_posture_state(session if isinstance(session, dict) else None, char)
+    if _posture_cg.get("is_restrained"):
+        for _off_card in attacks:
+            if isinstance(_off_card, dict):
+                _off_card["disabled"] = True
+                _off_card["locked_by_restraint"] = True
+        for _mag_card in magic:
+            if isinstance(_mag_card, dict) and str(_mag_card.get("discipline") or "attack").lower() not in ("heal", "support", "buff", "shield", "cleanse"):
+                _mag_card["disabled"] = True
+                _mag_card["locked_by_restraint"] = True
+        _esc_stat = "STR" if _get_stat_val(char, "STR") >= _get_stat_val(char, "AGI") else "AGI"
+        _esc_dc = calculate_opposed_dc(_get_stat_val(char, _esc_stat), monster_stats.get("STR", 3), player_luk)
+        tactics.insert(0, _sync_deck_card_fields({
+            "label": f"⛓️ {get_combat_bridge_label('mod.break_free', _cg_lang)}",
+            "stat": _esc_stat,
+            "requirement": _esc_dc,
+            "hit_chance": _dc_to_pct(_esc_dc),
+            "mp_cost": 0,
+            "choice_type": "REPOSITION",
+            "combat_tactical_archetype": "break_free",
+            "sub_intent": "break_free",
+            "is_break_free": True,
+            "action_category": "tactics",
+            "action_priority": ACTION_PRIORITY["quick"],
+            "tactical_tags": ["Break Free", "+20 Priority"],
+            "label_detail": "Break out of restraints to unlock offensive actions and clear the Initiative/EVA penalty",
+        }))
 
     # AGI Tactic: Vanish into Shadows (only if not already vanished)
     if not is_vanished:
@@ -1258,6 +1331,9 @@ def generate_categorized_combat_actions(
         "tactical_tags": ["Flee", "+20 Priority"],
         "label_detail": "Attempt to disengage from combat and retreat to safety",
     })
+    if is_session_realm_locked_down(session if isinstance(session, dict) else None):
+        flee_action["lockdown_blocked"] = True
+        flee_action["disabled"] = True
 
     # Ensure all actions have target_entity, intent, sub_intent, target_npc, and synced metadata
     for act in attacks:
