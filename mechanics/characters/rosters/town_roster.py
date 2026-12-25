@@ -2120,10 +2120,14 @@ def get_active_shop_clerk_for_location(
         wr_nm = str(wr_row.get("name") or "").strip().lower()
         if wr_id:
             inactive_wr_keys.add(wr_id)
-            inactive_wr_keys.add(slugify_npc_id(wr_id))
+            s_id = slugify_npc_id(wr_id)
+            if s_id:
+                inactive_wr_keys.add(s_id)
         if wr_nm:
             inactive_wr_keys.add(wr_nm)
-            inactive_wr_keys.add(slugify_npc_id(wr_nm))
+            s_nm = slugify_npc_id(wr_nm)
+            if s_nm:
+                inactive_wr_keys.add(s_nm)
 
     curr_day, curr_min, _ = db.get_session_time(session_id)
     safe_min = int(curr_min or 480) % 1440

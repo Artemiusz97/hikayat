@@ -763,6 +763,20 @@ def format_innate_ability_details(innate_abilities: List[Any]) -> List[Dict[str,
     return details
 
 
+def format_anomalous_tag_label(tag: str | None) -> str:
+    """Return the canonical display label for an Anomalous Incursions NPC tag."""
+    key = str(tag or "").strip().lower()
+    if key == TAG_SPECIAL_AGENT:
+        return "Special Agent"
+    if key == TAG_FOLKLORE_LOCAL:
+        return "Spirit Resident"
+    if key == TAG_FOLKLORE_VILLAGER:
+        return "Folklore Spirit"
+    if key == TAG_ANOMALY_ENTITY:
+        return "Anomaly"
+    return "Civilian"
+
+
 def hydrate_anomalous_npc_profile(
     entity: Dict[str, Any],
     session_id: int = 0,
@@ -804,13 +818,13 @@ def hydrate_anomalous_npc_profile(
         fl_stats = compute_civilian_combat_stats(role_text=role_text, seed_str=f"{session_id}:{name.lower()}")
         return {
             "anomalous_npc_tag": TAG_FOLKLORE_LOCAL,
-            "anomalous_tag_label": "Folklore Local",
+            "anomalous_tag_label": format_anomalous_tag_label(TAG_FOLKLORE_LOCAL),
             "is_special_agent": False,
             "is_folklore_villager": False,
             "is_folklore_local": True,
             "can_recruit_companion": False,
             "agent_tier": 0,
-            "rank_title": role_text or "Folklore Local",
+            "rank_title": role_text or format_anomalous_tag_label(TAG_FOLKLORE_LOCAL),
             "agent_class": "",
             "faction_id": "",
             "faction_name": "",

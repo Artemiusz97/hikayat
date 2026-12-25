@@ -974,6 +974,7 @@ def _reduce_factions(session_id: int, session: dict, outcome: dict, party: list,
                         faction_id=promo_faction_id,
                         current_day=promo_day,
                         turn_number=promo_turn,
+                        scen_key=_faction_scen_key,
                     )
                     new_title = get_rank_title(promo_template, promo_target_rank)
                     db.set_character_faction_membership(first_char_id, promo_faction_id, promo_target_rank, new_title)

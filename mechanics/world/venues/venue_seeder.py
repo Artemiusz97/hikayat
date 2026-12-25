@@ -670,11 +670,33 @@ def ensure_venue_staff_seeded(
         r for r in existing_all
         if str(r.get("origin") or "").strip().lower() in _EXISTING_VENUE_ORIGINS
     ]
+    def _apply_student_part_time_overlays(
+        specs: list[Mapping[str, Any]] | tuple[Mapping[str, Any], ...],
+    ) -> None:
+        if db.is_in_readonly_uow() or not (
+            is_school_scenario(eff_scen) or scenario_data.has_school_campus_mechanics(eff_scen)
+        ):
+            return
+        for spec in specs:
+            if not isinstance(spec, Mapping) or not bool(spec.get("allow_student_part_time")):
+                continue
+            pt_slot_key = str(spec.get("slot_key") or "").strip()
+            if pt_slot_key:
+                assign_or_resolve_student_part_time_overlay(
+                    sid, nid, pt_slot_key, scen_key=eff_scen
+                )
+
     has_non_faction_staff = any(
         str(r.get("origin") or "").strip().lower() != "faction_officer"
         for r in existing
     )
     if has_non_faction_staff and not injected_slots:
+        if not db.is_in_readonly_uow() and (
+            is_school_scenario(eff_scen) or scenario_data.has_school_campus_mechanics(eff_scen)
+        ):
+            zone_node, realm_node = _resolve_node_zone_and_realm(sid, node)
+            blueprint = resolve_node_slot_blueprint(node, scen_key=eff_scen, zone_node=zone_node, realm_node=realm_node)
+            _apply_student_part_time_overlays(blueprint.get("staff_slots") or ())
         return existing
 
     existing_slot_keys = {
@@ -779,19 +801,8 @@ def ensure_venue_staff_seeded(
         if isinstance(row, dict):
             seeded_rows.append(row)
 
-    if (
-        seeded_rows
-        and not db.is_in_readonly_uow()
-        and (is_school_scenario(eff_scen) or scenario_data.has_school_campus_mechanics(eff_scen))
-    ):
-        for spec in role_specs:
-            if not isinstance(spec, Mapping) or not bool(spec.get("allow_student_part_time")):
-                continue
-            pt_slot_key = str(spec.get("slot_key") or "").strip()
-            if pt_slot_key:
-                assign_or_resolve_student_part_time_overlay(
-                    sid, nid, pt_slot_key, scen_key=eff_scen
-                )
+    if seeded_rows:
+        _apply_student_part_time_overlays(role_specs)
 
     return seeded_rows
 
@@ -888,13 +899,14 @@ def _select_roamer_candidate_records(
         if demo_policy.get("is_hidden_enclave") or not demo_policy.get("npc_spillover", True):
             continue
 
+        allow_roamers = bool(state_json.get("allow_roaming_vendors"))
         has_explicit_profile = bool(str(state_json.get("venue_profile") or "").strip())
-        if not has_explicit_profile:
-            has_excl_kw = any(bad in name for bad in ROAMER_EXCLUDE_KEYWORDS)
-            if cat == "wilderness" and not any(k in name for k in ("outpost", "crossroads", "caravan", "trading post", "camp")):
-                continue
-            if has_excl_kw:
-                continue
+        if not allow_roamers and any(bad in name for bad in ROAMER_EXCLUDE_KEYWORDS):
+            continue
+        if not has_explicit_profile and cat == "wilderness" and not any(
+            k in name for k in ("outpost", "crossroads", "caravan", "trading post", "camp")
+        ):
+            continue
 
         blueprint = resolve_node_slot_blueprint(n, scen_key=scen_key, zone_node=zone_node, realm_node=realm_node)
         explicit_tags, fallback_tags = _collect_roamer_stop_tags(n, zone_node, blueprint, scen_key)
@@ -2502,7 +2514,7 @@ def _resolve_hq_faction_for_slot(
     for cand in candidates:
         cid_low = str(cand.get("node_id") or "").strip().lower()
         for prefixes, arch in _HQ_PREFIX_TO_ARCHETYPE:
-            if any(p in cid_low for p in prefixes):
+            if any(cid_low.startswith(p) for p in prefixes):
                 for fac in (db.get_factions(sid) or []):
                     if isinstance(fac, dict) and infer_anomalous_faction_archetype(fac) == arch:
                         return fac

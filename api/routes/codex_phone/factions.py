@@ -550,6 +550,7 @@ async def _execute_faction_hq_action(session_id: int, req: FactionHQActionReques
                         faction_id=faction["faction_id"],
                         current_day=cur_day,
                         turn_number=cur_turn,
+                        scen_key=scen_key,
                     )
                     db.set_character_faction_membership(char_id, faction["faction_id"], target_rank, new_title)
 

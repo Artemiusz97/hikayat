@@ -1122,7 +1122,6 @@ def backfill_missing_faction_npc_ids(session_id: int, scen_key: str = "") -> int
     """
     import db
 
-    _ = scen_key
     sid = int(session_id or 0)
     if sid <= 0 or db.is_in_readonly_uow():
         return 0
@@ -1133,6 +1132,7 @@ def backfill_missing_faction_npc_ids(session_id: int, scen_key: str = "") -> int
         if not factions:
             return 0
         pools = _load_faction_binding_pools(sid)
+        eff_scen = str(scen_key or (pools.get("session") or {}).get("scenario") or "").strip()
         by_name = pools["by_name"]
         by_id = pools["by_id"]
         wr_rows = pools["wr_rows"]
@@ -1146,7 +1146,7 @@ def backfill_missing_faction_npc_ids(session_id: int, scen_key: str = "") -> int
         for fac in factions:
             fid = str(fac.get("faction_id") or "")
             f_arch = infer_anomalous_faction_archetype(fac)
-            is_anom_adult = _is_anomalous_adult_faction(fac)
+            is_anom_adult = _is_anomalous_adult_faction(fac, scen_key=eff_scen)
             is_spirit = is_spirit_court_faction(fac)
             roster = [dict(e) for e in (fac.get("leadership_roster") or [])]
             if not roster:
@@ -1297,7 +1297,7 @@ def bind_starter_faction_officers_to_world_roster(session_id: int, scen_key: str
         for fac in factions:
             fid = str(fac.get("faction_id") or "")
             fname = str(fac.get("name") or "")
-            is_anom_adult = is_anom_scen and _is_anomalous_adult_faction(fac)
+            is_anom_adult = is_anom_scen and _is_anomalous_adult_faction(fac, scen_key=eff_scen)
             is_spirit = is_spirit_court_faction(fac)
             is_club = is_campus_scen and (not is_anom_adult and not is_spirit) and is_school_club_faction(fac)
 

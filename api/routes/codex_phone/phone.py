@@ -248,13 +248,16 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
                             "read_only": True,
                         }
                     )
-            from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
+            from mechanics.characters.rosters.anomalous_npc_tags import (
+                classify_anomalous_npc_tag,
+                format_anomalous_tag_label,
+            )
 
             for uc in unlocked_contacts:
                 if isinstance(uc, dict) and not uc.get("is_dispatch_channel"):
                     t_uc = classify_anomalous_npc_tag(uc, session_id=session_id, scen_key=scen_key)
                     uc["anomalous_npc_tag"] = t_uc
-                    uc["anomalous_tag_label"] = "Special Agent" if t_uc == "special_agent" else "Civilian"
+                    uc["anomalous_tag_label"] = format_anomalous_tag_label(t_uc)
                     if (uc.get("basic_info") or {}).get("deceased"):
                         uc["deceased"] = True
         except Exception:
@@ -262,13 +265,16 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
     suggested_peers = await adb(get_suggested_peers, session_id, canonical_id)
     if _sd_phone.is_anomalous_incursions_scenario(scen_key) and isinstance(suggested_peers, list):
         try:
-            from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
+            from mechanics.characters.rosters.anomalous_npc_tags import (
+                classify_anomalous_npc_tag,
+                format_anomalous_tag_label,
+            )
 
             for sp_p in suggested_peers:
                 if isinstance(sp_p, dict):
                     t_sp = classify_anomalous_npc_tag(sp_p, session_id=session_id, scen_key=scen_key)
                     sp_p["anomalous_npc_tag"] = t_sp
-                    sp_p["anomalous_tag_label"] = "Special Agent" if t_sp == "special_agent" else "Civilian"
+                    sp_p["anomalous_tag_label"] = format_anomalous_tag_label(t_sp)
         except Exception:
             pass
     active_commitments = await adb(db.get_active_commitments, session_id)
@@ -523,12 +529,15 @@ async def discover_peerpulse_profile(session_id: int, req: PeerPulseDiscoverRequ
     scen_disc = session.get("scenario", "")
     if isinstance(profile, dict) and _sd_disc.is_anomalous_incursions_scenario(scen_disc):
         try:
-            from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
+            from mechanics.characters.rosters.anomalous_npc_tags import (
+                classify_anomalous_npc_tag,
+                format_anomalous_tag_label,
+            )
 
             t_p = classify_anomalous_npc_tag(profile, session_id=session_id, scen_key=scen_disc)
             profile = dict(profile)
             profile["anomalous_npc_tag"] = t_p
-            profile["anomalous_tag_label"] = "Special Agent" if t_p == "special_agent" else "Civilian"
+            profile["anomalous_tag_label"] = format_anomalous_tag_label(t_p)
         except Exception:
             pass
 
@@ -660,13 +669,16 @@ async def get_peerpulse_suggestions(session_id: int, user_id: int = Query(...), 
     scen_sugg = session.get("scenario", "")
     if _sd_sugg.is_anomalous_incursions_scenario(scen_sugg):
         try:
-            from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
+            from mechanics.characters.rosters.anomalous_npc_tags import (
+                classify_anomalous_npc_tag,
+                format_anomalous_tag_label,
+            )
 
             for sp_p in (suggestions or []):
                 if isinstance(sp_p, dict):
                     t_sp = classify_anomalous_npc_tag(sp_p, session_id=session_id, scen_key=scen_sugg)
                     sp_p["anomalous_npc_tag"] = t_sp
-                    sp_p["anomalous_tag_label"] = "Special Agent" if t_sp == "special_agent" else "Civilian"
+                    sp_p["anomalous_tag_label"] = format_anomalous_tag_label(t_sp)
         except Exception:
             pass
     return {

@@ -1777,10 +1777,13 @@ def get_discovered_world_codex_persons(
             p_copy = dict(p)
             if is_anom_wcp:
                 try:
-                    from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
+                    from mechanics.characters.rosters.anomalous_npc_tags import (
+                        classify_anomalous_npc_tag,
+                        format_anomalous_tag_label,
+                    )
                     t_val = classify_anomalous_npc_tag(p_copy, session_id=session_id, scen_key=scenario_key)
                     p_copy["anomalous_npc_tag"] = t_val
-                    p_copy["anomalous_tag_label"] = "Special Agent" if t_val == "special_agent" else "Civilian"
+                    p_copy["anomalous_tag_label"] = format_anomalous_tag_label(t_val)
                     matched_c_wcp = contact_by_name.get(n.lower())
                     if isinstance(matched_c_wcp, dict):
                         cb_wcp = _parse_contact_basic_info(matched_c_wcp)

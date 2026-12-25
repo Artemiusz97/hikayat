@@ -39,16 +39,42 @@ def _uow_ctx() -> Any:
     return nullcontext() if db.is_in_uow() else db.UnitOfWork()
 
 
-def _is_anomalous_adult_faction(faction: Mapping[str, Any] | None) -> bool:
+def _resolve_eff_scen_key(scen_key: str = "", session_id: int | None = None) -> str:
+    eff_scen = str(scen_key or "").strip()
+    if not eff_scen and session_id and int(session_id) > 0:
+        import db
+
+        meta = db.get_session_meta(int(session_id)) or {}
+        eff_scen = str(meta.get("scenario") or "").strip()
+    return eff_scen
+
+
+def _is_anomalous_adult_faction(
+    faction: Mapping[str, Any] | None,
+    scen_key: str = "",
+    *,
+    session_id: int | None = None,
+) -> bool:
     if not isinstance(faction, Mapping):
+        return False
+    eff_scen = _resolve_eff_scen_key(scen_key, session_id)
+    if not scenario_data.is_anomalous_incursions_scenario(eff_scen):
         return False
     return infer_anomalous_faction_archetype(dict(faction)) in _ANOMALOUS_ADULT_ARCHETYPES
 
 
-def _is_closed_special_cast_faction(faction: Mapping[str, Any] | None) -> bool:
+def _is_closed_special_cast_faction(
+    faction: Mapping[str, Any] | None,
+    scen_key: str = "",
+    *,
+    session_id: int | None = None,
+) -> bool:
     if not isinstance(faction, Mapping):
         return False
-    return _is_anomalous_adult_faction(faction) or is_spirit_court_faction(faction)
+    return (
+        _is_anomalous_adult_faction(faction, scen_key=scen_key, session_id=session_id)
+        or is_spirit_court_faction(faction)
+    )
 
 
 def _derive_role_key(role_or_title: Any) -> str:
@@ -164,6 +190,7 @@ def promote_player_in_roster(
     is_anomalous_5tier: bool = False,
     current_day: int = 1,
     turn_number: int = 1,
+    scen_key: str = "",
 ) -> List[Dict[str, Any]]:
     """
     Usurp the NPC at new_rank, place the player there, and shift the displaced NPC down.
@@ -175,7 +202,7 @@ def promote_player_in_roster(
     if not eff_anom_5tier and session_id and faction_id:
         import db
         fac_row = db.get_faction(int(session_id), str(faction_id))
-        if fac_row and _is_anomalous_adult_faction(fac_row):
+        if fac_row and _is_anomalous_adult_faction(fac_row, scen_key=scen_key, session_id=int(session_id)):
             eff_anom_5tier = True
 
     if eff_anom_5tier:
@@ -188,6 +215,7 @@ def promote_player_in_roster(
                 event="sync",
                 current_day=int(current_day or 1),
                 turn_number=int(turn_number or 1),
+                scen_key=scen_key,
             )
         return preserved
 
@@ -248,6 +276,7 @@ def promote_player_in_roster(
                 event="promote",
                 current_day=int(current_day or 1),
                 turn_number=int(turn_number or 1),
+                scen_key=scen_key,
             )
             if overwritten_entry is not None:
                 ov_key = str(overwritten_entry.get("npc_id") or overwritten_entry.get("name") or "").strip()
@@ -320,6 +349,7 @@ def remove_player_from_roster(
                 event="leave",
                 current_day=int(current_day or 1),
                 turn_number=int(turn_number or 1),
+                scen_key=scen_key,
             )
     return updated
 
@@ -448,6 +478,7 @@ def reconcile_faction_officer_binding(
     event: str = "sync",
     current_day: int = 1,
     turn_number: int = 1,
+    scen_key: str = "",
 ) -> Dict[str, Any]:
     """Reconcile faction `leadership_roster_json` and `world_roster` officer bindings atomically.
 
@@ -482,6 +513,7 @@ def reconcile_faction_officer_binding(
         if not target_factions:
             return summary
 
+        eff_scen = _resolve_eff_scen_key(scen_key, sid) if evt == "leave" else str(scen_key or "").strip()
         wr_rows = db.get_world_roster(sid, include_legacy_rosters=False) or []
         wr_by_id: Dict[str, Dict[str, Any]] = {}
         wr_by_name: Dict[str, Dict[str, Any]] = {}
@@ -582,7 +614,7 @@ def reconcile_faction_officer_binding(
                                 turn_number=turn_i,
                             )
                             summary["synced"] += 1
-                    elif evt == "leave" and not _is_closed_special_cast_faction(fac):
+                    elif evt == "leave" and not _is_closed_special_cast_faction(fac, scen_key=eff_scen):
                         new_nid = e_nid or slugify_npc_id(e_name)
                         new_name = e_name or new_nid
                         if new_nid and new_name:
@@ -662,6 +694,7 @@ def process_faction_succession_on_day_rollover(
     *,
     new_day: int,
     turn_number: int = 1,
+    scen_key: str = "",
 ) -> List[Dict[str, Any]]:
     """Cascade vacant faction leadership ranks atomically on day rollover.
 
@@ -683,7 +716,7 @@ def process_faction_succession_on_day_rollover(
 
     with _uow_ctx():
         sess = db.get_session(sid) or {}
-        scen_key = str(sess.get("scenario") or "fantasy")
+        eff_scen = str(scen_key or sess.get("scenario") or "fantasy")
         sess_pending = sess.get("pending_promotion") if isinstance(sess.get("pending_promotion"), dict) else {}
         factions = db.get_factions(sid) or []
         if not factions:
@@ -718,8 +751,8 @@ def process_faction_succession_on_day_rollover(
             if isinstance(fac_pending, dict) and fac_pending.get("target_rank"):
                 skip_ranks.add(int(fac_pending["target_rank"]))
 
-            is_anom_adult = _is_anomalous_adult_faction(fac)
-            is_closed = _is_closed_special_cast_faction(fac)
+            is_anom_adult = _is_anomalous_adult_faction(fac, scen_key=eff_scen)
+            is_closed = _is_closed_special_cast_faction(fac, scen_key=eff_scen)
             is_club = (not is_closed) and is_school_club_faction(fac)
             hq_node_id = _resolve_faction_hq_node_id(sid, fac)
 
@@ -913,7 +946,7 @@ def process_faction_succession_on_day_rollover(
                 # Generic procedural faction: mint fresh Rank-1 `origin="faction_officer"`
                 all_used_names = taken_names_low | used_fac_names
                 all_used_ids = taken_ids_low | used_fac_ids
-                new_name = _random_npc_name({n.title() for n in all_used_names}, scen_key)
+                new_name = _random_npc_name({n.title() for n in all_used_names}, eff_scen)
                 if new_name.lower() in all_used_names:
                     new_name = f"{new_name} II"
                 new_nid = _unique_slug_id(new_name, all_used_ids)

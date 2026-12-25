@@ -1299,7 +1299,10 @@ def _enrich_session_for_client_body(
 
             if is_anom_sess:
                 try:
-                    from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
+                    from mechanics.characters.rosters.anomalous_npc_tags import (
+                        classify_anomalous_npc_tag,
+                        format_anomalous_tag_label,
+                    )
                     anom_source = dict(c_rec) if isinstance(c_rec, dict) else {}
                     anom_source.update(n_dict)
                     t_tag = classify_anomalous_npc_tag(
@@ -1311,7 +1314,7 @@ def _enrich_session_for_client_body(
                         agent_roster_names=agent_roster_names,
                     )
                     n_dict["anomalous_npc_tag"] = t_tag
-                    n_dict["anomalous_tag_label"] = "Special Agent" if t_tag == "special_agent" else "Civilian"
+                    n_dict["anomalous_tag_label"] = format_anomalous_tag_label(t_tag)
                     n_dict["is_special_agent"] = (t_tag == "special_agent")
                     if isinstance(c_rec, dict) and (c_rec.get("basic_info") or {}).get("deceased"):
                         n_dict["deceased"] = True
