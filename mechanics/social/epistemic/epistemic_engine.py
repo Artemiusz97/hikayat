@@ -53,6 +53,7 @@ __all__ = [
     "detect_scene_witnesses",
     "resolve_containment_or_epistemic_action",
     "neutralize_witnesses_from_combat_or_skill",
+    "record_combat_witness_facts",
     "tick_epistemic_boundary_propagation",
     "resolve_fenced_epistemic_signal",
 ]
@@ -589,7 +590,7 @@ def neutralize_witnesses_from_combat_or_skill(
 
     # Surviving witnesses record a higher-severity assault/homicide crime fact (physical combat/KO only)
     survivors = [w for w in (present_witnesses or ()) if isinstance(w, Mapping) and _actor_key(w) not in neutralized]
-    if sid and neutralized and survivors and mode not in ("skill", "pact", "memory_wipe", "patron_suppress"):
+    if sid and neutralized and survivors and mode not in ("skill", "pact", "memory_wipe", "patron_suppress", "combat_contextual"):
         verb = "killing" if killed_keys else "assault"
         crime_fk = f"crime_{verb}_{_norm_key(location_node_id) or 'scene'}_{t_num}"
         db.upsert_epistemic_fact(
@@ -632,3 +633,216 @@ def neutralize_witnesses_from_combat_or_skill(
             })
 
     return updates
+
+
+_MONSTER_ENTITY_TYPES: frozenset[str] = frozenset({
+    "monster", "beast", "creature", "anomaly", "demon", "undead", "construct", "spirit", "alien",
+})
+_CIVILIAN_GUARD_TOKENS: tuple[str, ...] = (
+    "civilian", "bystander", "merchant", "student", "teacher", "guard",
+    "police", "officer", "watch", "patrol", "clerk", "villager", "citizen",
+)
+
+
+def _is_enemy_civilian_or_guard(enemy: Mapping[str, Any]) -> bool:
+    if enemy.get("is_civilian") or enemy.get("is_guard") or enemy.get("is_hostile_target") is False:
+        return True
+    e_type = str(enemy.get("entity_type") or "").strip().lower()
+    if e_type in ("civilian", "guard", "npc"):
+        return True
+    tag = str(enemy.get("anomalous_npc_tag") or "").strip().lower()
+    if tag in ("civilian", "guard", "police", "officer"):
+        return True
+    blob = " ".join(
+        str(enemy.get(k) or "").strip().lower()
+        for k in ("role", "archetype", "name")
+    )
+    return any(tok in blob for tok in _CIVILIAN_GUARD_TOKENS)
+
+
+def _is_enemy_monster_or_bounty(enemy: Mapping[str, Any]) -> bool:
+    if _is_enemy_civilian_or_guard(enemy):
+        return False
+    if (
+        enemy.get("is_monster")
+        or enemy.get("is_anomalous_manifestation")
+        or enemy.get("bounty_id")
+        or enemy.get("incursion_id")
+        or enemy.get("breach_id")
+        or enemy.get("linked_quest_id")
+    ):
+        return True
+    e_type = str(enemy.get("entity_type") or "").strip().lower()
+    if e_type in _MONSTER_ENTITY_TYPES:
+        return True
+    cats = enemy.get("categories")
+    if isinstance(cats, (list, tuple, set)):
+        if any(str(c or "").strip().lower() in _MONSTER_ENTITY_TYPES for c in cats):
+            return True
+    return False
+
+
+def record_combat_witness_facts(
+    session_id: int,
+    session: Mapping[str, Any],
+    outcome: str,
+    *,
+    location_node_id: str = "",
+    surviving_witnesses: Sequence[Mapping[str, Any]] = (),
+    enemies: Sequence[Mapping[str, Any]] = (),
+    non_lethal_ko: bool = False,
+    was_provoked: bool = False,
+    is_self_defense: bool = False,
+    is_face_concealed: bool | None = None,
+    act_payload: Mapping[str, Any] | None = None,
+    turn: int = 0,
+    persist_db: bool = True,
+    conn=None,
+) -> dict[str, Any]:
+    """Publish context-aware public-venue combat witness facts to the epistemic matrix.
+
+    - Self-defense, monster, or bounty fights emit a neutral rumor/rep fact (never `"crime"`).
+    - Unprovoked attacks on civilians/guards or lethal kills in civilized zones emit a `"crime"`
+      fact (`severity=1` for Non-Lethal KO, `severity=3` for lethal kill).
+    - Masked/face-concealed actors publish `culprit_actor_key="unknown"`.
+    """
+    sid = int(session_id or 0)
+    eff_nid = str(
+        location_node_id
+        or session.get("current_node_id")
+        or session.get("current_location_node_id")
+        or ""
+    ).strip()
+    eff_loc = str(session.get("current_location") or session.get("location") or "").strip()
+
+    witness_pool = [
+        w for w in (surviving_witnesses or ())
+        if isinstance(w, Mapping) and not w.get("is_summon") and _actor_key(w)
+    ]
+    if not witness_pool:
+        return {"published": False, "reason": "no_witnesses", "events": []}
+
+    node_row: Mapping[str, Any] | None = None
+    if sid > 0 and eff_nid:
+        try:
+            node_row = db.get_world_node(sid, eff_nid)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            node_row = None
+
+    from mechanics.characters.physical_state.venues_barriers import classify_venue_privacy_tier
+
+    privacy_tier = classify_venue_privacy_tier(
+        location_str=str((node_row or {}).get("name") or eff_loc),
+        node_id=eff_nid,
+        node=dict(node_row) if isinstance(node_row, Mapping) else None,
+    )
+    if privacy_tier != "public":
+        return {"published": False, "reason": f"non_public_venue:{privacy_tier}", "events": []}
+
+    enemy_list = [e for e in (enemies or ()) if isinstance(e, Mapping)]
+    has_civilian_or_guard = any(_is_enemy_civilian_or_guard(e) for e in enemy_list)
+    has_monster_or_bounty = bool(enemy_list) and all(_is_enemy_monster_or_bounty(e) for e in enemy_list)
+    payload_dict = dict(act_payload) if isinstance(act_payload, Mapping) else {}
+    unprovoked_flag = bool(payload_dict.get("unprovoked_attack"))
+
+    is_crime = False
+    if not is_self_defense and not has_monster_or_bounty:
+        if has_civilian_or_guard and (not was_provoked or not non_lethal_ko):
+            is_crime = True
+        elif unprovoked_flag:
+            is_crime = True
+
+    if is_face_concealed is None:
+        concealed = _is_face_concealed(session, payload_dict)
+    else:
+        concealed = bool(is_face_concealed)
+    culprit = "unknown" if concealed else "player"
+    t_num = int(turn or session.get("turn_count") or 0)
+    node_slug = _norm_key(eff_nid) or "scene"
+    subject = _actor_key(enemy_list[0]) if enemy_list else ""
+    subj_name = str(enemy_list[0].get("name") or "target") if enemy_list else "opponents"
+
+    if is_crime:
+        is_lethal = (not non_lethal_ko) and (str(outcome or "").strip().lower() == "victory")
+        category = "crime"
+        severity = 3 if is_lethal else 1
+        heat_score = 85 if is_lethal else 45
+        fact_key = f"crime_combat_{'lethal' if is_lethal else 'ko'}_{node_slug}_{t_num}"
+        summary = (
+            f"Witnessed lethal attack on {subj_name} in {eff_loc or node_slug}"
+            if is_lethal
+            else f"Witnessed assault (non-lethal KO) on {subj_name} in {eff_loc or node_slug}"
+        )
+        confidence = "firsthand"
+        meta = {"combat_fact": True, "kind": "crime", "non_lethal_ko": bool(non_lethal_ko)}
+    else:
+        # Allowed epistemic_facts categories never include 'rumor'; 'secret' keeps neutral combat rep out of crime!
+        category = "secret"
+        severity = 1
+        heat_score = 25
+        fact_key = f"rumor_combat_{node_slug}_{t_num}"
+        summary = f"Public skirmish against {subj_name} reported at {eff_loc or node_slug}"
+        confidence = "rumor"
+        meta = {"combat_fact": True, "combat_rumor": True, "kind": "neutral_rumor", "rep_tone": "neutral"}
+
+    events_out: list[dict[str, Any]] = []
+    seen_holders: set[str] = set()
+    if persist_db and sid > 0:
+        db.upsert_epistemic_fact(
+            sid,
+            fact_key,
+            category=category,
+            culprit_actor_key=culprit,
+            subject_actor_key=subject,
+            location_node_id=eff_nid,
+            summary=summary[:220],
+            severity=severity,
+            heat_score=heat_score,
+            decay_day_last_ticked=int(session.get("current_day") or 1),
+            status="active",
+            metadata=meta,
+            turn=t_num,
+            conn=conn,
+        )
+
+    for w in witness_pool:
+        hk = _actor_key(w)
+        if not hk or hk in seen_holders:
+            continue
+        seen_holders.add(hk)
+        if persist_db and sid > 0:
+            db.upsert_epistemic_knowledge(
+                sid,
+                fact_key,
+                hk,
+                confidence=confidence,
+                containment_state="active",
+                source_actor_key=hk,
+                acquisition_channel="witness",
+                hop_count=0,
+                player_aware=1,
+                turn=t_num,
+                conn=conn,
+            )
+        events_out.append({
+            "fact_key": fact_key,
+            "holder_actor_key": hk,
+            "category": category,
+            "is_crime": is_crime,
+            "severity": severity,
+            "culprit_actor_key": culprit,
+            "confidence": confidence,
+        })
+
+    return {
+        "published": True,
+        "fact_key": fact_key,
+        "category": category,
+        "is_crime": is_crime,
+        "severity": severity,
+        "culprit_actor_key": culprit,
+        "events": events_out,
+        "persisted": bool(persist_db and sid > 0),
+    }

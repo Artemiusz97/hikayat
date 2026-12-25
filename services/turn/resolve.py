@@ -2871,6 +2871,7 @@ async def _resolve_action_inner(
                     from mechanics.narrative.scene.events import CombatEndedEvent
 
                     _ev_report = dict(combat_report)
+                    _ev_report["mode"] = "combat_contextual"
                     _dead_ev = list(outcome.get("_dead_enemies") or ())
                     if not _dead_ev:
                         _dead_ev = [
@@ -2889,6 +2890,20 @@ async def _resolve_action_inner(
                         _ev_report["_combat_stealth_state"] = dict(outcome["_combat_stealth_state"])
                     if isinstance(outcome.get("_combat_wear_events"), list) and outcome["_combat_wear_events"]:
                         _ev_report["_combat_wear_events"] = [dict(ev) for ev in outcome["_combat_wear_events"] if isinstance(ev, dict)]
+                    for _pc_key in (
+                        "_combat_enemies_snapshot",
+                        "_combat_non_lethal_ko",
+                        "_combat_was_provoked",
+                        "_combat_is_self_defense",
+                        "_combat_is_face_concealed",
+                        "_combat_pre_ext_day",
+                        "_combat_pre_ext_minute",
+                        "_combat_origin_location",
+                    ):
+                        if _pc_key in outcome and outcome[_pc_key] is not None:
+                            _ev_report[_pc_key] = outcome[_pc_key]
+                    if isinstance(combat_report.get("extraction"), dict):
+                        _ev_report["extraction"] = dict(combat_report["extraction"])
                     _ev_report.setdefault(
                         "current_location",
                         str(
@@ -2939,6 +2954,15 @@ async def _resolve_action_inner(
                             persist_db=True,
                         )
                     )
+                    if isinstance(_ev_report.get("world_impacts"), list):
+                        combat_report["world_impacts"] = list(_ev_report["world_impacts"])
+                    if isinstance(_ev_report.get("extraction"), dict) and isinstance(combat_report.get("extraction"), dict):
+                        combat_report["extraction"]["medical_excuse_filed"] = bool(
+                            _ev_report["extraction"].get("medical_excuse_filed")
+                        )
+                        combat_report["extraction"]["threat_clock_delta"] = int(
+                            _ev_report["extraction"].get("threat_clock_delta") or 0
+                        )
                     if _ev_report.get("evidence_recovered"):
                         _rew_mut = combat_report.setdefault("rewards", {})
                         if isinstance(_rew_mut, dict):

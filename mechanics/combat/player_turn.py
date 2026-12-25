@@ -512,6 +512,11 @@ def resolve_player_step(
             "immunities": target_enemy.get("immunities", []),
             "physicality": target_enemy.get("physicality", "corporeal"),
         })
+        _target_intel_r1: Dict[str, Any] = {}
+        if isinstance(combat_ctx, CombatContext) and int(ctx.get("turn_count_cbt") or 1) <= 1:
+            _ti_cand = combat_ctx.target_intel.get(str(target_enemy.get("name") or "").strip())
+            if isinstance(_ti_cand, dict) and _ti_cand.get("matched"):
+                _target_intel_r1 = _ti_cand
 
         if is_anom_combat and not action.get("incursion_non_damage_turn") and not action.get("is_subdue_contain") and (target_enemy.get("taboo") or isinstance(target_enemy.get("anomaly_blueprint"), dict)):
             try:
@@ -640,13 +645,14 @@ def resolve_player_step(
             )
             profile_acc_mod = float(action.get("acc_mod", 0.0) or 0.0)
             profile_crit_bonus = float(action.get("crit_bonus", 0.0) or 0.0)
+            _intel_acc_bonus = float(_target_intel_r1.get("acc_bonus", 0.0) or 0.0)
             eff_acc = float(player_attrs.get("acc", 66)) * float(p_mods.get("accuracy_mult", 1.0))
             hit_c = compute_hit_chance(
                 eff_acc,
                 _eff_enemy_eva,
                 stance_acc_mod=profile_acc_mod,
                 cover_eva_delta=cover_eva_delta,
-                status_acc_bonus=float(p_mods.get("accuracy_bonus", 0.0)),
+                status_acc_bonus=float(p_mods.get("accuracy_bonus", 0.0)) + _intel_acc_bonus,
             )
             if is_spell_action and player_attrs.get("has_magic_channel"):
                 w_crit_bonus = float(player_attrs.get("spell_crit_bonus", player_weapon.get("crit_bonus", 0.0)))
@@ -1270,6 +1276,8 @@ def resolve_player_step(
                     target_is_wet=is_combat_target_wet(target_enemy, ctx),
                 )
                 mult = 1.60 if tier == "crit_success" else 1.15
+                if float(tactical_res.get("matchup_mult", 1.0) or 1.0) > 1.0:
+                    mult *= float(_target_intel_r1.get("weakness_dmg_mult", 1.0) or 1.0)
                 cs_dmg = max(6, int(round(tactical_res["damage"] * mult)))
                 applied_dmg = apply_damage_to_enemy(target_enemy, cs_dmg)
                 ctx["total_enemy_damage"] += applied_dmg
@@ -1331,6 +1339,9 @@ def resolve_player_step(
             profile_dmg_mult = float(action.get("dmg_mult", 1.0) or 1.0)
             if m_dmg > 0 and profile_dmg_mult != 1.0:
                 m_dmg = max(1, int(round(m_dmg * profile_dmg_mult)))
+            _intel_weak_mult = float(_target_intel_r1.get("weakness_dmg_mult", 1.0) or 1.0)
+            if m_dmg > 0 and _intel_weak_mult > 1.0 and float(tactical_res.get("matchup_mult", 1.0) or 1.0) > 1.0:
+                m_dmg = max(1, int(round(m_dmg * _intel_weak_mult)))
             if tactical_res["blocked"]:
                 combat_log.append(f"🛡️ **{target_enemy['name']}** raised their guard, mitigating 40% damage!")
 

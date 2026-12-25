@@ -49,12 +49,21 @@ from .spatial_bridge import (
     resolve_cover_bonuses,
     spatial_context_provider,
 )
+from .world_bridge import (
+    AUTHORITY_STANDING_THRESHOLD,
+    TACTICAL_INTEL_ACC_BONUS,
+    TACTICAL_INTEL_WEAKNESS_DMG_MULT,
+    handle_world_combat_ended,
+    register_world_bridge,
+    world_context_provider,
+)
 
 
 def register_all_combat_bridges() -> None:
     """Idempotently register all available combat bridge plugin packs."""
     register_social_bridge()
     register_spatial_bridge()
+    register_world_bridge()
 
 
 register_all_combat_bridges()
@@ -62,6 +71,7 @@ register_all_combat_bridges()
 __all__ = [
     "AFFINITY_DEVOTED_THRESHOLD",
     "AFFINITY_TRUSTED_THRESHOLD",
+    "AUTHORITY_STANDING_THRESHOLD",
     "CAMARADERIE_ELITE_BOSS_DELTA",
     "CAMARADERIE_STANDARD_DELTA",
     "GUARDIAN_INTERCEPT_DAMAGE_MULT",
@@ -78,6 +88,8 @@ __all__ = [
     "RESTRAINED_EVA_MOD",
     "RESTRAINED_INIT_MOD",
     "SYNERGY_FOLLOWUP_DAMAGE_MULT",
+    "TACTICAL_INTEL_ACC_BONUS",
+    "TACTICAL_INTEL_WEAKNESS_DMG_MULT",
     "TRAIT_AI_GROUPS",
     "anchor_actor_cover",
     "apply_combat_acoustic_alert",
@@ -91,10 +103,12 @@ __all__ = [
     "handle_social_combat_ended",
     "handle_spatial_combat_ended",
     "handle_spatial_combat_round_resolved",
+    "handle_world_combat_ended",
     "is_session_realm_locked_down",
     "register_all_combat_bridges",
     "register_social_bridge",
     "register_spatial_bridge",
+    "register_world_bridge",
     "resolve_actor_posture_state",
     "resolve_attack_range_band",
     "resolve_best_room_cover_prop",
@@ -104,4 +118,5 @@ __all__ = [
     "resolve_cover_bonuses",
     "social_context_provider",
     "spatial_context_provider",
+    "world_context_provider",
 ]

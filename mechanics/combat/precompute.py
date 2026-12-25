@@ -750,6 +750,20 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
     initial_from_node_id = str(session.get("current_node_id") or "").strip() if isinstance(session, dict) else ""
     initial_from_location = str(session.get("current_location") or "").strip() if isinstance(session, dict) else ""
     initial_previous_node_id = str(session.get("previous_node_id") or "").strip() if isinstance(session, dict) else ""
+    initial_day = int(session.get("current_day") or 1) if isinstance(session, dict) else 1
+    initial_minute = (
+        int(session.get("current_minute"))
+        if isinstance(session, dict) and session.get("current_minute") is not None
+        else 0
+    )
+    if sess_id_cbt > 0 and isinstance(session, dict) and session.get("current_minute") is None:
+        try:
+            initial_day, initial_minute, _ = db.get_session_time(sess_id_cbt)
+        except Exception:
+            pass
+    initial_enemies_snapshot = [dict(m) for m in enemies if isinstance(m, dict)]
+    initial_was_provoked = bool(session.get("was_provoked")) if isinstance(session, dict) else False
+    initial_is_self_defense = bool(session.get("is_self_defense")) if isinstance(session, dict) else False
     all_enemies_sparring = bool(enemies) and all(bool(m.get("sparring")) for m in enemies)
     from mechanics.world.folklore.folklore_mechanics import get_enemy_tether_state, try_resolve_zero_hp_tether
     round_ctx_ref: Dict[str, Any] = {}
@@ -1525,6 +1539,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
     if combat_over and isinstance(session, dict):
         session.pop("_social_bridge_state", None)
         session.pop("_spatial_bridge_state", None)
+        session.pop("_world_bridge_state", None)
         clear_all_combat_vanished(session)
 
     enemies_report_rows: List[Dict[str, Any]] = []
@@ -1626,18 +1641,41 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             for pc in player_chars
             if isinstance(pc, dict) and pc.get("user_id") is not None
         ]
+        _ev_report_pre = dict(combat_report)
+        _ev_report_pre["mode"] = "combat_contextual"
+        _ev_report_pre["_combat_enemies_snapshot"] = initial_enemies_snapshot
+        _ev_report_pre["_combat_non_lethal_ko"] = bool(is_non_lethal_active)
+        _ev_report_pre["_combat_was_provoked"] = initial_was_provoked
+        _ev_report_pre["_combat_is_self_defense"] = initial_is_self_defense
+        _ev_report_pre["_combat_is_face_concealed"] = (
+            bool(combat_ctx_obj.extra["is_face_concealed"])
+            if "is_face_concealed" in combat_ctx_obj.extra
+            else None
+        )
+        _ev_report_pre["_combat_pre_ext_day"] = int(initial_day)
+        _ev_report_pre["_combat_pre_ext_minute"] = int(initial_minute)
+        _ev_report_pre["_combat_origin_location"] = initial_from_location
         emit_combat_event(
             CombatEndedEvent(
                 session_id=sess_id_cbt,
                 turn=max(1, int(turn_count_cbt or 1)),
                 outcome=terminal_outcome,
-                combat_report=combat_report,
+                combat_report=_ev_report_pre,
                 location_node_id=initial_from_node_id,
                 party_uids=party_uids_ev,
                 surviving_witnesses=[],
                 persist_db=False,
             )
         )
+        if isinstance(_ev_report_pre.get("world_impacts"), list):
+            combat_report["world_impacts"] = list(_ev_report_pre["world_impacts"])
+        if isinstance(_ev_report_pre.get("extraction"), dict) and isinstance(combat_report.get("extraction"), dict):
+            combat_report["extraction"]["medical_excuse_filed"] = bool(
+                _ev_report_pre["extraction"].get("medical_excuse_filed")
+            )
+            combat_report["extraction"]["threat_clock_delta"] = int(
+                _ev_report_pre["extraction"].get("threat_clock_delta") or 0
+            )
 
     directive_lines = [
         "### DETERMINISTIC COMBAT ROUND OUTCOME (Follow in Story Narrative):",
@@ -1710,6 +1748,18 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             else None
         ),
         "_combat_wear_events": list(ctx.get("_combat_wear_events") or ()),
+        "_combat_enemies_snapshot": initial_enemies_snapshot,
+        "_combat_non_lethal_ko": bool(is_non_lethal_active),
+        "_combat_was_provoked": initial_was_provoked,
+        "_combat_is_self_defense": initial_is_self_defense,
+        "_combat_is_face_concealed": (
+            bool(combat_ctx_obj.extra["is_face_concealed"])
+            if "is_face_concealed" in combat_ctx_obj.extra
+            else None
+        ),
+        "_combat_pre_ext_day": int(initial_day),
+        "_combat_pre_ext_minute": int(initial_minute),
+        "_combat_origin_location": initial_from_location,
         "_cleared_combat_status_sync": cleared_combat_status_sync,
         "player_damage_by_name": player_damage_by_name,
         "player_heal_by_name": player_heal_by_name,

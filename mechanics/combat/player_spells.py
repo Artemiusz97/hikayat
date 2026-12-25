@@ -265,6 +265,13 @@ def resolve_player_spell_action(
         )
         if spell.get("strips_shields") and int(m.get("temp_hp", 0) or 0) > 0:
             m["temp_hp"] = 0
+        if elem_mult > 1.0 and int(ctx.get("turn_count_cbt") or 1) <= 1:
+            _sp_cctx_intel = ctx.get("combat_context")
+            _sp_ti_map = getattr(_sp_cctx_intel, "target_intel", None)
+            if isinstance(_sp_ti_map, dict):
+                _sp_ti = _sp_ti_map.get(str(m.get("name") or "").strip())
+                if isinstance(_sp_ti, dict) and _sp_ti.get("matched"):
+                    base_dmg = int(round(base_dmg * float(_sp_ti.get("weakness_dmg_mult", 1.0) or 1.0)))
         base_dmg = int(round(base_dmg * damage_mult))
         return base_dmg, m_armor, m_attrs
 

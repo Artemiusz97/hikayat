@@ -299,6 +299,14 @@ def reconcile_combat_results(
             "_combat_acoustic_dirty",
             "_combat_stealth_state",
             "_combat_wear_events",
+            "_combat_enemies_snapshot",
+            "_combat_non_lethal_ko",
+            "_combat_was_provoked",
+            "_combat_is_self_defense",
+            "_combat_is_face_concealed",
+            "_combat_pre_ext_day",
+            "_combat_pre_ext_minute",
+            "_combat_origin_location",
         ):
             if _pf in precomputed:
                 llm_outcome[_pf] = precomputed[_pf]

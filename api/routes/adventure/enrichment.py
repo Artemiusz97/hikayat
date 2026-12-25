@@ -469,6 +469,7 @@ def _enrich_session_for_client_body(
 
     scen_key_hud = scenario_data.resolve_scenario_key(session.get("scenario"))
     is_anom_hud = scenario_data.is_anomalous_incursions_scenario(scen_key_hud)
+    _orig_enemy_weak_map: dict[str, dict[str, Any]] = {}
     if is_anom_hud:
         from mechanics.combat.awakened_resonance import init_enemy_stability_profile, get_actor_resonance_pips
         session["ult_pips"] = get_actor_resonance_pips(session, uid)
@@ -507,6 +508,13 @@ def _enrich_session_for_client_body(
             if not isinstance(raw_e, dict):
                 sanitized_enemies.append(raw_e)
                 continue
+            _raw_nm = str(raw_e.get("name") or "").strip()
+            if _raw_nm:
+                _orig_enemy_weak_map[_raw_nm] = {
+                    "weaknesses": [str(w) for w in (raw_e.get("weaknesses") or ()) if w and str(w) != "?"],
+                    "resistances": [str(r) for r in (raw_e.get("resistances") or ()) if r and str(r) != "?"],
+                    "immunities": [str(i) for i in (raw_e.get("immunities") or ()) if i and str(i) != "?"],
+                }
             e_view = dict(raw_e)
             if int(e_view.get("hp", 1) or 0) > 0 and e_view.get("max_stability") is None:
                 init_enemy_stability_profile(e_view)
@@ -2601,9 +2609,46 @@ def _enrich_session_for_client_body(
                 living_enemies_en,
                 scenario_key=scen_key_check,
             )
+            _ti_en = dict(c_ctx_en.target_intel)
+            if _ti_en:
+                for _se_en in (session.get("nearby_enemies") or ()):
+                    if not isinstance(_se_en, dict):
+                        continue
+                    _en_nm = str(_se_en.get("name") or "").strip()
+                    _ti_row = _ti_en.get(_en_nm)
+                    if not isinstance(_ti_row, dict) or not _ti_row.get("matched"):
+                        continue
+                    _orig_t = _orig_enemy_weak_map.get(_en_nm) or {}
+                    _full_w = list(dict.fromkeys([
+                        str(w) for w in (list(_orig_t.get("weaknesses") or ()) + list(_ti_row.get("weaknesses") or ()))
+                        if w and str(w) != "?"
+                    ]))
+                    _full_r = list(dict.fromkeys([
+                        str(r) for r in (list(_orig_t.get("resistances") or ()) + list(_ti_row.get("resistances") or ()))
+                        if r and str(r) != "?"
+                    ]))
+                    _full_i = list(dict.fromkeys([
+                        str(i) for i in (list(_orig_t.get("immunities") or ()) + list(_ti_row.get("immunities") or ()))
+                        if i and str(i) != "?"
+                    ]))
+                    if _full_w:
+                        _se_en["revealed_weaknesses"] = _full_w
+                        _se_en["discovered_weaknesses"] = _full_w
+                        _se_en["display_weaknesses"] = _full_w
+                        _se_en["weaknesses"] = _full_w
+                        if _se_en.get("hidden_weakness"):
+                            _se_en["hidden_weakness_revealed"] = True
+                    if _full_r:
+                        _se_en["discovered_resistances"] = _full_r
+                    if _full_i:
+                        _se_en["discovered_immunities"] = _full_i
+                    _se_en["tactical_intel_active"] = True
+                    _ti_row["weaknesses"] = _full_w
+                    _ti_row["resistances"] = _full_r
+                    _ti_row["immunities"] = _full_i
             session["combat_context"] = {
                 "modifier_chips": c_ctx_en.serialized_modifier_chips(),
-                "target_intel": dict(c_ctx_en.target_intel),
+                "target_intel": _ti_en,
                 "cover_by_actor": dict(c_ctx_en.cover_by_actor),
             }
         except (NameError, UnboundLocalError, ImportError):

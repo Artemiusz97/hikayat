@@ -6,6 +6,7 @@ and deductive synthesis logic for combining clues into narrative breakthroughs.
 """
 import logging
 import re
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 import db
 
 log = logging.getLogger("hikayat.clues")
@@ -138,3 +139,174 @@ def evaluate_clue_deduction(clue_a: dict, clue_b: dict, scen_key: str = "fantasy
         return True, title, breakthrough_text
 
     return False, "", "These two pieces of evidence do not appear to have an obvious logical connection yet. Explore further or gather corroborating testimony."
+
+
+_VERIFIED_CODEX_STAGES: frozenset[str] = frozenset({"verified", "contained"})
+_INTEL_STOP_WORDS: frozenset[str] = frozenset({
+    "the", "and", "for", "with", "from", "that", "this", "have", "been",
+    "were", "into", "near", "some", "found", "clue", "lead", "note",
+    "verified", "target", "enemy", "report", "dossier", "entry", "combat",
+})
+
+
+def _extract_enemy_match_terms(enemy: Mapping[str, Any]) -> tuple[list[str], set[str], str]:
+    bp = enemy.get("anomaly_blueprint") if isinstance(enemy.get("anomaly_blueprint"), Mapping) else {}
+    codex_id = str(enemy.get("codex_id") or bp.get("codex_id") or "").strip().lower()
+    raw_phrases = [
+        str(enemy.get("name") or "").strip().lower(),
+        str(enemy.get("archetype") or "").strip().lower(),
+        str(enemy.get("faction") or "").strip().lower(),
+        str(enemy.get("faction_id") or "").strip().lower().replace("_", " "),
+        str(bp.get("name") or "").strip().lower(),
+        str(bp.get("canonical_name") or "").strip().lower(),
+    ]
+    phrases = [p for p in raw_phrases if len(p) >= 3]
+    tokens: set[str] = set()
+    for p in phrases:
+        for tok in re.findall(r"[a-z0-9]{4,}", p):
+            if tok not in _INTEL_STOP_WORDS:
+                tokens.add(tok)
+    return phrases, tokens, codex_id
+
+
+def _text_matches_enemy(text: str, phrases: Sequence[str], tokens: set[str]) -> bool:
+    low = str(text or "").strip().lower()
+    if not low:
+        return False
+    for phrase in phrases:
+        if phrase in low:
+            return True
+    if not tokens:
+        return False
+    text_tokens = set(re.findall(r"[a-z0-9]{4,}", low)) - _INTEL_STOP_WORDS
+    return bool(tokens & text_tokens)
+
+
+def get_verified_combat_intel(
+    session_id: int,
+    enemies: Sequence[Mapping[str, Any]],
+    *,
+    user_ids: Sequence[int] = (),
+    session_clues: Optional[Sequence[Mapping[str, Any]]] = None,
+    codex_entries: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    anomaly_records: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Return Round 1 Tactical Intel keyed by enemy name for verified Caseboard clues or Codex matches.
+
+    Unverified clues (`is_verified` falsy) and unverified/sighted-only Codex entries NEVER match.
+    """
+    enemy_list = [e for e in (enemies or ()) if isinstance(e, Mapping) and str(e.get("name") or "").strip()]
+    if not enemy_list:
+        return {}
+
+    sid = int(session_id or 0)
+    raw_clues: Sequence[Mapping[str, Any]]
+    if session_clues is not None:
+        raw_clues = session_clues
+    elif sid > 0:
+        raw_clues = db.get_session_clues(sid, is_verified=1) or ()
+    else:
+        raw_clues = ()
+    verified_clues = [c for c in raw_clues if isinstance(c, Mapping) and bool(c.get("is_verified"))]
+
+    codex_map: Dict[str, Mapping[str, Any]] = {}
+    if isinstance(codex_entries, Mapping):
+        for k, v in codex_entries.items():
+            if isinstance(v, Mapping):
+                stage = str(v.get("unlock_stage") or v.get("stage") or "").strip().lower()
+                if stage in _VERIFIED_CODEX_STAGES:
+                    codex_map[str(k).strip().lower()] = v
+    elif user_ids:
+        try:
+            batch = db.get_users_folklore_codex_batch([int(u) for u in user_ids if u])
+            for user_rows in (batch or {}).values():
+                for cid, row in (user_rows or {}).items():
+                    if isinstance(row, Mapping) and str(row.get("unlock_stage") or row.get("stage") or "").strip().lower() in _VERIFIED_CODEX_STAGES:
+                        codex_map[str(cid).strip().lower()] = row
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            codex_map = {}
+
+    verified_records: List[Mapping[str, Any]] = []
+    raw_records: Sequence[Mapping[str, Any]]
+    if anomaly_records is not None:
+        raw_records = anomaly_records
+    elif sid > 0:
+        try:
+            raw_records = db.get_session_anomaly_records(sid) or ()
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            raw_records = ()
+    else:
+        raw_records = ()
+    for rec in raw_records:
+        if not isinstance(rec, Mapping):
+            continue
+        stage = str(rec.get("stage") or rec.get("unlock_stage") or "").strip().lower()
+        if stage in _VERIFIED_CODEX_STAGES or rec.get("dossier_revealed"):
+            verified_records.append(rec)
+
+    if not verified_clues and not codex_map and not verified_records:
+        return {}
+
+    intel_by_enemy: Dict[str, Dict[str, Any]] = {}
+    for enemy in enemy_list:
+        e_name = str(enemy["name"]).strip()
+        phrases, tokens, codex_id = _extract_enemy_match_terms(enemy)
+
+        matched_payload: Optional[Dict[str, Any]] = None
+        for clue in verified_clues:
+            linked_npc = str(clue.get("linked_npc") or "").strip().lower()
+            clue_blob = f"{clue.get('title', '')} {clue.get('lead_text', '')} {linked_npc}"
+            npc_hit = bool(linked_npc and any(linked_npc == p or linked_npc in p or p in linked_npc for p in phrases if p))
+            if npc_hit or _text_matches_enemy(clue_blob, phrases, tokens):
+                matched_payload = {
+                    "matched": True,
+                    "source": "caseboard",
+                    "clue_title": str(clue.get("title") or "").strip(),
+                    "codex_id": codex_id,
+                    "acc_bonus": 10,
+                    "weakness_dmg_mult": 1.15,
+                    "weaknesses": [str(w) for w in (enemy.get("weaknesses") or ()) if w],
+                    "resistances": [str(r) for r in (enemy.get("resistances") or ()) if r],
+                    "immunities": [str(i) for i in (enemy.get("immunities") or ()) if i],
+                }
+                break
+
+        if matched_payload is None and codex_id and codex_id in codex_map:
+            matched_payload = {
+                "matched": True,
+                "source": "codex",
+                "clue_title": "",
+                "codex_id": codex_id,
+                "acc_bonus": 10,
+                "weakness_dmg_mult": 1.15,
+                "weaknesses": [str(w) for w in (enemy.get("weaknesses") or ()) if w],
+                "resistances": [str(r) for r in (enemy.get("resistances") or ()) if r],
+                "immunities": [str(i) for i in (enemy.get("immunities") or ()) if i],
+            }
+
+        if matched_payload is None:
+            for rec in verified_records:
+                rec_cid = str(rec.get("codex_id") or "").strip().lower()
+                rec_blob = f"{rec.get('name', '')} {rec.get('canonical_name', '')} {rec.get('entity_key', '')}"
+                if (codex_id and rec_cid and codex_id == rec_cid) or _text_matches_enemy(rec_blob, phrases, tokens):
+                    matched_payload = {
+                        "matched": True,
+                        "source": "codex",
+                        "clue_title": str(rec.get("name") or rec.get("canonical_name") or "").strip(),
+                        "codex_id": rec_cid or codex_id,
+                        "acc_bonus": 10,
+                        "weakness_dmg_mult": 1.15,
+                        "weaknesses": [str(w) for w in (enemy.get("weaknesses") or ()) if w],
+                        "resistances": [str(r) for r in (enemy.get("resistances") or ()) if r],
+                        "immunities": [str(i) for i in (enemy.get("immunities") or ()) if i],
+                    }
+                    break
+
+        if matched_payload is not None:
+            intel_by_enemy[e_name] = matched_payload
+
+    return intel_by_enemy
