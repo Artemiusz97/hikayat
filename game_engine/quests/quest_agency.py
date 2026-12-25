@@ -1941,9 +1941,15 @@ def build_fog_of_war_quest_prompt_block(
             continue
         qid_str = str(q.get("quest_id") or "")
         matching_adv = None
+        matching_adv_is_main = False
         if isinstance(staged_advances, dict):
-            matching_adv = staged_advances.get(f"{qid_str}:0") or staged_advances.get(f"{qid_str}:None")
-            if matching_adv is None:
+            primary_adv = staged_advances.get(f"{qid_str}:0")
+            if not isinstance(primary_adv, dict):
+                primary_adv = staged_advances.get(f"{qid_str}:None")
+            if isinstance(primary_adv, dict):
+                matching_adv = primary_adv
+                matching_adv_is_main = primary_adv.get("sub_obj_id") in (None, 0)
+            else:
                 for adv_k, adv_v in staged_advances.items():
                     if str(adv_k).startswith(f"{qid_str}:") and isinstance(adv_v, dict):
                         matching_adv = adv_v
@@ -1960,10 +1966,11 @@ def build_fog_of_war_quest_prompt_block(
             just_uncovered_parts: List[str] = []
             if isinstance(matching_adv, dict):
                 nxt_wp_ov = matching_adv.get("next_waypoint") or {}
-                if matching_adv.get("all_stages_complete"):
-                    cur_st_lbl = "Ready for final confrontation"
-                elif isinstance(nxt_wp_ov, dict) and nxt_wp_ov.get("stage_label"):
-                    cur_st_lbl = sanitize_dossier_prose(str(nxt_wp_ov["stage_label"]))
+                if matching_adv_is_main:
+                    if matching_adv.get("all_stages_complete"):
+                        cur_st_lbl = "Ready for final confrontation"
+                    elif isinstance(nxt_wp_ov, dict) and nxt_wp_ov.get("stage_label"):
+                        cur_st_lbl = sanitize_dossier_prose(str(nxt_wp_ov["stage_label"]))
                 ov_fact = sanitize_dossier_prose(str(matching_adv.get("reveal") or matching_adv.get("key_clue_lead") or ""))
                 if ov_fact:
                     just_uncovered_parts.append(ov_fact)
@@ -1985,7 +1992,7 @@ def build_fog_of_war_quest_prompt_block(
                 if oc.get("threat_clock_pushed_back"):
                     opt_delta_tags.append("opposition pressure pushed back")
             open_src_hints: List[str] = []
-            if isinstance(cur_st_obj, dict) and not matching_adv:
+            if isinstance(cur_st_obj, dict) and not matching_adv_is_main:
                 for raw_src in (cur_st_obj.get("clue_sources") or []):
                     if not isinstance(raw_src, dict) or str(raw_src.get("status") or "").lower() != "open":
                         continue
