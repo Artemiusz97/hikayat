@@ -13,10 +13,13 @@ import sqlite3
 from typing import Any, Mapping
 
 import db
-from content import namegen
-from content import scenario_data
-from db.social.roster_adapters import slugify_npc_id
-from mechanics.world.presence.anchor_schedule import is_npc_on_active_shift, resolve_anchor_effective_node
+from content import load_venue_profiles_catalog, namegen, scenario_data
+from db.social.roster_adapters import ALLOWED_SHIFT_PROFILES, slugify_npc_id
+from mechanics.world.presence.anchor_schedule import (
+    SHIFT_PROFILES,
+    is_npc_on_active_shift,
+    resolve_anchor_effective_node,
+)
 from mechanics.world.presence.calendar_schedule_ctx import (
     build_calendar_schedule_context,
     is_node_festival_hub_zone,
@@ -31,11 +34,18 @@ from mechanics.world.locations import (
 )
 from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
 from mechanics.world.presence.schedule_blocks import get_time_block_key
+from mechanics.world.venues.slot_modifiers import evaluate_venue_slot_modifiers
+from mechanics.world.venues.slot_resolver import (
+    find_slot_secret,
+    resolve_node_slot_blueprint,
+    resolve_zone_demographic_policy,
+)
 from mechanics.world.venues.venue_templates import (
     FESTIVAL_EVENT_SUBTYPES,
     PRIVATE_RESIDENCE_KEYWORDS,
     ROAMER_EXCLUDE_KEYWORDS,
     ROAMER_HUB_KEYWORDS,
+    ROLE_SLOT_FILL_SPECS,
     get_crowd_flavor_text,
     is_civic_or_multi_wing_hub_node,
     is_kiosk_location,
@@ -275,6 +285,311 @@ def _build_roster_payload(
     return payload
 
 
+_MERCHANT_ROLE_TOKENS: tuple[str, ...] = (
+    "merchant",
+    "shopkeeper",
+    "stallkeeper",
+    "innkeeper",
+    "vendor",
+    "apothecary",
+    "artisan",
+    "peddler",
+    "trader",
+    "broker",
+    "proprietor",
+)
+
+_EXISTING_VENUE_ORIGINS: frozenset[str] = frozenset({
+    "venue_seed",
+    "replacement_hire",
+    "district_merchant",
+    "civic_staff",
+    "campus_seed",
+    "faction_officer",
+})
+
+_CUSTOM_ROLE_DEFAULTS: dict[str, dict[str, Any]] = {
+    "apothecary": {"role": "Apothecary", "occupation": "Apothecary", "shift": "day", "merchant_archetypes": ("potion_merchant", "magic_merchant"), "allow_24h": False},
+    "archivist": {"role": "Archivist", "occupation": "Archivist", "shift": "day", "merchant_archetypes": (), "allow_24h": False},
+    "attendant": {"role": "Floor Attendant", "occupation": "Attendant", "shift": "day", "merchant_archetypes": (), "allow_24h": False},
+    "barista": {"role": "Barista", "occupation": "Barista", "shift": "day", "merchant_archetypes": ("cafe_merchant", "food_merchant"), "allow_24h": True},
+    "bartender": {"role": "Bartender", "occupation": "Bartender", "shift": "evening", "merchant_archetypes": ("food_merchant", "nightclub_merchant"), "allow_24h": True},
+    "blacksmith": {"role": "Blacksmith", "occupation": "Blacksmith", "shift": "day", "merchant_archetypes": ("weapon_merchant", "armor_merchant"), "allow_24h": False},
+    "cashier": {"role": "Shop Clerk", "occupation": "Cashier", "shift": "day", "merchant_archetypes": ("general_merchant", "food_merchant"), "allow_24h": True},
+    "chef": {"role": "Line Chef", "occupation": "Chef", "shift": "day", "merchant_archetypes": ("food_merchant", "restaurant_merchant"), "allow_24h": True},
+    "clerk": {"role": "Front Desk Clerk", "occupation": "Clerk", "shift": "day", "merchant_archetypes": (), "allow_24h": False},
+    "guard": {"role": "Security Guard", "occupation": "Guard", "shift": "day", "merchant_archetypes": (), "allow_24h": True},
+    "manager": {"role": "Floor Manager", "occupation": "Manager", "shift": "day", "merchant_archetypes": (), "allow_24h": False},
+    "nurse": {"role": "Clinic Nurse", "occupation": "Nurse", "shift": "day", "merchant_archetypes": ("potion_merchant",), "allow_24h": True},
+    "receptionist": {"role": "Receptionist", "occupation": "Receptionist", "shift": "day", "merchant_archetypes": (), "allow_24h": True},
+    "server": {"role": "Server", "occupation": "Server", "shift": "day", "merchant_archetypes": ("cafe_merchant", "food_merchant", "restaurant_merchant"), "allow_24h": True},
+    "shopkeeper": {"role": "Shopkeeper", "occupation": "Shopkeeper", "shift": "day", "merchant_archetypes": ("general_merchant", "food_merchant"), "allow_24h": False},
+    "waitress": {"role": "Server", "occupation": "Server", "shift": "day", "merchant_archetypes": ("cafe_merchant", "food_merchant", "restaurant_merchant"), "allow_24h": True},
+}
+
+_NAME_STOP_TAGS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("pier", ("pier", "wharf", "dock")),
+    ("harbor", ("harbor", "harbour", "port", "marina", "coastal")),
+    ("night_market", ("night market", "lantern market", "night bazaar")),
+    ("park", ("park", "garden", "botanical")),
+    ("sanctuary_street", ("sanctuary", "shrine", "temple")),
+    ("university_quad", ("university", "campus quad", "student union", "college")),
+    ("transit_hub", ("transit", "terminal", "station", "metro")),
+    ("industrial_yard", ("industrial", "warehouse", "freight", "yard")),
+    ("undercity", ("undercity", "backstreet", "subterranean")),
+    ("commercial_hub", ("plaza", "bazaar", "market", "crossroads", "commercial", "square", "arcade", "mall")),
+)
+
+_TURNOVER_DELAY_DAYS: dict[str, int | None] = {
+    "unique": None,
+    "commercial": 3,
+    "institutional": 1,
+}
+
+
+def _normalize_scenario_key(scen_key: str) -> str:
+    sk = str(scen_key or "").strip().lower()
+    if not sk:
+        return "fantasy"
+    return str(scenario_data.COMMON_SCENARIO_ALIASES.get(sk, sk)).strip().lower()
+
+
+def _resolve_node_zone_and_realm(
+    session_id: int,
+    node: Mapping[str, Any] | None,
+    nodes_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    if not isinstance(node, Mapping):
+        return None, None
+    zone_node: dict[str, Any] | None = None
+    realm_node: dict[str, Any] | None = None
+    cur_type = str(node.get("node_type") or "").strip().upper()
+    if cur_type == "ZONE":
+        zone_node = dict(node)
+    elif cur_type == "REALM":
+        realm_node = dict(node)
+
+    ancestors: list[Mapping[str, Any]] = []
+    if nodes_by_id is not None:
+        seen: set[str] = set()
+        pid = str(node.get("parent_id") or "").strip()
+        while pid and pid not in seen:
+            seen.add(pid)
+            parent = nodes_by_id.get(pid)
+            if not isinstance(parent, Mapping):
+                break
+            ancestors.append(parent)
+            pid = str(parent.get("parent_id") or "").strip()
+    elif int(session_id or 0) > 0:
+        nid = str(node.get("node_id") or node.get("id") or "").strip()
+        if nid:
+            ancestors = list(db.get_node_ancestors(int(session_id), nid) or [])
+
+    for anc in ancestors:
+        if not isinstance(anc, Mapping):
+            continue
+        atype = str(anc.get("node_type") or "").strip().upper()
+        if zone_node is None and atype == "ZONE":
+            zone_node = dict(anc)
+        if realm_node is None and atype == "REALM":
+            realm_node = dict(anc)
+    return zone_node, realm_node
+
+
+def _pick_species_from_policy(demo_policy: Mapping[str, Any] | None, seed_material: str) -> str:
+    if not isinstance(demo_policy, Mapping):
+        return ""
+    raw_pool = demo_policy.get("species_pool")
+    if not isinstance(raw_pool, (list, tuple)):
+        return ""
+    pool = [str(s).strip() for s in raw_pool if str(s or "").strip()]
+    if not pool:
+        return ""
+    idx = _derive_seed_int(seed_material) % len(pool)
+    return pool[idx]
+
+
+def _resolve_slot_turnover_policy(spec: Mapping[str, Any], *, is_unique: bool = False) -> str:
+    raw = str(spec.get("turnover_policy") or "").strip().lower()
+    if is_unique or raw == "unique" or bool(spec.get("is_unique_proprietor")):
+        return "unique"
+    if raw == "institutional":
+        return "institutional"
+    return "commercial"
+
+
+def _resolve_casualty_turnover_policy(
+    row: Mapping[str, Any],
+    node: Mapping[str, Any] | None,
+    scen_key: str,
+) -> str:
+    basic = row.get("basic_info") if isinstance(row.get("basic_info"), Mapping) else {}
+    raw = str(basic.get("turnover_policy") or row.get("turnover_policy") or "").strip().lower()
+    if bool(row.get("is_unique_proprietor") or basic.get("is_unique_proprietor")) or raw == "unique":
+        return "unique"
+    if raw in ("institutional", "commercial"):
+        return raw
+
+    if isinstance(node, Mapping):
+        vsk = str(basic.get("venue_slot_key") or "").strip()
+        target_skey = vsk.split(":", 1)[1].strip().lower() if ":" in vsk else ""
+        row_role = str(row.get("role") or basic.get("role") or "").strip().lower()
+        bp = resolve_node_slot_blueprint(node, scen_key=scen_key)
+        for slot in bp.get("staff_slots") or ():
+            if not isinstance(slot, Mapping):
+                continue
+            skey = str(slot.get("slot_key") or "").strip().lower()
+            srole = str(slot.get("role") or "").strip().lower()
+            if (target_skey and skey == target_skey) or (row_role and srole == row_role):
+                return _resolve_slot_turnover_policy(slot)
+    return "commercial"
+
+
+def _is_merchant_like_entry(entry: Mapping[str, Any], *, check_role_tokens: bool = True) -> bool:
+    basic = entry.get("basic_info") if isinstance(entry.get("basic_info"), Mapping) else {}
+    if bool(entry.get("is_merchant") or basic.get("is_merchant")):
+        return True
+    archs = basic.get("merchant_archetypes") or entry.get("merchant_archetypes")
+    if isinstance(archs, (list, tuple)) and any(str(a or "").strip() for a in archs):
+        return True
+    if str(basic.get("merchant_type") or entry.get("merchant_type") or "").strip():
+        return True
+    if check_role_tokens:
+        role_low = f"{entry.get('role') or ''} {basic.get('role') or ''} {basic.get('occupation') or ''}".lower()
+        return any(tok in role_low for tok in _MERCHANT_ROLE_TOKENS)
+    return False
+
+
+def _has_anchored_named_merchant(
+    session_id: int,
+    facility_node_id: str,
+    session: Mapping[str, Any] | None,
+    existing_all: list[dict[str, Any]],
+) -> bool:
+    nid_low = str(facility_node_id or "").strip().lower()
+    if not nid_low:
+        return False
+
+    for row in existing_all:
+        if not isinstance(row, Mapping):
+            continue
+        origin = str(row.get("origin") or "").strip().lower()
+        basic = row.get("basic_info") if isinstance(row.get("basic_info"), Mapping) else {}
+        is_named_source = (
+            bool(row.get("is_folklore_villager") or basic.get("is_folklore_villager"))
+            or str(row.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").strip().lower()
+            in ("folklore_villager", "folklore_local")
+            or origin in ("quest_seed", "legacy_adapter", "zone_pool", "district_merchant")
+        )
+        if is_named_source and _is_merchant_like_entry(row):
+            return True
+
+    folklore_list: Any = None
+    if isinstance(session, Mapping) and isinstance(session.get("folklore_villager_roster"), list):
+        folklore_list = session.get("folklore_villager_roster")
+    elif isinstance(session, Mapping) and session.get("extra_json"):
+        raw_ex = parse_node_state({"state_json": session.get("extra_json")})
+        if isinstance(raw_ex.get("folklore_villager_roster"), list):
+            folklore_list = raw_ex.get("folklore_villager_roster")
+    if folklore_list is None and int(session_id or 0) > 0:
+        full_sess = db.get_session(int(session_id)) or {}
+        raw_fk = full_sess.get("folklore_villager_roster")
+        if isinstance(raw_fk, list):
+            folklore_list = raw_fk
+        elif full_sess.get("extra_json"):
+            raw_ex2 = parse_node_state({"state_json": full_sess.get("extra_json")})
+            if isinstance(raw_ex2.get("folklore_villager_roster"), list):
+                folklore_list = raw_ex2.get("folklore_villager_roster")
+
+    if isinstance(folklore_list, list):
+        for entry in folklore_list:
+            if not isinstance(entry, Mapping):
+                continue
+            wp_targets = {
+                str(entry.get(k) or "").strip().lower()
+                for k in ("workplace_node_id", "home_node_id", "home_node")
+                if str(entry.get(k) or "").strip()
+            }
+            if nid_low in wp_targets and _is_merchant_like_entry(entry):
+                return True
+    return False
+
+
+def _try_resolve_faction_bound_slot_holder(
+    session_id: int,
+    node: Mapping[str, Any],
+    slot_spec: Mapping[str, Any],
+    *,
+    scen_key: str,
+    turn_number: int,
+) -> dict[str, Any] | None:
+    """Optional hook for Task 6 (`resolve_faction_bound_slot_holder`); returns None until wired."""
+    try:
+        from mechanics.world import venues as _venues_pkg
+
+        hook = getattr(_venues_pkg, "resolve_faction_bound_slot_holder", None)
+        if callable(hook):
+            return hook(session_id, node, slot_spec, scen_key=scen_key, turn_number=turn_number)
+    except (AttributeError, ImportError):
+        return None
+    return None
+
+
+def _build_slot_extra_basic_info(
+    node_id: str,
+    slot_key: str,
+    spec: Mapping[str, Any],
+    *,
+    scen_key: str,
+    turnover_policy: str,
+    extra_fields: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    basic: dict[str, Any] = {
+        "venue_slot_key": f"{node_id}:{slot_key}",
+        "turnover_policy": turnover_policy,
+    }
+    if spec.get("public_role"):
+        basic["public_role"] = str(spec["public_role"])
+    if spec.get("age_policy"):
+        basic["age_policy"] = str(spec["age_policy"])
+    if spec.get("faction_scope"):
+        basic["faction_scope"] = str(spec["faction_scope"])
+    if spec.get("secondary_station_node_id"):
+        basic["secondary_station_node_id"] = str(spec["secondary_station_node_id"])
+    if spec.get("secondary_station_schedule"):
+        basic["secondary_station_schedule"] = str(spec["secondary_station_schedule"])
+    npc_tag = str(spec.get("anomalous_npc_tag") or "").strip()
+    if npc_tag:
+        basic["anomalous_npc_tag"] = npc_tag
+        if npc_tag == "folklore_local":
+            basic["can_recruit_companion"] = False
+
+    secret = find_slot_secret(scen_key, node_id, slot_key)
+    if isinstance(secret, Mapping):
+        if secret.get("hidden_secret"):
+            basic["hidden_secret"] = str(secret["hidden_secret"])
+        if secret.get("hidden_secret_telltale"):
+            basic["hidden_secret_telltale"] = str(secret["hidden_secret_telltale"])
+        if "hidden_awakened" in secret:
+            basic["hidden_awakened"] = bool(secret["hidden_awakened"])
+        if secret.get("secret_faction"):
+            basic["secret_faction"] = str(secret["secret_faction"])
+
+    if extra_fields:
+        basic.update(extra_fields)
+    return basic
+
+
+def _load_active_macro_events_safe(session_id: int) -> list[dict[str, Any]]:
+    if int(session_id or 0) <= 0:
+        return []
+    try:
+        rows = db.get_world_events(int(session_id), entity_type="macro_event", include_hidden=False, statuses=("active",)) or []
+        return [r for r in rows if isinstance(r, dict)]
+    except (sqlite3.Error, ValueError, TypeError):
+        return []
+
+
 def ensure_venue_staff_seeded(
     session_id: int,
     facility_node_id: str,
@@ -282,11 +597,16 @@ def ensure_venue_staff_seeded(
     current_day: int = 1,
     turn_number: int = 0,
     session: Mapping[str, Any] | None = None,
+    *,
+    world_events: list[dict[str, Any]] | None = None,
+    calendar_ctx: Mapping[str, Any] | Any | None = None,
+    world_scars: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """
-    Lazily and deterministically seed 1–4 named venue staff for a staffable world node.
+    Lazily and deterministically seed blueprint-driven venue staff for a staffable world node.
 
-    Idempotent: returns existing non-legacy `world_roster` rows if already seeded for this node.
+    Honors explicit slot blueprints, slot modifiers (lockdown cordon injection & WorldScar suppression),
+    named folklore merchant non-duplication, optional `bind_faction_rank` hook, and `slot_secrets.json`.
     """
     _ = current_day
     sid = int(session_id or 0)
@@ -295,12 +615,26 @@ def ensure_venue_staff_seeded(
         return []
 
     node = db.get_world_node(sid, nid)
+    if not isinstance(node, dict):
+        return []
     session = dict(session) if isinstance(session, Mapping) else (db.get_session_meta(sid) or {})
     eff_scen = str(scen_key or session.get("scenario") or "fantasy").strip() or "fantasy"
-    if not is_node_staffable(node, scen_key=eff_scen):
+
+    eff_events = world_events if world_events is not None else _load_active_macro_events_safe(sid)
+    slot_mods = evaluate_venue_slot_modifiers(
+        node,
+        world_events=eff_events,
+        calendar_ctx=calendar_ctx,
+        world_scars=world_scars,
+    )
+    if slot_mods.get("suppressed"):
         return []
 
-    if not db.is_in_readonly_uow() and str((node or {}).get("node_type") or "").strip().upper() == "ROOM":
+    injected_slots = [dict(s) for s in (slot_mods.get("injected_staff_slots") or ()) if isinstance(s, Mapping)]
+    if not is_node_staffable(node, scen_key=eff_scen) and not injected_slots:
+        return []
+
+    if not db.is_in_readonly_uow() and str(node.get("node_type") or "").strip().upper() == "ROOM":
         for child_r in (db.get_session_world_nodes(sid) or []):
             child_id = str(child_r.get("node_id") or "").strip()
             if not child_id or child_id == nid or str(child_r.get("parent_id") or "").strip() != nid:
@@ -327,22 +661,65 @@ def ensure_venue_staff_seeded(
     existing_all = db.get_world_roster(sid, workplace_node_id=nid, include_legacy_rosters=False) or []
     existing = [
         r for r in existing_all
-        if str(r.get("origin") or "").strip().lower() in ("venue_seed", "replacement_hire", "district_merchant", "civic_staff", "campus_seed")
+        if str(r.get("origin") or "").strip().lower() in _EXISTING_VENUE_ORIGINS
     ]
-    if existing:
+    if existing and not injected_slots:
         return existing
 
+    existing_slot_keys = {
+        str((r.get("basic_info") or {}).get("venue_slot_key") or "").strip()
+        for r in existing_all
+        if isinstance(r.get("basic_info"), Mapping)
+    }
+
+    zone_node, realm_node = _resolve_node_zone_and_realm(sid, node)
+    blueprint = resolve_node_slot_blueprint(node, scen_key=eff_scen, zone_node=zone_node, realm_node=realm_node)
+    demo_policy = resolve_zone_demographic_policy(zone_node, realm_node=realm_node, scen_key=eff_scen)
+
+    base_slots: list[dict[str, Any]] = []
+    if not existing:
+        base_slots = [dict(s) for s in (blueprint.get("staff_slots") or ())[:4] if isinstance(s, Mapping)]
+    role_specs = base_slots + [
+        s for s in injected_slots if f"{nid}:{str(s.get('slot_key') or '').strip()}" not in existing_slot_keys
+    ]
+    if not role_specs:
+        return existing
+
+    has_named_merchant = _has_anchored_named_merchant(sid, nid, session, existing_all)
     session_seed = _get_session_seed(session, sid)
-    node_name = str((node or {}).get("name") or nid).strip()
+    node_name = str(node.get("name") or nid).strip()
     node_meta = parse_node_state(node)
-    _, role_specs = select_venue_template(node_name, category=str((node or {}).get("category") or ""), scen_key=eff_scen, node=node)
 
     taken_names, taken_ids = _collect_taken_names_and_ids(sid)
-    seeded_rows: list[dict[str, Any]] = []
-    for slot_idx, spec in enumerate(role_specs[:4]):
-        is_unique = bool(spec.get("is_unique_proprietor") or (slot_idx == 0 and node_meta.get("is_unique_proprietor")))
+    seeded_rows: list[dict[str, Any]] = list(existing)
+    for slot_idx, spec in enumerate(role_specs):
+        slot_key = str(spec.get("slot_key") or slugify_npc_id(spec.get("role") or f"slot_{slot_idx}")).strip()
+        if spec.get("bind_faction_rank"):
+            bound_row = _try_resolve_faction_bound_slot_holder(
+                sid, node, spec, scen_key=eff_scen, turn_number=int(turn_number or 0)
+            )
+            if isinstance(bound_row, dict):
+                seeded_rows.append(bound_row)
+            continue
+
+        is_merchant_slot = _is_merchant_like_entry(spec, check_role_tokens=False) or any(
+            tok in str(spec.get("occupation") or spec.get("role") or "").lower()
+            for tok in ("shopkeeper", "stallkeeper", "innkeeper", "proprietor", "merchant")
+        )
+        if has_named_merchant and is_merchant_slot and not spec.get("injected_by_event"):
+            continue
+
+        is_unique = bool(
+            spec.get("is_unique_proprietor")
+            or str(spec.get("turnover_policy") or "").strip().lower() == "unique"
+            or (slot_idx == 0 and not existing and node_meta.get("is_unique_proprietor"))
+        )
+        turnover_policy = _resolve_slot_turnover_policy(spec, is_unique=is_unique)
         is_24h = bool(spec.get("is_24h_station"))
-        shift_profile = str(spec.get("shift_profile") or "day")
+        shift_profile = str(spec.get("shift_profile") or "day").strip()
+        if shift_profile not in ALLOWED_SHIFT_PROFILES:
+            shift_profile = "day"
+
         npc_id, name, gender = _generate_unique_seeded_profile(
             seed_base=f"{session_seed}:{nid}:{slot_idx}",
             scen_key=eff_scen,
@@ -352,15 +729,32 @@ def ensure_venue_staff_seeded(
             is_24h=is_24h,
             is_unique=is_unique,
             facility_node_id=nid,
-            check_open_day=1 if slot_idx == 0 else None,
+            check_open_day=1 if (slot_idx == 0 and not existing) else None,
         )
-        payload = _build_roster_payload(
-            npc_id=npc_id, name=name, gender=gender,
-            role=spec["role"], occupation=spec["occupation"], origin="venue_seed",
-            workplace_node_id=nid, shift_profile=shift_profile,
-            merchant_archetypes=spec.get("merchant_archetypes") or (),
-            venue_name=node_name, is_unique_proprietor=is_unique, is_24h_station=is_24h,
+        extra_basic = _build_slot_extra_basic_info(
+            nid,
+            slot_key,
+            spec,
             scen_key=eff_scen,
+            turnover_policy=turnover_policy,
+        )
+        policy_race = _pick_species_from_policy(demo_policy, f"{session_seed}:{nid}:{slot_key}:species")
+        payload = _build_roster_payload(
+            npc_id=npc_id,
+            name=name,
+            gender=gender,
+            role=str(spec.get("role") or spec.get("public_role") or "Staff"),
+            occupation=str(spec.get("occupation") or spec.get("role") or "Staff"),
+            origin="venue_seed",
+            workplace_node_id=nid,
+            shift_profile=shift_profile,
+            merchant_archetypes=spec.get("merchant_archetypes") or (),
+            venue_name=node_name,
+            is_unique_proprietor=is_unique,
+            is_24h_station=is_24h,
+            extra_basic_info=extra_basic,
+            scen_key=eff_scen,
+            race=policy_race,
         )
         row = db.upsert_world_roster_npc(sid, payload, turn_number=int(turn_number or 0))
         if isinstance(row, dict):
@@ -368,14 +762,67 @@ def ensure_venue_staff_seeded(
     return seeded_rows
 
 
-def _select_roamer_candidate_nodes(world_nodes: list[dict[str, Any]]) -> list[str]:
+def _collect_roamer_stop_tags(
+    node: Mapping[str, Any],
+    zone_node: Mapping[str, Any] | None,
+    blueprint: Mapping[str, Any],
+    eff_scen: str,
+) -> tuple[set[str], set[str]]:
+    """Return `(explicit_tags, fallback_tags)` for declarative roaming-vendor matching (zero hardcoded node IDs)."""
+    _ = eff_scen
+    explicit_tags: set[str] = set()
+    fallback_tags: set[str] = set()
+    state = parse_node_state(node)
+    z_state = parse_node_state(zone_node)
+
+    raw_profile = str(state.get("venue_profile") or "").strip().lower()
+    if raw_profile and raw_profile != "none":
+        explicit_tags.add(raw_profile)
+
+    for src in (state, z_state):
+        for key in ("profile_tags", "venue_tags", "zone_tags"):
+            raw_list = src.get(key)
+            if isinstance(raw_list, (list, tuple, set)):
+                for tok in raw_list:
+                    clean = str(tok or "").strip().lower()
+                    if clean:
+                        explicit_tags.add(clean)
+
+    if isinstance(z_state.get("demographic_policy"), Mapping):
+        pool_key = str(z_state["demographic_policy"].get("pool_key") or "").strip().lower()
+        if pool_key and pool_key != "default":
+            fallback_tags.add(pool_key)
+
+    bp_profile = str(blueprint.get("profile_key") or "").strip().lower()
+    if bp_profile and bp_profile != "none":
+        fallback_tags.add(bp_profile)
+
+    name_low = str(node.get("name") or "").strip().lower()
+    for tag, keywords in _NAME_STOP_TAGS:
+        if any(kw in name_low for kw in keywords):
+            fallback_tags.add(tag)
+    if str(node.get("category") or "").strip().lower() == "commercial" and any(kw in name_low for kw in ROAMER_HUB_KEYWORDS):
+        fallback_tags.add("commercial_hub")
+
+    return explicit_tags, fallback_tags
+
+
+def _select_roamer_candidate_records(
+    world_nodes: list[dict[str, Any]],
+    scen_key: str,
+) -> list[dict[str, Any]]:
     from mechanics.world.anomalies.sites.catalog import (
         AHS_PROTECTED_SUB_IDS,
         THEME_PARK_EPICENTER_IDS,
         resolve_anomalous_site,
     )
 
-    ranked: list[tuple[int, str]] = []
+    nodes_by_id = {
+        str(n.get("node_id") or "").strip(): n
+        for n in world_nodes
+        if isinstance(n, Mapping) and str(n.get("node_id") or "").strip()
+    }
+    records: list[dict[str, Any]] = []
     for n in world_nodes:
         nid = str(n.get("node_id") or "").strip()
         pid = str(n.get("parent_id") or "").strip()
@@ -385,7 +832,11 @@ def _select_roamer_candidate_nodes(world_nodes: list[dict[str, Any]]) -> list[st
         state_json = parse_node_state(n)
         if not nid or nid == SHARED_ABSTRACT_RESIDENCE_NODE:
             continue
-        if ntype == "ROOM" or is_civic_or_multi_wing_hub_node(n):
+        if ntype == "ROOM" or is_civic_or_multi_wing_hub_node(n, scen_key=scen_key):
+            continue
+        if str(state_json.get("venue_profile") or "").strip().lower() == "none":
+            continue
+        if bool(state_json.get("is_unique_proprietor")) and not bool(state_json.get("allow_roaming_vendors")):
             continue
         if bool(state_json.get("is_player_residence") or state_json.get("unstaffed")) or any(b in name for b in PRIVATE_RESIDENCE_KEYWORDS):
             continue
@@ -395,21 +846,36 @@ def _select_roamer_candidate_nodes(world_nodes: list[dict[str, Any]]) -> list[st
             spec = resolve_anomalous_site(node_id=nid, parent_id=pid, location_str=name, curr_node=n, session_nodes=world_nodes)
             if spec is not None and spec.get("site_type") != "theme_park_night":
                 continue
-
-        has_hub_kw = any(kw in name for kw in ROAMER_HUB_KEYWORDS)
-        has_excl_kw = any(bad in name for bad in ROAMER_EXCLUDE_KEYWORDS)
-        if cat == "wilderness" and not any(k in name for k in ("outpost", "crossroads", "caravan", "trading post", "camp")):
-            continue
-        if cat == "residential" or has_excl_kw:
+        if cat == "residential":
             continue
 
-        if has_hub_kw and ntype in ("FACILITY", "ZONE"):
-            ranked.append((0 if ntype == "FACILITY" else 1, nid))
-        elif ntype == "ZONE" and cat == "commercial":
-            ranked.append((2, nid))
+        zone_node, realm_node = _resolve_node_zone_and_realm(0, n, nodes_by_id=nodes_by_id)
+        demo_policy = resolve_zone_demographic_policy(zone_node, realm_node=realm_node, scen_key=scen_key)
+        if demo_policy.get("is_hidden_enclave") or not demo_policy.get("npc_spillover", True):
+            continue
 
-    ranked.sort(key=lambda item: (item[0], item[1]))
-    return list(dict.fromkeys(nid for _, nid in ranked))
+        has_explicit_profile = bool(str(state_json.get("venue_profile") or "").strip())
+        if not has_explicit_profile:
+            has_excl_kw = any(bad in name for bad in ROAMER_EXCLUDE_KEYWORDS)
+            if cat == "wilderness" and not any(k in name for k in ("outpost", "crossroads", "caravan", "trading post", "camp")):
+                continue
+            if has_excl_kw:
+                continue
+
+        blueprint = resolve_node_slot_blueprint(n, scen_key=scen_key, zone_node=zone_node, realm_node=realm_node)
+        explicit_tags, fallback_tags = _collect_roamer_stop_tags(n, zone_node, blueprint, scen_key)
+        if not has_explicit_profile and not any(kw in name for kw in ROAMER_HUB_KEYWORDS):
+            fallback_tags.discard("general_shop")
+        if not (explicit_tags or fallback_tags):
+            continue
+        records.append({
+            "node_id": nid,
+            "ntype_rank": 0 if ntype == "FACILITY" else 1,
+            "explicit_tags": explicit_tags,
+            "fallback_tags": fallback_tags,
+            "all_tags": explicit_tags | fallback_tags,
+        })
+    return records
 
 
 def ensure_roaming_merchants_seeded(
@@ -419,9 +885,10 @@ def ensure_roaming_merchants_seeded(
     session: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """
-    Deterministically seed 1–2 `roaming_merchant` NPCs across valid commercial hubs/trade stops.
+    Deterministically seed declarative `roaming_vendors` from `venue_profiles.json`
+    matched by `stop_profile_tags` against seeded nodes' venue_profile and zone tags.
 
-    Returns `[]` in school scenarios, scenarios without `merchant_encounters`, or graphs lacking trade stops.
+    Returns `[]` in school scenarios, scenarios without `merchant_encounters`, or graphs lacking matching stops.
     """
     sid = int(session_id or 0)
     if sid <= 0:
@@ -437,43 +904,197 @@ def ensure_roaming_merchants_seeded(
     if is_school_scenario(eff_scen) or not scenario_data.is_mechanic_enabled(eff_scen, "merchant_encounters"):
         return []
 
-    stops = _select_roamer_candidate_nodes(db.get_session_world_nodes(sid) or [])
-    if not stops:
+    world_nodes = db.get_session_world_nodes(sid) or []
+    if not world_nodes:
         return []
 
-    roamer_routes = [stops[0:2], stops[2:4]] if len(stops) >= 4 else ([stops[:3]] if len(stops) >= 2 else [[stops[0]]])
-    roamer_archetypes = ["general_merchant", "food_merchant", "potion_merchant", "accessories_merchant"]
-    if eff_scen.strip().lower() not in ("cyberpunk", "sci_fi", "nuclear_post_apocalypse"):
-        roamer_archetypes.append("gift_merchant")
+    candidates = _select_roamer_candidate_records(world_nodes, eff_scen)
+    if not candidates:
+        return []
+
+    catalog = load_venue_profiles_catalog()
+    raw_vendors = catalog.get("roaming_vendors") if isinstance(catalog.get("roaming_vendors"), list) else []
+    raw_sk = eff_scen.strip().lower()
+    norm_sk = _normalize_scenario_key(eff_scen)
+    matching_vendors = [
+        v for v in raw_vendors
+        if isinstance(v, Mapping)
+        and any(str(tag or "").strip().lower() in (raw_sk, norm_sk) for tag in (v.get("scenario_tags") or ()))
+    ]
+    if not matching_vendors:
+        return []
 
     session_seed = _get_session_seed(session, sid)
     taken_names, taken_ids = _collect_taken_names_and_ids(sid)
     seeded: list[dict[str, Any]] = []
 
-    for idx, route in enumerate(roamer_routes):
+    for idx, vendor in enumerate(matching_vendors):
+        stop_tags = {str(t or "").strip().lower() for t in (vendor.get("stop_profile_tags") or ()) if str(t or "").strip()}
+        if not stop_tags:
+            continue
+
+        scored: list[tuple[int, int, int, str]] = []
+        for rec in candidates:
+            explicit_hits = len(rec["explicit_tags"] & stop_tags)
+            total_hits = len(rec["all_tags"] & stop_tags)
+            if total_hits > 0:
+                scored.append((-explicit_hits, -total_hits, rec["ntype_rank"], rec["node_id"]))
+        if not scored:
+            continue
+        scored.sort()
+        route = [nid for _, _, _, nid in scored[:4]]
+
+        vendor_key = str(vendor.get("vendor_key") or f"vendor_{idx}").strip()
+        shift_profile = str(vendor.get("shift_profile") or "roaming_merchant").strip()
+        if shift_profile not in ALLOWED_SHIFT_PROFILES:
+            shift_profile = "roaming_merchant"
+        archetypes = [str(a).strip() for a in (vendor.get("merchant_archetypes") or ()) if str(a or "").strip()]
+        extra_basic: dict[str, Any] = {
+            "is_roaming_merchant": True,
+            "vendor_key": vendor_key,
+            "nocturnal": bool(vendor.get("nocturnal", False)),
+            "is_contraband_peddler": bool(vendor.get("is_contraband_peddler", False)),
+            "anomalous_npc_tag": str(vendor.get("anomalous_npc_tag") or "civilian"),
+        }
+        if vendor.get("folklore_pool"):
+            extra_basic["folklore_pool"] = str(vendor["folklore_pool"])
+        if vendor.get("culture_hint"):
+            extra_basic["culture_hint"] = str(vendor["culture_hint"])
+
         npc_id, name, gender = _generate_unique_seeded_profile(
-            seed_base=f"{session_seed}:roamer:{idx}",
+            seed_base=f"{session_seed}:roamer:{vendor_key}:{idx}",
             scen_key=eff_scen,
             taken_names=taken_names,
             taken_ids=taken_ids,
-            shift_profile="roaming_merchant",
+            shift_profile=shift_profile,
             is_24h=False,
             is_unique=False,
             facility_node_id=route[0],
             roaming_route=route,
         )
         payload = _build_roster_payload(
-            npc_id=npc_id, name=name, gender=gender,
-            role="Traveling Caravan Merchant", occupation="Traveling Merchant",
-            origin="roaming_merchant", workplace_node_id=route[0],
-            shift_profile="roaming_merchant", merchant_archetypes=roamer_archetypes,
-            roaming_route=route, extra_basic_info={"is_roaming_merchant": True},
+            npc_id=npc_id,
+            name=name,
+            gender=gender,
+            role=str(vendor.get("role") or "Traveling Merchant"),
+            occupation=str(vendor.get("occupation") or "Traveling Merchant"),
+            origin="roaming_merchant",
+            workplace_node_id=route[0],
+            shift_profile=shift_profile,
+            merchant_archetypes=archetypes,
+            roaming_route=route,
+            extra_basic_info=extra_basic,
             scen_key=eff_scen,
         )
         row = db.upsert_world_roster_npc(sid, payload, turn_number=int(turn_number or 0))
         if isinstance(row, dict):
             seeded.append(row)
     return seeded
+
+
+def _format_concrete_role_title(requested_role: str, matched_key: str) -> str:
+    cleaned = re.sub(r"^(?:the|a|an)\s+", "", str(requested_role or "").strip(), flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    words = cleaned.split()
+    if len(words) >= 2 and len(words) <= 4 and matched_key.lower() in cleaned.lower():
+        return " ".join(w.capitalize() for w in words)
+    default_entry = _CUSTOM_ROLE_DEFAULTS.get(matched_key)
+    if isinstance(default_entry, Mapping):
+        return str(default_entry["role"])
+    return cleaned.title() if cleaned else matched_key.replace("_", " ").title()
+
+
+def _match_allowed_custom_role(requested_role: str, allowed_roles: list[str]) -> str:
+    req_low = re.sub(r"\s+", " ", str(requested_role or "").strip().lower())
+    if not req_low or not allowed_roles:
+        return ""
+    req_words = set(re.findall(r"[a-z0-9]+", req_low))
+    allowed_norm = [str(r or "").strip().lower() for r in allowed_roles if str(r or "").strip()]
+    allowed_set = set(allowed_norm)
+
+    if req_low in allowed_set:
+        return req_low
+    for allowed in allowed_norm:
+        if allowed in req_words or re.search(rf"\b{re.escape(allowed)}\b", req_low):
+            return allowed
+
+    for spec_key, spec in ROLE_SLOT_FILL_SPECS.items():
+        aliases = tuple(str(a or "").lower() for a in (spec.get("aliases") or ()))
+        if req_low == spec_key or any(alias in req_low for alias in aliases):
+            if spec_key in allowed_set:
+                return spec_key
+            for alias in aliases:
+                if alias in allowed_set:
+                    return alias
+    return ""
+
+
+def _resolve_policy_safe_role_spec(
+    requested_role: str,
+    node: Mapping[str, Any],
+    blueprint: Mapping[str, Any],
+    eff_scen: str,
+) -> dict[str, Any] | None:
+    bp_source = str(blueprint.get("source") or "fallback")
+    if bp_source == "none":
+        return None
+
+    allowed_roles = [str(r).strip().lower() for r in (blueprint.get("allowed_custom_roles") or ()) if str(r or "").strip()]
+    node_name = str(node.get("name") or "").strip()
+    if bp_source == "explicit" or allowed_roles:
+        matched_key = _match_allowed_custom_role(requested_role, allowed_roles)
+        if not matched_key:
+            return None
+        base_def = _CUSTOM_ROLE_DEFAULTS.get(matched_key, {})
+        role_title = _format_concrete_role_title(requested_role, matched_key)
+        occupation = str(base_def.get("occupation") or matched_key.replace("_", " ").title())
+        shift_profile = str(base_def.get("shift") or "day")
+        allow_24h = bool(base_def.get("allow_24h", False))
+        raw_archs = tuple(base_def.get("merchant_archetypes") or ())
+        from mechanics.world.venues.venue_templates import _adapt_archetypes_for_scenario, is_24h_venue_for_slot_fill
+
+        return {
+            "role_key": matched_key,
+            "role": role_title,
+            "occupation": occupation,
+            "merchant_archetypes": _adapt_archetypes_for_scenario(raw_archs, eff_scen, node_name),
+            "shift_profile": shift_profile,
+            "is_24h_station": allow_24h and is_24h_venue_for_slot_fill(node_name, node=dict(node)),
+        }
+
+    return resolve_slot_fill_role_spec(
+        requested_role,
+        node_name,
+        category=str(node.get("category") or ""),
+        scen_key=eff_scen,
+        node=dict(node),
+    )
+
+
+def _resolve_custom_fill_npc_tag(
+    blueprint: Mapping[str, Any],
+    demo_policy: Mapping[str, Any],
+    zone_node: Mapping[str, Any] | None,
+    realm_node: Mapping[str, Any] | None,
+) -> tuple[str, str]:
+    """Return `(anomalous_npc_tag, faction_scope)` for a custom-action `role_slot_fill` NPC."""
+    z_state = parse_node_state(zone_node)
+    realm_id = str((realm_node or {}).get("node_id") or (realm_node or {}).get("id") or "").strip().lower()
+    slots = [s for s in (blueprint.get("staff_slots") or ()) if isinstance(s, Mapping)]
+    slot_tags = {str(s.get("anomalous_npc_tag") or "").strip().lower() for s in slots if s.get("anomalous_npc_tag")}
+    faction_scopes = {str(s.get("faction_scope") or "").strip() for s in slots if s.get("faction_scope")}
+    shared_scope = next(iter(faction_scopes)) if len(faction_scopes) == 1 else ""
+
+    if (
+        demo_policy.get("is_hidden_enclave")
+        or bool(z_state.get("veil_village_key"))
+        or realm_id == "realm_veiled_spirit_world"
+        or "folklore_local" in slot_tags
+    ):
+        return "folklore_local", shared_scope
+    if len(slot_tags) == 1:
+        return next(iter(slot_tags)), shared_scope
+    return "civilian", shared_scope
 
 
 def _staff_matches_requested_role(staff: dict[str, Any], role_spec: dict[str, Any], requested_role: str) -> bool:
@@ -506,7 +1127,8 @@ def slot_fill_custom_action_role(
     """
     Conditionally slot-fill one plausible staffed role on an explicit custom action at a valid facility.
 
-    Enforces venue plausibility, operating-hours gating, existing-staff reuse, and a hard cap of 1
+    Enforces `allowed_custom_roles`, WorldScar suppression, operating-hours gating, zone
+    `demographic_policy` / `age_policy` / `anomalous_npc_tag`, existing-staff reuse, and a hard cap of 1
     `origin="role_slot_fill"` per `(session_id, facility_node_id, role_slug)`.
     """
     sid = int(session_id or 0)
@@ -521,8 +1143,16 @@ def slot_fill_custom_action_role(
     if not node or not is_node_staffable(node, scen_key=eff_scen):
         return None
 
+    eff_events = _load_active_macro_events_safe(sid)
+    if evaluate_venue_slot_modifiers(node, world_events=eff_events).get("suppressed"):
+        return None
+
+    zone_node, realm_node = _resolve_node_zone_and_realm(sid, node)
+    blueprint = resolve_node_slot_blueprint(node, scen_key=eff_scen, zone_node=zone_node, realm_node=realm_node)
+    demo_policy = resolve_zone_demographic_policy(zone_node, realm_node=realm_node, scen_key=eff_scen)
+
     node_name = str(node.get("name") or "").strip()
-    role_spec = resolve_slot_fill_role_spec(req, node_name, category=str(node.get("category") or ""), scen_key=eff_scen, node=node)
+    role_spec = _resolve_policy_safe_role_spec(req, node, blueprint, eff_scen)
     if role_spec is None:
         return None
 
@@ -538,9 +1168,15 @@ def slot_fill_custom_action_role(
 
     workplace_staff = db.get_world_roster(sid, workplace_node_id=nid, include_legacy_rosters=False) or []
     role_key = str(role_spec["role_key"])
+    role_slug = slugify_npc_id(role_key) or "staff"
+    slot_key_tag = f"{nid}:role_{role_slug}"
+
     for existing in workplace_staff:
         ex_basic = existing.get("basic_info") if isinstance(existing.get("basic_info"), dict) else {}
-        if str(existing.get("origin") or "").lower() == "role_slot_fill" and str(ex_basic.get("slot_fill_role_key") or "").lower() == role_key:
+        if str(existing.get("origin") or "").lower() == "role_slot_fill" and (
+            str(ex_basic.get("slot_fill_role_key") or "").lower() == role_key.lower()
+            or str(ex_basic.get("venue_slot_key") or "").lower() == slot_key_tag.lower()
+        ):
             if str(existing.get("staff_status") or "active").lower() != "active":
                 return None
             on_shift, _ = is_npc_on_active_shift(existing, eff_min, current_day=eff_day, scen_key=eff_scen, session_id=sid)
@@ -551,22 +1187,37 @@ def slot_fill_custom_action_role(
             if is_npc_on_active_shift(existing, eff_min, current_day=eff_day, scen_key=eff_scen, session_id=sid)[0]:
                 return existing
 
+    npc_tag, faction_scope = _resolve_custom_fill_npc_tag(blueprint, demo_policy, zone_node, realm_node)
+    session_seed = _get_session_seed(session, sid)
     taken_names, taken_ids = _collect_taken_names_and_ids(sid)
-    role_slug = slugify_npc_id(role_key) or "staff"
     npc_id, name, gender = _generate_unique_seeded_profile(
-        seed_base=f"{_get_session_seed(session, sid)}:{nid}:role:{role_slug}",
+        seed_base=f"{session_seed}:{nid}:role:{role_slug}",
         scen_key=eff_scen, taken_names=taken_names, taken_ids=taken_ids,
         shift_profile=role_spec["shift_profile"], is_24h=bool(role_spec["is_24h_station"]),
         is_unique=False, facility_node_id=nid, check_open_day=eff_day,
     )
+    extra_basic: dict[str, Any] = {
+        "slot_fill_role_key": role_key,
+        "venue_slot_key": slot_key_tag,
+        "anomalous_npc_tag": npc_tag,
+        "age_policy": "adult_only",
+        "turnover_policy": "institutional" if faction_scope else "commercial",
+    }
+    if npc_tag == "folklore_local":
+        extra_basic["can_recruit_companion"] = False
+    if faction_scope:
+        extra_basic["faction_scope"] = faction_scope
+
+    policy_race = _pick_species_from_policy(demo_policy, f"{session_seed}:{nid}:role:{role_slug}:species")
     payload = _build_roster_payload(
         npc_id=npc_id, name=name, gender=gender,
         role=role_spec["role"], occupation=role_spec["occupation"], origin="role_slot_fill",
         workplace_node_id=nid, shift_profile=role_spec["shift_profile"],
         merchant_archetypes=role_spec.get("merchant_archetypes") or (),
         venue_name=node_name, is_24h_station=bool(role_spec["is_24h_station"]),
-        extra_basic_info={"slot_fill_role_key": role_key},
+        extra_basic_info=extra_basic,
         scen_key=eff_scen,
+        race=policy_race,
     )
     return db.upsert_world_roster_npc(sid, payload, turn_number=int(turn_number or 0))
 
@@ -625,6 +1276,8 @@ def _spawn_replacement_hire(
     scen_key: str,
     session: dict[str, Any] | None,
     turn_number: int,
+    reopen_delay: int = 3,
+    turnover_policy: str = "commercial",
 ) -> dict[str, Any] | None:
     existing_all = db.get_world_roster(session_id, workplace_node_id=facility_node_id, include_legacy_rosters=False) or []
     for row in existing_all:
@@ -639,7 +1292,7 @@ def _spawn_replacement_hire(
         shift_profile = "day"
     is_24h = bool(p_basic.get("is_24h_station"))
     node_name = str(node.get("name") or facility_node_id).strip()
-    reopen_day = int(status_day) + 3
+    reopen_day = int(status_day) + max(1, int(reopen_delay))
 
     taken_names, taken_ids = _collect_taken_names_and_ids(session_id)
     npc_id, name, gender = _generate_unique_seeded_profile(
@@ -648,6 +1301,17 @@ def _spawn_replacement_hire(
         shift_profile=shift_profile, is_24h=is_24h, is_unique=False,
         facility_node_id=facility_node_id, check_open_day=reopen_day,
     )
+    extra_basic: dict[str, Any] = {
+        "replacement_for_day": int(status_day),
+        "replaces_npc_id": str(primary.get("npc_id") or ""),
+        "turnover_policy": str(turnover_policy or "commercial"),
+    }
+    for copy_key in ("venue_slot_key", "anomalous_npc_tag", "faction_scope", "secondary_station_node_id", "age_policy"):
+        if p_basic.get(copy_key):
+            extra_basic[copy_key] = p_basic[copy_key]
+    if p_basic.get("can_recruit_companion") is False:
+        extra_basic["can_recruit_companion"] = False
+
     payload = _build_roster_payload(
         npc_id=npc_id, name=name, gender=gender,
         role=str(primary.get("role") or p_basic.get("role") or "Shopkeeper"),
@@ -657,7 +1321,7 @@ def _spawn_replacement_hire(
         merchant_archetypes=list(p_basic.get("merchant_archetypes") or ("general_merchant", "food_merchant")),
         venue_name=node_name, staff_status_day=reopen_day, is_24h_station=is_24h,
         scen_key=scen_key,
-        extra_basic_info={"replacement_for_day": int(status_day), "replaces_npc_id": str(primary.get("npc_id") or "")},
+        extra_basic_info=extra_basic,
     )
     return db.upsert_world_roster_npc(session_id, payload, turn_number=int(turn_number or 0))
 
@@ -1074,7 +1738,11 @@ def _evaluate_facility_staff(
 ) -> tuple[dict[str, Any] | None, bool]:
     """Evaluate venue-seeded staff, casualties, and D+3 replacements; returns (decision_or_None, has_relevant_staff)."""
     ensure_venue_staff_seeded(sid, resolved_node_id, scen_key=eff_scen, current_day=eff_day, turn_number=turn_number, session=session)
-    workplace_staff = db.get_world_roster(sid, workplace_node_id=resolved_node_id, include_legacy_rosters=False) or []
+    workplace_staff = [
+        r
+        for r in (db.get_world_roster(sid, workplace_node_id=resolved_node_id, include_legacy_rosters=False) or [])
+        if str(r.get("origin") or "").strip().lower() != "roaming_merchant"
+    ]
 
     node_meta = parse_node_state(node)
     has_merchant_staff = any(bool((r.get("basic_info") or {}).get("merchant_archetypes")) for r in workplace_staff)
@@ -1172,25 +1840,40 @@ def _evaluate_facility_staff(
         ), True
 
     casualties = [r for r in relevant_staff if str(r.get("staff_status") or "active").lower() != "active"]
+    safe_min_chk = int(eff_min) % 1440
+
+    def _casualty_covers_minute(c_row: Mapping[str, Any]) -> bool:
+        c_basic = c_row.get("basic_info") if isinstance(c_row.get("basic_info"), Mapping) else {}
+        if bool(c_row.get("is_24h_station") or c_basic.get("is_24h_station")):
+            return True
+        if is_npc_on_active_shift(
+            {**c_row, "staff_status": "active"},
+            eff_min,
+            current_day=eff_day,
+            scen_key=eff_scen,
+            session_id=None,
+            calendar_ctx=calendar_ctx,
+            has_late_coworker=has_late_coworker,
+        )[0]:
+            return True
+        sp_key = str(c_row.get("shift_profile") or c_basic.get("shift_profile") or "day").strip().lower()
+        sp_def = SHIFT_PROFILES.get(sp_key) or SHIFT_PROFILES.get("day") or {}
+        return any(int(start) <= safe_min_chk < int(end) for start, end in (sp_def.get("work_windows") or ()))
+
     casualty_blocks = bool(casualties) and (
-        not active_staff
-        or any(
-            is_npc_on_active_shift(
-                {**c, "staff_status": "active"},
-                eff_min,
-                current_day=eff_day,
-                scen_key=eff_scen,
-                session_id=None,
-                calendar_ctx=calendar_ctx,
-                has_late_coworker=has_late_coworker,
-            )[0]
-            for c in casualties
-        )
+        not active_staff or any(_casualty_covers_minute(c) for c in casualties)
     )
     if casualties and casualty_blocks:
-        is_unique = any(bool(c.get("is_unique_proprietor") or (c.get("basic_info") or {}).get("is_unique_proprietor")) for c in casualties)
+        policies = [_resolve_casualty_turnover_policy(c, node, eff_scen) for c in casualties]
+        is_unique = "unique" in policies
+        eff_policy = (
+            "unique"
+            if is_unique
+            else ("institutional" if all(p == "institutional" for p in policies) else "commercial")
+        )
+        reopen_delay = _TURNOVER_DELAY_DAYS.get(eff_policy)
         latest_sd = max(int(c["staff_status_day"]) if (c.get("staff_status_day") is not None and int(c.get("staff_status_day") or 0) > 0) else eff_day for c in casualties)
-        if is_unique or (eff_day - latest_sd) < 3:
+        if reopen_delay is None or (eff_day - latest_sd) < reopen_delay:
             names = ", ".join(str(c.get("name") or "The proprietor") for c in casualties[:2])
             msg = (
                 f"The shutters are drawn tightly and a solemn notice hangs outside — {names}'s establishment is permanently closed."
@@ -1201,6 +1884,7 @@ def _evaluate_facility_staff(
         replacement = _spawn_replacement_hire(
             session_id=sid, facility_node_id=resolved_node_id, node=node, casualties=casualties,
             status_day=latest_sd, scen_key=eff_scen, session=session, turn_number=turn_number,
+            reopen_delay=reopen_delay, turnover_policy=eff_policy,
         )
         if replacement is not None:
             rep_open = is_npc_on_active_shift(

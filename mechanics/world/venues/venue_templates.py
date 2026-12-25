@@ -1,7 +1,9 @@
 """
-Static Venue Staff Role Templates, Role Slot-Fill Compatibility Rules, and Crowd Flavor Tables.
+Fallback Venue Staff Role Templates, Role Slot-Fill Compatibility Rules, and Crowd Flavor Tables.
 
 Pure data module with zero DB calls, zero RNG, and zero side effects.
+Keyword tables (`VENUE_ROLE_TEMPLATES`, `ROLE_SLOT_FILL_SPECS`, `select_venue_template`) are kept
+strictly as fallback helpers consumed by `mechanics/world/venues/slot_resolver.py` for untagged nodes.
 All runtime orchestration and persistence live in `mechanics/world/venues/venue_seeder.py`.
 """
 from __future__ import annotations

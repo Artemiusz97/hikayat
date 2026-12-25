@@ -4,6 +4,7 @@ Belongs here: procedural district forging, venue staffing templates, and local c
 """
 from __future__ import annotations
 
+from .slot_modifiers import evaluate_venue_slot_modifiers
 from .slot_resolver import (
     find_slot_secret,
     resolve_node_slot_blueprint,
@@ -11,6 +12,7 @@ from .slot_resolver import (
 )
 
 __all__ = [
+    "evaluate_venue_slot_modifiers",
     "find_slot_secret",
     "resolve_node_slot_blueprint",
     "resolve_zone_demographic_policy",
