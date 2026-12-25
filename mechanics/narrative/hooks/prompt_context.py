@@ -135,7 +135,7 @@ def build_opening_prompt_sections(
             cast_lines.append(line)
         sections.append("\n".join(cast_lines))
 
-    granted_props = [p for p in hydrated.prop_results if p.name]
+    granted_props = [p for p in hydrated.prop_results if p.granted and p.name]
     if granted_props:
         prop_lines = ["STARTING PROPS:"]
         for prop in granted_props:

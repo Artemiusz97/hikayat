@@ -201,7 +201,12 @@ _FORBIDDEN_SNOW_CONFLICTS: tuple[str, ...] = (
     "balmy",
     "scorching",
     "dry warm",
-    "rain",
+    "heavy rain",
+    "light rain",
+    "falling rain",
+    "pouring rain",
+    "rainy",
+    "drizzle",
     "downpour",
     "raindrops",
 )
@@ -457,10 +462,12 @@ def _format_minute_slot_hint(
     min_of_day = int(current_minute or 0) % 1440
     if is_regular_school_day(year, season, dos, slen, scenario_key=scen_key):
         term = get_term_for_season(season)
+        if min_of_day < SESSION_WINDOWS[1][0]:
+            return "Classes begin later this morning."
         slot_num = 0
-        if min_of_day <= SESSION_WINDOWS[1][2]:
+        if min_of_day <= SESSION_WINDOWS[1][3]:
             slot_num = 1
-        elif min_of_day <= SESSION_WINDOWS[2][2]:
+        elif min_of_day <= SESSION_WINDOWS[2][3]:
             slot_num = 2
         if slot_num > 0:
             slot_info = resolve_class_slot(session_id, term, dos, slot_num)
@@ -470,6 +477,8 @@ def _format_minute_slot_hint(
                 return f"Homeroom and {subj} ({room}) are opening shortly."
             if slot_num == 1:
                 return f"Morning session ({subj} in {room}) is underway."
+            if min_of_day < SESSION_WINDOWS[2][0]:
+                return f"Afternoon period ({subj} in {room}) begins later today."
             if min_of_day < SESSION_WINDOWS[2][1]:
                 return f"Afternoon period ({subj} in {room}) starts soon."
             return f"Afternoon session ({subj} in {room}) is underway."

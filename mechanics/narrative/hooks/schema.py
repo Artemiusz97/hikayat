@@ -101,7 +101,7 @@ class HydratedOpeningHook:
     prop_results: list[HookPropResult] = field(default_factory=list)
     tactical: HookTacticalResult = field(default_factory=HookTacticalResult)
     social_summary: dict[str, Any] = field(default_factory=dict)
-    live_threads: list[str] = field(default_factory=list)
+    live_threads: dict[str, Any] = field(default_factory=dict)
     initial_physical_state: dict[str, Any] = field(default_factory=dict)
     build_angle: str = "social"
     sanitized_visual_cues: str = ""
