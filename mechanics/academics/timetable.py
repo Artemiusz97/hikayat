@@ -20,6 +20,13 @@ TIMETABLE_SUBJECTS: Tuple[Tuple[str, str, str], ...] = (
 )
 
 
+_STUDENT_GRADES_LOWER = frozenset({"freshman", "sophomore", "junior", "senior", "student"})
+
+
+def _is_student_grade(grade_text: Any) -> bool:
+    return str(grade_text or "").strip().lower() in _STUDENT_GRADES_LOWER
+
+
 def _match_faculty_role(role_text: str, target_role: str) -> bool:
     r_low = str(role_text or "").strip().lower()
     t_low = target_role.strip().lower()
@@ -29,6 +36,10 @@ def _match_faculty_role(role_text: str, target_role: str) -> bool:
         return True
     # Support partial matches (e.g. "Biology Teacher" vs "Biology & Ecology Teacher")
     lead_token = t_low.split("&")[0].replace("teacher", "").replace("head varsity", "").strip()
+    if lead_token == "arts":
+        if "martial arts" in r_low or "fine arts" in r_low:
+            return False
+        return any(tok in r_low for tok in ("arts & music", "arts teacher", "art teacher", "music teacher"))
     return bool(lead_token and lead_token in r_low)
 
 
@@ -57,11 +68,18 @@ def _is_legacy_faculty_entry(entry: Mapping[str, Any]) -> bool:
 
 def _is_legacy_faculty_contact(contact: Mapping[str, Any]) -> bool:
     basic = contact.get("basic_info")
+    grade_val = contact.get("grade")
     if isinstance(basic, Mapping):
+        if basic.get("grade") is not None and str(basic.get("grade")).strip():
+            grade_val = basic.get("grade")
+        if _is_student_grade(grade_val):
+            return False
         if basic.get("is_faculty"):
             return True
-        if str(basic.get("grade") or "").strip().lower() == "faculty":
+        if str(grade_val or "").strip().lower() == "faculty":
             return True
+    elif _is_student_grade(grade_val):
+        return False
     role_text = _extract_contact_role(contact)
     return any(_match_faculty_role(role_text, target_role) for _, target_role, _ in TIMETABLE_SUBJECTS)
 
@@ -189,6 +207,10 @@ def _resolve_faculty_for_role(
 
         # 3. Fallback: contacts (legacy contact-only saves), then school_directory (legacy mid-campaign saves)
         for contact in contacts:
+            basic_c = contact.get("basic_info")
+            c_grade = basic_c.get("grade") if isinstance(basic_c, Mapping) and basic_c.get("grade") else contact.get("grade")
+            if _is_student_grade(c_grade):
+                continue
             if _match_faculty_role(_extract_contact_role(contact), faculty_role):
                 matched_name = str(contact.get("name") or "").strip()
                 raw_id = contact.get("id")
@@ -197,6 +219,8 @@ def _resolve_faculty_for_role(
                     return matched_name, matched_contact_id
 
         for entry in roster:
+            if _is_student_grade(entry.get("grade")):
+                continue
             if _match_faculty_role(str(entry.get("role") or ""), faculty_role):
                 matched_name = str(entry.get("name") or "").strip()
                 if matched_name:

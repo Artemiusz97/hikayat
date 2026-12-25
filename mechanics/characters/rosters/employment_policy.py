@@ -166,6 +166,9 @@ _STUDENT_ROLE_EXEMPTION_RE = re.compile(
     r"\b("
     r"student council|class rep|class representative|peer counselor|peer tutor|"
     r"club president|club vice[- ]president|club captain|team captain|varsity captain|"
+    r"varsity\s+(?:swim|track|basketball|soccer|volleyball|tennis|badminton|kendo|martial\s+arts|baseball|football)\s+(?:captain|co[- ]captain|guard|forward|center|lead)|"
+    r"archery\s*(?:&|and)\s*kendo\s+co[- ]captain|"
+    r"drama\s+senior\s+director|occult\s+mystery\s+investigator|"
     r"vice[- ]captain|club officer|robotics|lab monitor|audio tech|newspaper|journalism|"
     r"exchange student|transfer student|part[- ]time"
     r")\b",

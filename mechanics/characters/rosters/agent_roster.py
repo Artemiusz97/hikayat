@@ -1675,16 +1675,46 @@ def _build_merged_anomalous_high_school_directory(
     civilians: List[Dict[str, Any]] = []
     if reuse_existing_dir and session_id:
         cur_rows = db.get_school_roster(session_id) or []
+        agent_id_role_pairs = {
+            (
+                str(a.get("npc_id") or "").strip().lower(),
+                str(a.get("role") or "").strip().lower(),
+            )
+            for a in agent_roster
+            if isinstance(a, dict)
+        }
+        synthetic_ids_low: set[str] = set()
+        synthetic_names_low: set[str] = set()
+        try:
+            for fac in (db.get_factions(session_id) or []):
+                for member in (fac.get("leadership_roster") or []):
+                    if not isinstance(member, dict) or not member.get("is_synthetic_officer"):
+                        continue
+                    s_nid = str(member.get("npc_id") or "").strip().lower()
+                    s_nm = str(member.get("name") or "").strip().lower()
+                    if s_nid:
+                        synthetic_ids_low.add(s_nid)
+                    if s_nm:
+                        synthetic_names_low.add(s_nm)
+        except Exception:
+            pass
         existing_regular = [
             r for r in cur_rows
             if isinstance(r, dict)
             and str(r.get("grade") or "") in ("Freshman", "Sophomore", "Junior", "Senior")
             and not r.get("is_special_agent")
             and not r.get("is_student_agent")
-            and str(r.get("npc_id") or "").strip().lower() not in agent_ids_low
-            and str(r.get("name") or "").strip().lower() not in agent_names_low
+            and (
+                str(r.get("npc_id") or "").strip().lower(),
+                str(r.get("role") or "").strip().lower(),
+            ) not in agent_id_role_pairs
+            and str(r.get("npc_id") or "").strip().lower() not in synthetic_ids_low
+            and str(r.get("name") or "").strip().lower() not in synthetic_names_low
         ]
         if len(existing_regular) >= 48:
+            # Prefer canonical unhydrated seeded students over any hydrated extras when capping;
+            # any name collision with agent_names_low is renamed cleanly by the loop below.
+            existing_regular.sort(key=lambda r: int(bool(r.get("is_hydrated"))))
             civilians = existing_regular[:expected_civ_count]
     if not civilians:
         civilians = generate_campus_directory(session_id, scen_key=scen_key, player_gender=player_gender)
@@ -1860,6 +1890,20 @@ def ensure_anomalous_agent_roster(session_id: int | dict | str | None, scen_key:
             merged_dir = _build_merged_anomalous_high_school_directory(
                 session_id, scen_key, roster, player_gender=player_gender, reuse_existing_dir=True
             )
+            adult_ids = {
+                str(ag.get("npc_id") or "").strip().lower()
+                for ag in roster
+                if isinstance(ag, dict) and ag.get("is_special_agent") and not ag.get("is_student_agent") and ag.get("npc_id")
+            }
+            if adult_ids:
+                existing_ids = {
+                    str(row.get("npc_id") or "").strip().lower()
+                    for row in (db.get_school_roster(session_id) or [])
+                    if isinstance(row, dict) and row.get("npc_id")
+                }
+                stale_adult_overlap = sorted(adult_ids & existing_ids)
+                if stale_adult_overlap:
+                    db.delete_school_roster_entries(session_id, stale_adult_overlap)
             db.save_school_roster(session_id, merged_dir)
         except Exception:
             pass

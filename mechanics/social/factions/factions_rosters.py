@@ -137,6 +137,10 @@ def _match_school_roster_to_faction(
                         is_shed_turf and ("behind gym" in comb_turf or "shed" in comb_turf)
                     ):
                         turf_primary.append(c)
+                    elif (is_boiler_turf and ("behind gym" in comb_turf or "shed" in comb_turf)) or (
+                        is_shed_turf and ("boiler" in comb_turf or "abandoned" in comb_turf)
+                    ):
+                        continue
                     else:
                         general_rebel_primary.append(c)
                 elif "brawler" in fac_str or "rooftop" in fac_str:
@@ -219,7 +223,8 @@ def _match_school_roster_to_faction(
                 "npc_id": slugify_npc_id(gen_name),
                 "race": "",
                 "is_player": False,
-                "is_vacant": False
+                "is_vacant": False,
+                "is_synthetic_officer": True,
             })
     roster.sort(key=lambda x: x["rank"], reverse=True)
     return roster
@@ -511,8 +516,14 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
                 except Exception:
                     pass
 
-            # Bidirectional sync to school_directory ONLY for school club/student factions
-            if is_school and is_school_club_faction(f) and m_low not in dir_by_name:
+            # Bidirectional sync to school_directory ONLY for non-synthetic school club/student faction officers
+            # (never dump unmet synthetic filler officers into the student-only directory).
+            if (
+                is_school
+                and is_school_club_faction(f)
+                and not r_entry.get("is_synthetic_officer")
+                and m_low not in dir_by_name
+            ):
                 b_info = (matched_c.get("basic_info") or {}) if matched_c else {}
                 c_grade = str(b_info.get("grade") or ("Senior" if r_entry.get("rank", 1) >= 3 else "Junior")).strip()
                 c_role_str = str(b_info.get("role") or r_title).strip()
@@ -938,6 +949,21 @@ def ensure_starter_factions(session_id: int, scenario_key: str = "fantasy") -> l
 
         if not roster:
             roster = generate_procedural_leadership_roster(template, scen_key)
+            if school_roster and arch_key:
+                # Never let throwaway anomalous placeholder officers collide with real student names
+                # (which triggers heal_invalid_teen_civilian_employment to purge the student).
+                taken_student_names = {
+                    str(s.get("name") or "").strip() for s in school_roster if s.get("name")
+                }
+                taken_student_low = {nm.lower() for nm in taken_student_names}
+                for r in roster:
+                    rn = str(r.get("name") or "").strip()
+                    if rn and rn.lower() in taken_student_low:
+                        new_nm = _random_npc_name(taken_student_names, scen_key)
+                        taken_student_names.add(new_nm)
+                        taken_student_low.add(new_nm.lower())
+                        r["name"] = new_nm
+                        r["npc_id"] = slugify_npc_id(new_nm)
             from mechanics.characters.races import normalize_race
             for r in roster:
                 if not r.get("race") and r.get("name"):
