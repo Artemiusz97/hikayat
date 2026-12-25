@@ -546,6 +546,28 @@ def rollback_quest_dossiers_after_turn(
         spines_rolled = 0
 
         d_rows = c.execute("SELECT * FROM quest_dossiers WHERE session_id = ?", (session_id,)).fetchall()
+        s_row = c.execute("SELECT * FROM campaign_spines WHERE session_id = ?", (session_id,)).fetchone()
+        s_events_all = list((_enrich_spine_dict(s_row) or {}).get("state_events") or []) if s_row else []
+        has_future_prologue_promotion = any(
+            str(ev.get("kind") or "") == "chapter_bridge"
+            and int(ev.get("turn", 0)) > t_num
+            and isinstance(ev.get("prev"), dict)
+            and bool((ev["prev"].get("chapter_bridge") or {}).get("is_from_prologue"))
+            and str((ev.get("next") or {}).get("campaign_phase") or "") == "chapter_active"
+            for ev in s_events_all
+            if isinstance(ev, dict)
+        )
+        has_prologue_dossier = False
+        for _pr in d_rows:
+            _pd = _enrich_dossier_dict(_pr)
+            if not _pd:
+                continue
+            _pfam = str(_pd.get("family_tier") or "").lower()
+            _pqid = str(_pd.get("quest_id") or "").upper()
+            _pclx = _pd.get("climax_spec") or {}
+            if _pfam == "prologue" or _pqid.startswith("SQ-PRO-") or bool(_pclx.get("is_prologue")):
+                has_prologue_dossier = True
+                break
         for dr in d_rows:
             d = _enrich_dossier_dict(dr)
             if not d:
@@ -561,7 +583,27 @@ def rollback_quest_dossiers_after_turn(
                 or pitch_cur.get("chapter")
                 or 1
             )
-            is_ch1_story = fam == "story" and chap_num <= 1
+            is_pro_dossier = (
+                fam == "prologue"
+                or bool(climax_cur.get("is_prologue"))
+                or str(qid).upper().startswith("SQ-PRO-")
+            )
+            is_post_prologue_ch1 = (
+                not is_pro_dossier
+                and fam == "story"
+                and chap_num <= 1
+                and compiled_turn > 0
+                and (
+                    has_prologue_dossier
+                    or bool(climax_cur.get("prologue_thread"))
+                    or has_future_prologue_promotion
+                    or compiled_turn > 1
+                )
+            )
+            is_ch1_story = (
+                (fam == "story" and chap_num <= 1 and not is_post_prologue_ch1)
+                or (is_pro_dossier and t_num >= 0)
+            )
             spawned_turn = int(pitch_cur.get("spawned_at_turn") or 0)
             is_new_pitch = spawned_turn > t_num and not is_ch1_story
 
@@ -723,7 +765,6 @@ def rollback_quest_dossiers_after_turn(
                     sync_quest_projection_from_dossier(session_id, qid, conn=c, is_rollback=True)
                     dossiers_rolled += 1
 
-        s_row = c.execute("SELECT * FROM campaign_spines WHERE session_id = ?", (session_id,)).fetchone()
         if s_row:
             s = _enrich_spine_dict(s_row) or {}
             nemeses = list(s.get("nemeses") or [])
@@ -808,6 +849,14 @@ def rollback_quest_dossiers_after_turn(
                                 extra_obj.pop(b_key, None)
                             else:
                                 extra_obj[b_key] = bridge_restore_state[b_key]
+                    raw_lt_turn = extra_obj.get("_last_transition_turn")
+                    if raw_lt_turn is not None:
+                        try:
+                            if int(raw_lt_turn) > t_num:
+                                extra_obj.pop("_last_transition_quest_id", None)
+                                extra_obj.pop("_last_transition_turn", None)
+                        except (TypeError, ValueError):
+                            pass
                     c.execute(
                         "UPDATE sessions SET extra_json = ?, updated_at = ? WHERE id = ?",
                         (json.dumps(extra_obj, default=str), now, session_id),

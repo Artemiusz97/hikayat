@@ -33,6 +33,44 @@ from .models import (
 )
 
 
+def _select_chapter_prewarm_args(
+    session_id: int,
+    cur_ch: int,
+    session: Dict[str, Any],
+    last_pw_ch: Any,
+) -> Optional[Tuple[int, int]]:
+    """Determine `(current_chapter, target_chapter)` for background chapter prewarming."""
+    if cur_ch >= 11:
+        return None
+    _pw_phase = str(session.get("campaign_phase") or "").strip().lower()
+    _pw_bridge = session.get("chapter_bridge") if isinstance(session.get("chapter_bridge"), dict) else {}
+    if _pw_phase == "chapter_aftermath" and _pw_bridge.get("to_chapter"):
+        _tgt_bridge_ch = int(_pw_bridge["to_chapter"])
+        if last_pw_ch != _tgt_bridge_ch:
+            return (cur_ch, _tgt_bridge_ch)
+        return None
+    _target_pw_ch = 1 if _pw_phase == "prologue" else (cur_ch + 1)
+    if last_pw_ch == _target_pw_ch:
+        return None
+    active_sq = db.get_active_story_quest(session_id, resolve_schedule=False)
+    if not active_sq:
+        return None
+    sq_dos = db.get_quest_dossier(session_id, str(active_sq.get("quest_id") or ""))
+    climax_sp = (sq_dos or {}).get("climax_spec") or {}
+    m_stages = climax_sp.get("main_stages") or []
+    stage2_active = any(
+        (int(ms.get("stage_index") or 0) >= 2 and ms.get("status") in ("active", "completed"))
+        for ms in m_stages
+    ) or any(
+        bool(int(so.get("completed_stages") or 0) >= 1 or int(so.get("stage_index") or 1) >= 2)
+        for so in (active_sq.get("sub_objectives") or [])
+        if isinstance(so, dict)
+    )
+    if not stage2_active:
+        return None
+    return (0 if _pw_phase == "prologue" else cur_ch, _target_pw_ch)
+
+
 def _commit_vitals_ledger_if_authoritative(
     session_id: int,
     outcome: Any,
@@ -2256,42 +2294,18 @@ async def _resolve_action_inner(
         _prewarm_next_ch_to_save: Optional[int] = None
         if isinstance(outcome, dict):
             cur_ch = int(db.get_session_chapter(session_id) or 1)
-            if cur_ch < 11:
-                next_ch = cur_ch + 1
-                last_pw_ch = (
-                    turn_ctx.world_stage.last_prewarmed_chapter
-                    if turn_ctx.world_stage.last_prewarmed_chapter is not None
-                    else session.get("_last_prewarmed_chapter")
-                )
-                if last_pw_ch != next_ch:
-                    _pw_phase = str(session.get("campaign_phase") or "").strip().lower()
-                    _pw_bridge = session.get("chapter_bridge") if isinstance(session.get("chapter_bridge"), dict) else {}
-                    if _pw_phase == "chapter_aftermath" and _pw_bridge.get("to_chapter"):
-                        _tgt_bridge_ch = int(_pw_bridge["to_chapter"])
-                        if last_pw_ch != _tgt_bridge_ch:
-                            session["_last_prewarmed_chapter"] = _tgt_bridge_ch
-                            turn_ctx.world_stage.last_prewarmed_chapter = _tgt_bridge_ch
-                            _prewarm_next_ch_to_save = _tgt_bridge_ch
-                            prewarm_args = (cur_ch, _tgt_bridge_ch)
-                    else:
-                        active_sq = db.get_active_story_quest(session_id, resolve_schedule=False)
-                        if active_sq:
-                            sq_dos = db.get_quest_dossier(session_id, str(active_sq.get("quest_id") or ""))
-                            climax_sp = (sq_dos or {}).get("climax_spec") or {}
-                            m_stages = climax_sp.get("main_stages") or []
-                            stage2_active = any(
-                                (int(ms.get("stage_index") or 0) >= 2 and ms.get("status") in ("active", "completed"))
-                                for ms in m_stages
-                            ) or any(
-                                bool(int(so.get("completed_stages") or 0) >= 1 or int(so.get("stage_index") or 1) >= 2)
-                                for so in (active_sq.get("sub_objectives") or [])
-                                if isinstance(so, dict)
-                            )
-                            if stage2_active:
-                                session["_last_prewarmed_chapter"] = next_ch
-                                turn_ctx.world_stage.last_prewarmed_chapter = next_ch
-                                _prewarm_next_ch_to_save = next_ch
-                                prewarm_args = (cur_ch, next_ch)
+            last_pw_ch = (
+                turn_ctx.world_stage.last_prewarmed_chapter
+                if turn_ctx.world_stage.last_prewarmed_chapter is not None
+                else session.get("_last_prewarmed_chapter")
+            )
+            selected_pw = _select_chapter_prewarm_args(session_id, cur_ch, session, last_pw_ch)
+            if selected_pw is not None:
+                _pw_target_ch = selected_pw[1]
+                session["_last_prewarmed_chapter"] = _pw_target_ch
+                turn_ctx.world_stage.last_prewarmed_chapter = _pw_target_ch
+                _prewarm_next_ch_to_save = _pw_target_ch
+                prewarm_args = selected_pw
 
         _uc_scen_low = str((session or {}).get("scenario") or "").strip().lower()
         _needs_fresh_uc = (

@@ -2737,7 +2737,7 @@ def activate_bridged_chapter(
     prev_bridge_state = _snapshot_bridge_session_state(sess)
     scen_key = str(sess.get("scenario") or "fantasy")
     lang = normalize_quest_locale(sess.get("narration_language") or sess.get("language") or "en")
-    eff_turn = db.infer_session_turn(sess)
+    eff_turn = db.get_effective_session_turn(session_id, sess=sess)
     spine = compile_or_get_campaign_spine(session_id, scen_key=scen_key, lang=lang)
     is_seasonal_hs = is_seasonal_high_school_spine(spine)
     tone_bucket = resolve_genre_tone_bucket(scen_key, sess.get("custom_tags"))
@@ -2763,48 +2763,49 @@ def activate_bridged_chapter(
     )
     next_title = sanitize_dossier_prose(str((refreshed_next_quest or {}).get("title") or f"Chapter #{to_ch}"))
 
-    db.set_session_chapter(session_id, to_ch)
-    extra_updates: Dict[str, Any] = {
-        "campaign_phase": "chapter_active",
-        "chapter_bridge": None,
-    }
-    if is_from_prologue:
-        extra_updates["campaign_end_goals_veiled"] = False
-        if pending_tc_delta is not None:
-            extra_updates["pending_ch1_threat_clock_delta"] = None
-    if is_seasonal_hs:
-        extra_updates["semester_arc_idle"] = False
-        extra_updates["semester_arc_idle_term"] = None
-        extra_updates["semester_arc_idle_message"] = ""
-    db.update_session(session_id, extra=extra_updates)
-
     tc_apply_res: Optional[Dict[str, Any]] = None
-    if is_from_prologue and pending_tc_delta is not None:
-        try:
-            delta_val = int(pending_tc_delta)
-        except (TypeError, ValueError):
-            delta_val = 0
-        if delta_val > 0:
-            from mechanics.narrative.quests.threat_clock import apply_opening_hook_threat_clock_delta
+    with db.UnitOfWork() as uow_conn:
+        db.set_session_chapter(session_id, to_ch)
+        extra_updates: Dict[str, Any] = {
+            "campaign_phase": "chapter_active",
+            "chapter_bridge": None,
+        }
+        if is_from_prologue:
+            extra_updates["campaign_end_goals_veiled"] = False
+        if is_seasonal_hs:
+            extra_updates["semester_arc_idle"] = False
+            extra_updates["semester_arc_idle_term"] = None
+            extra_updates["semester_arc_idle_message"] = ""
+        db.update_session(session_id, extra=extra_updates)
 
-            tc_apply_res = apply_opening_hook_threat_clock_delta(
-                session_id,
-                delta_val,
-                current_day=int(sess.get("current_day") or 1),
-                current_minute=int(sess.get("current_minute") or 480),
-            )
-            if isinstance(next_dossier, dict):
-                refreshed_dos = db.get_quest_dossier(session_id, next_sq_id)
-                if refreshed_dos:
-                    next_dossier = refreshed_dos
+        if is_from_prologue and pending_tc_delta is not None:
+            try:
+                delta_val = int(pending_tc_delta)
+            except (TypeError, ValueError):
+                delta_val = 0
+            if delta_val > 0:
+                from mechanics.narrative.quests.threat_clock import apply_opening_hook_threat_clock_delta
 
-    next_bridge_state = {
-        "campaign_phase": "chapter_active",
-        "chapter_bridge": None,
-        "campaign_end_goals_veiled": False if is_from_prologue else prev_bridge_state["campaign_end_goals_veiled"],
-        "pending_ch1_threat_clock_delta": None if is_from_prologue else prev_bridge_state["pending_ch1_threat_clock_delta"],
-    }
-    record_chapter_bridge_state_event(session_id, eff_turn, prev_bridge_state, next_bridge_state)
+                tc_apply_res = apply_opening_hook_threat_clock_delta(
+                    session_id,
+                    delta_val,
+                    current_day=int(sess.get("current_day") or 1),
+                    current_minute=int(sess.get("current_minute") or 480),
+                    conn=uow_conn,
+                )
+                if isinstance(next_dossier, dict):
+                    refreshed_dos = db.get_quest_dossier(session_id, next_sq_id, conn=uow_conn)
+                    if refreshed_dos:
+                        next_dossier = refreshed_dos
+            db.update_session(session_id, extra={"pending_ch1_threat_clock_delta": None})
+
+        next_bridge_state = {
+            "campaign_phase": "chapter_active",
+            "chapter_bridge": None,
+            "campaign_end_goals_veiled": False if is_from_prologue else prev_bridge_state["campaign_end_goals_veiled"],
+            "pending_ch1_threat_clock_delta": None if is_from_prologue else prev_bridge_state["pending_ch1_threat_clock_delta"],
+        }
+        record_chapter_bridge_state_event(session_id, eff_turn, prev_bridge_state, next_bridge_state, conn=uow_conn)
 
     # Pre-Flight Ruling 2: Post-promotion hook point for deferred Chapter 1 hooks (e.g. Anomalous incursions).
     hook_res: Any = None
@@ -3044,7 +3045,7 @@ def evaluate_chapter_bridge_pre_turn(
         prev_state = _snapshot_bridge_session_state(sess)
         bridge_mut = copy.deepcopy(dict(bridge))
         bridge_mut["debrief_done"] = True
-        eff_turn = db.infer_session_turn(sess)
+        eff_turn = db.get_effective_session_turn(session_id, sess=sess)
         db.update_session(session_id, extra={"chapter_bridge": bridge_mut})
         next_state = _snapshot_bridge_session_state({**sess, "chapter_bridge": bridge_mut})
         record_chapter_bridge_state_event(session_id, eff_turn, prev_state, next_state)
@@ -3086,7 +3087,7 @@ def evaluate_chapter_bridge_pre_turn(
     prev_state = _snapshot_bridge_session_state(sess)
     bridge_mut = copy.deepcopy(dict(bridge))
     bridge_mut["aftermath_turns_elapsed"] = elapsed + 1
-    eff_turn = db.infer_session_turn(sess)
+    eff_turn = db.get_effective_session_turn(session_id, sess=sess)
     db.update_session(session_id, extra={"chapter_bridge": bridge_mut})
     next_state = _snapshot_bridge_session_state({**sess, "chapter_bridge": bridge_mut})
     record_chapter_bridge_state_event(session_id, eff_turn, prev_state, next_state)
@@ -3126,7 +3127,7 @@ def resolve_chapter_transition(
     sess = db.get_session(session_id) or {"id": session_id}
     scen_key = str(sess.get("scenario") or "fantasy")
     lang = normalize_quest_locale(sess.get("narration_language") or sess.get("language") or "en")
-    eff_turn = db.infer_session_turn(sess)
+    eff_turn = db.get_effective_session_turn(session_id, sess=sess)
     cur_ch = int(db.get_session_chapter(session_id) or 1)
     max_ch = get_max_campaign_chapters(scen_key)
 
@@ -3146,7 +3147,8 @@ def resolve_chapter_transition(
 
     # Idempotency guard: prevent duplicate chapter transitions in the same turn, for an already-advanced chapter,
     # or across later turns while paused at a seasonal High School term-boundary idle gate.
-    if qid and sess.get("_last_transition_quest_id") == qid and int(sess.get("_last_transition_turn") or -1) == eff_turn:
+    _raw_last_t = sess.get("_last_transition_turn")
+    if qid and sess.get("_last_transition_quest_id") == qid and _raw_last_t is not None and int(_raw_last_t) == eff_turn:
         return {"chapter": cur_ch, "already_transitioned": True}
     if quest_ch > 0 and cur_ch > quest_ch:
         return {"chapter": cur_ch, "already_transitioned": True}
@@ -3167,11 +3169,28 @@ def resolve_chapter_transition(
     )
 
     tone_bucket = resolve_genre_tone_bucket(scen_key, sess.get("custom_tags"))
+    _cur_phase = str(_read_bridge_session_field(sess, "campaign_phase", "") or "").strip().lower()
+    _cur_bridge = _read_bridge_session_field(sess, "chapter_bridge", None)
     is_pro = bool(
         is_prologue_quest(dossier)
         or is_prologue_quest(quest)
-        or str(_read_bridge_session_field(sess, "campaign_phase", "") or "").strip().lower() == "prologue"
+        or _cur_phase == "prologue"
     )
+    if is_pro and _cur_phase != "prologue" and (
+        (qid and sess.get("_last_transition_quest_id") == qid)
+        or (
+            _cur_phase == "chapter_aftermath"
+            and isinstance(_cur_bridge, Mapping)
+            and bool(_cur_bridge.get("is_from_prologue"))
+            and (not qid or str(_cur_bridge.get("from_quest_id") or "") == qid)
+        )
+        or (
+            _cur_phase == "chapter_active"
+            and bool(qid)
+            and str((db.get_quest_by_id(session_id, qid) or {}).get("status") or "") == "Completed"
+        )
+    ):
+        return {"chapter": cur_ch, "already_transitioned": True}
     if is_pro:
         pro_title = sanitize_dossier_prose(str(quest.get("title") or (dossier or {}).get("title") or "Prologue"))
         if qid:
