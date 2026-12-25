@@ -755,6 +755,9 @@ def select_zone_pool_patrons_for_node(
                 partner = partner_map.get(cid)
                 if partner is None or str(partner.get("npc_id") or "") in claimed_ids:
                     return pool.pop(idx)
+            # Never split an unclaimed active pair just to fill a trailing single seat.
+            if selected:
+                return None
         while pool:
             cand = pool.pop(0)
             cid = str(cand.get("npc_id") or "")

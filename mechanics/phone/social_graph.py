@@ -5,6 +5,7 @@ Social graph connections, profile lookup, friend request resolution, and peer di
 import json
 import random
 import re
+import sqlite3
 import db
 from mechanics.system import skill_check
 
@@ -30,6 +31,25 @@ def _parse_contact_binfo(contact: dict | None) -> dict:
         except Exception:
             return {}
     return {}
+
+
+def _collect_unmet_zone_pool_keys(rows: list[dict] | None) -> set[str]:
+    """Collect normalized names, npc_ids, and person keys for unmet `zone_pool` rows."""
+    hidden: set[str] = set()
+    for wr in (rows or []):
+        if not _is_hidden_unmet_zone_pool(wr):
+            continue
+        w_name = str(wr.get("name") or "").strip()
+        w_id = str(wr.get("npc_id") or "").strip().lower()
+        w_pk = str(wr.get("person_key") or "").strip().lower()
+        if w_name:
+            hidden.add(w_name.lower())
+            hidden.add(re.sub(r"[^a-z0-9]+", "_", w_name.lower()).strip("_"))
+        if w_id:
+            hidden.add(w_id)
+        if w_pk:
+            hidden.add(w_pk)
+    return hidden
 
 
 def _is_hidden_unmet_zone_pool(row: dict | None) -> bool:
@@ -111,37 +131,35 @@ def get_mutual_friends_and_ties(session_id: int, user_id: int, target_dict: dict
             t_key = rg.canonical_person_key(target_dict.get("name", ""))
             graph_mutuals = rg.get_mutual_friends(session_id, p_key, t_key)
             hidden_zone_pool_keys: set[str] = set()
+            skip_graph_mutuals = False
             if graph_mutuals:
                 try:
                     wr_rows = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+                    hidden_zone_pool_keys = _collect_unmet_zone_pool_keys(wr_rows)
                     for wr in wr_rows:
                         if not _is_hidden_unmet_zone_pool(wr):
                             continue
                         w_name = str(wr.get("name") or "").strip()
-                        w_id = str(wr.get("npc_id") or "").strip().lower()
                         if w_name:
                             hidden_zone_pool_keys.add(rg.canonical_person_key(w_name))
-                            hidden_zone_pool_keys.add(w_name.lower())
-                        if w_id:
-                            hidden_zone_pool_keys.add(w_id)
-                except (NameError, UnboundLocalError, ImportError):
-                    raise
-                except Exception:
-                    hidden_zone_pool_keys = set()
-            for gm in graph_mutuals:
-                gm_name = gm.get("name")
-                gm_pk = str(gm.get("person_key") or "").strip().lower()
-                gm_nid = str(gm.get("npc_id") or "").strip().lower()
-                if hidden_zone_pool_keys and (
-                    gm_pk in hidden_zone_pool_keys
-                    or gm_nid in hidden_zone_pool_keys
-                    or (gm_name and str(gm_name).strip().lower() in hidden_zone_pool_keys)
-                    or (gm_name and rg.canonical_person_key(str(gm_name)) in hidden_zone_pool_keys)
-                ):
-                    continue
-                if gm_name and gm_name not in mutuals:
-                    mutuals.append(gm_name)
-    except Exception:
+                except (sqlite3.Error, RuntimeError, ValueError, TypeError, LookupError, AttributeError):
+                    # Fail closed so transient DB errors never leak unmet zone_pool NPCs.
+                    skip_graph_mutuals = True
+            if not skip_graph_mutuals:
+                for gm in graph_mutuals:
+                    gm_name = gm.get("name")
+                    gm_pk = str(gm.get("person_key") or "").strip().lower()
+                    gm_nid = str(gm.get("npc_id") or "").strip().lower()
+                    if hidden_zone_pool_keys and (
+                        gm_pk in hidden_zone_pool_keys
+                        or gm_nid in hidden_zone_pool_keys
+                        or (gm_name and str(gm_name).strip().lower() in hidden_zone_pool_keys)
+                        or (gm_name and rg.canonical_person_key(str(gm_name)) in hidden_zone_pool_keys)
+                    ):
+                        continue
+                    if gm_name and gm_name not in mutuals:
+                        mutuals.append(gm_name)
+    except (sqlite3.Error, RuntimeError, ValueError, TypeError, LookupError, AttributeError):
         pass
 
     return {
@@ -216,9 +234,13 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
 
     target_rec = None
     # 1a. World roster lookup (for adult/city NPCs across scenarios)
+    raw_world_roster = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+    hidden_zp_keys = _collect_unmet_zone_pool_keys(raw_world_roster)
+    if hidden_zp_keys and q in hidden_zp_keys:
+        return None
     world_roster = [
         wr
-        for wr in (db.get_world_roster(session_id, include_legacy_rosters=False) or [])
+        for wr in raw_world_roster
         if not _is_hidden_unmet_zone_pool(wr)
     ]
     for wr in world_roster:
@@ -380,6 +402,14 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
 
     if not target_rec:
         return None
+
+    # Block unmet zone_pool patrons even when matched via current_npcs / history / lorebook fallthroughs.
+    if hidden_zp_keys:
+        rec_name_low = str(target_rec.get("name") or "").strip().lower()
+        rec_name_slug = re.sub(r"[^a-z0-9]+", "_", rec_name_low).strip("_")
+        rec_id_low = str(target_rec.get("npc_id") or "").strip().lower()
+        if rec_name_low in hidden_zp_keys or rec_name_slug in hidden_zp_keys or rec_id_low in hidden_zp_keys:
+            return None
 
     name = target_rec["name"]
     role = target_rec.get("role", "Student")
@@ -869,6 +899,11 @@ def get_suggested_peers(session_id: int, user_id: int, limit: int = 12) -> list[
     if char_name:
         seen_names.add(char_name)
 
+    raw_world_roster: list[dict] = []
+    if not is_student:
+        raw_world_roster = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+        seen_names.update(_collect_unmet_zone_pool_keys(raw_world_roster))
+
     suggested_names = []
 
     # 1. Known NPCs in current scene
@@ -915,8 +950,7 @@ def get_suggested_peers(session_id: int, user_id: int, limit: int = 12) -> list[
                 suggested_names.append(r_name)
                 seen_names.add(r_name.lower())
     else:
-        world_roster = db.get_world_roster(session_id, include_legacy_rosters=False) or []
-        for r in world_roster:
+        for r in raw_world_roster:
             if len(suggested_names) >= limit:
                 break
             r_name = str(r.get("name") or "").strip()
