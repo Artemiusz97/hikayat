@@ -21,7 +21,8 @@
                 "Chalkboard Single-Origin Menu",
                 "Potted Olive Tree"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "cafe"
             },
             {
               "id": "sub_sol_roastery_lounge",
@@ -31,7 +32,8 @@
                 "Ceramic Pour-Over Dripper Stand",
                 "Copper Coffee Roaster Drum",
                 "Warm Edison Pendant Lamps"
-              ]
+              ],
+              "venue_profile": "cafe"
             },
             {
               "id": "sub_sol_roastery_booths",
@@ -45,9 +47,11 @@
                 "Polished Walnut Two-Top Table",
                 "Frosted Ribbed-Glass Partition",
                 "Sunny Street-View Window Pane"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "cafe"
         },
         {
           "id": "loc_sol_bookstore",
@@ -62,7 +66,8 @@
                 "Clerk's Counter & Sleeping Cat",
                 "Rolling Timber Ladder"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "gift_shop"
             },
             {
               "id": "sub_sol_vinyl_nook",
@@ -72,9 +77,11 @@
                 "Crates of Jazz & City-Pop LPs",
                 "Worn Leather Armchair",
                 "Headphone Hook"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "gift_shop"
         },
         {
           "id": "loc_sol_ramen_counter",
@@ -89,7 +96,8 @@
                 "Simmering Tonkotsu Broth Pots",
                 "Chilled Draft Beer Tap"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "restaurant"
             },
             {
               "id": "sub_sol_ramen_booth",
@@ -102,9 +110,11 @@
               ],
               "privacy_level": "semi_private",
               "is_discreet": true,
-              "is_enclosed": 1
+              "is_enclosed": 1,
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "restaurant"
         },
         {
           "id": "loc_sol_cowork_loft",
@@ -119,7 +129,8 @@
                 "Photography Softbox Backdrop",
                 "Espresso Pantry Bar"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_sol_loft_roof",
@@ -129,11 +140,27 @@
                 "Overhead Warm String Lights",
                 "Potted Herb Planters",
                 "Downtown Skyline Rail"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "sol_shopping_arcade",
+        "species_pool": [
+          "human"
+        ],
+        "pool_size": 14,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "remote_worker": 4,
+          "commuter": 3,
+          "local": 3,
+          "student": 2
+        }
+      }
     },
     {
       "id": "zone_sol_residential",
@@ -156,7 +183,8 @@
                 "Exterior Iron Stairwell",
                 "Potted Hydrangeas"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_sol_player_loft",
@@ -166,7 +194,8 @@
                 "Compact Two-Burner Kitchenette",
                 "Mid-Century Sofa & Low Table",
                 "Frosted Glass Privacy Partition"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_sol_player_balcony",
@@ -180,9 +209,11 @@
                 "Foldable Bistro Chair & Table",
                 "Potted Mint & Basil Planters",
                 "Neighborhood Rooftop Horizon View"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_sol_konbini",
@@ -197,7 +228,8 @@
                 "Magazine & Paperback Rack",
                 "Neon Curbside Umbrella Stand"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "convenience_konbini"
             },
             {
               "id": "sub_sol_konbini_coolers",
@@ -207,9 +239,11 @@
                 "Craft-Cider & Iced-Coffee Coolers",
                 "Window Eat-In Stools",
                 "Hot Water Kettle"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "convenience_konbini"
         },
         {
           "id": "loc_sol_coin_laundry",
@@ -224,7 +258,8 @@
                 "Warm Canned-Coffee Machine",
                 "Laminate Folding Table"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_sol_laundry_dryers",
@@ -234,9 +269,11 @@
                 "100-Coin Change Dispenser",
                 "Wire Laundry Carts",
                 "Soap-Scented Warm Air"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_sol_hilltop_shrine",
@@ -251,7 +288,8 @@
                 "Wooden Offertory Box",
                 "Ginkgo Canopy"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_sol_overlook_park",
@@ -261,11 +299,27 @@
                 "Evening Streetlamp",
                 "Coin Telescope",
                 "Quiet Cedar Breeze"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "sol_residential",
+        "species_pool": [
+          "human"
+        ],
+        "pool_size": 12,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "local": 4,
+          "commuter": 3,
+          "homemaker": 3,
+          "student": 2
+        }
+      }
     },
     {
       "id": "zone_sol_nightlife",
@@ -288,7 +342,8 @@
                 "Coat Rack & Vinyl Poster",
                 "Candlelit Host Stand"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_sol_jazz_room",
@@ -298,9 +353,11 @@
                 "Low-Lit Piano & Sax Stage",
                 "Intimate Two-Top Tables",
                 "Crystal Ice-Carving Tray"
-              ]
+              ],
+              "venue_profile": "bar_nightlife"
             }
-          ]
+          ],
+          "venue_profile": "bar_nightlife"
         },
         {
           "id": "loc_sol_live_house",
@@ -315,7 +372,8 @@
                 "PA Mixing Booth",
                 "Plastic-Cup Drink Counter"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "bar_nightlife"
             },
             {
               "id": "sub_sol_live_backstage",
@@ -325,9 +383,11 @@
                 "Guitar Amp & Case Rack",
                 "Scuffed Makeup Mirror",
                 "Setlist Tape Wall"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "bar_nightlife"
         },
         {
           "id": "loc_sol_billiards_arcade",
@@ -342,7 +402,8 @@
                 "Coin-Exchange Kiosk",
                 "Melon-Soda Vending Machine"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "arcade"
             },
             {
               "id": "sub_sol_pool_lounge",
@@ -352,9 +413,11 @@
                 "Chalk & Cue Wall Rack",
                 "Electronic Dartboards",
                 "High Leather Barstools"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "arcade"
         },
         {
           "id": "loc_sol_boxing_gym",
@@ -369,7 +432,8 @@
                 "Swinging Leather Heavy Bags",
                 "Round-Timer Wall Bell"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_sol_gym_lockers",
@@ -379,9 +443,11 @@
                 "Wooden Taping Bench",
                 "First-Aid & Ice Chest",
                 "Steamy Shower Tiles"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_sol_neon_alley",
@@ -396,7 +462,8 @@
                 "Stacked Plastic Beer Crates",
                 "Stray Cat Feeding Bowl"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_sol_fire_escape",
@@ -406,11 +473,27 @@
                 "Breezy Brick-Wall Landing",
                 "Humming AC Units",
                 "Overlook of Neon Signs"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "sol_nightlife",
+        "species_pool": [
+          "human"
+        ],
+        "pool_size": 12,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "office_worker": 3,
+          "musician": 3,
+          "night_owl": 3,
+          "local": 2
+        }
+      }
     },
     {
       "id": "zone_sol_harbor_pier",
@@ -433,7 +516,8 @@
                 "Craft Jewelry Folding Tables",
                 "Acoustic Busker Spot"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "sub_sol_bay_promenade",
@@ -443,9 +527,11 @@
                 "Harbor Bridge Lights View",
                 "Couples' Timber Benches",
                 "Sea-Breeze Lamp Posts"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "plaza_commons"
         },
         {
           "id": "loc_sol_transit_plaza",
@@ -460,7 +546,8 @@
                 "Digital News Ticker",
                 "Meeting-Spot Planter Ledge"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "sub_sol_concourse",
@@ -470,9 +557,11 @@
                 "Commuter Bakery & Florist Kiosk",
                 "Departure Board",
                 "Station Locker Wall"
-              ]
+              ],
+              "venue_profile": "convenience_konbini"
             }
-          ]
+          ],
+          "venue_profile": "plaza_commons"
         },
         {
           "id": "loc_sol_warehouse_pier",
@@ -487,7 +576,8 @@
                 "Mooring Bollards & Sea Spray",
                 "Distant Ferry Horn"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_sol_pier_warehouse",
@@ -497,11 +587,27 @@
                 "String-Lit Pop-Up Gallery Space",
                 "Timber Roof Trusses",
                 "Harbor Loading Bay"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "sol_harbor_pier",
+        "species_pool": [
+          "human"
+        ],
+        "pool_size": 12,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "commuter": 3,
+          "tourist": 3,
+          "local": 4,
+          "courier": 2
+        }
+      }
     }
   ]
 }

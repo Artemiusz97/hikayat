@@ -21,7 +21,8 @@
                 "Towering Holo-Logo Waterfall",
                 "Armed Arasaka-Style Guard Desk"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "guardhouse_precinct"
             },
             {
               "id": "sub_corp_server",
@@ -32,7 +33,8 @@
                 "Biometric Optic Scanner Pedestal",
                 "Fiber-Optic Floor Trench"
               ],
-              "access_tier": "restricted"
+              "access_tier": "restricted",
+              "venue_profile": "none"
             },
             {
               "id": "sub_corp_boardroom",
@@ -43,9 +45,11 @@
                 "Encrypted Holo-Telepresence Array",
                 "Decanter & Smart-Glass Credenza"
               ],
-              "access_tier": "restricted"
+              "access_tier": "restricted",
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "guardhouse_precinct"
         },
         {
           "id": "loc_sky_lounge",
@@ -60,7 +64,8 @@
                 "Velvet Conversation Pit",
                 "Live Holographic Chanteuse Stage"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "bar_nightlife"
             },
             {
               "id": "sub_skylounge_terrace",
@@ -70,7 +75,8 @@
                 "Heated Chrome Lounge Chairs",
                 "Privacy White-Noise Emitters",
                 "Champagne Drone Dock"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_skylounge_helipad",
@@ -80,11 +86,29 @@
                 "Armored Aerodyne Shuttle",
                 "Wind-Whipped Beacon Lights",
                 "Security Access Bulkhead"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "bar_nightlife"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "cyber_city_center",
+        "species_pool": [
+          "human",
+          "cyborg",
+          "synth"
+        ],
+        "pool_size": 12,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "corp_worker": 4,
+          "security": 3,
+          "commuter": 3,
+          "visitor": 2
+        }
+      }
     },
     {
       "id": "zone_downtown",
@@ -107,7 +131,8 @@
                 "Synth-Ramen Kiosk Row",
                 "towering Megacorp Ad Pillars"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "sub_flagship_tech",
@@ -117,9 +142,11 @@
                 "Kiroshi-Style Optic Test Mirrors",
                 "Smart-Weapon Display Glass",
                 "Automated Credchip Checkout"
-              ]
+              ],
+              "venue_profile": "general_shop"
             }
-          ]
+          ],
+          "venue_profile": "plaza_commons"
         },
         {
           "id": "loc_nightclub",
@@ -134,7 +161,8 @@
                 "UV Stamp & Coat Counter",
                 "Flickering Magenta Neon Tunnel"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "bar_nightlife"
             },
             {
               "id": "sub_club_dancefloor",
@@ -144,7 +172,8 @@
                 "Suspended Chrome DJ Rig",
                 "Neon Synth-Cocktail Bar",
                 "Strobe & Fog Jets"
-              ]
+              ],
+              "venue_profile": "bar_nightlife"
             },
             {
               "id": "sub_club_vip",
@@ -154,11 +183,29 @@
                 "Sound-Dampened Leather Banquette",
                 "Encrypted Data-Drop Table",
                 "Private Bottle-Service Hatch"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "bar_nightlife"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "cyber_downtown",
+        "species_pool": [
+          "human",
+          "cyborg",
+          "synth"
+        ],
+        "pool_size": 14,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "edgerunner": 3,
+          "netrunner": 3,
+          "corp_off_duty": 3,
+          "commuter": 3
+        }
+      }
     },
     {
       "id": "zone_uptown_heights",
@@ -180,7 +227,8 @@
                 "Sunken Designer Sofa Pit",
                 "Smart-Tint Skyline Wall"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_penthouse_bedroom",
@@ -190,7 +238,8 @@
                 "Smart-Glass Horizon Windows",
                 "Walk-In Ballistic Wardrobe",
                 "Rainfall Chromotherapy Shower"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_penthouse_skyline_balcony",
@@ -204,9 +253,11 @@
                 "Heated Chrome Deck Lounger",
                 "Smog-Horizon Telescope",
                 "Champagne Chiller Pedestal"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_trauma_clinic_uptown",
@@ -221,7 +272,8 @@
                 "Bespoke Synth-Skin Catalog",
                 "Oxygen-Infused Water Bar"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "clinic_hospital"
             },
             {
               "id": "sub_platinum_suite",
@@ -231,11 +283,28 @@
                 "Cryo-Recovery Immersion Tank",
                 "Cloned-Organ Cryo-Lockbox",
                 "Vitals Holoscreen"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "clinic_hospital"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "cyber_uptown",
+        "species_pool": [
+          "human",
+          "cyborg",
+          "synth"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "executive": 4,
+          "socialite": 3,
+          "concierge_regular": 2
+        }
+      }
     },
     {
       "id": "zone_slums_lower_wards",
@@ -258,7 +327,8 @@
                 "Sizzling Synth-Pork Wok",
                 "Flickering Kanji Neon Sign"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "restaurant"
             },
             {
               "id": "sub_fixer_booth",
@@ -268,9 +338,11 @@
                 "Scuffed Vinyl Banquette",
                 "Signal-Jammer Pucks",
                 "Payphone & Cred-Slot"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "restaurant"
         },
         {
           "id": "loc_ripperdoc_clinic",
@@ -285,7 +357,8 @@
                 "Painkiller Vending Dispenser",
                 "Flickering Neon Cross"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "clinic_hospital"
             },
             {
               "id": "sub_ripper_theater",
@@ -295,7 +368,8 @@
                 "Articulated Laser-Scalpel Arm",
                 "Sterilizer Tray & Anesthesia Rig",
                 "Multi-Screen Neural Monitor"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_ripper_vault",
@@ -305,9 +379,11 @@
                 "Locked Military-Grade Chip Safe",
                 "Solder & Micro-Optic Workbench",
                 "Bio-Hazard Disposal Drum"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "clinic_hospital"
         },
         {
           "id": "loc_neon_alley",
@@ -322,7 +398,8 @@
                 "Illegal Braindance Stall",
                 "Fire-Escape Drop Ladder"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "black_market"
             },
             {
               "id": "sub_smuggler_garage",
@@ -332,9 +409,11 @@
                 "Rolled-Down Graffiti Steel Shutter",
                 "Contraband Weapon Crates",
                 "Signal-Scrambled Comms Laptop"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "black_market"
         },
         {
           "id": "loc_player_safehouse",
@@ -349,7 +428,8 @@
                 "Burrito-Vending Wall Slot",
                 "Rain-Streaked Megabuilding Window"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_safehouse_bunk",
@@ -359,12 +439,30 @@
                 "Ice-Bath & Netrunning Chair",
                 "Sliding-Wall Weapon Stash",
                 "Workbench & Mirror"
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
-          "is_anomalous": false
+          "is_anomalous": false,
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "cyber_lower_wards",
+        "species_pool": [
+          "human",
+          "cyborg",
+          "synth"
+        ],
+        "pool_size": 14,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "shift_worker": 4,
+          "edgerunner": 3,
+          "street_courier": 3,
+          "local": 3
+        }
+      }
     },
     {
       "id": "zone_industrial_docks",
@@ -387,7 +485,8 @@
                 "Puddle-Strewn Pavement",
                 "Industrial Floodlight Tower"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_crane_cabin",
@@ -397,9 +496,11 @@
                 "Panoramic Dockyard Control Console",
                 "Overridden Manifest Terminal",
                 "Sniper Vantage Catwalk"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_cyber_foundry",
@@ -414,7 +515,8 @@
                 "Overhead Gantry Crane Track",
                 "Spilled Hydraulic Fluid Puddle"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_foundry_office",
@@ -424,11 +526,28 @@
                 "Offline Factory Mainframe",
                 "Gang Stash Footlocker",
                 "Emergency Power Breaker"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "cyber_docks",
+        "species_pool": [
+          "human",
+          "cyborg",
+          "synth"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "dockworker": 4,
+          "technician": 3,
+          "scavenger": 2
+        }
+      }
     },
     {
       "id": "zone_city_outskirts",
@@ -451,7 +570,8 @@
                 "Solar-Tarp Canvas Pavilions",
                 "Cold Synth-Beer Cooler"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_nomad_garage",
@@ -461,9 +581,11 @@
                 "Makeshift Long-Range Radio Mast",
                 "Tool Chest & Fuel Jerrycans",
                 "Drone Repair Table"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_border_checkpoint",
@@ -478,7 +600,8 @@
                 "Vehicle X-Ray Gantry",
                 "Smuggler's Drainage Culvert"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "guardhouse_precinct"
             },
             {
               "id": "sub_border_office",
@@ -488,11 +611,27 @@
                 "Impounded Contraband Cage",
                 "Border Radar Terminal",
                 "Holding Bench"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "guardhouse_precinct"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "cyber_badlands",
+        "species_pool": [
+          "human",
+          "cyborg"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "nomad": 4,
+          "mechanic": 3,
+          "smuggler": 2
+        }
+      }
     },
     {
       "id": "zone_rural_outpost",
@@ -514,7 +653,8 @@
                 "Grease-Stained Sizzle Griddle",
                 "Highway Radio & Flystrip"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "restaurant"
             },
             {
               "id": "sub_diner_lot",
@@ -524,7 +664,8 @@
                 "Idling Long-Haul Semi Rigs",
                 "Dusty Satellite Payphone",
                 "Vending Ice Chest"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_diner_corner_booths",
@@ -538,9 +679,11 @@
                 "Laminated Dessert Menu",
                 "Flickering Table Jukebox",
                 "Salt-Crusted Window Blind"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "restaurant"
         },
         {
           "id": "loc_sunset_motel",
@@ -555,7 +698,8 @@
                 "Peeling Turquoise Stucco",
                 "Security Camera Housing"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_motel_room_9",
@@ -565,11 +709,27 @@
                 "Peeling Floral Wallpaper",
                 "Burner-Deck & Suitcase on Desk",
                 "Crackling CRT Television"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "cyber_rural",
+        "species_pool": [
+          "human",
+          "cyborg"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "trucker": 4,
+          "farmhand": 3,
+          "local": 2
+        }
+      }
     },
     {
       "id": "zone_nature_reserve",
@@ -591,7 +751,8 @@
                 "Cloned Redwood & Fern Canopy",
                 "Sun-Lamp Geodesic Dome"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_dome_lab",
@@ -602,9 +763,11 @@
                 "Fluorescent Hydroponic Vats",
                 "Sterile Specimen Freezer"
               ],
-              "access_tier": "restricted"
+              "access_tier": "restricted",
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_exec_retreat_villa",
@@ -619,7 +782,8 @@
                 "Polished Cedar Decking",
                 "Stone Lantern Sensor Nodes"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_villa_tea_suite",
@@ -629,11 +793,28 @@
                 "Sound-Damping Cedar Screens",
                 "Cast-Iron Tea Service Table",
                 "Bonsai Hologram Display"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "cyber_reserve",
+        "species_pool": [
+          "human",
+          "cyborg",
+          "synth"
+        ],
+        "pool_size": 6,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "researcher": 3,
+          "tourist": 2,
+          "guard": 2
+        }
+      }
     }
   ]
 }

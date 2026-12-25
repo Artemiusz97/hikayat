@@ -2,14 +2,19 @@ from __future__ import annotations
 """
 Town Commercial, Civic & Student Part-Time Roster Mechanics for Hikayat High School Scenarios.
 
-Provides:
-1. 24 persistent Town Characters (20 Adult Citizens + 4 Contact-Eligible Out-of-School Youth Peers)
-   spanning Commercial Shopkeepers/Clerks, Civic/Transit/Safety Officers, and Regular Commuters/Neighbors.
-2. Family kinship links connecting 4 Town Citizens directly to Campus Student lineages.
-3. 6 alternating Student Part-Time Shift assignments (Mon/Wed/Fri or Tue/Thu 17:00–21:30 + 1 Weekend day 12:00–17:00),
-   with strict 21:30/22:00 youth curfew handoff and automatic yield for active player appointments or party outings.
-4. On-shift Shop Clerk resolution for `merchant.py` (including 10% "Classmate Hookup" discount at >= 40 affinity).
-5. Idempotent retroactive seeding of `loc_transit_plaza` (`Commuter Station & Civic Plaza`) for existing saves.
+DEPRECATED (Legacy-Save-Only for hardcoded town citizen seeding):
+New campaigns across all 11 scenarios no longer seed `TOWN_CITIZEN_TEMPLATES` via
+`generate_town_roster()`; commercial and civic staff are provisioned dynamically from
+`content/json/world/venue_profiles.json` via `venue_seeder.py`, and ambient patrons come
+from `zone_pool_seeder.py`.
+
+Active runtime helpers retained here:
+1. `STUDENT_PART_TIME_SPECS`, `assign_student_part_time_shifts`, `get_student_part_time_spec`,
+   and `is_student_on_part_time_shift` (part-time shift schedules & curfew/date/in_party handoffs).
+2. `get_active_shop_clerk_for_location` (on-shift clerk lookup including 10% "Classmate Hookup" discount).
+3. `remap_town_node_for_scenario`, `get_town_format_kwargs`, and `ensure_high_school_transit_plaza_seeded`.
+4. Read-only schedule/activity helpers and `TOWN_CITIZEN_TEMPLATES` / `generate_town_roster`
+   strictly for backwards compatibility with pre-cutover saves.
 """
 from typing import Any, Dict, List, Optional
 
@@ -769,7 +774,7 @@ def get_town_format_kwargs(session_id: int, scen_key: str = "high_school_drama")
 
 
 def get_expected_town_roster_count(scen_key: str = "high_school_drama") -> int:
-    """Returns the expected Town character count (30 in SFW; 32 in NSFW)."""
+    """DEPRECATED (Legacy-Save-Only): Returns the historical Town template count (30 in SFW; 32 in NSFW)."""
     from content import scenario_data
     is_nsfw = scenario_data.is_nsfw_scenario(scen_key)
     return sum(1 for tmpl in TOWN_CITIZEN_TEMPLATES if is_nsfw or not tmpl.get("nsfw_only"))
@@ -1089,8 +1094,11 @@ def generate_town_roster(
     player_gender: str = "",
 ) -> List[Dict[str, Any]]:
     """
-    Deterministically generates the Town Commercial, Civic & Youth Peer characters
-    (30 in SFW; 32 in NSFW), weaving 4 family kinship links directly into Campus Student lineages.
+    DEPRECATED (Legacy-Save-Only): Hardcoded Town Commercial, Civic & Youth Peer roster builder.
+
+    New campaigns do not invoke this builder; commercial/civic venues are staffed via
+    `venue_profiles.json` + `venue_seeder.py` and ambient crowds via `zone_pool_seeder.py`.
+    Retained strictly for backwards compatibility with pre-cutover saves and legacy tests.
     """
     from content import scenario_data
     from mechanics.characters.races import normalize_race

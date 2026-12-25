@@ -30,7 +30,8 @@
                     "S-Rank Quest Notice Board",
                     "Heavily Scuffed Reception Flagstones"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "guild_hall"
                 },
                 {
                   "id": "sub_guild_tavern",
@@ -40,7 +41,8 @@
                     "Hearthside Timber Tables",
                     "Roasted Boar Spit",
                     "Bard's Corner Riser"
-                  ]
+                  ],
+                  "venue_profile": "tavern_inn"
                 },
                 {
                   "id": "sub_guild_quartermaster",
@@ -50,9 +52,11 @@
                     "Regional Monster Map Table",
                     "Rank Promotion Ledger",
                     "Locked Relic Strongbox"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "guild_hall"
             },
             {
               "id": "loc_market_district",
@@ -67,7 +71,8 @@
                     "Striped Canvas Guild Stalls",
                     "Cobblestone Merchant Crossway"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "plaza_commons"
                 },
                 {
                   "id": "sub_blacksmith_forge",
@@ -77,7 +82,8 @@
                     "Heavy Iron Anvil",
                     "Tempered Blade Display Rack",
                     "Quenching Oil Barrel"
-                  ]
+                  ],
+                  "venue_profile": "general_shop"
                 },
                 {
                   "id": "sub_alchemy_stall",
@@ -87,9 +93,11 @@
                     "Potion & Elixir Vial Shelves",
                     "Dried Mandrake & Herb Bundles",
                     "Brass Reagent Scales"
-                  ]
+                  ],
+                  "venue_profile": "apothecary_curio"
                 }
-              ]
+              ],
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "loc_imperial_palace",
@@ -104,7 +112,8 @@
                     "Crimson Royal Banners",
                     "Gilded Halberd Weapon Racks"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "guardhouse_precinct"
                 },
                 {
                   "id": "sub_throne_room",
@@ -114,7 +123,8 @@
                     "Crimson Velvet Carpet Walk",
                     "Fluted Marble Pillars",
                     "Stained-Glass Royal Crest"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_imperial_vault",
@@ -125,11 +135,31 @@
                     "Iron-Bound Imperial Chests",
                     "Magical Warding Runes on Flagstones"
                   ],
-                  "access_tier": "restricted"
+                  "access_tier": "restricted",
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "guardhouse_precinct"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_capital",
+            "species_pool": [
+              "human",
+              "elf",
+              "dwarf",
+              "halfling",
+              "beastkin"
+            ],
+            "pool_size": 14,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "townsfolk": 4,
+              "adventurer": 3,
+              "merchant_traveler": 2,
+              "artisan": 2
+            }
+          }
         },
         {
           "id": "zone_woodlands_forest",
@@ -151,7 +181,8 @@
                     "Two-Man Crosscut Saws",
                     "Draft-Horse Hitching Rail"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_sawmill_shed",
@@ -161,7 +192,8 @@
                     "Rushing Millrace Sluice",
                     "Sawdust-Covered Workbench",
                     "Hanging Crosscut Saws"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_woodcutter_cabin",
@@ -171,9 +203,11 @@
                     "Cast-Iron Wood Stove",
                     "Felling Axe Rack",
                     "Tallow Lantern Table"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_hunters_trail",
@@ -188,7 +222,8 @@
                     "Wooden Pelts Drying Frame",
                     "Quiver & Bow Stash"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_lookout_blind",
@@ -198,9 +233,11 @@
                     "Notched Longbow Rest",
                     "Forest Game Trail Viewpoint",
                     "Horn Signal Whistle"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_forest_clearing",
@@ -215,7 +252,8 @@
                     "Ancient Hollow Oak Trunk",
                     "Babbling Pebble Brook"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_babbling_brook",
@@ -225,11 +263,30 @@
                     "Stepping-Stone Creek Crossing",
                     "Willow-Shaded mossy Bank",
                     "Smooth River Stones"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_woodlands",
+            "species_pool": [
+              "human",
+              "elf",
+              "beastkin",
+              "halfling"
+            ],
+            "pool_size": 10,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "woodsman": 4,
+              "hunter": 3,
+              "traveler": 2,
+              "herbalist": 1
+            }
+          }
         },
         {
           "id": "zone_ancient_woods",
@@ -251,7 +308,8 @@
                     "Luminescent Silver-Leaf Lanterns",
                     "Carved Elven Warning Runes"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_sacred_moonwell",
@@ -261,7 +319,8 @@
                     "Ring of Engraved Fey Runes",
                     "Starlight Lily Pads",
                     "Stone Libation Bowl"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_elder_hollow",
@@ -271,9 +330,11 @@
                     "Living Amber Altar",
                     "Scrolls of Bark & Leaf Lore",
                     "Woven Reed Sleeping Mat"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_gnarled_archway",
@@ -288,7 +349,8 @@
                     "Glowing Fairy-Ring Mushrooms",
                     "Weather-Worn Waystone"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_root_bridge",
@@ -298,9 +360,11 @@
                     "Misty Gorge Overlook",
                     "Moss-Slick Vine Handrails",
                     "Hollow Owl Roost"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_monster_lair",
@@ -315,7 +379,8 @@
                     "Gnawed Bone Scatter",
                     "Muddy Predator Tracks"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_chieftain_hollow",
@@ -325,11 +390,29 @@
                     "Crude Totem Brazier",
                     "Looted Caravan Chests",
                     "Rusted Cage Pen"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_ancient_woods",
+            "species_pool": [
+              "elf",
+              "feykin",
+              "druid",
+              "human"
+            ],
+            "pool_size": 8,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "druid": 4,
+              "ranger": 3,
+              "pilgrim": 2
+            }
+          }
         },
         {
           "id": "zone_central_plains",
@@ -352,7 +435,8 @@
                     "Community Notice Post",
                     "Blacksmith's Weathered Anvil"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "plaza_commons"
                 },
                 {
                   "id": "sub_golden_sheaf_inn",
@@ -362,9 +446,11 @@
                     "Barley Ale Tap Counter",
                     "Upstairs Traveler Feather Beds",
                     "Roasted Stew Cauldron"
-                  ]
+                  ],
+                  "venue_profile": "tavern_inn"
                 }
-              ]
+              ],
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "loc_grain_windmills",
@@ -379,7 +465,8 @@
                     "Creaking Sail Canvas",
                     "Weighing Beam Scale"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_grindstone_loft",
@@ -389,11 +476,29 @@
                     "Wooden Gear & Shaft Rig",
                     "Timber Grain Chutes",
                     "Loft Hay Ladder"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_plains",
+            "species_pool": [
+              "human",
+              "halfling",
+              "dwarf"
+            ],
+            "pool_size": 12,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "farmer": 4,
+              "townsfolk": 3,
+              "merchant_traveler": 2,
+              "miller": 2
+            }
+          }
         },
         {
           "id": "zone_coastal_harbor",
@@ -417,7 +522,8 @@
                     "Coiled Hemp Rope & Tar Pitch",
                     "Fishmonger's Gutting Trestle"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "plaza_commons"
                 },
                 {
                   "id": "sub_harbormaster",
@@ -427,9 +533,11 @@
                     "Ship Manifest Ledger Desk",
                     "Locked Tariff Strongbox",
                     "Harbor Bell Window"
-                  ]
+                  ],
+                  "venue_profile": "guardhouse_precinct"
                 }
-              ]
+              ],
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "loc_sailor_tavern",
@@ -444,7 +552,8 @@
                     "Rough-Hewn Pine Trestle Tables",
                     "Rum-Stained Cedar Bar Counter"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "tavern_inn"
                 },
                 {
                   "id": "sub_tavern_dice_den",
@@ -454,7 +563,8 @@
                     "Low Carved Oak Gaming Bench",
                     "Padlocked Oak Cellar Hatch",
                     "Smuggled Brandy Keg Rack"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_tavern_berths",
@@ -464,7 +574,8 @@
                     "Straw-Tick Inn Beds",
                     "Salt-Stained Sea Chests",
                     "Dormer Harbor Window"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_tavern_smuggler_booths",
@@ -478,11 +589,30 @@
                     "Wax-Dripping Iron Candelabra",
                     "Scratched Smuggler Map Table",
                     "Secret Wall Notch"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "tavern_inn"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_harbor",
+            "species_pool": [
+              "human",
+              "halfling",
+              "beastkin",
+              "elf"
+            ],
+            "pool_size": 12,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "sailor": 4,
+              "dockworker": 3,
+              "townsfolk": 2,
+              "merchant_traveler": 2
+            }
+          }
         },
         {
           "id": "zone_mountain_range",
@@ -506,7 +636,8 @@
                     "Defensive Murder Holes Overhead",
                     "Frozen Sentry Braziers"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "guardhouse_precinct"
                 },
                 {
                   "id": "sub_magma_forge",
@@ -516,7 +647,8 @@
                     "Churning Lava Tap Trough",
                     "Colossal Anvil of the First Smith",
                     "Quenching Oil Cisterns"
-                  ]
+                  ],
+                  "venue_profile": "general_shop"
                 },
                 {
                   "id": "sub_dwarven_alehall",
@@ -526,9 +658,11 @@
                     "Casks of Dark Mushroom Stout",
                     "Ancestral Clan Shields",
                     "Roaring Spit-Roast Pit"
-                  ]
+                  ],
+                  "venue_profile": "tavern_inn"
                 }
-              ]
+              ],
+              "venue_profile": "guardhouse_precinct"
             },
             {
               "id": "loc_windy_pass",
@@ -543,7 +677,8 @@
                     "Frozen Prayer Flags",
                     "Loose Scree Ledge"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_chasm_bridge",
@@ -553,11 +688,28 @@
                     "Ice-Crusted Anchor Pitons",
                     "Vertiginous Gorge Drop",
                     "Warning Horn Post"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_mountains",
+            "species_pool": [
+              "dwarf",
+              "human",
+              "goliath"
+            ],
+            "pool_size": 8,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "miner": 4,
+              "smith": 2,
+              "scout": 2
+            }
+          }
         },
         {
           "id": "zone_swamp_marshes",
@@ -580,7 +732,8 @@
                     "Hanging Reed Fish-Traps",
                     "Tallow Marsh Lanterns"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_herbalist_hut",
@@ -590,9 +743,11 @@
                     "Jars of Leech & Glow-Moss",
                     "Braided Swamp-Root Curtains",
                     "Woven Rush Cot"
-                  ]
+                  ],
+                  "venue_profile": "apothecary_curio"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_sunken_ruins",
@@ -607,7 +762,8 @@
                     "Lapping Brackish Water Steps",
                     "Cracked Marble Triton Statue"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_submerged_sanctum",
@@ -617,11 +773,29 @@
                     "Phosphorescent Water Basin",
                     "Rusted Sacrificial Coffer",
                     "Sunken Stairwell Grate"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_swamp",
+            "species_pool": [
+              "human",
+              "lizardfolk",
+              "goblin",
+              "half_elf"
+            ],
+            "pool_size": 6,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "forager": 3,
+              "herbalist": 2,
+              "boatman": 2
+            }
+          }
         },
         {
           "id": "zone_desert_dunes",
@@ -645,7 +819,8 @@
                     "Clay Water Jars & Mint Tea Braziers",
                     "Woven Palm-Mat Walkways"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "plaza_commons"
                 },
                 {
                   "id": "sub_crystal_spring",
@@ -655,9 +830,11 @@
                     "Carved Sandstone Water Channels",
                     "Terracotta Amphora Rack",
                     "Cool Reed Lounge Mats"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "loc_buried_pyramid",
@@ -672,7 +849,8 @@
                     "Broken Excavation Chisels",
                     "Oil Lantern Tripod Mounts"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_crypt_chamber",
@@ -682,11 +860,29 @@
                     "Pressure-Plate Sandstone Tiles",
                     "Canopic Jar Niche",
                     "jeweled Sun-Disk Mural"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_desert",
+            "species_pool": [
+              "human",
+              "tabaxi",
+              "elf",
+              "tiefling"
+            ],
+            "pool_size": 8,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "caravanner": 4,
+              "nomad": 3,
+              "merchant_traveler": 2
+            }
+          }
         },
         {
           "id": "zone_frozen_tundra",
@@ -710,7 +906,8 @@
                     "Husky Sled Team Tether",
                     "Blizzard Signal Beacon"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_fur_yurt",
@@ -720,9 +917,11 @@
                     "Layered Bearskin Sleeping Furs",
                     "Steaming Bone-Broth Kettle",
                     "Carved Ivory Totems"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_ice_cavern",
@@ -737,7 +936,8 @@
                     "Frozen Waterfall Column",
                     "Echoing Wind Fissure"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_crystal_shrine",
@@ -747,11 +947,29 @@
                     "Beasts Frozen in Clear Ice",
                     "Aurora-Refracting Ceiling Spire",
                     "Runed Silver Offering Bowl"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_tundra",
+            "species_pool": [
+              "human",
+              "dwarf",
+              "goliath",
+              "beastkin"
+            ],
+            "pool_size": 6,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "hunter": 4,
+              "tracker": 2,
+              "trader": 2
+            }
+          }
         },
         {
           "id": "zone_volcanic_ashlands",
@@ -775,7 +993,8 @@
                     "Ashen Windscreen Slits",
                     "Iron Signal Gong"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_stone_bunker",
@@ -785,9 +1004,11 @@
                     "Chilled Cistern Water Casks",
                     "Fire-Drake Scale Shields",
                     "Stone Slate Bunks"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_caldera_core",
@@ -802,7 +1023,8 @@
                     "Hissing Sulfur Geysers",
                     "Scorched Basalt Pillars"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_igneous_spire",
@@ -812,11 +1034,29 @@
                     "Fire-Elemental Obsidian Monolith",
                     "Glowing Ember Crystal Vein",
                     "Charred Armor Remnants"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_ashlands",
+            "species_pool": [
+              "dwarf",
+              "tiefling",
+              "dragonborn",
+              "human"
+            ],
+            "pool_size": 6,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "sentry": 3,
+              "smith": 2,
+              "prospector": 2
+            }
+          }
         },
         {
           "id": "zone_cursed_shadowlands",
@@ -839,7 +1079,8 @@
                     "Crumbling Gargoyle Parapet",
                     "Ashen Bone Piles"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_soul_sanctum",
@@ -849,7 +1090,8 @@
                     "Floating Necromantic Grimoire Lectern",
                     "Shattered Stained-Glass Lancets",
                     "Phylactery Pedestal"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_keep_crypt",
@@ -859,9 +1101,11 @@
                     "Inscribed Death-Knight Tombs",
                     "Necrotic Mist Drain",
                     "Chained Relic Chest"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_ashen_watchtower",
@@ -876,7 +1120,8 @@
                     "Cold Hearth & Ration Crate",
                     "Tattered Vigil Banner"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_beacon_belfry",
@@ -886,11 +1131,29 @@
                     "Shadowlands Horizon Parapet",
                     "Raven-Messenger Perch",
                     "Inscribed Warding Bell"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_shadowlands",
+            "species_pool": [
+              "human",
+              "dhampir",
+              "tiefling",
+              "undead"
+            ],
+            "pool_size": 6,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "warden": 3,
+              "drifter": 2,
+              "relic_hunter": 2
+            }
+          }
         }
       ]
     },
@@ -924,7 +1187,8 @@
                     "Silk-Draped Alchemy Counters",
                     "Bioluminescent Beetle Lanterns"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "black_market"
                 },
                 {
                   "id": "sub_stalactite_spire",
@@ -934,9 +1198,11 @@
                     "Carved Obsidian Spire Salon",
                     "Spider-Silk Velvet Cushions",
                     "Subterranean Chasm Overlook"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "black_market"
             },
             {
               "id": "loc_abyssal_ferry",
@@ -951,7 +1217,8 @@
                     "Moored Bone-Proved Skiff",
                     "Echoing Stalagmite Shore"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_sunken_monolith",
@@ -961,11 +1228,29 @@
                     "Lapping Ink-Black Waves",
                     "Glowing Blind-Salamander Pools",
                     "Forgotten Deep-Dwarf Chest"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_underworld_chasm",
+            "species_pool": [
+              "drow",
+              "duergar",
+              "svirfneblin",
+              "tiefling"
+            ],
+            "pool_size": 8,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "under_trader": 3,
+              "ferryman": 2,
+              "scout": 2
+            }
+          }
         },
         {
           "id": "zone_ancient_dungeon",
@@ -988,7 +1273,8 @@
                     "Looted Explorer Bedrolls",
                     "Chalk Labyrinth Markings"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_pendulum_corridor",
@@ -998,9 +1284,11 @@
                     "Scorched Pressure-Plate Tiles",
                     "Crumbling Skeleton Alcoves",
                     "Disarming Lever Niche"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_boss_chamber",
@@ -1015,7 +1303,8 @@
                     "Ancient Warning Stele",
                     "Shattered Adventurer Shields"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_boss_arena",
@@ -1025,11 +1314,29 @@
                     "Gilded Treasure Hoard Dais",
                     "Dormant Golem Pedestal",
                     "Sky-Shaft Light Beam"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_ancient_dungeon",
+            "species_pool": [
+              "human",
+              "dwarf",
+              "elf",
+              "goblin"
+            ],
+            "pool_size": 6,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "adventurer": 4,
+              "scavenger": 2,
+              "scout": 2
+            }
+          }
         },
         {
           "id": "zone_cave_network",
@@ -1052,7 +1359,8 @@
                     "Refracted Torchlight Pools",
                     "Miner's Abandoned Pickaxe"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_underground_river",
@@ -1062,9 +1370,11 @@
                     "Smooth Blind-Cavefish Shallows",
                     "Echoing Limestone Ledge",
                     "Glowing Cave-Moss Bank"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_echoing_mineshaft",
@@ -1079,7 +1389,8 @@
                     "Unlit Brass Carbide Lanterns",
                     "Collapsed Side Adit"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_mithril_seam",
@@ -1089,11 +1400,29 @@
                     "Rope Pulley & Wooden Winch",
                     "Ankle-Deep Cold Seepage",
                     "Locked Foreman's Explosives Box"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "fantasy_cave_network",
+            "species_pool": [
+              "dwarf",
+              "svirfneblin",
+              "goblin",
+              "human"
+            ],
+            "pool_size": 6,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "miner": 4,
+              "prospector": 2,
+              "guide": 2
+            }
+          }
         }
       ]
     }

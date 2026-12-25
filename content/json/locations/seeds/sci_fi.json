@@ -31,7 +31,8 @@
                     "Holomap Directory Spire",
                     "earth-View Curved Viewport"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "guardhouse_precinct"
                 },
                 {
                   "id": "sub_station_bazaar",
@@ -41,9 +42,11 @@
                     "Zero-G Spicers' Stalls",
                     "Panoramic Curved Banquette",
                     "Automated Synth-Drink Dispenser"
-                  ]
+                  ],
+                  "venue_profile": "plaza_commons"
                 }
-              ]
+              ],
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "loc_ship_dock",
@@ -58,7 +61,8 @@
                     "Cargo Loader Mech",
                     "Starship Mooring Clamps"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_dock_control",
@@ -68,11 +72,31 @@
                     "Docking Clearance Console",
                     "Spare Hyper-Coil Cage",
                     "EVA Tool Locker"
-                  ]
+                  ],
+                  "venue_profile": "guardhouse_precinct"
                 }
-              ]
+              ],
+              "venue_profile": "guardhouse_precinct"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "scifi_orbital_station",
+            "species_pool": [
+              "human",
+              "android",
+              "zabrak",
+              "twi_lek",
+              "sylph"
+            ],
+            "pool_size": 14,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "spacer": 4,
+              "freight_pilot": 3,
+              "station_tech": 3,
+              "traveler": 2
+            }
+          }
         }
       ]
     },
@@ -103,7 +127,8 @@
                 "Forward Armored Viewport",
                 "Tactical Threat Holotable"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_vanguard_astrogation",
@@ -113,7 +138,8 @@
                 "Deep-Space Long-Range Scanner",
                 "Jump-Plot Computer",
                 "Probe Telemetry Rack"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_vanguard_comms",
@@ -123,9 +149,11 @@
                 "Dorsal Turret Gunnery Seat",
                 "Encrypted Distress Beacon",
                 "Shield Harmonic Console"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "deck_vanguard_habitation",
@@ -140,7 +168,8 @@
                 "Holo-Chess Table",
                 "Starfield Blister Window"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "loc_crew_quarters",
@@ -150,7 +179,8 @@
                 "Modular Bunk Slats",
                 "Footlocker Stash Pods",
                 "Vibration-Damping Bulkhead Pads"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_vanguard_medbay",
@@ -160,9 +190,11 @@
                 "Frosted Cryo-Stasis Tubes",
                 "Med-Gel & Stim Dispensary",
                 "Quarantine Glass Partition"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "deck_vanguard_engineering",
@@ -177,7 +209,8 @@
                 "Smuggler's Deckplate Cache",
                 "Grav-Sled Jack"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "loc_engineering",
@@ -187,7 +220,8 @@
                 "Mechanic's Workbench",
                 "Plasma Coolant Conduits",
                 "Diagnostic Oscilloscope"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_vanguard_armory",
@@ -197,9 +231,11 @@
                 "Biometric Pulse-Rifle Rack",
                 "Energy Cell Charger",
                 "Hull-Breach Patch Kit"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
       ]
     },
@@ -234,7 +270,8 @@
                     "Polished Column Promenade",
                     "Holographic Fleet Memorial"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "plaza_commons"
                 },
                 {
                   "id": "sub_senate_rotunda",
@@ -244,7 +281,8 @@
                     "Chancellor's Central Podium",
                     "Acoustic Projection Dome",
                     "Diplomatic Gallery"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_senate_reception",
@@ -254,7 +292,8 @@
                     "Translucent Privacy Screen Partition",
                     "Anti-Surveillance Damping Field",
                     "Polished Platinum Refreshment Bar"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_senate_sky_terrace",
@@ -268,9 +307,11 @@
                     "Suspended Hydroponic Planters",
                     "Heated Diplomatic Bench",
                     "Panoramic Capital Telescope"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "loc_spaceport_central",
@@ -285,7 +326,8 @@
                     "Armored Security Turret Array",
                     "Transit Stamp Validator"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "guardhouse_precinct"
                 },
                 {
                   "id": "sub_spaceport_pad",
@@ -295,11 +337,30 @@
                     "Orbital Shuttle Boarding Ramp",
                     "Fuel-Cell Bowser Rig",
                     "Blast-Deflector Vanes"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "guardhouse_precinct"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "scifi_homeworld_capital",
+            "species_pool": [
+              "human",
+              "android",
+              "elaran",
+              "sylph"
+            ],
+            "pool_size": 12,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "diplomat": 3,
+              "citizen": 4,
+              "courier": 2,
+              "spacer": 2
+            }
+          }
         },
         {
           "id": "zone_homeworld_bio_preserve",
@@ -324,7 +385,8 @@
                     "Bioluminescent Fern Basin",
                     "Glass Nutrient Piping",
                     "Terraced Moss Benches"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_seed_vault_lab",
@@ -334,9 +396,11 @@
                     "Centrifuge Analyzer Rack",
                     "Amber Vial Cabinet",
                     "Hydroponic Telemetry Console"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_orbital_aqueduct",
@@ -352,7 +416,8 @@
                     "Mineral Sluice Valve",
                     "Alloy Safety Railings",
                     "Sonar Flow Display"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_aqueduct_basin",
@@ -362,11 +427,28 @@
                     "Dissolved Gas Sensor",
                     "Maintenance Skiff Mooring",
                     "Crystalline Salt Crust"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "scifi_bio_preserve",
+            "species_pool": [
+              "human",
+              "android",
+              "elaran"
+            ],
+            "pool_size": 8,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "botanist": 4,
+              "tourist": 2,
+              "technician": 2
+            }
+          }
         }
       ]
     },
@@ -402,7 +484,8 @@
                     "Heat-Haze Observation Rail",
                     "Sandstorm Siren"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_moisture_cistern",
@@ -412,9 +495,11 @@
                     "Condenser Vapor Vanes",
                     "Shaded Miner Cots",
                     "Ration & Canteen Locker"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_canyon_cantina",
@@ -429,7 +514,8 @@
                     "Fermented Cactus-Brew Barrel",
                     "Dust-Coated Holo-Jukebox"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "bar_nightlife"
                 },
                 {
                   "id": "sub_mesa_skiff_yard",
@@ -439,11 +525,28 @@
                     "Jawa-Style Droid Parts Stall",
                     "Moisture-Vaporator Spares",
                     "Sun-Bleached Tarpaulin"
-                  ]
+                  ],
+                  "venue_profile": "general_shop"
                 }
-              ]
+              ],
+              "venue_profile": "bar_nightlife"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "scifi_desert_planet",
+            "species_pool": [
+              "human",
+              "android",
+              "scavenger_kin"
+            ],
+            "pool_size": 8,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "miner": 4,
+              "spacer": 2,
+              "scavenger": 2
+            }
+          }
         }
       ]
     },
@@ -479,7 +582,8 @@
                     "Thermal Bunk Alcoves",
                     "Blizzard Radar Screen"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_glacial_drill",
@@ -489,9 +593,11 @@
                     "Ancient Ice-Core Sample Tubes",
                     "Sub-Ice Sonar Console",
                     "Tracked Snow-Cat Bay"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_frozen_xeno_wreck",
@@ -506,7 +612,8 @@
                     "Portable Fusion Heaters",
                     "Frozen Survey Beacon"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_wreck_vault",
@@ -516,11 +623,28 @@
                     "Gravity-Freezing Floating Ice",
                     "Xeno-Glyph Console",
                     "Containment Crate"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "scifi_ice_planet",
+            "species_pool": [
+              "human",
+              "android",
+              "kryon"
+            ],
+            "pool_size": 6,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "researcher": 4,
+              "technician": 2,
+              "pilot": 2
+            }
+          }
         }
       ]
     },
@@ -555,7 +679,8 @@
                     "Sonic Predator Repeller",
                     "Rain-Slick Composite Deck"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_canopy_lab",
@@ -565,9 +690,11 @@
                     "Spore-Filter Airlock",
                     "Glowing Flora Terrariums",
                     "Field Med-Locker"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_overgrown_comms_relay",
@@ -582,7 +709,8 @@
                     "Rusted Cargo Drop-Pod",
                     "Motion-Tracker Tripod"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_relay_dish",
@@ -592,11 +720,28 @@
                     "Massive Parabolic Sensor Dish",
                     "Tangled Jungle Creeper Vines",
                     "Burnt Copper Coil Array"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "scifi_jungle_planet",
+            "species_pool": [
+              "human",
+              "android",
+              "sylph"
+            ],
+            "pool_size": 6,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "xenobotanist": 4,
+              "scout": 2,
+              "pilot": 2
+            }
+          }
         }
       ],
       "comms_isolated": true
@@ -633,7 +778,8 @@
                     "Coolant-Suit Locker",
                     "Thermal Warning Klaxon"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_refinery_core",
@@ -643,9 +789,11 @@
                     "Thermal Siphon Regulator",
                     "Refined Tibanna/Plasma Cylinders",
                     "Emergency Vent Lever"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_obsidian_landing_bunker",
@@ -660,7 +808,8 @@
                     "Dropship Hydraulic Piston Crane",
                     "Refueling Hose Assembly"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_ash_quarters",
@@ -670,11 +819,28 @@
                     "Bolted Metal Bunks",
                     "Locked Syndicate Safe",
                     "Ration Warmer"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "scifi_volcanic_planet",
+            "species_pool": [
+              "human",
+              "android",
+              "pyron"
+            ],
+            "pool_size": 6,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "refinery_worker": 4,
+              "engineer": 2,
+              "smuggler": 2
+            }
+          }
         }
       ]
     },
@@ -710,7 +876,8 @@
                     "Desalination Tower",
                     "Storm-Wave Breakwater"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "plaza_commons"
                 },
                 {
                   "id": "sub_submersible_bay",
@@ -720,9 +887,11 @@
                     "Tethered Deep-Sea Bathysphere",
                     "Dive-Suit & Harpoon Rack",
                     "Depth-Sonar Bridge"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "loc_abyssal_trench_dome",
@@ -737,7 +906,8 @@
                     "Submersible Docking Clamps",
                     "Emergency Breathing Masks"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_benthic_core",
@@ -747,11 +917,28 @@
                     "Bioluminescent Vent Samples",
                     "Superheated Water Radiators",
                     "Recessed Crew Sleep Pods"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "scifi_ocean_planet",
+            "species_pool": [
+              "human",
+              "aquan",
+              "android"
+            ],
+            "pool_size": 8,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "hydro_worker": 3,
+              "mariner": 3,
+              "diver": 2
+            }
+          }
         }
       ]
     },
@@ -786,7 +973,8 @@
                     "Ore-Barge Unloading Chute",
                     "Vacuum Warning Strobe"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_drift_cantina",
@@ -796,7 +984,8 @@
                     "Magnetic Dice Tumbler Table",
                     "Hydraulic Piston Stools",
                     "Sizzling Nutrient-Griddle"
-                  ]
+                  ],
+                  "venue_profile": "bar_nightlife"
                 },
                 {
                   "id": "sub_asteroid_bunks",
@@ -806,7 +995,8 @@
                     "Compact Miner Sleep-Coffins",
                     "Hydroponic Algae Wall",
                     "Shared Locker Bay"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_driftlock_dice_booths",
@@ -820,9 +1010,11 @@
                     "Cracked Rock-Wall Banquette",
                     "Dim Halogen Recessed Lamp",
                     "Scratch-Etched Steel Tabletop"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_claim_beacon_wreck",
@@ -837,7 +1029,8 @@
                     "Claim-Transponder Beacon",
                     "Anchor Cable"
                   ],
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_corsair_hull",
@@ -847,11 +1040,28 @@
                     "Zero-G Floating Debris",
                     "Intact Nav-Core Safe",
                     "Emergency O2 Cylinder"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "demographic_policy": {
+            "pool_key": "scifi_asteroid_belt",
+            "species_pool": [
+              "human",
+              "belter",
+              "android"
+            ],
+            "pool_size": 8,
+            "pair_tie_ratio": 0.18,
+            "archetype_weights": {
+              "miner": 4,
+              "spacer": 3,
+              "smuggler": 2
+            }
+          }
         }
       ]
     }

@@ -1289,12 +1289,17 @@ def bind_starter_faction_officers_to_world_roster(session_id: int, scen_key: str
         folklore_roster = pools["folklore_roster"]
         school_roster = pools["school_roster"]
 
+        is_anom_scen = scenario_data.is_anomalous_incursions_scenario(eff_scen)
+        is_campus_scen = (
+            scenario_data.is_school_scenario(eff_scen)
+            or scenario_data.has_school_campus_mechanics(eff_scen)
+        )
         for fac in factions:
             fid = str(fac.get("faction_id") or "")
             fname = str(fac.get("name") or "")
-            is_anom_adult = _is_anomalous_adult_faction(fac)
+            is_anom_adult = is_anom_scen and _is_anomalous_adult_faction(fac)
             is_spirit = is_spirit_court_faction(fac)
-            is_club = (not is_anom_adult and not is_spirit) and is_school_club_faction(fac)
+            is_club = is_campus_scen and (not is_anom_adult and not is_spirit) and is_school_club_faction(fac)
 
             if is_anom_adult and not agent_roster:
                 continue
