@@ -7,7 +7,8 @@ import random
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from mechanics.combat.attributes import LEGACY_FOLDED_DT_KEYS
-from mechanics.items.anomalous_gear import upgrade_anomalous_grade
+from mechanics.items.anomalous_gear import restore_curse_drawback_penalty, upgrade_anomalous_grade
+from mechanics.system.elements import is_elemental_or_metaphysical
 from mechanics.items.equipment.affixes import (
     AFFIX_BUDGET_BY_E_TIER,
     apply_affix_stat_deltas,
@@ -242,14 +243,17 @@ def lazy_migrate_legacy_dt_model(meta: Dict[str, Any]) -> None:
     slot_low = str(meta.get("slot") or "").strip().lower()
     is_defensive = item_type_low in _DEFENSIVE_SLOTS_SET or slot_low in _DEFENSIVE_SLOTS_SET or item_type_low in ("headwear", "facewear")
     if is_defensive:
+        orig_raw_base_dt = max(0, int(meta.get("base_dt") or 0))
+        folded_dt = 0
         if "dt_bonus" in LEGACY_FOLDED_DT_KEYS and stat_mods.get("dt_bonus"):
             folded_dt = max(0, int(stat_mods.get("dt_bonus") or 0))
             if folded_dt > 0 and meta.get("base_dt") is not None:
-                meta["base_dt"] = max(0, int(meta.get("base_dt") or 0) - folded_dt)
+                meta["base_dt"] = max(0, orig_raw_base_dt - folded_dt)
             if folded_dt > 0 and meta.get("dt_contribution") is not None:
                 meta["dt_contribution"] = max(0, int(meta.get("dt_contribution") or 0) - folded_dt)
             if isinstance(meta.get("stat_modifiers"), dict) and "base_dt" in meta["stat_modifiers"]:
                 meta["stat_modifiers"]["base_dt"] = max(0, int(meta["stat_modifiers"]["base_dt"] or 0) - folded_dt)
+        unfolded_base_dt = max(0, orig_raw_base_dt - folded_dt)
 
         type_dt = meta.get("type_dt")
         if isinstance(type_dt, dict):
@@ -266,6 +270,23 @@ def lazy_migrate_legacy_dt_model(meta: Dict[str, Any]) -> None:
                             type_dt[dt_k] = rem
                         else:
                             type_dt.pop(dt_k, None)
+            # Convert remaining non-elemental absolute legacy type_dt values into deltas vs unfolded_base_dt
+            for dt_k, raw_v in list(type_dt.items()):
+                if not isinstance(raw_v, (int, float)) or isinstance(raw_v, bool):
+                    continue
+                d_low = str(dt_k or "").strip().lower()
+                if is_elemental_or_metaphysical(d_low):
+                    rem_el = max(0, int(raw_v))
+                    if rem_el > 0:
+                        type_dt[dt_k] = rem_el
+                    else:
+                        type_dt.pop(dt_k, None)
+                else:
+                    delta = max(0, int(raw_v) - unfolded_base_dt)
+                    if delta > 0:
+                        type_dt[dt_k] = delta
+                    else:
+                        type_dt.pop(dt_k, None)
 
     meta["dt_model"] = "additive_v2"
 
@@ -463,9 +484,7 @@ def apply_additive_fantasy_enchant(
     new_meta["enchantment_affixes"] = [*existing_affixes, *added_affixes]
     new_meta["enchantment_theme"] = eff_theme
     new_meta["enchantment_tier"] = new_e
-    new_meta["is_cursed_relic"] = False
-    new_meta.pop("cursed_drawback", None)
-    new_meta.pop("anomalous_curse", None)
+    restore_curse_drawback_penalty(new_meta)
 
     if new_e == "mythic":
         new_meta["signature_passive"] = build_signature_passive(eff_theme, role=sig_role)
@@ -544,9 +563,7 @@ def apply_reattune_fantasy(
     new_meta["enchantment_affixes"] = added_affixes
     new_meta["enchantment_theme"] = chosen_theme
     new_meta["enchantment_tier"] = old_e
-    new_meta["is_cursed_relic"] = False
-    new_meta.pop("cursed_drawback", None)
-    new_meta.pop("anomalous_curse", None)
+    restore_curse_drawback_penalty(new_meta)
     if old_e == "mythic":
         new_meta["signature_passive"] = build_signature_passive(chosen_theme, role=sig_role)
 

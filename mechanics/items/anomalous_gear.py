@@ -744,6 +744,8 @@ def apply_anomalous_gear_enrichment(
     norm_elem = _ENRICHMENT_ELEMENT_ALIASES.get(mapped_elem, mapped_elem)
     chosen_elem = norm_elem if norm_elem in ANOMALOUS_ELEMENTS else _rng.choice(ANOMALOUS_ELEMENTS)
 
+    if force_cursed is False:
+        restore_curse_drawback_penalty(meta)
     _inject_anomalous_properties(
         meta,
         slot=slot,
@@ -754,9 +756,7 @@ def apply_anomalous_gear_enrichment(
         rng=_rng,
     )
     if force_cursed is False:
-        meta["is_cursed_relic"] = False
-        meta.pop("cursed_drawback", None)
-        meta.pop("anomalous_curse", None)
+        restore_curse_drawback_penalty(meta)
 
     meta["quality_tier"] = canon_q
     meta["enchantment_tier"] = canon_e
@@ -764,11 +764,10 @@ def apply_anomalous_gear_enrichment(
     return normalize_dual_tier_metadata(meta, scenario="anomalous_incursions")
 
 
-def purify_anomalous_relic_meta(item_meta: Dict[str, Any]) -> Dict[str, Any]:
-    """Strip curse flags/penalties and rescale Anomalous passives from 1.5x -> 1.15x."""
-    new_meta: Dict[str, Any] = copy.deepcopy(dict(item_meta or {}))
-    drawback = new_meta.pop("cursed_drawback", None)
-    alt_drawback = new_meta.pop("anomalous_curse", None)
+def restore_curse_drawback_penalty(meta: Dict[str, Any]) -> None:
+    """Restore any opposite-element resist penalty before clearing curse metadata."""
+    drawback = meta.pop("cursed_drawback", None)
+    alt_drawback = meta.pop("anomalous_curse", None)
     eff_drawback = (
         drawback
         if isinstance(drawback, dict)
@@ -778,10 +777,16 @@ def purify_anomalous_relic_meta(item_meta: Dict[str, Any]) -> Dict[str, Any]:
         opp_elem = str(eff_drawback.get("element") or "").strip().lower()
         pen_pct = int(eff_drawback.get("res_penalty_pct") or 0)
         if opp_elem and pen_pct > 0:
-            s_mods = new_meta.setdefault("stat_modifiers", {})
+            s_mods = meta.setdefault("stat_modifiers", {})
             key = f"{opp_elem}_res"
             s_mods[key] = int(s_mods.get(key, 0) or 0) + pen_pct
-    new_meta["is_cursed_relic"] = False
+    meta["is_cursed_relic"] = False
+
+
+def purify_anomalous_relic_meta(item_meta: Dict[str, Any]) -> Dict[str, Any]:
+    """Strip curse flags/penalties and rescale Anomalous passives from 1.5x -> 1.15x."""
+    new_meta: Dict[str, Any] = copy.deepcopy(dict(item_meta or {}))
+    restore_curse_drawback_penalty(new_meta)
 
     if not new_meta.get("is_anomalous") and not new_meta.get("anomalous_passives"):
         return new_meta
@@ -869,9 +874,7 @@ def upgrade_anomalous_grade(
     tier_num = _ANOMALOUS_E_TIER_TO_LEGACY.get(new_e, 3)
 
     meta["is_anomalous"] = True
-    meta["is_cursed_relic"] = False
-    meta.pop("cursed_drawback", None)
-    meta.pop("anomalous_curse", None)
+    restore_curse_drawback_penalty(meta)
     meta["element"] = elem
     meta["anomalous_element"] = elem
     meta["quality_tier"] = canon_q

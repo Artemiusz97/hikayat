@@ -51,6 +51,7 @@ from mechanics.items.synthesizer import (
 )
 from mechanics.items.synthesizer.matrices import carry_bonus_for_quality
 from mechanics.items.weapons import _sanitize_custom_weapon_name
+from mechanics.system.elements import is_elemental_or_metaphysical
 from mechanics.items.workshop_helpers import (
     apply_additive_anomalous_enchant,
     apply_additive_fantasy_enchant,
@@ -464,11 +465,14 @@ def _scale_meta_for_quality_upgrade(
                 new_meta["dt_contribution"] = scaled_dt
             if isinstance(new_meta.get("stat_modifiers"), dict) and "base_dt" in new_meta["stat_modifiers"]:
                 new_meta["stat_modifiers"]["base_dt"] = scaled_dt
+        raw_base_magic_dt = int(new_meta.get("base_magic_dt", 0) or 0)
+        if raw_base_magic_dt > 0:
+            new_meta["base_magic_dt"] = max(1, int(round(raw_base_magic_dt * q_ratio)))
         if isinstance(new_meta.get("type_dt"), dict) and new_meta["type_dt"]:
             new_meta["type_dt"] = {
-                k: max(0, int(round(float(v) * q_ratio)))
+                k: int(v) if is_elemental_or_metaphysical(k) else int(round(float(v) * q_ratio))
                 for k, v in new_meta["type_dt"].items()
-                if isinstance(v, (int, float))
+                if isinstance(v, (int, float)) and not isinstance(v, bool)
             }
         old_block = int(new_meta.get("block_chance", 0) or 0)
         if old_block > 0:
@@ -1219,7 +1223,10 @@ def apply_workshop_action(
         raw_cost, actual_paid = compute_install_mod_cost(mod_def, disc_factor=disc_factor)
         gold_delta = -actual_paid
         stamped_cost = 0 if prev_is_grant else actual_paid
-        new_meta = install_mod_on_meta(meta, mod_id, installed_cost=stamped_cost)
+        mod_meta_in = dict(meta)
+        if not prev_is_grant and meta.get("purchase_price_paid") is None and item_copy.get("purchase_price_paid") is not None:
+            mod_meta_in["purchase_price_paid"] = prev_paid
+        new_meta = install_mod_on_meta(mod_meta_in, mod_id, installed_cost=stamped_cost)
     elif act == "remove_mod":
         if not caps.get("mods_enabled"):
             raise ValueError("This venue does not offer mod removal.")
@@ -1228,7 +1235,10 @@ def apply_workshop_action(
         installed = (meta.get("components") or {}).get("mods") or []
         if not any(isinstance(m, Mapping) and str(m.get("mod_id") or "") == str(mod_id) for m in installed):
             raise ValueError(f"Mod '{mod_id}' is not installed on this item.")
-        new_meta, refund_amount = remove_mod_from_meta(meta, mod_id)
+        mod_meta_in = dict(meta)
+        if not prev_is_grant and meta.get("purchase_price_paid") is None and item_copy.get("purchase_price_paid") is not None:
+            mod_meta_in["purchase_price_paid"] = prev_paid
+        new_meta, refund_amount = remove_mod_from_meta(mod_meta_in, mod_id)
         raw_cost = 0
         actual_paid = 0
         gold_delta = refund_amount
