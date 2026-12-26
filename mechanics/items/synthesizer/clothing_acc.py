@@ -67,51 +67,77 @@ def synthesize_clothing(
     is_female = str(gender or "").strip().lower() == "female"
     has_tail = cl.is_tailed_race(race or "")
 
-    norm_slot = "Inner Top" if slot == "Top" else (slot if slot in ("Outer Top", "Inner Top", "Bottom") else "Inner Top")
     chosen_arch = str(archetype or "").strip().lower() or None
-
-    if norm_slot == "Outer Top":
-        if chosen_arch not in cl.CLOTHING_OUTER_TOPS or (scen_key != "high_school" and chosen_arch in cl.SCHOOL_EXCLUSIVE_ARCHETYPES):
-            if scen_key == "high_school":
-                pool = ["blazer", "school_vest", "cardigan"] if is_faculty else [
-                    "blazer", "cardigan", "school_vest", "jacket", "hoodie", "duster_coat", "trenchcoat", "raincoat", "winter_coat",
-                ]
-            else:
-                pool = list(cl.NON_SCHOOL_CLOTHING_OUTER_TOPS)
-            chosen_arch = str(_rng.choice(pool))
-        base_data = cl.CLOTHING_OUTER_TOPS[chosen_arch]
-    elif norm_slot == "Inner Top":
-        if chosen_arch not in cl.CLOTHING_INNER_TOPS or (scen_key != "high_school" and chosen_arch in cl.SCHOOL_EXCLUSIVE_ARCHETYPES):
+    if slot == "Top":
+        arch_allowed = bool(
+            chosen_arch
+            and (scen_key == "high_school" or chosen_arch not in cl.SCHOOL_EXCLUSIVE_ARCHETYPES)
+        )
+        if arch_allowed and chosen_arch in cl.CLOTHING_OUTER_TOPS:
+            norm_slot = "Outer Top"
+            base_data = cl.CLOTHING_OUTER_TOPS[chosen_arch]
+        elif arch_allowed and chosen_arch in cl.CLOTHING_INNER_TOPS:
+            norm_slot = "Inner Top"
+            if is_male and chosen_arch == "dress":
+                chosen_arch = "tunic"
+            base_data = cl.CLOTHING_INNER_TOPS[chosen_arch]
+        else:
             if scen_key == "high_school":
                 if is_faculty:
-                    pool = ["blouse", "casual_shirt", "sweater"]
+                    pool = ["blazer", "school_vest", "cardigan"] if is_male else ["blazer", "blouse", "cardigan"]
                 elif (is_nsfw or allow_revealing) and _rng.random() < 0.40 and not is_male:
                     pool = ["cropped_uniform_top", "unbuttoned_blouse"]
                 else:
-                    pool = ["school_uniform_top", "casual_shirt", "blouse", "sweater", "undershirt"]
+                    pool = ["school_uniform_top", "blazer", "sweater", "waistcoat", "blouse", "cardigan", "school_vest"]
             else:
-                pool = [k for k in cl.NON_SCHOOL_CLOTHING_INNER_TOPS if not (is_male and k == "dress")]
+                pool = [k for k in cl.NON_SCHOOL_CLOTHING_TOPS if not (is_male and k == "dress")]
             chosen_arch = str(_rng.choice(pool))
-        elif is_male and chosen_arch == "dress":
-            chosen_arch = "tunic"
-        base_data = cl.CLOTHING_INNER_TOPS[chosen_arch]
+            norm_slot = "Outer Top" if chosen_arch in cl.CLOTHING_OUTER_TOPS else "Inner Top"
+            base_data = cl.CLOTHING_TOPS[chosen_arch]
     else:
-        if chosen_arch not in cl.CLOTHING_BOTTOMS or (scen_key != "high_school" and chosen_arch in cl.SCHOOL_EXCLUSIVE_ARCHETYPES):
-            if scen_key == "high_school":
-                if is_faculty:
-                    pool = ["trousers", "slacks"] if is_male else ["slacks", "skirt"]
-                elif (is_nsfw or allow_revealing) and _rng.random() < 0.40 and is_female:
-                    pool = ["micro_pleated_skirt"]
-                elif is_female:
-                    pool = ["skirt", "slacks", "trousers"]
+        norm_slot = slot if slot in ("Outer Top", "Inner Top", "Bottom") else "Inner Top"
+        if norm_slot == "Outer Top":
+            if chosen_arch not in cl.CLOTHING_OUTER_TOPS or (scen_key != "high_school" and chosen_arch in cl.SCHOOL_EXCLUSIVE_ARCHETYPES):
+                if scen_key == "high_school":
+                    pool = ["blazer", "school_vest", "cardigan"] if is_faculty else [
+                        "blazer", "cardigan", "school_vest", "jacket", "hoodie", "duster_coat", "trenchcoat", "raincoat", "winter_coat",
+                    ]
                 else:
-                    pool = ["trousers", "slacks"]
-            else:
-                pool = [k for k in cl.NON_SCHOOL_CLOTHING_BOTTOMS if not (is_male and k in ("skirt", "micro_pleated_skirt"))]
-            chosen_arch = str(_rng.choice(pool))
-        elif is_male and chosen_arch in ("skirt", "micro_pleated_skirt"):
-            chosen_arch = "trousers"
-        base_data = cl.CLOTHING_BOTTOMS[chosen_arch]
+                    pool = list(cl.NON_SCHOOL_CLOTHING_OUTER_TOPS)
+                chosen_arch = str(_rng.choice(pool))
+            base_data = cl.CLOTHING_OUTER_TOPS[chosen_arch]
+        elif norm_slot == "Inner Top":
+            if chosen_arch not in cl.CLOTHING_INNER_TOPS or (scen_key != "high_school" and chosen_arch in cl.SCHOOL_EXCLUSIVE_ARCHETYPES):
+                if scen_key == "high_school":
+                    if is_faculty:
+                        pool = ["blouse", "casual_shirt", "sweater"]
+                    elif (is_nsfw or allow_revealing) and _rng.random() < 0.40 and not is_male:
+                        pool = ["cropped_uniform_top", "unbuttoned_blouse"]
+                    else:
+                        pool = ["school_uniform_top", "casual_shirt", "blouse", "sweater", "undershirt"]
+                else:
+                    pool = [k for k in cl.NON_SCHOOL_CLOTHING_INNER_TOPS if not (is_male and k == "dress")]
+                chosen_arch = str(_rng.choice(pool))
+            elif is_male and chosen_arch == "dress":
+                chosen_arch = "tunic"
+            base_data = cl.CLOTHING_INNER_TOPS[chosen_arch]
+        else:
+            if chosen_arch not in cl.CLOTHING_BOTTOMS or (scen_key != "high_school" and chosen_arch in cl.SCHOOL_EXCLUSIVE_ARCHETYPES):
+                if scen_key == "high_school":
+                    if is_faculty:
+                        pool = ["trousers", "slacks"] if is_male else ["slacks", "skirt"]
+                    elif (is_nsfw or allow_revealing) and _rng.random() < 0.40 and is_female:
+                        pool = ["micro_pleated_skirt"]
+                    elif is_female:
+                        pool = ["skirt", "slacks", "trousers"]
+                    else:
+                        pool = ["trousers", "slacks"]
+                else:
+                    pool = [k for k in cl.NON_SCHOOL_CLOTHING_BOTTOMS if not (is_male and k in ("skirt", "micro_pleated_skirt"))]
+                chosen_arch = str(_rng.choice(pool))
+            elif is_male and chosen_arch in ("skirt", "micro_pleated_skirt"):
+                chosen_arch = "trousers"
+            base_data = cl.CLOTHING_BOTTOMS[chosen_arch]
 
     q_tier = canonicalize_quality_tier(quality_tier)
     magic_enabled = is_magic_enabled_scenario(scenario)

@@ -91,6 +91,18 @@ def generate_random_equipment(
             force_granted_spell=force_granted_spell,
         )
         res_item["metadata"].update(saved_v2)
+        item_type_low = str(res_item["metadata"].get("item_type") or res_item.get("item_type") or "").strip().lower()
+        slot_low = str(res_item["metadata"].get("slot") or res_item.get("slot") or "").strip().lower()
+        if (
+            item_type_low in ("clothing", "accessory", "bra", "underwear", "lingerie")
+            or slot_low in ("outer top", "inner top", "top", "bottom", "bra", "underwear", "lingerie")
+            or slot_low.startswith("accessory")
+        ):
+            res_item["metadata"]["base_dt"] = 0
+            res_item["metadata"]["dt"] = 0
+            if "dt_contribution" in res_item["metadata"]:
+                res_item["metadata"]["dt_contribution"] = 0
+            res_item["metadata"]["type_dt"] = {}
         res_item["effect"] = build_equipment_effect_str(res_item["metadata"])
     return res_item
 
