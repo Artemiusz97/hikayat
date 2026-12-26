@@ -2925,11 +2925,13 @@ def generate_random_equipment(
     force_granted_spell: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Generate a Schema v2 weapon item by delegating to `synthesizer.synthesize_equipment`."""
+    from content.scenario_data import is_magic_enabled_scenario
     from mechanics.items.anomalous_gear import (
         ANOMALOUS_ELEMENT_AFFIXES,
         apply_anomalous_incursions_gear_rules,
         choose_anomalous_weapon_archetype,
         is_anomalous_scenario,
+        roll_is_anomalous_gear,
     )
     from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS
     from mechanics.items.synthesizer import synthesize_equipment, wrap_metadata_as_item
@@ -2954,14 +2956,34 @@ def generate_random_equipment(
     else:
         arch = random.choice(list(pool_dict.keys()))
 
-    q_tier, e_tier = LEGACY_TIER_TO_DUAL_AXIS.get(item_tier, ("standard", "none"))
-    if is_anom_scen and force_anomalous is False:
-        e_tier = "none"
-    elif is_anom_scen and force_anomalous is True and e_tier == "none":
-        e_tier = {1: "mythic", 2: "major"}.get(item_tier, "minor")
-
     clean_name = str(name).strip() if name else None
     out_slot = str(slot or "Weapon")
+    clean_element = str(element).strip().lower() if (element and str(element).strip() and not use_non_combat) else None
+
+    q_tier, e_tier = LEGACY_TIER_TO_DUAL_AXIS.get(item_tier, ("standard", "none"))
+    resolved_is_anom: Optional[bool] = None
+    if is_anom_scen:
+        if force_anomalous is not None:
+            resolved_is_anom = bool(force_anomalous)
+        elif clean_name and "anomalous" in clean_name.lower():
+            resolved_is_anom = True
+        else:
+            resolved_is_anom = roll_is_anomalous_gear(
+                tier=item_tier,
+                private_agency_bonus=private_agency_bonus,
+            )
+        if resolved_is_anom:
+            e_tier = {1: "mythic", 2: "major"}.get(item_tier, "minor")
+        else:
+            e_tier = "none"
+    elif (
+        not use_non_combat
+        and is_magic_enabled_scenario(scenario)
+        and e_tier == "none"
+        and (clean_element is not None or arch in ("wand", "staff"))
+    ):
+        e_tier = "minor"
+
     metadata = synthesize_equipment(
         out_slot,
         scenario=scenario,
@@ -2970,7 +2992,7 @@ def generate_random_equipment(
         archetype=arch,
         tier=item_tier,
         name=clean_name,
-        enchantment_theme=element if (element and not use_non_combat) else None,
+        enchantment_theme=clean_element,
         is_nsfw=True,
         is_child=False,
     )
@@ -2983,7 +3005,7 @@ def generate_random_equipment(
             archetype=arch,
             tier=item_tier,
             name=clean_name,
-            enchantment_theme=element if (element and not use_non_combat) else None,
+            enchantment_theme=clean_element,
         ) or {}
 
     if out_slot and metadata.get("slot") != out_slot:
@@ -3008,41 +3030,29 @@ def generate_random_equipment(
     res_item = wrap_metadata_as_item(metadata)
     res_item["slot"] = str(metadata.get("slot") or out_slot)
 
-    if is_anom_scen and (force_anomalous is not None or force_granted_spell is not None or private_agency_bonus):
+    # Run anomalous post-rules only when forced granted-spell behavior or anomalous naming needs syncing;
+    # pass the already-resolved bool so is_anomalous cannot flip relative to synthesize_equipment,
+    # and never overwrite enchantment_tier / enchantment_affixes with stale pre-rule copies.
+    if is_anom_scen and (force_granted_spell is not None or (clean_name and resolved_is_anom)):
         saved_v2 = {
             k: metadata[k]
             for k in (
                 "schema_version", "dt_model", "components", "stealth_profile", "thermal_profile",
-                "social_profile", "utility_tags", "quality_tier", "enchantment_tier",
-                "enchantment_affixes", "custom_name_locked",
+                "social_profile", "utility_tags", "quality_tier", "custom_name_locked",
             )
             if k in metadata
         }
-        if not clean_name:
-            res_item = apply_anomalous_incursions_gear_rules(
-                res_item,
-                scenario=scenario,
-                slot=out_slot,
-                tier=item_tier,
-                private_agency_bonus=private_agency_bonus,
-                force_anomalous=force_anomalous,
-                force_granted_spell=force_granted_spell,
-                element=element,
-            )
-        else:
-            eff_force = force_anomalous
-            if eff_force is None and "anomalous" in clean_name.lower():
-                eff_force = True
-            res_item = apply_anomalous_incursions_gear_rules(
-                res_item,
-                scenario=scenario,
-                slot=out_slot,
-                tier=item_tier,
-                private_agency_bonus=private_agency_bonus,
-                force_anomalous=eff_force,
-                force_granted_spell=force_granted_spell,
-                element=element,
-            )
+        res_item = apply_anomalous_incursions_gear_rules(
+            res_item,
+            scenario=scenario,
+            slot=out_slot,
+            tier=item_tier,
+            private_agency_bonus=private_agency_bonus,
+            force_anomalous=resolved_is_anom,
+            force_granted_spell=force_granted_spell,
+            element=clean_element,
+        )
+        if clean_name:
             clean_exp = clean_name.replace("[Anomalous]", "").strip()
             if res_item.get("metadata", {}).get("is_anomalous"):
                 elem = str(res_item["metadata"].get("element") or "dark")

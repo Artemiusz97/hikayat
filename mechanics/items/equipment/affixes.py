@@ -69,6 +69,12 @@ _RATIO_STATS: frozenset[str] = frozenset({
     "ambush_bonus",
 })
 
+_PROFILE_ONLY_AFFIXES: frozenset[str] = frozenset({
+    "stealth",
+    "thermal_comfort",
+    "carry_bonus",
+})
+
 _CONVERT_RANGES: dict[str, tuple[int, int]] = {
     "minor": (15, 20),
     "major": (25, 35),
@@ -791,6 +797,8 @@ def apply_affix_stat_deltas(
         return
     stat_mods: dict[str, Any] = meta.setdefault("stat_modifiers", {})
     for k, val in stat_deltas.items():
+        if k in _PROFILE_ONLY_AFFIXES:
+            continue
         if k.endswith("_convert"):
             for existing_k in [ek for ek in stat_mods if ek.endswith("_convert")]:
                 stat_mods.pop(existing_k, None)
