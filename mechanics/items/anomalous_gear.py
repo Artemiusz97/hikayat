@@ -470,6 +470,8 @@ def _inject_anomalous_properties(
 
     elem = element if element in ANOMALOUS_ELEMENTS else _rng.choice(ANOMALOUS_ELEMENTS)
     metadata["is_anomalous"] = True
+    if not metadata.get("enchantment_tier") or str(metadata.get("enchantment_tier")).strip().lower() == "none":
+        metadata["enchantment_tier"] = {1: "mythic", 2: "major", 3: "minor"}.get(int(tier or 3), "minor")
     metadata["element"] = elem
     metadata["anomalous_element"] = elem
 
