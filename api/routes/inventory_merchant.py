@@ -71,6 +71,7 @@ from mechanics.items.equipment.slots import (
     normalize_slot_alias,
 )
 from mechanics.items.seasonal_badges import (
+    build_enriched_equipment_fields,
     build_vs_equipped_rows,
     can_item_dry_wet,
     extract_seasonal_item_badges,
@@ -269,6 +270,7 @@ def _annotate_stock_items(
                 env_meta,
                 is_weapon=is_wp,
                 is_narrative=False,
+                scenario=scen_val,
             )
             if stat_list:
                 entry["stat_badges"] = stat_list
@@ -585,12 +587,12 @@ def _enrich_inventory_item(
     elif valid_slots:
         if item_is_narrative:
             category_label = f"Narrative Gear ({target_slot})"
-            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=is_weapon_slot, is_narrative=True))
+            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=is_weapon_slot, is_narrative=True, scenario=eff_scenario))
             desc_from_meta = eq_meta.get("description") or ""
             clean_effect = desc_from_meta or "Cosmetic / narrative item for roleplay and social actions."
         else:
             category_label = f"Equipment ({target_slot})"
-            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=is_weapon_slot, is_narrative=False))
+            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=is_weapon_slot, is_narrative=False, scenario=eff_scenario))
             desc_from_meta = eq_meta.get("description") or ""
             if desc_from_meta:
                 clean_effect = f"{desc_from_meta} ({', '.join(stats_badges)})" if stats_badges else desc_from_meta
@@ -661,6 +663,11 @@ def _enrich_inventory_item(
     if pact_locked_flag and "[Pact-Bound]" not in stats_badges:
         stats_badges.insert(0, "[Pact-Bound]")
 
+    enriched_eq_fields = build_enriched_equipment_fields(
+        eq_meta if (valid_slots and not (key_flag or dig_flag or sb_flag or cons_meta)) else {},
+        scenario=eff_scenario,
+    )
+    it.update(enriched_eq_fields)
     it["seasonal_badges"] = seasonal_badges
     it["is_passive_pack"] = passive_pack_flag
     it["can_dry_wet"] = can_dry_flag
@@ -680,6 +687,7 @@ def _enrich_inventory_item(
         "arcane_compatible": arcane_compatible,
         "target_slot": target_slot,
         "vs_equipped": vs_equipped,
+        **enriched_eq_fields,
     }
     return serializable_action(it)
 
@@ -2939,6 +2947,37 @@ async def get_merchant_workshop(
                 if is_shop_open
                 else []
             )
+            inv_by_id = {
+                int(r["id"]): r
+                for r in inv_rows
+                if isinstance(r, dict) and r.get("id") is not None
+            }
+            empty_preview = {
+                "added_affixes": [],
+                "removed_affixes": [],
+                "signature_passive_preview": None,
+                "stat_deltas": {},
+                "warnings": [],
+                "mods_to_strip": [],
+                "mod_refund_credit": 0,
+            }
+            for item_eval in items_eval:
+                raw_row = inv_by_id.get(int(item_eval.get("item_id") or -1))
+                eq_meta = extract_item_envelope(raw_row) if raw_row else {}
+                eq_fields = build_enriched_equipment_fields(eq_meta, scenario=scen_key)
+                for field_k, field_v in eq_fields.items():
+                    if field_k == "mod_slots":
+                        item_eval.setdefault(field_k, field_v)
+                    else:
+                        item_eval[field_k] = field_v
+                act_map = item_eval.get("actions") if isinstance(item_eval.get("actions"), dict) else {}
+                chosen_preview = None
+                for act_k in ("upgrade_enchantment", "upgrade_quality", "cleanse_curse", "reattune", "remove_mod"):
+                    act_entry = act_map.get(act_k)
+                    if isinstance(act_entry, dict) and act_entry.get("available") and isinstance(act_entry.get("upgrade_preview"), dict):
+                        chosen_preview = act_entry["upgrade_preview"]
+                        break
+                item_eval["upgrade_preview"] = chosen_preview if chosen_preview is not None else dict(empty_preview)
             return {
                 "workshop_enabled": bool(prof["workshop_enabled"]) and is_shop_open,
                 "capabilities": dict(prof["capabilities"]),
@@ -3054,23 +3093,27 @@ async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonica
                     scenario=scen_key,
                     theme=req.theme,
                     element=req.element,
+                    mod_id=req.mod_id,
                     custom_name=req.custom_name,
                     discount_pct=disc_pct,
                     shop_ctx=shop_ctx,
                     shrine_free_remaining=int(shop_ctx.get("shrine_free_remaining") or 0),
                 )
                 actual_paid = max(0, int(res.get("cost") or 0))
+                raw_gold_delta = res.get("gold_delta")
+                gold_delta = int(raw_gold_delta) if raw_gold_delta is not None else -actual_paid
                 cur_gold = int(char_row.get("gold", 0) or 0)
-                if actual_paid > 0 and cur_gold < actual_paid:
+                if gold_delta < 0 and cur_gold < -gold_delta:
+                    need_amount = -gold_delta
                     cur_meta = scenario_data.get_scenario_currency(scen_key)
-                    need_fmt = scenario_data.format_scenario_currency(actual_paid, scen_key)
+                    need_fmt = scenario_data.format_scenario_currency(need_amount, scen_key)
                     have_fmt = scenario_data.format_scenario_currency(cur_gold, scen_key)
                     raise ValueError(f"Not enough {cur_meta['name'].lower()}! Need {need_fmt}, have {have_fmt}.")
 
-                if actual_paid > 0:
-                    updated_char_bal = db.apply_hp_mp_delta(req.user_id, gold_delta=-actual_paid, character_id=target_cid)
+                if gold_delta != 0:
+                    updated_char_bal = db.apply_hp_mp_delta(req.user_id, gold_delta=gold_delta, character_id=target_cid)
                     if updated_char_bal is None:
-                        raise RuntimeError(f"Failed to deduct workshop cost for user {req.user_id}")
+                        raise RuntimeError(f"Failed to apply workshop gold delta ({gold_delta}) for user {req.user_id}")
                 elif req.action == "cleanse_curse" and shop_ctx.get("is_monastic_free_shop"):
                     from mechanics.social.factions.factions_engine import get_anomalous_faction_state, save_anomalous_faction_state
 
@@ -3132,11 +3175,14 @@ async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonica
                     "action": res["action"],
                     "item": enriched_item,
                     "price_paid": actual_paid,
+                    "gold_delta": gold_delta,
+                    "refund": int(res.get("refund") or 0),
                     "gold": fresh_char.get("gold", 0),
                     "inventory": enriched_inv,
                     "equipment": enriched_eq,
                     "combat_attributes": serializable_action(combat_attrs),
                     "preview_deltas": res["preview_deltas"],
+                    "upgrade_preview": res.get("upgrade_preview"),
                 }
 
         try:

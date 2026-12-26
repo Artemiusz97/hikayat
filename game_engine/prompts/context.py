@@ -127,6 +127,169 @@ def _sanitize_z2_inline(raw: Any, max_len: int = 120) -> str:
     return cleaned
 
 
+_ZERO_LEAK_CUE_RE = r"\d|%|_(?:JSON)|\b(?:DC|HP|MP)\b"
+_ELEMENT_SENSORY_CUES: dict[str, tuple[str, str]] = {
+    "fire": ("fire-infused", "scorches on strike"),
+    "water": ("tide-infused", "drenches on strike"),
+    "wind": ("gale-infused", "gusts on strike"),
+    "earth": ("stone-infused", "jolts on strike"),
+    "ice": ("frost-infused", "chills on strike"),
+    "electric": ("arc-charged", "crackles on strike"),
+    "bio": ("toxin-laced", "stings with venom"),
+    "arcane": ("aether-infused", "hums with energy"),
+    "holy": ("radiant-blessed", "shines brightly"),
+    "dark": ("shadow-laced", "drinks the light"),
+    "psychic": ("mind-attuned", "whispers faintly"),
+    "energy": ("plasma-charged", "glows with heat"),
+}
+_MOD_SENSORY_CUES: dict[str, str] = {
+    "sound_suppressor": "suppressed",
+    "recoil_compensator": "muzzle-compensated",
+    "rifled_accelerator": "barrel-extended",
+    "reflex_sight": "optic-mounted",
+    "precision_scope": "optic-mounted",
+    "thermal_targeter": "thermal-optic mounted",
+    "angled_foregrip": "foregrip-braced",
+    "stabilizer_bipod": "bipod-braced",
+    "underbarrel_shock_mount": "shock-mounted",
+    "match_grade_receiver": "match-tuned",
+    "hair_trigger_cycling": "hair-trigger",
+    "arc_capacitor_core": "arc-charged",
+    "serrated_edge": "serrated edge",
+    "weighted_tungsten_core": "heavy-weighted",
+    "monomolecular_edge": "razor-honed",
+    "ergonomic_tac_wrap": "grip-wrapped",
+    "counterweighted_pommel": "balanced pommel",
+    "matte_stealth_finish": "matte-coated",
+    "bio_edge_treat": "venom-coated",
+    "ballistic_weave": "weave-lined",
+    "ceramic_insert": "plate-reinforced",
+    "anti_puncture_mesh": "puncture-shielded",
+    "ablative_plating": "ablative-plated",
+    "thermal_insulation_lining": "insulated",
+    "nbc_bio_seal": "hazard-sealed",
+    "acoustic_dampening_mesh": "muffled lining",
+    "faraday_surge_lining": "surge-shielded",
+    "servo_assist_frame": "servo-assisted",
+    "biometric_auto_injector": "auto-med fitted",
+    "active_camo_shroud": "camo-shrouded",
+    "tactical_hud_visor": "visor-linked",
+    "reinforced_breacher_boss": "reinforced boss",
+}
+_MOUNT_GROUP_SENSORY_CUES: dict[str, str] = {
+    "optic": "optic-mounted",
+    "muzzle": "muzzle-fitted",
+    "underbarrel": "underbarrel-braced",
+    "internals": "custom-tuned",
+    "edge_core": "honed edge",
+    "grip": "grip-wrapped",
+    "coating": "treated finish",
+    "plating": "plate-reinforced",
+    "lining": "lined interior",
+    "system": "powered mount",
+}
+_WARD_SENSORY_CUES: dict[str, str] = {
+    "thermal_ward": "thermal-warded",
+    "storm_ward": "storm-warded",
+    "hazard_ward": "hazard-warded",
+    "astral_ward": "astral-warded",
+}
+
+
+def _sanitize_sensory_cue(raw: Any, max_len: int = 36) -> str:
+    """Return a clean strictly zero-number, zero-stat, zero-tag qualitative cue or empty string."""
+    import re as _re
+
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    text = _re.sub(r"\[[A-Z_]+JSON\].*$", "", text, flags=_re.IGNORECASE | _re.DOTALL)
+    text = _re.sub(r"[,;()\[\]]+", " ", text)
+    text = _re.sub(r"\s+", " ", text).strip().lower()
+    if not text or _re.search(_ZERO_LEAK_CUE_RE, text, flags=_re.IGNORECASE):
+        return ""
+    if len(text) > max_len:
+        text = text[:max_len].rstrip()
+    return text
+
+
+def _format_equipped_item_sensory_cues(item: dict[str, Any], *, is_narrative: bool = False) -> list[str]:
+    """Extract at most 2 concise zero-number sensory cues for a notable equipped item."""
+    if is_narrative or not isinstance(item, dict):
+        return []
+    from mechanics.items.envelope import extract_item_envelope
+    from mechanics.items.mods import resolve_item_mod_bonuses
+    from mechanics.system.elements import resolve_canonical_element
+
+    meta = extract_item_envelope(item)
+    if not meta:
+        return []
+
+    cues: list[str] = []
+
+    def _add(raw_cue: Any) -> None:
+        if len(cues) >= 2:
+            return
+        cleaned = _sanitize_sensory_cue(raw_cue)
+        if cleaned and cleaned not in cues:
+            cues.append(cleaned)
+
+    is_cursed = bool(meta.get("is_cursed_relic") or meta.get("cursed_drawback") or meta.get("anomalous_curse"))
+    is_purified = bool(meta.get("is_purified_relic"))
+    if is_cursed:
+        _add("cursed volatile aura")
+    elif is_purified:
+        _add("purified resonant ward")
+
+    mod_b = resolve_item_mod_bonuses(meta)
+    installed_mods = mod_b["mods"]
+    if installed_mods:
+        if mod_b["stealth"]["suppressed"]:
+            _add("suppressed")
+        for rec in installed_mods:
+            if len(cues) >= 2:
+                break
+            m_id = str(rec.get("mod_id") or "").strip().lower()
+            m_grp = str(rec.get("mount_group") or "").strip().lower()
+            cue = _MOD_SENSORY_CUES.get(m_id) or _MOUNT_GROUP_SENSORY_CUES.get(m_grp)
+            if cue:
+                _add(cue)
+
+    has_sig = isinstance(meta.get("signature_passive"), dict)
+    is_high_tier = str(meta.get("enchantment_tier") or "").strip().lower() in ("minor", "major", "mythic")
+    conv_pct = float(meta.get("elem_convert_pct") or 0.0)
+    raw_elem = ""
+    if conv_pct > 0 and meta.get("elem_convert_type"):
+        raw_elem = str(meta.get("elem_convert_type"))
+    elif mod_b["elem_convert"]:
+        raw_elem = next(iter(mod_b["elem_convert"].keys()), "")
+    elif not (is_cursed or is_purified) and (meta.get("is_anomalous") or is_high_tier) and meta.get("element"):
+        raw_elem = str(meta.get("element"))
+
+    if raw_elem and not (is_cursed or is_purified):
+        canon_el = resolve_canonical_element(raw_elem)
+        el_pair = _ELEMENT_SENSORY_CUES.get(canon_el)
+        if el_pair:
+            _add(el_pair[0])
+            is_wp = str(meta.get("item_type") or "").strip().lower() == "weapon" or "weapon" in str(item.get("slot") or "").strip().lower()
+            if is_wp and (has_sig or str(meta.get("enchantment_tier") or "").strip().lower() == "mythic"):
+                _add(el_pair[1])
+
+    if not (is_cursed or is_purified) and len(cues) < 2:
+        stat_mods = meta.get("stat_modifiers") if isinstance(meta.get("stat_modifiers"), dict) else {}
+        for ward_key, ward_cue in _WARD_SENSORY_CUES.items():
+            if stat_mods.get(ward_key) or mod_b["stat_deltas"].get(ward_key):
+                _add(ward_cue)
+        if meta.get("anomalous_passives"):
+            _add("anomalous aura")
+        elif has_sig:
+            _add("resonant aura")
+        elif isinstance(meta.get("granted_spell"), dict) and meta["granted_spell"].get("name"):
+            _add("spell-bearing")
+
+    return cues[:2]
+
+
 def _character_sheet_text(
     char: dict,
     inventory: list | None = None,
@@ -185,10 +348,13 @@ def _character_sheet_text(
     for slot, item in ordered_equipment:
         if _is_hidden_undergarment(slot, item):
             continue
-        n_tag = " [Narrative Item]" if is_narrative_item(item) else ""
+        is_narr = is_narrative_item(item)
+        n_tag = " [Narrative Item]" if is_narr else ""
         safe_slot = _sanitize_z2_inline(slot, max_len=30) or "Slot"
         safe_item_name = _sanitize_z2_inline(item.get("name"), max_len=80) or "Item"
-        equip_items.append(f"{safe_slot}: {safe_item_name}{n_tag}")
+        sensory_cues = _format_equipped_item_sensory_cues(item, is_narrative=is_narr)
+        cue_suffix = f" ({', '.join(sensory_cues)})" if sensory_cues else ""
+        equip_items.append(f"{safe_slot}: {safe_item_name}{n_tag}{cue_suffix}")
     equipped_text = "; ".join(equip_items) or "nothing"
     carried = [
         _sanitize_z2_inline(i.get("name"), max_len=80)
