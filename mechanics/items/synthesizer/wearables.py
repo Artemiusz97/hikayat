@@ -16,6 +16,7 @@ from mechanics.items.equipment.metadata import (
     canonicalize_quality_tier,
     normalize_dual_tier_metadata,
 )
+from mechanics.items.naming import compose_item_name
 from mechanics.items.equipment.tables import (
     QUALITY_AFFINITY_BONUS,
     QUALITY_STAT_MULTIPLIERS,
@@ -241,7 +242,18 @@ def synthesize_armor(
     )
     meta = normalize_dual_tier_metadata(meta, scenario=scenario)
     if not custom_name:
-        meta["name"] = f"{meta['quality_name']} {pattern}"
+        composed_name, composed_parts = compose_item_name(
+            arch,
+            meta["traits"],
+            quality_tier=q_tier,
+            enchantment_tier=e_tier,
+            enchantment_theme=meta.get("enchantment_theme") or meta.get("element"),
+            scenario=scenario,
+            name_parts=meta.get("name_parts"),
+            rng=_rng,
+        )
+        meta["name"] = composed_name
+        meta["name_parts"] = composed_parts
     return meta
 
 
@@ -389,7 +401,18 @@ def synthesize_shield(
         )
     meta = normalize_dual_tier_metadata(meta, scenario=scenario)
     if not custom_name:
-        meta["name"] = f"{meta['quality_name']} {pattern}"
+        composed_name, composed_parts = compose_item_name(
+            arch,
+            meta["traits"],
+            quality_tier=q_tier,
+            enchantment_tier=e_tier,
+            enchantment_theme=meta.get("enchantment_theme") or meta.get("element"),
+            scenario=scenario,
+            name_parts=meta.get("name_parts"),
+            rng=_rng,
+        )
+        meta["name"] = composed_name
+        meta["name_parts"] = composed_parts
     return meta
 
 
@@ -558,5 +581,16 @@ def synthesize_wearable(
         )
     meta = normalize_dual_tier_metadata(meta, scenario=scenario)
     if not custom_name:
-        meta["name"] = f"{meta['quality_name']} {pattern}"
+        composed_name, composed_parts = compose_item_name(
+            arch,
+            meta["traits"],
+            quality_tier=q_tier,
+            enchantment_tier=e_tier,
+            enchantment_theme=meta.get("enchantment_theme") or meta.get("element"),
+            scenario=scenario,
+            name_parts=meta.get("name_parts"),
+            rng=_rng,
+        )
+        meta["name"] = composed_name
+        meta["name_parts"] = composed_parts
     return meta

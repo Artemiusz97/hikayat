@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 import db
 from content import namegen, scenario_data
 from llm_client import call_llm_json
+from mechanics.items.naming import deduplicate_shop_names
 from mechanics.system.text_bounds import (
     DISPLAY_DESC_MAX_LEN,
     DISPLAY_TITLE_MAX_LEN,
@@ -1404,6 +1405,8 @@ async def generate_merchant_shop(
             else:
                 intro_text = f"{intro_text.rstrip()} {hookup_note}".strip()
 
+    stock = deduplicate_shop_names(stock, scen_key)
+
     out_shop = {
         "intro_narrative": intro_text,
         "stock": stock,
@@ -1561,6 +1564,7 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
         session=session if isinstance(session, dict) else None,
         is_quartermaster=True,
     )
+    stock = deduplicate_shop_names(stock, scen_key)
     out_qm = {
         "intro_narrative": truncate_display_text(str(result.get("intro_narrative", f"The {faction_name} quartermaster nods at you.")), DISPLAY_DESC_MAX_LEN),
         "stock": stock,

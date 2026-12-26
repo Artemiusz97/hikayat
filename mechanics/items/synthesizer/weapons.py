@@ -16,6 +16,7 @@ from mechanics.items.equipment.metadata import (
     canonicalize_quality_tier,
     normalize_dual_tier_metadata,
 )
+from mechanics.items.naming import compose_item_name
 from mechanics.items.equipment.tables import (
     QUALITY_AFFINITY_BONUS,
     QUALITY_STAT_MULTIPLIERS,
@@ -256,7 +257,20 @@ def synthesize_weapon(
         meta["enchantment_tier"] = "none"
         meta["custom_name_locked"] = bool(custom_name_locked)
         meta["utility_tags"] = list(prop_spec.get("utility_tags") or [])
-        return normalize_dual_tier_metadata(meta, scenario=scenario)
+        meta = normalize_dual_tier_metadata(meta, scenario=scenario)
+        if not custom_name:
+            composed_name, composed_parts = compose_item_name(
+                canon_arch,
+                meta["traits"],
+                quality_tier=q_tier,
+                enchantment_tier="none",
+                scenario=scenario,
+                name_parts=meta.get("name_parts"),
+                rng=_rng,
+            )
+            meta["name"] = composed_name
+            meta["name_parts"] = composed_parts
+        return meta
 
     spec = WEAPON_TRAIT_SPECS.get(canon_arch, WEAPON_TRAIT_SPECS["arming_sword"])
     if canon_arch not in WEAPON_TRAIT_SPECS:
@@ -568,5 +582,16 @@ def synthesize_weapon(
 
     meta = normalize_dual_tier_metadata(meta, scenario=scenario)
     if not custom_name:
-        meta["name"] = f"{meta['quality_name']} {pattern}"
+        composed_name, composed_parts = compose_item_name(
+            canon_arch,
+            meta["traits"],
+            quality_tier=q_tier,
+            enchantment_tier=e_tier,
+            enchantment_theme=meta.get("enchantment_theme") or meta.get("element"),
+            scenario=scenario,
+            name_parts=None,
+            rng=_rng,
+        )
+        meta["name"] = composed_name
+        meta["name_parts"] = composed_parts
     return meta
