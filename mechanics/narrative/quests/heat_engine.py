@@ -79,6 +79,12 @@ _AGENCY_OR_OPPOSITION_TOKENS: tuple[str, ...] = (
     "spirit_court",
 )
 
+_AGENCY_OR_OPPOSITION_RE: re.Pattern[str] = re.compile(
+    r"(?:^|[^a-z0-9])(?:"
+    + "|".join(re.escape(tok) for tok in _AGENCY_OR_OPPOSITION_TOKENS)
+    + r")(?:$|[^a-z0-9])"
+)
+
 _MAIN_STORY_TIERS: frozenset[str] = frozenset({"story", "main_story"})
 _BOUNTY_TIERS: frozenset[str] = frozenset({"bounty", "bounty_gig"})
 _NON_HEAT_PREFIXES: tuple[str, ...] = ("SQ-PRO-", "RMR-", "MNR-", "MAND-")
@@ -200,7 +206,7 @@ def _has_agency_or_opposition_marker(
         )
         if val
     )
-    return any(tok in haystack for tok in _AGENCY_OR_OPPOSITION_TOKENS)
+    return bool(_AGENCY_OR_OPPOSITION_RE.search(haystack))
 
 
 def is_heat_eligible(
