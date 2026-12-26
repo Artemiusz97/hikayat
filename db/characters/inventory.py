@@ -1677,4 +1677,88 @@ def update_inventory_item_effect(item_id: int, effect: str, user_id: int | None 
     return cur.rowcount > 0
 
 
+def update_inventory_item(
+    user_id: int,
+    item_id: int,
+    *,
+    name: str | None = None,
+    effect: str | None = None,
+    slot: str | None = None,
+    char: dict | None = None,
+    character_id: int | None = None,
+    session_id: int | None = None,
+) -> dict | None:
+    """Updates an owned inventory row in place inside UnitOfWork and syncs equipped state if equipped == 1."""
+    if not item_id:
+        return None
+    with UnitOfWork():
+        target_char = (
+            char
+            if (isinstance(char, dict) and char.get("id"))
+            else _resolve_target_char(
+                user_id,
+                char=char,
+                character_id=character_id,
+                session_id=session_id,
+                include_overrides=False,
+            )
+        )
+        if not target_char:
+            return None
+        target_cid = int(target_char["id"])
+
+        with get_conn() as conn:
+            prev_row = conn.execute(
+                "SELECT * FROM inventory WHERE id=? AND (character_id=? OR (character_id IS NULL AND user_id=?))",
+                (int(item_id), target_cid, int(user_id)),
+            ).fetchone()
+            if not prev_row:
+                return None
+
+            updates: list[str] = []
+            params: list[Any] = []
+            if name is not None:
+                updates.append("name=?")
+                params.append(str(name))
+            if effect is not None:
+                updates.append("effect=?")
+                params.append(str(effect))
+            if slot is not None:
+                updates.append("slot=?")
+                params.append(str(slot))
+
+            if updates:
+                params.extend([int(item_id), target_cid, int(user_id)])
+                conn.execute(
+                    f"UPDATE inventory SET {', '.join(updates)} "
+                    "WHERE id=? AND (character_id=? OR (character_id IS NULL AND user_id=?))",
+                    tuple(params),
+                )
+
+            updated_row = conn.execute(
+                "SELECT * FROM inventory WHERE id=? AND (character_id=? OR (character_id IS NULL AND user_id=?))",
+                (int(item_id), target_cid, int(user_id)),
+            ).fetchone()
+
+        if not updated_row:
+            return None
+        updated_dict = dict(updated_row)
+
+        if bool(prev_row["equipped"]) or bool(updated_dict.get("equipped")):
+            db.invalidate_uow_cache()
+            prev_slot = str(prev_row["slot"]) if prev_row["slot"] else None
+            new_slot = str(updated_dict.get("slot")) if updated_dict.get("slot") else None
+            extra_slots = {new_slot} if new_slot and new_slot != prev_slot else None
+            _sync_post_equipment_mutation(
+                user_id,
+                changed_slot=prev_slot or new_slot,
+                extra_changed_slots=extra_slots,
+                char=target_char,
+                character_id=target_cid,
+                session_id=session_id,
+                raise_on_error=True,
+            )
+        return updated_dict
+
+
 

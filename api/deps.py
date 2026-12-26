@@ -1558,6 +1558,22 @@ class MerchantRumorRequest(BaseModel):
     merchant_type: Optional[str] = None
 
 
+class WorkshopUpgradeRequest(BaseModel):
+    session_id: int
+    user_id: int
+    item_id: int
+    action: str  # "upgrade_quality" | "upgrade_enchantment" | "reattune" | "cleanse_curse" | "rename"
+    merchant_type: Optional[str] = None
+    theme: Optional[str] = None
+    element: Optional[str] = None
+    custom_name: Optional[str] = Field(None, max_length=200)
+
+    @field_validator("custom_name", mode="before")
+    @classmethod
+    def normalize_custom_name(cls, v: Any) -> Any:
+        return _normalize_text_for_bounds(v)
+
+
 class PhoneMessageRequest(BaseModel):
     user_id: int
     message: Optional[str] = Field("", max_length=PLAYER_DM_MAX)

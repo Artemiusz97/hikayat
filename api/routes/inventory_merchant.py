@@ -78,6 +78,11 @@ from mechanics.items.seasonal_badges import (
     format_equipment_stat_badges,
     is_passive_pack_item,
 )
+from mechanics.items.workshops import (
+    apply_workshop_action,
+    evaluate_workshop_inventory,
+    resolve_workshop_profile,
+)
 from mechanics.economy.merchant import MERCHANT_ARCHETYPES
 from ..security import verify_session_participant, verify_user_access
 from mechanics.world import evaluate_shop_staff_availability
@@ -98,6 +103,7 @@ from ..deps import (
     MerchantSellRequest,
     MerchantHaggleRequest,
     MerchantRumorRequest,
+    WorkshopUpgradeRequest,
     distributed_adventure_lock,
     distributed_session_lock,
     ensure_realm_comms_available,
@@ -1932,11 +1938,28 @@ async def get_merchant_shop(
                 eff_fest_disc_mult = cand_val
                 break
 
+    workshop_profile = resolve_workshop_profile(
+        m_type,
+        scen_key,
+        location=loc,
+        is_phone_shop=is_phone_shop,
+        shop_faction_archetype=shop_ctx.get("shop_faction_archetype"),
+        is_faction_quartermaster=bool(is_qm_active),
+        is_monastic_free_shop=bool(shop_ctx.get("is_monastic_free_shop")),
+        is_nsfw=scenario_data.is_nsfw_scenario(scen_key) and not is_child_player_profile(session, char),
+    )
+    if not is_phone_shop and not is_shop_open:
+        workshop_enabled_out = False
+    else:
+        workshop_enabled_out = bool(workshop_profile.get("workshop_enabled"))
+
     return {
         "available": True if is_phone_shop else is_shop_open,
         "shop_closed_reason": "" if is_phone_shop else shop_closed_reason,
         "staff_keeper": "" if is_phone_shop else staff_keeper_name,
         "is_phone_shop": is_phone_shop,
+        "workshop_enabled": workshop_enabled_out,
+        "workshop_capabilities": dict(workshop_profile.get("capabilities") or {}),
         "is_night_market": is_spirit_market_loc,
         "twin_moon_fair_active": bool(fair_active),
         "curio_auction_active": bool(auction_active),
@@ -2745,4 +2768,353 @@ async def merchant_sell(req: MerchantSellRequest, request: Request = None):
         eff_canonical,
         "/api/merchant/sell",
         lambda _handle: _execute_merchant_sell_locked(req, canonical_id),
+    )
+
+
+def _check_workshop_room_blocks(session: dict) -> None:
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+    if is_session_in_combat_sim(session):
+        from localization import get_combat_sim_text
+
+        _sim_lang = str(session.get("narration_language") or session.get("language") or "en")
+        raise HTTPException(status_code=400, detail=get_combat_sim_text("blocked_commerce", _sim_lang))
+    if is_session_in_desire_room(session):
+        from localization import get_desire_room_text
+
+        _des_lang = str(session.get("narration_language") or session.get("language") or "en")
+        raise HTTPException(status_code=400, detail=get_desire_room_text("blocked_commerce", _des_lang))
+
+
+def _workshop_error_status(message: str) -> int:
+    msg_low = str(message or "").lower()
+    if any(tok in msg_low for tok in ("pact-bound", "quest-locked", "blacklisted", "restricted", "access denied")):
+        return 403
+    return 400
+
+
+@router.get("/api/merchant/{session_id}/workshop")
+async def get_merchant_workshop(
+    session_id: int,
+    user_id: int = Query(...),
+    merchant_type: str | None = Query(None),
+    is_phone_shop: bool = Query(False),
+    request: Request = None,
+):
+    """Evaluates physical workshop capabilities, venue caps, and upgrade eligibility for player gear."""
+    if int(user_id) <= 0 or int(session_id) <= 0:
+        raise HTTPException(status_code=400, detail="Invalid user_id or session_id.")
+    session, canonical_id = await verify_session_participant(request, session_id, user_id)
+    await verify_user_access(request, user_id)
+    _check_workshop_room_blocks(session)
+
+    char = await _get_session_character(user_id, session_id)
+    if not char:
+        raise HTTPException(status_code=404, detail="Character not found")
+
+    merchant = dict(session.get("merchant") or {})
+    req_mtype = str(merchant_type or "").strip()
+    is_phone = bool(is_phone_shop) or req_mtype.lower() in _PHONE_MERCHANT_TYPES
+    loc = str(session.get("current_location") or "")
+    scen_key = str(session.get("scenario") or "fantasy")
+    is_nsfw_eff = scenario_data.is_nsfw_scenario(scen_key) and not is_child_player_profile(session, char)
+
+    if is_phone:
+        prof = resolve_workshop_profile(
+            req_mtype or merchant.get("merchant_type"),
+            scen_key,
+            location=loc,
+            is_phone_shop=True,
+            is_nsfw=is_nsfw_eff,
+        )
+        return {
+            "workshop_enabled": False,
+            "capabilities": dict(prof["capabilities"]),
+            "max_quality": prof["max_quality"],
+            "max_enchantment": prof["max_enchantment"],
+            "magic_enabled": prof["magic_enabled"],
+            "is_anomalous": prof["is_anomalous"],
+            "venue_tier": prof["venue_tier"],
+            "is_master_venue": prof["is_master_venue"],
+            "available_themes": [],
+            "merchant_type": req_mtype or str(merchant.get("merchant_type") or ""),
+            "gold": char.get("gold", 0),
+            "discount_pct": 0,
+            "items": [],
+        }
+
+    is_qm, updated_m = await adb(_validate_or_clear_faction_quartermaster, session_id, loc, merchant)
+    merchant.clear()
+    merchant.update(updated_m)
+    eff_mtype = req_mtype or str(merchant.get("merchant_type") or "general_merchant")
+    if eff_mtype.lower() in _PHONE_MERCHANT_TYPES:
+        eff_mtype = "general_merchant"
+
+    is_shop_open = True
+    if not is_qm:
+        shop_avail = await adb(
+            evaluate_shop_staff_availability,
+            session_id,
+            location_str=loc,
+            merchant_type=eff_mtype,
+            is_phone_shop=False,
+            scen_key=scen_key,
+            current_day=session.get("current_day"),
+            current_minute=session.get("current_minute"),
+            turn_number=int(session.get("turn_count") or 0),
+            lang=str(session.get("ui_language") or session.get("language") or "en"),
+        )
+        is_shop_open = bool(shop_avail.get("available"))
+
+    def _load_workshop_view() -> dict[str, Any]:
+        with db.ReadUnitOfWork():
+            shop_ctx = get_anomalous_shop_faction_context(session, loc, False, canonical_id)
+            if not shop_ctx.get("allowed", True):
+                raise PermissionError(shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
+            _attach_shop_pricing_multipliers(shop_ctx, merchant, None, is_phone_shop=False)
+            disc_pct = _compute_charisma_discount(char, merchant)
+            prof = resolve_workshop_profile(
+                eff_mtype,
+                scen_key,
+                location=loc,
+                is_phone_shop=False,
+                shop_faction_archetype=shop_ctx.get("shop_faction_archetype"),
+                is_faction_quartermaster=bool(is_qm),
+                is_monastic_free_shop=bool(shop_ctx.get("is_monastic_free_shop")),
+                is_nsfw=is_nsfw_eff,
+            )
+            inv_rows = db.get_inventory(user_id, char=char, session_id=session_id) or []
+            items_eval = (
+                evaluate_workshop_inventory(
+                    inv_rows,
+                    prof,
+                    scenario=scen_key,
+                    discount_pct=disc_pct,
+                    shop_ctx=shop_ctx,
+                    shrine_free_remaining=int(shop_ctx.get("shrine_free_remaining") or 0),
+                )
+                if is_shop_open
+                else []
+            )
+            return {
+                "workshop_enabled": bool(prof["workshop_enabled"]) and is_shop_open,
+                "capabilities": dict(prof["capabilities"]),
+                "max_quality": prof["max_quality"],
+                "max_enchantment": prof["max_enchantment"],
+                "magic_enabled": prof["magic_enabled"],
+                "is_anomalous": prof["is_anomalous"],
+                "venue_tier": prof["venue_tier"],
+                "is_master_venue": prof["is_master_venue"],
+                "available_themes": list(prof["available_themes"]),
+                "merchant_type": eff_mtype,
+                "gold": char.get("gold", 0),
+                "discount_pct": disc_pct,
+                "items": items_eval,
+            }
+
+    try:
+        return await adb(_load_workshop_view)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonical_id: int) -> dict:
+    async with distributed_session_lock(req.session_id):
+        session = await adb(db.get_session, req.session_id)
+        if not session:
+            raise HTTPException(status_code=404, detail="Session not found")
+        _check_workshop_room_blocks(session)
+        await _ensure_merchant_session_member(req.session_id, req.user_id, session)
+
+        merchant = dict(session.get("merchant") or {})
+        req_mtype = str(req.merchant_type or "").strip()
+        if merchant.get("is_phone_shop") or req_mtype.lower() in _PHONE_MERCHANT_TYPES:
+            raise HTTPException(
+                status_code=400,
+                detail="Workshop upgrades are only available in person at physical staffed venues.",
+            )
+
+        loc = str(session.get("current_location") or "")
+        scen_key = str(session.get("scenario") or "fantasy")
+        is_qm, updated_m = await adb(_validate_or_clear_faction_quartermaster, req.session_id, loc, merchant)
+        merchant.clear()
+        merchant.update(updated_m)
+
+        if not is_qm:
+            val_mtype = _enforce_active_physical_merchant_type(req.merchant_type, merchant, loc, scen_key)
+            eff_mtype = val_mtype or req_mtype or str(merchant.get("merchant_type") or "general_merchant")
+            shop_avail = await adb(
+                evaluate_shop_staff_availability,
+                req.session_id,
+                location_str=loc,
+                merchant_type=eff_mtype,
+                is_phone_shop=False,
+                scen_key=scen_key,
+                current_day=session.get("current_day"),
+                current_minute=session.get("current_minute"),
+                turn_number=int(session.get("turn_count") or 0),
+                lang=str(session.get("ui_language") or session.get("language") or "en"),
+            )
+            if not shop_avail.get("available"):
+                raise HTTPException(
+                    status_code=400,
+                    detail=shop_avail.get("reason_message") or "The workshop counter is closed.",
+                )
+        else:
+            eff_mtype = req_mtype or str(merchant.get("merchant_type") or "general_merchant")
+
+        def _commit_workshop_upgrade() -> dict[str, Any]:
+            with db.UnitOfWork():
+                char_row = db.get_character(req.user_id, session_id=req.session_id) or db.get_character(req.user_id)
+                if not char_row:
+                    raise LookupError("Character not found")
+                target_cid = int(char_row["id"])
+                inv_rows = db.get_inventory(req.user_id, char=char_row, session_id=req.session_id) or []
+                target_item = next(
+                    (dict(r) for r in inv_rows if int(r.get("id") or 0) == int(req.item_id)),
+                    None,
+                )
+                if not target_item:
+                    raise LookupError("Item not found in inventory")
+
+                shop_ctx = get_anomalous_shop_faction_context(session, loc, False, canonical_id)
+                if not shop_ctx.get("allowed", True):
+                    raise PermissionError(shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
+                _attach_shop_pricing_multipliers(shop_ctx, merchant, None, is_phone_shop=False)
+                disc_pct = _compute_charisma_discount(char_row, merchant)
+                is_child = is_child_player_profile(session, char_row)
+                is_nsfw_eff = scenario_data.is_nsfw_scenario(scen_key) and not is_child
+
+                prof = resolve_workshop_profile(
+                    eff_mtype,
+                    scen_key,
+                    location=loc,
+                    is_phone_shop=False,
+                    shop_faction_archetype=shop_ctx.get("shop_faction_archetype"),
+                    is_faction_quartermaster=bool(is_qm),
+                    is_monastic_free_shop=bool(shop_ctx.get("is_monastic_free_shop")),
+                    is_nsfw=is_nsfw_eff,
+                )
+                if not prof.get("workshop_enabled"):
+                    raise ValueError("Workshops are unavailable at this venue.")
+
+                res = apply_workshop_action(
+                    target_item,
+                    req.action,
+                    prof,
+                    scenario=scen_key,
+                    theme=req.theme,
+                    element=req.element,
+                    custom_name=req.custom_name,
+                    discount_pct=disc_pct,
+                    shop_ctx=shop_ctx,
+                    shrine_free_remaining=int(shop_ctx.get("shrine_free_remaining") or 0),
+                )
+                actual_paid = max(0, int(res.get("cost") or 0))
+                cur_gold = int(char_row.get("gold", 0) or 0)
+                if actual_paid > 0 and cur_gold < actual_paid:
+                    cur_meta = scenario_data.get_scenario_currency(scen_key)
+                    need_fmt = scenario_data.format_scenario_currency(actual_paid, scen_key)
+                    have_fmt = scenario_data.format_scenario_currency(cur_gold, scen_key)
+                    raise ValueError(f"Not enough {cur_meta['name'].lower()}! Need {need_fmt}, have {have_fmt}.")
+
+                if actual_paid > 0:
+                    updated_char_bal = db.apply_hp_mp_delta(req.user_id, gold_delta=-actual_paid, character_id=target_cid)
+                    if updated_char_bal is None:
+                        raise RuntimeError(f"Failed to deduct workshop cost for user {req.user_id}")
+                elif req.action == "cleanse_curse" and shop_ctx.get("is_monastic_free_shop"):
+                    from mechanics.social.factions.factions_engine import get_anomalous_faction_state, save_anomalous_faction_state
+
+                    a_state = get_anomalous_faction_state(req.session_id, req.user_id)
+                    new_claims = int(a_state.get("shrine_free_claims_today", a_state.get("shrine_free_claimed_today", 0)) or 0) + 1
+                    a_state["shrine_free_claims_today"] = new_claims
+                    a_state["shrine_free_claimed_today"] = new_claims
+                    save_anomalous_faction_state(req.session_id, a_state, req.user_id)
+
+                updated_row = db.update_inventory_item(
+                    req.user_id,
+                    req.item_id,
+                    name=res["name"],
+                    effect=res["effect"],
+                    char=char_row,
+                    character_id=target_cid,
+                    session_id=req.session_id,
+                )
+                if not updated_row:
+                    raise LookupError("Item not found in inventory")
+
+                db.invalidate_uow_cache()
+                fresh_char = db.get_character(req.user_id, session_id=req.session_id) or char_row
+                fresh_inv = db.get_inventory(req.user_id, char=fresh_char, session_id=req.session_id) or []
+                fresh_eq = db.call_with_supported_kwargs(
+                    db.get_equipment,
+                    req.user_id,
+                    char=fresh_char,
+                    session_id=req.session_id,
+                ) or {}
+                eq_list = [v for v in fresh_eq.values() if isinstance(v, dict)]
+                combat_attrs = calculate_combat_attributes(
+                    fresh_char,
+                    eq_list,
+                    scenario=scen_key,
+                    session_id=req.session_id,
+                )
+                enriched_item = _enrich_inventory_item(
+                    dict(updated_row),
+                    fresh_char,
+                    fresh_eq,
+                    scenario=scen_key,
+                    is_child=is_child,
+                )
+                enriched_inv = [
+                    _enrich_inventory_item(dict(it), fresh_char, fresh_eq, scenario=scen_key, is_child=is_child)
+                    for it in fresh_inv
+                ]
+                enriched_eq = {
+                    s_k: (
+                        _enrich_inventory_item(dict(s_v), fresh_char, fresh_eq, scenario=scen_key, is_child=is_child)
+                        if isinstance(s_v, dict)
+                        else s_v
+                    )
+                    for s_k, s_v in fresh_eq.items()
+                }
+                return {
+                    "success": True,
+                    "action": res["action"],
+                    "item": enriched_item,
+                    "price_paid": actual_paid,
+                    "gold": fresh_char.get("gold", 0),
+                    "inventory": enriched_inv,
+                    "equipment": enriched_eq,
+                    "combat_attributes": serializable_action(combat_attrs),
+                    "preview_deltas": res["preview_deltas"],
+                }
+
+        try:
+            payload = await adb(_commit_workshop_upgrade)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=_workshop_error_status(str(exc)), detail=str(exc)) from exc
+
+        comfort_patch = await _resolve_live_comfort_patch(req.user_id, req.session_id)
+        return {**payload, **comfort_patch}
+
+
+@router.post("/api/merchant/workshop/upgrade")
+async def merchant_workshop_upgrade(req: WorkshopUpgradeRequest, request: Request = None):
+    """Performs a deterministic physical workshop upgrade, enchant, re-attune, cleanse, or rename."""
+    if int(req.user_id) <= 0 or int(req.session_id) <= 0:
+        raise HTTPException(status_code=400, detail="Invalid user_id or session_id.")
+    _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
+    await verify_user_access(request, req.user_id)
+    eff_canonical = int(db.resolve_canonical_user_id(canonical_id) or canonical_id)
+    return await run_idempotent_mutation(
+        request,
+        eff_canonical,
+        "/api/merchant/workshop/upgrade",
+        lambda _handle: _execute_workshop_upgrade_locked(req, canonical_id),
     )

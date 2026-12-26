@@ -166,6 +166,7 @@ from .characters.inventory import (
     swap_weapon_hands,
     transfer_item_between_users,
     unequip_slot,
+    update_inventory_item,
     update_inventory_item_effect,
     used_slots,
 )
@@ -1149,6 +1150,7 @@ __all__ = [
     "update_contact_status_effects",
     "update_contact_track",
     "update_faction_leadership_roster",
+    "update_inventory_item",
     "update_inventory_item_effect",
     "update_phone_appointment_status",
     "update_phone_social_state",
