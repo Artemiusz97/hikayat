@@ -488,6 +488,23 @@ const CharacterSheet = ({
     { label: 'INIT', val: ca.initiative ?? ca.init ?? 0 },
   ];
 
+  const isMixedDualWield = Boolean(
+    ca.main_hand_model &&
+    ca.off_hand_model &&
+    ca.main_hand_model !== ca.off_hand_model
+  );
+  const isRangedModel = (m) => m === 'projectile_flat' || m === 'draw_hybrid';
+  const mixedMeleePower = isMixedDualWield
+    ? isRangedModel(ca.main_hand_model)
+      ? (ca.off_hand_power ?? ca.attack_power ?? ca.atk ?? 0)
+      : (ca.main_hand_power ?? ca.attack_power ?? ca.atk ?? 0)
+    : 0;
+  const mixedRangedPower = isMixedDualWield
+    ? (ca.ranged_atk ??
+        (isRangedModel(ca.main_hand_model) ? ca.main_hand_power : ca.off_hand_power) ??
+        0)
+    : 0;
+
   const nextLevelXp = Math.max(100, (character.level || 1) * 100);
   const xpPct = Math.min(100, Math.round(((character.xp || 0) / nextLevelXp) * 100));
   const skillsMeta = getScenarioSkillsMeta(scenario || character?.scenario);
@@ -925,6 +942,32 @@ const CharacterSheet = ({
               </div>
             ))}
           </div>
+          {isMixedDualWield && (
+            <div className="grid grid-cols-2 gap-1.5 pt-1.5 text-center">
+              <div
+                data-testid="combat-mixed-melee-power"
+                className="bg-amber-950/35 border border-amber-600/45 rounded-lg p-2 shadow-sm"
+              >
+                <div className="text-[10px] font-bold text-amber-300 uppercase leading-snug break-words">
+                  {t('equipment.melee_power', 'Melee Power')}
+                </div>
+                <div className="text-[13px] font-mono tabular-nums font-bold text-amber-100 mt-0.5">
+                  {mixedMeleePower}
+                </div>
+              </div>
+              <div
+                data-testid="combat-mixed-ranged-power"
+                className="bg-cyan-950/35 border border-cyan-600/45 rounded-lg p-2 shadow-sm"
+              >
+                <div className="text-[10px] font-bold text-cyan-300 uppercase leading-snug break-words">
+                  {t('equipment.ranged_power', 'Ranged Power')}
+                </div>
+                <div className="text-[13px] font-mono tabular-nums font-bold text-cyan-100 mt-0.5">
+                  {mixedRangedPower}
+                </div>
+              </div>
+            </div>
+          )}
         </CollapsibleSection>
       </div>
 

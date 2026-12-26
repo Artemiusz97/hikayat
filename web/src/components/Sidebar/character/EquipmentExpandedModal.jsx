@@ -23,6 +23,7 @@ const EquipmentExpandedModal = ({
   actionInProgress = null,
   useFeedback = null,
   onDismissFeedback = null,
+  scenario = null,
 }) => {
   const { t } = useTranslation();
 
@@ -35,7 +36,7 @@ const EquipmentExpandedModal = ({
     const cs = combatSummary || {};
     const critVal = Number(cs.crit ?? 0);
     const critDisplay = `${Number.isInteger(critVal) ? critVal : critVal.toFixed(1)}%`;
-    return [
+    const cells = [
       { label: 'ATK', value: cs.atk ?? 0 },
       { label: 'MATK', value: cs.matk ?? 0 },
       { label: 'DT', value: cs.base_dt ?? 0 },
@@ -43,7 +44,26 @@ const EquipmentExpandedModal = ({
       { label: 'ACC', value: cs.acc ?? 0 },
       { label: 'CRIT', value: critDisplay },
     ];
-  }, [combatSummary]);
+    if (
+      cs.main_hand_model &&
+      cs.off_hand_model &&
+      cs.main_hand_model !== cs.off_hand_model
+    ) {
+      const isRangedModel = (m) => m === 'projectile_flat' || m === 'draw_hybrid';
+      const meleePower = isRangedModel(cs.main_hand_model)
+        ? (cs.off_hand_power ?? cs.atk ?? 0)
+        : (cs.main_hand_power ?? cs.atk ?? 0);
+      const rangedPower =
+        cs.ranged_atk ??
+        (isRangedModel(cs.main_hand_model) ? cs.main_hand_power : cs.off_hand_power) ??
+        0;
+      cells.push(
+        { label: t('equipment.melee_power', 'Melee Power'), value: meleePower },
+        { label: t('equipment.ranged_power', 'Ranged Power'), value: rangedPower }
+      );
+    }
+    return cells;
+  }, [combatSummary, t]);
 
   const specialDeltaEntries = useMemo(() => {
     const deltas = combatSummary?.special_deltas;
@@ -171,6 +191,7 @@ const EquipmentExpandedModal = ({
               onUnequip={onUnequip}
               onSwapHands={onSwapHands}
               actionInProgress={actionInProgress}
+              scenario={scenario}
             />
           </div>
 

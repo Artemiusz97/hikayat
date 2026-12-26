@@ -334,6 +334,7 @@ const InventoryPanel = ({
             onSwapHands={handleSwapHands}
             onExpandModal={() => setExpandedOpen(true)}
             actionInProgress={actionInProgress}
+            scenario={session?.scenario}
           />
         </div>
       )}
@@ -356,6 +357,7 @@ const InventoryPanel = ({
         actionInProgress={actionInProgress}
         useFeedback={useFeedback}
         onDismissFeedback={() => setUseFeedback(null)}
+        scenario={session?.scenario}
       />
     </div>
   );

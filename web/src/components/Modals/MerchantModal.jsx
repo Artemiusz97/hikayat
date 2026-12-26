@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, ShoppingBag, Tag, MessageCircle, Package, Handshake, Ear, CheckCircle2, Sparkles } from 'lucide-react';
+import { X, ShoppingBag, Tag, MessageCircle, Package, Handshake, Ear, CheckCircle2, Sparkles, Hammer } from 'lucide-react';
 import { apiCall, createIdempotencyKey } from '../../api/client';
 import CurrencyBadge from '../Common/CurrencyBadge';
 import { formatScenarioCurrency } from '../../utils/currency';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
+import WorkshopPanel from './WorkshopPanel';
 
 const isSeasonalPinnedItem = (item) => {
   if (!item || typeof item !== 'object') return false;
@@ -24,7 +25,7 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
   const { t } = useTranslation();
   const [shop, setShop] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState('buy'); // 'buy' | 'sell' | 'rumors'
+  const [activeTab, setActiveTab] = useState('buy'); // 'buy' | 'sell' | 'rumors' | 'workshop'
   const [selectedStoreType, setSelectedStoreType] = useState(null);
   const [busyKey, setBusyKey] = useState(null);
   const [feedback, setFeedback] = useState(null);
@@ -118,6 +119,14 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
     setFeedback(null);
     await loadShop(storeType);
   };
+
+  const workshopTabVisible = Boolean(shop?.workshop_enabled) && !shop?.is_phone_shop;
+
+  useEffect(() => {
+    if (activeTab === 'workshop' && !workshopTabVisible) {
+      setActiveTab('buy');
+    }
+  }, [activeTab, workshopTabVisible]);
 
   const handleBuy = async (itemName) => {
     if (busyKey || !session?.id || !user?.user_id) return;
@@ -506,26 +515,33 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
             {[
               { id: 'buy', label: `${t('merchant.buy_wares', 'Buy Wares')} (${shop?.stock?.length || 0})` },
               { id: 'sell', label: `${t('merchant.sell_pack', 'Sell Pack')} (${shop?.sellable_items?.length || 0})` },
-              { id: 'rumors', label: `${t('merchant.rumors', 'Rumors')} (${shop?.rumors?.length || 0})` }
-            ].map(tab => (
-              <MotionButton
-                key={tab.id}
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  if (tab.id === 'sell' && sellTabStaleRef.current) {
-                    sellTabStaleRef.current = false;
-                    loadShop(shop?.merchant_type || selectedStoreType);
-                  }
-                }}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold uppercase tracking-wider transition-colors ${
-                  activeTab === tab.id
-                    ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40'
-                    : 'text-gray-400 hover:text-gray-200 hover:bg-gray-500/10'
-                }`}
-              >
-                {tab.label}
-              </MotionButton>
-            ))}
+              { id: 'rumors', label: `${t('merchant.rumors', 'Rumors')} (${shop?.rumors?.length || 0})` },
+              ...(workshopTabVisible
+                ? [{ id: 'workshop', label: t('workshop.tab', 'Workshop'), icon: Hammer }]
+                : []),
+            ].map(tab => {
+              const TabIcon = tab.icon || null;
+              return (
+                <MotionButton
+                  key={tab.id}
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    if (tab.id === 'sell' && sellTabStaleRef.current) {
+                      sellTabStaleRef.current = false;
+                      loadShop(shop?.merchant_type || selectedStoreType);
+                    }
+                  }}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold uppercase tracking-wider leading-snug inline-flex items-center gap-1 transition-colors ${
+                    activeTab === tab.id
+                      ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40'
+                      : 'text-gray-400 hover:text-gray-200 hover:bg-gray-500/10'
+                  }`}
+                >
+                  {TabIcon && <TabIcon size={12} aria-hidden="true" />}
+                  <span>{tab.label}</span>
+                </MotionButton>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -666,6 +682,27 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
                 })}
               </div>
             )
+          ) : activeTab === 'workshop' && workshopTabVisible ? (
+            <WorkshopPanel
+              session={session}
+              user={user}
+              merchantType={shop?.merchant_type || selectedStoreType || ''}
+              scenarioKey={scenarioKey}
+              gold={shop?.gold ?? 0}
+              onSessionPatch={onSessionPatch}
+              onWorkshopComplete={(res) => {
+                setShop((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        gold: res?.gold ?? prev.gold,
+                      }
+                    : prev
+                );
+                sellTabStaleRef.current = true;
+                if (onTransactionComplete) onTransactionComplete();
+              }}
+            />
           ) : (
             (shop?.rumors || []).length === 0 ? (
               <p className="text-center py-10 text-xs text-gray-400 italic">{t('merchant.no_rumors', 'The merchant has no rumors to share right now.')}</p>

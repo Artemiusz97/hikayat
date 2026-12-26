@@ -13,6 +13,12 @@ import {
   Swords,
 } from 'lucide-react';
 
+import {
+  isMagicEnabledScenario,
+  resolveEnchantmentLabel,
+  resolveQualityLabel,
+} from '../../../utils/equipmentLabels';
+
 export const CANONICAL_EQUIPMENT_SLOTS = [
   'Main Weapon',
   'Off-Hand Weapon',
@@ -911,4 +917,180 @@ export function canSwapWeaponHands(equipment = {}) {
   if (!main) return true;
   const mainHand = getWeaponHandedness(main);
   return mainHand !== '2H' && mainHand !== 'Versatile';
+}
+
+export function extractEquipmentDetailBadges(item, t, scenario = null) {
+  if (!item || typeof item !== 'object') return [];
+  const parsed = parseItemEffectJson(item.effect) || {};
+  const innerMeta =
+    item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
+      ? item.metadata
+      : {};
+  const meta = { ...parsed, ...innerMeta, ...item };
+  const traits =
+    (item.traits && typeof item.traits === 'object' ? item.traits : null) ||
+    (innerMeta.traits && typeof innerMeta.traits === 'object' ? innerMeta.traits : null) ||
+    (parsed.traits && typeof parsed.traits === 'object' ? parsed.traits : {});
+  const badges = [];
+  const seen = new Set();
+  const push = (key, label, tone) => {
+    if (!label || seen.has(key)) return;
+    seen.add(key);
+    badges.push({ key, label, tone });
+  };
+
+  if (meta.quality_tier || meta.quality_name) {
+    push('quality', resolveQualityLabel(t, meta, scenario), 'amber');
+  }
+
+  const magicEnabled = isMagicEnabledScenario(scenario);
+  if (magicEnabled && (meta.enchantment_tier || meta.enchantment_name)) {
+    push('enchantment', resolveEnchantmentLabel(t, meta, scenario), 'violet');
+  }
+
+  const damageModel = String(meta.damage_model || traits.damage_model || '').trim().toLowerCase();
+  const projDmg = meta.projectile_damage ?? parsed.projectile_damage;
+  const multVal = meta.multiplier ?? parsed.multiplier;
+  if (damageModel === 'projectile_flat' || (damageModel === 'draw_hybrid' && projDmg != null)) {
+    if (projDmg != null) {
+      push(
+        'projectile_base',
+        `${t ? t('equipment.projectile_base', 'Projectile Base') : 'Projectile Base'}: ${projDmg}`,
+        'cyan'
+      );
+    }
+  } else if (
+    damageModel === 'melee_mult' &&
+    multVal != null &&
+    Number.isFinite(Number(multVal))
+  ) {
+    push(
+      'melee_mult',
+      `${t ? t('equipment.melee_mult', 'Melee Multiplier') : 'Melee Multiplier'}: ${Number(multVal).toFixed(2)}x`,
+      'cyan'
+    );
+  }
+
+  const stealth =
+    (meta.stealth_profile && typeof meta.stealth_profile === 'object'
+      ? meta.stealth_profile
+      : null) ||
+    (parsed.stealth_profile && typeof parsed.stealth_profile === 'object'
+      ? parsed.stealth_profile
+      : null);
+  if (stealth) {
+    if (stealth.noise !== undefined && stealth.noise !== null) {
+      push(
+        'noise',
+        `${t ? t('equipment.noise', 'Noise') : 'Noise'}: ${stealth.noise}`,
+        'slate'
+      );
+    }
+    if (stealth.concealment !== undefined && stealth.concealment !== null && Number(stealth.concealment) !== 0) {
+      const cVal = Number(stealth.concealment);
+      push(
+        'concealment',
+        `${t ? t('equipment.concealment', 'Concealment') : 'Concealment'}: ${cVal > 0 ? `+${cVal}` : cVal}`,
+        'emerald'
+      );
+    }
+  }
+
+  const thermal =
+    (meta.thermal_profile && typeof meta.thermal_profile === 'object'
+      ? meta.thermal_profile
+      : null) ||
+    (parsed.thermal_profile && typeof parsed.thermal_profile === 'object'
+      ? parsed.thermal_profile
+      : null);
+  if (thermal) {
+    if (Number(thermal.insulation || 0) >= 1) {
+      push(
+        'thermal_insulated',
+        t ? t('equipment.thermal_insulated', 'Insulated') : 'Insulated',
+        'cyan'
+      );
+    }
+    if (Number(thermal.breathability || 0) >= 1) {
+      push(
+        'thermal_breathable',
+        t ? t('equipment.thermal_breathable', 'Breathable') : 'Breathable',
+        'emerald'
+      );
+    }
+    if (thermal.waterproof) {
+      push(
+        'thermal_rainproof',
+        t ? t('equipment.thermal_rainproof', 'Rainproof') : 'Rainproof',
+        'sky'
+      );
+    }
+    if (thermal.hazard_seal) {
+      push(
+        'thermal_hazard_seal',
+        t ? t('equipment.thermal_hazard_seal', 'Hazard Sealed') : 'Hazard Sealed',
+        'amber'
+      );
+    }
+  }
+
+  const social =
+    (meta.social_profile && typeof meta.social_profile === 'object'
+      ? meta.social_profile
+      : null) ||
+    (parsed.social_profile && typeof parsed.social_profile === 'object'
+      ? parsed.social_profile
+      : null);
+  if (social) {
+    const vis = String(social.visibility || '').trim().toLowerCase();
+    if (vis === 'concealable' || vis === 'overt_light' || vis === 'overt_heavy') {
+      const visFallback =
+        vis === 'concealable'
+          ? 'Concealable'
+          : vis === 'overt_light'
+            ? 'Overt (Light)'
+            : 'Overt (Heavy)';
+      push(
+        'visibility',
+        t ? t(`equipment.visibility_${vis}`, visFallback) : visFallback,
+        vis === 'overt_heavy' ? 'rose' : 'slate'
+      );
+    }
+    const styleVal = String(social.style || social.cut_style || '').trim();
+    if (styleVal) {
+      const prettyStyle = styleVal
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
+      push(
+        'style',
+        `${t ? t('equipment.style', 'Style') : 'Style'}: ${prettyStyle}`,
+        'pink'
+      );
+    }
+  }
+
+  const uTags = Array.isArray(meta.utility_tags)
+    ? meta.utility_tags
+    : Array.isArray(parsed.utility_tags)
+      ? parsed.utility_tags
+      : [];
+  for (const rawTag of uTags) {
+    const tagStr = String(rawTag || '').trim();
+    if (tagStr === 'study_focus') {
+      push(
+        'study_focus',
+        t ? t('equipment.study_focus', 'Study Focus') : 'Study Focus',
+        'sky'
+      );
+    } else if (tagStr.startsWith('carry_bonus:')) {
+      const bonus = tagStr.slice('carry_bonus:'.length);
+      push(
+        'carry_bonus',
+        `${t ? t('equipment.carry_bonus', 'Carry Bonus') : 'Carry Bonus'}: +${bonus}`,
+        'emerald'
+      );
+    }
+  }
+
+  return badges;
 }
