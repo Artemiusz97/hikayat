@@ -450,6 +450,167 @@ def compute_effective_special_modifiers(
     }
 
 
+def _resolve_signature_passive_payload(
+    sig: Mapping[str, Any],
+    *,
+    slot_name: str,
+    item_type: str,
+) -> Dict[str, Any]:
+    """Normalize either a flat signature_passive dict or a nested E3_SIGNATURE_PASSIVES entry."""
+    if any(isinstance(sig.get(k), Mapping) for k in ("weapon", "wearable", "warding")):
+        slot_low = slot_name.strip().lower()
+        type_low = item_type.strip().lower()
+        if type_low == "weapon" or "weapon" in slot_low:
+            sub_key = "weapon"
+        elif slot_low in ("inner top", "outer top", "bottom", "top") or type_low == "clothing":
+            sub_key = "warding"
+        else:
+            sub_key = "wearable"
+        sub_payload = sig.get(sub_key)
+        if not isinstance(sub_payload, Mapping):
+            sub_payload = sig.get("wearable") or sig.get("warding") or sig.get("weapon") or {}
+        merged: Dict[str, Any] = {
+            k: v for k, v in sig.items() if k not in ("weapon", "wearable", "warding")
+        }
+        merged.update(dict(sub_payload))
+        return merged
+    return dict(sig)
+
+
+def aggregate_equipped_signature_passives(
+    equipped_items: Sequence[dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    Aggregates E3 mythic `signature_passive` payloads across equipped items.
+    Supports both flat resolved payloads and nested E3_SIGNATURE_PASSIVES entries,
+    capping combined turn_regen_pct at 0.08 and on_hit_debuffs chance at 0.45.
+    """
+    from mechanics.items.envelope import extract_item_envelope
+    from mechanics.items.equipment.metadata import canonicalize_enchantment_tier, parse_equipment_metadata
+
+    if equipped_items is None:
+        items: Sequence[Any] = ()
+    elif isinstance(equipped_items, Mapping):
+        items = list(equipped_items.values())
+    else:
+        items = equipped_items
+
+    collected_passives: List[Dict[str, Any]] = []
+    collected_ids: List[str] = []
+    debuffs_by_status: Dict[str, Dict[str, Any]] = {}
+    dr_bonus: Dict[str, int] = {}
+    spell_mp_discount_extra: int = 0
+    spell_crit_bonus: float = 0.0
+    armor_penetration: float = 0.0
+    init_mod: int = 0
+    eva_bonus: int = 0
+    raw_regen_scalar: float = 0.0
+    regen_hp_pct: float = 0.0
+    regen_mp_pct: float = 0.0
+    retaliation_wards: List[Dict[str, Any]] = []
+
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        raw_env = extract_item_envelope(
+            item,
+            prefixes=("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]"),
+            normalize=False,
+        )
+        raw_e = raw_env.get("enchantment_tier") if raw_env else item.get("enchantment_tier")
+        if raw_e is not None and canonicalize_enchantment_tier(raw_e) != "mythic":
+            continue
+
+        meta = parse_equipment_metadata(dict(item))
+        slot_name = str(meta.get("slot") or item.get("slot") or "").strip()
+        item_type = str(meta.get("item_type") or item.get("item_type") or "").strip()
+        if slot_name.lower() in ("bra", "underwear", "lingerie") or item_type.lower() in ("bra", "underwear", "lingerie"):
+            continue
+
+        raw_sig = meta.get("signature_passive")
+        if not isinstance(raw_sig, Mapping) or not raw_sig:
+            continue
+
+        payload = _resolve_signature_passive_payload(raw_sig, slot_name=slot_name, item_type=item_type)
+        collected_passives.append(payload)
+        sig_id = str(payload.get("id") or "").strip()
+        if sig_id:
+            collected_ids.append(sig_id)
+
+        for deb in (payload.get("on_hit_debuffs") or ()):
+            if not isinstance(deb, Mapping):
+                continue
+            status_name = str(deb.get("status") or deb.get("ailment") or "").strip()
+            if not status_name:
+                continue
+            raw_ch = deb.get("chance") if deb.get("chance") is not None else deb.get("proc_chance")
+            ch_val = float(raw_ch if raw_ch is not None else 0.20)
+            dur_val = max(1, _safe_int_attr(deb.get("duration", 2), 2))
+            s_key = status_name.lower()
+            if s_key not in debuffs_by_status:
+                capped_ch = min(0.45, round(ch_val, 3))
+                debuffs_by_status[s_key] = {
+                    "status": status_name,
+                    "ailment": status_name,
+                    "chance": capped_ch,
+                    "proc_chance": capped_ch,
+                    "duration": dur_val,
+                }
+            else:
+                prev = debuffs_by_status[s_key]
+                new_ch = min(0.45, round(float(prev["chance"]) + ch_val, 3))
+                prev["chance"] = new_ch
+                prev["proc_chance"] = new_ch
+                prev["duration"] = max(int(prev["duration"]), dur_val)
+
+        if isinstance(payload.get("dr_bonus"), Mapping):
+            for ch, val in payload["dr_bonus"].items():
+                ch_key = str(ch or "").strip().lower()
+                if ch_key:
+                    dr_bonus[ch_key] = dr_bonus.get(ch_key, 0) + _safe_int_attr(val)
+
+        spell_mp_discount_extra += _safe_int_attr(payload.get("spell_mp_discount_extra", 0))
+        spell_crit_bonus += float(payload.get("spell_crit_bonus", 0.0) or 0.0)
+        armor_penetration += float(payload.get("armor_penetration", 0.0) or 0.0)
+        init_mod += _safe_int_attr(payload.get("init_mod", 0))
+        eva_bonus += _safe_int_attr(payload.get("eva", 0))
+
+        tr_val = payload.get("turn_regen_pct")
+        if isinstance(tr_val, Mapping):
+            hp_v = max(0.0, float(tr_val.get("hp", 0.0) or 0.0))
+            mp_v = max(0.0, float(tr_val.get("mp", 0.0) or 0.0))
+            regen_hp_pct += hp_v
+            regen_mp_pct += mp_v
+            raw_regen_scalar += max(hp_v, mp_v)
+        elif isinstance(tr_val, (int, float)):
+            f_v = max(0.0, float(tr_val))
+            regen_hp_pct += f_v
+            regen_mp_pct += f_v
+            raw_regen_scalar += f_v
+
+        rw_val = payload.get("retaliation_ward")
+        if isinstance(rw_val, Mapping) and rw_val:
+            retaliation_wards.append(dict(rw_val))
+
+    return {
+        "passives": collected_passives,
+        "ids": collected_ids,
+        "on_hit_debuffs": list(debuffs_by_status.values()),
+        "dr_bonus": dr_bonus,
+        "spell_mp_discount_extra": spell_mp_discount_extra,
+        "spell_crit_bonus": round(spell_crit_bonus, 2),
+        "armor_penetration": round(min(0.75, max(0.0, armor_penetration)), 4),
+        "init_mod": init_mod,
+        "eva": eva_bonus,
+        "turn_regen_pct": min(0.08, round(raw_regen_scalar, 4)),
+        "turn_regen_by_resource": {
+            "hp": min(0.08, round(regen_hp_pct, 4)),
+            "mp": min(0.08, round(regen_mp_pct, 4)),
+        },
+        "retaliation_wards": retaliation_wards,
+    }
+
+
 _ARCANE_FOCUS_NAME_RE = re.compile(
     r"\b(?:wand|staff|stave|rod|catalyst|grimoire|tome|athame|orb|focus|scepter|talisman)\b",
     re.IGNORECASE,
@@ -624,6 +785,7 @@ def calculate_combat_attributes(
 
     has_anomalous_gear = False
     anom_passives: Dict[str, Any] = {}
+    sig_eligible_items: List[Dict[str, Any]] = []
     inner_top_special_mods_attr: Dict[str, int] = {}
     outer_top_special_mods_attr: Dict[str, int] = {}
     if equipped_items:
@@ -639,6 +801,8 @@ def calculate_combat_attributes(
             _, is_clothing_item = _detect_combat_armor_and_clothing(item, meta)
 
             is_suppressed_clothing = bool(has_combat_armor and is_clothing_item and not is_anom_item)
+            if not is_suppressed_clothing:
+                sig_eligible_items.append(item)
             if is_suppressed_clothing:
                 clothing_suppressed = True
                 # Skip stats and social modifiers from layered civilian clothing while encased in combat armor
@@ -773,8 +937,18 @@ def calculate_combat_attributes(
                         elem_res["poison_res"] = max(-50, min(75, elem_res["poison_res"] + int(a_pct)))
             except Exception:
                 anom_passives = {}
+
+        sig_passives = aggregate_equipped_signature_passives(sig_eligible_items)
+        if sig_passives.get("dr_bonus"):
+            for s_ch, s_val in sig_passives["dr_bonus"].items():
+                rk = f"{str(s_ch).strip().lower()}_res"
+                if rk in elem_res:
+                    elem_res[rk] += int(s_val)
+        gear_init_mod += int(sig_passives.get("init_mod", 0) or 0)
+        flat_eva += int(sig_passives.get("eva", 0) or 0)
     else:
         gear_tags = set()
+        sig_passives = aggregate_equipped_signature_passives(())
 
     folded_top_deltas = _fold_top_layer_special_deltas(inner_top_special_mods_attr, outer_top_special_mods_attr)
     flat_str += folded_top_deltas.get("STR", 0)
@@ -908,7 +1082,14 @@ def calculate_combat_attributes(
         flat_eva += 2
         finesse_single_wield_applied = True
 
-    spell_mp_discount_by_tier = {1: 2, 2: 1, 3: 0} if has_magic_channel else {1: 0, 2: 0, 3: 0}
+    spell_crit_bonus += float(sig_passives.get("spell_crit_bonus", 0.0) or 0.0)
+    style_ap_bonus = min(0.75, style_ap_bonus + float(sig_passives.get("armor_penetration", 0.0) or 0.0))
+    sig_mp_extra = int(sig_passives.get("spell_mp_discount_extra", 0) or 0)
+    spell_mp_discount_by_tier = (
+        {t: v + sig_mp_extra for t, v in {1: 2, 2: 1, 3: 0}.items()}
+        if has_magic_channel
+        else {1: 0, 2: 0, 3: 0}
+    )
 
     # Effective SPECIAL after gear and temporary status effects
     effective_str = max(1, str_ + flat_str)
@@ -1091,6 +1272,7 @@ def calculate_combat_attributes(
         "has_magic_channel": has_magic_channel,
         "spell_crit_bonus": round(spell_crit_bonus, 2),
         "spell_mp_discount_by_tier": spell_mp_discount_by_tier,
+        "spell_mp_discount_extra": sig_mp_extra,
         "crit_chance": final_crit_chance,
         "crit_success": final_crit_success,
         "crit_fail": crit_fail,
@@ -1146,9 +1328,19 @@ def calculate_combat_attributes(
         "luk": effective_luk,
         "special_modifiers": special_modifiers,
         "anomalous_passives": anom_passives,
+        "signature_passives": sig_passives,
         "elemental_amp": dict(anom_passives.get("elemental_amp") or {}),
-        "on_hit_debuffs": list(anom_passives.get("on_hit_debuffs") or []),
-        "turn_regen_pct": float(anom_passives.get("turn_regen_pct", 0.0) or 0.0),
+        "on_hit_debuffs": list(anom_passives.get("on_hit_debuffs") or []) + [
+            dict(d) for d in (sig_passives.get("on_hit_debuffs") or ()) if isinstance(d, dict)
+        ],
+        "turn_regen_pct": min(
+            0.08,
+            round(
+                float(anom_passives.get("turn_regen_pct", 0.0) or 0.0)
+                + float(sig_passives.get("turn_regen_pct", 0.0) or 0.0),
+                4,
+            ),
+        ),
         "cursed_hp_drain_per_turn": int(anom_passives.get("cursed_hp_drain_per_turn", 0) or 0),
         "spirit_court_stat_bonuses": dict(spirit_bonuses),
     }

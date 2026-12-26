@@ -355,6 +355,7 @@ def _roll_wearable_passives_and_curses(
     tier: int,
     elem: str,
     force_cursed: Optional[bool] = None,
+    rng: Optional[random.Random] = None,
 ) -> None:
     """
     Rolls 1-2 Anomalous Passive Traits (`elemental_amp`, `turn_regen`/`combat_buff`, `on_hit_debuff`)
@@ -363,11 +364,12 @@ def _roll_wearable_passives_and_curses(
     """
     if slot in _EXCLUDED_ANOMALOUS_SLOTS:
         return
+    _rng = rng if rng is not None else random
     stat_mods = metadata.setdefault("stat_modifiers", {})
     is_cursed = (
         bool(force_cursed)
         if force_cursed is not None
-        else (tier in (1, 2) and random.random() < 0.25)
+        else (tier in (1, 2) and _rng.random() < 0.25)
     )
     curse_mult = 1.5 if is_cursed else 1.0
 
@@ -417,8 +419,8 @@ def _roll_wearable_passives_and_curses(
     }
 
     candidate_traits = [trait_amp, trait_buff, trait_debuff]
-    num_traits = 1 if tier == 3 else 2
-    chosen_traits = random.sample(candidate_traits, num_traits)
+    num_traits = 1 if tier == 3 else (_rng.randint(1, 2) if tier == 2 else 2)
+    chosen_traits = _rng.sample(candidate_traits, num_traits)
     metadata["anomalous_passives"] = chosen_traits
 
     if is_cursed:
@@ -447,6 +449,7 @@ def _inject_anomalous_properties(
     element: Optional[str] = None,
     force_granted_spell: Optional[bool] = None,
     force_cursed: Optional[bool] = None,
+    rng: Optional[random.Random] = None,
 ) -> None:
     """
     Infuses an item with the 'anomalous' tag and one of the 9 canonical elements (`ANOMALOUS_ELEMENTS`):
@@ -457,6 +460,7 @@ def _inject_anomalous_properties(
       ~25% Cursed Relic trade-off on T1-T2.
     - Undergarments (`Bra`, `Underwear`): Excluded from anomalous passives and granted spells.
     """
+    _rng = rng if rng is not None else random
     item_type = str(metadata.get("item_type") or slot or "Main Weapon")
     check_slot = str(slot or metadata.get("slot") or item_type)
     if check_slot in _EXCLUDED_ANOMALOUS_SLOTS or item_type in _EXCLUDED_ANOMALOUS_TYPES:
@@ -464,7 +468,7 @@ def _inject_anomalous_properties(
             metadata.pop(forbidden_k, None)
         return
 
-    elem = element if element in ANOMALOUS_ELEMENTS else random.choice(ANOMALOUS_ELEMENTS)
+    elem = element if element in ANOMALOUS_ELEMENTS else _rng.choice(ANOMALOUS_ELEMENTS)
     metadata["is_anomalous"] = True
     metadata["element"] = elem
     metadata["anomalous_element"] = elem
@@ -511,6 +515,7 @@ def _inject_anomalous_properties(
         metadata.pop("anomalous_passives", None)
         metadata.pop("is_cursed_relic", None)
         metadata.pop("cursed_drawback", None)
+        metadata.pop("anomalous_curse", None)
     else:
         res_bonus = 35 if tier == 1 else (25 if tier == 2 else 15)
         dt_bonus = 16 if tier == 1 else (10 if tier == 2 else 6)
@@ -536,6 +541,7 @@ def _inject_anomalous_properties(
                 tier=tier,
                 elem=elem,
                 force_cursed=force_cursed,
+                rng=_rng,
             )
 
     if is_eligible_spell_slot:
@@ -544,7 +550,7 @@ def _inject_anomalous_properties(
         should_grant = (
             force_granted_spell
             if force_granted_spell is not None
-            else (random.random() < tier_chance)
+            else (_rng.random() < tier_chance)
         )
         if should_grant:
             from mechanics.magic.spells.procedural import generate_procedural_spell
@@ -565,6 +571,114 @@ def _inject_anomalous_properties(
         else:
             metadata.pop("granted_spell", None)
             metadata.pop("granted_spell_id", None)
+
+
+_ANOMALOUS_E_TIER_TO_LEGACY: Dict[str, int] = {
+    "minor": 3,
+    "major": 2,
+    "mythic": 1,
+}
+_ENRICHMENT_ELEMENT_ALIASES: Dict[str, str] = {
+    "shock": "electric",
+    "lightning": "electric",
+    "poison": "bio",
+}
+
+
+def apply_anomalous_gear_enrichment(
+    item_meta: dict[str, Any],
+    *,
+    enchantment_tier: str,
+    element: str | None = None,
+    force_cursed: bool | None = None,
+    rng: random.Random | None = None,
+) -> dict[str, Any]:
+    """
+    Unifies Anomalous Resonance onto the E0-E3 enchantment axis on a metadata dict:
+    - E0 ('none'): mundane (is_anomalous=False, zero spells/passives/elemental traits).
+    - E1/E2/E3 ('minor'/'major'/'mythic'): Grade III/II/I anomalous resonance.
+    - Bra / Underwear stay locked to E0 ('none'), is_anomalous=False, zero combat stats.
+    - Paid workshop enchanting (force_cursed=False) never rolls a curse.
+    - Preserves campus/academic social_profile and utility_tags (study_focus, carry_bonus).
+    """
+    from mechanics.items.equipment.metadata import (
+        canonicalize_enchantment_tier,
+        canonicalize_quality_tier,
+        normalize_dual_tier_metadata,
+    )
+
+    meta: dict[str, Any] = copy.deepcopy(dict(item_meta or {}))
+    _rng = rng if rng is not None else random
+    slot = str(meta.get("slot") or meta.get("item_type") or "Main Weapon").strip()
+    item_type = str(meta.get("item_type") or slot or "Weapon").strip()
+    arch = str(meta.get("archetype") or "").strip().lower()
+
+    is_undergarment = (
+        slot in _EXCLUDED_ANOMALOUS_SLOTS
+        or slot.lower() in ("bra", "underwear", "lingerie")
+        or item_type in _EXCLUDED_ANOMALOUS_TYPES
+        or item_type.lower() in ("bra", "underwear", "lingerie")
+        or bool(meta.get("full_undergarment_set"))
+        or arch in ("bra", "underwear", "lingerie")
+    )
+
+    canon_q = canonicalize_quality_tier(meta.get("quality_tier"))
+    canon_e = "none" if is_undergarment else canonicalize_enchantment_tier(enchantment_tier)
+
+    if is_undergarment:
+        _strip_elemental_properties(meta)
+        for forbidden_k in (
+            "granted_spell",
+            "granted_spell_id",
+            "anomalous_passives",
+            "is_cursed_relic",
+            "cursed_drawback",
+            "anomalous_curse",
+            "anomalous_element",
+            "signature_passive",
+            "enchantment_theme",
+        ):
+            meta.pop(forbidden_k, None)
+        meta["is_anomalous"] = False
+        meta["quality_tier"] = canon_q
+        meta["enchantment_tier"] = "none"
+        meta["base_dt"] = 0
+        meta["dt"] = 0
+        meta["type_dt"] = {}
+        meta["stat_modifiers"] = {}
+        return normalize_dual_tier_metadata(meta, scenario="anomalous_incursions")
+
+    if canon_e == "none":
+        _strip_elemental_properties(meta)
+        for clear_k in ("anomalous_element", "anomalous_curse", "signature_passive", "enchantment_theme"):
+            meta.pop(clear_k, None)
+        meta["is_anomalous"] = False
+        meta["quality_tier"] = canon_q
+        meta["enchantment_tier"] = "none"
+        return normalize_dual_tier_metadata(meta, scenario="anomalous_incursions")
+
+    anom_tier_num = _ANOMALOUS_E_TIER_TO_LEGACY.get(canon_e, 3)
+    raw_elem = str(element if element is not None else (meta.get("element") or "")).strip().lower()
+    norm_elem = _ENRICHMENT_ELEMENT_ALIASES.get(raw_elem, raw_elem)
+    chosen_elem = norm_elem if norm_elem in ANOMALOUS_ELEMENTS else _rng.choice(ANOMALOUS_ELEMENTS)
+
+    _inject_anomalous_properties(
+        meta,
+        slot=slot,
+        tier=anom_tier_num,
+        element=chosen_elem,
+        force_granted_spell=None,
+        force_cursed=force_cursed,
+        rng=_rng,
+    )
+    if force_cursed is False:
+        meta["is_cursed_relic"] = False
+        meta.pop("cursed_drawback", None)
+        meta.pop("anomalous_curse", None)
+
+    meta["quality_tier"] = canon_q
+    meta["enchantment_tier"] = canon_e
+    return normalize_dual_tier_metadata(meta, scenario="anomalous_incursions")
 
 
 def apply_anomalous_incursions_gear_rules(

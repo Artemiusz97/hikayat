@@ -152,6 +152,7 @@ def resolve_player_step(
     register_kill = ctx["register_kill"]
     _rng = ctx.get("rng") if ctx.get("rng") is not None else random
     combat_ctx = ctx.get("combat_context")
+    step_hits_start = len(ctx.get("_step_hits") or ())
 
     # Save primary ctx slots when executing a secondary player step
     saved_primary_ctx: Dict[str, Any] = {}
@@ -1490,6 +1491,29 @@ def resolve_player_step(
             for db_proc in (anom_passives.get("on_hit_debuffs") or []):
                 if isinstance(db_proc, dict) and db_proc.get("status") and _rng.random() < float(db_proc.get("chance", 0.20)):
                     try_inflict_status(target_enemy, enemy_attrs, f"{db_proc['status']} [2 turns]", combat_log)
+
+        sig_on_hit_debuffs = (player_attrs.get("signature_passives") or {}).get("on_hit_debuffs") or []
+        step_weapon_hit_landed = any(
+            isinstance(h, dict)
+            and h.get("attacker") is acting_char_data
+            and h.get("target") is target_enemy
+            and (h.get("result") or {}).get("hit")
+            and (h.get("result") or {}).get("is_weapon_attack")
+            for h in (ctx.get("_step_hits") or ())[step_hits_start:]
+        )
+        if sig_on_hit_debuffs and step_weapon_hit_landed and target_enemy and target_enemy.get("hp", 0) > 0:
+            sig_rng = _rng if isinstance(_rng, random.Random) else None
+            for db_proc in sig_on_hit_debuffs:
+                if isinstance(db_proc, dict) and db_proc.get("status") and _rng.random() < float(db_proc.get("chance", 0.20) or 0.0):
+                    dur = max(1, int(db_proc.get("duration", 2) or 2))
+                    dur_unit = "turn" if dur == 1 else "turns"
+                    try_inflict_status(
+                        target_enemy,
+                        enemy_attrs,
+                        f"{db_proc['status']} [{dur} {dur_unit}]",
+                        combat_log,
+                        rng=sig_rng,
+                    )
 
         if not _is_offensive_blocked_by_restraint and not _is_break_free_action:
             _sp_for_noise = None
