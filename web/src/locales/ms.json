@@ -528,7 +528,15 @@
     "aftermath_next_lead": "Petunjuk Baharu",
     "bounty_unlocks_after_prologue": "Dibuka selepas Prolog",
     "bounty_unlocks_after_prologue_desc": "Selesaikan Prolog untuk membuka tugasan tempatan dan kontrak sampingan.",
-    "prologue_horizon_fallback": "Bongkar gangguan senyap yang mula muncul di luar gerbang."
+    "prologue_horizon_fallback": "Bongkar gangguan senyap yang mula muncul di luar gerbang.",
+    "heat_label": "Tekanan",
+    "heat_tooltip_watchful": "Berwaspada — khabar angin dan pandangan mula menumpu.",
+    "heat_tooltip_tightened": "Ketat — rondaan, pengawasan, dan halangan sosial meningkat.",
+    "heat_tooltip_peak": "Kemuncak — pihak lawan bersedia untuk bertindak balas.",
+    "optional_prefix": "Pilihan",
+    "pair_evidence_toggle": "Padankan Bukti",
+    "turn_in_objective_prefix": "Serahkan",
+    "return_to_client": "Kembali kepada {{client}}"
   },
   "quest": {
     "threat_clock": {

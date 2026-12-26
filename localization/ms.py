@@ -174,6 +174,12 @@ QUEST_UI_LABELS = {
     "chapter_bridge_debrief_choice": "Bincang dengan {npc} tentang apa yang baru berlaku",
     "prologue_horizon_default": "Bongkar gangguan senyap yang mula muncul di luar gerbang.",
     "bounty_board_locked_prologue": "Selesaikan Prolog untuk membuka Papan Tugasan.",
+    "heat_label": "Tekanan",
+    "heat_tooltip_watchful": "Berwaspada — khabar angin dan pandangan mula menumpu.",
+    "heat_tooltip_tightened": "Ketat — rondaan, pengawasan, dan halangan sosial meningkat.",
+    "heat_tooltip_peak": "Kemuncak — pihak lawan bersedia untuk bertindak balas.",
+    "turn_in_objective_prefix": "Serahkan",
+    "return_to_client": "Kembali kepada {client}",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {

@@ -174,6 +174,12 @@ QUEST_UI_LABELS = {
     "chapter_bridge_debrief_choice": "Porozmawiaj z {npc} o tym, co właśnie się stało",
     "prologue_horizon_default": "Odkryj ciche poruszenie narastające tuż za bramą.",
     "bounty_board_locked_prologue": "Ukończ Prolog, aby odblokować Tablicę Zleceń.",
+    "heat_label": "Napięcie",
+    "heat_tooltip_watchful": "Wzmożona uwaga — plotki i spojrzenia utrzymują się dłużej.",
+    "heat_tooltip_tightened": "Zaostrzenie — rosną patrole, kontrola i opór otoczenia.",
+    "heat_tooltip_peak": "Szczyt — przeciwnicy są gotowi do kontrataku.",
+    "turn_in_objective_prefix": "Oddaj zlecenie",
+    "return_to_client": "Wróć do {client}",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {

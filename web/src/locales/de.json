@@ -528,7 +528,15 @@
     "aftermath_next_lead": "Neue Spur",
     "bounty_unlocks_after_prologue": "Nach dem Prolog verfügbar",
     "bounty_unlocks_after_prologue_desc": "Schließe den Prolog ab, um lokale Kopfgelder und Nebenaufträge freizuschalten.",
-    "prologue_horizon_fallback": "Enthülle die stille Unruhe, die sich jenseits des Tors regt."
+    "prologue_horizon_fallback": "Enthülle die stille Unruhe, die sich jenseits des Tors regt.",
+    "heat_label": "Druck",
+    "heat_tooltip_watchful": "Wachsam — Gerüchte und Blicke verweilen etwas länger.",
+    "heat_tooltip_tightened": "Verschärft — Patrouillen, Kontrolle und Widerstand nehmen zu.",
+    "heat_tooltip_peak": "Höchststand — die Gegenseite ist bereit zurückzuschlagen.",
+    "optional_prefix": "Optional",
+    "pair_evidence_toggle": "Beweise kombinieren",
+    "turn_in_objective_prefix": "Abgeben",
+    "return_to_client": "Zu {{client}} zurückkehren"
   },
   "quest": {
     "threat_clock": {

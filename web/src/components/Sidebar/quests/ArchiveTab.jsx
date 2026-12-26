@@ -1,4 +1,3 @@
-import { Archive } from 'lucide-react';
 import { cleanProseLocations } from '../../../utils/locationFormat';
 
 const ArchiveTab = ({
@@ -14,34 +13,26 @@ const ArchiveTab = ({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2 flex-wrap border-b border-white/[0.08] pb-2">
-        <h4 className="font-bold text-xs text-fantasy-accent uppercase tracking-wider flex items-center gap-1.5">
-          <Archive size={14} />
-          <span>
-            {t('quests.history_tab', 'Archive')} ({archivedQuests.length})
-          </span>
-        </h4>
-        <div className="flex items-center gap-1 flex-wrap">
-          {[
-            { id: 'all', label: t('quests.filter_all', 'All') },
-            { id: 'Completed', label: t('quests.completed', 'Completed') },
-            { id: 'Failed', label: t('quests.failed', 'Failed') },
-            { id: 'Abandoned', label: t('quests.abandoned', 'Abandoned') },
-          ].map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => onChangeFilter(f.id)}
-              className={`px-2 py-0.5 rounded text-[10.5px] font-semibold border transition-colors ${
-                historyFilter === f.id
-                  ? 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/50'
-                  : 'bg-black/40 text-gray-400 border-fantasy-border/50 hover:text-gray-200'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+      <div className="flex items-center gap-1 flex-wrap border-b border-white/[0.08] pb-2">
+        {[
+          { id: 'all', label: t('quests.filter_all', 'All') },
+          { id: 'Completed', label: t('quests.completed', 'Completed') },
+          { id: 'Failed', label: t('quests.failed', 'Failed') },
+          { id: 'Abandoned', label: t('quests.abandoned', 'Abandoned') },
+        ].map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => onChangeFilter(f.id)}
+            className={`px-2 py-0.5 rounded text-[10.5px] font-semibold border transition-colors ${
+              historyFilter === f.id
+                ? 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/50'
+                : 'bg-black/40 text-gray-400 border-fantasy-border/50 hover:text-gray-200'
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
       </div>
 
       {filteredArchivedQuests.length > 0 && (

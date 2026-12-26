@@ -528,7 +528,15 @@
     "aftermath_next_lead": "新浮现的线索",
     "bounty_unlocks_after_prologue": "完成序章后解锁",
     "bounty_unlocks_after_prologue_desc": "完成序章以解锁当地悬赏与支线委托。",
-    "prologue_horizon_fallback": "揭开城门之外悄然涌动的异样波澜。"
+    "prologue_horizon_fallback": "揭开城门之外悄然涌动的异样波澜。",
+    "heat_label": "热度",
+    "heat_tooltip_watchful": "戒备 — 流言与目光开始停留更久。",
+    "heat_tooltip_tightened": "收紧 — 巡逻、盘查与社交阻力上升。",
+    "heat_tooltip_peak": "顶峰 — 对手已准备反击。",
+    "optional_prefix": "可选",
+    "pair_evidence_toggle": "配对证据",
+    "turn_in_objective_prefix": "交付",
+    "return_to_client": "返回{{client}}处"
   },
   "quest": {
     "threat_clock": {

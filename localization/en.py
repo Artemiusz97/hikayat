@@ -157,6 +157,12 @@ QUEST_UI_LABELS = {
     "chapter_bridge_debrief_choice": "Debrief with {npc} about what just happened",
     "prologue_horizon_default": "Uncover the quiet disturbance stirring beyond the gate.",
     "bounty_board_locked_prologue": "Complete the Prologue to unlock the Bounty Board.",
+    "heat_label": "Heat",
+    "heat_tooltip_watchful": "Watchful — rumors and eyes linger a little longer.",
+    "heat_tooltip_tightened": "Tightened — patrols, scrutiny, and social resistance rise.",
+    "heat_tooltip_peak": "Peak — the opposition is poised to strike back.",
+    "turn_in_objective_prefix": "Turn in",
+    "return_to_client": "Return to {client}",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {

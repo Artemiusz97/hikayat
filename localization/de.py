@@ -172,6 +172,12 @@ QUEST_UI_LABELS = {
     "chapter_bridge_debrief_choice": "Sprich mit {npc} über das gerade Geschehene",
     "prologue_horizon_default": "Enthülle die stille Unruhe, die sich jenseits des Tors regt.",
     "bounty_board_locked_prologue": "Schließe den Prolog ab, um das Auftragsbrett freizuschalten.",
+    "heat_label": "Druck",
+    "heat_tooltip_watchful": "Wachsam — Gerüchte und Blicke verweilen etwas länger.",
+    "heat_tooltip_tightened": "Verschärft — Patrouillen, Kontrolle und Widerstand nehmen zu.",
+    "heat_tooltip_peak": "Höchststand — die Gegenseite ist bereit zurückzuschlagen.",
+    "turn_in_objective_prefix": "Abgeben",
+    "return_to_client": "Zu {client} zurückkehren",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {

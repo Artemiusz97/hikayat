@@ -166,6 +166,12 @@ QUEST_UI_LABELS = {
     "chapter_bridge_debrief_choice": "与{npc}复盘刚才发生的事",
     "prologue_horizon_default": "揭开城门之外悄然涌动的异样波澜。",
     "bounty_board_locked_prologue": "完成序章即可解锁悬赏板。",
+    "heat_label": "热度",
+    "heat_tooltip_watchful": "戒备 — 流言与目光开始停留更久。",
+    "heat_tooltip_tightened": "收紧 — 巡逻、盘查与社交阻力上升。",
+    "heat_tooltip_peak": "顶峰 — 对手已准备反击。",
+    "turn_in_objective_prefix": "交付",
+    "return_to_client": "返回{client}处",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {

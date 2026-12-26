@@ -528,7 +528,15 @@
     "aftermath_next_lead": "Nowy trop",
     "bounty_unlocks_after_prologue": "Odblokowuje się po Prologu",
     "bounty_unlocks_after_prologue_desc": "Ukończ Prolog, aby odblokować lokalne zlecenia i kontrakty poboczne.",
-    "prologue_horizon_fallback": "Odkryj ciche poruszenie narastające tuż za bramą."
+    "prologue_horizon_fallback": "Odkryj ciche poruszenie narastające tuż za bramą.",
+    "heat_label": "Napięcie",
+    "heat_tooltip_watchful": "Wzmożona uwaga — plotki i spojrzenia utrzymują się dłużej.",
+    "heat_tooltip_tightened": "Zaostrzenie — rosną patrole, kontrola i opór otoczenia.",
+    "heat_tooltip_peak": "Szczyt — przeciwnicy są gotowi do kontrataku.",
+    "optional_prefix": "Opcjonalne",
+    "pair_evidence_toggle": "Połącz dowody",
+    "turn_in_objective_prefix": "Oddaj zlecenie",
+    "return_to_client": "Wróć do {{client}}"
   },
   "quest": {
     "threat_clock": {

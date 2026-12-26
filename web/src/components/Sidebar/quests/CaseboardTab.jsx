@@ -1,4 +1,5 @@
-import { MapPin, Search, Sparkles, User, Zap } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, ChevronRight, MapPin, Search, Sparkles, User, Zap } from 'lucide-react';
 import { cleanProseLocations, formatCleanLocation } from '../../../utils/locationFormat';
 
 const CATEGORY_META = {
@@ -49,6 +50,7 @@ const CaseboardTab = ({
   busyAction,
   t,
 }) => {
+  const [showSynthesizer, setShowSynthesizer] = useState(false);
   const unconsumedEvidence = clues.filter((c) => c && !c.is_consumed && c.category !== 'deduction');
   const canDeduceSingle = unconsumedEvidence.length >= 1;
   const canPairTwo = unconsumedEvidence.length >= 2;
@@ -59,8 +61,73 @@ const CaseboardTab = ({
 
   return (
     <div className="space-y-3">
-      {/* Deduction Synthesizer */}
-      {canDeduceSingle && (
+      {/* Compact Suspect Filter & Synthesizer Toggle Bar */}
+      {(suspects.length > 0 || canDeduceSingle) && (
+        <div className="space-y-2 pb-2 border-b border-white/[0.08]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {suspects.length > 0 ? (
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-gray-400">
+                  {t('quests.filter_suspect', 'Filter Suspect:')}
+                </span>
+                <select
+                  value={selectedSuspect}
+                  onChange={(e) => onSelectSuspect(e.target.value)}
+                  className="bg-black/60 border border-fantasy-border rounded-lg px-2 py-1 text-xs text-gray-200 focus:outline-none"
+                >
+                  <option value="__all__">All Evidence ({clues.length})</option>
+                  {suspects.map((s) => (
+                    <option key={s} value={s}>
+                      👤 {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div />
+            )}
+
+            {canDeduceSingle && (
+              <button
+                type="button"
+                data-testid="caseboard-synthesizer-toggle"
+                aria-expanded={showSynthesizer}
+                onClick={() => setShowSynthesizer((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors shrink-0 ml-auto cursor-pointer ${
+                  showSynthesizer || clueAId || clueBId
+                    ? 'bg-purple-600/30 text-purple-200 border-purple-500/60'
+                    : 'bg-purple-950/25 hover:bg-purple-950/45 text-purple-300 border-purple-700/45'
+                }`}
+              >
+                <Zap size={12} className="text-amber-400 shrink-0" />
+                <span>
+                  {canPairTwo
+                    ? t('quests.pair_evidence_toggle', 'Pair Evidence')
+                    : t('quests.single_lead', 'Single Lead')}
+                </span>
+                {showSynthesizer ? (
+                  <ChevronDown size={13} className="shrink-0" />
+                ) : (
+                  <ChevronRight size={13} className="shrink-0" />
+                )}
+              </button>
+            )}
+          </div>
+
+          {suspects.length > 0 && selectedSuspect !== '__all__' && (
+            <div className="rounded-lg border border-cyan-700/40 bg-cyan-950/25 px-2.5 py-1.5 text-[11px] text-cyan-200/90 leading-snug hk-quest-prose">
+              {t('quests.confront_in_person_hint', {
+                suspect: selectedSuspect,
+                defaultValue:
+                  'Meet {{suspect}} in person to confront them, or bring your leads before witnesses or authorities to accuse them.',
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Collapsible Deduction Synthesizer */}
+      {canDeduceSingle && showSynthesizer && (
         <div className="bg-purple-950/15 border border-purple-700/45 rounded-xl p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold text-purple-300 uppercase tracking-wider flex items-center gap-1.5">
@@ -136,38 +203,6 @@ const CaseboardTab = ({
         </div>
       )}
 
-      {/* Flat Suspect Filter Strip */}
-      {suspects.length > 0 && (
-        <div className="space-y-2 pb-2.5 border-b border-white/[0.08]">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-gray-400">
-              {t('quests.filter_suspect', 'Filter Suspect:')}
-            </span>
-            <select
-              value={selectedSuspect}
-              onChange={(e) => onSelectSuspect(e.target.value)}
-              className="bg-black/60 border border-fantasy-border rounded-lg px-2 py-1 text-xs text-gray-200 focus:outline-none"
-            >
-              <option value="__all__">All Evidence ({clues.length})</option>
-              {suspects.map((s) => (
-                <option key={s} value={s}>
-                  👤 {s}
-                </option>
-              ))}
-            </select>
-          </div>
-          {selectedSuspect !== '__all__' && (
-            <div className="rounded-lg border border-cyan-700/40 bg-cyan-950/25 px-2.5 py-1.5 text-[11px] text-cyan-200/90 leading-snug hk-quest-prose">
-              {t('quests.confront_in_person_hint', {
-                suspect: selectedSuspect,
-                defaultValue:
-                  'Meet {{suspect}} in person to confront them, or bring your leads before witnesses or authorities to accuse them.',
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Evidence Cards */}
       {filteredClues.length === 0 ? (
         <div className="text-center py-8 px-4 text-gray-400 border border-dashed border-fantasy-border/50 rounded-xl space-y-1.5">
@@ -229,6 +264,7 @@ const CaseboardTab = ({
                           } else {
                             setClueAId(cid);
                             if (String(clueBId) === cid) setClueBId('');
+                            setShowSynthesizer(true);
                           }
                         }}
                         className={`text-[10px] px-1.5 py-0.5 rounded font-mono border ${
@@ -249,6 +285,7 @@ const CaseboardTab = ({
                             } else {
                               setClueBId(cid);
                               if (String(clueAId) === cid) setClueAId('');
+                              setShowSynthesizer(true);
                             }
                           }}
                           className={`text-[10px] px-1.5 py-0.5 rounded font-mono border ${
