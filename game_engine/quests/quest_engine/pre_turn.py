@@ -259,10 +259,25 @@ def _resolve_pre_turn_quests_impl(
     preview_key_clue: dict[str, str] = {}
     preview_key_clues_by_qid: dict[str, dict[str, str]] = {}
     optional_consequences: list[dict] = []
+    situation_eval_results: list[dict] = []
 
     resolves_so_id = None
     if actions and isinstance(actions[0], dict):
         resolves_so_id = actions[0].get("resolves_sub_obj_id")
+
+    from mechanics.narrative.quests.heat_engine import _is_v2_dossier
+    from mechanics.narrative.quests.situation_evaluator import evaluate_situation_turn
+
+    _ev_cur_node_id = str(session.get("current_node_id") or (session.get("world_node") or {}).get("node_id") or "")
+    _ev_present_npcs = list(session.get("current_npcs") or session.get("present_npcs") or [])
+    _ev_dialogue_partners = list(session.get("dialogue_partners") or [])
+    _ev_acting_uid = int(fa.get("user_id") or (party_uids[0] if party_uids else 1))
+    _ev_stealth_stage = str(session.get("stealth_alert_stage") or (session.get("stealth_state") or {}).get("alert_stage") or "")
+    _ev_commitments = tuple(session.get("_cached_commitments") or ())
+    _ev_epistemic = tuple(session.get("_epistemic_events") or ())
+    _ev_inventory = tuple(fa.get("inventory_items") or session.get("_cached_inventory") or ())
+    _ev_factions = tuple(session.get("_cached_factions") or ())
+    _ev_codex_rec = bool(session.get("_codex_recognized") or fa.get("codex_recognized"))
 
     wp_ctx = _PreTurnWaypointContext(
         session_id=session_id,
@@ -303,6 +318,40 @@ def _resolve_pre_turn_quests_impl(
         dm_dir = trigger_stage2_midquest_comms_if_eligible(session_id, q, session=session)
         if dm_dir:
             directives.append(dm_dir)
+
+        dos_v2 = db.get_quest_dossier(session_id, qid) if session_id else None
+        if (
+            dos_v2
+            and str(dos_v2.get("status_stage") or "") == "compiled"
+            and _is_v2_dossier(dos_v2)
+            and not (_q_res_action and action_quest_id == qid)
+        ):
+            ev_res = evaluate_situation_turn(
+                session_id,
+                dos_v2,
+                action=fa,
+                current_node_id=_ev_cur_node_id,
+                current_location=cur_loc,
+                present_npcs=_ev_present_npcs,
+                dialogue_partners=_ev_dialogue_partners,
+                acting_user_id=_ev_acting_uid,
+                is_success=is_success,
+                check_tier=check_tier,
+                stealth_alert_stage=_ev_stealth_stage,
+                active_commitments=_ev_commitments,
+                epistemic_events=_ev_epistemic,
+                inventory_items=_ev_inventory,
+                user_factions=_ev_factions,
+                codex_recognized=_ev_codex_rec,
+            )
+            if ev_res.get("mutated") or ev_res.get("sequence_broken") or ev_res.get("directives") or ev_res.get("needs_custom_judge"):
+                situation_eval_results.append({"quest_id": qid, **ev_res})
+            for _ev_dir in (ev_res.get("directives") or ()):
+                if _ev_dir:
+                    directives.append(str(_ev_dir))
+            _ev_sg = ((ev_res.get("updated_climax_spec") or {}).get("situation_graph") or {})
+            if ev_res.get("mutated") or ev_res.get("sequence_broken") or _ev_sg.get("status") == "completed":
+                continue
 
         sub_objs = q.get("sub_objectives") or []
         has_structured_main = bool(isinstance(sub_objs, list) and any(isinstance(so, dict) and so.get("id") == 0 for so in sub_objs))
@@ -658,6 +707,7 @@ def _resolve_pre_turn_quests_impl(
         "preview_key_clue": preview_key_clue,
         "preview_key_clues_by_qid": preview_key_clues_by_qid,
         "optional_consequences": optional_consequences,
+        "situation_eval_results": situation_eval_results,
         "story_feed_banners": story_feed_banners,
         "chapter_bridge_res": chapter_bridge_res,
     }

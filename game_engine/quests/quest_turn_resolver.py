@@ -1723,7 +1723,48 @@ def evaluate_nonlinear_leads_and_climax_gate(
     climax = copy.deepcopy(prev_climax)
     econ = copy.deepcopy(dossier.get("contract_economy") or {})
 
+    from mechanics.narrative.quests.heat_engine import _is_v2_dossier, adjust_quest_heat
+    from mechanics.narrative.quests.situation_evaluator import trigger_organic_sequence_break
+
+    is_v2 = _is_v2_dossier(dossier)
     if rush_climax:
+        if is_v2:
+            sg_v2 = copy.deepcopy(dict(climax.get("situation_graph") or {}))
+            prev_twist_v2 = copy.deepcopy(dict(dossier.get("twist_spec") or {}))
+            twist_v2 = copy.deepcopy(prev_twist_v2)
+            climax_sg_v2 = dict(sg_v2.get("climax") or {})
+            sb_mut, superseded_ids = trigger_organic_sequence_break(
+                sg_v2,
+                climax,
+                climax_node_id=str(climax_sg_v2.get("node_id") or climax.get("node_id") or ""),
+                culprit_npc_id=str(climax_sg_v2.get("culprit_npc_id") or ""),
+                twist_spec=twist_v2,
+                via="rush_climax",
+            )
+            climax["situation_graph"] = sg_v2
+            if climax != prev_climax:
+                db.append_dossier_state_event(session_id, quest_id, eff_turn, "climax_spec", prev_climax, climax)
+            if int(dossier.get("engaged_flag") or 0) == 0:
+                db.append_dossier_state_event(session_id, quest_id, eff_turn, "engaged_flag", 0, 1)
+            upsert_v2_kw: Dict[str, Any] = {
+                "engaged_flag": 1,
+                "climax_spec": climax,
+                "turn_number": eff_turn,
+                "sync_projection": True,
+            }
+            if twist_v2 != prev_twist_v2:
+                upsert_v2_kw["twist_spec"] = twist_v2
+            updated_v2 = db.upsert_quest_dossier(session_id, quest_id, **upsert_v2_kw)
+            return {
+                "success": True,
+                "allowed": True,
+                "rushed": bool(sb_mut),
+                "sequence_broken": True,
+                "bypassed_leads": superseded_ids,
+                "reinforcements_count": len(climax.get("reinforcements") or []),
+                "dossier": updated_v2,
+            }
+
         gate_type = str(climax.get("gate_type") or "open")
         if gate_type == "secret" and not climax.get("is_unlocked"):
             return {
@@ -1816,6 +1857,21 @@ def evaluate_nonlinear_leads_and_climax_gate(
             "bypassed_leads": bypassed_ids,
             "reinforcements_count": len(existing_reinf),
             "dossier": updated,
+        }
+
+    if is_v2 and not succeeded:
+        heat_res = adjust_quest_heat(
+            session_id,
+            quest_id,
+            1,
+            reason="lead_failure",
+            turn_number=eff_turn,
+        )
+        return {
+            "success": False,
+            "check_failed": True,
+            "heat_delta": int(heat_res.get("delta") or 0),
+            "heat_result": heat_res,
         }
 
     target_lead_idx = next(

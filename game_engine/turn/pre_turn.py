@@ -4463,6 +4463,16 @@ def _run_pre_turn_phase_impl(
             _q_sp_sid = int(session["id"])
 
             def _eval_quest_encounter_spawner() -> Optional[tuple[list[dict], dict, bool]]:
+                from mechanics.narrative.quests.heat_engine import _is_v2_dossier
+                from mechanics.narrative.quests.situation_evaluator import (
+                    is_confrontational_action,
+                    is_private_or_restricted_climax_node,
+                )
+
+                _v2_nodes_by_id: Optional[dict[str, dict]] = None
+                _v2_confront_act = any(is_confrontational_action(a) for a in _act_dicts)
+                _enc_nid_str = str(_enc_nid or "").strip()
+
                 with db.UnitOfWork():
                     _q_dossiers = db.get_session_quest_dossiers(_q_sp_sid, status_stage="compiled") or []
                     for _qd in _q_dossiers:
@@ -4476,6 +4486,88 @@ def _run_pre_turn_phase_impl(
                         _c_loc = str(_climax.get("location") or "").strip().lower()
                         _c_target = str(_climax.get("target_npc") or "").strip().lower()
                         _talking_to_target = bool(_c_target) and any(_c_target in p or p in _c_target for p in _pre_turn_dialogue_partners)
+                        _is_rush_action = any(
+                            bool(a.get("rush_climax")) and str(a.get("quest_id") or "") == _qid
+                            for a in _act_dicts
+                        )
+                        _is_v2_qd = _is_v2_dossier(_qd)
+                        if _is_v2_qd:
+                            if _v2_nodes_by_id is None:
+                                _v2_nodes_by_id = {
+                                    str(n.get("node_id") or "").strip(): n
+                                    for n in (db.get_session_world_nodes(_q_sp_sid) or [])
+                                    if isinstance(n, dict) and n.get("node_id")
+                                }
+                            _sg_v2 = _climax.get("situation_graph") if isinstance(_climax.get("situation_graph"), dict) else {}
+                            _clx_sg_v2 = _sg_v2.get("climax") if isinstance(_sg_v2.get("climax"), dict) else {}
+                            _c_nid_v2 = str(_clx_sg_v2.get("node_id") or _climax.get("node_id") or "").strip()
+                            _culp_id_v2 = str(_clx_sg_v2.get("culprit_npc_id") or "").strip().lower()
+                            _is_priv_v2 = is_private_or_restricted_climax_node(
+                                _v2_nodes_by_id.get(_c_nid_v2),
+                                node_id=_c_nid_v2,
+                                nodes_by_id=_v2_nodes_by_id,
+                                climax_spec=_climax,
+                            )
+                            _in_c_loc_v2 = bool(_c_loc or _c_nid_v2) and _chk_loc_match(
+                                _enc_loc,
+                                str(_climax.get("location") or ""),
+                                session_id=_q_sp_sid,
+                                current_node_id=_enc_nid_str or None,
+                                target_node_id=_c_nid_v2 or None,
+                            )
+                            _has_explicit_target_v2 = any(
+                                str(a.get("target_npc") or a.get("target_npc_id") or a.get("combat_target") or "").strip()
+                                for a in _act_dicts
+                            )
+                            _act_targets_culp_v2 = bool(
+                                (_talking_to_target and not _has_explicit_target_v2)
+                                or any(
+                                    (_c_target and _c_target in str(a.get("target_npc") or a.get("combat_target") or a.get("label") or "").lower())
+                                    or (_culp_id_v2 and _culp_id_v2 == str(a.get("target_npc_id") or "").strip().lower())
+                                    for a in _act_dicts
+                                )
+                            )
+                            _v2_should_break = bool(
+                                _is_rush_action
+                                or (_in_c_loc_v2 and _is_priv_v2 and not _peaceful_dialogue_action)
+                                or (_v2_confront_act and _act_targets_culp_v2)
+                            )
+                            if not _v2_should_break:
+                                continue
+                            if (
+                                not _climax.get("boss_defeated")
+                                and isinstance(_climax.get("boss_sheet"), dict)
+                            ):
+                                if not _clx_sg_v2.get("sequence_broken") or not _climax.get("is_unlocked"):
+                                    try:
+                                        from game_engine.quests.quest_turn_resolver import evaluate_nonlinear_leads_and_climax_gate as _eval_rush
+                                        _eval_rush(_q_sp_sid, _qid, rush_climax=True)
+                                        _qd_rushed = db.get_quest_dossier(_q_sp_sid, _qid)
+                                        if _qd_rushed and isinstance(_qd_rushed.get("climax_spec"), dict):
+                                            _climax = _qd_rushed["climax_spec"]
+                                    except (NameError, UnboundLocalError, ImportError):
+                                        raise
+                                    except Exception as _rush_exc:
+                                        log.warning("v2 organic sequence-break failed for %s: %s", _qid, _rush_exc, exc_info=True)
+                                _boss_unit = dict(_climax["boss_sheet"])
+                                try:
+                                    from mechanics.narrative.scene.dossier_compiler import hydrate_boss_sheet_from_quest_blueprint
+                                    _boss_unit = hydrate_boss_sheet_from_quest_blueprint(_boss_unit, _q_row)
+                                except Exception:
+                                    pass
+                                _boss_unit["linked_quest_id"] = _qid
+                                _reinf_units = []
+                                for _rf in (_climax.get("reinforcements") or []):
+                                    if isinstance(_rf, dict) and int(_rf.get("hp", 1) or 1) > 0:
+                                        _rf_copy = dict(_rf)
+                                        _rf_copy["linked_quest_id"] = _qid
+                                        _reinf_units.append(_rf_copy)
+                                return (
+                                    [_boss_unit] + _reinf_units,
+                                    {"quest_id": _qid, "is_climax_boss": True},
+                                    True,
+                                )
+                            continue
                         _has_incomplete_main = any(
                             isinstance(_ms, dict)
                             and not _ms.get("is_climax_stage")
@@ -4484,10 +4576,6 @@ def _run_pre_turn_phase_impl(
                         )
                         _boss_raw_cur = _climax.get("boss_sheet") if isinstance(_climax.get("boss_sheet"), dict) else {}
                         _already_rushed_climax = bool(_boss_raw_cur.get("rushed_un_nerfed"))
-                        _is_rush_action = any(
-                            bool(a.get("rush_climax")) and str(a.get("quest_id") or "") == _qid
-                            for a in _act_dicts
-                        )
                         if _has_incomplete_main and not _is_rush_action and not _already_rushed_climax:
                             continue
                         _climax_escalated = bool(

@@ -850,14 +850,28 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
         }
 
         def _persist_rumor_lead():
-            with db.UnitOfWork():
+            with db.UnitOfWork() as uow_conn:
                 log_gossip_clue_to_quest(session_id, clue_text)
                 current_feed = db.get_gossip_feed(session_id, limit=20) or []
                 upd_feed = [lead_post] + [p for p in current_feed if p.get("content") != clue_text][:19]
                 db.save_gossip_feed(session_id, upd_feed)
-                return upd_feed
+                sig_hits = []
+                try:
+                    from mechanics.narrative.quests.situation_evaluator import apply_situation_external_signal
 
-        updated_feed = await db.adb(_persist_rumor_lead)
+                    sig_hits = apply_situation_external_signal(
+                        session_id,
+                        signal_kind="peerpulse_rumor",
+                        text=clue_text,
+                        conn=uow_conn,
+                    )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    sig_hits = []
+                return upd_feed, sig_hits
+
+        updated_feed, situation_signals = await db.adb(_persist_rumor_lead)
 
         out_res = {
             "success": True,
@@ -870,6 +884,8 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
             "discovered_rumor": discovered_rm,
             "gossip_feed": updated_feed,
         }
+        if situation_signals:
+            out_res["situation_signals"] = situation_signals
         if world_pulse_payload is not None:
             out_res["world_pulse"] = world_pulse_payload
         return out_res

@@ -1828,6 +1828,45 @@ def get_story_quest_climax_location(session_id: int, allow_premature: bool = Fal
         cs_dos = dossier.get("climax_spec") or {}
         climax_loc_dos = str(cs_dos.get("location") or "").strip()
         if str(dossier.get("status_stage") or "") == "compiled" and climax_loc_dos:
+            sg_dos = cs_dos.get("situation_graph")
+            is_v2_dos = int(cs_dos.get("schema_version") or 1) >= 2 and isinstance(sg_dos, dict)
+            if is_v2_dos:
+                climax_sg = sg_dos.get("climax") if isinstance(sg_dos.get("climax"), dict) else {}
+                if climax_sg.get("sequence_broken") or (
+                    climax_sg.get("is_location_known") and climax_sg.get("is_culprit_known")
+                ):
+                    return story_quest, climax_loc_dos
+                if allow_premature:
+                    sess_v2 = db.get_session_meta(session_id, include_world_node=True) or {}
+                    cur_loc_v2 = str(sess_v2.get("current_location") or "")
+                    cur_nid_v2 = str(sess_v2.get("current_node_id") or "")
+                    climax_nid_v2 = str(climax_sg.get("node_id") or cs_dos.get("node_id") or "").strip()
+                    in_climax_v2 = bool(
+                        (cur_nid_v2 and climax_nid_v2 and cur_nid_v2 == climax_nid_v2)
+                        or check_location_matches_waypoint(
+                            cur_loc_v2,
+                            climax_loc_dos,
+                            session_id=session_id,
+                            current_node_id=cur_nid_v2 or None,
+                            target_node_id=climax_nid_v2 or None,
+                        )
+                    )
+                    if in_climax_v2:
+                        from mechanics.narrative.quests.situation_evaluator import is_private_or_restricted_climax_node
+
+                        nodes_by_id_v2 = {
+                            str(n.get("node_id") or "").strip(): n
+                            for n in (db.get_session_world_nodes(session_id) or [])
+                            if isinstance(n, dict) and n.get("node_id")
+                        }
+                        if is_private_or_restricted_climax_node(
+                            nodes_by_id_v2.get(climax_nid_v2),
+                            node_id=climax_nid_v2,
+                            nodes_by_id=nodes_by_id_v2,
+                            climax_spec=cs_dos,
+                        ):
+                            return story_quest, climax_loc_dos
+                    return None, None
             gate_mode = str(cs_dos.get("gate_type") or cs_dos.get("gate_mode") or "open").lower()
             is_unlocked = bool(cs_dos.get("is_unlocked"))
             if allow_premature and gate_mode == "secret" and not is_unlocked and not (sub_objs and db.is_quest_main_objectives_complete(sub_objs)):

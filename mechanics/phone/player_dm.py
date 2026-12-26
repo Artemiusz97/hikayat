@@ -142,6 +142,24 @@ def _dm_thread_has_incognito_member(
     return False
 
 
+def _emit_phone_dm_situation_signal(session_id: int, npc_id: str, text: str) -> None:
+    if not session_id:
+        return
+    try:
+        from mechanics.narrative.quests.situation_evaluator import apply_situation_external_signal
+
+        apply_situation_external_signal(
+            int(session_id),
+            signal_kind="phone_dm",
+            npc_id=str(npc_id or ""),
+            text=str(text or ""),
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as exc:
+        log.warning("[phone] phone_dm situation signal failed: %s", exc)
+
+
 async def generate_player_chat_message(
     session: dict,
     contact: dict,
@@ -381,6 +399,8 @@ async def generate_player_chat_message(
                     contact_name,
                 )
             else:
+                if intent in ("rumor", "intel", "intel_rumor"):
+                    await db.adb(_emit_phone_dm_situation_signal, session_id, npc_id, player_msg)
                 return player_msg
     except Exception as e:
         log.warning(f"[phone] Failed to generate dynamic player chat message: {e}")
@@ -405,7 +425,9 @@ async def generate_player_chat_message(
 
     # 2. Rumor / Intel
     elif intent in ("rumor", "intel_rumor", "intel"):
-        return f"Hey {contact_name}, heard any interesting rumors or gossip going around today? 🕵️"
+        msg = f"Hey {contact_name}, heard any interesting rumors or gossip going around today? 🕵️"
+        await db.adb(_emit_phone_dm_situation_signal, session_id, npc_id, msg)
+        return msg
 
     # 3. Meetup / Relocate
     elif intent == "meetup":
