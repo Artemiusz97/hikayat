@@ -79,7 +79,8 @@ def apply_status_with_boss_surge(
     combat_log: list[str],
     use_try_inflict: bool = True,
     source: str = "player_spell",
-) -> None:
+    rng: Optional[random.Random] = None,
+) -> bool:
     """Intercepts Hard CC against telegraphing bosses into +50% Stagger Surge."""
     norm_name = normalize_status_effect(status_tag)["name"].strip().lower()
     if (
@@ -93,11 +94,10 @@ def apply_status_with_boss_surge(
             combat_log=combat_log,
         )
     ):
-        return
+        return False
     if use_try_inflict:
-        try_inflict_status(enemy_obj, enemy_attrs or {}, status_tag, combat_log)
-    else:
-        apply_status_effect(enemy_obj, status_tag, source=source)
+        return bool(try_inflict_status(enemy_obj, enemy_attrs or {}, status_tag, combat_log, rng=rng, source=source))
+    return bool(apply_status_effect(enemy_obj, status_tag, source=source, rng=rng))
 
 
 def resolve_player_spell_action(
@@ -397,19 +397,22 @@ def resolve_player_spell_action(
                 _shred_aoe, _attr_aoe = pre_mark_fn(
                     m, int(spell.get("stability_shred", 20) or 20), spell.get("awakened_attribute") or spell.get("source_element") or p_attr
                 )
-                apply_damage_to_enemy(m, dmg)
-                ctx["total_enemy_damage"] += dmg
+                actual_aoe_dmg = apply_damage_to_enemy(m, dmg)
+                ctx["total_enemy_damage"] += actual_aoe_dmg
                 glance_tag = " *(Glancing blast!)*" if is_glancing else ""
                 if first:
                     combat_log.append(
-                        f"🔮 **{acting_char_name}** cast **{spell['name']}** on **{m['name']}**: Dealt **{dmg} damage**{glance_tag}."
+                        f"🔮 **{acting_char_name}** cast **{spell['name']}** on **{m['name']}**: Dealt **{actual_aoe_dmg} damage**{glance_tag}."
                     )
                     first = False
                 else:
-                    combat_log.append(f"   ↳ **{m['name']}**: **{dmg} damage**{glance_tag}.")
-                if dmg > 0:
-                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
-                    _finalize_spell_hit(m, m_attrs, sp_dmg_loop, dmg, _shred_aoe, _attr_aoe)
+                    combat_log.append(f"   ↳ **{m['name']}**: **{actual_aoe_dmg} damage**{glance_tag}.")
+                if actual_aoe_dmg > 0:
+                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": actual_aoe_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
+                    if int(m.get("hp", 0) or 0) > 0:
+                        _finalize_spell_hit(m, m_attrs, sp_dmg_loop, actual_aoe_dmg, _shred_aoe, _attr_aoe)
+                    else:
+                        post_resolve_fn(m, _shred_aoe, _attr_aoe)
 
         elif target_type == "chain":
             living = [m for m in enemies if m.get("hp", 0) > 0]
@@ -423,18 +426,21 @@ def resolve_player_spell_action(
                 _shred_ch, _attr_ch = pre_mark_fn(
                     m, int(spell.get("stability_shred", 20) or 20), spell.get("awakened_attribute") or spell.get("source_element") or p_attr
                 )
-                apply_damage_to_enemy(m, dmg)
-                ctx["total_enemy_damage"] += dmg
+                actual_ch_dmg = apply_damage_to_enemy(m, dmg)
+                ctx["total_enemy_damage"] += actual_ch_dmg
                 if bounce_idx == 0:
                     combat_log.append(
-                        f"⚡ **{acting_char_name}** cast **{spell['name']}** on **{m['name']}**: Dealt **{dmg} damage**."
+                        f"⚡ **{acting_char_name}** cast **{spell['name']}** on **{m['name']}**: Dealt **{actual_ch_dmg} damage**."
                     )
                 else:
                     pct = int(bounce_mult * 100)
-                    combat_log.append(f"   ↳ Arc ricochets to **{m['name']}** ({pct}%): **{dmg} damage**.")
-                if dmg > 0:
-                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
-                    _finalize_spell_hit(m, m_attrs, sp_dmg_loop, dmg, _shred_ch, _attr_ch)
+                    combat_log.append(f"   ↳ Arc ricochets to **{m['name']}** ({pct}%): **{actual_ch_dmg} damage**.")
+                if actual_ch_dmg > 0:
+                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": actual_ch_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
+                    if int(m.get("hp", 0) or 0) > 0:
+                        _finalize_spell_hit(m, m_attrs, sp_dmg_loop, actual_ch_dmg, _shred_ch, _attr_ch)
+                    else:
+                        post_resolve_fn(m, _shred_ch, _attr_ch)
 
         else:
             sp_dmg_st = sp_dmg_loop
@@ -483,14 +489,18 @@ def resolve_player_spell_action(
                     int(spell.get("stability_shred", 20) or 20),
                     spell.get("attack_attribute") or spell.get("awakened_attribute") or spell.get("source_element") or p_attr,
                 )
-                apply_damage_to_enemy(target_enemy, m_dmg)
-                ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": target_enemy, "result": {"hit": True, "damage": m_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
-                ctx["total_enemy_damage"] += m_dmg
+                actual_st_dmg = apply_damage_to_enemy(target_enemy, m_dmg)
+                ctx["total_enemy_damage"] += actual_st_dmg
                 crit_tag = " *(Critical hit!)*" if tier == "crit_success" else ""
                 combat_log.append(
-                    f"🔮 **{acting_char_name}** cast **{spell['name']}** on **{target_enemy['name']}**: Dealt **{m_dmg} damage**{crit_tag}."
+                    f"🔮 **{acting_char_name}** cast **{spell['name']}** on **{target_enemy['name']}**: Dealt **{actual_st_dmg} damage**{crit_tag}."
                 )
-                _finalize_spell_hit(target_enemy, enemy_attrs, sp_dmg_st, m_dmg, _shred_st, _attr_st)
+                if actual_st_dmg > 0:
+                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": target_enemy, "result": {"hit": True, "damage": actual_st_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
+                    if int(target_enemy.get("hp", 0) or 0) > 0:
+                        _finalize_spell_hit(target_enemy, enemy_attrs, sp_dmg_st, actual_st_dmg, _shred_st, _attr_st)
+                    else:
+                        post_resolve_fn(target_enemy, _shred_st, _attr_st)
             else:
                 combat_log.append(
                     f"💨 **{acting_char_name}** cast **{spell['name']}** on **{target_enemy['name']}**, but the spell missed!"

@@ -1350,7 +1350,7 @@ def apply_item_to_target(
             db.update_session_enemies(session["id"], monsters)
             return True, f"💥 You threw **{item_name}** at **{monster['name']}**, inflicting **Blinded** and **Staggered**!"
         elif monster and parsed["damage"] > 0:
-            from mechanics.combat.formulas import apply_elemental_reaction_on_hit
+            from mechanics.combat.formulas import apply_elemental_reaction_on_hit, is_combat_target_wet
             from mechanics.combat.status_effects import apply_status_effect
 
             base_throw_dmg = int(parsed["damage"])
@@ -1359,12 +1359,13 @@ def apply_item_to_target(
             throw_elem = _resolve_throwable_element(item, parsed, item_name)
             rx_res: Optional[Dict[str, Any]] = None
             rx_log: List[str] = []
-            if throw_elem:
+            if throw_elem and int(monster.get("hp", 0) or 0) > 0:
                 s_mods_t = session.get("seasonal_combat_modifiers") if isinstance(session.get("seasonal_combat_modifiers"), Mapping) else {}
-                wx_wet_t = bool(
+                raw_wx_wet_t = bool(
                     session.get("weather_applies_wet")
                     or (s_mods_t.get("is_active") and s_mods_t.get("weather_applies_wet"))
                 )
+                wx_wet_t = bool(raw_wx_wet_t and is_combat_target_wet(monster, {"session": session}))
                 rx_res = apply_elemental_reaction_on_hit(
                     monster,
                     throw_elem,
@@ -1378,7 +1379,7 @@ def apply_item_to_target(
                     bonus_d = int(rx_res["bonus_damage"])
                     monster["hp"] = max(0, int(monster.get("hp", 0) or 0) - bonus_d)
                     total_dmg += bonus_d
-            if parsed["inflict_status"] and not (rx_res and rx_res.get("skip_signature_ailment")):
+            if int(monster.get("hp", 0) or 0) > 0 and parsed["inflict_status"] and not (rx_res and rx_res.get("skip_signature_ailment")):
                 for inf_s in parsed["inflict_status"]:
                     apply_status_effect(monster, str(inf_s), source="throwable")
             db.update_session_enemies(session["id"], monsters)

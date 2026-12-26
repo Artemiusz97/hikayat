@@ -1558,16 +1558,20 @@ def resolve_player_step(
                     and target_enemy.get("hp", 0) > 0
                     and _rng.random() < poise_stag_ch
                 ):
-                    _apply_status_or_boss_surge(
+                    poise_applied = apply_status_with_boss_surge(
                         target_enemy,
+                        enemy_attrs,
                         "Staggered [1 turn]",
                         boss_telegraph_state,
                         combat_log,
+                        use_try_inflict=True,
                         source="poise_shred",
+                        rng=_rng if isinstance(_rng, random.Random) else None,
                     )
-                    combat_log.append(
-                        f"💥 **{acting_char_name}**'s heavy poise-shredding blow **Staggered** **{target_enemy['name']}**!"
-                    )
+                    if poise_applied:
+                        combat_log.append(
+                            f"💥 **{acting_char_name}**'s heavy poise-shredding blow **Staggered** **{target_enemy['name']}**!"
+                        )
 
                 tags_log = []
                 if tactical_res.get("dual_wield") or action_stance == "dual_wield" or action.get("dual_wield"):

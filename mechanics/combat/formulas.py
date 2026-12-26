@@ -373,6 +373,8 @@ def apply_elemental_reaction_on_hit(
     """
     if not isinstance(target, dict) or int(hit_damage or 0) <= 0:
         return None
+    if "hp" in target and target.get("hp") is not None and int(target.get("hp") or 0) <= 0:
+        return None
     active_statuses = target.get("status_effects") or ()
     reaction = resolve_elemental_status_reaction(
         active_statuses,
@@ -468,6 +470,7 @@ def try_inflict_status(
     rng: Optional[random.Random] = None,
     *,
     status_res: Optional[Mapping[str, Any]] = None,
+    source: str = "",
 ) -> bool:
     """Inflicts a status effect on the target, checking for defensive gear tag immunities
     and status resistances (stun_res, knockdown_res, hazard_res capped at 80% from nested
@@ -479,6 +482,7 @@ def try_inflict_status(
     return apply_status_effect(
         target,
         status_str,
+        source=source,
         target_attrs=target_attrs,
         combat_log=combat_log,
         rng=rng,
