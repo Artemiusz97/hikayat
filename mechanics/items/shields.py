@@ -6,61 +6,70 @@ from mechanics.items.tags import derive_armor_tags
 
 SHIELD_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     "buckler": {
+        "dt_model": "additive_v2",
         "mass": "light", "handedness": "1H", "block_chance": 15,
         "block_reduction": 0.40, "defend_dt_bonus": 2, "defend_block_bonus": 10, "init_mod": 0,
-        "base_dt": 4, "dt_contribution": 4,
-        "type_dt": {"slashing": 6, "arrow": 4, "pistol_round": 2},
+        "base_dt": 4, "base_magic_dt": 0, "dt_contribution": 4,
+        "type_dt": {"slashing": 2, "pistol_round": -2},
         "base_eva": 4
     },
     "heater_shield": {
+        "dt_model": "additive_v2",
         "mass": "medium", "handedness": "1H", "block_chance": 25,
         "block_reduction": 0.40, "defend_dt_bonus": 4, "defend_block_bonus": 15, "init_mod": 0,
-        "base_dt": 8, "dt_contribution": 8,
-        "type_dt": {"slashing": 10, "stabbing": 8, "arrow": 8, "bolt": 6, "pistol_round": 6},
+        "base_dt": 8, "base_magic_dt": 0, "dt_contribution": 8,
+        "type_dt": {"slashing": 2, "bolt": -2, "pistol_round": -2},
         "base_eva": 0
     },
     "tower_shield": {
+        "dt_model": "additive_v2",
         "mass": "heavy", "handedness": "1H", "block_chance": 40,
         "block_reduction": 0.40, "defend_dt_bonus": 6, "defend_block_bonus": 20, "init_mod": -4,
-        "base_dt": 14, "dt_contribution": 14,
-        "type_dt": {"physical": 16, "ballistic": 18, "rifle_round": 16, "pistol_round": 18, "high_caliber_round": 8, "scatter_shot": 16, "arrow": 16, "bolt": 14},
+        "base_dt": 14, "base_magic_dt": 0, "dt_contribution": 14,
+        "type_dt": {"physical": 2, "ballistic": 4, "rifle_round": 2, "pistol_round": 4, "high_caliber_round": -6, "scatter_shot": 2, "arrow": 2},
         "base_eva": -6
     },
     "riot_shield": {
+        "dt_model": "additive_v2",
         "mass": "medium", "handedness": "1H", "block_chance": 30,
         "block_reduction": 0.40, "defend_dt_bonus": 5, "defend_block_bonus": 15, "init_mod": -2,
-        "base_dt": 10, "dt_contribution": 10,
-        "type_dt": {"ballistic": 14, "scatter_shot": 16, "blunt": 14, "pistol_round": 14, "slashing": 10},
+        "base_dt": 10, "base_magic_dt": 0, "dt_contribution": 10,
+        "type_dt": {"ballistic": 4, "scatter_shot": 6, "blunt": 4, "pistol_round": 4},
         "base_eva": -2
     },
     "energy_shield": {
+        "dt_model": "additive_v2",
         "mass": "light", "handedness": "1H", "block_chance": 35,
         "block_reduction": 0.40, "defend_dt_bonus": 4, "defend_block_bonus": 15, "init_mod": 0,
-        "base_dt": 6, "dt_contribution": 6,
-        "type_dt": {"energy": 18, "energy_cell": 18, "magical": 14, "fire": 12, "shock": 12, "plasma": 14, "earth": 12, "water": 12, "wind": 12},
+        "base_dt": 6, "base_magic_dt": 12, "dt_contribution": 6,
+        "type_dt": {"energy": 12, "energy_cell": 12, "plasma": 8, "arcane": 2},
         "base_eva": 2
     }
 }
 
 NON_COMBAT_SHIELD_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     "school_satchel": {
+        "dt_model": "additive_v2",
         "mass": "light", "handedness": "1H", "block_chance": 0,
-        "base_dt": 0, "dt_contribution": 0, "type_dt": {},
+        "base_dt": 0, "base_magic_dt": 0, "dt_contribution": 0, "type_dt": {},
         "base_eva": 1, "stat_modifiers": {"cha": 1}
     },
     "canvas_backpack": {
+        "dt_model": "additive_v2",
         "mass": "light", "handedness": "1H", "block_chance": 0,
-        "base_dt": 0, "dt_contribution": 0, "type_dt": {},
+        "base_dt": 0, "base_magic_dt": 0, "dt_contribution": 0, "type_dt": {},
         "base_eva": 0, "stat_modifiers": {"cha": 1}
     },
     "tote_bag": {
+        "dt_model": "additive_v2",
         "mass": "light", "handedness": "1H", "block_chance": 0,
-        "base_dt": 0, "dt_contribution": 0, "type_dt": {},
+        "base_dt": 0, "base_magic_dt": 0, "dt_contribution": 0, "type_dt": {},
         "base_eva": 1, "stat_modifiers": {"cha": 1}
     },
     "binder_folder": {
+        "dt_model": "additive_v2",
         "mass": "light", "handedness": "1H", "block_chance": 0,
-        "base_dt": 0, "dt_contribution": 0, "type_dt": {},
+        "base_dt": 0, "base_magic_dt": 0, "dt_contribution": 0, "type_dt": {},
         "base_eva": 0, "stat_modifiers": {"per": 1}
     }
 }

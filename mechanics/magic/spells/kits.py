@@ -222,38 +222,33 @@ def calculate_spell_damage(
     defender_attrs: Optional[Dict[str, Any]] = None,
     armor_type_dt: Optional[Dict[str, Any]] = None,
     armor_base_dt: int = 0,
-    sunder_pct: float = 0.0
+    sunder_pct: float = 0.0,
+    armor_base_magic_dt: Optional[int] = None,
 ) -> int:
     """
-    Computes outgoing spell damage using the Unified FNV DR → DT → Floor pipeline.
+    Computes outgoing spell damage using the Unified additive_v2 FNV DR -> DT -> Floor pipeline.
 
     Raw = MATK * spell.power_mult * affinity_multiplier (TYPE_AFFINITIES matchup)
 
-    Step 1 — Damage Resistance (DR%):
-        gear_dr from *_res affixes + innate_magic_dr (INT * 1.5%, cap 85%).
-        sunder_pct reduces effective DR.
-        damage_after_dr = raw * (1.0 - min(0.85, total_dr * (1.0 - sunder_pct)))
-
-    Step 2 — Damage Threshold (DT, flat):
-        type_dt[damage_type] from armor + innate_magic_dt (INT // 3 + Level // 5).
-        sunder_pct reduces effective DT.
-        penetrating = damage_after_dr - (effective_dt * (1.0 - sunder_pct))
-
-    Step 3 — 20% Bleed-Through Floor:
-        final_net = max(raw * 0.20, penetrating)
+    Physical/ballistic/explosive/energy resolve against base_dt + delta + innate_phys_dt;
+    all 11 Primal/Refined/Metaphysical elements resolve against base_magic_dt + delta + innate_magic_dt.
     """
+    from mechanics.combat.formulas import _lookup_gear_dr, _lookup_type_dt_delta, matches_damage_type
+    from mechanics.system.elements import is_elemental_or_metaphysical
+
     power_mult = float(spell.get("power_mult", 1.0))
     if spell.get("duplicate_empowered"):
         power_mult *= 1.20
-    damage_type = spell.get("damage_type", "magical")
+    damage_type = str(spell.get("damage_type") or "magical")
     raw_damage = max(1.0, float(caster_matk) * power_mult * affinity_multiplier * 0.75)
 
+    def_attrs = defender_attrs or {}
+
     # Check taxonomy immunities, resistances, and weaknesses
-    if defender_attrs:
-        from mechanics.combat.formulas import matches_damage_type
-        target_immunities = defender_attrs.get("immunities", [])
-        target_resistances = defender_attrs.get("resistances", [])
-        target_weaknesses = defender_attrs.get("weaknesses", [])
+    if def_attrs:
+        target_immunities = def_attrs.get("immunities", [])
+        target_resistances = def_attrs.get("resistances", [])
+        target_weaknesses = def_attrs.get("weaknesses", [])
 
         if matches_damage_type(target_immunities, damage_type):
             return 0
@@ -266,20 +261,32 @@ def calculate_spell_damage(
     if sunder_pct <= 0.0 and "sundering" in spell.get("affixes", []):
         sunder_pct = 0.35
 
-    # ── Unified FNV DR → DT → Floor ──────────────────────────────────────────
-    # Step 1: DR
-    innate_magic_dr = defender_attrs.get("innate_magic_dr", 0.0)
-    gear_dr = defender_attrs.get("gear_dr", {})
-    ch_gear_dr = gear_dr.get(damage_type, 0.0)
-    # omni_res already folded into gear_dr in attributes.py
-    total_dr = min(0.85, (ch_gear_dr + innate_magic_dr) * (1.0 - sunder_pct))
+    # ── Unified additive_v2 FNV DR -> DT -> Floor ────────────────────────────
+    is_elem = is_elemental_or_metaphysical(damage_type)
+    innate_magic_dr = float(def_attrs.get("innate_magic_dr", 0.0) or 0.0)
+    gear_dr = def_attrs.get("gear_dr") or {}
+    ch_gear_dr = _lookup_gear_dr(gear_dr, damage_type)
+    if is_elem:
+        total_dr = max(-0.50, min(0.85, (ch_gear_dr + innate_magic_dr) * (1.0 - sunder_pct)))
+    else:
+        total_dr = max(-0.50, min(0.85, ch_gear_dr * (1.0 - sunder_pct)))
     damage_after_dr = raw_damage * (1.0 - total_dr)
 
-    # Step 2: DT
-    innate_magic_dt = defender_attrs.get("innate_magic_dt", 0)
-    type_dt = armor_type_dt or {}
-    gear_dt = type_dt.get(damage_type, armor_base_dt)
-    effective_dt = (gear_dt + innate_magic_dt) * (1.0 - sunder_pct)
+    eff_type_dt = armor_type_dt if armor_type_dt is not None else (def_attrs.get("type_dt") or {})
+    delta_dt = _lookup_type_dt_delta(eff_type_dt, damage_type)
+    if is_elem:
+        eff_base_magic_dt = (
+            int(armor_base_magic_dt or 0)
+            if armor_base_magic_dt is not None
+            else int(def_attrs.get("base_magic_dt", 0) or 0)
+        )
+        gear_dt = max(0, eff_base_magic_dt + delta_dt)
+        innate_dt = int(def_attrs.get("innate_magic_dt", 0) or 0)
+    else:
+        eff_base_dt = int(def_attrs["base_dt"]) if "base_dt" in def_attrs else int(armor_base_dt or 0)
+        gear_dt = max(0, eff_base_dt + delta_dt)
+        innate_dt = int(def_attrs.get("innate_phys_dt", 0) or 0)
+    effective_dt = (gear_dt + innate_dt) * (1.0 - sunder_pct)
     penetrating = damage_after_dr - effective_dt
 
     # Step 3: Floor

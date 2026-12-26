@@ -22,8 +22,39 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 import json
 import re
 from content import character_data as cd
-from .formulas import compute_crit_chance
+from mechanics.system.elements import (
+    CANONICAL_ELEMENTS,
+    GROUPED_WARD_CLUSTERS,
+    is_elemental_or_metaphysical,
+    resolve_canonical_element,
+)
+from .formulas import _resolve_base_weapon_ap, compute_crit_chance
 from .status_effects import extract_status_effect_modifiers
+
+LEGACY_FOLDED_DT_KEYS: frozenset[str] = frozenset({
+    "dt_bonus",
+    "magic_dt",
+    "ballistic_weave",
+    "ceramic_insert",
+    "anti_puncture",
+    "ablative_coating",
+})
+
+_CANONICAL_RES_KEYS: tuple[str, ...] = tuple(f"{el}_res" for el in CANONICAL_ELEMENTS) + (
+    "aether_res",
+    "physical_res",
+    "energy_res",
+    "omni_res",
+)
+_LEGACY_RES_ALIAS_KEYS: tuple[str, ...] = (
+    "shock_res",
+    "poison_res",
+    "acid_res",
+    "heat_res",
+    "magical_res",
+    "phys_res",
+)
+_DEFENSIVE_FOLDED_SLOTS: frozenset[str] = frozenset({"armor", "shield", "head", "face", "gloves", "shoes"})
 
 _SPECIAL_STAT_KEYS: tuple[tuple[str, str, str], ...] = (
     ("STR", "str_", "str"),
@@ -42,6 +73,39 @@ def _safe_int_attr(val: Any, default: int = 0) -> int:
         return int(val)
     except (TypeError, ValueError):
         return default
+
+
+def _as_ratio(val: Any) -> float:
+    """Coerce a decimal ratio (0.15) or integer percent (15) into a ratio float."""
+    try:
+        f = float(val or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    return (f / 100.0) if f > 1.0 else f
+
+
+def _is_armor_concealable(meta: Mapping[str, Any]) -> bool:
+    """Return True when combat armor is concealable and should not suppress worn clothing."""
+    if str(meta.get("coverage") or "").strip().lower() == "concealable":
+        return True
+    soc = meta.get("social_profile")
+    if isinstance(soc, Mapping) and str(soc.get("visibility") or "").strip().lower() == "concealable":
+        return True
+    traits = meta.get("traits")
+    if isinstance(traits, Mapping) and bool(traits.get("concealable")):
+        return True
+    return False
+
+
+def _is_defensive_folded_slot(item: Mapping[str, Any], meta: Mapping[str, Any]) -> bool:
+    """Return True for slots where legacy apply_defensive_affix_effects folded DT keys."""
+    slot_low = _resolve_slot_name(item, meta).strip().lower()
+    type_low = str(meta.get("item_type") or item.get("item_type") or "").strip().lower()
+    if slot_low in _DEFENSIVE_FOLDED_SLOTS or type_low in _DEFENSIVE_FOLDED_SLOTS:
+        return True
+    if type_low in ("headwear", "facewear"):
+        return True
+    return False
 
 
 def _resolve_slot_name(item: Mapping[str, Any], meta: Mapping[str, Any]) -> str:
@@ -455,7 +519,7 @@ def compute_effective_special_modifiers(
 
     from mechanics.items.equipment import parse_equipment_metadata
 
-    has_combat_armor = False
+    has_overt_combat_armor = False
     clothing_suppressed = False
     parsed_items: List[tuple[Mapping[str, Any], Dict[str, Any], bool]] = []
     for item in (equipped_items or ()):
@@ -463,8 +527,8 @@ def compute_effective_special_modifiers(
             continue
         meta = parse_equipment_metadata(dict(item))
         is_armor, is_clothing = _detect_combat_armor_and_clothing(item, meta)
-        if is_armor:
-            has_combat_armor = True
+        if is_armor and not _is_armor_concealable(meta):
+            has_overt_combat_armor = True
         parsed_items.append((item, meta, is_clothing))
 
     gear_deltas: Dict[str, int] = {up_key: 0 for up_key, _, _ in _SPECIAL_STAT_KEYS}
@@ -472,7 +536,7 @@ def compute_effective_special_modifiers(
     outer_top_special_mods: Dict[str, int] = {}
     for item, meta, is_clothing in parsed_items:
         is_anom_item = bool(meta.get("is_anomalous"))
-        if has_combat_armor and is_clothing and not is_anom_item:
+        if has_overt_combat_armor and is_clothing and not is_anom_item:
             clothing_suppressed = True
             continue
         item_mods = _collect_item_special_mods(meta)
@@ -757,7 +821,8 @@ def calculate_combat_attributes(
         return {
             "atk": 0, "matk": 0,
             "acc": 0, "macc": 0, "eva": 0, "block_chance": 0,
-            "phys_dt": 0, "magic_dt": 0, "phys_dr": 0.0, "magic_dr": 0.0,
+            "phys_dt": 0, "magic_dt": 0, "base_dt": 0, "base_magic_dt": 0,
+            "phys_dr": 0.0, "magic_dr": 0.0, "gear_dr": {},
             "def": 0, "defense": 0, "mdef": 0, "magic_defense": 0,
             "crit_chance": 0, "crit_success": 0.0, "crit_fail": 0.0,
             "initiative": 0, "gear_init_mod": 0,
@@ -768,8 +833,15 @@ def calculate_combat_attributes(
             "main_hand_power": 0, "off_hand_power": 0,
             "main_hand_model": None, "off_hand_model": None,
             "ranged_atk": None, "versatile_braced": False,
+            "hp_regen": 0, "mp_regen": 0,
             "stun_res": 0, "knockdown_res": 0, "hazard_res": 0,
+            "status_res": {"stun_res": 0, "knockdown_res": 0, "hazard_res": 0},
             "heat_res": 0, "acid_res": 0,
+            "poise_shred": 0.0, "poise_shred_stagger_chance": 0.0,
+            "lifesteal": 0.0, "ambush_bonus": 0.0, "elemental_amp": {},
+            "armor_penetration": 0.0, "style_ap_bonus": 0.0,
+            "signature_passives": {}, "anomalous_passives": {},
+            "cursed_drawbacks": [], "purified_relics": [],
             "blind_immune": False, "gas_immune": False, "stealth_bonus": 0,
             "is_non_combat": True,
             "special_modifiers": compute_effective_special_modifiers(character, equipped_items),
@@ -854,21 +926,16 @@ def calculate_combat_attributes(
     stealth_bonus = 0
     block_chance = 0
 
-    # Elemental attack bonuses
-    elem_atks = {
-        "fire_atk": 0, "shock_atk": 0, "ice_atk": 0,
-        "poison_atk": 0, "holy_atk": 0, "dark_atk": 0,
-        "earth_atk": 0, "water_atk": 0, "wind_atk": 0
-    }
-    # Elemental and damage resistance affixes (DR%)
-    elem_res = {
-        "fire_res": 0, "shock_res": 0, "ice_res": 0,
-        "poison_res": 0, "holy_res": 0, "dark_res": 0, "omni_res": 0,
-        "physical_res": 0, "energy_res": 0,
-        "earth_res": 0, "water_res": 0, "wind_res": 0,
-        "electric_res": 0, "bio_res": 0, "aether_res": 0,
-        "heat_res": 0, "acid_res": 0,
-    }
+    # Elemental and damage resistance affixes (DR%) plus grouped wards
+    elem_res = {k: 0 for k in (_CANONICAL_RES_KEYS + _LEGACY_RES_ALIAS_KEYS)}
+    grouped_wards: Dict[str, int] = {wk: 0 for wk in GROUPED_WARD_CLUSTERS}
+    raw_poise_shred = 0.0
+    raw_lifesteal = 0.0
+    raw_ambush_bonus = 0.0
+    raw_non_weapon_ap = 0.0
+    raw_elem_amp: Dict[str, float] = {}
+    cursed_drawbacks: List[Dict[str, Any]] = []
+    purified_relics: List[Dict[str, Any]] = []
     # Vitals, initiative & regeneration
     bonus_max_hp, bonus_max_mp = 0, 0
     hp_regen, mp_regen = 0, 0
@@ -878,8 +945,8 @@ def calculate_combat_attributes(
     shield_defend_block_bonus = 0
     shield_block_reduction = 0.40
 
-    # Check if dedicated combat Armor is equipped
-    has_combat_armor = False
+    # Check if overt (non-concealable) combat Armor is equipped
+    has_overt_combat_armor = False
     clothing_suppressed = False
     if equipped_items:
         from mechanics.items.equipment import parse_equipment_metadata
@@ -888,13 +955,14 @@ def calculate_combat_attributes(
                 continue
             m = parse_equipment_metadata(item)
             is_armor, _ = _detect_combat_armor_and_clothing(item, m)
-            if is_armor:
-                has_combat_armor = True
+            if is_armor and not _is_armor_concealable(m):
+                has_overt_combat_armor = True
                 break
 
     has_anomalous_gear = False
     anom_passives: Dict[str, Any] = {}
     sig_eligible_items: List[Dict[str, Any]] = []
+    suppressed_sig_items: List[Dict[str, Any]] = []
     inner_top_special_mods_attr: Dict[str, int] = {}
     outer_top_special_mods_attr: Dict[str, int] = {}
     if equipped_items:
@@ -909,20 +977,54 @@ def calculate_combat_attributes(
                 has_anomalous_gear = True
             _, is_clothing_item = _detect_combat_armor_and_clothing(item, meta)
 
-            is_suppressed_clothing = bool(has_combat_armor and is_clothing_item and not is_anom_item)
-            if not is_suppressed_clothing:
-                sig_eligible_items.append(item)
+            is_suppressed_clothing = bool(has_overt_combat_armor and is_clothing_item and not is_anom_item)
             if is_suppressed_clothing:
                 clothing_suppressed = True
-                # Skip stats and social modifiers from layered civilian clothing while encased in combat armor
+                suppressed_sig_items.append(item)
+                raw_sup_mods = meta.get("stat_modifiers") if isinstance(meta.get("stat_modifiers"), dict) else {}
+                sup_mods = _normalize_item_stat_mods(meta, raw_sup_mods, is_weapon=False)
+                # Preserve magical wards, resistances, and MP regen while suppressing mundane EVA/social/physical stats
+                if not is_anom_item:
+                    for r_k in elem_res:
+                        elem_res[r_k] += _safe_int_attr(sup_mods.get(r_k, 0))
+                    for wk in grouped_wards:
+                        grouped_wards[wk] += _safe_int_attr(sup_mods.get(wk, 0))
+                mp_regen += _safe_int_attr(sup_mods.get("mp_regen", 0))
+                if "mp_regen" not in sup_mods and meta.get("mp_regen") is not None:
+                    mp_regen += _safe_int_attr(meta.get("mp_regen"))
                 mods = {}
                 social_mods = {}
             else:
+                sig_eligible_items.append(item)
                 mods = meta.get("stat_modifiers") or {}
                 social_mods = meta.get("social_modifiers") or {}
 
+            # Record cursed drawbacks and purified relics across all non-suppressed/anomalous items
+            if meta.get("is_cursed_relic") or meta.get("cursed_drawback") or meta.get("anomalous_curse"):
+                raw_cdb = meta.get("cursed_drawback") or meta.get("anomalous_curse")
+                item_label = str(item.get("name") or meta.get("name") or "")
+                slot_label = str(meta.get("slot") or item.get("slot") or "")
+                if isinstance(raw_cdb, Mapping):
+                    cursed_drawbacks.append({
+                        "item_name": item_label,
+                        "slot": slot_label,
+                        **{str(k): v for k, v in raw_cdb.items()},
+                    })
+                else:
+                    cursed_drawbacks.append({
+                        "item_name": item_label,
+                        "slot": slot_label,
+                        "description": str(raw_cdb or "cursed"),
+                    })
+            if meta.get("is_purified_relic"):
+                purified_relics.append({
+                    "item_name": str(item.get("name") or meta.get("name") or ""),
+                    "slot": str(meta.get("slot") or item.get("slot") or ""),
+                    "element": str(meta.get("element") or meta.get("enchantment_theme") or ""),
+                })
+
             # Fold in clothing social_modifiers if present (eva, luck, cha), skipping legacy duplicates
-            if isinstance(mods, dict) or isinstance(social_mods, dict):
+            if not is_suppressed_clothing and (isinstance(mods, dict) or isinstance(social_mods, dict)):
                 m_dict = dict(mods) if isinstance(mods, dict) else {}
                 if isinstance(social_mods, dict):
                     is_store_or_seasonal = bool(
@@ -935,7 +1037,7 @@ def calculate_combat_attributes(
                 slot_low_chk = str(meta.get("slot") or item.get("slot") or "").strip().lower()
                 type_low_chk = str(meta.get("item_type") or item.get("item_type") or "").strip().lower()
                 is_weapon_item = (type_low_chk == "weapon" or "weapon" in slot_low_chk) and type_low_chk != "shield"
-                mods = {} if is_suppressed_clothing else _normalize_item_stat_mods(meta, m_dict, is_weapon=is_weapon_item)
+                mods = _normalize_item_stat_mods(meta, m_dict, is_weapon=is_weapon_item)
 
                 flat_atk += mods.get("atk", 0)
                 mult_atk += mods.get("atk_pct", 0.0)
@@ -949,12 +1051,23 @@ def calculate_combat_attributes(
                 stun_res += _safe_int_attr(mods.get("stun_res", 0))
                 knockdown_res += _safe_int_attr(mods.get("knockdown_res", 0))
                 hazard_res += _safe_int_attr(mods.get("hazard_res", 0))
+                raw_poise_shred += _as_ratio(mods.get("poise_shred", 0.0))
+                raw_lifesteal += _as_ratio(mods.get("lifesteal", 0.0))
+                raw_ambush_bonus += _as_ratio(mods.get("ambush_bonus", 0.0))
+                if not is_weapon_item and mods.get("armor_penetration") is not None:
+                    raw_non_weapon_ap += _as_ratio(mods.get("armor_penetration", 0.0))
+                if isinstance(mods.get("elemental_amp"), Mapping):
+                    for amp_k, amp_v in mods["elemental_amp"].items():
+                        amp_key = str(amp_k or "").strip().lower()
+                        if not amp_key:
+                            continue
+                        raw_elem_amp[amp_key] = raw_elem_amp.get(amp_key, 0.0) + max(0.0, _as_ratio(amp_v))
                 stealth_bonus += _safe_int_attr(mods.get("stealth", 0)) + _safe_int_attr(mods.get("stealth_bonus", 0))
-                if not is_suppressed_clothing and "stealth" not in mods and isinstance(meta.get("stealth_profile"), Mapping):
+                if "stealth" not in mods and isinstance(meta.get("stealth_profile"), Mapping):
                     stealth_bonus += max(0, _safe_int_attr(meta["stealth_profile"].get("concealment", 0)))
-                if mods.get("blind_immune") or (not is_suppressed_clothing and meta.get("blind_immune")):
+                if mods.get("blind_immune") or meta.get("blind_immune"):
                     blind_immune = True
-                if mods.get("gas_immune") or (not is_suppressed_clothing and meta.get("gas_immune")):
+                if mods.get("gas_immune") or meta.get("gas_immune"):
                     gas_immune = True
 
                 # Evasion resolution: inspect mods, fallback to base_eva, then stats
@@ -967,7 +1080,7 @@ def calculate_combat_attributes(
 
                 flat_crit += mods.get("crit", 0.0)
 
-                top_slot = "" if (is_anom_item or (has_combat_armor and is_clothing_item)) else _resolve_top_layer_slot(item, meta)
+                top_slot = "" if is_anom_item else _resolve_top_layer_slot(item, meta)
                 if top_slot in ("Inner Top", "Outer Top"):
                     target_bucket = inner_top_special_mods_attr if top_slot == "Inner Top" else outer_top_special_mods_attr
                     for stat_k, delta_v in _collect_item_special_mods(meta).items():
@@ -990,29 +1103,26 @@ def calculate_combat_attributes(
                     # Charisma modifier from gear (formal clothing, jewelry)
                     flat_cha += _safe_int_attr(mods.get("cha", 0))
 
-                for e_k in elem_atks:
-                    elem_atks[e_k] += mods.get(e_k, 0)
                 if not is_anom_item:
                     for r_k in elem_res:
-                        elem_res[r_k] += mods.get(r_k, 0)
-                    if "phys_res" in mods:
-                        elem_res["physical_res"] += mods.get("phys_res", 0)
+                        elem_res[r_k] += _safe_int_attr(mods.get(r_k, 0))
+                    for wk in grouped_wards:
+                        grouped_wards[wk] += _safe_int_attr(mods.get(wk, 0))
 
                 bonus_max_hp += mods.get("max_hp", 0)
                 bonus_max_mp += mods.get("max_mp", 0)
                 hp_regen += mods.get("hp_regen", 0)
                 mp_regen += mods.get("mp_regen", 0)
-                if not is_suppressed_clothing:
-                    item_init, mp_regen_fb, item_stag_res, s_dt_b, s_blk_b, s_blk_red = _resolve_item_gear_defaults(item, meta, mods)
-                    gear_init_mod += item_init
-                    mp_regen += mp_regen_fb
-                    stagger_resist = max(stagger_resist, item_stag_res)
-                    shield_defend_dt_bonus += s_dt_b
-                    shield_defend_block_bonus += s_blk_b
-                    if s_blk_red > 0.0:
-                        shield_block_reduction = s_blk_red
+                item_init, mp_regen_fb, item_stag_res, s_dt_b, s_blk_b, s_blk_red = _resolve_item_gear_defaults(item, meta, mods)
+                gear_init_mod += item_init
+                mp_regen += mp_regen_fb
+                stagger_resist = max(stagger_resist, item_stag_res)
+                shield_defend_dt_bonus += s_dt_b
+                shield_defend_block_bonus += s_blk_b
+                if s_blk_red > 0.0:
+                    shield_block_reduction = s_blk_red
 
-            if "block_chance" in meta:
+            if not is_suppressed_clothing and "block_chance" in meta:
                 block_chance += meta.get("block_chance", 0)
 
             # Collect gear tags & special traits
@@ -1039,18 +1149,26 @@ def calculate_combat_attributes(
                 for a_el, a_pct in (anom_passives.get("elemental_res_pct") or {}).items():
                     rk = f"{a_el}_res"
                     if rk in elem_res:
-                        elem_res[rk] = max(-50, min(75, elem_res[rk] + int(a_pct)))
-                    if a_el == "electric":
-                        elem_res["shock_res"] = max(-50, min(75, elem_res["shock_res"] + int(a_pct)))
-                    elif a_el == "bio":
-                        elem_res["poison_res"] = max(-50, min(75, elem_res["poison_res"] + int(a_pct)))
+                        elem_res[rk] += int(a_pct)
             except Exception:
                 anom_passives = {}
 
         sig_passives = aggregate_equipped_signature_passives(sig_eligible_items)
+        sup_sig_passives = aggregate_equipped_signature_passives(suppressed_sig_items) if suppressed_sig_items else {}
+        if sup_sig_passives:
+            for s_ch, s_val in (sup_sig_passives.get("dr_bonus") or {}).items():
+                sig_passives.setdefault("dr_bonus", {})
+                sig_passives["dr_bonus"][s_ch] = sig_passives["dr_bonus"].get(s_ch, 0) + int(s_val)
+            sup_regen = float(sup_sig_passives.get("turn_regen_pct", 0.0) or 0.0)
+            if sup_regen > 0.0:
+                sig_passives["turn_regen_pct"] = min(0.08, round(float(sig_passives.get("turn_regen_pct", 0.0) or 0.0) + sup_regen, 4))
+            for rw in (sup_sig_passives.get("retaliation_wards") or ()):
+                sig_passives.setdefault("retaliation_wards", []).append(rw)
         if sig_passives.get("dr_bonus"):
             for s_ch, s_val in sig_passives["dr_bonus"].items():
-                rk = f"{str(s_ch).strip().lower()}_res"
+                s_low = str(s_ch or "").strip().lower()
+                s_canon = resolve_canonical_element(s_low)
+                rk = "aether_res" if s_low == "aether" else f"{s_canon}_res"
                 if rk in elem_res:
                     elem_res[rk] += int(s_val)
         gear_init_mod += int(sig_passives.get("init_mod", 0) or 0)
@@ -1155,6 +1273,7 @@ def calculate_combat_attributes(
     style_ap_bonus = 0.0
     offhand_followup_chance = 0.0
     has_magic_channel = False
+    active_catalyst_metas: List[Mapping[str, Any]] = []
     spell_crit_bonus = gear_spell_crit
 
     if main_item and main_weapon_meta is not None:
@@ -1162,12 +1281,14 @@ def calculate_combat_attributes(
         equipped_weapon_handedness = main_weapon_meta.get("handedness", "1H")
         if _is_magic_channel_weapon(dict(main_weapon_meta), main_item):
             has_magic_channel = True
+            active_catalyst_metas.append(main_weapon_meta)
             spell_crit_bonus += float(main_weapon_meta.get("spell_crit_bonus", crit_bonus_from_weapon) or 0.0)
     elif combat_stance == "offhand_only" and offhand_item and offhand_weapon_meta is not None:
         weapon_mult, magic_weapon_mult, crit_bonus_from_weapon = _resolve_weapon_multipliers(offhand_weapon_meta, offhand_item)
         equipped_weapon_handedness = offhand_weapon_meta.get("handedness", "1H")
         if _is_magic_channel_weapon(dict(offhand_weapon_meta), offhand_item):
             has_magic_channel = True
+            active_catalyst_metas.append(offhand_weapon_meta)
             spell_crit_bonus += float(offhand_weapon_meta.get("spell_crit_bonus", crit_bonus_from_weapon) or 0.0)
 
     # Slot-Driven Loadout Stance Resolution (replaces legacy 1.15x Dual-Wield/2H multipliers)
@@ -1180,6 +1301,7 @@ def calculate_combat_attributes(
             crit_bonus_from_weapon += float(offhand_weapon_meta.get("crit_bonus", 0.0))
             if offhand_item and _is_magic_channel_weapon(dict(offhand_weapon_meta), offhand_item):
                 has_magic_channel = True
+                active_catalyst_metas.append(offhand_weapon_meta)
                 spell_crit_bonus += float(offhand_weapon_meta.get("spell_crit_bonus", offhand_weapon_meta.get("crit_bonus", 0.0)) or 0.0)
     elif combat_stance in ("versatile_2h", "two_handed"):
         main_schema_ver = _safe_int_attr(main_weapon_meta.get("schema_version", 1), 1) if main_weapon_meta else 1
@@ -1199,13 +1321,31 @@ def calculate_combat_attributes(
         finesse_single_wield_applied = True
 
     spell_crit_bonus += float(sig_passives.get("spell_crit_bonus", 0.0) or 0.0)
-    style_ap_bonus = min(0.75, style_ap_bonus + float(sig_passives.get("armor_penetration", 0.0) or 0.0))
+    style_ap_bonus = min(0.75, max(0.0, style_ap_bonus + float(sig_passives.get("armor_penetration", 0.0) or 0.0) + raw_non_weapon_ap))
+    weapon_ap_total = 0.0
+    if combat_stance == "offhand_only":
+        if offhand_weapon_meta is not None:
+            weapon_ap_total += max(0.0, _resolve_base_weapon_ap(offhand_weapon_meta))
+    else:
+        if main_weapon_meta is not None:
+            weapon_ap_total += max(0.0, _resolve_base_weapon_ap(main_weapon_meta))
+        if combat_stance == "dual_wield" and offhand_weapon_meta is not None:
+            weapon_ap_total += max(0.0, _resolve_base_weapon_ap(offhand_weapon_meta))
+    total_armor_penetration = min(0.75, max(0.0, style_ap_bonus + weapon_ap_total))
+
     sig_mp_extra = int(sig_passives.get("spell_mp_discount_extra", 0) or 0)
-    spell_mp_discount_by_tier = (
-        {t: v + sig_mp_extra for t, v in {1: 2, 2: 1, 3: 0}.items()}
-        if has_magic_channel
-        else {1: 0, 2: 0, 3: 0}
-    )
+    explicit_cat_discounts = [
+        _safe_int_attr(cm.get("mp_discount"))
+        for cm in active_catalyst_metas
+        if cm.get("mp_discount") is not None
+    ]
+    if has_magic_channel and explicit_cat_discounts:
+        base_cat_disc = max(0, max(explicit_cat_discounts))
+        spell_mp_discount_by_tier = {t: base_cat_disc + sig_mp_extra for t in (1, 2, 3)}
+    elif has_magic_channel:
+        spell_mp_discount_by_tier = {t: v + sig_mp_extra for t, v in {1: 2, 2: 1, 3: 0}.items()}
+    else:
+        spell_mp_discount_by_tier = {1: 0, 2: 0, 3: 0}
 
     # Effective SPECIAL after gear and temporary status effects
     effective_str = max(1, str_ + flat_str)
@@ -1327,8 +1467,9 @@ def calculate_combat_attributes(
         spirit_court_bonuses=spirit_bonuses,
     )
 
-    # DT Aggregation from Armor, Shield, Accessories, and Affixes (gear-provided)
+    # DT Aggregation from Armor, Shield, Accessories, and Affixes (additive_v2 + legacy 6-key de-dup)
     total_base_dt = 0
+    total_base_magic_dt = 0
     total_type_dt: Dict[str, int] = {}
     gear_dr: Dict[str, float] = {}
     for item in (equipped_items or []):
@@ -1337,110 +1478,190 @@ def calculate_combat_attributes(
         from mechanics.items.equipment import parse_equipment_metadata
         a_meta = parse_equipment_metadata(item)
         is_anom_item = bool(a_meta.get("is_anomalous"))
-        _, is_clothing_item = _detect_combat_armor_and_clothing(item, a_meta)
-        if has_combat_armor and is_clothing_item and not is_anom_item:
-            continue
+        is_armor_item, is_clothing_item = _detect_combat_armor_and_clothing(item, a_meta)
+        is_suppressed_dt_clothing = bool(has_overt_combat_armor and is_clothing_item and not is_anom_item)
         a_slot_low = str(a_meta.get("slot") or item.get("slot") or "").strip().lower()
         a_type_low = str(a_meta.get("item_type") or item.get("item_type") or "").strip().lower()
-        a_is_weapon = (a_type_low == "weapon" or "weapon" in a_slot_low) and a_type_low != "shield"
+        is_shield_item = a_slot_low == "shield" or a_type_low == "shield"
+        a_is_weapon = (a_type_low == "weapon" or "weapon" in a_slot_low) and not is_shield_item
+        is_v2_item = str(a_meta.get("dt_model") or "").strip().lower() == "additive_v2"
+        raw_type_dt_map = a_meta.get("type_dt") if isinstance(a_meta.get("type_dt"), Mapping) else {}
+        skip_legacy_folded = (not is_v2_item) and (
+            _is_defensive_folded_slot(item, a_meta) or bool(raw_type_dt_map)
+        )
         mods = _normalize_item_stat_mods(a_meta, a_meta.get("stat_modifiers") or {}, is_weapon=a_is_weapon)
 
-        # Base DT from item metadata or stat modifiers
-        item_base_dt = _safe_int_attr(a_meta.get("base_dt", a_meta.get("dt_contribution", 0)))
-        if item_base_dt == 0:
-            item_base_dt = _safe_int_attr(mods.get("base_dt", 0))
-        item_base_dt += _safe_int_attr(mods.get("dt_bonus", 0))
-        item_base_dt += _safe_int_attr(mods.get("def", 0))
+        raw_item_base_dt = _safe_int_attr(a_meta.get("base_dt", a_meta.get("dt_contribution", 0)))
+        item_base_magic_dt = _safe_int_attr(a_meta.get("base_magic_dt", 0))
+        total_base_magic_dt += item_base_magic_dt
 
-        total_base_dt += item_base_dt
+        if not is_suppressed_dt_clothing:
+            item_base_dt = raw_item_base_dt
+            if item_base_dt == 0 and not is_v2_item:
+                item_base_dt = _safe_int_attr(mods.get("base_dt", 0))
+            if not skip_legacy_folded and "dt_bonus" in mods:
+                item_base_dt += _safe_int_attr(mods.get("dt_bonus", 0))
+            item_base_dt += _safe_int_attr(mods.get("def", 0))
+            total_base_dt += item_base_dt
 
-        # Type DT from metadata
-        for dtype, dtval in (a_meta.get("type_dt") or {}).items():
-            total_type_dt[dtype] = total_type_dt.get(dtype, 0) + _safe_int_attr(dtval)
+            # Type DT from metadata: archetype-signed on Armor/Shield (v2), non-negative on secondary wearables
+            allow_signed_delta = is_v2_item and (is_armor_item or is_shield_item)
+            for dtype, dtval in raw_type_dt_map.items():
+                d_low = str(dtype or "").strip().lower()
+                if not d_low:
+                    continue
+                is_elem_k = is_elemental_or_metaphysical(d_low)
+                out_k = resolve_canonical_element(d_low) if is_elem_k else d_low
+                raw_v = _safe_int_attr(dtval)
+                if is_v2_item:
+                    delta_v = raw_v if allow_signed_delta else max(0, raw_v)
+                elif is_elem_k:
+                    delta_v = max(0, raw_v)
+                else:
+                    delta_v = max(0, raw_v - raw_item_base_dt)
+                total_type_dt[out_k] = total_type_dt.get(out_k, 0) + delta_v
 
-        # Magic DT from affixes / mdef
-        magic_dt_mod = _safe_int_attr(mods.get("magic_dt", 0)) + _safe_int_attr(mods.get("mdef", 0))
-        if magic_dt_mod != 0:
-            total_type_dt["magical"] = total_type_dt.get("magical", 0) + magic_dt_mod
+            # Ballistic/tech DT affixes (skipped on legacy items where matrices.py already folded them)
+            if not skip_legacy_folded:
+                if "ballistic_weave" in mods:
+                    bw = max(0, _safe_int_attr(mods.get("ballistic_weave", 0)))
+                    total_type_dt["pistol_round"] = total_type_dt.get("pistol_round", 0) + bw
+                    total_type_dt["scatter_shot"] = total_type_dt.get("scatter_shot", 0) + bw
+                if "ceramic_insert" in mods:
+                    ci = max(0, _safe_int_attr(mods.get("ceramic_insert", 0)))
+                    total_type_dt["rifle_round"] = total_type_dt.get("rifle_round", 0) + ci
+                    total_type_dt["high_caliber_round"] = total_type_dt.get("high_caliber_round", 0) + ci
+                if "anti_puncture" in mods:
+                    ap = max(0, _safe_int_attr(mods.get("anti_puncture", 0)))
+                    total_type_dt["arrow"] = total_type_dt.get("arrow", 0) + ap
+                    total_type_dt["bolt"] = total_type_dt.get("bolt", 0) + ap
+                if "ablative_coating" in mods:
+                    ac = max(0, _safe_int_attr(mods.get("ablative_coating", 0)))
+                    total_type_dt["energy_cell"] = total_type_dt.get("energy_cell", 0) + ac
+                    total_type_dt["energy"] = total_type_dt.get("energy", 0) + ac
+        else:
+            # Suppressed clothing under overt armor still preserves elemental type_dt bonuses (>= 0)
+            for dtype, dtval in raw_type_dt_map.items():
+                d_low = str(dtype or "").strip().lower()
+                if d_low and is_elemental_or_metaphysical(d_low):
+                    out_k = resolve_canonical_element(d_low)
+                    total_type_dt[out_k] = total_type_dt.get(out_k, 0) + max(0, _safe_int_attr(dtval))
 
-        # Ballistic affixes
-        if "ballistic_weave" in mods:
-            total_type_dt["pistol_round"] = total_type_dt.get("pistol_round", 0) + mods["ballistic_weave"]
-            total_type_dt["scatter_shot"] = total_type_dt.get("scatter_shot", 0) + mods["ballistic_weave"]
-        if "ceramic_insert" in mods:
-            total_type_dt["rifle_round"] = total_type_dt.get("rifle_round", 0) + mods["ceramic_insert"]
-            total_type_dt["high_caliber_round"] = total_type_dt.get("high_caliber_round", 0) + mods["ceramic_insert"]
-        if "anti_puncture" in mods:
-            total_type_dt["arrow"] = total_type_dt.get("arrow", 0) + mods["anti_puncture"]
-            total_type_dt["bolt"] = total_type_dt.get("bolt", 0) + mods["anti_puncture"]
-        if "ablative_coating" in mods:
-            total_type_dt["energy_cell"] = total_type_dt.get("energy_cell", 0) + mods["ablative_coating"]
-            total_type_dt["energy"] = total_type_dt.get("energy", 0) + mods["ablative_coating"]
+        # Magic DT baseline (preserved even on enchanted clothing beneath overt armor)
+        if not skip_legacy_folded and "magic_dt" in mods:
+            total_base_magic_dt += _safe_int_attr(mods.get("magic_dt", 0))
+        if not is_suppressed_dt_clothing or is_anom_item:
+            total_base_magic_dt += _safe_int_attr(mods.get("mdef", 0))
 
     eff_def_pct = min(0.50, max(-0.50, float(gear_def_pct)))
     if eff_def_pct != 0.0 and total_base_dt > 0:
         total_base_dt = max(0, int(round(total_base_dt * (1.0 + eff_def_pct))))
 
     eff_mdef_pct = min(0.50, max(-0.50, float(gear_mdef_pct)))
-    if eff_mdef_pct != 0.0:
-        if "magical" in total_type_dt:
-            total_type_dt["magical"] = max(0, int(round(total_type_dt["magical"] * (1.0 + eff_mdef_pct))))
-        elif total_base_dt > 0:
-            total_type_dt["magical"] = max(0, int(round(total_base_dt * (1.0 + eff_mdef_pct))))
+    if eff_mdef_pct != 0.0 and total_base_magic_dt > 0:
+        total_base_magic_dt = max(0, int(round(total_base_magic_dt * (1.0 + eff_mdef_pct))))
 
-    # Collect gear-based DR% from *_res affixes and omni_res
-    _elem_channels = (
-        "fire", "shock", "ice", "poison", "holy", "dark", "magical", "energy",
-        "physical", "earth", "water", "wind", "electric", "bio", "aether",
-        "heat", "acid",
-    )
-    omni = elem_res.get("omni_res", 0) / 100.0
-    max_dr_cap = 0.75 if has_anomalous_gear else 0.85
-    max_elem_res_int = 75 if has_anomalous_gear else 85
-    elem_res["heat_res"] = max(-50, min(max_elem_res_int, _safe_int_attr(elem_res.get("heat_res", 0))))
-    elem_res["acid_res"] = max(-50, min(max_elem_res_int, _safe_int_attr(elem_res.get("acid_res", 0))))
-    for ch in _elem_channels:
-        res_key = f"{ch}_res"
-        raw_res = elem_res.get(res_key, 0)
-        if raw_res == 0:
-            if ch == "heat":
-                raw_res = elem_res.get("fire_res", 0)
-            elif ch == "fire":
-                raw_res = elem_res.get("heat_res", 0)
-            elif ch == "acid":
-                raw_res = elem_res.get("poison_res", 0)
-            elif ch == "poison":
-                raw_res = elem_res.get("acid_res", 0)
-        ch_res = raw_res / 100.0
-        ch_omni = omni if ch != "physical" else 0.0
-        ch_dr = ch_res + ch_omni
-        if ch_dr != 0:
-            gear_dr[ch] = max(-0.50, min(max_dr_cap, ch_dr))
+    # Expand grouped wards and alias legacy *_res keys onto canonical DR buckets
+    from content.scenario_data import is_anomalous_incursions_scenario
+    is_anom_context = bool(has_anomalous_gear or (scen and is_anomalous_incursions_scenario(scen)))
+    max_dr_cap = 0.75 if is_anom_context else 0.85
+    max_elem_res_int = 75 if is_anom_context else 85
+
+    canonical_res_pct: Dict[str, int] = {el: _safe_int_attr(elem_res.get(f"{el}_res", 0)) for el in CANONICAL_ELEMENTS}
+    canonical_res_pct["electric"] += _safe_int_attr(elem_res.get("shock_res", 0))
+    canonical_res_pct["bio"] += _safe_int_attr(elem_res.get("poison_res", 0)) + _safe_int_attr(elem_res.get("acid_res", 0))
+    canonical_res_pct["fire"] += _safe_int_attr(elem_res.get("heat_res", 0))
+    canonical_res_pct["arcane"] += _safe_int_attr(elem_res.get("magical_res", 0))
+    for ward_key, cluster_elems in GROUPED_WARD_CLUSTERS.items():
+        w_val = _safe_int_attr(grouped_wards.get(ward_key, 0))
+        if w_val != 0:
+            for c_el in cluster_elems:
+                canonical_res_pct[c_el] = canonical_res_pct.get(c_el, 0) + w_val
+
+    aether_raw_pct = _safe_int_attr(elem_res.get("aether_res", 0))
+    if is_anom_context:
+        combined_aether_arcane = canonical_res_pct["arcane"] + aether_raw_pct
+        canonical_res_pct["arcane"] = combined_aether_arcane
+        aether_effective_pct = combined_aether_arcane
+    else:
+        aether_effective_pct = aether_raw_pct
+
+    phys_raw_pct = _safe_int_attr(elem_res.get("physical_res", 0)) + _safe_int_attr(elem_res.get("phys_res", 0))
+    energy_raw_pct = _safe_int_attr(elem_res.get("energy_res", 0))
+    omni_pct = _safe_int_attr(elem_res.get("omni_res", 0))
+
+    # Sync normalized integer *_res outputs (clamped to [-50, max_elem_res_int])
+    for el in CANONICAL_ELEMENTS:
+        elem_res[f"{el}_res"] = max(-50, min(max_elem_res_int, canonical_res_pct[el]))
+    elem_res["aether_res"] = max(-50, min(max_elem_res_int, aether_effective_pct))
+    elem_res["physical_res"] = max(-50, min(max_elem_res_int, phys_raw_pct))
+    elem_res["energy_res"] = max(-50, min(max_elem_res_int, energy_raw_pct))
+    elem_res["shock_res"] = elem_res["electric_res"]
+    elem_res["poison_res"] = elem_res["bio_res"]
+    elem_res["acid_res"] = elem_res["bio_res"]
+    elem_res["heat_res"] = elem_res["fire_res"]
+    elem_res["magical_res"] = elem_res["arcane_res"]
+
+    def _set_gear_dr(channel: str, pct_val: int, *, include_omni: bool = True) -> None:
+        dr_ratio = (pct_val + (omni_pct if include_omni else 0)) / 100.0
+        if dr_ratio != 0.0:
+            gear_dr[channel] = max(-0.50, min(max_dr_cap, round(dr_ratio, 4)))
+
+    for el in CANONICAL_ELEMENTS:
+        _set_gear_dr(el, canonical_res_pct[el], include_omni=True)
+    _set_gear_dr("aether", aether_effective_pct, include_omni=True)
+    _set_gear_dr("energy", energy_raw_pct, include_omni=True)
+    _set_gear_dr("physical", phys_raw_pct, include_omni=False)
+    # Legacy alias mirrors in gear_dr for backward-compatible readers
+    for alias_ch, src_pct in (
+        ("shock", canonical_res_pct["electric"]),
+        ("poison", canonical_res_pct["bio"]),
+        ("acid", canonical_res_pct["bio"]),
+        ("heat", canonical_res_pct["fire"]),
+        ("magical", canonical_res_pct["arcane"]),
+    ):
+        _set_gear_dr(alias_ch, src_pct, include_omni=True)
 
     # Incorporate consumable buff/debuff DT and DR
     total_base_dt += buff_dt
     if dt_degrade_pct > 0:
         scale = max(0.0, 1.0 - min(0.90, dt_degrade_pct))
         total_base_dt = int(round(total_base_dt * scale))
+        total_base_magic_dt = int(round(total_base_magic_dt * scale))
         total_type_dt = {k: int(round(v * scale)) for k, v in total_type_dt.items()}
     total_base_dt = max(0, total_base_dt)
+    total_base_magic_dt = max(0, total_base_magic_dt)
 
     if buff_dr != 0.0:
-        for ch in ("physical", "magical", "fire", "shock", "ice", "poison", "energy", "earth", "water", "wind"):
-            gear_dr[ch] = max(-0.25, min(0.85, gear_dr.get(ch, 0.0) + buff_dr))
+        for ch in CANONICAL_ELEMENTS + ("physical", "energy", "aether", "magical", "shock", "poison", "acid", "heat"):
+            gear_dr[ch] = max(-0.50, min(max_dr_cap, round(gear_dr.get(ch, 0.0) + buff_dr, 4)))
 
-    # Add innate DT to the aggregated pool (keyed as "physical_innate" / "magical_innate")
-    # These are added into the result dict separately so combat.py can apply them per channel
+    # Merge and cap cross-slot elemental_amp (<= 0.60 each)
+    merged_elem_amp: Dict[str, float] = {}
+    for amp_src in (anom_passives.get("elemental_amp") or {}, raw_elem_amp):
+        for amp_k, amp_v in amp_src.items():
+            a_low = str(amp_k or "").strip().lower()
+            if not a_low:
+                continue
+            merged_elem_amp[a_low] = min(0.60, max(0.0, round(merged_elem_amp.get(a_low, 0.0) + float(amp_v or 0.0), 4)))
+
+    poise_shred = min(0.60, max(0.0, round(raw_poise_shred, 4)))
+    poise_shred_stagger_chance = min(0.25, poise_shred)
+    lifesteal = min(0.12, max(0.0, round(raw_lifesteal, 4)))
+    ambush_bonus = min(0.50, max(0.0, round(raw_ambush_bonus, 4)))
+    capped_stun_res = max(0, min(80, stun_res))
+    capped_knockdown_res = max(0, min(80, knockdown_res))
+    capped_hazard_res = max(0, min(80, hazard_res))
+
+    # Innate DT / DR separated cleanly per baseline
     final_innate_phys_dt = innate_phys_dt
     final_innate_magic_dt = innate_magic_dt
-    # Innate magic DR combines with gear-based magic DR (hard-capped per channel in combat.py)
     final_innate_magic_dr = innate_magic_dr
 
     phys_dt = int(total_base_dt + final_innate_phys_dt)
-    gear_magic_dt = int(total_type_dt.get("magical", total_base_dt))
-    magic_dt = int(gear_magic_dt + final_innate_magic_dt)
-    phys_dr = round(max(-0.50, min(0.85, float(gear_dr.get("physical", 0.0)))), 4)
-    magic_dr = round(max(-0.50, min(0.85, float(gear_dr.get("magical", 0.0)) + final_innate_magic_dr)), 4)
+    magic_dt = int(total_base_magic_dt + final_innate_magic_dt)
+    phys_dr = round(max(-0.50, min(max_dr_cap, float(gear_dr.get("physical", 0.0)))), 4)
+    magic_dr = round(max(-0.50, min(max_dr_cap, float(gear_dr.get("arcane", 0.0)) + final_innate_magic_dr)), 4)
 
     result = {
         "atk": final_atk,
@@ -1454,6 +1675,7 @@ def calculate_combat_attributes(
         "shield_defend_block_bonus": shield_defend_block_bonus,
         "stagger_resist": round(min(0.75, stagger_resist), 4),
         "style_ap_bonus": round(style_ap_bonus, 4),
+        "armor_penetration": round(total_armor_penetration, 4),
         "offhand_followup_chance": round(offhand_followup_chance, 4),
         "has_magic_channel": has_magic_channel,
         "spell_crit_bonus": round(spell_crit_bonus, 2),
@@ -1496,10 +1718,20 @@ def calculate_combat_attributes(
         "offhand_weapon": offhand_weapon_meta,
         "finesse_single_wield": finesse_single_wield_applied,
         "base_dt": total_base_dt,
+        "base_magic_dt": total_base_magic_dt,
         "type_dt": total_type_dt,
-        "stun_res": max(0, min(75, stun_res)),
-        "knockdown_res": max(0, min(75, knockdown_res)),
-        "hazard_res": max(0, min(75, hazard_res)),
+        "poise_shred": poise_shred,
+        "poise_shred_stagger_chance": poise_shred_stagger_chance,
+        "lifesteal": lifesteal,
+        "ambush_bonus": ambush_bonus,
+        "stun_res": capped_stun_res,
+        "knockdown_res": capped_knockdown_res,
+        "hazard_res": capped_hazard_res,
+        "status_res": {
+            "stun_res": capped_stun_res,
+            "knockdown_res": capped_knockdown_res,
+            "hazard_res": capped_hazard_res,
+        },
         "blind_immune": bool(blind_immune or ("blind_immune" in gear_tags)),
         "gas_immune": bool(gas_immune or ("gas_immune" in gear_tags)),
         "stealth_bonus": int(stealth_bonus),
@@ -1521,7 +1753,9 @@ def calculate_combat_attributes(
         "special_modifiers": special_modifiers,
         "anomalous_passives": anom_passives,
         "signature_passives": sig_passives,
-        "elemental_amp": dict(anom_passives.get("elemental_amp") or {}),
+        "cursed_drawbacks": cursed_drawbacks,
+        "purified_relics": purified_relics,
+        "elemental_amp": merged_elem_amp,
         "on_hit_debuffs": list(anom_passives.get("on_hit_debuffs") or []) + [
             dict(d) for d in (sig_passives.get("on_hit_debuffs") or ()) if isinstance(d, dict)
         ],
@@ -1536,7 +1770,6 @@ def calculate_combat_attributes(
         "cursed_hp_drain_per_turn": int(anom_passives.get("cursed_hp_drain_per_turn", 0) or 0),
         "spirit_court_stat_bonuses": dict(spirit_bonuses),
     }
-    result.update(elem_atks)
     result.update(elem_res)
     return result
 
@@ -1547,7 +1780,7 @@ def format_combat_attributes_text(attrs: Dict[str, Any]) -> str:
         f"⚔️ **ATK:** {attrs['atk']}  |  "
         f"🛡️ **DT:** {attrs.get('base_dt', 0) + attrs.get('innate_phys_dt', 0)}  |  "
         f"🔮 **MATK:** {attrs['matk']}  |  "
-        f"✨ **M-DT:** {attrs.get('innate_magic_dt', 0)}"
+        f"✨ **M-DT:** {attrs.get('base_magic_dt', 0) + attrs.get('innate_magic_dt', 0)}"
     )
     line2 = (
         f"🎯 **ACC:** {attrs['acc']}%  |  "

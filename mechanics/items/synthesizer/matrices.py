@@ -482,38 +482,7 @@ def roll_slot_enchantment_affixes(
 
 
 def apply_defensive_affix_effects(meta: Dict[str, Any], stat_mods: Mapping[str, Any]) -> None:
-    """Fold DT and ballistic armor affixes onto `base_dt`, `type_dt`, and `protection_types`."""
-    base_dt = int(meta.get("base_dt", 0) or 0)
-    if "dt_bonus" in stat_mods:
-        base_dt += int(stat_mods["dt_bonus"])
-    meta["base_dt"] = base_dt
-    if "dt_contribution" in meta:
-        meta["dt_contribution"] = base_dt
-
-    type_dt = meta.setdefault("type_dt", {})
-    if not isinstance(type_dt, dict):
-        type_dt = {}
-        meta["type_dt"] = type_dt
-
-    if "magic_dt" in stat_mods:
-        type_dt["magical"] = int(type_dt.get("magical", base_dt)) + int(stat_mods["magic_dt"])
-    if "ballistic_weave" in stat_mods:
-        val = int(stat_mods["ballistic_weave"])
-        type_dt["pistol_round"] = int(type_dt.get("pistol_round", base_dt)) + val
-        type_dt["scatter_shot"] = int(type_dt.get("scatter_shot", base_dt)) + val
-    if "ceramic_insert" in stat_mods:
-        val = int(stat_mods["ceramic_insert"])
-        type_dt["rifle_round"] = int(type_dt.get("rifle_round", base_dt)) + val
-        type_dt["high_caliber_round"] = int(type_dt.get("high_caliber_round", base_dt)) + val
-    if "anti_puncture" in stat_mods:
-        val = int(stat_mods["anti_puncture"])
-        type_dt["arrow"] = int(type_dt.get("arrow", base_dt)) + val
-        type_dt["bolt"] = int(type_dt.get("bolt", base_dt)) + val
-    if "ablative_coating" in stat_mods:
-        val = int(stat_mods["ablative_coating"])
-        type_dt["energy_cell"] = int(type_dt.get("energy_cell", base_dt)) + val
-        type_dt["energy"] = int(type_dt.get("energy", base_dt)) + val
-
+    """Sync shield block_chance and protection_types without folding DT/ballistic affixes (additive_v2)."""
     if "block_chance" in stat_mods and int(meta.get("block_chance", 0) or 0) > 0:
         meta["block_chance"] = int(meta["block_chance"]) + int(stat_mods["block_chance"])
 

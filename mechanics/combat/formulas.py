@@ -254,12 +254,52 @@ def try_inflict_status(
     )
 
 
+def _lookup_type_dt_delta(
+    type_dt_map: Mapping[str, Any],
+    damage_type: str,
+    active_proj: Optional[str] = None,
+) -> int:
+    """Resolve signed/additive type_dt delta with canonical element and physical sub-form aliasing."""
+    if not type_dt_map:
+        return 0
+    if active_proj and active_proj in type_dt_map:
+        return int(type_dt_map.get(active_proj) or 0)
+    dt_low = str(damage_type or "").strip().lower()
+    if dt_low in type_dt_map:
+        return int(type_dt_map.get(dt_low) or 0)
+    canon = resolve_canonical_element(dt_low)
+    if canon != "physical" and canon in type_dt_map:
+        return int(type_dt_map.get(canon) or 0)
+    for alias in sorted(get_damage_type_aliases(dt_low)):
+        if alias in type_dt_map:
+            return int(type_dt_map.get(alias) or 0)
+    if canon == "physical" and "physical" in type_dt_map:
+        return int(type_dt_map.get("physical") or 0)
+    return 0
+
+
+def _lookup_gear_dr(gear_dr: Mapping[str, Any], damage_type: str) -> float:
+    """Resolve gear DR ratio for a damage channel with canonical alias resolution."""
+    if not gear_dr:
+        return 0.0
+    dt_low = str(damage_type or "").strip().lower()
+    if dt_low in gear_dr:
+        return float(gear_dr.get(dt_low) or 0.0)
+    canon = resolve_canonical_element(dt_low)
+    if canon in gear_dr:
+        return float(gear_dr.get(canon) or 0.0)
+    if canon in ("ballistic", "explosive", "physical") and "physical" in gear_dr:
+        return float(gear_dr.get("physical") or 0.0)
+    return 0.0
+
+
 def hydrate_enemy_dt_attrs(
     enemy_attrs: dict[str, Any],
     enemy_armor: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Hydrate enemy defender_attrs with armor-profile DT before calculate_tactical_damage."""
+    """Hydrate enemy defender_attrs with armor-profile DT/magic DT before calculate_tactical_damage."""
     enemy_attrs["base_dt"] = int(enemy_armor.get("base_dt", 0) or 0)
+    enemy_attrs["base_magic_dt"] = int(enemy_armor.get("base_magic_dt", 0) or 0)
     raw_type_dt = enemy_armor.get("type_dt")
     enemy_attrs["type_dt"] = dict(raw_type_dt) if isinstance(raw_type_dt, Mapping) else {}
     return enemy_attrs
@@ -430,6 +470,11 @@ def calculate_tactical_damage(
 
     # FNV Damage Threshold Resolution (from aggregated defender_attrs; fallback to armor_meta only for legacy callers)
     base_dt = int(defender_attrs["base_dt"]) if "base_dt" in defender_attrs else int(armor_meta.get("base_dt", 0) or 0)
+    base_magic_dt = (
+        int(defender_attrs["base_magic_dt"])
+        if "base_magic_dt" in defender_attrs
+        else int(armor_meta.get("base_magic_dt", 0) or 0)
+    )
     type_dt_map = (
         defender_attrs["type_dt"]
         if "type_dt" in defender_attrs and isinstance(defender_attrs["type_dt"], dict)
@@ -449,28 +494,27 @@ def calculate_tactical_damage(
         dt_scale: float = 1.0,
     ) -> tuple[float, bool]:
         """
-        Unified FNV DR → DT → Floor pipeline with Armor Penetration.
+        Unified additive_v2 FNV DR -> DT -> Floor pipeline with Armor Penetration.
+        Physical/ballistic/explosive/energy resolve against base_dt + delta + innate_phys_dt;
+        all 11 Primal/Refined/Metaphysical elements resolve against base_magic_dt + delta + innate_magic_dt.
         Armor Penetration is strictly capped at 75% maximum (0.75).
         """
         # Step 1: Resolve total DR for this damage channel
-        is_elem = is_elemental_or_metaphysical(damage_type) or resolve_canonical_element(damage_type) == "energy"
+        is_elem = is_elemental_or_metaphysical(damage_type)
+        ch_gear_dr = _lookup_gear_dr(gear_dr, damage_type)
         if is_elem:
-            ch_gear_dr = gear_dr.get(damage_type, 0.0)
-            total_dr = max(-0.25, min(0.85, ch_gear_dr + innate_magic_dr))
+            total_dr = max(-0.50, min(0.85, ch_gear_dr + innate_magic_dr))
         else:
-            ch_gear_dr = gear_dr.get(damage_type, gear_dr.get("physical", 0.0))
-            total_dr = max(-0.25, min(0.85, ch_gear_dr))
+            total_dr = max(-0.50, min(0.85, ch_gear_dr))
         damage_after_dr = raw * (1.0 - total_dr)
 
-        # Step 2: Resolve effective DT (gear armor + innate SPECIAL)
-        if active_proj and active_proj in type_dt_map:
-            gear_dt = type_dt_map[active_proj]
-        else:
-            gear_dt = type_dt_map.get(damage_type, base_dt)
-
+        # Step 2: Resolve effective DT (additive baseline + delta + innate SPECIAL, clamped >= 0)
+        delta_dt = _lookup_type_dt_delta(type_dt_map, damage_type, active_proj=active_proj)
         if is_elem:
+            gear_dt = max(0, base_magic_dt + delta_dt)
             effective_dt = (gear_dt + innate_magic_dt) * dt_scale
         else:
+            gear_dt = max(0, base_dt + delta_dt)
             effective_dt = (gear_dt + innate_phys_dt) * dt_scale
 
         # Armor Penetration resolution (strictly capped at 75% max = 0.75)

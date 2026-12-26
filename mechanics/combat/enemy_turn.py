@@ -410,10 +410,11 @@ def resolve_enemy_step(
     is_phasing = "Phasing" in enemy.get("affixes", [])
     if is_phasing:
         target_attrs["base_dt"] = max(0, int(target_attrs.get("base_dt", 0) * 0.5))
+        target_attrs["base_magic_dt"] = max(0, int(target_attrs.get("base_magic_dt", 0) * 0.5))
         raw_tdt = target_attrs.get("type_dt")
         if isinstance(raw_tdt, dict):
             target_attrs["type_dt"] = {
-                k: (max(0, int(v * 0.5)) if isinstance(v, (int, float)) else v)
+                k: (int(v * 0.5) if isinstance(v, (int, float)) else v)
                 for k, v in raw_tdt.items()
             }
         target_attrs["block_chance"] = 0
@@ -484,31 +485,17 @@ def resolve_enemy_step(
     if is_ambush_intent:
         enemy_weapon["armor_penetration"] = 0.40
 
-    def _add_guard_dt_to_type_dt(attrs: Dict[str, Any], delta: int) -> None:
-        if not delta:
-            return
-        raw_tdt = attrs.get("type_dt")
-        if isinstance(raw_tdt, dict):
-            attrs["type_dt"] = {
-                k: (v + delta if isinstance(v, (int, float)) else v)
-                for k, v in raw_tdt.items()
-            }
-
     has_guard_status = False
-    guard_status_dt = 0
     for s in (chosen_target.get("status_effects") or []):
         parsed_g = extract_status_effect_modifiers(s)
         if "defensive guard" in parsed_g["name"].lower():
             has_guard_status = True
-            guard_status_dt += int(parsed_g.get("dt_flat", 0) or 0)
-    if has_guard_status:
-        # attributes.py already adds Defensive Guard's dt_flat to base_dt; only sync type_dt here.
-        _add_guard_dt_to_type_dt(target_attrs, int(guard_status_dt * 0.5) if is_phasing else guard_status_dt)
-    elif t_user_id == acting_user_id and (c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard"):
+            break
+    if not has_guard_status and t_user_id == acting_user_id and (c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard"):
+        # Under additive_v2, base_dt is the shared baseline added to type_dt deltas; updating base_dt alone avoids double-counting.
         g_dt = 6 + int(target_attrs.get("shield_defend_dt_bonus", 0) or 0)
         g_blk = 30 + int(target_attrs.get("shield_defend_block_bonus", 0) or 0)
         target_attrs["base_dt"] = target_attrs.get("base_dt", 0) + g_dt
-        _add_guard_dt_to_type_dt(target_attrs, g_dt)
         target_attrs["block_chance"] = min(90, target_attrs.get("block_chance", 0) + g_blk)
 
     has_optics = any(t in enemy_atk_attrs.get("tags", []) for t in ("precision", "optics", "hud", "smart_link"))

@@ -144,6 +144,7 @@ def synthesize_armor(
     comp_ov = extract_component_overrides(comp_dict)
 
     base_dt = int(round(int(base_data.get("base_dt", 0)) * q_mult))
+    base_magic_dt = int(round(int(base_data.get("base_magic_dt", 0)) * q_mult))
     type_dt = {k: int(round(v * q_mult)) for k, v in (base_data.get("type_dt") or {}).items()}
     init_mod = int(base_data.get("init_mod", 0)) + int(comp_ov["init_delta"])
     base_eva = int(base_data.get("base_eva", 0)) + int(comp_ov["eva_delta"])
@@ -199,7 +200,9 @@ def synthesize_armor(
         "protection_types": list(base_data.get("protection_types", ["physical"])),
         "quality_tier": q_tier,
         "enchantment_tier": e_tier,
+        "dt_model": "additive_v2",
         "base_dt": base_dt,
+        "base_magic_dt": base_magic_dt,
         "type_dt": type_dt,
         "base_eva": base_eva,
         "init_mod": init_mod,
@@ -309,6 +312,7 @@ def synthesize_shield(
     comp_ov = extract_component_overrides(comp_dict)
 
     base_dt = 0 if is_bag_item else int(round(int(base_data.get("base_dt", 0)) * q_mult))
+    base_magic_dt = 0 if is_bag_item else int(round(int(base_data.get("base_magic_dt", 0)) * q_mult))
     type_dt = {} if is_bag_item else {k: int(round(v * q_mult)) for k, v in (base_data.get("type_dt") or {}).items()}
     raw_block = int(base_data.get("block_chance", 0))
     if is_bag_item or raw_block <= 0:
@@ -360,7 +364,9 @@ def synthesize_shield(
         "defend_dt_bonus": 0 if is_bag_item else int(base_data.get("defend_dt_bonus", 0)),
         "defend_block_bonus": 0 if is_bag_item else int(base_data.get("defend_block_bonus", 0)),
         "init_mod": init_mod,
+        "dt_model": "additive_v2",
         "base_dt": base_dt,
+        "base_magic_dt": base_magic_dt,
         "dt_contribution": base_dt,
         "base_eva": base_eva,
         "type_dt": type_dt,
@@ -401,6 +407,7 @@ def synthesize_shield(
                 rng_obj=_rng,
             )
             meta["base_dt"] = 0
+            meta["base_magic_dt"] = 0
             meta["dt"] = 0
             meta["dt_contribution"] = 0
             meta["type_dt"] = {}
@@ -518,10 +525,12 @@ def synthesize_wearable(
     comp_ov = extract_component_overrides(comp_dict)
 
     base_dt_raw = int(base_data.get("base_dt", 0) or 0)
+    base_magic_dt_raw = int(base_data.get("base_magic_dt", 0) or 0)
     base_dt = int(round(base_dt_raw * q_mult)) if (base_dt_raw > 0 and not is_non_combat) else 0
+    base_magic_dt = int(round(base_magic_dt_raw * q_mult)) if (base_magic_dt_raw > 0 and not is_non_combat) else 0
     type_dt = (
         {k: int(round(v * q_mult)) for k, v in (base_data.get("type_dt") or {}).items()}
-        if base_dt > 0
+        if (base_dt > 0 or base_magic_dt > 0)
         else {}
     )
     stat_mods = _scale_stat_mods(base_data.get("stat_modifiers") or {}, q_mult)
@@ -560,7 +569,9 @@ def synthesize_wearable(
         "armor_type": armor_type,
         "quality_tier": q_tier,
         "enchantment_tier": e_tier,
+        "dt_model": "additive_v2",
         "base_dt": base_dt,
+        "base_magic_dt": base_magic_dt,
         "type_dt": type_dt,
         "traits": {
             "family": slot_key,
