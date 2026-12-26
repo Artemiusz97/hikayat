@@ -675,7 +675,7 @@ def _resolve_dnd_damage_type(element: Optional[str]) -> Optional[str]:
     if raw_low == "kinetic":
         return "bludgeoning"
     subtype = resolve_attack_subtype(raw_low)
-    if subtype == "slash":
+    if subtype in ("slash", "hack"):
         return "slashing"
     if subtype == "thrust":
         return "piercing"

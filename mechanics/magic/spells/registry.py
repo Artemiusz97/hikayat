@@ -816,7 +816,7 @@ for spell_id, spell in SPELL_REGISTRY.items():
             "discipline": spell.get("discipline", "attack"),
             "school": spell.get("school", "Evocation"),
             "element": spell.get("damage_type", "magical"),
-            "canonical_element": resolve_canonical_element(spell.get("damage_type", "magical")),
+            "canonical_element": resolve_canonical_element(spell.get("damage_type") or "magical"),
             "target_type": spell.get("target_type", "single"),
             "tier": spell.get("tier", 3),
             "delivery": "ranged_projectile" if spell.get("target_type") == "single" else "ranged_aoe",
@@ -825,7 +825,7 @@ for spell_id, spell in SPELL_REGISTRY.items():
     elif isinstance(spell.get("tags"), dict):
         spell["tags"].setdefault(
             "canonical_element",
-            resolve_canonical_element(spell.get("damage_type", "magical")),
+            resolve_canonical_element(spell.get("damage_type") or "magical"),
         )
 
     # Inject streamlined targeting metadata for spells that don't yet have it
@@ -868,7 +868,7 @@ def register_spell(spell_def: Dict[str, Any]) -> None:
         if isinstance(spell_def.get("tags"), dict):
             spell_def["tags"].setdefault(
                 "canonical_element",
-                resolve_canonical_element(spell_def.get("damage_type", "magical")),
+                resolve_canonical_element(spell_def.get("damage_type") or "magical"),
             )
         # Guarantee streamlined targeting metadata exists
         tt = spell_def.get("target_type", "single")
