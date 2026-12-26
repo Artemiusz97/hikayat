@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 import sqlite3
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
@@ -698,6 +699,25 @@ def _expire_and_scar_term_arc_inner(
     }
 
 
+_AGENCY_ARC_RE: re.Pattern[str] = re.compile(
+    r"(?:^|[^a-z0-9])(?:agency|bureau|anomalous|incursion|containment|mcb|cult|cabal|syndicate)(?:$|[^a-z0-9])"
+)
+
+
+def _is_agency_or_anomalous_semester_storylet(storylet: Mapping[str, Any]) -> bool:
+    """Return True only when a semester arc storylet explicitly represents agency/anomalous opposition."""
+    if storylet.get("is_agency_quest") or storylet.get("is_adversarial"):
+        return True
+    haystack_parts = [
+        str(storylet.get(k) or "").strip().lower()
+        for k in ("track", "faction_scope", "faction_id", "opposition_faction")
+    ]
+    raw_tags = storylet.get("tags")
+    if isinstance(raw_tags, (list, tuple, set)):
+        haystack_parts.extend(str(tag or "").strip().lower() for tag in raw_tags)
+    return any(part and _AGENCY_ARC_RE.search(part) for part in haystack_parts)
+
+
 def activate_next_semester_arc_chapter(
     session_id: int,
     completed_term: int,
@@ -744,6 +764,11 @@ def activate_next_semester_arc_chapter(
             return None
 
         from mechanics.narrative.quests.campaign_spine import select_chapter_storylet
+        from mechanics.narrative.quests.heat_engine import (
+            build_initial_heat_state,
+            is_heat_eligible,
+        )
+        from mechanics.narrative.quests.situation_compiler import compile_truth_graph_v2
         from mechanics.narrative.scene.dossier_compiler import compile_quest_dossier
 
         sess = db.get_session(sid) or {"id": sid}
@@ -777,7 +802,7 @@ def activate_next_semester_arc_chapter(
             engine=next_engine,
             dossier_stage="compiled",
         )
-        compile_quest_dossier(
+        compiled_dos = compile_quest_dossier(
             session_id=sid,
             quest_id=next_sq_id,
             tag_or_archetype=next_engine,
@@ -792,6 +817,114 @@ def activate_next_semester_arc_chapter(
             scen_key=scen_key,
             lang=lang,
         )
+
+        # Attach Truth Graph v2 hybrid climax_spec with strict Heat scoping:
+        # non-anomalous high_school_drama and non-agency campus arcs MUST keep heat.enabled=False.
+        is_agency_arc = _is_agency_or_anomalous_semester_storylet(storylet)
+        arc_id_val = str(storylet.get("arc_id") or "").strip()
+        arc_faction_id = str(storylet.get("faction_id") or "").strip()
+        arc_faction_scope = str(storylet.get("faction_scope") or "").strip()
+        arc_opp_faction = str(storylet.get("opposition_faction") or "").strip()
+        arc_track = str(
+            storylet.get("track") or ("agency_incursion" if is_agency_arc else "campus_slice_of_life")
+        ).strip()
+        sess_for_heat = {**sess, "current_chapter": next_ch}
+        base_climax = dict((compiled_dos or {}).get("climax_spec") or {})
+        climax_node_id = str(storylet.get("target_node_id") or base_climax.get("node_id") or "").strip()
+        climax_loc = str(base_climax.get("location") or cand_venue).strip()
+        v2_env = compile_truth_graph_v2(
+            sid,
+            quest_id=next_sq_id,
+            engine=next_engine,
+            family_tier="story",
+            title=next_title,
+            objective=next_obj,
+            climax_node_id=climax_node_id,
+            climax_location=climax_loc,
+            scen_key=scen_key,
+            lang=lang,
+            session=sess_for_heat,
+            twist_spec={"faction_id": arc_faction_id} if arc_faction_id else None,
+        )
+        v2_sg = dict(v2_env.get("situation_graph") or {})
+        v2_sg["track"] = arc_track
+        if arc_faction_id:
+            v2_sg["faction_id"] = arc_faction_id
+        if arc_faction_scope:
+            v2_sg["faction_scope"] = arc_faction_scope
+        if arc_opp_faction:
+            v2_sg["opposition_faction"] = arc_opp_faction
+        if is_agency_arc:
+            v2_sg["is_agency_quest"] = True
+            if storylet.get("is_adversarial"):
+                v2_sg["is_adversarial"] = True
+            v2_sg.pop("is_cozy", None)
+        else:
+            v2_sg["is_cozy"] = True
+
+        climax_spec: Dict[str, Any] = dict(base_climax)
+        for key, val in v2_env.items():
+            if key == "situation_graph":
+                continue
+            climax_spec.setdefault(key, val)
+        climax_spec["schema_version"] = 2
+        climax_spec["has_structured_model"] = True
+        climax_spec["chapter"] = next_ch
+        climax_spec["arc_id"] = arc_id_val
+        climax_spec["term"] = next_term
+        climax_spec["track"] = arc_track
+        if arc_faction_id:
+            climax_spec["faction_id"] = arc_faction_id
+        if arc_faction_scope:
+            climax_spec["faction_scope"] = arc_faction_scope
+        if arc_opp_faction:
+            climax_spec["opposition_faction"] = arc_opp_faction
+        if is_agency_arc:
+            climax_spec["is_agency_quest"] = True
+            if storylet.get("is_adversarial"):
+                climax_spec["is_adversarial"] = True
+            climax_spec.pop("is_cozy", None)
+        else:
+            climax_spec["is_cozy"] = True
+
+        quest_probe = {
+            "quest_id": next_sq_id,
+            "quest_type": "Story Quest",
+            "is_story_quest": 1,
+        }
+        dossier_probe = {
+            "quest_id": next_sq_id,
+            "engine": next_engine,
+            "family_tier": "story",
+            "track": arc_track,
+            "faction_id": arc_faction_id,
+            "faction_scope": arc_faction_scope,
+            "is_agency_quest": is_agency_arc,
+            "is_cozy": not is_agency_arc,
+            "climax_spec": {**climax_spec, "situation_graph": v2_sg},
+        }
+        heat_enabled = is_heat_eligible(sess_for_heat, quest_probe, dossier_probe)
+        v2_sg["heat"] = build_initial_heat_state(
+            enabled=heat_enabled,
+            time_pressure_enabled=bool(heat_enabled),
+        )
+        climax_spec["situation_graph"] = v2_sg
+
+        saved_dos = db.upsert_quest_dossier(
+            sid,
+            next_sq_id,
+            engine=next_engine,
+            family_tier="story",
+            status_stage="compiled",
+            compiled_at_turn=t_num,
+            climax_spec=climax_spec,
+            turn_number=t_num,
+            is_baseline_enrichment=True,
+            conn=conn,
+        )
+        if saved_dos:
+            db.sync_quest_projection_from_dossier(sid, next_sq_id, dossier=saved_dos, conn=conn)
+
         db.set_session_chapter(sid, next_ch)
         db.update_session(
             sid,
@@ -802,7 +935,7 @@ def activate_next_semester_arc_chapter(
             },
         )
         outcomes["active_arc"] = {
-            "arc_id": str(storylet.get("arc_id") or ""),
+            "arc_id": arc_id_val,
             "term": next_term,
             "chapter": 1,
             "global_chapter": next_ch,
@@ -820,7 +953,7 @@ def activate_next_semester_arc_chapter(
             "term": next_term,
             "chapter": next_ch,
             "quest_id": next_sq_id,
-            "arc_id": str(storylet.get("arc_id") or ""),
+            "arc_id": arc_id_val,
             "title": next_title,
             "quest": next_quest,
         }
