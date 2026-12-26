@@ -105,7 +105,7 @@ def _rebase_situation_graph_snapshot(snap_sg: Any, new_sg: Any) -> Any:
                 or obj.get("bypassed")
                 or obj.get("failed")
                 or obj.get("superseded_by")
-                or obj_stat not in ("active", "hidden", "")
+                or obj_stat not in ("open", "active", "hidden", "")
             )
             if is_progressed:
                 continue
@@ -175,7 +175,16 @@ def _rebase_climax_snapshot(snap: Any, new_climax: Any) -> Any:
     if not isinstance(snap, dict) or not isinstance(new_climax, dict):
         return snap
     out = copy.deepcopy(snap)
-    for top_key in ("main_objective_text", "title", "objective", "masked_climax_teaser"):
+    for top_key in (
+        "main_objective_text",
+        "title",
+        "objective",
+        "masked_climax_teaser",
+        "chapter_dramatic_question",
+        "climax_fallout_hook",
+        "label",
+        "chapter_plan_applied",
+    ):
         if new_climax.get(top_key):
             out[top_key] = new_climax[top_key]
     if isinstance(out.get("situation_graph"), dict) and isinstance(new_climax.get("situation_graph"), dict):

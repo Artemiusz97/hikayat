@@ -97,6 +97,7 @@ def _collect_secret_terms(
     *,
     nodes_by_id: Mapping[str, Mapping[str, Any]] | None = None,
     climax_spec: Mapping[str, Any] | None = None,
+    cast_bindings: Mapping[str, Any] | None = None,
 ) -> tuple[list[str], list[str], list[str]]:
     """Return `(id_tokens, loc_names, culprit_names)` that must not appear in phrasing."""
     sg = situation_graph if isinstance(situation_graph, Mapping) else {}
@@ -130,7 +131,7 @@ def _collect_secret_terms(
         _add(id_tokens, secret_nid, min_len=3)
         if secret_nid and isinstance(nodes.get(secret_nid), Mapping):
             _add(loc_names, nodes[secret_nid].get("name"), min_len=3)
-        for key in ("location_name", "node_label", "label", "location", "target_location"):
+        for key in ("location_name", "node_label", "location", "target_location"):
             _add_loc(climax_sg.get(key))
             _add_loc(climax_env.get(key))
         for unk in (sg.get("unknowns") or ()):
@@ -148,6 +149,12 @@ def _collect_secret_terms(
                 nm = str(src.get(key) or "").strip()
                 if nm and nm.lower() not in ("adversary", "unknown", "none"):
                     _add(culprit_names, nm, min_len=2)
+        if isinstance(cast_bindings, Mapping):
+            cb_target = cast_bindings.get("target")
+            if isinstance(cb_target, Mapping):
+                cb_nm = str(cb_target.get("name") or "").strip()
+                if cb_nm and cb_nm.lower() not in ("adversary", "unknown", "none"):
+                    _add(culprit_names, cb_nm, min_len=2)
         for unk in (sg.get("unknowns") or ()):
             if not isinstance(unk, Mapping) or unk.get("resolved"):
                 continue
@@ -220,6 +227,7 @@ def validate_situation_phrasing_plan(
     *,
     nodes_by_id: Mapping[str, Mapping[str, Any]] | None = None,
     climax_spec: Mapping[str, Any] | None = None,
+    cast_bindings: Mapping[str, Any] | None = None,
 ) -> tuple[bool, list[str]]:
     """Validate phrasing against stat/JSON tag leaks and hidden climax IDs/names."""
     if not isinstance(plan, (SituationPhrasingPlan, Mapping)):
@@ -232,6 +240,7 @@ def validate_situation_phrasing_plan(
         situation_graph,
         nodes_by_id=nodes_by_id,
         climax_spec=climax_spec,
+        cast_bindings=cast_bindings,
     )
 
     errors: list[str] = []
@@ -451,7 +460,7 @@ def persist_situation_phrasing_plan_sync(
                 (goal_to_set, time.time(), sid, qid),
             )
 
-    if new_climax != prev_climax:
+    if engaged and new_climax != prev_climax:
         eff_turn = int(db.get_effective_session_turn(sid, conn=conn) or 0)
         db.append_dossier_state_event(sid, qid, eff_turn, "climax_spec", prev_climax, new_climax, conn=conn)
 
@@ -511,7 +520,13 @@ def _build_phrasing_snapshot_sync(
         if not untouched_objs and not untouched_ancs and not untouched_alts and int(dos.get("engaged_flag") or 0) != 0:
             return None
 
-        id_tokens, loc_names, culprit_names = _collect_secret_terms(sg, nodes_by_id=nodes_by_id, climax_spec=climax)
+        cast_bindings = dos.get("cast_bindings") if isinstance(dos.get("cast_bindings"), Mapping) else {}
+        id_tokens, loc_names, culprit_names = _collect_secret_terms(
+            sg,
+            nodes_by_id=nodes_by_id,
+            climax_spec=climax,
+            cast_bindings=cast_bindings,
+        )
         climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
         secret_nid = str(climax_sg.get("node_id") or climax.get("node_id") or "").strip() if not climax_sg.get("is_location_known") else ""
         secret_npc_id = str(climax_sg.get("culprit_npc_id") or "").strip() if not climax_sg.get("is_culprit_known") else ""
@@ -559,6 +574,7 @@ def _build_phrasing_snapshot_sync(
             "dossier": dos,
             "sg": sg,
             "climax_spec": climax,
+            "cast_bindings": cast_bindings,
             "nodes_by_id": nodes_by_id,
             "is_nsfw": is_nsfw,
             "user_prompt": json.dumps(
@@ -630,6 +646,7 @@ async def _generate_validated_situation_phrasing_plan(
         snap["sg"],
         nodes_by_id=snap["nodes_by_id"],
         climax_spec=snap["climax_spec"],
+        cast_bindings=snap.get("cast_bindings"),
     )
     if not ok:
         log.warning("SituationPhrasingPlan rejected (%s/%s): %s", sid, qid, reasons)
