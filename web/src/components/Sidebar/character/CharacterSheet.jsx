@@ -577,6 +577,7 @@ const buildWardsAndPassivesModel = (character, ca, t, scenarioKey) => {
   };
 
   const rawAnom = safeCa.anomalous_passives;
+  pushElemAmpEntries(safeCa.elemental_amp, 'ca-amp');
   if (Array.isArray(rawAnom) && rawAnom.length > 0) {
     rawAnom.forEach((p, idx) => {
       if (!p || typeof p !== 'object') return;
@@ -620,7 +621,6 @@ const buildWardsAndPassivesModel = (character, ca, t, scenarioKey) => {
       });
     }
   }
-  pushElemAmpEntries(safeCa.elemental_amp, 'ca-amp');
   if (anomalousPassiveRows.length === 0) {
     equippedItems.forEach((item, idx) => {
       const pc = extractGearPassivesAndCurse(item, t, scenarioKey);
