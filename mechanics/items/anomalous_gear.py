@@ -786,6 +786,13 @@ def restore_curse_drawback_penalty(meta: Dict[str, Any]) -> None:
 def purify_anomalous_relic_meta(item_meta: Dict[str, Any]) -> Dict[str, Any]:
     """Strip curse flags/penalties and rescale Anomalous passives from 1.5x -> 1.15x."""
     new_meta: Dict[str, Any] = copy.deepcopy(dict(item_meta or {}))
+    eff_drawback = (
+        new_meta.get("cursed_drawback")
+        if isinstance(new_meta.get("cursed_drawback"), dict)
+        else (new_meta.get("anomalous_curse") if isinstance(new_meta.get("anomalous_curse"), dict) else None)
+    )
+    if new_meta.get("is_purified_relic") and not new_meta.get("is_cursed_relic") and not eff_drawback:
+        return new_meta
     restore_curse_drawback_penalty(new_meta)
 
     if not new_meta.get("is_anomalous") and not new_meta.get("anomalous_passives"):

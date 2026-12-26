@@ -3892,6 +3892,7 @@
     "no_compatible_mods": "Brak kompatybilnych modyfikacji.",
     "mod_refund_preview": "Zwrot: +{{amount}}",
     "mod_group_occupied": "Grupa montażowa zajęta",
+    "mod_already_installed": "Zainstalowano",
     "conversion_mod_conflict": "Dozwolona tylko jedna modyfikacja konwersji żywiołu",
     "added_affixes": "Dodane afiksy",
     "removed_affixes": "Usunięte afiksy",

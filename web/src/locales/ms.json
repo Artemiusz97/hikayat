@@ -3892,6 +3892,7 @@
     "no_compatible_mods": "Tiada mod serasi tersedia.",
     "mod_refund_preview": "Pulangan: +{{amount}}",
     "mod_group_occupied": "Kumpulan lekapan sudah terisi",
+    "mod_already_installed": "Dipasang",
     "conversion_mod_conflict": "Hanya satu mod tukaran elemen dibenarkan",
     "added_affixes": "Afiks Ditambah",
     "removed_affixes": "Afiks Dibuang",

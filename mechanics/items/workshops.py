@@ -1141,6 +1141,8 @@ def apply_workshop_action(
         shrine_free_remaining=shrine_free_remaining,
     )
     action_info = eval_info["actions"][act]
+    if act in ("install_mod", "remove_mod") and eval_info.get("locked_reasons"):
+        raise ValueError(eval_info["locked_reasons"][0])
     if act not in ("install_mod", "remove_mod") and not action_info["available"]:
         raise ValueError(action_info["reason"] or f"Action '{act}' is not available for this item.")
 

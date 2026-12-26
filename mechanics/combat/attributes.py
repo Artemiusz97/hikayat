@@ -82,7 +82,7 @@ def _as_ratio(val: Any) -> float:
         f = float(val or 0.0)
     except (TypeError, ValueError):
         return 0.0
-    return (f / 100.0) if f > 1.0 else f
+    return (f / 100.0) if abs(f) > 1.0 else f
 
 
 def _is_armor_concealable(meta: Mapping[str, Any]) -> bool:
@@ -688,6 +688,8 @@ def aggregate_equipped_signature_passives(
     regen_hp_pct: float = 0.0
     regen_mp_pct: float = 0.0
     retaliation_wards: List[Dict[str, Any]] = []
+    stability_shred_bonus: float = 0.0
+    stability_shred_bonuses: List[Dict[str, Any]] = []
 
     for item in items:
         if not isinstance(item, Mapping):
@@ -772,6 +774,15 @@ def aggregate_equipped_signature_passives(
         if isinstance(rw_val, Mapping) and rw_val:
             retaliation_wards.append(dict(rw_val))
 
+        shred_b = max(0.0, float(payload.get("stability_shred_bonus", 0.0) or 0.0))
+        if shred_b > 0.0:
+            stability_shred_bonus += shred_b
+            stability_shred_bonuses.append({
+                "bonus": round(shred_b, 4),
+                "element": str(payload.get("element") or payload.get("theme") or "").strip().lower(),
+                "matching_weakness_only": bool(payload.get("matching_weakness_only", False)),
+            })
+
     return {
         "passives": collected_passives,
         "ids": collected_ids,
@@ -788,6 +799,8 @@ def aggregate_equipped_signature_passives(
             "mp": min(0.08, round(regen_mp_pct, 4)),
         },
         "retaliation_wards": retaliation_wards,
+        "stability_shred_bonus": round(min(0.60, stability_shred_bonus), 4),
+        "stability_shred_bonuses": stability_shred_bonuses,
     }
 
 
@@ -946,6 +959,7 @@ def calculate_combat_attributes(
     raw_non_weapon_ap = 0.0
     raw_elem_amp: Dict[str, float] = {}
     mod_on_hit_debuffs: List[Dict[str, Any]] = []
+    weapon_mod_on_hit_debuffs: List[Dict[str, Any]] = []
     mod_carry_bonus = 0
     cursed_drawbacks: List[Dict[str, Any]] = []
     purified_relics: List[Dict[str, Any]] = []
@@ -1163,7 +1177,8 @@ def calculate_combat_attributes(
                 mod_carry_bonus += _safe_int_attr(mod_b["carry_bonus"])
                 for m_trait in mod_b["functional_traits"]:
                     gear_tags.add(str(m_trait).lower())
-                mod_on_hit_debuffs.extend(dict(d) for d in mod_b["on_hit_debuffs"])
+                if not is_weapon_item:
+                    mod_on_hit_debuffs.extend(dict(d) for d in mod_b["on_hit_debuffs"])
 
             if not is_suppressed_clothing and "block_chance" in meta:
                 block_chance += meta.get("block_chance", 0)
@@ -1374,18 +1389,25 @@ def calculate_combat_attributes(
 
     spell_crit_bonus += float(sig_passives.get("spell_crit_bonus", 0.0) or 0.0)
     style_ap_bonus = min(0.75, max(0.0, style_ap_bonus + float(sig_passives.get("armor_penetration", 0.0) or 0.0) + raw_non_weapon_ap))
+    main_is_2h = bool(
+        main_weapon_meta is not None
+        and str(main_weapon_meta.get("handedness") or "").strip().lower() in ("2h", "two-handed", "two_handed", "two handed")
+    )
     weapon_ap_total = 0.0
     if combat_stance == "offhand_only":
         if offhand_weapon_meta is not None:
             weapon_ap_total += max(0.0, _resolve_base_weapon_ap(offhand_weapon_meta))
             weapon_ap_total += max(0.0, _as_ratio(off_mod_b["stat_deltas"].get("armor_penetration", 0.0)))
+            weapon_mod_on_hit_debuffs.extend(dict(d) for d in off_mod_b["on_hit_debuffs"])
     else:
         if main_weapon_meta is not None:
             weapon_ap_total += max(0.0, _resolve_base_weapon_ap(main_weapon_meta))
             weapon_ap_total += max(0.0, _as_ratio(main_mod_b["stat_deltas"].get("armor_penetration", 0.0)))
-        if combat_stance == "dual_wield" and offhand_weapon_meta is not None:
+            weapon_mod_on_hit_debuffs.extend(dict(d) for d in main_mod_b["on_hit_debuffs"])
+        if combat_stance == "dual_wield" and not main_is_2h and offhand_weapon_meta is not None:
             weapon_ap_total += max(0.0, _resolve_base_weapon_ap(offhand_weapon_meta))
             weapon_ap_total += max(0.0, _as_ratio(off_mod_b["stat_deltas"].get("armor_penetration", 0.0)))
+            weapon_mod_on_hit_debuffs.extend(dict(d) for d in off_mod_b["on_hit_debuffs"])
     total_armor_penetration = min(0.75, max(0.0, style_ap_bonus + weapon_ap_total))
 
     sig_mp_extra = int(sig_passives.get("spell_mp_discount_extra", 0) or 0)
@@ -1615,8 +1637,7 @@ def calculate_combat_attributes(
         # Magic DT baseline (preserved even on enchanted clothing beneath overt armor)
         if not skip_legacy_magic_dt and "magic_dt" in mods:
             total_base_magic_dt += _safe_int_attr(mods.get("magic_dt", 0))
-        if not is_suppressed_dt_clothing or is_anom_item:
-            total_base_magic_dt += _safe_int_attr(mods.get("mdef", 0))
+        total_base_magic_dt += _safe_int_attr(mods.get("mdef", 0))
 
     eff_def_pct = min(0.50, max(-0.50, float(gear_def_pct)))
     if eff_def_pct != 0.0 and total_base_dt > 0:
@@ -1826,6 +1847,7 @@ def calculate_combat_attributes(
         "on_hit_debuffs": list(anom_passives.get("on_hit_debuffs") or []) + [
             dict(d) for d in (sig_passives.get("on_hit_debuffs") or ()) if isinstance(d, dict)
         ] + mod_on_hit_debuffs,
+        "weapon_mod_on_hit_debuffs": weapon_mod_on_hit_debuffs,
         "turn_regen_pct": min(
             0.08,
             round(

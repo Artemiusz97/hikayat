@@ -15,7 +15,8 @@ import db
 from mechanics.combat.awakened_resonance import (
     apply_stability_and_break, compute_stability_shred,
     ensure_autonomous_construct, get_seasonal_weather_shred_mult,
-    get_starting_encounter_pips, update_encounter_pips,
+    get_starting_encounter_pips, resolve_signature_stability_shred_bonus,
+    update_encounter_pips,
 )
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
 from mechanics.items.equipment import parse_equipment_metadata
@@ -372,6 +373,11 @@ def resolve_player_step(
             return 0, "physical"
         norm_atk_a = normalize_anomalous_attribute(atk_attr, fallback=p_attr)
         cat_bonus = 0.25 if any("harmony" in normalize_status_effect(s)["name"].lower() for s in acting_char_data.get("status_effects", [])) else 0.0
+        sig_shred_bonus = resolve_signature_stability_shred_bonus(
+            player_attrs.get("signature_passives"),
+            norm_atk_a,
+            m_obj,
+        )
         w_shred_mult = get_seasonal_weather_shred_mult(
             norm_atk_a,
             seasonal_cmods,
@@ -383,7 +389,7 @@ def resolve_player_step(
             p_arch,
             p_attr,
             m_obj,
-            catalyst_bonus=cat_bonus,
+            catalyst_bonus=cat_bonus + sig_shred_bonus,
             weather_shred_mult=w_shred_mult,
             poise_shred=float(player_attrs.get("poise_shred", 0.0) or 0.0),
         )
@@ -1670,6 +1676,7 @@ def resolve_player_step(
                     try_inflict_status(target_enemy, enemy_attrs, f"{db_proc['status']} [2 turns]", combat_log)
 
         sig_on_hit_debuffs = (player_attrs.get("signature_passives") or {}).get("on_hit_debuffs") or []
+        weapon_mod_on_hit_debuffs = player_attrs.get("weapon_mod_on_hit_debuffs") or []
         step_weapon_hit_landed = any(
             isinstance(h, dict)
             and h.get("attacker") is acting_char_data
@@ -1678,7 +1685,7 @@ def resolve_player_step(
             and (h.get("result") or {}).get("is_weapon_attack")
             for h in (ctx.get("_step_hits") or ())[step_hits_start:]
         )
-        if not reaction_superseded_ailment and sig_on_hit_debuffs and step_weapon_hit_landed and target_enemy and target_enemy.get("hp", 0) > 0:
+        if not reaction_superseded_ailment and (sig_on_hit_debuffs or weapon_mod_on_hit_debuffs) and step_weapon_hit_landed and target_enemy and target_enemy.get("hp", 0) > 0:
             sig_rng = _rng if isinstance(_rng, random.Random) else None
             for db_proc in sig_on_hit_debuffs:
                 if isinstance(db_proc, dict) and db_proc.get("status") and _rng.random() < float(db_proc.get("chance", 0.20) or 0.0):
@@ -1689,6 +1696,20 @@ def resolve_player_step(
                         enemy_attrs,
                         f"{db_proc['status']} [{dur} {dur_unit}]",
                         combat_log,
+                        rng=sig_rng,
+                    )
+            for db_proc in weapon_mod_on_hit_debuffs:
+                if isinstance(db_proc, dict) and db_proc.get("status") and _rng.random() < float(db_proc.get("chance", 0.20) or 0.0):
+                    dur = max(1, int(db_proc.get("duration", 2) or 2))
+                    dur_unit = "turn" if dur == 1 else "turns"
+                    apply_status_with_boss_surge(
+                        target_enemy,
+                        enemy_attrs,
+                        f"{db_proc['status']} [{dur} {dur_unit}]",
+                        boss_telegraph_state,
+                        combat_log,
+                        use_try_inflict=True,
+                        source="weapon_mod",
                         rng=sig_rng,
                     )
 

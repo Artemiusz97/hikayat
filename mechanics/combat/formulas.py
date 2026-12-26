@@ -5,6 +5,7 @@ Combat formulas, DC calculation, damage modifiers, and status effect logic.
 from typing import Any, Mapping, Optional, Union
 import random
 
+from mechanics.items.mods import resolve_item_mod_bonuses
 from mechanics.system.elements import (
     DAMAGE_TYPE_ALIASES,
     TYPE_AFFINITIES,
@@ -230,6 +231,58 @@ def _resolve_base_weapon_ap(weapon_meta: Mapping[str, Any]) -> float:
     return 0.0
 
 
+def _resolve_weapon_mod_ap(mod_bonuses: Mapping[str, Any]) -> float:
+    """Resolve positive armor penetration bonus ratio from installed weapon mods."""
+    stat_deltas = mod_bonuses.get("stat_deltas") if isinstance(mod_bonuses, Mapping) else None
+    if not isinstance(stat_deltas, Mapping):
+        return 0.0
+    try:
+        raw_ap = float(stat_deltas.get("armor_penetration", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    ratio = (raw_ap / 100.0) if abs(raw_ap) > 1.0 else raw_ap
+    return max(0.0, ratio)
+
+
+def _resolve_weapon_elem_convert(
+    weapon_meta: Mapping[str, Any],
+    chosen_dmg_type: str,
+    *,
+    mod_bonuses: Optional[Mapping[str, Any]] = None,
+) -> tuple[str, float]:
+    """Resolve `(convert_type, convert_pct)` honoring coating/explicit overrides before mods and anomalous fallback."""
+    convert_pct = float(weapon_meta.get("elem_convert_pct", 0.0) or 0.0)
+    convert_type = str(weapon_meta.get("elem_convert_type") or "").strip().lower()
+    if convert_pct <= 0.0 or not convert_type:
+        stat_mods = weapon_meta.get("stat_modifiers")
+        if isinstance(stat_mods, Mapping):
+            for sm_k, sm_v in stat_mods.items():
+                if str(sm_k).endswith("_convert") and float(sm_v or 0.0) > 0.0:
+                    convert_type = str(sm_k).split("_", 1)[0].strip().lower()
+                    convert_pct = float(sm_v)
+                    break
+    if convert_pct <= 0.0 or not convert_type:
+        resolved_mods = mod_bonuses if isinstance(mod_bonuses, Mapping) else resolve_item_mod_bonuses(weapon_meta)
+        mod_ec = resolved_mods.get("elem_convert") if isinstance(resolved_mods, Mapping) else None
+        if isinstance(mod_ec, Mapping):
+            for ec_k, ec_v in mod_ec.items():
+                val = float(ec_v or 0.0)
+                if ec_k and val > 0.0:
+                    convert_type = str(ec_k).strip().lower()
+                    convert_pct = val
+                    break
+    anom_w_elem = str(weapon_meta.get("anomalous_element") or "").strip().lower()
+    if (
+        anom_w_elem
+        and anom_w_elem not in ("physical", "ballistic", "none")
+        and convert_pct <= 0.0
+        and not is_elemental_type(chosen_dmg_type)
+    ):
+        convert_type = anom_w_elem
+        convert_pct = 0.65
+    return convert_type, convert_pct
+
+
 _REACTION_CONSUME_ALIASES: dict[str, frozenset[str]] = {
     "soaked": frozenset({"soaked", "drenched", "wet"}),
     "burned": frozenset({"burn", "burned", "ignite", "ignited"}),
@@ -290,6 +343,9 @@ def _consume_reaction_status(
                     kept.append(entry)
                 consumed_any = True
                 continue
+            if decrement_one_stack and consumed_any:
+                kept.append(entry)
+                continue
             consumed_any = True
             continue
         kept.append(entry)
@@ -323,25 +379,7 @@ def resolve_weapon_hit_damage_channel(
         else:
             chosen_dmg_type = "physical"
 
-    convert_pct = float(weapon_meta.get("elem_convert_pct", 0.0) or 0.0)
-    convert_type = str(weapon_meta.get("elem_convert_type") or "").strip().lower()
-    if convert_pct <= 0.0 or not convert_type:
-        stat_mods = weapon_meta.get("stat_modifiers")
-        if isinstance(stat_mods, Mapping):
-            for sm_k, sm_v in stat_mods.items():
-                if str(sm_k).endswith("_convert") and float(sm_v or 0.0) > 0.0:
-                    convert_type = str(sm_k).split("_", 1)[0].strip().lower()
-                    convert_pct = float(sm_v)
-                    break
-    anom_w_elem = str(weapon_meta.get("anomalous_element") or "").strip().lower()
-    if (
-        anom_w_elem
-        and anom_w_elem not in ("physical", "ballistic", "none")
-        and convert_pct <= 0.0
-        and not is_elemental_type(chosen_dmg_type)
-    ):
-        convert_type = anom_w_elem
-        convert_pct = 0.65
+    convert_type, convert_pct = _resolve_weapon_elem_convert(weapon_meta, chosen_dmg_type)
 
     incoming_type = convert_type if (convert_pct > 0.0 and convert_type) else chosen_dmg_type
     if not attack_subtype:
@@ -401,7 +439,7 @@ def apply_elemental_reaction_on_hit(
     bonus_damage_applied = False
     if apply_bonus_damage is not None and bonus_dmg > 0:
         applied_bonus_damage = int(apply_bonus_damage(bonus_dmg) or 0)
-        bonus_damage_applied = True
+        bonus_damage_applied = applied_bonus_damage > 0
 
     apply_status = reaction.get("apply_status")
     applied_status = False
@@ -438,9 +476,8 @@ def apply_elemental_reaction_on_hit(
         r_label = _REACTION_LABELS.get(r_id, r_id.replace("_", " ").title())
         t_name = str(target.get("name") or "Target")
         notes: list[str] = []
-        bonus_dmg = int(reaction.get("bonus_damage", 0) or 0)
-        if bonus_dmg > 0:
-            notes.append(f"+{bonus_dmg} burst damage")
+        if applied_bonus_damage > 0:
+            notes.append(f"+{applied_bonus_damage} burst damage")
         if apply_status and applied_status:
             notes.append(f"applied {str(apply_status).split('[', 1)[0].strip()}")
         elif boss_surge_intercepted:
@@ -637,20 +674,14 @@ def calculate_tactical_damage(
     target_resistances = defender_attrs.get("resistances", [])
     target_weaknesses = defender_attrs.get("weaknesses", [])
 
-    # Check for elemental conversion or Anomalous elemental weapon channel early
-    convert_pct = float(weapon_meta.get("elem_convert_pct", 0.0))
-    convert_type = weapon_meta.get("elem_convert_type")
-    if convert_pct <= 0:
-        stat_mods = weapon_meta.get("stat_modifiers", {})
-        for sm_k, sm_v in stat_mods.items():
-            if sm_k.endswith("_convert") and float(sm_v) > 0:
-                convert_type = sm_k.split("_")[0]
-                convert_pct = float(sm_v)
-                break
-    anom_w_elem = str(weapon_meta.get("anomalous_element") or "").strip().lower()
-    if anom_w_elem and anom_w_elem not in ("physical", "ballistic", "none") and convert_pct <= 0 and not is_magical:
-        convert_type = anom_w_elem
-        convert_pct = 0.65
+    # Check for elemental conversion or Anomalous elemental weapon channel early (coatings override mods)
+    weapon_mod_bonuses = resolve_item_mod_bonuses(weapon_meta)
+    weapon_mod_ap = _resolve_weapon_mod_ap(weapon_mod_bonuses)
+    convert_type, convert_pct = _resolve_weapon_elem_convert(
+        weapon_meta,
+        chosen_dmg_type,
+        mod_bonuses=weapon_mod_bonuses,
+    )
 
     is_non_corporeal = (
         str(defender_attrs.get("physicality") or "").strip().lower() == "non_corporeal"
@@ -769,7 +800,7 @@ def calculate_tactical_damage(
             effective_dt = (gear_dt + innate_phys_dt) * dt_scale
 
         # Armor Penetration resolution (strictly capped at 75% max = 0.75)
-        raw_ap = _resolve_base_weapon_ap(weapon_meta)
+        raw_ap = _resolve_base_weapon_ap(weapon_meta) + weapon_mod_ap
         if not is_enemy_attacker:
             raw_ap += float(attacker_attrs.get("style_ap_bonus", 0.0) or 0.0)
         ap_ratio = min(0.75, max(0.0, raw_ap))
@@ -851,8 +882,11 @@ def calculate_tactical_damage(
         is_combat_vanished = bool(attacker_attrs.get("combat_vanished") or stance == "stealth")
         is_ambush = bool(attacker_attrs.get("is_ambush") or (has_stealth and turn_one) or is_combat_vanished)
         is_backstab = bool(is_combat_vanished or attacker_attrs.get("is_backstab"))
+        ambush_affix = min(0.50, max(0.0, float(attacker_attrs.get("ambush_bonus", 0.0) or 0.0)))
         if is_ambush or is_backstab:
-            base_dmg *= 1.50
+            base_dmg *= 1.50 * (1.0 + ambush_affix)
+        elif turn_one and ambush_affix > 0.0:
+            base_dmg *= (1.0 + ambush_affix)
 
     effective_matchup = elem_mult if is_magical else phys_mult
 
@@ -888,7 +922,7 @@ def calculate_tactical_damage(
         if random.random() < 0.25:
             stagger_inflicted = True
 
-    raw_ap = _resolve_base_weapon_ap(weapon_meta)
+    raw_ap = _resolve_base_weapon_ap(weapon_meta) + weapon_mod_ap
     if not is_enemy_attacker:
         raw_ap += float(attacker_attrs.get("style_ap_bonus", 0.0) or 0.0)
     if (is_ambush or is_backstab) and not is_enemy_attacker:

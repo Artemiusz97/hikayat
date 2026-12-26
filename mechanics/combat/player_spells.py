@@ -413,6 +413,9 @@ def resolve_player_spell_action(
                         _finalize_spell_hit(m, m_attrs, sp_dmg_loop, actual_aoe_dmg, _shred_aoe, _attr_aoe)
                     else:
                         post_resolve_fn(m, _shred_aoe, _attr_aoe)
+                else:
+                    m.pop("_will_breach_this_hit", None)
+                    m.pop("_pierce_temp_hp_this_hit", None)
 
         elif target_type == "chain":
             living = [m for m in enemies if m.get("hp", 0) > 0]
@@ -441,6 +444,9 @@ def resolve_player_spell_action(
                         _finalize_spell_hit(m, m_attrs, sp_dmg_loop, actual_ch_dmg, _shred_ch, _attr_ch)
                     else:
                         post_resolve_fn(m, _shred_ch, _attr_ch)
+                else:
+                    m.pop("_will_breach_this_hit", None)
+                    m.pop("_pierce_temp_hp_this_hit", None)
 
         else:
             sp_dmg_st = sp_dmg_loop
@@ -501,6 +507,9 @@ def resolve_player_spell_action(
                         _finalize_spell_hit(target_enemy, enemy_attrs, sp_dmg_st, actual_st_dmg, _shred_st, _attr_st)
                     else:
                         post_resolve_fn(target_enemy, _shred_st, _attr_st)
+                else:
+                    target_enemy.pop("_will_breach_this_hit", None)
+                    target_enemy.pop("_pierce_temp_hp_this_hit", None)
             else:
                 combat_log.append(
                     f"💨 **{acting_char_name}** cast **{spell['name']}** on **{target_enemy['name']}**, but the spell missed!"

@@ -3892,6 +3892,7 @@
     "no_compatible_mods": "Keine kompatiblen Mods verfügbar.",
     "mod_refund_preview": "Erstattung: +{{amount}}",
     "mod_group_occupied": "Montagegruppe belegt",
+    "mod_already_installed": "Installiert",
     "conversion_mod_conflict": "Nur ein Elementarwandlungs-Mod erlaubt",
     "added_affixes": "Hinzugefügte Affixe",
     "removed_affixes": "Entfernte Affixe",

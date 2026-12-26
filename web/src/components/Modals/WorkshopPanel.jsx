@@ -1053,7 +1053,12 @@ const WorkshopPanel = ({
                                         <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-black/50 text-gray-300 border border-fantasy-border/45 leading-snug">
                                           T{mod.tier || 1}
                                         </span>
-                                        {isConvBlocked && (
+                                        {isInstalled && (
+                                          <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-200 border border-emerald-700/55 leading-snug">
+                                            {t('workshop.mod_already_installed', 'Installed')}
+                                          </span>
+                                        )}
+                                        {!isInstalled && isConvBlocked && (
                                           <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-200 border border-amber-700/55 leading-snug">
                                             {t(
                                               'workshop.conversion_mod_conflict',
@@ -1061,7 +1066,7 @@ const WorkshopPanel = ({
                                             )}
                                           </span>
                                         )}
-                                        {!isConvBlocked && isGroupBlocked && (
+                                        {!isInstalled && !isConvBlocked && isGroupBlocked && (
                                           <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-slate-900/75 text-gray-300 border border-fantasy-border/55 leading-snug">
                                             {t('workshop.mod_group_occupied', 'Mount group occupied')}
                                           </span>

@@ -3892,6 +3892,7 @@
     "no_compatible_mods": "No compatible mods available.",
     "mod_refund_preview": "Refund: +{{amount}}",
     "mod_group_occupied": "Mount group occupied",
+    "mod_already_installed": "Installed",
     "conversion_mod_conflict": "Only one elemental conversion mod allowed",
     "added_affixes": "Added Affixes",
     "removed_affixes": "Removed Affixes",

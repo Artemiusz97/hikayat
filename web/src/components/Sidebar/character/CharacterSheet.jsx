@@ -1475,7 +1475,7 @@ const CharacterSheet = ({
                       {wardsModel.groupedWardRows.map((row) => (
                         <span
                           key={row.key}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words ${row.chipClass}`}
+                          className={`inline-flex flex-wrap max-w-full min-w-0 items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words ${row.chipClass}`}
                         >
                           <span>{row.label}</span>
                           <span className="font-mono tabular-nums">
@@ -1496,7 +1496,7 @@ const CharacterSheet = ({
                       {wardsModel.resistanceRows.map((row) => (
                         <span
                           key={row.key}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words ${
+                          className={`inline-flex flex-wrap max-w-full min-w-0 items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words ${
                             row.pct < 0
                               ? 'bg-rose-950/70 text-rose-200 border-rose-700/60'
                               : 'bg-teal-950/60 text-teal-200 border-teal-700/55'
@@ -1521,7 +1521,7 @@ const CharacterSheet = ({
                       {wardsModel.regenRows.map((row) => (
                         <span
                           key={row.key}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words bg-emerald-950/55 text-emerald-200 border-emerald-700/55"
+                          className="inline-flex flex-wrap max-w-full min-w-0 items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words bg-emerald-950/55 text-emerald-200 border-emerald-700/55"
                         >
                           <span className="font-mono tabular-nums">{row.display}</span>
                           <span>{row.label}</span>
@@ -1540,7 +1540,7 @@ const CharacterSheet = ({
                       {wardsModel.statusResRows.map((row) => (
                         <span
                           key={row.key}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words bg-sky-950/55 text-sky-200 border-sky-700/55"
+                          className="inline-flex flex-wrap max-w-full min-w-0 items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words bg-sky-950/55 text-sky-200 border-sky-700/55"
                         >
                           <span>{row.label}</span>
                           <span className="font-mono tabular-nums">

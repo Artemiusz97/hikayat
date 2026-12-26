@@ -230,6 +230,54 @@ def get_seasonal_weather_shred_mult(
     return round(max(0.5, min(2.0, mult)), 4)
 
 
+def _target_matches_weakness(target: Optional[Mapping[str, Any]], atk_a: str) -> bool:
+    if not isinstance(target, Mapping):
+        return False
+    weak_raw = list(target.get("weaknesses") or ()) + list(target.get("revealed_weaknesses") or ())
+    weak_list = [
+        map_element_to_anomalous_stability(w)
+        if map_element_to_anomalous_stability(w) in ANOMALOUS_ATTRIBUTES
+        else normalize_anomalous_attribute(w)
+        for w in weak_raw
+    ]
+    return (atk_a in weak_list) or _has_implanted_weakness(dict(target), atk_a)
+
+
+def resolve_signature_stability_shred_bonus(
+    sig_passives: Optional[Mapping[str, Any]],
+    attack_attr: str,
+    target: Optional[Mapping[str, Any]] = None,
+) -> float:
+    """Resolve Grade I (E3) mythic signature stability shred bonuses matching attack element & weakness."""
+    if not isinstance(sig_passives, Mapping):
+        return 0.0
+    entries = sig_passives.get("stability_shred_bonuses") or ()
+    if not entries:
+        return 0.0
+    atk_a = map_element_to_anomalous_stability(attack_attr)
+    if atk_a not in ANOMALOUS_ATTRIBUTES:
+        atk_a = normalize_anomalous_attribute(attack_attr)
+    hits_weakness = _target_matches_weakness(target, atk_a)
+    total = 0.0
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            continue
+        bonus = max(0.0, float(entry.get("bonus", 0.0) or 0.0))
+        if bonus <= 0.0:
+            continue
+        entry_elem_raw = str(entry.get("element") or "").strip().lower()
+        if entry_elem_raw:
+            entry_elem = map_element_to_anomalous_stability(entry_elem_raw)
+            if entry_elem not in ANOMALOUS_ATTRIBUTES:
+                entry_elem = normalize_anomalous_attribute(entry_elem_raw)
+            if entry_elem != atk_a:
+                continue
+        if bool(entry.get("matching_weakness_only", False)) and not hits_weakness:
+            continue
+        total += bonus
+    return min(0.60, round(total, 4))
+
+
 def compute_stability_shred(
     base_shred: int,
     attack_attr: str,
@@ -250,13 +298,7 @@ def compute_stability_shred(
     if atk_a not in ANOMALOUS_ATTRIBUTES:
         atk_a = normalize_anomalous_attribute(attack_attr)
     arch = str(attacker_arch or "vanguard").strip().lower()
-    weak_list = [
-        map_element_to_anomalous_stability(w)
-        if map_element_to_anomalous_stability(w) in ANOMALOUS_ATTRIBUTES
-        else normalize_anomalous_attribute(w)
-        for w in (target.get("weaknesses") or [])
-    ]
-    hits_weakness = (atk_a in weak_list) or _has_implanted_weakness(target, atk_a)
+    hits_weakness = _target_matches_weakness(target, atk_a)
 
     hidden_raw = target.get("hidden_weakness")
     hidden_mapped = (

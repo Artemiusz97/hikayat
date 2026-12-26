@@ -3892,6 +3892,7 @@
     "no_compatible_mods": "暂无兼容改装件。",
     "mod_refund_preview": "退还：+{{amount}}",
     "mod_group_occupied": "安装位组已占用",
+    "mod_already_installed": "已安装",
     "conversion_mod_conflict": "每件武器仅限安装一个元素转化改装件",
     "added_affixes": "新增词条",
     "removed_affixes": "移除词条",

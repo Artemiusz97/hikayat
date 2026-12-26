@@ -268,9 +268,11 @@ def calculate_spell_damage(
     gear_dr = def_attrs.get("gear_dr") or {}
     ch_gear_dr = _lookup_gear_dr(gear_dr, damage_type)
     if is_elem:
-        total_dr = max(-0.50, min(0.85, (ch_gear_dr + innate_magic_dr) * (1.0 - sunder_pct)))
+        raw_dr = ch_gear_dr + innate_magic_dr
+        total_dr = max(-0.50, min(0.85, (raw_dr * (1.0 - sunder_pct)) if raw_dr > 0 else raw_dr))
     else:
-        total_dr = max(-0.50, min(0.85, ch_gear_dr * (1.0 - sunder_pct)))
+        raw_dr = ch_gear_dr
+        total_dr = max(-0.50, min(0.85, (raw_dr * (1.0 - sunder_pct)) if raw_dr > 0 else raw_dr))
     damage_after_dr = raw_damage * (1.0 - total_dr)
 
     if pierces_dt:
