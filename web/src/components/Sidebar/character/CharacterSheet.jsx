@@ -367,8 +367,10 @@ const buildWardsAndPassivesModel = (character, ca, t, scenarioKey) => {
       for (const wk of Object.keys(GROUPED_WARD_CLUSTERS)) {
         const hasItemWard = Object.prototype.hasOwnProperty.call(itemWards, wk);
         let add = Number(hasItemWard ? itemWards[wk] : statMods[wk]) || 0;
-        for (const modRec of installedMods) {
-          add += Number(modRec?.deltas?.[wk] || 0) || 0;
+        if (!hasItemWard) {
+          for (const modRec of installedMods) {
+            add += Number(modRec?.deltas?.[wk] || 0) || 0;
+          }
         }
         const rounded = Math.round(add);
         if (rounded !== 0) {
@@ -552,6 +554,28 @@ const buildWardsAndPassivesModel = (character, ca, t, scenarioKey) => {
     anomalousPassiveRows.push({ key, label: clean });
   };
 
+  const ampLabel = t('affixes.elemental_amp', 'Elemental Amp');
+  const emittedAmpEls = new Set();
+  const pushElemAmpEntries = (ampMap, keyPrefix) => {
+    if (!ampMap || typeof ampMap !== 'object' || Array.isArray(ampMap)) return;
+    for (const [el, v] of Object.entries(ampMap)) {
+      const canonEl = String(el || '').trim().toLowerCase() === 'aether'
+        ? 'aether'
+        : resolveCanonicalElement(el);
+      if (!canonEl || emittedAmpEls.has(canonEl)) continue;
+      const num = Number(v);
+      if (!Number.isFinite(num) || num === 0) continue;
+      const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+      if (pct !== 0) {
+        emittedAmpEls.add(canonEl);
+        pushAnomLabel(
+          `${keyPrefix}-${canonEl}`,
+          `${pct > 0 ? `+${pct}` : pct}% ${resolveElementLabel(t, el, scenarioKey)} (${ampLabel})`
+        );
+      }
+    }
+  };
+
   const rawAnom = safeCa.anomalous_passives;
   if (Array.isArray(rawAnom) && rawAnom.length > 0) {
     rawAnom.forEach((p, idx) => {
@@ -566,42 +590,37 @@ const buildWardsAndPassivesModel = (character, ca, t, scenarioKey) => {
       rawAnom.named_buffs && typeof rawAnom.named_buffs === 'object' ? rawAnom.named_buffs : {};
     for (const [bName, bObj] of Object.entries(namedBuffs)) {
       if (!bObj || typeof bObj !== 'object') continue;
+      const rawBuffName = String(bObj.buff_name || '').trim();
+      const displayBuffName = rawBuffName || formatStatKeyHumanLabel(bName, t, scenarioKey);
       if (bObj.label) {
         pushAnomLabel(`buff-${bName}`, bObj.label);
       } else if (bObj.stat_target && bObj.bonus_val) {
         const bVal = Number(bObj.bonus_val);
+        const targetLabel = formatStatKeyHumanLabel(bObj.stat_target, t, scenarioKey);
         pushAnomLabel(
           `buff-${bName}`,
-          `${bObj.buff_name || bName}: ${bVal > 0 ? `+${bVal}` : bVal} ${bObj.stat_target}`
+          `${displayBuffName}: ${bVal > 0 ? `+${bVal}` : bVal} ${targetLabel}`
         );
       } else {
-        pushAnomLabel(`buff-${bName}`, bObj.buff_name || bName);
+        pushAnomLabel(`buff-${bName}`, displayBuffName);
       }
     }
-    const elemAmp =
-      rawAnom.elemental_amp && typeof rawAnom.elemental_amp === 'object' ? rawAnom.elemental_amp : {};
-    for (const [el, v] of Object.entries(elemAmp)) {
-      const num = Number(v);
-      if (!Number.isFinite(num) || num === 0) continue;
-      const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
-      if (pct !== 0) {
-        pushAnomLabel(
-          `amp-${el}`,
-          `${pct > 0 ? `+${pct}` : pct}% ${resolveElementLabel(t, el, scenarioKey)} Amp`
-        );
-      }
-    }
+    pushElemAmpEntries(rawAnom.elemental_amp, 'amp');
     if (Array.isArray(rawAnom.on_hit_debuffs)) {
       rawAnom.on_hit_debuffs.forEach((db, idx) => {
         if (!db || typeof db !== 'object') return;
         const statusName = String(db.status || db.ailment || '').trim();
         if (!statusName) return;
+        const statusKey = statusName.toLowerCase().replace(/[\s-]+/g, '_');
+        const statusFallback = formatStatKeyHumanLabel(statusKey, t, scenarioKey) || statusName;
+        const localizedStatus = t(`conditions.${statusKey}`, statusFallback);
         const ch = Number(db.chance ?? db.proc_chance ?? 0);
         const pct = ch > 0 ? `${Math.round(ch <= 1 ? ch * 100 : ch)}% ` : '';
-        pushAnomLabel(`debuff-${idx}-${statusName}`, `${pct}${statusName}`);
+        pushAnomLabel(`debuff-${idx}-${statusKey}`, `${pct}${localizedStatus}`);
       });
     }
   }
+  pushElemAmpEntries(safeCa.elemental_amp, 'ca-amp');
   if (anomalousPassiveRows.length === 0) {
     equippedItems.forEach((item, idx) => {
       const pc = extractGearPassivesAndCurse(item, t, scenarioKey);
@@ -643,6 +662,7 @@ const buildWardsAndPassivesModel = (character, ca, t, scenarioKey) => {
   }
 
   // 7. Cursed Relic Warnings
+  const hpDrainSuffix = `${t('common.hp', 'HP')}/t`;
   const cursedRows = [];
   const normalizeCurse = (entry, fallbackItemName, key) => {
     if (!entry || typeof entry !== 'object') return null;
@@ -650,15 +670,17 @@ const buildWardsAndPassivesModel = (character, ca, t, scenarioKey) => {
     const rawDesc = String(entry.label || entry.description || '').trim();
     const detail = rawDesc && rawDesc.toLowerCase() !== 'cursed' ? rawDesc : '';
     const penalties = [];
+    let hasHpDrain = false;
     const hpDrain = Math.round(Number(entry.hp_drain_per_turn || 0) || 0);
     if (hpDrain > 0) {
-      penalties.push(`-${hpDrain} HP/t`);
+      hasHpDrain = true;
+      penalties.push(`-${hpDrain} ${hpDrainSuffix}`);
     }
     const resPen = Math.round(Number(entry.res_penalty_pct || 0) || 0);
     if (resPen > 0 && entry.element) {
       penalties.push(`-${resPen}% ${resolveElementLabel(t, entry.element, scenarioKey)}`);
     }
-    return { key, itemName, detail, penalties };
+    return { key, itemName, detail, penalties, hasHpDrain };
   };
 
   if (Array.isArray(safeCa.cursed_drawbacks) && safeCa.cursed_drawbacks.length > 0) {
@@ -683,15 +705,13 @@ const buildWardsAndPassivesModel = (character, ca, t, scenarioKey) => {
   }
 
   const standaloneDrain = Math.round(Number(safeCa.cursed_hp_drain_per_turn || 0) || 0);
-  if (
-    standaloneDrain > 0 &&
-    !cursedRows.some((row) => row.penalties.some((p) => p.includes('HP/t')))
-  ) {
+  if (standaloneDrain > 0 && !cursedRows.some((row) => row.hasHpDrain)) {
     cursedRows.push({
       key: 'curse-hp-drain',
       itemName: t('equipment.cursed_relic', 'Cursed Relic'),
       detail: '',
-      penalties: [`-${standaloneDrain} HP/t`],
+      penalties: [`-${standaloneDrain} ${hpDrainSuffix}`],
+      hasHpDrain: true,
     });
   }
 
