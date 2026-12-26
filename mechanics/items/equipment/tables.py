@@ -4,80 +4,423 @@ Equipment tier definitions, archetype mappings, affix pools, and scenario vocabu
 """
 from typing import Dict, Any, List, Tuple
 
+from content.scenario_data import (
+    is_anomalous_incursions_scenario,
+    is_magic_enabled_scenario,
+    resolve_scenario_key,
+    resolve_tag_keys,
+)
+
 # -----------------------------------------------------------------------------
 # 1. ARCHETYPES & ATTRIBUTE TAXONOMY
 # -----------------------------------------------------------------------------
 
 # -----------------------------------------------------------------------------
-# 2. RARITY & TIER DEFINITIONS (DUAL-AXIS & LEGACY)
+# 2. RARITY & TIER DEFINITIONS (DUAL-AXIS 4x4 & LEGACY READ-COMPAT)
 # -----------------------------------------------------------------------------
 
-ENCHANTMENT_TIERS: Tuple[str, ...] = ("none", "tier_3", "tier_2", "tier_1")
-QUALITY_TIERS: Tuple[str, ...] = ("worn", "regular", "high_quality", "masterwork")
+QUALITY_TIERS: Tuple[str, ...] = ("crude", "standard", "fine", "masterwork")
+ENCHANTMENT_TIERS: Tuple[str, ...] = ("none", "minor", "major", "mythic")
+
+QUALITY_TIER_ALIASES: Dict[str, str] = {
+    "crude": "crude",
+    "worn": "crude",
+    "q1": "crude",
+    "standard": "standard",
+    "regular": "standard",
+    "q2": "standard",
+    "fine": "fine",
+    "high_quality": "fine",
+    "fine_wrought": "fine",
+    "fine-wrought": "fine",
+    "q3": "fine",
+    "masterwork": "masterwork",
+    "q4": "masterwork",
+}
+
+ENCHANTMENT_TIER_ALIASES: Dict[str, str] = {
+    "none": "none",
+    "mundane": "none",
+    "unenchanted": "none",
+    "uninfused": "none",
+    "e0": "none",
+    "minor": "minor",
+    "tier_3": "minor",
+    "t3": "minor",
+    "e1": "minor",
+    "major": "major",
+    "tier_2": "major",
+    "t2": "major",
+    "e2": "major",
+    "mythic": "mythic",
+    "tier_1": "mythic",
+    "t1": "mythic",
+    "legendary": "mythic",
+    "e3": "mythic",
+}
 
 QUALITY_NAMES: Dict[str, str] = {
-    "worn": "Worn",
-    "regular": "Standard",
-    "high_quality": "High Quality",
+    "crude": "Crude",
+    "standard": "Standard",
+    "fine": "Fine-Wrought",
     "masterwork": "Masterwork",
+    # Legacy read-compat aliases
+    "worn": "Crude",
+    "regular": "Standard",
+    "high_quality": "Fine-Wrought",
 }
 
 ENCHANTMENT_NAMES: Dict[str, str] = {
     "none": "Mundane",
+    "minor": "Minor Enchantment",
+    "major": "Major Enchantment",
+    "mythic": "Mythic Relic",
+    # Legacy read-compat aliases
     "tier_3": "Minor Enchantment",
     "tier_2": "Major Enchantment",
-    "tier_1": "Legendary Enchantment",
+    "tier_1": "Mythic Relic",
 }
 
 QUALITY_STAT_MULTIPLIERS: Dict[str, float] = {
-    "worn": 0.80,
+    "crude": 0.85,
+    "standard": 1.00,
+    "fine": 1.15,
+    "masterwork": 1.30,
+    # Legacy read-compat aliases
+    "worn": 0.85,
     "regular": 1.00,
     "high_quality": 1.15,
-    "masterwork": 1.30,
 }
 QUALITY_MULTIPLIERS = QUALITY_STAT_MULTIPLIERS
 
 QUALITY_PRICE_MULTIPLIERS: Dict[str, float] = {
-    "worn": 0.50,
+    "crude": 0.55,
+    "standard": 1.00,
+    "fine": 1.80,
+    "masterwork": 3.20,
+    # Legacy read-compat aliases
+    "worn": 0.55,
     "regular": 1.00,
     "high_quality": 1.80,
-    "masterwork": 3.00,
 }
 QUALITY_PRICING_MULTIPLIERS = QUALITY_PRICE_MULTIPLIERS
 MERCHANT_QUALITY_MULTIPLIERS = QUALITY_PRICE_MULTIPLIERS
 
 ENCHANTMENT_PREMIUMS: Dict[str, int] = {
     "none": 0,
-    "tier_3": 100,
-    "tier_2": 350,
-    "tier_1": 1200,
+    "minor": 120,
+    "major": 400,
+    "mythic": 1350,
+    # Legacy read-compat aliases
+    "tier_3": 120,
+    "tier_2": 400,
+    "tier_1": 1350,
 }
 ENCHANTMENT_PRICE_PREMIUMS = ENCHANTMENT_PREMIUMS
 ENCHANTMENT_FLAT_PREMIUMS = ENCHANTMENT_PREMIUMS
 MERCHANT_ENCHANTMENT_PREMIUMS = ENCHANTMENT_PREMIUMS
 
 QUALITY_AFFINITY_BONUS: Dict[str, int] = {
+    "crude": 0,
+    "standard": 0,
+    "fine": 2,
+    "masterwork": 4,
+    # Legacy read-compat aliases
     "worn": 0,
     "regular": 0,
     "high_quality": 2,
-    "masterwork": 4,
 }
+
+QUALITY_LABELS_BY_GENRE: Dict[str, Dict[str, Dict[str, str]]] = {
+    "fantasy": {
+        "gear": {"crude": "Crude", "standard": "Standard", "fine": "Fine-Wrought", "masterwork": "Masterwork"},
+        "clothing": {"crude": "Homespun", "standard": "Standard", "fine": "Tailored", "masterwork": "Royal Couture"},
+    },
+    "modern": {
+        "gear": {"crude": "Surplus", "standard": "Factory-Issue", "fine": "Match-Grade", "masterwork": "Custom-Built"},
+        "clothing": {"crude": "Thrifted", "standard": "Everyday", "fine": "Boutique", "masterwork": "Artisanal"},
+    },
+    "high_school": {
+        "gear": {"crude": "Surplus", "standard": "Factory-Issue", "fine": "Match-Grade", "masterwork": "Custom-Built"},
+        "clothing": {"crude": "Thrifted", "standard": "Everyday", "fine": "Boutique", "masterwork": "Artisanal"},
+        "props": {"crude": "Budget", "standard": "Everyday", "fine": "Premium", "masterwork": "Artisanal"},
+    },
+    "sci_fi": {
+        "gear": {"crude": "Scrap-Built", "standard": "Mil-Spec", "fine": "Calibrated", "masterwork": "Apex Prototype"},
+        "clothing": {"crude": "Street-Grade", "standard": "Standard-Cut", "fine": "Designer-Line", "masterwork": "Signature Couture"},
+    },
+    "steampunk": {
+        "gear": {"crude": "Rough-Cast", "standard": "Workshop-Grade", "fine": "Clockwork-Fitted", "masterwork": "Grand Artificer's"},
+        "clothing": {"crude": "Plain-Weave", "standard": "Haberdashery", "fine": "Bespoke", "masterwork": "Salon Couture"},
+    },
+    "nuclear_post_apocalypse": {
+        "gear": {"crude": "Makeshift", "standard": "Salvaged", "fine": "Reinforced", "masterwork": "Pre-War Mint"},
+        "clothing": {"crude": "Patched", "standard": "Scavenged", "fine": "Mended", "masterwork": "Vault Heirloom"},
+    },
+}
+
+ENCHANTMENT_LABELS_BY_GENRE: Dict[str, Dict[str, str]] = {
+    "fantasy": {
+        "none": "Unenchanted",
+        "minor": "Minor Enchantment",
+        "major": "Major Enchantment",
+        "mythic": "Mythic Relic",
+    },
+    "steampunk": {
+        "none": "Uninfused",
+        "minor": "Aether-Touched",
+        "major": "Aether-Infused",
+        "mythic": "Aetheric Masterpiece",
+    },
+    "anomalous": {
+        "none": "Mundane",
+        "minor": "Grade III — Latent",
+        "major": "Grade II — Resonant",
+        "mythic": "Grade I — Sovereign",
+    },
+    "non_magic": {
+        "none": "Mundane",
+        "minor": "Mundane",
+        "major": "Mundane",
+        "mythic": "Mundane",
+    },
+}
+
+
+def _resolve_label_genre_family(scenario: dict | str | None) -> str:
+    """Resolve scenario string or dict into a QUALITY_LABELS_BY_GENRE family key."""
+    if is_anomalous_incursions_scenario(scenario):
+        return "modern"
+    if isinstance(scenario, dict):
+        raw_tags = scenario.get("tags")
+        tags = resolve_tag_keys(raw_tags) if raw_tags else []
+        raw_str = str(scenario.get("key") or scenario.get("scenario") or "").strip().lower()
+    else:
+        raw_str = str(scenario or "fantasy").strip().lower()
+        if raw_str in ("modern", "anomalous"):
+            return "modern"
+        if raw_str.startswith("custom_combinator_"):
+            tags = resolve_tag_keys(raw_str[len("custom_combinator_"):])
+        else:
+            resolved = resolve_scenario_key(raw_str)
+            tags = resolve_tag_keys(resolved)
+
+    tag_set = set(tags)
+    if "steampunk" in tag_set or "steampunk" in raw_str:
+        return "steampunk"
+    if tag_set & {"cyberpunk", "space"} or any(w in raw_str for w in ("cyberpunk", "sci_fi", "scifi")):
+        return "sci_fi"
+    if "post_apocalypse" in tag_set or any(w in raw_str for w in ("post_apocalypse", "postapoc", "nuclear")):
+        return "nuclear_post_apocalypse"
+    if tag_set & {"high_school", "slice_of_life"} or any(w in raw_str for w in ("high_school", "slice_of_life")):
+        return "high_school"
+    if "urban_fantasy" in tag_set or "modern" in raw_str:
+        return "modern"
+    return "fantasy"
+
+
+def get_tier_display_label(
+    tier_key: str,
+    *,
+    axis: str,
+    scenario: dict | str | None = "fantasy",
+    item_category: str = "gear",
+) -> str:
+    """Return the genre- and category-aware display label for a quality or enchantment tier."""
+    axis_norm = str(axis or "quality").strip().lower()
+    if axis_norm in ("enchantment", "e"):
+        raw_e = str(tier_key or "none").strip().lower().replace(" ", "_").replace("-", "_")
+        canon_e = ENCHANTMENT_TIER_ALIASES.get(raw_e, "none")
+        if not is_magic_enabled_scenario(scenario):
+            return ENCHANTMENT_LABELS_BY_GENRE["non_magic"]["none"]
+        raw_str = str(scenario or "").strip().lower() if not isinstance(scenario, dict) else str(
+            scenario.get("key") or scenario.get("scenario") or ""
+        ).strip().lower()
+        if is_anomalous_incursions_scenario(scenario) or "anomalous" in raw_str:
+            ench_family = "anomalous"
+        elif "steampunk" in raw_str or (isinstance(scenario, dict) and "steampunk" in (scenario.get("tags") or [])):
+            ench_family = "steampunk"
+        else:
+            ench_family = "fantasy"
+        return ENCHANTMENT_LABELS_BY_GENRE[ench_family].get(canon_e, ENCHANTMENT_NAMES.get(canon_e, "Mundane"))
+
+    raw_q = str(tier_key or "standard").strip().lower().replace(" ", "_").replace("-", "_")
+    canon_q = QUALITY_TIER_ALIASES.get(raw_q, "standard")
+    q_family = _resolve_label_genre_family(scenario)
+    cat_raw = str(item_category or "gear").strip().lower()
+    if cat_raw in (
+        "clothing", "apparel", "accessories", "accessory", "undergarment",
+        "undergarments", "lingerie", "bra", "underwear", "outer_top", "inner_top", "bottom",
+    ):
+        cat_key = "clothing"
+    elif cat_raw in ("props", "prop", "tools", "tool", "bags", "bag"):
+        cat_key = "props" if "props" in QUALITY_LABELS_BY_GENRE[q_family] else "clothing"
+    else:
+        cat_key = "gear"
+    family_map = QUALITY_LABELS_BY_GENRE.get(q_family, QUALITY_LABELS_BY_GENRE["fantasy"])
+    cat_map = family_map.get(cat_key, family_map["gear"])
+    return cat_map.get(canon_q, QUALITY_NAMES.get(canon_q, "Standard"))
+
 
 LEGACY_TIER_TO_DUAL_AXIS: Dict[int, Tuple[str, str]] = {
-    1: ("masterwork", "tier_1"),
-    2: ("high_quality", "tier_2"),
-    3: ("regular", "none"),
+    1: ("masterwork", "mythic"),
+    2: ("fine", "major"),
+    3: ("standard", "none"),
 }
 
-def derive_legacy_tier(quality_tier: str = "regular", enchantment_tier: str = "none") -> int:
+
+def derive_legacy_tier(quality_tier: str = "standard", enchantment_tier: str = "none") -> int:
     """Derives backward-compatible legacy aggregate tier (1..3) from dual axes."""
-    q = str(quality_tier or "").lower()
-    e = str(enchantment_tier or "").lower()
-    if e == "tier_1" or q == "masterwork":
+    q_raw = str(quality_tier or "standard").strip().lower().replace(" ", "_").replace("-", "_")
+    e_raw = str(enchantment_tier or "none").strip().lower().replace(" ", "_").replace("-", "_")
+    q = QUALITY_TIER_ALIASES.get(q_raw, "standard")
+    e = ENCHANTMENT_TIER_ALIASES.get(e_raw, "none")
+    if e == "mythic" or q == "masterwork":
         return 1
-    if e == "tier_2" or q == "high_quality":
+    if e in ("minor", "major") or q == "fine":
         return 2
     return 3
+
+
+_DEFENSIVE_AFFIXES: frozenset[str] = frozenset({
+    "dt_bonus", "magic_dt", "def", "mdef", "eva",
+    "physical_res", "energy_res",
+    "fire_res", "shock_res", "ice_res", "poison_res",
+    "holy_res", "dark_res", "earth_res", "water_res", "wind_res",
+    "omni_res",
+    "ballistic_weave", "ceramic_insert", "anti_puncture", "ablative_coating",
+    "stun_res", "knockdown_res", "hazard_res",
+    "max_hp", "hp_regen",
+})
+
+_WEAPON_AFFIXES: frozenset[str] = frozenset({
+    "atk_pct", "matk_pct", "acc", "macc", "crit", "armor_penetration",
+    "fire_convert", "shock_convert", "ice_convert", "poison_convert",
+    "holy_convert", "dark_convert", "earth_convert", "water_convert",
+    "wind_convert", "energy_convert",
+    "max_mp", "mp_regen",
+})
+
+_CLOTHING_AFFIXES: frozenset[str] = frozenset({
+    "fire_res", "shock_res", "ice_res", "poison_res",
+    "holy_res", "dark_res", "earth_res", "water_res", "wind_res",
+    "energy_res", "omni_res", "magic_dt", "stealth", "eva", "cha", "mp_regen",
+})
+
+_ACCESSORY_AFFIXES: frozenset[str] = frozenset({
+    "matk_pct", "macc", "acc", "eva", "crit", "cha", "per",
+    "fire_res", "shock_res", "ice_res", "poison_res",
+    "holy_res", "dark_res", "earth_res", "water_res", "wind_res",
+    "energy_res", "omni_res",
+    "max_hp", "max_mp", "hp_regen", "mp_regen",
+})
+
+SLOT_ALLOWED_AFFIXES: Dict[str, frozenset[str]] = {
+    "weapon": _WEAPON_AFFIXES,
+    "off_hand_weapon": _WEAPON_AFFIXES,
+    "shield": _DEFENSIVE_AFFIXES | frozenset({"block_chance"}),
+    "armor": _DEFENSIVE_AFFIXES,
+    "combat_wearable": _DEFENSIVE_AFFIXES,
+    "head": _DEFENSIVE_AFFIXES,
+    "face": _DEFENSIVE_AFFIXES,
+    "gloves": _DEFENSIVE_AFFIXES,
+    "shoes": _DEFENSIVE_AFFIXES,
+    "clothing": _CLOTHING_AFFIXES,
+    "outer_top": _CLOTHING_AFFIXES,
+    "inner_top": _CLOTHING_AFFIXES,
+    "bottom": _CLOTHING_AFFIXES,
+    "accessory": _ACCESSORY_AFFIXES,
+    "undergarment": frozenset(),
+    "bra": frozenset(),
+    "underwear": frozenset(),
+}
+
+E3_SIGNATURE_PASSIVES: Dict[str, Dict[str, Any]] = {
+    "fire": {
+        "id": "sig_fire_brand",
+        "name": "Emberbrand",
+        "weapon": {"on_hit_debuffs": [{"status": "Burned", "chance": 0.20, "duration": 2}]},
+        "wearable": {"dr_bonus": {"fire": 12}},
+        "warding": {"dr_bonus": {"fire": 12}},
+    },
+    "ice": {
+        "id": "sig_ice_rime",
+        "name": "Rimebound",
+        "weapon": {"on_hit_debuffs": [{"status": "Chilled", "chance": 0.20, "duration": 2}]},
+        "wearable": {"dr_bonus": {"ice": 12}},
+        "warding": {"dr_bonus": {"ice": 12}},
+    },
+    "shock": {
+        "id": "sig_shock_arc",
+        "name": "Arc-Capacitor",
+        "weapon": {"on_hit_debuffs": [{"status": "Shocked", "chance": 0.20, "duration": 2}]},
+        "wearable": {"dr_bonus": {"shock": 12}},
+        "warding": {"dr_bonus": {"shock": 12}},
+    },
+    "poison": {
+        "id": "sig_poison_blight",
+        "name": "Viper-Etched",
+        "weapon": {"on_hit_debuffs": [{"status": "Poisoned", "chance": 0.20, "duration": 2}]},
+        "wearable": {"dr_bonus": {"poison": 12}},
+        "warding": {"dr_bonus": {"poison": 12}},
+    },
+    "holy": {
+        "id": "sig_holy_radiance",
+        "name": "Dawnbrand",
+        "weapon": {"on_hit_debuffs": [{"status": "Exposed", "chance": 0.20, "duration": 2}]},
+        "wearable": {"dr_bonus": {"holy": 12}},
+        "warding": {"dr_bonus": {"holy": 12}},
+    },
+    "dark": {
+        "id": "sig_dark_eclipse",
+        "name": "Umbral Siphon",
+        "weapon": {"on_hit_debuffs": [{"status": "Weakened", "chance": 0.20, "duration": 2}]},
+        "wearable": {"dr_bonus": {"dark": 12}},
+        "warding": {"dr_bonus": {"dark": 12}},
+    },
+    "earth": {
+        "id": "sig_earth_tremor",
+        "name": "Tectonic Weight",
+        "weapon": {"on_hit_debuffs": [{"status": "Staggered", "chance": 0.20, "duration": 1}]},
+        "wearable": {"dr_bonus": {"earth": 12}},
+        "warding": {"dr_bonus": {"earth": 12}},
+    },
+    "water": {
+        "id": "sig_water_surge",
+        "name": "Tidecaller",
+        "weapon": {"on_hit_debuffs": [{"status": "Soaked", "chance": 0.20, "duration": 2}]},
+        "wearable": {"dr_bonus": {"water": 12}},
+        "warding": {"dr_bonus": {"water": 12}},
+    },
+    "wind": {
+        "id": "sig_wind_squall",
+        "name": "Gale-Woven",
+        "weapon": {"on_hit_debuffs": [{"status": "Disoriented", "chance": 0.20, "duration": 2}]},
+        "wearable": {"dr_bonus": {"wind": 12}},
+        "warding": {"dr_bonus": {"wind": 12}},
+    },
+    "arcane": {
+        "id": "sig_arcane_conduit",
+        "name": "Leyline Conduit",
+        "weapon": {"spell_mp_discount_extra": 1, "spell_crit_bonus": 5},
+        "wearable": {"turn_regen_pct": {"mp": 0.04}},
+        "warding": {"turn_regen_pct": {"mp": 0.04}},
+    },
+    "defense": {
+        "id": "sig_defense_bastion",
+        "name": "Bastion Ward",
+        "weapon": {"armor_penetration": 0.05},
+        "wearable": {"retaliation_ward": {"chance": 0.15, "status": "Staggered", "duration": 1}, "turn_regen_pct": {"hp": 0.04}},
+        "warding": {"dr_bonus": {"physical": 8}},
+    },
+    "agility": {
+        "id": "sig_agility_tempest",
+        "name": "Quicksilver Poise",
+        "weapon": {"init_mod": 6, "eva": 5, "armor_penetration": 0.05},
+        "wearable": {"init_mod": 6, "eva": 5},
+        "warding": {"init_mod": 6, "eva": 5},
+    },
+}
 
 TIER_NAMES = {
     3: "Standard",

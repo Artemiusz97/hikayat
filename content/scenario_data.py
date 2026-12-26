@@ -235,6 +235,95 @@ def resolve_tag_keys(raw_input: str | list[str] | None) -> list[str]:
     return resolved if resolved else [DEFAULT_SCENARIO]
 
 
+MAGIC_ENABLED_TAGS: frozenset[str] = frozenset({
+    "fantasy",
+    "isekai",
+    "urban_fantasy",
+    "steampunk",
+})
+
+NON_MAGIC_SCENARIO_KEYS: frozenset[str] = frozenset({
+    "sci_fi",
+    "cyberpunk",
+    "nuclear_post_apocalypse",
+    "high_school_drama",
+    "nsfw_high_school_drama",
+    "furry_high_school_drama",
+    "nsfw_furry_high_school_drama",
+    "slice_of_life",
+})
+
+MAGIC_SCENARIO_KEYS: frozenset[str] = frozenset({
+    "fantasy",
+    "dark_fantasy",
+    "isekai_fantasy",
+    "nsfw_isekai_fantasy",
+    "urban_fantasy",
+    "steampunk",
+    "anomalous_incursions",
+    "nsfw_gore_anomalous_incursions",
+    "furry_anomalous_incursions",
+    "nsfw_furry_gore_anomalous_incursions",
+    "anomalous_high_school",
+    "nsfw_gore_anomalous_high_school",
+    "furry_anomalous_high_school",
+    "nsfw_furry_gore_anomalous_high_school",
+})
+
+
+def is_magic_enabled_scenario(scenario_or_key: dict | str | None) -> bool:
+    """Return True if magical, aetheric, or anomalous enhancements are enabled in this scenario."""
+    if not scenario_or_key:
+        return True
+
+    if isinstance(scenario_or_key, dict):
+        if scenario_or_key.get("is_combinator") or scenario_or_key.get("combinator_genres"):
+            raw_comb_tags = scenario_or_key.get("tags") or scenario_or_key.get("combinator_genres")
+            if raw_comb_tags:
+                resolved_comb = resolve_tag_keys(raw_comb_tags)
+                return any(t in MAGIC_ENABLED_TAGS for t in resolved_comb)
+        dict_key = str(scenario_or_key.get("key") or scenario_or_key.get("scenario") or "").strip().lower()
+        base_key = str(scenario_or_key.get("base_scenario") or "").strip().lower()
+        for cand_key in (dict_key, base_key):
+            if cand_key in NON_MAGIC_SCENARIO_KEYS:
+                return False
+            if cand_key in MAGIC_SCENARIO_KEYS:
+                return True
+        raw_tags = scenario_or_key.get("tags")
+        if raw_tags:
+            resolved_tags = resolve_tag_keys(raw_tags)
+            return any(t in MAGIC_ENABLED_TAGS for t in resolved_tags)
+        if dict_key:
+            return is_magic_enabled_scenario(dict_key)
+        return True
+
+    raw = str(scenario_or_key).strip().lower()
+    if not raw or raw in _NULL_SCENARIO_STRINGS:
+        return True
+    if raw in NON_MAGIC_SCENARIO_KEYS:
+        return False
+    if raw in MAGIC_SCENARIO_KEYS:
+        return True
+
+    aliased = COMMON_SCENARIO_ALIASES.get(raw)
+    if aliased in NON_MAGIC_SCENARIO_KEYS:
+        return False
+    if aliased in MAGIC_SCENARIO_KEYS:
+        return True
+
+    if raw.startswith("custom_combinator_"):
+        resolved_tags = resolve_tag_keys(raw[len("custom_combinator_"):])
+        return any(t in MAGIC_ENABLED_TAGS for t in resolved_tags)
+
+    resolved_key = resolve_scenario_key(raw)
+    if resolved_key in NON_MAGIC_SCENARIO_KEYS:
+        return False
+    if resolved_key in MAGIC_SCENARIO_KEYS:
+        return True
+    tags = get_scenario_tags(resolved_key)
+    return any(t in MAGIC_ENABLED_TAGS for t in tags)
+
+
 def find_matching_preset_scenario(tag_keys: list[str]) -> str | None:
     """If the given set of tag keys exactly matches a preset scenario's tags, return the preset scenario key."""
     scenarios = load_scenarios()
