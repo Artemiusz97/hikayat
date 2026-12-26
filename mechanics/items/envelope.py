@@ -284,21 +284,40 @@ def _heal_v2_profiles(
             proj_t = out.get("projectile_type") or w_spec.get("projectile_type")
             concealable = bool(w_spec.get("concealable", False))
 
+            try:
+                _mult_val = float(out.get("multiplier") if out.get("multiplier") is not None else 1.0)
+            except (TypeError, ValueError):
+                _mult_val = 1.0
+            preserve_legacy_ranged_mult = (
+                schema_ver < 2
+                and dmg_model in ("projectile_flat", "draw_hybrid")
+                and out.get("damage_model") is None
+                and out.get("projectile_damage") is None
+                and abs(_mult_val - 1.0) > 1e-6
+            )
+
             if not isinstance(out.get("traits"), Mapping):
-                out["traits"] = {
+                traits_dict: dict[str, Any] = {
                     "family": w_spec["family"],
                     "engagement": w_spec["engagement"],
                     "handedness": hand,
                     "mass": mass,
                     "material": w_spec["material"],
-                    "damage_model": dmg_model,
                     "projectile_type": proj_t,
                     "attack_modes": list(out.get("attack_types") or w_spec["attack_modes"]),
                     "functional_traits": func_traits,
                     "finesse": bool(w_spec.get("finesse", False)),
                     "concealable": concealable,
                 }
-            if dmg_model in ("projectile_flat", "draw_hybrid") and out.get("projectile_damage") is None and proj_t in PROJECTILE_BASE_PROFILES:
+                if not preserve_legacy_ranged_mult:
+                    traits_dict["damage_model"] = dmg_model
+                out["traits"] = traits_dict
+            if (
+                not preserve_legacy_ranged_mult
+                and dmg_model in ("projectile_flat", "draw_hybrid")
+                and out.get("projectile_damage") is None
+                and proj_t in PROJECTILE_BASE_PROFILES
+            ):
                 q_mult = QUALITY_STAT_MULTIPLIERS.get(q_tier, 1.0)
                 flat_base = int(PROJECTILE_BASE_PROFILES[proj_t]["flat_base"]) + int(w_spec.get("projectile_pattern_mod", 0))
                 out["projectile_damage"] = max(1, int(round(flat_base * q_mult)))
@@ -418,7 +437,60 @@ def _heal_v2_profiles(
             if u_tag not in util_tags:
                 util_tags.append(u_tag)
 
-        vis = str(prof.get("visibility", default_vis))
+        inferred_noise = 0
+        inferred_conceal = 0
+        inferred_breath = 0
+        inferred_vis: str | None = None
+        if not prof and family in ("armor", "clothing", "shield", "head", "gloves", "shoes", "face"):
+            name_low = str(out.get("name") or item_map.get("name") or "").strip().lower()
+            armor_cls = str(out.get("armor_class") or item_map.get("armor_class") or out.get("armor_type") or item_map.get("armor_type") or "").strip().lower()
+            weight_cls = str(out.get("weight_class") or item_map.get("weight_class") or out.get("weight") or item_map.get("weight") or "").strip().lower()
+            flat_tags: set[str] = set()
+            for raw_t in (item_map.get("tags"), out.get("tags")):
+                if isinstance(raw_t, Mapping):
+                    for tv in raw_t.values():
+                        if isinstance(tv, (list, tuple, set)):
+                            flat_tags.update(str(x).strip().lower() for x in tv if x)
+                        elif isinstance(tv, str) and tv.strip():
+                            flat_tags.add(tv.strip().lower())
+                elif isinstance(raw_t, (list, tuple, set)):
+                    flat_tags.update(str(x).strip().lower() for x in raw_t if x)
+                elif isinstance(raw_t, str) and raw_t.strip():
+                    flat_tags.add(raw_t.strip().lower())
+
+            has_heavy = (
+                armor_cls == "heavy"
+                or weight_cls == "heavy"
+                or "heavy" in flat_tags
+                or any(k in name_low for k in ("plate", "power armor", "juggernaut"))
+            )
+            has_mail_or_med = (
+                armor_cls == "medium"
+                or weight_cls == "medium"
+                or any(k in name_low for k in ("chain", "mail", "scale", "lamellar"))
+            )
+            has_stealth = any(k in flat_tags for k in ("stealth", "muffled", "silk", "shadow")) or any(
+                k in name_low for k in ("stealth", "muffled", "silk", "shadow")
+            )
+            if has_stealth and not has_heavy and "plate" not in name_low and "mail" not in name_low:
+                inferred_noise = 0
+                inferred_conceal = 10
+                inferred_vis = "concealable"
+            elif has_heavy:
+                inferred_noise = 25
+                inferred_conceal = -10
+                inferred_vis = "overt_heavy"
+                inferred_breath = -2
+            elif has_mail_or_med:
+                inferred_noise = 12
+                inferred_conceal = 0
+                inferred_vis = "overt_heavy"
+            elif armor_cls == "light" or weight_cls == "light" or any(k in name_low for k in ("leather", "kevlar", "padded")):
+                inferred_noise = 5
+                inferred_conceal = 0
+                inferred_vis = "concealable" if "kevlar" in name_low else "overt_light"
+
+        vis = str(prof.get("visibility", inferred_vis or default_vis))
         if not isinstance(out.get("traits"), Mapping):
             out["traits"] = {
                 "family": family,
@@ -432,10 +504,10 @@ def _heal_v2_profiles(
                 out["traits"]["armor_type"] = str(out["armor_type"])
 
         s_prof, t_prof, soc_prof = make_profiles(
-            noise=int(prof.get("noise", 0)),
-            concealment=int(prof.get("concealment", 0)),
+            noise=int(prof.get("noise", inferred_noise)),
+            concealment=int(prof.get("concealment", inferred_conceal)),
             insulation=int(prof.get("insulation", 0)),
-            breathability=int(prof.get("breathability", 0)),
+            breathability=int(prof.get("breathability", inferred_breath)),
             waterproof=bool(prof.get("waterproof", False)),
             hazard_seal=bool(prof.get("hazard_seal", False)),
             style=str(prof.get("style", default_style)),
