@@ -19,6 +19,7 @@ from typing import Any, Mapping
 import db
 from content import scenario_data
 from mechanics.narrative.quests.campaign_spine import _PLACEHOLDER_ACTOR_RE
+from mechanics.narrative.quests.heat_engine import build_quest_heat_overlays_for_node
 from mechanics.intimacy.ledger import normalize_gender
 from mechanics.characters.rosters.population_seeder import (
     collect_session_species_coat_counts,
@@ -440,6 +441,8 @@ def _collect_tier3_candidate_waypoints(ctx: _PresenceContext) -> list[dict[str, 
                 continue
             if so.get("target_npc"):
                 so_wp = dict(so)
+                if sq_qid and not so_wp.get("quest_id"):
+                    so_wp["quest_id"] = sq_qid
                 active_nested = so.get("active_waypoint")
                 if isinstance(active_nested, Mapping):
                     for inherit_k in (
@@ -449,6 +452,10 @@ def _collect_tier3_candidate_waypoints(ctx: _PresenceContext) -> list[dict[str, 
                         "completion_trigger",
                         "valid_time_phases",
                         "is_crisis",
+                        "is_climax",
+                        "is_climax_stage",
+                        "obj_id",
+                        "objective_id",
                     ):
                         if inherit_k not in so_wp and active_nested.get(inherit_k) not in (None, ""):
                             so_wp[inherit_k] = active_nested[inherit_k]
@@ -623,7 +630,49 @@ def _hydrate_and_backfill_quest_waypoint_npc(
             ctx.staged_roster_ops.setdefault("quest_seed_backfills", []).append(roster_payload)
 
 
+def _is_v2_situation_dossier(dossier: Mapping[str, Any] | None) -> bool:
+    if not isinstance(dossier, Mapping):
+        return False
+    climax = dossier.get("climax_spec")
+    if not isinstance(climax, Mapping):
+        return False
+    try:
+        schema_ver = int(climax.get("schema_version") or 1)
+    except (TypeError, ValueError):
+        schema_ver = 1
+    return schema_ver >= 2 and isinstance(climax.get("situation_graph"), Mapping)
+
+
+def _is_v2_active_climax_waypoint(
+    wp: Mapping[str, Any],
+    v2_dossier: Mapping[str, Any],
+    wp_aliases: set[str],
+) -> bool:
+    if wp.get("is_climax") or wp.get("is_climax_stage"):
+        return True
+    climax_spec = v2_dossier.get("climax_spec") if isinstance(v2_dossier.get("climax_spec"), Mapping) else {}
+    sg = climax_spec.get("situation_graph") if isinstance(climax_spec.get("situation_graph"), Mapping) else {}
+    climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+    climax_obj_id = str(climax_sg.get("objective_id") or "").strip()
+    wp_obj_id = str(wp.get("objective_id") or wp.get("obj_id") or "").strip()
+    if climax_obj_id and wp_obj_id == climax_obj_id:
+        return True
+    climax_ready = bool(
+        climax_spec.get("is_unlocked")
+        or (climax_sg.get("is_location_known") and climax_sg.get("is_culprit_known"))
+    )
+    climax_npc_id = str(climax_sg.get("culprit_npc_id") or "").strip().lower()
+    if climax_ready and climax_npc_id and climax_npc_id in wp_aliases:
+        return True
+    return False
+
+
 def _resolve_tier3_waypoints(ctx: _PresenceContext) -> None:
+    v2_dossiers_by_qid: dict[str, dict[str, Any]] = {
+        str(d.get("quest_id") or "").strip(): d
+        for d in (ctx.active_quest_dossiers or ())
+        if _is_v2_situation_dossier(d) and str(d.get("quest_id") or "").strip()
+    }
     for wp in _collect_tier3_candidate_waypoints(ctx):
         t_npc = str(wp.get("target_npc") or "").strip()
         if not t_npc:
@@ -666,15 +715,19 @@ def _resolve_tier3_waypoints(ctx: _PresenceContext) -> None:
 
         wp_loc = str(wp.get("target_location") or wp.get("location") or "").strip()
         wp_node = str(wp.get("target_node_id") or "").strip()
+        wp_qid = str(wp.get("quest_id") or "").strip()
+        v2_dos = v2_dossiers_by_qid.get(wp_qid) if wp_qid else None
         is_hostile = is_hostile_or_lair_waypoint(wp)
         wp_blob = f"{wp.get('stage_label', '')} {wp.get('title', '')} {wp.get('objective', '')} {wp.get('notes', '')}".lower()
         is_crisis = bool(wp.get("is_crisis")) or any(k in wp_blob for k in _CRISIS_KEYWORDS)
-        follow_sched = False if is_transient_synthetic else bool(wp.get("follow_npc_schedule"))
+        is_v2_climax = bool(v2_dos is not None and _is_v2_active_climax_waypoint(wp, v2_dos, wp_aliases))
+        is_v2_mundane = bool(v2_dos is not None and not is_hostile and not is_crisis and not is_v2_climax)
+        follow_sched = False if is_transient_synthetic else (True if is_v2_mundane else bool(wp.get("follow_npc_schedule")))
 
-        if is_hostile or is_crisis or not follow_sched:
+        if is_hostile or is_crisis or is_v2_climax or not follow_sched:
             if not location_targets_node(wp_node, wp_loc, ctx.eff_node_id, ctx.eff_loc, ctx.nodes_by_id, ctx.loc_cache):
                 continue
-            if is_crisis:
+            if is_crisis or is_v2_climax:
                 ctx.tier3_crisis_aliases.update(wp_aliases)
             _hydrate_and_backfill_quest_waypoint_npc(
                 ctx, base_stage_rec, t_npc, wp_node, r_row, c_row, cast_meta, syn_meta, is_transient_synthetic
@@ -754,6 +807,24 @@ def _resolve_tier3_waypoints(ctx: _PresenceContext) -> None:
         if r_row is None and c_row is None and not is_transient_synthetic and not (420 <= (int(ctx.safe_min) % 1440) < 1320):
             continue
         if not sched_info.get("is_off_duty"):
+            if is_v2_mundane and r_row is not None and str(r_row.get("origin") or "").strip().lower() != "legacy_adapter":
+                merged_wp_npc = merge_npc_records(r_row, c_row)
+                a_map_wp, (on_shift_wp, _) = ctx.get_anchor_eval(merged_wp_npc, force_anchor=True)
+                if a_map_wp is not None:
+                    sched_nid_wp = _sched_node_for_now(a_map_wp, ctx)
+                    at_sched_here = bool(
+                        sched_nid_wp
+                        and schedule_matches_node(
+                            sched_nid_wp,
+                            ctx.eff_node_id,
+                            ctx.eff_loc,
+                            ctx.nodes_by_id,
+                            prop_at_node=ctx.prop_at_node,
+                            resident_home_ids=ctx.resident_home_ids,
+                        )
+                    )
+                    if not on_shift_wp and not at_sched_here:
+                        continue
             _hydrate_and_backfill_quest_waypoint_npc(
                 ctx, base_stage_rec, t_npc, wp_node, r_row, c_row, cast_meta, syn_meta, is_transient_synthetic
             )
@@ -1682,12 +1753,97 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             zone_node=zone_node,
             realm_node=realm_node,
         )
+        target_node_probe = dict(ctx.target_node)
+        if isinstance(zone_node, Mapping) and zone_node.get("node_id") and not target_node_probe.get("zone_id"):
+            target_node_probe["zone_id"] = str(zone_node["node_id"])
+        if _eff_realm_id and not target_node_probe.get("realm_id"):
+            target_node_probe["realm_id"] = _eff_realm_id
+        is_spirit_realm_node = bool(
+            _eff_realm_id == "realm_veiled_spirit_world"
+            or (ctx.calendar_ctx is not None and getattr(ctx.calendar_ctx, "is_spirit_realm", False))
+        )
+        heat_overlays = (
+            build_quest_heat_overlays_for_node(
+                ctx.active_quest_dossiers,
+                target_node_probe,
+                is_spirit_realm=is_spirit_realm_node,
+            )
+            if ctx.active_quest_dossiers
+            else []
+        )
+        eff_world_scars: list[dict[str, Any]] = [
+            dict(ws) for ws in (ctx.world_scars or ()) if isinstance(ws, Mapping)
+        ]
+        for ws in (ctx.session_dict.get("world_scars") or ()):
+            if isinstance(ws, Mapping) and dict(ws) not in eff_world_scars:
+                eff_world_scars.append(dict(ws))
         modifiers = evaluate_venue_slot_modifiers(
-            ctx.target_node,
+            target_node_probe,
             world_events=ctx.active_events,
             calendar_ctx=ctx.calendar_ctx,
-            world_scars=ctx.session_dict.get("world_scars") or None,
+            world_scars=eff_world_scars or None,
+            quest_heat_overlays=heat_overlays or None,
         )
+        heat_slots = [
+            s
+            for s in (modifiers.get("injected_staff_slots") or ())
+            if isinstance(s, Mapping) and (s.get("injected_by_heat") or s.get("ephemeral"))
+        ]
+        if heat_slots and not modifiers.get("suppressed"):
+            node_slug = slugify_key(ctx.eff_node_id) or "node"
+            for slot_idx, slot_spec in enumerate(heat_slots, start=1):
+                if admitted >= bystander_cap:
+                    overflow += len(heat_slots) - slot_idx + 1
+                    break
+                slot_key = str(slot_spec.get("slot_key") or f"heat_lookout_{slot_idx}").strip()
+                slot_qid = str(slot_spec.get("quest_id") or "").strip()
+                slot_role = str(slot_spec.get("role") or "Opposition Lookout").strip()
+                slot_pub_role = str(slot_spec.get("public_role") or slot_role).strip()
+                slot_occ = str(slot_spec.get("occupation") or "Lookout").strip()
+                slot_scope = str(slot_spec.get("faction_scope") or "opposition").strip()
+                slot_fid = str(slot_spec.get("faction_id") or "").strip()
+                slot_tag = str(slot_spec.get("anomalous_npc_tag") or "civilian").strip()
+                base_name = f"{slot_pub_role} {slot_idx}" if len(heat_slots) > 1 else slot_pub_role
+                eph_name = base_name
+                if slugify_key(eph_name) in ctx.staged_by_key:
+                    eph_name = f"{slot_pub_role} {slot_idx}"
+                eph_id = f"ephemeral_heat:{node_slug}:{slugify_key(slot_qid) or 'q'}:{slugify_key(slot_key)}"
+                eph_rec: dict[str, Any] = {
+                    "npc_id": eph_id,
+                    "name": eph_name,
+                    "role": slot_role,
+                    "occupation": slot_occ,
+                    "public_role": slot_pub_role,
+                    "origin": "heat_overlay",
+                    "faction_scope": slot_scope,
+                    "faction_id": slot_fid,
+                    "anomalous_npc_tag": slot_tag,
+                    "quest_id": slot_qid,
+                    "basic_info": {
+                        "role": slot_role,
+                        "occupation": slot_occ,
+                        "public_role": slot_pub_role,
+                        "venue_slot_key": slot_key,
+                        "faction_scope": slot_scope,
+                        "faction_id": slot_fid,
+                        "anomalous_npc_tag": slot_tag,
+                        "quest_id": slot_qid,
+                        "ephemeral": True,
+                        "visual_hydrated": True,
+                    },
+                }
+                eph_extra: dict[str, Any] = {
+                    "is_ephemeral_heat_actor": True,
+                    "ephemeral": True,
+                    "injected_by_heat": True,
+                    "faction_scope": slot_scope,
+                    "faction_id": slot_fid,
+                    "anomalous_npc_tag": slot_tag,
+                    "quest_id": slot_qid,
+                }
+                staged_heat = ctx.stage(eph_rec, 5, "heat_overlay", extra=eph_extra)
+                if staged_heat is not None:
+                    admitted += 1
         target_patrons = _roll_patron_target(
             blueprint,
             modifiers,
