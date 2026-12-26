@@ -1,10 +1,8 @@
 from __future__ import annotations
-import copy
 import random
 from typing import Dict, Any, Optional
 
 from mechanics.items.tags import derive_armor_tags
-from mechanics.items.envelope import serialize_item
 
 SHIELD_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     "buckler": {
@@ -223,90 +221,24 @@ def roll_tier() -> int:
     return 3
 
 def generate_random_equipment(scenario: str = "fantasy", slot: str = "Shield", tier: Optional[int] = None, archetype: Optional[str] = None) -> Dict[str, Any]:
-    item_tier = tier if tier in (1, 2, 3) else roll_tier()
-    scen_key = normalize_shield_scenario(scenario)
-    
-    try:
-        from content.scenario_data import is_non_combat_scenario
-        is_non_combat = is_non_combat_scenario(scenario) or scen_key == "high_school"
-    except Exception:
-        is_non_combat = scen_key == "high_school"
-        
-    pool_dict = NON_COMBAT_SHIELD_ARCHETYPES if is_non_combat else SHIELD_ARCHETYPES
-    
-    if archetype and archetype in pool_dict:
-        arch = archetype
-    elif archetype and archetype in SHIELD_ARCHETYPES and not is_non_combat:
-        arch = archetype
-    else:
-        arch = random.choice(list(pool_dict.keys()))
-        
-    base_data = pool_dict[arch]
-    tier_mult = 1.0 if item_tier == 3 else (1.20 if item_tier == 2 else 1.45)
-    
-    base_dt = int(round(base_data.get("base_dt", 0) * tier_mult))
-    type_dt = {k: int(round(v * tier_mult)) for k, v in base_data.get("type_dt", {}).items()}
-    block_chance = base_data.get("block_chance", 0)
-    if block_chance > 0:
-        block_chance += (5 if item_tier == 2 else (10 if item_tier == 1 else 0))
+    from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS
+    from mechanics.items.equipment.metadata import roll_enchantment_tier, roll_quality_tier
+    from mechanics.items.synthesizer import synthesize_shield, wrap_metadata_as_item
 
-    scen_affixes = SCENARIO_SHIELD_AFFIXES.get(scen_key, SCENARIO_SHIELD_AFFIXES["fantasy"])
-    genre_names = scen_affixes.get("archetype_names", {}).get(arch, [arch.replace("_", " ").title()])
-    base_name = random.choice(genre_names)
-    
-    prefix_pool = scen_affixes.get(f"prefixes_t{item_tier}", ["Stout"])
-    suffix_pool = scen_affixes.get(f"suffixes_t{item_tier}", ["of Defense"])
-    
-    prefix = random.choice(prefix_pool)
-    if item_tier == 3:
-        name = f"{prefix} {base_name}"
+    if tier in (1, 2, 3):
+        q_tier, e_tier = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("standard", "none"))
     else:
-        suffix = random.choice(suffix_pool)
-        name = f"{prefix} {base_name} {suffix}"
-        
-    stat_mods: Dict[str, Any] = {}
-    for k, v in base_data.get("stat_modifiers", {}).items():
-        if isinstance(v, (int, float)):
-            stat_mods[k] = round(v * tier_mult, 2) if isinstance(v, float) else int(round(v * tier_mult))
-        else:
-            stat_mods[k] = v
-    if base_dt > 0:
-        stat_mods["base_dt"] = base_dt
-    if "base_eva" in base_data and "eva" not in stat_mods:
-        stat_mods["eva"] = base_data["base_eva"]
-    init_mod = int(base_data.get("init_mod", 0))
-    if init_mod != 0:
-        stat_mods["init_mod"] = init_mod
+        q_tier = roll_quality_tier()
+        e_tier = roll_enchantment_tier(scenario=scenario)
 
-    metadata = {
-        "name": name,
-        "tier": item_tier,
-        "slot": "Shield",
-        "item_type": "Shield",
-        "archetype": arch,
-        "mass": base_data["mass"],
-        "handedness": base_data["handedness"],
-        "block_chance": block_chance,
-        "block_reduction": float(base_data.get("block_reduction", 0.40 if block_chance > 0 else 0.0)),
-        "defend_dt_bonus": int(base_data.get("defend_dt_bonus", 0)),
-        "defend_block_bonus": int(base_data.get("defend_block_bonus", 0)),
-        "init_mod": init_mod,
-        "base_dt": base_dt,
-        "dt_contribution": base_dt,
-        "base_eva": base_data.get("base_eva", 0),
-        "type_dt": type_dt,
-        "tags": copy.deepcopy(base_data["tags"]),
-        "stat_modifiers": stat_mods
-    }
-    
-    return {
-        "name": name,
-        "item_type": "Shield",
-        "slot": "Shield",
-        "effect": serialize_item(metadata),
-        "metadata": metadata,
-        "slot_cost": 1
-    }
+    metadata = synthesize_shield(
+        archetype,
+        scenario=scenario,
+        slot=slot or "Shield",
+        quality_tier=q_tier,
+        enchantment_tier=e_tier,
+    )
+    return wrap_metadata_as_item(metadata)
 
 def format_equipment_card(metadata: Dict[str, Any]) -> str:
     tier = metadata.get("tier", 3)

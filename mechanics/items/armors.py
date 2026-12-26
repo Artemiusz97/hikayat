@@ -1,10 +1,8 @@
 from __future__ import annotations
-import copy
 import random
 from typing import Dict, Any, Optional
 
 from mechanics.items.tags import derive_armor_tags
-from mechanics.items.envelope import serialize_item
 
 ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Civilian / Unarmored ─────────────────────────────────────────────────
@@ -359,74 +357,24 @@ def roll_tier() -> int:
     return 3
 
 def generate_random_equipment(scenario: str = "fantasy", slot: str = "Armor", tier: Optional[int] = None, archetype: Optional[str] = None) -> Dict[str, Any]:
-    item_tier = tier if tier in (1, 2, 3) else roll_tier()
-    scen_key = normalize_armor_scenario(scenario)
-    
-    combat_armor_pool = [k for k in ARMOR_ARCHETYPES.keys() if k != "clothes"]
-    archetype = archetype if archetype in ARMOR_ARCHETYPES else random.choice(combat_armor_pool)
-    base_data = ARMOR_ARCHETYPES[archetype]
-    
-    tier_mult = 1.0 if item_tier == 3 else (1.20 if item_tier == 2 else 1.45)
-    base_dt = int(round(base_data["base_dt"] * tier_mult))
-    type_dt = {k: int(round(v * tier_mult)) for k, v in base_data.get("type_dt", {}).items()}
+    from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS
+    from mechanics.items.equipment.metadata import roll_enchantment_tier, roll_quality_tier
+    from mechanics.items.synthesizer import synthesize_armor, wrap_metadata_as_item
 
-    scen_affixes = SCENARIO_ARMOR_AFFIXES.get(scen_key, SCENARIO_ARMOR_AFFIXES["fantasy"])
-    genre_names = scen_affixes.get("archetype_names", {}).get(archetype, [archetype.replace("_", " ").title()])
-    base_name = random.choice(genre_names)
-    
-    prefix_pool = scen_affixes.get(f"prefixes_t{item_tier}", ["Stout"])
-    suffix_pool = scen_affixes.get(f"suffixes_t{item_tier}", ["of Defense"])
-    
-    prefix = random.choice(prefix_pool)
-    if item_tier == 3:
-        name = f"{prefix} {base_name}"
+    if tier in (1, 2, 3):
+        q_tier, e_tier = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("standard", "none"))
     else:
-        suffix = random.choice(suffix_pool)
-        name = f"{prefix} {base_name} {suffix}"
-        
-    init_mod = int(base_data.get("init_mod", 0))
-    stagger_resist = float(base_data.get("stagger_resist", 0.0))
-    mp_regen_val = int((base_data.get("mp_regen_by_tier") or {}).get(item_tier, base_data.get("mp_regen", 0)))
+        q_tier = roll_quality_tier()
+        e_tier = roll_enchantment_tier(scenario=scenario)
 
-    stat_mods: Dict[str, Any] = {"base_dt": base_dt} if base_dt > 0 else {}
-    if "base_eva" in base_data:
-        stat_mods["eva"] = base_data["base_eva"]
-    if init_mod != 0:
-        stat_mods["init_mod"] = init_mod
-    if mp_regen_val > 0:
-        stat_mods["mp_regen"] = mp_regen_val
-    for k, v in base_data.get("stat_modifiers", {}).items():
-        stat_mods[k] = v
-
-    metadata = {
-        "name": name,
-        "tier": item_tier,
-        "slot": slot or "Armor",
-        "item_type": "Armor",
-        "archetype": archetype,
-        "armor_type": base_data.get("armor_type", "light"),
-        "coverage": base_data.get("coverage", "standard"),
-        "base_dt": base_dt,
-        "type_dt": type_dt,
-        "base_eva": base_data.get("base_eva", 0),
-        "init_mod": init_mod,
-        "stagger_resist": stagger_resist,
-        "tags": copy.deepcopy(base_data["tags"]),
-        "stat_modifiers": stat_mods
-    }
-    if mp_regen_val > 0:
-        metadata["mp_regen"] = mp_regen_val
-    if base_data.get("sealed_helmet") is not None:
-        metadata["sealed_helmet"] = bool(base_data["sealed_helmet"])
-    
-    return {
-        "name": name,
-        "item_type": "Armor",
-        "slot": slot or "Armor",
-        "effect": serialize_item(metadata),
-        "metadata": metadata,
-        "slot_cost": 1
-    }
+    metadata = synthesize_armor(
+        archetype,
+        scenario=scenario,
+        slot=slot or "Armor",
+        quality_tier=q_tier,
+        enchantment_tier=e_tier,
+    )
+    return wrap_metadata_as_item(metadata)
 
 def format_equipment_card(metadata: Dict[str, Any]) -> str:
     tier = metadata.get("tier", 3)

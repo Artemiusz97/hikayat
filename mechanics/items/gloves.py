@@ -1,10 +1,8 @@
 from __future__ import annotations
-import copy
 import random
 from typing import Dict, Any, Optional
 
 from mechanics.items.tags import derive_armor_tags
-from mechanics.items.envelope import serialize_item
 
 GLOVE_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Civilian & Light Gloves (0 DT, Minor DR / Evasion / Accuracy) ─────────
@@ -31,7 +29,7 @@ GLOVE_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "base_dt": 0,
         "type_dt": {},
         "base_acc": 2, "base_eva": 0,
-        "stat_modifiers": {"acc": 2, "crit_bonus": 2, "physical_res": 3},
+        "stat_modifiers": {"acc": 2, "crit": 2, "physical_res": 3},
         "protection_types": ["physical"],
         "special_traits": ["balanced", "grip", "all_weather"]
     },
@@ -40,7 +38,7 @@ GLOVE_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "base_dt": 0,
         "type_dt": {},
         "base_acc": 4, "base_eva": 0,
-        "stat_modifiers": {"acc": 4, "crit_bonus": 3},
+        "stat_modifiers": {"acc": 4, "crit": 3},
         "protection_types": ["physical"],
         "special_traits": ["precision", "ranged", "somatic"]
     },
@@ -58,7 +56,7 @@ GLOVE_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "base_dt": 0,
         "type_dt": {},
         "base_matk": 4, "base_eva": 0,
-        "stat_modifiers": {"matk": 4, "spell_crit": 3},
+        "stat_modifiers": {"matk": 4, "spell_crit_bonus": 3, "mp_regen": 1},
         "protection_types": ["magical"],
         "special_traits": ["magical", "channeling", "focus"]
     },
@@ -297,83 +295,24 @@ def generate_random_equipment(
     tier: Optional[int] = None,
     archetype: Optional[str] = None
 ) -> Dict[str, Any]:
-    item_tier = tier if tier in (1, 2, 3) else roll_tier()
-    scen_key = normalize_gloves_scenario(scenario)
-    
-    try:
-        from content.scenario_data import is_non_combat_scenario
-        is_non_combat = is_non_combat_scenario(scenario) or scen_key == "high_school"
-    except Exception:
-        is_non_combat = scen_key == "high_school"
-        
-    pool_dict = NON_COMBAT_GLOVE_ARCHETYPES if is_non_combat else GLOVE_ARCHETYPES
-    
-    if archetype and archetype in pool_dict:
-        arch = archetype
-    elif archetype and archetype in GLOVE_ARCHETYPES and not is_non_combat:
-        arch = archetype
-    else:
-        arch = random.choice(list(pool_dict.keys()))
-        
-    base_data = GLOVE_ARCHETYPES[arch]
-    tier_mult = 1.0 if item_tier == 3 else (1.20 if item_tier == 2 else 1.45)
-    
-    # Non-armor gloves strictly keep base_dt = 0
-    base_dt = int(round(base_data["base_dt"] * tier_mult)) if base_data["base_dt"] > 0 else 0
-    type_dt = {k: int(round(v * tier_mult)) for k, v in base_data.get("type_dt", {}).items()} if base_dt > 0 else {}
-    
-    stat_mods: Dict[str, Any] = {}
-    for k, v in base_data.get("stat_modifiers", {}).items():
-        if isinstance(v, float):
-            stat_mods[k] = round(v * tier_mult, 2)
-        elif isinstance(v, int):
-            scaled = int(round(v * tier_mult))
-            # SPECIAL stats strictly capped at +1 maximum
-            if k in ("cha", "per") and scaled > 1:
-                scaled = 1
-            stat_mods[k] = scaled
-        else:
-            stat_mods[k] = v
-            
-    if base_dt > 0:
-        stat_mods["base_dt"] = base_dt
+    from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS
+    from mechanics.items.equipment.metadata import roll_enchantment_tier, roll_quality_tier
+    from mechanics.items.synthesizer import synthesize_wearable, wrap_metadata_as_item
 
-    scen_affixes = SCENARIO_GLOVES_AFFIXES.get(scen_key, SCENARIO_GLOVES_AFFIXES["fantasy"])
-    genre_names = scen_affixes.get("archetype_names", {}).get(arch, [arch.replace("_", " ").title()])
-    base_name = random.choice(genre_names)
-    
-    prefix_pool = scen_affixes.get(f"prefixes_t{item_tier}", ["Fine"])
-    suffix_pool = scen_affixes.get(f"suffixes_t{item_tier}", ["of Dexterity"])
-    
-    prefix = random.choice(prefix_pool)
-    if item_tier == 3:
-        name = f"{prefix} {base_name}"
+    if tier in (1, 2, 3):
+        q_tier, e_tier = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("standard", "none"))
     else:
-        suffix = random.choice(suffix_pool)
-        name = f"{prefix} {base_name} {suffix}"
-        
-    metadata = {
-        "name": name,
-        "tier": item_tier,
-        "slot": "Gloves",
-        "item_type": "Gloves",
-        "archetype": arch,
-        "mass": base_data.get("mass", "light"),
-        "handedness": base_data.get("handedness", "Versatile"),
-        "base_dt": base_dt,
-        "type_dt": type_dt,
-        "tags": copy.deepcopy(base_data["tags"]),
-        "stat_modifiers": stat_mods
-    }
-    
-    return {
-        "name": name,
-        "item_type": "Gloves",
-        "slot": "Gloves",
-        "effect": serialize_item(metadata),
-        "metadata": metadata,
-        "slot_cost": 1
-    }
+        q_tier = roll_quality_tier()
+        e_tier = roll_enchantment_tier(scenario=scenario)
+
+    metadata = synthesize_wearable(
+        "Gloves",
+        archetype,
+        scenario=scenario,
+        quality_tier=q_tier,
+        enchantment_tier=e_tier,
+    )
+    return wrap_metadata_as_item(metadata)
 
 def format_equipment_card(metadata: Dict[str, Any]) -> str:
     tier = metadata.get("tier", 3)
