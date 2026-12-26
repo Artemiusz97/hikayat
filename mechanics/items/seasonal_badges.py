@@ -139,6 +139,10 @@ _EMPTY_MOD_DELTA_SKIP: frozenset[str] = frozenset({
     "dt_bonus", "magic_dt", "init_mod", "crit", "block_chance", "armor_penetration", "mp_regen",
 })
 
+_DEFENSIVE_FOLDED_SLOTS: frozenset[str] = frozenset({
+    "armor", "shield", "head", "face", "gloves", "shoes",
+})
+
 _PASSIVE_PACK_TAGS = frozenset({"umbrella_passive", "parasol_passive", "warmer_passive"})
 
 _BADGE_SPECS: tuple[tuple[str, str, str], ...] = (
@@ -435,16 +439,28 @@ def resolve_effective_equipment_profile(
 
     phys_dt = int(round(_safe_float(meta.get("base_dt", meta.get("dt", type_dt.get("physical", 0))))))
     phys_dt += int(round(_safe_float(mod_sd.get("dt_bonus", 0))))
-    if meta.get("magic_dt") is not None:
+    is_v2_item = str(meta.get("dt_model") or "").strip().lower() == "additive_v2"
+    slot_low = str(slot or meta.get("slot") or "").strip().lower()
+    type_low = str(meta.get("item_type") or "").strip().lower()
+    is_defensive_folded_slot = (
+        slot_low in _DEFENSIVE_FOLDED_SLOTS
+        or type_low in _DEFENSIVE_FOLDED_SLOTS
+        or type_low in ("headwear", "facewear")
+    )
+    skip_legacy_magic_dt = (not is_v2_item) and (is_defensive_folded_slot or ("magical" in type_dt))
+
+    if meta.get("base_magic_dt") is not None:
+        magic_dt = int(round(_safe_float(meta.get("base_magic_dt"))))
+    elif meta.get("magic_dt") is not None:
         magic_dt = int(round(_safe_float(meta.get("magic_dt"))))
-    elif mods.get("magic_dt") is not None:
-        magic_dt = int(round(_safe_float(mods.get("magic_dt"))))
     elif type_dt.get("magical") is not None:
         magic_dt = int(round(_safe_float(type_dt.get("magical"))))
     elif isinstance(arch_data.get("type_dt"), Mapping) and arch_data["type_dt"].get("magical") is not None:
         magic_dt = int(round(_safe_float(arch_data["type_dt"].get("magical"))))
     else:
         magic_dt = 0
+    if not skip_legacy_magic_dt and mods.get("magic_dt") is not None:
+        magic_dt += int(round(_safe_float(mods.get("magic_dt"))))
     magic_dt += int(round(_safe_float(mod_sd.get("magic_dt", 0))))
 
     if meta.get("magic_dr") is not None:
