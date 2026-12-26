@@ -1079,17 +1079,24 @@ def calculate_combat_attributes(
                         if not amp_key:
                             continue
                         raw_elem_amp[amp_key] = raw_elem_amp.get(amp_key, 0.0) + max(0.0, _as_ratio(amp_v))
-                stealth_bonus += (
+                mod_conc_delta = _safe_int_attr(mod_b["stealth"]["concealment_delta"])
+                item_stealth_contrib = (
                     _safe_int_attr(mods.get("stealth", 0))
                     + _safe_int_attr(mods.get("stealth_bonus", 0))
                     + _safe_int_attr(mod_sd.get("stealth", 0))
                 )
-                if "stealth" not in mods and isinstance(meta.get("stealth_profile"), Mapping):
-                    stealth_bonus += max(
-                        0,
-                        _safe_int_attr(meta["stealth_profile"].get("concealment", 0))
-                        + _safe_int_attr(mod_b["stealth"]["concealment_delta"]),
-                    )
+                if isinstance(meta.get("stealth_profile"), Mapping):
+                    if "stealth" not in mods:
+                        item_stealth_contrib += max(
+                            0,
+                            _safe_int_attr(meta["stealth_profile"].get("concealment", 0))
+                            + mod_conc_delta,
+                        )
+                    elif mod_conc_delta != 0:
+                        item_stealth_contrib = max(0, item_stealth_contrib + mod_conc_delta)
+                elif mod_conc_delta != 0:
+                    item_stealth_contrib = max(0, item_stealth_contrib + mod_conc_delta)
+                stealth_bonus += item_stealth_contrib
                 if mods.get("blind_immune") or meta.get("blind_immune"):
                     blind_immune = True
                 if mods.get("gas_immune") or meta.get("gas_immune"):

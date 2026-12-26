@@ -147,7 +147,7 @@ def calculate_armor_noise(
         stealth_prof = _resolve_stealth_profile(item, meta)
         mod_b = resolve_item_mod_bonuses(meta)
         mod_stealth = mod_b["stealth"]
-        if isinstance(stealth_prof, Mapping) or mod_b["installed_count"] > 0:
+        if isinstance(stealth_prof, Mapping):
             slot_low = str(item.get("slot") or meta.get("slot") or "").strip().lower()
             item_type_low = str(
                 item.get("item_type") or meta.get("item_type") or meta.get("category") or ""
@@ -164,8 +164,8 @@ def calculate_armor_noise(
                 or item_type_low == "weapon"
                 or damage_model in _WEAPON_DAMAGE_MODELS
             )
-            raw_prof_noise = int(stealth_prof.get("noise", 0) or 0) if isinstance(stealth_prof, Mapping) else 0
-            raw_prof_conc = int(stealth_prof.get("concealment", 0) or 0) if isinstance(stealth_prof, Mapping) else 0
+            raw_prof_noise = int(stealth_prof.get("noise", 0) or 0)
+            raw_prof_conc = int(stealth_prof.get("concealment", 0) or 0)
             if is_weapon:
                 if damage_model == "narrative" or family_low == "prop":
                     item_noise = 0
@@ -219,13 +219,19 @@ def calculate_armor_noise(
             or any(kw in name for kw in ("shadow silk", "muffled", "silent", "stalker", "camo", "wraith-hide", "rogue"))
         )
 
+        base_noise = 0
         if is_heavy and (slot in ("armor", "top", "bottom", "outerwear", "shield", "shoes", "footwear", "head") or "armor" in item_type or not slot):
-            noise_penalty += 25
+            base_noise = 25
         elif is_medium and (slot in ("armor", "top", "bottom", "outerwear") or "armor" in item_type):
-            noise_penalty += 10
+            base_noise = 10
 
-        if is_stealthy:
-            stealth_bonus += 15
+        base_stealth = 15 if is_stealthy else 0
+        noise_penalty += max(0, base_noise + int(mod_stealth["noise_delta"]))
+        stealth_bonus += (
+            base_stealth
+            + int(mod_stealth["concealment_delta"])
+            + int(mod_stealth["stealth_bonus"])
+        )
 
     # Cap noise penalty and bonus to prevent runaway extreme outliers
     noise_penalty = max(0, min(50, noise_penalty))
