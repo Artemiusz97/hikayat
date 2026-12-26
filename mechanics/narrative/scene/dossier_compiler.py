@@ -2588,6 +2588,46 @@ def compile_quest_dossier(
     leads_graph = validated.get("leads_graph") or leads_graph
     climax_spec = validated.get("climax_spec") or climax_spec
 
+    from mechanics.narrative.quests.situation_compiler import compile_truth_graph_v2
+
+    rep_culprit_name = str(climax_spec.get("true_culprit") or eff_target or "").strip()
+    client_loc_raw = str((existing_q or {}).get("client_location") or stub.get("client_location") or "").strip()
+    resolved_client_nid = ""
+    if session_id and client_loc_raw:
+        try:
+            resolved_client_nid = str(db.resolve_node_id_from_location(session_id, client_loc_raw) or "")
+        except Exception:
+            resolved_client_nid = ""
+    v2_envelope = compile_truth_graph_v2(
+        session_id,
+        quest_id=quest_id,
+        engine=engine,
+        family_tier=eff_family,
+        title=eff_title,
+        objective=eff_obj,
+        climax_node_id=str(climax_spec.get("node_id") or climax_node_id or ""),
+        climax_location=str(climax_spec.get("location") or climax_loc or ""),
+        culprit_npc_id=slugify_npc_id(rep_culprit_name) if rep_culprit_name else "",
+        culprit_name=rep_culprit_name,
+        client_npc_id=slugify_npc_id(eff_client) if eff_client else "",
+        client_name=str(eff_client or ""),
+        client_node_id=resolved_client_nid,
+        scen_key=eff_scen,
+        lang=eff_lang,
+        session=sess,
+        turn_in_mode=str(turn_in_rules.get("mode") or "in_field"),
+        required_item=macguffin_name,
+        twist_spec=twist_spec,
+    )
+    climax_spec["schema_version"] = 2
+    climax_spec["has_structured_model"] = True
+    climax_spec["boss_defeated"] = bool(climax_spec.get("boss_defeated", False))
+    climax_spec["encounter_roster"] = list(encounter_roster)
+    climax_spec.setdefault("zone_id", v2_envelope.get("zone_id", ""))
+    climax_spec.setdefault("realm_id", v2_envelope.get("realm_id", ""))
+    climax_spec.setdefault("faction_id", v2_envelope.get("faction_id", ""))
+    climax_spec["situation_graph"] = v2_envelope["situation_graph"]
+
     saved = db.upsert_quest_dossier(
         session_id,
         quest_id,
