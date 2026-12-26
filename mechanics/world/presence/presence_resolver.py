@@ -92,7 +92,7 @@ from mechanics.world.waypoints.matching import (
     get_waypoint_npc_schedule_info,
     is_hostile_or_lair_waypoint,
 )
-from mechanics.world.presence.world_schedule import is_weekend
+from mechanics.world.presence.world_schedule import get_scenario_wake_minute, is_weekend
 
 _CRISIS_KEYWORDS: tuple[str, ...] = (
     "crisis", "ambush", "emergency", "under siege", "attack", "assault", "rescue",
@@ -807,23 +807,65 @@ def _resolve_tier3_waypoints(ctx: _PresenceContext) -> None:
         if r_row is None and c_row is None and not is_transient_synthetic and not (420 <= (int(ctx.safe_min) % 1440) < 1320):
             continue
         if not sched_info.get("is_off_duty"):
-            if is_v2_mundane and r_row is not None and str(r_row.get("origin") or "").strip().lower() != "legacy_adapter":
+            if is_v2_mundane:
                 merged_wp_npc = merge_npc_records(r_row, c_row)
-                a_map_wp, (on_shift_wp, _) = ctx.get_anchor_eval(merged_wp_npc, force_anchor=True)
-                if a_map_wp is not None:
-                    sched_nid_wp = _sched_node_for_now(a_map_wp, ctx)
-                    at_sched_here = bool(
-                        sched_nid_wp
-                        and schedule_matches_node(
-                            sched_nid_wp,
-                            ctx.eff_node_id,
-                            ctx.eff_loc,
-                            ctx.nodes_by_id,
-                            prop_at_node=ctx.prop_at_node,
-                            resident_home_ids=ctx.resident_home_ids,
+                is_closed_world_wp = bool(
+                    r_row is not None and str(r_row.get("origin") or "").strip().lower() != "legacy_adapter"
+                )
+                if is_closed_world_wp:
+                    a_map_wp, (on_shift_wp, _) = ctx.get_anchor_eval(merged_wp_npc, force_anchor=True)
+                    if a_map_wp is not None:
+                        sched_nid_wp = _sched_node_for_now(a_map_wp, ctx)
+                        at_sched_here = bool(
+                            sched_nid_wp
+                            and schedule_matches_node(
+                                sched_nid_wp,
+                                ctx.eff_node_id,
+                                ctx.eff_loc,
+                                ctx.nodes_by_id,
+                                prop_at_node=ctx.prop_at_node,
+                                resident_home_ids=ctx.resident_home_ids,
+                            )
                         )
-                    )
-                    if not on_shift_wp and not at_sched_here:
+                        if not on_shift_wp and not at_sched_here:
+                            continue
+                else:
+                    # Guard legacy_adapter & contact-only v2 mundane witnesses against matching.py's
+                    # affinity >= 40 night-sleep bypass without modifying matching.py.
+                    from mechanics.world.presence.schedules import is_npc_nocturnal_or_night_shift
+
+                    wake_min_wp = int(get_scenario_wake_minute(ctx.scen_key) or 420)
+                    safe_min_wp = int(ctx.safe_min or 0) % 1440
+                    is_night_wp = safe_min_wp >= 1200 or safe_min_wp < wake_min_wp
+                    v_phases_wp = [str(p).lower() for p in (wp.get("valid_time_phases") or ())]
+                    night_allowed_wp = any(p in ("night", "midnight") for p in v_phases_wp)
+                    if not night_allowed_wp and (r_row is not None or c_row is not None):
+                        night_allowed_wp = bool(
+                            is_npc_nocturnal_or_night_shift(
+                                merged_wp_npc,
+                                scen_key=ctx.scen_key,
+                                current_day=ctx.safe_day,
+                                session_id=None,
+                            )
+                        )
+                    is_ext_fest_wp = False
+                    if (
+                        is_night_wp
+                        and ctx.calendar_ctx is not None
+                        and getattr(ctx.calendar_ctx, "extended_hours_active_now", False)
+                        and (r_row is not None or c_row is not None)
+                    ):
+                        redir_nid_wp, redir_reason_wp, _ = resolve_npc_calendar_redirect(
+                            ctx.calendar_ctx,
+                            merged_wp_npc,
+                            "",
+                            in_mandatory_class=False,
+                            is_stationary_on_shift=False,
+                            active_events=ctx.active_events,
+                        )
+                        if redir_reason_wp == "festival_hub" and redir_nid_wp:
+                            is_ext_fest_wp = True
+                    if is_night_wp and not night_allowed_wp and not is_ext_fest_wp:
                         continue
             _hydrate_and_backfill_quest_waypoint_npc(
                 ctx, base_stage_rec, t_npc, wp_node, r_row, c_row, cast_meta, syn_meta, is_transient_synthetic

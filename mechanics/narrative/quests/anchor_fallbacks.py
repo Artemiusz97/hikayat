@@ -198,14 +198,28 @@ def _find_replacement_hire(
         cand_shift = str(cand.get("shift_profile") or cand_bi.get("shift_profile") or "").strip().lower()
         shift_penalty = 0 if (orig_shift_profile and cand_shift == orig_shift_profile) else 1
 
+        has_conflicting_replaces = bool(
+            ({cand_replaces, cand_replaces_slug} - {""})
+            and not (({cand_replaces, cand_replaces_slug} - {""}) & orig_aliases)
+        )
+        has_conflicting_slot = bool(
+            anchor_slot_key and cand_slot and cand_slot != anchor_slot_key
+        )
+
         score: tuple[int, int] | None = None
         if cand_origin == "replacement_hire" and ({cand_replaces, cand_replaces_slug} - {""}) & orig_aliases:
             score = (0, shift_penalty)
-        elif cand_origin == "replacement_hire" and anchor_slot_key and cand_slot == anchor_slot_key:
+        elif cand_origin == "replacement_hire" and anchor_slot_key and cand_slot == anchor_slot_key and not has_conflicting_replaces:
             score = (1, shift_penalty)
-        elif cand_origin == "replacement_hire" and anchor_node_id and cand_work == anchor_node_id:
+        elif (
+            cand_origin == "replacement_hire"
+            and anchor_node_id
+            and cand_work == anchor_node_id
+            and not has_conflicting_replaces
+            and not has_conflicting_slot
+        ):
             score = (2, shift_penalty)
-        elif anchor_slot_key and cand_slot == anchor_slot_key:
+        elif anchor_slot_key and cand_slot == anchor_slot_key and not has_conflicting_replaces:
             score = (3, shift_penalty)
 
         if score is not None and (best_score is None or score < best_score):
