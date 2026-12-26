@@ -407,7 +407,8 @@ def resolve_enemy_step(
     target_attrs = calculate_combat_attributes(chosen_target, t_equipped_items, allow_non_combat=True)
     target_armor = parse_equipment_metadata(t_equipped.get("Armor") or t_equipped.get("Top") or {})
 
-    if "Phasing" in enemy.get("affixes", []):
+    is_phasing = "Phasing" in enemy.get("affixes", [])
+    if is_phasing:
         target_attrs["base_dt"] = max(0, int(target_attrs.get("base_dt", 0) * 0.5))
         raw_tdt = target_attrs.get("type_dt")
         if isinstance(raw_tdt, dict):
@@ -502,7 +503,7 @@ def resolve_enemy_step(
             guard_status_dt += int(parsed_g.get("dt_flat", 0) or 0)
     if has_guard_status:
         # attributes.py already adds Defensive Guard's dt_flat to base_dt; only sync type_dt here.
-        _add_guard_dt_to_type_dt(target_attrs, guard_status_dt)
+        _add_guard_dt_to_type_dt(target_attrs, int(guard_status_dt * 0.5) if is_phasing else guard_status_dt)
     elif t_user_id == acting_user_id and (c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard"):
         g_dt = 6 + int(target_attrs.get("shield_defend_dt_bonus", 0) or 0)
         g_blk = 30 + int(target_attrs.get("shield_defend_block_bonus", 0) or 0)
@@ -701,6 +702,22 @@ def resolve_enemy_step(
                             apply_status_effect(enemy, f"{_r_ail} [2 turns]", source="retaliation_ward")
                             combat_log.append(
                                 f"⚡ **Anomalous Retaliation Ward:** **{target_name}**'s gear inflicted **{_r_ail}** on **{enemy['name']}**!"
+                            )
+
+            if enemy.get("hp", 0) > 0:
+                _sig_wards = (target_attrs.get("signature_passives") or {}).get("retaliation_wards") or []
+                for _rw in _sig_wards:
+                    if not isinstance(_rw, dict):
+                        continue
+                    _rw_chance = float(_rw.get("chance", _rw.get("proc_chance", 0.0)) or 0.0)
+                    if _rw_chance > 0.0 and _rng.random() < _rw_chance:
+                        _rw_status = str(_rw.get("status") or _rw.get("ailment") or "Staggered").strip()
+                        _rw_dur = max(1, int(_rw.get("duration", 1) or 1))
+                        if not any(_rw_status.lower() in normalize_status_effect(s)["name"].lower() for s in enemy.get("status_effects", [])):
+                            _dur_label = "turn" if _rw_dur == 1 else "turns"
+                            apply_status_effect(enemy, f"{_rw_status} [{_rw_dur} {_dur_label}]", source="retaliation_ward")
+                            combat_log.append(
+                                f"⚡ **Retaliation Ward:** **{target_name}**'s mythic gear inflicted **{_rw_status}** on **{enemy['name']}**!"
                             )
 
             has_combat_armor = bool(t_equipped.get("Armor")) or (target_attrs.get("base_dt", 0) > 2)

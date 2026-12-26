@@ -2628,6 +2628,24 @@ def build_custom_weapon_item(
     elif active_element is not None and not magic_enabled and active_element not in _NON_MAGIC_ALLOWED_DAMAGE_TYPES:
         active_element = None
 
+    spec_base_ap = 0.0
+    if is_anom_scen and preserve_exact_name:
+        base_ap_meta = synthesize_weapon(
+            arch,
+            scenario=scenario,
+            quality_tier="standard",
+            enchantment_tier="none",
+            handedness_override=handedness,
+            mass_override=mass,
+            special_traits=special_traits,
+            element_override=active_element if not use_non_combat else None,
+            armor_penetration_floor=0.0,
+            armor_penetration_cap=None,
+            slot="Weapon",
+            description=clean_desc,
+        )
+        spec_base_ap = float(base_ap_meta.get("armor_penetration", 0.0) or 0.0)
+
     metadata = synthesize_weapon(
         arch,
         scenario=scenario,
@@ -2640,7 +2658,7 @@ def build_custom_weapon_item(
         special_traits=special_traits,
         element_override=active_element if not use_non_combat else None,
         armor_penetration_floor=ap_val if not use_non_combat else 0.0,
-        armor_penetration_cap=0.15 if (is_anom_scen and preserve_exact_name) else None,
+        armor_penetration_cap=max(0.15, spec_base_ap) if (is_anom_scen and preserve_exact_name) else None,
         slot="Weapon",
         description=clean_desc,
     )
@@ -2675,8 +2693,9 @@ def build_custom_weapon_item(
         )
         res_item["metadata"]["tier"] = clamped_tier
         res_item["metadata"]["quality_tier"] = "standard"
-        res_item["metadata"]["enchantment_tier"] = "none"
-        res_item["metadata"]["custom_name_locked"] = True
+        if not res_item["metadata"].get("is_anomalous"):
+            res_item["metadata"]["enchantment_tier"] = "none"
+        res_item["metadata"]["custom_name_locked"] = preserve_exact_name
         res_item["metadata"]["description"] = clean_desc
         res_item["description"] = clean_desc
         res_item["effect"] = serialize_item(res_item["metadata"])

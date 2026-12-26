@@ -44,12 +44,12 @@ const EquipmentExpandedModal = ({
       { label: 'ACC', value: cs.acc ?? 0 },
       { label: 'CRIT', value: critDisplay },
     ];
+    const isRangedModel = (m) => m === 'projectile_flat' || m === 'draw_hybrid';
+    const isMeleeModel = (m) => m === 'melee_mult' || m === 'unarmed';
     if (
-      cs.main_hand_model &&
-      cs.off_hand_model &&
-      cs.main_hand_model !== cs.off_hand_model
+      (isRangedModel(cs.main_hand_model) && isMeleeModel(cs.off_hand_model)) ||
+      (isRangedModel(cs.off_hand_model) && isMeleeModel(cs.main_hand_model))
     ) {
-      const isRangedModel = (m) => m === 'projectile_flat' || m === 'draw_hybrid';
       const meleePower = isRangedModel(cs.main_hand_model)
         ? (cs.off_hand_power ?? cs.atk ?? 0)
         : (cs.main_hand_power ?? cs.atk ?? 0);

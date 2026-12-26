@@ -82,6 +82,9 @@ _COMBAT_FACEWEAR_ARCHETYPES: frozenset[str] = frozenset({
 _FALLBACK_LINGERIE_SET_ARCHETYPES: frozenset[str] = frozenset({
     "lingerie_set", "teddy", "babydoll", "bodysuit_lingerie", "corset_set",
 })
+_FALLBACK_NON_COMBAT_SHIELD_ARCHETYPES: frozenset[str] = frozenset({
+    "school_satchel", "canvas_backpack", "tote_bag", "binder_folder",
+})
 _CONCEALABLE_ARMOR_ARCHETYPES: frozenset[str] = frozenset({
     "kevlar", "magic_robe", "concealed_carrier", "clothes",
 })
@@ -242,6 +245,30 @@ def _get_lingerie_set_archetypes() -> frozenset[str]:
     if isinstance(loaded, Mapping) and loaded:
         return frozenset(str(k).strip().lower() for k in loaded.keys()) | _FALLBACK_LINGERIE_SET_ARCHETYPES
     return _FALLBACK_LINGERIE_SET_ARCHETYPES
+
+
+def _get_non_combat_shield_archetypes() -> frozenset[str]:
+    loaded = _load_optional_attr("mechanics.items.shields", "NON_COMBAT_SHIELD_ARCHETYPES")
+    if isinstance(loaded, Mapping) and loaded:
+        return frozenset(str(k).strip().lower() for k in loaded.keys()) | _FALLBACK_NON_COMBAT_SHIELD_ARCHETYPES
+    return _FALLBACK_NON_COMBAT_SHIELD_ARCHETYPES
+
+
+def _is_carry_bag_item(item: Mapping[str, Any], meta: Mapping[str, Any]) -> bool:
+    """Return True for carry-bag items (family=='bag', non-combat shield bag archetype, or carry_bonus tag)."""
+    traits = meta.get("traits") if isinstance(meta.get("traits"), Mapping) else item.get("traits")
+    if isinstance(traits, Mapping) and str(traits.get("family") or "").strip().lower() == "bag":
+        return True
+    arch = str(meta.get("archetype") or item.get("archetype") or "").strip().lower()
+    if arch in _get_non_combat_shield_archetypes():
+        return True
+    util_tags = meta.get("utility_tags")
+    if not isinstance(util_tags, (list, tuple, set)):
+        util_tags = item.get("utility_tags")
+    if isinstance(util_tags, (list, tuple, set)):
+        if any(str(t or "").strip().lower().startswith("carry_bonus:") for t in util_tags):
+            return True
+    return False
 
 
 def _resolve_meta(
@@ -865,6 +892,8 @@ def migrate_legacy_slot_for_item(
             if is_equipped and not _is_offhand_eligible_weapon(item, m):
                 return ("Main Weapon", False)
             return ("Off-Hand Weapon", True)
+        if _is_carry_bag_item(item, m) and is_non_combat_scenario(scenario):
+            return ("Accessory 1", True)
         return ("Shield", True)
     if raw_slot_low in ("outerwear", "outer top", "outer_top"):
         return ("Outer Top", True)
@@ -912,6 +941,8 @@ def migrate_legacy_slot_for_item(
     if raw_itype_low in _WEAPON_TYPES:
         return ("Main Weapon", True)
     if raw_itype_low in _SHIELD_TYPES:
+        if _is_carry_bag_item(item, m) and is_non_combat_scenario(scenario):
+            return ("Accessory 1", True)
         return ("Shield", True)
     if raw_itype_low == "armor":
         return ("Armor", True)
@@ -1077,6 +1108,8 @@ def classify_item_valid_slots(
         candidates = ["Underwear"]
     elif _is_weapon_item(item, m):
         candidates = ["Main Weapon", "Off-Hand Weapon"] if _is_offhand_eligible_weapon(item, m) else ["Main Weapon"]
+    elif _is_carry_bag_item(item, m):
+        candidates = list(_ACCESSORY_SLOTS) if non_combat else ["Shield", *_ACCESSORY_SLOTS]
     elif raw_itype in _SHIELD_TYPES or raw_slot_low == "shield":
         candidates = ["Shield"]
     elif raw_itype == "armor" or raw_slot_low == "armor":

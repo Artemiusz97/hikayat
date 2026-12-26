@@ -168,8 +168,15 @@ def generate_random_equipment(
         item["metadata"].update(saved_v2)
         item_type_low = str(item["metadata"].get("item_type") or item.get("item_type") or "").strip().lower()
         slot_low = str(item["metadata"].get("slot") or item.get("slot") or "").strip().lower()
+        traits_map = item["metadata"].get("traits") if isinstance(item["metadata"].get("traits"), dict) else {}
+        arch_low = str(item["metadata"].get("archetype") or item.get("archetype") or "").strip().lower()
+        is_bag_item = (
+            str(traits_map.get("family") or "").strip().lower() == "bag"
+            or arch_low in NON_COMBAT_SHIELD_ARCHETYPES
+        )
         if (
-            item_type_low in ("clothing", "accessory", "bra", "underwear", "lingerie")
+            is_bag_item
+            or item_type_low in ("clothing", "accessory", "bra", "underwear", "lingerie")
             or slot_low in ("outer top", "inner top", "top", "bottom", "bra", "underwear", "lingerie")
             or slot_low.startswith("accessory")
         ):
@@ -178,6 +185,8 @@ def generate_random_equipment(
             if "dt_contribution" in item["metadata"]:
                 item["metadata"]["dt_contribution"] = 0
             item["metadata"]["type_dt"] = {}
+            if is_bag_item:
+                item["metadata"]["block_chance"] = 0
         item["effect"] = serialize_item(item["metadata"])
     return item
 

@@ -1322,7 +1322,12 @@ def resolve_player_step(
         else:
             action_stance = action.get("stance")
             attack_type = action.get("attack_type")
-            if use_offhand_slot and not attack_type and player_attrs.get("main_hand_model") in ("projectile_flat", "draw_hybrid"):
+            _active_hand_model = (
+                player_attrs.get("off_hand_model")
+                if player_attrs.get("combat_stance") == "offhand_only"
+                else player_attrs.get("main_hand_model")
+            )
+            if use_offhand_slot and not attack_type and _active_hand_model in ("projectile_flat", "draw_hybrid"):
                 attack_type = "ranged"
             _melee_band_chk = resolve_attack_range_band(action, player_weapon, attack_type)
             if _melee_band_chk == "melee" and clear_actor_cover(session, acting_char_data, user_id=acting_user_id):
@@ -1351,7 +1356,7 @@ def resolve_player_step(
                     or eff_weapon_meta.get("archetype") == "musket"
                     or "bayonet_equipped" in (eff_weapon_meta.get("special_traits") or ())
                 )
-                and player_attrs.get("main_hand_model") in ("projectile_flat", "draw_hybrid")
+                and _active_hand_model in ("projectile_flat", "draw_hybrid")
             )
             if _is_hybrid_melee:
                 atk_attrs_for_calc = dict(player_attrs)
@@ -1467,11 +1472,13 @@ def resolve_player_step(
                     off_attrs = dict(player_attrs)
                     off_attack_type: Optional[str] = None
                     if player_attrs.get("off_hand_power"):
+                        _fu_mult = float(p_mods.get("damage_dealt_mult", 1.0))
+                        _scaled_off_power = max(1, int(round(int(player_attrs["off_hand_power"]) * _fu_mult)))
                         if off_model == "catalyst":
-                            off_attrs["matk"] = int(player_attrs["off_hand_power"])
+                            off_attrs["matk"] = _scaled_off_power
                             off_attack_type = "magical"
                         else:
-                            off_attrs["atk"] = int(player_attrs["off_hand_power"])
+                            off_attrs["atk"] = _scaled_off_power
                     if off_model in ("projectile_flat", "draw_hybrid"):
                         off_attack_type = "ranged"
                     off_res = calculate_tactical_damage(

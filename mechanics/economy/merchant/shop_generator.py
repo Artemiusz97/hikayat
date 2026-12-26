@@ -311,7 +311,7 @@ def _generate_biased_equipment(
     ctx = shop_ctx or {}
     if scenario_data.is_anomalous_incursions_scenario(scen_key):
         el_bias = tuple(ctx.get("faction_element_bias") or ())
-        if el_bias and random.random() < 0.25:
+        if el_bias and e_tier != "none" and random.random() < 0.25:
             apply_anomalous_incursions_gear_rules(
                 eq,
                 scenario=scen_key,

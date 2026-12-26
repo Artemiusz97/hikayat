@@ -1479,25 +1479,47 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 _sm.pop("_breached_this_round", None)
             elif _sm.get("is_breached"):
                 tick_enemy_breach_recovery(_sm, combat_log)
-        if surviving_enemies and not fled_battle and anom_passives:
-            reg_pct = float(anom_passives.get("turn_regen_pct", 0.0) or 0.0)
-            if reg_pct > 0 and acting_char_data.get("hp", 0) > 0:
-                ac_caps = (ctx.get("effective_caps_by_name") or {}).get(acting_char_name)
-                ac_max_hp = int(ac_caps[0]) if ac_caps is not None else max(1, int(acting_char_data.get("max_hp", 100) or 100))
-                ac_max_mp = int(ac_caps[1]) if ac_caps is not None else max(0, int(acting_char_data.get("max_mp", 50) or 0))
-                reg_hp = max(1, int(round(ac_max_hp * reg_pct)))
-                reg_mp = max(1, int(round(ac_max_mp * reg_pct)))
+
+    if surviving_enemies and not fled_battle and acting_char_data.get("hp", 0) > 0:
+        p_attrs_end = ctx.get("player_attrs") or {}
+        sig_passives_end = p_attrs_end.get("signature_passives") or {}
+        sig_by_res = sig_passives_end.get("turn_regen_by_resource") or {}
+        anom_reg_pct = float(anom_passives.get("turn_regen_pct", 0.0) or 0.0) if (is_anom_combat and anom_passives) else 0.0
+        hp_reg_pct = min(0.08, anom_reg_pct + float(sig_by_res.get("hp", 0.0) or 0.0))
+        mp_reg_pct = min(0.08, anom_reg_pct + float(sig_by_res.get("mp", 0.0) or 0.0))
+        if not sig_by_res and anom_reg_pct <= 0.0:
+            fallback_reg_pct = min(0.08, float(p_attrs_end.get("turn_regen_pct", 0.0) or 0.0))
+            hp_reg_pct = fallback_reg_pct
+            mp_reg_pct = fallback_reg_pct
+        if hp_reg_pct > 0.0 or mp_reg_pct > 0.0:
+            ac_caps = (ctx.get("effective_caps_by_name") or {}).get(acting_char_name)
+            ac_max_hp = int(ac_caps[0]) if ac_caps is not None else max(1, int(acting_char_data.get("max_hp", 100) or 100))
+            ac_max_mp = int(ac_caps[1]) if ac_caps is not None else max(0, int(acting_char_data.get("max_mp", 50) or 0))
+            reg_hp = max(1, int(round(ac_max_hp * hp_reg_pct))) if hp_reg_pct > 0.0 else 0
+            reg_mp = max(1, int(round(ac_max_mp * mp_reg_pct))) if (mp_reg_pct > 0.0 and ac_max_mp > 0) else 0
+            if reg_hp > 0:
                 acting_char_data["hp"] = min(ac_max_hp, acting_char_data.get("hp", 1) + reg_hp)
-                acting_char_data["mp"] = min(ac_max_mp, acting_char_data.get("mp", 0) + reg_mp)
                 player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + reg_hp
+            if reg_mp > 0:
+                acting_char_data["mp"] = min(ac_max_mp, acting_char_data.get("mp", 0) + reg_mp)
+            if is_anom_combat and anom_reg_pct > 0.0:
                 combat_log.append(f"✨ **Anomalous Vitality Pulse:** Restored **+{reg_hp} HP** and **+{reg_mp} MP**.")
-            curse_drain = int(anom_passives.get("cursed_hp_drain_per_turn", 0) or 0)
-            if curse_drain > 0 and acting_char_data.get("hp", 0) > 1:
-                actual_drain = min(acting_char_data.get("hp", 1) - 1, curse_drain)
-                if actual_drain > 0:
-                    acting_char_data["hp"] -= actual_drain
-                    player_damage_by_name[acting_char_name] = player_damage_by_name.get(acting_char_name, 0) + actual_drain
-                    combat_log.append(f"🩸 **Cursed Relic Drain:** Parasitic resonance drained **-{actual_drain} HP**.")
+            elif reg_hp > 0 or reg_mp > 0:
+                parts = []
+                if reg_hp > 0:
+                    parts.append(f"**+{reg_hp} HP**")
+                if reg_mp > 0:
+                    parts.append(f"**+{reg_mp} MP**")
+                combat_log.append(f"✨ **Mythic Regeneration:** Restored {' and '.join(parts)}.")
+
+    if is_anom_combat and surviving_enemies and not fled_battle and anom_passives:
+        curse_drain = int(anom_passives.get("cursed_hp_drain_per_turn", 0) or 0)
+        if curse_drain > 0 and acting_char_data.get("hp", 0) > 1:
+            actual_drain = min(acting_char_data.get("hp", 1) - 1, curse_drain)
+            if actual_drain > 0:
+                acting_char_data["hp"] -= actual_drain
+                player_damage_by_name[acting_char_name] = player_damage_by_name.get(acting_char_name, 0) + actual_drain
+                combat_log.append(f"🩸 **Cursed Relic Drain:** Parasitic resonance drained **-{actual_drain} HP**.")
 
     combat_over = terminal_outcome != "ongoing"
     if not combat_over:

@@ -93,8 +93,15 @@ def generate_random_equipment(
         res_item["metadata"].update(saved_v2)
         item_type_low = str(res_item["metadata"].get("item_type") or res_item.get("item_type") or "").strip().lower()
         slot_low = str(res_item["metadata"].get("slot") or res_item.get("slot") or "").strip().lower()
+        traits_map = res_item["metadata"].get("traits") if isinstance(res_item["metadata"].get("traits"), dict) else {}
+        arch_low = str(res_item["metadata"].get("archetype") or res_item.get("archetype") or "").strip().lower()
+        is_bag_item = (
+            str(traits_map.get("family") or "").strip().lower() == "bag"
+            or arch_low in NON_COMBAT_SHIELD_ARCHETYPES
+        )
         if (
-            item_type_low in ("clothing", "accessory", "bra", "underwear", "lingerie")
+            is_bag_item
+            or item_type_low in ("clothing", "accessory", "bra", "underwear", "lingerie")
             or slot_low in ("outer top", "inner top", "top", "bottom", "bra", "underwear", "lingerie")
             or slot_low.startswith("accessory")
         ):
@@ -103,6 +110,8 @@ def generate_random_equipment(
             if "dt_contribution" in res_item["metadata"]:
                 res_item["metadata"]["dt_contribution"] = 0
             res_item["metadata"]["type_dt"] = {}
+            if is_bag_item:
+                res_item["metadata"]["block_chance"] = 0
         res_item["effect"] = build_equipment_effect_str(res_item["metadata"])
     return res_item
 

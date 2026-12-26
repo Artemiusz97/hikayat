@@ -991,7 +991,7 @@ export function extractEquipmentDetailBadges(item, t, scenario = null) {
       push(
         'concealment',
         `${t ? t('equipment.concealment', 'Concealment') : 'Concealment'}: ${cVal > 0 ? `+${cVal}` : cVal}`,
-        'emerald'
+        cVal > 0 ? 'emerald' : 'amber'
       );
     }
   }

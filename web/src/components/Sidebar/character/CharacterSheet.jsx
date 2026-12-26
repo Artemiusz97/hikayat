@@ -488,12 +488,12 @@ const CharacterSheet = ({
     { label: 'INIT', val: ca.initiative ?? ca.init ?? 0 },
   ];
 
-  const isMixedDualWield = Boolean(
-    ca.main_hand_model &&
-    ca.off_hand_model &&
-    ca.main_hand_model !== ca.off_hand_model
-  );
   const isRangedModel = (m) => m === 'projectile_flat' || m === 'draw_hybrid';
+  const isMeleeModel = (m) => m === 'melee_mult' || m === 'unarmed';
+  const isMixedDualWield = Boolean(
+    (isRangedModel(ca.main_hand_model) && isMeleeModel(ca.off_hand_model)) ||
+    (isRangedModel(ca.off_hand_model) && isMeleeModel(ca.main_hand_model))
+  );
   const mixedMeleePower = isMixedDualWield
     ? isRangedModel(ca.main_hand_model)
       ? (ca.off_hand_power ?? ca.attack_power ?? ca.atk ?? 0)

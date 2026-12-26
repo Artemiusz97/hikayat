@@ -656,7 +656,7 @@ def calculate_tactical_damage(
             net_elem, is_glancing_e = 0.0, True
         else:
             elem_mult_conv = _resolve_converted_elem_mult(str(convert_type))
-            raw_elem = max(1.0, adjusted_stat * convert_pct * elem_mult_conv)
+            raw_elem = max(1.0, adjusted_stat * eff_convert_pct * elem_mult_conv)
             net_elem, is_glancing_e = _apply_dt(raw_elem, convert_type, dt_scale=eff_convert_pct)
 
         net_after_dt = net_phys + net_elem
