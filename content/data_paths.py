@@ -40,6 +40,7 @@ DYNAMIC_REALM_TEMPLATES_PATH: Path = LOCATIONS_DIR / "dynamic_realm_templates.js
 
 # Narrative
 QUEST_ENGINES_PATH: Path = NARRATIVE_DIR / "quest_engines.json"
+QUEST_VENUE_CAPABILITIES_PATH: Path = NARRATIVE_DIR / "quest_venue_capabilities.json"
 CAMPAIGN_STORYLETS_PATH: Path = NARRATIVE_DIR / "campaign_storylets.json"
 WORLD_EVENTS_PATH: Path = NARRATIVE_DIR / "world_events.json"
 HIGH_SCHOOL_SEMESTER_ARCS_PATH: Path = NARRATIVE_DIR / "high_school_semester_arcs.json"
@@ -79,6 +80,7 @@ ALL_CATALOG_PATHS: Dict[str, Path] = {
     "anomalous_sites": ANOMALOUS_SITES_DIR,
     "dynamic_realm_templates": DYNAMIC_REALM_TEMPLATES_PATH,
     "quest_engines": QUEST_ENGINES_PATH,
+    "quest_venue_capabilities": QUEST_VENUE_CAPABILITIES_PATH,
     "campaign_storylets": CAMPAIGN_STORYLETS_PATH,
     "world_events": WORLD_EVENTS_PATH,
     "high_school_semester_arcs": HIGH_SCHOOL_SEMESTER_ARCS_PATH,
@@ -826,6 +828,20 @@ def load_prologue_profiles_catalog() -> Dict[str, Any]:
 
 
 @functools.lru_cache(maxsize=1)
+def _read_quest_venue_capabilities_catalog_cached() -> Dict[str, Any]:
+    """Internal cached reader for `content/json/narrative/quest_venue_capabilities.json`."""
+    parsed = _read_json_file(QUEST_VENUE_CAPABILITIES_PATH)
+    if not isinstance(parsed, dict):
+        raise ValueError(f"Expected dict in {QUEST_VENUE_CAPABILITIES_PATH}")
+    return parsed
+
+
+def load_quest_venue_capabilities_catalog() -> Dict[str, Any]:
+    """Load and return a deep copy of the venue-clue capability matrix and 5-locale templates."""
+    return copy.deepcopy(_read_quest_venue_capabilities_catalog_cached())
+
+
+@functools.lru_cache(maxsize=1)
 def _read_venue_profiles_catalog_cached() -> Dict[str, Any]:
     """Internal cached reader for `content/json/world/venue_profiles.json`."""
     parsed = _read_json_file(VENUE_PROFILES_PATH)
@@ -969,6 +985,7 @@ def clear_catalog_caches() -> None:
     load_seasonal_mechanics_catalog.cache_clear()
     load_high_school_semester_arcs_catalog.cache_clear()
     load_prologue_profiles_catalog.cache_clear()
+    _read_quest_venue_capabilities_catalog_cached.cache_clear()
     _read_venue_profiles_catalog_cached.cache_clear()
     _read_slot_secrets_catalog_cached.cache_clear()
     load_starting_hooks_catalog.cache_clear()
@@ -1009,6 +1026,7 @@ __all__ = [
     "PHYSICAL_CONTINUITY_LEXICON_PATH",
     "NARRATIVE_DIR",
     "QUEST_ENGINES_PATH",
+    "QUEST_VENUE_CAPABILITIES_PATH",
     "REPO_ROOT",
     "SCENARIOS_PATH",
     "SEASONAL_MECHANICS_PATH",
@@ -1029,6 +1047,7 @@ __all__ = [
     "load_high_school_semester_arcs_catalog",
     "load_prologue_profiles_catalog",
     "load_locations_seed_catalog",
+    "load_quest_venue_capabilities_catalog",
     "load_seasonal_mechanics_catalog",
     "load_slot_secrets_catalog",
     "load_starting_hooks_catalog",
