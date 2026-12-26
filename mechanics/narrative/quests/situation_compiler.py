@@ -90,11 +90,109 @@ _GENERIC_LOCALIZED_ARTIFACT: dict[str, dict[str, str]] = {
 }
 
 _LOCALIZED_FALLBACKS: dict[str, dict[str, str]] = {
-    "en": {"npc": "a local contact", "clue": "clue", "target": "the suspect", "next_venue": "the next site", "broker": "street broker"},
-    "pl": {"npc": "lokalny kontakt", "clue": "trop", "target": "podejrzany", "next_venue": "kolejne miejsce", "broker": "uliczny pośrednik"},
-    "ms": {"npc": "kenalan tempatan", "clue": "petunjuk", "target": "suspek", "next_venue": "lokasi seterusnya", "broker": "perantara jalanan"},
-    "de": {"npc": "ein örtlicher Kontakt", "clue": "Hinweis", "target": "die Zielperson", "next_venue": "der nächste Ort", "broker": "Straßenhändler"},
-    "zh": {"npc": "当地线人", "clue": "线索", "target": "嫌犯", "next_venue": "下一处地点", "broker": "地下掮客"},
+    "en": {
+        "npc": "a local contact",
+        "clue": "clue",
+        "target": "the suspect",
+        "next_venue": "the next site",
+        "broker": "street broker",
+        "local_district": "the local district",
+        "district": "the district",
+        "missing_item": "the missing item",
+        "client": "the client",
+        "source": "the source",
+        "meeting_site": "the meeting site",
+    },
+    "pl": {
+        "npc": "lokalny kontakt",
+        "clue": "trop",
+        "target": "podejrzany",
+        "next_venue": "kolejne miejsce",
+        "broker": "uliczny pośrednik",
+        "local_district": "okoliczna dzielnica",
+        "district": "dzielnica",
+        "missing_item": "zaginiony przedmiot",
+        "client": "zleceniodawca",
+        "source": "źródło",
+        "meeting_site": "miejsce spotkania",
+    },
+    "ms": {
+        "npc": "kenalan tempatan",
+        "clue": "petunjuk",
+        "target": "suspek",
+        "next_venue": "lokasi seterusnya",
+        "broker": "perantara jalanan",
+        "local_district": "daerah setempat",
+        "district": "daerah",
+        "missing_item": "barangan yang hilang",
+        "client": "pelanggan",
+        "source": "punca",
+        "meeting_site": "lokasi pertemuan",
+    },
+    "de": {
+        "npc": "ein örtlicher Kontakt",
+        "clue": "Hinweis",
+        "target": "die Zielperson",
+        "next_venue": "der nächste Ort",
+        "broker": "Straßenhändler",
+        "local_district": "das umliegende Viertel",
+        "district": "das Viertel",
+        "missing_item": "der fehlende Gegenstand",
+        "client": "der Auftraggeber",
+        "source": "die Quelle",
+        "meeting_site": "der Treffpunkt",
+    },
+    "zh": {
+        "npc": "当地线人",
+        "clue": "线索",
+        "target": "嫌犯",
+        "next_venue": "下一处地点",
+        "broker": "地下掮客",
+        "local_district": "当地街区",
+        "district": "街区",
+        "missing_item": "失踪物件",
+        "client": "委托人",
+        "source": "源头",
+        "meeting_site": "会面地点",
+    },
+}
+
+_PREP_OBJECTIVE_TEMPLATES: dict[str, dict[str, str]] = {
+    "en": {
+        "unknown_location": "Trace the trail leading from {venue}",
+        "unknown_identity": "Identify who is behind the incident around {venue}",
+        "locked_access": "Find a way past the seal at {venue}",
+        "missing_item": "Locate {item} connected to {venue}",
+        "unknown_weakness": "Uncover what stops {target} around {venue}",
+    },
+    "pl": {
+        "unknown_location": "Prześledź trop prowadzący z {venue}",
+        "unknown_identity": "Ustal, kto stoi za zdarzeniem w pobliżu {venue}",
+        "locked_access": "Znajdź sposób na ominięcie zabezpieczeń w {venue}",
+        "missing_item": "Odszukaj {item} powiązany z {venue}",
+        "unknown_weakness": "Odkryj, co powstrzyma {target} w pobliżu {venue}",
+    },
+    "ms": {
+        "unknown_location": "Jejaki laluan yang bermula dari {venue}",
+        "unknown_identity": "Kenal pasti dalang kejadian di sekitar {venue}",
+        "locked_access": "Cari jalan melepasi halangan di {venue}",
+        "missing_item": "Kesan {item} yang berkait dengan {venue}",
+        "unknown_weakness": "Ketahui cara mengekang {target} di sekitar {venue}",
+    },
+    "de": {
+        "unknown_location": "Verfolge die Spur ausgehend von {venue}",
+        "unknown_identity": "Finde heraus, wer hinter dem Vorfall bei {venue} steckt",
+        "locked_access": "Finde einen Weg an der Sperre in {venue} vorbei",
+        "missing_item": "Spüre {item} im Zusammenhang mit {venue} auf",
+        "unknown_weakness": "Finde heraus, was {target} bei {venue} aufhält",
+    },
+    "zh": {
+        "unknown_location": "追踪从{venue}延伸出的线索",
+        "unknown_identity": "查明{venue}一带事件的幕后黑手",
+        "locked_access": "寻找突破{venue}封锁的方法",
+        "missing_item": "寻获与{venue}相关的{item}",
+        "unknown_weakness": "查明在{venue}一带制衡{target}的弱点",
+    },
 }
 
 _ENGINE_UNKNOWNS: dict[str, tuple[str, str]] = {
@@ -255,11 +353,31 @@ def _is_node_undiscovered_hidden(
 ) -> bool:
     if not isinstance(node, Mapping):
         return False
-    n_state = parse_node_state(node)
-    if n_state.get("is_hidden") is True and n_state.get("discovered") is not True:
-        return True
+
+    # Walk ALL ancestors (including intermediate BUILDING/FACILITY nodes), guarded against cycles.
+    cur: Mapping[str, Any] | None = node
+    visited: set[str] = set()
+    while isinstance(cur, Mapping):
+        cid = str(cur.get("node_id") or "").strip()
+        if cid:
+            if cid in visited:
+                break
+            visited.add(cid)
+        c_state = parse_node_state(cur)
+        c_demo = c_state.get("demographic_policy") if isinstance(c_state.get("demographic_policy"), Mapping) else {}
+        c_discovered = c_state.get("discovered") is True
+        if c_state.get("is_hidden") is True and not c_discovered:
+            return True
+        if (
+            (c_state.get("npc_spillover") is False or c_demo.get("npc_spillover") is False)
+            and not c_discovered
+        ):
+            return True
+        pid = str(cur.get("parent_id") or "").strip()
+        cur = nodes_by_id.get(pid) if pid else None
 
     zone_node, realm_node = _find_zone_and_realm(node, nodes_by_id)
+    n_state = parse_node_state(node)
     z_state = parse_node_state(zone_node)
     r_state = parse_node_state(realm_node)
     demo = resolve_zone_demographic_policy(zone_node, realm_node=realm_node, scen_key=scen_key)
@@ -322,13 +440,19 @@ def _resolve_effective_profile_key(
     return fallback
 
 
-def _get_node_display(node: Mapping[str, Any] | None, fallback_loc: str = "") -> str:
+def _get_node_display(
+    node: Mapping[str, Any] | None,
+    fallback_loc: str = "",
+    *,
+    lang: str = "en",
+) -> str:
     if isinstance(node, Mapping):
         raw_name = str(node.get("name") or "").strip()
         if raw_name:
             return raw_name
     cleaned = format_short_venue_display(fallback_loc) if fallback_loc else ""
-    return cleaned or "the local district"
+    fb = _LOCALIZED_FALLBACKS.get(lang) or _LOCALIZED_FALLBACKS["en"]
+    return cleaned or fb["local_district"]
 
 
 def _select_artifact_label(
@@ -722,7 +846,7 @@ def _build_anchor_dict(
     nid = str((node or {}).get("node_id") or "").strip()
     zone_node, _ = _find_zone_and_realm(node, nodes_by_id)
     zid = str((zone_node or {}).get("node_id") or "").strip()
-    venue_label = _get_node_display(node, climax_short)
+    venue_label = _get_node_display(node, climax_short, lang=lang)
 
     use_npc = bool(
         isinstance(npc_row, Mapping)
@@ -786,21 +910,29 @@ def _find_slot_secret_targets(
     anchors: Sequence[Mapping[str, Any]],
     candidate_nodes: Sequence[Mapping[str, Any]],
     nodes_by_id: Mapping[str, Mapping[str, Any]],
+    *,
+    excluded_ids: set[str] | None = None,
 ) -> list[dict[str, str]]:
     """Find anchored or quest-adjacent Venue Slot staffers matching `slot_secrets.json`."""
     if session_id <= 0:
         return []
     hits: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
+    eff_excluded = {str(x).strip().lower() for x in (excluded_ids or set()) if str(x or "").strip()}
     allowed_nids = {str(a.get("node_id") or "") for a in anchors if a.get("node_id")}
     allowed_nids.update(str(n.get("node_id") or "") for n in candidate_nodes if n.get("node_id"))
 
     for row in db.get_world_roster(session_id, include_legacy_rosters=False) or []:
         if not isinstance(row, Mapping):
             continue
-        npc_id = str(row.get("npc_id") or "").strip()
-        if not npc_id or str(row.get("staff_status") or "active").lower() in ("dead", "arrested"):
+        if not _is_eligible_roster_npc(
+            row,
+            excluded_ids=eff_excluded,
+            nodes_by_id=nodes_by_id,
+            scen_key=scen_key,
+        ):
             continue
+        npc_id = str(row.get("npc_id") or "").strip()
         bi = row.get("basic_info") if isinstance(row.get("basic_info"), Mapping) else {}
         vsk = str(bi.get("venue_slot_key") or "").strip()
         if ":" not in vsk:
@@ -872,7 +1004,7 @@ def _build_alternates(
     default_npc_id = str((anchor_with_npc or {}).get("npc_id") or (fallback_npc_row or {}).get("npc_id") or "")
     default_npc_name = str((anchor_with_npc or {}).get("npc_name") or (fallback_npc_row or {}).get("name") or fb["npc"])
     default_node_id = str((anchor_with_npc or {}).get("node_id") or (anchors[0].get("node_id") if anchors else "") or (candidate_nodes[0].get("node_id") if candidate_nodes else ""))
-    default_venue = _get_node_display(nodes_by_id.get(default_node_id))
+    default_venue = _get_node_display(nodes_by_id.get(default_node_id), lang=lang)
 
     chosen_tactical: list[tuple[str, str, str, str]] = []
     chosen_strategic: list[tuple[str, str, str, str]] = []
@@ -912,7 +1044,7 @@ def _build_alternates(
     for tier_name, bucket in (("tactical", chosen_tactical), ("strategic", chosen_strategic)):
         for method, nid, npc_id, npc_name in bucket:
             idx += 1
-            venue_name = _get_node_display(nodes_by_id.get(nid), default_venue)
+            venue_name = _get_node_display(nodes_by_id.get(nid), default_venue, lang=lang)
             label = _render_template(
                 str(lbl_map.get(method) or f"Try an alternate approach at {venue_name}"),
                 {"npc": npc_name or default_npc_name, "venue": venue_name},
@@ -985,18 +1117,23 @@ def compile_truth_graph_v2(
     climax_zone, climax_realm = _find_zone_and_realm(climax_node, nodes_by_id)
     climax_zone_id = str((climax_zone or {}).get("node_id") or "").strip()
     climax_realm_id = str((climax_realm or {}).get("node_id") or "").strip()
-    climax_short = _get_node_display(climax_node, climax_location)
+    fb = _LOCALIZED_FALLBACKS.get(eff_lang) or _LOCALIZED_FALLBACKS["en"]
+    climax_short = _get_node_display(climax_node, climax_location, lang=eff_lang)
 
     eff_culprit_name = str(culprit_name or "").strip()
     eff_culprit_id = str(culprit_npc_id or (slugify_npc_id(eff_culprit_name) if eff_culprit_name else "")).strip()
     eff_client_name = str(client_name or "").strip()
     eff_client_id = str(client_npc_id or (slugify_npc_id(eff_client_name) if eff_client_name else "")).strip()
-    target_label = eff_culprit_name or (str(title or "the target").strip() if title else "the target")
 
     unknown_kinds = _select_unknown_kinds(weight_tier, eff_engine, objective, required_item)
     is_location_known = "unknown_location" not in unknown_kinds
     is_culprit_known = "unknown_identity" not in unknown_kinds
     gate_type = "open" if is_location_known else "secret"
+    target_label = (
+        (eff_culprit_name or (str(title or fb["target"]).strip() if title else fb["target"]))
+        if is_culprit_known
+        else fb["target"]
+    )
 
     unknowns: list[dict[str, Any]] = []
     for idx_u, u_kind in enumerate(unknown_kinds):
@@ -1040,7 +1177,13 @@ def compile_truth_graph_v2(
     prep_kind, climax_kind = _ENGINE_OBJECTIVE_KINDS.get(eff_engine, ("investigate", "confront"))
     goal_summary = " ".join(str(objective or title or "").split()).strip() or _render_template(
         str(obj_labels_map.get(prep_kind) or "Investigate {venue}"),
-        {"target": target_label, "venue": climax_short, "item": required_item or "the missing item", "npc": eff_client_name or target_label, "client": eff_client_name or "the client"},
+        {
+            "target": target_label,
+            "venue": climax_short if is_location_known else fb["district"],
+            "item": str(required_item or fb["missing_item"]),
+            "npc": eff_client_name or target_label,
+            "client": eff_client_name or fb["client"],
+        },
     )
 
     def _make_obj(obj_id: str, kind: str, label: str, status: str, *, resolves: list[str], requires: list[str], target_nid: str = "", target_npc_id: str = "") -> dict[str, Any]:
@@ -1063,17 +1206,19 @@ def compile_truth_graph_v2(
 
     obj_slots = {
         "target": target_label,
-        "venue": climax_short if is_location_known else _get_node_display(candidate_nodes[0] if candidate_nodes else None, "the district"),
-        "item": str(required_item or "the missing item"),
+        "venue": climax_short if is_location_known else _get_node_display(candidate_nodes[0] if candidate_nodes else None, fb["district"], lang=eff_lang),
+        "item": str(required_item or fb["missing_item"]),
         "npc": eff_client_name or target_label,
-        "client": eff_client_name or "the client",
+        "client": eff_client_name or fb["client"],
     }
+    prep_tmpls = _PREP_OBJECTIVE_TEMPLATES.get(eff_lang) or _PREP_OBJECTIVE_TEMPLATES["en"]
 
     objectives: list[dict[str, Any]] = []
     if weight_tier == "main_story":
         for idx_u, unk in enumerate(unknowns):
             oid = f"{quest_id}-OBJ-{idx_u + 1}"
-            lbl = _render_template(str(obj_labels_map.get(prep_kind) or "Investigate {venue}"), obj_slots)
+            prep_tmpl = str(prep_tmpls.get(unk["kind"]) or obj_labels_map.get(prep_kind) or "Investigate {venue}")
+            lbl = _render_template(prep_tmpl, obj_slots)
             objectives.append(
                 _make_obj(
                     oid,
@@ -1085,7 +1230,7 @@ def compile_truth_graph_v2(
                 )
             )
         climax_obj_id = f"{quest_id}-OBJ-CLIMAX"
-        climax_slots = {**obj_slots, "venue": climax_short if is_location_known else "the source"}
+        climax_slots = {**obj_slots, "venue": climax_short if is_location_known else fb["source"]}
         objectives.append(
             _make_obj(
                 climax_obj_id,
@@ -1094,19 +1239,21 @@ def compile_truth_graph_v2(
                 "active" if is_location_known else "hidden",
                 resolves=[],
                 requires=[u["unknown_id"] for u in unknowns],
-                target_nid=str(climax_node_id or ""),
-                target_npc_id=eff_culprit_id,
+                target_nid=str(climax_node_id or "") if is_location_known else "",
+                target_npc_id=eff_culprit_id if is_culprit_known else "",
             )
         )
     elif weight_tier in ("loyalty_arc", "faction_arc"):
         unk_ids = [u["unknown_id"] for u in unknowns]
         oid_1 = f"{quest_id}-OBJ-1"
         climax_obj_id = f"{quest_id}-OBJ-2"
+        first_unk_kind = unknowns[0]["kind"] if unknowns else ""
+        prep_tmpl = str(prep_tmpls.get(first_unk_kind) or obj_labels_map.get(prep_kind) or "Investigate {venue}")
         objectives.append(
             _make_obj(
                 oid_1,
                 prep_kind,
-                _render_template(str(obj_labels_map.get(prep_kind) or "Investigate {venue}"), obj_slots),
+                _render_template(prep_tmpl, obj_slots),
                 "active",
                 resolves=unk_ids,
                 requires=[],
@@ -1116,12 +1263,12 @@ def compile_truth_graph_v2(
             _make_obj(
                 climax_obj_id,
                 climax_kind,
-                _render_template(str(obj_labels_map.get(climax_kind) or "Confront {target} at {venue}"), {**obj_slots, "venue": climax_short if is_location_known else "the meeting site"}),
+                _render_template(str(obj_labels_map.get(climax_kind) or "Confront {target} at {venue}"), {**obj_slots, "venue": climax_short if is_location_known else fb["meeting_site"]}),
                 "active" if is_location_known else "hidden",
                 resolves=[],
                 requires=unk_ids,
-                target_nid=str(climax_node_id or ""),
-                target_npc_id=eff_culprit_id,
+                target_nid=str(climax_node_id or "") if is_location_known else "",
+                target_npc_id=eff_culprit_id if is_culprit_known else "",
             )
         )
     else:
@@ -1187,6 +1334,11 @@ def compile_truth_graph_v2(
             if node is None or ft is None:
                 continue
             anchor_counter += 1
+            anchor_target_name = (
+                eff_culprit_name
+                if (is_culprit_known or unk_kind == "unknown_identity") and eff_culprit_name
+                else fb["target"]
+            )
             anc = _build_anchor_dict(
                 anchor_id=f"{quest_id}-ANC-{anchor_counter}",
                 objective_id=obj_ref["obj_id"],
@@ -1197,7 +1349,7 @@ def compile_truth_graph_v2(
                 fact_type=ft,
                 npc_row=npc_row,
                 climax_short=climax_short,
-                target_name=target_label,
+                target_name=anchor_target_name,
                 cap_catalog=cap_catalog,
                 lang=eff_lang,
                 nodes_by_id=nodes_by_id,
@@ -1209,7 +1361,14 @@ def compile_truth_graph_v2(
             if anc["npc_id"]:
                 used_npc_ids.add(anc["npc_id"])
 
-    slot_secret_hits = _find_slot_secret_targets(eff_scen, sid, anchors, candidate_nodes, nodes_by_id)
+    slot_secret_hits = _find_slot_secret_targets(
+        eff_scen,
+        sid,
+        anchors,
+        candidate_nodes,
+        nodes_by_id,
+        excluded_ids=excluded_ids,
+    )
     primary_obj = objectives[0]
     alternates = _build_alternates(
         quest_id=quest_id,
