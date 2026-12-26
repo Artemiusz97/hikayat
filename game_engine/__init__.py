@@ -68,6 +68,9 @@ from .quests.quest_agency import (
     build_fog_of_war_quest_prompt_block,
     format_fow_dossier_for_narrator,
 )
+from .quests.situation_judge import (
+    evaluate_custom_quest_action,
+)
 from .quests.story_director import (
     resolve_genre_tone_bucket,
     get_prologue_horizon_text,

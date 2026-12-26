@@ -2291,3 +2291,83 @@ class OptionalSpecsEnvelope(DictAccessibleModel):
         if not isinstance(v, list):
             return []
         return [item for item in v if isinstance(item, (dict, str, BaseModel))][:4]
+
+
+_VALID_CUSTOM_JUDGE_KINDS = frozenset({
+    "none",
+    "tactical_solve",
+    "strategic_bypass",
+    "discover_alternate",
+    "reveal_lead",
+})
+
+
+class CustomQuestResolutionJudge(DictAccessibleModel):
+    """Bounded utility-LLM verdict for creative freeform actions on Truth Graph v2 quests."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    plausible: bool = False
+    resolution_kind: Literal[
+        "none",
+        "tactical_solve",
+        "strategic_bypass",
+        "discover_alternate",
+        "reveal_lead",
+    ] = "none"
+    resolved_objective_id: str = ""
+    discovered_alternate_id: str = ""
+    revealed_lead_summary: str = ""
+    reasoning: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_judge_envelope(cls, data: Any) -> Any:
+        if isinstance(data, cls):
+            return data
+        if isinstance(data, dict):
+            return dict(data)
+        return {}
+
+    @field_validator("plausible", mode="before")
+    @classmethod
+    def coerce_plausible(cls, v: Any) -> bool:
+        return _coerce_bool_value(v)
+
+    @field_validator("resolution_kind", mode="before")
+    @classmethod
+    def coerce_resolution_kind(cls, v: Any) -> str:
+        if v is None or isinstance(v, (bool, int, float, list, dict)):
+            return "none"
+        s = _strip_wrapping_quotes(str(v).replace("\x00", "")).strip().lower().replace("-", "_").replace(" ", "_")
+        return s if s in _VALID_CUSTOM_JUDGE_KINDS else "none"
+
+    @field_validator("resolved_objective_id", "discovered_alternate_id", mode="before")
+    @classmethod
+    def coerce_judge_id(cls, v: Any) -> str:
+        if v is None or isinstance(v, (bool, list, dict)):
+            return ""
+        s = _strip_wrapping_quotes(str(v).replace("\x00", "")).strip()
+        if not s or s.lower() in ("none", "null", "undefined", "n/a"):
+            return ""
+        return s[:120]
+
+    @field_validator("revealed_lead_summary", mode="before")
+    @classmethod
+    def coerce_lead_summary(cls, v: Any) -> str:
+        if v is None or isinstance(v, (bool, list, dict)):
+            return ""
+        s = str(v).replace("\x00", "").strip()
+        if not s or s.lower() in ("none", "null", "undefined", "n/a"):
+            return ""
+        return s[:300]
+
+    @field_validator("reasoning", mode="before")
+    @classmethod
+    def coerce_reasoning(cls, v: Any) -> str:
+        if v is None or isinstance(v, (bool, list, dict)):
+            return ""
+        s = str(v).replace("\x00", "").strip()
+        if not s or s.lower() in ("none", "null", "undefined", "n/a"):
+            return ""
+        return s[:400]

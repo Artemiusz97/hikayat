@@ -5,6 +5,7 @@ Does not belong here: per-waypoint traversal loops (`pre_turn_waypoints.py`) or 
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 
@@ -32,6 +33,102 @@ from .story_generation import sync_deterministic_campaign_goals
 from .updates import evaluate_quest_state_predicates
 
 logger = logging.getLogger(__name__)
+
+
+def _is_custom_judge_quest_relevant(
+    dossier: dict,
+    *,
+    current_node_id: str,
+    present_npcs: list,
+    dialogue_partners: list,
+) -> bool:
+    """Return True only when the player is at a quest-relevant room or beside a quest-linked NPC."""
+    from mechanics.narrative.quests.situation_evaluator import _alias_set, _npc_in_scene
+
+    climax = dossier.get("climax_spec") if isinstance(dossier.get("climax_spec"), dict) else {}
+    sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), dict) else {}
+    climax_sg = sg.get("climax") if isinstance(sg.get("climax"), dict) else {}
+    cur_nid = str(current_node_id or "").strip()
+
+    relevant_nodes: set[str] = set()
+    relevant_npcs: set[str] = set()
+
+    for anc in (sg.get("anchors") or []):
+        if not isinstance(anc, dict):
+            continue
+        if str(anc.get("status") or "open").strip().lower() not in ("open", "active"):
+            continue
+        if anc.get("node_id"):
+            relevant_nodes.add(str(anc["node_id"]).strip())
+        relevant_npcs.update(_alias_set(anc.get("npc_id"), anc.get("npc_name")))
+
+    for obj in (sg.get("objectives") or []):
+        if not isinstance(obj, dict):
+            continue
+        if str(obj.get("status") or "active").strip().lower() not in ("active", "open", "ready"):
+            continue
+        if obj.get("target_node_id"):
+            relevant_nodes.add(str(obj["target_node_id"]).strip())
+        relevant_npcs.update(_alias_set(obj.get("target_npc_id")))
+
+    for alt in (sg.get("alternates") or []):
+        if not isinstance(alt, dict):
+            continue
+        if str(alt.get("status") or "active").strip().lower() not in ("active", "open"):
+            continue
+        if alt.get("target_node_id"):
+            relevant_nodes.add(str(alt["target_node_id"]).strip())
+        if alt.get("is_discovered"):
+            relevant_npcs.update(_alias_set(alt.get("target_npc_id")))
+
+    cb = dossier.get("cast_bindings") if isinstance(dossier.get("cast_bindings"), dict) else {}
+    cb_client = cb.get("client") if isinstance(cb.get("client"), dict) else {}
+    if cb_client:
+        relevant_npcs.update(_alias_set(cb_client.get("npc_id"), cb_client.get("name")))
+    if climax_sg.get("is_location_known") and climax_sg.get("node_id"):
+        relevant_nodes.add(str(climax_sg["node_id"]).strip())
+    if climax_sg.get("is_culprit_known"):
+        relevant_npcs.update(_alias_set(climax_sg.get("culprit_npc_id"), climax.get("true_culprit")))
+
+    if cur_nid and cur_nid in relevant_nodes:
+        return True
+    return _npc_in_scene(relevant_npcs, present_npcs, dialogue_partners)
+
+
+def _extract_present_npc_ids(present_npcs: list, dialogue_partners: list) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in (*(present_npcs or ()), *(dialogue_partners or ())):
+        raw_vals = (
+            (item.get("npc_id"), item.get("name"))
+            if isinstance(item, dict)
+            else (item,)
+        )
+        for val in raw_vals:
+            cleaned = str(val or "").strip()
+            low = cleaned.lower()
+            if cleaned and low not in seen:
+                seen.add(low)
+                out.append(cleaned)
+    return out
+
+
+def _run_custom_judge_sync(coro) -> dict | None:
+    """Execute the pure async custom judge safely from sync/worker-thread pre-turn code."""
+    try:
+        asyncio.get_running_loop()
+        # Running directly on an active event-loop thread: never block/deadlock the loop.
+        coro.close()
+        logger.debug("Skipped sync custom judge call on an already-running event loop thread.")
+        return None
+    except RuntimeError:
+        pass
+
+    main_loop = db.get_main_event_loop()
+    if main_loop is not None:
+        future = asyncio.run_coroutine_threadsafe(coro, main_loop)
+        return future.result(timeout=15.0)
+    return asyncio.run(coro)
 
 
 def resolve_pre_turn_quests_and_clues(
@@ -373,6 +470,63 @@ def _resolve_pre_turn_quests_impl(
                 user_factions=_ev_factions,
                 codex_recognized=_ev_codex_rec,
             )
+            if ev_res.get("needs_custom_judge"):
+                _is_real_custom_turn = bool(
+                    is_success
+                    and (fa.get("custom_action_text") or fa.get("is_custom_action"))
+                    and not fa.get("is_quest_action")
+                    and not fa.get("_server_stamped")
+                    and action_str.strip()
+                )
+                _eff_nid_cj = _ev_cur_node_id or (
+                    str(db.resolve_node_id_from_location(session_id, cur_loc) or "")
+                    if (session_id and cur_loc)
+                    else ""
+                )
+                if _is_real_custom_turn and _is_custom_judge_quest_relevant(
+                    dos_v2,
+                    current_node_id=_eff_nid_cj,
+                    present_npcs=_ev_present_npcs,
+                    dialogue_partners=_ev_dialogue_partners,
+                ):
+                    import game_engine as _ge_cj
+                    from game_engine.quests.situation_judge import apply_custom_judge_verdict
+
+                    _cj_turn = db.get_effective_session_turn(session_id, sess=session) if session_id else 0
+                    _cj_ch = int(session.get("current_chapter") or session.get("chapter") or 1) if isinstance(session, dict) else 1
+                    _cj_cache = session.setdefault("_custom_judge_cache", {}) if isinstance(session, dict) else {}
+                    _cj_key = (qid, _cj_turn, action_str.strip())
+                    _cj_res = _cj_cache.get(_cj_key) if isinstance(_cj_cache, dict) else None
+                    if _cj_res is None:
+                        _cj_res = _run_custom_judge_sync(
+                            _ge_cj.evaluate_custom_quest_action(
+                                session_id,
+                                dos_v2,
+                                action_text=action_str.strip(),
+                                current_node_id=_eff_nid_cj,
+                                present_npc_ids=_extract_present_npc_ids(_ev_present_npcs, _ev_dialogue_partners),
+                                is_success=is_success,
+                                physical_lock_blocked=bool(
+                                    fa.get("physical_lock_blocked") or fa.get("_physical_lock_blocked")
+                                ),
+                            )
+                        )
+                        if isinstance(_cj_res, dict) and isinstance(_cj_cache, dict):
+                            _cj_cache[_cj_key] = _cj_res
+                    if isinstance(_cj_res, dict) and _cj_res.get("accepted"):
+                        _cj_apply = apply_custom_judge_verdict(
+                            session_id,
+                            dos_v2,
+                            _cj_res,
+                            current_node_id=_eff_nid_cj,
+                            chapter=_cj_ch,
+                            turn_number=_cj_turn,
+                        )
+                        ev_res["custom_judge"] = dict(_cj_res)
+                        if _cj_apply.get("applied"):
+                            ev_res["mutated"] = True
+                            if _cj_apply.get("directive"):
+                                ev_res["directives"] = [*(ev_res.get("directives") or ()), str(_cj_apply["directive"])]
             if ev_res.get("mutated") or ev_res.get("sequence_broken") or ev_res.get("directives") or ev_res.get("needs_custom_judge"):
                 situation_eval_results.append({"quest_id": qid, **ev_res})
             for _ev_dir in (ev_res.get("directives") or ()):
