@@ -428,22 +428,56 @@ const GameView = ({
 
   const activeQuestCount =
     (codex.activeStoryQuest ? 1 : 0) +
-    (codex.quests || []).filter(
-      (q) =>
-        q &&
-        !(
-          q.is_story_quest ||
-          q.quest_type === 'Story Quest' ||
-          q.quest_type === 'Main Quest'
-        ) &&
-        q.status === 'Active'
-    ).length;
-  const contactsCount =
-    (codex.contacts || []).filter((c) => !c.is_dispatch_channel).length ||
-    null;
+    (codex.quests || []).filter((q) => {
+      if (!q || q.status !== 'Active') return false;
+      const qType = String(q.quest_type || '').toLowerCase();
+      const isStory =
+        Boolean(q.is_story_quest) ||
+        qType === 'story' ||
+        qType === 'story quest' ||
+        qType === 'main quest' ||
+        Boolean(
+          codex.activeStoryQuest?.quest_id &&
+            q.quest_id === codex.activeStoryQuest.quest_id
+        );
+      return !isStory;
+    }).length;
+  const personalContactsCount = (codex.contacts || []).filter(
+    (c) => !c.is_dispatch_channel
+  ).length;
+  const contactsCount = personalContactsCount || null;
+  const knownCharacterCount = (() => {
+    const list = (codex.contacts || []).filter(
+      (c) => !c.is_dispatch_channel && c.is_discovered !== false
+    );
+    const seen = new Set(
+      list.map((c) => (c.name || '').toLowerCase().trim()).filter(Boolean)
+    );
+    let count = list.length;
+    for (const p of codex.lorebook?.entities || []) {
+      if (p?.entity_type !== 'person') continue;
+      const pName = (p.name || '').toLowerCase().trim();
+      const hasMet =
+        p.is_discovered !== false &&
+        Boolean(
+          p.is_discovered ||
+            p.relationship_score ||
+            p.affinity ||
+            p.last_in_person_ts
+        );
+      if (pName && !seen.has(pName) && hasMet) {
+        seen.add(pName);
+        count += 1;
+      }
+    }
+    return count;
+  })();
   const knownWorldCount =
     (codex.lorebook?.entities || []).filter((e) => e.is_discovered !== false)
       .length || null;
+  const partyMembersCount =
+    (session?.party_members?.length || 0) + (session?.party_npcs?.length || 0);
+  const partyCapacity = Math.max(4, Number(session?.capacity || 4));
 
   const isAnomalous = isAnomalousScenarioKey(session?.scenario);
   const hasAcademics = Boolean(session?.academics_hud?.is_active);
@@ -480,6 +514,7 @@ const GameView = ({
           ? unreadChatCount
           : (session.party_members?.length || 1) +
             (session.party_npcs?.length || 0),
+      headerBadge: `${partyMembersCount} / ${partyCapacity} ${t('party.members', 'Members')}`,
       alert: unreadChatCount > 0,
     },
     {
@@ -493,18 +528,27 @@ const GameView = ({
       label: t('nav.quests'),
       icon: BookOpen,
       badge: activeQuestCount || null,
+      headerBadge: `${activeQuestCount} ${t('quests.active', 'Active')}`,
     },
     {
       id: 'contacts',
       label: t('nav.contacts', 'Contacts'),
       icon: BookUser,
       badge: contactsCount,
+      headerBadge: t('contacts.count', {
+        count: personalContactsCount,
+        defaultValue: `${personalContactsCount} Saved`,
+      }),
     },
     {
       id: 'codex',
       label: t('nav.codex'),
       icon: BookOpen,
       badge: knownWorldCount,
+      headerBadge: t('codex.npcs_count', {
+        count: knownCharacterCount,
+        defaultValue: `${knownCharacterCount} NPCs`,
+      }),
     },
     ...(isAnomalous
       ? [

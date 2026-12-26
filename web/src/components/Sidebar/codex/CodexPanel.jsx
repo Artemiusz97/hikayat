@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  BookOpen,
   Calendar,
   Flag,
   Globe,
@@ -414,24 +413,6 @@ const CodexPanel = ({
   return (
     <div className="space-y-3 min-h-full flex-1 flex flex-col min-w-0">
       <div className="space-y-2 border-b border-fantasy-border/35 pb-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <BookOpen size={16} className="text-fantasy-accent" />
-            <h3 className="font-rpg font-bold text-xs sm:text-sm text-gray-100 uppercase tracking-wider">{t('codex.title', 'World Codex')}</h3>
-          </div>
-          <span className="text-[10px] font-mono text-gray-400">
-            {subTab === 'contacts'
-              ? t('codex.npcs_count', { count: filteredContacts.length, defaultValue: `${filteredContacts.length} Characters` })
-              : subTab === 'factions'
-              ? t('codex.factions_count', { count: factions.length, defaultValue: `${factions.length} Factions` })
-              : subTab === 'agenda'
-              ? `${(commitments || []).length} Commitments`
-              : subTab === 'encyclopedia'
-              ? `[${encyclopedia?.discovered_count ?? 0}/${encyclopedia?.total_folklore_count ?? 50}]`
-              : t('codex.lore_count', { count: filteredLore.length, defaultValue: `${filteredLore.length} Lore` })}
-          </span>
-        </div>
-
         <div className="flex flex-wrap gap-1">
           <button
             onClick={() => { setSubTab('contacts'); setSearchQuery(''); }}

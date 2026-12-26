@@ -400,59 +400,45 @@ const QuestLogPanel = ({
         />
       </LazyMount>
 
-      {/* Header & Single-Row 5-Tab Bar */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Compass size={16} className="text-fantasy-accent shrink-0" />
-            <h3 className="font-rpg font-bold text-xs sm:text-sm text-gray-100 uppercase tracking-wider truncate">
-              {t('quests.journal', 'Quest Journal')}
-            </h3>
-          </div>
-          <span className="text-[10.5px] font-mono font-bold text-fantasy-accent bg-black/50 px-2 py-0.5 rounded-full border border-fantasy-border/70 shrink-0">
-            {(activeStoryQuest ? 1 : 0) + (academicMainQuest ? 1 : 0) + sideQuests.length} {t('quests.active', 'Active')}
-          </span>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label={t('quests.journal', 'Quest Journal')}
-          className="hk-quest-tabs"
-        >
-          {questTabs.map((tab, idx) => {
-            const Icon = tab.icon;
-            const isSelected = subTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                ref={(el) => {
-                  tabRefs.current[tab.id] = el;
-                }}
-                type="button"
-                role="tab"
-                id={`quest-tab-${tab.id}`}
-                aria-selected={isSelected}
-                tabIndex={isSelected ? 0 : -1}
-                onClick={() => selectQuestTab(tab.id, false)}
-                onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                title={tab.fullLabel}
-                className="hk-quest-tab"
-              >
-                <span className="relative inline-flex items-center justify-center">
-                  <Icon size={14} className="shrink-0" />
-                  {tab.badge && (
-                    <span
-                      className={`absolute -top-1.5 -right-2.5 min-w-[0.95rem] h-[0.95rem] px-1 rounded-full text-[9px] font-mono font-bold leading-[0.95rem] text-center ${tab.badgeTone}`}
-                    >
-                      {tab.badge}
-                    </span>
-                  )}
-                </span>
-                <span className="block max-w-full truncate">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
+      {/* Single-Row 5-Tab Bar */}
+      <div
+        role="tablist"
+        aria-label={t('quests.journal', 'Quest Journal')}
+        className="hk-quest-tabs"
+      >
+        {questTabs.map((tab, idx) => {
+          const Icon = tab.icon;
+          const isSelected = subTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              ref={(el) => {
+                tabRefs.current[tab.id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`quest-tab-${tab.id}`}
+              aria-selected={isSelected}
+              tabIndex={isSelected ? 0 : -1}
+              onClick={() => selectQuestTab(tab.id, false)}
+              onKeyDown={(e) => handleTabKeyDown(e, idx)}
+              title={tab.fullLabel}
+              className="hk-quest-tab"
+            >
+              <span className="relative inline-flex items-center justify-center">
+                <Icon size={14} className="shrink-0" />
+                {tab.badge && (
+                  <span
+                    className={`absolute -top-1.5 -right-2.5 min-w-[0.95rem] h-[0.95rem] px-1 rounded-full text-[9px] font-mono font-bold leading-[0.95rem] text-center ${tab.badgeTone}`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </span>
+              <span className="block max-w-full truncate">{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Feedback Banner */}
