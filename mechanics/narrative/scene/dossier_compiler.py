@@ -2347,20 +2347,27 @@ def compile_quest_dossier(
                 "reveals_twist": bool(twist_spec.get("has_twist")),
                 "is_red_herring": False,
             },
-            {
-                "clue_key": f"{quest_id}_red_herring",
-                "corroboration_group": quest_id,
-                "clue_tier": "red_herring",
-                "clue_id": None,
-                "title": f"Planted Token near {innocent_suspect}",
-                "lead_text": f"Superficial clue pointing toward {innocent_suspect}, lacking corroboration.",
-                "paired_with": [],
-                "conclusion": "",
-                "unlocks_climax": False,
-                "reveals_twist": False,
-                "is_red_herring": True,
-            },
         ]
+        # Truth Graph v2: optional red herrings are restricted to main_story MYSTERY_CASE / SOCIAL_BROKERAGE.
+        if (
+            str(eff_family or "").strip().lower() in ("story", "main_story")
+            and str(engine or "").strip().upper() in ("MYSTERY_CASE", "SOCIAL_BROKERAGE")
+        ):
+            clue_graph.append(
+                {
+                    "clue_key": f"{quest_id}_red_herring",
+                    "corroboration_group": quest_id,
+                    "clue_tier": "red_herring",
+                    "clue_id": None,
+                    "title": f"Planted Token near {innocent_suspect}",
+                    "lead_text": f"Superficial clue pointing toward {innocent_suspect}, lacking corroboration.",
+                    "paired_with": [],
+                    "conclusion": "",
+                    "unlocks_climax": False,
+                    "reveals_twist": False,
+                    "is_red_herring": True,
+                }
+            )
 
     macguffin_name = str(
         required_item
