@@ -11,36 +11,112 @@ import {
   ShieldCheck,
   Sparkles,
   Tag,
+  Trash2,
+  Wrench,
   X,
 } from 'lucide-react';
 import { apiCall, createIdempotencyKey } from '../../api/client';
 import { formatScenarioCurrency } from '../../utils/currency';
 import {
+  formatModDeltaSummary,
+  formatSignaturePassiveSummary,
+  formatStatKeyHumanLabel,
   isMagicEnabledScenario,
+  resolveAffixLabel,
+  resolveElementLabel,
   resolveEnchantmentLabel,
+  resolveModLabel,
+  resolveMountGroupLabel,
   resolveQualityLabel,
 } from '../../utils/equipmentLabels';
 import { MotionButton } from '../Common/MotionPrimitives';
 
 const DELTA_LABELS = {
-  base_dt: 'DT',
+  base_dt: 'Physical DT',
+  base_magic_dt: 'Magic DT',
   multiplier: 'DMG Mult',
   projectile_damage: 'Projectile Base',
   magic_weapon_mult: 'Magic Mult',
   block_chance: 'Block %',
   social_affinity_bonus: 'Social',
   mp_discount: 'MP Discount',
-  armor_penetration: 'AP',
+  armor_penetration: 'Armor Penetration',
   element: 'Element',
   enchantment_theme: 'Theme',
 };
+
+const RATIO_PCT_DELTA_KEYS = new Set([
+  'armor_penetration',
+  'poise_shred',
+  'lifesteal',
+  'ambush_bonus',
+  'elemental_amp',
+  'atk_pct',
+  'matk_pct',
+]);
+
+function formatAffixChip(affix, t, scenario) {
+  if (!affix || typeof affix !== 'object') return '';
+  const key = String(affix.key || '').trim().toLowerCase();
+  if (!key) return '';
+  const rawVal = affix.value;
+  if (key.endsWith('_convert')) {
+    const elem = key.slice(0, -'_convert'.length);
+    const num = Number(rawVal);
+    if (!Number.isFinite(num)) return resolveAffixLabel(t, key, scenario);
+    const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+    return `${pct}% ${resolveElementLabel(t, elem, scenario)}`;
+  }
+  const label = resolveAffixLabel(t, key, scenario);
+  if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+    const isPct = Boolean(affix.is_pct) || RATIO_PCT_DELTA_KEYS.has(key) || key.endsWith('_ward') || key.endsWith('_res');
+    if (isPct) {
+      const pct = Math.abs(rawVal) <= 1 ? Math.round(rawVal * 100) : Math.round(rawVal);
+      return `${label} ${pct > 0 ? `+${pct}` : pct}%`;
+    }
+    return `${label} ${rawVal > 0 ? `+${rawVal}` : rawVal}`;
+  }
+  return label;
+}
+
+function formatWarningMessage(code, t, modsToStrip, refundCredit, scenario) {
+  if (code === 'mods_will_be_stripped') {
+    const base = t(
+      'workshop.warnings.mods_will_be_stripped',
+      'Awakening this item strips installed mods and credits 50% of paid mod cost.'
+    );
+    const names = (Array.isArray(modsToStrip) ? modsToStrip : [])
+      .map((m) => resolveModLabel(t, m))
+      .filter(Boolean)
+      .join(', ');
+    const creditText =
+      Number(refundCredit || 0) > 0
+        ? ` (+${formatScenarioCurrency(refundCredit, scenario)})`
+        : '';
+    return names ? `${base} [${names}]${creditText}` : `${base}${creditText}`;
+  }
+  if (code === 'mod_refund_exceeds_fee') {
+    return t(
+      'workshop.warnings.mod_refund_exceeds_fee',
+      'Mod refund credit exceeds the awakening fee; upgrade cost is capped at 0.'
+    );
+  }
+  if (code === 'legacy_affixes_will_reroll') {
+    return t(
+      'workshop.warnings.legacy_affixes_will_reroll',
+      'Legacy enchantment affixes will be rerolled cleanly on re-attunement.'
+    );
+  }
+  return String(code || '').replace(/_/g, ' ');
+}
 
 function formatDeltaEntries(deltas, item, scenario, t, magicEnabled) {
   if (!deltas || typeof deltas !== 'object') return [];
   const entries = [];
   for (const [key, rawVal] of Object.entries(deltas)) {
-    if (key === 'enchantment_tier' && !magicEnabled) continue;
-    if (key === 'is_cursed_relic') {
+    const keyLow = String(key || '').trim().toLowerCase();
+    if (keyLow === 'enchantment_tier' && !magicEnabled) continue;
+    if (keyLow === 'is_cursed_relic') {
       if (rawVal === false) {
         entries.push({
           key,
@@ -51,7 +127,18 @@ function formatDeltaEntries(deltas, item, scenario, t, magicEnabled) {
       }
       continue;
     }
-    if (key === 'quality_tier' && typeof rawVal === 'string' && rawVal.includes('->')) {
+    if (keyLow === 'is_purified_relic') {
+      if (rawVal === true) {
+        entries.push({
+          key,
+          label: t('equipment.purified_relic', 'Purified Relic'),
+          before: '',
+          after: t('equipment.purified_relic', 'Purified Relic'),
+        });
+      }
+      continue;
+    }
+    if (keyLow === 'quality_tier' && typeof rawVal === 'string' && rawVal.includes('->')) {
       const [oldQ, newQ] = rawVal.split('->').map((s) => s.trim());
       entries.push({
         key,
@@ -61,7 +148,7 @@ function formatDeltaEntries(deltas, item, scenario, t, magicEnabled) {
       });
       continue;
     }
-    if (key === 'enchantment_tier' && typeof rawVal === 'string' && rawVal.includes('->')) {
+    if (keyLow === 'enchantment_tier' && typeof rawVal === 'string' && rawVal.includes('->')) {
       const [oldE, newE] = rawVal.split('->').map((s) => s.trim());
       entries.push({
         key,
@@ -79,29 +166,39 @@ function formatDeltaEntries(deltas, item, scenario, t, magicEnabled) {
       });
       continue;
     }
-    if (key === 'element' || key === 'enchantment_theme') {
-      const themeKey = String(rawVal || '').trim().toLowerCase();
+    if (keyLow === 'element' || keyLow === 'enchantment_theme') {
       entries.push({
         key,
-        label: DELTA_LABELS[key] || key,
+        label: DELTA_LABELS[keyLow] || formatStatKeyHumanLabel(keyLow, t, scenario),
         before: '',
-        after: t(`workshop.themes.${themeKey}`, themeKey),
+        after: resolveElementLabel(t, rawVal, scenario),
+      });
+      continue;
+    }
+    if (keyLow.endsWith('_convert') && typeof rawVal === 'number' && rawVal !== 0) {
+      const elem = keyLow.slice(0, -'_convert'.length);
+      const pct = Math.abs(rawVal) <= 1 ? Math.round(rawVal * 100) : Math.round(rawVal);
+      entries.push({
+        key,
+        label: resolveElementLabel(t, elem, scenario),
+        before: '',
+        after: `${pct}%`,
       });
       continue;
     }
     if (typeof rawVal === 'number' && rawVal !== 0) {
       let formatted = rawVal > 0 ? `+${rawVal}` : `${rawVal}`;
-      if (key === 'multiplier' || key === 'magic_weapon_mult') {
+      if (keyLow === 'multiplier' || keyLow === 'magic_weapon_mult') {
         formatted = `${rawVal > 0 ? '+' : ''}${rawVal.toFixed(2)}x`;
-      } else if (key === 'armor_penetration') {
-        const pct = Math.round(rawVal * 100);
+      } else if (RATIO_PCT_DELTA_KEYS.has(keyLow)) {
+        const pct = Math.abs(rawVal) <= 1 ? Math.round(rawVal * 100) : Math.round(rawVal);
         formatted = `${pct > 0 ? '+' : ''}${pct}%`;
-      } else if (key === 'block_chance') {
+      } else if (keyLow === 'block_chance' || keyLow.endsWith('_ward') || keyLow.endsWith('_res')) {
         formatted = `${rawVal > 0 ? '+' : ''}${rawVal}%`;
       }
       entries.push({
         key,
-        label: DELTA_LABELS[key] || key.replace(/_/g, ' '),
+        label: DELTA_LABELS[keyLow] || formatStatKeyHumanLabel(keyLow, t, scenario),
         before: '',
         after: formatted,
       });
@@ -213,7 +310,11 @@ const WorkshopPanel = ({
       const successText =
         action === 'cleanse_curse'
           ? t('workshop.curse_cleansed', 'Curse cleansed!')
-          : t('workshop.success', 'Workshop upgrade applied!');
+          : action === 'install_mod'
+            ? t('workshop.mod_installed', 'Mod installed!')
+            : action === 'remove_mod'
+              ? t('workshop.mod_removed', 'Mod removed!')
+              : t('workshop.success', 'Workshop upgrade applied!');
       setFeedback({ type: 'success', text: successText });
       setWorkshop((prev) =>
         prev
@@ -377,14 +478,16 @@ const WorkshopPanel = ({
                 ? resolveEnchantmentLabel(t, item, effectiveScenario)
                 : null;
 
-            const combinedPreview =
-              qAct?.available && qAct?.preview_deltas && Object.keys(qAct.preview_deltas).length > 0
+            const combinedPreview = {
+              ...(qAct?.available && qAct?.preview_deltas && Object.keys(qAct.preview_deltas).length > 0
                 ? qAct.preview_deltas
                 : item.preview_deltas && Object.keys(item.preview_deltas).length > 0
                   ? item.preview_deltas
-                  : eAct?.available
+                  : eAct?.available && eAct?.preview_deltas
                     ? eAct.preview_deltas
-                    : {};
+                    : {}),
+              ...(item.upgrade_preview?.stat_deltas || {}),
+            };
             const deltaRows = formatDeltaEntries(
               combinedPreview,
               item,
@@ -392,6 +495,77 @@ const WorkshopPanel = ({
               t,
               magicEnabled
             );
+
+            const upPrev = item.upgrade_preview || {};
+            const addedAffixes =
+              Array.isArray(upPrev.added_affixes) && upPrev.added_affixes.length > 0
+                ? upPrev.added_affixes
+                : Array.isArray(eAct?.upgrade_preview?.added_affixes)
+                  ? eAct.upgrade_preview.added_affixes
+                  : [];
+            const removedAffixes =
+              Array.isArray(upPrev.removed_affixes) && upPrev.removed_affixes.length > 0
+                ? upPrev.removed_affixes
+                : Array.isArray(rAct?.upgrade_preview?.removed_affixes)
+                  ? rAct.upgrade_preview.removed_affixes
+                  : [];
+            const sigPreview =
+              upPrev.signature_passive_preview ||
+              eAct?.upgrade_preview?.signature_passive_preview ||
+              null;
+            const modsToStrip =
+              (Array.isArray(upPrev.mods_to_strip) && upPrev.mods_to_strip.length > 0
+                ? upPrev.mods_to_strip
+                : null) ||
+              (Array.isArray(eAct?.mods_to_strip) && eAct.mods_to_strip.length > 0
+                ? eAct.mods_to_strip
+                : null) ||
+              (Array.isArray(eAct?.upgrade_preview?.mods_to_strip)
+                ? eAct.upgrade_preview.mods_to_strip
+                : []);
+            const modRefundCredit = Number(
+              upPrev.mod_refund_credit ??
+                eAct?.mod_refund_credit ??
+                eAct?.upgrade_preview?.mod_refund_credit ??
+                0
+            );
+            const warningCodes = Array.from(
+              new Set([
+                ...(Array.isArray(upPrev.warnings) ? upPrev.warnings : []),
+                ...(Array.isArray(eAct?.warnings) ? eAct.warnings : []),
+                ...(Array.isArray(eAct?.upgrade_preview?.warnings)
+                  ? eAct.upgrade_preview.warnings
+                  : []),
+                ...(Array.isArray(rAct?.warnings) ? rAct.warnings : []),
+                ...(Array.isArray(rAct?.upgrade_preview?.warnings)
+                  ? rAct.upgrade_preview.warnings
+                  : []),
+              ])
+            );
+
+            const modSlots =
+              item.mod_slots && typeof item.mod_slots === 'object'
+                ? {
+                    used: Number(item.mod_slots.used || 0),
+                    max: Number(item.mod_slots.max || 0),
+                    eligible: Boolean(item.mod_slots.eligible),
+                    installed: Array.isArray(item.mod_slots.installed)
+                      ? item.mod_slots.installed
+                      : [],
+                  }
+                : { used: 0, max: 0, eligible: false, installed: [] };
+            const availableMods = Array.isArray(item.available_mods) ? item.available_mods : [];
+            const showModsSection =
+              (modSlots.eligible && modSlots.max > 0) ||
+              modSlots.installed.length > 0 ||
+              availableMods.length > 0;
+            const groupedAvailableMods = availableMods.reduce((acc, mod) => {
+              const grp = String(mod?.mount_group || 'system');
+              if (!acc[grp]) acc[grp] = [];
+              acc[grp].push(mod);
+              return acc;
+            }, {});
+            const venueModsEnabled = workshop?.capabilities?.mods_enabled !== false;
 
             const renameDraft = renameDrafts[item.item_id] ?? '';
             const lockedReasons = Array.isArray(item.locked_reasons) ? item.locked_reasons : [];
@@ -437,10 +611,19 @@ const WorkshopPanel = ({
                           {t('workshop.locked', 'Locked')}
                         </span>
                       )}
+                      {item.is_purified_relic && (
+                        <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-200 border border-emerald-500/40 font-semibold leading-snug">
+                          <ShieldCheck size={10} aria-hidden="true" />
+                          <span>{t('equipment.purified_relic', 'Purified Relic')}</span>
+                        </span>
+                      )}
                       {magicEnabled && item.is_cursed && (
                         <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md bg-red-500/15 text-red-200 border border-red-500/40 font-semibold leading-snug">
                           <AlertTriangle size={10} aria-hidden="true" />
-                          <span>{t('workshop.cleanse_curse', 'Cleanse Curse')}</span>
+                          <span>
+                            {item.cursed_drawback?.label ||
+                              t('workshop.cleanse_curse', 'Cleanse Curse')}
+                          </span>
                         </span>
                       )}
                     </div>
@@ -463,32 +646,112 @@ const WorkshopPanel = ({
                 )}
 
                 {/* Before -> After preview */}
-                {deltaRows.length > 0 && (
-                  <div className="rounded-lg bg-black/35 border border-fantasy-border/40 p-2 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] uppercase tracking-wider font-bold text-gray-400 leading-snug">
-                      <span>{t('workshop.before', 'Before')}</span>
-                      <ArrowRight size={10} aria-hidden="true" />
-                      <span className="text-emerald-300">{t('workshop.after', 'After')}</span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {deltaRows.map((row) => (
-                        <span
-                          key={row.key}
-                          className="inline-flex flex-wrap items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-950/40 text-emerald-200 border border-emerald-700/45 leading-snug"
-                        >
-                          <span className="text-gray-300">{row.label}:</span>
-                          {row.before ? (
-                            <>
-                              <span className="text-gray-400">{row.before}</span>
-                              <ArrowRight size={10} aria-hidden="true" />
-                              <span className="font-bold text-emerald-300">{row.after}</span>
-                            </>
-                          ) : (
-                            <span className="font-bold text-emerald-300">{row.after}</span>
+                {(deltaRows.length > 0 ||
+                  addedAffixes.length > 0 ||
+                  removedAffixes.length > 0 ||
+                  Boolean(sigPreview)) && (
+                  <div className="rounded-lg bg-black/35 border border-fantasy-border/40 p-2 space-y-1.5">
+                    {deltaRows.length > 0 && (
+                      <>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] uppercase tracking-wider font-bold text-gray-400 leading-snug">
+                          <span>{t('workshop.before', 'Before')}</span>
+                          <ArrowRight size={10} aria-hidden="true" />
+                          <span className="text-emerald-300">{t('workshop.after', 'After')}</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {deltaRows.map((row) => (
+                            <span
+                              key={row.key}
+                              className="inline-flex flex-wrap items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-950/40 text-emerald-200 border border-emerald-700/45 leading-snug"
+                            >
+                              <span className="text-gray-300">{row.label}:</span>
+                              {row.before ? (
+                                <>
+                                  <span className="text-gray-400">{row.before}</span>
+                                  <ArrowRight size={10} aria-hidden="true" />
+                                  <span className="font-bold text-emerald-300">{row.after}</span>
+                                </>
+                              ) : (
+                                <span className="font-bold text-emerald-300">{row.after}</span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      </>
+                    )}
+
+                    {addedAffixes.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 leading-snug">
+                          {t('workshop.added_affixes', 'Added Affixes')}:
+                        </span>
+                        {addedAffixes.map((aff, idx) => (
+                          <span
+                            key={`add-aff-${idx}`}
+                            className="text-[10.5px] font-semibold px-2 py-0.5 rounded bg-emerald-950/55 text-emerald-200 border border-emerald-700/50 leading-snug"
+                          >
+                            {formatAffixChip(aff, t, effectiveScenario)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {removedAffixes.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300 leading-snug">
+                          {t('workshop.removed_affixes', 'Removed Affixes')}:
+                        </span>
+                        {removedAffixes.map((aff, idx) => (
+                          <span
+                            key={`rem-aff-${idx}`}
+                            className="text-[10.5px] font-semibold px-2 py-0.5 rounded bg-rose-950/50 text-rose-200 border border-rose-700/50 leading-snug"
+                          >
+                            {formatAffixChip(aff, t, effectiveScenario)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {sigPreview && (
+                      <div className="rounded border border-violet-700/50 bg-violet-950/35 px-2 py-1 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-violet-300 leading-snug">
+                          <Sparkles size={10} aria-hidden="true" />
+                          <span>
+                            {t('workshop.signature_passive_preview', 'Signature Passive Preview')}:{' '}
+                            {sigPreview.name}
+                          </span>
+                        </div>
+                        {formatSignaturePassiveSummary(sigPreview, t, effectiveScenario) && (
+                          <p className="text-[10.5px] text-violet-100 leading-snug break-words">
+                            {formatSignaturePassiveSummary(sigPreview, t, effectiveScenario)}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Awakening / Refund Clamp / Legacy Reattune Warnings */}
+                {warningCodes.length > 0 && (
+                  <div className="space-y-1">
+                    {warningCodes.map((code) => (
+                      <div
+                        key={code}
+                        data-testid={`workshop-warning-${code}`}
+                        className="flex items-start gap-1.5 text-[11px] text-amber-200 bg-amber-950/45 border border-amber-700/55 rounded-lg px-2.5 py-1.5 leading-snug"
+                      >
+                        <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                        <span className="break-words">
+                          {formatWarningMessage(
+                            code,
+                            t,
+                            modsToStrip,
+                            modRefundCredit,
+                            effectiveScenario
                           )}
                         </span>
-                      ))}
-                    </div>
+                      </div>
+                    ))}
                   </div>
                 )}
 
@@ -597,6 +860,213 @@ const WorkshopPanel = ({
                     </span>
                   )}
                 </div>
+
+                {/* Mods & Attachments */}
+                {showModsSection && (
+                  <div
+                    data-testid={`workshop-mods-${item.item_id}`}
+                    className="pt-2 border-t border-fantasy-border/35 space-y-2 min-w-0"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-300 leading-snug">
+                        <Wrench size={12} aria-hidden="true" />
+                        <span>{t('workshop.mods_title', 'Mods & Attachments')}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold px-2 py-0.5 rounded bg-cyan-950/70 text-cyan-200 border border-cyan-700/55 leading-snug">
+                        <span className="inline-flex items-center gap-1" aria-hidden="true">
+                          {Array.from({ length: Math.max(modSlots.max, modSlots.installed.length) }).map(
+                            (_, idx) => (
+                              <span
+                                key={idx}
+                                className={`w-2 h-2 rounded-full border ${
+                                  idx < modSlots.used
+                                    ? 'bg-cyan-300 border-cyan-200'
+                                    : 'bg-transparent border-cyan-500/60'
+                                }`}
+                              />
+                            )
+                          )}
+                        </span>
+                        <span>
+                          {t('equipment.mod_slots', {
+                            used: modSlots.used,
+                            max: modSlots.max,
+                            defaultValue: `Mods ${modSlots.used}/${modSlots.max}`,
+                          })}
+                        </span>
+                      </span>
+                    </div>
+
+                    {/* Installed Mods */}
+                    {modSlots.installed.length === 0 ? (
+                      <p className="text-[11px] text-gray-400 italic leading-snug">
+                        {t('workshop.no_mods_installed', 'No mods installed.')}
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {modSlots.installed.map((mod) => {
+                          const refundAmt =
+                            mod.refund_on_remove !== undefined && mod.refund_on_remove !== null
+                              ? Math.max(0, Number(mod.refund_on_remove) || 0)
+                              : Math.round(Math.max(0, Number(mod.installed_cost || 0)) * 0.5);
+                          const modDeltas = formatModDeltaSummary(mod.deltas, t, effectiveScenario);
+                          return (
+                            <div
+                              key={`inst-${mod.mod_id}`}
+                              data-testid={`workshop-installed-mod-${mod.mod_id}`}
+                              className="rounded-lg bg-slate-950/55 border border-cyan-800/55 p-2 flex flex-wrap items-start justify-between gap-2"
+                            >
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-xs font-semibold text-gray-100 leading-snug">
+                                    {resolveModLabel(t, mod)}
+                                  </span>
+                                  {mod.mount_group && (
+                                    <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-cyan-950/70 text-cyan-200 border border-cyan-800/55 leading-snug">
+                                      {resolveMountGroupLabel(t, mod.mount_group)}
+                                    </span>
+                                  )}
+                                  <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-black/50 text-gray-300 border border-fantasy-border/45 leading-snug">
+                                    T{mod.tier || 1}
+                                  </span>
+                                </div>
+                                {modDeltas.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {modDeltas.map((chip, idx) => (
+                                      <span
+                                        key={idx}
+                                        className="text-[10px] px-1.5 py-0.5 rounded bg-black/45 border border-fantasy-border/45 text-gray-200 leading-snug"
+                                      >
+                                        {chip}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                <p className="text-[10.5px] font-mono text-emerald-300 leading-snug">
+                                  {t('workshop.mod_refund_preview', {
+                                    amount: formatScenarioCurrency(refundAmt, effectiveScenario),
+                                    defaultValue: `Refund: +${formatScenarioCurrency(refundAmt, effectiveScenario)}`,
+                                  })}
+                                </p>
+                              </div>
+
+                              <MotionButton
+                                disabled={isBusy || !venueModsEnabled}
+                                onClick={() => runAction(item, 'remove_mod', { mod_id: mod.mod_id })}
+                                className="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-500/45 text-[11px] font-bold flex items-center gap-1 leading-snug disabled:opacity-40 transition-colors shrink-0"
+                              >
+                                <Trash2 size={11} aria-hidden="true" />
+                                <span>{t('workshop.remove_mod', 'Remove Mod')}</span>
+                              </MotionButton>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Compatible Mods grouped by mount_group */}
+                    {availableMods.length === 0 ? (
+                      <p className="text-[11px] text-gray-400 italic leading-snug">
+                        {t('workshop.no_compatible_mods', 'No compatible mods available.')}
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {Object.entries(groupedAvailableMods).map(([mountGroup, groupMods]) => (
+                          <div key={mountGroup} className="space-y-1">
+                            <h5 className="text-[10px] font-bold uppercase tracking-wider text-gray-400 leading-snug">
+                              {resolveMountGroupLabel(t, mountGroup)}
+                            </h5>
+                            <div className="space-y-1">
+                              {groupMods.map((mod) => {
+                                const modPrice = Number(mod.price ?? mod.cost ?? mod.base_cost ?? 0);
+                                const isGroupBlocked =
+                                  Boolean(mod.already_occupied_group) ||
+                                  mod.block_reason === 'mount_group_occupied';
+                                const isConvBlocked =
+                                  Boolean(mod.conversion_conflict) ||
+                                  mod.block_reason === 'conversion_mod_conflict';
+                                const isInstalled = Boolean(mod.already_installed);
+                                const canInstall =
+                                  venueModsEnabled &&
+                                  mod.installable !== false &&
+                                  !isInstalled &&
+                                  !isGroupBlocked &&
+                                  !isConvBlocked &&
+                                  modSlots.used < modSlots.max;
+                                const modDeltas = formatModDeltaSummary(
+                                  mod.deltas,
+                                  t,
+                                  effectiveScenario
+                                );
+                                return (
+                                  <div
+                                    key={mod.mod_id}
+                                    data-testid={`workshop-mod-option-${mod.mod_id}`}
+                                    className={`rounded-lg border p-2 flex flex-wrap items-start justify-between gap-2 ${
+                                      canInstall
+                                        ? 'bg-black/35 border-fantasy-border/45'
+                                        : 'bg-black/20 border-fantasy-border/30 opacity-80'
+                                    }`}
+                                  >
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-xs font-semibold text-gray-100 leading-snug">
+                                          {resolveModLabel(t, mod)}
+                                        </span>
+                                        <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-black/50 text-gray-300 border border-fantasy-border/45 leading-snug">
+                                          T{mod.tier || 1}
+                                        </span>
+                                        {isConvBlocked && (
+                                          <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-200 border border-amber-700/55 leading-snug">
+                                            {t(
+                                              'workshop.conversion_mod_conflict',
+                                              'Only one elemental conversion mod allowed'
+                                            )}
+                                          </span>
+                                        )}
+                                        {!isConvBlocked && isGroupBlocked && (
+                                          <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-slate-900/75 text-gray-300 border border-fantasy-border/55 leading-snug">
+                                            {t('workshop.mod_group_occupied', 'Mount group occupied')}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {modDeltas.length > 0 && (
+                                        <div className="flex flex-wrap gap-1">
+                                          {modDeltas.map((chip, idx) => (
+                                            <span
+                                              key={idx}
+                                              className="text-[10px] px-1.5 py-0.5 rounded bg-black/45 border border-fantasy-border/40 text-gray-300 leading-snug"
+                                            >
+                                              {chip}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    <MotionButton
+                                      disabled={isBusy || !canInstall || currentGold < modPrice}
+                                      onClick={() =>
+                                        runAction(item, 'install_mod', { mod_id: mod.mod_id })
+                                      }
+                                      className="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-500/50 text-[11px] font-bold flex items-center gap-1 leading-snug disabled:opacity-40 transition-colors shrink-0"
+                                    >
+                                      <Wrench size={11} aria-hidden="true" />
+                                      <span>
+                                        {t('workshop.install_mod', 'Install Mod')} (
+                                        {formatScenarioCurrency(modPrice, effectiveScenario)})
+                                      </span>
+                                    </MotionButton>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Optional Rename (Q4 Masterwork or E3 Mythic only) */}
                 {item.can_rename && (

@@ -14,8 +14,13 @@ import {
 } from 'lucide-react';
 
 import {
+  GROUPED_WARD_CLUSTERS,
+  formatStatKeyHumanLabel,
   isMagicEnabledScenario,
+  resolveCanonicalElement,
+  resolveElementLabel,
   resolveEnchantmentLabel,
+  resolveGroupedWardLabel,
   resolveQualityLabel,
 } from '../../../utils/equipmentLabels';
 
@@ -700,14 +705,17 @@ export function getStatDeltaRows(item, selectedSlot = null, equipment = {}) {
     new Set([...Object.keys(curMods), ...Object.keys(newMods)])
   ).sort();
   for (const k of allKeys) {
+    const kLow = String(k || '').trim().toLowerCase();
+    if (kLow.endsWith('_convert')) continue;
     const cVal = Number(curMods[k] || 0) || 0;
     const nVal = Number(newMods[k] || 0) || 0;
     if (cVal === 0 && nVal === 0) continue;
     const dVal = Math.round((nVal - cVal) * 100) / 100;
     if (dVal !== 0) {
       const fmt = (v) => (v > 0 ? `+${v}` : `${v}`);
+      const displayKey = /^[a-z]{1,4}$/.test(kLow) ? k.toUpperCase() : formatStatKeyHumanLabel(kLow);
       rows.push({
-        key: k.toUpperCase(),
+        key: displayKey,
         num: dVal,
         display: `${fmt(cVal)} → ${fmt(nVal)}`,
       });
@@ -919,6 +927,212 @@ export function canSwapWeaponHands(equipment = {}) {
   return mainHand !== '2H' && mainHand !== 'Versatile';
 }
 
+const WARD_BADGE_TONES = {
+  thermal_ward: 'cyan',
+  storm_ward: 'amber',
+  hazard_ward: 'emerald',
+  astral_ward: 'violet',
+};
+
+const RATIO_PCT_BADGE_KEYS = new Set([
+  'armor_penetration',
+  'poise_shred',
+  'lifesteal',
+  'ambush_bonus',
+  'elemental_amp',
+  'atk_pct',
+  'matk_pct',
+]);
+
+const INT_PCT_BADGE_KEYS = new Set([
+  'physical_res',
+  'omni_res',
+  'energy_res',
+  'stun_res',
+  'knockdown_res',
+  'hazard_res',
+]);
+
+const QUALITY_MOD_SLOTS = {
+  crude: 1,
+  worn: 1,
+  q1: 1,
+  standard: 1,
+  regular: 1,
+  q2: 1,
+  fine: 2,
+  high_quality: 2,
+  fine_wrought: 2,
+  q3: 2,
+  masterwork: 3,
+  q4: 3,
+};
+
+function mergeItemSources(item) {
+  if (!item || typeof item !== 'object') return {};
+  const parsed = parseItemEffectJson(item.effect) || {};
+  const inspectData =
+    item.inspect_data && typeof item.inspect_data === 'object' && !Array.isArray(item.inspect_data)
+      ? item.inspect_data
+      : {};
+  const innerMeta =
+    item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
+      ? item.metadata
+      : {};
+  return { ...parsed, ...inspectData, ...innerMeta, ...item };
+}
+
+function safeTranslate(t, key, fallback, options = {}) {
+  if (typeof t !== 'function') return fallback;
+  const out = t(key, { ...options, defaultValue: fallback });
+  return !out || out === key ? fallback : out;
+}
+
+export function formatGroupedWardBadge(wardKey, value, t = null) {
+  const norm = String(wardKey || '').trim().toLowerCase();
+  const num = Number(value);
+  if (!norm || !Number.isFinite(num) || num === 0) return null;
+  const rounded = Math.round(num);
+  const sign = rounded > 0 ? `+${rounded}` : `${rounded}`;
+  const labelText = resolveGroupedWardLabel(t, norm);
+  return {
+    key: `ward_${norm}`,
+    wardKey: norm,
+    value: rounded,
+    label: `${sign}% ${labelText}`,
+    tone: WARD_BADGE_TONES[norm] || 'cyan',
+  };
+}
+
+export function extractModSlotSummary(item) {
+  if (!item || typeof item !== 'object') {
+    return { used: 0, max: 0, eligible: false, installed: [] };
+  }
+  const meta = mergeItemSources(item);
+  const rawSlots =
+    (item.mod_slots && typeof item.mod_slots === 'object' ? item.mod_slots : null) ||
+    (item.inspect_data?.mod_slots && typeof item.inspect_data.mod_slots === 'object'
+      ? item.inspect_data.mod_slots
+      : null) ||
+    (item.metadata?.mod_slots && typeof item.metadata.mod_slots === 'object'
+      ? item.metadata.mod_slots
+      : null);
+  const rawComponents =
+    (meta.components && typeof meta.components === 'object' ? meta.components : null) || {};
+  const rawInstalled = Array.isArray(rawSlots?.installed)
+    ? rawSlots.installed
+    : Array.isArray(rawComponents.mods)
+      ? rawComponents.mods
+      : [];
+
+  const installed = rawInstalled
+    .filter((rec) => rec && typeof rec === 'object')
+    .map((rec) => {
+      const installedCost = Math.max(0, Number(rec.installed_cost || 0) || 0);
+      const refund =
+        rec.refund_on_remove !== undefined && rec.refund_on_remove !== null
+          ? Math.max(0, Number(rec.refund_on_remove) || 0)
+          : Math.round(installedCost * 0.5);
+      return {
+        ...rec,
+        mod_id: String(rec.mod_id || ''),
+        mount_group: String(rec.mount_group || ''),
+        name_key: String(rec.name_key || (rec.mod_id ? `mods.${rec.mod_id}` : '')),
+        tier: Number(rec.tier || 1),
+        installed_cost: installedCost,
+        refund_on_remove: refund,
+        deltas: rec.deltas && typeof rec.deltas === 'object' ? rec.deltas : {},
+      };
+    });
+
+  const eligible = Boolean(rawSlots?.eligible);
+  const qKey = String(meta.quality_tier || 'standard')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  const capByQ = QUALITY_MOD_SLOTS[qKey] || 1;
+  const maxRaw = Number(rawSlots?.max);
+  const max = Number.isFinite(maxRaw) && maxRaw >= 0
+    ? Math.max(maxRaw, installed.length)
+    : eligible
+      ? Math.max(capByQ, installed.length)
+      : installed.length;
+
+  return {
+    used: installed.length,
+    max,
+    eligible,
+    installed,
+  };
+}
+
+export function extractGearPassivesAndCurse(item, t = null, _scenario = null) {
+  if (!item || typeof item !== 'object') {
+    return {
+      signaturePassive: null,
+      anomalousPassives: [],
+      grantedSpell: null,
+      cursedDrawback: null,
+      isCursed: false,
+      isPurifiedRelic: false,
+    };
+  }
+  const meta = mergeItemSources(item);
+  const pickObject = (key) => {
+    for (const src of [item, item.inspect_data, item.metadata, meta]) {
+      if (src && typeof src === 'object' && src[key] && typeof src[key] === 'object' && !Array.isArray(src[key])) {
+        return src[key];
+      }
+    }
+    return null;
+  };
+  const pickArray = (key) => {
+    for (const src of [item, item.inspect_data, item.metadata, meta]) {
+      if (src && typeof src === 'object' && Array.isArray(src[key]) && src[key].length > 0) {
+        return src[key];
+      }
+    }
+    return [];
+  };
+
+  const signaturePassive = pickObject('signature_passive');
+  const anomalousPassives = pickArray('anomalous_passives').filter(
+    (entry) => entry && typeof entry === 'object'
+  );
+  const grantedSpell = pickObject('granted_spell');
+  const cursedDrawback = pickObject('cursed_drawback');
+  const isCursed = Boolean(
+    item.is_cursed ||
+      item.is_cursed_relic ||
+      meta.is_cursed ||
+      meta.is_cursed_relic ||
+      cursedDrawback
+  );
+  const isPurifiedRelic = Boolean(
+    item.is_purified_relic || meta.is_purified_relic || item.inspect_data?.is_purified_relic
+  );
+
+  const normalizedCurse = cursedDrawback
+    ? {
+        ...cursedDrawback,
+        label:
+          String(cursedDrawback.label || '').trim() ||
+          safeTranslate(t, 'equipment.cursed_relic', 'Cursed Relic'),
+      }
+    : isCursed
+      ? { label: safeTranslate(t, 'equipment.cursed_relic', 'Cursed Relic') }
+      : null;
+
+  return {
+    signaturePassive,
+    anomalousPassives,
+    grantedSpell,
+    cursedDrawback: normalizedCurse,
+    isCursed,
+    isPurifiedRelic,
+  };
+}
+
 export function extractEquipmentDetailBadges(item, t, scenario = null) {
   if (!item || typeof item !== 'object') return [];
   const parsed = parseItemEffectJson(item.effect) || {};
@@ -926,7 +1140,7 @@ export function extractEquipmentDetailBadges(item, t, scenario = null) {
     item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
       ? item.metadata
       : {};
-  const meta = { ...parsed, ...innerMeta, ...item };
+  const meta = mergeItemSources(item);
   const traits =
     (item.traits && typeof item.traits === 'object' ? item.traits : null) ||
     (innerMeta.traits && typeof innerMeta.traits === 'object' ? innerMeta.traits : null) ||
@@ -969,6 +1183,143 @@ export function extractEquipmentDetailBadges(item, t, scenario = null) {
       `${t ? t('equipment.melee_mult', 'Melee Multiplier') : 'Melee Multiplier'}: ${Number(multVal).toFixed(2)}x`,
       'cyan'
     );
+  }
+
+  const emittedConvertCanonical = new Set();
+  const convPct = Number(meta.elem_convert_pct || 0);
+  const convType = String(meta.elem_convert_type || '').trim().toLowerCase();
+  if (Number.isFinite(convPct) && convPct > 0 && convType) {
+    const pct = Math.abs(convPct) <= 1 ? Math.round(convPct * 100) : Math.round(convPct);
+    const canonConv = resolveCanonicalElement(convType);
+    emittedConvertCanonical.add(canonConv);
+    push(
+      `convert_${canonConv}`,
+      `${pct}% ${resolveElementLabel(t, convType, scenario)}`,
+      'amber'
+    );
+  }
+
+  const modSlots = extractModSlotSummary(item);
+  const statMods = mergeNormalizedStatModifiers(meta);
+  const rawGroupedWards =
+    (item.grouped_wards && typeof item.grouped_wards === 'object' ? item.grouped_wards : null) ||
+    (item.inspect_data?.grouped_wards && typeof item.inspect_data.grouped_wards === 'object'
+      ? item.inspect_data.grouped_wards
+      : null) ||
+    (meta.grouped_wards && typeof meta.grouped_wards === 'object' ? meta.grouped_wards : null) ||
+    {};
+
+  for (const modRec of modSlots.installed) {
+    const md = modRec.deltas || {};
+    for (const [mdKey, mdVal] of Object.entries(md)) {
+      const low = String(mdKey || '').trim().toLowerCase();
+      if (!low.endsWith('_convert')) continue;
+      const rawEl = low.slice(0, -'_convert'.length);
+      const canonEl = resolveCanonicalElement(rawEl);
+      const num = Number(mdVal);
+      if (emittedConvertCanonical.has(canonEl) || !Number.isFinite(num) || num <= 0) continue;
+      emittedConvertCanonical.add(canonEl);
+      const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+      push(`convert_${canonEl}`, `${pct}% ${resolveElementLabel(t, rawEl, scenario)}`, 'amber');
+    }
+  }
+
+  const rawElement = String(meta.element || '').trim().toLowerCase();
+  if (rawElement) {
+    const canonEl = resolveCanonicalElement(rawElement);
+    if (!emittedConvertCanonical.has(canonEl)) {
+      push('element', resolveElementLabel(t, rawElement, scenario), 'sky');
+    }
+  }
+
+  const emittedWardKeys = new Set();
+  for (const wardKey of Object.keys(GROUPED_WARD_CLUSTERS)) {
+    const hasExplicitWard = Object.prototype.hasOwnProperty.call(rawGroupedWards, wardKey);
+    const wardVal = hasExplicitWard ? rawGroupedWards[wardKey] : statMods[wardKey];
+    const wardBadge = formatGroupedWardBadge(wardKey, wardVal, t);
+    if (wardBadge) {
+      emittedWardKeys.add(wardKey);
+      push(wardBadge.key, wardBadge.label, wardBadge.tone);
+    }
+  }
+
+  for (const [mk, mv] of Object.entries(statMods)) {
+    const mkLow = String(mk || '').trim().toLowerCase();
+    if (!mv || EQUIPMENT_SKIP_MOD_KEYS.has(mkLow) || emittedWardKeys.has(mkLow)) continue;
+    if (mkLow.endsWith('_convert')) {
+      const rawEl = mkLow.slice(0, -'_convert'.length);
+      const canonEl = resolveCanonicalElement(rawEl);
+      if (emittedConvertCanonical.has(canonEl)) continue;
+      const num = Number(mv);
+      if (!Number.isFinite(num) || num === 0) continue;
+      emittedConvertCanonical.add(canonEl);
+      const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+      push(`convert_${canonEl}`, `${pct}% ${resolveElementLabel(t, rawEl, scenario)}`, 'amber');
+      continue;
+    }
+    if (mkLow === 'elemental_amp' && mv && typeof mv === 'object') {
+      for (const [ampEl, ampVal] of Object.entries(mv)) {
+        const num = Number(ampVal);
+        if (!Number.isFinite(num) || num === 0) continue;
+        const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+        push(
+          `elem_amp_${resolveCanonicalElement(ampEl)}`,
+          `${pct > 0 ? `+${pct}` : pct}% ${resolveElementLabel(t, ampEl, scenario)} Amp`,
+          'violet'
+        );
+      }
+      continue;
+    }
+    const num = Number(mv);
+    if (!Number.isFinite(num) || num === 0) continue;
+    const label = formatStatKeyHumanLabel(mkLow, t, scenario);
+    if (RATIO_PCT_BADGE_KEYS.has(mkLow)) {
+      const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+      push(`stat_${mkLow}`, `${pct > 0 ? `+${pct}` : pct}% ${label}`, 'cyan');
+    } else if (INT_PCT_BADGE_KEYS.has(mkLow) || mkLow.endsWith('_res') || mkLow.endsWith('_ward')) {
+      const rounded = Math.round(num);
+      push(`stat_${mkLow}`, `${rounded > 0 ? `+${rounded}` : rounded}% ${label}`, 'teal');
+    } else {
+      push(`stat_${mkLow}`, `${num > 0 ? `+${num}` : num} ${label}`, 'slate');
+    }
+  }
+
+  if ((modSlots.eligible && modSlots.max > 0) || modSlots.used > 0) {
+    push(
+      'mod_slots',
+      safeTranslate(
+        t,
+        'equipment.mod_slots',
+        `Mods ${modSlots.used}/${modSlots.max}`,
+        { used: modSlots.used, max: modSlots.max }
+      ),
+      'cyan'
+    );
+  }
+
+  const gearPC = extractGearPassivesAndCurse(item, t, scenario);
+  if (gearPC.grantedSpell?.name) {
+    const spPrefix = safeTranslate(t, 'equipment.granted_spell', 'Granted Spell');
+    push('granted_spell', `${spPrefix}: ${gearPC.grantedSpell.name}`, 'sky');
+  }
+  if (gearPC.signaturePassive) {
+    const sigName = String(gearPC.signaturePassive.name || '').trim();
+    if (sigName) {
+      const sigPrefix = safeTranslate(t, 'equipment.signature_passive', 'Signature Passive');
+      push('signature_passive', `${sigPrefix}: ${sigName}`, 'violet');
+    }
+  }
+  gearPC.anomalousPassives.forEach((pEntry, idx) => {
+    const pLabel = String(pEntry?.label || '').trim();
+    if (pLabel) {
+      push(`anomalous_passive_${idx}`, pLabel, 'purple');
+    }
+  });
+  if (gearPC.isPurifiedRelic) {
+    push('purified_relic', safeTranslate(t, 'equipment.purified_relic', 'Purified Relic'), 'emerald');
+  }
+  if (gearPC.isCursed && gearPC.cursedDrawback) {
+    push('cursed_drawback', gearPC.cursedDrawback.label, 'rose');
   }
 
   const stealth =

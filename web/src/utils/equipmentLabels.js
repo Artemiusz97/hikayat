@@ -360,3 +360,475 @@ export function resolveEnchantmentLabel(t, meta, scenario) {
   const fallback = String(m.enchantment_name || DEFAULT_ENCHANTMENT_NAMES[canonE] || 'Mundane');
   return translateWithFallback(t, `equipment.enchantment.${enchFamily}.${canonE}`, fallback);
 }
+
+export const GROUPED_WARD_CLUSTERS = {
+  thermal_ward: ['fire', 'ice'],
+  storm_ward: ['wind', 'electric'],
+  hazard_ward: ['bio'],
+  astral_ward: ['arcane', 'holy', 'dark', 'psychic'],
+};
+
+const ELEMENT_EQUIVALENCE_GROUPS = {
+  fire: ['fire', 'flame', 'burn', 'heat'],
+  water: ['water', 'aqua', 'hydro', 'tidal', 'ocean', 'torrent', 'rain'],
+  wind: ['wind', 'air', 'gale', 'tempest', 'aero', 'zephyr', 'cyclone', 'breeze', 'thunder'],
+  earth: ['earth', 'stone', 'rock', 'terra', 'geomantic', 'boulder', 'ground'],
+  ice: ['ice', 'cold', 'frost', 'chill', 'cryo'],
+  electric: ['electric', 'shock', 'lightning', 'electricity', 'arc', 'emp'],
+  bio: ['bio', 'poison', 'toxic', 'venom', 'acid', 'corrosive', 'spore'],
+  arcane: ['arcane', 'aether', 'magical', 'sorcery', 'force', 'hume', 'rift'],
+  holy: ['holy', 'radiant', 'divine', 'sacred', 'light'],
+  dark: ['dark', 'shadow', 'necrotic', 'void', 'umbral', 'evil'],
+  psychic: ['psychic', 'psionic', 'mental', 'mind', 'cognito', 'neural'],
+  energy: ['energy', 'plasma', 'laser', 'ion'],
+  ballistic: ['ballistic', 'ranged', 'shot', 'bullet', 'arrow', 'bolt'],
+  explosive: ['explosive', 'blast', 'concussive'],
+  physical: [
+    'physical',
+    'slash',
+    'slashing',
+    'hack',
+    'thrust',
+    'pierce',
+    'piercing',
+    'stabbing',
+    'blunt',
+    'strike',
+    'crush',
+    'crushing',
+    'slam',
+    'bludgeoning',
+  ],
+};
+
+const ELEMENT_ALIAS_TO_CANONICAL = Object.entries(ELEMENT_EQUIVALENCE_GROUPS).reduce(
+  (acc, [canon, aliases]) => {
+    for (const alias of aliases) {
+      acc[alias] = canon;
+    }
+    return acc;
+  },
+  {}
+);
+
+const GENRE_ELEMENT_DISPLAY_SKINS = {
+  electric: {
+    fantasy: 'elements.lightning',
+    steampunk: 'elements.lightning',
+    anomalous_incursions: 'elements.electric',
+    sci_fi: 'elements.arc_emp',
+    cyberpunk: 'elements.arc_emp',
+    post_apoc: 'elements.arc_emp',
+  },
+  bio: {
+    fantasy: 'elements.poison',
+    steampunk: 'elements.poison',
+    anomalous_incursions: 'elements.bio',
+    sci_fi: 'elements.toxin',
+    cyberpunk: 'elements.toxin',
+    post_apoc: 'elements.toxin',
+  },
+  arcane: {
+    anomalous_incursions: 'elements.aether',
+    default: 'elements.arcane',
+  },
+  psychic: {
+    anomalous_incursions: 'elements.cognito',
+    cyberpunk: 'elements.neural',
+    sci_fi: 'elements.neural',
+    default: 'elements.psychic',
+  },
+  ice: {
+    fantasy: 'elements.frost',
+    steampunk: 'elements.frost',
+    anomalous_incursions: 'elements.ice',
+    sci_fi: 'elements.cryo',
+    cyberpunk: 'elements.cryo',
+    post_apoc: 'elements.cryo',
+  },
+  wind: {
+    default: 'elements.wind',
+  },
+};
+
+const DEFAULT_ELEMENT_LABELS = {
+  'elements.physical': 'Physical',
+  'elements.ballistic': 'Ballistic',
+  'elements.explosive': 'Explosive',
+  'elements.energy': 'Energy',
+  'elements.fire': 'Fire',
+  'elements.water': 'Water',
+  'elements.wind': 'Wind',
+  'elements.earth': 'Earth',
+  'elements.ice': 'Ice',
+  'elements.frost': 'Frost',
+  'elements.cryo': 'Cryo',
+  'elements.electric': 'Electric',
+  'elements.lightning': 'Lightning',
+  'elements.arc_emp': 'Arc / EMP',
+  'elements.bio': 'Bio',
+  'elements.poison': 'Poison',
+  'elements.toxin': 'Toxin',
+  'elements.arcane': 'Arcane',
+  'elements.aether': 'Aether',
+  'elements.holy': 'Holy',
+  'elements.dark': 'Dark',
+  'elements.psychic': 'Psychic',
+  'elements.cognito': 'Cognito',
+  'elements.neural': 'Neural',
+};
+
+const DEFAULT_GROUPED_WARD_LABELS = {
+  thermal_ward: 'Thermal Ward',
+  storm_ward: 'Storm Ward',
+  hazard_ward: 'Hazard Ward',
+  astral_ward: 'Astral Ward',
+};
+
+const DEFAULT_MOUNT_GROUP_LABELS = {
+  muzzle: 'Muzzle',
+  optic: 'Optic',
+  underbarrel: 'Underbarrel',
+  internals: 'Internals',
+  edge_core: 'Edge & Core',
+  grip: 'Grip',
+  coating: 'Coating',
+  plating: 'Plating',
+  lining: 'Lining',
+  system: 'System',
+};
+
+const DEFAULT_STAT_KEY_LABELS = {
+  dt_bonus: 'Physical DT',
+  magic_dt: 'Magic DT',
+  base_dt: 'Base DT',
+  base_magic_dt: 'Magic DT',
+  phys_dt: 'Phys DT',
+  magic_dr: 'Magic DR',
+  def: 'DEF',
+  mdef: 'MDEF',
+  ceramic_insert: 'Ceramic Insert',
+  ballistic_weave: 'Ballistic Weave',
+  anti_puncture: 'Anti-Puncture',
+  ablative_coating: 'Ablative Coating',
+  thermal_ward: 'Thermal Ward',
+  storm_ward: 'Storm Ward',
+  hazard_ward: 'Hazard Ward',
+  astral_ward: 'Astral Ward',
+  physical_res: 'Physical Resist',
+  omni_res: 'Omni Resist',
+  energy_res: 'Energy Resist',
+  stun_res: 'Stun Resist',
+  knockdown_res: 'Knockdown Resist',
+  hazard_res: 'Hazard Resist',
+  armor_penetration: 'Armor Penetration',
+  poise_shred: 'Poise Shred',
+  lifesteal: 'Lifesteal',
+  ambush_bonus: 'Ambush Bonus',
+  elemental_amp: 'Elemental Amp',
+  init_mod: 'Initiative',
+  init: 'Initiative',
+  initiative: 'Initiative',
+  block_chance: 'Block Chance',
+  block: 'Block Chance',
+  crit: 'Crit Chance',
+  crit_bonus: 'Crit Chance',
+  spell_crit_bonus: 'Spell Crit',
+  atk_pct: 'ATK %',
+  matk_pct: 'MATK %',
+  acc: 'Accuracy',
+  macc: 'Spell Accuracy',
+  eva: 'Evasion',
+  max_hp: 'Max HP',
+  max_mp: 'Max MP',
+  hp_regen: 'HP Regen',
+  mp_regen: 'MP Regen',
+  mp_discount: 'MP Discount',
+  stealth: 'Stealth',
+  thermal_comfort: 'Thermal Comfort',
+  carry_bonus: 'Carry Capacity',
+  noise: 'Noise',
+  noise_delta: 'Noise',
+  concealment: 'Concealment',
+  concealment_delta: 'Concealment',
+  insulation_delta: 'Insulation',
+  projectile_damage: 'Projectile Base',
+  projectile_damage_delta: 'Projectile DMG',
+  mult_delta: 'DMG Mult',
+  cha: 'Charisma',
+  per: 'Perception',
+  str: 'STR',
+  end: 'END',
+  int: 'INT',
+  agi: 'AGI',
+  luk: 'LUK',
+  atk: 'ATK',
+  matk: 'MATK',
+};
+
+const RATIO_PCT_STAT_KEYS = new Set([
+  'armor_penetration',
+  'poise_shred',
+  'lifesteal',
+  'ambush_bonus',
+  'elemental_amp',
+  'atk_pct',
+  'matk_pct',
+]);
+
+const INT_PCT_STAT_KEYS = new Set([
+  'block_chance',
+  'block',
+  'crit',
+  'crit_bonus',
+  'spell_crit_bonus',
+  'physical_res',
+  'omni_res',
+  'energy_res',
+  'stun_res',
+  'knockdown_res',
+  'hazard_res',
+  'thermal_ward',
+  'storm_ward',
+  'hazard_ward',
+  'astral_ward',
+]);
+
+function humanizeToken(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+export function resolveCanonicalElement(raw) {
+  const cleaned = String(raw || '').trim().toLowerCase();
+  if (!cleaned) return 'physical';
+  return ELEMENT_ALIAS_TO_CANONICAL[cleaned] || cleaned;
+}
+
+function normalizeElementSkinBucket(scenario) {
+  if (isAnomalousScenario(scenario)) return 'anomalous_incursions';
+  const info = normalizeScenarioInputs(scenario);
+  const tagSet = new Set(info.tags);
+  if (tagSet.has('cyberpunk') || info.rawStr.includes('cyber')) return 'cyberpunk';
+  if (
+    tagSet.has('space') ||
+    tagSet.has('sci_fi') ||
+    info.rawStr.includes('sci_fi') ||
+    info.rawStr.includes('scifi') ||
+    info.rawStr.includes('space')
+  ) {
+    return 'sci_fi';
+  }
+  if (
+    tagSet.has('post_apocalypse') ||
+    info.rawStr.includes('post_apoc') ||
+    info.rawStr.includes('nuclear') ||
+    info.rawStr.includes('wasteland') ||
+    info.rawStr.includes('fallout')
+  ) {
+    return 'post_apoc';
+  }
+  if (
+    tagSet.has('steampunk') ||
+    info.rawStr.includes('steampunk') ||
+    info.rawStr.includes('clockwork') ||
+    info.rawStr.includes('victorian')
+  ) {
+    return 'steampunk';
+  }
+  return 'fantasy';
+}
+
+export function getElementDisplayKey(rawElem, scenario = null) {
+  const cleaned = String(rawElem || '').trim().toLowerCase();
+  if (!cleaned) return 'elements.physical';
+  if (cleaned.startsWith('elements.')) return cleaned;
+  const canon = resolveCanonicalElement(cleaned);
+  const bucket = normalizeElementSkinBucket(scenario);
+  const skins = GENRE_ELEMENT_DISPLAY_SKINS[canon];
+  if (skins) {
+    return skins[bucket] || skins.default || `elements.${canon}`;
+  }
+  return `elements.${canon}`;
+}
+
+export function resolveElementLabel(t, elem, scenario = null) {
+  const dispKey = getElementDisplayKey(elem, scenario);
+  const fallback = DEFAULT_ELEMENT_LABELS[dispKey] || humanizeToken(dispKey.replace(/^elements\./, ''));
+  return translateWithFallback(t, dispKey, fallback);
+}
+
+export function resolveGroupedWardLabel(t, wardKey) {
+  const norm = String(wardKey || '').trim().toLowerCase();
+  const fallback = DEFAULT_GROUPED_WARD_LABELS[norm] || humanizeToken(norm);
+  return translateWithFallback(t, `grouped_wards.${norm}`, fallback);
+}
+
+export function resolveAffixLabel(t, affixKey, scenario = null) {
+  const norm = String(affixKey || '').trim().toLowerCase();
+  if (!norm) return '';
+  if (norm.endsWith('_convert')) {
+    const elem = norm.slice(0, -'_convert'.length);
+    return `${resolveElementLabel(t, elem, scenario)} Conversion`;
+  }
+  if (Object.prototype.hasOwnProperty.call(DEFAULT_GROUPED_WARD_LABELS, norm)) {
+    return resolveGroupedWardLabel(t, norm);
+  }
+  const fallback = DEFAULT_STAT_KEY_LABELS[norm] || humanizeToken(norm);
+  return translateWithFallback(t, `affixes.${norm}`, fallback);
+}
+
+export function resolveModLabel(t, modOrId) {
+  if (!modOrId) return '';
+  if (typeof modOrId === 'string') {
+    const norm = modOrId.trim().toLowerCase();
+    return translateWithFallback(t, `mods.${norm}`, humanizeToken(norm));
+  }
+  const modId = String(modOrId.mod_id || '').trim().toLowerCase();
+  const nameKey = String(modOrId.name_key || (modId ? `mods.${modId}` : '')).trim();
+  const fallback = String(modOrId.name || humanizeToken(modId || nameKey.replace(/^mods\./, '')));
+  return nameKey ? translateWithFallback(t, nameKey, fallback) : fallback;
+}
+
+export function resolveMountGroupLabel(t, mountGroup) {
+  const norm = String(mountGroup || '').trim().toLowerCase();
+  if (!norm) return '';
+  const fallback = DEFAULT_MOUNT_GROUP_LABELS[norm] || humanizeToken(norm);
+  return translateWithFallback(t, `mount_groups.${norm}`, fallback);
+}
+
+export function formatStatKeyHumanLabel(rawKey, t = null, scenario = null) {
+  const norm = String(rawKey || '').trim().toLowerCase();
+  if (!norm) return '';
+  if (norm.endsWith('_convert')) {
+    const elem = norm.slice(0, -'_convert'.length);
+    return resolveElementLabel(t, elem, scenario);
+  }
+  if (Object.prototype.hasOwnProperty.call(DEFAULT_GROUPED_WARD_LABELS, norm)) {
+    return resolveGroupedWardLabel(t, norm);
+  }
+  if (t && typeof t === 'function') {
+    const affixTry = t(`affixes.${norm}`, { defaultValue: '' });
+    if (affixTry && affixTry !== `affixes.${norm}`) return affixTry;
+  }
+  if (DEFAULT_STAT_KEY_LABELS[norm]) return DEFAULT_STAT_KEY_LABELS[norm];
+  if (norm.endsWith('_res')) {
+    return `${humanizeToken(norm.slice(0, -4))} Resist`;
+  }
+  if (norm.endsWith('_ward')) {
+    return `${humanizeToken(norm.slice(0, -5))} Ward`;
+  }
+  if (norm.endsWith('_pct')) {
+    const base = norm.slice(0, -4);
+    return `${DEFAULT_STAT_KEY_LABELS[base] || humanizeToken(base)} %`;
+  }
+  return humanizeToken(norm);
+}
+
+function formatSignedNumber(num) {
+  return num > 0 ? `+${num}` : `${num}`;
+}
+
+export function formatModDeltaSummary(deltas, t = null, scenario = null) {
+  if (!deltas || typeof deltas !== 'object' || Array.isArray(deltas)) return [];
+  const chips = [];
+  for (const [rawKey, rawVal] of Object.entries(deltas)) {
+    const key = String(rawKey || '').trim().toLowerCase();
+    if (!key || rawVal === null || rawVal === undefined || rawVal === false) continue;
+    if (key === 'suppressed' && rawVal === true) {
+      chips.push('Suppressed');
+      continue;
+    }
+    if (key === 'hazard_seal' && rawVal === true) {
+      chips.push(translateWithFallback(t, 'equipment.thermal_hazard_seal', 'Hazard Sealed'));
+      continue;
+    }
+    if (key === 'functional_traits' && Array.isArray(rawVal)) {
+      for (const ft of rawVal) {
+        if (ft) chips.push(humanizeToken(ft));
+      }
+      continue;
+    }
+    if (key === 'on_hit_debuffs' && Array.isArray(rawVal)) {
+      for (const db of rawVal) {
+        if (!db || !db.status) continue;
+        const pct = db.chance ? `${Math.round(Number(db.chance) * 100)}% ` : '';
+        chips.push(`${pct}${db.status}`);
+      }
+      continue;
+    }
+    if (key === 'type_dt' && rawVal && typeof rawVal === 'object') {
+      for (const [dtKey, dtVal] of Object.entries(rawVal)) {
+        const num = Number(dtVal);
+        if (!Number.isFinite(num) || num === 0) continue;
+        chips.push(`${formatSignedNumber(num)} ${humanizeToken(dtKey)} DT`);
+      }
+      continue;
+    }
+    if (key.endsWith('_convert')) {
+      const elem = key.slice(0, -'_convert'.length);
+      const num = Number(rawVal);
+      if (!Number.isFinite(num) || num === 0) continue;
+      const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+      chips.push(`${pct}% ${resolveElementLabel(t, elem, scenario)}`);
+      continue;
+    }
+    if (key === 'mult_delta') {
+      const num = Number(rawVal);
+      if (!Number.isFinite(num) || num === 0) continue;
+      chips.push(`${num > 0 ? '+' : ''}${num.toFixed(2)}x DMG`);
+      continue;
+    }
+    if (typeof rawVal === 'number' && rawVal !== 0) {
+      const label = formatStatKeyHumanLabel(key, t, scenario);
+      if (RATIO_PCT_STAT_KEYS.has(key)) {
+        const pct = Math.abs(rawVal) <= 1 ? Math.round(rawVal * 100) : Math.round(rawVal);
+        chips.push(`${formatSignedNumber(pct)}% ${label}`);
+      } else if (INT_PCT_STAT_KEYS.has(key) || key.endsWith('_res') || key.endsWith('_ward')) {
+        chips.push(`${formatSignedNumber(Math.round(rawVal))}% ${label}`);
+      } else {
+        chips.push(`${formatSignedNumber(rawVal)} ${label}`);
+      }
+    }
+  }
+  return chips;
+}
+
+export function formatSignaturePassiveSummary(sig, t = null, scenario = null) {
+  if (!sig || typeof sig !== 'object') return '';
+  if (typeof sig.description === 'string' && sig.description.trim()) {
+    return sig.description.trim();
+  }
+  const parts = [];
+  if (Array.isArray(sig.on_hit_debuffs)) {
+    for (const db of sig.on_hit_debuffs) {
+      if (!db || !db.status) continue;
+      const pct = db.chance ? `${Math.round(Number(db.chance) * 100)}% ` : '';
+      const dur = db.duration ? ` (${db.duration}t)` : '';
+      parts.push(`${pct}${db.status}${dur}`);
+    }
+  }
+  if (sig.armor_penetration) {
+    const ap = Number(sig.armor_penetration);
+    const pct = Math.abs(ap) <= 1 ? Math.round(ap * 100) : Math.round(ap);
+    parts.push(`+${pct}% ${formatStatKeyHumanLabel('armor_penetration', t, scenario)}`);
+  }
+  if (sig.dr_bonus && typeof sig.dr_bonus === 'object') {
+    for (const [el, val] of Object.entries(sig.dr_bonus)) {
+      const num = Number(val);
+      if (!Number.isFinite(num) || num === 0) continue;
+      parts.push(`${formatSignedNumber(Math.round(num))}% ${resolveElementLabel(t, el, scenario)} DR`);
+    }
+  }
+  if (sig.status_res && typeof sig.status_res === 'object') {
+    for (const [st, val] of Object.entries(sig.status_res)) {
+      const num = Number(val);
+      if (!Number.isFinite(num) || num === 0) continue;
+      parts.push(`${formatSignedNumber(Math.round(num))}% ${humanizeToken(st)} Resist`);
+    }
+  }
+  return parts.join(' • ');
+}
