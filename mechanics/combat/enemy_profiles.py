@@ -139,6 +139,7 @@ TIER_OFFENSE_BONUS_TABLE: dict[int, tuple[int, float]] = {
 def get_enemy_weapon_profile(archetype: str, tier_rank: int = 2) -> dict:
     """Returns the default weapon attack types and tier-scaled damage profile for an enemy archetype."""
     arch = (archetype or "").strip()
+    eff_tier = max(1, min(5, int(tier_rank if tier_rank is not None else 2)))
     if arch in ("Caster", "Psionic Alien", "Netrunner Spec-Op", "Cognitohazard Caster"):
         profile = {
             "attack_types": ["ranged"],
@@ -146,9 +147,16 @@ def get_enemy_weapon_profile(archetype: str, tier_rank: int = 2) -> dict:
             "matk_bonus": 15,
         }
     elif arch in ("Security Drone", "Corporate Operative", "Scrap-Scavenger"):
+        if arch == "Security Drone":
+            proj = "rifle_round"
+        elif arch == "Corporate Operative":
+            proj = "rifle_round" if eff_tier >= 3 else "pistol_round"
+        else:
+            proj = "scatter_shot" if eff_tier >= 3 else "pistol_round"
         profile = {
             "attack_types": ["ranged"],
             "damage_types": {"ballistic": 1.0},
+            "projectile_type": proj,
             "atk_bonus": 14,
         }
     elif arch in ("Guardian", "Heavy Mech", "Heavy Borg", "Cursed Construct"):

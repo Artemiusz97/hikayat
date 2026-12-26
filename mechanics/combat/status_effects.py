@@ -604,12 +604,49 @@ def apply_status_effect(
 
     is_toxic = any(k in name_lower for k in ("poison", "toxic", "acid", "corros", "gas", "suffocat", "chemical", "radiation", "fallout"))
     if is_toxic:
-        hazmat_active = any(t in target_tags for t in ("hazmat", "gas_mask", "gas_immune", "environmental_isolation", "sealed_environment"))
+        hazmat_active = bool(attrs.get("gas_immune")) or any(
+            t in target_tags for t in ("hazmat", "gas_mask", "gas_immune", "environmental_isolation", "sealed_environment")
+        )
         if hazmat_active:
             target_name = entity.get("name", "The target")
             if combat_log is not None:
                 combat_log.append(f"🛡️ **{target_name}**'s sealed Hazmat gear repelled the toxic hazard (*{instance['name']}*)!")
             return False
+        hazard_resist = max(0.0, min(0.75, float(attrs.get("hazard_res", 0) or 0) / 100.0))
+        if hazard_resist > 0.0:
+            _rng = rng if rng is not None else random
+            if _rng.random() < hazard_resist:
+                target_name = entity.get("name", "The target")
+                if combat_log is not None:
+                    combat_log.append(f"🛡️ **{target_name}**'s protective gear resisted the hazard (*{instance['name']}*)!")
+                return False
+
+    if "blind" in name_lower:
+        if bool(attrs.get("blind_immune")) or "blind_immune" in target_tags:
+            target_name = entity.get("name", "The target")
+            if combat_log is not None:
+                combat_log.append(f"🛡️ **{target_name}**'s protective eyewear prevented blindness (*{instance['name']}*)!")
+            return False
+
+    if "stun" in name_lower or "paralyz" in name_lower:
+        stun_resist = max(0.0, min(0.75, float(attrs.get("stun_res", 0) or 0) / 100.0))
+        if stun_resist > 0.0:
+            _rng = rng if rng is not None else random
+            if _rng.random() < stun_resist:
+                target_name = entity.get("name", "The target")
+                if combat_log is not None:
+                    combat_log.append(f"🛡️ **{target_name}**'s headgear resisted the stun (*{instance['name']}*)!")
+                return False
+
+    if any(k in name_lower for k in ("prone", "knockdown", "crippl")):
+        kd_resist = max(0.0, min(0.75, float(attrs.get("knockdown_res", 0) or 0) / 100.0))
+        if kd_resist > 0.0:
+            _rng = rng if rng is not None else random
+            if _rng.random() < kd_resist:
+                target_name = entity.get("name", "The target")
+                if combat_log is not None:
+                    combat_log.append(f"🛡️ **{target_name}**'s footing resisted the knockdown (*{instance['name']}*)!")
+                return False
 
     # Heavy armor stagger resistance (-25% stagger chance by default)
     if "stagger" in name_lower:

@@ -546,7 +546,12 @@ def calculate_tactical_damage(
             phys_mult *= w_mult
 
     # Projectile type resolution
-    proj_type = weapon_meta.get("projectile_type") if active_type == "ranged" else None
+    all_attack_types_low = [str(t or "").strip().lower() for t in (all_attack_types or ())]
+    proj_type = (
+        weapon_meta.get("projectile_type")
+        if (active_type == "ranged" or (active_type is None and "ranged" in all_attack_types_low))
+        else None
+    )
 
     # FNV Damage Threshold Resolution (from aggregated defender_attrs; fallback to armor_meta only for legacy callers)
     base_dt = int(defender_attrs["base_dt"]) if "base_dt" in defender_attrs else int(armor_meta.get("base_dt", 0) or 0)

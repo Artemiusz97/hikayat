@@ -361,12 +361,14 @@ def _get_weapon_handedness(item: Mapping[str, Any], meta: Mapping[str, Any] | No
     if any(k in name_low for k in ("breaching maul", "breaching sledgehammer")):
         return "1H"
     if arch == "longsword" or re.search(r"\blongsword\b", name_low):
+        return "2H"
+    if arch in ("bastard_sword", "warhammer") or re.search(r"\b(?:bastard[\s_-]+sword|warhammer)\b", name_low):
         return "Versatile"
 
     two_handed_arch = {
         str(k).strip().lower()
         for k in (_load_optional_attr("localization", "TWO_HANDED_ARCHETYPES") or ())
-        if str(k).strip() and str(k).strip().lower() != "longsword"
+        if str(k).strip() and str(k).strip().lower() != "warhammer"
     }
     if arch and arch in two_handed_arch:
         return "2H"
@@ -374,7 +376,7 @@ def _get_weapon_handedness(item: Mapping[str, Any], meta: Mapping[str, Any] | No
     two_handed_kws = _load_optional_attr("localization", "TWO_HANDED_KEYWORDS") or ()
     for raw_kw in two_handed_kws:
         kw = str(raw_kw).strip().lower()
-        if not kw or kw == "longsword":
+        if not kw or kw == "warhammer":
             continue
         if any(0x4E00 <= ord(c) <= 0x9FFF for c in kw):
             if kw in name_low:
@@ -382,6 +384,40 @@ def _get_weapon_handedness(item: Mapping[str, Any], meta: Mapping[str, Any] | No
         elif re.search(r"(?<!\w)" + re.escape(kw) + r"(?!\w)", name_low):
             return "2H"
     return "1H"
+
+
+def _get_weapon_mass(item: Mapping[str, Any], meta: Mapping[str, Any] | None = None) -> str:
+    """Resolve weapon mass tier ('light', 'medium', 'heavy', or '') from metadata/traits/archetype."""
+    item_map = item if isinstance(item, Mapping) else {}
+    m = _resolve_meta(item_map, meta)
+    traits = m.get("traits") if isinstance(m.get("traits"), Mapping) else {}
+    raw_mass = str(
+        m.get("mass")
+        or item_map.get("mass")
+        or traits.get("mass")
+        or ""
+    ).strip().lower()
+    if raw_mass in ("light", "medium", "heavy"):
+        return raw_mass
+    arch = str(m.get("archetype") or item_map.get("archetype") or "").strip().lower()
+    if arch:
+        for attr_name in ("WEAPON_ARCHETYPES", "NON_COMBAT_WEAPON_ARCHETYPES"):
+            loaded = _load_optional_attr("mechanics.items.weapons", attr_name)
+            if isinstance(loaded, Mapping) and isinstance(loaded.get(arch), Mapping):
+                arch_mass = str(loaded[arch].get("mass") or "").strip().lower()
+                if arch_mass in ("light", "medium", "heavy"):
+                    return arch_mass
+    return ""
+
+
+def _is_offhand_eligible_weapon(item: Mapping[str, Any], meta: Mapping[str, Any] | None = None) -> bool:
+    """Return True for 1H weapons and light Versatile weapons (pistols/compact SMGs)."""
+    handedness = _get_weapon_handedness(item, meta)
+    if handedness == "1H":
+        return True
+    if handedness == "Versatile":
+        return _get_weapon_mass(item, meta) == "light"
+    return False
 
 
 def _is_weapon_item(item: Mapping[str, Any], meta: Mapping[str, Any]) -> bool:
@@ -778,12 +814,12 @@ def migrate_legacy_slot_for_item(
     if raw_slot_low in ("weapon", "main weapon", "main_weapon"):
         return ("Main Weapon", True)
     if raw_slot_low in ("off-hand weapon", "off_hand_weapon", "offhand weapon", "offhand"):
-        if is_equipped and _is_weapon_item(item, m) and _get_weapon_handedness(item, m) != "1H":
+        if is_equipped and _is_weapon_item(item, m) and not _is_offhand_eligible_weapon(item, m):
             return ("Main Weapon", False)
         return ("Off-Hand Weapon", True)
     if raw_slot_low == "shield":
         if _is_weapon_item(item, m):
-            if is_equipped and _get_weapon_handedness(item, m) != "1H":
+            if is_equipped and not _is_offhand_eligible_weapon(item, m):
                 return ("Main Weapon", False)
             return ("Off-Hand Weapon", True)
         return ("Shield", True)
@@ -997,8 +1033,7 @@ def classify_item_valid_slots(
             return []
         candidates = ["Underwear"]
     elif _is_weapon_item(item, m):
-        handedness = _get_weapon_handedness(item, m)
-        candidates = ["Main Weapon"] if handedness in ("2H", "Versatile") else ["Main Weapon", "Off-Hand Weapon"]
+        candidates = ["Main Weapon", "Off-Hand Weapon"] if _is_offhand_eligible_weapon(item, m) else ["Main Weapon"]
     elif raw_itype in _SHIELD_TYPES or raw_slot_low == "shield":
         candidates = ["Shield"]
     elif raw_itype == "armor" or raw_slot_low == "armor":

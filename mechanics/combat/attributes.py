@@ -138,21 +138,52 @@ def _resolve_weapon_multipliers(w_meta: Mapping[str, Any], item: Dict[str, Any])
     """Return (weapon_mult, magic_weapon_mult, crit_bonus) for a single weapon."""
     weapon_mult = 1.0
     magic_weapon_mult = 1.0
+    schema_ver = _safe_int_attr(w_meta.get("schema_version", 1), 1)
     if "multiplier" in w_meta:
         weapon_mult = float(w_meta["multiplier"])
-        tier = w_meta.get("tier", 3)
-        if tier == 2:
-            weapon_mult *= 1.20
-        elif tier == 1:
-            weapon_mult *= 1.45
+        if schema_ver < 2:
+            tier = w_meta.get("tier", 3)
+            if tier == 2:
+                weapon_mult *= 1.20
+            elif tier == 1:
+                weapon_mult *= 1.45
         if _is_magic_channel_weapon(dict(w_meta), item):
             magic_weapon_mult = float(w_meta["multiplier"])
-            if tier == 2:
-                magic_weapon_mult *= 1.15
-            elif tier == 1:
-                magic_weapon_mult *= 1.30
+            if schema_ver < 2:
+                tier = w_meta.get("tier", 3)
+                if tier == 2:
+                    magic_weapon_mult *= 1.15
+                elif tier == 1:
+                    magic_weapon_mult *= 1.30
     crit_bonus = float(w_meta.get("crit_bonus", 0.0))
     return weapon_mult, magic_weapon_mult, crit_bonus
+
+
+def _normalize_item_stat_mods(
+    meta: Mapping[str, Any],
+    mods: Mapping[str, Any],
+    *,
+    is_weapon: bool,
+) -> Dict[str, Any]:
+    """Normalize legacy item stat_modifiers key aliases into canonical combat keys."""
+    out: Dict[str, Any] = dict(mods) if isinstance(mods, Mapping) else {}
+    if "spell_crit" in out:
+        raw_sc = out.pop("spell_crit")
+        if raw_sc is not None:
+            out["spell_crit_bonus"] = float(out.get("spell_crit_bonus", 0.0) or 0.0) + float(raw_sc)
+    if "mana_regen" in out:
+        raw_mr = out.pop("mana_regen")
+        if raw_mr is not None:
+            out["mp_regen"] = _safe_int_attr(out.get("mp_regen", 0)) + _safe_int_attr(raw_mr)
+    if not is_weapon and "crit_bonus" in out:
+        raw_cb = out.pop("crit_bonus")
+        if raw_cb is not None:
+            out["crit"] = float(out.get("crit", 0.0) or 0.0) + float(raw_cb)
+    if "def_" in out:
+        raw_def_ = out.pop("def_")
+        if raw_def_ is not None:
+            out["def"] = _safe_int_attr(out.get("def", 0)) + _safe_int_attr(raw_def_)
+    return out
 
 
 def _resolve_item_gear_defaults(item: Mapping[str, Any], meta: Mapping[str, Any], mods: Mapping[str, Any]) -> tuple[int, int, float, int, int, float]:
@@ -467,6 +498,9 @@ def calculate_combat_attributes(
             "base_atk": 0, "base_matk": 0,
             "base_acc": 0, "base_macc": 0, "base_eva": 0,
             "innate_phys_dt": 0, "innate_magic_dt": 0, "innate_magic_dr": 0.0,
+            "stun_res": 0, "knockdown_res": 0, "hazard_res": 0,
+            "heat_res": 0, "acid_res": 0,
+            "blind_immune": False, "gas_immune": False, "stealth_bonus": 0,
             "is_non_combat": True,
             "special_modifiers": compute_effective_special_modifiers(character, equipped_items),
         }
@@ -538,12 +572,16 @@ def calculate_combat_attributes(
 
     # 2. Equipment modifiers (flat additions and percentage multipliers)
     flat_atk, mult_atk = 0, 0.0
-    flat_def, mult_def = 0, 0.0
     flat_matk, mult_matk = 0, 0.0
-    flat_mdef, mult_mdef = 0, 0.0
     flat_acc, flat_macc, flat_eva = 0, 0, 0
     flat_str, flat_per, flat_end, flat_cha, flat_int, flat_agi, flat_luk = 0, 0, 0, 0, 0, 0, 0
     flat_crit = 0.0
+    gear_spell_crit = 0.0
+    gear_def_pct = 0.0
+    gear_mdef_pct = 0.0
+    stun_res, knockdown_res, hazard_res = 0, 0, 0
+    blind_immune, gas_immune = False, False
+    stealth_bonus = 0
     block_chance = 0
 
     # Elemental attack bonuses
@@ -559,6 +597,7 @@ def calculate_combat_attributes(
         "physical_res": 0, "energy_res": 0,
         "earth_res": 0, "water_res": 0, "wind_res": 0,
         "electric_res": 0, "bio_res": 0, "aether_res": 0,
+        "heat_res": 0, "acid_res": 0,
     }
     # Vitals, initiative & regeneration
     bonus_max_hp, bonus_max_mp = 0, 0
@@ -620,18 +659,30 @@ def calculate_combat_attributes(
                         if sk in m_dict and (m_dict[sk] == sv or is_store_or_seasonal):
                             continue
                         m_dict[sk] = _safe_int_attr(m_dict.get(sk, 0)) + _safe_int_attr(sv)
-                mods = m_dict
+                slot_low_chk = str(meta.get("slot") or item.get("slot") or "").strip().lower()
+                type_low_chk = str(meta.get("item_type") or item.get("item_type") or "").strip().lower()
+                is_weapon_item = (type_low_chk == "weapon" or "weapon" in slot_low_chk) and type_low_chk != "shield"
+                mods = {} if is_suppressed_clothing else _normalize_item_stat_mods(meta, m_dict, is_weapon=is_weapon_item)
 
                 flat_atk += mods.get("atk", 0)
                 mult_atk += mods.get("atk_pct", 0.0)
-                flat_def += mods.get("def", mods.get("def_", 0))
-                mult_def += mods.get("def_pct", 0.0)
+                gear_def_pct += float(mods.get("def_pct", 0.0) or 0.0)
                 flat_matk += mods.get("matk", 0)
                 mult_matk += mods.get("matk_pct", 0.0)
-                flat_mdef += mods.get("mdef", 0)
-                mult_mdef += mods.get("mdef_pct", 0.0)
+                gear_mdef_pct += float(mods.get("mdef_pct", 0.0) or 0.0)
                 flat_acc += mods.get("acc", 0)
                 flat_macc += mods.get("macc", 0)
+                gear_spell_crit += float(mods.get("spell_crit_bonus", 0.0) or 0.0)
+                stun_res += _safe_int_attr(mods.get("stun_res", 0))
+                knockdown_res += _safe_int_attr(mods.get("knockdown_res", 0))
+                hazard_res += _safe_int_attr(mods.get("hazard_res", 0))
+                stealth_bonus += _safe_int_attr(mods.get("stealth", 0)) + _safe_int_attr(mods.get("stealth_bonus", 0))
+                if not is_suppressed_clothing and "stealth" not in mods and isinstance(meta.get("stealth_profile"), Mapping):
+                    stealth_bonus += max(0, _safe_int_attr(meta["stealth_profile"].get("concealment", 0)))
+                if mods.get("blind_immune") or (not is_suppressed_clothing and meta.get("blind_immune")):
+                    blind_immune = True
+                if mods.get("gas_immune") or (not is_suppressed_clothing and meta.get("gas_immune")):
+                    gas_immune = True
 
                 # Evasion resolution: inspect mods, fallback to base_eva, then stats
                 eva_val = mods.get("eva")
@@ -820,7 +871,7 @@ def calculate_combat_attributes(
     style_ap_bonus = 0.0
     offhand_followup_chance = 0.0
     has_magic_channel = False
-    spell_crit_bonus = 0.0
+    spell_crit_bonus = gear_spell_crit
 
     if main_item and main_weapon_meta is not None:
         weapon_mult, magic_weapon_mult, crit_bonus_from_weapon = _resolve_weapon_multipliers(main_weapon_meta, main_item)
@@ -911,31 +962,39 @@ def calculate_combat_attributes(
 
     # DT Aggregation from Armor, Shield, Accessories, and Affixes (gear-provided)
     total_base_dt = 0
-    total_type_dt = {}
+    total_type_dt: Dict[str, int] = {}
     gear_dr: Dict[str, float] = {}
     for item in (equipped_items or []):
         if not isinstance(item, dict):
             continue
         from mechanics.items.equipment import parse_equipment_metadata
         a_meta = parse_equipment_metadata(item)
-        mods = a_meta.get("stat_modifiers") or {}
+        is_anom_item = bool(a_meta.get("is_anomalous"))
+        _, is_clothing_item = _detect_combat_armor_and_clothing(item, a_meta)
+        if has_combat_armor and is_clothing_item and not is_anom_item:
+            continue
+        a_slot_low = str(a_meta.get("slot") or item.get("slot") or "").strip().lower()
+        a_type_low = str(a_meta.get("item_type") or item.get("item_type") or "").strip().lower()
+        a_is_weapon = (a_type_low == "weapon" or "weapon" in a_slot_low) and a_type_low != "shield"
+        mods = _normalize_item_stat_mods(a_meta, a_meta.get("stat_modifiers") or {}, is_weapon=a_is_weapon)
 
         # Base DT from item metadata or stat modifiers
-        item_base_dt = a_meta.get("base_dt", a_meta.get("dt_contribution", 0))
+        item_base_dt = _safe_int_attr(a_meta.get("base_dt", a_meta.get("dt_contribution", 0)))
         if item_base_dt == 0:
-            item_base_dt = mods.get("base_dt", 0)
-        item_base_dt += mods.get("dt_bonus", 0)
+            item_base_dt = _safe_int_attr(mods.get("base_dt", 0))
+        item_base_dt += _safe_int_attr(mods.get("dt_bonus", 0))
+        item_base_dt += _safe_int_attr(mods.get("def", 0))
 
         total_base_dt += item_base_dt
 
         # Type DT from metadata
         for dtype, dtval in (a_meta.get("type_dt") or {}).items():
-            total_type_dt[dtype] = total_type_dt.get(dtype, 0) + dtval
+            total_type_dt[dtype] = total_type_dt.get(dtype, 0) + _safe_int_attr(dtval)
 
-        # Magic DT from affixes
-        if "magic_dt" in mods:
-            total_type_dt["magical"] = total_type_dt.get("magical", 0) + mods["magic_dt"]
-
+        # Magic DT from affixes / mdef
+        magic_dt_mod = _safe_int_attr(mods.get("magic_dt", 0)) + _safe_int_attr(mods.get("mdef", 0))
+        if magic_dt_mod != 0:
+            total_type_dt["magical"] = total_type_dt.get("magical", 0) + magic_dt_mod
 
         # Ballistic affixes
         if "ballistic_weave" in mods:
@@ -951,16 +1010,41 @@ def calculate_combat_attributes(
             total_type_dt["energy_cell"] = total_type_dt.get("energy_cell", 0) + mods["ablative_coating"]
             total_type_dt["energy"] = total_type_dt.get("energy", 0) + mods["ablative_coating"]
 
+    eff_def_pct = min(0.50, max(-0.50, float(gear_def_pct)))
+    if eff_def_pct != 0.0 and total_base_dt > 0:
+        total_base_dt = max(0, int(round(total_base_dt * (1.0 + eff_def_pct))))
+
+    eff_mdef_pct = min(0.50, max(-0.50, float(gear_mdef_pct)))
+    if eff_mdef_pct != 0.0:
+        if "magical" in total_type_dt:
+            total_type_dt["magical"] = max(0, int(round(total_type_dt["magical"] * (1.0 + eff_mdef_pct))))
+        elif total_base_dt > 0:
+            total_type_dt["magical"] = max(0, int(round(total_base_dt * (1.0 + eff_mdef_pct))))
+
     # Collect gear-based DR% from *_res affixes and omni_res
     _elem_channels = (
         "fire", "shock", "ice", "poison", "holy", "dark", "magical", "energy",
         "physical", "earth", "water", "wind", "electric", "bio", "aether",
+        "heat", "acid",
     )
     omni = elem_res.get("omni_res", 0) / 100.0
     max_dr_cap = 0.75 if has_anomalous_gear else 0.85
+    max_elem_res_int = 75 if has_anomalous_gear else 85
+    elem_res["heat_res"] = max(-50, min(max_elem_res_int, _safe_int_attr(elem_res.get("heat_res", 0))))
+    elem_res["acid_res"] = max(-50, min(max_elem_res_int, _safe_int_attr(elem_res.get("acid_res", 0))))
     for ch in _elem_channels:
         res_key = f"{ch}_res"
-        ch_res = elem_res.get(res_key, 0) / 100.0
+        raw_res = elem_res.get(res_key, 0)
+        if raw_res == 0:
+            if ch == "heat":
+                raw_res = elem_res.get("fire_res", 0)
+            elif ch == "fire":
+                raw_res = elem_res.get("heat_res", 0)
+            elif ch == "acid":
+                raw_res = elem_res.get("poison_res", 0)
+            elif ch == "poison":
+                raw_res = elem_res.get("acid_res", 0)
+        ch_res = raw_res / 100.0
         ch_omni = omni if ch != "physical" else 0.0
         ch_dr = ch_res + ch_omni
         if ch_dr != 0:
@@ -1039,6 +1123,12 @@ def calculate_combat_attributes(
         "finesse_single_wield": finesse_single_wield_applied,
         "base_dt": total_base_dt,
         "type_dt": total_type_dt,
+        "stun_res": max(0, min(75, stun_res)),
+        "knockdown_res": max(0, min(75, knockdown_res)),
+        "hazard_res": max(0, min(75, hazard_res)),
+        "blind_immune": bool(blind_immune or ("blind_immune" in gear_tags)),
+        "gas_immune": bool(gas_immune or ("gas_immune" in gear_tags)),
+        "stealth_bonus": int(stealth_bonus),
         "gear_tags": list(gear_tags),
         "tags": list(gear_tags),
         # Innate FNV defense values
