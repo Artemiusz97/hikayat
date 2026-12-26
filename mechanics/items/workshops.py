@@ -7,7 +7,6 @@ and Q4/E3 free rename sanitization. Never imports `db/`, `services/`, `api/`, or
 from __future__ import annotations
 
 import copy
-import hashlib
 import random
 import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -22,7 +21,7 @@ from mechanics.economy.merchant.pricing_factions import (
     compute_combined_shop_multiplier,
     stamp_discounted_purchase_metadata,
 )
-from mechanics.items.anomalous_gear import ANOMALOUS_ELEMENTS
+from mechanics.items.anomalous_gear import ANOMALOUS_ELEMENTS, purify_anomalous_relic_meta
 from mechanics.items.envelope import extract_item_envelope, serialize_item
 from mechanics.items.equipment.metadata import (
     canonicalize_enchantment_tier,
@@ -31,12 +30,19 @@ from mechanics.items.equipment.metadata import (
 )
 from mechanics.items.equipment.slots import normalize_slot_alias
 from mechanics.items.equipment.tables import (
+    E3_SIGNATURE_PASSIVE_ALIASES,
     E3_SIGNATURE_PASSIVES,
     ENCHANTMENT_PREMIUMS,
     ENCHANTMENT_TIERS,
     QUALITY_AFFINITY_BONUS,
     QUALITY_STAT_MULTIPLIERS,
     QUALITY_TIERS,
+)
+from mechanics.items.mods import (
+    install_mod_on_meta,
+    remove_mod_from_meta,
+    strip_all_mods_for_awakening,
+    validate_mod_install,
 )
 from mechanics.items.naming import update_name_for_upgrade
 from mechanics.items.synthesizer import (
@@ -45,12 +51,29 @@ from mechanics.items.synthesizer import (
 )
 from mechanics.items.synthesizer.matrices import carry_bonus_for_quality
 from mechanics.items.weapons import _sanitize_custom_weapon_name
+from mechanics.items.workshop_helpers import (
+    apply_additive_anomalous_enchant,
+    apply_additive_fantasy_enchant,
+    apply_reattune_fantasy,
+    build_available_mods_payload,
+    build_mod_slots_payload,
+    build_upgrade_preview,
+    collect_mods_strip_info,
+    compute_install_mod_cost,
+    compute_preview_deltas as _compute_preview_deltas,
+    deterministic_seed as _deterministic_seed,
+    get_mod_catalog_entry,
+    lazy_migrate_legacy_dt_model,
+    scenario_supports_mods,
+)
 
 WORKSHOP_ACTIONS: Tuple[str, ...] = (
     "upgrade_quality",
     "upgrade_enchantment",
     "reattune",
     "cleanse_curse",
+    "install_mod",
+    "remove_mod",
     "rename",
 )
 
@@ -151,24 +174,25 @@ _MASTER_LOCATION_RE = re.compile(
 _STANDARD_THEMES: Tuple[str, ...] = tuple(E3_SIGNATURE_PASSIVES.keys())
 _ANOMALOUS_THEMES: Tuple[str, ...] = tuple(ANOMALOUS_ELEMENTS)
 
-_THEME_SYNONYMS: Dict[str, str] = {
-    "electric": "shock",
-    "lightning": "shock",
-    "bio": "poison",
-    "frost": "ice",
-    "flame": "fire",
-    "aether": "arcane",
-    "shadow": "dark",
-    "radiant": "holy",
-}
+_THEME_SYNONYMS: Dict[str, str] = dict(E3_SIGNATURE_PASSIVE_ALIASES)
 
 _ANOMALOUS_ELEM_SYNONYMS: Dict[str, str] = {
     "shock": "electric",
     "lightning": "electric",
+    "arc": "electric",
     "poison": "bio",
+    "venom": "bio",
+    "toxic": "bio",
+    "acid": "bio",
     "arcane": "aether",
     "holy": "aether",
     "dark": "aether",
+    "psychic": "aether",
+    "psionic": "aether",
+    "mental": "aether",
+    "mind": "aether",
+    "cognito": "aether",
+    "neural": "aether",
 }
 
 _JSON_TAG_RE = re.compile(
@@ -322,11 +346,6 @@ def _compute_discount_factor(
     return round(max(0.50, base_mult * (1.0 - (safe_disc / 100.0))), 4)
 
 
-def _deterministic_seed(*parts: Any) -> int:
-    digest = hashlib.sha256("|".join(str(p or "") for p in parts).encode("utf-8")).digest()
-    return int.from_bytes(digest[:8], "big")
-
-
 def _validate_and_normalize_theme(raw_theme: str | None, *, is_anom: bool, fallback: str | None = None) -> str:
     candidate = str(raw_theme if raw_theme is not None and str(raw_theme).strip() else (fallback or "")).strip().lower().replace(" ", "_").replace("-", "_")
     if is_anom:
@@ -348,29 +367,6 @@ def _sanitize_rename(raw_name: str | None) -> str:
     stripped = _JSON_TAG_RE.sub(" ", str(raw_name or ""))
     cleaned = _sanitize_custom_weapon_name(stripped, fallback="")
     return cleaned
-
-
-def _compute_preview_deltas(old_meta: Mapping[str, Any], new_meta: Mapping[str, Any]) -> Dict[str, Any]:
-    deltas: Dict[str, Any] = {}
-    for key in ("base_dt", "multiplier", "projectile_damage", "magic_weapon_mult", "block_chance", "social_affinity_bonus", "mp_discount", "armor_penetration"):
-        old_v = old_meta.get(key)
-        new_v = new_meta.get(key)
-        if old_v is None and new_v is None:
-            continue
-        if isinstance(old_v, (int, float)) or isinstance(new_v, (int, float)):
-            ov = float(old_v or 0)
-            nv = float(new_v or 0)
-            if round(nv - ov, 4) != 0:
-                deltas[key] = round(nv - ov, 2) if isinstance(nv, float) or isinstance(ov, float) else int(nv - ov)
-    if old_meta.get("quality_tier") != new_meta.get("quality_tier"):
-        deltas["quality_tier"] = f"{old_meta.get('quality_tier')} -> {new_meta.get('quality_tier')}"
-    if old_meta.get("enchantment_tier") != new_meta.get("enchantment_tier"):
-        deltas["enchantment_tier"] = f"{old_meta.get('enchantment_tier')} -> {new_meta.get('enchantment_tier')}"
-    if old_meta.get("element") != new_meta.get("element") and new_meta.get("element"):
-        deltas["element"] = str(new_meta.get("element"))
-    if old_meta.get("enchantment_theme") != new_meta.get("enchantment_theme") and new_meta.get("enchantment_theme"):
-        deltas["enchantment_theme"] = str(new_meta.get("enchantment_theme"))
-    return deltas
 
 
 def _compute_action_raw_cost(
@@ -414,8 +410,9 @@ def _scale_meta_for_quality_upgrade(
     new_q: str,
     scenario: dict[str, Any] | str | None,
 ) -> Dict[str, Any]:
-    """Scale craftsmanship stats cleanly without disturbing enchantment, element, relic spell, or curse."""
+    """Scale craftsmanship stats cleanly without disturbing enchantment, mods, element, relic spell, or curse."""
     new_meta = copy.deepcopy(dict(prev_meta))
+    lazy_migrate_legacy_dt_model(new_meta)
     old_q = canonicalize_quality_tier(prev_meta.get("quality_tier"))
     old_e = canonicalize_enchantment_tier(prev_meta.get("enchantment_tier"))
     old_mult = QUALITY_STAT_MULTIPLIERS.get(old_q, 1.00)
@@ -621,19 +618,8 @@ def _resynthesize_for_enchant_change(
 
 
 def _cleanse_curse_in_place(prev_meta: Mapping[str, Any], *, scenario: dict[str, Any] | str | None) -> Dict[str, Any]:
-    """Remove cursed_drawback / is_cursed_relic and reverse its opposite-element penalty."""
-    new_meta = copy.deepcopy(dict(prev_meta))
-    drawback = new_meta.pop("cursed_drawback", None)
-    alt_drawback = new_meta.pop("anomalous_curse", None)
-    eff_drawback = drawback if isinstance(drawback, Mapping) else (alt_drawback if isinstance(alt_drawback, Mapping) else None)
-    if eff_drawback:
-        opp_elem = str(eff_drawback.get("element") or "").strip().lower()
-        pen_pct = int(eff_drawback.get("res_penalty_pct") or 0)
-        if opp_elem and pen_pct > 0:
-            s_mods = new_meta.setdefault("stat_modifiers", {})
-            key = f"{opp_elem}_res"
-            s_mods[key] = int(s_mods.get(key, 0) or 0) + pen_pct
-    new_meta["is_cursed_relic"] = False
+    """Remove curses, restore opposite-element penalties, and purify Anomalous relics (1.5x -> 1.15x)."""
+    new_meta = purify_anomalous_relic_meta(dict(prev_meta))
     return normalize_dual_tier_metadata(new_meta, scenario=scenario)
 
 
@@ -670,6 +656,7 @@ def resolve_workshop_profile(
                 "enchant_enabled": False,
                 "reattune_enabled": False,
                 "cleanse_curse_enabled": False,
+                "mods_enabled": False,
                 "tailor_undergarments": False,
                 "rename_enabled": False,
             },
@@ -720,6 +707,9 @@ def resolve_workshop_profile(
     max_quality = ("masterwork" if is_master_venue else "fine") if quality_slots else None
     max_enchantment = ("mythic" if is_master_venue else "major") if enchant_enabled else "none"
     workshop_enabled = bool(quality_slots or enchant_enabled)
+    scen_has_mods = scenario_supports_mods(scenario)
+    combat_slots_present = bool(quality_slots & {"Main Weapon", "Off-Hand Weapon", "Armor", "Shield"})
+    mods_enabled = bool(scen_has_mods and (combat_slots_present or (is_anom and workshop_enabled)))
 
     return {
         "workshop_enabled": workshop_enabled,
@@ -734,6 +724,7 @@ def resolve_workshop_profile(
             "enchant_enabled": bool(enchant_enabled),
             "reattune_enabled": bool(enchant_enabled),
             "cleanse_curse_enabled": bool(enchant_enabled),
+            "mods_enabled": mods_enabled,
             "tailor_undergarments": bool(_UNDERGARMENT_SLOTS.issubset(quality_slots)),
             "rename_enabled": bool(workshop_enabled),
         },
@@ -741,6 +732,10 @@ def resolve_workshop_profile(
         "shop_faction_archetype": fac_arch or None,
         "is_monastic_free_shop": bool(is_monastic_free_shop),
     }
+
+
+def _empty_preview() -> Dict[str, Any]:
+    return build_upgrade_preview({}, {})
 
 
 def _evaluate_item_actions(
@@ -761,6 +756,9 @@ def _evaluate_item_actions(
     max_e = str(workshop_profile.get("max_enchantment") or "none")
     magic_enabled = bool(workshop_profile.get("magic_enabled"))
     enchant_enabled = bool(caps.get("enchant_enabled")) and magic_enabled
+    mods_enabled = bool(caps.get("mods_enabled"))
+    is_anom = bool(workshop_profile.get("is_anomalous") or is_anomalous_incursions_scenario(scenario))
+    venue_tier = str(workshop_profile.get("venue_tier") or "street")
     is_monastic_free = bool(workshop_profile.get("is_monastic_free_shop")) and int(shrine_free_remaining or 0) > 0
 
     cur_q = canonicalize_quality_tier(meta.get("quality_tier"))
@@ -776,6 +774,14 @@ def _evaluate_item_actions(
         discount_pct=discount_pct,
         price_multiplier=price_multiplier,
         shop_ctx=shop_ctx,
+    )
+    mod_slots = build_mod_slots_payload(meta, scenario)
+    available_mods = build_available_mods_payload(
+        meta,
+        scenario,
+        venue_tier=venue_tier,
+        disc_factor=disc_factor,
+        mods_enabled=mods_enabled and not (pact_bound or quest_locked),
     )
 
     def _finalize_cost(raw_c: int, *, free_ok: bool = False) -> int:
@@ -793,106 +799,222 @@ def _evaluate_item_actions(
 
     actions: Dict[str, Dict[str, Any]] = {}
     hard_block = locked_reasons[0] if locked_reasons else ""
+    item_id = item.get("id") or meta.get("name")
 
     # 1. upgrade_quality
     next_q = _next_tier(cur_q, QUALITY_TIERS)
     if hard_block:
-        actions["upgrade_quality"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "target_quality_tier": next_q, "preview_deltas": {}}
+        actions["upgrade_quality"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "gold_delta": 0, "target_quality_tier": next_q, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not slot or slot not in quality_slots:
-        actions["upgrade_quality"] = {"available": False, "reason": "This venue cannot craft or tailor this item slot.", "cost": None, "raw_cost": None, "target_quality_tier": next_q, "preview_deltas": {}}
+        actions["upgrade_quality"] = {"available": False, "reason": "This venue cannot craft or tailor this item slot.", "cost": None, "raw_cost": None, "gold_delta": 0, "target_quality_tier": next_q, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not next_q:
-        actions["upgrade_quality"] = {"available": False, "reason": "Item is already at Masterwork quality.", "cost": None, "raw_cost": None, "target_quality_tier": None, "preview_deltas": {}}
+        actions["upgrade_quality"] = {"available": False, "reason": "Item is already at Masterwork quality.", "cost": None, "raw_cost": None, "gold_delta": 0, "target_quality_tier": None, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not max_q or _tier_index(next_q, QUALITY_TIERS) > _tier_index(str(max_q), QUALITY_TIERS):
-        actions["upgrade_quality"] = {"available": False, "reason": f"This venue's craftsmanship cap is {max_q}.", "cost": None, "raw_cost": None, "target_quality_tier": next_q, "preview_deltas": {}}
+        actions["upgrade_quality"] = {"available": False, "reason": f"This venue's craftsmanship cap is {max_q}.", "cost": None, "raw_cost": None, "gold_delta": 0, "target_quality_tier": next_q, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     else:
         raw_q = _compute_action_raw_cost("upgrade_quality", item, meta, scenario=scenario, target_q=next_q)
+        final_q = _finalize_cost(raw_q)
         preview_q = _scale_meta_for_quality_upgrade(meta, new_q=next_q, scenario=scenario)
+        q_preview = build_upgrade_preview(meta, preview_q)
         actions["upgrade_quality"] = {
             "available": True,
             "reason": "",
-            "cost": _finalize_cost(raw_q),
+            "cost": final_q,
             "raw_cost": raw_q,
+            "gold_delta": -final_q,
             "target_quality_tier": next_q,
-            "preview_deltas": _compute_preview_deltas(meta, preview_q),
+            "preview_deltas": q_preview["stat_deltas"],
+            "upgrade_preview": q_preview,
         }
 
     # 2. upgrade_enchantment
     next_e = _next_tier(cur_e, ENCHANTMENT_TIERS)
     if hard_block:
-        actions["upgrade_enchantment"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "target_enchantment_tier": next_e, "preview_deltas": {}}
+        actions["upgrade_enchantment"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "gold_delta": 0, "target_enchantment_tier": next_e, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not magic_enabled:
-        actions["upgrade_enchantment"] = {"available": False, "reason": "Magical enhancements are disabled in this scenario.", "cost": None, "raw_cost": None, "target_enchantment_tier": None, "preview_deltas": {}}
+        actions["upgrade_enchantment"] = {"available": False, "reason": "Magical enhancements are disabled in this scenario.", "cost": None, "raw_cost": None, "gold_delta": 0, "target_enchantment_tier": None, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not enchant_enabled:
-        actions["upgrade_enchantment"] = {"available": False, "reason": "This venue does not offer enchantment services.", "cost": None, "raw_cost": None, "target_enchantment_tier": next_e, "preview_deltas": {}}
+        actions["upgrade_enchantment"] = {"available": False, "reason": "This venue does not offer enchantment services.", "cost": None, "raw_cost": None, "gold_delta": 0, "target_enchantment_tier": next_e, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif is_ug:
-        actions["upgrade_enchantment"] = {"available": False, "reason": "Undergarments cannot be enchanted.", "cost": None, "raw_cost": None, "target_enchantment_tier": None, "preview_deltas": {}}
+        actions["upgrade_enchantment"] = {"available": False, "reason": "Undergarments cannot be enchanted.", "cost": None, "raw_cost": None, "gold_delta": 0, "target_enchantment_tier": None, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif is_relic:
-        actions["upgrade_enchantment"] = {"available": False, "reason": "Canonical Folklore relics have locked enchantment tiers.", "cost": None, "raw_cost": None, "target_enchantment_tier": None, "preview_deltas": {}}
+        actions["upgrade_enchantment"] = {"available": False, "reason": "Canonical Folklore relics have locked enchantment tiers.", "cost": None, "raw_cost": None, "gold_delta": 0, "target_enchantment_tier": None, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not next_e:
-        actions["upgrade_enchantment"] = {"available": False, "reason": "Item is already at Mythic enhancement.", "cost": None, "raw_cost": None, "target_enchantment_tier": None, "preview_deltas": {}}
+        actions["upgrade_enchantment"] = {"available": False, "reason": "Item is already at Mythic enhancement.", "cost": None, "raw_cost": None, "gold_delta": 0, "target_enchantment_tier": None, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif _tier_index(next_e, ENCHANTMENT_TIERS) > _tier_index(max_e, ENCHANTMENT_TIERS):
-        actions["upgrade_enchantment"] = {"available": False, "reason": f"This venue's enhancement cap is {max_e}.", "cost": None, "raw_cost": None, "target_enchantment_tier": next_e, "preview_deltas": {}}
+        actions["upgrade_enchantment"] = {"available": False, "reason": f"This venue's enhancement cap is {max_e}.", "cost": None, "raw_cost": None, "gold_delta": 0, "target_enchantment_tier": next_e, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     else:
         raw_e = _compute_action_raw_cost("upgrade_enchantment", item, meta, scenario=scenario, target_e=next_e)
+        base_final_e = _finalize_cost(raw_e)
+        mods_to_strip, mod_refund_credit = collect_mods_strip_info(meta) if cur_e == "none" else ([], 0)
+        warnings: List[str] = []
+        if mods_to_strip:
+            warnings.append("mods_will_be_stripped")
+            net_e = base_final_e - mod_refund_credit
+            if net_e < 0:
+                warnings.append("mod_refund_exceeds_fee")
+                final_e = 0
+            else:
+                final_e = net_e
+        else:
+            final_e = base_final_e
+
+        preview_theme = _validate_and_normalize_theme(
+            None,
+            is_anom=is_anom,
+            fallback=str(meta.get("element") or meta.get("enchantment_theme") or ""),
+        )
+        added_aff: List[Dict[str, Any]] = []
+        if is_anom:
+            preview_e = apply_additive_anomalous_enchant(
+                meta, item_id=item_id, slot=slot, new_e=next_e, chosen_elem=preview_theme, scenario=scenario,
+            )
+        else:
+            preview_e, added_aff = apply_additive_fantasy_enchant(
+                meta, item_id=item_id, slot=slot, new_e=next_e, chosen_theme=preview_theme, scenario=scenario,
+            )
+        e_preview = build_upgrade_preview(
+            meta,
+            preview_e,
+            added_affixes=added_aff,
+            warnings=warnings,
+            mods_to_strip=mods_to_strip,
+            mod_refund_credit=mod_refund_credit,
+        )
         actions["upgrade_enchantment"] = {
             "available": True,
             "reason": "",
-            "cost": _finalize_cost(raw_e),
+            "cost": final_e,
             "raw_cost": raw_e,
+            "gold_delta": -final_e,
             "target_enchantment_tier": next_e,
-            "preview_deltas": {"enchantment_tier": f"{cur_e} -> {next_e}"},
+            "mods_to_strip": e_preview["mods_to_strip"],
+            "mod_refund_credit": mod_refund_credit,
+            "warnings": warnings,
+            "preview_deltas": e_preview["stat_deltas"],
+            "upgrade_preview": e_preview,
         }
 
     # 3. reattune
     if hard_block:
-        actions["reattune"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "preview_deltas": {}}
+        actions["reattune"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not magic_enabled:
-        actions["reattune"] = {"available": False, "reason": "Re-attunement is disabled in this scenario.", "cost": None, "raw_cost": None, "preview_deltas": {}}
+        actions["reattune"] = {"available": False, "reason": "Re-attunement is disabled in this scenario.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not enchant_enabled:
-        actions["reattune"] = {"available": False, "reason": "This venue does not offer re-attunement.", "cost": None, "raw_cost": None, "preview_deltas": {}}
+        actions["reattune"] = {"available": False, "reason": "This venue does not offer re-attunement.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif is_ug:
-        actions["reattune"] = {"available": False, "reason": "Undergarments cannot be attuned.", "cost": None, "raw_cost": None, "preview_deltas": {}}
+        actions["reattune"] = {"available": False, "reason": "Undergarments cannot be attuned.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif is_relic:
-        actions["reattune"] = {"available": False, "reason": "Canonical Folklore relics cannot be re-attuned.", "cost": None, "raw_cost": None, "preview_deltas": {}}
+        actions["reattune"] = {"available": False, "reason": "Canonical Folklore relics cannot be re-attuned.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif cur_e == "none":
-        actions["reattune"] = {"available": False, "reason": "Enchant this item before re-attuning it.", "cost": None, "raw_cost": None, "preview_deltas": {}}
+        actions["reattune"] = {"available": False, "reason": "Enchant this item before re-attuning it.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     else:
         raw_r = _compute_action_raw_cost("reattune", item, meta, scenario=scenario)
-        actions["reattune"] = {"available": True, "reason": "", "cost": _finalize_cost(raw_r), "raw_cost": raw_r, "preview_deltas": {}}
+        final_r = _finalize_cost(raw_r)
+        r_warnings: List[str] = []
+        removed_aff: List[Dict[str, Any]] = []
+        if not is_anom and not (isinstance(meta.get("enchantment_affixes"), list) and len(meta["enchantment_affixes"]) > 0):
+            r_warnings.append("legacy_affixes_will_reroll")
+        elif not is_anom:
+            removed_aff = [copy.deepcopy(dict(a)) for a in meta.get("enchantment_affixes") or [] if isinstance(a, Mapping)]
+        r_preview = build_upgrade_preview(meta, meta, removed_affixes=removed_aff, warnings=r_warnings)
+        actions["reattune"] = {
+            "available": True,
+            "reason": "",
+            "cost": final_r,
+            "raw_cost": raw_r,
+            "gold_delta": -final_r,
+            "warnings": r_warnings,
+            "preview_deltas": {},
+            "upgrade_preview": r_preview,
+        }
 
     # 4. cleanse_curse
     if hard_block:
-        actions["cleanse_curse"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "preview_deltas": {}}
+        actions["cleanse_curse"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not magic_enabled:
-        actions["cleanse_curse"] = {"available": False, "reason": "Curse cleansing is disabled in this scenario.", "cost": None, "raw_cost": None, "preview_deltas": {}}
+        actions["cleanse_curse"] = {"available": False, "reason": "Curse cleansing is disabled in this scenario.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not enchant_enabled:
-        actions["cleanse_curse"] = {"available": False, "reason": "This venue does not offer curse cleansing.", "cost": None, "raw_cost": None, "preview_deltas": {}}
+        actions["cleanse_curse"] = {"available": False, "reason": "This venue does not offer curse cleansing.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not is_cursed:
-        actions["cleanse_curse"] = {"available": False, "reason": "Item is not cursed.", "cost": None, "raw_cost": None, "preview_deltas": {}}
+        actions["cleanse_curse"] = {"available": False, "reason": "Item is not cursed.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     else:
         raw_c = _compute_action_raw_cost("cleanse_curse", item, meta, scenario=scenario, is_monastic_free_cleanse=is_monastic_free)
+        final_c = _finalize_cost(raw_c, free_ok=True)
+        cleansed_preview = _cleanse_curse_in_place(meta, scenario=scenario)
+        c_preview = build_upgrade_preview(meta, cleansed_preview)
+        c_deltas = dict(c_preview["stat_deltas"])
+        c_deltas["is_cursed_relic"] = False
+        if cleansed_preview.get("is_purified_relic"):
+            c_deltas["is_purified_relic"] = True
+        c_preview["stat_deltas"] = c_deltas
         actions["cleanse_curse"] = {
             "available": True,
             "reason": "",
-            "cost": _finalize_cost(raw_c, free_ok=True),
+            "cost": final_c,
             "raw_cost": raw_c,
-            "preview_deltas": {"is_cursed_relic": False},
+            "gold_delta": -final_c,
+            "preview_deltas": c_deltas,
+            "upgrade_preview": c_preview,
         }
 
-    # 5. rename
+    # 5. install_mod
+    installable_mods = [m for m in available_mods if m.get("installable")]
     if hard_block:
-        actions["rename"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": 0, "preview_deltas": {}}
-    elif not can_rename:
-        actions["rename"] = {"available": False, "reason": "Free renaming unlocks at Masterwork (Q4) or Mythic (E3).", "cost": None, "raw_cost": 0, "preview_deltas": {}}
+        actions["install_mod"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif not mods_enabled:
+        actions["install_mod"] = {"available": False, "reason": "This venue does not offer mod installation.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif not mod_slots["eligible"]:
+        actions["install_mod"] = {"available": False, "reason": "This item cannot accept tactical mods.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif mod_slots["used"] >= mod_slots["max"]:
+        actions["install_mod"] = {"available": False, "reason": "All mod slots on this item are occupied.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif not installable_mods:
+        actions["install_mod"] = {"available": False, "reason": "No compatible mods available at this venue.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     else:
-        actions["rename"] = {"available": True, "reason": "", "cost": 0, "raw_cost": 0, "preview_deltas": {}}
+        min_cost = min(int(m["price"]) for m in installable_mods)
+        actions["install_mod"] = {
+            "available": True,
+            "reason": "",
+            "cost": min_cost,
+            "raw_cost": min(int(m["raw_cost"]) for m in installable_mods),
+            "gold_delta": -min_cost,
+            "preview_deltas": {},
+            "upgrade_preview": _empty_preview(),
+        }
+
+    # 6. remove_mod
+    if hard_block:
+        actions["remove_mod"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif not mods_enabled:
+        actions["remove_mod"] = {"available": False, "reason": "This venue does not offer mod removal.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif not mod_slots["installed"]:
+        actions["remove_mod"] = {"available": False, "reason": "No mods are installed on this item.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    else:
+        max_refund = max(int(m.get("refund_on_remove", 0) or 0) for m in mod_slots["installed"])
+        actions["remove_mod"] = {
+            "available": True,
+            "reason": "",
+            "cost": 0,
+            "raw_cost": 0,
+            "gold_delta": max_refund,
+            "preview_deltas": {},
+            "upgrade_preview": build_upgrade_preview(meta, meta, mod_refund_credit=max_refund),
+        }
+
+    # 7. rename
+    if hard_block:
+        actions["rename"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": 0, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif not can_rename:
+        actions["rename"] = {"available": False, "reason": "Free renaming unlocks at Masterwork (Q4) or Mythic (E3).", "cost": None, "raw_cost": 0, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    else:
+        actions["rename"] = {"available": True, "reason": "", "cost": 0, "raw_cost": 0, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
 
     if is_relic and "Canonical Folklore relics lock element and enchantment tier." not in locked_reasons:
         locked_reasons.append("Canonical Folklore relics lock element and enchantment tier.")
 
     eligible = any(bool(a.get("available")) for a in actions.values())
     primary_action = next(
-        (actions[k] for k in ("upgrade_quality", "upgrade_enchantment", "cleanse_curse", "reattune", "rename") if actions[k]["available"]),
+        (actions[k] for k in ("upgrade_quality", "upgrade_enchantment", "cleanse_curse", "reattune", "install_mod", "remove_mod", "rename") if actions[k]["available"]),
         None,
     )
     return {
@@ -901,9 +1023,12 @@ def _evaluate_item_actions(
         "enchantment_tier": cur_e,
         "is_folklore_relic": is_relic,
         "is_cursed": is_cursed,
+        "is_purified_relic": bool(meta.get("is_purified_relic")),
         "can_rename": bool(actions["rename"]["available"]),
         "eligible": eligible,
         "locked_reasons": locked_reasons,
+        "mod_slots": mod_slots,
+        "available_mods": available_mods,
         "actions": actions,
         "cost": primary_action["cost"] if primary_action else None,
         "preview_deltas": primary_action["preview_deltas"] if primary_action else {},
@@ -957,9 +1082,12 @@ def evaluate_workshop_inventory(
             "custom_name_locked": bool(norm_meta.get("custom_name_locked")),
             "is_folklore_relic": eval_info["is_folklore_relic"],
             "is_cursed": eval_info["is_cursed"],
+            "is_purified_relic": eval_info["is_purified_relic"],
             "can_rename": eval_info["can_rename"],
             "eligible": eval_info["eligible"],
             "locked_reasons": eval_info["locked_reasons"],
+            "mod_slots": eval_info["mod_slots"],
+            "available_mods": eval_info["available_mods"],
             "cost": eval_info["cost"],
             "preview_deltas": eval_info["preview_deltas"],
             "actions": eval_info["actions"],
@@ -975,13 +1103,14 @@ def apply_workshop_action(
     scenario: dict[str, Any] | str | None = "fantasy",
     theme: str | None = None,
     element: str | None = None,
+    mod_id: str | None = None,
     custom_name: str | None = None,
     discount_pct: int = 0,
     price_multiplier: float = 1.0,
     shop_ctx: Optional[Mapping[str, Any]] = None,
     shrine_free_remaining: int = 0,
 ) -> Dict[str, Any]:
-    """Deterministically apply a workshop action to an item dict, returning updated item, cost, and metadata."""
+    """Deterministically apply a workshop action, returning updated item, non-negative cost, and signed gold_delta."""
     act = str(action or "").strip().lower()
     if act not in WORKSHOP_ACTIONS:
         raise ValueError(f"Unsupported workshop action '{action}'.")
@@ -1008,7 +1137,7 @@ def apply_workshop_action(
         shrine_free_remaining=shrine_free_remaining,
     )
     action_info = eval_info["actions"][act]
-    if not action_info["available"]:
+    if act not in ("install_mod", "remove_mod") and not action_info["available"]:
         raise ValueError(action_info["reason"] or f"Action '{act}' is not available for this item.")
 
     slot = eval_info["slot"]
@@ -1016,9 +1145,27 @@ def apply_workshop_action(
     old_e = eval_info["enchantment_tier"]
     is_anom = bool(workshop_profile.get("is_anomalous") or is_anomalous_incursions_scenario(scenario))
     is_relic = eval_info["is_folklore_relic"]
+    venue_tier = str(workshop_profile.get("venue_tier") or "street")
+    caps = workshop_profile.get("capabilities") or {}
+    disc_factor = _compute_discount_factor(
+        discount_pct=discount_pct,
+        price_multiplier=price_multiplier,
+        shop_ctx=shop_ctx,
+    )
     raw_cost = int(action_info["raw_cost"] or 0)
     actual_paid = int(action_info["cost"] or 0)
+    gold_delta = -actual_paid
+    prev_paid, prev_is_grant = _extract_prev_paid_and_grant(item_copy, meta)
+    pub_req = bool(meta.get("public_requisition_item") or item_copy.get("public_requisition_item"))
+    item_id = item_copy.get("id") or meta.get("name")
     new_meta: Dict[str, Any] = {}
+    mods_stripped_cost = 0
+    refund_amount = 0
+    added_affixes: List[Dict[str, Any]] = []
+    removed_affixes: List[Dict[str, Any]] = []
+    warnings: List[str] = list(action_info.get("warnings") or [])
+    mods_to_strip: List[Dict[str, Any]] = []
+    mod_refund_credit = 0
 
     if act == "upgrade_quality":
         next_q = str(action_info["target_quality_tier"])
@@ -1030,32 +1177,61 @@ def apply_workshop_action(
             is_anom=is_anom,
             fallback=str(meta.get("element") or meta.get("enchantment_theme") or ""),
         )
-        new_meta = _resynthesize_for_enchant_change(
-            meta,
-            item_id=item_copy.get("id") or meta.get("name"),
-            slot=slot,
-            new_e=next_e,
-            chosen_theme=chosen_theme,
-            scenario=scenario,
-        )
+        base_for_enchant = copy.deepcopy(dict(meta))
+        if old_e == "none" and (base_for_enchant.get("components") or {}).get("mods"):
+            base_for_enchant, mods_to_strip, mod_refund_credit = strip_all_mods_for_awakening(base_for_enchant)
+            mods_stripped_cost = sum(max(0, int(m.get("installed_cost", 0) or 0)) for m in mods_to_strip)
+        if is_anom:
+            new_meta = apply_additive_anomalous_enchant(
+                base_for_enchant, item_id=item_id, slot=slot, new_e=next_e, chosen_elem=chosen_theme, scenario=scenario,
+            )
+        else:
+            new_meta, added_affixes = apply_additive_fantasy_enchant(
+                base_for_enchant, item_id=item_id, slot=slot, new_e=next_e, chosen_theme=chosen_theme, scenario=scenario,
+            )
+        gold_delta = -actual_paid
     elif act == "reattune":
         if is_relic:
             raise ValueError("Canonical Folklore relics cannot be re-attuned.")
-        chosen_theme = _validate_and_normalize_theme(
-            theme or element,
-            is_anom=is_anom,
-            fallback="",
-        )
-        new_meta = _resynthesize_for_enchant_change(
-            meta,
-            item_id=item_copy.get("id") or meta.get("name"),
-            slot=slot,
-            new_e=old_e,
-            chosen_theme=chosen_theme,
-            scenario=scenario,
-        )
+        chosen_theme = _validate_and_normalize_theme(theme or element, is_anom=is_anom, fallback="")
+        if is_anom:
+            new_meta = _resynthesize_for_enchant_change(
+                meta, item_id=item_id, slot=slot, new_e=old_e, chosen_theme=chosen_theme, scenario=scenario,
+            )
+        else:
+            new_meta, added_affixes, removed_affixes, warnings = apply_reattune_fantasy(
+                meta, item_id=item_id, slot=slot, chosen_theme=chosen_theme, scenario=scenario,
+                resynthesize_fn=_resynthesize_for_enchant_change,
+            )
     elif act == "cleanse_curse":
         new_meta = _cleanse_curse_in_place(meta, scenario=scenario)
+    elif act == "install_mod":
+        if not caps.get("mods_enabled"):
+            raise ValueError("This venue does not offer mod installation.")
+        if not mod_id:
+            raise ValueError("Please specify a mod_id to install.")
+        ok, reason = validate_mod_install(meta, mod_id, scenario, venue_tier=venue_tier)
+        if not ok:
+            raise ValueError(f"Cannot install mod '{mod_id}': {reason}.")
+        mod_def = get_mod_catalog_entry(mod_id)
+        if not mod_def:
+            raise ValueError(f"Unknown mod '{mod_id}'.")
+        raw_cost, actual_paid = compute_install_mod_cost(mod_def, disc_factor=disc_factor)
+        gold_delta = -actual_paid
+        stamped_cost = 0 if prev_is_grant else actual_paid
+        new_meta = install_mod_on_meta(meta, mod_id, installed_cost=stamped_cost)
+    elif act == "remove_mod":
+        if not caps.get("mods_enabled"):
+            raise ValueError("This venue does not offer mod removal.")
+        if not mod_id:
+            raise ValueError("Please specify a mod_id to remove.")
+        installed = (meta.get("components") or {}).get("mods") or []
+        if not any(isinstance(m, Mapping) and str(m.get("mod_id") or "") == str(mod_id) for m in installed):
+            raise ValueError(f"Mod '{mod_id}' is not installed on this item.")
+        new_meta, refund_amount = remove_mod_from_meta(meta, mod_id)
+        raw_cost = 0
+        actual_paid = 0
+        gold_delta = refund_amount
     else:  # rename
         cleaned = _sanitize_rename(custom_name)
         if not cleaned:
@@ -1065,10 +1241,14 @@ def apply_workshop_action(
         new_meta["custom_name_locked"] = True
         new_meta = normalize_dual_tier_metadata(new_meta, scenario=scenario)
 
-    # Preserve arbitrage & provenance markers and accumulate purchase_price_paid
-    prev_paid, prev_is_grant = _extract_prev_paid_and_grant(item_copy, meta)
-    pub_req = bool(meta.get("public_requisition_item") or item_copy.get("public_requisition_item"))
-    if act == "rename" or (act == "cleanse_curse" and actual_paid == 0):
+    # Preserve arbitrage & provenance markers and accumulate purchase_price_paid cleanly
+    if act in ("install_mod", "remove_mod"):
+        if prev_is_grant:
+            new_meta["shrine_sacred_grant"] = True
+            new_meta["purchase_price_paid"] = 0
+        elif "purchase_price_paid" not in new_meta and (item_copy.get("purchase_price_paid") is not None or "purchase_price_paid" in meta):
+            new_meta["purchase_price_paid"] = prev_paid
+    elif act == "rename" or (act == "cleanse_curse" and actual_paid == 0):
         if prev_is_grant:
             new_meta["shrine_sacred_grant"] = True
             new_meta["purchase_price_paid"] = 0
@@ -1078,7 +1258,8 @@ def apply_workshop_action(
         new_meta["shrine_sacred_grant"] = True
         new_meta["purchase_price_paid"] = 0
     else:
-        new_meta["purchase_price_paid"] = prev_paid + actual_paid
+        adjusted_prev_paid = max(0, prev_paid - mods_stripped_cost)
+        new_meta["purchase_price_paid"] = adjusted_prev_paid + actual_paid
 
     if pub_req:
         new_meta["public_requisition_item"] = True
@@ -1087,7 +1268,13 @@ def apply_workshop_action(
     wrapped = wrap_metadata_as_item(new_meta, use_gear_prefix=use_gear_prefix)
     eff_str = wrapped["effect"]
 
-    if act != "rename" and not (act == "cleanse_curse" and actual_paid == 0):
+    has_mods = bool((new_meta.get("components") or {}).get("mods"))
+    if act in ("install_mod", "remove_mod") or (has_mods and act not in ("upgrade_enchantment",)):
+        # Preserve exact per-mod installed_cost written by install_mod_on_meta / remove_mod_from_meta
+        # (stamp_discounted_purchase_metadata reallocates installed_cost across mods proportionally).
+        if not eff_str.startswith(("[ITEM_JSON]", "[GEAR_JSON]")):
+            eff_str = serialize_item(new_meta)
+    elif act != "rename" and not (act == "cleanse_curse" and actual_paid == 0):
         if prev_is_grant:
             eff_str = stamp_discounted_purchase_metadata(
                 eff_str,
@@ -1098,7 +1285,7 @@ def apply_workshop_action(
         else:
             eff_str = stamp_discounted_purchase_metadata(
                 eff_str,
-                prev_paid + actual_paid,
+                int(new_meta.get("purchase_price_paid") or 0),
                 shrine_sacred_grant=False,
                 public_requisition_item=pub_req,
             )
@@ -1119,6 +1306,15 @@ def apply_workshop_action(
         item_copy["purchase_price_paid"] = new_meta["purchase_price_paid"]
 
     deltas = _compute_preview_deltas(meta, new_meta)
+    preview = build_upgrade_preview(
+        meta,
+        new_meta,
+        added_affixes=added_affixes,
+        removed_affixes=removed_affixes,
+        warnings=warnings,
+        mods_to_strip=mods_to_strip,
+        mod_refund_credit=mod_refund_credit,
+    )
     return {
         "action": act,
         "item": item_copy,
@@ -1128,12 +1324,16 @@ def apply_workshop_action(
         "metadata": new_meta,
         "cost": actual_paid,
         "raw_cost": raw_cost,
+        "gold_delta": gold_delta,
+        "refund": refund_amount,
+        "mod_id": mod_id,
         "purchase_price_paid": new_meta.get("purchase_price_paid"),
         "old_quality_tier": old_q,
         "new_quality_tier": new_meta.get("quality_tier"),
         "old_enchantment_tier": old_e,
         "new_enchantment_tier": new_meta.get("enchantment_tier"),
         "preview_deltas": deltas,
+        "upgrade_preview": preview,
     }
 
 
