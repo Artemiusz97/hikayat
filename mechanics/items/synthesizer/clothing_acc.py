@@ -195,6 +195,7 @@ def synthesize_clothing(
         "archetype": chosen_arch,
         "quality_tier": q_tier,
         "enchantment_tier": e_tier,
+        "dt_model": "additive_v2",
         "base_dt": 0,
         "dt": 0,
         "type_dt": {},
@@ -215,6 +216,7 @@ def synthesize_clothing(
         "social_profile": social_prof,
         "utility_tags": [],
         "enchantment_theme": None,
+        "enchantment_affixes": [],
         "signature_passive": None,
         "name_parts": {"pattern": pattern, "material": material.replace("_", " ").title(), "maker": None, "epithet": None},
         "custom_name_locked": bool(custom_name_locked),
@@ -250,6 +252,8 @@ def synthesize_clothing(
             e_tier=e_tier,
             theme=chosen_theme,
             rng_obj=_rng,
+            scenario=scenario,
+            meta=meta,
         )
         if e_tier == "mythic":
             meta["signature_passive"] = build_signature_passive(chosen_theme, role="warding")
@@ -363,6 +367,7 @@ def synthesize_undergarment(
         "quality_tier": q_tier,
         "enchantment_tier": "none",  # Always locked E0
         "is_anomalous": False,
+        "dt_model": "additive_v2",
         "base_dt": 0,
         "dt": 0,
         "type_dt": {},
@@ -384,6 +389,7 @@ def synthesize_undergarment(
         "social_profile": social_prof,
         "utility_tags": [],
         "enchantment_theme": None,
+        "enchantment_affixes": [],
         "signature_passive": None,
         "name_parts": {"pattern": pattern, "material": style.title(), "maker": None, "epithet": None},
         "custom_name_locked": bool(custom_name_locked),
@@ -495,6 +501,7 @@ def synthesize_accessory(
         "archetype": chosen_arch,
         "quality_tier": q_tier,
         "enchantment_tier": e_tier,
+        "dt_model": "additive_v2",
         "base_dt": 0,
         "dt_contribution": 0,
         "type_dt": {},
@@ -512,6 +519,7 @@ def synthesize_accessory(
         "social_profile": social_prof,
         "utility_tags": list(ACCESSORY_UTILITY_TAGS.get(chosen_arch) or []),
         "enchantment_theme": None,
+        "enchantment_affixes": [],
         "signature_passive": None,
         "name_parts": {"pattern": pattern, "material": material.replace("_", " ").title(), "maker": None, "epithet": None},
         "custom_name_locked": bool(custom_name_locked),
@@ -548,6 +556,8 @@ def synthesize_accessory(
             e_tier=e_tier,
             theme=chosen_theme,
             rng_obj=_rng,
+            scenario=scenario,
+            meta=meta,
         )
         if e_tier == "mythic":
             meta["signature_passive"] = build_signature_passive(chosen_theme, role="warding")

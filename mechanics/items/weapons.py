@@ -3,7 +3,7 @@ import random
 import re
 from typing import Dict, Any, List, Mapping, Optional
 
-from mechanics.items.tags import derive_weapon_tags, is_narrative_item, make_narrative_metadata
+from mechanics.items.tags import derive_weapon_tags, is_narrative_item
 from mechanics.items.envelope import serialize_item
 
 WEAPON_ARCHETYPES: Dict[str, Dict[str, Any]] = {
@@ -2924,209 +2924,140 @@ def generate_random_equipment(
     force_anomalous: Optional[bool] = None,
     force_granted_spell: Optional[bool] = None,
 ) -> Dict[str, Any]:
+    """Generate a Schema v2 weapon item by delegating to `synthesizer.synthesize_equipment`."""
+    from mechanics.items.anomalous_gear import (
+        ANOMALOUS_ELEMENT_AFFIXES,
+        apply_anomalous_incursions_gear_rules,
+        choose_anomalous_weapon_archetype,
+        is_anomalous_scenario,
+    )
+    from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS
+    from mechanics.items.synthesizer import synthesize_equipment, wrap_metadata_as_item
+
     item_tier = tier if tier in (1, 2, 3) else roll_tier()
     scen_key = normalize_weapon_scenario(scenario)
-    from mechanics.items.anomalous_gear import (
-        is_anomalous_scenario,
-        choose_anomalous_weapon_archetype,
-        apply_anomalous_incursions_gear_rules,
-    )
     is_anom_scen = is_anomalous_scenario(scenario)
-    
-    # Check if scenario is non-combat / slice-of-life
+
     try:
         from content.scenario_data import is_non_combat_scenario
         use_non_combat = (is_non_combat_scenario(scenario) or scen_key == "high_school") and not is_anom_scen
     except Exception:
         use_non_combat = scen_key == "high_school" and not is_anom_scen
-        
+
     pool_dict = NON_COMBAT_WEAPON_ARCHETYPES if use_non_combat else WEAPON_ARCHETYPES
-    
     if archetype and (archetype in pool_dict or archetype in WEAPON_ARCHETYPES):
-        arch = archetype
+        arch: Optional[str] = archetype
     elif name:
         arch = deduce_weapon_archetype(name, pool_dict)
     elif is_anom_scen:
         arch = choose_anomalous_weapon_archetype()
     else:
         arch = random.choice(list(pool_dict.keys()))
-        
-    base_data = pool_dict.get(arch) or WEAPON_ARCHETYPES.get(arch) or pool_dict[list(pool_dict.keys())[0]]
-    
-    scen_affixes = SCENARIO_AFFIXES.get(scen_key, SCENARIO_AFFIXES["fantasy"])
-    
-    # Resolve active element if applicable
-    active_element = element
-    if not active_element and not use_non_combat and scen_key in ("fantasy", "dark_fantasy", "sci_fi"):
-        if arch in ("wand", "staff"):
-            active_element = random.choice(list(THEME_AFFIXES.keys()))
-        elif item_tier == 1 and random.random() < 0.40:
-            active_element = random.choice(list(THEME_AFFIXES.keys()))
-        elif item_tier == 2 and random.random() < 0.25:
-            active_element = random.choice(list(THEME_AFFIXES.keys()))
 
-    if name:
-        item_name = str(name).strip()
-    else:
-        genre_names = scen_affixes.get("archetype_names", {}).get(arch)
-        if genre_names:
-            base_name = random.choice(genre_names)
-        else:
-            base_name = arch.replace("_", " ").title()
+    q_tier, e_tier = LEGACY_TIER_TO_DUAL_AXIS.get(item_tier, ("standard", "none"))
+    if is_anom_scen and force_anomalous is False:
+        e_tier = "none"
+    elif is_anom_scen and force_anomalous is True and e_tier == "none":
+        e_tier = {1: "mythic", 2: "major"}.get(item_tier, "minor")
 
-        if active_element and active_element in THEME_AFFIXES:
-            elem_affix = THEME_AFFIXES[active_element]
-            scen_prefixes = scen_affixes.get(f"prefixes_t{item_tier}", ["Fine"])
-            scen_suffixes = scen_affixes.get(f"suffixes_t{item_tier}", ["of Power"])
-            elem_prefixes = elem_affix.get(f"prefixes_t{item_tier}", scen_prefixes)
-            elem_suffixes = elem_affix.get(f"suffixes_t{item_tier}", scen_suffixes)
-            if item_tier == 3:
-                item_name = f"{random.choice(scen_prefixes)} {base_name}"
-            else:
-                if random.random() < 0.5:
-                    prefix = random.choice(elem_prefixes)
-                    suffix = random.choice(scen_suffixes)
-                else:
-                    prefix = random.choice(scen_prefixes)
-                    suffix = random.choice(elem_suffixes)
-                item_name = f"{prefix} {base_name} {suffix}"
-        else:
-            prefix_pool = scen_affixes.get(f"prefixes_t{item_tier}", ["Fine"])
-            suffix_pool = scen_affixes.get(f"suffixes_t{item_tier}", ["of Power"])
-            if item_tier == 3:
-                item_name = f"{random.choice(prefix_pool)} {base_name}"
-            else:
-                item_name = f"{random.choice(prefix_pool)} {base_name} {random.choice(suffix_pool)}"
-        
-    stat_mods: Dict[str, Any] = {}
-    name_lower = item_name.lower()
-    eff_handedness = (
-        "Versatile"
-        if any(k in name_lower for k in ("breaching maul", "breaching sledgehammer"))
-        else base_data.get("handedness", "1H")
+    clean_name = str(name).strip() if name else None
+    out_slot = str(slot or "Weapon")
+    metadata = synthesize_equipment(
+        out_slot,
+        scenario=scenario,
+        quality_tier=q_tier,
+        enchantment_tier=e_tier,
+        archetype=arch,
+        tier=item_tier,
+        name=clean_name,
+        enchantment_theme=element if (element and not use_non_combat) else None,
+        is_nsfw=True,
+        is_child=False,
     )
-    if eff_handedness != base_data.get("handedness", "1H"):
-        profile_dmg_types = list(
-            {p["damage_type"] for p in base_data.get("attack_profiles", {}).values()}
-        ) or list(base_data.get("default_damage", {"physical": 1.0}).keys())
-        tags_dict = derive_weapon_tags(
+    if metadata is None:
+        metadata = synthesize_equipment(
+            "Weapon",
+            scenario=scenario,
+            quality_tier=q_tier,
+            enchantment_tier=e_tier,
             archetype=arch,
-            handedness=eff_handedness,
-            mass=base_data.get("mass", "medium"),
-            attack_types=base_data.get("attack_types", ["blunt"]),
-            damage_types=profile_dmg_types,
-            special_traits=base_data.get("special_traits", []),
-            projectile_type=base_data.get("projectile_type"),
-        )
-    else:
-        tags_dict = dict(base_data["tags"])
-
-    # Check for armor piercing affixes and archetype base AP
-    ap_val = float(base_data.get("armor_penetration", 0.0)) if not use_non_combat else 0.0
-    for affix_key, val in ARMOR_PIERCING_AFFIXES.items():
-        if affix_key in name_lower:
-            ap_val = max(ap_val, val)
-    ap_val = min(0.75, ap_val)  # Strict 75% ceiling
-    if ap_val > 0:
-        stat_mods["armor_penetration"] = ap_val
-        if "special_traits" not in tags_dict:
-            tags_dict["special_traits"] = []
-        if "armor_piercing" not in tags_dict["special_traits"]:
-            tags_dict["special_traits"].append("armor_piercing")
-
-    # Elemental damage infusion
-    dmg_types = dict(base_data["default_damage"])
-    atk_profiles = dict(base_data.get("attack_profiles", {}))
-    if active_element and not use_non_combat:
-        if arch in ("wand", "staff"):
-            dmg_types = {active_element: 1.0}
-            for p_k, p_v in atk_profiles.items():
-                atk_profiles[p_k] = dict(p_v)
-                atk_profiles[p_k]["damage_type"] = active_element
-        else:
-            dmg_types = {"physical": 0.5, active_element: 0.5}
-            for p_k, p_v in atk_profiles.items():
-                atk_profiles[p_k] = dict(p_v)
-                atk_profiles[p_k]["damage_type"] = active_element
-        if "special_traits" not in tags_dict:
-            tags_dict["special_traits"] = []
-        if "elemental" not in tags_dict["special_traits"]:
-            tags_dict["special_traits"].append("elemental")
-        tags_dict["special_traits"].append(f"elem_{active_element}")
-
-    metadata = {
-        "name": item_name,
-        "tier": item_tier,
-        "slot": "Weapon",
-        "item_type": "Weapon",
-        "archetype": arch,
-        "mass": base_data.get("mass", "medium"),
-        "handedness": eff_handedness,
-        "multiplier": base_data["multiplier"],
-        "crit_bonus": base_data.get("crit_bonus", 0),
-        "init_mod": int(base_data.get("init_mod", 0)),
-        "range_band": str(base_data.get("range_band", "melee")),
-        "attack_types": list(base_data["attack_types"]),
-        "attack_profiles": atk_profiles,
-        "damage_types": dmg_types,
-        "tags": tags_dict,
-        "stat_modifiers": stat_mods
-    }
-    if active_element and not use_non_combat:
-        metadata["element"] = active_element
-    if ap_val > 0:
-        metadata["armor_penetration"] = ap_val
-    if "projectile_type" in base_data:
-        metadata["projectile_type"] = base_data["projectile_type"]
-
-    if use_non_combat:
-        metadata = make_narrative_metadata(metadata)
-    
-    res_item = {
-        "name": item_name,
-        "item_type": "Weapon",
-        "slot": "Weapon",
-        "effect": serialize_item(metadata),
-        "metadata": metadata,
-        "slot_cost": 1
-    }
-    if is_anom_scen and not name:
-        res_item = apply_anomalous_incursions_gear_rules(
-            res_item,
-            scenario=scenario,
-            slot="Weapon",
             tier=item_tier,
-            private_agency_bonus=private_agency_bonus,
-            force_anomalous=force_anomalous,
-            force_granted_spell=force_granted_spell,
-        )
-    elif is_anom_scen and name:
-        # Preserve explicit name while still rolling anomalous/non-anomalous rules unless explicitly forced
-        explicit_name = item_name.strip()
-        eff_force = force_anomalous
-        if eff_force is None and "anomalous" in explicit_name.lower():
-            eff_force = True
-        res_item = apply_anomalous_incursions_gear_rules(
-            res_item,
-            scenario=scenario,
-            slot="Weapon",
-            tier=item_tier,
-            private_agency_bonus=private_agency_bonus,
-            force_anomalous=eff_force,
-            force_granted_spell=force_granted_spell,
-        )
-        clean_exp = explicit_name.replace("[Anomalous]", "").strip()
-        if res_item.get("metadata", {}).get("is_anomalous"):
-            from mechanics.items.anomalous_gear import ANOMALOUS_ELEMENT_AFFIXES
-            elem = str(res_item["metadata"].get("element") or "dark")
-            affix_info = ANOMALOUS_ELEMENT_AFFIXES.get(elem, ANOMALOUS_ELEMENT_AFFIXES["dark"])
-            prefix = random.choice(affix_info["prefixes"])
-            final_w_name = f"[Anomalous] {prefix} {clean_exp}" if not explicit_name.startswith("[Anomalous]") else explicit_name
+            name=clean_name,
+            enchantment_theme=element if (element and not use_non_combat) else None,
+        ) or {}
+
+    if out_slot and metadata.get("slot") != out_slot:
+        metadata["slot"] = out_slot
+
+    if clean_name and not use_non_combat:
+        name_lower = clean_name.lower()
+        ap_val = float(metadata.get("armor_penetration", 0.0) or 0.0)
+        for affix_key, val in ARMOR_PIERCING_AFFIXES.items():
+            if affix_key in name_lower:
+                ap_val = max(ap_val, val)
+        ap_val = min(0.75, round(ap_val, 2))
+        if ap_val > float(metadata.get("armor_penetration", 0.0) or 0.0):
+            metadata["armor_penetration"] = ap_val
+            metadata.setdefault("stat_modifiers", {})["armor_penetration"] = ap_val
+            tags_obj = metadata.get("tags")
+            if isinstance(tags_obj, dict):
+                st_list = tags_obj.setdefault("special_traits", [])
+                if "armor_piercing" not in st_list:
+                    st_list.append("armor_piercing")
+
+    res_item = wrap_metadata_as_item(metadata)
+    res_item["slot"] = str(metadata.get("slot") or out_slot)
+
+    if is_anom_scen and (force_anomalous is not None or force_granted_spell is not None or private_agency_bonus):
+        saved_v2 = {
+            k: metadata[k]
+            for k in (
+                "schema_version", "dt_model", "components", "stealth_profile", "thermal_profile",
+                "social_profile", "utility_tags", "quality_tier", "enchantment_tier",
+                "enchantment_affixes", "custom_name_locked",
+            )
+            if k in metadata
+        }
+        if not clean_name:
+            res_item = apply_anomalous_incursions_gear_rules(
+                res_item,
+                scenario=scenario,
+                slot=out_slot,
+                tier=item_tier,
+                private_agency_bonus=private_agency_bonus,
+                force_anomalous=force_anomalous,
+                force_granted_spell=force_granted_spell,
+                element=element,
+            )
         else:
-            final_w_name = clean_exp
-        res_item["name"] = final_w_name
-        res_item["metadata"]["name"] = final_w_name
+            eff_force = force_anomalous
+            if eff_force is None and "anomalous" in clean_name.lower():
+                eff_force = True
+            res_item = apply_anomalous_incursions_gear_rules(
+                res_item,
+                scenario=scenario,
+                slot=out_slot,
+                tier=item_tier,
+                private_agency_bonus=private_agency_bonus,
+                force_anomalous=eff_force,
+                force_granted_spell=force_granted_spell,
+                element=element,
+            )
+            clean_exp = clean_name.replace("[Anomalous]", "").strip()
+            if res_item.get("metadata", {}).get("is_anomalous"):
+                elem = str(res_item["metadata"].get("element") or "dark")
+                affix_info = ANOMALOUS_ELEMENT_AFFIXES.get(elem, ANOMALOUS_ELEMENT_AFFIXES["dark"])
+                prefix = random.choice(affix_info["prefixes"])
+                final_w_name = f"[Anomalous] {prefix} {clean_exp}" if not clean_name.startswith("[Anomalous]") else clean_name
+            else:
+                final_w_name = clean_exp
+            res_item["name"] = final_w_name
+            res_item["metadata"]["name"] = final_w_name
+        res_item["metadata"].update(saved_v2)
+        res_item["metadata"]["slot"] = out_slot
+        res_item["slot"] = out_slot
         res_item["effect"] = serialize_item(res_item["metadata"])
+
     return res_item
 
 def generate_starting_weapons(scenario: str = "fantasy", count: int = 6) -> List[Dict[str, Any]]:

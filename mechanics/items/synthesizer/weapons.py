@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import copy
 import random
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional
 
 from content.scenario_data import (
     is_anomalous_incursions_scenario,
@@ -11,6 +11,12 @@ from content.scenario_data import (
     is_non_combat_scenario,
 )
 from mechanics.items.anomalous_gear import apply_anomalous_gear_enrichment
+from mechanics.items.equipment.affixes import (
+    apply_affix_stat_deltas,
+    fold_affix_profiles,
+    resolve_weapon_role,
+    roll_curated_affixes,
+)
 from mechanics.items.equipment.metadata import (
     canonicalize_enchantment_tier,
     canonicalize_quality_tier,
@@ -20,13 +26,10 @@ from mechanics.items.naming import compose_item_name
 from mechanics.items.equipment.tables import (
     QUALITY_AFFINITY_BONUS,
     QUALITY_STAT_MULTIPLIERS,
-    RANDOM_AFFIX_POOL,
-    SLOT_ALLOWED_AFFIXES,
 )
 from mechanics.items.synthesizer.matrices import (
     DEFAULT_ENCHANT_THEMES,
     ELEMENT_CONVERT_KEYS,
-    E_TIER_TO_AFFIX_RANGE,
     MELEE_MASS_HANDEDNESS_MATRIX,
     NON_COMBAT_PROP_SPECS,
     PROFILE_MODIFIERS,
@@ -49,99 +52,6 @@ def _compute_catalyst_mp_discount(quality_tier: str, enchantment_tier: str) -> i
     if enchantment_tier == "major" or quality_tier == "fine":
         return 1
     return 0
-
-
-def _roll_weapon_enchantment_affixes(
-    *,
-    meta: Dict[str, Any],
-    stat_mods: Dict[str, Any],
-    damage_model: str,
-    base_dmg_key: str,
-    e_tier: str,
-    theme: str,
-    rng_obj: Any,
-) -> None:
-    """Roll slot-valid weapon enchantment affixes onto `stat_mods` and update conversion splits."""
-    allowed = SLOT_ALLOWED_AFFIXES["weapon"]
-    range_key = E_TIER_TO_AFFIX_RANGE.get(e_tier, "t3_range")
-    if e_tier == "minor":
-        budget = 1
-    elif e_tier == "major":
-        budget = rng_obj.randint(2, 3)
-    else:
-        budget = rng_obj.randint(3, 4)
-
-    excluded: set[str] = set()
-    if damage_model == "projectile_flat":
-        excluded.update({"atk_pct", "matk_pct", "macc"})
-    elif damage_model == "catalyst":
-        excluded.update({"atk_pct", "acc"})
-    else:
-        excluded.update({"matk_pct", "macc"})
-
-    candidates = [k for k in allowed if k in RANDOM_AFFIX_POOL and k not in excluded]
-    if not candidates:
-        return
-
-    chosen: List[str] = []
-    conv_pref = f"{theme}_convert"
-    if conv_pref in candidates:
-        chosen.append(conv_pref)
-    else:
-        themed_pool = [
-            k for k in candidates
-            if theme in (RANDOM_AFFIX_POOL[k].get("themes") or ()) and not k.endswith("_convert")
-        ]
-        if themed_pool:
-            chosen.append(rng_obj.choice(themed_pool))
-
-    remaining = [k for k in candidates if k not in chosen]
-    if any(k.endswith("_convert") for k in chosen):
-        remaining = [k for k in remaining if not k.endswith("_convert")]
-
-    need = max(0, budget - len(chosen))
-    if need > 0 and remaining:
-        sampled: List[str] = []
-        pool_copy = list(remaining)
-        while len(sampled) < need and pool_copy:
-            pick = rng_obj.choice(pool_copy)
-            pool_copy.remove(pick)
-            sampled.append(pick)
-            if pick.endswith("_convert"):
-                pool_copy = [k for k in pool_copy if not k.endswith("_convert")]
-        chosen.extend(sampled)
-
-    for a_key in chosen:
-        a_def = RANDOM_AFFIX_POOL[a_key]
-        min_v, max_v = a_def.get(range_key, (1, 5))
-        if max_v <= 0:
-            continue
-        rolled_val = rng_obj.randint(min_v, max_v)
-        if a_key in ("atk_pct", "matk_pct"):
-            stat_mods[a_key] = round(float(stat_mods.get(a_key, 0.0)) + (rolled_val / 100.0), 2)
-        elif a_key.endswith("_convert"):
-            # Clear any pre-existing *_convert key so conversions never conflict
-            for existing_k in [k for k in stat_mods if k.endswith("_convert")]:
-                stat_mods.pop(existing_k, None)
-            conv_pct = min(0.50, round(rolled_val / 100.0, 2))
-            elem = a_key[:-len("_convert")]
-            stat_mods[a_key] = conv_pct
-            meta["elem_convert_type"] = elem
-            meta["elem_convert_pct"] = conv_pct
-            meta["element"] = elem
-            if damage_model == "catalyst" or base_dmg_key == elem:
-                meta["damage_types"] = {elem: 1.0}
-            else:
-                meta["damage_types"] = {base_dmg_key: round(1.0 - conv_pct, 2), elem: conv_pct}
-            for prof in (meta.get("attack_profiles") or {}).values():
-                if isinstance(prof, dict) and prof.get("damage_model") != "melee_mult":
-                    prof["damage_type"] = elem
-        elif a_key == "armor_penetration":
-            new_ap = min(0.75, round(float(meta.get("armor_penetration", 0.0)) + (rolled_val / 100.0), 2))
-            meta["armor_penetration"] = new_ap
-            stat_mods["armor_penetration"] = new_ap
-        else:
-            stat_mods[a_key] = int(stat_mods.get(a_key, 0)) + int(rolled_val)
 
 
 def synthesize_weapon(
@@ -238,6 +148,7 @@ def synthesize_weapon(
             "social_profile": social_prof,
             "utility_tags": list(prop_spec.get("utility_tags") or []),
             "enchantment_theme": None,
+            "enchantment_affixes": [],
             "signature_passive": None,
             "name_parts": {"pattern": pattern, "material": mat.replace("_", " ").title(), "maker": None, "epithet": None},
             "custom_name_locked": bool(custom_name_locked),
@@ -457,6 +368,7 @@ def synthesize_weapon(
         "archetype": canon_arch,
         "quality_tier": q_tier,
         "enchantment_tier": e_tier,
+        "dt_model": "additive_v2",
         "mass": mass,
         "handedness": handedness,
         "damage_model": damage_model,
@@ -491,6 +403,7 @@ def synthesize_weapon(
         "social_profile": social_prof,
         "utility_tags": [],
         "enchantment_theme": None,
+        "enchantment_affixes": [],
         "signature_passive": None,
         "name_parts": {
             "pattern": pattern,
@@ -563,15 +476,23 @@ def synthesize_weapon(
     elif e_tier != "none" and magic_enabled:
         chosen_theme = normalize_theme(enchantment_theme or element_override) or _rng.choice(DEFAULT_ENCHANT_THEMES)
         meta["enchantment_theme"] = chosen_theme
-        _roll_weapon_enchantment_affixes(
-            meta=meta,
-            stat_mods=meta["stat_modifiers"],
-            damage_model=damage_model,
-            base_dmg_key=base_dmg_type,
+        weapon_role = resolve_weapon_role(meta)
+        rolled_affixes, stat_deltas = roll_curated_affixes(
+            slot_key="weapon",
+            scenario=scenario,
             e_tier=e_tier,
             theme=chosen_theme,
+            weapon_role=weapon_role,
             rng_obj=_rng,
         )
+        apply_affix_stat_deltas(
+            meta,
+            stat_deltas,
+            damage_model=damage_model,
+            base_dmg_key=base_dmg_type,
+        )
+        fold_affix_profiles(meta, rolled_affixes)
+        meta["enchantment_affixes"] = rolled_affixes
         if e_tier == "mythic":
             meta["signature_passive"] = build_signature_passive(chosen_theme, role="weapon")
         st_list = meta["tags"].setdefault("special_traits", [])

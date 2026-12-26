@@ -2,7 +2,7 @@ from __future__ import annotations
 """
 Equipment tier definitions, archetype mappings, affix pools, and scenario vocabulary.
 """
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, Tuple
 
 from content.scenario_data import (
     is_anomalous_incursions_scenario,
@@ -285,32 +285,42 @@ def derive_legacy_tier(quality_tier: str = "standard", enchantment_tier: str = "
 _DEFENSIVE_AFFIXES: frozenset[str] = frozenset({
     "dt_bonus", "magic_dt", "def", "mdef", "eva",
     "physical_res", "energy_res",
+    "thermal_ward", "storm_ward", "hazard_ward", "astral_ward",
     "fire_res", "shock_res", "ice_res", "poison_res",
     "holy_res", "dark_res", "earth_res", "water_res", "wind_res",
+    "electric_res", "bio_res", "arcane_res", "psychic_res",
     "omni_res",
     "ballistic_weave", "ceramic_insert", "anti_puncture", "ablative_coating",
     "stun_res", "knockdown_res", "hazard_res",
     "max_hp", "hp_regen",
+    "stealth", "thermal_comfort",
 })
 
 _WEAPON_AFFIXES: frozenset[str] = frozenset({
     "atk_pct", "matk_pct", "acc", "macc", "crit", "armor_penetration",
-    "fire_convert", "shock_convert", "ice_convert", "poison_convert",
-    "holy_convert", "dark_convert", "earth_convert", "water_convert",
-    "wind_convert", "energy_convert",
+    "poise_shred", "lifesteal", "ambush_bonus", "elemental_amp", "init_mod", "stealth",
+    "fire_convert", "shock_convert", "electric_convert", "ice_convert",
+    "poison_convert", "bio_convert", "holy_convert", "dark_convert",
+    "earth_convert", "water_convert", "wind_convert", "arcane_convert",
+    "psychic_convert", "energy_convert",
     "max_mp", "mp_regen",
 })
 
 _CLOTHING_AFFIXES: frozenset[str] = frozenset({
+    "thermal_ward", "storm_ward", "hazard_ward", "astral_ward",
     "fire_res", "shock_res", "ice_res", "poison_res",
     "holy_res", "dark_res", "earth_res", "water_res", "wind_res",
-    "energy_res", "omni_res", "magic_dt", "stealth", "eva", "cha", "mp_regen",
+    "electric_res", "bio_res", "arcane_res", "psychic_res",
+    "energy_res", "omni_res", "magic_dt", "stealth", "thermal_comfort",
+    "eva", "cha", "mp_regen",
 })
 
 _ACCESSORY_AFFIXES: frozenset[str] = frozenset({
-    "matk_pct", "macc", "acc", "eva", "crit", "cha", "per",
+    "matk_pct", "macc", "acc", "eva", "crit", "cha", "per", "carry_bonus",
+    "thermal_ward", "storm_ward", "hazard_ward", "astral_ward",
     "fire_res", "shock_res", "ice_res", "poison_res",
     "holy_res", "dark_res", "earth_res", "water_res", "wind_res",
+    "electric_res", "bio_res", "arcane_res", "psychic_res",
     "energy_res", "omni_res",
     "max_hp", "max_mp", "hp_regen", "mp_regen",
 })
@@ -350,19 +360,19 @@ E3_SIGNATURE_PASSIVES: Dict[str, Dict[str, Any]] = {
         "wearable": {"dr_bonus": {"ice": 12}},
         "warding": {"dr_bonus": {"ice": 12}},
     },
-    "shock": {
-        "id": "sig_shock_arc",
+    "electric": {
+        "id": "sig_electric_arc",
         "name": "Arc-Capacitor",
         "weapon": {"on_hit_debuffs": [{"status": "Shocked", "chance": 0.20, "duration": 2}]},
-        "wearable": {"dr_bonus": {"shock": 12}},
-        "warding": {"dr_bonus": {"shock": 12}},
+        "wearable": {"dr_bonus": {"electric": 12}},
+        "warding": {"dr_bonus": {"electric": 12}},
     },
-    "poison": {
-        "id": "sig_poison_blight",
+    "bio": {
+        "id": "sig_bio_blight",
         "name": "Viper-Etched",
         "weapon": {"on_hit_debuffs": [{"status": "Poisoned", "chance": 0.20, "duration": 2}]},
-        "wearable": {"dr_bonus": {"poison": 12}},
-        "warding": {"dr_bonus": {"poison": 12}},
+        "wearable": {"dr_bonus": {"bio": 12}},
+        "warding": {"dr_bonus": {"bio": 12}},
     },
     "holy": {
         "id": "sig_holy_radiance",
@@ -406,6 +416,22 @@ E3_SIGNATURE_PASSIVES: Dict[str, Dict[str, Any]] = {
         "wearable": {"turn_regen_pct": {"mp": 0.04}},
         "warding": {"turn_regen_pct": {"mp": 0.04}},
     },
+    "psychic": {
+        "id": "sig_psychic_mind",
+        "name": "Mind-Piercer",
+        "weapon": {
+            "on_hit_debuffs": [{"status": "Confused", "chance": 0.20, "duration": 2}],
+            "armor_penetration": 0.05,
+        },
+        "wearable": {
+            "dr_bonus": {"psychic": 12},
+            "status_res": {"confused": 25, "shaken": 25},
+        },
+        "warding": {
+            "dr_bonus": {"psychic": 12},
+            "status_res": {"confused": 25, "shaken": 25},
+        },
+    },
     "defense": {
         "id": "sig_defense_bastion",
         "name": "Bastion Ward",
@@ -421,6 +447,35 @@ E3_SIGNATURE_PASSIVES: Dict[str, Dict[str, Any]] = {
         "warding": {"init_mod": 6, "eva": 5},
     },
 }
+
+E3_SIGNATURE_PASSIVE_ALIASES: Dict[str, str] = {
+    "shock": "electric",
+    "lightning": "electric",
+    "arc": "electric",
+    "poison": "bio",
+    "venom": "bio",
+    "toxic": "bio",
+    "acid": "bio",
+    "frost": "ice",
+    "flame": "fire",
+    "aether": "arcane",
+    "shadow": "dark",
+    "radiant": "holy",
+    "psionic": "psychic",
+    "mental": "psychic",
+    "mind": "psychic",
+    "cognito": "psychic",
+    "neural": "psychic",
+}
+
+
+def get_e3_signature_passive(theme: str | None) -> Dict[str, Any] | None:
+    """Lookup an E3 signature passive entry by canonical theme or legacy alias."""
+    if not theme:
+        return None
+    key = str(theme).strip().lower().replace(" ", "_").replace("-", "_")
+    canon = E3_SIGNATURE_PASSIVE_ALIASES.get(key, key)
+    return E3_SIGNATURE_PASSIVES.get(canon)
 
 TIER_NAMES = {
     3: "Standard",
@@ -661,163 +716,6 @@ RANDOM_AFFIX_POOL: Dict[str, Dict[str, Any]] = {
         "themes": ["arcane"]
     }
 }
-
-THEME_VOCABULARY: Dict[str, Dict[str, List[str]]] = {
-    "fire": {
-        "prefixes_t3": ["Cinder", "Warm", "Ember-Forged", "Smoldering"],
-        "prefixes_t2": ["Flame-Forged", "Pyre-Bound", "Blazing", "Magma", "Molten"],
-        "prefixes_t1": ["Sunfire", "Infernal", "Phoenix-Forged", "Dragon-Fire", "Hellfire"],
-        "suffixes_t2": ["of Embers", "of the Flame", "of Ignition", "of Scorch"],
-        "suffixes_t1": ["of the Inferno", "of the Sun-King", "of Cataclysmic Fire", "of the Dragon Core"]
-    },
-    "shock": {
-        "prefixes_t3": ["Static", "Spark", "Charged", "Conducted"],
-        "prefixes_t2": ["Storm-Wrought", "Thunderous", "Volt-Charged", "Crackling", "Lightning-Etched"],
-        "prefixes_t1": ["Thunder God's", "Tempest-Born", "Supercharged", "Maelstrom", "Ion-Fused"],
-        "suffixes_t2": ["of Sparks", "of Thunder", "of the Current", "of Jolt"],
-        "suffixes_t1": ["of the Tempest", "of the Thunder God", "of Endless Lightning", "of the Storm Sovereign"]
-    },
-    "ice": {
-        "prefixes_t3": ["Chilled", "Frost", "Cold-Iron", "Brisk"],
-        "prefixes_t2": ["Frost-Bound", "Glacial", "Permafrost", "Winter-Touched", "Rime-Carved"],
-        "prefixes_t1": ["Absolute-Zero", "Glacier-Heart", "Blizzard-Forged", "Cryo-Relic", "Epoch-Ice"],
-        "suffixes_t2": ["of Frost", "of the Glacier", "of Winter", "of Rime"],
-        "suffixes_t1": ["of the Eternal Winter", "of Absolute Zero", "of the Blizzard Lord", "of Frozen Epochs"]
-    },
-    "poison": {
-        "prefixes_t3": ["Tainted", "Acidic", "Venom", "Corrosive"],
-        "prefixes_t2": ["Venomous", "Toxic", "Serpent's", "Acid-Etched", "Viper-Scaled"],
-        "prefixes_t1": ["Deathblight", "Plague-Bringer's", "Apex-Toxic", "Necro-Venom", "Miasmic"],
-        "suffixes_t2": ["of Venom", "of the Viper", "of Corrosion", "of Decay"],
-        "suffixes_t1": ["of the Black Serpent", "of Pestilence", "of Total Contagion", "of Deathblight"]
-    },
-    "holy": {
-        "prefixes_t3": ["Blessed", "Bright", "Hallowed", "Pure"],
-        "prefixes_t2": ["Radiant", "Consecrated", "Divine", "Sun-Blessed", "Luminous"],
-        "prefixes_t1": ["Seraphic", "Archangel's", "Heavenly", "God-Touched", "Celestial"],
-        "suffixes_t2": ["of Light", "of Dawn", "of the Seraph", "of Grace"],
-        "suffixes_t1": ["of the Heavens", "of Eternal Dawn", "of Divine Judgement", "of the Sun Deity"]
-    },
-    "dark": {
-        "prefixes_t3": ["Dusk", "Shaded", "Grim", "Shadow"],
-        "prefixes_t2": ["Shadow-Forged", "Abyssal", "Void-Touched", "Nether", "Dread"],
-        "prefixes_t1": ["Void-Singularity", "Eclipse-Forged", "Nether-Lord's", "Oblivion", "Doom-Wrought"],
-        "suffixes_t2": ["of Shadows", "of the Void", "of Dusk", "of the Nether"],
-        "suffixes_t1": ["of the Abyss", "of Eclipse", "of Nether Ruin", "of the World-Ender"]
-    },
-    "defense": {
-        "prefixes_t3": ["Stout", "Sturdy", "Hardened", "Reinforced"],
-        "prefixes_t2": ["Adamantine", "Bulwark", "Mountain-Hewn", "Ironclad", "Fortified"],
-        "prefixes_t1": ["Titan-Forged", "Colossus", "Invulnerable", "Aegis-Bound", "Bastion"],
-        "suffixes_t2": ["of Fortitude", "of the Guardian", "of the Mountain", "of Iron"],
-        "suffixes_t1": ["of the Titan", "of Invulnerability", "of the Mountain King", "of Unyielding Bastion"]
-    },
-    "agility": {
-        "prefixes_t3": ["Light", "Quick", "Nimble", "Fleet"],
-        "prefixes_t2": ["Zephyr", "Feather-Light", "Wind-Carved", "Phantom", "Swiftwing"],
-        "prefixes_t1": ["Temporal", "Sonic-Speed", "Mirage", "Shadow-Step", "Gale-Sovereign"],
-        "suffixes_t2": ["of Swiftness", "of the Zephyr", "of the Duelist", "of Haste"],
-        "suffixes_t1": ["of the Wind God", "of Instant Reflexes", "of the Phantom Lord", "of Temporal Grace"]
-    },
-    "arcane": {
-        "prefixes_t3": ["Rune", "Focus", "Apprentice's", "Mystic"],
-        "prefixes_t2": ["Runic", "Gilded", "Mithril", "Eldritch", "Sorcerer's"],
-        "prefixes_t1": ["Astral", "Archmage's", "Cosmic", "Leyline-Master's", "Mythic"],
-        "suffixes_t2": ["of Warding", "of Arcana", "of the Mystic", "of Focus"],
-        "suffixes_t1": ["of Astral Ruin", "of the Archmage", "of Infinite Leylines", "of Immortality"]
-    },
-    "earth": {
-        "prefixes_t3": ["Stone", "Clay", "Granite", "Earth-Bound", "Crag"],
-        "prefixes_t2": ["Terra-Forged", "Brimstone", "Geomantic", "Obsidian-Vein", "Tectonic"],
-        "prefixes_t1": ["Continental-Core", "Pangaea", "Earthshaker", "Colossus-Hewn", "Titan-Terra"],
-        "suffixes_t2": ["of Stone", "of the Mountain", "of the Earth", "of Tremors"],
-        "suffixes_t1": ["of the Continental Colossus", "of Tectonic Ruin", "of the Deep Earth Lord", "of Pangaea's Core"]
-    },
-    "water": {
-        "prefixes_t3": ["Brook", "Rain", "Tide", "Wave-Touched", "Stream"],
-        "prefixes_t2": ["Tidal", "Ocean-Forged", "Torrential", "Riptide", "Aqua-Infused"],
-        "prefixes_t1": ["Abyssal-Tide", "Leviathan's", "Maelstrom-Born", "Tsunami-Forged", "Ocean-Sovereign's"],
-        "suffixes_t2": ["of the Tides", "of the Current", "of the Wave", "of the Torrent"],
-        "suffixes_t1": ["of the Leviathan Core", "of the Abyssal Sea", "of Cataclysmic Deluge", "of the Maelstrom Sovereign"]
-    },
-    "wind": {
-        "prefixes_t3": ["Breeze", "Gust", "Draft", "Wind-Blown", "Zephyr"],
-        "prefixes_t2": ["Zephyr-Forged", "Gale-Force", "Tempestuous", "Whirlwind", "Aero-Infused"],
-        "prefixes_t1": ["Hurricane-Core", "Sky-Sovereign's", "Typhoon-Born", "Cyclone", "Heavenly-Gale"],
-        "suffixes_t2": ["of the Zephyr", "of the Gale", "of Gusts", "of the Wind"],
-        "suffixes_t1": ["of the Tempest Sovereign", "of Endless Cyclones", "of the Sky Dominator", "of the Hurricane Eye"]
-    }
-}
-
-SCENARIO_AFFIXES: Dict[str, Dict[str, List[str]]] = {
-    "fantasy": {
-        "prefixes_t3": ["Iron", "Steel", "Hardened", "Honed", "Stout", "Sturdy", "Apprentice's"],
-        "prefixes_t2": ["Runic", "Gilded", "Obsidian", "Mithril", "Flame-Forged", "Frost-Bound", "Storm-Wrought"],
-        "prefixes_t1": ["Sunfire", "Dragon-Forged", "Void-Touched", "Celestial", "Abyssal", "God-King's", "Aegis-Bound"],
-        "suffixes_t2": ["of Sparks", "of Frost", "of the Guardian", "of Swiftness", "of Piercing", "of Warding"],
-        "suffixes_t1": ["of the Dragon Slayer", "of the World-Ender", "of Eternal Dawn", "of Astral Ruin", "of Immortality"]
-    },
-    "scifi": {
-        "prefixes_t3": ["Titanium", "Standard-Issue", "Composite", "Field", "Carbon", "Alloy"],
-        "prefixes_t2": ["Overcharged", "Plasma-Infused", "Hyper-Coil", "Nanite-Lined", "Cryo-Cooled", "Quantum"],
-        "prefixes_t1": ["Supernova", "Antimatter", "Dark-Energy", "Singularity", "Omni-Core", "Chrono-Phase"],
-        "suffixes_t2": ["of Havoc", "of Overdrive", "of the Vanguard", "of Phase-Shift", "of the Sentinel"],
-        "suffixes_t1": ["of the Dreadnought", "of Absolute Zero", "of Stellar Annihilation", "of the Singularity"]
-    },
-    "cyberpunk": {
-        "prefixes_t3": ["Militech", "Street-Grade", "Chrome", "Reinforced", "Tungsten", "Cyber"],
-        "prefixes_t2": ["Overclocked", "Smart-Linked", "Thermal-Chambered", "Neuro-Wired", "Sub-Dermal"],
-        "prefixes_t1": ["Arasaka Prototype", "Black-ICE", "Kiroshi Masterwork", "Ghost-Protocol", "Zero-Day"],
-        "suffixes_t2": ["of the Phantom", "of the Mercenary", "of Recoil-Bypass", "of Target-Lock"],
-        "suffixes_t1": ["of Cyber-Dominance", "of the High-Roller", "of Neural Decapitation"]
-    },
-    "postapoc": {
-        "prefixes_t3": ["Scrap-Metal", "Rusty", "Spiked", "Jury-Rigged", "Makeshift", "Lead-Lined"],
-        "prefixes_t2": ["Rad-Hardened", "Bio-Toxic", "Reinforced-Steel", "Wasteland-Master", "Fuel-Injected"],
-        "prefixes_t1": ["Doomsday", "Nuclear-Winter", "Alpha-Mutant", "Apex-Scavenger", "Titan-Forged"],
-        "suffixes_t2": ["of the Scavenger", "of the Raider", "of Rust & Ruin", "of the Wasteland"],
-        "suffixes_t1": ["of Total Extinction", "of the Apocalypse Sovereign", "of the Radioactive Storm"]
-    },
-    "high_school": {
-        "prefixes_t3": ["Standard", "Student", "Classroom", "Campus", "Clean", "Everyday", "Casual"],
-        "prefixes_t2": ["Tailored", "Designer", "Honors", "Varsity", "Vintage", "Preppy", "Trendy"],
-        "prefixes_t1": ["Student Council President's", "Valedictorian's", "Festival Champion's", "Custom-Tailored", "Prizewinning"],
-        "suffixes_t2": ["of the Honor Roll", "of Youth", "of the Study Group", "of Style", "of Friendship"],
-        "suffixes_t1": ["of Everlasting Memories", "of the Grand Festival", "of Pure Romance", "of the Campus Legend"]
-    },
-    "slice_of_life": {
-        "prefixes_t3": ["Cozy", "Comfy", "Pastel", "Handmade", "Simple", "Favorite"],
-        "prefixes_t2": ["Artisanal", "Boutique", "Charming", "Warm", "Sentimental", "Aesthetic"],
-        "prefixes_t1": ["Heirloom", "Beloved", "Prizewinning", "Heartwarming", "Iconic"],
-        "suffixes_t2": ["of Cozy Days", "of the Neighborhood", "of Sunny Afternoons", "of Heartfelt Bonds"],
-        "suffixes_t1": ["of Cherished Moments", "of Endless Spring", "of True Harmony"]
-    },
-    "steampunk": {
-        "prefixes_t3": ["Brass-Plated", "Copper", "Clockwork", "Steam-Vented", "Rivet-Bound", "Machinist's", "Standard"],
-        "prefixes_t2": ["Pneumatic", "Galvanic", "Aether-Tuned", "Boiler-Forged", "Voltaic", "Pressurized", "Gilded-Gear"],
-        "prefixes_t1": ["Perpetual-Motion", "Grand Victorian", "Master Artificer's", "Aether-Sovereign's", "Dreadnought's", "Tesla's Masterwork"],
-        "suffixes_t2": ["of the Piston", "of Steam Exhaust", "of Galvanic Induction", "of Copper Coils", "of Valve Rupture"],
-        "suffixes_t1": ["of Clockwork Ruin", "of the Brass Core", "of Endless Pressure", "of the High Boiler", "of Aetheric Resonance"]
-    },
-    "dark_fantasy": {
-        "prefixes_t3": ["Weathered", "Blood-Stained", "Grim", "Jagged", "Ashen", "Roughspun", "Grave-Dug"],
-        "prefixes_t2": ["Hex-Forged", "Cursed", "Grave-Tainted", "Sanguine", "Blight-Edged", "Bone-Carved", "Shadow-Veiled"],
-        "prefixes_t1": ["Eldritch", "Abyssal-Vein", "Death-Lord's", "God-Slayer's", "Cataclysmic", "Blood-Pact", "Marrow-Forged"],
-        "suffixes_t2": ["of Torment", "of the Grave", "of the Pale Moon", "of Weeping Shadow", "of the Hex-Binder"],
-        "suffixes_t1": ["of Eternal Damnation", "of the Abyssal Void", "of Endless Agony", "of the Desolate Throne"]
-    },
-    "non_combat": {
-        "prefixes_t3": ["Standard", "Casual", "Everyday", "Neat", "Simple"],
-        "prefixes_t2": ["Stylish", "Bespoke", "Polished", "Trendy", "Elegant"],
-        "prefixes_t1": ["Masterpiece", "Signature", "Iconic", "Prestige", "Exquisite"],
-        "suffixes_t2": ["of Personal Flair", "of Elegance", "of Leisure", "of Everyday Joy"],
-        "suffixes_t1": ["of Perfection", "of Unforgettable Memories", "of Peerless Charm"]
-    }
-}
-
-# Alias mappings for scenario keys
-SCENARIO_AFFIXES["sci_fi"] = SCENARIO_AFFIXES["scifi"]
-SCENARIO_AFFIXES["nuclear_post_apocalypse"] = SCENARIO_AFFIXES["postapoc"]
 
 def normalize_equipment_scenario(scenario: str) -> str:
     """Normalizes scenario input string to canonical equipment affix key."""

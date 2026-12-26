@@ -5,11 +5,16 @@ import copy
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from mechanics.items.anomalous_gear import ANOMALOUS_ELEMENTS
+from mechanics.items.equipment.affixes import (
+    apply_affix_stat_deltas,
+    fold_affix_profiles,
+    roll_curated_affixes,
+)
 from mechanics.items.equipment.tables import (
     E3_SIGNATURE_PASSIVES,
-    RANDOM_AFFIX_POOL,
-    SLOT_ALLOWED_AFFIXES,
+    get_e3_signature_passive,
 )
+from mechanics.system.elements import CANONICAL_ELEMENTS
 
 # -----------------------------------------------------------------------------
 # 1. Trait-Derived Weapon Matrices (Spec §5.2 & §5.3)
@@ -264,14 +269,23 @@ ACCESSORY_UTILITY_TAGS: Dict[str, List[str]] = {
 # -----------------------------------------------------------------------------
 
 THEME_ALIASES: Dict[str, str] = {
-    "electric": "shock",
-    "lightning": "shock",
-    "bio": "poison",
+    "shock": "electric",
+    "lightning": "electric",
+    "arc": "electric",
+    "poison": "bio",
+    "venom": "bio",
+    "toxic": "bio",
+    "acid": "bio",
     "frost": "ice",
     "flame": "fire",
     "aether": "arcane",
     "shadow": "dark",
     "radiant": "holy",
+    "psionic": "psychic",
+    "mental": "psychic",
+    "mind": "psychic",
+    "cognito": "psychic",
+    "neural": "psychic",
 }
 ANOMALOUS_THEME_TO_ELEM: Dict[str, str] = {
     "shock": "electric",
@@ -280,9 +294,13 @@ ANOMALOUS_THEME_TO_ELEM: Dict[str, str] = {
     "arcane": "aether",
     "holy": "aether",
     "dark": "aether",
+    "psychic": "aether",
 }
 ELEMENT_CONVERT_KEYS: frozenset[str] = frozenset({
-    "fire", "shock", "ice", "poison", "holy", "dark", "earth", "water", "wind", "energy",
+    *CANONICAL_ELEMENTS,
+    "energy",
+    "shock",
+    "poison",
 })
 DEFAULT_ENCHANT_THEMES: Tuple[str, ...] = tuple(E3_SIGNATURE_PASSIVES.keys())
 E_TIER_TO_AFFIX_RANGE: Dict[str, str] = {
@@ -293,12 +311,25 @@ E_TIER_TO_AFFIX_RANGE: Dict[str, str] = {
 TACTICAL_FAMILIES: frozenset[str] = frozenset({"firearm", "energy_weapon", "explosive"})
 
 _RESIST_PROTECTION_MAP: Tuple[Tuple[str, str], ...] = (
+    ("thermal_ward", "fire"),
+    ("thermal_ward", "ice"),
+    ("storm_ward", "wind"),
+    ("storm_ward", "electric"),
+    ("hazard_ward", "bio"),
+    ("astral_ward", "arcane"),
+    ("astral_ward", "holy"),
+    ("astral_ward", "dark"),
+    ("astral_ward", "psychic"),
     ("fire_res", "fire"),
-    ("shock_res", "shock"),
+    ("shock_res", "electric"),
+    ("electric_res", "electric"),
     ("ice_res", "ice"),
-    ("poison_res", "poison"),
+    ("poison_res", "bio"),
+    ("bio_res", "bio"),
+    ("arcane_res", "arcane"),
     ("holy_res", "holy"),
     ("dark_res", "dark"),
+    ("psychic_res", "psychic"),
     ("earth_res", "earth"),
     ("water_res", "water"),
     ("wind_res", "wind"),
@@ -383,14 +414,15 @@ def extract_component_overrides(components: Mapping[str, Any] | None) -> Dict[st
 
 
 def build_signature_passive(theme: str, *, role: str = "weapon") -> Optional[Dict[str, Any]]:
-    sig_def = E3_SIGNATURE_PASSIVES.get(theme)
+    sig_def = get_e3_signature_passive(theme)
     if not sig_def:
         return None
+    canon_theme = normalize_theme(theme) or theme
     payload = copy.deepcopy(sig_def.get(role) or sig_def.get("wearable") or {})
     return {
         "id": sig_def["id"],
         "name": sig_def["name"],
-        "theme": theme,
+        "theme": canon_theme,
         **payload,
     }
 
@@ -430,55 +462,25 @@ def roll_slot_enchantment_affixes(
     e_tier: str,
     theme: str,
     rng_obj: Any,
-) -> None:
-    """Roll slot-valid non-weapon enchantment affixes onto `stat_mods`."""
-    allowed = SLOT_ALLOWED_AFFIXES.get(slot_key, frozenset())
-    if not allowed:
-        return
-    range_key = E_TIER_TO_AFFIX_RANGE.get(e_tier, "t3_range")
-    if e_tier == "minor":
-        budget = 1
-    elif e_tier == "major":
-        budget = rng_obj.randint(2, 3)
-    else:
-        budget = rng_obj.randint(3, 4)
-
-    candidates = [
-        k for k in allowed
-        if k in RANDOM_AFFIX_POOL
-        and not (k == "omni_res" and e_tier == "minor")
-        and not (k == "omni_res" and slot_key == "clothing" and e_tier != "mythic")
-    ]
-    if not candidates:
-        return
-
-    chosen: List[str] = []
-    themed_pool = [
-        k for k in candidates
-        if theme in (RANDOM_AFFIX_POOL[k].get("themes") or ())
-    ]
-    if themed_pool:
-        chosen.append(str(rng_obj.choice(themed_pool)))
-
-    remaining = [k for k in candidates if k not in chosen]
-    need = max(0, budget - len(chosen))
-    while len(chosen) < budget and need > 0 and remaining:
-        pick = str(rng_obj.choice(remaining))
-        remaining.remove(pick)
-        chosen.append(pick)
-
-    for a_key in chosen:
-        a_def = RANDOM_AFFIX_POOL[a_key]
-        min_v, max_v = a_def.get(range_key, (1, 5))
-        if max_v <= 0:
-            continue
-        rolled_val = int(rng_obj.randint(min_v, max_v))
-        if a_key in ("atk_pct", "matk_pct"):
-            stat_mods[a_key] = round(float(stat_mods.get(a_key, 0.0)) + (rolled_val / 100.0), 2)
-        elif a_key in ("cha", "per"):
-            stat_mods[a_key] = max(-1, min(1, int(stat_mods.get(a_key, 0)) + 1))
-        else:
-            stat_mods[a_key] = int(stat_mods.get(a_key, 0)) + rolled_val
+    scenario: dict[str, Any] | str | None = "fantasy",
+    meta: Dict[str, Any] | None = None,
+) -> List[Dict[str, Any]]:
+    """Roll strictly budgeted curated non-weapon enchantment affixes and fold profiles."""
+    affixes, deltas = roll_curated_affixes(
+        slot_key=slot_key,
+        scenario=scenario,
+        e_tier=e_tier,
+        theme=theme,
+        rng_obj=rng_obj,
+    )
+    target_meta: Dict[str, Any] = meta if meta is not None else {"stat_modifiers": stat_mods}
+    if target_meta.get("stat_modifiers") is not stat_mods:
+        target_meta["stat_modifiers"] = stat_mods
+    apply_affix_stat_deltas(target_meta, deltas)
+    if meta is not None:
+        fold_affix_profiles(meta, affixes)
+        meta["enchantment_affixes"] = affixes
+    return affixes
 
 
 def apply_defensive_affix_effects(meta: Dict[str, Any], stat_mods: Mapping[str, Any]) -> None:

@@ -101,6 +101,8 @@ def _apply_wearable_magic(
             e_tier=e_tier,
             theme=chosen_theme,
             rng_obj=rng_obj,
+            scenario=scenario,
+            meta=meta,
         )
         if slot_key in ("armor", "shield", "head", "face", "gloves", "shoes"):
             apply_defensive_affix_effects(meta, stat_mods)
@@ -221,6 +223,7 @@ def synthesize_armor(
         "social_profile": social_prof,
         "utility_tags": [],
         "enchantment_theme": None,
+        "enchantment_affixes": [],
         "signature_passive": None,
         "name_parts": {"pattern": pattern, "material": material.replace("_", " ").title(), "maker": None, "epithet": None},
         "custom_name_locked": bool(custom_name_locked),
@@ -384,6 +387,7 @@ def synthesize_shield(
         "social_profile": social_prof,
         "utility_tags": utility_tags,
         "enchantment_theme": None,
+        "enchantment_affixes": [],
         "signature_passive": None,
         "name_parts": {"pattern": pattern, "material": material.replace("_", " ").title(), "maker": None, "epithet": None},
         "custom_name_locked": bool(custom_name_locked),
@@ -587,6 +591,7 @@ def synthesize_wearable(
         "social_profile": social_prof,
         "utility_tags": list(prof.get("utility_tags") or []),
         "enchantment_theme": None,
+        "enchantment_affixes": [],
         "signature_passive": None,
         "name_parts": {"pattern": pattern, "material": material.replace("_", " ").title(), "maker": None, "epithet": None},
         "custom_name_locked": bool(custom_name_locked),
