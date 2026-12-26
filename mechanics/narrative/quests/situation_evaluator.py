@@ -566,6 +566,7 @@ def _record_anchor_clue(
                 linked_npc=str(anc.get("npc_name") or anc.get("npc_id") or ""),
                 quest_id=quest_id,
                 chapter=max(1, int(chapter or 1)),
+                is_verified=0,
                 conn=conn,
             )
             or 0
@@ -583,18 +584,27 @@ def _recompute_unknowns_and_climax(
     *,
     resolved_unknown_ids: set[str],
     resolved_by: str,
-) -> tuple[bool, bool]:
-    """Update unknowns, objective readiness, and climax unlock flags. Return (mutated, climax_unlocked)."""
+) -> tuple[bool, bool, list[str]]:
+    """Update unknowns, objective readiness, and climax unlock flags. Return (mutated, climax_unlocked, unlocked_obj_ids)."""
     mutated = False
+    unlocked_obj_ids: list[str] = []
     unknowns = [dict(u) for u in (sg.get("unknowns") or []) if isinstance(u, Mapping)]
+    resolved_truth_by_id: dict[str, Mapping[str, Any]] = {}
     for unk in unknowns:
         uid = str(unk.get("unknown_id") or "").strip()
         if uid and uid in resolved_unknown_ids and not unk.get("resolved"):
             unk["resolved"] = True
             unk["resolved_by"] = resolved_by
             mutated = True
+        if uid and unk.get("resolved") and isinstance(unk.get("truth_value"), Mapping):
+            resolved_truth_by_id[uid] = unk["truth_value"]
     sg["unknowns"] = unknowns
 
+    resolved_ids_all = {
+        str(u.get("unknown_id") or "").strip()
+        for u in unknowns
+        if u.get("resolved") and str(u.get("unknown_id") or "").strip()
+    }
     unresolved_kinds = {
         str(u.get("kind") or "").strip().lower()
         for u in unknowns
@@ -612,46 +622,87 @@ def _recompute_unknowns_and_climax(
             mutated = True
 
     climax_unlocked = bool(climax_sg.get("is_location_known") and climax_sg.get("is_culprit_known"))
-    if climax_unlocked:
-        if not climax.get("is_unlocked"):
-            climax["is_unlocked"] = True
-            climax["gate_type"] = "open"
-            climax["gate_mode"] = "open"
-            mutated = True
-        climax_obj_id = str(climax_sg.get("objective_id") or "").strip()
-        objs = [dict(o) for o in (sg.get("objectives") or []) if isinstance(o, Mapping)]
-        for obj in objs:
-            if _obj_id(obj) == climax_obj_id and str(obj.get("status") or "").lower() in ("hidden", "locked"):
+    if climax_unlocked and not climax.get("is_unlocked"):
+        climax["is_unlocked"] = True
+        climax["gate_type"] = "open"
+        climax["gate_mode"] = "open"
+        mutated = True
+
+    climax_obj_id = str(climax_sg.get("objective_id") or "").strip()
+    objs = [dict(o) for o in (sg.get("objectives") or []) if isinstance(o, Mapping)]
+    for obj in objs:
+        oid = _obj_id(obj)
+        if str(obj.get("status") or "").lower() not in ("hidden", "locked"):
+            continue
+        if climax_obj_id and oid == climax_obj_id:
+            if climax_unlocked:
                 obj["status"] = "active"
                 obj["target_node_id"] = str(climax_sg.get("node_id") or climax.get("node_id") or "")
                 obj["target_npc_id"] = str(climax_sg.get("culprit_npc_id") or "")
+                unlocked_obj_ids.append(oid)
                 mutated = True
-        sg["objectives"] = objs
+            continue
+        req_unks = [str(x).strip() for x in (obj.get("requires_unknown_ids") or ()) if str(x or "").strip()]
+        if req_unks and all(uid in resolved_ids_all for uid in req_unks):
+            obj["status"] = "active"
+            for uid in req_unks:
+                tv = resolved_truth_by_id.get(uid) or {}
+                if not obj.get("target_node_id") and tv.get("node_id"):
+                    obj["target_node_id"] = str(tv["node_id"])
+                if not obj.get("target_npc_id") and tv.get("npc_id"):
+                    obj["target_npc_id"] = str(tv["npc_id"])
+            unlocked_obj_ids.append(oid)
+            mutated = True
+    sg["objectives"] = objs
 
     sg["climax"] = climax_sg
-    return mutated, climax_unlocked
+    return mutated, climax_unlocked, unlocked_obj_ids
 
 
-def _claim_anchor_in_memory(
-    session_id: int,
-    quest_id: str,
-    sg: dict[str, Any],
-    climax: dict[str, Any],
-    anc_idx: int,
+def _record_claimed_anchor_clue_tx(
+    sid: int,
+    dossier: Mapping[str, Any],
+    anchor: Mapping[str, Any],
     *,
-    chapter: int,
-    via: str,
-    conn: Any = None,
-) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
-    anchors = [dict(a) for a in (sg.get("anchors") or []) if isinstance(a, Mapping)]
-    anc = dict(anchors[anc_idx])
+    conn: Any,
+) -> dict[str, Any]:
+    quest_id = str(dossier.get("quest_id") or "").strip()
+    sess = (db.get_session_meta(sid) or {}) if sid > 0 else {}
+    eff_turn = int(db.get_effective_session_turn(sid, sess=sess, conn=conn)) if sid > 0 else 0
+    chapter = max(
+        1,
+        int(
+            sess.get("current_chapter")
+            or sess.get("chapter")
+            or (dossier.get("climax_spec") or {}).get("chapter")
+            or 1
+        ),
+    )
+
+    prev_climax = copy.deepcopy(dict(dossier.get("climax_spec") or {}))
+    climax = copy.deepcopy(prev_climax)
+    sg = copy.deepcopy(dict(climax.get("situation_graph") or {}))
+
+    anc = dict(anchor)
+    via = str(anc.get("claimed_via") or "anchor_claim").strip() or "anchor_claim"
     anc["status"] = "claimed"
     anc["touched"] = True
     anc["claimed_via"] = via
-    clue_id = _record_anchor_clue(session_id, quest_id, anc, chapter=chapter, conn=conn)
+
+    clue_id = _record_anchor_clue(sid, quest_id, anc, chapter=chapter, conn=conn)
     if clue_id:
         anc["clue_id"] = clue_id
-    anchors[anc_idx] = anc
+
+    anc_id = str(anc.get("anchor_id") or "").strip()
+    anchors = [dict(a) for a in (sg.get("anchors") or []) if isinstance(a, Mapping)]
+    matched_idx = next(
+        (i for i, a in enumerate(anchors) if anc_id and str(a.get("anchor_id") or "").strip() == anc_id),
+        None,
+    )
+    if matched_idx is not None:
+        anchors[matched_idx] = anc
+    else:
+        anchors.append(anc)
     sg["anchors"] = anchors
 
     disc_alts: list[dict[str, Any]] = []
@@ -661,21 +712,28 @@ def _claim_anchor_in_memory(
         for idx_a, alt in enumerate(alts):
             if str(alt.get("alt_id") or "") in alt_ids_to_reveal and not alt.get("is_discovered"):
                 alt["is_discovered"] = True
-                alt["discovered_via"] = str(anc.get("anchor_id") or via)
+                alt["discovered_via"] = anc_id or via
                 alts[idx_a] = alt
                 disc_alts.append(dict(alt))
         sg["alternates"] = alts
 
-    completed_objs: list[str] = []
-    rev_unk_id = str(anc.get("reveals_unknown_id") or "").strip()
+    resolved_unknown_ids: list[str] = []
+    unlocked_objs: list[str] = []
+    climax_unlocked = False
+    rev_unk_id = str(anc.get("reveals_unknown_id") or anc.get("unknown_id") or "").strip()
     if rev_unk_id:
-        _recompute_unknowns_and_climax(
+        resolved_unknown_ids.append(rev_unk_id)
+        _, climax_unlocked, unlocked_objs = _recompute_unknowns_and_climax(
             sg,
             climax,
             resolved_unknown_ids={rev_unk_id},
-            resolved_by=str(anc.get("anchor_id") or via),
+            resolved_by=anc_id or via,
         )
+    else:
+        climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+        climax_unlocked = bool(climax_sg.get("is_location_known") and climax_sg.get("is_culprit_known"))
 
+    completed_objs: list[str] = []
     parent_oid = str(anc.get("objective_id") or "").strip()
     if parent_oid:
         objs = [dict(o) for o in (sg.get("objectives") or []) if isinstance(o, Mapping)]
@@ -690,7 +748,70 @@ def _claim_anchor_in_memory(
             completed_objs.append(parent_oid)
         sg["objectives"] = objs
 
-    return anc, disc_alts, completed_objs
+    climax["situation_graph"] = sg
+    saved_dos: dict[str, Any] | None = None
+    if sid > 0 and quest_id:
+        saved_dos = _persist_dossier_and_sync(
+            sid,
+            quest_id,
+            dossier,
+            prev_climax=prev_climax,
+            climax=climax,
+            engaged=True,
+            turn_number=eff_turn,
+            conn=conn,
+        )
+
+    return {
+        "clue_id": clue_id,
+        "is_verified": 0,
+        "anchor": anc,
+        "resolved_unknown_ids": resolved_unknown_ids,
+        "unlocked_objectives": unlocked_objs,
+        "climax_unlocked": climax_unlocked,
+        "discovered_alternates": disc_alts,
+        "completed_objectives": completed_objs,
+        "updated_climax_spec": climax,
+        "dossier": saved_dos,
+    }
+
+
+def record_claimed_anchor_clue(
+    session_id: int,
+    dossier: Mapping[str, Any],
+    anchor: Mapping[str, Any],
+    *,
+    conn: Any = None,
+) -> dict[str, Any]:
+    """Persist an unverified (`is_verified = 0`) anchor clue and auto-connect linked graph state.
+
+    Marks the anchor claimed, resolves its linked `unknown_id`, unlocks newly known
+    climax/objectives, sets `is_discovered = True` on linked `discovers_alternate_ids`,
+    and completes the parent objective. Honors `conn` and rollback savepoints.
+    """
+    sid = int(session_id or 0)
+    if not _is_v2_dossier(dossier) or not isinstance(anchor, Mapping):
+        return {
+            "clue_id": 0,
+            "is_verified": 0,
+            "anchor": dict(anchor) if isinstance(anchor, Mapping) else {},
+            "resolved_unknown_ids": [],
+            "unlocked_objectives": [],
+            "climax_unlocked": False,
+            "discovered_alternates": [],
+            "completed_objectives": [],
+            "updated_climax_spec": copy.deepcopy(dict((dossier or {}).get("climax_spec") or {})),
+            "dossier": dict(dossier) if isinstance(dossier, Mapping) else None,
+        }
+
+    if conn is None and sid > 0:
+        if db.is_in_uow():
+            with db.get_conn() as active_conn:
+                return _record_claimed_anchor_clue_tx(sid, dossier, anchor, conn=active_conn)
+        with db.UnitOfWork() as uow_conn:
+            return _record_claimed_anchor_clue_tx(sid, dossier, anchor, conn=uow_conn)
+
+    return _record_claimed_anchor_clue_tx(sid, dossier, anchor, conn=conn)
 
 
 def _ensure_direct_client_turn_in(
@@ -1337,18 +1458,21 @@ def evaluate_situation_turn(
                     directives.append("Your attempt at this lead fell short and raised opposition scrutiny.")
                 break
 
-            claimed_anc, disc_alts, comp_objs = _claim_anchor_in_memory(
-                sid,
-                quest_id,
-                sg,
-                climax,
-                idx_anc,
-                chapter=cur_ch,
-                via="turn_action",
-            )
-            claimed_anchors.append(claimed_anc)
-            discovered_alternates.extend(disc_alts)
-            for oid in comp_objs:
+            anc_to_claim = dict(anchors_work[idx_anc])
+            anc_to_claim["claimed_via"] = "turn_action"
+            climax_snap = copy.deepcopy(climax)
+            climax_snap["situation_graph"] = copy.deepcopy(sg)
+            working_dos = dict(dossier)
+            working_dos["climax_spec"] = climax_snap
+            rec_res = record_claimed_anchor_clue(sid, working_dos, anc_to_claim)
+            climax = copy.deepcopy(rec_res["updated_climax_spec"])
+            sg = copy.deepcopy(dict(climax.get("situation_graph") or {}))
+            if rec_res.get("dossier"):
+                dossier = rec_res["dossier"]
+                prev_climax = copy.deepcopy(climax)
+            claimed_anchors.append(rec_res["anchor"])
+            discovered_alternates.extend(rec_res["discovered_alternates"])
+            for oid in rec_res["completed_objectives"]:
                 if oid not in completed_objectives:
                     completed_objectives.append(oid)
             mutated = True
@@ -1428,7 +1552,7 @@ def evaluate_situation_turn(
     climax["situation_graph"] = sg
 
     # 9. Persist dossier mutations BEFORE calling adjust_quest_heat or turn-in so nothing overwrites fresh graph state
-    if mutated and sid > 0 and quest_id:
+    if mutated and sid > 0 and quest_id and (climax != prev_climax or twist_mut != prev_twist):
         _persist_dossier_and_sync(
             sid,
             quest_id,
@@ -1648,19 +1772,21 @@ def apply_situation_external_signal(
                     )
                 if not matched:
                     continue
-                claimed_anc, disc_alts, comp_objs = _claim_anchor_in_memory(
-                    sid,
-                    qid,
-                    sg,
-                    climax,
-                    idx_anc,
-                    chapter=cur_ch,
-                    via=signal_kind,
-                    conn=conn,
-                )
-                claimed_anchors.append(claimed_anc)
-                discovered_alternates.extend(disc_alts)
-                completed_objectives.extend(comp_objs)
+                anc_to_claim = dict(anchors_work[idx_anc])
+                anc_to_claim["claimed_via"] = signal_kind
+                climax_snap = copy.deepcopy(climax)
+                climax_snap["situation_graph"] = copy.deepcopy(sg)
+                working_dos = dict(dos)
+                working_dos["climax_spec"] = climax_snap
+                rec_res = record_claimed_anchor_clue(sid, working_dos, anc_to_claim, conn=conn)
+                climax = copy.deepcopy(rec_res["updated_climax_spec"])
+                sg = copy.deepcopy(dict(climax.get("situation_graph") or {}))
+                if rec_res.get("dossier"):
+                    dos = rec_res["dossier"]
+                    prev_climax = copy.deepcopy(climax)
+                claimed_anchors.append(rec_res["anchor"])
+                discovered_alternates.extend(rec_res["discovered_alternates"])
+                completed_objectives.extend(rec_res["completed_objectives"])
                 mutated = True
                 break
 
@@ -1742,5 +1868,6 @@ __all__ = [
     "evaluate_situation_turn",
     "is_confrontational_action",
     "is_private_or_restricted_climax_node",
+    "record_claimed_anchor_clue",
     "trigger_organic_sequence_break",
 ]

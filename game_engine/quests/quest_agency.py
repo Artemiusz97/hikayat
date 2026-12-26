@@ -15,6 +15,14 @@ from game_engine.quests.quest_lifecycle import (
 )
 from mechanics.narrative.quests.campaign_spine import update_campaign_ending_axes
 from mechanics.narrative.quests.clues import evaluate_clue_deduction
+from mechanics.narrative.quests.heat_engine import (
+    _is_v2_dossier,
+    adjust_quest_heat,
+)
+from mechanics.narrative.quests.situation_evaluator import (
+    _ensure_direct_client_turn_in,
+    _recompute_unknowns_and_climax,
+)
 from mechanics.narrative.scene.dossier_compiler import format_venue_display
 from mechanics.narrative.quests.quest_engines import (
     get_masked_climax_teaser,
@@ -61,6 +69,279 @@ def _normalize_lead_target_key(waypoint_or_lead: Dict[str, Any]) -> str:
         or f"stage_{waypoint_or_lead.get('stage_index', 1)}"
     )
     return str(raw).strip().lower()
+
+
+def _is_v2_red_herring_allowed(
+    dossier: Mapping[str, Any],
+    quest: Mapping[str, Any] | None = None,
+) -> bool:
+    """Red herrings are permitted strictly on main_story MYSTERY_CASE / SOCIAL_BROKERAGE dossiers."""
+    family = str(dossier.get("family_tier") or "").strip().lower()
+    is_main = family in ("story", "main_story") or bool((quest or {}).get("is_story_quest"))
+    engine = str(dossier.get("engine") or (quest or {}).get("engine") or "").strip().upper()
+    return is_main and engine in ("MYSTERY_CASE", "SOCIAL_BROKERAGE")
+
+
+def _match_clue_graph_node(
+    cg: List[Dict[str, Any]],
+    quest_id: str,
+    clue_row: Mapping[str, Any],
+) -> Optional[Dict[str, Any]]:
+    c_qid = str(clue_row.get("quest_id") or "").strip()
+    if c_qid and c_qid != str(quest_id or "").strip():
+        return None
+    raw_id = clue_row.get("id")
+    c_title = str(clue_row.get("title") or "").strip().lower()
+    for n in cg:
+        if _safe_int_eq(n.get("clue_id"), raw_id):
+            return n
+        if str(n.get("title") or "").strip().lower() == c_title and c_title:
+            return n
+    return None
+
+
+def _is_red_herring_node(node: Mapping[str, Any] | None) -> bool:
+    return bool(
+        node
+        and (node.get("is_red_herring") or str(node.get("clue_tier") or "").strip().lower() == "red_herring")
+    )
+
+
+def _apply_accusation_faction_rep_penalty(
+    session_id: int,
+    quest: Mapping[str, Any] | None,
+    dossier: Mapping[str, Any],
+    *,
+    delta: int = -15,
+) -> int:
+    """Apply sponsoring/linked faction reputation penalty once for a wrong formal accusation."""
+    climax = dossier.get("climax_spec") if isinstance(dossier.get("climax_spec"), Mapping) else {}
+    sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
+    q_notes = str((quest or {}).get("quest_notes") or "")
+    fac_match = re.search(r"faction:\s*(?:faction:)?([A-Za-z0-9_-]+)", q_notes, re.IGNORECASE)
+    fac_id = (
+        fac_match.group(1)
+        if fac_match
+        else str(sg.get("faction_id") or climax.get("faction_id") or dossier.get("faction_id") or "").strip()
+    )
+    if not fac_id:
+        return 0
+    fac_norm = fac_id.lower()
+    fac_spaced = fac_norm.replace("_", " ")
+    try:
+        with db.get_conn() as conn:
+            cur = conn.execute(
+                """UPDATE factions
+                   SET reputation_score = MAX(-100, MIN(100, reputation_score + ?)), updated_at=?
+                   WHERE session_id=? AND (faction_id=? OR faction_id=? OR lower(name)=? OR lower(name)=?)""",
+                (int(delta), time.time(), session_id, fac_norm, fac_spaced, fac_norm, fac_spaced),
+            )
+            return int(delta) if cur.rowcount > 0 else 0
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return 0
+
+
+def _resolve_v2_caseboard_pair(
+    session_id: int,
+    dos: Mapping[str, Any],
+    clue_a: Mapping[str, Any],
+    clue_b: Mapping[str, Any],
+    *,
+    user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Optional Caseboard pairing for Truth Graph v2 quests: any two distinct non-red-herring clues succeed."""
+    qid = str(dos.get("quest_id") or "").strip()
+    q_obj = db.get_quest_by_id(session_id, qid) or {}
+    cg = _normalize_clue_graph_list(dos.get("clue_graph"))
+    node_a = _match_clue_graph_node(cg, qid, clue_a) if cg else None
+    node_b = _match_clue_graph_node(cg, qid, clue_b) if cg else None
+
+    if _is_red_herring_node(node_a) or _is_red_herring_node(node_b):
+        if _is_v2_red_herring_allowed(dos, q_obj):
+            return {
+                "is_valid": False,
+                "is_red_herring": True,
+                "quest_id": qid,
+                "title": "Red Herring Rejected",
+                "detail_text": "Cross-referencing exposes one of these items as an uncorroborated plant. Genuine leads remain unconsumed.",
+                "xp_awarded": 0,
+            }
+        return {
+            "is_valid": False,
+            "is_red_herring": False,
+            "red_herring_disallowed": True,
+            "quest_id": qid,
+            "title": "Red Herring Disallowed",
+            "detail_text": "Red-herring leads are not permitted on this contract.",
+            "xp_awarded": 0,
+        }
+
+    if node_a is not None and node_b is not None:
+        same_ck = bool(node_a.get("clue_key") and node_a.get("clue_key") == node_b.get("clue_key"))
+        if same_ck or node_a is node_b:
+            return {
+                "is_valid": False,
+                "quest_id": qid,
+                "title": "Duplicate Lead",
+                "detail_text": "Select two distinct evidence leads to form a Caseboard deduction.",
+                "xp_awarded": 0,
+            }
+
+    prev_climax = copy.deepcopy(dict(dos.get("climax_spec") or {}))
+    prev_twist = copy.deepcopy(dict(dos.get("twist_spec") or {}))
+    climax = copy.deepcopy(prev_climax)
+    twist = copy.deepcopy(prev_twist)
+    sg = copy.deepcopy(dict(climax.get("situation_graph") or {}))
+
+    climax["is_unlocked"] = True
+    climax["shortcut_unlocked"] = True
+    climax["bypass_unlocked"] = True
+    climax["gate_type"] = "open"
+    climax["gate_mode"] = "open"
+    clr_locs = [str(x) for x in (climax.get("earned_clearance_locations") or []) if x]
+    clx_l = str(climax.get("location") or "").strip()
+    if clx_l and clx_l not in clr_locs:
+        clr_locs.append(clx_l)
+    climax["earned_clearance_locations"] = clr_locs
+
+    all_unk_ids = {
+        str(u.get("unknown_id") or "").strip()
+        for u in (sg.get("unknowns") or ())
+        if isinstance(u, Mapping) and str(u.get("unknown_id") or "").strip()
+    }
+    _recompute_unknowns_and_climax(
+        sg,
+        climax,
+        resolved_unknown_ids=all_unk_ids,
+        resolved_by="caseboard_breakthrough",
+    )
+
+    twist_alts_added: List[Dict[str, Any]] = []
+    if twist.get("has_twist"):
+        twist["is_discovered"] = True
+        world_nodes = db.get_session_world_nodes(session_id) or []
+        nodes_by_id = {
+            str(n.get("node_id") or "").strip(): n
+            for n in world_nodes
+            if isinstance(n, Mapping) and n.get("node_id")
+        }
+        dos_with_twist = dict(dos)
+        dos_with_twist["twist_spec"] = twist
+        _, twist_alts_added = _ensure_direct_client_turn_in(
+            quest_id=qid,
+            quest_row=q_obj,
+            dossier=dos_with_twist,
+            sg=sg,
+            nodes_by_id=nodes_by_id,
+        )
+
+    climax["situation_graph"] = sg
+    db.unlock_climax_waypoint(
+        session_id,
+        qid,
+        str(climax.get("location") or ""),
+        str(climax.get("true_culprit") or climax.get("target_npc") or ""),
+    )
+
+    sess_for_turn = db.get_session(session_id) or {}
+    eff_turn = int(db.infer_session_turn(sess_for_turn))
+    if climax != prev_climax:
+        db.append_dossier_state_event(session_id, qid, eff_turn, "climax_spec", prev_climax, climax)
+    if twist != prev_twist:
+        db.append_dossier_state_event(session_id, qid, eff_turn, "twist_spec", prev_twist, twist)
+    db.upsert_quest_dossier(
+        session_id,
+        qid,
+        climax_spec=climax,
+        twist_spec=twist,
+        engaged_flag=1,
+        sync_projection=True,
+    )
+
+    if twist.get("is_discovered") and twist.get("twist_type") == "client_culprit":
+        cb_flip = dos.get("cast_bindings") or {}
+        cli_flip = str((cb_flip.get("client") or {}).get("name") or "").strip() if isinstance(cb_flip.get("client"), dict) else ""
+        if cli_flip and cli_flip.lower() != str(climax.get("true_culprit") or "").strip().lower():
+            try:
+                from mechanics.narrative.quests.chapter_plan import (
+                    apply_deterministic_downstream_restitch,
+                    schedule_restitch_downstream_quest_stages,
+                )
+
+                restitched_cb = apply_deterministic_downstream_restitch(
+                    session_id,
+                    qid,
+                    "twist_culprit_flip",
+                    {"new_culprit": cli_flip},
+                )
+                if restitched_cb:
+                    climax = dict(restitched_cb.get("climax_spec") or climax)
+                schedule_restitch_downstream_quest_stages(
+                    session_id,
+                    qid,
+                    "twist_culprit_flip",
+                    {"new_culprit": cli_flip},
+                )
+            except Exception:
+                pass
+
+    unlocked_opts: List[Any] = []
+    try:
+        from game_engine.quests.quest_turn_resolver import unlock_hidden_quest_optional
+        unlocked_opts = unlock_hidden_quest_optional(
+            session_id, quest_id=qid, trigger_source="clue_found", turn_number=eff_turn
+        )
+    except Exception:
+        pass
+    if "anomaly_bp:" in str(q_obj.get("quest_notes") or "") or "anomaly_blueprint:" in str(q_obj.get("quest_notes") or ""):
+        try:
+            from mechanics.world.events.anomalous import reveal_anomaly_dossier
+            reveal_anomaly_dossier(session_id, quest_id=qid)
+        except Exception:
+            pass
+
+    cur_ch = int(db.get_session_chapter(session_id) or 1)
+    culprit_label = str(climax.get("true_culprit") or climax.get("target_npc") or "Confirmed Trail").strip()
+    conclusion = sanitize_dossier_prose(
+        str(
+            (node_a or {}).get("conclusion")
+            or (node_b or {}).get("conclusion")
+            or f"Corroborated evidence identifies {culprit_label} and confirms the route to {climax.get('location') or 'the primary target'}."
+        )
+    )
+    title_out = f"Breakthrough: {culprit_label}"
+    synth_id = db.synthesize_deduction_clue(
+        session_id,
+        [int(clue_a["id"]), int(clue_b["id"])],
+        title_out,
+        conclusion,
+        chapter=cur_ch,
+    )
+    if synth_id:
+        db.verify_session_clue(int(synth_id), session_id=session_id)
+    for uid in (db.get_session_members(session_id) or ([int(user_id)] if user_id else [])):
+        try:
+            db.add_xp(int(uid), 50, session_id=session_id)
+        except Exception:
+            pass
+
+    return {
+        "is_valid": True,
+        "partial_corroboration": False,
+        "shortcut_unlocked": True,
+        "threat_clock_paused": False,
+        "quest_id": qid,
+        "synthesized_clue_id": synth_id,
+        "title": title_out,
+        "detail_text": conclusion,
+        "climax_unlocked": bool(climax.get("is_unlocked")),
+        "twist_revealed": bool(twist.get("is_discovered")),
+        "twist_alternates_added": twist_alts_added,
+        "unlocked_optionals": unlocked_opts,
+        "xp_awarded": 50,
+    }
 
 
 def resolve_caseboard_deduction(
@@ -160,6 +441,13 @@ def resolve_caseboard_deduction(
     if clue_a.get("is_consumed") or clue_b.get("is_consumed"):
         return {"is_valid": False, "title": "Already Synthesized", "detail_text": "One or both leads have already been consumed."}
 
+    qid_a = str(clue_a.get("quest_id") or "").strip()
+    qid_b = str(clue_b.get("quest_id") or "").strip()
+    if qid_a and qid_a == qid_b:
+        dos_same = db.get_quest_dossier(session_id, qid_a)
+        if dos_same and _is_v2_dossier(dos_same):
+            return _resolve_v2_caseboard_pair(session_id, dos_same, clue_a, clue_b, user_id=user_id)
+
     qids_to_check = [q for q in (clue_a.get("quest_id"), clue_b.get("quest_id")) if q]
     dossiers = (
         [d for qid in dict.fromkeys(qids_to_check) if (d := db.get_quest_dossier(session_id, str(qid)))]
@@ -190,6 +478,17 @@ def resolve_caseboard_deduction(
             is_a_rh = bool(node_a and (node_a.get("is_red_herring") or str(node_a.get("clue_tier") or "").lower() == "red_herring"))
             is_b_rh = bool(node_b and (node_b.get("is_red_herring") or str(node_b.get("clue_tier") or "").lower() == "red_herring"))
             if is_a_rh or is_b_rh:
+                if _is_v2_dossier(dos) and not _is_v2_red_herring_allowed(
+                    dos, db.get_quest_by_id(session_id, str(dos.get("quest_id") or ""))
+                ):
+                    return {
+                        "is_valid": False,
+                        "is_red_herring": False,
+                        "red_herring_disallowed": True,
+                        "title": "Red Herring Disallowed",
+                        "detail_text": "Red-herring leads are not permitted on this contract.",
+                        "xp_awarded": 0,
+                    }
                 return {
                     "is_valid": False,
                     "is_red_herring": True,
@@ -480,8 +779,11 @@ def quest_supports_suspect_accusation(
     if family in _NON_ACCUSATION_FAMILIES or qid.startswith(_NON_ACCUSATION_PREFIXES):
         return False
     climax = dossier.get("climax_spec") or {}
+    sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
+    climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+    is_v2_unsolved_culprit = bool(sg and climax_sg and not climax_sg.get("is_culprit_known"))
     gate = str(climax.get("gate_type") or climax.get("gate_mode") or "").strip().lower()
-    if gate != "secret":
+    if gate != "secret" and not is_v2_unsolved_culprit:
         return False
     if isinstance(quest, Mapping):
         if str(quest.get("blueprint_id") or "").strip().upper() == "EXPLORATION_HAZARD":
@@ -734,7 +1036,36 @@ def resolve_suspect_accusation(
         db.unlock_climax_waypoint(session_id, quest_id, str(climax.get("location") or ""), true_culprit)
         if twist.get("has_twist"):
             twist["is_discovered"] = True
-        db.upsert_quest_dossier(session_id, quest_id, engaged_flag=1, climax_spec=climax, twist_spec=twist)
+        if _is_v2_dossier(dossier):
+            sg_ok = copy.deepcopy(dict(climax.get("situation_graph") or {}))
+            climax["gate_type"] = "open"
+            climax["gate_mode"] = "open"
+            all_unk_ids = {
+                str(u.get("unknown_id") or "").strip()
+                for u in (sg_ok.get("unknowns") or ())
+                if isinstance(u, Mapping) and str(u.get("unknown_id") or "").strip()
+            }
+            _recompute_unknowns_and_climax(
+                sg_ok, climax, resolved_unknown_ids=all_unk_ids, resolved_by="accusation"
+            )
+            if twist.get("is_discovered"):
+                world_nodes = db.get_session_world_nodes(session_id) or []
+                nodes_by_id = {
+                    str(n.get("node_id") or "").strip(): n
+                    for n in world_nodes
+                    if isinstance(n, Mapping) and n.get("node_id")
+                }
+                dos_with_twist = dict(dossier)
+                dos_with_twist["twist_spec"] = twist
+                _ensure_direct_client_turn_in(
+                    quest_id=quest_id,
+                    quest_row=q,
+                    dossier=dos_with_twist,
+                    sg=sg_ok,
+                    nodes_by_id=nodes_by_id,
+                )
+            climax["situation_graph"] = sg_ok
+        db.upsert_quest_dossier(session_id, quest_id, engaged_flag=1, climax_spec=climax, twist_spec=twist, sync_projection=_is_v2_dossier(dossier))
         return {
             "success": True,
             "correct": True,
@@ -743,6 +1074,160 @@ def resolve_suspect_accusation(
             "climax_unlocked": True,
             "twist_discovered": bool(twist.get("is_discovered")),
             "message": f"Confirmed! {true_culprit} is the true culprit—final confrontation unlocked.",
+        }
+
+    if _is_v2_dossier(dossier):
+        is_story = bool(q.get("is_story_quest") or str(dossier.get("family_tier") or "").strip().lower() in ("story", "main_story"))
+        if mode_norm == "private":
+            if accused_clean:
+                try:
+                    db.update_relationship_score(session_id, accused_clean, delta_score=-5)
+                except Exception:
+                    pass
+            heat_res = adjust_quest_heat(
+                session_id,
+                quest_id,
+                1,
+                reason="wrong_private_accusation",
+                turn_number=eff_turn,
+            )
+            new_heat = int(heat_res.get("filled") or 0)
+            max_heat = int(heat_res.get("max_segments") or 6)
+            failed_priv = bool(heat_res.get("failed"))
+            if failed_priv:
+                db.fail_quest_and_waypoints(
+                    session_id,
+                    quest_id,
+                    resolution_approach="wrong_private_accusation",
+                    progress_note="Failed (Heat Maxed)",
+                )
+                db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", "Active", "Failed")
+                db.append_dossier_state_event(
+                    session_id, quest_id, eff_turn, "outcome_tier", str(dossier.get("outcome_tier") or ""), "failure"
+                )
+                db.upsert_quest_dossier(session_id, quest_id, engaged_flag=1, outcome_tier="failure")
+            return {
+                "success": True,
+                "correct": False,
+                "mode": "private",
+                "quest_status": "Failed" if failed_priv else "Active",
+                "outcome_tier": "failure" if failed_priv else str(dossier.get("outcome_tier") or ""),
+                "alert_level": new_heat,
+                "max_alert": max_heat,
+                "heat_filled": new_heat,
+                "heat_delta": int(heat_res.get("delta") or 0),
+                "rapport_delta": -5,
+                "world_scar": heat_res.get("world_scar"),
+                "message": (
+                    f"{accused_clean} angrily denies the private accusation (-5 Affinity, +1 Heat). "
+                    f"Heat reached {new_heat}/{max_heat}!"
+                ),
+            }
+
+        heat_res = adjust_quest_heat(
+            session_id,
+            quest_id,
+            3,
+            reason="wrong_formal_accusation",
+            turn_number=eff_turn,
+        )
+        new_heat = int(heat_res.get("filled") or 0)
+        max_heat = int(heat_res.get("max_segments") or 6)
+        if accused_clean:
+            try:
+                db.update_relationship_score(session_id, accused_clean, delta_score=-15)
+            except Exception:
+                pass
+        rep_delta = _apply_accusation_faction_rep_penalty(session_id, q, dossier, delta=-15)
+        sg_v2 = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
+        warrant_flagged = bool(
+            sg_v2.get("requires_warrant")
+            or climax.get("requires_warrant")
+            or sg_v2.get("warrant_blown")
+            or climax.get("warrant_blown")
+        )
+        bounty_failed = (not is_story) and (bool(heat_res.get("failed")) or warrant_flagged)
+        if bounty_failed:
+            latest_dos = db.get_quest_dossier(session_id, quest_id) or dossier
+            upd_climax = copy.deepcopy(dict(latest_dos.get("climax_spec") or climax))
+            upd_sg = dict(upd_climax.get("situation_graph") or {})
+            warrant_blown = bool(warrant_flagged and not is_story)
+            if warrant_blown:
+                upd_sg["warrant_blown"] = True
+                upd_climax["warrant_blown"] = True
+            upd_sg["status"] = "failed"
+            upd_climax["failed"] = True
+            upd_climax["situation_graph"] = upd_sg
+            db.fail_quest_and_waypoints(
+                session_id,
+                quest_id,
+                resolution_approach="false_public_accusation",
+                progress_note="Failed (False Public Accusation)",
+            )
+            scar_ev = heat_res.get("world_scar")
+            if scar_ev is None:
+                venue = str(upd_climax.get("location") or sess.get("current_location") or "Tribunal")
+                scar_node_id = str((upd_sg.get("climax") or {}).get("node_id") or upd_climax.get("node_id") or "")
+                scar_faction = str(upd_sg.get("faction_id") or upd_climax.get("faction_id") or dossier.get("faction_id") or "")
+                scar_ev = spawn_quest_world_scar(
+                    session_id=session_id,
+                    source_quest_id=quest_id,
+                    scar_spec=render_world_scar_spec(engine="SOCIAL_BROKERAGE", venue_name=venue),
+                    location_name=venue,
+                    location_node_id=scar_node_id,
+                    faction_id=scar_faction,
+                    turn_number=eff_turn,
+                    spawn_remediation_bounty=False,
+                    scar_tier="bounty",
+                )
+            db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", "Active", "Failed")
+            db.append_dossier_state_event(
+                session_id, quest_id, eff_turn, "outcome_tier", str(dossier.get("outcome_tier") or ""), "failure"
+            )
+            db.upsert_quest_dossier(
+                session_id, quest_id, engaged_flag=1, outcome_tier="failure", climax_spec=upd_climax, sync_projection=True
+            )
+            return {
+                "success": True,
+                "correct": False,
+                "mode": "formal",
+                "quest_status": "Failed",
+                "outcome_tier": "failure",
+                "warrant_blown": warrant_blown,
+                "alert_level": new_heat,
+                "max_alert": max_heat,
+                "heat_filled": new_heat,
+                "heat_delta": int(heat_res.get("delta") or 0),
+                "rapport_delta": -15,
+                "faction_rep_delta": rep_delta,
+                "world_scar": scar_ev,
+                "message": f"False formal accusation against {accused_clean} blew the contract (+3 Heat, -15 Affinity/Reputation)!",
+            }
+
+        out_tier = "pyrrhic" if (is_story and new_heat >= max_heat) else str(dossier.get("outcome_tier") or "")
+        if is_story and new_heat >= max_heat and str(dossier.get("outcome_tier") or "") != "pyrrhic":
+            db.append_dossier_state_event(
+                session_id, quest_id, eff_turn, "outcome_tier", str(dossier.get("outcome_tier") or ""), "pyrrhic"
+            )
+            db.upsert_quest_dossier(session_id, quest_id, engaged_flag=1, outcome_tier="pyrrhic")
+        return {
+            "success": True,
+            "correct": False,
+            "mode": "formal",
+            "quest_status": "Active",
+            "outcome_tier": out_tier,
+            "warrant_blown": False,
+            "alert_level": new_heat,
+            "max_alert": max_heat,
+            "heat_filled": new_heat,
+            "heat_delta": int(heat_res.get("delta") or 0),
+            "rapport_delta": -15,
+            "faction_rep_delta": rep_delta,
+            "world_scar_pending": bool(heat_res.get("world_scar_pending")),
+            "message": (
+                f"False formal accusation against {accused_clean} sparks public backlash (+3 Heat, -15 Affinity/Reputation). "
+                "The investigation remains recoverable under heightened scrutiny."
+            ),
         }
 
     if str(mode or "private").strip().lower() == "private":
