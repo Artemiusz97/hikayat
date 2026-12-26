@@ -21,6 +21,7 @@ from mechanics.magic.spells.awakened_kits import (
     COMBAT_ARCHETYPES,
     normalize_anomalous_attribute,
 )
+from mechanics.system.elements import map_element_to_anomalous_stability
 from .status_effects import (
     apply_status_effect,
     format_status_badge,
@@ -208,7 +209,9 @@ def get_seasonal_weather_shred_mult(
     """Resolve symmetric weather Stability shred multiplier plus wet-electric resonance bonus."""
     if not isinstance(seasonal_combat_mods, Mapping) or not bool(seasonal_combat_mods.get("is_active")):
         return 1.0
-    norm_a = normalize_anomalous_attribute(attack_attr)
+    norm_a = map_element_to_anomalous_stability(attack_attr)
+    if norm_a not in ANOMALOUS_ATTRIBUTES:
+        norm_a = normalize_anomalous_attribute(attack_attr)
     shred_mults = seasonal_combat_mods.get("stability_shred_mults")
     mult = 1.0
     if isinstance(shred_mults, Mapping):
@@ -235,6 +238,7 @@ def compute_stability_shred(
     target: Optional[Dict[str, Any]] = None,
     catalyst_bonus: float = 0.0,
     weather_shred_mult: float = 1.0,
+    poise_shred: float = 0.0,
 ) -> int:
     """Computes integer Stability shred against an anomaly or Rival Special Agent."""
     if not target or int(target.get("max_stability", 0) or 0) <= 0 or target.get("is_breached"):
@@ -242,12 +246,25 @@ def compute_stability_shred(
     if base_shred <= 0:
         return 0
 
-    atk_a = normalize_anomalous_attribute(attack_attr)
+    atk_a = map_element_to_anomalous_stability(attack_attr)
+    if atk_a not in ANOMALOUS_ATTRIBUTES:
+        atk_a = normalize_anomalous_attribute(attack_attr)
     arch = str(attacker_arch or "vanguard").strip().lower()
-    weak_list = [normalize_anomalous_attribute(w) for w in (target.get("weaknesses") or [])]
+    weak_list = [
+        map_element_to_anomalous_stability(w)
+        if map_element_to_anomalous_stability(w) in ANOMALOUS_ATTRIBUTES
+        else normalize_anomalous_attribute(w)
+        for w in (target.get("weaknesses") or [])
+    ]
     hits_weakness = (atk_a in weak_list) or _has_implanted_weakness(target, atk_a)
 
-    if target.get("hidden_weakness") and normalize_anomalous_attribute(target.get("hidden_weakness")) == atk_a:
+    hidden_raw = target.get("hidden_weakness")
+    hidden_mapped = (
+        map_element_to_anomalous_stability(hidden_raw)
+        if hidden_raw and map_element_to_anomalous_stability(hidden_raw) in ANOMALOUS_ATTRIBUTES
+        else (normalize_anomalous_attribute(hidden_raw) if hidden_raw else "")
+    )
+    if hidden_raw and hidden_mapped == atk_a:
         target["hidden_weakness"] = None
         rev = list(target.get("revealed_weaknesses") or [])
         if atk_a not in rev:
@@ -266,7 +283,14 @@ def compute_stability_shred(
     if atk_a == "earth" and _is_shielded_or_armored(target):
         mult *= 1.25
 
-    total = base_shred * mult * (1.0 + max(0.0, float(catalyst_bonus or 0.0))) * max(0.5, float(weather_shred_mult or 1.0))
+    capped_poise = min(0.60, max(0.0, float(poise_shred or 0.0)))
+    total = (
+        base_shred
+        * mult
+        * (1.0 + max(0.0, float(catalyst_bonus or 0.0)))
+        * (1.0 + capped_poise)
+        * max(0.5, float(weather_shred_mult or 1.0))
+    )
     return max(1, int(round(total)))
 
 
@@ -285,7 +309,9 @@ def apply_stability_and_break(
     """
     if combat_log is None:
         combat_log = []
-    attr = normalize_anomalous_attribute(breaker_attr)
+    attr = map_element_to_anomalous_stability(breaker_attr)
+    if attr not in ANOMALOUS_ATTRIBUTES:
+        attr = normalize_anomalous_attribute(breaker_attr)
     atk_val = max(10, int(attacker_atk or 25))
     max_stab = int(target.get("max_stability", 0) or 0)
 

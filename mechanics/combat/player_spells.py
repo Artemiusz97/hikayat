@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import random
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 from mechanics.combat.enemies import get_enemy_armor_profile
 from mechanics.magic.spells import SUMMON_TEMPLATES, calculate_spell_damage, get_spell
@@ -18,6 +18,7 @@ from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import set_actor_combat_vanished
 
 from .formulas import (
+    apply_elemental_reaction_on_hit,
     get_elemental_multiplier,
     get_seasonal_weather_damage_mult,
     hydrate_enemy_dt_attrs,
@@ -307,6 +308,72 @@ def resolve_player_spell_action(
     _eff_caps = (ctx.get("effective_caps_by_name") or {}).get(acting_char_name)
     _eff_max_hp = int(_eff_caps[0]) if _eff_caps is not None else max(1, int(player_attrs.get("effective_max_hp") or acting_char_data.get("max_hp", 100) or 100))
     _eff_max_mp = int(_eff_caps[1]) if _eff_caps is not None else max(0, int(player_attrs.get("effective_max_mp") if player_attrs.get("effective_max_mp") is not None else acting_char_data.get("max_mp", 50)))
+    _sp_rng = ctx.get("rng") if ctx.get("rng") is not None else random
+    _sig_rng = _sp_rng if isinstance(_sp_rng, random.Random) else None
+    _sp_cmods = ctx.get("seasonal_combat_modifiers") or {}
+    _wx_wet_active = bool(
+        isinstance(_sp_cmods, Mapping)
+        and _sp_cmods.get("is_active")
+        and _sp_cmods.get("weather_applies_wet")
+    )
+
+    def _finalize_spell_hit(
+        m_tgt: Dict[str, Any],
+        m_tgt_attrs: Dict[str, Any],
+        dmg_type_str: str,
+        hit_dmg: int,
+        shred_val: int,
+        attr_val: str,
+    ) -> None:
+        rx = apply_elemental_reaction_on_hit(
+            m_tgt,
+            dmg_type_str,
+            hit_dmg,
+            target_attrs=m_tgt_attrs,
+            weather_applies_wet=bool(_wx_wet_active and is_combat_target_wet(m_tgt, ctx)),
+            boss_telegraph_state=boss_telegraph_state,
+            combat_log=combat_log,
+            rng=_sig_rng,
+            source="spell_reaction",
+            apply_bonus_damage=lambda bd: apply_damage_to_enemy(m_tgt, bd),
+        )
+        eff_shred = shred_val
+        if rx and float(rx.get("bonus_stability_shred_pct", 0.0) or 0.0) > 0.0 and is_anom_combat:
+            eff_shred = int(round(eff_shred * (1.0 + float(rx["bonus_stability_shred_pct"]))))
+            if not m_tgt.get("is_breached") and int(m_tgt.get("max_stability", 0) or 0) > 0:
+                if int(m_tgt.get("stability", 100)) - eff_shred <= 0:
+                    m_tgt["_will_breach_this_hit"] = True
+        if rx and rx.get("bonus_damage_applied"):
+            ctx["total_enemy_damage"] += int(rx.get("applied_bonus_damage", 0) or 0)
+        post_resolve_fn(m_tgt, eff_shred, attr_val)
+        if rx and rx.get("skip_signature_ailment"):
+            return
+        if m_tgt.get("hp", 0) <= 0:
+            return
+        if spell.get("status_ailment"):
+            apply_status_with_boss_surge(
+                m_tgt,
+                m_tgt_attrs,
+                f"{spell['status_ailment']} [{spell.get('duration', 2)} turns]",
+                boss_telegraph_state,
+                combat_log,
+            )
+        if player_attrs.get("has_magic_channel"):
+            cat_debuffs = (player_attrs.get("signature_passives") or {}).get("on_hit_debuffs") or []
+            for db_proc in cat_debuffs:
+                if not isinstance(db_proc, Mapping) or not db_proc.get("status"):
+                    continue
+                if _sp_rng.random() < float(db_proc.get("chance", 0.20) or 0.0):
+                    dur = max(1, int(db_proc.get("duration", 2) or 2))
+                    dur_unit = "turn" if dur == 1 else "turns"
+                    apply_status_with_boss_surge(
+                        m_tgt,
+                        m_tgt_attrs,
+                        f"{db_proc['status']} [{dur} {dur_unit}]",
+                        boss_telegraph_state,
+                        combat_log,
+                        source="catalyst_signature",
+                    )
 
     if discipline == "attack":
         if is_vanished or any("invisib" in normalize_status_effect(s)["name"].lower() for s in acting_char_data.get("status_effects", [])):
@@ -318,6 +385,7 @@ def resolve_player_spell_action(
             if isinstance(session, dict):
                 set_actor_combat_vanished(session, False, user_id=acting_user_id, also_set_hidden=False)
 
+        sp_dmg_loop = str(spell.get("damage_type") or spell.get("source_element") or "magical").lower()
         if target_type == "aoe":
             is_glancing = tier in ("fail", "failure", "crit_fail")
             first = True
@@ -330,9 +398,6 @@ def resolve_player_spell_action(
                     m, int(spell.get("stability_shred", 20) or 20), spell.get("awakened_attribute") or spell.get("source_element") or p_attr
                 )
                 apply_damage_to_enemy(m, dmg)
-                if dmg > 0:
-                    post_resolve_fn(m, _shred_aoe, _attr_aoe)
-                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
                 ctx["total_enemy_damage"] += dmg
                 glance_tag = " *(Glancing blast!)*" if is_glancing else ""
                 if first:
@@ -342,10 +407,9 @@ def resolve_player_spell_action(
                     first = False
                 else:
                     combat_log.append(f"   ↳ **{m['name']}**: **{dmg} damage**{glance_tag}.")
-                if spell.get("status_ailment"):
-                    apply_status_with_boss_surge(
-                        m, m_attrs, f"{spell['status_ailment']} [{spell.get('duration', 2)} turns]", boss_telegraph_state, combat_log
-                    )
+                if dmg > 0:
+                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
+                    _finalize_spell_hit(m, m_attrs, sp_dmg_loop, dmg, _shred_aoe, _attr_aoe)
 
         elif target_type == "chain":
             living = [m for m in enemies if m.get("hp", 0) > 0]
@@ -360,9 +424,6 @@ def resolve_player_spell_action(
                     m, int(spell.get("stability_shred", 20) or 20), spell.get("awakened_attribute") or spell.get("source_element") or p_attr
                 )
                 apply_damage_to_enemy(m, dmg)
-                if dmg > 0:
-                    post_resolve_fn(m, _shred_ch, _attr_ch)
-                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
                 ctx["total_enemy_damage"] += dmg
                 if bounce_idx == 0:
                     combat_log.append(
@@ -371,13 +432,12 @@ def resolve_player_spell_action(
                 else:
                     pct = int(bounce_mult * 100)
                     combat_log.append(f"   ↳ Arc ricochets to **{m['name']}** ({pct}%): **{dmg} damage**.")
-                if spell.get("status_ailment"):
-                    apply_status_with_boss_surge(
-                        m, m_attrs, f"{spell['status_ailment']} [{spell.get('duration', 2)} turns]", boss_telegraph_state, combat_log
-                    )
+                if dmg > 0:
+                    ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
+                    _finalize_spell_hit(m, m_attrs, sp_dmg_loop, dmg, _shred_ch, _attr_ch)
 
         else:
-            sp_dmg_st = str(spell.get("damage_type") or spell.get("source_element") or "magical").lower()
+            sp_dmg_st = sp_dmg_loop
             if str(target_enemy.get("physicality") or "").lower() == "non_corporeal" and sp_dmg_st in ("physical", "ballistic", "slash", "blunt", "thrust"):
                 m_dmg = 0
                 combat_log.append(
@@ -424,17 +484,13 @@ def resolve_player_spell_action(
                     spell.get("attack_attribute") or spell.get("awakened_attribute") or spell.get("source_element") or p_attr,
                 )
                 apply_damage_to_enemy(target_enemy, m_dmg)
-                post_resolve_fn(target_enemy, _shred_st, _attr_st)
                 ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": target_enemy, "result": {"hit": True, "damage": m_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
                 ctx["total_enemy_damage"] += m_dmg
                 crit_tag = " *(Critical hit!)*" if tier == "crit_success" else ""
                 combat_log.append(
                     f"🔮 **{acting_char_name}** cast **{spell['name']}** on **{target_enemy['name']}**: Dealt **{m_dmg} damage**{crit_tag}."
                 )
-                if spell.get("status_ailment"):
-                    apply_status_with_boss_surge(
-                        target_enemy, enemy_attrs, f"{spell['status_ailment']} [{spell.get('duration', 2)} turns]", boss_telegraph_state, combat_log
-                    )
+                _finalize_spell_hit(target_enemy, enemy_attrs, sp_dmg_st, m_dmg, _shred_st, _attr_st)
             else:
                 combat_log.append(
                     f"💨 **{acting_char_name}** cast **{spell['name']}** on **{target_enemy['name']}**, but the spell missed!"

@@ -15,6 +15,7 @@ from mechanics.system.elements import (
     matches_damage_type,
     resolve_attack_subtype,
     resolve_canonical_element,
+    resolve_elemental_status_reaction,
 )
 
 def calculate_opposed_dc(player_stat_val: int, enemy_stat_val: int, player_luk: int = 5) -> int:
@@ -227,6 +228,236 @@ def _resolve_base_weapon_ap(weapon_meta: Mapping[str, Any]) -> float:
         if arch_data:
             return float(arch_data.get("armor_penetration", 0.0) or 0.0)
     return 0.0
+
+
+_REACTION_CONSUME_ALIASES: dict[str, frozenset[str]] = {
+    "soaked": frozenset({"soaked", "drenched", "wet"}),
+    "burned": frozenset({"burn", "burned", "ignite", "ignited"}),
+    "poisoned": frozenset({"poison", "poisoned", "venom"}),
+    "frozen": frozenset({"frozen", "deep freeze"}),
+    "chilled": frozenset({"chilled", "cryo chill", "marrow frost"}),
+}
+_REACTION_LABELS: dict[str, str] = {
+    "conductive_surge": "Conductive Surge",
+    "flash_freeze": "Flash Freeze",
+    "steam_burst": "Steam Burst",
+    "volatile_ignite": "Volatile Ignite",
+    "shatter": "Shatter",
+}
+
+
+def _clean_reaction_status_name(entry: Any) -> tuple[str, str]:
+    """Return `(cleaned_lower_name, source_lower)` for a status entry."""
+    if isinstance(entry, Mapping):
+        raw_name = str(entry.get("name") or (entry.get("metadata") or {}).get("raw_tag") or "").strip()
+        src = str(entry.get("source") or "").strip().lower()
+    else:
+        raw_name = str(entry or "").strip()
+        src = ""
+    if not raw_name:
+        return "", src
+    bracket_idx = raw_name.find("[")
+    base = raw_name[:bracket_idx] if bracket_idx >= 0 else raw_name
+    clean = " ".join(base.strip().lower().replace("_", " ").split())
+    return clean, src
+
+
+def _consume_reaction_status(
+    target: dict[str, Any],
+    status_name: str,
+    *,
+    preserve_if_weather: bool = False,
+) -> bool:
+    """Consume a qualifying reaction status (1 stack for Poisoned; never removes source='weather' Soaked)."""
+    effects = target.get("status_effects")
+    if not isinstance(effects, list) or not effects:
+        return False
+    target_key = str(status_name or "").strip().lower()
+    aliases = _REACTION_CONSUME_ALIASES.get(target_key, frozenset({target_key}))
+    decrement_one_stack = target_key == "poisoned"
+
+    kept: list[Any] = []
+    consumed_any = False
+    for entry in effects:
+        clean_name, src = _clean_reaction_status_name(entry)
+        if clean_name in aliases:
+            if preserve_if_weather and target_key == "soaked" and src == "weather":
+                kept.append(entry)
+                continue
+            if decrement_one_stack and not consumed_any:
+                if isinstance(entry, dict) and int(entry.get("intensity_stacks", 1) or 1) > 1:
+                    entry["intensity_stacks"] = int(entry["intensity_stacks"]) - 1
+                    kept.append(entry)
+                consumed_any = True
+                continue
+            consumed_any = True
+            continue
+        kept.append(entry)
+
+    if consumed_any:
+        target["status_effects"] = kept
+    return consumed_any
+
+
+def resolve_weapon_hit_damage_channel(
+    weapon_meta: Mapping[str, Any],
+    attack_type: Optional[str] = None,
+) -> tuple[str, Optional[str]]:
+    """Return `(incoming_damage_type, attack_subtype)` for elemental reaction evaluation on weapon hits."""
+    all_types = list(weapon_meta.get("attack_types") or ())
+    active_type = (
+        attack_type
+        if (attack_type and (not all_types or attack_type in all_types))
+        else (all_types[0] if all_types else attack_type)
+    )
+    attack_subtype = resolve_attack_subtype(active_type)
+
+    profiles = weapon_meta.get("attack_profiles") or {}
+    profile = profiles.get(active_type) if isinstance(profiles, Mapping) and active_type else None
+    if isinstance(profile, Mapping) and profile.get("damage_type"):
+        chosen_dmg_type = str(profile["damage_type"]).strip().lower()
+    else:
+        dmg_types = weapon_meta.get("damage_types")
+        if isinstance(dmg_types, Mapping) and dmg_types:
+            chosen_dmg_type = str(next(iter(dmg_types.keys()))).strip().lower()
+        else:
+            chosen_dmg_type = "physical"
+
+    convert_pct = float(weapon_meta.get("elem_convert_pct", 0.0) or 0.0)
+    convert_type = str(weapon_meta.get("elem_convert_type") or "").strip().lower()
+    if convert_pct <= 0.0 or not convert_type:
+        stat_mods = weapon_meta.get("stat_modifiers")
+        if isinstance(stat_mods, Mapping):
+            for sm_k, sm_v in stat_mods.items():
+                if str(sm_k).endswith("_convert") and float(sm_v or 0.0) > 0.0:
+                    convert_type = str(sm_k).split("_", 1)[0].strip().lower()
+                    convert_pct = float(sm_v)
+                    break
+    anom_w_elem = str(weapon_meta.get("anomalous_element") or "").strip().lower()
+    if (
+        anom_w_elem
+        and anom_w_elem not in ("physical", "ballistic", "none")
+        and convert_pct <= 0.0
+        and not is_elemental_type(chosen_dmg_type)
+    ):
+        convert_type = anom_w_elem
+        convert_pct = 0.65
+
+    incoming_type = convert_type if (convert_pct > 0.0 and convert_type) else chosen_dmg_type
+    if not attack_subtype:
+        attack_subtype = resolve_attack_subtype(chosen_dmg_type)
+    return incoming_type, attack_subtype
+
+
+def apply_elemental_reaction_on_hit(
+    target: dict[str, Any],
+    incoming_damage_type: str,
+    hit_damage: int,
+    *,
+    target_attrs: Optional[Mapping[str, Any]] = None,
+    attack_subtype: Optional[str] = None,
+    weather_applies_wet: bool = False,
+    boss_telegraph_state: Optional[dict[str, Any]] = None,
+    combat_log: Optional[list[str]] = None,
+    rng: Optional[random.Random] = None,
+    source: str = "elemental_reaction",
+    apply_bonus_damage: Optional[Any] = None,
+) -> Optional[dict[str, Any]]:
+    """Resolve and apply at most one elemental status reaction when a hit lands.
+
+    Consumes qualifying non-weather status primers (always preserving weather wetness and
+    `source="weather"` Soaked even if a `source="spell"` Soaked entry is also present),
+    routes Hard-CC reaction statuses through `apply_boss_cc_stagger_surge` on telegraphing
+    bosses, and returns bonus damage / stability shred / `skip_signature_ailment=True` so
+    callers apply damage via their centralized damage & mercy-clamp helpers.
+    """
+    if not isinstance(target, dict) or int(hit_damage or 0) <= 0:
+        return None
+    active_statuses = target.get("status_effects") or ()
+    reaction = resolve_elemental_status_reaction(
+        active_statuses,
+        incoming_damage_type,
+        int(hit_damage),
+        attack_subtype=attack_subtype,
+        weather_applies_wet=bool(weather_applies_wet),
+    )
+    if not reaction:
+        return None
+
+    from .status_effects import HARD_CC_NAMES, apply_status_effect, normalize_status_effect
+    from .targeting import apply_boss_cc_stagger_surge
+
+    preserve_weather = bool(reaction.get("preserve_if_weather"))
+    status_to_consume = reaction.get("consume_status") or ("Soaked" if preserve_weather else None)
+    consumed_status: Optional[str] = None
+    if status_to_consume:
+        if _consume_reaction_status(target, str(status_to_consume), preserve_if_weather=preserve_weather):
+            consumed_status = str(status_to_consume)
+
+    bonus_dmg = int(reaction.get("bonus_damage", 0) or 0)
+    applied_bonus_damage = 0
+    bonus_damage_applied = False
+    if apply_bonus_damage is not None and bonus_dmg > 0:
+        applied_bonus_damage = int(apply_bonus_damage(bonus_dmg) or 0)
+        bonus_damage_applied = True
+
+    apply_status = reaction.get("apply_status")
+    applied_status = False
+    boss_surge_intercepted = False
+    if apply_status:
+        norm_name = normalize_status_effect(str(apply_status))["name"].strip().lower()
+        if (
+            boss_telegraph_state is not None
+            and target.get("telegraphed_skill")
+            and norm_name in HARD_CC_NAMES
+            and norm_name != "staggered"
+            and apply_boss_cc_stagger_surge(
+                target,
+                str(apply_status),
+                boss_telegraph_state,
+                combat_log=combat_log,
+            )
+        ):
+            boss_surge_intercepted = True
+        else:
+            applied_status = bool(
+                apply_status_effect(
+                    target,
+                    str(apply_status),
+                    source=source,
+                    target_attrs=dict(target_attrs or {}),
+                    combat_log=combat_log,
+                    rng=rng,
+                )
+            )
+
+    if combat_log is not None:
+        r_id = str(reaction.get("reaction_id") or "")
+        r_label = _REACTION_LABELS.get(r_id, r_id.replace("_", " ").title())
+        t_name = str(target.get("name") or "Target")
+        notes: list[str] = []
+        bonus_dmg = int(reaction.get("bonus_damage", 0) or 0)
+        if bonus_dmg > 0:
+            notes.append(f"+{bonus_dmg} burst damage")
+        if apply_status and applied_status:
+            notes.append(f"applied {str(apply_status).split('[', 1)[0].strip()}")
+        elif boss_surge_intercepted:
+            notes.append("triggered Stagger Surge")
+        if consumed_status:
+            notes.append(f"consumed {consumed_status}")
+        note_str = f" ({', '.join(notes)})" if notes else ""
+        combat_log.append(f"✨ **{r_label}!** Reacted on **{t_name}**{note_str}!")
+
+    return {
+        **reaction,
+        "consume_status": consumed_status,
+        "consumed_status": consumed_status,
+        "applied_status": applied_status,
+        "applied_bonus_damage": applied_bonus_damage,
+        "bonus_damage_applied": bonus_damage_applied,
+        "boss_surge_intercepted": boss_surge_intercepted,
+        "skip_signature_ailment": True,
+    }
 
 
 def try_inflict_status(
@@ -717,6 +948,7 @@ def tick_status_timers(
 __all__ = [
     "DAMAGE_TYPE_ALIASES",
     "TYPE_AFFINITIES",
+    "apply_elemental_reaction_on_hit",
     "calculate_opposed_dc",
     "calculate_tactical_damage",
     "calculate_turn_damage",
@@ -730,6 +962,7 @@ __all__ = [
     "is_combat_target_wet",
     "matches_damage_type",
     "resolve_attack_roll",
+    "resolve_weapon_hit_damage_channel",
     "tick_status_timers",
     "try_inflict_status",
 ]

@@ -298,6 +298,39 @@ def draw_session_omikuji(
     }
 
 
+def _resolve_throwable_element(
+    item: Dict[str, Any],
+    parsed: Mapping[str, Any],
+    item_name: str,
+) -> str:
+    """Resolve elemental/damage channel for combat throwables from explicit metadata or tags/name."""
+    raw_meta = _extract_raw_item_meta(item)
+    explicit = str(
+        raw_meta.get("damage_type")
+        or raw_meta.get("element")
+        or item.get("damage_type")
+        or item.get("element")
+        or parsed.get("damage_type")
+        or parsed.get("element")
+        or ""
+    ).strip().lower()
+    if explicit:
+        return explicit
+    eff_tags = {str(t).strip().lower() for t in (raw_meta.get("effect_tags") or ())}
+    name_low = str(item_name or "").lower()
+    if "explosive_fire" in eff_tags or any(k in name_low for k in ("firebomb", "molotov", "incendiary", "flame")):
+        return "fire"
+    if "corrosive_acid" in eff_tags or "toxic_cloud" in eff_tags or any(k in name_low for k in ("acid", "poison", "toxic", "venom")):
+        return "bio"
+    if any(k in name_low for k in ("shock", "arc", "emp", "volt", "lightning")):
+        return "electric"
+    if any(k in name_low for k in ("cryo", "frost", "ice", "freeze")):
+        return "ice"
+    if any(k in name_low for k in ("water", "hydro", "splash")):
+        return "water"
+    return ""
+
+
 def _record_npc_gift_possession(
     session_id: Optional[int],
     target_name: str,
@@ -1317,11 +1350,40 @@ def apply_item_to_target(
             db.update_session_enemies(session["id"], monsters)
             return True, f"💥 You threw **{item_name}** at **{monster['name']}**, inflicting **Blinded** and **Staggered**!"
         elif monster and parsed["damage"] > 0:
-            monster["hp"] = max(0, monster.get("hp", 30) - parsed["damage"])
-            if parsed["inflict_status"]:
-                monster["status_effects"] = list(set((monster.get("status_effects") or []) + parsed["inflict_status"]))
+            from mechanics.combat.formulas import apply_elemental_reaction_on_hit
+            from mechanics.combat.status_effects import apply_status_effect
+
+            base_throw_dmg = int(parsed["damage"])
+            total_dmg = base_throw_dmg
+            monster["hp"] = max(0, int(monster.get("hp", 30) or 0) - base_throw_dmg)
+            throw_elem = _resolve_throwable_element(item, parsed, item_name)
+            rx_res: Optional[Dict[str, Any]] = None
+            rx_log: List[str] = []
+            if throw_elem:
+                s_mods_t = session.get("seasonal_combat_modifiers") if isinstance(session.get("seasonal_combat_modifiers"), Mapping) else {}
+                wx_wet_t = bool(
+                    session.get("weather_applies_wet")
+                    or (s_mods_t.get("is_active") and s_mods_t.get("weather_applies_wet"))
+                )
+                rx_res = apply_elemental_reaction_on_hit(
+                    monster,
+                    throw_elem,
+                    base_throw_dmg,
+                    weather_applies_wet=wx_wet_t,
+                    boss_telegraph_state=session.get("boss_telegraph_state") if isinstance(session.get("boss_telegraph_state"), dict) else None,
+                    combat_log=rx_log,
+                    source="throwable_reaction",
+                )
+                if rx_res and int(rx_res.get("bonus_damage", 0) or 0) > 0:
+                    bonus_d = int(rx_res["bonus_damage"])
+                    monster["hp"] = max(0, int(monster.get("hp", 0) or 0) - bonus_d)
+                    total_dmg += bonus_d
+            if parsed["inflict_status"] and not (rx_res and rx_res.get("skip_signature_ailment")):
+                for inf_s in parsed["inflict_status"]:
+                    apply_status_effect(monster, str(inf_s), source="throwable")
             db.update_session_enemies(session["id"], monsters)
-            return True, f"💥 You threw **{item_name}** at **{monster['name']}** dealing **{parsed['damage']} damage**! (❤️ {monster['hp']}/{monster.get('max_hp', 30)})"
+            rx_suffix = f" {' '.join(rx_log)}" if rx_log else ""
+            return True, f"💥 You threw **{item_name}** at **{monster['name']}** dealing **{total_dmg} damage**!{rx_suffix} (❤️ {monster['hp']}/{monster.get('max_hp', 30)})"
         elif monster and parsed["hp_restore"] > 0:
             monster["hp"] = min(monster.get("max_hp", 30), monster.get("hp", 30) + parsed["hp_restore"])
             db.update_session_enemies(session["id"], monsters)

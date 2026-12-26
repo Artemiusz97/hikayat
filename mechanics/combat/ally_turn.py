@@ -8,7 +8,7 @@ Slot 3 Skill -> Slot 2 Tactical -> Slot 1 Tactical Damage / 0-MP Cantrip).
 from __future__ import annotations
 
 import random
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from mechanics.combat.awakened_resonance import (
     apply_stability_and_break,
@@ -22,6 +22,7 @@ from mechanics.magic.spells.awakened_kits import normalize_anomalous_attribute
 from mechanics.combat.attributes import calculate_combat_attributes
 
 from .formulas import (
+    apply_elemental_reaction_on_hit,
     calculate_tactical_damage,
     compute_crit_chance,
     compute_hit_chance,
@@ -30,6 +31,7 @@ from .formulas import (
     hydrate_enemy_dt_attrs,
     is_combat_target_wet,
     resolve_attack_roll,
+    resolve_weapon_hit_damage_channel,
 )
 from .loadouts import compute_companion_vitals, ensure_combatant_loadout, tick_combatant_cooldowns
 from .status_effects import HARD_CC_NAMES, apply_status_effect, get_status_stat_modifiers, normalize_status_effect
@@ -133,7 +135,7 @@ def _pick_safe_target(
 
 _MAGICAL_CALC_TYPES = {
     "magical", "energy", "fire", "shock", "electric", "ice",
-    "holy", "dark", "poison", "bio", "acid", "water", "earth", "wind", "aether",
+    "holy", "dark", "poison", "bio", "acid", "water", "earth", "wind", "aether", "psychic",
 }
 
 
@@ -396,6 +398,14 @@ def _execute_companion_tactical_attack(
     tier = roll_res["tier"]
 
     # Resolve linked SPELL_REGISTRY spell if Slot 3 points to one
+    s_mods_a = ctx.get("seasonal_combat_modifiers") or {}
+    wx_wet_a = bool(
+        isinstance(s_mods_a, Mapping)
+        and s_mods_a.get("is_active")
+        and s_mods_a.get("weather_applies_wet")
+        and is_combat_target_wet(target_m, ctx)
+    )
+    rng_a = _rng if isinstance(_rng, random.Random) else None
     spell_id = skill.get("spell_id")
     if spell_id and calc_dtype in _MAGICAL_CALC_TYPES:
         sp_obj = get_spell(str(spell_id))
@@ -427,7 +437,31 @@ def _execute_companion_tactical_attack(
             actual = apply_damage_to_enemy(target_m, sp_dmg, attacker=comp)
             ctx["total_enemy_damage"] += actual
             combat_log.append(f"✨ **{comp_name}** invoked **{skill['name']}** on **{target_m['name']}**: Dealt **{actual} damage**!")
-            if skill.get("status_ailment") and target_m.get("hp", 0) > 0:
+            rx_sp = (
+                apply_elemental_reaction_on_hit(
+                    target_m,
+                    calc_dtype,
+                    actual,
+                    target_attrs=t_attrs,
+                    weather_applies_wet=wx_wet_a,
+                    boss_telegraph_state=boss_telegraph_state,
+                    combat_log=combat_log,
+                    rng=rng_a,
+                    source="ally_reaction",
+                    apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_m, bd, attacker=comp),
+                )
+                if actual > 0
+                else None
+            )
+            if rx_sp and rx_sp.get("bonus_damage_applied"):
+                rx_applied = int(rx_sp.get("applied_bonus_damage", 0) or 0)
+                ctx["total_enemy_damage"] += rx_applied
+                actual += rx_applied
+            if (
+                not (rx_sp and rx_sp.get("skip_signature_ailment"))
+                and skill.get("status_ailment")
+                and target_m.get("hp", 0) > 0
+            ):
                 _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_spell")
             return actual
 
@@ -451,7 +485,34 @@ def _execute_companion_tactical_attack(
         ctx["total_enemy_damage"] += actual
         prefix = "🐾" if comp.get("is_summon") else "🎯"
         combat_log.append(f"{prefix} **{comp_name}** used **{skill['name']}** on **{target_m['name']}**: Dealt **{actual} damage**.")
-        if skill.get("status_ailment") and target_m.get("hp", 0) > 0 and "taunted" not in str(skill["status_ailment"]).lower():
+        in_dtype, in_subtype = resolve_weapon_hit_damage_channel(base_weapon)
+        rx_atk = (
+            apply_elemental_reaction_on_hit(
+                target_m,
+                in_dtype,
+                actual,
+                target_attrs=t_attrs,
+                attack_subtype=in_subtype,
+                weather_applies_wet=wx_wet_a,
+                boss_telegraph_state=boss_telegraph_state,
+                combat_log=combat_log,
+                rng=rng_a,
+                source="ally_reaction",
+                apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_m, bd, attacker=comp),
+            )
+            if actual > 0
+            else None
+        )
+        if rx_atk and rx_atk.get("bonus_damage_applied"):
+            rx_applied_atk = int(rx_atk.get("applied_bonus_damage", 0) or 0)
+            ctx["total_enemy_damage"] += rx_applied_atk
+            actual += rx_applied_atk
+        if (
+            not (rx_atk and rx_atk.get("skip_signature_ailment"))
+            and skill.get("status_ailment")
+            and target_m.get("hp", 0) > 0
+            and "taunted" not in str(skill["status_ailment"]).lower()
+        ):
             _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_skill")
         return actual
 

@@ -28,11 +28,13 @@ from .bridges.spatial_bridge import (
     resolve_attack_range_band,
 )
 from .formulas import (
+    apply_elemental_reaction_on_hit,
     calculate_tactical_damage,
     compute_crit_chance,
     compute_hit_chance,
     is_combat_target_wet,
     resolve_attack_roll,
+    resolve_weapon_hit_damage_channel,
     try_inflict_status,
 )
 from .loadouts import is_mundane_combat_scenario
@@ -638,9 +640,6 @@ def resolve_enemy_step(
     actual_dmg = 0
     if e_dmg > 0:
         e_dmg = max(1, e_dmg)
-        if enemy_weapon.get("damage_types", {}).get("poison", 0) > 0 or any(w in enemy_arch.lower() for w in ["poison", "toxic", "venom", "spider", "snake"]):
-            try_inflict_status(chosen_target, target_attrs, "Poisoned [2 turns]", combat_log)
-
         actual_dmg = apply_damage_to_combatant(
             target=chosen_target,
             dmg=e_dmg,
@@ -649,6 +648,42 @@ def resolve_enemy_step(
             is_anom_combat=is_anom_combat,
             pre_lethal_hook=pre_lethal_cb,
         )
+        rx_e: Optional[Dict[str, Any]] = None
+        if actual_dmg > 0:
+            e_in_dtype, e_in_subtype = resolve_weapon_hit_damage_channel(enemy_weapon)
+            wx_wet_e = bool(
+                isinstance(seasonal_cmods, Mapping)
+                and seasonal_cmods.get("is_active")
+                and seasonal_cmods.get("weather_applies_wet")
+                and target_wet_flag
+            )
+            rx_e = apply_elemental_reaction_on_hit(
+                chosen_target,
+                e_in_dtype,
+                actual_dmg,
+                target_attrs=target_attrs,
+                attack_subtype=e_in_subtype,
+                weather_applies_wet=wx_wet_e,
+                boss_telegraph_state=None,
+                combat_log=combat_log,
+                rng=_rng if isinstance(_rng, random.Random) else None,
+                source="enemy_reaction",
+                apply_bonus_damage=lambda bd: apply_damage_to_combatant(
+                    target=chosen_target,
+                    dmg=int(bd),
+                    attacker=enemy,
+                    combat_log=combat_log,
+                    is_anom_combat=is_anom_combat,
+                    pre_lethal_hook=pre_lethal_cb,
+                ),
+            )
+            if rx_e and rx_e.get("bonus_damage_applied"):
+                actual_dmg += int(rx_e.get("applied_bonus_damage", 0) or 0)
+        if not (rx_e and rx_e.get("skip_signature_ailment")) and (
+            enemy_weapon.get("damage_types", {}).get("poison", 0) > 0
+            or any(w in enemy_arch.lower() for w in ["poison", "toxic", "venom", "spider", "snake"])
+        ):
+            try_inflict_status(chosen_target, target_attrs, "Poisoned [2 turns]", combat_log)
         ctx.setdefault("_step_hits", []).append(
             {
                 "attacker": enemy,

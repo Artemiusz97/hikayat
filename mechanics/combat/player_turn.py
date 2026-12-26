@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import random
 import re
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 import db
 from mechanics.combat.awakened_resonance import (
@@ -52,12 +52,14 @@ from .bridges.world_bridge import is_tactical_intel_round_one
 from .custom_classifier import classify_custom_combat_action
 from .formulas import (
     _resolve_base_weapon_ap,
+    apply_elemental_reaction_on_hit,
     calculate_tactical_damage,
     compute_crit_chance,
     compute_hit_chance,
     hydrate_enemy_dt_attrs,
     is_combat_target_wet,
     resolve_attack_roll,
+    resolve_weapon_hit_damage_channel,
     try_inflict_status,
 )
 from .player_spells import apply_status_with_boss_surge, resolve_player_spell_action
@@ -383,6 +385,7 @@ def resolve_player_step(
             m_obj,
             catalyst_bonus=cat_bonus,
             weather_shred_mult=w_shred_mult,
+            poise_shred=float(player_attrs.get("poise_shred", 0.0) or 0.0),
         )
         if not m_obj.get("is_breached") and int(m_obj.get("max_stability", 0) or 0) > 0:
             if int(m_obj.get("stability", 100)) - shred_val <= 0:
@@ -465,6 +468,12 @@ def resolve_player_step(
         target_enemy = next((m for m in enemies if m.get("hp", 0) > 0), enemies[0] if enemies else None)
 
     tier = "none"
+    reaction_superseded_ailment = False
+    wx_wet_active_p = bool(
+        isinstance(seasonal_cmods, Mapping)
+        and seasonal_cmods.get("is_active")
+        and seasonal_cmods.get("weather_applies_wet")
+    )
     _actor_posture = resolve_actor_posture_state(session, acting_char_data)
     _is_break_free_action = bool(
         action.get("is_break_free")
@@ -848,7 +857,27 @@ def resolve_player_step(
                 if applied_dmg > 0:
                     _record_step_hit(ctx, acting_char_data, target_enemy, applied_dmg, is_weapon_attack=False, pips_already_updated=is_anom_combat)
                 combat_log.append(f"💣 **{acting_char_name}** threw **{item_display_name}**: Dealt **{applied_dmg} damage** to {target_enemy['name']}!")
-                if parsed_item.get("inflict_status"):
+                from mechanics.items.consumables.usage import _resolve_throwable_element
+                throw_elem = _resolve_throwable_element(item_obj, parsed_item, item_display_name)
+                rx_throw = None
+                if throw_elem and applied_dmg > 0:
+                    rx_throw = apply_elemental_reaction_on_hit(
+                        target_enemy,
+                        throw_elem,
+                        applied_dmg,
+                        target_attrs=enemy_attrs,
+                        weather_applies_wet=bool(wx_wet_active_p and is_combat_target_wet(target_enemy, ctx)),
+                        boss_telegraph_state=boss_telegraph_state,
+                        combat_log=combat_log,
+                        rng=_rng if isinstance(_rng, random.Random) else None,
+                        source="item_throw_reaction",
+                        apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
+                    )
+                    if rx_throw:
+                        reaction_superseded_ailment = bool(rx_throw.get("skip_signature_ailment"))
+                        if rx_throw.get("bonus_damage_applied"):
+                            ctx["total_enemy_damage"] += int(rx_throw.get("applied_bonus_damage", 0) or 0)
+                if parsed_item.get("inflict_status") and not (rx_throw and rx_throw.get("skip_signature_ailment")):
                     for inf_st in parsed_item["inflict_status"]:
                         _apply_status_or_boss_surge(target_enemy, str(inf_st), boss_telegraph_state, combat_log, source="item_throw")
             elif parsed_item.get("hp_restore", 0) > 0 or parsed_item.get("mp_restore", 0) > 0 or parsed_item.get("cure_status") or parsed_item.get("buffs"):
@@ -1268,8 +1297,10 @@ def resolve_player_step(
             if tier in ("crit_success", "success"):
                 reduced_armor = dict(enemy_armor)
                 reduced_armor["base_dt"] = int(reduced_armor.get("base_dt", 0) * 0.60)
+                reduced_armor["base_magic_dt"] = int(reduced_armor.get("base_magic_dt", 0) * 0.60)
                 cs_enemy_attrs = dict(enemy_attrs)
                 cs_enemy_attrs["base_dt"] = int(cs_enemy_attrs.get("base_dt", 0) * 0.60)
+                cs_enemy_attrs["base_magic_dt"] = int(cs_enemy_attrs.get("base_magic_dt", 0) * 0.60)
                 raw_cs_tdt = cs_enemy_attrs.get("type_dt")
                 if isinstance(raw_cs_tdt, dict):
                     cs_enemy_attrs["type_dt"] = {
@@ -1296,10 +1327,49 @@ def resolve_player_step(
                 if float(tactical_res.get("matchup_mult", 1.0) or 1.0) > 1.0:
                     mult *= float(_target_intel_r1.get("weakness_dmg_mult", 1.0) or 1.0)
                 cs_dmg = max(6, int(round(tactical_res["damage"] * mult)))
+                pre_hp_cs = int(target_enemy.get("hp", 0) or 0)
+                pre_sub_cs = bool(target_enemy.get("is_subdued_ready"))
                 applied_dmg = apply_damage_to_enemy(target_enemy, cs_dmg)
                 ctx["total_enemy_damage"] += applied_dmg
                 if applied_dmg > 0:
                     _record_step_hit(ctx, acting_char_data, target_enemy, applied_dmg, is_weapon_attack=True, pips_already_updated=is_anom_combat)
+                    cs_in_dt, cs_in_sub = resolve_weapon_hit_damage_channel(cs_weapon_meta, action.get("attack_type"))
+                    rx_cs = apply_elemental_reaction_on_hit(
+                        target_enemy,
+                        cs_in_dt,
+                        applied_dmg,
+                        target_attrs=cs_enemy_attrs,
+                        attack_subtype=cs_in_sub,
+                        weather_applies_wet=bool(wx_wet_active_p and is_combat_target_wet(target_enemy, ctx)),
+                        boss_telegraph_state=boss_telegraph_state,
+                        combat_log=combat_log,
+                        rng=_rng if isinstance(_rng, random.Random) else None,
+                        source="elemental_reaction",
+                        apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
+                    )
+                    if rx_cs:
+                        reaction_superseded_ailment = bool(rx_cs.get("skip_signature_ailment"))
+                        if rx_cs.get("bonus_damage_applied"):
+                            ctx["total_enemy_damage"] += int(rx_cs.get("applied_bonus_damage", 0) or 0)
+                    was_nl_cs = bool(is_non_lethal_active or target_enemy.get("sparring") or acting_char_data.get("is_non_lethal"))
+                    mercy_ov_cs = bool(
+                        was_nl_cs
+                        and (
+                            applied_dmg < cs_dmg
+                            or (not pre_sub_cs and bool(target_enemy.get("is_subdued_ready")))
+                            or (pre_hp_cs <= 1 and applied_dmg == 0)
+                        )
+                    )
+                    ls_rate_cs = min(0.12, max(0.0, float(player_attrs.get("lifesteal", 0.0) or 0.0)))
+                    if ls_rate_cs > 0.0 and _cs_band_chk in ("melee", "reach") and not mercy_ov_cs:
+                        ls_heal_cs = int(round(applied_dmg * ls_rate_cs))
+                        if ls_heal_cs > 0:
+                            old_hp_cs = int(acting_char_data.get("hp", 0) or 0)
+                            acting_char_data["hp"] = min(eff_max_hp, old_hp_cs + ls_heal_cs)
+                            gained_cs = acting_char_data["hp"] - old_hp_cs
+                            if gained_cs > 0:
+                                player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + gained_cs
+                                combat_log.append(f"🩸 **{acting_char_name}** drained **+{gained_cs} HP** via Lifesteal!")
                 lbl_low = str(action.get("label", "")).lower()
                 if any(w in lbl_low for w in ("eye", "eyes", "head", "face", "visor", "sensor", "helm")):
                     part_status = "Blinded [-25% ACC] [2 turns]"
@@ -1416,7 +1486,37 @@ def resolve_player_step(
                 _shred_m, _attr_m = _pre_mark_anomalous_hit(
                     target_enemy, int(_basic_info.get("stability_shred", 12) or 12), _basic_info.get("attack_attribute", p_attr)
                 )
-                apply_damage_to_enemy(target_enemy, m_dmg)
+                pre_hp_m = int(target_enemy.get("hp", 0) or 0)
+                pre_sub_m = bool(target_enemy.get("is_subdued_ready"))
+                actual_m_dmg = apply_damage_to_enemy(target_enemy, m_dmg)
+                in_dtype_m, in_subtype_m = resolve_weapon_hit_damage_channel(eff_weapon_meta, attack_type)
+                rx_m = (
+                    apply_elemental_reaction_on_hit(
+                        target_enemy,
+                        in_dtype_m,
+                        actual_m_dmg,
+                        target_attrs=enemy_attrs,
+                        attack_subtype=in_subtype_m,
+                        weather_applies_wet=bool(wx_wet_active_p and is_combat_target_wet(target_enemy, ctx)),
+                        boss_telegraph_state=boss_telegraph_state,
+                        combat_log=combat_log,
+                        rng=_rng if isinstance(_rng, random.Random) else None,
+                        source="elemental_reaction",
+                        apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
+                    )
+                    if actual_m_dmg > 0
+                    else None
+                )
+                if rx_m:
+                    reaction_superseded_ailment = bool(rx_m.get("skip_signature_ailment"))
+                    rx_shred_pct = float(rx_m.get("bonus_stability_shred_pct", 0.0) or 0.0)
+                    if is_anom_combat and rx_shred_pct > 0.0:
+                        _shred_m = int(round(_shred_m * (1.0 + rx_shred_pct)))
+                        if not target_enemy.get("is_breached") and int(target_enemy.get("max_stability", 0) or 0) > 0:
+                            if int(target_enemy.get("stability", 100)) - _shred_m <= 0:
+                                target_enemy["_will_breach_this_hit"] = True
+                    if rx_m.get("bonus_damage_applied"):
+                        ctx["total_enemy_damage"] += int(rx_m.get("applied_bonus_damage", 0) or 0)
                 _post_resolve_anomalous_hit(target_enemy, _shred_m, _attr_m)
                 _record_step_hit(
                     ctx,
@@ -1426,6 +1526,48 @@ def resolve_player_step(
                     is_weapon_attack=True,
                     pips_already_updated=is_anom_combat,
                 )
+
+                # Tactical hooks: Melee Lifesteal (capped at 12%, skipped on non-lethal mercy overflow)
+                was_nl_m = bool(is_non_lethal_active or target_enemy.get("sparring") or acting_char_data.get("is_non_lethal"))
+                mercy_ov_m = bool(
+                    was_nl_m
+                    and (
+                        actual_m_dmg < m_dmg
+                        or (not pre_sub_m and bool(target_enemy.get("is_subdued_ready")))
+                        or (pre_hp_m <= 1 and actual_m_dmg == 0)
+                    )
+                )
+                ls_rate_m = min(0.12, max(0.0, float(player_attrs.get("lifesteal", 0.0) or 0.0)))
+                if ls_rate_m > 0.0 and _melee_band_chk in ("melee", "reach") and actual_m_dmg > 0 and not mercy_ov_m:
+                    ls_heal_m = int(round(actual_m_dmg * ls_rate_m))
+                    if ls_heal_m > 0:
+                        old_hp_m = int(acting_char_data.get("hp", 0) or 0)
+                        acting_char_data["hp"] = min(eff_max_hp, old_hp_m + ls_heal_m)
+                        gained_m = acting_char_data["hp"] - old_hp_m
+                        if gained_m > 0:
+                            player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + gained_m
+                            combat_log.append(f"🩸 **{acting_char_name}** drained **+{gained_m} HP** via Lifesteal!")
+
+                # Tactical hooks: Standard-combat poise_shred stagger proc (capped 25%, Boss Stagger Surge safe)
+                poise_stag_ch = min(0.25, max(0.0, float(player_attrs.get("poise_shred_stagger_chance", 0.0) or 0.0)))
+                if (
+                    not is_anom_combat
+                    and not reaction_superseded_ailment
+                    and poise_stag_ch > 0.0
+                    and actual_m_dmg > 0
+                    and target_enemy.get("hp", 0) > 0
+                    and _rng.random() < poise_stag_ch
+                ):
+                    _apply_status_or_boss_surge(
+                        target_enemy,
+                        "Staggered [1 turn]",
+                        boss_telegraph_state,
+                        combat_log,
+                        source="poise_shred",
+                    )
+                    combat_log.append(
+                        f"💥 **{acting_char_name}**'s heavy poise-shredding blow **Staggered** **{target_enemy['name']}**!"
+                    )
 
                 tags_log = []
                 if tactical_res.get("dual_wield") or action_stance == "dual_wield" or action.get("dual_wield"):
@@ -1518,7 +1660,7 @@ def resolve_player_step(
                 apply_status_effect(acting_char_data, "Staggered [1 turn]", source="counter")
                 combat_log.append(f"🛡️ **{target_enemy['name']}**'s heavy tank armor countered the blow! **{acting_char_name}** is Staggered!")
 
-        if is_anom_combat and ctx["turn_hit_landed"] and target_enemy and target_enemy.get("hp", 0) > 0:
+        if not reaction_superseded_ailment and is_anom_combat and ctx["turn_hit_landed"] and target_enemy and target_enemy.get("hp", 0) > 0:
             for db_proc in (anom_passives.get("on_hit_debuffs") or []):
                 if isinstance(db_proc, dict) and db_proc.get("status") and _rng.random() < float(db_proc.get("chance", 0.20)):
                     try_inflict_status(target_enemy, enemy_attrs, f"{db_proc['status']} [2 turns]", combat_log)
@@ -1532,7 +1674,7 @@ def resolve_player_step(
             and (h.get("result") or {}).get("is_weapon_attack")
             for h in (ctx.get("_step_hits") or ())[step_hits_start:]
         )
-        if sig_on_hit_debuffs and step_weapon_hit_landed and target_enemy and target_enemy.get("hp", 0) > 0:
+        if not reaction_superseded_ailment and sig_on_hit_debuffs and step_weapon_hit_landed and target_enemy and target_enemy.get("hp", 0) > 0:
             sig_rng = _rng if isinstance(_rng, random.Random) else None
             for db_proc in sig_on_hit_debuffs:
                 if isinstance(db_proc, dict) and db_proc.get("status") and _rng.random() < float(db_proc.get("chance", 0.20) or 0.0):
