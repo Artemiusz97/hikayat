@@ -13,6 +13,7 @@ from typing import Any, Literal, Mapping, Sequence
 from mechanics.characters.physical_state import is_erotic_intimate_contact
 from mechanics.combat.simulation_room import is_session_in_combat_sim
 from mechanics.intimacy.desire_room import is_session_in_desire_room
+from mechanics.narrative.quests.heat_engine import _is_v2_dossier
 from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
 from mechanics.narrative.quests.quest_engines import normalize_quest_locale
 from mechanics.world.locations.hierarchy import get_clean_leaf_location
@@ -267,11 +268,103 @@ def _redact_terms(text: str, forbidden_terms: Sequence[str], replacement: str = 
     out = str(text or "")
     for term in forbidden_terms:
         clean_t = str(term or "").strip()
-        if len(clean_t) < 3:
+        if not clean_t:
             continue
-        pat = re.compile(rf"(?<!\w){re.escape(clean_t)}(?!\w)", re.IGNORECASE)
-        out = pat.sub(replacement, out)
+        is_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in clean_t)
+        if not is_cjk and len(clean_t) < 2:
+            continue
+        if is_cjk:
+            out = re.compile(re.escape(clean_t), re.IGNORECASE).sub(replacement, out)
+        else:
+            pat = re.compile(rf"(?<!\w){re.escape(clean_t)}(?!\w)", re.IGNORECASE)
+            out = pat.sub(replacement, out)
     return re.sub(r"\s{2,}", " ", out).strip()
+
+
+def _extract_v2_firewall_buckets(
+    active_dossier: Mapping[str, Any] | None,
+) -> tuple[bool, bool, bool, list[str], list[str], list[str]]:
+    """Return `(secret_active, loc_hidden, culprit_hidden, id_tokens, loc_terms, culprit_terms)` for v2 dossiers."""
+    dos = active_dossier if isinstance(active_dossier, Mapping) else {}
+    climax = dos.get("climax_spec") if isinstance(dos.get("climax_spec"), Mapping) else {}
+    sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
+    climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+    loc_hidden = not bool(climax_sg.get("is_location_known", False))
+    culprit_hidden = not bool(climax_sg.get("is_culprit_known", False))
+
+    id_tokens: list[str] = []
+    loc_terms: list[str] = []
+    culprit_terms: list[str] = []
+
+    def _add(bucket: list[str], val: Any, min_len: int = 2) -> None:
+        s = str(val or "").strip()
+        if len(s) >= min_len and all(s.lower() != existing.lower() for existing in bucket):
+            bucket.append(s)
+
+    def _add_loc(raw: Any) -> None:
+        txt = str(raw or "").strip()
+        if not txt:
+            return
+        _add(loc_terms, txt, min_len=3)
+        parts = [p.strip() for p in re.split(r"\s*(?:➔|->|✖)\s*", txt) if p.strip()]
+        if parts:
+            _add(loc_terms, parts[-1], min_len=3)
+
+    if loc_hidden:
+        _add(id_tokens, climax_sg.get("node_id") or climax.get("node_id"), min_len=3)
+        _add_loc(climax.get("location"))
+        _add_loc(climax.get("target_location"))
+        for k in ("location_name", "node_label", "location"):
+            _add_loc(climax_sg.get(k))
+        for unk in (sg.get("unknowns") or ()):
+            if isinstance(unk, Mapping) and not unk.get("resolved") and str(unk.get("kind") or "") in ("unknown_location", "locked_access"):
+                tv = unk.get("truth_value") if isinstance(unk.get("truth_value"), Mapping) else {}
+                _add(id_tokens, tv.get("node_id"), min_len=3)
+                _add_loc(tv.get("location_display"))
+
+    if culprit_hidden:
+        _add(id_tokens, climax_sg.get("culprit_npc_id"), min_len=3)
+        for cand in (
+            climax_sg.get("culprit_name"),
+            climax_sg.get("culprit_label"),
+            climax.get("true_culprit"),
+            climax.get("target_npc"),
+            dos.get("target_npc"),
+        ):
+            nm = str(cand or "").strip()
+            if nm and nm.lower() not in ("adversary", "unknown", "none"):
+                _add(culprit_terms, nm, min_len=2)
+        cb = dos.get("cast_bindings") if isinstance(dos.get("cast_bindings"), Mapping) else {}
+        if isinstance(cb.get("target"), Mapping):
+            _add(culprit_terms, cb["target"].get("name"), min_len=2)
+        for unk in (sg.get("unknowns") or ()):
+            if isinstance(unk, Mapping) and not unk.get("resolved") and str(unk.get("kind") or "") == "unknown_identity":
+                tv = unk.get("truth_value") if isinstance(unk.get("truth_value"), Mapping) else {}
+                _add(id_tokens, tv.get("npc_id"), min_len=3)
+                _add(culprit_terms, tv.get("npc_name"), min_len=2)
+
+    id_tokens.sort(key=len, reverse=True)
+    loc_terms.sort(key=len, reverse=True)
+    culprit_terms.sort(key=len, reverse=True)
+    return (loc_hidden or culprit_hidden), loc_hidden, culprit_hidden, id_tokens, loc_terms, culprit_terms
+
+
+def _redact_story_secrets(
+    text: str,
+    *,
+    id_tokens: Sequence[str] = (),
+    loc_terms: Sequence[str] = (),
+    culprit_terms: Sequence[str] = (),
+) -> str:
+    out = str(text or "")
+    for tok in id_tokens:
+        if tok:
+            out = re.compile(re.escape(tok), re.IGNORECASE).sub("", out)
+    if loc_terms:
+        out = _redact_terms(out, loc_terms, "an unknown location")
+    if culprit_terms:
+        out = _redact_terms(out, culprit_terms, "the hidden figure")
+    return re.sub(r"\s{2,}", " ", out).strip(" -;,|")
 
 
 def _clamp_words(text: str, max_words: int) -> str:
@@ -376,25 +469,29 @@ def _extract_secret_firewall_terms(
 ) -> tuple[bool, list[str]]:
     dos = active_dossier if isinstance(active_dossier, Mapping) else {}
     climax = dos.get("climax_spec") if isinstance(dos.get("climax_spec"), Mapping) else {}
-    gate_mode = str(climax.get("gate_type") or climax.get("gate_mode") or "").strip().lower()
-    is_unlocked = bool(climax.get("is_unlocked") or climax.get("climax_unlocked"))
-    secret_active = gate_mode == "secret" and not is_unlocked
+    if _is_v2_dossier(dos):
+        secret_active, _loc_h, _culp_h, id_toks, loc_terms, culprit_terms = _extract_v2_firewall_buckets(dos)
+        terms = list(id_toks) + list(loc_terms) + list(culprit_terms)
+    else:
+        gate_mode = str(climax.get("gate_type") or climax.get("gate_mode") or "").strip().lower()
+        is_unlocked = bool(climax.get("is_unlocked") or climax.get("climax_unlocked"))
+        secret_active = gate_mode == "secret" and not is_unlocked
 
-    terms: list[str] = []
-    if secret_active:
-        for candidate in (
-            climax.get("true_culprit"),
-            climax.get("target_npc"),
-            dos.get("target_npc"),
-        ):
-            nm = str(candidate or "").strip()
-            if nm and nm.lower() not in ("adversary", "unknown", "none"):
-                terms.append(nm)
-        twist = dos.get("twist_spec") if isinstance(dos.get("twist_spec"), Mapping) else {}
-        for tk in ("true_culprit", "culprit", "name"):
-            t_nm = str(twist.get(tk) or "").strip()
-            if t_nm:
-                terms.append(t_nm)
+        terms = []
+        if secret_active:
+            for candidate in (
+                climax.get("true_culprit"),
+                climax.get("target_npc"),
+                dos.get("target_npc"),
+            ):
+                nm = str(candidate or "").strip()
+                if nm and nm.lower() not in ("adversary", "unknown", "none"):
+                    terms.append(nm)
+            twist = dos.get("twist_spec") if isinstance(dos.get("twist_spec"), Mapping) else {}
+            for tk in ("true_culprit", "culprit", "name"):
+                t_nm = str(twist.get(tk) or "").strip()
+                if t_nm:
+                    terms.append(t_nm)
 
     chapter = int(_get_session_field(session, "current_chapter", 1) or 1)
     is_pro = str(_get_session_field(session, "campaign_phase", "")).lower() == "prologue"
@@ -479,12 +576,36 @@ def build_gm_story_brief(
     is_prologue = phase == "prologue" or is_prologue_quest(active_dossier)
     goals_veiled = is_prologue or bool(_get_session_field(sess, "campaign_end_goals_veiled", False))
 
-    secret_active, secret_terms = _extract_secret_firewall_terms(sess, spine, active_dossier)
+    is_v2 = _is_v2_dossier(active_dossier)
+    v2_loc_hidden = False
+    v2_culp_hidden = False
+    v2_id_tokens: list[str] = []
+    v2_loc_terms: list[str] = []
+    v2_culp_terms: list[str] = []
+    if is_v2:
+        secret_active, v2_loc_hidden, v2_culp_hidden, v2_id_tokens, v2_loc_terms, v2_culp_terms = _extract_v2_firewall_buckets(active_dossier)
+        _, all_fw_terms = _extract_secret_firewall_terms(sess, spine, active_dossier)
+        # Merge mastermind/non-v2 terms into culprit redactions without duplicating location/id tokens.
+        existing_low = {t.lower() for t in (*v2_id_tokens, *v2_loc_terms, *v2_culp_terms)}
+        for extra_t in all_fw_terms:
+            if extra_t.lower() not in existing_low:
+                v2_culp_terms.append(extra_t)
+                existing_low.add(extra_t.lower())
+        secret_terms = []
+    else:
+        secret_active, secret_terms = _extract_secret_firewall_terms(sess, spine, active_dossier)
     veiled_goal_terms = _extract_veiled_goal_terms(sess) if goals_veiled else []
 
     def _clean(raw: Any) -> str:
         txt = _scrub_story_prose(raw)
-        if secret_terms:
+        if is_v2:
+            txt = _redact_story_secrets(
+                txt,
+                id_tokens=v2_id_tokens,
+                loc_terms=v2_loc_terms,
+                culprit_terms=v2_culp_terms,
+            )
+        elif secret_terms:
             txt = _redact_terms(txt, secret_terms, "the hidden figure")
         if veiled_goal_terms:
             txt = _redact_terms(txt, veiled_goal_terms, "the deeper thread ahead")
@@ -519,17 +640,30 @@ def build_gm_story_brief(
         if dq_clean:
             lines.append(f"Dramatic Question: {_clamp_words(dq_clean, 24)}")
     elif not is_prologue:
-        main_obj = _clean(climax.get("main_objective_text") or "")
+        sg = climax.get("situation_graph") if is_v2 and isinstance(climax.get("situation_graph"), Mapping) else {}
+        main_obj = _clean(sg.get("goal_summary") or climax.get("main_objective_text") or "")
         if main_obj:
             lines.append(f"Dramatic Question: What will it cost to resolve {_clamp_words(main_obj, 18)}?")
 
     lines.append(_TONE_NOTES.get(tone_bucket, _TONE_NOTES["fantasy"]))
-    firewall_line = (
-        "Spoiler Firewall: Do NOT reveal or confirm the hidden culprit's name or twist in prose/dialogue; "
-        "use pattern clues, suspicion, and dramatic irony only."
-        if secret_active
-        else ""
-    )
+    if secret_active:
+        if is_v2 and v2_loc_hidden and v2_culp_hidden:
+            firewall_line = (
+                "Spoiler Firewall: Do NOT reveal or confirm the hidden culprit or secret destination in prose/dialogue; "
+                "use pattern clues, suspicion, and dramatic irony only."
+            )
+        elif is_v2 and v2_loc_hidden and not v2_culp_hidden:
+            firewall_line = (
+                "Spoiler Firewall: Do NOT reveal or confirm the hidden destination in prose/dialogue; "
+                "use leads, suspicion, and dramatic irony only."
+            )
+        else:
+            firewall_line = (
+                "Spoiler Firewall: Do NOT reveal or confirm the hidden culprit's name or twist in prose/dialogue; "
+                "use pattern clues, suspicion, and dramatic irony only."
+            )
+    else:
+        firewall_line = ""
     if firewall_line:
         lines.append(firewall_line)
 
@@ -652,19 +786,37 @@ def _collect_dossier_locations_and_npcs(
                     _add_npc(entry.get("name"))
         climax = active_dossier.get("climax_spec")
         if isinstance(climax, Mapping):
-            if climax.get("is_unlocked") or climax.get("climax_unlocked"):
-                _add_loc(climax.get("location"))
-                _add_npc(climax.get("target_npc"))
-            for st in (climax.get("main_stages") or ()):
-                if not isinstance(st, Mapping):
-                    continue
-                if str(st.get("status") or "").lower() == "active":
-                    _add_loc(st.get("target_location"))
-                    _add_npc(st.get("target_npc"))
-                    for src in (st.get("clue_sources") or ()):
-                        if isinstance(src, Mapping) and str(src.get("status") or "open").lower() == "open":
-                            _add_loc(src.get("location"))
-                            _add_npc(src.get("npc_name"))
+            if _is_v2_dossier(active_dossier):
+                sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
+                climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+                loc_known = bool(climax_sg.get("is_location_known", False))
+                culp_known = bool(climax_sg.get("is_culprit_known", False))
+                if loc_known:
+                    _add_loc(climax.get("location"))
+                if culp_known:
+                    _add_npc(climax.get("target_npc"))
+                secret_nid = str(climax_sg.get("node_id") or climax.get("node_id") or "").strip()
+                secret_npc_id = str(climax_sg.get("culprit_npc_id") or "").strip()
+                for anc in (sg.get("anchors") or ()):
+                    if isinstance(anc, Mapping) and str(anc.get("status") or "open").lower() in ("open", "active"):
+                        if loc_known or str(anc.get("node_id") or "").strip() != secret_nid:
+                            _add_loc(anc.get("location"))
+                        if culp_known or str(anc.get("npc_id") or "").strip() != secret_npc_id:
+                            _add_npc(anc.get("npc_name"))
+            else:
+                if climax.get("is_unlocked") or climax.get("climax_unlocked"):
+                    _add_loc(climax.get("location"))
+                    _add_npc(climax.get("target_npc"))
+                for st in (climax.get("main_stages") or ()):
+                    if not isinstance(st, Mapping):
+                        continue
+                    if str(st.get("status") or "").lower() == "active":
+                        _add_loc(st.get("target_location"))
+                        _add_npc(st.get("target_npc"))
+                        for src in (st.get("clue_sources") or ()):
+                            if isinstance(src, Mapping) and str(src.get("status") or "open").lower() == "open":
+                                _add_loc(src.get("location"))
+                                _add_npc(src.get("npc_name"))
 
     if isinstance(active_quest, Mapping):
         _add_loc(active_quest.get("target_location"))
@@ -703,6 +855,20 @@ def resolve_story_director_scene_gate(
     climax = active_dossier.get("climax_spec") if isinstance(active_dossier, Mapping) and isinstance(active_dossier.get("climax_spec"), Mapping) else {}
     if bool(climax.get("is_unlocked") or climax.get("climax_unlocked")):
         return "full"
+    if _is_v2_dossier(active_dossier):
+        sg_gate = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
+        climax_sg_gate = sg_gate.get("climax") if isinstance(sg_gate.get("climax"), Mapping) else {}
+        if bool(climax_sg_gate.get("is_location_known") and climax_sg_gate.get("is_culprit_known")):
+            return "full"
+        c_oid = str(climax_sg_gate.get("objective_id") or "").strip()
+        if c_oid:
+            for obj_g in (sg_gate.get("objectives") or ()):
+                if (
+                    isinstance(obj_g, Mapping)
+                    and str(obj_g.get("obj_id") or obj_g.get("objective_id") or "").strip() == c_oid
+                    and str(obj_g.get("status") or "").strip().lower() in ("open", "active")
+                ):
+                    return "full"
     for st in (climax.get("main_stages") or ()):
         if isinstance(st, Mapping) and st.get("is_climax_stage") and str(st.get("status") or "").lower() == "active":
             return "full"
@@ -764,6 +930,50 @@ def compute_tension_register(
         return "Opening Thread"
 
     chapter = int(_get_session_field(sess, "current_chapter", 1) or 1)
+    if _is_v2_dossier(dos):
+        sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
+        climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+        climax_obj_id = str(climax_sg.get("objective_id") or "").strip()
+        completed_count = 0
+        climax_obj_active = False
+        for obj in (sg.get("objectives") or ()):
+            if not isinstance(obj, Mapping):
+                continue
+            o_id = str(obj.get("obj_id") or obj.get("objective_id") or "").strip()
+            o_stat = str(obj.get("status") or "").strip().lower()
+            if o_stat in ("completed", "done", "bypassed"):
+                completed_count += 1
+            elif climax_obj_id and o_id == climax_obj_id and o_stat in ("open", "active"):
+                climax_obj_active = True
+        for anc in (sg.get("anchors") or ()):
+            if isinstance(anc, Mapping) and str(anc.get("status") or "").strip().lower() in ("claimed", "completed", "done"):
+                completed_count += 1
+        staged_v2 = pre.get("staged_advances")
+        if staged_v2:
+            completed_count += 1
+        if pre.get("completed_sub_quests"):
+            completed_count += len(pre.get("completed_sub_quests") or ())
+        climax_ready = bool(
+            climax.get("is_unlocked")
+            or climax.get("climax_unlocked")
+            or pre.get("climax_unlocked")
+            or (climax_sg.get("is_location_known") and climax_sg.get("is_culprit_known"))
+            or climax_sg.get("sequence_broken")
+            or climax_obj_active
+            or chapter == 10
+        )
+        if climax_ready:
+            return "Convergence Point"
+        heat = sg.get("heat") if isinstance(sg.get("heat"), Mapping) else {}
+        heat_enabled = bool(heat.get("enabled")) and not bool(heat.get("paused"))
+        heat_filled = int(heat.get("filled") or 0)
+        is_peak_v2 = bool(climax.get("is_peak") or _get_session_field(sess, "is_peak_chapter", False))
+        if (heat_enabled and heat_filled >= 2) or (is_peak_v2 and completed_count >= 1):
+            return "Opposition Closing In"
+        if completed_count >= 1 or chapter >= 3:
+            return "Deepening Web"
+        return "Opening Thread"
+
     main_stages = [s for s in (climax.get("main_stages") or ()) if isinstance(s, Mapping)]
     completed_indices: set[int] = set()
     climax_stage_active = False
@@ -823,11 +1033,30 @@ def build_chapter_story_thread(
     pre = pre_turn_quest_res if isinstance(pre_turn_quest_res, Mapping) else {}
     climax = dos.get("climax_spec") if isinstance(dos.get("climax_spec"), Mapping) else {}
 
-    _, secret_terms = _extract_secret_firewall_terms(session if isinstance(session, Mapping) else {}, None, dos)
+    is_v2 = _is_v2_dossier(dos)
+    if is_v2:
+        _sec_act, _lh, _ch, v2_id_tokens, v2_loc_terms, v2_culp_terms = _extract_v2_firewall_buckets(dos)
+        _, all_fw_terms = _extract_secret_firewall_terms(session if isinstance(session, Mapping) else {}, None, dos)
+        existing_low = {t.lower() for t in (*v2_id_tokens, *v2_loc_terms, *v2_culp_terms)}
+        for extra_t in all_fw_terms:
+            if extra_t.lower() not in existing_low:
+                v2_culp_terms.append(extra_t)
+                existing_low.add(extra_t.lower())
 
-    def _clean(raw: Any) -> str:
-        txt = _scrub_story_prose(raw)
-        return _redact_terms(txt, secret_terms, "the hidden figure") if secret_terms else txt
+        def _clean(raw: Any) -> str:
+            txt = _scrub_story_prose(raw)
+            return _redact_story_secrets(
+                txt,
+                id_tokens=v2_id_tokens,
+                loc_terms=v2_loc_terms,
+                culprit_terms=v2_culp_terms,
+            )
+    else:
+        _, secret_terms = _extract_secret_firewall_terms(session if isinstance(session, Mapping) else {}, None, dos)
+
+        def _clean(raw: Any) -> str:
+            txt = _scrub_story_prose(raw)
+            return _redact_terms(txt, secret_terms, "the hidden figure") if secret_terms else txt
 
     established: list[str] = []
     seen_low: set[str] = set()
@@ -842,16 +1071,46 @@ def build_chapter_story_thread(
             established.append(cleaned)
 
     active_stage_label = ""
-    main_stages = [s for s in (climax.get("main_stages") or ()) if isinstance(s, Mapping)]
-    for st in main_stages:
-        status = str(st.get("status") or "").strip().lower()
-        if st.get("completed") or status in ("completed", "bypassed"):
-            bc = st.get("beat_contract") if isinstance(st.get("beat_contract"), Mapping) else {}
-            kc = st.get("key_clue") if isinstance(st.get("key_clue"), Mapping) else {}
-            fact = bc.get("reveal") or kc.get("lead_text") or st.get("stage_label") or st.get("label")
-            _add_fact(fact)
-        elif status == "active" and not active_stage_label:
-            active_stage_label = _clean(st.get("stage_label") or st.get("label") or "")
+    heat_pressure_note = ""
+    if is_v2:
+        sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
+        climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+        climax_unlocked = bool(climax_sg.get("is_location_known") and climax_sg.get("is_culprit_known"))
+        climax_oid = str(climax_sg.get("objective_id") or "").strip()
+        for obj in (sg.get("objectives") or ()):
+            if not isinstance(obj, Mapping):
+                continue
+            oid = str(obj.get("obj_id") or obj.get("objective_id") or "").strip()
+            o_stat = str(obj.get("status") or "").strip().lower()
+            if o_stat in ("completed", "done", "bypassed"):
+                _add_fact(obj.get("label"))
+            elif o_stat in ("open", "active") and not active_stage_label:
+                if climax_oid and oid == climax_oid and not climax_unlocked:
+                    continue
+                active_stage_label = _clean(obj.get("label") or "")
+        for anc in (sg.get("anchors") or ()):
+            if isinstance(anc, Mapping) and str(anc.get("status") or "").strip().lower() in ("claimed", "completed", "done"):
+                _add_fact(anc.get("reveal_fact") or anc.get("label"))
+        heat = sg.get("heat") if isinstance(sg.get("heat"), Mapping) else {}
+        if bool(heat.get("enabled")) and not bool(heat.get("paused")):
+            h_filled = int(heat.get("filled") or 0)
+            if h_filled >= 6:
+                heat_pressure_note = "Opposition forces are actively moving on the trail."
+            elif h_filled >= 4:
+                heat_pressure_note = "Scrutiny has tightened and local contacts grow guarded."
+            elif h_filled >= 2:
+                heat_pressure_note = "Watchful eyes have begun noticing recent moves."
+    else:
+        main_stages = [s for s in (climax.get("main_stages") or ()) if isinstance(s, Mapping)]
+        for st in main_stages:
+            status = str(st.get("status") or "").strip().lower()
+            if st.get("completed") or status in ("completed", "bypassed"):
+                bc = st.get("beat_contract") if isinstance(st.get("beat_contract"), Mapping) else {}
+                kc = st.get("key_clue") if isinstance(st.get("key_clue"), Mapping) else {}
+                fact = bc.get("reveal") or kc.get("lead_text") or st.get("stage_label") or st.get("label")
+                _add_fact(fact)
+            elif status == "active" and not active_stage_label:
+                active_stage_label = _clean(st.get("stage_label") or st.get("label") or "")
 
     # Merge in-memory pre-turn dry-run results (immune to persist_db=False rollback).
     staged = pre.get("staged_advances")
@@ -880,7 +1139,12 @@ def build_chapter_story_thread(
             if isinstance(kc_item, Mapping):
                 _add_fact(kc_item.get("lead_text") or kc_item.get("title"))
 
-    main_obj = _clean(climax.get("main_objective_text") or dos.get("objective") or "")
+    sg_goal = (
+        climax["situation_graph"].get("goal_summary")
+        if is_v2 and isinstance(climax.get("situation_graph"), Mapping)
+        else ""
+    )
+    main_obj = _clean(sg_goal or climax.get("main_objective_text") or dos.get("objective") or "")
     teaser = _clean(climax.get("masked_climax_teaser") or "")
 
     if not established and not active_stage_label and not main_obj:
@@ -910,6 +1174,8 @@ def build_chapter_story_thread(
         if teaser and teaser.lower() not in bridge_line.lower():
             bridge_line = f"{bridge_line} before {teaser}"
         lines.append(f"Why This Stage Matters Now: {bridge_line}.")
+    if heat_pressure_note:
+        lines.append(f"Opposition Pressure: {heat_pressure_note}")
     return "\n".join(lines)
 
 

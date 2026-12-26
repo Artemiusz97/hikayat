@@ -2978,10 +2978,12 @@ def build_fog_of_war_quest_prompt_block(
             lines.append(f"[CAMPAIGN CHAPTER {cur_ch}{peak_tag} FOCUS]: {pacing}")
 
     sess_obj = session if isinstance(session, dict) else ((db.get_session(session_id) or {}) if session_id else {})
+    scen_val = str(sess_obj.get("scenario") or "fantasy").strip() or "fantasy"
     lang_val = (
         str(sess_obj.get("narration_language") or sess_obj.get("language") or "en").strip().lower()
         or "en"
     )
+    v2_nodes_by_id: Optional[Dict[str, Mapping[str, Any]]] = None
 
     pre_turn_res = sess_obj.get("_pre_turn_quest_res") if isinstance(sess_obj, dict) else None
     staged_advances = (pre_turn_res.get("staged_advances") or {}) if isinstance(pre_turn_res, dict) else {}
@@ -3010,7 +3012,109 @@ def build_fog_of_war_quest_prompt_block(
                         matching_adv = adv_v
                         break
         fow = build_fog_of_war_quest_payload(session_id, q, dossier=dos, reveal_all=False, session=sess_obj)
-        if fow.get("has_structured_objectives") and fow.get("main_objective"):
+        sit = fow.get("situation")
+        if isinstance(sit, dict):
+            if v2_nodes_by_id is None:
+                v2_nodes_by_id = {
+                    str(n.get("node_id") or "").strip(): n
+                    for n in (db.get_session_world_nodes(session_id) or [])
+                    if isinstance(n, Mapping) and n.get("node_id")
+                }
+            _lk, _ck, _snid, _snpc, id_toks, loc_nms, culp_nms = _collect_v2_secret_terms(dos, v2_nodes_by_id)
+
+            def _scrub_v2_prompt_text(raw_val: Any) -> str:
+                return _scrub_v2_prose(
+                    str(raw_val or ""),
+                    session_id=session_id,
+                    scen_key=scen_val,
+                    reveal_all=False,
+                    id_tokens=id_toks,
+                    loc_names=loc_nms,
+                    culprit_names=culp_nms,
+                )
+
+            open_objs = [
+                o
+                for o in (sit.get("objectives") or [])
+                if isinstance(o, dict) and str(o.get("status") or "").strip().lower() in ("open", "active")
+            ]
+            primary_obj = open_objs[0] if open_objs else None
+            cur_obj_lbl = (
+                _scrub_v2_prompt_text(primary_obj.get("label"))
+                if primary_obj is not None and primary_obj.get("label")
+                else (_scrub_v2_prompt_text(sit.get("goal_summary")) or "Ready for final resolution")
+            )
+
+            open_lead_hints: List[str] = []
+            disc_alt_labels: List[str] = []
+            for obj_item in open_objs:
+                for raw_ld in (obj_item.get("leads") or []):
+                    if not isinstance(raw_ld, dict):
+                        continue
+                    if str(raw_ld.get("status") or "open").strip().lower() not in ("open", "active"):
+                        continue
+                    ld_lbl = _scrub_v2_prompt_text(raw_ld.get("label"))
+                    ld_loc = format_venue_display(str(raw_ld.get("location") or ""), style="prose")
+                    if ld_lbl and ld_loc and ld_loc.lower() not in ld_lbl.lower():
+                        hint = f"{ld_lbl} ({ld_loc})"
+                    else:
+                        hint = ld_lbl
+                    if hint and hint not in open_lead_hints:
+                        open_lead_hints.append(hint)
+                for raw_alt in (obj_item.get("alternates") or []):
+                    if not isinstance(raw_alt, dict) or not raw_alt.get("is_discovered"):
+                        continue
+                    if str(raw_alt.get("status") or "active").strip().lower() not in ("open", "active"):
+                        continue
+                    alt_lbl = _scrub_v2_prompt_text(raw_alt.get("label"))
+                    if alt_lbl and alt_lbl not in disc_alt_labels:
+                        disc_alt_labels.append(alt_lbl)
+
+            just_uncovered_v2: List[str] = []
+            if isinstance(matching_adv, dict):
+                ov_fact = _scrub_v2_prompt_text(matching_adv.get("reveal") or matching_adv.get("key_clue_lead") or "")
+                if ov_fact:
+                    just_uncovered_v2.append(ov_fact)
+                ov_kc_lead = _scrub_v2_prompt_text(matching_adv.get("key_clue_lead") or "")
+                if ov_kc_lead and ov_kc_lead not in just_uncovered_v2:
+                    just_uncovered_v2.append(ov_kc_lead)
+            q_preview_kc_v2 = preview_kc_by_qid.get(qid_str) if isinstance(preview_kc_by_qid, dict) else None
+            if isinstance(q_preview_kc_v2, dict) and q_preview_kc_v2.get("lead_text"):
+                pk_v2 = _scrub_v2_prompt_text(q_preview_kc_v2["lead_text"])
+                if pk_v2 and pk_v2 not in just_uncovered_v2:
+                    just_uncovered_v2.append(pk_v2)
+
+            v2_parts: List[str] = [f"Objective: {cur_obj_lbl}"]
+            if open_lead_hints:
+                v2_parts.append(f"Open Leads: {'; '.join(open_lead_hints[:3])}")
+            if just_uncovered_v2:
+                v2_parts.append(f"Just Uncovered: {'; '.join(just_uncovered_v2[:2])}")
+            if disc_alt_labels:
+                v2_parts.append(f"Alternate Routes: {'; '.join(disc_alt_labels[:2])}")
+            disc_opts_v2 = [
+                f"{_scrub_v2_prompt_text(opt['title'])} [{str(opt.get('role') or 'aid').upper()}]"
+                for opt in (fow.get("optional_objectives") or [])
+                if isinstance(opt, dict) and opt.get("status") == "active" and opt.get("title")
+            ]
+            if disc_opts_v2:
+                v2_parts.append(f"Optional Routes: {'; '.join(disc_opts_v2[:2])}")
+            twist_v2 = sit.get("uncovered_twist")
+            if isinstance(twist_v2, dict) and twist_v2.get("is_discovered") and twist_v2.get("summary"):
+                v2_parts.append(f"Uncovered Twist: {_scrub_v2_prompt_text(twist_v2['summary'])}")
+
+            lines.append(f"- {_scrub_v2_prompt_text(q.get('title') or 'Contract')} ({' | '.join(v2_parts)})")
+
+            heat_view = sit.get("heat")
+            if isinstance(heat_view, dict) and heat_view.get("enabled"):
+                h_filled = int(heat_view.get("filled") or 0)
+                if not heat_view.get("paused") and h_filled >= 2:
+                    hit_seg = 6 if h_filled >= 6 else (4 if h_filled >= 4 else 2)
+                    th_info = get_threat_threshold_text(hit_seg, lang_val)
+                    th_title = sanitize_dossier_prose(re.sub(r"\b\d+/\d+\b", "", str(th_info.get("title") or "")).strip())
+                    raw_dir = re.sub(r"^\[[^\]]+\]\s*:?\s*", "", str(th_info.get("directive") or "")).strip()
+                    clean_dir = sanitize_dossier_prose(re.sub(r"\b\d+/\d+\b", "", raw_dir).strip())
+                    lines.append(f"  [OPPOSITION PRESSURE — {th_title}]: {clean_dir}")
+        elif fow.get("has_structured_objectives") and fow.get("main_objective"):
             mo = fow["main_objective"]
             cur_st_obj = next((s for s in (mo.get("stages") or []) if not s.get("completed")), None)
             cur_st_lbl = (

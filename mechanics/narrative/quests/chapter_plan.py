@@ -14,6 +14,11 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from content import scenario_data
 from models.llm_schemas import ChapterPlan, ChapterPlanClueSource
 from mechanics.system.text_bounds import DISPLAY_TITLE_MAX_LEN, truncate_display_text
+from mechanics.narrative.quests.heat_engine import _is_v2_dossier
+from mechanics.narrative.quests.situation_phrasing import (
+    _generate_validated_situation_phrasing_plan,
+    persist_situation_phrasing_plan_sync,
+)
 from mechanics.narrative.quests.quest_engines import (
     build_engine_lead_approaches,
     get_masked_climax_teaser,
@@ -1615,6 +1620,23 @@ def apply_chapter_plan_to_dossier(
     fresh_dos = db.get_quest_dossier(session_id, quest_id, conn=conn)
     if not fresh_dos:
         return None
+    if _is_v2_dossier(fresh_dos):
+        if plan.get("_kind") == "situation_phrasing" and isinstance(plan.get("plan"), dict):
+            return persist_situation_phrasing_plan_sync(
+                session_id,
+                quest_id,
+                plan["plan"],
+                preserve_non_generic_title=preserve_non_generic_title,
+                conn=conn,
+            )
+        if "stages" not in plan and any(k in plan for k in ("objectives", "anchors", "alternates", "goal_summary")):
+            return persist_situation_phrasing_plan_sync(
+                session_id,
+                quest_id,
+                plan,
+                preserve_non_generic_title=preserve_non_generic_title,
+                conn=conn,
+            )
     q_row = None
     if str(fresh_dos.get("status_stage") or "").strip().lower() != "prewarmed":
         q_row = conn.execute(
@@ -2014,6 +2036,24 @@ async def compile_or_apply_eager_quest_plan(
         dos = dossier or await adb(db.get_quest_dossier, session_id, quest_id)
         if not dos:
             return None
+        if _is_v2_dossier(dos):
+            v2_climax = dos.get("climax_spec") or {}
+            v2_sg = v2_climax.get("situation_graph") or {}
+            if (
+                str(v2_sg.get("tier") or "").strip().lower() == "micro"
+                or v2_climax.get("chapter_plan_applied")
+                or int(dos.get("engaged_flag") or 0) != 0
+            ):
+                return None if defer_apply else dos
+            plan_v2, _ = await _generate_validated_situation_phrasing_plan(
+                session_id, quest_id, timeout_seconds=timeout_seconds, dossier=dos
+            )
+            if plan_v2 is None:
+                return None if defer_apply else dos
+            if defer_apply:
+                return {"_kind": "situation_phrasing", "plan": plan_v2.model_dump()}
+            updated_v2 = await adb(persist_situation_phrasing_plan_sync, session_id, quest_id, plan_v2)
+            return updated_v2 or dos
         if not is_full_arc_blueprint_eligible(
             str(dos.get("family_tier") or ""), str(dos.get("engine") or ""), quest_id
         ):
@@ -2486,6 +2526,21 @@ async def run_background_chapter_plan(session_id: int, quest_id: str) -> Optiona
         dos = await adb(db.get_quest_dossier, session_id, quest_id)
         if not dos:
             return None
+        if _is_v2_dossier(dos):
+            v2_sg = (dos.get("climax_spec") or {}).get("situation_graph") or {}
+            if str(v2_sg.get("tier") or "").strip().lower() == "micro":
+                return dos
+            plan_v2, _ = await _generate_validated_situation_phrasing_plan(
+                session_id, quest_id, timeout_seconds=30.0, dossier=dos
+            )
+            if plan_v2 is None:
+                return dos
+            async with acquire_background_session_lock(session_id) as acquired:
+                if not acquired:
+                    log.debug("Background phrasing skipped DB apply for session %s quest %s: session busy", session_id, quest_id)
+                    return dos
+                updated_v2 = await adb(persist_situation_phrasing_plan_sync, session_id, quest_id, plan_v2)
+                return updated_v2 or dos
         if not is_full_arc_blueprint_eligible(
             str(dos.get("family_tier") or ""), str(dos.get("engine") or ""), quest_id
         ):

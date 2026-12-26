@@ -661,14 +661,24 @@ async def start_adventure(
                         await asyncio.gather(eager_task, return_exceptions=True)
                 if eager_plan:
                     try:
-                        from mechanics.narrative.quests.chapter_plan import apply_chapter_plan_to_dossier
-                        await adb(
-                            apply_chapter_plan_to_dossier,
-                            session_id,
-                            sq_qid,
-                            eager_plan,
-                            preserve_non_generic_title=True,
-                        )
+                        if isinstance(eager_plan, dict) and eager_plan.get("_kind") == "situation_phrasing" and isinstance(eager_plan.get("plan"), dict):
+                            from mechanics.narrative.quests.situation_phrasing import persist_situation_phrasing_plan_sync
+                            await adb(
+                                persist_situation_phrasing_plan_sync,
+                                session_id,
+                                sq_qid,
+                                eager_plan["plan"],
+                                preserve_non_generic_title=True,
+                            )
+                        else:
+                            from mechanics.narrative.quests.chapter_plan import apply_chapter_plan_to_dossier
+                            await adb(
+                                apply_chapter_plan_to_dossier,
+                                session_id,
+                                sq_qid,
+                                eager_plan,
+                                preserve_non_generic_title=True,
+                            )
                     except Exception as _apply_plan_err:
                         log.debug("Ch.1 eager ChapterPlan apply skipped: %s", _apply_plan_err)
             else:

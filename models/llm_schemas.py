@@ -2371,3 +2371,98 @@ class CustomQuestResolutionJudge(DictAccessibleModel):
         if not s or s.lower() in ("none", "null", "undefined", "n/a"):
             return ""
         return s[:400]
+
+
+class SituationPhrasingPlan(DictAccessibleModel):
+    """Lightweight grounded phrasing overlay for untouched Truth Graph v2 quest elements."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = ""
+    goal_summary: str = ""
+    objectives: Dict[str, str] = Field(default_factory=dict)
+    anchors: Dict[str, Dict[str, str]] = Field(default_factory=dict)
+    alternates: Dict[str, str] = Field(default_factory=dict)
+    dramatic_question: str = ""
+    fallout_hook: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_phrasing_envelope(cls, data: Any) -> Any:
+        if isinstance(data, cls):
+            return data
+        if not isinstance(data, dict):
+            return {}
+        d = dict(data)
+        if not d.get("goal_summary"):
+            d["goal_summary"] = d.get("goal") or d.get("objective") or d.get("summary") or ""
+        if not d.get("dramatic_question"):
+            d["dramatic_question"] = d.get("chapter_dramatic_question") or ""
+        if not d.get("fallout_hook"):
+            d["fallout_hook"] = d.get("climax_fallout_hook") or ""
+        return d
+
+    @field_validator("title", "goal_summary", "dramatic_question", "fallout_hook", mode="before")
+    @classmethod
+    def coerce_phrasing_str(cls, v: Any) -> str:
+        if v is None or isinstance(v, (bool, list, dict, int, float)):
+            return ""
+        s = str(v).replace("\x00", "").strip()
+        if not s or s.lower() in ("none", "null", "undefined", "n/a"):
+            return ""
+        return s[:400]
+
+    @field_validator("objectives", "alternates", mode="before")
+    @classmethod
+    def coerce_phrasing_str_map(cls, v: Any) -> Dict[str, str]:
+        if not isinstance(v, dict):
+            return {}
+        out: Dict[str, str] = {}
+        for raw_k, raw_val in v.items():
+            key = str(raw_k or "").replace("\x00", "").strip()
+            if not key:
+                continue
+            text = ""
+            if isinstance(raw_val, str):
+                text = raw_val
+            elif isinstance(raw_val, dict):
+                cand = raw_val.get("label") or raw_val.get("text") or ""
+                if isinstance(cand, str):
+                    text = cand
+            text = text.replace("\x00", "").strip()
+            if not text or text.lower() in ("none", "null", "undefined", "n/a"):
+                continue
+            out[key[:120]] = text[:300]
+        return out
+
+    @field_validator("anchors", mode="before")
+    @classmethod
+    def coerce_phrasing_anchor_map(cls, v: Any) -> Dict[str, Dict[str, str]]:
+        if not isinstance(v, dict):
+            return {}
+        out: Dict[str, Dict[str, str]] = {}
+        for raw_k, raw_val in v.items():
+            key = str(raw_k or "").replace("\x00", "").strip()
+            if not key:
+                continue
+            cleaned: Dict[str, str] = {}
+            if isinstance(raw_val, str):
+                txt = raw_val.replace("\x00", "").strip()
+                if txt and txt.lower() not in ("none", "null", "undefined", "n/a"):
+                    cleaned["label"] = txt[:300]
+            elif isinstance(raw_val, dict):
+                raw_lbl = raw_val.get("label")
+                if isinstance(raw_lbl, str):
+                    lbl = raw_lbl.replace("\x00", "").strip()
+                    if lbl and lbl.lower() not in ("none", "null", "undefined", "n/a"):
+                        cleaned["label"] = lbl[:300]
+                raw_rev = raw_val.get("reveal_fact")
+                if not isinstance(raw_rev, str) or not raw_rev.strip():
+                    raw_rev = raw_val.get("reveal")
+                if isinstance(raw_rev, str):
+                    rev = raw_rev.replace("\x00", "").strip()
+                    if rev and rev.lower() not in ("none", "null", "undefined", "n/a"):
+                        cleaned["reveal_fact"] = rev[:360]
+            if cleaned:
+                out[key[:120]] = cleaned
+        return out
