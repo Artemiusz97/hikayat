@@ -967,7 +967,7 @@ def select_chapter_storylet(
         arc_title = _loc_text(plot.get("title"), loc, str(ch_bp.get("arc_title") or arc_id))
         eff_venue = str(venue_name or ch_bp.get("preferred_location") or plot.get("location_name") or "Main Academy Campus").strip()
         is_peak = bool(ch_idx in SEASONAL_HS_PEAK_CHAPTERS)
-        return {
+        storylet_out: Dict[str, Any] = {
             "chapter": ch_idx,
             "term": term_idx,
             "term_chapter": term_ch,
@@ -996,6 +996,21 @@ def select_chapter_storylet(
             "pacing_directive": obj_text or summary_text,
             "is_term_boundary": is_peak,
         }
+        for meta_key in (
+            "is_agency_quest",
+            "is_adversarial",
+            "track",
+            "faction_scope",
+            "faction_id",
+            "opposition_faction",
+            "tags",
+            "is_cozy",
+        ):
+            for src in (ch_cfg, ch_bp, plot):
+                if meta_key in src and src[meta_key] is not None:
+                    storylet_out[meta_key] = src[meta_key]
+                    break
+        return storylet_out
 
     is_non_combat = bool(scenario_data.is_non_combat_scenario(eff_scen))
 

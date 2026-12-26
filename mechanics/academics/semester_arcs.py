@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import json
 import random
-import re
 import sqlite3
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
@@ -699,23 +698,23 @@ def _expire_and_scar_term_arc_inner(
     }
 
 
-_AGENCY_ARC_RE: re.Pattern[str] = re.compile(
-    r"(?:^|[^a-z0-9])(?:agency|bureau|anomalous|incursion|containment|mcb|cult|cabal|syndicate)(?:$|[^a-z0-9])"
-)
-
-
 def _is_agency_or_anomalous_semester_storylet(storylet: Mapping[str, Any]) -> bool:
     """Return True only when a semester arc storylet explicitly represents agency/anomalous opposition."""
-    if storylet.get("is_agency_quest") or storylet.get("is_adversarial"):
+    from mechanics.narrative.quests.heat_engine import (
+        _AGENCY_OR_OPPOSITION_RE,
+        _has_agency_or_opposition_marker,
+    )
+
+    if _has_agency_or_opposition_marker(None, None, storylet, {}):
         return True
-    haystack_parts = [
-        str(storylet.get(k) or "").strip().lower()
-        for k in ("track", "faction_scope", "faction_id", "opposition_faction")
-    ]
     raw_tags = storylet.get("tags")
     if isinstance(raw_tags, (list, tuple, set)):
-        haystack_parts.extend(str(tag or "").strip().lower() for tag in raw_tags)
-    return any(part and _AGENCY_ARC_RE.search(part) for part in haystack_parts)
+        return any(
+            _AGENCY_OR_OPPOSITION_RE.search(str(tag or "").strip().lower())
+            for tag in raw_tags
+            if str(tag or "").strip()
+        )
+    return False
 
 
 def activate_next_semester_arc_chapter(
@@ -866,7 +865,12 @@ def activate_next_semester_arc_chapter(
         for key, val in v2_env.items():
             if key == "situation_graph":
                 continue
-            climax_spec.setdefault(key, val)
+            if key in ("schema_version", "has_structured_model", "node_id", "zone_id", "realm_id", "faction_id"):
+                climax_spec[key] = val
+            elif key in ("location", "target_location") and val:
+                climax_spec[key] = val
+            else:
+                climax_spec.setdefault(key, val)
         climax_spec["schema_version"] = 2
         climax_spec["has_structured_model"] = True
         climax_spec["chapter"] = next_ch
