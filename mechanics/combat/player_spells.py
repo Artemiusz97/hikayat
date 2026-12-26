@@ -274,6 +274,7 @@ def resolve_player_spell_action(
             defender_attrs=m_attrs,
             armor_type_dt={} if spell.get("pierces_dt") else m_armor.get("type_dt", {}),
             armor_base_dt=0 if spell.get("pierces_dt") else m_armor.get("base_dt", 0),
+            armor_base_magic_dt=0 if spell.get("pierces_dt") else m_armor.get("base_magic_dt", 0),
         )
         if spell.get("strips_shields") and int(m.get("temp_hp", 0) or 0) > 0:
             m["temp_hp"] = 0
@@ -400,6 +401,7 @@ def resolve_player_spell_action(
                     defender_attrs=enemy_attrs,
                     armor_type_dt={} if spell.get("pierces_dt") else enemy_armor.get("type_dt", {}),
                     armor_base_dt=0 if spell.get("pierces_dt") else enemy_armor.get("base_dt", 0),
+                    armor_base_magic_dt=0 if spell.get("pierces_dt") else enemy_armor.get("base_magic_dt", 0),
                 )
                 if m_dmg > 0 and _is_raw_spell_weakness_hit(sp_dmg_st, raw_elem_mult_st, enemy_attrs):
                     from .bridges.world_bridge import is_tactical_intel_round_one as _sp_is_intel_r1_st

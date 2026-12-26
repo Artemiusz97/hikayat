@@ -115,7 +115,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "base_dt": 22, "base_magic_dt": 8,
         "type_dt": {
             "physical": 6, "slashing": 10, "stabbing": -2, "blunt": -8,
-            "arrow": 2, "bolt": -4, "rifle_round": -8, "energy_cell": -18,
+            "arrow": 2, "bolt": -4, "rifle_round": -8, "energy": -18, "energy_cell": -18,
             # Steel plate is heavy — poor elemental insulation, conducts electric
             "electric": -8, "holy": 2, "dark": -2, "fire": -4, "ice": 4,
             "bio": -2, "earth": 8, "wind": 2

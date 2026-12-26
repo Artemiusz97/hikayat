@@ -1106,8 +1106,9 @@ def calculate_combat_attributes(
                 if not is_anom_item:
                     for r_k in elem_res:
                         elem_res[r_k] += _safe_int_attr(mods.get(r_k, 0))
-                    for wk in grouped_wards:
-                        grouped_wards[wk] += _safe_int_attr(mods.get(wk, 0))
+                # Grouped wards are not aggregated by aggregate_equipped_anomalous_passives(), so always sum them here.
+                for wk in grouped_wards:
+                    grouped_wards[wk] += _safe_int_attr(mods.get(wk, 0))
 
                 bonus_max_hp += mods.get("max_hp", 0)
                 bonus_max_mp += mods.get("max_mp", 0)
@@ -1486,8 +1487,9 @@ def calculate_combat_attributes(
         a_is_weapon = (a_type_low == "weapon" or "weapon" in a_slot_low) and not is_shield_item
         is_v2_item = str(a_meta.get("dt_model") or "").strip().lower() == "additive_v2"
         raw_type_dt_map = a_meta.get("type_dt") if isinstance(a_meta.get("type_dt"), Mapping) else {}
-        skip_legacy_folded = (not is_v2_item) and (
-            _is_defensive_folded_slot(item, a_meta) or bool(raw_type_dt_map)
+        skip_legacy_folded = (not is_v2_item) and _is_defensive_folded_slot(item, a_meta)
+        skip_legacy_magic_dt = skip_legacy_folded or (
+            (not is_v2_item) and ("magical" in raw_type_dt_map)
         )
         mods = _normalize_item_stat_mods(a_meta, a_meta.get("stat_modifiers") or {}, is_weapon=a_is_weapon)
 
@@ -1548,7 +1550,7 @@ def calculate_combat_attributes(
                     total_type_dt[out_k] = total_type_dt.get(out_k, 0) + max(0, _safe_int_attr(dtval))
 
         # Magic DT baseline (preserved even on enchanted clothing beneath overt armor)
-        if not skip_legacy_folded and "magic_dt" in mods:
+        if not skip_legacy_magic_dt and "magic_dt" in mods:
             total_base_magic_dt += _safe_int_attr(mods.get("magic_dt", 0))
         if not is_suppressed_dt_clothing or is_anom_item:
             total_base_magic_dt += _safe_int_attr(mods.get("mdef", 0))

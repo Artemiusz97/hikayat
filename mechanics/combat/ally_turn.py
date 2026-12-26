@@ -416,6 +416,7 @@ def _execute_companion_tactical_attack(
                 defender_attrs=t_attrs,
                 armor_type_dt=t_armor.get("type_dt", {}),
                 armor_base_dt=t_armor.get("base_dt", 0),
+                armor_base_magic_dt=t_armor.get("base_magic_dt", 0),
             )
             if tier == "crit_success":
                 sp_dmg = int(round(sp_dmg * 1.45))

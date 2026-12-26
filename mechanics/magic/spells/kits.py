@@ -263,6 +263,7 @@ def calculate_spell_damage(
 
     # ── Unified additive_v2 FNV DR -> DT -> Floor ────────────────────────────
     is_elem = is_elemental_or_metaphysical(damage_type)
+    pierces_dt = bool(spell.get("pierces_dt"))
     innate_magic_dr = float(def_attrs.get("innate_magic_dr", 0.0) or 0.0)
     gear_dr = def_attrs.get("gear_dr") or {}
     ch_gear_dr = _lookup_gear_dr(gear_dr, damage_type)
@@ -272,20 +273,28 @@ def calculate_spell_damage(
         total_dr = max(-0.50, min(0.85, ch_gear_dr * (1.0 - sunder_pct)))
     damage_after_dr = raw_damage * (1.0 - total_dr)
 
-    eff_type_dt = armor_type_dt if armor_type_dt is not None else (def_attrs.get("type_dt") or {})
-    delta_dt = _lookup_type_dt_delta(eff_type_dt, damage_type)
-    if is_elem:
-        eff_base_magic_dt = (
-            int(armor_base_magic_dt or 0)
-            if armor_base_magic_dt is not None
-            else int(def_attrs.get("base_magic_dt", 0) or 0)
-        )
-        gear_dt = max(0, eff_base_magic_dt + delta_dt)
-        innate_dt = int(def_attrs.get("innate_magic_dt", 0) or 0)
+    if pierces_dt:
+        gear_dt = 0
+        innate_dt = int(def_attrs.get("innate_magic_dt", 0) or 0) if is_elem else int(def_attrs.get("innate_phys_dt", 0) or 0)
     else:
-        eff_base_dt = int(def_attrs["base_dt"]) if "base_dt" in def_attrs else int(armor_base_dt or 0)
-        gear_dt = max(0, eff_base_dt + delta_dt)
-        innate_dt = int(def_attrs.get("innate_phys_dt", 0) or 0)
+        eff_type_dt = armor_type_dt if armor_type_dt is not None else (def_attrs.get("type_dt") or {})
+        delta_dt = _lookup_type_dt_delta(eff_type_dt, damage_type)
+        if is_elem:
+            eff_base_magic_dt = (
+                int(def_attrs["base_magic_dt"])
+                if "base_magic_dt" in def_attrs
+                else int(armor_base_magic_dt or 0)
+            )
+            gear_dt = max(0, eff_base_magic_dt + delta_dt)
+            innate_dt = int(def_attrs.get("innate_magic_dt", 0) or 0)
+        else:
+            eff_base_dt = (
+                int(def_attrs["base_dt"])
+                if "base_dt" in def_attrs
+                else int(armor_base_dt or 0)
+            )
+            gear_dt = max(0, eff_base_dt + delta_dt)
+            innate_dt = int(def_attrs.get("innate_phys_dt", 0) or 0)
     effective_dt = (gear_dt + innate_dt) * (1.0 - sunder_pct)
     penetrating = damage_after_dr - effective_dt
 

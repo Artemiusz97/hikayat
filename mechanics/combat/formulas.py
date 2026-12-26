@@ -13,6 +13,7 @@ from mechanics.system.elements import (
     is_elemental_type,
     map_element_to_anomalous_domain,
     matches_damage_type,
+    resolve_attack_subtype,
     resolve_canonical_element,
 )
 
@@ -259,7 +260,7 @@ def _lookup_type_dt_delta(
     damage_type: str,
     active_proj: Optional[str] = None,
 ) -> int:
-    """Resolve signed/additive type_dt delta with canonical element and physical sub-form aliasing."""
+    """Resolve signed/additive type_dt delta without leaking unrelated ballistic aliases."""
     if not type_dt_map:
         return 0
     if active_proj and active_proj in type_dt_map:
@@ -268,13 +269,28 @@ def _lookup_type_dt_delta(
     if dt_low in type_dt_map:
         return int(type_dt_map.get(dt_low) or 0)
     canon = resolve_canonical_element(dt_low)
-    if canon != "physical" and canon in type_dt_map:
+    if is_elemental_or_metaphysical(dt_low):
+        if canon in type_dt_map:
+            return int(type_dt_map.get(canon) or 0)
+        for alias in sorted(get_damage_type_aliases(dt_low)):
+            if alias in type_dt_map:
+                return int(type_dt_map.get(alias) or 0)
+        return 0
+    if dt_low in ("energy", "energy_cell") or canon == "energy":
+        if "energy" in type_dt_map:
+            return int(type_dt_map.get("energy") or 0)
+        if "energy_cell" in type_dt_map:
+            return int(type_dt_map.get("energy_cell") or 0)
+        return 0
+    if resolve_attack_subtype(dt_low) is not None:
+        for alias in sorted(get_damage_type_aliases(dt_low)):
+            if alias in type_dt_map:
+                return int(type_dt_map.get(alias) or 0)
+        if "physical" in type_dt_map:
+            return int(type_dt_map.get("physical") or 0)
+        return 0
+    if canon in ("ballistic", "explosive") and canon in type_dt_map:
         return int(type_dt_map.get(canon) or 0)
-    for alias in sorted(get_damage_type_aliases(dt_low)):
-        if alias in type_dt_map:
-            return int(type_dt_map.get(alias) or 0)
-    if canon == "physical" and "physical" in type_dt_map:
-        return int(type_dt_map.get("physical") or 0)
     return 0
 
 
