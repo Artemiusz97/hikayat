@@ -27,6 +27,7 @@ from .formulas import (
     compute_hit_chance,
     get_elemental_multiplier,
     get_seasonal_weather_damage_mult,
+    hydrate_enemy_dt_attrs,
     is_combat_target_wet,
     resolve_attack_roll,
 )
@@ -370,6 +371,7 @@ def _execute_companion_tactical_attack(
     t_arch = target_m.get("archetype", "Brute")
     t_armor = dict(target_m.get("armor_profile") or get_enemy_armor_profile(t_arch))
     t_attrs = calculate_combat_attributes(target_m)
+    hydrate_enemy_dt_attrs(t_attrs, t_armor)
     t_attrs.update({
         "weaknesses": target_m.get("weaknesses", []),
         "resistances": target_m.get("resistances", []),

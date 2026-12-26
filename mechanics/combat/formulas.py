@@ -376,6 +376,17 @@ def try_inflict_status(
     return apply_status_effect(target, status_str, target_attrs=target_attrs, combat_log=combat_log, rng=rng)
 
 
+def hydrate_enemy_dt_attrs(
+    enemy_attrs: dict[str, Any],
+    enemy_armor: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Hydrate enemy defender_attrs with armor-profile DT before calculate_tactical_damage."""
+    enemy_attrs["base_dt"] = int(enemy_armor.get("base_dt", 0) or 0)
+    raw_type_dt = enemy_armor.get("type_dt")
+    enemy_attrs["type_dt"] = dict(raw_type_dt) if isinstance(raw_type_dt, Mapping) else {}
+    return enemy_attrs
+
+
 def calculate_tactical_damage(
     attacker_attrs: dict,
     defender_attrs: dict,
@@ -537,9 +548,13 @@ def calculate_tactical_damage(
     # Projectile type resolution
     proj_type = weapon_meta.get("projectile_type") if active_type == "ranged" else None
 
-    # FNV Damage Threshold Resolution (from armor + gear DT aggregation)
-    base_dt = armor_meta.get("base_dt", 0)
-    type_dt_map = armor_meta.get("type_dt", {})
+    # FNV Damage Threshold Resolution (from aggregated defender_attrs; fallback to armor_meta only for legacy callers)
+    base_dt = int(defender_attrs["base_dt"]) if "base_dt" in defender_attrs else int(armor_meta.get("base_dt", 0) or 0)
+    type_dt_map = (
+        defender_attrs["type_dt"]
+        if "type_dt" in defender_attrs and isinstance(defender_attrs["type_dt"], dict)
+        else (armor_meta.get("type_dt") or {})
+    )
 
     # Pull innate DT and DR values from defender attributes
     innate_phys_dt = defender_attrs.get("innate_phys_dt", 0)
@@ -547,7 +562,12 @@ def calculate_tactical_damage(
     innate_magic_dr = defender_attrs.get("innate_magic_dr", 0.0)
     gear_dr: dict = defender_attrs.get("gear_dr", {})
 
-    def _apply_dt(raw: float, damage_type: str, active_proj: Optional[str] = None) -> tuple[float, bool]:
+    def _apply_dt(
+        raw: float,
+        damage_type: str,
+        active_proj: Optional[str] = None,
+        dt_scale: float = 1.0,
+    ) -> tuple[float, bool]:
         """
         Unified FNV DR → DT → Floor pipeline with Armor Penetration.
         Armor Penetration is strictly capped at 75% maximum (0.75).
@@ -572,9 +592,9 @@ def calculate_tactical_damage(
             gear_dt = type_dt_map.get(damage_type, base_dt)
 
         if is_elem:
-            effective_dt = gear_dt + innate_magic_dt
+            effective_dt = (gear_dt + innate_magic_dt) * dt_scale
         else:
-            effective_dt = gear_dt + innate_phys_dt
+            effective_dt = (gear_dt + innate_phys_dt) * dt_scale
 
         # Armor Penetration resolution (strictly capped at 75% max = 0.75)
         raw_ap = _resolve_base_weapon_ap(weapon_meta)
@@ -619,19 +639,20 @@ def calculate_tactical_damage(
     adjusted_stat = float(strike_stat) * (profile_mult / base_w_mult)
 
     if convert_pct > 0 and convert_type:
-        phys_portion = max(0.0, 1.0 - convert_pct)
+        eff_convert_pct = min(1.0, max(0.0, convert_pct))
+        phys_portion = max(0.0, 1.0 - eff_convert_pct)
         if is_non_corporeal and not is_magical or phys_portion <= 0.0 or phys_portion_immune:
             net_phys, is_glancing_p = 0.0, True
         else:
             raw_phys = max(1.0, adjusted_stat * phys_portion * phys_mult)
-            net_phys, is_glancing_p = _apply_dt(raw_phys, chosen_dmg_type, active_proj=proj_type)
+            net_phys, is_glancing_p = _apply_dt(raw_phys, chosen_dmg_type, active_proj=proj_type, dt_scale=phys_portion)
 
         if elem_portion_immune:
             net_elem, is_glancing_e = 0.0, True
         else:
             elem_mult_conv = _resolve_converted_elem_mult(str(convert_type))
             raw_elem = max(1.0, adjusted_stat * convert_pct * elem_mult_conv)
-            net_elem, is_glancing_e = _apply_dt(raw_elem, convert_type)
+            net_elem, is_glancing_e = _apply_dt(raw_elem, convert_type, dt_scale=eff_convert_pct)
 
         net_after_dt = net_phys + net_elem
         is_glancing = is_glancing_p and is_glancing_e

@@ -55,6 +55,7 @@ from .formulas import (
     calculate_tactical_damage,
     compute_crit_chance,
     compute_hit_chance,
+    hydrate_enemy_dt_attrs,
     is_combat_target_wet,
     resolve_attack_roll,
     try_inflict_status,
@@ -507,6 +508,7 @@ def resolve_player_step(
         enemy_armor = get_enemy_armor_profile(enemy_arch)
         enemy_weapon = get_enemy_weapon_profile(enemy_arch)
         enemy_attrs = calculate_combat_attributes(target_enemy)
+        hydrate_enemy_dt_attrs(enemy_attrs, enemy_armor)
         enemy_attrs.update({
             "weaknesses": target_enemy.get("weaknesses", []),
             "resistances": target_enemy.get("resistances", []),
@@ -978,7 +980,7 @@ def resolve_player_step(
         elif c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard" or _custom_wants_cover:
             g_dt = 6 + int(player_attrs.get("shield_defend_dt_bonus", 0) or 0)
             g_blk = 30 + int(player_attrs.get("shield_defend_block_bonus", 0) or 0)
-            apply_status_effect(acting_char_data, f"Defensive Guard [+{g_dt} DT, +{g_blk}% Block] [1 turn]", source="guard")
+            apply_status_effect(acting_char_data, f"Defensive Guard [+{g_dt} DT] [+{g_blk}% Block] [1 turn]", source="guard")
             player_attrs["base_dt"] = player_attrs.get("base_dt", 0) + g_dt
             player_attrs["block_chance"] = player_attrs.get("block_chance", 0) + g_blk
             guard_mp_note = ""
@@ -1265,6 +1267,14 @@ def resolve_player_step(
             if tier in ("crit_success", "success"):
                 reduced_armor = dict(enemy_armor)
                 reduced_armor["base_dt"] = int(reduced_armor.get("base_dt", 0) * 0.60)
+                cs_enemy_attrs = dict(enemy_attrs)
+                cs_enemy_attrs["base_dt"] = int(cs_enemy_attrs.get("base_dt", 0) * 0.60)
+                raw_cs_tdt = cs_enemy_attrs.get("type_dt")
+                if isinstance(raw_cs_tdt, dict):
+                    cs_enemy_attrs["type_dt"] = {
+                        k: (int(v * 0.60) if isinstance(v, (int, float)) else v)
+                        for k, v in raw_cs_tdt.items()
+                    }
                 cs_weapon_meta = dict(player_weapon)
                 active_coat_cs = hydrate_weapon_coating(acting_char_data)
                 if isinstance(active_coat_cs, dict) and int(active_coat_cs.get("rounds", 0) or 0) > 0 and active_coat_cs.get("element"):
@@ -1272,7 +1282,7 @@ def resolve_player_step(
                     cs_weapon_meta["elem_convert_pct"] = float(active_coat_cs.get("convert_pct", 1.0) or 1.0)
                 tactical_res = calculate_tactical_damage(
                     attacker_attrs=player_attrs,
-                    defender_attrs=enemy_attrs,
+                    defender_attrs=cs_enemy_attrs,
                     weapon_meta=cs_weapon_meta,
                     armor_meta=reduced_armor,
                     tier="success",
