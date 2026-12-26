@@ -146,7 +146,8 @@ def _get_stat_val(char: dict, stat_name: str) -> int:
 def _classify_hand_weapon(meta: dict) -> tuple[str, str, str, str]:
     """Return (kind, attack_type, native_stat, choice_type) for one weapon metadata dict."""
     atk_types = [str(t or "").strip().lower() for t in (meta.get("attack_types") or [])]
-    if any(t in ("ranged", "firearm") for t in atk_types):
+    dmg_model = str(meta.get("damage_model") or "").strip().lower()
+    if any(t in ("ranged", "firearm") for t in atk_types) or dmg_model in ("projectile_flat", "draw_hybrid"):
         return ("ranged", "ranged", "PER", "RANGED_ATTACK")
     if "magic_channel" in atk_types:
         return ("magic", "magical", "INT", "MAGIC_SPELL")
@@ -463,11 +464,26 @@ def _emit_weapon_attack_cards(
     from mechanics.items.weapons import get_weapon_attack_profiles
 
     is_slot_versatile_2h = combat_stance == "versatile_2h"
-    is_slot_2h = combat_stance in ("versatile_2h", "two_handed")
+    is_slot_versatile_braced = combat_stance == "versatile_braced"
+    main_schema_ver = int(weapon_meta.get("schema_version", 1) or 1)
     slot_extra: dict[str, Any] = {"weapon_slot": "Off-Hand Weapon"} if is_offhand_only else {}
-    stance_extra: dict[str, Any] = {"stance": "2H"} if is_slot_versatile_2h else {}
-    grip_detail = " with two-handed grip (+20% dmg, +10% AP, -4 INIT)" if is_slot_2h else ""
-    grip_tags = ["2H", "+20% Dmg", "+10% AP"] if is_slot_2h else []
+    stance_extra: dict[str, Any] = (
+        {"stance": "2H"}
+        if is_slot_versatile_2h
+        else ({"stance": "braced"} if is_slot_versatile_braced else {})
+    )
+    if is_slot_versatile_2h or (combat_stance == "two_handed" and main_schema_ver < 2):
+        grip_detail = " with two-handed grip (+20% dmg, +10% AP, -4 INIT)"
+        grip_tags = ["2H", "+20% Dmg", "+10% AP"]
+    elif combat_stance == "two_handed":
+        grip_detail = " with two-handed grip"
+        grip_tags = ["2H"]
+    elif is_slot_versatile_braced:
+        grip_detail = " with braced two-handed grip (+10% ACC, +6% Crit)"
+        grip_tags = ["Braced", "+10% ACC", "+6% Crit"]
+    else:
+        grip_detail = ""
+        grip_tags = []
 
     profile_meta = dict(weapon_meta or {})
     if attack_types and "attack_types" not in profile_meta:
@@ -493,7 +509,7 @@ def _emit_weapon_attack_cards(
     else:
         for prof in profiles:
             p_id = str(prof["id"])
-            p_label = str(prof["label"])
+            p_label = "Braced Aimed Shot" if (is_slot_versatile_braced and p_id == "aimed_shot") else str(prof["label"])
             p_prio = int(prof["init_priority"])
             p_acc = int(prof["acc_mod"])
             p_mult = float(prof["dmg_mult"])

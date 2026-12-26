@@ -24,7 +24,7 @@ from mechanics.items.consumables import compute_consumable_restore, parse_item_e
 from mechanics.magic.spells.awakened_kits import (
     derive_default_3axis, get_awakened_basic_strike, normalize_anomalous_attribute,
 )
-from mechanics.combat.attributes import _resolve_weapon_multipliers, calculate_combat_attributes
+from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import is_actor_combat_vanished, is_actor_hidden, set_actor_combat_vanished
 from mechanics.system.skill_check import resolve_check  # static-check: ignore[unused-import]
 
@@ -1322,6 +1322,8 @@ def resolve_player_step(
         else:
             action_stance = action.get("stance")
             attack_type = action.get("attack_type")
+            if use_offhand_slot and not attack_type and player_attrs.get("main_hand_model") in ("projectile_flat", "draw_hybrid"):
+                attack_type = "ranged"
             _melee_band_chk = resolve_attack_range_band(action, player_weapon, attack_type)
             if _melee_band_chk == "melee" and clear_actor_cover(session, acting_char_data, user_id=acting_user_id):
                 if isinstance(combat_ctx, CombatContext):
@@ -1339,8 +1341,29 @@ def resolve_player_step(
             if profile_ap_bonus > 0.0:
                 base_w_ap = _resolve_base_weapon_ap(eff_weapon_meta)
                 eff_weapon_meta["armor_penetration"] = min(0.75, base_w_ap + profile_ap_bonus)
+            atk_attrs_for_calc = player_attrs
+            _atk_profiles_map = eff_weapon_meta.get("attack_profiles") or {}
+            _chosen_prof = _atk_profiles_map.get(attack_type) if attack_type else None
+            _is_hybrid_melee = bool(
+                attack_type in ("thrust", "blunt", "slash", "hack")
+                and (
+                    (isinstance(_chosen_prof, dict) and _chosen_prof.get("damage_model") == "melee_mult")
+                    or eff_weapon_meta.get("archetype") == "musket"
+                    or "bayonet_equipped" in (eff_weapon_meta.get("special_traits") or ())
+                )
+                and player_attrs.get("main_hand_model") in ("projectile_flat", "draw_hybrid")
+            )
+            if _is_hybrid_melee:
+                atk_attrs_for_calc = dict(player_attrs)
+                _p_str = int(player_attrs.get("str", acting_char_data.get("str_", 5)) or 5)
+                _p_agi = int(player_attrs.get("agi", acting_char_data.get("agi", 5)) or 5)
+                _p_lvl = max(1, int(acting_char_data.get("level", 1) or 1))
+                _melee_base = 10 + (_p_str * 10) + (_p_agi * 2) + max(0, (_p_lvl - 1) * 2)
+                _dmg_dealt_mult = float(p_mods.get("damage_dealt_mult", 1.0))
+                atk_attrs_for_calc["atk"] = max(1, int(round(_melee_base * _dmg_dealt_mult)))
+                eff_weapon_meta.pop("projectile_type", None)
             tactical_res = calculate_tactical_damage(
-                attacker_attrs=player_attrs,
+                attacker_attrs=atk_attrs_for_calc,
                 defender_attrs=enemy_attrs,
                 weapon_meta=eff_weapon_meta,
                 armor_meta=enemy_armor,
@@ -1440,17 +1463,17 @@ def resolve_player_step(
                     and _rng.random() < fu_chance
                 ):
                     off_meta = parse_equipment_metadata(offhand_weapon_item)
-                    main_mult, main_magic_mult, _ = (
-                        _resolve_weapon_multipliers(player_weapon, weapon_item)
-                        if weapon_item
-                        else (1.0, 1.0, 0.0)
-                    )
-                    off_mult, off_magic_mult, _ = _resolve_weapon_multipliers(off_meta, offhand_weapon_item)
+                    off_model = player_attrs.get("off_hand_model")
                     off_attrs = dict(player_attrs)
-                    if main_mult > 0.0:
-                        off_attrs["atk"] = max(1, int(round(float(player_attrs.get("atk", 15)) * (off_mult / main_mult))))
-                    if main_magic_mult > 0.0 and off_magic_mult != main_magic_mult:
-                        off_attrs["matk"] = max(1, int(round(float(player_attrs.get("matk", 15)) * (off_magic_mult / main_magic_mult))))
+                    off_attack_type: Optional[str] = None
+                    if player_attrs.get("off_hand_power"):
+                        if off_model == "catalyst":
+                            off_attrs["matk"] = int(player_attrs["off_hand_power"])
+                            off_attack_type = "magical"
+                        else:
+                            off_attrs["atk"] = int(player_attrs["off_hand_power"])
+                    if off_model in ("projectile_flat", "draw_hybrid"):
+                        off_attack_type = "ranged"
                     off_res = calculate_tactical_damage(
                         attacker_attrs=off_attrs,
                         defender_attrs=enemy_attrs,
@@ -1459,6 +1482,7 @@ def resolve_player_step(
                         tier="success",
                         attacker_level=acting_char_data.get("level", 1),
                         defender_max_hp=target_enemy.get("max_hp", 100),
+                        attack_type=off_attack_type,
                         seasonal_combat_mods=seasonal_cmods,
                         target_is_wet=is_combat_target_wet(target_enemy, ctx),
                     )

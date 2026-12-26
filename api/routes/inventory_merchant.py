@@ -683,6 +683,7 @@ _COMBAT_STANCE_SUMMARIES: dict[str, str] = {
     "weapon_and_shield": "Main weapon with Shield block & defense",
     "two_handed": "Heavy two-handed grip; off-hand & shield locked",
     "versatile_2h": "+15% DMG, +4% Crit, +2 ACC, -2 EVA",
+    "versatile_braced": "Two-handed braced grip: +10% ACC, +6% Crit",
     "finesse_1h": "+2 EVA with single one-handed weapon",
     "offhand_only": "Off-hand weapon active",
     "shield_only": "Defensive shield block active",

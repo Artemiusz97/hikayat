@@ -27,6 +27,7 @@ COMBAT_STANCE_LABELS: dict[str, str] = {
     "weapon_and_shield": "Weapon & Shield",
     "two_handed": "Two-Handed",
     "versatile_2h": "Versatile 2H",
+    "versatile_braced": "Two-Handed Braced Grip",
     "finesse_1h": "Finesse 1H",
     "offhand_only": "Off-Hand Only",
     "shield_only": "Shield Only",
@@ -408,6 +409,48 @@ def _get_weapon_mass(item: Mapping[str, Any], meta: Mapping[str, Any] | None = N
                 if arch_mass in ("light", "medium", "heavy"):
                     return arch_mass
     return ""
+
+
+_RANGED_WEAPON_ARCHETYPES_FALLBACK: frozenset[str] = frozenset({
+    "pistol", "revolver", "submachinegun", "bow", "crossbow", "rifle",
+    "shotgun", "machinegun", "musket", "railgun", "flamethrower",
+    "explosive", "throwing",
+})
+
+
+def _is_ranged_weapon(item: Mapping[str, Any], meta: Mapping[str, Any] | None = None) -> bool:
+    """Return True for projectile/ranged weapons (excluding pure melee or arcane catalysts)."""
+    item_map = item if isinstance(item, Mapping) else {}
+    m = _resolve_meta(item_map, meta)
+    traits = m.get("traits") if isinstance(m.get("traits"), Mapping) else {}
+    dmg_model = str(m.get("damage_model") or traits.get("damage_model") or "").strip().lower()
+    if dmg_model in ("projectile_flat", "draw_hybrid"):
+        return True
+    if dmg_model in ("melee_mult", "catalyst", "narrative"):
+        return False
+    if m.get("projectile_type") or traits.get("projectile_type"):
+        return True
+    atk_types = m.get("attack_types") or traits.get("attack_modes") or ()
+    if isinstance(atk_types, (list, tuple, set)):
+        atk_low = {str(t or "").strip().lower() for t in atk_types}
+        if atk_low & {"ranged", "firearm"}:
+            return True
+    family = str(traits.get("family") or "").strip().lower()
+    if family in ("firearm", "crossbow", "bow", "energy_weapon", "explosive", "thrown"):
+        return True
+    arch = str(m.get("archetype") or item_map.get("archetype") or "").strip().lower()
+    if arch:
+        loaded = _load_optional_attr("mechanics.items.weapons", "WEAPON_ARCHETYPES")
+        if isinstance(loaded, Mapping) and isinstance(loaded.get(arch), Mapping):
+            arch_data = loaded[arch]
+            if arch_data.get("projectile_type"):
+                return True
+            arch_atks = {str(t or "").strip().lower() for t in (arch_data.get("attack_types") or ())}
+            if arch_atks & {"ranged", "firearm"}:
+                return True
+        if arch in _RANGED_WEAPON_ARCHETYPES_FALLBACK:
+            return True
+    return False
 
 
 def _is_offhand_eligible_weapon(item: Mapping[str, Any], meta: Mapping[str, Any] | None = None) -> bool:
@@ -1143,7 +1186,7 @@ def compute_slot_states(
     elif main_wpn is not None and main_hand == "2H":
         combat_stance = "two_handed"
     elif main_wpn is not None and main_hand == "Versatile":
-        combat_stance = "versatile_2h"
+        combat_stance = "versatile_braced" if _is_ranged_weapon(main_wpn) else "versatile_2h"
     elif main_wpn is not None:
         combat_stance = "finesse_1h"
     elif offhand_wpn is not None:

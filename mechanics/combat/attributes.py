@@ -159,6 +159,112 @@ def _resolve_weapon_multipliers(w_meta: Mapping[str, Any], item: Dict[str, Any])
     return weapon_mult, magic_weapon_mult, crit_bonus
 
 
+def _resolve_weapon_damage_model(w_meta: Mapping[str, Any], item: Optional[Mapping[str, Any]] = None) -> str:
+    """Resolve weapon damage model with schema_version < 2 legacy compatibility."""
+    traits = w_meta.get("traits") if isinstance(w_meta.get("traits"), Mapping) else {}
+    explicit_model = str(w_meta.get("damage_model") or traits.get("damage_model") or "").strip().lower()
+    if explicit_model in ("melee_mult", "projectile_flat", "draw_hybrid", "catalyst", "narrative"):
+        return explicit_model
+    proj_type = str(w_meta.get("projectile_type") or traits.get("projectile_type") or "").strip().lower()
+    if w_meta.get("projectile_damage") is not None:
+        return "draw_hybrid" if proj_type in ("arrow", "thrown") else "projectile_flat"
+    if _is_magic_channel_weapon(dict(w_meta), dict(item or {})):
+        return "catalyst"
+    schema_ver = _safe_int_attr(w_meta.get("schema_version", 1), 1)
+    if schema_ver >= 2 and proj_type:
+        return "draw_hybrid" if proj_type in ("arrow", "thrown") else "projectile_flat"
+    return "melee_mult"
+
+
+def _compute_hand_attack_profile(
+    *,
+    weapon_meta: Optional[Mapping[str, Any]],
+    weapon_item: Optional[Mapping[str, Any]],
+    effective_str: int,
+    effective_per: int,
+    effective_int: int,
+    effective_agi: int,
+    level: int,
+    flat_atk: int,
+    mult_atk: float,
+    flat_matk: int,
+    mult_matk: float,
+    weapon_mult: float,
+    magic_weapon_mult: float,
+) -> Dict[str, Any]:
+    """Compute attack power and damage model independently for a single equipped hand."""
+    level_bonus = max(0, (level - 1) * 2)
+    if weapon_meta is None:
+        unarmed_base = 10 + (effective_str * 10) + (effective_agi * 2) + level_bonus
+        return {
+            "model": "unarmed",
+            "power": int(round((unarmed_base + flat_atk) * weapon_mult * (1.0 + mult_atk))),
+        }
+
+    model = _resolve_weapon_damage_model(weapon_meta, weapon_item)
+    traits = weapon_meta.get("traits") if isinstance(weapon_meta.get("traits"), Mapping) else {}
+    proj_type = str(weapon_meta.get("projectile_type") or traits.get("projectile_type") or "").strip().lower()
+    proj_dmg_raw = weapon_meta.get("projectile_damage")
+
+    if model == "projectile_flat":
+        if proj_dmg_raw is not None:
+            proj_power = max(0, _safe_int_attr(proj_dmg_raw, 0))
+        else:
+            from mechanics.items.equipment.metadata import canonicalize_quality_tier
+            from mechanics.items.equipment.tables import QUALITY_STAT_MULTIPLIERS
+            from mechanics.items.synthesizer import PROJECTILE_BASE_PROFILES
+
+            proj_prof = PROJECTILE_BASE_PROFILES.get(proj_type or "pistol_round", PROJECTILE_BASE_PROFILES["pistol_round"])
+            q_mult = QUALITY_STAT_MULTIPLIERS.get(canonicalize_quality_tier(weapon_meta.get("quality_tier", "standard")), 1.0)
+            proj_power = max(1, int(round(int(proj_prof["flat_base"]) * q_mult)))
+        ranged_power = proj_power + (effective_per * 3) + (level * 2)
+        return {
+            "model": "projectile_flat",
+            "power": int(round((ranged_power + flat_atk) * (1.0 + mult_atk))),
+        }
+
+    if model == "draw_hybrid":
+        arch_low = str(weapon_meta.get("archetype") or "").strip().lower()
+        pt_low = proj_type or ("thrown" if arch_low == "throwing" else "arrow")
+        if proj_dmg_raw is not None:
+            proj_power = max(0, _safe_int_attr(proj_dmg_raw, 0))
+        else:
+            from mechanics.items.equipment.metadata import canonicalize_quality_tier
+            from mechanics.items.equipment.tables import QUALITY_STAT_MULTIPLIERS
+
+            q_mult = QUALITY_STAT_MULTIPLIERS.get(canonicalize_quality_tier(weapon_meta.get("quality_tier", "standard")), 1.0)
+            base_proj = 16 if pt_low == "thrown" else 20
+            proj_power = max(1, int(round(base_proj * q_mult)))
+        if pt_low == "thrown" or arch_low == "throwing":
+            draw_power = proj_power + (effective_agi * 6) + (effective_str * 2) + (level * 2)
+        else:
+            draw_power = proj_power + (effective_str * 5) + (effective_agi * 3) + (level * 2)
+        return {
+            "model": "draw_hybrid",
+            "power": int(round((draw_power + flat_atk) * (1.0 + mult_atk))),
+        }
+
+    if model == "catalyst":
+        arcane_power = 10 + (effective_int * 10) + (effective_per * 2) + level_bonus
+        return {
+            "model": "catalyst",
+            "power": int(round((arcane_power + flat_matk) * magic_weapon_mult * (1.0 + mult_matk))),
+        }
+
+    is_finesse = bool(traits.get("finesse") or weapon_meta.get("finesse"))
+    if is_finesse:
+        primary = max(effective_str, effective_agi)
+        secondary = min(effective_str, effective_agi)
+    else:
+        primary = effective_str
+        secondary = effective_agi
+    strike_power = 10 + (primary * 10) + (secondary * 2) + level_bonus
+    return {
+        "model": model,
+        "power": int(round((strike_power + flat_atk) * weapon_mult * (1.0 + mult_atk))),
+    }
+
+
 def _normalize_item_stat_mods(
     meta: Mapping[str, Any],
     mods: Mapping[str, Any],
@@ -659,6 +765,9 @@ def calculate_combat_attributes(
             "base_atk": 0, "base_matk": 0,
             "base_acc": 0, "base_macc": 0, "base_eva": 0,
             "innate_phys_dt": 0, "innate_magic_dt": 0, "innate_magic_dr": 0.0,
+            "main_hand_power": 0, "off_hand_power": 0,
+            "main_hand_model": None, "off_hand_model": None,
+            "ranged_atk": None, "versatile_braced": False,
             "stun_res": 0, "knockdown_res": 0, "hazard_res": 0,
             "heat_res": 0, "acid_res": 0,
             "blind_immune": False, "gas_immune": False, "stealth_bonus": 0,
@@ -1039,6 +1148,7 @@ def calculate_combat_attributes(
     magic_weapon_mult = 1.0
     crit_bonus_from_weapon = 0.0
     versatile_bonus_applied = False
+    versatile_braced_applied = False
     equipped_weapon_handedness = None
     dual_wield_active = False
     finesse_single_wield_applied = False
@@ -1072,12 +1182,18 @@ def calculate_combat_attributes(
                 has_magic_channel = True
                 spell_crit_bonus += float(offhand_weapon_meta.get("spell_crit_bonus", offhand_weapon_meta.get("crit_bonus", 0.0)) or 0.0)
     elif combat_stance in ("versatile_2h", "two_handed"):
-        weapon_mult *= 1.20
-        gear_init_mod -= 4
-        style_ap_bonus = 0.10
-        if combat_stance == "versatile_2h":
-            crit_bonus_from_weapon += 4.0
-            versatile_bonus_applied = True
+        main_schema_ver = _safe_int_attr(main_weapon_meta.get("schema_version", 1), 1) if main_weapon_meta else 1
+        if combat_stance == "versatile_2h" or main_schema_ver < 2:
+            weapon_mult *= 1.20
+            gear_init_mod -= 4
+            style_ap_bonus = 0.10
+            if combat_stance == "versatile_2h":
+                crit_bonus_from_weapon += 4.0
+                versatile_bonus_applied = True
+    elif combat_stance == "versatile_braced":
+        flat_acc += 10
+        crit_bonus_from_weapon += 6.0
+        versatile_braced_applied = True
     elif combat_stance == "finesse_1h":
         flat_eva += 2
         finesse_single_wield_applied = True
@@ -1112,8 +1228,78 @@ def calculate_combat_attributes(
     level_bonus = max(0, (level - 1) * 2)
     base_strike_power = 10 + (effective_str * 10) + (effective_agi * 2) + level_bonus
     base_arcane_power = 10 + (effective_int * 10) + (effective_per * 2) + level_bonus
-    final_atk = int(round((base_strike_power + flat_atk) * weapon_mult * (1.0 + mult_atk)))
+
+    offhand_weapon_mult = 1.0
+    offhand_magic_weapon_mult = 1.0
+    if offhand_item and offhand_weapon_meta is not None:
+        offhand_weapon_mult, offhand_magic_weapon_mult, _ = _resolve_weapon_multipliers(offhand_weapon_meta, offhand_item)
+
+    if main_item and main_weapon_meta is not None:
+        main_profile = _compute_hand_attack_profile(
+            weapon_meta=main_weapon_meta,
+            weapon_item=main_item,
+            effective_str=effective_str,
+            effective_per=effective_per,
+            effective_int=effective_int,
+            effective_agi=effective_agi,
+            level=level,
+            flat_atk=flat_atk,
+            mult_atk=mult_atk,
+            flat_matk=flat_matk,
+            mult_matk=mult_matk,
+            weapon_mult=weapon_mult,
+            magic_weapon_mult=magic_weapon_mult,
+        )
+    elif combat_stance == "offhand_only":
+        main_profile = {"model": None, "power": 0}
+    else:
+        main_profile = _compute_hand_attack_profile(
+            weapon_meta=None,
+            weapon_item=None,
+            effective_str=effective_str,
+            effective_per=effective_per,
+            effective_int=effective_int,
+            effective_agi=effective_agi,
+            level=level,
+            flat_atk=flat_atk,
+            mult_atk=mult_atk,
+            flat_matk=flat_matk,
+            mult_matk=mult_matk,
+            weapon_mult=weapon_mult,
+            magic_weapon_mult=magic_weapon_mult,
+        )
+
+    if offhand_item and offhand_weapon_meta is not None:
+        off_profile = _compute_hand_attack_profile(
+            weapon_meta=offhand_weapon_meta,
+            weapon_item=offhand_item,
+            effective_str=effective_str,
+            effective_per=effective_per,
+            effective_int=effective_int,
+            effective_agi=effective_agi,
+            level=level,
+            flat_atk=flat_atk,
+            mult_atk=mult_atk,
+            flat_matk=flat_matk,
+            mult_matk=mult_matk,
+            weapon_mult=offhand_weapon_mult,
+            magic_weapon_mult=offhand_magic_weapon_mult,
+        )
+    else:
+        off_profile = {"model": None, "power": 0}
+
+    active_profile = off_profile if combat_stance == "offhand_only" else main_profile
+    if active_profile["model"] in ("melee_mult", "projectile_flat", "draw_hybrid", "unarmed"):
+        final_atk = int(active_profile["power"])
+    else:
+        final_atk = int(round((base_strike_power + flat_atk) * weapon_mult * (1.0 + mult_atk)))
     final_matk = int(round((base_arcane_power + flat_matk) * magic_weapon_mult * (1.0 + mult_matk)))
+
+    ranged_atk: Optional[int] = None
+    if main_profile["model"] in ("projectile_flat", "draw_hybrid"):
+        ranged_atk = int(main_profile["power"])
+    elif off_profile["model"] in ("projectile_flat", "draw_hybrid"):
+        ranged_atk = int(off_profile["power"])
 
     final_acc = int(round(base_acc_eff + flat_acc))
     final_macc = int(round(base_macc_eff + flat_macc))
@@ -1298,8 +1484,14 @@ def calculate_combat_attributes(
         "hp_regen": hp_regen,
         "mp_regen": mp_regen,
         "weapon_mult": weapon_mult,
+        "main_hand_power": int(main_profile["power"]),
+        "off_hand_power": int(off_profile["power"]),
+        "main_hand_model": main_profile["model"],
+        "off_hand_model": off_profile["model"],
+        "ranged_atk": ranged_atk,
         "combat_stance": combat_stance,
         "versatile_stance": "2H" if versatile_bonus_applied else ("1H" if equipped_weapon_handedness == "Versatile" else None),
+        "versatile_braced": versatile_braced_applied,
         "dual_wield": dual_wield_active,
         "offhand_weapon": offhand_weapon_meta,
         "finesse_single_wield": finesse_single_wield_applied,
