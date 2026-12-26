@@ -90,7 +90,8 @@ def synthesize_weapon(
 
     e_tier = "none" if (not magic_enabled or use_non_combat) else canonicalize_enchantment_tier(enchantment_tier)
     comp_dict = copy.deepcopy(dict(components)) if isinstance(components, Mapping) else {}
-    comp_ov = extract_component_overrides(comp_dict)
+    legacy_comp_dict = {k: v for k, v in comp_dict.items() if k != "mods"}
+    comp_ov = extract_component_overrides(legacy_comp_dict)
 
     if use_non_combat:
         prop_spec = NON_COMBAT_PROP_SPECS.get(canon_arch) or {
@@ -502,6 +503,10 @@ def synthesize_weapon(
                     st_list.append(extra_t)
 
     meta = normalize_dual_tier_metadata(meta, scenario=scenario)
+    if not comp_dict and not custom_name and not custom_name_locked:
+        from mechanics.items.mods import roll_preinstalled_mods
+
+        meta = roll_preinstalled_mods(meta, scenario, quality_tier=q_tier, is_loot=True, rng=_rng)
     if not custom_name:
         composed_name, composed_parts = compose_item_name(
             canon_arch,

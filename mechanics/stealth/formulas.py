@@ -13,6 +13,7 @@ import re
 
 from mechanics.system.skill_check import CheckResult
 from content import character_data as cd
+from mechanics.items.mods import resolve_item_mod_bonuses
 from mechanics.stealth.alert_tracker import ALERT_UNAWARE, ALERT_SUSPICIOUS, ALERT_SEARCHING, ALERT_DETECTED
 
 
@@ -144,7 +145,9 @@ def calculate_armor_noise(
     for item in active_items:
         meta = _extract_item_stealth_meta(item)
         stealth_prof = _resolve_stealth_profile(item, meta)
-        if isinstance(stealth_prof, Mapping):
+        mod_b = resolve_item_mod_bonuses(meta)
+        mod_stealth = mod_b["stealth"]
+        if isinstance(stealth_prof, Mapping) or mod_b["installed_count"] > 0:
             slot_low = str(item.get("slot") or meta.get("slot") or "").strip().lower()
             item_type_low = str(
                 item.get("item_type") or meta.get("item_type") or meta.get("category") or ""
@@ -161,6 +164,8 @@ def calculate_armor_noise(
                 or item_type_low == "weapon"
                 or damage_model in _WEAPON_DAMAGE_MODELS
             )
+            raw_prof_noise = int(stealth_prof.get("noise", 0) or 0) if isinstance(stealth_prof, Mapping) else 0
+            raw_prof_conc = int(stealth_prof.get("concealment", 0) or 0) if isinstance(stealth_prof, Mapping) else 0
             if is_weapon:
                 if damage_model == "narrative" or family_low == "prop":
                     item_noise = 0
@@ -173,14 +178,19 @@ def calculate_armor_noise(
                         or ""
                     ).strip().lower()
                     if mass_low in _WEAPON_CARRY_BULK_NOISE:
-                        item_noise = _WEAPON_CARRY_BULK_NOISE[mass_low]
+                        base_item_noise = _WEAPON_CARRY_BULK_NOISE[mass_low]
                     else:
-                        item_noise = max(0, min(10, int(stealth_prof.get("noise", 0) or 0)))
+                        base_item_noise = max(0, min(10, raw_prof_noise))
+                    item_noise = max(0, base_item_noise + int(mod_stealth["noise_delta"]))
             else:
-                item_noise = max(0, int(stealth_prof.get("noise", 0) or 0))
+                item_noise = max(0, raw_prof_noise + int(mod_stealth["noise_delta"]))
 
             noise_penalty += item_noise
-            stealth_bonus += int(stealth_prof.get("concealment", 0) or 0)
+            stealth_bonus += (
+                raw_prof_conc
+                + int(mod_stealth["concealment_delta"])
+                + int(mod_stealth["stealth_bonus"])
+            )
             stat_mods = meta.get("stat_modifiers") if isinstance(meta.get("stat_modifiers"), Mapping) else (
                 item.get("stat_modifiers") if isinstance(item.get("stat_modifiers"), Mapping) else {}
             )
@@ -401,7 +411,8 @@ def calculate_action_noise(
                 and not _ATTACK_INTENT_RE.search(str(custom_text or "").lower())
             )
             if not is_covert_only and act_type_low not in ("magic", "spell"):
-                wpn_noise = max(0, int(w_stealth.get("noise", 0) or 0))
+                mod_noise_delta = int(resolve_item_mod_bonuses(w_parsed)["stealth"]["noise_delta"])
+                wpn_noise = max(0, int(w_stealth.get("noise", 0) or 0) + mod_noise_delta)
                 if _NON_WEAPON_LOUD_RE.search(act):
                     base_noise = max(base_noise, wpn_noise)
                 else:

@@ -36,6 +36,56 @@ def stamp_discounted_purchase_metadata(
                         meta_obj["purchase_price_paid"] = paid_int
                     if public_requisition_item:
                         meta_obj["public_requisition_item"] = True
+                    comps = meta_obj.get("components")
+                    mods_list = comps.get("mods") if isinstance(comps, dict) else None
+                    if isinstance(mods_list, list) and mods_list:
+                        if shrine_sacred_grant or paid_int == 0:
+                            for m_rec in mods_list:
+                                if isinstance(m_rec, dict):
+                                    m_rec["installed_cost"] = 0
+                        else:
+                            from mechanics.items.mods import resolve_item_mod_bonuses
+
+                            mod_b = resolve_item_mod_bonuses(meta_obj)
+                            mod_base_total = int(mod_b.get("total_base_cost", 0) or 0)
+                            unmodded_meta = {
+                                k: v for k, v in meta_obj.items() if k != "components"
+                            }
+                            unmodded_val = calculate_balanced_price(
+                                str(meta_obj.get("item_type") or "Item"),
+                                str(meta_obj.get("name") or "Item"),
+                                tier=int(meta_obj.get("tier") or 3),
+                                scen_key=str(meta_obj.get("scenario") or "fantasy"),
+                                metadata=unmodded_meta,
+                            )
+                            total_val = unmodded_val + mod_base_total
+                            if total_val > 0 and mod_base_total > 0:
+                                mod_paid_pool = min(
+                                    paid_int,
+                                    int(round(paid_int * (mod_base_total / total_val))),
+                                )
+                                per_mod_bases: list[int] = []
+                                from mechanics.items.mods import MOD_CATALOG
+
+                                for m_rec in mods_list:
+                                    if isinstance(m_rec, dict):
+                                        mid = str(m_rec.get("mod_id") or "")
+                                        cat_m = MOD_CATALOG.get(mid)
+                                        t_m = int(m_rec.get("tier") or (cat_m["tier"] if cat_m else 1) or 1)
+                                        per_mod_bases.append(
+                                            int(cat_m["base_cost"]) if cat_m else {1: 110, 2: 200, 3: 420}.get(t_m, 100)
+                                        )
+                                    else:
+                                        per_mod_bases.append(0)
+                                allocated = 0
+                                valid_indices = [idx for idx, m_rec in enumerate(mods_list) if isinstance(m_rec, dict)]
+                                for pos, idx in enumerate(valid_indices):
+                                    if pos == len(valid_indices) - 1:
+                                        share = max(0, mod_paid_pool - allocated)
+                                    else:
+                                        share = max(0, int(round(mod_paid_pool * (per_mod_bases[idx] / mod_base_total))))
+                                        allocated += share
+                                    mods_list[idx]["installed_cost"] = share
                     return f"{prefix}{json.dumps(meta_obj)}"
             except Exception:
                 pass
@@ -613,10 +663,15 @@ def calculate_balanced_price(
     else:
         base_p = 18
 
-    # Compound scale: base price scaled by quality multiplier + flat enchantment premium
+    # Compound scale: base price scaled by quality multiplier + flat enchantment premium + installed mod tier value
     q_mult = QUALITY_PRICE_MULTIPLIERS.get(q_tier, 1.0)
     e_prem = ENCHANTMENT_PREMIUMS.get(e_tier, 0)
-    final_price = int(round(base_p * q_mult)) + e_prem
+    mod_value = 0
+    if isinstance(metadata, Mapping):
+        from mechanics.items.mods import resolve_item_mod_bonuses
+
+        mod_value = int(resolve_item_mod_bonuses(metadata).get("total_base_cost", 0) or 0)
+    final_price = int(round(base_p * q_mult)) + e_prem + mod_value
     return max(1, final_price)
 
 

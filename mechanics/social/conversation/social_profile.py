@@ -730,6 +730,22 @@ def resolve_npc_social_profile(
         outfit_vibe_delta = _safe_int(cohesion_res.get("vibe_delta"), 0)
         energy_total += outfit_energy_delta
 
+    if player_equipped_items is not None:
+        from mechanics.items.equipment.metadata import parse_equipment_metadata
+        from mechanics.items.mods import resolve_item_mod_bonuses
+
+        mod_social_delta = 0
+        for eq_it in player_equipped_items:
+            if not isinstance(eq_it, Mapping):
+                continue
+            if ("equipped" in eq_it or "is_equipped" in eq_it) and not (
+                eq_it.get("equipped") or eq_it.get("is_equipped")
+            ):
+                continue
+            eq_meta = parse_equipment_metadata(dict(eq_it))
+            mod_social_delta += _safe_int(resolve_item_mod_bonuses(eq_meta)["social"]["impression_bonus"], 0)
+        outfit_vibe_delta += mod_social_delta
+
     max_social_energy = max(55, min(165, energy_total))
 
     # DM drain multiplier & per-category trait modifiers (Spec §3.2, §5.2, §7.2)

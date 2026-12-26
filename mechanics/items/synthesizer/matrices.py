@@ -410,6 +410,25 @@ def extract_component_overrides(components: Mapping[str, Any] | None) -> Dict[st
                     t_str = str(trait).strip()
                     if t_str and t_str not in out["functional_traits"]:
                         out["functional_traits"].append(t_str)
+
+    if isinstance(components.get("mods"), list) and components["mods"]:
+        from mechanics.items.mods import resolve_item_mod_bonuses
+
+        mod_b = resolve_item_mod_bonuses({"components": components})
+        mod_sd = mod_b["stat_deltas"]
+        out["noise_delta"] += int(mod_b["stealth"]["noise_delta"])
+        out["concealment_delta"] += int(mod_b["stealth"]["concealment_delta"])
+        out["acc_delta"] += int(mod_sd.get("acc", 0))
+        out["macc_delta"] += int(mod_sd.get("macc", 0))
+        out["crit_delta"] += int(mod_sd.get("crit", 0))
+        out["init_delta"] += int(mod_sd.get("init_mod", 0))
+        out["eva_delta"] += int(mod_sd.get("eva", 0))
+        out["projectile_damage_delta"] += int(mod_sd.get("projectile_damage_delta", 0))
+        out["ap_delta"] += float(mod_sd.get("armor_penetration", 0.0))
+        out["mult_delta"] += float(mod_sd.get("mult_delta", 0.0))
+        for trait in mod_b["functional_traits"]:
+            if trait not in out["functional_traits"]:
+                out["functional_traits"].append(trait)
     return out
 
 

@@ -7,6 +7,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 from content.data_paths import load_seasonal_mechanics_catalog
 from mechanics.items.envelope import ENVELOPE_PREFIXES, extract_item_envelope
+from mechanics.items.mods import resolve_item_mod_bonuses
 
 from .constants import (
     DEFAULT_SEASONAL_INTENSITY,
@@ -469,11 +470,21 @@ def inspect_actor_weather_readiness(
         slot_low_eq = str(eq_item.get("slot") or meta.get("slot") or "").strip().lower()
         itype_low_eq = str(eq_item.get("item_type") or meta.get("item_type") or "").strip().lower()
 
-        if isinstance(thermal_prof, Mapping):
-            insul = int(thermal_prof.get("insulation", 0) or 0)
-            breath = int(thermal_prof.get("breathability", 0) or 0)
-            wproof = bool(thermal_prof.get("waterproof", False))
-            hseal = bool(thermal_prof.get("hazard_seal", False))
+        mod_th = resolve_item_mod_bonuses(meta)["thermal"]
+        has_mod_thermal = bool(
+            mod_th["insulation_delta"] or mod_th["breathability_delta"] or mod_th["hazard_seal"]
+        )
+        if isinstance(thermal_prof, Mapping) or has_mod_thermal:
+            insul = (int(thermal_prof.get("insulation", 0) or 0) if isinstance(thermal_prof, Mapping) else 0) + int(
+                mod_th["insulation_delta"]
+            )
+            breath = (int(thermal_prof.get("breathability", 0) or 0) if isinstance(thermal_prof, Mapping) else 0) + int(
+                mod_th["breathability_delta"]
+            )
+            wproof = bool(thermal_prof.get("waterproof", False)) if isinstance(thermal_prof, Mapping) else False
+            hseal = (bool(thermal_prof.get("hazard_seal", False)) if isinstance(thermal_prof, Mapping) else False) or bool(
+                mod_th["hazard_seal"]
+            )
             if insul >= 1:
                 flags["winter_insulated"] = True
                 detected_tags.add("winter_insulated")
