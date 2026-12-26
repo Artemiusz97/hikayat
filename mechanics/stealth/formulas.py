@@ -35,20 +35,45 @@ def filter_equipped_stealth_items(items: Optional[List[Dict[str, Any]]] = None) 
     return equipped
 
 
-def _extract_item_flat_tags(item: Dict[str, Any]) -> Tuple[List[str], str, str]:
-    """Extracts normalized lowercase tags, slot, and item_type from an item and its [GEAR_JSON] metadata."""
-    meta: Dict[str, Any] = {}
-    try:
-        from mechanics.items.equipment.metadata import parse_equipment_metadata
-        meta = parse_equipment_metadata(item) or {}
-    except Exception:
-        meta = {}
+def _extract_item_stealth_meta(item: Mapping[str, Any]) -> Dict[str, Any]:
+    """Extracts structured equipment metadata safely for stealth profile resolution."""
+    from mechanics.items.equipment.metadata import parse_equipment_metadata
 
-    slot = str(item.get("slot") or meta.get("slot") or "").lower()
-    item_type = str(item.get("item_type") or meta.get("item_type") or meta.get("category") or "").lower()
+    return parse_equipment_metadata(dict(item)) or {}
+
+
+def _resolve_stealth_profile(
+    item: Mapping[str, Any],
+    meta: Mapping[str, Any],
+) -> Optional[Mapping[str, Any]]:
+    """Returns structured stealth_profile from parsed metadata or direct item mapping."""
+    stealth_prof = meta.get("stealth_profile")
+    if isinstance(stealth_prof, Mapping):
+        return stealth_prof
+    raw_prof = item.get("stealth_profile")
+    return raw_prof if isinstance(raw_prof, Mapping) else None
+
+
+def _extract_item_flat_tags(
+    item: Dict[str, Any],
+    *,
+    meta: Optional[Mapping[str, Any]] = None,
+) -> Tuple[List[str], str, str]:
+    """Extracts normalized lowercase tags, slot, and item_type from an item and its [GEAR_JSON] metadata."""
+    resolved_meta: Dict[str, Any] = dict(meta) if isinstance(meta, Mapping) else {}
+    if not resolved_meta:
+        try:
+            resolved_meta = _extract_item_stealth_meta(item)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            resolved_meta = {}
+
+    slot = str(item.get("slot") or resolved_meta.get("slot") or "").lower()
+    item_type = str(item.get("item_type") or resolved_meta.get("item_type") or resolved_meta.get("category") or "").lower()
 
     flat_tags: List[str] = []
-    for raw_tags in (item.get("tags"), meta.get("tags")):
+    for raw_tags in (item.get("tags"), resolved_meta.get("tags")):
         if isinstance(raw_tags, str) and raw_tags.strip().startswith(("{", "[")):
             try:
                 raw_tags = json.loads(raw_tags)
@@ -66,11 +91,32 @@ def _extract_item_flat_tags(item: Dict[str, Any]) -> Tuple[List[str], str, str]:
             flat_tags.append(raw_tags.strip().lower())
 
     for meta_key in ("armor_class", "weight_class", "weight", "archetype"):
-        val = meta.get(meta_key) or item.get(meta_key)
+        val = resolved_meta.get(meta_key) or item.get(meta_key)
         if isinstance(val, str) and val.strip():
             flat_tags.append(val.strip().lower())
 
     return flat_tags, slot, item_type
+
+
+_WEAPON_CARRY_BULK_NOISE: Dict[str, int] = {
+    "light": 0,
+    "medium": 4,
+    "heavy": 10,
+}
+_WEAPON_SLOTS: frozenset[str] = frozenset({
+    "main weapon",
+    "off-hand weapon",
+    "main_weapon",
+    "off_hand_weapon",
+    "weapon",
+})
+_WEAPON_DAMAGE_MODELS: frozenset[str] = frozenset({
+    "melee_mult",
+    "projectile_flat",
+    "draw_hybrid",
+    "catalyst",
+    "narrative",
+})
 
 
 def calculate_armor_noise(
@@ -80,11 +126,13 @@ def calculate_armor_noise(
 ) -> Tuple[int, int]:
     """
     Computes acoustic noise penalty and stealth bonus from equipped items.
+    Reads structured stealth_profile before falling back to keyword scanning.
+    Weapon carry bulk noise (light: 0, medium: 4, heavy: 10) stays separate from firing noise.
     Unequipped backpack items (equipped=0/False) are ignored.
     Returns:
         (noise_penalty, stealth_bonus)
-        - noise_penalty is a positive number subtracting from Stealth Rating.
-        - stealth_bonus is a positive number adding to Stealth Rating.
+        - noise_penalty is a positive number subtracting from Stealth Rating (capped at 50).
+        - stealth_bonus is a positive number adding to Stealth Rating (capped at 35).
     """
     active_items = filter_equipped_stealth_items(equipped_items)
     if not active_items:
@@ -94,10 +142,58 @@ def calculate_armor_noise(
     stealth_bonus = 0
 
     for item in active_items:
-        name = str(item.get("name") or "").lower()
-        flat_tags, slot, item_type = _extract_item_flat_tags(item)
+        meta = _extract_item_stealth_meta(item)
+        stealth_prof = _resolve_stealth_profile(item, meta)
+        if isinstance(stealth_prof, Mapping):
+            slot_low = str(item.get("slot") or meta.get("slot") or "").strip().lower()
+            item_type_low = str(
+                item.get("item_type") or meta.get("item_type") or meta.get("category") or ""
+            ).strip().lower()
+            traits = meta.get("traits") if isinstance(meta.get("traits"), Mapping) else (
+                item.get("traits") if isinstance(item.get("traits"), Mapping) else {}
+            )
+            damage_model = str(
+                meta.get("damage_model") or item.get("damage_model") or traits.get("damage_model") or ""
+            ).strip().lower()
+            family_low = str(traits.get("family") or "").strip().lower()
+            is_weapon = (
+                slot_low in _WEAPON_SLOTS
+                or item_type_low == "weapon"
+                or damage_model in _WEAPON_DAMAGE_MODELS
+            )
+            if is_weapon:
+                if damage_model == "narrative" or family_low == "prop":
+                    item_noise = 0
+                else:
+                    mass_low = str(
+                        meta.get("mass")
+                        or traits.get("mass")
+                        or item.get("mass")
+                        or item.get("weight_class")
+                        or ""
+                    ).strip().lower()
+                    if mass_low in _WEAPON_CARRY_BULK_NOISE:
+                        item_noise = _WEAPON_CARRY_BULK_NOISE[mass_low]
+                    else:
+                        item_noise = max(0, min(10, int(stealth_prof.get("noise", 0) or 0)))
+            else:
+                item_noise = max(0, int(stealth_prof.get("noise", 0) or 0))
 
-        # Check armor class & weight
+            noise_penalty += item_noise
+            stealth_bonus += int(stealth_prof.get("concealment", 0) or 0)
+            stat_mods = meta.get("stat_modifiers") if isinstance(meta.get("stat_modifiers"), Mapping) else (
+                item.get("stat_modifiers") if isinstance(item.get("stat_modifiers"), Mapping) else {}
+            )
+            if isinstance(stat_mods, Mapping):
+                stealth_bonus += int(stat_mods.get("stealth", 0) or 0) + int(
+                    stat_mods.get("stealth_bonus", 0) or 0
+                )
+            continue
+
+        name = str(item.get("name") or "").lower()
+        flat_tags, slot, item_type = _extract_item_flat_tags(item, meta=meta)
+
+        # Legacy keyword fallback for items without stealth_profile
         is_heavy = (
             "heavy" in flat_tags
             or "plate" in flat_tags
@@ -122,8 +218,8 @@ def calculate_armor_noise(
             stealth_bonus += 15
 
     # Cap noise penalty and bonus to prevent runaway extreme outliers
-    noise_penalty = min(50, noise_penalty)
-    stealth_bonus = min(35, stealth_bonus)
+    noise_penalty = max(0, min(50, noise_penalty))
+    stealth_bonus = max(0, min(35, stealth_bonus))
     if isinstance(weather_modifiers, Mapping) and noise_penalty > 0:
         ac_mult = min(1.0, max(0.5, float(weather_modifiers.get("acoustic_noise_mult", 1.0) or 1.0)))
         noise_penalty = int(round(noise_penalty * ac_mult))
@@ -250,14 +346,38 @@ _NOISE_0_DISTRACT_RE = re.compile(
 )
 
 
+_COVERT_NON_ATTACK_TYPES: frozenset[str] = frozenset({
+    "creep",
+    "sneak",
+    "hide",
+    "move",
+    "distract",
+    "lockpick",
+    "pickpocket",
+    "observe",
+    "wait",
+})
+_ATTACK_INTENT_RE = re.compile(
+    r"\b(?:attack(?:s|ed|ing)?|strike(?:s|ing)?|shoot(?:s|ing)?|fire(?:s|d|ing)?|"
+    r"open\s+fire|blast(?:s|ed|ing)?|stab(?:s|bed|bing)?|slash(?:es|ed|ing)?|"
+    r"thrust(?:s|ing)?|swing(?:s|ing)?|snipe(?:s|d|ing)?|discharge(?:s|d|ing)?)\b"
+)
+_NON_WEAPON_LOUD_RE = re.compile(
+    r"\b(?:explod(?:e|es|ed|ing)|explosion|detonat(?:e|es|ed|ing)|bomb|"
+    r"shout(?:s|ed|ing)?|roar(?:s|ed|ing)?|scream(?:s|ed|ing)?|fireball|thunder)\b"
+)
+
+
 def calculate_action_noise(
     action_type: str = "creep",
     custom_text: str = "",
     *,
     weather_modifiers: Optional[Mapping[str, Any]] = None,
+    weapon_meta: Optional[Mapping[str, Any]] = None,
 ) -> int:
     """
     Returns acoustic sound footprint for the action being attempted.
+    Uses weapon_meta['stealth_profile']['noise'] for combat/firing actions when present.
     Higher noise alerts sentries more rapidly on failure.
     """
     act_type_low = str(action_type or "").strip().lower()
@@ -271,6 +391,21 @@ def calculate_action_noise(
         base_noise = 10
     elif _NOISE_0_DISTRACT_RE.search(act):
         base_noise = 0  # Sound thrown away from player
+
+    if isinstance(weapon_meta, Mapping):
+        w_parsed = _extract_item_stealth_meta(weapon_meta)
+        w_stealth = _resolve_stealth_profile(weapon_meta, w_parsed)
+        if isinstance(w_stealth, Mapping):
+            is_covert_only = (
+                act_type_low in _COVERT_NON_ATTACK_TYPES
+                and not _ATTACK_INTENT_RE.search(str(custom_text or "").lower())
+            )
+            if not is_covert_only and act_type_low not in ("magic", "spell"):
+                wpn_noise = max(0, int(w_stealth.get("noise", 0) or 0))
+                if _NON_WEAPON_LOUD_RE.search(act):
+                    base_noise = max(base_noise, wpn_noise)
+                else:
+                    base_noise = wpn_noise
 
     if base_noise > 0 and isinstance(weather_modifiers, Mapping):
         ac_mult = min(1.0, max(0.5, float(weather_modifiers.get("acoustic_noise_mult", 1.0) or 1.0)))
