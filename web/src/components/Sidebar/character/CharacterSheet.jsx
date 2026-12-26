@@ -2,12 +2,14 @@ import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Activity,
+  AlertTriangle,
   BookOpen,
   ChevronDown,
   Cpu,
   Heart,
   Plus,
   Shield,
+  ShieldCheck,
   Shirt,
   Sparkles,
   Swords,
@@ -19,6 +21,15 @@ import {
 } from 'lucide-react';
 import { apiCall } from '../../../api/client';
 import { getComfortBadgeMeta, resolveWeatherComfortState } from '../../../utils/calendarFormat';
+import {
+  GROUPED_WARD_CLUSTERS,
+  formatSignaturePassiveSummary,
+  formatStatKeyHumanLabel,
+  resolveCanonicalElement,
+  resolveElementLabel,
+  resolveGroupedWardLabel,
+} from '../../../utils/equipmentLabels';
+import { extractGearPassivesAndCurse, parseItemEffectJson } from './equipmentHelpers';
 import { AcrylicModal, CollapsibleSection, MotionButton } from '../../Common/MotionPrimitives';
 import CurrencyBadge from '../../Common/CurrencyBadge';
 import {
@@ -277,6 +288,436 @@ export const StatusEffectBadge = ({ effect }) => {
   );
 };
 
+const WARD_CHIP_STYLES = {
+  thermal_ward: 'bg-cyan-950/65 text-cyan-200 border-cyan-700/60',
+  storm_ward: 'bg-amber-950/65 text-amber-200 border-amber-700/60',
+  hazard_ward: 'bg-emerald-950/65 text-emerald-200 border-emerald-700/60',
+  astral_ward: 'bg-violet-950/65 text-violet-200 border-violet-700/60',
+};
+
+const CANONICAL_RES_DISPLAY_ORDER = [
+  'fire',
+  'water',
+  'wind',
+  'earth',
+  'ice',
+  'electric',
+  'bio',
+  'arcane',
+  'aether',
+  'holy',
+  'dark',
+  'psychic',
+  'energy',
+  'physical',
+];
+
+const STATUS_RES_DISPLAY_ORDER = ['stun_res', 'knockdown_res', 'hazard_res'];
+
+const buildWardsAndPassivesModel = (character, ca, t, scenarioKey) => {
+  const safeCa = ca && typeof ca === 'object' ? ca : {};
+  const equippedItems = Array.isArray(character?.equipment)
+    ? character.equipment.filter((itm) => itm && typeof itm === 'object')
+    : character?.equipment && typeof character.equipment === 'object'
+      ? Object.values(character.equipment).filter((itm) => itm && typeof itm === 'object')
+      : [];
+
+  // 1. Grouped Wards (prefer combat_attributes.grouped_wards, fallback to equipped items)
+  const wardTotals = {};
+  const hasExplicitGroupedWards =
+    safeCa.grouped_wards &&
+    typeof safeCa.grouped_wards === 'object' &&
+    !Array.isArray(safeCa.grouped_wards) &&
+    Object.keys(safeCa.grouped_wards).length > 0;
+
+  if (hasExplicitGroupedWards) {
+    for (const wk of Object.keys(GROUPED_WARD_CLUSTERS)) {
+      const val = Math.round(Number(safeCa.grouped_wards[wk] || 0) || 0);
+      if (val !== 0) wardTotals[wk] = val;
+    }
+  } else {
+    for (const item of equippedItems) {
+      const parsed = parseItemEffectJson(item.effect) || {};
+      const itemWards =
+        (item.grouped_wards && typeof item.grouped_wards === 'object' ? item.grouped_wards : null) ||
+        (item.inspect_data?.grouped_wards && typeof item.inspect_data.grouped_wards === 'object'
+          ? item.inspect_data.grouped_wards
+          : null) ||
+        (item.metadata?.grouped_wards && typeof item.metadata.grouped_wards === 'object'
+          ? item.metadata.grouped_wards
+          : null) ||
+        {};
+      const statMods = {
+        ...(parsed.stat_modifiers && typeof parsed.stat_modifiers === 'object' ? parsed.stat_modifiers : {}),
+        ...(item.metadata?.stat_modifiers && typeof item.metadata.stat_modifiers === 'object'
+          ? item.metadata.stat_modifiers
+          : {}),
+        ...(item.stat_modifiers && typeof item.stat_modifiers === 'object' ? item.stat_modifiers : {}),
+      };
+      const installedMods = Array.isArray(item.mod_slots?.installed)
+        ? item.mod_slots.installed
+        : Array.isArray(item.components?.mods)
+          ? item.components.mods
+          : Array.isArray(item.metadata?.components?.mods)
+            ? item.metadata.components.mods
+            : Array.isArray(parsed.components?.mods)
+              ? parsed.components.mods
+              : [];
+
+      for (const wk of Object.keys(GROUPED_WARD_CLUSTERS)) {
+        const hasItemWard = Object.prototype.hasOwnProperty.call(itemWards, wk);
+        let add = Number(hasItemWard ? itemWards[wk] : statMods[wk]) || 0;
+        for (const modRec of installedMods) {
+          add += Number(modRec?.deltas?.[wk] || 0) || 0;
+        }
+        const rounded = Math.round(add);
+        if (rounded !== 0) {
+          wardTotals[wk] = (wardTotals[wk] || 0) + rounded;
+        }
+      }
+    }
+  }
+
+  const groupedWardRows = Object.keys(GROUPED_WARD_CLUSTERS)
+    .filter((wk) => Number(wardTotals[wk] || 0) !== 0)
+    .map((wk) => ({
+      key: wk,
+      label: resolveGroupedWardLabel(t, wk),
+      pct: Math.round(Number(wardTotals[wk])),
+      chipClass:
+        Number(wardTotals[wk]) < 0
+          ? 'bg-rose-950/70 text-rose-200 border-rose-700/60'
+          : WARD_CHIP_STYLES[wk] || 'bg-cyan-950/65 text-cyan-200 border-cyan-700/60',
+    }));
+
+  // 2. Elemental Resistances (deduping legacy alias mirrors in gear_dr)
+  const resByCanon = new Map();
+  const rawGearDr =
+    safeCa.gear_dr && typeof safeCa.gear_dr === 'object' && !Array.isArray(safeCa.gear_dr)
+      ? safeCa.gear_dr
+      : {};
+
+  for (const [rawKey, rawVal] of Object.entries(rawGearDr)) {
+    const num = Number(rawVal);
+    if (!Number.isFinite(num) || num === 0) continue;
+    const pct = Math.round(num * 100);
+    if (pct === 0) continue;
+    const rawLow = String(rawKey || '').trim().toLowerCase();
+    if (!rawLow) continue;
+    const canon = rawLow === 'aether' ? 'aether' : resolveCanonicalElement(rawLow);
+    const isExact = rawLow === canon;
+    if (!resByCanon.has(canon) || isExact) {
+      resByCanon.set(canon, pct);
+    }
+  }
+
+  if (
+    resByCanon.has('arcane') &&
+    resByCanon.has('aether') &&
+    resByCanon.get('arcane') === resByCanon.get('aether')
+  ) {
+    resByCanon.delete('aether');
+  }
+
+  for (const el of CANONICAL_RES_DISPLAY_ORDER) {
+    if (resByCanon.has(el)) continue;
+    const fallbackVal = Math.round(Number(safeCa[`${el}_res`] || 0) || 0);
+    if (fallbackVal !== 0) {
+      if (el === 'aether' && resByCanon.get('arcane') === fallbackVal) continue;
+      resByCanon.set(el, fallbackVal);
+    }
+  }
+
+  const resistanceRows = CANONICAL_RES_DISPLAY_ORDER.filter((el) => resByCanon.has(el)).map((el) => ({
+    key: el,
+    label: resolveElementLabel(t, el, scenarioKey),
+    pct: resByCanon.get(el),
+  }));
+
+  const omniPct = Math.round(Number(safeCa.omni_res || 0) || 0);
+  if (omniPct !== 0) {
+    resistanceRows.push({
+      key: 'omni_res',
+      label: t('affixes.omni_res', 'Omni Resist'),
+      pct: omniPct,
+    });
+  }
+
+  // 3. Regeneration strip
+  const regenRows = [];
+  const hpRegen = Math.round(Number(safeCa.hp_regen ?? 0) || 0);
+  const mpRegen = Math.round(Number(safeCa.mp_regen ?? 0) || 0);
+  const rawTurnRegen = Number(safeCa.turn_regen_pct ?? safeCa.anomalous_passives?.turn_regen_pct ?? 0) || 0;
+  if (hpRegen !== 0) {
+    regenRows.push({
+      key: 'hp_regen',
+      label: t('affixes.hp_regen', 'HP Regen'),
+      display: hpRegen > 0 ? `+${hpRegen}` : `${hpRegen}`,
+    });
+  }
+  if (mpRegen !== 0) {
+    regenRows.push({
+      key: 'mp_regen',
+      label: t('affixes.mp_regen', 'MP Regen'),
+      display: mpRegen > 0 ? `+${mpRegen}` : `${mpRegen}`,
+    });
+  }
+  if (rawTurnRegen !== 0) {
+    const turnPct =
+      Math.abs(rawTurnRegen) <= 1 ? Math.round(rawTurnRegen * 100) : Math.round(rawTurnRegen);
+    if (turnPct !== 0) {
+      regenRows.push({
+        key: 'turn_regen',
+        label: t('character.regen_label', 'Regeneration'),
+        display: turnPct > 0 ? `+${turnPct}%` : `${turnPct}%`,
+      });
+    }
+  }
+
+  // 4. Status Resistances (stun_res, knockdown_res, hazard_res + any extras)
+  const statusResMap = new Map();
+  const rawStatusRes =
+    safeCa.status_res && typeof safeCa.status_res === 'object' && !Array.isArray(safeCa.status_res)
+      ? safeCa.status_res
+      : {};
+  for (const [rawK, rawV] of Object.entries(rawStatusRes)) {
+    const kLow = String(rawK || '').trim().toLowerCase();
+    if (!kLow) continue;
+    const normK = kLow.endsWith('_res') ? kLow : `${kLow}_res`;
+    const pct = Math.round(Number(rawV) || 0);
+    if (pct !== 0) statusResMap.set(normK, pct);
+  }
+  for (const stdKey of STATUS_RES_DISPLAY_ORDER) {
+    if (statusResMap.has(stdKey)) continue;
+    const pct = Math.round(Number(safeCa[stdKey] || 0) || 0);
+    if (pct !== 0) statusResMap.set(stdKey, pct);
+  }
+  const orderedStatusKeys = [
+    ...STATUS_RES_DISPLAY_ORDER.filter((k) => statusResMap.has(k)),
+    ...Array.from(statusResMap.keys())
+      .filter((k) => !STATUS_RES_DISPLAY_ORDER.includes(k))
+      .sort(),
+  ];
+  const statusResRows = orderedStatusKeys.map((k) => ({
+    key: k,
+    label: formatStatKeyHumanLabel(k, t, scenarioKey),
+    pct: statusResMap.get(k),
+  }));
+
+  // 5. Active Signature & Anomalous Passives (with equipped-item fallback)
+  const signaturePassiveRows = [];
+  const seenSig = new Set();
+  const pushSig = (sigObj, fallbackIdx) => {
+    if (!sigObj || typeof sigObj !== 'object') return;
+    const summary = formatSignaturePassiveSummary(sigObj, t, scenarioKey);
+    const name = String(sigObj.name || t('equipment.signature_passive', 'Signature Passive')).trim();
+    const dedupeKey = `${String(sigObj.id || name).toLowerCase()}::${summary.toLowerCase()}`;
+    if (!summary && !sigObj.name) return;
+    if (seenSig.has(dedupeKey)) return;
+    seenSig.add(dedupeKey);
+    signaturePassiveRows.push({
+      key: sigObj.id || `sig-${fallbackIdx}`,
+      name,
+      summary,
+    });
+  };
+
+  const rawSig = safeCa.signature_passives;
+  if (rawSig && typeof rawSig === 'object' && Array.isArray(rawSig.passives) && rawSig.passives.length > 0) {
+    rawSig.passives.forEach((p, idx) => pushSig(p, idx));
+  } else if (Array.isArray(rawSig) && rawSig.length > 0) {
+    rawSig.forEach((p, idx) => pushSig(p, idx));
+  } else if (rawSig && typeof rawSig === 'object' && !Array.isArray(rawSig)) {
+    const hasFlatSig =
+      (Array.isArray(rawSig.on_hit_debuffs) && rawSig.on_hit_debuffs.length > 0) ||
+      (rawSig.dr_bonus && typeof rawSig.dr_bonus === 'object' && Object.keys(rawSig.dr_bonus).length > 0) ||
+      Boolean(rawSig.armor_penetration) ||
+      Boolean(rawSig.stability_shred_bonus) ||
+      Boolean(rawSig.description);
+    if (hasFlatSig) pushSig(rawSig, 0);
+  }
+  if (signaturePassiveRows.length === 0) {
+    equippedItems.forEach((item, idx) => {
+      const pc = extractGearPassivesAndCurse(item, t, scenarioKey);
+      if (pc.signaturePassive) pushSig(pc.signaturePassive, idx);
+    });
+  }
+
+  const anomalousPassiveRows = [];
+  const seenAnom = new Set();
+  const pushAnomLabel = (key, label) => {
+    const clean = String(label || '').trim();
+    if (!clean || seenAnom.has(clean.toLowerCase())) return;
+    seenAnom.add(clean.toLowerCase());
+    anomalousPassiveRows.push({ key, label: clean });
+  };
+
+  const rawAnom = safeCa.anomalous_passives;
+  if (Array.isArray(rawAnom) && rawAnom.length > 0) {
+    rawAnom.forEach((p, idx) => {
+      if (!p || typeof p !== 'object') return;
+      pushAnomLabel(
+        p.id || `anom-${idx}`,
+        p.label || p.description || formatSignaturePassiveSummary(p, t, scenarioKey)
+      );
+    });
+  } else if (rawAnom && typeof rawAnom === 'object' && !Array.isArray(rawAnom)) {
+    const namedBuffs =
+      rawAnom.named_buffs && typeof rawAnom.named_buffs === 'object' ? rawAnom.named_buffs : {};
+    for (const [bName, bObj] of Object.entries(namedBuffs)) {
+      if (!bObj || typeof bObj !== 'object') continue;
+      if (bObj.label) {
+        pushAnomLabel(`buff-${bName}`, bObj.label);
+      } else if (bObj.stat_target && bObj.bonus_val) {
+        const bVal = Number(bObj.bonus_val);
+        pushAnomLabel(
+          `buff-${bName}`,
+          `${bObj.buff_name || bName}: ${bVal > 0 ? `+${bVal}` : bVal} ${bObj.stat_target}`
+        );
+      } else {
+        pushAnomLabel(`buff-${bName}`, bObj.buff_name || bName);
+      }
+    }
+    const elemAmp =
+      rawAnom.elemental_amp && typeof rawAnom.elemental_amp === 'object' ? rawAnom.elemental_amp : {};
+    for (const [el, v] of Object.entries(elemAmp)) {
+      const num = Number(v);
+      if (!Number.isFinite(num) || num === 0) continue;
+      const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+      if (pct !== 0) {
+        pushAnomLabel(
+          `amp-${el}`,
+          `${pct > 0 ? `+${pct}` : pct}% ${resolveElementLabel(t, el, scenarioKey)} Amp`
+        );
+      }
+    }
+    if (Array.isArray(rawAnom.on_hit_debuffs)) {
+      rawAnom.on_hit_debuffs.forEach((db, idx) => {
+        if (!db || typeof db !== 'object') return;
+        const statusName = String(db.status || db.ailment || '').trim();
+        if (!statusName) return;
+        const ch = Number(db.chance ?? db.proc_chance ?? 0);
+        const pct = ch > 0 ? `${Math.round(ch <= 1 ? ch * 100 : ch)}% ` : '';
+        pushAnomLabel(`debuff-${idx}-${statusName}`, `${pct}${statusName}`);
+      });
+    }
+  }
+  if (anomalousPassiveRows.length === 0) {
+    equippedItems.forEach((item, idx) => {
+      const pc = extractGearPassivesAndCurse(item, t, scenarioKey);
+      pc.anomalousPassives.forEach((p, pIdx) => {
+        pushAnomLabel(p.id || `item-anom-${idx}-${pIdx}`, p.label || p.description);
+      });
+    });
+  }
+
+  // 6. Purified Relics
+  const purifiedRows = [];
+  const rawPurified = Array.isArray(safeCa.purified_relics) ? safeCa.purified_relics : [];
+  if (rawPurified.length > 0) {
+    rawPurified.forEach((entry, idx) => {
+      if (!entry || typeof entry !== 'object') return;
+      purifiedRows.push({
+        key: `purified-${idx}`,
+        itemName: String(entry.item_name || entry.name || '').trim(),
+        elementLabel: entry.element ? resolveElementLabel(t, entry.element, scenarioKey) : '',
+      });
+    });
+  } else if (safeCa.is_purified_relic || character?.is_purified_relic) {
+    purifiedRows.push({
+      key: 'purified-char',
+      itemName: '',
+      elementLabel: '',
+    });
+  } else {
+    equippedItems.forEach((item, idx) => {
+      const pc = extractGearPassivesAndCurse(item, t, scenarioKey);
+      if (pc.isPurifiedRelic) {
+        purifiedRows.push({
+          key: `item-purified-${idx}`,
+          itemName: String(item.name || '').trim(),
+          elementLabel: item.element ? resolveElementLabel(t, item.element, scenarioKey) : '',
+        });
+      }
+    });
+  }
+
+  // 7. Cursed Relic Warnings
+  const cursedRows = [];
+  const normalizeCurse = (entry, fallbackItemName, key) => {
+    if (!entry || typeof entry !== 'object') return null;
+    const itemName = String(entry.item_name || fallbackItemName || '').trim();
+    const rawDesc = String(entry.label || entry.description || '').trim();
+    const detail = rawDesc && rawDesc.toLowerCase() !== 'cursed' ? rawDesc : '';
+    const penalties = [];
+    const hpDrain = Math.round(Number(entry.hp_drain_per_turn || 0) || 0);
+    if (hpDrain > 0) {
+      penalties.push(`-${hpDrain} HP/t`);
+    }
+    const resPen = Math.round(Number(entry.res_penalty_pct || 0) || 0);
+    if (resPen > 0 && entry.element) {
+      penalties.push(`-${resPen}% ${resolveElementLabel(t, entry.element, scenarioKey)}`);
+    }
+    return { key, itemName, detail, penalties };
+  };
+
+  if (Array.isArray(safeCa.cursed_drawbacks) && safeCa.cursed_drawbacks.length > 0) {
+    safeCa.cursed_drawbacks.forEach((entry, idx) => {
+      const norm = normalizeCurse(entry, '', `curse-${idx}`);
+      if (norm) cursedRows.push(norm);
+    });
+  } else if (safeCa.cursed_drawback && typeof safeCa.cursed_drawback === 'object') {
+    const norm = normalizeCurse(safeCa.cursed_drawback, '', 'curse-singular');
+    if (norm) cursedRows.push(norm);
+  } else if (character?.cursed_drawback && typeof character.cursed_drawback === 'object') {
+    const norm = normalizeCurse(character.cursed_drawback, '', 'curse-char-singular');
+    if (norm) cursedRows.push(norm);
+  } else {
+    equippedItems.forEach((item, idx) => {
+      const pc = extractGearPassivesAndCurse(item, t, scenarioKey);
+      if (pc.isCursed && pc.cursedDrawback) {
+        const norm = normalizeCurse(pc.cursedDrawback, item.name, `item-curse-${idx}`);
+        if (norm) cursedRows.push(norm);
+      }
+    });
+  }
+
+  const standaloneDrain = Math.round(Number(safeCa.cursed_hp_drain_per_turn || 0) || 0);
+  if (
+    standaloneDrain > 0 &&
+    !cursedRows.some((row) => row.penalties.some((p) => p.includes('HP/t')))
+  ) {
+    cursedRows.push({
+      key: 'curse-hp-drain',
+      itemName: t('equipment.cursed_relic', 'Cursed Relic'),
+      detail: '',
+      penalties: [`-${standaloneDrain} HP/t`],
+    });
+  }
+
+  const hasAny =
+    groupedWardRows.length > 0 ||
+    resistanceRows.length > 0 ||
+    regenRows.length > 0 ||
+    statusResRows.length > 0 ||
+    signaturePassiveRows.length > 0 ||
+    anomalousPassiveRows.length > 0 ||
+    purifiedRows.length > 0 ||
+    cursedRows.length > 0;
+
+  return {
+    groupedWardRows,
+    resistanceRows,
+    regenRows,
+    statusResRows,
+    signaturePassiveRows,
+    anomalousPassiveRows,
+    purifiedRows,
+    cursedRows,
+    hasAny,
+  };
+};
+
 const CharacterSheet = ({
   character,
   session = null,
@@ -302,6 +743,7 @@ const CharacterSheet = ({
   const [savingApp, setSavingApp] = useState(false);
   const [specialOpen, setSpecialOpen] = useState(true);
   const [combatStatsOpen, setCombatStatsOpen] = useState(true);
+  const [wardsOpen, setWardsOpen] = useState(true);
   const [skillsOpen, setSkillsOpen] = useState(true);
   const [highlightedSpellKey, setHighlightedSpellKey] = useState(null);
   const spellCardRefs = useRef({});
@@ -509,6 +951,8 @@ const CharacterSheet = ({
   const xpPct = Math.min(100, Math.round(((character.xp || 0) / nextLevelXp) * 100));
   const skillsMeta = getScenarioSkillsMeta(scenario || character?.scenario);
   const SkillsIcon = skillsMeta.icon;
+  const scenarioKey = scenario || character?.scenario;
+  const wardsModel = buildWardsAndPassivesModel(character, ca, t, scenarioKey);
   const comfort = resolveWeatherComfortState(
     weatherComfort ? { weather_comfort: weatherComfort } : session,
     character
@@ -968,6 +1412,221 @@ const CharacterSheet = ({
               </div>
             </div>
           )}
+        </CollapsibleSection>
+      </div>
+
+      {/* Collapsible Wards, Resistances & Gear Passives */}
+      <div className="pt-1.5 border-t border-fantasy-border/40 space-y-1.5">
+        <button
+          type="button"
+          data-testid="character-wards-toggle"
+          onClick={() => setWardsOpen((v) => !v)}
+          aria-expanded={wardsOpen}
+          className="w-full py-1 text-xs uppercase font-bold text-gray-300 hover:text-fantasy-accent tracking-wider flex justify-between items-center gap-2 transition-colors"
+        >
+          <span className="flex items-center gap-1.5 min-w-0 text-left">
+            <ShieldCheck size={14} className="text-cyan-400 shrink-0" aria-hidden="true" />
+            <span className="leading-snug break-words">
+              {t('character.wards_passives_title', 'Wards, Resistances & Gear Passives')}
+            </span>
+          </span>
+          <ChevronDown
+            size={14}
+            className={`text-gray-400 shrink-0 transition-transform duration-200 ${wardsOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+        <CollapsibleSection isOpen={wardsOpen}>
+          <div data-testid="character-wards-section" className="space-y-2.5 pt-0.5 text-xs">
+            {!wardsModel.hasAny ? (
+              <p
+                data-testid="character-wards-empty"
+                className="text-[11px] text-gray-400 leading-snug break-words px-2 py-1.5 rounded-lg bg-black/35 border border-fantasy-border/40"
+              >
+                {t('character.no_wards_or_passives', 'No active wards, resistances, or gear passives.')}
+              </p>
+            ) : (
+              <>
+                {wardsModel.groupedWardRows.length > 0 && (
+                  <div data-testid="character-grouped-wards" className="space-y-1">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-gray-400 leading-snug break-words">
+                      {t('character.grouped_wards_label', 'Grouped Wards')}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {wardsModel.groupedWardRows.map((row) => (
+                        <span
+                          key={row.key}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words ${row.chipClass}`}
+                        >
+                          <span>{row.label}</span>
+                          <span className="font-mono tabular-nums">
+                            {row.pct > 0 ? `+${row.pct}%` : `${row.pct}%`}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {wardsModel.resistanceRows.length > 0 && (
+                  <div data-testid="character-elemental-resistances" className="space-y-1">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-gray-400 leading-snug break-words">
+                      {t('character.elemental_resistances_label', 'Elemental Resistances')}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {wardsModel.resistanceRows.map((row) => (
+                        <span
+                          key={row.key}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words ${
+                            row.pct < 0
+                              ? 'bg-rose-950/70 text-rose-200 border-rose-700/60'
+                              : 'bg-teal-950/60 text-teal-200 border-teal-700/55'
+                          }`}
+                        >
+                          <span>{row.label}</span>
+                          <span className="font-mono tabular-nums">
+                            {row.pct > 0 ? `+${row.pct}%` : `${row.pct}%`}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {wardsModel.regenRows.length > 0 && (
+                  <div data-testid="character-regen-strip" className="space-y-1">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-gray-400 leading-snug break-words">
+                      {t('character.regen_label', 'Regeneration')}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {wardsModel.regenRows.map((row) => (
+                        <span
+                          key={row.key}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words bg-emerald-950/55 text-emerald-200 border-emerald-700/55"
+                        >
+                          <span className="font-mono tabular-nums">{row.display}</span>
+                          <span>{row.label}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {wardsModel.statusResRows.length > 0 && (
+                  <div data-testid="character-status-resistances" className="space-y-1">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-gray-400 leading-snug break-words">
+                      {t('character.status_resistances_label', 'Status Resistances')}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {wardsModel.statusResRows.map((row) => (
+                        <span
+                          key={row.key}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words bg-sky-950/55 text-sky-200 border-sky-700/55"
+                        >
+                          <span>{row.label}</span>
+                          <span className="font-mono tabular-nums">
+                            {row.pct > 0 ? `+${row.pct}%` : `${row.pct}%`}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {(wardsModel.signaturePassiveRows.length > 0 ||
+                  wardsModel.anomalousPassiveRows.length > 0) && (
+                  <div data-testid="character-active-passives" className="space-y-1.5">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-gray-400 leading-snug break-words">
+                      {t('character.active_passives_label', 'Active Gear Passives')}
+                    </div>
+                    <div className="space-y-1">
+                      {wardsModel.signaturePassiveRows.map((row) => (
+                        <div
+                          key={row.key}
+                          className="px-2 py-1.5 rounded-md bg-violet-950/45 border border-violet-700/55 text-[11px] leading-snug break-words"
+                        >
+                          <div className="font-bold text-violet-200 flex items-center gap-1 flex-wrap">
+                            <Sparkles size={11} className="text-violet-300 shrink-0" aria-hidden="true" />
+                            <span>{row.name}</span>
+                          </div>
+                          {row.summary && (
+                            <p className="text-violet-100/85 mt-0.5 leading-snug break-words">
+                              {row.summary}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                      {wardsModel.anomalousPassiveRows.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {wardsModel.anomalousPassiveRows.map((row) => (
+                            <span
+                              key={row.key}
+                              className="inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words bg-purple-950/60 text-purple-200 border-purple-700/55"
+                            >
+                              {row.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {wardsModel.purifiedRows.length > 0 && (
+                  <div data-testid="character-purified-relics" className="flex flex-wrap gap-1.5">
+                    {wardsModel.purifiedRows.map((row) => (
+                      <span
+                        key={row.key}
+                        className="inline-flex items-center gap-1 flex-wrap px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words bg-emerald-950/65 text-emerald-200 border-emerald-600/60"
+                      >
+                        <ShieldCheck size={11} className="text-emerald-300 shrink-0" aria-hidden="true" />
+                        <span>{t('equipment.purified_relic', 'Purified Relic')}</span>
+                        {row.itemName && (
+                          <span className="text-emerald-100/90 font-normal">
+                            ({row.itemName}{row.elementLabel ? ` • ${row.elementLabel}` : ''})
+                          </span>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {wardsModel.cursedRows.length > 0 && (
+                  <div
+                    data-testid="character-cursed-warnings"
+                    className="space-y-1 p-2 rounded-lg bg-rose-950/45 border border-rose-700/65"
+                  >
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-rose-200 flex items-center gap-1 leading-snug break-words">
+                      <AlertTriangle size={12} className="text-rose-400 shrink-0" aria-hidden="true" />
+                      <span>{t('character.cursed_warnings_label', 'Cursed Relic Warnings')}</span>
+                    </div>
+                    <div className="space-y-1">
+                      {wardsModel.cursedRows.map((row) => (
+                        <div
+                          key={row.key}
+                          className="text-[11px] text-rose-100 leading-snug break-words"
+                        >
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            {row.itemName && (
+                              <span className="font-bold text-rose-200">{row.itemName}</span>
+                            )}
+                            {row.detail && <span>{row.detail}</span>}
+                            {row.penalties.map((pen, pIdx) => (
+                              <span
+                                key={pIdx}
+                                className="font-mono tabular-nums px-1.5 py-0.5 rounded bg-rose-900/60 border border-rose-700/60 text-rose-100 text-[10.5px]"
+                              >
+                                {pen}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </CollapsibleSection>
       </div>
 
