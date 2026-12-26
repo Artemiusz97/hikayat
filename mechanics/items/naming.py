@@ -19,6 +19,7 @@ from content.scenario_data import (
 )
 from mechanics.items.equipment.tables import (
     ENCHANTMENT_TIER_ALIASES,
+    LEGACY_TIER_TO_DUAL_AXIS,
     QUALITY_TIER_ALIASES,
     get_tier_display_label,
 )
@@ -755,12 +756,57 @@ def update_name_for_upgrade(
     )
 
 
+_ANOMALOUS_LEGACY_TO_E_TIER: Dict[int, str] = {
+    1: "mythic",
+    2: "major",
+    3: "minor",
+}
+
+
+def _resolve_meta_dual_tiers(
+    meta: Mapping[str, Any],
+    *,
+    fallback_tier: Any = None,
+) -> Tuple[str, str]:
+    """Derive `(quality_tier, enchantment_tier)` from explicit dual-axis fields or legacy `tier`/`is_anomalous`."""
+    raw_tier = meta.get("tier") if meta.get("tier") is not None else fallback_tier
+    try:
+        legacy_tier = int(raw_tier) if raw_tier is not None and not isinstance(raw_tier, bool) else None
+    except (TypeError, ValueError):
+        legacy_tier = None
+
+    leg_q, leg_e = (
+        LEGACY_TIER_TO_DUAL_AXIS.get(legacy_tier, ("standard", "none"))
+        if legacy_tier in LEGACY_TIER_TO_DUAL_AXIS
+        else ("standard", "none")
+    )
+
+    raw_q = meta.get("quality_tier")
+    q_tier = str(raw_q).strip() if isinstance(raw_q, str) and raw_q.strip() else leg_q
+
+    raw_e = meta.get("enchantment_tier")
+    if isinstance(raw_e, str) and raw_e.strip():
+        e_tier = raw_e.strip()
+    elif meta.get("is_anomalous") is True:
+        e_tier = _ANOMALOUS_LEGACY_TO_E_TIER.get(legacy_tier, "minor")
+    elif meta.get("is_anomalous") is False:
+        e_tier = "none"
+    else:
+        e_tier = leg_e
+
+    return q_tier, e_tier
+
+
 def _reserialize_item_effect(item: Dict[str, Any], meta: Dict[str, Any]) -> None:
     raw_eff = str(item.get("effect") or "")
-    if raw_eff.startswith("[GEAR_JSON]"):
-        item["effect"] = f"[GEAR_JSON]{json.dumps(meta)}"
-    elif raw_eff.startswith("[ITEM_JSON]") or raw_eff == "":
-        item["effect"] = f"[ITEM_JSON]{json.dumps(meta)}"
+    for prefix in ("[GEAR_JSON]", "[SPELLBOOK_JSON]", "[CONSUMABLE_JSON]", "[ITEM_JSON]"):
+        if raw_eff.startswith(prefix):
+            item["effect"] = f"{prefix}{json.dumps(meta)}"
+            return
+    if raw_eff == "":
+        is_sb = bool(meta.get("is_spellbook")) or str(meta.get("item_type") or "").strip().lower() == "spellbook"
+        prefix = "[SPELLBOOK_JSON]" if is_sb else "[ITEM_JSON]"
+        item["effect"] = f"{prefix}{json.dumps(meta)}"
 
 
 def deduplicate_shop_names(
@@ -792,13 +838,19 @@ def deduplicate_shop_names(
         meta_raw = item.get("metadata")
         meta = dict(meta_raw) if isinstance(meta_raw, dict) else None
         is_locked = bool(meta.get("custom_name_locked")) if meta is not None else False
+        raw_arch = str(meta.get("archetype") or "").strip() if meta is not None else ""
+        meta_itype_low = str(
+            (meta.get("item_type") if meta is not None else None) or item.get("item_type") or ""
+        ).strip().lower()
+        is_spellbook = (bool(meta.get("is_spellbook")) if meta is not None else False) or (
+            meta_itype_low == "spellbook"
+        )
 
-        if meta is not None and not is_locked:
-            arch = str(meta.get("archetype") or "item")
+        if meta is not None and not is_locked and raw_arch and not is_spellbook:
+            arch = raw_arch
             traits = meta.get("traits") if isinstance(meta.get("traits"), Mapping) else {}
-            q_tier = str(meta.get("quality_tier") or "standard")
-            e_tier = str(meta.get("enchantment_tier") or "none")
-            theme = meta.get("enchantment_theme") or meta.get("element")
+            q_tier, e_tier = _resolve_meta_dual_tiers(meta, fallback_tier=item.get("tier"))
+            theme = meta.get("enchantment_theme") or meta.get("element") or meta.get("anomalous_element")
             parts = dict(meta.get("name_parts") or {}) if isinstance(meta.get("name_parts"), Mapping) else None
             # Allow pattern/maker rotation on collision by clearing maker and letting compose_item_name vary
             if isinstance(parts, dict):
