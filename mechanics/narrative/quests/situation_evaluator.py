@@ -1603,7 +1603,7 @@ def apply_situation_external_signal(
     target_item_tag = slugify_key(item_tag)
     text_low = str(text or "").strip().lower()
     nodes_by_id: dict[str, Mapping[str, Any]] = {}
-    if signal_kind == "peerpulse_rumor" and text_low:
+    if signal_kind in ("peerpulse_rumor", "codex_recognition") and text_low:
         nodes_by_id = {
             str(n.get("node_id") or "").strip(): n
             for n in (db.get_session_world_nodes(sid) or [])
@@ -1694,7 +1694,12 @@ def apply_situation_external_signal(
                     or (target_nid and alt_nid and alt_nid == target_nid)
                 )
             elif signal_kind == "codex_recognition" and method == "codex_rite":
-                disc = bool(target_nid or target_npc_aliases or target_item_tag or text_low)
+                disc = bool(
+                    (target_item_tag and alt_tag and target_item_tag == alt_tag)
+                    or (target_nid and alt_nid and alt_nid == target_nid)
+                    or (target_npc_aliases and (alt_aliases & target_npc_aliases))
+                    or (text_low and _text_matches_v2_target(text_low, alt=alt, climax=climax, sg=sg, nodes_by_id=nodes_by_id))
+                )
 
             if disc:
                 alt["is_discovered"] = True
