@@ -13,156 +13,176 @@ WEAPON_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "base_acc": 8, "base_eva": 4
     },
     "shortsword": {
-        "mass": "light", "handedness": "1H", "attack_types": ["slash", "thrust"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.00, "crit_bonus": 8,
-        "base_acc": 6, "base_eva": 4
+        "mass": "medium", "handedness": "1H", "attack_types": ["slash", "thrust"],
+        "default_damage": {"physical": 1.0}, "multiplier": 1.05, "crit_bonus": 6,
+        "base_acc": 2, "base_eva": 0
+    },
+    "arming_sword": {
+        "mass": "medium", "handedness": "1H", "attack_types": ["slash", "thrust"],
+        "default_damage": {"physical": 1.0}, "multiplier": 1.05, "crit_bonus": 6,
+        "base_acc": 2, "base_eva": 0
     },
     "wand": {
         "mass": "light", "handedness": "1H", "attack_types": ["magic_channel"],
-        "default_damage": {"magical": 1.0}, "multiplier": 1.10, "crit_bonus": 2,
-        "base_macc": 6, "base_eva": 2, "projectile_type": "energy_cell"
+        "default_damage": {"magical": 1.0}, "multiplier": 1.05, "crit_bonus": 2,
+        "base_macc": 6, "base_eva": 2
     },
     "pistol": {
-        "mass": "light", "handedness": "1H", "attack_types": ["ranged"],
-        "default_damage": {"ballistic": 1.0}, "multiplier": 1.00, "crit_bonus": 5,
+        "mass": "light", "handedness": "Versatile", "attack_types": ["ranged"],
+        "default_damage": {"ballistic": 1.0}, "multiplier": 1.00, "crit_bonus": 6,
         "base_acc": 6, "base_eva": 2, "projectile_type": "pistol_round"
     },
     "throwing": {
         "mass": "light", "handedness": "1H", "attack_types": ["ranged"],
-        "default_damage": {"physical": 1.0}, "multiplier": 0.90, "crit_bonus": 8,
-        "base_acc": 10, "base_eva": 4, "projectile_type": "arrow"
+        "default_damage": {"physical": 1.0}, "multiplier": 1.00, "crit_bonus": 8,
+        "base_acc": 10, "base_eva": 4, "projectile_type": "thrown"
     },
     "sword": {
+        "mass": "medium", "handedness": "1H", "attack_types": ["slash", "thrust"],
+        "default_damage": {"physical": 1.0}, "multiplier": 1.05, "crit_bonus": 6,
+        "base_acc": 2, "base_eva": 0
+    },
+    "bastard_sword": {
         "mass": "medium", "handedness": "Versatile", "attack_types": ["slash", "thrust"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.25, "crit_bonus": 4,
-        "base_acc": 4, "base_eva": 0
+        "default_damage": {"physical": 1.0}, "multiplier": 1.15, "crit_bonus": 6,
+        "base_acc": 2, "base_eva": 0
+    },
+    "longsword": {
+        "mass": "medium", "handedness": "2H", "attack_types": ["slash", "thrust"],
+        "default_damage": {"physical": 1.0}, "multiplier": 1.38, "crit_bonus": 6,
+        "base_acc": 2, "base_eva": -2
     },
     "axe": {
-        "mass": "medium", "handedness": "Versatile", "attack_types": ["hack", "slash"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.30, "crit_bonus": 4,
-        "base_acc": 2, "base_eva": 0
+        "mass": "medium", "handedness": "1H", "attack_types": ["hack", "slash"],
+        "default_damage": {"physical": 1.0}, "multiplier": 1.13, "crit_bonus": 4,
+        "base_acc": -2, "base_eva": 0
     },
     "mace": {
-        "mass": "medium", "handedness": "Versatile", "attack_types": ["blunt"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.30, "crit_bonus": 2,
-        "base_acc": 2, "base_eva": 0
+        "mass": "medium", "handedness": "1H", "attack_types": ["blunt"],
+        "default_damage": {"physical": 1.0}, "multiplier": 1.05, "crit_bonus": 2,
+        "base_acc": 0, "base_eva": 0
     },
     "spear": {
         "mass": "medium", "handedness": "Versatile", "attack_types": ["thrust"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.20, "crit_bonus": 4,
+        "default_damage": {"physical": 1.0}, "multiplier": 1.15, "crit_bonus": 8,
         "base_acc": 6, "base_eva": 0
     },
     "revolver": {
-        "mass": "medium", "handedness": "1H", "attack_types": ["ranged"],
-        "default_damage": {"ballistic": 1.0}, "multiplier": 1.25, "crit_bonus": 6,
-        "base_acc": 4, "base_eva": 0, "projectile_type": "pistol_round"
+        "mass": "light", "handedness": "Versatile", "attack_types": ["ranged"],
+        "default_damage": {"ballistic": 1.0}, "multiplier": 1.00, "crit_bonus": 6,
+        "base_acc": 6, "base_eva": 2, "projectile_type": "pistol_round"
     },
     "greatsword": {
         "mass": "heavy", "handedness": "2H", "attack_types": ["slash", "hack"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.80, "crit_bonus": 2,
+        "default_damage": {"physical": 1.0}, "multiplier": 1.70, "crit_bonus": 2,
         "base_acc": 2, "base_eva": -4
     },
     "polearm": {
-        "mass": "heavy", "handedness": "2H", "attack_types": ["thrust", "hack"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.70, "crit_bonus": 2,
-        "base_acc": 4, "base_eva": -2
-    },
-    "warhammer": {
-        "mass": "heavy", "handedness": "2H", "attack_types": ["blunt"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.90, "crit_bonus": 0,
+        "mass": "heavy", "handedness": "2H", "attack_types": ["hack", "thrust"],
+        "default_damage": {"physical": 1.0}, "multiplier": 1.78, "crit_bonus": 0,
         "base_acc": 0, "base_eva": -4
     },
+    "pollaxe": {
+        "mass": "heavy", "handedness": "2H", "attack_types": ["hack", "blunt", "thrust"],
+        "default_damage": {"physical": 1.0}, "multiplier": 1.78, "crit_bonus": 0,
+        "base_acc": 0, "base_eva": -4
+    },
+    "warhammer": {
+        "mass": "medium", "handedness": "Versatile", "attack_types": ["blunt", "thrust"],
+        "default_damage": {"physical": 1.0}, "multiplier": 1.15, "crit_bonus": 2,
+        "base_acc": 0, "base_eva": 0
+    },
     "staff": {
-        "mass": "heavy", "handedness": "2H", "attack_types": ["blunt", "magic_channel"],
-        "default_damage": {"magical": 1.0}, "multiplier": 1.15, "crit_bonus": 2,
-        "base_macc": 6, "base_eva": 0
+        "mass": "medium", "handedness": "2H", "attack_types": ["magic_channel", "blunt"],
+        "default_damage": {"magical": 1.0}, "multiplier": 1.18, "crit_bonus": 4,
+        "base_macc": 8, "base_eva": 0
     },
     "bow": {
-        "mass": "heavy", "handedness": "2H", "attack_types": ["ranged"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.45, "crit_bonus": 4,
+        "mass": "medium", "handedness": "2H", "attack_types": ["ranged"],
+        "default_damage": {"physical": 1.0}, "multiplier": 1.00, "crit_bonus": 4,
         "base_acc": 10, "base_eva": 0, "projectile_type": "arrow"
     },
     "crossbow": {
         "mass": "heavy", "handedness": "2H", "attack_types": ["ranged"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.50, "crit_bonus": 4,
+        "default_damage": {"physical": 1.0}, "multiplier": 1.00, "crit_bonus": 4,
         "base_acc": 8, "base_eva": -2, "projectile_type": "bolt"
     },
     "rifle": {
         "mass": "heavy", "handedness": "2H", "attack_types": ["ranged"],
-        "default_damage": {"ballistic": 1.0}, "multiplier": 1.55, "crit_bonus": 6,
+        "default_damage": {"ballistic": 1.0}, "multiplier": 1.00, "crit_bonus": 6,
         "base_acc": 8, "base_eva": -2, "projectile_type": "rifle_round"
     },
     "shotgun": {
         "mass": "heavy", "handedness": "2H", "attack_types": ["ranged", "blunt"],
-        "default_damage": {"ballistic": 1.0}, "multiplier": 1.60, "crit_bonus": 0,
+        "default_damage": {"ballistic": 1.0}, "multiplier": 1.00, "crit_bonus": 0,
         "base_acc": -2, "base_eva": -4, "projectile_type": "scatter_shot"
     },
     "machinegun": {
         "mass": "heavy", "handedness": "2H", "attack_types": ["ranged", "aoe"],
-        "default_damage": {"ballistic": 1.0}, "multiplier": 1.65, "crit_bonus": -2,
-        "base_acc": -4, "base_eva": -6, "projectile_type": "high_caliber_round"
+        "default_damage": {"ballistic": 1.0}, "multiplier": 1.00, "crit_bonus": -2,
+        "base_acc": 6, "base_eva": -6, "projectile_type": "high_caliber_round"
     },
     "explosive": {
         "mass": "heavy", "handedness": "2H", "attack_types": ["explosive", "aoe"],
-        "default_damage": {"explosive": 1.0}, "multiplier": 1.80, "crit_bonus": -4,
-        "base_acc": 0, "base_eva": -6, "projectile_type": "scatter_shot"
+        "default_damage": {"explosive": 1.0}, "multiplier": 1.00, "crit_bonus": -4,
+        "base_acc": 0, "base_eva": -6, "projectile_type": "explosive_ordnance"
     },
     "musket": {
         "mass": "medium", "handedness": "2H",
         "attack_types": ["ranged", "thrust", "blunt"],
         "attack_profiles": {
-            "ranged": {"multiplier": 1.55, "damage_type": "ballistic", "acc": 6},
-            "thrust": {"multiplier": 1.20, "damage_type": "physical", "acc": 8},
-            "blunt":  {"multiplier": 0.90, "damage_type": "physical", "acc": 2}
+            "ranged": {"multiplier": 1.00, "damage_type": "ballistic", "acc": 8, "damage_model": "projectile_flat"},
+            "thrust": {"multiplier": 1.20, "damage_type": "physical", "acc": 8, "damage_model": "melee_mult"},
+            "blunt":  {"multiplier": 0.90, "damage_type": "physical", "acc": 2, "damage_model": "melee_mult"}
         },
-        "default_damage": {"ballistic": 1.0}, "multiplier": 1.55, "crit_bonus": 4,
-        "base_acc": 6, "base_eva": -2, "special_traits": ["bayonet_equipped", "hybrid_melee_ranged"],
+        "default_damage": {"ballistic": 1.0}, "multiplier": 1.00, "crit_bonus": 4,
+        "base_acc": 8, "base_eva": -2, "special_traits": ["bayonet_equipped", "hybrid_melee_ranged"],
         "projectile_type": "rifle_round"
     },
     "katana": {
         "mass": "medium", "handedness": "Versatile", "attack_types": ["slash", "thrust"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.25, "crit_bonus": 8,
-        "base_acc": 6, "base_eva": 2
+        "default_damage": {"physical": 1.0}, "multiplier": 1.15, "crit_bonus": 6,
+        "base_acc": 2, "base_eva": 0
     },
     "rapier": {
         "mass": "light", "handedness": "1H", "attack_types": ["thrust"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.05, "crit_bonus": 8,
-        "base_acc": 8, "base_eva": 4
+        "default_damage": {"physical": 1.0}, "multiplier": 0.85, "crit_bonus": 12,
+        "base_acc": 4, "base_eva": 4
     },
     "cleaver": {
         "mass": "medium", "handedness": "1H", "attack_types": ["hack", "slash"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.20, "crit_bonus": 4,
-        "base_acc": 2, "base_eva": 0
+        "default_damage": {"physical": 1.0}, "multiplier": 1.13, "crit_bonus": 4,
+        "base_acc": -2, "base_eva": 0
     },
     "baton": {
-        "mass": "light", "handedness": "Versatile", "attack_types": ["blunt"],
-        "default_damage": {"physical": 1.0}, "multiplier": 0.95, "crit_bonus": 2,
-        "base_acc": 6, "base_eva": 2
+        "mass": "light", "handedness": "1H", "attack_types": ["blunt"],
+        "default_damage": {"physical": 1.0}, "multiplier": 0.85, "crit_bonus": 6,
+        "base_acc": 0, "base_eva": 4
     },
     "bat": {
         "mass": "medium", "handedness": "2H", "attack_types": ["blunt"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.40, "crit_bonus": 4,
-        "base_acc": 4, "base_eva": -2
+        "default_damage": {"physical": 1.0}, "multiplier": 1.38, "crit_bonus": 2,
+        "base_acc": 0, "base_eva": -2
     },
     "whip": {
         "mass": "light", "handedness": "1H", "attack_types": ["slash"],
-        "default_damage": {"physical": 1.0}, "multiplier": 1.00, "crit_bonus": 10,
-        "base_acc": 6, "base_eva": 4
+        "default_damage": {"physical": 1.0}, "multiplier": 0.85, "crit_bonus": 10,
+        "base_acc": 4, "base_eva": 4
     },
     "submachinegun": {
-        "mass": "light", "handedness": "1H", "attack_types": ["ranged", "aoe"],
-        "default_damage": {"ballistic": 1.0}, "multiplier": 1.15, "crit_bonus": -2,
-        "base_acc": 2, "base_eva": 0, "projectile_type": "pistol_round"
+        "mass": "light", "handedness": "Versatile", "attack_types": ["ranged", "aoe"],
+        "default_damage": {"ballistic": 1.0}, "multiplier": 1.00, "crit_bonus": 2,
+        "base_acc": 2, "base_eva": 2, "projectile_type": "pistol_round"
     },
     "railgun": {
         "mass": "heavy", "handedness": "2H", "attack_types": ["ranged"],
-        "default_damage": {"ballistic": 1.0}, "multiplier": 1.95, "crit_bonus": 10,
-        "base_acc": 10, "base_eva": -6, "projectile_type": "high_caliber_round"
+        "default_damage": {"energy": 1.0}, "multiplier": 1.00, "crit_bonus": 10,
+        "base_acc": 6, "base_eva": -6, "projectile_type": "high_caliber_round"
     },
     "flamethrower": {
         "mass": "heavy", "handedness": "2H", "attack_types": ["aoe"],
-        "default_damage": {"fire": 1.0}, "multiplier": 1.50, "crit_bonus": -4,
-        "base_acc": -2, "base_eva": -4, "projectile_type": "energy_cell"
+        "default_damage": {"fire": 1.0}, "multiplier": 1.00, "crit_bonus": -4,
+        "base_acc": 6, "base_eva": -4, "projectile_type": "energy_cell"
     },
     "fist_weapon": {
         "mass": "light", "handedness": "1H", "attack_types": ["blunt", "slash"],
@@ -232,37 +252,41 @@ NON_COMBAT_WEAPON_ARCHETYPES: Dict[str, Dict[str, Any]] = {
 _WEAPON_ARCHETYPE_COMBAT_DEFAULTS: Dict[str, tuple[int, str, float]] = {
     # archetype: (init_mod, range_band, armor_penetration)
     "dagger": (6, "melee", 0.10),
-    "shortsword": (6, "melee", 0.05),
+    "shortsword": (0, "melee", 0.08),
+    "arming_sword": (0, "melee", 0.08),
     "wand": (2, "ranged", 0.00),
     "pistol": (0, "ranged", 0.15),
     "throwing": (6, "ranged", 0.05),
-    "sword": (0, "melee", 0.05),
-    "axe": (-8, "melee", 0.15),
-    "mace": (-4, "melee", 0.20),
-    "spear": (0, "reach", 0.15),
-    "revolver": (0, "ranged", 0.20),
-    "greatsword": (-8, "melee", 0.20),
-    "polearm": (-4, "reach", 0.20),
-    "warhammer": (-8, "melee", 0.30),
+    "sword": (0, "melee", 0.08),
+    "bastard_sword": (0, "melee", 0.10),
+    "longsword": (-2, "melee", 0.15),
+    "axe": (0, "melee", 0.15),
+    "mace": (0, "melee", 0.23),
+    "spear": (-2, "reach", 0.15),
+    "revolver": (0, "ranged", 0.15),
+    "greatsword": (-8, "melee", 0.25),
+    "polearm": (-10, "reach", 0.32),
+    "pollaxe": (-10, "reach", 0.32),
+    "warhammer": (0, "melee", 0.25),
     "staff": (2, "reach", 0.05),
     "bow": (-2, "ranged", 0.10),
     "crossbow": (-6, "ranged", 0.25),
     "rifle": (-8, "ranged", 0.25),
-    "shotgun": (-8, "ranged", 0.15),
-    "machinegun": (-8, "ranged", 0.20),
+    "shotgun": (-8, "ranged", 0.10),
+    "machinegun": (-8, "ranged", 0.35),
     "explosive": (-8, "ranged", 0.30),
-    "musket": (-6, "ranged", 0.20),
+    "musket": (-6, "ranged", 0.25),
     "katana": (0, "melee", 0.10),
-    "rapier": (6, "melee", 0.15),
-    "cleaver": (-2, "melee", 0.10),
-    "baton": (6, "melee", 0.05),
-    "bat": (-4, "melee", 0.10),
-    "whip": (6, "reach", 0.00),
-    "submachinegun": (2, "ranged", 0.10),
+    "rapier": (6, "melee", 0.10),
+    "cleaver": (0, "melee", 0.15),
+    "baton": (6, "melee", 0.20),
+    "bat": (-2, "melee", 0.30),
+    "whip": (4, "reach", 0.05),
+    "submachinegun": (2, "ranged", 0.15),
     "railgun": (-8, "ranged", 0.35),
-    "flamethrower": (-8, "ranged", 0.25),
-    "fist_weapon": (6, "melee", 0.05),
-    "improvised": (6, "melee", 0.00),
+    "flamethrower": (-8, "ranged", 0.20),
+    "fist_weapon": (6, "melee", 0.20),
+    "improvised": (6, "melee", 0.20),
 }
 
 for arch, data in list(WEAPON_ARCHETYPES.items()) + list(NON_COMBAT_WEAPON_ARCHETYPES.items()):
@@ -2237,7 +2261,10 @@ def _compile_wb_pattern(keywords: tuple[str, ...] | list[str]) -> re.Pattern[str
 
 _ARCHETYPE_KEYWORD_CHECKS: list[tuple[re.Pattern[str], str]] = [
     (_compile_wb_pattern(["bayoneted musket", "flintlock musket", "rifle-musket", "musket", "muskets", "arquebus", "matchlock"]), "musket"),
-    (_compile_wb_pattern(["greatsword", "greatswords", "great sword", "claymore", "claymores", "zweihander", "flamberge", "kriegsmesser", "buster sword", "executioner's blade", "ultra greatsword"]), "greatsword"),
+    (_compile_wb_pattern(["greatsword", "greatswords", "great sword", "claymore", "claymores", "zweihander", "zweihänder", "montante", "flamberge", "kriegsmesser", "buster sword", "executioner's blade", "ultra greatsword"]), "greatsword"),
+    (_compile_wb_pattern(["arming sword", "arming swords", "knightly blade", "side sword", "ritter sword"]), "arming_sword"),
+    (_compile_wb_pattern(["bastard sword", "bastard swords", "hand-and-a-half sword", "hand and a half sword"]), "bastard_sword"),
+    (_compile_wb_pattern(["longsword", "longswords", "long sword", "langschwert"]), "longsword"),
     (_compile_wb_pattern(["machete", "machetes", "shortsword", "shortswords", "short sword", "shortblade", "short blade", "gladius", "cutlass", "seax", "spatha", "kopis", "kukri"]), "shortsword"),
     (_compile_wb_pattern(["submachinegun", "submachine gun", "submachine-gun", "sub-machine gun", "smg", "machine pistol", "pdw", "smart-pdw", "auto-pistol", "microuzi", "uzi"]), "submachinegun"),
     (_compile_wb_pattern(["railgun", "railguns", "rail gun", "rail-gun", "coilgun", "coil gun", "gauss cannon", "mass driver", "electromagnetic cannon"]), "railgun"),
@@ -2248,7 +2275,8 @@ _ARCHETYPE_KEYWORD_CHECKS: list[tuple[re.Pattern[str], str]] = [
     (_compile_wb_pattern(["explosive", "explosives", "grenade", "grenades", "grenade launcher", "rocket launcher", "rpg", "bomb", "bombs", "dynamite", "satchel charge", "molotov", "c4", "detonator", "mortar", "landmine", "trip mine", "proximity mine"]), "explosive"),
     (_compile_wb_pattern(["chainsaw", "chainsaws", "chain-saw", "sawblade", "sawblades", "saw-blade", "bone-saw", "bonesaw", "chainblade", "cleaver", "cleavers", "meat cleaver"]), "cleaver"),
     (_compile_wb_pattern(["kendo sword", "bokken", "shinai", "katana", "katanas", "odachi", "nodachi", "wakizashi", "tanto", "tachi", "nagamaki", "chokuto", "uchigatana", "plasma katana", "beam katana", "vibro-katana"]), "katana"),
-    (_compile_wb_pattern(["polearm", "polearms", "poleaxe", "pole axe", "scythe", "scythes", "war scythe", "halberd", "halberds", "naginata", "glaive", "glaives", "pike", "pikes", "bardiche", "billhook", "guandao", "partisan", "voulge", "guisarme", "bec de corbin"]), "polearm"),
+    (_compile_wb_pattern(["pollaxe", "pollaxes", "poleaxe", "poleaxes", "pole axe", "pole-axe", "lucerne", "lucerne hammer", "bec de corbin"]), "pollaxe"),
+    (_compile_wb_pattern(["polearm", "polearms", "scythe", "scythes", "war scythe", "halberd", "halberds", "naginata", "glaive", "glaives", "pike", "pikes", "bardiche", "billhook", "guandao", "partisan", "voulge", "guisarme"]), "polearm"),
     (_compile_wb_pattern(["fountain pen"]), "fountain_pen"),
     (_compile_wb_pattern(["mechanical pencil"]), "mechanical_pencil"),
     (_compile_wb_pattern(["wooden ruler"]), "wooden_ruler"),
@@ -2262,7 +2290,7 @@ _ARCHETYPE_KEYWORD_CHECKS: list[tuple[re.Pattern[str], str]] = [
     (_compile_wb_pattern(["pepper spray", "candelabra"]), "improvised"),
     (_compile_wb_pattern(["stun baton", "stun-baton", "shock baton", "taser", "tasers", "stun gun", "tonfa", "baton", "batons", "nightstick", "truncheon", "lead-pipe", "lead pipe", "pipe baton", "stun flashlight", "blackjack", "enforcer rod", "cattle prod"]), "baton"),
     (_compile_wb_pattern(["u-lock", "cocktail shaker", "espresso tamper"]), "mace"),
-    (_compile_wb_pattern(["sledgehammer", "heavy spanner", "spanner", "wrench", "skillet", "warhammer", "warhammers", "war hammer", "hammer", "hammers", "maul", "mauls", "ram-hammer", "lucerne hammer"]), "warhammer"),
+    (_compile_wb_pattern(["sledgehammer", "heavy spanner", "spanner", "wrench", "skillet", "warhammer", "warhammers", "war hammer", "hammer", "hammers", "maul", "mauls", "ram-hammer"]), "warhammer"),
     (_compile_wb_pattern(["chakram", "chakrams", "shuriken", "kunai set", "kunai", "throwing knife", "throwing knives", "throwing dagger", "throwing axe", "throwing star", "dart", "darts", "boomerang", "bolas", "slingshot"]), "throwing"),
     (_compile_wb_pattern(["revolver", "revolvers", "six-shooter", "six shooter", "derringer", "flintlock", "handcannon", "hand cannon", "hand-cannon", "magnum", "snub-revolver", "wheellock"]), "revolver"),
     (_compile_wb_pattern(["needlegun", "needle gun", "flechette pistol", "plasma torch", "utility cutter", "stun projector", "pistol", "pistols", "blaster", "blasters", "handgun", "handguns", "sidearm", "sidearms", "pulse pistol", "laser pistol", "plasma pistol", "flare launcher", "flare gun", "pepper-gel projector"]), "pistol"),
@@ -2272,12 +2300,12 @@ _ARCHETYPE_KEYWORD_CHECKS: list[tuple[re.Pattern[str], str]] = [
     (_compile_wb_pattern(["whip", "whips", "bullwhip", "chain whip", "razor whip", "monowhip", "mono-whip", "kusarigama", "lash"]), "whip"),
     (_compile_wb_pattern(["fist_weapon", "fist weapon", "fists", "fist", "katar", "katars", "knuckle", "knuckles", "brass knuckles", "knuckle duster", "claw", "claws", "gauntlet", "gauntlets", "cestus", "caestus", "boxing wraps", "sparring mitts", "punch dagger", "power fist", "hand wraps"]), "fist_weapon"),
     (_compile_wb_pattern(["dagger", "daggers", "stiletto", "stilettos", "knife", "knives", "dirk", "dirks", "vajra", "karambit", "kris", "combat blade", "trench knife", "boot knife", "switchblade", "push dagger", "balisong", "misericorde", "poniard", "rondel"]), "dagger"),
-    (_compile_wb_pattern(["mace", "maces", "morningstar", "morning star", "club", "clubs", "flail", "flails", "bludgeon", "warmace"]), "mace"),
+    (_compile_wb_pattern(["mace", "maces", "flanged mace", "morningstar", "morning star", "club", "clubs", "flail", "flails", "bludgeon", "warmace"]), "mace"),
     (_compile_wb_pattern(["grimoire", "grimoires", "tome", "tomes", "spellbook", "orb", "orbs", "catalyst", "catalysts", "arcane focus", "spell focus", "wand", "wands", "athame", "censer"]), "wand"),
     (_compile_wb_pattern(["staff", "staves", "quarterstaff", "rod", "rods", "stave", "scepter", "sceptre", "crozier", "monopod", "mic stand"]), "staff"),
     (_compile_wb_pattern(["bow", "bows", "shortbow", "shortbows", "longbow", "longbows", "recurve", "compound bow", "greatbow", "yumi", "flatbow"]), "bow"),
     (_compile_wb_pattern(["greataxe", "greataxes", "great axe", "great-axe", "battleaxe", "battle axe", "hatchet", "hatchets", "tomahawk", "tomahawks", "chopper", "axe", "axes", "crash axe", "francisca", "tabar", "labrys"]), "axe"),
-    (_compile_wb_pattern(["plasma blade", "beam saber", "beam sabre", "energy blade", "lightsaber", "light saber", "laser sword", "runeblade", "rune blade", "sword", "swords", "blade", "blades", "longsword", "longswords", "scimitar", "scimitars", "saber", "sabers", "sabre", "sabres", "broadsword", "broadswords", "falchion", "shamshir", "talwar", "jian"]), "sword"),
+    (_compile_wb_pattern(["plasma blade", "beam saber", "beam sabre", "energy blade", "lightsaber", "light saber", "laser sword", "runeblade", "rune blade", "sword", "swords", "blade", "blades", "scimitar", "scimitars", "saber", "sabers", "sabre", "sabres", "broadsword", "broadswords", "falchion", "shamshir", "talwar", "jian"]), "sword"),
     (_compile_wb_pattern(["improvised", "crowbar", "prybar", "frying pan", "shovel", "spade", "broom", "mop", "thermos", "briefcase", "toolbox", "broken bottle"]), "improvised"),
     (_compile_wb_pattern(["umbrella", "parasol"]), "umbrella"),
     (_compile_wb_pattern(["pen"]), "fountain_pen"),
@@ -2356,10 +2384,18 @@ _AP_MED_RE = _compile_wb_pattern([
 ])
 
 _ARCHETYPE_LABELS: Dict[str, str] = {
+    "arming_sword": "Arming Sword",
+    "bastard_sword": "Bastard Sword",
+    "longsword": "Longsword",
+    "pollaxe": "Pollaxe",
     "fist_weapon": "Fist Weapon",
     "submachinegun": "Submachinegun",
     "machinegun": "Machinegun",
 }
+
+_NON_MAGIC_ALLOWED_DAMAGE_TYPES: frozenset[str] = frozenset({
+    "physical", "ballistic", "energy", "fire", "shock",
+})
 
 
 def _match_archetype_in_text(text: str, pool_dict: Dict[str, Any] | None = None) -> Optional[str]:
@@ -2484,7 +2520,10 @@ def classify_custom_weapon(
         handedness = "2H"
         mass = "heavy"
 
-    # Elemental cues (prioritize name over description)
+    # Elemental cues (prioritize name over description; reject fantasy elements in non-magic genres)
+    from content.scenario_data import is_magic_enabled_scenario
+
+    magic_enabled = is_magic_enabled_scenario(scenario)
     element: Optional[str] = None
     if not use_non_combat:
         for elem_key, elem_pat in _ELEMENT_CUE_PATTERNS:
@@ -2496,6 +2535,8 @@ def classify_custom_weapon(
                 if elem_pat.search(desc_txt):
                     element = elem_key
                     break
+        if element is not None and not magic_enabled and element not in _NON_MAGIC_ALLOWED_DAMAGE_TYPES:
+            element = None
 
     # Bounded starter traits
     special_traits: List[str] = list(base_data.get("special_traits", []))
@@ -2535,13 +2576,16 @@ def build_custom_weapon_item(
     archetype_override: str | None = None,
     tier: int = 3,
     preserve_exact_name: bool = True,
+    preferred_damage_type: str | None = None,
 ) -> Dict[str, Any]:
-    """Builds a balanced Tier-3 starter custom weapon item from player-supplied text.
+    """Builds a balanced Tier-3 starter custom weapon item via synthesizer.py.
 
-    Strictly clamps custom starter weapons to tier=3, quality_tier="regular",
-    enchantment_tier="none", canonical archetype stats, bounded elemental splits,
-    and preserves exact custom names in Anomalous scenarios when preserve_exact_name=True.
+    Strictly clamps custom starter weapons to tier=3, quality_tier="standard",
+    enchantment_tier="none", custom_name_locked=True, canonical archetype stats,
+    and bounded elemental splits (rejecting fantasy elements in non-magic genres).
     """
+    from content.scenario_data import is_magic_enabled_scenario
+    from mechanics.items.synthesizer import synthesize_weapon
     from mechanics.system.input_sanitizer import sanitize_prompt_lore
     from mechanics.system.text_bounds import WEAPON_DESC_MAX
 
@@ -2549,6 +2593,7 @@ def build_custom_weapon_item(
     clean_desc = sanitize_prompt_lore(description, max_len=WEAPON_DESC_MAX)
 
     use_non_combat = _is_non_combat_weapon_scenario(scenario)
+    magic_enabled = is_magic_enabled_scenario(scenario)
     try:
         from mechanics.items.anomalous_gear import is_anomalous_scenario, apply_anomalous_incursions_gear_rules
         is_anom_scen = is_anomalous_scenario(scenario)
@@ -2563,13 +2608,6 @@ def build_custom_weapon_item(
         archetype_override=archetype_override,
     )
     arch = cls_info["archetype"]
-    base_data = (
-        (NON_COMBAT_WEAPON_ARCHETYPES.get(arch) if use_non_combat else None)
-        or WEAPON_ARCHETYPES.get(arch)
-        or NON_COMBAT_WEAPON_ARCHETYPES.get(arch)
-        or WEAPON_ARCHETYPES["sword"]
-    )
-
     clamped_tier = 3
     handedness = cls_info["handedness"]
     mass = cls_info["mass"]
@@ -2577,102 +2615,46 @@ def build_custom_weapon_item(
     ap_val = cls_info["armor_penetration"]
     special_traits = list(cls_info["special_traits"])
 
-    attack_types = list(base_data.get("attack_types", ["slash"]))
-    atk_profiles = {k: dict(v) for k, v in (base_data.get("attack_profiles") or {}).items()}
-    dmg_types = dict(base_data.get("default_damage", {"physical": 1.0}))
-    stat_mods: Dict[str, Any] = {}
+    if preferred_damage_type is not None and not use_non_combat:
+        pref_clean = str(preferred_damage_type).strip().lower()
+        if pref_clean:
+            if magic_enabled or pref_clean in _NON_MAGIC_ALLOWED_DAMAGE_TYPES:
+                if pref_clean not in ("physical", "ballistic"):
+                    active_element = pref_clean
+                else:
+                    active_element = None
+            elif active_element is not None and active_element not in _NON_MAGIC_ALLOWED_DAMAGE_TYPES:
+                active_element = None
+    elif active_element is not None and not magic_enabled and active_element not in _NON_MAGIC_ALLOWED_DAMAGE_TYPES:
+        active_element = None
 
-    if "base_acc" in base_data and base_data["base_acc"]:
-        stat_mods["acc"] = int(base_data["base_acc"])
-    if "base_macc" in base_data and base_data["base_macc"]:
-        stat_mods["macc"] = int(base_data["base_macc"])
-    if "base_eva" in base_data and base_data["base_eva"]:
-        stat_mods["eva"] = int(base_data["base_eva"])
-
-    ap_val = min(0.75, max(ap_val, float(base_data.get("armor_penetration", 0.0))))
-    if ap_val > 0 and not use_non_combat:
-        stat_mods["armor_penetration"] = ap_val
-
-    elem_convert_type: Optional[str] = None
-    elem_convert_pct: float = 0.0
-    if active_element and not use_non_combat:
-        if arch in ("wand", "staff"):
-            dmg_types = {active_element: 1.0}
-            elem_convert_type = active_element
-            elem_convert_pct = 1.0
-            for p_v in atk_profiles.values():
-                p_v["damage_type"] = active_element
-        else:
-            base_dmg_key = list(base_data.get("default_damage", {"physical": 1.0}).keys())[0]
-            if base_dmg_key == active_element:
-                dmg_types = {active_element: 1.0}
-            else:
-                dmg_types = {base_dmg_key: 0.70, active_element: 0.30}
-                elem_convert_type = active_element
-                elem_convert_pct = 0.30
-                stat_mods[f"{active_element}_convert"] = 0.30
-        if "elemental" not in special_traits:
-            special_traits.append("elemental")
-        elem_tag = f"elem_{active_element}"
-        if elem_tag not in special_traits:
-            special_traits.append(elem_tag)
-
-    tags_dict = derive_weapon_tags(
-        archetype=arch,
-        handedness=handedness,
-        mass=mass,
-        attack_types=attack_types,
-        damage_types=list(dmg_types.keys()),
+    metadata = synthesize_weapon(
+        arch,
+        scenario=scenario,
+        quality_tier="standard",
+        enchantment_tier="none",
+        custom_name=clean_name,
+        custom_name_locked=True,
+        handedness_override=handedness,
+        mass_override=mass,
         special_traits=special_traits,
-        projectile_type=base_data.get("projectile_type"),
+        element_override=active_element if not use_non_combat else None,
+        armor_penetration_floor=ap_val if not use_non_combat else 0.0,
+        armor_penetration_cap=0.15 if (is_anom_scen and preserve_exact_name) else None,
+        slot="Weapon",
+        description=clean_desc,
     )
-
-    metadata: Dict[str, Any] = {
-        "name": clean_name,
-        "description": clean_desc,
-        "tier": clamped_tier,
-        "quality_tier": "regular",
-        "enchantment_tier": "none",
-        "quality_name": "Standard",
-        "enchantment_name": "Mundane",
-        "tier_name": "Standard",
-        "slot": "Weapon",
-        "item_type": "Weapon",
-        "archetype": arch,
-        "mass": mass,
-        "handedness": handedness,
-        "multiplier": float(base_data.get("multiplier", 1.0)),
-        "crit_bonus": int(base_data.get("crit_bonus", 0)),
-        "base_acc": int(base_data.get("base_acc", 0)),
-        "base_macc": int(base_data.get("base_macc", 0)),
-        "base_eva": int(base_data.get("base_eva", 0)),
-        "init_mod": int(base_data.get("init_mod", 0)),
-        "range_band": str(base_data.get("range_band", "melee")),
-        "attack_types": attack_types,
-        "attack_profiles": atk_profiles,
-        "damage_types": dmg_types,
-        "tags": tags_dict,
-        "stat_modifiers": stat_mods,
-        "is_custom_weapon": True,
-    }
-    if active_element and not use_non_combat:
-        metadata["element"] = active_element
-        if elem_convert_type:
-            metadata["elem_convert_type"] = elem_convert_type
-            metadata["elem_convert_pct"] = elem_convert_pct
-    if ap_val > 0 and not use_non_combat:
-        metadata["armor_penetration"] = ap_val
-    if "projectile_type" in base_data:
-        metadata["projectile_type"] = base_data["projectile_type"]
+    # Preserve exact alias key (e.g., "sword") when classified directly for backward compatibility
+    metadata["archetype"] = arch
+    if isinstance(metadata.get("tags"), dict):
+        metadata["tags"]["archetype"] = arch
+    metadata["tier"] = clamped_tier
+    metadata["quality_tier"] = "standard"
+    metadata["enchantment_tier"] = "none"
+    metadata["custom_name_locked"] = True
+    metadata["is_custom_weapon"] = True
     if is_anom_scen and preserve_exact_name:
         metadata["is_anomalous"] = False
-
-    if use_non_combat:
-        metadata = make_narrative_metadata(metadata)
-        metadata["description"] = clean_desc
-        metadata["tier"] = clamped_tier
-        metadata["quality_tier"] = "regular"
-        metadata["enchantment_tier"] = "none"
 
     res_item: Dict[str, Any] = {
         "name": metadata["name"],
@@ -2692,8 +2674,9 @@ def build_custom_weapon_item(
             tier=clamped_tier,
         )
         res_item["metadata"]["tier"] = clamped_tier
-        res_item["metadata"]["quality_tier"] = "regular"
+        res_item["metadata"]["quality_tier"] = "standard"
         res_item["metadata"]["enchantment_tier"] = "none"
+        res_item["metadata"]["custom_name_locked"] = True
         res_item["metadata"]["description"] = clean_desc
         res_item["description"] = clean_desc
         res_item["effect"] = serialize_item(res_item["metadata"])
