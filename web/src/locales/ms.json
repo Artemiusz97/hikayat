@@ -3910,7 +3910,7 @@
     "warnings": {
       "mods_will_be_stripped": "Membangkitkan item ini menanggalkan mod yang dipasang dan mengkreditkan 50% kos mod yang dibayar.",
       "mod_refund_exceeds_fee": "Kredit pulangan mod melebihi yuran kebangkitan; kos naik taraf dihadkan kepada 0.",
-      "legacy_affixes_will_reroll": "Afiks sihir lama akan diguling semula dengan bersih semasa penyelarasan semula."
+      "legacy_affixes_will_reroll": "Afiks sihir lama akan dijana semula sepenuhnya semasa penyelarasan semula."
     }
   },
   "elements": {

@@ -1003,7 +1003,7 @@ WORKSHOP_UI_LABELS = {
     "remove_mod": "Tanggalkan Mod",
     "mods_will_be_stripped": "Membangkitkan item ini menanggalkan mod yang dipasang dan mengkreditkan 50% kos mod yang dibayar.",
     "mod_refund_exceeds_fee": "Kredit pulangan mod melebihi yuran kebangkitan; kos naik taraf dihadkan kepada 0.",
-    "legacy_affixes_will_reroll": "Afiks sihir lama akan diguling semula dengan bersih semasa penyelarasan semula.",
+    "legacy_affixes_will_reroll": "Afiks sihir lama akan dijana semula sepenuhnya semasa penyelarasan semula.",
     "mods_title": "Mod & Aksesori Taktikal",
     "mod_slots": "Mod {used}/{max}",
     "no_mods_installed": "Tiada mod dipasang.",
