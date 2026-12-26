@@ -588,11 +588,21 @@ def _resynthesize_for_enchant_change(
     if prev_meta.get("full_undergarment_set"):
         synth_meta["full_undergarment_set"] = True
 
-    if slot in ("Outer Top", "Inner Top", "Bottom", "Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4", "Accessory 5"):
+    is_bag_family = (
+        str(prev_traits.get("family") or "").strip().lower() == "bag"
+        or str((synth_meta.get("traits") or {}).get("family") or "").strip().lower() == "bag"
+    )
+    if is_bag_family:
+        synth_meta.setdefault("traits", {})["family"] = "bag"
+    if is_bag_family or slot in ("Outer Top", "Inner Top", "Bottom", "Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4", "Accessory 5"):
         synth_meta["base_dt"] = 0
         if "dt" in synth_meta:
             synth_meta["dt"] = 0
+        if is_bag_family or "dt_contribution" in synth_meta:
+            synth_meta["dt_contribution"] = 0
         synth_meta["type_dt"] = {}
+        if is_bag_family:
+            synth_meta["block_chance"] = 0
 
     if not locked and prev_parts:
         name_seed = dict(synth_meta)

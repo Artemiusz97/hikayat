@@ -387,7 +387,25 @@ def synthesize_shield(
     if is_bag_item and is_non_combat:
         meta["is_narrative"] = True
         meta["is_cosmetic"] = True
-    if not is_bag_item:
+    if is_bag_item:
+        if e_tier != "none" and magic_enabled:
+            meta = _apply_wearable_magic(
+                meta,
+                slot_key="clothing",
+                scenario=scenario,
+                e_tier=e_tier,
+                enchantment_theme=enchantment_theme,
+                force_cursed=force_cursed,
+                comp_dict=comp_dict,
+                custom_name_locked=custom_name_locked,
+                rng_obj=_rng,
+            )
+            meta["base_dt"] = 0
+            meta["dt"] = 0
+            meta["dt_contribution"] = 0
+            meta["type_dt"] = {}
+            meta["block_chance"] = 0
+    else:
         meta = _apply_wearable_magic(
             meta,
             slot_key="shield",

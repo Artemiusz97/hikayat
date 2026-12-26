@@ -2794,6 +2794,46 @@ def _workshop_error_status(message: str) -> int:
     return 400
 
 
+def _resolve_workshop_phone_and_type(
+    req_mtype: str | None,
+    merchant: dict[str, Any],
+    loc: str,
+    scen_key: str,
+    *,
+    is_phone_shop_param: bool = False,
+) -> tuple[bool, str]:
+    """Resolve `(is_phone, effective_merchant_type)` identically for GET /workshop and POST /workshop/upgrade."""
+    req_clean = str(req_mtype or "").strip()
+    active_mtype = str(merchant.get("merchant_type") or "").strip()
+    req_is_phone = req_clean.lower() in _PHONE_MERCHANT_TYPES
+    merch_is_phone = bool(merchant.get("is_phone_shop")) or active_mtype.lower() in _PHONE_MERCHANT_TYPES
+
+    if is_phone_shop_param or req_is_phone:
+        return True, req_clean or active_mtype
+
+    if req_clean:
+        if merch_is_phone:
+            loc_stores = get_available_merchant_types_for_location(
+                loc,
+                scen_key=scen_key,
+                include_festival_stall=True,
+            ) or []
+            allowed_loc_types = {
+                str(s.get("type") or "").strip()
+                for s in loc_stores
+                if isinstance(s, dict) and s.get("type")
+            }
+            if req_clean in allowed_loc_types:
+                return False, req_clean
+            return True, req_clean
+        return False, req_clean
+
+    if merch_is_phone:
+        return True, active_mtype
+
+    return False, active_mtype or "general_merchant"
+
+
 @router.get("/api/merchant/{session_id}/workshop")
 async def get_merchant_workshop(
     session_id: int,
@@ -2814,15 +2854,20 @@ async def get_merchant_workshop(
         raise HTTPException(status_code=404, detail="Character not found")
 
     merchant = dict(session.get("merchant") or {})
-    req_mtype = str(merchant_type or "").strip()
-    is_phone = bool(is_phone_shop) or req_mtype.lower() in _PHONE_MERCHANT_TYPES
     loc = str(session.get("current_location") or "")
     scen_key = str(session.get("scenario") or "fantasy")
     is_nsfw_eff = scenario_data.is_nsfw_scenario(scen_key) and not is_child_player_profile(session, char)
+    is_phone, eff_mtype = _resolve_workshop_phone_and_type(
+        merchant_type,
+        merchant,
+        loc,
+        scen_key,
+        is_phone_shop_param=bool(is_phone_shop),
+    )
 
     if is_phone:
         prof = resolve_workshop_profile(
-            req_mtype or merchant.get("merchant_type"),
+            eff_mtype,
             scen_key,
             location=loc,
             is_phone_shop=True,
@@ -2838,7 +2883,7 @@ async def get_merchant_workshop(
             "venue_tier": prof["venue_tier"],
             "is_master_venue": prof["is_master_venue"],
             "available_themes": [],
-            "merchant_type": req_mtype or str(merchant.get("merchant_type") or ""),
+            "merchant_type": eff_mtype,
             "gold": char.get("gold", 0),
             "discount_pct": 0,
             "items": [],
@@ -2847,9 +2892,6 @@ async def get_merchant_workshop(
     is_qm, updated_m = await adb(_validate_or_clear_faction_quartermaster, session_id, loc, merchant)
     merchant.clear()
     merchant.update(updated_m)
-    eff_mtype = req_mtype or str(merchant.get("merchant_type") or "general_merchant")
-    if eff_mtype.lower() in _PHONE_MERCHANT_TYPES:
-        eff_mtype = "general_merchant"
 
     is_shop_open = True
     if not is_qm:
@@ -2928,22 +2970,28 @@ async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonica
         await _ensure_merchant_session_member(req.session_id, req.user_id, session)
 
         merchant = dict(session.get("merchant") or {})
-        req_mtype = str(req.merchant_type or "").strip()
-        if merchant.get("is_phone_shop") or req_mtype.lower() in _PHONE_MERCHANT_TYPES:
+        loc = str(session.get("current_location") or "")
+        scen_key = str(session.get("scenario") or "fantasy")
+        is_phone, resolved_mtype = _resolve_workshop_phone_and_type(
+            req.merchant_type,
+            merchant,
+            loc,
+            scen_key,
+            is_phone_shop_param=False,
+        )
+        if is_phone:
             raise HTTPException(
                 status_code=400,
                 detail="Workshop upgrades are only available in person at physical staffed venues.",
             )
 
-        loc = str(session.get("current_location") or "")
-        scen_key = str(session.get("scenario") or "fantasy")
         is_qm, updated_m = await adb(_validate_or_clear_faction_quartermaster, req.session_id, loc, merchant)
         merchant.clear()
         merchant.update(updated_m)
 
         if not is_qm:
             val_mtype = _enforce_active_physical_merchant_type(req.merchant_type, merchant, loc, scen_key)
-            eff_mtype = val_mtype or req_mtype or str(merchant.get("merchant_type") or "general_merchant")
+            eff_mtype = val_mtype or resolved_mtype
             shop_avail = await adb(
                 evaluate_shop_staff_availability,
                 req.session_id,
@@ -2962,7 +3010,7 @@ async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonica
                     detail=shop_avail.get("reason_message") or "The workshop counter is closed.",
                 )
         else:
-            eff_mtype = req_mtype or str(merchant.get("merchant_type") or "general_merchant")
+            eff_mtype = resolved_mtype
 
         def _commit_workshop_upgrade() -> dict[str, Any]:
             with db.UnitOfWork():
