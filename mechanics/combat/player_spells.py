@@ -20,6 +20,7 @@ from mechanics.stealth import set_actor_combat_vanished
 from .formulas import (
     get_elemental_multiplier,
     get_seasonal_weather_damage_mult,
+    hydrate_enemy_dt_attrs,
     is_combat_target_wet,
     matches_damage_type,
     try_inflict_status,
@@ -216,6 +217,7 @@ def resolve_player_spell_action(
         m_arch = m.get("archetype", "Brute")
         m_armor = get_enemy_armor_profile(m_arch)
         m_attrs = calculate_combat_attributes(m.get("stats", {}))
+        hydrate_enemy_dt_attrs(m_attrs, m_armor)
         m_attrs.update({
             "weaknesses": m.get("weaknesses", []),
             "resistances": m.get("resistances", []),
