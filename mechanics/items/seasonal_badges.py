@@ -415,6 +415,8 @@ def format_equipment_stat_badges(
         badges.append(f"+{int(round(prof['magic_dr'] * 100))}% Magic DR")
     if prof["block_chance"]:
         badges.append(f"+{prof['block_chance']:g}% Block")
+    if prof["armor_penetration"]:
+        badges.append(f"+{int(round(prof['armor_penetration'] * 100))}% AP")
     if prof["mp_regen"]:
         badges.append(f"+{prof['mp_regen']} MP Regen")
 
