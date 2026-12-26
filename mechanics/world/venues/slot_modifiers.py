@@ -265,12 +265,53 @@ def _resolve_storm_bonus(
         return 0
 
 
+_SPIRIT_REALM_ID = "realm_veiled_spirit_world"
+_SPIRIT_FACTION_SCOPES: frozenset[str] = frozenset({"spirit_court", "spirit", "veiled", "fae", "yokai"})
+_SPIRIT_NPC_TAGS: frozenset[str] = frozenset({"spirit", "anomaly", "yokai"})
+
+
+def _build_heat_lookout_slots(overlay: Mapping[str, Any], count: int) -> list[dict[str, Any]]:
+    eff_count = max(1, min(2, int(count)))
+    faction_scope = str(overlay.get("faction_scope") or "opposition").strip().lower() or "opposition"
+    faction_id = str(overlay.get("faction_id") or "").strip()
+    role = str(overlay.get("lookout_role") or overlay.get("role") or "Opposition Lookout").strip()
+    occupation = str(overlay.get("lookout_occupation") or overlay.get("occupation") or "Lookout").strip()
+    public_role = str(overlay.get("lookout_public_role") or overlay.get("public_role") or "Watchful Lookout").strip()
+    anomalous_tag = str(overlay.get("anomalous_npc_tag") or ("spirit" if faction_scope in _SPIRIT_FACTION_SCOPES else "civilian")).strip()
+    quest_id = str(overlay.get("quest_id") or "").strip()
+    slots: list[dict[str, Any]] = []
+    for idx in range(1, eff_count + 1):
+        slots.append(
+            {
+                "slot_key": f"heat_lookout_{idx}",
+                "role": role,
+                "occupation": occupation,
+                "public_role": public_role,
+                "shift_profile": "day",
+                "turnover_policy": "institutional",
+                "age_policy": "adult_only",
+                "allow_student_part_time": False,
+                "anomalous_npc_tag": anomalous_tag,
+                "faction_scope": faction_scope,
+                "faction_id": faction_id,
+                "is_24h_station": True,
+                "merchant_archetypes": [],
+                "injected_by_event": True,
+                "injected_by_heat": True,
+                "ephemeral": True,
+                "quest_id": quest_id,
+            }
+        )
+    return slots
+
+
 def evaluate_venue_slot_modifiers(
     node: Mapping[str, Any],
     *,
     world_events: list[dict[str, Any]] | None = None,
     calendar_ctx: Mapping[str, Any] | Any | None = None,
     world_scars: list[dict[str, Any]] | None = None,
+    quest_heat_overlays: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Compute effective patron multiplier/bonus, suppression, festival stalls, and injected staff slots."""
     result: dict[str, Any] = {
@@ -411,5 +452,63 @@ def evaluate_venue_slot_modifiers(
             storm_bonus = _resolve_storm_bonus(node, state, calendar_ctx)
             if storm_bonus > 0:
                 result["patron_bonus"] = max(int(result["patron_bonus"]), storm_bonus)
+
+    # 4. Pure read-time Quest Heat overlays (never overrides suppressed/locked_down or leaks humans into Spirit Realm).
+    if quest_heat_overlays:
+        node_realm_id = str(
+            node.get("realm_id")
+            or state.get("realm_id")
+            or _ctx_get(calendar_ctx, "realm_id", "")
+            or ""
+        ).strip()
+        is_spirit_node = bool(
+            node_realm_id == _SPIRIT_REALM_ID
+            or _ctx_get(calendar_ctx, "is_spirit_realm", False)
+        )
+        best_overlay: Mapping[str, Any] | None = None
+        best_heat = 0
+        for ov in quest_heat_overlays:
+            if not isinstance(ov, Mapping):
+                continue
+            try:
+                ov_heat = int(ov.get("heat_filled") if ov.get("heat_filled") is not None else (ov.get("filled") or 0))
+            except (TypeError, ValueError):
+                ov_heat = 0
+            if ov_heat < 2:
+                continue
+            ov_targets: set[str] = set()
+            for raw_k in ("node_id", "zone_id"):
+                val = str(ov.get(raw_k) or "").strip().lower()
+                if val:
+                    ov_targets.add(val)
+            for raw_lk in ("node_ids", "zone_ids"):
+                raw_seq = ov.get(raw_lk)
+                if isinstance(raw_seq, (list, tuple, set)):
+                    for item in raw_seq:
+                        val = str(item or "").strip().lower()
+                        if val:
+                            ov_targets.add(val)
+            if ov_targets and not (ov_targets & candidates):
+                continue
+            if is_spirit_node:
+                ov_scope = str(ov.get("faction_scope") or "").strip().lower()
+                ov_tag = str(ov.get("anomalous_npc_tag") or "").strip().lower()
+                if not (
+                    ov.get("is_spirit_realm_overlay")
+                    or ov_scope in _SPIRIT_FACTION_SCOPES
+                    or ov_tag in _SPIRIT_NPC_TAGS
+                ):
+                    continue
+            if ov_heat > best_heat:
+                best_heat = ov_heat
+                best_overlay = ov
+
+        if best_overlay is not None:
+            if best_heat >= 4:
+                result["patron_multiplier"] = min(float(result["patron_multiplier"]), 0.5)
+                result["injected_staff_slots"] = list(result["injected_staff_slots"]) + _build_heat_lookout_slots(best_overlay, 2)
+            else:
+                result["patron_multiplier"] = min(float(result["patron_multiplier"]), 0.75)
+                result["injected_staff_slots"] = list(result["injected_staff_slots"]) + _build_heat_lookout_slots(best_overlay, 1)
 
     return result

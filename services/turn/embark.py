@@ -634,9 +634,9 @@ async def start_adventure(
             sq_ch1 = await adb(game_engine.ensure_story_quest_exists, session)
             sq_qid = str((sq_ch1 or {}).get("quest_id") or "")
             if pending_tc_delta > 0 and sq_ch1:
-                from mechanics.narrative.quests.threat_clock import apply_opening_hook_threat_clock_delta
+                from mechanics.narrative.quests.heat_engine import apply_opening_hook_heat_delta
                 await adb(
-                    apply_opening_hook_threat_clock_delta,
+                    apply_opening_hook_heat_delta,
                     session_id,
                     pending_tc_delta,
                     current_day=int(session.get("current_day") or 1),
@@ -680,9 +680,9 @@ async def start_adventure(
                 session, party, hook_ctx=hook_ctx, hydrated=hydrated
             )
             if pending_tc_delta > 0:
-                from mechanics.narrative.quests.threat_clock import apply_opening_hook_threat_clock_delta
+                from mechanics.narrative.quests.heat_engine import apply_opening_hook_heat_delta
                 await adb(
-                    apply_opening_hook_threat_clock_delta,
+                    apply_opening_hook_heat_delta,
                     session_id,
                     pending_tc_delta,
                     current_day=int(session.get("current_day") or 1),

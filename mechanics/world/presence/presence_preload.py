@@ -157,6 +157,8 @@ class _PresenceContext:
     quest_cast_by_key: dict[str, dict[str, Any]] = field(default_factory=dict)
     inactive_quest_ids: set[str] = field(default_factory=set)
     defeated_quest_target_keys: set[str] = field(default_factory=set)
+    world_scars: list[dict[str, Any]] = field(default_factory=list)
+    active_quest_dossiers: list[dict[str, Any]] = field(default_factory=list)
     persist_db: bool = True
 
     def find_linked(self, name_or_id: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -695,6 +697,17 @@ def preload_presence_context(
     quest_cast_by_key: dict[str, dict[str, Any]] = {}
     inactive_quest_ids: set[str] = set()
     defeated_quest_target_keys: set[str] = set()
+    active_quest_dossiers: list[dict[str, Any]] = []
+    world_scars: list[dict[str, Any]] = [
+        ev
+        for ev in active_events
+        if isinstance(ev, dict)
+        and str(ev.get("status") or "active").strip().lower() == "active"
+        and bool(
+            ev.get("is_world_scar")
+            or parse_dict(ev.get("metadata") if ev.get("metadata") is not None else ev.get("metadata_json")).get("is_world_scar")
+        )
+    ]
     if sid > 0:
         try:
             for q_p in (db.get_session_quests(sid, resolve_schedule=False) or []):
@@ -727,6 +740,7 @@ def preload_presence_context(
                             if t_slug:
                                 defeated_quest_target_keys.add(t_slug)
                     continue
+                active_quest_dossiers.append(dict(dos_p))
                 if isinstance(cast_p, Mapping):
                     for slot_k, bind_v in cast_p.items():
                         if not isinstance(bind_v, Mapping):
@@ -845,6 +859,8 @@ def preload_presence_context(
         quest_cast_by_key=quest_cast_by_key,
         inactive_quest_ids=inactive_quest_ids,
         defeated_quest_target_keys=defeated_quest_target_keys,
+        world_scars=world_scars,
+        active_quest_dossiers=active_quest_dossiers,
         persist_db=bool(persist_db),
     )
 

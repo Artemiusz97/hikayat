@@ -488,7 +488,20 @@ def _apply_threshold_consequences(
     return {"directives": directives, "notes": notes, "clock": clk}
 
 
-def tick_threat_clock(
+def _is_v2_dossier_dict(dossier: Optional[dict[str, Any]]) -> bool:
+    if not isinstance(dossier, dict):
+        return False
+    climax = dossier.get("climax_spec")
+    if not isinstance(climax, dict):
+        return False
+    try:
+        schema_ver = int(climax.get("schema_version") or 1)
+    except (TypeError, ValueError):
+        schema_ver = 1
+    return schema_ver >= 2 and isinstance(climax.get("situation_graph"), dict)
+
+
+def _tick_threat_clock_v1(
     session_id: int,
     new_day: int,
     new_minute: int,
@@ -496,17 +509,14 @@ def tick_threat_clock(
     turn_number: Optional[int] = None,
     conn: Any = None,
 ) -> Dict[str, Any]:
-    """
-    Advances the active chapter's 6-segment Threat Clock (1 tick per 240 in-game minutes).
-    Respects Q7 (story Ch.1-10, non-endless, pauses during climax combat) and E1 (0 ticks until engaged_flag=1).
-    """
+    """Legacy v1 Threat Clock tick (1 tick per 240 in-game minutes)."""
     import db
 
     if not session_id:
         return {"ticked": False, "ticks_added": 0, "directives": []}
     if conn is None:
         with db.UnitOfWork() as uow_conn:
-            return tick_threat_clock(
+            return _tick_threat_clock_v1(
                 session_id,
                 new_day,
                 new_minute,
@@ -675,6 +685,54 @@ def tick_threat_clock(
     }
 
 
+def tick_threat_clock(
+    session_id: int,
+    new_day: int,
+    new_minute: int,
+    *,
+    turn_number: Optional[int] = None,
+    conn: Any = None,
+) -> Dict[str, Any]:
+    """
+    Advances the active chapter's Threat Clock (delegates v2 dossiers to `heat_engine.tick_quest_heat`
+    and preserves legacy v1 ticking at 1 tick per 240 in-game minutes).
+    """
+    import db
+
+    if not session_id:
+        return {"ticked": False, "ticks_added": 0, "directives": []}
+    if conn is None:
+        with db.UnitOfWork() as uow_conn:
+            return tick_threat_clock(
+                session_id,
+                new_day,
+                new_minute,
+                turn_number=turn_number,
+                conn=uow_conn,
+            )
+    sq = db.get_minimal_story_quest(session_id, None, conn=conn)
+    if sq:
+        qid = str(sq.get("quest_id") or "")
+        dossier = db.get_quest_dossier(session_id, qid, conn=conn)
+        if _is_v2_dossier_dict(dossier):
+            from mechanics.narrative.quests.heat_engine import tick_quest_heat
+
+            return tick_quest_heat(
+                session_id,
+                new_day,
+                new_minute,
+                turn_number=turn_number,
+                conn=conn,
+            )
+    return _tick_threat_clock_v1(
+        session_id,
+        new_day,
+        new_minute,
+        turn_number=turn_number,
+        conn=conn,
+    )
+
+
 def decrement_threat_clock(
     session_id: int,
     quest_id: str,
@@ -700,6 +758,18 @@ def decrement_threat_clock(
     sess = db.get_session_meta(session_id) or {}
     q = db.get_minimal_story_quest(session_id, quest_id, conn=conn)
     dossier = db.get_quest_dossier(session_id, quest_id, conn=conn)
+    if _is_v2_dossier_dict(dossier):
+        from mechanics.narrative.quests.heat_engine import adjust_quest_heat
+
+        res = adjust_quest_heat(
+            session_id,
+            quest_id,
+            -max(1, int(delta or 1)),
+            reason="stage_complete",
+            turn_number=turn_number,
+            conn=conn,
+        )
+        return res.get("heat") if res.get("eligible") else None
     if not dossier or not is_threat_clock_eligible(sess, q, dossier):
         return None
     prev_climax = copy.deepcopy(dossier.get("climax_spec") or {})
@@ -805,6 +875,24 @@ def pushback_threat_clock_from_optional(
     dossier = db.get_quest_dossier(session_id, quest_id, conn=conn)
     if not dossier:
         return {"pushed_back": False, "filled": 0, "stripped_reinforcements": []}
+    if _is_v2_dossier_dict(dossier):
+        from mechanics.narrative.quests.heat_engine import adjust_quest_heat
+
+        res = adjust_quest_heat(
+            session_id,
+            quest_id,
+            -max(1, int(delta or 1)),
+            reason="optional_pushback",
+            turn_number=turn_number,
+            conn=conn,
+        )
+        return {
+            "pushed_back": bool(res.get("changed")),
+            "old_filled": int(res.get("old_filled", res.get("filled") or 0)),
+            "filled": int(res.get("filled") or 0),
+            "stripped_reinforcements": list(res.get("stripped_reinforcements") or []),
+            "clock": res.get("heat"),
+        }
     eligible = is_threat_clock_eligible(sess, q, dossier)
     prev_climax = copy.deepcopy(dossier.get("climax_spec") or {})
     climax = copy.deepcopy(prev_climax)
@@ -889,6 +977,47 @@ def adjust_threat_clock_for_combat(
         return {"eligible": False, "delta": 0, "filled": 0, "max_segments": THREAT_CLOCK_MAX_SEGMENTS, "persisted": False}
     qid = str(sq.get("quest_id") or "")
     dossier = db.get_quest_dossier(sid, qid, conn=conn)
+    if _is_v2_dossier_dict(dossier):
+        from mechanics.narrative.quests.heat_engine import (
+            HEAT_MAX_SEGMENTS,
+            adjust_quest_heat,
+            is_heat_eligible,
+        )
+
+        if not is_heat_eligible(sess, sq, dossier):
+            return {"eligible": False, "delta": 0, "filled": 0, "max_segments": HEAT_MAX_SEGMENTS, "persisted": False}
+        if not persist_db:
+            sg_h = ((dossier.get("climax_spec") or {}).get("situation_graph") or {}).get("heat") or {}
+            old_h = int(sg_h.get("filled") or 0)
+            max_h = int(sg_h.get("max_segments") or HEAT_MAX_SEGMENTS)
+            target_h = max(0, min(max_h, old_h + desired_delta))
+            return {
+                "eligible": True,
+                "quest_id": qid,
+                "delta": target_h - old_h,
+                "old_filled": old_h,
+                "filled": target_h,
+                "max_segments": max_h,
+                "persisted": False,
+            }
+        res_h = adjust_quest_heat(
+            sid,
+            qid,
+            desired_delta,
+            reason=f"combat_{clean_outcome}",
+            turn_number=turn_number,
+            conn=conn,
+        )
+        return {
+            "eligible": bool(res_h.get("eligible")),
+            "quest_id": qid,
+            "delta": int(res_h.get("delta") or 0),
+            "old_filled": int(res_h.get("old_filled", res_h.get("filled") or 0)),
+            "filled": int(res_h.get("filled") or 0),
+            "max_segments": int(res_h.get("max_segments") or HEAT_MAX_SEGMENTS),
+            "notes": list(res_h.get("directives") or []),
+            "persisted": bool(res_h.get("changed")),
+        }
     if not dossier or not is_threat_clock_eligible(sess, sq, dossier):
         return {"eligible": False, "delta": 0, "filled": 0, "max_segments": THREAT_CLOCK_MAX_SEGMENTS, "persisted": False}
 
@@ -961,7 +1090,7 @@ def adjust_threat_clock_for_combat(
     }
 
 
-def apply_opening_hook_threat_clock_delta(
+def _apply_opening_hook_threat_clock_delta_v1(
     session_id: int,
     delta: int,
     *,
@@ -982,7 +1111,7 @@ def apply_opening_hook_threat_clock_delta(
 
     if conn is None:
         with db.UnitOfWork() as uow_conn:
-            return apply_opening_hook_threat_clock_delta(
+            return _apply_opening_hook_threat_clock_delta_v1(
                 sid,
                 eff_delta,
                 current_day=current_day,
@@ -1048,3 +1177,50 @@ def apply_opening_hook_threat_clock_delta(
         "notes": cons_res.get("notes") or [],
         "directives": cons_res.get("directives") or [],
     }
+
+
+def apply_opening_hook_threat_clock_delta(
+    session_id: int,
+    delta: int,
+    *,
+    current_day: int,
+    current_minute: int,
+    conn: Any = None,
+) -> Dict[str, Any]:
+    """Delegates v2 dossiers to `heat_engine.apply_opening_hook_heat_delta` (capped at 3) and preserves v1."""
+    import db
+
+    sid = int(session_id or 0)
+    eff_delta = int(delta or 0)
+    if sid <= 0 or eff_delta <= 0:
+        return {"applied": False, "delta": 0, "reason": "no_op"}
+    if conn is None:
+        with db.UnitOfWork() as uow_conn:
+            return apply_opening_hook_threat_clock_delta(
+                sid,
+                eff_delta,
+                current_day=current_day,
+                current_minute=current_minute,
+                conn=uow_conn,
+            )
+    sq = db.get_minimal_story_quest(sid, None, conn=conn)
+    if sq:
+        qid = str(sq.get("quest_id") or "")
+        dossier = db.get_quest_dossier(sid, qid, conn=conn)
+        if _is_v2_dossier_dict(dossier):
+            from mechanics.narrative.quests.heat_engine import apply_opening_hook_heat_delta
+
+            return apply_opening_hook_heat_delta(
+                sid,
+                eff_delta,
+                current_day=current_day,
+                current_minute=current_minute,
+                conn=conn,
+            )
+    return _apply_opening_hook_threat_clock_delta_v1(
+        sid,
+        eff_delta,
+        current_day=current_day,
+        current_minute=current_minute,
+        conn=conn,
+    )
