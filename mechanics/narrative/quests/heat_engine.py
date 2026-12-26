@@ -373,19 +373,23 @@ def _merge_state_event(
 
 
 def _is_climax_unlocked_or_ready(climax: Mapping[str, Any], sg: Mapping[str, Any]) -> bool:
+    if isinstance(sg, Mapping) and sg:
+        climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+        if climax.get("completed") or climax.get("boss_defeated") or climax_sg.get("completed"):
+            return True
+        if climax_sg.get("sequence_broken"):
+            return True
+        unknowns = sg.get("unknowns")
+        all_unks_resolved = (
+            all(bool(u.get("resolved")) for u in unknowns if isinstance(u, Mapping))
+            if isinstance(unknowns, list) and unknowns
+            else True
+        )
+        if climax_sg.get("is_location_known") and climax_sg.get("is_culprit_known") and all_unks_resolved:
+            return True
+        return False
     if climax.get("is_unlocked") or climax.get("completed") or climax.get("boss_defeated"):
         return True
-    climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
-    if climax_sg.get("completed") or climax_sg.get("sequence_broken"):
-        return True
-    if climax_sg.get("is_location_known") and climax_sg.get("is_culprit_known"):
-        return True
-    climax_obj_id = str(climax_sg.get("objective_id") or "").strip()
-    if climax_obj_id:
-        for obj in sg.get("objectives") or ():
-            if isinstance(obj, Mapping) and str(obj.get("objective_id") or "").strip() == climax_obj_id:
-                if str(obj.get("status") or "").strip().lower() in ("active", "ready", "completed"):
-                    return True
     return False
 
 
@@ -447,7 +451,7 @@ def _chill_secondary_open_anchor(sg: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(anchors, list) or not anchors:
         return None
     active_obj_ids = {
-        str(o.get("objective_id") or "").strip()
+        str(o.get("obj_id") or o.get("objective_id") or "").strip()
         for o in (sg.get("objectives") or ())
         if isinstance(o, Mapping) and str(o.get("status") or "").strip().lower() == "active"
     }
@@ -1236,6 +1240,17 @@ def apply_opening_hook_heat_delta(
     }
 
 
+def _has_faction_token(text: str, tokens: tuple[str, ...]) -> bool:
+    if not text:
+        return False
+    pattern = (
+        r"(?:^|[^a-z0-9])(?:"
+        + "|".join(re.escape(tok) for tok in tokens)
+        + r")(?:$|[^a-z0-9])"
+    )
+    return bool(re.search(pattern, text))
+
+
 def _classify_overlay_faction(
     dossier: Mapping[str, Any],
     climax: Mapping[str, Any],
@@ -1263,7 +1278,7 @@ def _classify_overlay_faction(
         qid_up.startswith("SPC-")
         or sg.get("realm_id") == _SPIRIT_REALM_ID
         or climax.get("realm_id") == _SPIRIT_REALM_ID
-        or any(tok in hint for tok in ("spirit", "yokai", "fae", "veiled", "spirit_court"))
+        or _has_faction_token(hint, ("spirit", "yokai", "fae", "veiled", "spirit_court"))
     )
     if is_spirit:
         return (
@@ -1275,7 +1290,7 @@ def _classify_overlay_faction(
             "spirit",
             True,
         )
-    if any(tok in hint for tok in ("syndicate", "cartel", "mafia", "gang", "smuggler", "black_market", "yakuza")):
+    if _has_faction_token(hint, ("syndicate", "cartel", "mafia", "gang", "smuggler", "black_market", "yakuza")):
         return (
             raw_scope or "syndicate",
             faction_id,
@@ -1285,7 +1300,7 @@ def _classify_overlay_faction(
             "civilian",
             False,
         )
-    if any(tok in hint for tok in ("cult", "occult", "cabal", "sect", "ritual")):
+    if _has_faction_token(hint, ("cult", "occult", "cabal", "sect", "ritual")):
         return (
             raw_scope or "cult",
             faction_id,
@@ -1295,7 +1310,7 @@ def _classify_overlay_faction(
             "civilian",
             False,
         )
-    if any(tok in hint for tok in ("public_agency", "agency", "bureau", "mcb", "guard", "watch", "police", "precinct")):
+    if _has_faction_token(hint, ("public_agency", "agency", "bureau", "mcb", "guard", "watch", "police", "precinct")):
         return (
             raw_scope or "public_agency",
             faction_id,

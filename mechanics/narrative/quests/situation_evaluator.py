@@ -18,6 +18,7 @@ import re
 from typing import Any, Literal, Mapping, Sequence
 
 import db
+from content import scenario_data
 from mechanics.narrative.quests.anchor_fallbacks import resolve_anchor_availability_and_fallbacks
 from mechanics.narrative.quests.heat_engine import (
     _is_v2_dossier,
@@ -206,6 +207,9 @@ def _noop_result(climax_spec: Mapping[str, Any] | None = None) -> dict[str, Any]
         "currency_delta": 0,
         "directives": [],
         "needs_custom_judge": False,
+        "auto_complete_in_field": False,
+        "requested_turn_in_disposition": "",
+        "turn_in_quest_id": "",
     }
 
 
@@ -734,6 +738,17 @@ def _record_claimed_anchor_clue_tx(
         climax_unlocked = bool(climax_sg.get("is_location_known") and climax_sg.get("is_culprit_known"))
 
     completed_objs: list[str] = []
+    climax_sg_cur = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+    climax_obj_id = str(climax_sg_cur.get("objective_id") or "").strip()
+    has_undefeated_boss = bool(climax.get("boss_sheet") and not climax.get("boss_defeated"))
+    resolved_truth_by_id: dict[str, Mapping[str, Any]] = {
+        str(u.get("unknown_id") or "").strip(): u["truth_value"]
+        for u in (sg.get("unknowns") or ())
+        if isinstance(u, Mapping)
+        and u.get("resolved")
+        and str(u.get("unknown_id") or "").strip()
+        and isinstance(u.get("truth_value"), Mapping)
+    }
     parent_oid = str(anc.get("objective_id") or "").strip()
     if parent_oid:
         objs = [dict(o) for o in (sg.get("objectives") or []) if isinstance(o, Mapping)]
@@ -741,6 +756,27 @@ def _record_claimed_anchor_clue_tx(
             if _obj_id(obj) != parent_oid:
                 continue
             if str(obj.get("status") or "active").lower() in _FINISHED_OBJ_STATUSES:
+                continue
+            if parent_oid == climax_obj_id or (has_undefeated_boss and climax_obj_id and parent_oid == climax_obj_id):
+                res_unk_ids = [
+                    str(u_id).strip()
+                    for u_id in (obj.get("resolves_unknown_ids") or ())
+                    if str(u_id or "").strip()
+                ]
+                for u_id in (*res_unk_ids, *resolved_unknown_ids):
+                    tv = resolved_truth_by_id.get(u_id)
+                    if not tv:
+                        continue
+                    if tv.get("node_id") and not obj.get("target_node_id") and climax_sg_cur.get("is_location_known"):
+                        obj["target_node_id"] = str(tv["node_id"])
+                    if tv.get("npc_id") and not obj.get("target_npc_id") and climax_sg_cur.get("is_culprit_known"):
+                        obj["target_npc_id"] = str(tv["npc_id"])
+                if climax_sg_cur.get("is_location_known") and not obj.get("target_node_id"):
+                    obj["target_node_id"] = str(climax_sg_cur.get("node_id") or climax.get("node_id") or "")
+                if climax_sg_cur.get("is_culprit_known") and not obj.get("target_npc_id"):
+                    obj["target_npc_id"] = str(climax_sg_cur.get("culprit_npc_id") or "")
+                obj["touched"] = True
+                objs[idx_o] = obj
                 continue
             obj["status"] = "completed"
             obj["touched"] = True
@@ -1486,6 +1522,12 @@ def evaluate_situation_turn(
         for anc in (sg.get("anchors") or []):
             if isinstance(anc, Mapping):
                 anchors_by_obj.setdefault(str(anc.get("objective_id") or ""), []).append(anc)
+        scen_eval = str(sess.get("scenario") or "fantasy")
+        boss_blocks_climax = bool(
+            climax.get("boss_sheet")
+            and not climax.get("boss_defeated")
+            and scenario_data.is_mechanic_enabled(scen_eval, "tactical_combat")
+        )
         for idx_o, obj in enumerate(objs_work):
             oid = _obj_id(obj)
             if str(obj.get("status") or "active").lower() != "active":
@@ -1493,12 +1535,14 @@ def evaluate_situation_turn(
             kind = str(obj.get("kind") or "").lower()
             if kind == "turn_in":
                 continue
-            if anchors_by_obj.get(oid):
+            is_climax_obj = bool(climax_obj_id and oid == climax_obj_id)
+            if not is_climax_obj and anchors_by_obj.get(oid):
                 continue
             t_nid = str(obj.get("target_node_id") or "").strip()
             at_obj_node = _location_matches(sid, current_node_id, current_location, t_nid, nodes_by_id) if t_nid else True
-            is_climax_obj = bool(climax_obj_id and oid == climax_obj_id)
             if is_climax_obj and not (is_climax_action or (sequence_broken and is_confront)):
+                continue
+            if is_climax_obj and boss_blocks_climax:
                 continue
             if at_obj_node and (targets_this_quest or is_climax_action):
                 obj["status"] = "completed"
@@ -1588,55 +1632,15 @@ def evaluate_situation_turn(
             if refreshed and isinstance(refreshed.get("climax_spec"), Mapping):
                 climax = copy.deepcopy(dict(refreshed["climax_spec"]))
 
-    if (auto_complete_in_field or should_call_turn_in_disp) and sid > 0 and quest_id:
-        if should_call_turn_in_disp or not is_story_quest:
-            from game_engine.quests.quest_agency import resolve_quest_turn_in_or_betrayal
-
-            party_uids = db.get_session_participant_user_ids(sid) or ([int(acting_user_id)] if acting_user_id else [])
-            ti_res = resolve_quest_turn_in_or_betrayal(
-                sid,
-                quest_id,
-                int(acting_user_id or (party_uids[0] if party_uids else 1)),
-                disposition=should_call_turn_in_disp or "deliver",
-                party_user_ids=party_uids,
-                current_location=current_location,
-                turn_number=eff_turn,
-            )
-            if ti_res.get("success"):
-                mutated = True
-                directives.append(f"Contract resolved ({should_call_turn_in_disp or 'deliver'}).")
-                refreshed_ti = db.get_quest_dossier(sid, quest_id)
-                if refreshed_ti and isinstance(refreshed_ti.get("climax_spec"), Mapping):
-                    prev_ti_climax = copy.deepcopy(dict(refreshed_ti["climax_spec"]))
-                    climax = copy.deepcopy(prev_ti_climax)
-                    sg_ti = dict(climax.get("situation_graph") or {})
-                    sg_ti["status"] = "completed"
-                    climax_sg_ti = dict(sg_ti.get("climax") or {})
-                    climax_sg_ti["completed"] = True
-                    sg_ti["climax"] = climax_sg_ti
-                    objs_ti = [dict(o) for o in (sg_ti.get("objectives") or []) if isinstance(o, Mapping)]
-                    for idx_ti, obj_ti in enumerate(objs_ti):
-                        if str(obj_ti.get("kind") or "").lower() == "turn_in" and str(obj_ti.get("status") or "").lower() not in _FINISHED_OBJ_STATUSES:
-                            obj_ti["status"] = "completed"
-                            obj_ti["touched"] = True
-                            objs_ti[idx_ti] = obj_ti
-                    sg_ti["objectives"] = objs_ti
-                    climax["situation_graph"] = sg_ti
-                    climax["completed"] = True
-                    _persist_dossier_and_sync(
-                        sid,
-                        quest_id,
-                        refreshed_ti,
-                        prev_climax=prev_ti_climax,
-                        climax=climax,
-                        turn_number=eff_turn,
-                    )
-            elif should_call_turn_in_disp:
-                directives.append(str(ti_res.get("reason") or "Could not resolve contract yet."))
+    auto_complete_flag = bool(auto_complete_in_field and not is_story_quest and not should_call_turn_in_disp)
+    req_turn_in_disp = str(should_call_turn_in_disp or "")
+    turn_in_qid = quest_id if (auto_complete_flag or req_turn_in_disp) else ""
 
     needs_custom_judge = bool(
         not matched_any_rule
         and not mutated
+        and not auto_complete_flag
+        and not req_turn_in_disp
         and (eff_action.get("custom_action_text") or eff_action.get("is_custom_action"))
     )
 
@@ -1651,6 +1655,9 @@ def evaluate_situation_turn(
         "currency_delta": currency_delta,
         "directives": directives,
         "needs_custom_judge": needs_custom_judge,
+        "auto_complete_in_field": auto_complete_flag,
+        "requested_turn_in_disposition": req_turn_in_disp,
+        "turn_in_quest_id": turn_in_qid,
     }
 
 

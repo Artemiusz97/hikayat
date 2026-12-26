@@ -842,6 +842,7 @@ def _build_anchor_dict(
     cap_catalog: Mapping[str, Any],
     lang: str,
     nodes_by_id: Mapping[str, Mapping[str, Any]],
+    is_location_known: bool = False,
 ) -> dict[str, Any]:
     nid = str((node or {}).get("node_id") or "").strip()
     zone_node, _ = _find_zone_and_realm(node, nodes_by_id)
@@ -876,7 +877,7 @@ def _build_anchor_dict(
         "venue": venue_label,
         "artifact": artifact or fb["clue"],
         "target": target_name or fb["target"],
-        "next_venue": climax_short if unknown_kind != "unknown_location" else fb["next_venue"],
+        "next_venue": climax_short if (is_location_known or unknown_kind == "unknown_location") else fb["next_venue"],
     }
     label = _render_template(str(lbl_map.get(fact_type) or f"Check {venue_label}"), slots)
     reveal_fact = _render_template(str(rev_map.get(fact_type) or f"Points toward {slots['next_venue']}"), slots)
@@ -1236,7 +1237,7 @@ def compile_truth_graph_v2(
                 climax_obj_id,
                 climax_kind,
                 _render_template(str(obj_labels_map.get(climax_kind) or "Confront {target} at {venue}"), climax_slots),
-                "active" if is_location_known else "hidden",
+                "active" if (is_location_known and is_culprit_known and not unknowns) else "hidden",
                 resolves=[],
                 requires=[u["unknown_id"] for u in unknowns],
                 target_nid=str(climax_node_id or "") if is_location_known else "",
@@ -1264,7 +1265,7 @@ def compile_truth_graph_v2(
                 climax_obj_id,
                 climax_kind,
                 _render_template(str(obj_labels_map.get(climax_kind) or "Confront {target} at {venue}"), {**obj_slots, "venue": climax_short if is_location_known else fb["meeting_site"]}),
-                "active" if is_location_known else "hidden",
+                "active" if (is_location_known and is_culprit_known and not unknowns) else "hidden",
                 resolves=[],
                 requires=unk_ids,
                 target_nid=str(climax_node_id or "") if is_location_known else "",
@@ -1353,6 +1354,7 @@ def compile_truth_graph_v2(
                 cap_catalog=cap_catalog,
                 lang=eff_lang,
                 nodes_by_id=nodes_by_id,
+                is_location_known=is_location_known,
             )
             anchors.append(anc)
             obj_ref["lead_ids"].append(anc["anchor_id"])

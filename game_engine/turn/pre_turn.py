@@ -4531,6 +4531,18 @@ def _run_pre_turn_phase_impl(
                                 _is_rush_action
                                 or (_in_c_loc_v2 and _is_priv_v2 and not _peaceful_dialogue_action)
                                 or (_v2_confront_act and _act_targets_culp_v2)
+                                or (
+                                    bool(_climax.get("is_unlocked"))
+                                    and _in_c_loc_v2
+                                    and (
+                                        any(
+                                            bool(a.get("is_climax_action"))
+                                            and str(a.get("quest_id") or "") == _qid
+                                            for a in _act_dicts
+                                        )
+                                        or not _climax.get("boss_escalation_only")
+                                    )
+                                )
                             )
                             if not _v2_should_break:
                                 continue
@@ -4538,7 +4550,7 @@ def _run_pre_turn_phase_impl(
                                 not _climax.get("boss_defeated")
                                 and isinstance(_climax.get("boss_sheet"), dict)
                             ):
-                                if not _clx_sg_v2.get("sequence_broken") or not _climax.get("is_unlocked"):
+                                if not _climax.get("is_unlocked"):
                                     try:
                                         from game_engine.quests.quest_turn_resolver import evaluate_nonlinear_leads_and_climax_gate as _eval_rush
                                         _eval_rush(_q_sp_sid, _qid, rush_climax=True)

@@ -2628,12 +2628,17 @@ def compile_quest_dossier(
     )
     climax_spec["schema_version"] = 2
     climax_spec["has_structured_model"] = True
+    climax_spec["gate_type"] = v2_envelope["gate_type"]
+    climax_spec["gate_mode"] = v2_envelope["gate_mode"]
+    climax_spec["is_unlocked"] = v2_envelope["is_unlocked"]
+    climax_spec["main_stages"] = []
     climax_spec["boss_defeated"] = bool(climax_spec.get("boss_defeated", False))
     climax_spec["encounter_roster"] = list(encounter_roster)
     climax_spec.setdefault("zone_id", v2_envelope.get("zone_id", ""))
     climax_spec.setdefault("realm_id", v2_envelope.get("realm_id", ""))
     climax_spec.setdefault("faction_id", v2_envelope.get("faction_id", ""))
     climax_spec["situation_graph"] = v2_envelope["situation_graph"]
+    leads_graph = []
 
     saved = db.upsert_quest_dossier(
         session_id,
@@ -2653,6 +2658,7 @@ def compile_quest_dossier(
         contract_economy=contract_economy,
         turn_in_rules=turn_in_rules,
         outcomes_matrix=outcomes_matrix,
+        max_alert=6,
     )
     if session_id and existing_q:
         with db.get_conn() as conn:

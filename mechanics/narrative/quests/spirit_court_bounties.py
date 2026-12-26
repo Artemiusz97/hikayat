@@ -533,9 +533,17 @@ def record_spirit_court_commission_accepted(
 
         existing_dos = db.get_quest_dossier(sid, qid, conn=c)
         existing_climax = (existing_dos or {}).get("climax_spec") if isinstance(existing_dos, Mapping) else None
+        try:
+            existing_schema_ver = (
+                int(existing_climax.get("schema_version") or 1)
+                if isinstance(existing_climax, Mapping)
+                else 1
+            )
+        except (TypeError, ValueError):
+            existing_schema_ver = 1
         has_v2 = (
             isinstance(existing_climax, Mapping)
-            and int(existing_climax.get("schema_version") or 1) >= 2
+            and existing_schema_ver >= 2
             and isinstance(existing_climax.get("situation_graph"), Mapping)
         )
         if not has_v2:

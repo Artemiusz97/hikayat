@@ -410,35 +410,6 @@ def _resolve_pre_turn_quests_impl(
                     turn_number=_eff_turn_qa,
                 )
                 if _ti_res.get("success"):
-                    _ti_dos = db.get_quest_dossier(session_id, action_quest_id)
-                    if _ti_dos and isinstance(_ti_dos.get("climax_spec"), dict):
-                        _ti_cs_prev = dict(_ti_dos["climax_spec"])
-                        _ti_sg = _ti_cs_prev.get("situation_graph")
-                        if int(_ti_cs_prev.get("schema_version") or 1) >= 2 and isinstance(_ti_sg, dict):
-                            import copy as _copy_ti
-
-                            _ti_cs_next = _copy_ti.deepcopy(_ti_cs_prev)
-                            _ti_sg_next = dict(_ti_cs_next.get("situation_graph") or {})
-                            _ti_sg_next["status"] = "completed"
-                            _ti_clx_sg = dict(_ti_sg_next.get("climax") or {})
-                            _ti_clx_sg["completed"] = True
-                            _ti_sg_next["climax"] = _ti_clx_sg
-                            _ti_objs = [dict(o) for o in (_ti_sg_next.get("objectives") or []) if isinstance(o, dict)]
-                            for _ti_o in _ti_objs:
-                                if str(_ti_o.get("kind") or "").lower() == "turn_in" and str(_ti_o.get("status") or "").lower() not in ("completed", "done", "bypassed", "superseded"):
-                                    _ti_o["status"] = "completed"
-                                    _ti_o["touched"] = True
-                            _ti_sg_next["objectives"] = _ti_objs
-                            _ti_cs_next["situation_graph"] = _ti_sg_next
-                            _ti_cs_next["completed"] = True
-                            db.append_dossier_state_event(session_id, action_quest_id, _eff_turn_qa, "climax_spec", _ti_cs_prev, _ti_cs_next)
-                            db.upsert_quest_dossier(
-                                session_id,
-                                action_quest_id,
-                                climax_spec=_ti_cs_next,
-                                turn_number=_eff_turn_qa,
-                                sync_projection=True,
-                            )
                     directives.append(
                         f"[CONTRACT RESOLUTION OUTCOME — {_qa_disp.upper()}]: "
                         f"Status={_ti_res.get('quest_status', 'Resolved')}, payout={_ti_res.get('gold_awarded', 0)}. "
@@ -656,20 +627,63 @@ def _resolve_pre_turn_quests_impl(
                             ev_res["mutated"] = True
                             if _cj_apply.get("directive"):
                                 ev_res["directives"] = [*(ev_res.get("directives") or ()), str(_cj_apply["directive"])]
+            _ev_req_disp = str(ev_res.get("requested_turn_in_disposition") or "").strip()
+            _ev_auto_ti = bool(ev_res.get("auto_complete_in_field"))
+            _ev_ti_resolved = False
+            if (_ev_auto_ti or _ev_req_disp) and session_id:
+                from game_engine.quests.quest_agency import resolve_quest_turn_in_or_betrayal as _resolve_ev_ti
+
+                _ev_ti_qid = str(ev_res.get("turn_in_quest_id") or qid)
+                _ev_ti_turn = db.get_effective_session_turn(session_id, sess=session)
+                _ev_ti_uid = int(_ev_acting_uid or (party_uids[0] if party_uids else 1))
+                _ev_ti_res = _resolve_ev_ti(
+                    session_id,
+                    _ev_ti_qid,
+                    _ev_ti_uid,
+                    disposition=_ev_req_disp or "deliver",
+                    party_user_ids=party_uids,
+                    current_location=cur_loc,
+                    turn_number=_ev_ti_turn,
+                )
+                if _ev_ti_res.get("success"):
+                    ev_res["mutated"] = True
+                    _ev_ti_resolved = True
+                    ev_res["directives"] = [
+                        *(ev_res.get("directives") or ()),
+                        f"Contract resolved ({_ev_req_disp or 'deliver'}).",
+                    ]
+                    _refreshed_ev_ti = db.get_quest_dossier(session_id, _ev_ti_qid)
+                    if _refreshed_ev_ti and isinstance(_refreshed_ev_ti.get("climax_spec"), dict):
+                        ev_res["updated_climax_spec"] = copy.deepcopy(_refreshed_ev_ti["climax_spec"])
+                elif _ev_req_disp:
+                    ev_res["directives"] = [
+                        *(ev_res.get("directives") or ()),
+                        str(_ev_ti_res.get("reason") or "Could not resolve contract yet."),
+                    ]
             if ev_res.get("mutated") or ev_res.get("sequence_broken") or ev_res.get("directives") or ev_res.get("needs_custom_judge"):
                 situation_eval_results.append({"quest_id": qid, **ev_res})
             for _ev_dir in (ev_res.get("directives") or ()):
                 if _ev_dir:
                     directives.append(str(_ev_dir))
             _ev_sg = ((ev_res.get("updated_climax_spec") or {}).get("situation_graph") or {})
-            if ev_res.get("mutated") or ev_res.get("sequence_broken") or _ev_sg.get("status") == "completed":
+            _ev_t_rules = dos_v2.get("turn_in_rules") if isinstance(dos_v2.get("turn_in_rules"), dict) else {}
+            _ev_ti_mode = str(_ev_t_rules.get("mode") or _ev_sg.get("turn_in_mode") or "in_field").strip().lower()
+            _ev_climax_hit = bool(
+                q.get("is_story_quest")
+                and not _ev_ti_resolved
+                and _ev_ti_mode != "direct_client"
+                and ("story climax" in act_low or "⚡" in action_str or bool(fa.get("is_climax_action")) or int(fa.get("stage_index") or 0) == 99)
+                and is_success
+            )
+            if (ev_res.get("mutated") or ev_res.get("sequence_broken") or _ev_sg.get("status") == "completed") and not _ev_climax_hit:
                 continue
 
         sub_objs = q.get("sub_objectives") or []
         has_structured_main = bool(isinstance(sub_objs, list) and any(isinstance(so, dict) and so.get("id") == 0 for so in sub_objs))
-        if resolve_top_level_quest_waypoint(wp_ctx, q, qid, has_structured_main):
-            continue
-        resolve_sub_objective_waypoints(wp_ctx, q, qid)
+        if not (isinstance(dos_v2, dict) and _is_v2_dossier(dos_v2) and q.get("is_story_quest") and is_success and ("story climax" in act_low or "⚡" in action_str or bool(fa.get("is_climax_action")) or int(fa.get("stage_index") or 0) == 99)):
+            if resolve_top_level_quest_waypoint(wp_ctx, q, qid, has_structured_main):
+                continue
+            resolve_sub_objective_waypoints(wp_ctx, q, qid)
 
         # Check if climax action was executed for a story quest (standard or premature per A11)
         if q.get("is_story_quest"):

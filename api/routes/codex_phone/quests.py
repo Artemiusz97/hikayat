@@ -164,7 +164,13 @@ def _build_quests_payload(
         _saved_anom_bp = q.get("anomaly_blueprint")
         _saved_anom_bp_json = q.get("anomaly_blueprint_json")
         _saved_dos = q.get("dossier")
-        _redacted = game_engine.redact_quest_for_fog_of_war(session_id, q, reveal_all=reveal_all)
+        _ui_lang = resolve_session_ui_language(session, user_settings=settings)
+        _redacted = game_engine.redact_quest_for_fog_of_war(
+            session_id,
+            q,
+            reveal_all=reveal_all,
+            lang=_ui_lang,
+        )
         q.clear()
         q.update(_redacted)
         q["fow_dossier"] = q.get("fow") or game_engine.build_fog_of_war_quest_payload(
@@ -172,15 +178,20 @@ def _build_quests_payload(
             q,
             dossier=_saved_dos,
             reveal_all=reveal_all,
+            lang=_ui_lang,
         )
         _sit_proj = (q.get("fow_dossier") or {}).get("situation")
-        if _sit_proj is None and _saved_dos is not None:
+        if (
+            _sit_proj is None
+            and isinstance(_saved_dos, dict)
+            and str(_saved_dos.get("status_stage") or "").strip().lower() != "pitch"
+        ):
             _sit_proj = game_engine.build_situation_ui_projection(
                 session_id,
                 q,
                 _saved_dos,
                 reveal_all=reveal_all,
-                lang=resolve_session_ui_language(session, user_settings=settings),
+                lang=_ui_lang,
             )
         if _sit_proj is not None:
             q["situation"] = _sit_proj
@@ -305,7 +316,11 @@ def _build_quests_payload(
         q["is_spirit_court_commission"] = bool(_is_sc_q)
         q["spirit_court_village"] = get_spirit_court_village_key_for_quest(scope_probe) if _is_sc_q else ""
         q["target_realm_id"] = str(q.get("target_realm_id") or _sc_kv.get("target_realm_id") or "")
-        q["target_node_id"] = str(q.get("target_node_id") or _sc_kv.get("target_node_id") or "")
+        _sit_clx = ((q.get("situation") or {}).get("climax") or {}) if isinstance(q.get("situation"), dict) else {}
+        if not reveal_all and _sit_clx and _sit_clx.get("is_location_known") is False:
+            q["target_node_id"] = ""
+        else:
+            q["target_node_id"] = str(q.get("target_node_id") or _sc_kv.get("target_node_id") or "")
         _gh_tr = str(q.get("ghoul_track") or _sc_kv.get("ghoul_track") or "")
         q["ghoul_track"] = _gh_tr if _gh_tr in ("dark_crime", "grey_neutral") else ""
         q["is_crisis_commission"] = bool(

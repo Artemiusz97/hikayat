@@ -1,6 +1,7 @@
 """Pure Layer-2 8-plot semester arcs draw logic, Plot #7 protection, expiration scars, and Summer cleanup."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import random
@@ -829,23 +830,58 @@ def activate_next_semester_arc_chapter(
         ).strip()
         sess_for_heat = {**sess, "current_chapter": next_ch}
         base_climax = dict((compiled_dos or {}).get("climax_spec") or {})
-        climax_node_id = str(storylet.get("target_node_id") or base_climax.get("node_id") or "").strip()
-        climax_loc = str(base_climax.get("location") or cand_venue).strip()
-        v2_env = compile_truth_graph_v2(
-            sid,
-            quest_id=next_sq_id,
-            engine=next_engine,
-            family_tier="story",
-            title=next_title,
-            objective=next_obj,
-            climax_node_id=climax_node_id,
-            climax_location=climax_loc,
-            scen_key=scen_key,
-            lang=lang,
-            session=sess_for_heat,
-            twist_spec={"faction_id": arc_faction_id} if arc_faction_id else None,
-        )
-        v2_sg = dict(v2_env.get("situation_graph") or {})
+        base_nid = str(base_climax.get("node_id") or "").strip()
+        storylet_nid = str(storylet.get("target_node_id") or "").strip()
+        try:
+            base_schema_ver = int(base_climax.get("schema_version") or 1)
+        except (TypeError, ValueError):
+            base_schema_ver = 1
+        has_base_v2 = base_schema_ver >= 2 and isinstance(base_climax.get("situation_graph"), dict)
+        if has_base_v2 and (not storylet_nid or storylet_nid == base_nid):
+            v2_env = dict(base_climax)
+            v2_sg = copy.deepcopy(dict(base_climax["situation_graph"]))
+        else:
+            from mechanics.world.presence.presence_graph import slugify_key as _slugify_arc_npc
+
+            climax_node_id = storylet_nid or base_nid
+            wn_rows = db.get_session_world_nodes(sid) or []
+            wn_by_id = {
+                str(n.get("node_id") or "").strip(): n
+                for n in wn_rows
+                if isinstance(n, dict) and n.get("node_id")
+            }
+            climax_loc = str(
+                (wn_by_id.get(climax_node_id) or {}).get("name")
+                or base_climax.get("location")
+                or cand_venue
+            ).strip()
+            base_culprit_name = str(base_climax.get("true_culprit") or base_climax.get("target_npc") or "").strip()
+            base_clx_sg = (
+                (base_climax.get("situation_graph") or {}).get("climax")
+                if isinstance(base_climax.get("situation_graph"), dict)
+                else {}
+            )
+            base_culprit_id = str(
+                (base_clx_sg or {}).get("culprit_npc_id")
+                or (_slugify_arc_npc(base_culprit_name) if base_culprit_name else "")
+            ).strip()
+            v2_env = compile_truth_graph_v2(
+                sid,
+                quest_id=next_sq_id,
+                engine=next_engine,
+                family_tier="story",
+                title=next_title,
+                objective=next_obj,
+                climax_node_id=climax_node_id,
+                climax_location=climax_loc,
+                culprit_npc_id=base_culprit_id,
+                culprit_name=base_culprit_name,
+                scen_key=scen_key,
+                lang=lang,
+                session=sess_for_heat,
+                twist_spec={"faction_id": arc_faction_id} if arc_faction_id else None,
+            )
+            v2_sg = dict(v2_env.get("situation_graph") or {})
         v2_sg["track"] = arc_track
         if arc_faction_id:
             v2_sg["faction_id"] = arc_faction_id
@@ -865,12 +901,23 @@ def activate_next_semester_arc_chapter(
         for key, val in v2_env.items():
             if key == "situation_graph":
                 continue
-            if key in ("schema_version", "has_structured_model", "node_id", "zone_id", "realm_id", "faction_id"):
+            if key in (
+                "schema_version",
+                "has_structured_model",
+                "node_id",
+                "zone_id",
+                "realm_id",
+                "faction_id",
+                "gate_type",
+                "gate_mode",
+                "is_unlocked",
+            ):
                 climax_spec[key] = val
-            elif key in ("location", "target_location") and val:
+            elif key in ("location", "target_location", "true_culprit", "target_npc") and val:
                 climax_spec[key] = val
             else:
                 climax_spec.setdefault(key, val)
+        climax_spec["main_stages"] = []
         climax_spec["schema_version"] = 2
         climax_spec["has_structured_model"] = True
         climax_spec["chapter"] = next_ch

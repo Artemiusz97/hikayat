@@ -1059,6 +1059,44 @@ def _sync_v2_situation_projection(
             continue
         visible_objectives.append(obj)
 
+    cb_raw = eff_dossier.get("cast_bindings")
+    cb_map = cb_raw if isinstance(cb_raw, dict) else {}
+    roster_name_by_key: dict[str, str] | None = None
+
+    def _resolve_npc_display(npc_id_val: str) -> str:
+        nonlocal roster_name_by_key
+        tid_raw = str(npc_id_val or "").strip()
+        if not tid_raw:
+            return ""
+        tid_low = tid_raw.lower()
+        if climax_npc_id and tid_raw == climax_npc_id:
+            cand_clx_name = str(climax_spec.get("true_culprit") or climax_spec.get("target_npc") or "").strip()
+            if cand_clx_name:
+                return cand_clx_name
+        for role_v in cb_map.values():
+            if not isinstance(role_v, dict):
+                continue
+            r_nm = str(role_v.get("name") or "").strip()
+            r_id = str(role_v.get("npc_id") or "").strip().lower()
+            if r_nm and (r_id == tid_low or r_nm.lower().replace(" ", "_") == tid_low):
+                return r_nm
+        if roster_name_by_key is None:
+            roster_name_by_key = {}
+            r_rows = c.execute(
+                "SELECT npc_id, name FROM world_roster WHERE session_id=?",
+                (session_id,),
+            ).fetchall()
+            for rr in r_rows:
+                rn_nm = str(rr["name"] or "").strip()
+                if not rn_nm:
+                    continue
+                rn_id = str(rr["npc_id"] or "").strip().lower()
+                if rn_id:
+                    roster_name_by_key[rn_id] = rn_nm
+                roster_name_by_key.setdefault(rn_nm.lower(), rn_nm)
+                roster_name_by_key.setdefault(rn_nm.lower().replace(" ", "_"), rn_nm)
+        return roster_name_by_key.get(tid_low, "")
+
     projected_sos: list[dict[str, Any]] = []
     for idx_st, obj in enumerate(visible_objectives, start=1):
         oid = str(obj.get("obj_id") or obj.get("objective_id") or f"{quest_id}-OBJ-{idx_st}")
@@ -1080,23 +1118,34 @@ def _sync_v2_situation_projection(
             obj_nid = ""
 
         obj_npc = ""
-        if not obj_nid and not (is_climax_obj and not is_loc_known):
+        target_npc_id_val = str(obj.get("target_npc_id") or "").strip()
+        is_hidden_culprit_target = bool(
+            not is_culprit_known and (is_climax_obj or (climax_npc_id and target_npc_id_val == climax_npc_id))
+        )
+        if target_npc_id_val and not is_hidden_culprit_target:
+            obj_npc = _resolve_npc_display(target_npc_id_val)
+
+        need_anchor_nid = not obj_nid and not (is_climax_obj and not is_loc_known)
+        need_anchor_npc = not obj_npc and not (is_climax_obj and not is_culprit_known)
+        if need_anchor_nid or need_anchor_npc:
             for aid in (obj.get("lead_ids") or []):
                 anc = anchors_by_id.get(str(aid or ""))
                 if not isinstance(anc, dict):
                     continue
                 if str(anc.get("status") or "open").strip().lower() not in ("open", "active"):
                     continue
-                cand_nid = str(anc.get("node_id") or "").strip()
-                if not is_loc_known and climax_node_id and cand_nid == climax_node_id:
-                    cand_nid = ""
-                if cand_nid:
-                    obj_nid = cand_nid
-                cand_npc_id = str(anc.get("npc_id") or "").strip()
-                cand_npc_name = str(anc.get("npc_name") or "").strip()
-                if cand_npc_name and not (not is_culprit_known and climax_npc_id and cand_npc_id == climax_npc_id):
-                    obj_npc = cand_npc_name
-                if obj_nid or obj_npc:
+                if need_anchor_nid and not obj_nid:
+                    cand_nid = str(anc.get("node_id") or "").strip()
+                    if not is_loc_known and climax_node_id and cand_nid == climax_node_id:
+                        cand_nid = ""
+                    if cand_nid:
+                        obj_nid = cand_nid
+                if need_anchor_npc and not obj_npc:
+                    cand_npc_id = str(anc.get("npc_id") or "").strip()
+                    cand_npc_name = str(anc.get("npc_name") or "").strip()
+                    if cand_npc_name and not (not is_culprit_known and climax_npc_id and cand_npc_id == climax_npc_id):
+                        obj_npc = cand_npc_name
+                if (not need_anchor_nid or obj_nid) and (not need_anchor_npc or obj_npc):
                     break
         if is_climax_obj and not is_culprit_known:
             obj_npc = ""

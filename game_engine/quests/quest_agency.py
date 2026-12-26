@@ -232,7 +232,7 @@ def _resolve_v2_caseboard_pair(
         }
         dos_with_twist = dict(dos)
         dos_with_twist["twist_spec"] = twist
-        _, twist_alts_added = _ensure_direct_client_turn_in(
+        _, twist_alts_added = _sync_twist_turn_in_or_climax_alternates(
             quest_id=qid,
             quest_row=q_obj,
             dossier=dos_with_twist,
@@ -1071,7 +1071,7 @@ def resolve_suspect_accusation(
                 }
                 dos_with_twist = dict(dossier)
                 dos_with_twist["twist_spec"] = twist
-                _ensure_direct_client_turn_in(
+                _sync_twist_turn_in_or_climax_alternates(
                     quest_id=quest_id,
                     quest_row=q,
                     dossier=dos_with_twist,
@@ -1407,6 +1407,156 @@ def _try_record_apex_completion(
         return None
 
 
+def _sync_twist_turn_in_or_climax_alternates(
+    *,
+    quest_id: str,
+    quest_row: Mapping[str, Any],
+    dossier: Mapping[str, Any],
+    sg: dict[str, Any],
+    nodes_by_id: Mapping[str, Mapping[str, Any]],
+) -> tuple[bool, list[dict[str, Any]]]:
+    """Attach twist alternates to Turn-In only when ready; otherwise attach to the active climax objective."""
+    t_rules = dossier.get("turn_in_rules") if isinstance(dossier.get("turn_in_rules"), Mapping) else {}
+    turn_in_mode = str(t_rules.get("mode") or sg.get("turn_in_mode") or "in_field").strip().lower()
+    objs = [o for o in (sg.get("objectives") or []) if isinstance(o, Mapping)]
+    has_ti_obj = any(str(o.get("kind") or "").lower() == "turn_in" for o in objs)
+    non_ti_objs = [o for o in objs if str(o.get("kind") or "").lower() != "turn_in"]
+    finished_stats = ("completed", "done", "bypassed", "superseded")
+    all_non_ti_done = bool(non_ti_objs) and all(
+        str(o.get("status") or "active").strip().lower() in finished_stats
+        for o in non_ti_objs
+    )
+    if (turn_in_mode == "direct_client" and all_non_ti_done) or has_ti_obj:
+        return _ensure_direct_client_turn_in(
+            quest_id=quest_id,
+            quest_row=quest_row,
+            dossier=dossier,
+            sg=sg,
+            nodes_by_id=nodes_by_id,
+        )
+
+    twist = dossier.get("twist_spec") if isinstance(dossier.get("twist_spec"), Mapping) else {}
+    if not (twist.get("has_twist") and twist.get("is_discovered")):
+        return False, []
+
+    objectives = [dict(o) for o in (sg.get("objectives") or []) if isinstance(o, Mapping)]
+    climax_obj_id = str((sg.get("climax") or {}).get("objective_id") or "").strip()
+    target_idx = next(
+        (
+            i
+            for i, o in enumerate(objectives)
+            if climax_obj_id
+            and str(o.get("obj_id") or o.get("objective_id") or "").strip() == climax_obj_id
+            and str(o.get("kind") or "").lower() != "turn_in"
+        ),
+        None,
+    )
+    if target_idx is None:
+        target_idx = next(
+            (
+                i
+                for i, o in enumerate(objectives)
+                if str(o.get("kind") or "").lower() != "turn_in"
+                and str(o.get("status") or "active").strip().lower() not in finished_stats
+            ),
+            None,
+        )
+    if target_idx is None:
+        return False, []
+
+    target_obj = dict(objectives[target_idx])
+    target_oid = str(target_obj.get("obj_id") or target_obj.get("objective_id") or "").strip()
+    cb = dossier.get("cast_bindings") if isinstance(dossier.get("cast_bindings"), Mapping) else {}
+    cb_client = cb.get("client") if isinstance(cb.get("client"), Mapping) else {}
+    client_name = str(
+        quest_row.get("client_npc") or cb_client.get("name") or sg.get("client_name") or "the client"
+    ).strip()
+    client_node_id = str(cb_client.get("node_id") or sg.get("client_node_id") or "").strip()
+    alternates = [dict(a) for a in (sg.get("alternates") or []) if isinstance(a, Mapping)]
+    existing_methods = {
+        str(a.get("method") or "").strip().lower()
+        for a in alternates
+        if str(a.get("target_objective_id") or "").strip() == target_oid
+    }
+    target_alt_ids = [str(x) for x in (target_obj.get("alternate_ids") or ()) if str(x or "").strip()]
+    added: list[dict[str, Any]] = []
+    mutated = False
+
+    def _attach(method: str, label: str) -> None:
+        nonlocal mutated
+        if method in existing_methods:
+            return
+        alt_id = f"{quest_id}-ALT-TW-{method.upper()}"
+        alt_obj = {
+            "alt_id": alt_id,
+            "tier": "strategic",
+            "target_objective_id": target_oid,
+            "method": method,
+            "label": label,
+            "is_discovered": True,
+            "discovered_via": "twist_discovery",
+            "status": "active",
+            "touched": True,
+            "bypasses_objective_ids": [],
+            "target_node_id": client_node_id,
+            "target_npc_id": str(cb_client.get("npc_id") or ""),
+            "cost_currency": 0,
+            "required_item_tag": "",
+            "required_faction_id": "",
+            "min_affinity": None,
+            "heat_delta": 0,
+        }
+        alternates.append(alt_obj)
+        existing_methods.add(method)
+        if alt_id not in target_alt_ids:
+            target_alt_ids.append(alt_id)
+        added.append(dict(alt_obj))
+        mutated = True
+
+    ally_name = str(twist.get("ally_npc") or "the other side").strip()
+    if twist.get("side_switch_available", True):
+        _attach("side_switch", f"Side with {ally_name} instead")
+    if twist.get("blackmail_available", True):
+        _attach("blackmail_client", f"Blackmail {client_name} with the uncovered truth")
+
+    if mutated:
+        target_obj["alternate_ids"] = target_alt_ids
+        objectives[target_idx] = target_obj
+        sg["objectives"] = objectives
+        sg["alternates"] = alternates
+    return mutated, added
+
+
+def _complete_v2_turn_in_climax(climax: dict[str, Any]) -> None:
+    """Mark a v2 dossier's `situation_graph`, climax flags, and `turn_in` objectives completed."""
+    sg_cur = climax.get("situation_graph")
+    if not isinstance(sg_cur, Mapping):
+        return
+    try:
+        schema_ver = int(climax.get("schema_version") or 1)
+    except (TypeError, ValueError):
+        schema_ver = 1
+    if schema_ver < 2:
+        return
+    sg_next = copy.deepcopy(dict(sg_cur))
+    sg_next["status"] = "completed"
+    clx_sg = dict(sg_next.get("climax") or {})
+    clx_sg["completed"] = True
+    sg_next["climax"] = clx_sg
+    objs_next = [dict(o) for o in (sg_next.get("objectives") or []) if isinstance(o, Mapping)]
+    for obj_item in objs_next:
+        if (
+            str(obj_item.get("kind") or "").lower() == "turn_in"
+            and str(obj_item.get("status") or "").strip().lower()
+            not in ("completed", "done", "bypassed", "superseded")
+        ):
+            obj_item["status"] = "completed"
+            obj_item["touched"] = True
+    sg_next["objectives"] = objs_next
+    climax["situation_graph"] = sg_next
+    climax["completed"] = True
+
+
 def resolve_quest_turn_in_or_betrayal(
     session_id: int,
     quest_id: str,
@@ -1446,6 +1596,7 @@ def resolve_quest_turn_in_or_betrayal(
     econ = dict(dossier.get("contract_economy") or {})
     t_rules = dict(dossier.get("turn_in_rules") or {})
     climax = dict(dossier.get("climax_spec") or {})
+    is_v2_ti = _is_v2_situation_dossier(dossier)
     client_npc = str(q.get("client_npc") or (dossier.get("cast_bindings") or {}).get("client", {}).get("name") or "")
     base_gold = int(econ.get("base_gold") or q.get("reward_gold") or 50)
     adv_paid = int(econ.get("upfront_advance_gold") or 0) if econ.get("advance_taken") else 0
@@ -1457,19 +1608,42 @@ def resolve_quest_turn_in_or_betrayal(
 
     if disp == "deliver":
         if q.get("is_story_quest"):
-            m_stages_chk = [ms for ms in (climax.get("main_stages") or []) if isinstance(ms, dict)]
-            non_climax_pending = any(
-                not ms.get("is_climax_stage") and str(ms.get("status") or "").lower() not in ("completed", "bypassed")
-                for ms in m_stages_chk
-            )
-            sub_objs_chk = q.get("sub_objectives") or []
-            sub_pending = bool(sub_objs_chk) and not db.is_quest_main_objectives_complete(sub_objs_chk)
-            if not climax.get("completed") and (non_climax_pending or sub_pending):
-                return {
-                    "success": False,
-                    "status_code": 400,
-                    "reason": "Main story stages must be completed before turning in this chapter objective.",
-                }
+            if is_v2_ti:
+                sg_chk = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
+                non_ti_chk = [
+                    o
+                    for o in (sg_chk.get("objectives") or [])
+                    if isinstance(o, Mapping) and str(o.get("kind") or "").lower() != "turn_in"
+                ]
+                non_climax_pending = any(
+                    str(o.get("status") or "active").strip().lower()
+                    not in ("completed", "done", "bypassed", "superseded")
+                    for o in non_ti_chk
+                )
+                if (
+                    not climax.get("completed")
+                    and not (sg_chk.get("climax") or {}).get("completed")
+                    and non_climax_pending
+                ):
+                    return {
+                        "success": False,
+                        "status_code": 400,
+                        "reason": "Main story stages must be completed before turning in this chapter objective.",
+                    }
+            else:
+                m_stages_chk = [ms for ms in (climax.get("main_stages") or []) if isinstance(ms, dict)]
+                non_climax_pending = any(
+                    not ms.get("is_climax_stage") and str(ms.get("status") or "").lower() not in ("completed", "bypassed")
+                    for ms in m_stages_chk
+                )
+                sub_objs_chk = q.get("sub_objectives") or []
+                sub_pending = bool(sub_objs_chk) and not db.is_quest_main_objectives_complete(sub_objs_chk)
+                if not climax.get("completed") and (non_climax_pending or sub_pending):
+                    return {
+                        "success": False,
+                        "status_code": 400,
+                        "reason": "Main story stages must be completed before turning in this chapter objective.",
+                    }
         eff_loc = (current_location or str(sess.get("current_location") or "")).strip()
         if t_rules.get("mode") == "direct_client" and eff_loc:
             req_loc = str(q.get("client_location") or "").strip()
@@ -1515,6 +1689,8 @@ def resolve_quest_turn_in_or_betrayal(
                 ms["completed"] = True
             climax["main_stages"] = m_stages
             climax["completed"] = True
+        if is_v2_ti:
+            _complete_v2_turn_in_climax(climax)
         with db.get_conn() as conn:
             conn.execute("UPDATE quests SET status='Completed', reward_claimed=1, updated_at=? WHERE session_id=? AND quest_id=?", (time.time(), session_id, quest_id))
         for uid in uids:
@@ -1527,7 +1703,7 @@ def resolve_quest_turn_in_or_betrayal(
         db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", prev_status, "Completed")
         db.append_dossier_state_event(session_id, quest_id, eff_turn, "outcome_tier", prev_tier, "clean_success")
         saved_del = db.upsert_quest_dossier(session_id, quest_id, climax_spec=climax, tangible_item=t_item, outcome_tier="clean_success")
-        if climax.get("main_stages") or any(l.get("is_optional") for l in (dossier.get("leads_graph") or [])):
+        if is_v2_ti or climax.get("main_stages") or any(l.get("is_optional") for l in (dossier.get("leads_graph") or [])):
             db.sync_quest_projection_from_dossier(session_id, quest_id, dossier=saved_del)
         lifted_scars = complete_remediation_bounty_if_linked(session_id, quest_id, turn_number=eff_turn)
         if not q.get("is_story_quest"):
@@ -1600,6 +1776,8 @@ def resolve_quest_turn_in_or_betrayal(
                 ms["completed"] = True
             climax["main_stages"] = m_stages_sw
             climax["completed"] = True
+        if is_v2_ti:
+            _complete_v2_turn_in_climax(climax)
         if t_item != prev_item:
             db.append_dossier_state_event(session_id, quest_id, eff_turn, "tangible_item", prev_item, t_item)
         if climax != prev_climax_sw:
@@ -1608,7 +1786,7 @@ def resolve_quest_turn_in_or_betrayal(
         db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", prev_status, "Completed")
         db.append_dossier_state_event(session_id, quest_id, eff_turn, "outcome_tier", prev_tier, "twist_resolution")
         saved_sw = db.upsert_quest_dossier(session_id, quest_id, climax_spec=climax, twist_spec=twist, tangible_item=t_item, outcome_tier="twist_resolution")
-        if climax.get("main_stages") or any(l.get("is_optional") for l in (dossier.get("leads_graph") or [])):
+        if is_v2_ti or climax.get("main_stages") or any(l.get("is_optional") for l in (dossier.get("leads_graph") or [])):
             db.sync_quest_projection_from_dossier(session_id, quest_id, dossier=saved_sw)
         ch_res_sw = None
         if not q.get("is_story_quest"):
@@ -1656,6 +1834,8 @@ def resolve_quest_turn_in_or_betrayal(
                     ms["completed"] = True
                 climax["main_stages"] = m_stages_bm
                 climax["completed"] = True
+            if is_v2_ti:
+                _complete_v2_turn_in_climax(climax)
             with db.get_conn() as conn:
                 conn.execute("UPDATE quests SET status='Completed', reward_claimed=1, updated_at=? WHERE session_id=? AND quest_id=?", (time.time(), session_id, quest_id))
             db.apply_hp_mp_delta(int(user_id), gold_delta=hush_gold, session_id=session_id)
@@ -1666,7 +1846,7 @@ def resolve_quest_turn_in_or_betrayal(
             db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", prev_status, "Completed")
             db.append_dossier_state_event(session_id, quest_id, eff_turn, "outcome_tier", prev_tier, "twist_resolution")
             saved_bm = db.upsert_quest_dossier(session_id, quest_id, climax_spec=climax, twist_spec=twist, outcome_tier="twist_resolution")
-            if climax.get("main_stages") or any(l.get("is_optional") for l in (dossier.get("leads_graph") or [])):
+            if is_v2_ti or climax.get("main_stages") or any(l.get("is_optional") for l in (dossier.get("leads_graph") or [])):
                 db.sync_quest_projection_from_dossier(session_id, quest_id, dossier=saved_bm)
             ch_res_bm = None
             if not q.get("is_story_quest"):
@@ -1699,9 +1879,23 @@ def resolve_quest_turn_in_or_betrayal(
                 }
             },
         )
-        new_alert = min(int(dossier.get("max_alert") or 4), prev_alert + 2)
-        db.append_dossier_state_event(session_id, quest_id, eff_turn, "alert_level", prev_alert, new_alert)
-        db.upsert_quest_dossier(session_id, quest_id, alert_level=new_alert, engaged_flag=1)
+        if is_v2_ti:
+            adjust_quest_heat(
+                session_id,
+                quest_id,
+                2,
+                reason="failed_blackmail",
+                turn_number=eff_turn,
+            )
+            refreshed_bm = db.get_quest_dossier(session_id, quest_id) or {}
+            if not int(refreshed_bm.get("engaged_flag") or 0):
+                db.upsert_quest_dossier(session_id, quest_id, engaged_flag=1, sync_projection=True)
+                refreshed_bm = db.get_quest_dossier(session_id, quest_id) or refreshed_bm
+            new_alert = int(refreshed_bm.get("alert_level") or prev_alert)
+        else:
+            new_alert = min(int(dossier.get("max_alert") or 4), prev_alert + 2)
+            db.append_dossier_state_event(session_id, quest_id, eff_turn, "alert_level", prev_alert, new_alert)
+            db.upsert_quest_dossier(session_id, quest_id, alert_level=new_alert, engaged_flag=1)
         return {
             "success": True,
             "disposition": "blackmail_client",
@@ -1882,6 +2076,8 @@ def evaluate_schedule_curfew_and_coop_precedence(
 
 def _is_v2_situation_dossier(dossier: Mapping[str, Any] | None) -> bool:
     if not isinstance(dossier, Mapping):
+        return False
+    if str(dossier.get("status_stage") or "").strip().lower() == "pitch":
         return False
     climax = dossier.get("climax_spec")
     if not isinstance(climax, Mapping):
@@ -2273,6 +2469,7 @@ def redact_quest_for_fog_of_war(
     session_id: int,
     quest: Dict[str, Any],
     reveal_all: bool = False,
+    lang: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Diegetic Fog-of-War Quest Dict Sanitizer for REST/WebSocket adapters:
@@ -2284,7 +2481,13 @@ def redact_quest_for_fog_of_war(
     q_out = dict(quest or {})
     q_out.pop("_split_brain_checked", None)
     dos = q_out.get("dossier")
-    fow = build_fog_of_war_quest_payload(session_id, q_out, dossier=dos, reveal_all=reveal_all)
+    fow = build_fog_of_war_quest_payload(
+        session_id,
+        q_out,
+        dossier=dos,
+        reveal_all=reveal_all,
+        lang=lang,
+    )
     q_out["fow"] = fow
     if isinstance(fow.get("situation"), dict):
         q_out["situation"] = fow["situation"]
@@ -2556,6 +2759,7 @@ def build_fog_of_war_quest_payload(
     dossier: Optional[Dict[str, Any]] = None,
     reveal_all: bool = False,
     session: Optional[Dict[str, Any]] = None,
+    lang: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Progressive Fog-of-War Serializer (Decision 10):
@@ -2588,14 +2792,25 @@ def build_fog_of_war_quest_payload(
     t_rules = dict(dos.get("turn_in_rules") or {})
     econ = dict(dos.get("contract_economy") or {})
     burned_map = dict(dos.get("burned_approaches") or {})
-    climax_unlocked = bool(reveal_all or climax.get("gate_type") == "open" or climax.get("is_unlocked"))
+    is_v2_dos = _is_v2_situation_dossier(dos)
+    sg_v2 = (climax.get("situation_graph") or {}) if is_v2_dos else {}
+    climax_sg_v2 = (sg_v2.get("climax") or {}) if isinstance(sg_v2.get("climax"), Mapping) else {}
+    climax_unlocked = (
+        bool(
+            reveal_all
+            or climax_sg_v2.get("sequence_broken")
+            or (climax_sg_v2.get("is_location_known") and climax_sg_v2.get("is_culprit_known"))
+        )
+        if is_v2_dos
+        else bool(reveal_all or climax.get("gate_type") == "open" or climax.get("is_unlocked"))
+    )
     twist_visible = bool(twist.get("has_twist") and (reveal_all or twist.get("is_discovered")))
     raw_leads = list(dos.get("leads_graph") or [])
-    has_structured = bool(climax.get("main_stages") or any(isinstance(l, dict) and l.get("is_optional") for l in raw_leads))
+    has_structured = False if is_v2_dos else bool(climax.get("main_stages") or any(isinstance(l, dict) and l.get("is_optional") for l in raw_leads))
 
     visible_leads: List[Dict[str, Any]] = []
     optional_objectives: List[Dict[str, Any]] = []
-    for ld in raw_leads:
+    for ld in ([] if is_v2_dos else raw_leads):
         if not reveal_all and not ld.get("is_discovered", True):
             continue
         t_key = _normalize_lead_target_key(ld)
@@ -2684,7 +2899,7 @@ def build_fog_of_war_quest_payload(
         fow_main_stages: List[Dict[str, Any]] = []
         eff_sess_fow = session if session is not None else (db.get_session(session_id) if session_id else {})
         cur_loc_fow = str((eff_sess_fow or {}).get("current_location") or "").strip()
-        lang_fow_ms = str((eff_sess_fow or {}).get("narration_language") or (eff_sess_fow or {}).get("language") or "en").strip().lower() or "en"
+        lang_fow_ms = str(lang or (eff_sess_fow or {}).get("narration_language") or (eff_sess_fow or {}).get("language") or "en").strip().lower() or "en"
         masked_climax_teaser = get_masked_climax_teaser(
             str(dos.get("engine") or quest.get("engine") or "MYSTERY_CASE"),
             climax,
@@ -2871,7 +3086,7 @@ def build_fog_of_war_quest_payload(
 
     sess_for_tc = session if isinstance(session, dict) else ((db.get_session(session_id) or {}) if session_id else {})
     lang_for_tc = (
-        str(sess_for_tc.get("narration_language") or sess_for_tc.get("language") or "en").strip().lower()
+        str(lang or sess_for_tc.get("narration_language") or sess_for_tc.get("language") or "en").strip().lower()
         or "en"
     )
     threat_clock_view = get_threat_clock_view(dos, session=sess_for_tc, quest=quest, lang=lang_for_tc)
@@ -3091,13 +3306,6 @@ def build_fog_of_war_quest_prompt_block(
                 v2_parts.append(f"Just Uncovered: {'; '.join(just_uncovered_v2[:2])}")
             if disc_alt_labels:
                 v2_parts.append(f"Alternate Routes: {'; '.join(disc_alt_labels[:2])}")
-            disc_opts_v2 = [
-                f"{_scrub_v2_prompt_text(opt['title'])} [{str(opt.get('role') or 'aid').upper()}]"
-                for opt in (fow.get("optional_objectives") or [])
-                if isinstance(opt, dict) and opt.get("status") == "active" and opt.get("title")
-            ]
-            if disc_opts_v2:
-                v2_parts.append(f"Optional Routes: {'; '.join(disc_opts_v2[:2])}")
             twist_v2 = sit.get("uncovered_twist")
             if isinstance(twist_v2, dict) and twist_v2.get("is_discovered") and twist_v2.get("summary"):
                 v2_parts.append(f"Uncovered Twist: {_scrub_v2_prompt_text(twist_v2['summary'])}")

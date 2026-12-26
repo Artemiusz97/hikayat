@@ -16,7 +16,7 @@ import {
   formatFullLocationPath,
 } from '../../../utils/locationFormat';
 
-const HIDDEN_STATUSES = new Set(['undiscovered', 'hidden', 'locked']);
+export const HIDDEN_STATUSES = new Set(['undiscovered', 'hidden', 'locked']);
 const TERMINAL_LEAD_STATUSES = new Set(['claimed', 'completed', 'burned', 'cold', 'closed']);
 
 const normStatus = (val, fallback = 'active') => String(val || fallback).trim().toLowerCase();

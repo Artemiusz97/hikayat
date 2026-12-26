@@ -25,6 +25,7 @@ import {
 } from '../../../utils/locationFormat';
 import { LazyMount } from '../../Common/MotionPrimitives';
 import {
+  HIDDEN_STATUSES,
   HeatMeterPips,
   LegacySubObjectives,
   SituationObjectives,
@@ -186,6 +187,9 @@ const QuestLogPanel = ({
                 ...activeStoryQuest.fow_dossier,
                 alert_level: 0,
                 optional_objectives: [],
+                leads: Array.isArray(activeStoryQuest.fow_dossier.leads)
+                  ? activeStoryQuest.fow_dossier.leads.filter((ld) => !ld?.is_optional)
+                  : activeStoryQuest.fow_dossier.leads,
                 threat_clock: null,
               }
             : activeStoryQuest.fow_dossier,
@@ -469,7 +473,7 @@ const QuestLogPanel = ({
                   </span>
                 )}
               </span>
-              <span className="block max-w-full truncate">{tab.label}</span>
+              <span className="block max-w-full text-center break-words leading-tight">{tab.label}</span>
             </button>
           );
         })}
@@ -961,7 +965,8 @@ const QuestLogPanel = ({
                                         .filter((st) => {
                                           if (!st) return false;
                                           if (typeof st === 'string') return true;
-                                          return String(st.status || '').toLowerCase() !== 'locked';
+                                          if (st.is_discovered === false) return false;
+                                          return !HIDDEN_STATUSES.has(String(st.status || '').trim().toLowerCase());
                                         })
                                         .map((st, sIdx) => {
                                           const done = Boolean(

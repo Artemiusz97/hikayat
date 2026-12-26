@@ -404,7 +404,7 @@ def _collect_off_shift_fallbacks(
 
     if isinstance(contact_row, Mapping) and not is_deceased_or_arrested(contact_row):
         c_bi = parse_dict(contact_row.get("basic_info"))
-        if contact_row.get("has_phone_number") is not False and not c_bi.get("phone_blocked"):
+        if contact_row.get("has_phone_number", True) not in (False, 0, "0") and not c_bi.get("phone_blocked"):
             options.append({
                 "kind": "phone_dm",
                 "npc_id": subject_id,
