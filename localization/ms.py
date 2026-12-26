@@ -77,11 +77,11 @@ ITEM_ICON_KEYWORDS = {
 }
 
 TWO_HANDED_ARCHETYPES = (
-    "pedang dua tangan", "pedang besar", "lembing", "busur", "panah silang", "senapang"
+    "pedang dua tangan", "pedang besar", "lembing", "pollaxe", "busur", "panah silang", "senapang"
 )
 
 TWO_HANDED_KEYWORDS = (
-    "dua tangan", "pedang besar", "lembing", "busur", "panah silang", "senapang"
+    "dua tangan", "pedang besar", "lembing", "pollaxe", "kapak bergalah", "busur", "panah silang", "senapang"
 )
 
 ITEM_LEMMAS = {
@@ -847,6 +847,139 @@ COMBAT_BRIDGE_LABELS = {
     "dm.hospital_checkin": "Hai — dengar cerita awak terpaksa dibawa keluar ke {location} selepas pertarungan tadi. Berehatlah dulu dan beritahu saya bila sudah pulih.",
     "peerpulse.combat_notable": "Khabar sekitar {location}: pertarungan sengit baru sahaja berakhir dan orang ramai masih memperkatakannya.",
     "peerpulse.combat_extraction": "Dengar ada seseorang terpaksa dikejarkan ke {location} selepas terkena serangan hebat hari ini — semoga cepat sembuh.",
+}
+
+QUALITY_LABELS_BY_GENRE = {
+    "fantasy": {
+        "gear": {"crude": "Kasar", "standard": "Piawai", "fine": "Halus Buatan", "masterwork": "Adikarya"},
+        "clothing": {"crude": "Tenunan Rumah", "standard": "Piawai", "fine": "Tempahan Khas", "masterwork": "Busana Diraja"},
+    },
+    "modern": {
+        "gear": {"crude": "Lebihan Stok", "standard": "Keluaran Kilang", "fine": "Gred Pertandingan", "masterwork": "Binaan Khas"},
+        "clothing": {"crude": "Terpakai", "standard": "Harian", "fine": "Butik", "masterwork": "Pertukangan Halus"},
+    },
+    "high_school": {
+        "gear": {"crude": "Lebihan Stok", "standard": "Keluaran Kilang", "fine": "Gred Pertandingan", "masterwork": "Binaan Khas"},
+        "clothing": {"crude": "Terpakai", "standard": "Harian", "fine": "Butik", "masterwork": "Pertukangan Halus"},
+        "props": {"crude": "Bajet", "standard": "Harian", "fine": "Premium", "masterwork": "Pertukangan Halus"},
+    },
+    "sci_fi": {
+        "gear": {"crude": "Binaan Skrap", "standard": "Spek Tentera", "fine": "Terkalibrasi", "masterwork": "Prototaip Puncak"},
+        "clothing": {"crude": "Gred Jalanan", "standard": "Potongan Piawai", "fine": "Barisan Pereka", "masterwork": "Busana Eksklusif"},
+    },
+    "steampunk": {
+        "gear": {"crude": "Tuangan Kasar", "standard": "Gred Bengkel", "fine": "Pacuan Jam", "masterwork": "Mahaguru Rekacipta"},
+        "clothing": {"crude": "Tenunan Biasa", "standard": "Kedai Jahit", "fine": "Tempahan Khas", "masterwork": "Busana Salon"},
+    },
+    "nuclear_post_apocalypse": {
+        "gear": {"crude": "Bidan Terjun", "standard": "Diselamatkan", "fine": "Diperkukuh", "masterwork": "Sempurna Pra-Perang"},
+        "clothing": {"crude": "Bertampal", "standard": "Dijumpai", "fine": "Dibaiki", "masterwork": "Pusaka Kubu"},
+    },
+}
+
+ENCHANTMENT_LABELS_BY_GENRE = {
+    "fantasy": {
+        "none": "Tidak Bersihir",
+        "minor": "Sihir Kecil",
+        "major": "Sihir Besar",
+        "mythic": "Relik Mitos",
+    },
+    "steampunk": {
+        "none": "Tidak Terserap",
+        "minor": "Sentuhan Eter",
+        "major": "Serapan Eter",
+        "mythic": "Adikarya Eter",
+    },
+    "anomalous": {
+        "none": "Biasa",
+        "minor": "Gred III — Terpendam",
+        "major": "Gred II — Beresonans",
+        "mythic": "Gred I — Berdaulat",
+    },
+    "non_magic": {
+        "none": "Biasa",
+        "minor": "Biasa",
+        "major": "Biasa",
+        "mythic": "Biasa",
+    },
+}
+
+WEAPON_ARCHETYPE_LABELS = {
+    "arming_sword": "Pedang Perisai",
+    "bastard_sword": "Pedang Sebelah-Setengah",
+    "pollaxe": "Kapak Bergalah",
+}
+
+EQUIPMENT_UI_LABELS = {
+    "stance_versatile_braced": "Genggaman Berkembar Dua Tangan",
+    "projectile_base": "Asas Projektil",
+    "noise": "Bunyi",
+    "concealment": "Penyembunyian",
+    "thermal_insulated": "Berpenebat",
+    "thermal_breathable": "Bernafas",
+    "thermal_rainproof": "Kalis Hujan",
+    "thermal_hazard_seal": "Kedap Bahaya",
+    "visibility_concealable": "Mudah Disembunyikan",
+    "visibility_overt_light": "Ketara (Ringan)",
+    "visibility_overt_heavy": "Ketara (Berat)",
+    "melee_power": "Kuasa Jarak Dekat",
+    "ranged_power": "Kuasa Jarak Jauh",
+    "melee_mult": "Pengganda Jarak Dekat",
+    "style": "Gaya",
+    "carry_bonus": "Bonus Muatan",
+    "study_focus": "Fokus Belajar",
+}
+
+WORKSHOP_UI_LABELS = {
+    "tab": "Bengkel",
+    "title": "Bengkel Pertukangan",
+    "subtitle": "Tingkatkan mutu pertukangan, selaraskan sihir, atau sucikan sumpahan.",
+    "all_eligible": "Semua Layak",
+    "equipped": "Dipakai",
+    "backpack": "Beg Galas",
+    "upgrade_quality": "Tingkat Kualiti",
+    "upgrade_enchantment": "Tingkat Sihir",
+    "reattune": "Selaras Semula",
+    "cleanse_curse": "Sucikan Sumpahan",
+    "rename": "Tukar Nama",
+    "theme_fire": "Api",
+    "theme_ice": "Ais",
+    "theme_shock": "Kejutan",
+    "theme_poison": "Racun",
+    "theme_holy": "Suci",
+    "theme_dark": "Gelap",
+    "theme_earth": "Tanah",
+    "theme_water": "Air",
+    "theme_wind": "Angin",
+    "theme_arcane": "Arkan",
+    "theme_defense": "Pertahanan",
+    "theme_agility": "Ketangkasan",
+    "theme_electric": "Elektrik",
+    "theme_bio": "Bio",
+    "theme_aether": "Eter",
+    "theme_physical": "Fizikal",
+    "before": "Sebelum",
+    "after": "Selepas",
+    "cost": "Kos",
+    "discount": "Diskaun",
+    "apply": "Laksanakan",
+    "capped": "Had Lokasi",
+    "max_reached": "Maksimum Dicapai",
+    "locked": "Dikunci",
+    "empty": "Tiada peralatan yang layak dalam inventori anda.",
+    "no_themes": "Tiada tema sihir tersedia.",
+    "rename_placeholder": "Masukkan nama tersuai...",
+    "rename_save": "Simpan Nama",
+    "rename_unlocked_hint": "Penamaan semula dibuka pada Adikarya (Q4) atau Mitos (E3).",
+    "magic_disabled_note": "Peningkatan sihir dinyahdayakan dalam senario ini.",
+    "confirm_failed": "Naik taraf bengkel gagal.",
+    "success": "Naik taraf bengkel berjaya diterapkan!",
+    "curse_cleansed": "Sumpahan telah disucikan!",
+    "pact_bound_locked": "Item terikat pakta tidak boleh diubah suai di bengkel.",
+    "quest_locked": "Item terkunci misi tidak boleh diubah suai di bengkel.",
+    "relic_locked": "Relik cerita rakyat kanonikal mengunci elemen dan tahap sihir.",
+    "phone_disabled": "Bengkel hanya tersedia secara bersemuka di lokasi fizikal.",
+    "closed_venue": "Bengkel ditutup di luar waktu operasi.",
 }
 
 

@@ -76,11 +76,11 @@ ITEM_ICON_KEYWORDS = {
 }
 
 TWO_HANDED_ARCHETYPES = (
-    "双手剑", "巨剑", "大剑", "战戟", "长矛", "双手战锤", "长弓", "十字弩", "重火枪"
+    "双手剑", "巨剑", "大剑", "战戟", "长矛", "长柄斧", "pollaxe", "长弓", "十字弩", "重火枪"
 )
 
 TWO_HANDED_KEYWORDS = (
-    "双手", "巨剑", "大剑", "双手剑", "战戟", "长弓", "弩", "重锤"
+    "双手", "巨剑", "大剑", "双手剑", "战戟", "长柄斧", "pollaxe", "长弓", "弩"
 )
 
 ITEM_LEMMAS = {
@@ -834,6 +834,139 @@ COMBAT_BRIDGE_LABELS = {
     "dm.hospital_checkin": "喂——听说你刚才被紧急撤离并送到{location}接受救治了。好好休息，恢复了告诉我一声。",
     "peerpulse.combat_notable": "{location}一带刚爆发了一场引人注目的冲突，大家还在议论当时的战况。",
     "peerpulse.combat_extraction": "听说今天有人在战斗中受创，被紧急送往{location}救治——希望人平安无事。",
+}
+
+QUALITY_LABELS_BY_GENRE = {
+    "fantasy": {
+        "gear": {"crude": "粗糙", "standard": "标准", "fine": "精工", "masterwork": "杰作"},
+        "clothing": {"crude": "土纺", "standard": "标准", "fine": "精裁", "masterwork": "皇家定制"},
+    },
+    "modern": {
+        "gear": {"crude": "军余品", "standard": "制式出厂", "fine": "竞赛级", "masterwork": "定制款"},
+        "clothing": {"crude": "二手淘货", "standard": "日常", "fine": "精品店", "masterwork": "匠心手作"},
+    },
+    "high_school": {
+        "gear": {"crude": "军余品", "standard": "制式出厂", "fine": "竞赛级", "masterwork": "定制款"},
+        "clothing": {"crude": "二手淘货", "standard": "日常", "fine": "精品店", "masterwork": "匠心手作"},
+        "props": {"crude": "经济款", "standard": "日常", "fine": "优选", "masterwork": "匠心手作"},
+    },
+    "sci_fi": {
+        "gear": {"crude": "废料拼装", "standard": "军规制式", "fine": "精密校准", "masterwork": "巅峰原型"},
+        "clothing": {"crude": "街头级", "standard": "标准剪裁", "fine": "设计师款", "masterwork": "旗舰高定"},
+    },
+    "steampunk": {
+        "gear": {"crude": "粗铸", "standard": "工坊级", "fine": "发条精调", "masterwork": "大巧匠级"},
+        "clothing": {"crude": "素织", "standard": "裁缝铺", "fine": "专属量裁", "masterwork": "沙龙高定"},
+    },
+    "nuclear_post_apocalypse": {
+        "gear": {"crude": "拼凑", "standard": "拾荒回收", "fine": "加固", "masterwork": "战前全新"},
+        "clothing": {"crude": "补丁", "standard": "搜刮", "fine": "修补完好", "masterwork": "避难所珍藏"},
+    },
+}
+
+ENCHANTMENT_LABELS_BY_GENRE = {
+    "fantasy": {
+        "none": "未附魔",
+        "minor": "初级附魔",
+        "major": "高级附魔",
+        "mythic": "神话圣物",
+    },
+    "steampunk": {
+        "none": "未注能",
+        "minor": "以太微触",
+        "major": "以太灌注",
+        "mythic": "以太杰作",
+    },
+    "anomalous": {
+        "none": "凡俗",
+        "minor": "III级 — 潜伏",
+        "major": "II级 — 共鸣",
+        "mythic": "I级 — 至高",
+    },
+    "non_magic": {
+        "none": "凡俗",
+        "minor": "凡俗",
+        "major": "凡俗",
+        "mythic": "凡俗",
+    },
+}
+
+WEAPON_ARCHETYPE_LABELS = {
+    "arming_sword": "武装剑",
+    "bastard_sword": "手半剑",
+    "pollaxe": "长柄斧",
+}
+
+EQUIPMENT_UI_LABELS = {
+    "stance_versatile_braced": "双手稳固握持",
+    "projectile_base": "弹药基础伤害",
+    "noise": "噪音",
+    "concealment": "隐蔽度",
+    "thermal_insulated": "保暖",
+    "thermal_breathable": "透气",
+    "thermal_rainproof": "防雨",
+    "thermal_hazard_seal": "防化密封",
+    "visibility_concealable": "可隐藏",
+    "visibility_overt_light": "外显（轻型）",
+    "visibility_overt_heavy": "外显（重型）",
+    "melee_power": "近战威力",
+    "ranged_power": "远程威力",
+    "melee_mult": "近战倍率",
+    "style": "风格",
+    "carry_bonus": "负重加成",
+    "study_focus": "学习专注",
+}
+
+WORKSHOP_UI_LABELS = {
+    "tab": "工坊",
+    "title": "匠心工坊",
+    "subtitle": "精进工艺、调谐附魔或净化诅咒。",
+    "all_eligible": "全部可用",
+    "equipped": "已装备",
+    "backpack": "背包",
+    "upgrade_quality": "提升品质",
+    "upgrade_enchantment": "提升附魔",
+    "reattune": "重新调谐",
+    "cleanse_curse": "净化诅咒",
+    "rename": "重命名",
+    "theme_fire": "火",
+    "theme_ice": "冰",
+    "theme_shock": "雷电",
+    "theme_poison": "剧毒",
+    "theme_holy": "神圣",
+    "theme_dark": "暗影",
+    "theme_earth": "大地",
+    "theme_water": "水",
+    "theme_wind": "风",
+    "theme_arcane": "奥术",
+    "theme_defense": "防御",
+    "theme_agility": "敏捷",
+    "theme_electric": "电",
+    "theme_bio": "生化",
+    "theme_aether": "以太",
+    "theme_physical": "物理",
+    "before": "升级前",
+    "after": "升级后",
+    "cost": "费用",
+    "discount": "折扣",
+    "apply": "应用",
+    "capped": "场所上限",
+    "max_reached": "已达上限",
+    "locked": "已锁定",
+    "empty": "背包中没有符合条件的装备。",
+    "no_themes": "暂无可用附魔主题。",
+    "rename_placeholder": "输入自定义名称...",
+    "rename_save": "保存名称",
+    "rename_unlocked_hint": "达到杰作 (Q4) 或神话 (E3) 后可自定义重命名。",
+    "magic_disabled_note": "本剧本已禁用魔法强化。",
+    "confirm_failed": "工坊强化失败。",
+    "success": "工坊强化已应用！",
+    "curse_cleansed": "诅咒已净化！",
+    "pact_bound_locked": "契约绑定物品无法在工坊改造。",
+    "quest_locked": "任务锁定物品无法在工坊改造。",
+    "relic_locked": "民俗典籍圣物已锁定属性与附魔阶位。",
+    "phone_disabled": "工坊仅限在实体店铺当面使用。",
+    "closed_venue": "工坊在营业时间外已打烊。",
 }
 
 

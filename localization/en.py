@@ -86,12 +86,12 @@ ITEM_ICON_KEYWORDS = {
 }
 
 TWO_HANDED_ARCHETYPES = (
-    "greatsword", "polearm", "warhammer", "staff", "bow", "crossbow",
+    "greatsword", "polearm", "pollaxe", "staff", "bow", "crossbow",
     "rifle", "shotgun", "machinegun", "explosive", "longsword", "halberd", "pike"
 )
 
 TWO_HANDED_KEYWORDS = (
-    "greatsword", "halberd", "pike", "warhammer", "staff", "bow", "crossbow",
+    "greatsword", "halberd", "pike", "pollaxe", "poleaxe", "staff", "bow", "crossbow",
     "rifle", "shotgun", "machine gun", "cannon", "rocket", "two-handed", "2h"
 )
 
@@ -835,6 +835,139 @@ COMBAT_BRIDGE_LABELS = {
     "dm.hospital_checkin": "Hey — heard you got pulled out after that fight and ended up in triage at {location}. Take it easy and let me know when you're back on your feet.",
     "peerpulse.combat_notable": "Word around {location}: a major skirmish just wrapped up and people are still talking about how it went down.",
     "peerpulse.combat_extraction": "Heard someone had to be rushed out to {location} after taking a rough hit today — hope they recover fast.",
+}
+
+QUALITY_LABELS_BY_GENRE = {
+    "fantasy": {
+        "gear": {"crude": "Crude", "standard": "Standard", "fine": "Fine-Wrought", "masterwork": "Masterwork"},
+        "clothing": {"crude": "Homespun", "standard": "Standard", "fine": "Tailored", "masterwork": "Royal Couture"},
+    },
+    "modern": {
+        "gear": {"crude": "Surplus", "standard": "Factory-Issue", "fine": "Match-Grade", "masterwork": "Custom-Built"},
+        "clothing": {"crude": "Thrifted", "standard": "Everyday", "fine": "Boutique", "masterwork": "Artisanal"},
+    },
+    "high_school": {
+        "gear": {"crude": "Surplus", "standard": "Factory-Issue", "fine": "Match-Grade", "masterwork": "Custom-Built"},
+        "clothing": {"crude": "Thrifted", "standard": "Everyday", "fine": "Boutique", "masterwork": "Artisanal"},
+        "props": {"crude": "Budget", "standard": "Everyday", "fine": "Premium", "masterwork": "Artisanal"},
+    },
+    "sci_fi": {
+        "gear": {"crude": "Scrap-Built", "standard": "Mil-Spec", "fine": "Calibrated", "masterwork": "Apex Prototype"},
+        "clothing": {"crude": "Street-Grade", "standard": "Standard-Cut", "fine": "Designer-Line", "masterwork": "Signature Couture"},
+    },
+    "steampunk": {
+        "gear": {"crude": "Rough-Cast", "standard": "Workshop-Grade", "fine": "Clockwork-Fitted", "masterwork": "Grand Artificer's"},
+        "clothing": {"crude": "Plain-Weave", "standard": "Haberdashery", "fine": "Bespoke", "masterwork": "Salon Couture"},
+    },
+    "nuclear_post_apocalypse": {
+        "gear": {"crude": "Makeshift", "standard": "Salvaged", "fine": "Reinforced", "masterwork": "Pre-War Mint"},
+        "clothing": {"crude": "Patched", "standard": "Scavenged", "fine": "Mended", "masterwork": "Vault Heirloom"},
+    },
+}
+
+ENCHANTMENT_LABELS_BY_GENRE = {
+    "fantasy": {
+        "none": "Unenchanted",
+        "minor": "Minor Enchantment",
+        "major": "Major Enchantment",
+        "mythic": "Mythic Relic",
+    },
+    "steampunk": {
+        "none": "Uninfused",
+        "minor": "Aether-Touched",
+        "major": "Aether-Infused",
+        "mythic": "Aetheric Masterpiece",
+    },
+    "anomalous": {
+        "none": "Mundane",
+        "minor": "Grade III — Latent",
+        "major": "Grade II — Resonant",
+        "mythic": "Grade I — Sovereign",
+    },
+    "non_magic": {
+        "none": "Mundane",
+        "minor": "Mundane",
+        "major": "Mundane",
+        "mythic": "Mundane",
+    },
+}
+
+WEAPON_ARCHETYPE_LABELS = {
+    "arming_sword": "Arming Sword",
+    "bastard_sword": "Bastard Sword",
+    "pollaxe": "Pollaxe",
+}
+
+EQUIPMENT_UI_LABELS = {
+    "stance_versatile_braced": "Two-Handed Braced Grip",
+    "projectile_base": "Projectile Base",
+    "noise": "Noise",
+    "concealment": "Concealment",
+    "thermal_insulated": "Insulated",
+    "thermal_breathable": "Breathable",
+    "thermal_rainproof": "Rainproof",
+    "thermal_hazard_seal": "Hazard Sealed",
+    "visibility_concealable": "Concealable",
+    "visibility_overt_light": "Overt (Light)",
+    "visibility_overt_heavy": "Overt (Heavy)",
+    "melee_power": "Melee Power",
+    "ranged_power": "Ranged Power",
+    "melee_mult": "Melee Multiplier",
+    "style": "Style",
+    "carry_bonus": "Carry Bonus",
+    "study_focus": "Study Focus",
+}
+
+WORKSHOP_UI_LABELS = {
+    "tab": "Workshop",
+    "title": "Artisan Workshop",
+    "subtitle": "Refine craftsmanship, attune enchantments, or cleanse curses.",
+    "all_eligible": "All Eligible",
+    "equipped": "Equipped",
+    "backpack": "Backpack",
+    "upgrade_quality": "Upgrade Quality",
+    "upgrade_enchantment": "Upgrade Enchantment",
+    "reattune": "Re-Attune",
+    "cleanse_curse": "Cleanse Curse",
+    "rename": "Rename",
+    "theme_fire": "Fire",
+    "theme_ice": "Ice",
+    "theme_shock": "Shock",
+    "theme_poison": "Poison",
+    "theme_holy": "Holy",
+    "theme_dark": "Dark",
+    "theme_earth": "Earth",
+    "theme_water": "Water",
+    "theme_wind": "Wind",
+    "theme_arcane": "Arcane",
+    "theme_defense": "Defense",
+    "theme_agility": "Agility",
+    "theme_electric": "Electric",
+    "theme_bio": "Bio",
+    "theme_aether": "Aether",
+    "theme_physical": "Physical",
+    "before": "Before",
+    "after": "After",
+    "cost": "Cost",
+    "discount": "Discount",
+    "apply": "Apply",
+    "capped": "Venue Cap",
+    "max_reached": "Max Reached",
+    "locked": "Locked",
+    "empty": "No eligible equipment in your inventory.",
+    "no_themes": "No enchantment themes available.",
+    "rename_placeholder": "Enter custom name...",
+    "rename_save": "Save Name",
+    "rename_unlocked_hint": "Custom renaming unlocked at Masterwork (Q4) or Mythic (E3).",
+    "magic_disabled_note": "Magical enhancements are disabled in this scenario.",
+    "confirm_failed": "Workshop upgrade failed.",
+    "success": "Workshop upgrade applied!",
+    "curse_cleansed": "Curse cleansed!",
+    "pact_bound_locked": "Pact-bound items cannot be modified at a workshop.",
+    "quest_locked": "Quest-locked items cannot be modified at a workshop.",
+    "relic_locked": "Canonical Folklore relics lock element and enchantment tier.",
+    "phone_disabled": "Workshops are only available in person at physical venues.",
+    "closed_venue": "Workshop is closed outside operating hours.",
 }
 
 

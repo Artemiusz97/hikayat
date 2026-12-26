@@ -77,11 +77,11 @@ ITEM_ICON_KEYWORDS = {
 }
 
 TWO_HANDED_ARCHETYPES = (
-    "miecz dwuręczny", "halabarda", "pika", "łuk", "kusza", "karabin", "strzelba"
+    "miecz dwuręczny", "halabarda", "pika", "pollaxe", "łuk", "kusza", "karabin", "strzelba"
 )
 
 TWO_HANDED_KEYWORDS = (
-    "dwuręczny", "wielki miecz", "pika", "łuk", "kusza", "strzelba", "karabin"
+    "dwuręczny", "wielki miecz", "pika", "pollaxe", "topór drzewcowy", "łuk", "kusza", "strzelba", "karabin"
 )
 
 ITEM_LEMMAS = {
@@ -848,6 +848,139 @@ COMBAT_BRIDGE_LABELS = {
     "dm.hospital_checkin": "Hej — słyszałem, że wyciągnięto cię z tamtej walki i trafiłeś na oddział w: {location}. Odpocznij i daj znać, jak staniesz na nogi.",
     "peerpulse.combat_notable": "Wieści z {location}: właśnie zakończyło się głośne starcie i wszyscy wciąż komentują jego przebieg.",
     "peerpulse.combat_extraction": "Podobno ktoś musiał dziś pilnie trafić do {location} po ciężkim starciu — oby szybko wrócił do sił.",
+}
+
+QUALITY_LABELS_BY_GENRE = {
+    "fantasy": {
+        "gear": {"crude": "Prymitywny", "standard": "Standardowy", "fine": "Kunsztowny", "masterwork": "Mistrzowski"},
+        "clothing": {"crude": "Samodziałowy", "standard": "Standardowy", "fine": "Krawiecki", "masterwork": "Królewski krój"},
+    },
+    "modern": {
+        "gear": {"crude": "Z demobilu", "standard": "Fabryczny", "fine": "Wyczynowy", "masterwork": "Na zamówienie"},
+        "clothing": {"crude": "Z drugiej ręki", "standard": "Codzienny", "fine": "Butikowy", "masterwork": "Rzemieślniczy"},
+    },
+    "high_school": {
+        "gear": {"crude": "Z demobilu", "standard": "Fabryczny", "fine": "Wyczynowy", "masterwork": "Na zamówienie"},
+        "clothing": {"crude": "Z drugiej ręki", "standard": "Codzienny", "fine": "Butikowy", "masterwork": "Rzemieślniczy"},
+        "props": {"crude": "Budżetowy", "standard": "Codzienny", "fine": "Premium", "masterwork": "Rzemieślniczy"},
+    },
+    "sci_fi": {
+        "gear": {"crude": "Złożony ze złomu", "standard": "Wojskowy", "fine": "Skalibrowany", "masterwork": "Prototyp Apex"},
+        "clothing": {"crude": "Uliczny", "standard": "Zwykły krój", "fine": "Linia projektanta", "masterwork": "Sygnowana kolekcja"},
+    },
+    "steampunk": {
+        "gear": {"crude": "Zgrubny odlew", "standard": "Warsztatowy", "fine": "Zegarowy", "masterwork": "Arcymistrza"},
+        "clothing": {"crude": "Zwykły splot", "standard": "Pasmanteryjny", "fine": "Szyty na miarę", "masterwork": "Salonowy"},
+    },
+    "nuclear_post_apocalypse": {
+        "gear": {"crude": "Prowizoryczny", "standard": "Odzyskany", "fine": "Wzmocniony", "masterwork": "Przedwojenny ideał"},
+        "clothing": {"crude": "Łatany", "standard": "Znaleziony", "fine": "Naprawiony", "masterwork": "Skarb Krypty"},
+    },
+}
+
+ENCHANTMENT_LABELS_BY_GENRE = {
+    "fantasy": {
+        "none": "Niezaklęty",
+        "minor": "Pomniejsze zaklęcie",
+        "major": "Potężne zaklęcie",
+        "mythic": "Mityczny relikt",
+    },
+    "steampunk": {
+        "none": "Nienasycony",
+        "minor": "Muśnięty eterem",
+        "major": "Nasycony eterem",
+        "mythic": "Eteryczne arcydzieło",
+    },
+    "anomalous": {
+        "none": "Zwykły",
+        "minor": "Stopień III — Utajony",
+        "major": "Stopień II — Rezonujący",
+        "mythic": "Stopień I — Suwerenny",
+    },
+    "non_magic": {
+        "none": "Zwykły",
+        "minor": "Zwykły",
+        "major": "Zwykły",
+        "mythic": "Zwykły",
+    },
+}
+
+WEAPON_ARCHETYPE_LABELS = {
+    "arming_sword": "Miecz jednoręczny",
+    "bastard_sword": "Miecz półtoraręczny",
+    "pollaxe": "Topór drzewcowy",
+}
+
+EQUIPMENT_UI_LABELS = {
+    "stance_versatile_braced": "Chwyt oburącz podparty",
+    "projectile_base": "Baza pocisku",
+    "noise": "Hałas",
+    "concealment": "Ukrycie",
+    "thermal_insulated": "Ocieplane",
+    "thermal_breathable": "Przewiewne",
+    "thermal_rainproof": "Przeciwdeszczowe",
+    "thermal_hazard_seal": "Uszczelnione",
+    "visibility_concealable": "Łatwe do ukrycia",
+    "visibility_overt_light": "Widoczne (Lekkie)",
+    "visibility_overt_heavy": "Widoczne (Ciężkie)",
+    "melee_power": "Siła wręcz",
+    "ranged_power": "Siła dystansowa",
+    "melee_mult": "Mnożnik wręcz",
+    "style": "Styl",
+    "carry_bonus": "Premia udźwigu",
+    "study_focus": "Skupienie w nauce",
+}
+
+WORKSHOP_UI_LABELS = {
+    "tab": "Warsztat",
+    "title": "Warsztat Rzemieślniczy",
+    "subtitle": "Doskonal kunszt, nastrajaj zaklęcia lub oczyszczaj klątwy.",
+    "all_eligible": "Wszystkie kwalifikujące",
+    "equipped": "Założone",
+    "backpack": "Plecak",
+    "upgrade_quality": "Ulepsz jakość",
+    "upgrade_enchantment": "Ulepsz zaklęcie",
+    "reattune": "Przenastrój",
+    "cleanse_curse": "Oczyść klątwę",
+    "rename": "Zmień nazwę",
+    "theme_fire": "Ogień",
+    "theme_ice": "Lód",
+    "theme_shock": "Porażenie",
+    "theme_poison": "Trucizna",
+    "theme_holy": "Świętość",
+    "theme_dark": "Mrok",
+    "theme_earth": "Ziemia",
+    "theme_water": "Woda",
+    "theme_wind": "Wiatr",
+    "theme_arcane": "Arkana",
+    "theme_defense": "Obrona",
+    "theme_agility": "Zwinność",
+    "theme_electric": "Elektryczność",
+    "theme_bio": "Bio",
+    "theme_aether": "Eter",
+    "theme_physical": "Fizyczny",
+    "before": "Przed",
+    "after": "Po",
+    "cost": "Koszt",
+    "discount": "Zniżka",
+    "apply": "Zastosuj",
+    "capped": "Limit miejsca",
+    "max_reached": "Osiągnięto maksimum",
+    "locked": "Zablokowane",
+    "empty": "Brak kwalifikującego się ekwipunku w ekwipunku.",
+    "no_themes": "Brak dostępnych motywów zaklęć.",
+    "rename_placeholder": "Wpisz własną nazwę...",
+    "rename_save": "Zapisz nazwę",
+    "rename_unlocked_hint": "Zmiana nazwy odblokowana od jakości Mistrzowskiej (Q4) lub Mitycznej (E3).",
+    "magic_disabled_note": "Magiczne ulepszenia są wyłączone w tym scenariuszu.",
+    "confirm_failed": "Ulepszenie w warsztacie nie powiodło się.",
+    "success": "Ulepszenie warsztatowe zastosowane!",
+    "curse_cleansed": "Klątwa oczyszczona!",
+    "pact_bound_locked": "Przedmioty związane paktem nie mogą być modyfikowane w warsztacie.",
+    "quest_locked": "Przedmioty fabularne nie mogą być modyfikowane w warsztacie.",
+    "relic_locked": "Kanoniczne relikty folkloru blokują żywioł i poziom zaklęcia.",
+    "phone_disabled": "Warsztaty są dostępne wyłącznie osobiście w fizycznych lokacjach.",
+    "closed_venue": "Warsztat jest zamknięty poza godzinami otwarcia.",
 }
 
 

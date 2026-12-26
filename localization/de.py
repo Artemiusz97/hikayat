@@ -77,11 +77,11 @@ ITEM_ICON_KEYWORDS = {
 }
 
 TWO_HANDED_ARCHETYPES = (
-    "zweihänder", "großschwert", "hellebarde", "lanze", "langbogen", "armbrust", "kriegshammer", "gewehr"
+    "zweihänder", "großschwert", "hellebarde", "lanze", "mordaxt", "pollaxe", "langbogen", "armbrust", "gewehr"
 )
 
 TWO_HANDED_KEYWORDS = (
-    "zweihändig", "zweihänder", "großschwert", "hellebarde", "langbogen", "armbrust", "kriegshammer"
+    "zweihändig", "zweihänder", "großschwert", "hellebarde", "mordaxt", "pollaxe", "langbogen", "armbrust"
 )
 
 ITEM_LEMMAS = {
@@ -846,6 +846,139 @@ COMBAT_BRIDGE_LABELS = {
     "dm.hospital_checkin": "Hey — habe gehört, dass du nach dem Kampf evakuiert und in {location} versorgt wurdest. Ruh dich aus und sag Bescheid, wenn du wieder fit bist.",
     "peerpulse.combat_notable": "Gerüchte rund um {location}: Ein heftiges Gefecht ist gerade zu Ende gegangen und alle reden darüber.",
     "peerpulse.combat_extraction": "Anscheinend musste heute jemand nach einem harten Treffer eilig nach {location} gebracht werden — gute Besserung!",
+}
+
+QUALITY_LABELS_BY_GENRE = {
+    "fantasy": {
+        "gear": {"crude": "Grob", "standard": "Standard", "fine": "Fein geschmiedet", "masterwork": "Meisterwerk"},
+        "clothing": {"crude": "Hausgesponnen", "standard": "Standard", "fine": "Maßgeschneidert", "masterwork": "Königliche Robe"},
+    },
+    "modern": {
+        "gear": {"crude": "Überschussware", "standard": "Werksausgabe", "fine": "Match-Qualität", "masterwork": "Sonderanfertigung"},
+        "clothing": {"crude": "Secondhand", "standard": "Alltag", "fine": "Boutique", "masterwork": "Kunsthandwerk"},
+    },
+    "high_school": {
+        "gear": {"crude": "Überschussware", "standard": "Werksausgabe", "fine": "Match-Qualität", "masterwork": "Sonderanfertigung"},
+        "clothing": {"crude": "Secondhand", "standard": "Alltag", "fine": "Boutique", "masterwork": "Kunsthandwerk"},
+        "props": {"crude": "Günstig", "standard": "Alltag", "fine": "Premium", "masterwork": "Kunsthandwerk"},
+    },
+    "sci_fi": {
+        "gear": {"crude": "Schrottbau", "standard": "Militärstandard", "fine": "Kalibriert", "masterwork": "Apex-Prototyp"},
+        "clothing": {"crude": "Straßenware", "standard": "Standardschnitt", "fine": "Designer-Linie", "masterwork": "Signature Couture"},
+    },
+    "steampunk": {
+        "gear": {"crude": "Rohguss", "standard": "Werkstattware", "fine": "Uhrwerk-präzise", "masterwork": "Großkonstrukteur"},
+        "clothing": {"crude": "Schlichtgewebe", "standard": "Kurzwarenladen", "fine": "Maßgefertigt", "masterwork": "Salon-Couture"},
+    },
+    "nuclear_post_apocalypse": {
+        "gear": {"crude": "Behelfsmäßig", "standard": "Geborgen", "fine": "Verstärkt", "masterwork": "Vorkriegs-Neuzustand"},
+        "clothing": {"crude": "Geflickt", "standard": "Geplündert", "fine": "Ausgebessert", "masterwork": "Bunker-Erbstück"},
+    },
+}
+
+ENCHANTMENT_LABELS_BY_GENRE = {
+    "fantasy": {
+        "none": "Unverzaubert",
+        "minor": "Geringe Verzauberung",
+        "major": "Große Verzauberung",
+        "mythic": "Mythisches Relikt",
+    },
+    "steampunk": {
+        "none": "Uninfundiert",
+        "minor": "Ätherberührt",
+        "major": "Ätherinfundiert",
+        "mythic": "Ätherisches Meisterwerk",
+    },
+    "anomalous": {
+        "none": "Profan",
+        "minor": "Grad III — Latent",
+        "major": "Grad II — Resonant",
+        "mythic": "Grad I — Souverän",
+    },
+    "non_magic": {
+        "none": "Profan",
+        "minor": "Profan",
+        "major": "Profan",
+        "mythic": "Profan",
+    },
+}
+
+WEAPON_ARCHETYPE_LABELS = {
+    "arming_sword": "Einhandschwert",
+    "bastard_sword": "Bastardschwert",
+    "pollaxe": "Mordaxt",
+}
+
+EQUIPMENT_UI_LABELS = {
+    "stance_versatile_braced": "Beidhändiger Stützgriff",
+    "projectile_base": "Projektil-Basis",
+    "noise": "Lärm",
+    "concealment": "Tarnung",
+    "thermal_insulated": "Isoliert",
+    "thermal_breathable": "Atmungsaktiv",
+    "thermal_rainproof": "Regendicht",
+    "thermal_hazard_seal": "Gefahrstoffdicht",
+    "visibility_concealable": "Verdeckt tragbar",
+    "visibility_overt_light": "Offen (Leicht)",
+    "visibility_overt_heavy": "Offen (Schwer)",
+    "melee_power": "Nahkampfkraft",
+    "ranged_power": "Fernkampfkraft",
+    "melee_mult": "Nahkampf-Multiplikator",
+    "style": "Stil",
+    "carry_bonus": "Tragebonus",
+    "study_focus": "Lernfokus",
+}
+
+WORKSHOP_UI_LABELS = {
+    "tab": "Werkstatt",
+    "title": "Handwerkswerkstatt",
+    "subtitle": "Veredle Handwerkskunst, stimme Verzauberungen ab oder läutere Flüche.",
+    "all_eligible": "Alle Geeigneten",
+    "equipped": "Ausgerüstet",
+    "backpack": "Rucksack",
+    "upgrade_quality": "Qualität verbessern",
+    "upgrade_enchantment": "Verzauberung verbessern",
+    "reattune": "Neu abstimmen",
+    "cleanse_curse": "Fluch läutern",
+    "rename": "Umbenennen",
+    "theme_fire": "Feuer",
+    "theme_ice": "Eis",
+    "theme_shock": "Schock",
+    "theme_poison": "Gift",
+    "theme_holy": "Heilig",
+    "theme_dark": "Dunkel",
+    "theme_earth": "Erde",
+    "theme_water": "Wasser",
+    "theme_wind": "Wind",
+    "theme_arcane": "Arkan",
+    "theme_defense": "Verteidigung",
+    "theme_agility": "Gewandtheit",
+    "theme_electric": "Elektrik",
+    "theme_bio": "Bio",
+    "theme_aether": "Äther",
+    "theme_physical": "Physisch",
+    "before": "Vorher",
+    "after": "Nachher",
+    "cost": "Kosten",
+    "discount": "Rabatt",
+    "apply": "Anwenden",
+    "capped": "Standort-Limit",
+    "max_reached": "Maximum erreicht",
+    "locked": "Gesperrt",
+    "empty": "Keine geeignete Ausrüstung im Inventar.",
+    "no_themes": "Keine Verzauberungsthemen verfügbar.",
+    "rename_placeholder": "Eigenen Namen eingeben...",
+    "rename_save": "Namen speichern",
+    "rename_unlocked_hint": "Umbenennen ab Meisterwerk (Q4) oder Mythisch (E3) freigeschaltet.",
+    "magic_disabled_note": "Magische Verstärkungen sind in diesem Szenario deaktiviert.",
+    "confirm_failed": "Werkstatt-Verbesserung fehlgeschlagen.",
+    "success": "Werkstatt-Verbesserung angewendet!",
+    "curse_cleansed": "Fluch geläutert!",
+    "pact_bound_locked": "Paktgebundene Gegenstände können in einer Werkstatt nicht verändert werden.",
+    "quest_locked": "Quest-gebundene Gegenstände können in einer Werkstatt nicht verändert werden.",
+    "relic_locked": "Kanonische Folklore-Relikte sperren Element und Verzauberungsstufe.",
+    "phone_disabled": "Werkstätten sind nur persönlich an physischen Orten verfügbar.",
+    "closed_venue": "Die Werkstatt ist außerhalb der Öffnungszeiten geschlossen.",
 }
 
 
