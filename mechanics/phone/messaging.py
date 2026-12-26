@@ -2235,6 +2235,11 @@ async def generate_contact_dm_reply(
             is_over_limit=False
         )
 
+    if intent_category == "rumor" and check_result.succeeded and reply_text:
+        from .player_dm import _emit_phone_dm_situation_signal
+
+        await db.adb(_emit_phone_dm_situation_signal, session_id, npc_id, reply_text)
+
     updated_limits = await db.adb(db.get_phone_daily_limits, session_id, npc_id, current_day)
 
     media_dropped = None

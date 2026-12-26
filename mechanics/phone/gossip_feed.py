@@ -856,12 +856,17 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
                 upd_feed = [lead_post] + [p for p in current_feed if p.get("content") != clue_text][:19]
                 db.save_gossip_feed(session_id, upd_feed)
                 sig_hits = []
+                rm_map = discovered_rm if isinstance(discovered_rm, Mapping) else {}
+                rumor_node_id = str(rm_map.get("node_id") or rm_map.get("location_node_id") or "").strip()
+                rumor_npc_id = str(rm_map.get("npc_id") or rm_map.get("linked_npc") or "").strip()
                 try:
                     from mechanics.narrative.quests.situation_evaluator import apply_situation_external_signal
 
                     sig_hits = apply_situation_external_signal(
                         session_id,
                         signal_kind="peerpulse_rumor",
+                        npc_id=rumor_npc_id,
+                        node_id=rumor_node_id,
                         text=clue_text,
                         conn=uow_conn,
                     )

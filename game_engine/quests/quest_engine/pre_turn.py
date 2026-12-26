@@ -206,6 +206,35 @@ def _resolve_pre_turn_quests_impl(
                     turn_number=_eff_turn_qa,
                 )
                 if _ti_res.get("success"):
+                    _ti_dos = db.get_quest_dossier(session_id, action_quest_id)
+                    if _ti_dos and isinstance(_ti_dos.get("climax_spec"), dict):
+                        _ti_cs_prev = dict(_ti_dos["climax_spec"])
+                        _ti_sg = _ti_cs_prev.get("situation_graph")
+                        if int(_ti_cs_prev.get("schema_version") or 1) >= 2 and isinstance(_ti_sg, dict):
+                            import copy as _copy_ti
+
+                            _ti_cs_next = _copy_ti.deepcopy(_ti_cs_prev)
+                            _ti_sg_next = dict(_ti_cs_next.get("situation_graph") or {})
+                            _ti_sg_next["status"] = "completed"
+                            _ti_clx_sg = dict(_ti_sg_next.get("climax") or {})
+                            _ti_clx_sg["completed"] = True
+                            _ti_sg_next["climax"] = _ti_clx_sg
+                            _ti_objs = [dict(o) for o in (_ti_sg_next.get("objectives") or []) if isinstance(o, dict)]
+                            for _ti_o in _ti_objs:
+                                if str(_ti_o.get("kind") or "").lower() == "turn_in" and str(_ti_o.get("status") or "").lower() not in ("completed", "done", "bypassed", "superseded"):
+                                    _ti_o["status"] = "completed"
+                                    _ti_o["touched"] = True
+                            _ti_sg_next["objectives"] = _ti_objs
+                            _ti_cs_next["situation_graph"] = _ti_sg_next
+                            _ti_cs_next["completed"] = True
+                            db.append_dossier_state_event(session_id, action_quest_id, _eff_turn_qa, "climax_spec", _ti_cs_prev, _ti_cs_next)
+                            db.upsert_quest_dossier(
+                                session_id,
+                                action_quest_id,
+                                climax_spec=_ti_cs_next,
+                                turn_number=_eff_turn_qa,
+                                sync_projection=True,
+                            )
                     directives.append(
                         f"[CONTRACT RESOLUTION OUTCOME — {_qa_disp.upper()}]: "
                         f"Status={_ti_res.get('quest_status', 'Resolved')}, payout={_ti_res.get('gold_awarded', 0)}. "

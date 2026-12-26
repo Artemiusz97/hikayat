@@ -463,9 +463,10 @@ def _check_faction_authority(
         if req_fid:
             if fid == req_fid:
                 return True
-        elif sg_fid and fid == sg_fid:
-            return True
-        elif not req_fid and has_clout:
+        elif sg_fid:
+            if fid == sg_fid:
+                return True
+        else:
             return True
     return False
 
@@ -1028,6 +1029,7 @@ def evaluate_situation_turn(
     engaged_now = False
     currency_delta = 0
     requested_heat_delta = 0
+    failure_heat_applied = False
     matched_any_rule = False
     should_call_turn_in_disp = ""
 
@@ -1147,9 +1149,12 @@ def evaluate_situation_turn(
                 if explicit_alt or (at_alt_node and is_st_act):
                     if not is_stealth_stage_unaware:
                         if is_stealth_detected:
-                            requested_heat_delta += 1
-                            directives.append("Spotted while infiltrating! Cover heat increased.")
+                            if not failure_heat_applied:
+                                requested_heat_delta += 1
+                                failure_heat_applied = True
+                                directives.append("Spotted while infiltrating! Cover heat increased.")
                             matched_any_rule = True
+                            break
                         continue
                     matched_alt = True
             elif method == "faction_authority":
@@ -1206,9 +1211,11 @@ def evaluate_situation_turn(
 
             matched_any_rule = True
             if not is_success:
-                requested_heat_delta += 2 if str(check_tier or "").lower() == "critical_failure" else 1
-                directives.append("The shortcut attempt slipped and drew opposition attention.")
-                continue
+                if not failure_heat_applied:
+                    requested_heat_delta += 2 if str(check_tier or "").lower() == "critical_failure" else 1
+                    failure_heat_applied = True
+                    directives.append("The shortcut attempt slipped and drew opposition attention.")
+                break
 
             if method in ("bribe", "black_market"):
                 cost = max(0, int(alt.get("cost_currency") or eff_action.get("gold_cost") or 0))
@@ -1324,9 +1331,11 @@ def evaluate_situation_turn(
 
             matched_any_rule = True
             if not is_success:
-                requested_heat_delta += 2 if str(check_tier or "").lower() == "critical_failure" else 1
-                directives.append("Your attempt at this lead fell short and raised opposition scrutiny.")
-                continue
+                if not failure_heat_applied:
+                    requested_heat_delta += 2 if str(check_tier or "").lower() == "critical_failure" else 1
+                    failure_heat_applied = True
+                    directives.append("Your attempt at this lead fell short and raised opposition scrutiny.")
+                break
 
             claimed_anc, disc_alts, comp_objs = _claim_anchor_in_memory(
                 sid,
@@ -1382,12 +1391,14 @@ def evaluate_situation_turn(
         sg["objectives"] = objs_work
 
     # 7. Concrete Failure Heat Routing (for targeted failures or DETECTED stealth)
-    if not is_success and not matched_any_rule and not targets_other_quest:
+    if not is_success and not failure_heat_applied and not matched_any_rule and not targets_other_quest:
         if targets_this_quest or is_climax_action or (is_stealth_detected and in_climax_node):
             requested_heat_delta += 2 if str(check_tier or "").lower() == "critical_failure" else 1
+            failure_heat_applied = True
             directives.append("The failed attempt drew opposition attention.")
 
     # 8. Concrete Turn-In Objectives + Option-B Twists/MacGuffins OR `in_field` auto-completion
+    is_story_quest = bool(quest_row.get("is_story_quest") or str(dossier.get("family_tier") or "").lower() in ("story", "main_story"))
     auto_complete_in_field = False
     if not should_call_turn_in_disp:
         all_objs = [o for o in (sg.get("objectives") or []) if isinstance(o, Mapping)]
@@ -1411,13 +1422,7 @@ def evaluate_situation_turn(
                     mutated = True
                     discovered_alternates.extend(ti_alts)
                     directives.append("Field work complete—return to the client to resolve the contract.")
-            else:
-                climax_sg_done = dict(sg.get("climax") or {})
-                climax_sg_done["completed"] = True
-                sg["climax"] = climax_sg_done
-                sg["status"] = "completed"
-                climax["completed"] = True
-                mutated = True
+            elif not is_story_quest:
                 auto_complete_in_field = True
 
     climax["situation_graph"] = sg
@@ -1460,8 +1465,7 @@ def evaluate_situation_turn(
                 climax = copy.deepcopy(dict(refreshed["climax_spec"]))
 
     if (auto_complete_in_field or should_call_turn_in_disp) and sid > 0 and quest_id:
-        is_story = bool(quest_row.get("is_story_quest") or str(dossier.get("family_tier") or "").lower() in ("story", "main_story"))
-        if should_call_turn_in_disp or not is_story:
+        if should_call_turn_in_disp or not is_story_quest:
             from game_engine.quests.quest_agency import resolve_quest_turn_in_or_betrayal
 
             party_uids = db.get_session_participant_user_ids(sid) or ([int(acting_user_id)] if acting_user_id else [])
@@ -1479,10 +1483,30 @@ def evaluate_situation_turn(
                 directives.append(f"Contract resolved ({should_call_turn_in_disp or 'deliver'}).")
                 refreshed_ti = db.get_quest_dossier(sid, quest_id)
                 if refreshed_ti and isinstance(refreshed_ti.get("climax_spec"), Mapping):
-                    climax = copy.deepcopy(dict(refreshed_ti["climax_spec"]))
+                    prev_ti_climax = copy.deepcopy(dict(refreshed_ti["climax_spec"]))
+                    climax = copy.deepcopy(prev_ti_climax)
                     sg_ti = dict(climax.get("situation_graph") or {})
                     sg_ti["status"] = "completed"
+                    climax_sg_ti = dict(sg_ti.get("climax") or {})
+                    climax_sg_ti["completed"] = True
+                    sg_ti["climax"] = climax_sg_ti
+                    objs_ti = [dict(o) for o in (sg_ti.get("objectives") or []) if isinstance(o, Mapping)]
+                    for idx_ti, obj_ti in enumerate(objs_ti):
+                        if str(obj_ti.get("kind") or "").lower() == "turn_in" and str(obj_ti.get("status") or "").lower() not in _FINISHED_OBJ_STATUSES:
+                            obj_ti["status"] = "completed"
+                            obj_ti["touched"] = True
+                            objs_ti[idx_ti] = obj_ti
+                    sg_ti["objectives"] = objs_ti
                     climax["situation_graph"] = sg_ti
+                    climax["completed"] = True
+                    _persist_dossier_and_sync(
+                        sid,
+                        quest_id,
+                        refreshed_ti,
+                        prev_climax=prev_ti_climax,
+                        climax=climax,
+                        turn_number=eff_turn,
+                    )
             elif should_call_turn_in_disp:
                 directives.append(str(ti_res.get("reason") or "Could not resolve contract yet."))
 
@@ -1504,6 +1528,47 @@ def evaluate_situation_turn(
         "directives": directives,
         "needs_custom_judge": needs_custom_judge,
     }
+
+
+def _text_matches_v2_target(
+    text_low: str,
+    *,
+    anc: Mapping[str, Any] | None = None,
+    alt: Mapping[str, Any] | None = None,
+    climax: Mapping[str, Any] | None = None,
+    sg: Mapping[str, Any] | None = None,
+    nodes_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+) -> bool:
+    if not text_low:
+        return False
+    tokens: set[str] = set()
+    if isinstance(anc, Mapping):
+        tokens.update(_alias_set(anc.get("npc_name")))
+        a_nid = str(anc.get("node_id") or "").strip()
+        if a_nid and isinstance(nodes_by_id, Mapping) and a_nid in nodes_by_id:
+            a_nm = str(nodes_by_id[a_nid].get("name") or "").strip().lower()
+            if len(a_nm) >= 3:
+                tokens.add(a_nm)
+    if isinstance(alt, Mapping):
+        tokens.update(_alias_set(alt.get("target_npc_id")))
+        alt_nid = str(alt.get("target_node_id") or "").strip()
+        if alt_nid and isinstance(nodes_by_id, Mapping) and alt_nid in nodes_by_id:
+            alt_nm = str(nodes_by_id[alt_nid].get("name") or "").strip().lower()
+            if len(alt_nm) >= 3:
+                tokens.add(alt_nm)
+    if isinstance(climax, Mapping):
+        c_loc = str(climax.get("location") or "").split("➔")[-1].strip().lower()
+        if len(c_loc) >= 3:
+            tokens.add(c_loc)
+        tokens.update(_alias_set(climax.get("true_culprit"), climax.get("target_npc")))
+    if isinstance(sg, Mapping):
+        c_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+        c_nid = str(c_sg.get("node_id") or (climax or {}).get("node_id") or "").strip()
+        if c_nid and isinstance(nodes_by_id, Mapping) and c_nid in nodes_by_id:
+            cn_nm = str(nodes_by_id[c_nid].get("name") or "").strip().lower()
+            if len(cn_nm) >= 3:
+                tokens.add(cn_nm)
+    return _text_mentions_alias(text_low, tokens)
 
 
 def apply_situation_external_signal(
@@ -1537,6 +1602,13 @@ def apply_situation_external_signal(
     target_nid = str(node_id or "").strip()
     target_item_tag = slugify_key(item_tag)
     text_low = str(text or "").strip().lower()
+    nodes_by_id: dict[str, Mapping[str, Any]] = {}
+    if signal_kind == "peerpulse_rumor" and text_low:
+        nodes_by_id = {
+            str(n.get("node_id") or "").strip(): n
+            for n in (db.get_session_world_nodes(sid) or [])
+            if isinstance(n, Mapping) and n.get("node_id")
+        }
 
     results: list[dict[str, Any]] = []
     for dos in dossiers:
@@ -1554,7 +1626,7 @@ def apply_situation_external_signal(
         completed_objectives: list[str] = []
         mutated = False
 
-        # Anchor claims for rumor / testimony / secret signals
+        # Anchor claims for rumor / testimony / secret signals (zero empty-filter wildcards)
         if signal_kind in ("phone_dm", "peerpulse_rumor", "epistemic_secret"):
             anchors_work = [dict(a) for a in (sg.get("anchors") or []) if isinstance(a, Mapping)]
             for idx_anc, anc in enumerate(anchors_work):
@@ -1565,20 +1637,15 @@ def apply_situation_external_signal(
                 anc_aliases = _alias_set(anc.get("npc_id"), anc.get("npc_name"))
                 matched = False
                 if signal_kind == "phone_dm" and ft in ("testimony", "rumor", "secret"):
-                    if target_npc_aliases and (anc_aliases & target_npc_aliases):
-                        matched = True
+                    matched = bool(target_npc_aliases and (anc_aliases & target_npc_aliases) and text_low)
                 elif signal_kind == "epistemic_secret" and ft == "secret":
-                    if target_npc_aliases and (anc_aliases & target_npc_aliases):
-                        matched = True
+                    matched = bool(target_npc_aliases and (anc_aliases & target_npc_aliases))
                 elif signal_kind == "peerpulse_rumor" and ft in ("rumor", "testimony"):
-                    if target_nid and anc_nid == target_nid:
-                        matched = True
-                    elif target_npc_aliases and (anc_aliases & target_npc_aliases):
-                        matched = True
-                    elif not target_nid and ft == "rumor":
-                        matched = True
-                    elif text_low and _text_mentions_alias(text_low, _alias_set(anc.get("npc_name"))):
-                        matched = True
+                    matched = bool(
+                        (target_nid and anc_nid and anc_nid == target_nid)
+                        or (target_npc_aliases and (anc_aliases & target_npc_aliases))
+                        or (text_low and _text_matches_v2_target(text_low, anc=anc, climax=climax, sg=sg, nodes_by_id=nodes_by_id))
+                    )
                 if not matched:
                     continue
                 claimed_anc, disc_alts, comp_objs = _claim_anchor_in_memory(
@@ -1597,7 +1664,7 @@ def apply_situation_external_signal(
                 mutated = True
                 break
 
-        # Discover matching alternates across all 6 external signal kinds
+        # Discover matching alternates across all 6 external signal kinds (zero empty-filter wildcards)
         alts_work = [dict(a) for a in (sg.get("alternates") or []) if isinstance(a, Mapping)]
         for idx_a, alt in enumerate(alts_work):
             if alt.get("is_discovered") or str(alt.get("status") or "active").lower() not in ("active", "open"):
@@ -1610,21 +1677,24 @@ def apply_situation_external_signal(
             alt_tag = slugify_key(str(alt.get("required_item_tag") or ""))
             disc = False
             if signal_kind == "phone_dm" and method == "phone_dm":
-                disc = bool(not target_npc_aliases or (alt_aliases & target_npc_aliases))
+                disc = bool(target_npc_aliases and (alt_aliases & target_npc_aliases) and text_low)
             elif signal_kind == "peerpulse_rumor" and method in ("rival_deal", "black_market", "conduit_bypass"):
-                disc = bool((target_nid and alt_nid == target_nid) or not target_nid)
+                disc = bool(
+                    (target_nid and alt_nid and alt_nid == target_nid)
+                    or (target_npc_aliases and (alt_aliases & target_npc_aliases))
+                    or (text_low and _text_matches_v2_target(text_low, alt=alt, climax=climax, sg=sg, nodes_by_id=nodes_by_id))
+                )
             elif signal_kind == "epistemic_secret" and method == "slot_secret_leverage":
-                disc = bool(not target_npc_aliases or (alt_aliases & target_npc_aliases))
+                disc = bool(target_npc_aliases and (alt_aliases & target_npc_aliases))
             elif signal_kind == "commitment_scheduled" and method == "commitment_lure":
-                disc = bool((target_npc_aliases and (alt_aliases & target_npc_aliases)) or (target_nid and alt_nid == target_nid))
+                disc = bool((target_npc_aliases and (alt_aliases & target_npc_aliases)) or (target_nid and alt_nid and alt_nid == target_nid))
             elif signal_kind == "merchant_purchase" and method in ("black_market", "item_or_spell"):
                 disc = bool(
                     (target_item_tag and alt_tag and target_item_tag == alt_tag)
-                    or (target_nid and alt_nid == target_nid)
-                    or (not target_item_tag and not target_nid)
+                    or (target_nid and alt_nid and alt_nid == target_nid)
                 )
             elif signal_kind == "codex_recognition" and method == "codex_rite":
-                disc = True
+                disc = bool(target_nid or target_npc_aliases or target_item_tag or text_low)
 
             if disc:
                 alt["is_discovered"] = True

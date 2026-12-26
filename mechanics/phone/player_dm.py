@@ -356,6 +356,7 @@ async def generate_player_chat_message(
         )
         user_prompt = f"Generate {char_name}'s opening message to {contact_name}:"
 
+    llm_player_msg: Optional[str] = None
     try:
         _out_dir = build_side_channel_language_directive(
             session,
@@ -399,17 +400,22 @@ async def generate_player_chat_message(
                     contact_name,
                 )
             else:
-                if intent in ("rumor", "intel", "intel_rumor"):
-                    await db.adb(_emit_phone_dm_situation_signal, session_id, npc_id, player_msg)
-                return player_msg
+                llm_player_msg = player_msg
     except Exception as e:
         log.warning(f"[phone] Failed to generate dynamic player chat message: {e}")
+
+    if llm_player_msg:
+        if intent in ("rumor", "intel", "intel_rumor"):
+            await db.adb(_emit_phone_dm_situation_signal, session_id, npc_id, llm_player_msg)
+        return llm_player_msg
 
     # Contextual intelligent fallbacks
     # 0. Formal hierarchy guard: never fall back to casual emoji texts toward/among superiors.
     if _dm_hier_dir and intent not in ("photo_send", "send_photo", "spicy_send", "send_spicy", "nsfw_send"):
         _formal_fb = build_formal_player_dm_fallback(_dm_proto, contact_name, intent=intent, language=_dm_lang)
         if _formal_fb:
+            if intent in ("rumor", "intel", "intel_rumor"):
+                await db.adb(_emit_phone_dm_situation_signal, session_id, npc_id, _formal_fb)
             return _formal_fb
     # 1. Media Send / Ask
     if intent in ("photo_send", "send_photo"):
