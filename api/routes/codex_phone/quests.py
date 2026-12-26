@@ -416,11 +416,19 @@ def _build_quests_payload(
         try:
             sq_dos = db.get_quest_dossier(session_id, active_sq.get("quest_id", ""))
             climax_spec_sq = (sq_dos or {}).get("climax_spec") or {}
-            is_climax_unlocked = bool(
-                reveal_all
-                or (str(climax_spec_sq.get("gate_type") or climax_spec_sq.get("gate_mode") or "").lower() == "open")
-                or climax_spec_sq.get("is_unlocked")
-            )
+            try:
+                sq_schema_ver = int(climax_spec_sq.get("schema_version") or 1)
+            except (TypeError, ValueError):
+                sq_schema_ver = 1
+            if sq_schema_ver >= 2 and isinstance(climax_spec_sq.get("situation_graph"), dict):
+                sq_climax_sg = climax_spec_sq["situation_graph"].get("climax") or {}
+                is_climax_unlocked = bool(reveal_all or sq_climax_sg.get("is_location_known", False))
+            else:
+                is_climax_unlocked = bool(
+                    reveal_all
+                    or (str(climax_spec_sq.get("gate_type") or climax_spec_sq.get("gate_mode") or "").lower() == "open")
+                    or climax_spec_sq.get("is_unlocked")
+                )
             _, climax_loc = get_story_quest_climax_location(session_id)
             if climax_loc and is_climax_unlocked:
                 clean_climax = dedupe_location_stutter(

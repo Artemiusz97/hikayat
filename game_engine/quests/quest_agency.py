@@ -1784,42 +1784,76 @@ def redact_quest_for_fog_of_war(
     sess_red = db.get_session_meta(session_id) or {} if session_id else {}
     scen_red = str(sess_red.get("scenario") or "fantasy").strip() or "fantasy"
     is_v2_red = _is_v2_situation_dossier(dos)
+    v2_scrub_active = False
+    v2_loc_known = True
+    v2_culp_known = True
+    v2_secret_nid = ""
+    v2_secret_npc_id = ""
+    v2_id_toks: List[str] = []
+    v2_loc_nms: List[str] = []
+    v2_culp_nms: List[str] = []
     if is_v2_red and not reveal_all and isinstance(dos, Mapping):
+        v2_scrub_active = True
         nodes_red = {
             str(n.get("node_id") or "").strip(): n
             for n in (db.get_session_world_nodes(session_id) or [])
             if isinstance(n, Mapping) and n.get("node_id")
         } if session_id else {}
-        v2_loc_known, v2_culp_known, _, _, v2_id_toks, v2_loc_nms, v2_culp_nms = _collect_v2_secret_terms(dos, nodes_red)
-        q_out["title"] = _scrub_v2_prose(
-            str(q_out.get("title") or ""),
-            session_id=session_id,
-            scen_key=scen_red,
-            reveal_all=False,
-            id_tokens=v2_id_toks,
-            loc_names=v2_loc_nms,
-            culprit_names=v2_culp_nms,
-        )
-        q_out["objective"] = _scrub_v2_prose(
-            str(q_out.get("objective") or ""),
-            session_id=session_id,
-            scen_key=scen_red,
-            reveal_all=False,
-            id_tokens=v2_id_toks,
-            loc_names=v2_loc_nms,
-            culprit_names=v2_culp_nms,
-        )
+        (
+            v2_loc_known,
+            v2_culp_known,
+            v2_secret_nid,
+            v2_secret_npc_id,
+            v2_id_toks,
+            v2_loc_nms,
+            v2_culp_nms,
+        ) = _collect_v2_secret_terms(dos, nodes_red)
+
+    def _clean_prose(val: str) -> str:
+        if v2_scrub_active:
+            return _scrub_v2_prose(
+                str(val or ""),
+                session_id=session_id,
+                scen_key=scen_red,
+                reveal_all=False,
+                id_tokens=v2_id_toks,
+                loc_names=v2_loc_nms,
+                culprit_names=v2_culp_nms,
+            )
+        return sanitize_dossier_prose(str(val or ""))
+
+    def _has_v2_secret(val: str, names: List[str]) -> bool:
+        txt = str(val or "")
+        if not txt:
+            return False
+        txt_low = txt.lower()
+        for tok in v2_id_toks:
+            if tok and tok.lower() in txt_low:
+                return True
+        for nm in names:
+            if nm and _replace_secret_term(txt, nm, "__HK_REDACTED__") != txt:
+                return True
+        return False
+
+    q_out["title"] = _clean_prose(str(q_out.get("title") or ""))
+    q_out["objective"] = _clean_prose(str(q_out.get("objective") or ""))
+    if q_out.get("stage_label"):
+        q_out["stage_label"] = _clean_prose(str(q_out["stage_label"]))
+    if v2_scrub_active:
         if not v2_loc_known:
             q_out["target_location"] = "Hidden Lair"
+            q_out.pop("climax_location", None)
+            if (
+                (v2_secret_nid and str(q_out.get("target_node_id") or "").strip() == v2_secret_nid)
+                or _has_v2_secret(str(q_out.get("target_node_id") or ""), [])
+            ):
+                q_out["target_node_id"] = ""
             for loc_k in ("static_target_location", "effective_location"):
                 if loc_k in q_out:
                     q_out[loc_k] = "Hidden Lair"
             q_out.pop("live_scheduled_location", None)
         if not v2_culp_known:
             q_out["target_npc"] = ""
-    else:
-        q_out["title"] = sanitize_dossier_prose(str(q_out.get("title") or ""))
-        q_out["objective"] = sanitize_dossier_prose(str(q_out.get("objective") or ""))
     q_out["is_peak_chapter"] = bool(fow.get("is_peak_chapter"))
     if q_out.get("is_story_quest"):
         q_out["deadline_day"] = None
@@ -1841,9 +1875,27 @@ def redact_quest_for_fog_of_war(
         if not reveal_all and bool(so.get("is_optional")) and not bool(so.get("is_discovered", True)):
             continue
         so_clean = dict(so)
-        so_clean["text"] = sanitize_dossier_prose(str(so_clean.get("text") or so_clean.get("label") or ""))
+        so_clean["text"] = _clean_prose(str(so_clean.get("text") or so_clean.get("label") or ""))
+        if "label" in so_clean and so_clean.get("label"):
+            so_clean["label"] = _clean_prose(str(so_clean["label"]))
+        if so_clean.get("stage_label"):
+            so_clean["stage_label"] = _clean_prose(str(so_clean["stage_label"]))
         if so_clean.get("stakes_hint"):
-            so_clean["stakes_hint"] = sanitize_dossier_prose(str(so_clean["stakes_hint"]))
+            so_clean["stakes_hint"] = _clean_prose(str(so_clean["stakes_hint"]))
+        if v2_scrub_active:
+            if not v2_loc_known:
+                if (
+                    (v2_secret_nid and str(so_clean.get("target_node_id") or "").strip() == v2_secret_nid)
+                    or _has_v2_secret(str(so_clean.get("target_node_id") or ""), [])
+                ):
+                    so_clean["target_node_id"] = ""
+                for loc_k in ("target_location", "static_target_location", "effective_location"):
+                    if loc_k in so_clean and _has_v2_secret(str(so_clean.get(loc_k) or ""), v2_loc_nms):
+                        so_clean[loc_k] = "Hidden Lair"
+                if "live_scheduled_location" in so_clean and _has_v2_secret(str(so_clean.get("live_scheduled_location") or ""), v2_loc_nms):
+                    so_clean.pop("live_scheduled_location", None)
+            if not v2_culp_known and _has_v2_secret(str(so_clean.get("target_npc") or ""), v2_culp_nms):
+                so_clean["target_npc"] = ""
         if so_clean.get("stages"):
             clean_st: List[Dict[str, Any]] = []
             tot_st = len(so_clean["stages"])
@@ -1867,7 +1919,7 @@ def redact_quest_for_fog_of_war(
                     st_c["target_npc"] = ""
                     st_c["clue_sources"] = []
                 else:
-                    st_c["stage_label"] = sanitize_dossier_prose(str(st_c.get("stage_label") or st_c.get("text") or ""))
+                    st_c["stage_label"] = _clean_prose(str(st_c.get("stage_label") or st_c.get("text") or ""))
                     st_c["text"] = st_c["stage_label"]
                 clean_st.append(st_c)
             so_clean["stages"] = clean_st
@@ -1885,8 +1937,8 @@ def redact_quest_for_fog_of_war(
         q_out["stages"] = [
             {
                 **dict(st),
-                "stage_label": sanitize_dossier_prose(str(st.get("stage_label") or st.get("text") or "")),
-                "text": sanitize_dossier_prose(str(st.get("text") or st.get("stage_label") or "")),
+                "stage_label": _clean_prose(str(st.get("stage_label") or st.get("text") or "")),
+                "text": _clean_prose(str(st.get("text") or st.get("stage_label") or "")),
             }
             for st in q_out["stages"]
             if isinstance(st, dict)
@@ -1948,14 +2000,38 @@ def redact_quest_for_fog_of_war(
                     for k in ("target_location", "static_target_location", "effective_location", "live_scheduled_location")
                 )
             )
-            if is_locked_secret_wp or leaks_climax_loc:
+            leaks_v2_loc = bool(
+                v2_scrub_active
+                and not v2_loc_known
+                and (
+                    (v2_secret_nid and str(w_c.get("target_node_id") or "").strip() == v2_secret_nid)
+                    or _has_v2_secret(str(w_c.get("target_node_id") or ""), [])
+                    or any(
+                        _has_v2_secret(str(w_c.get(k) or ""), v2_loc_nms)
+                        for k in ("target_location", "static_target_location", "effective_location", "live_scheduled_location")
+                    )
+                )
+            )
+            if is_locked_secret_wp or leaks_climax_loc or leaks_v2_loc:
                 if is_locked_secret_wp:
                     w_c["stage_label"] = masked_teaser_red
+                elif v2_scrub_active and w_c.get("stage_label"):
+                    w_c["stage_label"] = _clean_prose(str(w_c["stage_label"]))
                 w_c["target_location"] = "Hidden Lair"
                 w_c["static_target_location"] = "Hidden Lair"
                 w_c["effective_location"] = "Hidden Lair"
                 w_c.pop("live_scheduled_location", None)
+                if leaks_v2_loc:
+                    w_c["target_node_id"] = ""
                 w_c["target_npc"] = ""
+            elif v2_scrub_active:
+                if w_c.get("stage_label"):
+                    w_c["stage_label"] = _clean_prose(str(w_c["stage_label"]))
+                if not v2_culp_known and (
+                    (v2_secret_npc_id and str(w_c.get("target_npc") or "").strip() == v2_secret_npc_id)
+                    or _has_v2_secret(str(w_c.get("target_npc") or ""), v2_culp_nms)
+                ):
+                    w_c["target_npc"] = ""
             cleaned_wps.append(w_c)
         q_out["waypoints"] = cleaned_wps
     return q_out
