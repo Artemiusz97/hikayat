@@ -426,22 +426,32 @@ const GameView = ({
     await refreshCharacter?.();
   }, [refreshCharacters, refreshCharacter]);
 
+  const activeQuestList = codex.quests || [];
+  const hasAcademicMainQuest = Boolean(
+    activeQuestList.find(
+      (q) =>
+        (q?.quest_type || '').toLowerCase() === 'academic main quest' &&
+        q?.status === 'Active'
+    )
+  );
+  const activeSideQuestCount = activeQuestList.filter((q) => {
+    if (!q || q.status !== 'Active') return false;
+    const qType = (q.quest_type || '').toLowerCase();
+    const isStory =
+      Boolean(q.is_story_quest) ||
+      qType === 'story' ||
+      qType === 'story quest' ||
+      Boolean(
+        codex.activeStoryQuest &&
+          q.quest_id === codex.activeStoryQuest.quest_id
+      );
+    const isAcademicMain = qType === 'academic main quest';
+    return !isStory && !isAcademicMain;
+  }).length;
   const activeQuestCount =
     (codex.activeStoryQuest ? 1 : 0) +
-    (codex.quests || []).filter((q) => {
-      if (!q || q.status !== 'Active') return false;
-      const qType = String(q.quest_type || '').toLowerCase();
-      const isStory =
-        Boolean(q.is_story_quest) ||
-        qType === 'story' ||
-        qType === 'story quest' ||
-        qType === 'main quest' ||
-        Boolean(
-          codex.activeStoryQuest?.quest_id &&
-            q.quest_id === codex.activeStoryQuest.quest_id
-        );
-      return !isStory;
-    }).length;
+    (hasAcademicMainQuest ? 1 : 0) +
+    activeSideQuestCount;
   const personalContactsCount = (codex.contacts || []).filter(
     (c) => !c.is_dispatch_channel
   ).length;
