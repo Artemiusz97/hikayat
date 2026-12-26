@@ -175,6 +175,14 @@ def _run_custom_judge_sync(coro) -> dict | None:
         return None
 
 
+_UNAVAILABLE_CUSTOM_JUDGE_SENTINEL: dict[str, object] = {
+    "accepted": False,
+    "resolution_kind": "none",
+    "heat_delta": 0,
+    "reasoning": "judge_unavailable",
+}
+
+
 def _run_pending_custom_judges(session: dict, pending_candidates: list[dict]) -> bool:
     """Run queued custom-judge LLM calls outside any open SQLite transaction; return True if any accepted."""
     if not pending_candidates:
@@ -196,11 +204,11 @@ def _run_pending_custom_judges(session: dict, pending_candidates: list[dict]) ->
                 nodes_by_id=cand["nodes_by_id"],
             )
         )
-        if isinstance(cj_res, dict):
-            if isinstance(cj_cache, dict):
-                cj_cache[cand["cache_key"]] = cj_res
-            if cj_res.get("accepted"):
-                any_accepted = True
+        effective_res = cj_res if isinstance(cj_res, dict) else dict(_UNAVAILABLE_CUSTOM_JUDGE_SENTINEL)
+        if isinstance(cj_cache, dict):
+            cj_cache[cand["cache_key"]] = effective_res
+        if effective_res.get("accepted"):
+            any_accepted = True
     return any_accepted
 
 
@@ -612,6 +620,11 @@ def _resolve_pre_turn_quests_impl(
                                 "nodes_by_id": _cj_nodes,
                                 "cache_key": _cj_key,
                             })
+                        elif db.is_in_uow():
+                            logger.debug(
+                                "Skipped uncached custom judge call inside active UnitOfWork for quest %s.",
+                                qid,
+                            )
                         else:
                             _cj_res = _run_custom_judge_sync(
                                 _ge_cj.evaluate_custom_quest_action(
@@ -625,8 +638,10 @@ def _resolve_pre_turn_quests_impl(
                                     nodes_by_id=_cj_nodes,
                                 )
                             )
-                            if isinstance(_cj_res, dict) and isinstance(_cj_cache, dict):
-                                _cj_cache[_cj_key] = _cj_res
+                            if isinstance(_cj_cache, dict):
+                                _cj_cache[_cj_key] = (
+                                    _cj_res if isinstance(_cj_res, dict) else dict(_UNAVAILABLE_CUSTOM_JUDGE_SENTINEL)
+                                )
                     if isinstance(_cj_res, dict) and _cj_res.get("accepted"):
                         _cj_apply = apply_custom_judge_verdict(
                             session_id,
