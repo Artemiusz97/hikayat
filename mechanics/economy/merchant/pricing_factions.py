@@ -546,6 +546,10 @@ def calculate_balanced_price(
         ENCHANTMENT_PREMIUMS,
         LEGACY_TIER_TO_DUAL_AXIS,
     )
+    from mechanics.items.equipment.metadata import (
+        canonicalize_enchantment_tier,
+        canonicalize_quality_tier,
+    )
     from mechanics.items import parse_item_tier
 
     t = tier or parse_item_tier({"name": item_name, "item_type": item_type})
@@ -563,14 +567,16 @@ def calculate_balanced_price(
         e_tier = e_tier or metadata.get("enchantment_tier")
 
     if not q_tier or not e_tier:
-        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(t, ("regular", "none"))
+        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(t, ("standard", "none"))
         q_tier = q_tier or def_q
         e_tier = e_tier or def_e
 
-    q_tier = str(q_tier).lower()
-    e_tier = str(e_tier).lower()
+    q_tier = canonicalize_quality_tier(q_tier)
+    e_tier = canonicalize_enchantment_tier(e_tier)
 
     item_type_lower = (item_type or "").lower().strip()
+    if item_type_lower != "spellbook" and not scenario_data.is_magic_enabled_scenario(scen_key):
+        e_tier = "none"
 
     if item_type_lower in ("potion", "food", "consumable"):
         base_p = 15

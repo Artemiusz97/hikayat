@@ -212,47 +212,84 @@ def _resolve_shop_calendar_context(
 def _generate_biased_equipment(
     scen_key: str,
     slot: str,
-    tier: int,
+    tier: Optional[int],
     priv_bonus: bool,
     shop_ctx: Optional[Dict[str, Any]] = None,
+    *,
+    party_level: int = 1,
+    quality_tier: Optional[str] = None,
+    enchantment_tier: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Generates equipment with optional faction element (+25% bias) and Faraday/stealth wearable bias."""
-    from mechanics.items import generate_random_equipment, generate_random_facewear
-    from mechanics.items.anomalous_gear import apply_anomalous_incursions_gear_rules, is_anomalous_scenario
+    """Generates equipment with level-paced tiers, optional faction element (+25% bias), and Faraday/stealth bias."""
+    from mechanics.items import generate_random_equipment
+    from mechanics.items.anomalous_gear import apply_anomalous_incursions_gear_rules
     from mechanics.items.envelope import serialize_item
+    from mechanics.items.equipment.metadata import (
+        canonicalize_enchantment_tier,
+        canonicalize_quality_tier,
+        roll_enchantment_tier,
+        roll_quality_tier,
+    )
     from mechanics.items.equipment.slots import normalize_slot_alias
+    from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS, derive_legacy_tier
+
+    eff_level = max(1, int(party_level or 1))
+    if priv_bonus and eff_level < 4:
+        eff_level = 4
+    if tier in (1, 2, 3) and (not quality_tier or not enchantment_tier):
+        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("standard", "none"))
+        q_tier = canonicalize_quality_tier(quality_tier or def_q)
+        e_tier = canonicalize_enchantment_tier(enchantment_tier or def_e)
+    else:
+        q_tier = canonicalize_quality_tier(quality_tier) if quality_tier else roll_quality_tier(level=eff_level)
+        e_tier = (
+            canonicalize_enchantment_tier(enchantment_tier)
+            if enchantment_tier
+            else roll_enchantment_tier(level=eff_level, scenario=scen_key)
+        )
+    eff_tier = derive_legacy_tier(q_tier, e_tier)
 
     norm_slot = normalize_slot_alias(slot) or slot
     if norm_slot == "Face":
-        eq = generate_random_facewear(scenario=scen_key, tier=tier)
-        if isinstance(eq, dict) and is_anomalous_scenario(scen_key):
-            eq = apply_anomalous_incursions_gear_rules(
-                eq,
-                scenario=scen_key,
-                slot="Face",
-                tier=(eq.get("metadata") or {}).get("tier", tier or 3),
-                private_agency_bonus=priv_bonus,
-            )
+        eq = generate_random_equipment(
+            scenario=scen_key,
+            slot="Face",
+            tier=None,
+            private_agency_bonus=priv_bonus,
+            quality_tier=q_tier,
+            enchantment_tier=e_tier,
+            level=eff_level,
+        )
     elif norm_slot in ("Main Weapon", "Off-Hand Weapon"):
         eq = generate_random_equipment(
             scenario=scen_key,
             slot="Weapon",
-            tier=tier,
+            tier=None,
             private_agency_bonus=priv_bonus,
+            quality_tier=q_tier,
+            enchantment_tier=e_tier,
+            level=eff_level,
         )
         if norm_slot == "Off-Hand Weapon" and isinstance(eq, dict):
             for _ in range(8):
-                if str((eq.get("metadata") or {}).get("handedness") or "").upper() == "1H":
+                handed = str((eq.get("metadata") or {}).get("handedness") or "").upper()
+                mass = str((eq.get("metadata") or {}).get("mass") or "").lower()
+                if handed == "1H" or (handed == "VERSATILE" and mass == "light"):
                     break
                 candidate = generate_random_equipment(
                     scenario=scen_key,
                     slot="Weapon",
-                    tier=tier,
+                    tier=None,
                     private_agency_bonus=priv_bonus,
+                    quality_tier=q_tier,
+                    enchantment_tier=e_tier,
+                    level=eff_level,
                 )
                 if isinstance(candidate, dict):
                     eq = candidate
-            if str((eq.get("metadata") or {}).get("handedness") or "").upper() != "1H":
+            handed = str((eq.get("metadata") or {}).get("handedness") or "").upper()
+            mass = str((eq.get("metadata") or {}).get("mass") or "").lower()
+            if not (handed == "1H" or (handed == "VERSATILE" and mass == "light")):
                 norm_slot = "Main Weapon"
         if isinstance(eq, dict):
             eq["slot"] = norm_slot
@@ -263,8 +300,11 @@ def _generate_biased_equipment(
         eq = generate_random_equipment(
             scenario=scen_key,
             slot=norm_slot,
-            tier=tier,
+            tier=None,
             private_agency_bonus=priv_bonus,
+            quality_tier=q_tier,
+            enchantment_tier=e_tier,
+            level=eff_level,
         )
     if not isinstance(eq, dict):
         return None
@@ -276,7 +316,7 @@ def _generate_biased_equipment(
                 eq,
                 scenario=scen_key,
                 slot=norm_slot,
-                tier=tier,
+                tier=eff_tier,
                 private_agency_bonus=priv_bonus,
                 force_anomalous=True,
                 element=random.choice(el_bias),
@@ -300,14 +340,14 @@ def _generate_biased_equipment(
                         "buff_name": "Faraday Counter-Surveillance Weave",
                         "stat_target": "EVA",
                         "bonus_val": 8,
-                        "tier": int(meta.get("tier") or tier or 2),
+                        "tier": int(meta.get("tier") or eff_tier or 2),
                         "label": "Faraday Counter-Surveillance Weave (+8% EVA / +15% Electric Res)",
                     })
                 eq["effect"] = serialize_item(meta)
     eq["price"] = calculate_balanced_price(
         eq.get("item_type", "Item"),
         eq.get("name", ""),
-        tier=eq.get("tier", tier),
+        tier=eq.get("tier", eff_tier),
         scen_key=scen_key,
         metadata=eq.get("metadata"),
     )
@@ -832,7 +872,7 @@ async def generate_merchant_shop(
         and effective_store_mode != "school_mart"
     )
     priv_bonus = bool(shop_ctx.get("private_agency_bonus", False))
-    tier_choices = [2, 2, 1, 2] if priv_bonus else [3, 3, 2]
+    party_level = max(1, int(cal_shop_ctx.get("party_level") or 1))
 
     if _is_llm_mocked:
         result = await call_llm_json(system_prompt, user_prompt, temperature=0.8,
@@ -842,6 +882,10 @@ async def generate_merchant_shop(
         from mechanics.items import generate_random_equipment as _gen_eq, generate_random_clothing as _gen_clothing
         from mechanics.items.consumables import generate_procedural_potion, generate_procedural_food, generate_procedural_drink
         from mechanics.items.envelope import serialize_item as _serialize_item
+        from mechanics.items.equipment.metadata import (
+            roll_enchantment_tier as _roll_e_tier,
+            roll_quality_tier as _roll_q_tier,
+        )
         procedural_stock = []
         if is_phone_shop or merchant_type == "online_merchant":
             procedural_stock.extend([
@@ -869,29 +913,30 @@ async def generate_merchant_shop(
                     _c_eq = _generate_biased_equipment(
                         scen_key,
                         _courier_slot,
-                        2,
+                        None,
                         (_courier_slot == "Main Weapon"),
                         shop_ctx,
+                        party_level=max(party_level, 4),
                     )
                     if _c_eq:
                         procedural_stock.append(_c_eq)
                 procedural_stock.append(generate_procedural_potion(tier=2, genre=scen_key))
         elif merchant_type in ("weapon_merchant", "weaponsmith"):
             for s in ("Main Weapon", "Off-Hand Weapon", "Shield", "Main Weapon"):
-                eq = _generate_biased_equipment(scen_key, s, random.choice(tier_choices), priv_bonus, shop_ctx)
+                eq = _generate_biased_equipment(scen_key, s, None, priv_bonus, shop_ctx, party_level=party_level)
                 if eq:
                     procedural_stock.append(eq)
         elif merchant_type in ("armor_merchant", "armorer"):
             extra_armor_slot = random.choice(("Outer Top", "Inner Top", "Gloves", "Shoes"))
             for s in ("Armor", "Head", "Face", extra_armor_slot):
-                eq = _generate_biased_equipment(scen_key, s, random.choice(tier_choices), priv_bonus, shop_ctx)
+                eq = _generate_biased_equipment(scen_key, s, None, priv_bonus, shop_ctx, party_level=party_level)
                 if eq:
                     procedural_stock.append(eq)
         elif merchant_type in ("blacksmith", "quartermaster", "general_merchant"):
             slots = ["Main Weapon", "Off-Hand Weapon", "Armor", "Shield", "Head", "Face", "Outer Top", "Inner Top", "Accessory 1", "Gloves", "Shoes"]
             random.shuffle(slots)
             for s in slots[:4]:
-                eq = _generate_biased_equipment(scen_key, s, random.choice(tier_choices), priv_bonus, shop_ctx)
+                eq = _generate_biased_equipment(scen_key, s, None, priv_bonus, shop_ctx, party_level=party_level)
                 if eq:
                     procedural_stock.append(eq)
         elif merchant_type == "potion_merchant":
@@ -931,30 +976,40 @@ async def generate_merchant_shop(
                 },
             ])
         elif merchant_type == "clothes_merchant":
-            for s, t in (("Inner Top", 3), ("Outer Top", 3), ("Bottom", 3), ("Outer Top", 2), ("Bottom", 2)):
-                cl = _gen_clothing(scenario=scen_key, slot=s, tier=t)
+            for s in ("Inner Top", "Outer Top", "Bottom", "Outer Top", "Bottom"):
+                q_c = _roll_q_tier(level=party_level)
+                e_c = _roll_e_tier(level=party_level, scenario=scen_key)
+                cl = _gen_clothing(scenario=scen_key, slot=s, quality_tier=q_c, enchantment_tier=e_c)
                 if cl:
-                    cl["price"] = calculate_balanced_price("Clothing", cl.get("name", ""), tier=t, scen_key=scen_key, metadata=cl.get("metadata"))
+                    cl_tier = int((cl.get("metadata") or {}).get("tier") or 3)
+                    cl["price"] = calculate_balanced_price("Clothing", cl.get("name", ""), tier=cl_tier, scen_key=scen_key, metadata=cl.get("metadata"))
                     cl["quantity"] = 1
                     procedural_stock.append(cl)
         elif merchant_type == "brand_clothes_merchant":
-            for s, t in (("Inner Top", 2), ("Outer Top", 2), ("Bottom", 2), ("Outer Top", 1), ("Bottom", 1)):
-                cl = _gen_clothing(scenario=scen_key, slot=s, tier=t)
+            brand_lvl = max(party_level, 7)
+            for s in ("Inner Top", "Outer Top", "Bottom", "Outer Top", "Bottom"):
+                q_c = _roll_q_tier(level=brand_lvl)
+                e_c = _roll_e_tier(level=brand_lvl, scenario=scen_key)
+                cl = _gen_clothing(scenario=scen_key, slot=s, quality_tier=q_c, enchantment_tier=e_c)
                 if cl:
-                    cl["price"] = calculate_balanced_price("Clothing", cl.get("name", ""), tier=t, scen_key=scen_key, metadata=cl.get("metadata"))
+                    cl_tier = int((cl.get("metadata") or {}).get("tier") or 2)
+                    cl["price"] = calculate_balanced_price("Clothing", cl.get("name", ""), tier=cl_tier, scen_key=scen_key, metadata=cl.get("metadata"))
                     cl["quantity"] = 1
                     procedural_stock.append(cl)
         elif merchant_type == "accessories_merchant":
-            for s, t in (("Accessory 1", 3), ("Face", 2), ("Accessory 1", 2), ("Accessory 1", 1)):
+            for s in ("Accessory 1", "Face", "Accessory 1", "Accessory 1"):
+                q_a = _roll_q_tier(level=party_level)
+                e_a = _roll_e_tier(level=party_level, scenario=scen_key)
                 eq = (
-                    _generate_biased_equipment(scen_key, "Face", t, False, shop_ctx)
+                    _generate_biased_equipment(scen_key, "Face", None, False, shop_ctx, party_level=party_level, quality_tier=q_a, enchantment_tier=e_a)
                     if s == "Face"
-                    else _gen_eq(scenario=scen_key, slot="Accessory 1", tier=t, private_agency_bonus=False)
+                    else _gen_eq(scenario=scen_key, slot="Accessory 1", quality_tier=q_a, enchantment_tier=e_a, level=party_level, private_agency_bonus=False)
                 )
                 if eq:
                     if s == "Accessory 1":
                         eq["item_type"] = "Accessory"
-                    eq["price"] = calculate_balanced_price(eq.get("item_type", "Accessory"), eq.get("name", ""), tier=t, scen_key=scen_key, metadata=eq.get("metadata"))
+                    eq_tier = int((eq.get("metadata") or {}).get("tier") or 3)
+                    eq["price"] = calculate_balanced_price(eq.get("item_type", "Accessory"), eq.get("name", ""), tier=eq_tier, scen_key=scen_key, metadata=eq.get("metadata"))
                     eq["quantity"] = 1
                     procedural_stock.append(eq)
         elif merchant_type == "gift_merchant":
@@ -1150,7 +1205,7 @@ async def generate_merchant_shop(
         else:
             slots = ["Main Weapon", "Accessory 1", "Outer Top", "Inner Top", "Shoes"]
             for s in slots[:3]:
-                eq = _generate_biased_equipment(scen_key, s, random.choice(tier_choices), priv_bonus, shop_ctx)
+                eq = _generate_biased_equipment(scen_key, s, None, priv_bonus, shop_ctx, party_level=party_level)
                 if eq:
                     procedural_stock.append(eq)
         result = {
@@ -1507,8 +1562,9 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
         result = namegen.resolve_tokens_deep(result, scenario=scen_key)
     else:
         q_stock = []
+        qm_level = max(1, int((session or {}).get("party_level") or (session or {}).get("level") or 4))
         for slot in ["Main Weapon", "Armor", "Accessory 1"]:
-            eq = _generate_biased_equipment(scen_key, slot, 2, priv_bonus_qm, qm_ctx)
+            eq = _generate_biased_equipment(scen_key, slot, None, priv_bonus_qm, qm_ctx, party_level=qm_level)
             if eq:
                 q_stock.append(eq)
         if fac_arch == "private_agency_1":

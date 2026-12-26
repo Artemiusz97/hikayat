@@ -13,6 +13,7 @@ _EQUIPMENT_SKIP_MOD_KEYS = frozenset({
     "crit_bonus", "crit",
     "block_chance", "block",
     "mp_regen",
+    "armor_penetration",
 })
 
 _PASSIVE_PACK_TAGS = frozenset({"umbrella_passive", "parasol_passive", "warmer_passive"})
@@ -230,6 +231,13 @@ def resolve_effective_equipment_profile(
             "mp_regen": 0,
             "multiplier": 0.0,
             "has_range_band": False,
+            "projectile_base": 0,
+            "has_projectile_base": False,
+            "noise": 0,
+            "has_noise": False,
+            "armor_penetration": 0.0,
+            "has_ap": False,
+            "style": "",
         }
     mods = merge_normalized_stat_modifiers(meta)
     type_dt = meta.get("type_dt") if isinstance(meta.get("type_dt"), Mapping) else {}
@@ -300,6 +308,49 @@ def resolve_effective_equipment_profile(
         raw_mult = meta.get("damage_mult", 1.0 if is_weapon else 0.0)
     mult = _safe_float(raw_mult, 1.0 if is_weapon else 0.0)
 
+    traits = meta.get("traits") if isinstance(meta.get("traits"), Mapping) else {}
+    raw_proj_dmg = meta.get("projectile_damage")
+    raw_proj_type = str(meta.get("projectile_type") or traits.get("projectile_type") or "").strip().lower()
+    has_projectile_base = raw_proj_dmg is not None or bool(raw_proj_type)
+    if raw_proj_dmg is not None:
+        projectile_base = int(round(_safe_float(raw_proj_dmg, 0.0)))
+    elif raw_proj_type:
+        from mechanics.items.equipment.metadata import canonicalize_quality_tier
+        from mechanics.items.equipment.tables import QUALITY_STAT_MULTIPLIERS
+        from mechanics.items.synthesizer.matrices import PROJECTILE_BASE_PROFILES
+
+        p_prof = PROJECTILE_BASE_PROFILES.get(raw_proj_type, {})
+        q_mult = QUALITY_STAT_MULTIPLIERS.get(canonicalize_quality_tier(meta.get("quality_tier", "standard")), 1.0)
+        projectile_base = int(round(_safe_float(p_prof.get("flat_base", 0), 0.0) * q_mult))
+    else:
+        projectile_base = 0
+
+    stealth_prof = meta.get("stealth_profile") if isinstance(meta.get("stealth_profile"), Mapping) else {}
+    has_noise = ("noise" in stealth_prof and stealth_prof.get("noise") is not None) or (meta.get("noise") is not None)
+    noise = int(round(_safe_float(stealth_prof.get("noise") if "noise" in stealth_prof else meta.get("noise"), 0.0))) if has_noise else 0
+
+    has_ap = (
+        meta.get("armor_penetration") is not None
+        or mods.get("armor_penetration") is not None
+        or arch_data.get("armor_penetration") is not None
+    )
+    if meta.get("armor_penetration") is not None:
+        armor_pen = _safe_float(meta.get("armor_penetration"), 0.0)
+    elif mods.get("armor_penetration") is not None:
+        armor_pen = _safe_float(mods.get("armor_penetration"), 0.0)
+    else:
+        armor_pen = _safe_float(arch_data.get("armor_penetration"), 0.0)
+
+    social_prof = meta.get("social_profile") if isinstance(meta.get("social_profile"), Mapping) else {}
+    style_val = str(
+        social_prof.get("style")
+        or social_prof.get("cut_style")
+        or meta.get("cut_style")
+        or meta.get("style")
+        or traits.get("style")
+        or ""
+    ).strip().lower()
+
     return {
         "init_mod": init_mod,
         "phys_dt": phys_dt,
@@ -311,6 +362,13 @@ def resolve_effective_equipment_profile(
         "mp_regen": mp_regen,
         "multiplier": mult,
         "has_range_band": bool(raw_band),
+        "projectile_base": projectile_base,
+        "has_projectile_base": has_projectile_base,
+        "noise": noise,
+        "has_noise": has_noise,
+        "armor_penetration": armor_pen,
+        "has_ap": has_ap,
+        "style": style_val,
     }
 
 
@@ -446,6 +504,13 @@ def build_vs_equipped_rows(
             "mp_regen": 0,
             "multiplier": 0.0,
             "has_range_band": False,
+            "projectile_base": 0,
+            "has_projectile_base": False,
+            "noise": 0,
+            "has_noise": False,
+            "armor_penetration": 0.0,
+            "has_ap": False,
+            "style": "",
         }
     )
 
@@ -458,6 +523,16 @@ def build_vs_equipped_rows(
             "new": f"{new_prof['multiplier']:.2f}x",
             "delta": d_mult,
             "is_upgrade": d_mult > 0,
+        })
+
+    if cur_prof["has_projectile_base"] or new_prof["has_projectile_base"]:
+        d_pb = int(new_prof["projectile_base"] - cur_prof["projectile_base"])
+        rows.append({
+            "label": "Projectile Base",
+            "current": f"{cur_prof['projectile_base']}",
+            "new": f"{new_prof['projectile_base']}",
+            "delta": d_pb,
+            "is_upgrade": d_pb > 0,
         })
 
     d_init = int(new_prof["init_mod"] - cur_prof["init_mod"])
@@ -526,6 +601,41 @@ def build_vs_equipped_rows(
             "delta": None,
             "change_type": "categorical",
             "display": f"{cur_r} → {new_r}" if cur_r != new_r else new_r,
+            "is_upgrade": False,
+        })
+
+    if cur_prof["has_ap"] or new_prof["has_ap"]:
+        cur_ap_pct = int(round(cur_prof["armor_penetration"] * 100))
+        new_ap_pct = int(round(new_prof["armor_penetration"] * 100))
+        d_ap = new_ap_pct - cur_ap_pct
+        rows.append({
+            "label": "AP",
+            "current": f"{cur_ap_pct}%",
+            "new": f"{new_ap_pct}%",
+            "delta": d_ap,
+            "is_upgrade": d_ap > 0,
+        })
+
+    if cur_prof["has_noise"] or new_prof["has_noise"]:
+        d_noise = int(new_prof["noise"] - cur_prof["noise"])
+        rows.append({
+            "label": "Noise",
+            "current": f"{cur_prof['noise']}",
+            "new": f"{new_prof['noise']}",
+            "delta": d_noise,
+            "is_upgrade": d_noise < 0,
+        })
+
+    if cur_prof["style"] or new_prof["style"]:
+        cur_st = cur_prof["style"].replace("_", " ").title() if cur_prof["style"] else "—"
+        new_st = new_prof["style"].replace("_", " ").title() if new_prof["style"] else "—"
+        rows.append({
+            "label": "Style",
+            "current": cur_st,
+            "new": new_st,
+            "delta": None,
+            "change_type": "categorical",
+            "display": f"{cur_st} → {new_st}" if cur_st != new_st else new_st,
             "is_upgrade": False,
         })
 
