@@ -1,7 +1,8 @@
 from __future__ import annotations
+from collections import Counter
 import random
 from types import MappingProxyType
-from typing import Dict, Any, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional, Sequence
 
 from mechanics.items.tags import is_narrative_item
 from mechanics.items.envelope import extract_item_envelope
@@ -1153,3 +1154,239 @@ def format_clothing_card(metadata: Dict[str, Any]) -> str:
         lines.append(f"**Social Impression:** +{aff_bonus} Affinity")
     lines.append(f"**Vibe:** {social_flags}")
     return "\n".join(lines)
+
+
+_COHESION_CLOTHING_SLOTS: frozenset[str] = frozenset({
+    "inner top", "outer top", "top", "bottom", "shoes",
+})
+_ARMOR_VISIBILITY_SLOTS: frozenset[str] = frozenset({
+    "armor", "shield", "head", "face", "gloves", "shoes",
+})
+_CLOTHING_SAFE_SLOTS: frozenset[str] = frozenset({
+    "inner top", "outer top", "top", "bottom", "bra", "underwear", "lingerie",
+})
+_CLOTHING_SAFE_TYPES: frozenset[str] = frozenset({
+    "clothing", "top", "inner top", "outer top", "bottom", "bra", "underwear", "lingerie",
+})
+_OVERT_HEAVY_ARCHETYPES: frozenset[str] = frozenset({
+    "chainmail", "lamellar", "ceramic", "plate", "composite", "power_armor",
+    "heater_shield", "tower_shield", "riot_shield",
+    "full_greathelm", "gas_mask", "heavy_gauntlets", "heavy_greaves",
+})
+_OVERT_LIGHT_ARCHETYPES: frozenset[str] = frozenset({
+    "leather", "buckler", "energy_shield", "open_helm",
+    "respirator_half_mask", "tech_visor", "cyber_optics", "tactical_eyewear",
+    "combat_boots", "hazard_boots",
+})
+_CONCEALABLE_ARMOR_ARCHETYPES: frozenset[str] = frozenset({
+    "kevlar", "magic_robe", "clothes",
+})
+_NON_CIVILIAN_VENUE_TOKENS: tuple[str, ...] = (
+    "combat", "dungeon", "wilderness", "battlefield", "arena", "raid",
+    "ruins", "wasteland", "sewer", "rift", "incursion_zone", "anomaly_zone",
+    "forest", "cave", "caverns", "swamp",
+)
+_CIVILIAN_VENUE_TOKENS: tuple[str, ...] = (
+    "cafe", "café", "coffee", "restaurant", "diner", "bakery",
+    "school", "campus", "academy", "classroom", "homeroom", "library",
+    "hall", "office", "salon", "boutique", "shop", "store", "mall",
+    "plaza", "lounge", "bar", "club", "tavern", "inn", "hotel",
+    "formal", "gala", "ball", "court", "palace", "temple", "shrine",
+    "church", "clinic", "hospital", "apartment", "dorm", "house",
+    "home", "bedroom", "park", "street", "downtown", "suburb", "civilian",
+)
+
+
+def _extract_item_meta_for_cohesion(item: Mapping[str, Any]) -> dict[str, Any]:
+    raw_meta = item.get("metadata")
+    if isinstance(raw_meta, Mapping) and raw_meta:
+        meta = dict(raw_meta)
+    elif item.get("effect"):
+        try:
+            meta = extract_item_envelope(item, merge_effect_and_metadata=True)
+        except (TypeError, ValueError):
+            meta = dict(item)
+    else:
+        meta = dict(item)
+    return meta
+
+
+def _resolve_item_armor_visibility(
+    item: Mapping[str, Any],
+    meta: Mapping[str, Any],
+    slot_low: str,
+    item_type: str,
+    arch: str,
+) -> str:
+    # Review Focus #4: clothing / school uniform slots are never classified as overt_heavy armor
+    if slot_low in _CLOTHING_SAFE_SLOTS or item_type in _CLOTHING_SAFE_TYPES:
+        return "concealable"
+
+    social_prof = meta.get("social_profile")
+    if not isinstance(social_prof, Mapping):
+        social_prof = item.get("social_profile")
+    raw_vis = str(
+        (social_prof.get("visibility") if isinstance(social_prof, Mapping) else None)
+        or meta.get("visibility")
+        or item.get("visibility")
+        or ""
+    ).strip().lower()
+    if raw_vis in ("concealable", "overt_light", "overt_heavy"):
+        return raw_vis
+
+    if slot_low not in _ARMOR_VISIBILITY_SLOTS and item_type not in ("armor", "shield", "headwear", "head", "facewear", "face", "gloves", "shoes"):
+        return "concealable"
+
+    armor_type = str(meta.get("armor_type") or item.get("armor_type") or "").strip().lower()
+    traits = meta.get("traits") if isinstance(meta.get("traits"), Mapping) else {}
+    concealable_flag = traits.get("concealable")
+
+    if arch in _CONCEALABLE_ARMOR_ARCHETYPES or armor_type == "unarmored" or concealable_flag is True:
+        return "concealable"
+    if arch in _OVERT_HEAVY_ARCHETYPES or armor_type == "heavy":
+        return "overt_heavy"
+    if slot_low == "armor" or item_type == "armor":
+        if arch in _OVERT_LIGHT_ARCHETYPES or armor_type == "light":
+            return "overt_light"
+        if armor_type == "medium" or int(meta.get("base_dt") or 0) >= 8:
+            return "overt_heavy"
+        return "overt_light" if int(meta.get("base_dt") or 0) > 0 else "concealable"
+    if arch in _OVERT_LIGHT_ARCHETYPES or int(meta.get("base_dt") or 0) > 0:
+        return "overt_light"
+    return "concealable"
+
+
+def _resolve_item_cut_style(
+    item: Mapping[str, Any],
+    meta: Mapping[str, Any],
+    arch: str,
+) -> str:
+    social_prof = meta.get("social_profile")
+    if not isinstance(social_prof, Mapping):
+        social_prof = item.get("social_profile")
+    traits = meta.get("traits") if isinstance(meta.get("traits"), Mapping) else {}
+    tags = meta.get("tags") if isinstance(meta.get("tags"), Mapping) else {}
+    raw_style = (
+        (social_prof.get("cut_style") if isinstance(social_prof, Mapping) else None)
+        or (social_prof.get("style") if isinstance(social_prof, Mapping) else None)
+        or meta.get("cut_style")
+        or meta.get("style")
+        or item.get("cut_style")
+        or item.get("style")
+        or traits.get("style")
+        or tags.get("style")
+        or ""
+    )
+    style = str(raw_style).strip().lower()
+    if not style and arch:
+        if arch in CLOTHING_TOPS:
+            style = str(CLOTHING_TOPS[arch].get("style") or "").strip().lower()
+        elif arch in CLOTHING_BOTTOMS:
+            style = str(CLOTHING_BOTTOMS[arch].get("style") or "").strip().lower()
+    return style
+
+
+def _is_civilian_social_venue(venue_context: Mapping[str, Any] | None) -> bool:
+    if not isinstance(venue_context, Mapping) or not venue_context:
+        return True
+    if venue_context.get("in_combat") is True or venue_context.get("is_civilian") is False:
+        return False
+    if venue_context.get("is_civilian") is True or venue_context.get("is_formal") is True:
+        return True
+    probe = " ".join(
+        str(venue_context.get(k) or "")
+        for k in (
+            "venue_type",
+            "venue_archetype",
+            "venue",
+            "venue_name",
+            "location",
+            "node_id",
+            "category",
+        )
+    ).strip().lower()
+    priv = str(venue_context.get("social_privacy") or venue_context.get("privacy_tier") or "").strip().lower()
+    if any(tok in probe for tok in _CIVILIAN_VENUE_TOKENS):
+        return True
+    if any(tok in probe for tok in _NON_CIVILIAN_VENUE_TOKENS):
+        return False
+    if priv in ("public", "discreet", "private"):
+        return True
+    return True
+
+
+def evaluate_outfit_cohesion(
+    equipped_items: Sequence[Mapping[str, Any]],
+    venue_context: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Evaluate visible outfit style cohesion and armor social visibility (Spec §6.3)."""
+    if isinstance(equipped_items, Mapping):
+        if "slot" in equipped_items or "item_type" in equipped_items:
+            items_iter: Sequence[Mapping[str, Any]] = (equipped_items,)
+        else:
+            items_iter = [v for v in equipped_items.values() if isinstance(v, Mapping)]
+    else:
+        items_iter = equipped_items or ()
+
+    has_overt_heavy = False
+    has_overt_light = False
+    visible_styles_by_slot: dict[str, str] = {}
+
+    for idx, item in enumerate(items_iter):
+        if not isinstance(item, Mapping):
+            continue
+        if ("equipped" in item or "is_equipped" in item) and not (item.get("equipped") or item.get("is_equipped")):
+            continue
+
+        meta = _extract_item_meta_for_cohesion(item)
+        slot_raw = str(item.get("slot") or meta.get("slot") or "").strip()
+        slot_low = slot_raw.lower()
+        item_type = str(item.get("item_type") or meta.get("item_type") or "").strip().lower()
+        arch = str(item.get("archetype") or meta.get("archetype") or "").strip().lower()
+
+        vis = _resolve_item_armor_visibility(item, meta, slot_low, item_type, arch)
+        if vis == "overt_heavy":
+            has_overt_heavy = True
+        elif vis == "overt_light":
+            has_overt_light = True
+
+        is_visible_clothing = (
+            slot_low in _COHESION_CLOTHING_SLOTS
+            or item_type in ("clothing", "top", "inner top", "outer top", "bottom")
+            or (slot_low == "armor" and vis == "overt_light")
+        )
+        if is_visible_clothing and vis != "overt_heavy":
+            style = _resolve_item_cut_style(item, meta, arch)
+            if style and style not in ("none", "unknown"):
+                canon_slot = "inner top" if slot_low == "top" else (slot_low or f"slot_{idx}")
+                visible_styles_by_slot[canon_slot] = style
+
+    if has_overt_heavy:
+        civilian_venue = _is_civilian_social_venue(venue_context)
+        return {
+            "cohesive": False,
+            "dominant_style": None,
+            "social_energy_delta": -5 if civilian_venue else 0,
+            "vibe_delta": -1 if civilian_venue else 0,
+            "armor_visibility": "overt_heavy",
+            "intimidate_bonus": 8,
+        }
+
+    style_counts = Counter(visible_styles_by_slot.values())
+    cohesive = False
+    dominant_style: str | None = None
+    if style_counts:
+        top_style, top_count = style_counts.most_common(1)[0]
+        if top_count >= 2:
+            cohesive = True
+            dominant_style = top_style
+
+    armor_visibility = "overt_light" if has_overt_light else "concealable"
+    return {
+        "cohesive": cohesive,
+        "dominant_style": dominant_style,
+        "social_energy_delta": 5 if cohesive else 0,
+        "vibe_delta": 1 if cohesive else 0,
+        "armor_visibility": armor_visibility,
+        "intimidate_bonus": 0,
+    }

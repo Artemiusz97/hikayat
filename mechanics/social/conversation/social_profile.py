@@ -389,6 +389,8 @@ class NpcSocialProfile:
     discovered_facts: dict[str, set[str]] = field(default_factory=dict)
     has_public_thrill: bool = False
     faction_tags: tuple[str, ...] = ()
+    outfit_energy_delta: int = 0
+    outfit_vibe_delta: int = 0
 
 
 def _safe_int(val: Any, default: int = 0) -> int:
@@ -648,6 +650,8 @@ def resolve_npc_social_profile(
     is_private_meetup: bool = False,
     current_minute: int = 480,
     is_hurried: bool = False,
+    player_equipped_items: Sequence[Mapping[str, Any]] | None = None,
+    venue_context: Mapping[str, Any] | None = None,
 ) -> NpcSocialProfile:
     """Build a pure, deterministic `NpcSocialProfile` from an NPC/contact dict and context."""
     from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
@@ -704,6 +708,28 @@ def resolve_npc_social_profile(
         energy_total -= 15
     if is_hurried:
         energy_total -= 15
+
+    outfit_energy_delta = 0
+    outfit_vibe_delta = 0
+    cohesion_res: Mapping[str, Any] | None = None
+    if player_equipped_items is not None:
+        from mechanics.items.clothing import evaluate_outfit_cohesion
+
+        eff_venue = dict(venue_context) if isinstance(venue_context, Mapping) else {}
+        if not eff_venue and isinstance(session, Mapping):
+            eff_venue = {
+                "location": session.get("current_location") or "",
+                "node_id": session.get("current_node_id") or "",
+            }
+        cohesion_res = evaluate_outfit_cohesion(player_equipped_items, venue_context=eff_venue or None)
+    elif isinstance(session, Mapping) and isinstance(session.get("_player_outfit_cohesion"), Mapping):
+        cohesion_res = session.get("_player_outfit_cohesion")
+
+    if isinstance(cohesion_res, Mapping):
+        outfit_energy_delta = _safe_int(cohesion_res.get("social_energy_delta"), 0)
+        outfit_vibe_delta = _safe_int(cohesion_res.get("vibe_delta"), 0)
+        energy_total += outfit_energy_delta
+
     max_social_energy = max(55, min(165, energy_total))
 
     # DM drain multiplier & per-category trait modifiers (Spec §3.2, §5.2, §7.2)
@@ -867,6 +893,8 @@ def resolve_npc_social_profile(
         discovered_facts=_normalize_discoveries(discoveries),
         has_public_thrill=_detect_public_thrill(app),
         faction_tags=_extract_faction_tags(ent, basic),
+        outfit_energy_delta=outfit_energy_delta,
+        outfit_vibe_delta=outfit_vibe_delta,
     )
 
 
@@ -970,6 +998,8 @@ def evaluate_dialogue_privacy_modifiers(
                 dc_mod = -2
                 drain_mult = 0.70
 
+    vibe_delta += _safe_int(getattr(profile, "outfit_vibe_delta", 0), 0)
+
     return {
         "dc_mod": dc_mod,
         "drain_mult": drain_mult,
@@ -979,14 +1009,71 @@ def evaluate_dialogue_privacy_modifiers(
     }
 
 
+_HOBBY_RESONANCE_ALIASES: dict[str, tuple[str, ...]] = {
+    "sports": ("sports", "athletics_sparring", "sports_training"),
+    "music": ("music", "music_performance", "art_music"),
+    "art": ("art", "sketching_art", "art_music"),
+    "photography": ("photography", "sketching_art", "stargazing_outdoors", "street_exploration", "art_music"),
+}
+
+
+def _collect_hobby_resonance_tokens(
+    player_char: Mapping[str, Any],
+    equipped_items: Sequence[Mapping[str, Any]] | None,
+) -> set[str]:
+    from mechanics.items.envelope import extract_item_envelope
+
+    if equipped_items is not None:
+        pool: Sequence[Any] = equipped_items
+    else:
+        raw_eq = (
+            player_char.get("equipped_items")
+            or player_char.get("equipment")
+            or player_char.get("inventory")
+            or ()
+        )
+        if isinstance(raw_eq, Mapping):
+            pool = list(raw_eq.values())
+        elif isinstance(raw_eq, Sequence) and not isinstance(raw_eq, (str, bytes)):
+            pool = raw_eq
+        else:
+            pool = ()
+
+    tokens: set[str] = set()
+    for item in pool:
+        if not isinstance(item, Mapping):
+            continue
+        if ("equipped" in item or "is_equipped" in item) and not (item.get("equipped") or item.get("is_equipped")):
+            continue
+        meta = item.get("metadata")
+        if not isinstance(meta, Mapping) or not meta:
+            meta = extract_item_envelope(item, merge_effect_and_metadata=True) if item.get("effect") else item
+        raw_tags = (meta.get("utility_tags") if isinstance(meta, Mapping) else None) or item.get("utility_tags") or ()
+        if isinstance(raw_tags, str):
+            tag_iter: Sequence[Any] = [raw_tags]
+        elif isinstance(raw_tags, Iterable) and not isinstance(raw_tags, (bytes, Mapping)):
+            tag_iter = list(raw_tags)
+        else:
+            tag_iter = ()
+        for tag in tag_iter:
+            t_low = str(tag or "").strip().lower()
+            if t_low.startswith("hobby_resonance:"):
+                hid = t_low.split(":", 1)[1].strip()
+                if hid:
+                    tokens.add(hid)
+                    tokens.update(_HOBBY_RESONANCE_ALIASES.get(hid, ()))
+    return tokens
+
+
 def evaluate_player_common_ground(
     player_char: Mapping[str, Any] | None,
     profile: NpcSocialProfile,
     *,
     topic_id: str = "",
     hobby_id: str = "",
+    equipped_items: Sequence[Mapping[str, Any]] | None = None,
 ) -> bool:
-    """Return True if player shares a mapped SPECIAL stat >= 7 or faction/club with the NPC."""
+    """Return True if player shares a mapped SPECIAL stat >= 7, faction/club, or equipped hobby_resonance with the NPC."""
     if not isinstance(player_char, Mapping):
         return False
 
@@ -1001,6 +1088,26 @@ def evaluate_player_common_ground(
         HOBBY_CATALOG,
         resolve_topic_id,
     )
+
+    resonance_tokens = _collect_hobby_resonance_tokens(player_char, equipped_items)
+    if resonance_tokens:
+        for t_tok in list(resonance_tokens):
+            h_entry = HOBBY_CATALOG.get(t_tok)
+            if h_entry and h_entry.get("related_topic"):
+                resonance_tokens.add(str(h_entry["related_topic"]).strip().lower())
+        h_low = str(hobby_id or "").strip().lower()
+        t_raw_low = str(topic_id or "").strip().lower()
+        t_canon_low = str(resolve_topic_id(topic_id) or "").strip().lower() if topic_id else ""
+        if h_low and h_low in resonance_tokens:
+            return True
+        if t_canon_low and t_canon_low in resonance_tokens:
+            return True
+        if t_raw_low and t_raw_low in resonance_tokens:
+            return True
+        if (not h_low and (not t_raw_low or t_raw_low.endswith(":custom_chat"))):
+            npc_interests = {str(x).strip().lower() for x in (*profile.hobbies, *profile.liked_topics) if x}
+            if resonance_tokens & npc_interests:
+                return True
 
     mapped_stats: set[str] = set()
     if hobby_id:

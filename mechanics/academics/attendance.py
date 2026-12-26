@@ -12,6 +12,7 @@ from content.scenario_data import (
 )
 from mechanics.characters.rosters import school_roster
 from mechanics.combat.status_effects import apply_classroom_effort_status
+from mechanics.system.skill_check import get_status_check_bonus_pct
 from mechanics.world.calendar.calendar_engine import resolve_calendar_date
 from mechanics.world.presence.world_schedule import is_campus_node_or_location
 
@@ -979,6 +980,22 @@ def resolve_attend_class(
                     {},
                 )
                 inst_meta = _parse_json_dict(applied_inst.get("metadata"))
+                eq_items_study: List[Dict[str, Any]] = []
+                if char is not None and str(applied_tag).strip().lower() == "study fatigue":
+                    try:
+                        eq_map_study = db.get_equipment(uid, char=char, session_id=sid) or {}
+                        eq_items_study = [v for v in eq_map_study.values() if isinstance(v, dict)]
+                    except sqlite3.OperationalError:
+                        eq_items_study = []
+                eff_fatigue_pct = (
+                    get_status_check_bonus_pct(
+                        status_res["status_effects"],
+                        "PER",
+                        equipped_items=eq_items_study,
+                    )
+                    if str(applied_tag).strip().lower() == "study fatigue"
+                    else 0
+                )
                 status_applied = {
                     "name": applied_tag,
                     "applied_at_minute": inst_meta.get("applied_at_minute", now_abs_minute),
@@ -987,6 +1004,8 @@ def resolve_attend_class(
                     "remaining_duration": applied_inst.get("remaining_duration"),
                     "hp_mp_restore_pct": hp_mp_restore_pct,
                     "cleared_fatigued": bool(status_res.get("cleared_fatigued")),
+                    "study_focus_active": bool(eff_fatigue_pct > -10 and str(applied_tag).strip().lower() == "study fatigue"),
+                    "effective_study_fatigue_pct": eff_fatigue_pct,
                     "instance": dict(applied_inst) if isinstance(applied_inst, Mapping) else {},
                 }
 

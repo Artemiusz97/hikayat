@@ -713,6 +713,44 @@ def get_session_property_slot_bonus(
             return 0
 
 
+def _extract_max_equipped_carry_bonus(rows: Any) -> int:
+    """Return max single equipped bag `carry_bonus:<n>` capped at 0..4 (zero dual-bag stacking)."""
+    from mechanics.items.envelope import extract_item_envelope
+
+    max_bonus = 0
+    for r in rows or ():
+        row_dict = dict(r) if not isinstance(r, dict) else r
+        meta = extract_item_envelope(row_dict, merge_effect_and_metadata=True)
+        if not meta:
+            continue
+        raw_utags = meta.get("utility_tags") or ()
+        if isinstance(raw_utags, str):
+            utags = [raw_utags]
+        elif isinstance(raw_utags, (list, tuple, set)):
+            utags = list(raw_utags)
+        else:
+            utags = []
+        for tag in utags:
+            t_low = str(tag or "").strip().lower()
+            if t_low.startswith("carry_bonus:"):
+                try:
+                    val = int(float(t_low.split(":", 1)[1].strip()))
+                except (TypeError, ValueError):
+                    val = 0
+                clamped = max(0, min(4, val))
+                if clamped > max_bonus:
+                    max_bonus = clamped
+        if meta.get("carry_bonus") is not None:
+            try:
+                direct_val = int(float(meta["carry_bonus"]))
+            except (TypeError, ValueError):
+                direct_val = 0
+            clamped_direct = max(0, min(4, direct_val))
+            if clamped_direct > max_bonus:
+                max_bonus = clamped_direct
+    return max_bonus
+
+
 def get_character_inventory_capacity(
     user_id: int,
     char: dict[str, Any] | None = None,
@@ -720,7 +758,7 @@ def get_character_inventory_capacity(
     conn: sqlite3.Connection | None = None,
 ) -> int:
     """
-    Computes total inventory slot capacity for `user_id` (`30 + STR*3 + property_slot_bonus`),
+    Computes total inventory slot capacity for `user_id` (`30 + STR*3 + property_slot_bonus + max_carry_bonus`),
     resolving `active_session_id` automatically when `session_id` is omitted.
     """
     with _conn_ctx(conn) as c:
@@ -758,7 +796,25 @@ def get_character_inventory_capacity(
                 sid = int(sess_row["id"])
 
         bonus = get_session_property_slot_bonus(sid, conn=c) if sid else 0
-        return cd.inventory_capacity(strength, bonus_slots=bonus)
+        char_id_inv = char.get("id")
+        bag_bonus = 0
+        try:
+            if char_id_inv is not None:
+                eq_rows = c.execute(
+                    "SELECT name, item_type, slot, effect FROM inventory "
+                    "WHERE (character_id = ? OR (character_id IS NULL AND user_id = ?)) AND equipped = 1",
+                    (int(char_id_inv), int(user_id)),
+                ).fetchall()
+            else:
+                eq_rows = c.execute(
+                    "SELECT name, item_type, slot, effect FROM inventory "
+                    "WHERE user_id = ? AND equipped = 1",
+                    (int(user_id),),
+                ).fetchall()
+            bag_bonus = _extract_max_equipped_carry_bonus(eq_rows)
+        except sqlite3.OperationalError:
+            bag_bonus = 0
+        return cd.inventory_capacity(strength, bonus_slots=bonus + bag_bonus)
 
 
 __all__ = [

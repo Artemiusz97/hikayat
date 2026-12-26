@@ -106,10 +106,69 @@ def compute_crit_odds(chance: int, luck: int = 3, check_mode: str = "off") -> tu
     return compute_effective_crit_slivers(chance, luck, check_mode=check_mode)
 
 
-def get_status_check_bonus_pct(status_effects: Sequence[Any], stat_name: str) -> int:
+def _study_fatigue_penalty_with_gear(equipped_items: Sequence[Any] | None) -> int:
+    """Return softened Study Fatigue penalty (-6 for Q1-Q2, -5 for Q3-Q4) when a study_focus item is equipped."""
+    if not equipped_items:
+        return -10
+    from mechanics.items.envelope import extract_item_envelope
+
+    if isinstance(equipped_items, Mapping):
+        items_iter: Sequence[Any] = (
+            (equipped_items,)
+            if ("slot" in equipped_items or "item_type" in equipped_items)
+            else list(equipped_items.values())
+        )
+    else:
+        items_iter = equipped_items
+
+    best_penalty = -10
+    for item in items_iter:
+        if not isinstance(item, Mapping):
+            continue
+        if ("equipped" in item or "is_equipped" in item) and not (item.get("equipped") or item.get("is_equipped")):
+            continue
+        meta = item.get("metadata")
+        if not isinstance(meta, Mapping) or not meta:
+            meta = extract_item_envelope(item, merge_effect_and_metadata=True) if item.get("effect") else item
+        raw_utags = (meta.get("utility_tags") if isinstance(meta, Mapping) else None) or item.get("utility_tags") or ()
+        if isinstance(raw_utags, str):
+            utags = {raw_utags.strip().lower()}
+        elif isinstance(raw_utags, Sequence) and not isinstance(raw_utags, (bytes, str)):
+            utags = {str(t or "").strip().lower() for t in raw_utags}
+        else:
+            utags = set()
+        if "study_focus" not in utags:
+            continue
+
+        q_raw = str(
+            (meta.get("quality_tier") if isinstance(meta, Mapping) else None)
+            or item.get("quality_tier")
+            or ""
+        ).strip().lower()
+        if not q_raw:
+            raw_tier = (meta.get("tier") if isinstance(meta, Mapping) else None) or item.get("tier")
+            if raw_tier in (1, "1"):
+                q_raw = "masterwork"
+            elif raw_tier in (2, "2"):
+                q_raw = "fine"
+            else:
+                q_raw = "standard"
+
+        softened = -5 if q_raw in ("fine", "masterwork", "high_quality") else -6
+        if softened > best_penalty:
+            best_penalty = softened
+    return min(-1, best_penalty)
+
+
+def get_status_check_bonus_pct(
+    status_effects: Sequence[Any],
+    stat_name: str,
+    *,
+    equipped_items: Sequence[Any] | None = None,
+) -> int:
     """Returns percentage skill-check shift from classroom status effects for ``stat_name``.
 
-    - ``Study Fatigue``: ``-10`` on ``PER`` / ``CHA``
+    - ``Study Fatigue``: ``-10`` on ``PER`` / ``CHA`` (softened to ``-6`` Q1-Q2 or ``-5`` Q3-Q4 with ``study_focus`` gear)
     - ``Mental Burnout``: ``-15`` on all SPECIAL stats
     - ``Refreshed Mind``: ``+10`` on ``CHA`` / ``LUK``
     """
@@ -138,6 +197,7 @@ def get_status_check_bonus_pct(status_effects: Sequence[Any], stat_name: str) ->
 
     bonus = 0
     seen: set[str] = set()
+    study_fatigue_pen: int | None = None
     for item in entries:
         if isinstance(item, Mapping):
             raw_name = str(item.get("name") or (item.get("metadata") or {}).get("raw_tag") or "").strip()
@@ -150,7 +210,9 @@ def get_status_check_bonus_pct(status_effects: Sequence[Any], stat_name: str) ->
             continue
         seen.add(clean_low)
         if clean_low == "study fatigue" and stat_key in ("PER", "CHA"):
-            bonus -= 10
+            if study_fatigue_pen is None:
+                study_fatigue_pen = _study_fatigue_penalty_with_gear(equipped_items)
+            bonus += study_fatigue_pen
         elif clean_low == "mental burnout":
             bonus -= 15
         elif clean_low == "refreshed mind" and stat_key in ("CHA", "LUK"):

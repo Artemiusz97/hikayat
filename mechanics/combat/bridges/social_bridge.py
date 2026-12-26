@@ -272,6 +272,36 @@ def _load_session_factions(session: Any) -> List[Dict[str, Any]]:
     return []
 
 
+def _resolve_parley_equipped_items(
+    session: Any,
+    actor: Mapping[str, Any],
+    equipped_items: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> List[Mapping[str, Any]]:
+    if equipped_items is not None:
+        return [it for it in equipped_items if isinstance(it, Mapping)]
+    for key in ("equipped_items", "equipment", "inventory"):
+        raw_eq = actor.get(key)
+        if isinstance(raw_eq, Mapping):
+            return [v for v in raw_eq.values() if isinstance(v, Mapping)]
+        if isinstance(raw_eq, Sequence) and not isinstance(raw_eq, (str, bytes)):
+            return [v for v in raw_eq if isinstance(v, Mapping)]
+    uid = _safe_int(actor.get("user_id"), 0)
+    if isinstance(session, Mapping) and uid > 0:
+        preloaded = session.get("_preloaded_equipment_by_uid")
+        if isinstance(preloaded, Mapping) and isinstance(preloaded.get(uid), Mapping):
+            return [v for v in preloaded[uid].values() if isinstance(v, Mapping)]
+        sid = _safe_int(session.get("id") or session.get("session_id"), 0)
+        if sid > 0:
+            try:
+                eq_map = db.get_equipment(uid, char=dict(actor), session_id=sid) or {}
+                return [v for v in eq_map.values() if isinstance(v, Mapping)]
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                return []
+    return []
+
+
 def compute_morale_parley_bonus(
     session: Any,
     acting_char: Mapping[str, Any] | None,
@@ -281,11 +311,22 @@ def compute_morale_parley_bonus(
     target_enemy: Optional[Mapping[str, Any]] = None,
     factions: Optional[Sequence[Mapping[str, Any]]] = None,
     authority_stand_down: Optional[Mapping[str, Any]] = None,
+    equipped_items: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Compute morale-driven Parley / Intimidate leverage from CHA, faction standing, HP <35%, outnumbering, and authority stand-down."""
+    """Compute morale-driven Parley / Intimidate leverage from CHA, faction standing, HP <35%, outnumbering, overt_heavy armor, and authority stand-down."""
+    from mechanics.items.clothing import evaluate_outfit_cohesion
+
     actor = acting_char if isinstance(acting_char, Mapping) else {}
     cha_val = get_combatant_stat(dict(actor), "CHA", default=5)
     cha_bonus = max(0, cha_val - 3) * 4
+
+    eq_items = _resolve_parley_equipped_items(session, actor, equipped_items=equipped_items)
+    cohesion = evaluate_outfit_cohesion(eq_items, venue_context={"in_combat": True}) if eq_items else {
+        "armor_visibility": "concealable",
+        "intimidate_bonus": 0,
+    }
+    armor_visibility = str(cohesion.get("armor_visibility") or "concealable")
+    armor_intimidate_bonus = int(cohesion.get("intimidate_bonus") or 0) if armor_visibility == "overt_heavy" else 0
 
     living_enemies = [
         e for e in (enemies or ())
@@ -361,7 +402,7 @@ def compute_morale_parley_bonus(
     if auth_active:
         auth_bonus = 20
 
-    total_bonus = cha_bonus + hp_low_bonus + outnumbered_bonus + fac_bonus + auth_bonus
+    total_bonus = cha_bonus + hp_low_bonus + outnumbered_bonus + fac_bonus + auth_bonus + armor_intimidate_bonus
     dc_bonus = (
         (2 if hp_low else 0)
         + (1 if outnumbered else 0)
@@ -381,6 +422,8 @@ def compute_morale_parley_bonus(
         "outnumbered_bonus": outnumbered_bonus,
         "authority_stand_down": auth_active,
         "authority_bonus": auth_bonus,
+        "armor_visibility": armor_visibility,
+        "armor_intimidate_bonus": armor_intimidate_bonus,
         "total_bonus": total_bonus,
         "dc_bonus": dc_bonus,
     }
