@@ -816,6 +816,14 @@ export function formatSignaturePassiveSummary(sig, t = null, scenario = null) {
     const pct = Math.abs(ap) <= 1 ? Math.round(ap * 100) : Math.round(ap);
     parts.push(`+${pct}% ${formatStatKeyHumanLabel('armor_penetration', t, scenario)}`);
   }
+  if (sig.stability_shred_bonus) {
+    const ss = Number(sig.stability_shred_bonus);
+    if (Number.isFinite(ss) && ss !== 0) {
+      const pct = Math.abs(ss) <= 1 ? Math.round(ss * 100) : Math.round(ss);
+      const matchHint = sig.matching_weakness_only ? ' (matching weakness)' : '';
+      parts.push(`${formatSignedNumber(pct)}% Stability Shred${matchHint}`);
+    }
+  }
   if (sig.dr_bonus && typeof sig.dr_bonus === 'object') {
     for (const [el, val] of Object.entries(sig.dr_bonus)) {
       const num = Number(val);

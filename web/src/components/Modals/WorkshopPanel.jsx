@@ -131,7 +131,7 @@ function formatDeltaEntries(deltas, item, scenario, t, magicEnabled) {
       if (rawVal === true) {
         entries.push({
           key,
-          label: t('equipment.purified_relic', 'Purified Relic'),
+          label: '',
           before: '',
           after: t('equipment.purified_relic', 'Purified Relic'),
         });
@@ -478,70 +478,97 @@ const WorkshopPanel = ({
                 ? resolveEnchantmentLabel(t, item, effectiveScenario)
                 : null;
 
-            const combinedPreview = {
-              ...(qAct?.available && qAct?.preview_deltas && Object.keys(qAct.preview_deltas).length > 0
-                ? qAct.preview_deltas
-                : item.preview_deltas && Object.keys(item.preview_deltas).length > 0
-                  ? item.preview_deltas
-                  : eAct?.available && eAct?.preview_deltas
-                    ? eAct.preview_deltas
-                    : {}),
-              ...(item.upgrade_preview?.stat_deltas || {}),
+            const buildActionPreview = (actionKey, title, actObj, { isEnchant = false, isReattune = false } = {}) => {
+              if (!actObj || !actObj.available) return null;
+              const up =
+                actObj.upgrade_preview && typeof actObj.upgrade_preview === 'object'
+                  ? actObj.upgrade_preview
+                  : {};
+              const rawDeltas =
+                up.stat_deltas && Object.keys(up.stat_deltas).length > 0
+                  ? up.stat_deltas
+                  : actObj.preview_deltas && typeof actObj.preview_deltas === 'object'
+                    ? actObj.preview_deltas
+                    : {};
+              const deltaRows = formatDeltaEntries(
+                rawDeltas,
+                item,
+                effectiveScenario,
+                t,
+                magicEnabled
+              );
+              const addedAffixes = Array.isArray(up.added_affixes) ? up.added_affixes : [];
+              const removedAffixes = Array.isArray(up.removed_affixes) ? up.removed_affixes : [];
+              const sigPreview = up.signature_passive_preview || null;
+              const modsToStrip = isEnchant
+                ? (Array.isArray(actObj.mods_to_strip) && actObj.mods_to_strip.length > 0
+                    ? actObj.mods_to_strip
+                    : Array.isArray(up.mods_to_strip)
+                      ? up.mods_to_strip
+                      : [])
+                : [];
+              const modRefundCredit = isEnchant
+                ? Number(actObj.mod_refund_credit ?? up.mod_refund_credit ?? 0)
+                : 0;
+              const warnings = Array.from(
+                new Set([
+                  ...(Array.isArray(actObj.warnings) ? actObj.warnings : []),
+                  ...(Array.isArray(up.warnings) ? up.warnings : []),
+                ])
+              );
+              if (
+                deltaRows.length === 0 &&
+                addedAffixes.length === 0 &&
+                removedAffixes.length === 0 &&
+                !sigPreview &&
+                warnings.length === 0
+              ) {
+                return null;
+              }
+              return {
+                key: actionKey,
+                title,
+                isReattune,
+                deltaRows,
+                addedAffixes,
+                removedAffixes,
+                sigPreview,
+                modsToStrip,
+                modRefundCredit,
+                warnings,
+              };
             };
-            const deltaRows = formatDeltaEntries(
-              combinedPreview,
-              item,
-              effectiveScenario,
-              t,
-              magicEnabled
-            );
 
-            const upPrev = item.upgrade_preview || {};
-            const addedAffixes =
-              Array.isArray(upPrev.added_affixes) && upPrev.added_affixes.length > 0
-                ? upPrev.added_affixes
-                : Array.isArray(eAct?.upgrade_preview?.added_affixes)
-                  ? eAct.upgrade_preview.added_affixes
-                  : [];
-            const removedAffixes =
-              Array.isArray(upPrev.removed_affixes) && upPrev.removed_affixes.length > 0
-                ? upPrev.removed_affixes
-                : Array.isArray(rAct?.upgrade_preview?.removed_affixes)
-                  ? rAct.upgrade_preview.removed_affixes
-                  : [];
-            const sigPreview =
-              upPrev.signature_passive_preview ||
-              eAct?.upgrade_preview?.signature_passive_preview ||
-              null;
-            const modsToStrip =
-              (Array.isArray(upPrev.mods_to_strip) && upPrev.mods_to_strip.length > 0
-                ? upPrev.mods_to_strip
-                : null) ||
-              (Array.isArray(eAct?.mods_to_strip) && eAct.mods_to_strip.length > 0
-                ? eAct.mods_to_strip
-                : null) ||
-              (Array.isArray(eAct?.upgrade_preview?.mods_to_strip)
-                ? eAct.upgrade_preview.mods_to_strip
-                : []);
-            const modRefundCredit = Number(
-              upPrev.mod_refund_credit ??
-                eAct?.mod_refund_credit ??
-                eAct?.upgrade_preview?.mod_refund_credit ??
-                0
-            );
-            const warningCodes = Array.from(
-              new Set([
-                ...(Array.isArray(upPrev.warnings) ? upPrev.warnings : []),
-                ...(Array.isArray(eAct?.warnings) ? eAct.warnings : []),
-                ...(Array.isArray(eAct?.upgrade_preview?.warnings)
-                  ? eAct.upgrade_preview.warnings
-                  : []),
-                ...(Array.isArray(rAct?.warnings) ? rAct.warnings : []),
-                ...(Array.isArray(rAct?.upgrade_preview?.warnings)
-                  ? rAct.upgrade_preview.warnings
-                  : []),
-              ])
-            );
+            const actionPreviewSections = [
+              buildActionPreview(
+                'upgrade_quality',
+                t('workshop.actions.upgrade_quality', 'Upgrade Quality'),
+                qAct
+              ),
+              canShowEnchant
+                ? buildActionPreview(
+                    'upgrade_enchantment',
+                    t('workshop.actions.upgrade_enchantment', 'Upgrade Enchantment'),
+                    eAct,
+                    { isEnchant: true }
+                  )
+                : null,
+              canShowReattune
+                ? buildActionPreview(
+                    'reattune',
+                    t('workshop.actions.reattune', 'Re-Attune'),
+                    rAct,
+                    { isReattune: true }
+                  )
+                : null,
+              canShowCleanse && cAct?.available
+                ? buildActionPreview(
+                    'cleanse_curse',
+                    t('workshop.actions.cleanse_curse', 'Cleanse Curse'),
+                    cAct
+                  )
+                : null,
+            ].filter(Boolean);
 
             const modSlots =
               item.mod_slots && typeof item.mod_slots === 'object'
@@ -645,111 +672,121 @@ const WorkshopPanel = ({
                   </div>
                 )}
 
-                {/* Before -> After preview */}
-                {(deltaRows.length > 0 ||
-                  addedAffixes.length > 0 ||
-                  removedAffixes.length > 0 ||
-                  Boolean(sigPreview)) && (
-                  <div className="rounded-lg bg-black/35 border border-fantasy-border/40 p-2 space-y-1.5">
-                    {deltaRows.length > 0 && (
-                      <>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] uppercase tracking-wider font-bold text-gray-400 leading-snug">
-                          <span>{t('workshop.before', 'Before')}</span>
-                          <ArrowRight size={10} aria-hidden="true" />
-                          <span className="text-emerald-300">{t('workshop.after', 'After')}</span>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {deltaRows.map((row) => (
-                            <span
-                              key={row.key}
-                              className="inline-flex flex-wrap items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-950/40 text-emerald-200 border border-emerald-700/45 leading-snug"
-                            >
-                              <span className="text-gray-300">{row.label}:</span>
-                              {row.before ? (
-                                <>
-                                  <span className="text-gray-400">{row.before}</span>
-                                  <ArrowRight size={10} aria-hidden="true" />
-                                  <span className="font-bold text-emerald-300">{row.after}</span>
-                                </>
-                              ) : (
-                                <span className="font-bold text-emerald-300">{row.after}</span>
-                              )}
-                            </span>
-                          ))}
-                        </div>
-                      </>
-                    )}
-
-                    {addedAffixes.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 leading-snug">
-                          {t('workshop.added_affixes', 'Added Affixes')}:
-                        </span>
-                        {addedAffixes.map((aff, idx) => (
-                          <span
-                            key={`add-aff-${idx}`}
-                            className="text-[10.5px] font-semibold px-2 py-0.5 rounded bg-emerald-950/55 text-emerald-200 border border-emerald-700/50 leading-snug"
-                          >
-                            {formatAffixChip(aff, t, effectiveScenario)}
-                          </span>
-                        ))}
+                {/* Per-action Before -> After previews */}
+                {actionPreviewSections.length > 0 && (
+                  <div className="rounded-lg bg-black/35 border border-fantasy-border/40 p-2 space-y-2">
+                    {actionPreviewSections.some((sec) => sec.deltaRows.length > 0) && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] uppercase tracking-wider font-bold text-gray-400 leading-snug">
+                        <span>{t('workshop.before', 'Before')}</span>
+                        <ArrowRight size={10} aria-hidden="true" />
+                        <span className="text-emerald-300">{t('workshop.after', 'After')}</span>
                       </div>
                     )}
-
-                    {removedAffixes.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300 leading-snug">
-                          {t('workshop.removed_affixes', 'Removed Affixes')}:
-                        </span>
-                        {removedAffixes.map((aff, idx) => (
-                          <span
-                            key={`rem-aff-${idx}`}
-                            className="text-[10.5px] font-semibold px-2 py-0.5 rounded bg-rose-950/50 text-rose-200 border border-rose-700/50 leading-snug"
-                          >
-                            {formatAffixChip(aff, t, effectiveScenario)}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {sigPreview && (
-                      <div className="rounded border border-violet-700/50 bg-violet-950/35 px-2 py-1 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-violet-300 leading-snug">
-                          <Sparkles size={10} aria-hidden="true" />
-                          <span>
-                            {t('workshop.signature_passive_preview', 'Signature Passive Preview')}:{' '}
-                            {sigPreview.name}
-                          </span>
-                        </div>
-                        {formatSignaturePassiveSummary(sigPreview, t, effectiveScenario) && (
-                          <p className="text-[10.5px] text-violet-100 leading-snug break-words">
-                            {formatSignaturePassiveSummary(sigPreview, t, effectiveScenario)}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Awakening / Refund Clamp / Legacy Reattune Warnings */}
-                {warningCodes.length > 0 && (
-                  <div className="space-y-1">
-                    {warningCodes.map((code) => (
+                    {actionPreviewSections.map((sec) => (
                       <div
-                        key={code}
-                        data-testid={`workshop-warning-${code}`}
-                        className="flex items-start gap-1.5 text-[11px] text-amber-200 bg-amber-950/45 border border-amber-700/55 rounded-lg px-2.5 py-1.5 leading-snug"
+                        key={sec.key}
+                        data-testid={`workshop-preview-${sec.key}`}
+                        className="rounded-md bg-black/30 border border-fantasy-border/35 p-2 space-y-1.5"
                       >
-                        <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
-                        <span className="break-words">
-                          {formatWarningMessage(
-                            code,
-                            t,
-                            modsToStrip,
-                            modRefundCredit,
-                            effectiveScenario
-                          )}
-                        </span>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="text-[10.5px] font-bold uppercase tracking-wider text-fantasy-accent leading-snug">
+                            {sec.title}
+                          </span>
+                        </div>
+
+                        {sec.deltaRows.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {sec.deltaRows.map((row) => (
+                              <span
+                                key={`${sec.key}-${row.key}`}
+                                className="inline-flex flex-wrap items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-950/40 text-emerald-200 border border-emerald-700/45 leading-snug"
+                              >
+                                {row.label && <span className="text-gray-300">{row.label}:</span>}
+                                {row.before ? (
+                                  <>
+                                    <span className="text-gray-400">{row.before}</span>
+                                    <ArrowRight size={10} aria-hidden="true" />
+                                    <span className="font-bold text-emerald-300">{row.after}</span>
+                                  </>
+                                ) : (
+                                  <span className="font-bold text-emerald-300">{row.after}</span>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {sec.addedAffixes.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 leading-snug">
+                              {t('workshop.added_affixes', 'Added Affixes')}:
+                            </span>
+                            {sec.addedAffixes.map((aff, idx) => (
+                              <span
+                                key={`${sec.key}-add-aff-${idx}`}
+                                className="text-[10.5px] font-semibold px-2 py-0.5 rounded bg-emerald-950/55 text-emerald-200 border border-emerald-700/50 leading-snug"
+                              >
+                                {formatAffixChip(aff, t, effectiveScenario)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {sec.removedAffixes.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300 leading-snug">
+                              {t('workshop.removed_affixes', 'Removed Affixes')}:
+                            </span>
+                            {sec.removedAffixes.map((aff, idx) => (
+                              <span
+                                key={`${sec.key}-rem-aff-${idx}`}
+                                className="text-[10.5px] font-semibold px-2 py-0.5 rounded bg-rose-950/50 text-rose-200 border border-rose-700/50 leading-snug"
+                              >
+                                {formatAffixChip(aff, t, effectiveScenario)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {sec.sigPreview && (
+                          <div className="rounded border border-violet-700/50 bg-violet-950/35 px-2 py-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-violet-300 leading-snug">
+                              <Sparkles size={10} aria-hidden="true" />
+                              <span>
+                                {t('workshop.signature_passive_preview', 'Signature Passive Preview')}:{' '}
+                                {sec.sigPreview.name}
+                              </span>
+                            </div>
+                            {formatSignaturePassiveSummary(sec.sigPreview, t, effectiveScenario) && (
+                              <p className="text-[10.5px] text-violet-100 leading-snug break-words">
+                                {formatSignaturePassiveSummary(sec.sigPreview, t, effectiveScenario)}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {sec.warnings.length > 0 && (
+                          <div className="space-y-1">
+                            {sec.warnings.map((code) => (
+                              <div
+                                key={`${sec.key}-${code}`}
+                                data-testid={`workshop-warning-${code}`}
+                                className="flex items-start gap-1.5 text-[11px] text-amber-200 bg-amber-950/45 border border-amber-700/55 rounded-lg px-2.5 py-1.5 leading-snug"
+                              >
+                                <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                                <span className="break-words">
+                                  {formatWarningMessage(
+                                    code,
+                                    t,
+                                    sec.modsToStrip,
+                                    sec.modRefundCredit,
+                                    effectiveScenario
+                                  )}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

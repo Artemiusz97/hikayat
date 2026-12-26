@@ -1200,6 +1200,77 @@ export function extractEquipmentDetailBadges(item, t, scenario = null) {
   }
 
   const modSlots = extractModSlotSummary(item);
+  const rawMods = {
+    ...(parsed.stat_modifiers && typeof parsed.stat_modifiers === 'object' ? parsed.stat_modifiers : {}),
+    ...(innerMeta.stat_modifiers && typeof innerMeta.stat_modifiers === 'object' ? innerMeta.stat_modifiers : {}),
+    ...(item.inspect_data?.stat_modifiers && typeof item.inspect_data.stat_modifiers === 'object'
+      ? item.inspect_data.stat_modifiers
+      : {}),
+    ...(item.stat_modifiers && typeof item.stat_modifiers === 'object' ? item.stat_modifiers : {}),
+  };
+  let modInit = 0;
+  let modMagicDt = 0;
+  let modCrit = 0;
+  let modBlock = 0;
+  let modMpRegen = 0;
+  for (const modRec of modSlots.installed) {
+    const md = modRec.deltas || {};
+    modInit += Number(md.init_mod || 0) || 0;
+    modMagicDt += Number(md.magic_dt || 0) || 0;
+    modCrit += Number(md.crit || 0) || 0;
+    modBlock += Number(md.block_chance || 0) || 0;
+    modMpRegen += Number(md.mp_regen || 0) || 0;
+  }
+
+  const baseCrit = Number(meta.crit_bonus ?? rawMods.crit_bonus ?? 0) || 0;
+  const totalCrit = Math.round((baseCrit + (Number(rawMods.crit || 0) || 0) + modCrit) * 10) / 10;
+  if (totalCrit !== 0) {
+    push('crit_bonus', `${totalCrit > 0 ? `+${totalCrit}` : totalCrit}% Crit`, 'amber');
+  }
+
+  const rawInitMod =
+    rawMods.init_mod !== undefined && rawMods.init_mod !== null
+      ? Number(rawMods.init_mod)
+      : rawMods.init !== undefined && rawMods.init !== null
+        ? Number(rawMods.init)
+        : rawMods.initiative !== undefined && rawMods.initiative !== null
+          ? Number(rawMods.initiative)
+          : meta.init_mod !== undefined && meta.init_mod !== null
+            ? Number(meta.init_mod)
+            : 0;
+  const totalInit = Math.round((Number.isFinite(rawInitMod) ? rawInitMod : 0) + modInit);
+  if (totalInit !== 0) {
+    push('init_mod', `${totalInit > 0 ? `+${totalInit}` : totalInit} INIT`, 'sky');
+  }
+
+  const isV2Dt = String(meta.dt_model || '').trim().toLowerCase() === 'additive_v2';
+  const hasExplicitMagicDt =
+    meta.base_magic_dt !== undefined && meta.base_magic_dt !== null
+      ? true
+      : meta.magic_dt !== undefined && meta.magic_dt !== null
+        ? true
+        : meta.type_dt?.magical !== undefined && meta.type_dt?.magical !== null;
+  const baseMagicDt = Number(meta.base_magic_dt ?? meta.magic_dt ?? meta.type_dt?.magical ?? 0) || 0;
+  const rawMagicDtMod = Number(rawMods.magic_dt || 0) || 0;
+  const totalMagicDt = Math.round(
+    (isV2Dt || !hasExplicitMagicDt ? baseMagicDt + rawMagicDtMod : baseMagicDt) + modMagicDt
+  );
+  if (totalMagicDt !== 0) {
+    push('magic_dt', `${totalMagicDt > 0 ? `+${totalMagicDt}` : totalMagicDt} Magic DT`, 'cyan');
+  }
+
+  const baseBlock = Number(meta.block_chance ?? rawMods.block_chance ?? rawMods.block ?? 0) || 0;
+  const totalBlock = Math.round((baseBlock + modBlock) * 10) / 10;
+  if (totalBlock !== 0) {
+    push('block_chance', `${totalBlock > 0 ? `+${totalBlock}` : totalBlock}% Block`, 'cyan');
+  }
+
+  const baseMpRegen = Number(rawMods.mp_regen ?? meta.mp_regen ?? 0) || 0;
+  const totalMpRegen = Math.round(baseMpRegen + modMpRegen);
+  if (totalMpRegen !== 0) {
+    push('mp_regen', `${totalMpRegen > 0 ? `+${totalMpRegen}` : totalMpRegen} MP Regen`, 'sky');
+  }
+
   const statMods = mergeNormalizedStatModifiers(meta);
   const rawGroupedWards =
     (item.grouped_wards && typeof item.grouped_wards === 'object' ? item.grouped_wards : null) ||
