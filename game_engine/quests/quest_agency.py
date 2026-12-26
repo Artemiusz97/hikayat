@@ -16,12 +16,22 @@ from game_engine.quests.quest_lifecycle import (
 from mechanics.narrative.quests.campaign_spine import update_campaign_ending_axes
 from mechanics.narrative.quests.clues import evaluate_clue_deduction
 from mechanics.narrative.scene.dossier_compiler import format_venue_display
-from mechanics.narrative.quests.quest_engines import get_masked_climax_teaser, render_world_scar_spec
+from mechanics.narrative.quests.quest_engines import (
+    get_masked_climax_teaser,
+    normalize_quest_locale,
+    render_world_scar_spec,
+)
 from mechanics.narrative.quests.threat_clock import (
     get_threat_clock_view,
     get_threat_threshold_text,
 )
 from mechanics.world.locations.access_gate import get_node_effective_access_info
+from mechanics.world.locations.hierarchy import (
+    clean_narrative_location_arrows,
+    dedupe_location_stutter,
+    format_clean_location_badge,
+    resolve_session_location_tokens,
+)
 from mechanics.world.events.engine import spawn_quest_world_scar
 
 
@@ -1357,6 +1367,395 @@ def evaluate_schedule_curfew_and_coop_precedence(
     }
 
 
+def _is_v2_situation_dossier(dossier: Mapping[str, Any] | None) -> bool:
+    if not isinstance(dossier, Mapping):
+        return False
+    climax = dossier.get("climax_spec")
+    if not isinstance(climax, Mapping):
+        return False
+    try:
+        schema_ver = int(climax.get("schema_version") or 1)
+    except (TypeError, ValueError):
+        schema_ver = 1
+    return schema_ver >= 2 and isinstance(climax.get("situation_graph"), Mapping)
+
+
+def _collect_v2_secret_terms(
+    dossier: Mapping[str, Any],
+    nodes_by_id: Mapping[str, Mapping[str, Any]],
+) -> tuple[bool, bool, str, str, list[str], list[str], list[str]]:
+    """Return `(is_loc_known, is_culprit_known, secret_nid, secret_npc_id, id_tokens, loc_names, culprit_names)`."""
+    climax = dossier.get("climax_spec") if isinstance(dossier.get("climax_spec"), Mapping) else {}
+    sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
+    climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+    is_loc_known = bool(climax_sg.get("is_location_known", False))
+    is_culprit_known = bool(climax_sg.get("is_culprit_known", False))
+    secret_nid = str(climax_sg.get("node_id") or climax.get("node_id") or "").strip()
+    secret_npc_id = str(climax_sg.get("culprit_npc_id") or "").strip()
+
+    id_tokens: list[str] = []
+    loc_names: list[str] = []
+    culprit_names: list[str] = []
+
+    def _add_unique(bucket: list[str], value: str, min_len: int = 2) -> None:
+        cleaned = str(value or "").strip()
+        if len(cleaned) >= min_len and all(cleaned.lower() != existing.lower() for existing in bucket):
+            bucket.append(cleaned)
+
+    def _add_loc_variants(raw_loc: str) -> None:
+        txt = str(raw_loc or "").strip()
+        if not txt:
+            return
+        _add_unique(loc_names, txt, min_len=3)
+        parts = [p.strip() for p in re.split(r"\s*(?:➔|->|✖)\s*", txt) if p.strip()]
+        if parts:
+            _add_unique(loc_names, parts[-1], min_len=3)
+
+    if not is_loc_known:
+        _add_unique(id_tokens, secret_nid, min_len=3)
+        _add_loc_variants(str(climax.get("location") or ""))
+        _add_loc_variants(str(climax.get("target_location") or ""))
+        node_row = nodes_by_id.get(secret_nid)
+        if isinstance(node_row, Mapping):
+            _add_unique(loc_names, str(node_row.get("name") or ""), min_len=3)
+        for unk in (sg.get("unknowns") or []):
+            if isinstance(unk, Mapping) and not unk.get("resolved"):
+                tv = unk.get("truth_value") if isinstance(unk.get("truth_value"), Mapping) else {}
+                if str(unk.get("kind") or "") in ("unknown_location", "locked_access"):
+                    _add_unique(id_tokens, str(tv.get("node_id") or ""), min_len=3)
+                    _add_loc_variants(str(tv.get("location_display") or ""))
+
+    if not is_culprit_known:
+        _add_unique(id_tokens, secret_npc_id, min_len=3)
+        _add_unique(culprit_names, str(climax.get("true_culprit") or ""), min_len=2)
+        _add_unique(culprit_names, str(climax.get("target_npc") or ""), min_len=2)
+        cb = dossier.get("cast_bindings") if isinstance(dossier.get("cast_bindings"), Mapping) else {}
+        cb_target = cb.get("target") if isinstance(cb.get("target"), Mapping) else {}
+        _add_unique(culprit_names, str(cb_target.get("name") or ""), min_len=2)
+        for unk in (sg.get("unknowns") or []):
+            if isinstance(unk, Mapping) and not unk.get("resolved"):
+                tv = unk.get("truth_value") if isinstance(unk.get("truth_value"), Mapping) else {}
+                if str(unk.get("kind") or "") == "unknown_identity":
+                    _add_unique(id_tokens, str(tv.get("npc_id") or ""), min_len=3)
+                    _add_unique(culprit_names, str(tv.get("npc_name") or ""), min_len=2)
+
+    id_tokens.sort(key=len, reverse=True)
+    loc_names.sort(key=len, reverse=True)
+    culprit_names.sort(key=len, reverse=True)
+    return is_loc_known, is_culprit_known, secret_nid, secret_npc_id, id_tokens, loc_names, culprit_names
+
+
+def _replace_secret_term(text: str, term: str, replacement: str, *, exact_substring: bool = False) -> str:
+    if not text or not term:
+        return text
+    if exact_substring or any("\u4e00" <= ch <= "\u9fff" for ch in term):
+        pat = re.compile(re.escape(term), re.IGNORECASE)
+    else:
+        pat = re.compile(rf"(?<!\w){re.escape(term)}(?!\w)", re.IGNORECASE)
+    return pat.sub(replacement, text)
+
+
+def _scrub_v2_prose(
+    text: str,
+    *,
+    session_id: int,
+    scen_key: str,
+    reveal_all: bool,
+    id_tokens: List[str],
+    loc_names: List[str],
+    culprit_names: List[str],
+) -> str:
+    if not text:
+        return ""
+    cleaned = resolve_session_location_tokens(session_id, str(text), scen_key)
+    cleaned = clean_narrative_location_arrows(cleaned)
+    cleaned = sanitize_dossier_prose(cleaned)
+    if not reveal_all:
+        for tok in id_tokens:
+            cleaned = _replace_secret_term(cleaned, tok, "", exact_substring=True)
+        for nm in loc_names:
+            cleaned = _replace_secret_term(cleaned, nm, "an unknown location")
+        for cnm in culprit_names:
+            cleaned = _replace_secret_term(cleaned, cnm, "the suspect")
+        cleaned = re.sub(r"\(\s*/\s*\)|\(\s*\)", "", cleaned)
+        cleaned = sanitize_dossier_prose(cleaned)
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+
+def _resolve_v2_node_location(
+    nodes_by_id: Mapping[str, Mapping[str, Any]],
+    node_id: str,
+    fallback_loc: str,
+    session_id: int,
+    scen_key: str,
+) -> str:
+    raw = str(fallback_loc or "").strip()
+    if not raw and node_id and node_id in nodes_by_id:
+        segs: list[str] = []
+        cur: Mapping[str, Any] | None = nodes_by_id.get(node_id)
+        seen: set[str] = set()
+        while isinstance(cur, Mapping) and len(segs) < 3:
+            cid = str(cur.get("node_id") or "").strip()
+            if cid in seen:
+                break
+            seen.add(cid)
+            ntype = str(cur.get("node_type") or "").strip().upper()
+            cname = str(cur.get("name") or "").strip()
+            if cname and ntype != "REALM":
+                segs.append(cname)
+            if ntype == "ZONE":
+                break
+            pid = str(cur.get("parent_id") or "").strip()
+            cur = nodes_by_id.get(pid) if pid else None
+        if segs:
+            raw = " ➔ ".join(reversed(segs))
+    if not raw:
+        return ""
+    resolved = resolve_session_location_tokens(session_id, raw, scen_key)
+    return dedupe_location_stutter(resolved)
+
+
+def build_situation_ui_projection(
+    session_id: int,
+    quest: Mapping[str, Any],
+    dossier: Mapping[str, Any] | None,
+    *,
+    reveal_all: bool = False,
+    lang: str = "en",
+) -> dict[str, Any] | None:
+    """Build a Fog-of-War sanitized Truth Graph v2 `situation` projection for the SPA & API."""
+    if not _is_v2_situation_dossier(dossier):
+        return None
+    assert dossier is not None
+    climax = dossier.get("climax_spec") if isinstance(dossier.get("climax_spec"), Mapping) else {}
+    sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
+    climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+
+    sid = int(session_id or 0)
+    sess = db.get_session_meta(sid) if sid > 0 else {}
+    scen_key = str((sess or {}).get("scenario") or "fantasy").strip() or "fantasy"
+    eff_lang = normalize_quest_locale(
+        lang or (sess or {}).get("narration_language") or (sess or {}).get("language") or "en"
+    )
+    all_nodes = (db.get_session_world_nodes(sid) or []) if sid > 0 else []
+    nodes_by_id: dict[str, Mapping[str, Any]] = {
+        str(n.get("node_id") or "").strip(): n
+        for n in all_nodes
+        if isinstance(n, Mapping) and n.get("node_id")
+    }
+
+    (
+        raw_loc_known,
+        raw_culprit_known,
+        secret_nid,
+        secret_npc_id,
+        id_tokens,
+        loc_names,
+        culprit_names,
+    ) = _collect_v2_secret_terms(dossier, nodes_by_id)
+    is_loc_known = bool(reveal_all or raw_loc_known)
+    is_culprit_known = bool(reveal_all or raw_culprit_known)
+
+    def _scrub(val: str) -> str:
+        return _scrub_v2_prose(
+            val,
+            session_id=sid,
+            scen_key=scen_key,
+            reveal_all=reveal_all,
+            id_tokens=id_tokens,
+            loc_names=loc_names,
+            culprit_names=culprit_names,
+        )
+
+    anchors_list = [a for a in (sg.get("anchors") or []) if isinstance(a, Mapping)]
+    anchors_by_id = {str(a.get("anchor_id") or ""): a for a in anchors_list if a.get("anchor_id")}
+    alts_list = [a for a in (sg.get("alternates") or []) if isinstance(a, Mapping)]
+    alts_by_id = {str(a.get("alt_id") or ""): a for a in alts_list if a.get("alt_id")}
+
+    hidden_statuses = {"hidden", "locked", "undiscovered", "superseded"}
+    objectives_out: list[dict[str, Any]] = []
+    for idx_obj, obj in enumerate(sg.get("objectives") or []):
+        if not isinstance(obj, Mapping):
+            continue
+        obj_status = str(obj.get("status") or "active").strip().lower()
+        if not reveal_all and obj_status in hidden_statuses:
+            continue
+        oid = str(obj.get("obj_id") or obj.get("objective_id") or f"obj-{idx_obj}")
+
+        lead_items: list[Mapping[str, Any]] = []
+        seen_aids: set[str] = set()
+        for aid in (obj.get("lead_ids") or []):
+            anc = anchors_by_id.get(str(aid or ""))
+            if anc is not None and str(anc.get("anchor_id") or "") not in seen_aids:
+                seen_aids.add(str(anc.get("anchor_id") or ""))
+                lead_items.append(anc)
+        for anc in anchors_list:
+            aid_str = str(anc.get("anchor_id") or "")
+            if aid_str and aid_str not in seen_aids and str(anc.get("objective_id") or "") == oid:
+                seen_aids.add(aid_str)
+                lead_items.append(anc)
+
+        visible_leads: list[dict[str, Any]] = []
+        for anc in lead_items:
+            anc_stat = str(anc.get("status") or "open").strip().lower()
+            if not reveal_all and anc_stat in ("hidden", "locked", "undiscovered"):
+                continue
+            anc_nid = str(anc.get("node_id") or "").strip()
+            if not is_loc_known and secret_nid and anc_nid == secret_nid:
+                raw_loc, loc_disp = "", ""
+            else:
+                raw_loc = _resolve_v2_node_location(
+                    nodes_by_id,
+                    anc_nid,
+                    str(anc.get("location") or ""),
+                    sid,
+                    scen_key,
+                )
+                if not is_loc_known and raw_loc:
+                    if any(ln.lower() in raw_loc.lower() for ln in loc_names):
+                        raw_loc = ""
+                loc_disp = format_clean_location_badge(raw_loc, include_zone=True) if raw_loc else ""
+            anc_npc = str(anc.get("npc_name") or "").strip()
+            if not is_culprit_known and (
+                (secret_npc_id and str(anc.get("npc_id") or "").strip() == secret_npc_id)
+                or (anc_npc and any(cn.lower() in anc_npc.lower() for cn in culprit_names))
+            ):
+                anc_npc = ""
+            lead_out: dict[str, Any] = {
+                "anchor_id": str(anc.get("anchor_id") or ""),
+                "label": _scrub(str(anc.get("label") or "")),
+                "location": raw_loc,
+                "location_display": loc_disp,
+                "npc_name": _scrub(anc_npc) if anc_npc else "",
+                "fact_type": str(anc.get("fact_type") or ""),
+                "status": anc_stat,
+            }
+            if reveal_all or anc_stat in ("claimed", "completed"):
+                rf = _scrub(str(anc.get("reveal_fact") or ""))
+                if rf:
+                    lead_out["reveal_fact"] = rf
+            visible_leads.append(lead_out)
+
+        alt_items: list[Mapping[str, Any]] = []
+        seen_alt_ids: set[str] = set()
+        for alt_id in (obj.get("alternate_ids") or []):
+            alt = alts_by_id.get(str(alt_id or ""))
+            if alt is not None and str(alt.get("alt_id") or "") not in seen_alt_ids:
+                seen_alt_ids.add(str(alt.get("alt_id") or ""))
+                alt_items.append(alt)
+        for alt in alts_list:
+            aid_str = str(alt.get("alt_id") or "")
+            if aid_str and aid_str not in seen_alt_ids and str(alt.get("target_objective_id") or "") == oid:
+                seen_alt_ids.add(aid_str)
+                alt_items.append(alt)
+
+        visible_alts: list[dict[str, Any]] = []
+        for alt in alt_items:
+            alt_stat = str(alt.get("status") or "active").strip().lower()
+            is_disc = bool(alt.get("is_discovered", False))
+            if not reveal_all and (not is_disc or alt_stat in ("hidden", "locked", "undiscovered")):
+                continue
+            visible_alts.append(
+                {
+                    "alt_id": str(alt.get("alt_id") or ""),
+                    "label": _scrub(str(alt.get("label") or "")),
+                    "tier": str(alt.get("tier") or "tactical").strip().lower(),
+                    "method": str(alt.get("method") or ""),
+                    "status": alt_stat,
+                    "is_discovered": is_disc,
+                    "completed": alt_stat in ("completed", "done"),
+                    "failed": alt_stat == "failed",
+                    "bypassed": alt_stat == "bypassed",
+                    "locked_out": alt_stat == "locked_out",
+                }
+            )
+
+        objectives_out.append(
+            {
+                "obj_id": oid,
+                "objective_id": oid,
+                "label": _scrub(str(obj.get("label") or "")),
+                "kind": str(obj.get("kind") or ""),
+                "status": obj_status,
+                "completed": obj_status in ("completed", "done"),
+                "failed": obj_status == "failed",
+                "bypassed": obj_status == "bypassed",
+                "leads": visible_leads,
+                "alternates": visible_alts,
+            }
+        )
+
+    raw_heat = sg.get("heat") if isinstance(sg.get("heat"), Mapping) else {}
+    max_seg = max(1, int(raw_heat.get("max_segments") or 6))
+    filled = max(0, min(max_seg, int(raw_heat.get("filled") or 0)))
+    heat_enabled = bool(raw_heat.get("enabled", False))
+    status_label = ""
+    if heat_enabled and filled >= 2:
+        hit_seg = 6 if filled >= 6 else (4 if filled >= 4 else 2)
+        th_info = get_threat_threshold_text(hit_seg, eff_lang)
+        status_label = sanitize_dossier_prose(
+            re.sub(r"\b\d+/\d+\b", "", str(th_info.get("title") or "")).strip()
+        )
+    heat_out: dict[str, Any] = {
+        "enabled": heat_enabled,
+        "filled": filled,
+        "max_segments": max_seg,
+        "engaged": bool(raw_heat.get("engaged", False)),
+        "paused": bool(raw_heat.get("paused", False)),
+        "status_label": status_label,
+    }
+
+    twist = dict(dossier.get("twist_spec") or {})
+    twist_visible = bool(twist.get("has_twist") and (reveal_all or twist.get("is_discovered")))
+    uncovered_twist = (
+        {
+            "is_discovered": True,
+            "twist_type": str(twist.get("twist_type") or ""),
+            "summary": _scrub(str(twist.get("summary") or "")),
+        }
+        if twist_visible
+        else None
+    )
+
+    climax_out: dict[str, Any] = {
+        "is_location_known": is_loc_known,
+        "is_culprit_known": is_culprit_known,
+        "completed": bool(climax_sg.get("completed", False)),
+        "sequence_broken": bool(climax_sg.get("sequence_broken", False)),
+    }
+    if is_loc_known:
+        climax_out["node_id"] = secret_nid
+        c_loc_raw = _resolve_v2_node_location(
+            nodes_by_id,
+            secret_nid,
+            str(climax.get("location") or ""),
+            sid,
+            scen_key,
+        )
+        climax_out["location"] = c_loc_raw
+        climax_out["location_display"] = format_clean_location_badge(c_loc_raw, include_zone=True) if c_loc_raw else ""
+    if is_culprit_known:
+        climax_out["culprit_npc_id"] = secret_npc_id
+        c_name = _scrub(str(climax.get("true_culprit") or climax.get("target_npc") or ""))
+        if c_name:
+            climax_out["culprit_name"] = c_name
+
+    situation_out: dict[str, Any] = {
+        "schema_version": 2,
+        "tier": str(sg.get("tier") or dossier.get("family_tier") or "bounty_gig"),
+        "engine": str(sg.get("engine") or dossier.get("engine") or ""),
+        "status": str(sg.get("status") or "active"),
+        "goal_summary": _scrub(str(sg.get("goal_summary") or quest.get("objective") or "")),
+        "objectives": objectives_out,
+        "heat": heat_out,
+        "uncovered_twist": uncovered_twist,
+        "climax": climax_out,
+    }
+    if reveal_all:
+        situation_out["unknowns"] = copy.deepcopy(list(sg.get("unknowns") or []))
+    return situation_out
+
+
 def redact_quest_for_fog_of_war(
     session_id: int,
     quest: Dict[str, Any],
@@ -1374,14 +1773,53 @@ def redact_quest_for_fog_of_war(
     dos = q_out.get("dossier")
     fow = build_fog_of_war_quest_payload(session_id, q_out, dossier=dos, reveal_all=reveal_all)
     q_out["fow"] = fow
+    if isinstance(fow.get("situation"), dict):
+        q_out["situation"] = fow["situation"]
     q_out.pop("dossier", None)
     q_out.pop("quest_notes", None)
     q_out.pop("sub_objectives_json", None)
     q_out.pop("anomaly_blueprint", None)
     q_out.pop("anomaly_blueprint_json", None)
 
-    q_out["title"] = sanitize_dossier_prose(str(q_out.get("title") or ""))
-    q_out["objective"] = sanitize_dossier_prose(str(q_out.get("objective") or ""))
+    sess_red = db.get_session_meta(session_id) or {} if session_id else {}
+    scen_red = str(sess_red.get("scenario") or "fantasy").strip() or "fantasy"
+    is_v2_red = _is_v2_situation_dossier(dos)
+    if is_v2_red and not reveal_all and isinstance(dos, Mapping):
+        nodes_red = {
+            str(n.get("node_id") or "").strip(): n
+            for n in (db.get_session_world_nodes(session_id) or [])
+            if isinstance(n, Mapping) and n.get("node_id")
+        } if session_id else {}
+        v2_loc_known, v2_culp_known, _, _, v2_id_toks, v2_loc_nms, v2_culp_nms = _collect_v2_secret_terms(dos, nodes_red)
+        q_out["title"] = _scrub_v2_prose(
+            str(q_out.get("title") or ""),
+            session_id=session_id,
+            scen_key=scen_red,
+            reveal_all=False,
+            id_tokens=v2_id_toks,
+            loc_names=v2_loc_nms,
+            culprit_names=v2_culp_nms,
+        )
+        q_out["objective"] = _scrub_v2_prose(
+            str(q_out.get("objective") or ""),
+            session_id=session_id,
+            scen_key=scen_red,
+            reveal_all=False,
+            id_tokens=v2_id_toks,
+            loc_names=v2_loc_nms,
+            culprit_names=v2_culp_nms,
+        )
+        if not v2_loc_known:
+            q_out["target_location"] = "Hidden Lair"
+            for loc_k in ("static_target_location", "effective_location"):
+                if loc_k in q_out:
+                    q_out[loc_k] = "Hidden Lair"
+            q_out.pop("live_scheduled_location", None)
+        if not v2_culp_known:
+            q_out["target_npc"] = ""
+    else:
+        q_out["title"] = sanitize_dossier_prose(str(q_out.get("title") or ""))
+        q_out["objective"] = sanitize_dossier_prose(str(q_out.get("objective") or ""))
     q_out["is_peak_chapter"] = bool(fow.get("is_peak_chapter"))
     if q_out.get("is_story_quest"):
         q_out["deadline_day"] = None
@@ -1390,7 +1828,6 @@ def redact_quest_for_fog_of_war(
     raw_subs = list(q_out.get("sub_objectives") or [])
     filtered_subs: List[Dict[str, Any]] = []
     climax_unlocked = bool((fow.get("climax") or {}).get("is_unlocked", True))
-    sess_red = db.get_session(session_id) or {} if session_id else {}
     lang_red = str(sess_red.get("narration_language") or sess_red.get("language") or "en").strip().lower() or "en"
     masked_teaser_red = get_masked_climax_teaser(
         str((dos or {}).get("engine") or q_out.get("engine") or "MYSTERY_CASE"),
@@ -1789,16 +2226,27 @@ def build_fog_of_war_quest_payload(
             "bypass_unlocked": bool(climax.get("bypass_unlocked")),
         }
 
+    is_v2_dos = _is_v2_situation_dossier(dos)
+    sg_v2 = (climax.get("situation_graph") or {}) if is_v2_dos else {}
+    climax_sg_v2 = (sg_v2.get("climax") or {}) if isinstance(sg_v2.get("climax"), Mapping) else {}
+    climax_loc_known = bool(reveal_all or climax_sg_v2.get("is_location_known", False)) if is_v2_dos else climax_unlocked
+    climax_culprit_known = bool(reveal_all or climax_sg_v2.get("is_culprit_known", False)) if is_v2_dos else climax_unlocked
+
     suspect_pool: List[str] = []
     cb = dos.get("cast_bindings") or {}
     if quest_supports_suspect_accusation(quest, dos):
-        if reveal_all or climax_unlocked or twist_visible:
+        if reveal_all or (climax_culprit_known and (climax_unlocked or twist_visible)):
             for r_key in ("target", "accomplice", "client", "informant"):
                 cb_entry = cb.get(r_key)
                 nm = str(cb_entry.get("name") or "").strip() if isinstance(cb_entry, dict) else ""
                 if nm and not _is_anomalous_or_nonperson_actor(cb_entry, nm, quest) and nm not in suspect_pool:
                     suspect_pool.append(nm)
         else:
+            hidden_culp_low = (
+                str(climax.get("true_culprit") or "").strip().lower()
+                if (is_v2_dos and not climax_culprit_known)
+                else ""
+            )
             known_npcs: set[str] = set()
             clue_linked_npcs: set[str] = set()
             q_id_cmp = str(quest.get("quest_id") or dos.get("quest_id") or "").strip()
@@ -1825,6 +2273,8 @@ def build_fog_of_war_quest_payload(
                 if not nm or _is_anomalous_or_nonperson_actor(cb_entry, nm, quest):
                     continue
                 nm_low = nm.lower()
+                if hidden_culp_low and nm_low == hidden_culp_low:
+                    continue
                 if r_key == "client" and nm_low not in clue_linked_npcs:
                     continue
                 if nm_low in known_npcs and nm not in suspect_pool:
@@ -1837,16 +2287,29 @@ def build_fog_of_war_quest_payload(
     )
     threat_clock_view = get_threat_clock_view(dos, session=sess_for_tc, quest=quest, lang=lang_for_tc)
     climax_teaser_out = get_masked_climax_teaser(str(dos.get("engine") or quest.get("engine") or "MYSTERY_CASE"), climax, lang=lang_for_tc)
+    situation_ui = (
+        build_situation_ui_projection(
+            session_id,
+            quest,
+            dos,
+            reveal_all=reveal_all,
+            lang=lang_for_tc,
+        )
+        if is_v2_dos
+        else None
+    )
+    eff_alert_level = int((situation_ui or {}).get("heat", {}).get("filled") or 0) if situation_ui is not None else int(dos.get("alert_level") or 0)
+    eff_max_alert = int((situation_ui or {}).get("heat", {}).get("max_segments") or 6) if situation_ui is not None else int(dos.get("max_alert") or 4)
 
-    return {
+    fow_payload: Dict[str, Any] = {
         "dossier_stage": "compiled",
         "has_structured_objectives": has_structured,
         "is_peak_chapter": bool(climax.get("is_peak_chapter")),
         "engine": dos.get("engine") or "",
         "family_tier": dos.get("family_tier") or "bounty",
         "danger_tier": int(dos.get("danger_tier") or 1),
-        "alert_level": int(dos.get("alert_level") or 0),
-        "max_alert": int(dos.get("max_alert") or 4),
+        "alert_level": eff_alert_level,
+        "max_alert": eff_max_alert,
         "threat_clock": threat_clock_view,
         "engaged_flag": int(dos.get("engaged_flag") or 0),
         "rescue_shield_used": int(dos.get("rescue_shield_used") or 0),
@@ -1857,11 +2320,11 @@ def build_fog_of_war_quest_payload(
         "climax": {
             "gate_type": climax.get("gate_type") or "open",
             "is_unlocked": climax_unlocked,
-            "location": climax.get("location") if climax_unlocked else climax_teaser_out,
+            "location": climax.get("location") if climax_loc_known else climax_teaser_out,
             "masked_climax_teaser": climax_teaser_out,
-            "true_culprit": climax.get("true_culprit") if climax_unlocked else "",
+            "true_culprit": climax.get("true_culprit") if climax_culprit_known else "",
             "has_boss_encounter": climax.get("boss_sheet") is not None,
-            "boss_name": sanitize_dossier_prose(str((climax.get("boss_sheet") or {}).get("name") or "")) if climax_unlocked and climax.get("boss_sheet") else "",
+            "boss_name": sanitize_dossier_prose(str((climax.get("boss_sheet") or {}).get("name") or "")) if climax_culprit_known and climax.get("boss_sheet") else "",
             "reinforcements_count": len(climax.get("reinforcements") or []),
             "aid_dc_reduction": int(climax.get("aid_dc_reduction") or 0),
             "bypass_unlocked": bool(climax.get("bypass_unlocked")),
@@ -1898,6 +2361,9 @@ def build_fog_of_war_quest_payload(
         "suspect_pool": suspect_pool,
         "clue_pair_hints_available": len(dos.get("clue_graph") or []) >= 2,
     }
+    if situation_ui is not None:
+        fow_payload["situation"] = situation_ui
+    return fow_payload
 
 
 def build_fog_of_war_quest_prompt_block(

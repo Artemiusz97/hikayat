@@ -70,6 +70,107 @@ def _merge_dedup_state_event(
     return out
 
 
+def _rebase_situation_graph_snapshot(snap_sg: Any, new_sg: Any) -> Any:
+    """Rebase untouched Truth Graph v2 phrasing while preserving all progress and Heat state."""
+    if not isinstance(snap_sg, dict) or not isinstance(new_sg, dict):
+        return snap_sg
+    out = copy.deepcopy(snap_sg)
+
+    sg_status = str(out.get("status") or "active").strip().lower()
+    climax_out = out.get("climax") if isinstance(out.get("climax"), dict) else {}
+    if sg_status == "active" and not out.get("touched") and not climax_out.get("completed"):
+        for top_key in ("goal_summary", "phrasing_source"):
+            if new_sg.get(top_key):
+                out[top_key] = copy.deepcopy(new_sg[top_key])
+
+    # Objectives: update phrasing only for untouched, unprogressed objectives
+    new_objs: dict[str, dict[str, Any]] = {}
+    for idx, raw_obj in enumerate(new_sg.get("objectives") or []):
+        if isinstance(raw_obj, dict):
+            oid = str(raw_obj.get("obj_id") or raw_obj.get("objective_id") or idx)
+            new_objs[oid] = raw_obj
+    snap_objs = out.get("objectives")
+    if isinstance(snap_objs, list):
+        for idx, obj in enumerate(snap_objs):
+            if not isinstance(obj, dict):
+                continue
+            oid = str(obj.get("obj_id") or obj.get("objective_id") or idx)
+            src_obj = new_objs.get(oid)
+            if not src_obj:
+                continue
+            obj_stat = str(obj.get("status") or "active").strip().lower()
+            is_progressed = bool(
+                obj.get("touched")
+                or obj.get("completed")
+                or obj.get("bypassed")
+                or obj.get("failed")
+                or obj.get("superseded_by")
+                or obj_stat not in ("active", "hidden", "")
+            )
+            if is_progressed:
+                continue
+            for field in ("label", "title", "text"):
+                if field in src_obj and src_obj[field] is not None:
+                    obj[field] = copy.deepcopy(src_obj[field])
+
+    # Anchors: update phrasing only for untouched, open, unlinked anchors
+    new_ancs: dict[str, dict[str, Any]] = {}
+    for idx, raw_anc in enumerate(new_sg.get("anchors") or []):
+        if isinstance(raw_anc, dict):
+            aid = str(raw_anc.get("anchor_id") or idx)
+            new_ancs[aid] = raw_anc
+    snap_ancs = out.get("anchors")
+    if isinstance(snap_ancs, list):
+        for idx, anc in enumerate(snap_ancs):
+            if not isinstance(anc, dict):
+                continue
+            aid = str(anc.get("anchor_id") or idx)
+            src_anc = new_ancs.get(aid)
+            if not src_anc:
+                continue
+            anc_stat = str(anc.get("status") or "open").strip().lower()
+            is_progressed = bool(
+                anc.get("touched")
+                or anc.get("clue_id") is not None
+                or anc_stat not in ("open", "active", "")
+            )
+            if is_progressed:
+                continue
+            for field in ("label", "reveal_fact"):
+                if field in src_anc and src_anc[field] is not None:
+                    anc[field] = copy.deepcopy(src_anc[field])
+
+    # Alternates: update phrasing only for untouched, undiscovered, unprogressed alternates
+    new_alts: dict[str, dict[str, Any]] = {}
+    for idx, raw_alt in enumerate(new_sg.get("alternates") or []):
+        if isinstance(raw_alt, dict):
+            alt_id = str(raw_alt.get("alt_id") or idx)
+            new_alts[alt_id] = raw_alt
+    snap_alts = out.get("alternates")
+    if isinstance(snap_alts, list):
+        for idx, alt in enumerate(snap_alts):
+            if not isinstance(alt, dict):
+                continue
+            alt_id = str(alt.get("alt_id") or idx)
+            src_alt = new_alts.get(alt_id)
+            if not src_alt:
+                continue
+            alt_stat = str(alt.get("status") or "active").strip().lower()
+            is_progressed = bool(
+                alt.get("touched")
+                or alt.get("is_discovered")
+                or alt.get("completed")
+                or alt_stat not in ("active", "open", "")
+            )
+            if is_progressed:
+                continue
+            if "label" in src_alt and src_alt["label"] is not None:
+                alt["label"] = copy.deepcopy(src_alt["label"])
+
+    # unknowns (resolved/resolved_by), climax state, and heat are intentionally preserved verbatim
+    return out
+
+
 def _rebase_climax_snapshot(snap: Any, new_climax: Any) -> Any:
     if not isinstance(snap, dict) or not isinstance(new_climax, dict):
         return snap
@@ -77,6 +178,11 @@ def _rebase_climax_snapshot(snap: Any, new_climax: Any) -> Any:
     for top_key in ("main_objective_text", "title", "objective", "masked_climax_teaser"):
         if new_climax.get(top_key):
             out[top_key] = new_climax[top_key]
+    if isinstance(out.get("situation_graph"), dict) and isinstance(new_climax.get("situation_graph"), dict):
+        out["situation_graph"] = _rebase_situation_graph_snapshot(
+            out["situation_graph"],
+            new_climax["situation_graph"],
+        )
     if isinstance(new_climax.get("earned_clearance_locations"), list):
         existing_cl = [str(x) for x in (out.get("earned_clearance_locations") or []) if x]
         for loc_c in new_climax["earned_clearance_locations"]:
@@ -461,6 +567,7 @@ def upsert_quest_dossier(
             from ..quests import sync_quest_projection_from_dossier
 
             sync_quest_projection_from_dossier(session_id, str(qid), dossier=saved, conn=c)
+            saved = get_quest_dossier(session_id, str(qid), conn=c) or saved
         return saved
 
     if conn is not None:

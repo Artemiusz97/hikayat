@@ -64,6 +64,7 @@ from .quests.quest_agency import (
     evaluate_schedule_curfew_and_coop_precedence,
     redact_quest_for_fog_of_war,
     build_fog_of_war_quest_payload,
+    build_situation_ui_projection,
     build_fog_of_war_quest_prompt_block,
     format_fow_dossier_for_narrator,
 )

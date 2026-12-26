@@ -173,6 +173,19 @@ def _build_quests_payload(
             dossier=_saved_dos,
             reveal_all=reveal_all,
         )
+        _sit_proj = (q.get("fow_dossier") or {}).get("situation")
+        if _sit_proj is None and _saved_dos is not None:
+            _sit_proj = game_engine.build_situation_ui_projection(
+                session_id,
+                q,
+                _saved_dos,
+                reveal_all=reveal_all,
+                lang=resolve_session_ui_language(session, user_settings=settings),
+            )
+        if _sit_proj is not None:
+            q["situation"] = _sit_proj
+        else:
+            q.pop("situation", None)
         if reveal_all:
             if _saved_dos is not None:
                 q["dossier"] = _saved_dos
