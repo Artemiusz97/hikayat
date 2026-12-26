@@ -4,6 +4,8 @@ import copy
 import logging
 from typing import Dict, Any, Optional
 
+from mechanics.system.elements import resolve_canonical_element
+
 log = logging.getLogger(__name__)
 
 _ACTIVE_EMPOWERED_SPELLS_CTX: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar(
@@ -793,6 +795,19 @@ def _default_spell_init_priority(spell: Dict[str, Any]) -> int:
     return 0
 
 
+def get_spell_canonical_element(spell_or_id: Any) -> str:
+    """Resolve a spell dict or spell ID onto its canonical element/damage channel."""
+    spell_obj: Optional[Dict[str, Any]]
+    if isinstance(spell_or_id, dict):
+        spell_obj = spell_or_id
+    elif isinstance(spell_or_id, str):
+        spell_obj = get_spell(spell_or_id)
+    else:
+        spell_obj = None
+    raw_dt = (spell_obj or {}).get("damage_type") or "magical"
+    return resolve_canonical_element(str(raw_dt))
+
+
 for spell_id, spell in SPELL_REGISTRY.items():
     if "init_priority" not in spell or spell.get("init_priority") not in (-25, 0, 20):
         spell["init_priority"] = _default_spell_init_priority(spell)
@@ -801,11 +816,17 @@ for spell_id, spell in SPELL_REGISTRY.items():
             "discipline": spell.get("discipline", "attack"),
             "school": spell.get("school", "Evocation"),
             "element": spell.get("damage_type", "magical"),
+            "canonical_element": resolve_canonical_element(spell.get("damage_type", "magical")),
             "target_type": spell.get("target_type", "single"),
             "tier": spell.get("tier", 3),
             "delivery": "ranged_projectile" if spell.get("target_type") == "single" else "ranged_aoe",
             "status_infliction": [spell["status_ailment"]] if spell.get("status_ailment") else []
         }
+    elif isinstance(spell.get("tags"), dict):
+        spell["tags"].setdefault(
+            "canonical_element",
+            resolve_canonical_element(spell.get("damage_type", "magical")),
+        )
 
     # Inject streamlined targeting metadata for spells that don't yet have it
     tt = spell.get("target_type", "single")
@@ -844,6 +865,11 @@ def register_spell(spell_def: Dict[str, Any]) -> None:
     if "id" in spell_def:
         if "init_priority" not in spell_def or spell_def.get("init_priority") not in (-25, 0, 20):
             spell_def["init_priority"] = _default_spell_init_priority(spell_def)
+        if isinstance(spell_def.get("tags"), dict):
+            spell_def["tags"].setdefault(
+                "canonical_element",
+                resolve_canonical_element(spell_def.get("damage_type", "magical")),
+            )
         # Guarantee streamlined targeting metadata exists
         tt = spell_def.get("target_type", "single")
         if "acc_mod" not in spell_def:

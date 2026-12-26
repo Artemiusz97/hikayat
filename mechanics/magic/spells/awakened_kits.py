@@ -122,11 +122,21 @@ MEDIUM_META: Dict[str, Dict[str, str]] = {
     },
 }
 
+from mechanics.system.elements import (
+    map_element_to_anomalous_domain,
+    resolve_canonical_element,
+)
 from mechanics.world.anomalies.anomaly_engine import normalize_anomaly_element
 
 
 def normalize_anomalous_attribute(attr: Optional[str], fallback: str = "physical") -> str:
-    return normalize_anomaly_element(attr, fallback=fallback)
+    safe_fallback = fallback if fallback in ANOMALOUS_ATTRIBUTES else "physical"
+    if not attr:
+        return safe_fallback
+    domain = map_element_to_anomalous_domain(resolve_canonical_element(attr))
+    if domain in ANOMALOUS_ATTRIBUTES:
+        return domain
+    return normalize_anomaly_element(attr, fallback=safe_fallback)
 
 
 def derive_default_3axis(

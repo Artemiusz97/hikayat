@@ -144,6 +144,10 @@ STATUS_REGISTRY: Dict[str, Dict[str, Any]] = {
     "exposed": _reg_entry(category="debuff", damage_taken_mult=1.15),
     "weakness implant": _reg_entry(category="debuff", damage_taken_mult=1.20),
     "disrupted": _reg_entry(category="debuff", acc_flat=-12, mp_cost_add=2, damage_dealt_mult=0.90),
+    "disoriented": _reg_entry(category="debuff", acc_flat=-8, eva_flat=-8),
+    "shaken": _reg_entry(category="debuff", damage_dealt_mult=0.90),
+    "confused": _reg_entry(category="debuff", acc_flat=-10, eva_flat=-8, crit_flat=-6, hard_cc=False),
+    "soaked": _reg_entry(category="weather"),
     "shocked": _reg_entry(category="debuff", init_flat=-10, acc_flat=-8, damage_taken_mult=1.10),
     "blinded": _reg_entry(category="debuff", acc_flat=-20),
     "swarmed": _reg_entry(category="debuff", acc_flat=-10),
@@ -562,6 +566,41 @@ def _evict_oldest_status_if_full(effects_list: List[Any], max_count: int = MAX_A
         effects_list.pop(evict_idx)
 
 
+_STATUS_RESIST_CAP = 0.80
+
+
+def _resolve_status_resist_ratio(
+    attrs: Mapping[str, Any],
+    key: str,
+    *,
+    status_res: Optional[Mapping[str, Any]] = None,
+    entity: Optional[Mapping[str, Any]] = None,
+) -> float:
+    """Resolve stun_res/knockdown_res/hazard_res from explicit status_res arg, nested status_res, or top-level keys."""
+    if isinstance(status_res, Mapping) and key in status_res and status_res.get(key) is not None:
+        try:
+            return max(0.0, min(_STATUS_RESIST_CAP, float(status_res.get(key) or 0.0) / 100.0))
+        except (TypeError, ValueError):
+            return 0.0
+    candidates: List[float] = []
+    sources: List[Mapping[str, Any]] = []
+    if isinstance(attrs.get("status_res"), Mapping):
+        sources.append(attrs["status_res"])
+    sources.append(attrs)
+    if isinstance(entity, Mapping):
+        if isinstance(entity.get("status_res"), Mapping):
+            sources.append(entity["status_res"])
+        sources.append(entity)
+    for src in sources:
+        if key in src and src.get(key) is not None:
+            try:
+                candidates.append(float(src.get(key) or 0.0))
+            except (TypeError, ValueError):
+                continue
+    pct = max(candidates) if candidates else 0.0
+    return max(0.0, min(_STATUS_RESIST_CAP, pct / 100.0))
+
+
 def apply_status_effect(
     entity: Dict[str, Any],
     effect: Union[str, Dict[str, Any], StatusEffectInstance],
@@ -569,6 +608,8 @@ def apply_status_effect(
     target_attrs: Optional[Dict[str, Any]] = None,
     combat_log: Optional[List[str]] = None,
     rng: Optional[random.Random] = None,
+    *,
+    status_res: Optional[Mapping[str, Any]] = None,
 ) -> bool:
     """Applies a status effect to an entity with immunity checks and stacking rules.
 
@@ -612,7 +653,7 @@ def apply_status_effect(
             if combat_log is not None:
                 combat_log.append(f"🛡️ **{target_name}**'s sealed Hazmat gear repelled the toxic hazard (*{instance['name']}*)!")
             return False
-        hazard_resist = max(0.0, min(0.75, float(attrs.get("hazard_res", 0) or 0) / 100.0))
+        hazard_resist = _resolve_status_resist_ratio(attrs, "hazard_res", status_res=status_res, entity=entity)
         if hazard_resist > 0.0:
             _rng = rng if rng is not None else random
             if _rng.random() < hazard_resist:
@@ -629,7 +670,7 @@ def apply_status_effect(
             return False
 
     if "stun" in name_lower or "paralyz" in name_lower:
-        stun_resist = max(0.0, min(0.75, float(attrs.get("stun_res", 0) or 0) / 100.0))
+        stun_resist = _resolve_status_resist_ratio(attrs, "stun_res", status_res=status_res, entity=entity)
         if stun_resist > 0.0:
             _rng = rng if rng is not None else random
             if _rng.random() < stun_resist:
@@ -639,7 +680,7 @@ def apply_status_effect(
                 return False
 
     if any(k in name_lower for k in ("prone", "knockdown", "crippl")):
-        kd_resist = max(0.0, min(0.75, float(attrs.get("knockdown_res", 0) or 0) / 100.0))
+        kd_resist = _resolve_status_resist_ratio(attrs, "knockdown_res", status_res=status_res, entity=entity)
         if kd_resist > 0.0:
             _rng = rng if rng is not None else random
             if _rng.random() < kd_resist:

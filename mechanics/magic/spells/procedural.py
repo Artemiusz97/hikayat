@@ -16,6 +16,8 @@ import json
 import random
 from typing import Dict, Any, List, Optional
 
+from mechanics.system.elements import resolve_attack_subtype, resolve_canonical_element
+
 # -----------------------------------------------------------------------------
 # 1. D&D 8 SCHOOLS OF MAGIC TAXONOMY
 # -----------------------------------------------------------------------------
@@ -640,6 +642,49 @@ def normalize_scenario_key(scenario: str) -> str:
         return "dark_fantasy"
     return "fantasy"
 
+_CANONICAL_TO_DND_DAMAGE: Dict[str, str] = {
+    "fire": "fire",
+    "water": "water",
+    "wind": "wind",
+    "earth": "earth",
+    "ice": "cold",
+    "electric": "lightning",
+    "bio": "poison",
+    "arcane": "force",
+    "holy": "radiant",
+    "dark": "necrotic",
+    "psychic": "psychic",
+    "physical": "bludgeoning",
+}
+
+
+def _resolve_dnd_damage_type(element: Optional[str]) -> Optional[str]:
+    if not element:
+        return None
+    raw_low = str(element).lower().strip()
+    if not raw_low:
+        return None
+    if raw_low in DND_DAMAGE_TYPES:
+        return raw_low
+    if raw_low == "thunder_bolt":
+        return "lightning"
+    if raw_low == "biological":
+        return "poison"
+    if raw_low == "void_rift":
+        return "force"
+    if raw_low == "kinetic":
+        return "bludgeoning"
+    subtype = resolve_attack_subtype(raw_low)
+    if subtype == "slash":
+        return "slashing"
+    if subtype == "thrust":
+        return "piercing"
+    if subtype == "blunt":
+        return "bludgeoning"
+    canon = resolve_canonical_element(raw_low)
+    return _CANONICAL_TO_DND_DAMAGE.get(canon, raw_low)
+
+
 def generate_spell_name(
     school: str,
     element: str,
@@ -652,18 +697,9 @@ def generate_spell_name(
     scen_key = normalize_scenario_key(scenario)
     affix_data = SCENARIO_SPELL_AFFIXES.get(scen_key, SCENARIO_SPELL_AFFIXES["fantasy"])
 
-    if element:
-        elem_lower = str(element).lower().strip()
-        if elem_lower in ("dark", "shadow"):
-            element = "necrotic"
-        elif elem_lower in ("magical", "arcane"):
-            element = "force"
-        elif elem_lower in ("stone", "terra"):
-            element = "earth"
-        elif elem_lower in ("gale", "air", "aero"):
-            element = "wind"
-        elif elem_lower in ("hydro", "aqua"):
-            element = "water"
+    resolved_elem = _resolve_dnd_damage_type(element)
+    if resolved_elem:
+        element = resolved_elem
 
     elem_info = DND_DAMAGE_TYPES.get(element, DND_DAMAGE_TYPES["force"])
     shape_info = DND_SHAPES.get(shape, DND_SHAPES["bolt"])
@@ -738,31 +774,8 @@ def generate_procedural_spell(
             school = random.choice(list(DND_SCHOOLS.keys()))
     school_info = DND_SCHOOLS[school]
 
-    # 2. Element selection (with canonical alias resolution)
-    if element:
-        elem_lower = str(element).lower().strip()
-        if elem_lower in ("dark", "shadow"):
-            element = "necrotic"
-        elif elem_lower in ("magical", "arcane"):
-            element = "force"
-        elif elem_lower in ("shock", "electric", "electricity", "thunder_bolt"):
-            element = "lightning"
-        elif elem_lower in ("ice", "frost", "cryo"):
-            element = "cold"
-        elif elem_lower in ("holy", "sacred", "light"):
-            element = "radiant"
-        elif elem_lower in ("stone", "terra"):
-            element = "earth"
-        elif elem_lower in ("gale", "air", "aero"):
-            element = "wind"
-        elif elem_lower in ("hydro", "aqua"):
-            element = "water"
-        elif elem_lower in ("bio", "biological", "spore", "venom"):
-            element = "poison"
-        elif elem_lower in ("aether", "hume", "void_rift"):
-            element = "force"
-        elif elem_lower in ("physical", "kinetic"):
-            element = "bludgeoning"
+    # 2. Element selection (normalized via canonical elemental registry)
+    element = _resolve_dnd_damage_type(element)
     if not element or element not in DND_DAMAGE_TYPES:
         element = random.choice(school_info["default_damage_types"])
     elem_info = DND_DAMAGE_TYPES[element]

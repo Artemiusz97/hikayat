@@ -5,6 +5,17 @@ Combat formulas, DC calculation, damage modifiers, and status effect logic.
 from typing import Any, Mapping, Optional, Union
 import random
 
+from mechanics.system.elements import (
+    DAMAGE_TYPE_ALIASES,
+    TYPE_AFFINITIES,
+    get_damage_type_aliases,
+    is_elemental_or_metaphysical,
+    is_elemental_type,
+    map_element_to_anomalous_domain,
+    matches_damage_type,
+    resolve_canonical_element,
+)
+
 def calculate_opposed_dc(player_stat_val: int, enemy_stat_val: int, player_luk: int = 5) -> int:
     """Calculates dynamic DC requirement (2-12) based on Player Stat vs Enemy Stat."""
     luk_bonus = max(0, (player_luk - 5) // 2)
@@ -86,137 +97,6 @@ def resolve_attack_roll(
         "crit_chance": eff_crit,
     }
 
-TYPE_AFFINITIES: dict[str, dict[str, float]] = {
-    "slash": {
-        "plate": 0.70, "chainmail": 0.70, "ceramic": 0.75, "composite": 0.75,
-        "magic_robe": 1.30, "unarmored": 1.30, "clothes": 1.30, "leather": 1.00, "kevlar": 1.00
-    },
-    "thrust": {
-        "chainmail": 1.30, "leather": 1.15, "plate": 0.80, "composite": 0.80,
-        "magic_robe": 1.20, "unarmored": 1.20, "clothes": 1.20, "ceramic": 0.85
-    },
-    "hack": {
-        "plate": 1.20, "chainmail": 1.30, "leather": 1.10, "composite": 1.10,
-        "magic_robe": 1.15, "unarmored": 1.20, "clothes": 1.20
-    },
-    "blunt": {
-        "plate": 1.20, "chainmail": 1.30, "ceramic": 1.25, "composite": 1.15,
-        "magic_robe": 1.00, "unarmored": 1.10, "clothes": 1.10, "leather": 1.10
-    },
-    "ranged": {
-        "kevlar": 0.70, "plate": 0.75, "composite": 0.70,
-        "magic_robe": 1.30, "unarmored": 1.30, "clothes": 1.30, "chainmail": 0.80, "leather": 0.90
-    },
-    "explosive": {
-        "power_armor": 0.80, "composite": 0.75, "unarmored": 1.40,
-        "magic_robe": 1.40, "clothes": 1.40, "leather": 1.25
-    },
-    "magical": {
-        "magic_robe": 0.60, "leather": 1.00, "chainmail": 1.00, "plate": 1.10, "unarmored": 1.20
-    },
-    "shock": {
-        "plate": 1.40, "chainmail": 1.30, "magic_robe": 0.60, "power_armor": 1.30, "unarmored": 1.10
-    },
-    "lightning": {
-        "plate": 1.40, "chainmail": 1.30, "magic_robe": 0.60, "power_armor": 1.30, "unarmored": 1.10
-    },
-    "fire": {
-        "leather": 1.25, "magic_robe": 0.60, "unarmored": 1.30, "clothes": 1.30, "plate": 0.90
-    },
-    "ice": {
-        "leather": 0.85, "magic_robe": 0.65, "plate": 1.20, "unarmored": 1.20
-    },
-    "water": {
-        "magic_robe": 0.70, "plate": 1.10, "unarmored": 1.10
-    },
-    "earth": {
-        "magic_robe": 1.10, "plate": 0.80, "chainmail": 0.90, "unarmored": 1.20
-    },
-    "wind": {
-        "magic_robe": 0.70, "plate": 0.80, "leather": 1.10, "unarmored": 1.20
-    },
-    "poison": {
-        "plate": 0.70, "power_armor": 0.50, "unarmored": 1.40, "clothes": 1.40, "magic_robe": 1.00
-    },
-    "holy": {
-        "magic_robe": 0.60, "unarmored": 1.10, "plate": 0.90
-    },
-    "dark": {
-        "magic_robe": 0.60, "plate": 1.20, "unarmored": 1.20
-    },
-    "energy": {
-        "power_armor": 0.80, "composite": 0.80, "magic_robe": 0.70, "ceramic": 0.80
-    },
-    "electric": {
-        "plate": 1.40, "chainmail": 1.30, "magic_robe": 0.60, "power_armor": 1.30, "unarmored": 1.10
-    },
-    "bio": {
-        "plate": 0.70, "power_armor": 0.50, "unarmored": 1.40, "clothes": 1.40, "magic_robe": 1.00
-    },
-    "aether": {
-        "magic_robe": 0.85, "plate": 1.15, "power_armor": 1.15, "unarmored": 1.15
-    }
-}
-
-DAMAGE_TYPE_ALIASES: dict[str, set[str]] = {
-    "slash": {"slash", "slashing", "hack"},
-    "slashing": {"slash", "slashing", "hack"},
-    "hack": {"slash", "slashing", "hack"},
-    "thrust": {"thrust", "pierce", "piercing", "stabbing"},
-    "pierce": {"thrust", "pierce", "piercing", "stabbing"},
-    "piercing": {"thrust", "pierce", "piercing", "stabbing"},
-    "stabbing": {"thrust", "pierce", "piercing", "stabbing"},
-    "blunt": {"blunt", "strike", "crush", "crushing", "slam", "bludgeoning"},
-    "bludgeoning": {"blunt", "strike", "crush", "crushing", "slam", "bludgeoning"},
-    "ranged": {"ranged", "ballistic", "shot", "bullet", "arrow"},
-    "ballistic": {"ranged", "ballistic", "shot", "bullet", "arrow"},
-    "fire": {"fire", "flame", "burn", "heat"},
-    "ice": {"ice", "cold", "frost", "chill"},
-    "cold": {"ice", "cold", "frost", "chill"},
-    "frost": {"ice", "cold", "frost", "chill"},
-    "shock": {"shock", "lightning", "electric", "electricity"},
-    "lightning": {"shock", "lightning", "electric", "electricity"},
-    "electric": {"shock", "lightning", "electric", "electricity"},
-    "bio": {"bio", "poison", "toxic", "venom", "acid", "corrosive"},
-    "poison": {"bio", "poison", "toxic", "venom", "acid", "corrosive"},
-    "acid": {"bio", "poison", "toxic", "venom", "acid", "corrosive"},
-    "aether": {"aether", "hume", "rift"},
-    "holy": {"holy", "radiant", "divine", "sacred"},
-    "dark": {"dark", "shadow", "necrotic", "void", "evil"},
-    "energy": {"energy", "plasma", "laser"},
-    "water": {"water", "aqua", "hydro", "tidal", "ocean", "torrent", "rain"},
-    "aqua": {"water", "aqua", "hydro", "tidal", "ocean", "torrent", "rain"},
-    "earth": {"earth", "stone", "rock", "terra", "geomantic", "boulder", "ground"},
-    "stone": {"earth", "stone", "rock", "terra", "geomantic", "boulder", "ground"},
-    "terra": {"earth", "stone", "rock", "terra", "geomantic", "boulder", "ground"},
-    "wind": {"wind", "air", "gale", "tempest", "aero", "zephyr", "cyclone", "breeze"},
-    "air": {"wind", "air", "gale", "tempest", "aero", "zephyr", "cyclone", "breeze"},
-    "gale": {"wind", "air", "gale", "tempest", "aero", "zephyr", "cyclone", "breeze"},
-    "physical": {"physical"},
-    "magical": {"magical", "arcane", "sorcery"}
-}
-
-def get_damage_type_aliases(dmg_type: str) -> set[str]:
-    """Returns a set of canonical and equivalent damage/attack type names."""
-    if not dmg_type:
-        return set()
-    dt = str(dmg_type).strip().lower()
-    return DAMAGE_TYPE_ALIASES.get(dt, {dt})
-
-def matches_damage_type(tag_list: list, *incoming_types: str) -> bool:
-    """Checks if any incoming damage/attack type matches any tag in tag_list, accounting for aliases."""
-    if not tag_list:
-        return False
-    target_tags = {str(t).strip().lower() for t in tag_list if t}
-    for inc in incoming_types:
-        if not inc:
-            continue
-        aliases = get_damage_type_aliases(inc)
-        if target_tags & aliases:
-            return True
-    return False
-
-
 def get_attack_type_multiplier(attack_types: list[str], armor_meta: dict) -> float:
     """Calculates tactical matchup multiplier for physical attack types (slash, thrust, blunt, ranged) vs armor."""
     armor_type = armor_meta.get("armor_type", "medium").lower()
@@ -226,18 +106,6 @@ def get_attack_type_multiplier(attack_types: list[str], armor_meta: dict) -> flo
         if atk_key in TYPE_AFFINITIES and armor_type in TYPE_AFFINITIES[atk_key]:
             mults.append(TYPE_AFFINITIES[atk_key][armor_type])
     return (sum(mults) / len(mults)) if mults else 1.0
-
-
-_SEASONAL_CANONICAL_ELEMENTS: dict[str, str] = {
-    "fire": "fire", "flame": "fire", "burn": "fire", "heat": "fire",
-    "water": "water", "aqua": "water", "hydro": "water", "tidal": "water", "ocean": "water", "torrent": "water", "rain": "water",
-    "ice": "ice", "cold": "ice", "frost": "ice", "chill": "ice",
-    "electric": "electric", "electricity": "electric", "shock": "electric", "lightning": "electric",
-    "wind": "wind", "air": "wind", "gale": "wind", "tempest": "wind", "aero": "wind", "zephyr": "wind", "cyclone": "wind", "breeze": "wind",
-    "earth": "earth", "stone": "earth", "rock": "earth", "terra": "earth", "geomantic": "earth", "boulder": "earth", "ground": "earth",
-    "bio": "bio", "poison": "bio", "toxic": "bio", "venom": "bio", "acid": "bio", "corrosive": "bio",
-    "aether": "aether", "hume": "aether", "rift": "aether",
-}
 
 
 def is_combat_target_wet(target_obj: Optional[Mapping[str, Any]], ctx: Optional[Mapping[str, Any]]) -> bool:
@@ -301,7 +169,7 @@ def get_seasonal_weather_damage_mult(
     raw_dt = str(damage_type or "").strip().lower()
     if not raw_dt:
         return 1.0
-    canon_el = _SEASONAL_CANONICAL_ELEMENTS.get(raw_dt, raw_dt)
+    canon_el = map_element_to_anomalous_domain(raw_dt)
     dmg_mults = seasonal_combat_mods.get("element_damage_mults")
     mult = 1.0
     if isinstance(dmg_mults, Mapping):
@@ -366,14 +234,24 @@ def try_inflict_status(
     status_str: Union[str, dict],
     combat_log: Optional[list] = None,
     rng: Optional[random.Random] = None,
+    *,
+    status_res: Optional[Mapping[str, Any]] = None,
 ) -> bool:
     """Inflicts a status effect on the target, checking for defensive gear tag immunities
-    (e.g. Hazmat / gas_mask repelling toxic, corrosive, acid, poison, or radiation hazards).
+    and status resistances (stun_res, knockdown_res, hazard_res capped at 80% from nested
+    `status_res` dicts or top-level defender keys).
     Supports both legacy strings and structured StatusEffectInstance dicts with stacking rules.
     Returns True if applied, False if repelled.
     """
     from .status_effects import apply_status_effect
-    return apply_status_effect(target, status_str, target_attrs=target_attrs, combat_log=combat_log, rng=rng)
+    return apply_status_effect(
+        target,
+        status_str,
+        target_attrs=target_attrs,
+        combat_log=combat_log,
+        rng=rng,
+        status_res=status_res,
+    )
 
 
 def hydrate_enemy_dt_attrs(
@@ -460,10 +338,7 @@ def calculate_tactical_damage(
         profile_mult *= 1.25
         brawler_synergy_active = True
 
-    is_magical = chosen_dmg_type in (
-        "magical", "energy", "fire", "shock", "electric", "ice",
-        "holy", "dark", "poison", "bio", "acid", "water", "earth", "wind", "aether",
-    )
+    is_magical = is_elemental_type(chosen_dmg_type)
     phys_mult = get_attack_type_multiplier([active_type], armor_meta)
     elem_mult = get_elemental_multiplier({chosen_dmg_type: 1.0}, armor_meta, defender_attrs)
 
@@ -578,10 +453,7 @@ def calculate_tactical_damage(
         Armor Penetration is strictly capped at 75% maximum (0.75).
         """
         # Step 1: Resolve total DR for this damage channel
-        is_elem = damage_type in (
-            "magical", "fire", "shock", "electric", "ice", "poison", "bio",
-            "holy", "dark", "energy", "acid", "water", "earth", "wind", "aether",
-        )
+        is_elem = is_elemental_or_metaphysical(damage_type) or resolve_canonical_element(damage_type) == "energy"
         if is_elem:
             ch_gear_dr = gear_dr.get(damage_type, 0.0)
             total_dr = max(-0.25, min(0.85, ch_gear_dr + innate_magic_dr))
@@ -780,5 +652,26 @@ def tick_status_timers(
         is_wet=is_wet,
         weather_archetype=weather_archetype,
     )
+
+
+__all__ = [
+    "DAMAGE_TYPE_ALIASES",
+    "TYPE_AFFINITIES",
+    "calculate_opposed_dc",
+    "calculate_tactical_damage",
+    "calculate_turn_damage",
+    "compute_crit_chance",
+    "compute_hit_chance",
+    "get_attack_type_multiplier",
+    "get_damage_type_aliases",
+    "get_elemental_multiplier",
+    "get_seasonal_weather_damage_mult",
+    "hydrate_enemy_dt_attrs",
+    "is_combat_target_wet",
+    "matches_damage_type",
+    "resolve_attack_roll",
+    "tick_status_timers",
+    "try_inflict_status",
+]
 
 
