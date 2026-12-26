@@ -290,8 +290,17 @@ export function resolveQualityGenreFamily(scenario) {
   return 'fantasy';
 }
 
+function unwrapMeta(meta) {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return {};
+  const inner = meta.metadata;
+  if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+    return { ...meta, ...inner };
+  }
+  return meta;
+}
+
 export function resolveItemLabelCategory(meta, genreFamily = 'fantasy') {
-  const m = meta && typeof meta.metadata === 'object' && !meta.item_type && !meta.traits ? meta.metadata : meta || {};
+  const m = unwrapMeta(meta);
   const traits = m.traits && typeof m.traits === 'object' ? m.traits : {};
   const itemType = String(m.item_type || m.type || '').trim().toLowerCase();
   const slot = String(m.slot || '').trim();
@@ -315,7 +324,7 @@ function translateWithFallback(t, key, fallback) {
 }
 
 export function resolveQualityLabel(t, meta, scenario) {
-  const m = meta && typeof meta.metadata === 'object' && !meta.quality_tier ? meta.metadata : meta || {};
+  const m = unwrapMeta(meta);
   const rawQ = String(m.quality_tier || 'standard')
     .trim()
     .toLowerCase()
@@ -328,7 +337,7 @@ export function resolveQualityLabel(t, meta, scenario) {
 }
 
 export function resolveEnchantmentLabel(t, meta, scenario) {
-  const m = meta && typeof meta.metadata === 'object' && !meta.enchantment_tier ? meta.metadata : meta || {};
+  const m = unwrapMeta(meta);
   const rawE = String(m.enchantment_tier || 'none')
     .trim()
     .toLowerCase()
