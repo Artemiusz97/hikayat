@@ -26,6 +26,42 @@ _OPTION_B_QRA_MAP: dict[str, str] = {
 }
 
 
+def _is_v2_climax_ready_for_promotion(
+    session_id: int,
+    dossier: Optional[dict[str, Any]],
+) -> bool:
+    """Guard v2 climax promotion: refuse unknown location or public venue with unknown culprit."""
+    if not _is_v2_dossier(dossier):
+        return True
+    climax_spec = (dossier or {}).get("climax_spec") or {}
+    sg = climax_spec.get("situation_graph") or {}
+    climax_sg = sg.get("climax") if isinstance(sg.get("climax"), dict) else {}
+    if not bool(climax_sg.get("is_location_known", False)):
+        return False
+    if bool(climax_sg.get("is_culprit_known", False)):
+        return True
+    from mechanics.narrative.quests.situation_evaluator import is_private_or_restricted_climax_node
+
+    nodes_by_id = (
+        {
+            str(n.get("node_id") or "").strip(): n
+            for n in (db.get_session_world_nodes(session_id) or [])
+            if isinstance(n, dict) and n.get("node_id")
+        }
+        if session_id
+        else {}
+    )
+    climax_nid = str(climax_sg.get("node_id") or climax_spec.get("node_id") or "").strip()
+    return bool(
+        is_private_or_restricted_climax_node(
+            nodes_by_id.get(climax_nid),
+            node_id=climax_nid,
+            nodes_by_id=nodes_by_id,
+            climax_spec=climax_spec,
+        )
+    )
+
+
 def _strip_v2_choice_meta_chips(label: str) -> str:
     """Strip stat badges, DC tags, and meta chips from player-facing v2 quest choice labels."""
     cleaned = _V2_LEADING_BADGE_RE.sub("", str(label or "").strip())
@@ -505,27 +541,28 @@ def generate_quest_action_choices(
             else:
                 climax_label = f"Confront the threat and bring '{sq_title}' to a decisive resolution" + ("" if _is_v2_sq else f" ({stat})")
 
-        quest_choices.append({
-            "label": _strip_v2_choice_meta_chips(climax_label) if _is_v2_sq else climax_label,
-            "stat": stat,
-            "requirement": req,
-            "mp_cost": 0,
-            "intent": "general_action",
-            "sub_intent": "",
-            "target_npc": "",
-            "is_fallback": False,
-            "quest_id": sq_qid,
-            "sub_obj_id": None,
-            "stage_index": 99,
-            "is_quest_action": True,
-            "is_story_quest": True,
-            "is_climax_action": True,
-            "is_premature_climax": False if _is_v2_sq else is_premature,
-            "rush_climax": False if _is_v2_sq else is_premature,
-            "_server_stamped": True,
-            "_python_verified_quest": True,
-            "contract_type": "climax"
-        })
+        if (not _is_v2_sq) or _is_v2_climax_ready_for_promotion(session_id, _sq_dos):
+            quest_choices.append({
+                "label": _strip_v2_choice_meta_chips(climax_label) if _is_v2_sq else climax_label,
+                "stat": stat,
+                "requirement": req,
+                "mp_cost": 0,
+                "intent": "general_action",
+                "sub_intent": "",
+                "target_npc": "",
+                "is_fallback": False,
+                "quest_id": sq_qid,
+                "sub_obj_id": None,
+                "stage_index": 99,
+                "is_quest_action": True,
+                "is_story_quest": True,
+                "is_climax_action": True,
+                "is_premature_climax": False if _is_v2_sq else is_premature,
+                "rush_climax": False if _is_v2_sq else is_premature,
+                "_server_stamped": True,
+                "_python_verified_quest": True,
+                "contract_type": "climax"
+            })
 
     active_wps = db.get_all_session_active_waypoints(session_id)
     if session_id:
@@ -810,8 +847,10 @@ def generate_quest_action_choices(
                 stat = "INT" if "high_school" in scen_key or "modern" in scen_key else "AGI"
 
         req = 0 if stat == "ITEM" else 3
+        _wp_is_v2 = _is_v2_dossier(_wp_dos)
         _main_dc_adj = (
-            -int(_wp_cs.get("aid_dc_reduction") or 0) + int(_wp_cs.get("alert_dc_bonus") or 0)
+            -int(_wp_cs.get("aid_dc_reduction") or 0)
+            + (0 if _wp_is_v2 else int(_wp_cs.get("alert_dc_bonus") or 0))
             if (_wp_cs and not _wp_opt_lead)
             else 0
         )
@@ -1773,11 +1812,18 @@ def tag_and_enrich_quest_choices(
         if climax_ready_at_loc
         else get_story_quest_climax_location(session_id, allow_premature=True)
     )
+    _rush_sq_dos = None
     _rush_sq_is_v2 = False
     if rush_story_quest and rush_story_quest.get("quest_id"):
         _rush_sq_dos = rush_story_quest.get("dossier") or db.get_quest_dossier(session_id, str(rush_story_quest["quest_id"]))
         _rush_sq_is_v2 = _is_v2_dossier(_rush_sq_dos)
-    if _rush_sq_is_v2 and not climax_ready_at_loc and rush_climax_loc and check_location_matches_waypoint(current_location, rush_climax_loc, session_id=session_id):
+    if (
+        _rush_sq_is_v2
+        and not climax_ready_at_loc
+        and rush_climax_loc
+        and check_location_matches_waypoint(current_location, rush_climax_loc, session_id=session_id)
+        and _is_v2_climax_ready_for_promotion(session_id, _rush_sq_dos)
+    ):
         story_quest, climax_loc = rush_story_quest, rush_climax_loc
         climax_ready_at_loc = True
     premature_rush_at_loc = bool(

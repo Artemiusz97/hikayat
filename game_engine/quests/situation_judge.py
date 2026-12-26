@@ -18,6 +18,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 import db
+from db import adb
 import llm_client
 from game_engine.quests.quest_agency import _collect_v2_secret_terms
 from mechanics.narrative.quests.heat_engine import _is_v2_dossier, adjust_quest_heat
@@ -103,26 +104,15 @@ def _reject(reason: str) -> dict[str, Any]:
 
 
 def _collect_judge_secret_terms(
-    session_id: int,
     dossier: Mapping[str, Any],
+    nodes_by_id: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[bool, bool, str, str, list[str], list[str], list[str]]:
     climax = dossier.get("climax_spec") if isinstance(dossier.get("climax_spec"), Mapping) else {}
     sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
     climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
-    raw_loc_known = bool(climax_sg.get("is_location_known", False))
-    nodes_by_id: dict[str, Mapping[str, Any]] = {}
-    if session_id > 0 and not raw_loc_known:
-        try:
-            for row in (db.get_session_world_nodes(int(session_id)) or []):
-                if isinstance(row, Mapping) and row.get("node_id"):
-                    nodes_by_id[str(row["node_id"]).strip()] = row
-        except (NameError, UnboundLocalError, ImportError):
-            raise
-        except Exception as exc:
-            log.debug("world_nodes lookup skipped in situation_judge: %s", exc)
 
     is_loc_known, is_culprit_known, secret_nid, secret_npc_id, id_tokens, loc_names, culprit_names = (
-        _collect_v2_secret_terms(dossier, nodes_by_id)
+        _collect_v2_secret_terms(dossier, nodes_by_id or {})
     )
 
     def _add(bucket: list[str], value: Any, min_len: int = 2) -> None:
@@ -261,6 +251,7 @@ async def evaluate_custom_quest_action(
     present_npc_ids: Sequence[str],
     is_success: bool,
     physical_lock_blocked: bool = False,
+    nodes_by_id: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate a succeeded freeform custom action against a Truth Graph v2 dossier.
 
@@ -286,10 +277,28 @@ async def evaluate_custom_quest_action(
         return _reject("quest_not_active")
 
     sid = int(session_id or 0)
-    is_loc_known, is_culprit_known, _secret_nid, _secret_npc_id, id_tokens, loc_names, culprit_names = (
-        _collect_judge_secret_terms(sid, dossier)
-    )
     climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+    raw_loc_known = bool(climax_sg.get("is_location_known", False))
+    resolved_nodes: dict[str, Mapping[str, Any]] = {}
+    if nodes_by_id is not None:
+        resolved_nodes = {
+            str(k).strip(): v
+            for k, v in nodes_by_id.items()
+            if str(k or "").strip() and isinstance(v, Mapping)
+        }
+    elif sid > 0 and not raw_loc_known:
+        try:
+            for row in (await adb(db.get_session_world_nodes, sid) or []):
+                if isinstance(row, Mapping) and row.get("node_id"):
+                    resolved_nodes[str(row["node_id"]).strip()] = row
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as exc:
+            log.debug("world_nodes lookup skipped in situation_judge: %s", exc)
+
+    is_loc_known, is_culprit_known, _secret_nid, _secret_npc_id, id_tokens, loc_names, culprit_names = (
+        _collect_judge_secret_terms(dossier, resolved_nodes)
+    )
     climax_obj_id = str(climax_sg.get("objective_id") or "").strip()
     climax_unlocked = bool(is_loc_known and is_culprit_known)
 
@@ -310,7 +319,7 @@ async def evaluate_custom_quest_action(
             use_utility=True,
             suppress_cot=True,
             timeout=_JUDGE_TIMEOUT_SECONDS,
-            response_model=CustomQuestResolutionJudge,
+            response_model=None,
         )
     except (NameError, UnboundLocalError, ImportError):
         raise

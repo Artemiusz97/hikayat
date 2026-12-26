@@ -6,6 +6,7 @@ Does not belong here: per-waypoint traversal loops (`pre_turn_waypoints.py`) or 
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import time
 
@@ -113,8 +114,31 @@ def _extract_present_npc_ids(present_npcs: list, dialogue_partners: list) -> lis
     return out
 
 
+def _load_judge_nodes_by_id(session_id: int, dossier: dict) -> dict[str, dict]:
+    """Pre-fetch world_nodes synchronously for secret-location leak checks (empty when location is known)."""
+    climax = dossier.get("climax_spec") if isinstance(dossier.get("climax_spec"), dict) else {}
+    sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), dict) else {}
+    climax_sg = sg.get("climax") if isinstance(sg.get("climax"), dict) else {}
+    if session_id <= 0 or bool(climax_sg.get("is_location_known", False)):
+        return {}
+    try:
+        return {
+            str(row["node_id"]).strip(): row
+            for row in (db.get_session_world_nodes(int(session_id)) or [])
+            if isinstance(row, dict) and row.get("node_id")
+        }
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as exc:
+        logger.debug("world_nodes lookup skipped before custom judge: %s", exc)
+        return {}
+
+
 def _run_custom_judge_sync(coro) -> dict | None:
     """Execute the pure async custom judge safely from sync/worker-thread pre-turn code."""
+    from game_engine.quests.situation_judge import _JUDGE_TIMEOUT_SECONDS
+
+    wait_timeout = float(_JUDGE_TIMEOUT_SECONDS) + 2.0
     try:
         asyncio.get_running_loop()
         # Running directly on an active event-loop thread: never block/deadlock the loop.
@@ -126,9 +150,58 @@ def _run_custom_judge_sync(coro) -> dict | None:
 
     main_loop = db.get_main_event_loop()
     if main_loop is not None:
-        future = asyncio.run_coroutine_threadsafe(coro, main_loop)
-        return future.result(timeout=15.0)
-    return asyncio.run(coro)
+        future = None
+        try:
+            future = asyncio.run_coroutine_threadsafe(coro, main_loop)
+            return future.result(timeout=wait_timeout)
+        except (NameError, UnboundLocalError, ImportError):
+            if future is not None:
+                future.cancel()
+            raise
+        except Exception as exc:
+            if future is not None:
+                future.cancel()
+            else:
+                coro.close()
+            logger.warning("Custom quest judge future failed or timed out: %s", exc)
+            return None
+
+    try:
+        return asyncio.run(asyncio.wait_for(coro, timeout=wait_timeout))
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as exc:
+        logger.warning("Custom quest judge call failed or timed out: %s", exc)
+        return None
+
+
+def _run_pending_custom_judges(session: dict, pending_candidates: list[dict]) -> bool:
+    """Run queued custom-judge LLM calls outside any open SQLite transaction; return True if any accepted."""
+    if not pending_candidates:
+        return False
+    import game_engine as _ge_cj
+
+    cj_cache = session.setdefault("_custom_judge_cache", {}) if isinstance(session, dict) else {}
+    any_accepted = False
+    for cand in pending_candidates:
+        cj_res = _run_custom_judge_sync(
+            _ge_cj.evaluate_custom_quest_action(
+                cand["session_id"],
+                cand["dossier"],
+                action_text=cand["action_text"],
+                current_node_id=cand["current_node_id"],
+                present_npc_ids=cand["present_npc_ids"],
+                is_success=cand["is_success"],
+                physical_lock_blocked=cand["physical_lock_blocked"],
+                nodes_by_id=cand["nodes_by_id"],
+            )
+        )
+        if isinstance(cj_res, dict):
+            if isinstance(cj_cache, dict):
+                cj_cache[cand["cache_key"]] = cj_res
+            if cj_res.get("accepted"):
+                any_accepted = True
+    return any_accepted
 
 
 def resolve_pre_turn_quests_and_clues(
@@ -141,14 +214,39 @@ def resolve_pre_turn_quests_and_clues(
     Deterministic pre-turn quest, clue, and chapter climax resolution engine.
     When persist_db=False (live turn pipeline), executes inside a rolled-back SQLite SAVEPOINT
     so LLM failures never mutate DB state, and commits atomically inside apply_outcome (D3).
+    Uncached custom-judge LLM calls run strictly outside any open UnitOfWork/savepoint.
     """
     session_id = (session.get("id") or 0) if isinstance(session, dict) else 0
     if not persist_db and session_id:
         pre_ch = session.get("chapter", 1) if isinstance(session, dict) else 1
         eff_loc = session.get("current_location") or ""
+        sess_snap = dict(session) if isinstance(session, dict) else None
+        cj_cache = session.setdefault("_custom_judge_cache", {}) if isinstance(session, dict) else {}
+        pending_candidates: list[dict] = []
         with db.UnitOfWork() as uow_conn:
             with db.savepoint(uow_conn, "sp_pre_turn_quests", rollback_always=True):
-                res = _resolve_pre_turn_quests_impl(session, party=party, actions=actions, persist_db=False)
+                res = _resolve_pre_turn_quests_impl(
+                    session,
+                    party=party,
+                    actions=actions,
+                    persist_db=False,
+                    collect_custom_judge_candidates=pending_candidates,
+                )
+        if pending_candidates and _run_pending_custom_judges(session, pending_candidates):
+            if isinstance(session, dict) and sess_snap is not None:
+                session.clear()
+                session.update(sess_snap)
+                session["_custom_judge_cache"] = cj_cache
+            # Pass 2 reads strictly from cache (never makes network calls inside the savepoint).
+            with db.UnitOfWork() as uow_conn:
+                with db.savepoint(uow_conn, "sp_pre_turn_quests", rollback_always=True):
+                    res = _resolve_pre_turn_quests_impl(
+                        session,
+                        party=party,
+                        actions=actions,
+                        persist_db=False,
+                        collect_custom_judge_candidates=[],
+                    )
         res["_needs_db_commit"] = True
         res["_pre_chapter"] = pre_ch
         res["_effective_location"] = eff_loc
@@ -188,6 +286,7 @@ def _resolve_pre_turn_quests_impl(
     party: list = None,
     actions: list = None,
     persist_db: bool = True,
+    collect_custom_judge_candidates: list[dict] | None = None,
 ) -> dict:
     from mechanics.world.waypoints import get_story_quest_climax_location
     from mechanics.narrative.quests.blueprints import classify_choice_approach
@@ -498,21 +597,36 @@ def _resolve_pre_turn_quests_impl(
                     _cj_key = (qid, _cj_turn, action_str.strip())
                     _cj_res = _cj_cache.get(_cj_key) if isinstance(_cj_cache, dict) else None
                     if _cj_res is None:
-                        _cj_res = _run_custom_judge_sync(
-                            _ge_cj.evaluate_custom_quest_action(
-                                session_id,
-                                dos_v2,
-                                action_text=action_str.strip(),
-                                current_node_id=_eff_nid_cj,
-                                present_npc_ids=_extract_present_npc_ids(_ev_present_npcs, _ev_dialogue_partners),
-                                is_success=is_success,
-                                physical_lock_blocked=bool(
-                                    fa.get("physical_lock_blocked") or fa.get("_physical_lock_blocked")
-                                ),
+                        _cj_nodes = _load_judge_nodes_by_id(session_id, dos_v2)
+                        _cj_present_ids = _extract_present_npc_ids(_ev_present_npcs, _ev_dialogue_partners)
+                        _cj_locked = bool(fa.get("physical_lock_blocked") or fa.get("_physical_lock_blocked"))
+                        if collect_custom_judge_candidates is not None:
+                            collect_custom_judge_candidates.append({
+                                "session_id": session_id,
+                                "dossier": copy.deepcopy(dos_v2),
+                                "action_text": action_str.strip(),
+                                "current_node_id": _eff_nid_cj,
+                                "present_npc_ids": _cj_present_ids,
+                                "is_success": is_success,
+                                "physical_lock_blocked": _cj_locked,
+                                "nodes_by_id": _cj_nodes,
+                                "cache_key": _cj_key,
+                            })
+                        else:
+                            _cj_res = _run_custom_judge_sync(
+                                _ge_cj.evaluate_custom_quest_action(
+                                    session_id,
+                                    dos_v2,
+                                    action_text=action_str.strip(),
+                                    current_node_id=_eff_nid_cj,
+                                    present_npc_ids=_cj_present_ids,
+                                    is_success=is_success,
+                                    physical_lock_blocked=_cj_locked,
+                                    nodes_by_id=_cj_nodes,
+                                )
                             )
-                        )
-                        if isinstance(_cj_res, dict) and isinstance(_cj_cache, dict):
-                            _cj_cache[_cj_key] = _cj_res
+                            if isinstance(_cj_res, dict) and isinstance(_cj_cache, dict):
+                                _cj_cache[_cj_key] = _cj_res
                     if isinstance(_cj_res, dict) and _cj_res.get("accepted"):
                         _cj_apply = apply_custom_judge_verdict(
                             session_id,
