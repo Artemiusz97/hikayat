@@ -883,6 +883,7 @@ def pushback_threat_clock_from_optional(
             quest_id,
             -max(1, int(delta or 1)),
             reason="optional_pushback",
+            clear_base_guards=clear_base_guards,
             turn_number=turn_number,
             conn=conn,
         )

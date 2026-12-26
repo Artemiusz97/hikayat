@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import re
 import sqlite3
 from typing import Any, Mapping, Sequence
 
@@ -33,17 +34,26 @@ _OPPOSITION_ENGINES: frozenset[str] = frozenset({
     "CRISIS_DEFENSE",
 })
 
-_COZY_TRACK_TOKENS: tuple[str, ...] = (
+_COZY_TRACK_EXACT: frozenset[str] = frozenset({
+    "slice_of_life",
+    "campus_slice",
+    "campus_slice_of_life",
+    "school_life",
+    "school_errand",
+    "campus_errand",
+    "cozy",
+    "errand",
+    "academic",
+    "academic_quest",
+    "club_activity",
+    "romance",
+})
+
+_COZY_TRACK_SUBSTRINGS: tuple[str, ...] = (
     "slice_of_life",
     "campus_slice",
     "school_life",
     "cozy",
-    "errand",
-    "academic",
-    "club_activity",
-    "romance",
-    "school errand",
-    "campus",
 )
 
 _COZY_TAGS: frozenset[str] = frozenset({
@@ -117,7 +127,7 @@ def _is_main_story_tier(quest: Mapping[str, Any] | None, dossier: Mapping[str, A
     return bool(family in _MAIN_STORY_TIERS or (isinstance(quest, Mapping) and quest.get("is_story_quest")))
 
 
-def _is_cozy_marked(
+def _is_explicit_cozy_marked(
     quest: Mapping[str, Any] | None,
     dossier: Mapping[str, Any] | None,
     climax: Mapping[str, Any],
@@ -132,6 +142,16 @@ def _is_cozy_marked(
                 for tag in raw_tags:
                     if str(tag or "").strip().lower() in _COZY_TAGS:
                         return True
+    notes = str((quest or {}).get("quest_notes") or "").strip().lower()
+    return any(tok in notes for tok in ("cozy:1", "slice_of_life:1", "heat:disabled"))
+
+
+def _is_cozy_track(
+    quest: Mapping[str, Any] | None,
+    dossier: Mapping[str, Any] | None,
+    climax: Mapping[str, Any],
+    sg: Mapping[str, Any],
+) -> bool:
     for raw_val in (
         (quest or {}).get("quest_type"),
         (dossier or {}).get("track"),
@@ -142,11 +162,13 @@ def _is_cozy_marked(
         sg.get("genre_family"),
     ):
         txt = str(raw_val or "").strip().lower()
-        if txt and any(tok in txt for tok in _COZY_TRACK_TOKENS):
+        if not txt:
+            continue
+        norm = re.sub(r"[\s\-]+", "_", txt)
+        if norm in _COZY_TRACK_EXACT:
             return True
-    notes = str((quest or {}).get("quest_notes") or "").strip().lower()
-    if any(tok in notes for tok in ("cozy:1", "slice_of_life:1", "heat:disabled")):
-        return True
+        if any(tok in norm for tok in _COZY_TRACK_SUBSTRINGS):
+            return True
     return False
 
 
@@ -217,7 +239,7 @@ def is_heat_eligible(
     if engine == "INTIMATE_LIAISON":
         return False
 
-    if _is_cozy_marked(quest, dossier, climax, sg):
+    if _is_explicit_cozy_marked(quest, dossier, climax, sg):
         return False
 
     scen_key = str((session or {}).get("scenario") or "").strip().lower()
@@ -233,14 +255,16 @@ def is_heat_eligible(
             return False
 
     if is_ahs:
-        if qid.startswith(_CAMPUS_PREFIXES):
-            return False
         if _has_agency_or_opposition_marker(quest, dossier, climax, sg):
             return True
+        if qid.startswith(_CAMPUS_PREFIXES) or _is_cozy_track(quest, dossier, climax, sg):
+            return False
         if is_story:
             return True
         return engine in _OPPOSITION_ENGINES
 
+    if _is_cozy_track(quest, dossier, climax, sg):
+        return False
     if is_story:
         return True
     if _has_agency_or_opposition_marker(quest, dossier, climax, sg):
@@ -446,7 +470,12 @@ def _chill_secondary_open_anchor(sg: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def _strip_heat_reinforcements(climax: dict[str, Any], *, max_strip: int) -> list[str]:
+def _strip_heat_reinforcements(
+    climax: dict[str, Any],
+    *,
+    max_strip: int,
+    clear_base_guards: bool = False,
+) -> list[str]:
     reinf = [dict(r) for r in (climax.get("reinforcements") or []) if isinstance(r, Mapping)]
     removed = 0
     kept: list[dict[str, Any]] = []
@@ -460,9 +489,13 @@ def _strip_heat_reinforcements(climax: dict[str, Any], *, max_strip: int) -> lis
                 stripped_names.append(str(foe.get("name") or ""))
             else:
                 kept.append(foe)
+        elif clear_base_guards:
+            stripped_names.append(str(foe.get("name") or ""))
         else:
             kept.append(foe)
     climax["reinforcements"] = kept
+    if clear_base_guards and not any(foe.get("from_rush") for foe in kept):
+        climax["rush_un_nerfed_buffs"] = {}
     return stripped_names
 
 
@@ -632,6 +665,7 @@ def adjust_quest_heat(
     *,
     reason: str = "",
     allow_rescue_shield: bool = False,
+    clear_base_guards: bool = False,
     turn_number: int | None = None,
     conn: Any = None,
 ) -> dict[str, Any]:
@@ -651,6 +685,7 @@ def adjust_quest_heat(
                 delta,
                 reason=reason,
                 allow_rescue_shield=allow_rescue_shield,
+                clear_base_guards=clear_base_guards,
                 turn_number=turn_number,
                 conn=uow_conn,
             )
@@ -673,6 +708,7 @@ def adjust_quest_heat(
                 sid,
                 qid,
                 delta=abs(eff_delta),
+                clear_base_guards=clear_base_guards,
                 turn_number=eff_turn,
                 conn=conn,
             )
@@ -762,6 +798,45 @@ def adjust_quest_heat(
     new_filled = max(0, min(max_seg, old_filled + eff_delta))
     actual_delta = new_filled - old_filled
     if actual_delta == 0:
+        if eff_delta < 0 and clear_base_guards:
+            stripped_zero = _strip_heat_reinforcements(
+                climax,
+                max_strip=max(1, abs(eff_delta)),
+                clear_base_guards=True,
+            )
+            if climax != prev_climax:
+                kept_reinf = climax.get("reinforcements") or []
+                heat["reinforced"] = any(
+                    isinstance(r, Mapping) and (r.get("from_heat") or r.get("from_threat_clock"))
+                    for r in kept_reinf
+                )
+                sg["heat"] = heat
+                climax["situation_graph"] = sg
+                merged_events = _merge_state_event(merged_events, eff_turn, "climax_spec", prev_climax, climax)
+                db.upsert_quest_dossier(
+                    sid,
+                    qid,
+                    alert_level=old_filled,
+                    max_alert=max_seg,
+                    climax_spec=climax,
+                    state_events=merged_events,
+                    turn_number=eff_turn,
+                    conn=conn,
+                )
+            return {
+                "eligible": True,
+                "changed": False,
+                "shielded": False,
+                "rescue_shield_used": bool(int(dossier.get("rescue_shield_used") or 0)),
+                "delta": 0,
+                "old_filled": old_filled,
+                "filled": old_filled,
+                "max_segments": max_seg,
+                "world_scar_pending": bool(heat["world_scar_pending"]),
+                "failed": bool(heat.get("failed")),
+                "stripped_reinforcements": stripped_zero,
+                "heat": heat,
+            }
         return {
             "eligible": True,
             "changed": False,
@@ -784,7 +859,11 @@ def adjust_quest_heat(
 
     heat["filled"] = new_filled
     if actual_delta < 0:
-        stripped_names = _strip_heat_reinforcements(climax, max_strip=abs(actual_delta))
+        stripped_names = _strip_heat_reinforcements(
+            climax,
+            max_strip=abs(actual_delta),
+            clear_base_guards=clear_base_guards,
+        )
         heat["crossed_thresholds"] = [t for t in heat["crossed_thresholds"] if t <= new_filled]
         if new_filled < max_seg:
             heat["world_scar_pending"] = False
@@ -918,7 +997,23 @@ def tick_quest_heat(
     in_combat = _is_in_climax_combat(sess, qid, climax, sg)
     climax_ready = _is_climax_unlocked_or_ready(climax, sg)
     in_stasis = _is_session_in_stasis(sid, sess, new_day)
+    abs_now = _abs_minutes(new_day, new_minute)
     if heat.get("paused") or legacy_clk.get("paused_by_breakthrough") or climax_ready or in_combat or in_stasis:
+        last_abs_paused = heat.get("last_tick_minute_abs")
+        if last_abs_paused is not None and abs_now > int(last_abs_paused):
+            eff_turn = int(turn_number if turn_number is not None else db.get_effective_session_turn(sid, sess=sess, conn=conn))
+            heat["last_tick_minute_abs"] = abs_now
+            sg["heat"] = heat
+            climax["situation_graph"] = sg
+            merged_events = _merge_state_event(list(dossier.get("state_events") or []), eff_turn, "climax_spec", prev_climax, climax)
+            db.upsert_quest_dossier(
+                sid,
+                qid,
+                climax_spec=climax,
+                state_events=merged_events,
+                turn_number=eff_turn,
+                conn=conn,
+            )
         return {
             "ticked": False,
             "ticks_added": 0,
@@ -934,7 +1029,6 @@ def tick_quest_heat(
     if not is_engaged:
         return {"ticked": False, "ticks_added": 0, "unengaged": True, "heat": heat, "directives": []}
 
-    abs_now = _abs_minutes(new_day, new_minute)
     eff_turn = int(turn_number if turn_number is not None else db.get_effective_session_turn(sid, sess=sess, conn=conn))
     last_abs = heat.get("last_tick_minute_abs")
     if last_abs is None:
