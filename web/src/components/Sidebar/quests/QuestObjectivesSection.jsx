@@ -90,10 +90,11 @@ const normalizeLead = (ld, idx) => {
   };
 };
 
-const normalizeAlternate = (alt, idx) => {
+const normalizeAlternate = (alt, idx, idPrefix = 'alt') => {
   const status = normStatus(alt.status, 'active');
+  const rawId = alt.alt_id ?? alt.optional_id ?? alt.id ?? idx;
   return {
-    alt_id: alt.alt_id ?? alt.optional_id ?? alt.id ?? idx,
+    alt_id: `${idPrefix}-${rawId}`,
     label: cleanProseLocations(alt.label || alt.title || alt.text || ''),
     tier: normStatus(alt.tier, 'option_b'),
     status,
@@ -102,6 +103,26 @@ const normalizeAlternate = (alt, idx) => {
     bypassed: Boolean(alt.bypassed || status === 'bypassed'),
     locked_out: Boolean(alt.locked_out || status === 'locked_out'),
   };
+};
+
+const dedupeAlternates = (alternates) => {
+  const seenLabels = new Set();
+  const seenIds = new Set();
+  const out = [];
+  for (const alt of alternates) {
+    const labelKey = alt.label.trim().toLowerCase();
+    if (labelKey && seenLabels.has(labelKey)) continue;
+    if (labelKey) seenLabels.add(labelKey);
+    let uniqueId = alt.alt_id;
+    let suffix = 1;
+    while (seenIds.has(uniqueId)) {
+      uniqueId = `${alt.alt_id}-${suffix}`;
+      suffix += 1;
+    }
+    seenIds.add(uniqueId);
+    out.push(uniqueId === alt.alt_id ? alt : { ...alt, alt_id: uniqueId });
+  }
+  return out;
 };
 
 export const hasSituationOrStructured = (questObj) => {
@@ -156,9 +177,11 @@ export const normalizeQuestSituationView = (
           failed: Boolean(obj.failed || status === 'failed'),
           bypassed: Boolean(obj.bypassed || status === 'bypassed'),
           leads: (Array.isArray(obj.leads) ? obj.leads : []).filter(isVisibleItem).map(normalizeLead),
-          alternates: (Array.isArray(obj.alternates) ? obj.alternates : [])
-            .filter(isVisibleItem)
-            .map(normalizeAlternate),
+          alternates: dedupeAlternates(
+            (Array.isArray(obj.alternates) ? obj.alternates : [])
+              .filter(isVisibleItem)
+              .map((alt, aIdx) => normalizeAlternate(alt, aIdx, 'sit-alt'))
+          ),
         };
       });
     const twistRaw =
@@ -188,13 +211,11 @@ export const normalizeQuestSituationView = (
     const stages = Array.isArray(mainObj.stages) ? mainObj.stages : [];
     const isMainDone = Boolean(mainObj.completed);
 
-    const visibleAlternates = (
-      questObj.optional_objectives ||
-      fow?.optional_objectives ||
-      []
-    )
-      .filter(isVisibleItem)
-      .map(normalizeAlternate);
+    const visibleAlternates = dedupeAlternates(
+      (questObj.optional_objectives || fow?.optional_objectives || [])
+        .filter(isVisibleItem)
+        .map((alt, aIdx) => normalizeAlternate(alt, aIdx, 'opt'))
+    );
 
     const objectives = [];
     if (!isMainDone) {
@@ -286,14 +307,16 @@ export const normalizeQuestSituationView = (
   // Simple legacy v1 dossier fallback (no situation, no structured main_objective)
   const fowLeads = Array.isArray(fow?.leads) ? fow.leads.filter(isVisibleItem) : [];
   const mainLeads = fowLeads.filter((ld) => !ld.is_optional).map(normalizeLead);
-  const optAlternates = [
-    ...fowLeads.filter((ld) => ld.is_optional).map(normalizeAlternate),
+  const optAlternates = dedupeAlternates([
+    ...fowLeads
+      .filter((ld) => ld.is_optional)
+      .map((ld, idx) => normalizeAlternate(ld, idx, 'fow-opt')),
     ...(Array.isArray(questObj.optional_objectives || fow?.optional_objectives)
       ? (questObj.optional_objectives || fow.optional_objectives)
           .filter(isVisibleItem)
-          .map(normalizeAlternate)
+          .map((alt, idx) => normalizeAlternate(alt, idx, 'opt'))
       : []),
-  ];
+  ]);
 
   const objectives =
     mainLeads.length > 0 || optAlternates.length > 0

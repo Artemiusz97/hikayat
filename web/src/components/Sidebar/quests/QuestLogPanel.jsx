@@ -197,6 +197,39 @@ const QuestLogPanel = ({
   const hasStoryRewards = Boolean(
     activeStoryQuest?.reward_xp || activeStoryQuest?.reward_gold
   );
+  const climaxLoc = activeStoryQuest?.climax_ready
+    ? String(activeStoryQuest.climax_location || activeStoryQuest.target_location || '').trim()
+    : '';
+  const hasSituationLeadForClimax = Boolean(
+    climaxLoc &&
+      Array.isArray(displayedStoryQuest?.situation?.objectives) &&
+      displayedStoryQuest.situation.objectives.some((obj) => {
+        if (!obj || obj.is_discovered === false) return false;
+        const objStat = String(obj.status || 'active').trim().toLowerCase();
+        if (['completed', 'done', 'failed', 'bypassed', 'locked', 'hidden'].includes(objStat)) {
+          return false;
+        }
+        const cleanClimax = formatCleanLocation(climaxLoc).toLowerCase();
+        return (Array.isArray(obj.leads) ? obj.leads : []).some((ld) => {
+          if (!ld || ld.is_discovered === false) return false;
+          const ldStat = String(ld.status || 'open').trim().toLowerCase();
+          if (
+            ['claimed', 'completed', 'burned', 'cold', 'closed', 'hidden', 'locked', 'undiscovered'].includes(
+              ldStat
+            )
+          ) {
+            return false;
+          }
+          const ldLoc = String(ld.location || '').trim();
+          const ldDisplay = String(ld.location_display || '').trim();
+          return Boolean(
+            (ldLoc && ldLoc.toLowerCase() === climaxLoc.toLowerCase()) ||
+              (ldLoc && cleanClimax && formatCleanLocation(ldLoc).toLowerCase() === cleanClimax) ||
+              (ldDisplay && cleanClimax && ldDisplay.toLowerCase() === cleanClimax)
+          );
+        });
+      })
+  );
   const subObjectives = activeStoryQuest?.sub_objectives || activeStoryQuest?.stages || [];
 
   // Extract unique linked suspects from clues + compiled QuestDossier suspect pools
@@ -621,8 +654,7 @@ const QuestLogPanel = ({
                         </p>
                       )}
 
-                      {activeStoryQuest.climax_ready &&
-                        (activeStoryQuest.climax_location || activeStoryQuest.target_location) && (
+                      {activeStoryQuest.climax_ready && climaxLoc && !hasSituationLeadForClimax && (
                           <div className="border-t border-white/[0.07] border-l-2 border-l-rose-500 bg-rose-950/30 px-3 py-2 flex items-start justify-between gap-2 text-[12px] text-rose-100">
                             <div className="flex items-start gap-1.5 min-w-0 flex-1">
                               <MapPin size={13} className="shrink-0 text-rose-400 mt-0.5" />
@@ -631,22 +663,14 @@ const QuestLogPanel = ({
                                   {t('quests.final_showdown_location', '⚡ Final Showdown Location:')}
                                 </span>{' '}
                                 <strong className="break-words">
-                                  {formatCleanLocation(
-                                    activeStoryQuest.climax_location || activeStoryQuest.target_location
-                                  )}
+                                  {formatCleanLocation(climaxLoc)}
                                 </strong>
                               </div>
                             </div>
-                            {onOpenWorldMap &&
-                              (activeStoryQuest.climax_location || activeStoryQuest.target_location) !==
-                                'Hidden Lair' && (
+                            {onOpenWorldMap && climaxLoc !== 'Hidden Lair' && (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    onOpenWorldMap(
-                                      activeStoryQuest.climax_location || activeStoryQuest.target_location
-                                    )
-                                  }
+                                  onClick={() => onOpenWorldMap(climaxLoc)}
                                   className="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-500/50 text-[10.5px] font-bold shrink-0 transition-colors"
                                 >
                                   {t('quests.locate_btn', 'Map')}
