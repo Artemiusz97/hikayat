@@ -435,20 +435,174 @@ def _parse_char_skill_progress(char: Mapping[str, Any] | None) -> dict[str, Any]
     return {}
 
 
-def _is_resonance_scan_active(progress: Mapping[str, Any], session: Mapping[str, Any] | None) -> bool:
-    try:
-        until_val = int(progress.get("resonance_scan_until_minute") or 0)
-    except (TypeError, ValueError):
-        return False
-    if until_val <= 0:
-        return False
+def _extract_session_extra(session: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    if not isinstance(session, Mapping):
+        return {}
+    extra = session.get("extra")
+    if isinstance(extra, Mapping):
+        return extra
+    raw_extra = session.get("extra_json")
+    if isinstance(raw_extra, str) and raw_extra.strip():
+        try:
+            parsed = json.loads(raw_extra)
+            if isinstance(parsed, Mapping):
+                return parsed
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+    return {}
+
+
+def _is_resonance_scan_active(
+    char: Mapping[str, Any] | None,
+    progress: Mapping[str, Any],
+    session: Mapping[str, Any] | None,
+) -> bool:
+    extra_map = _extract_session_extra(session)
+    candidates = (
+        progress.get("resonance_scan_until_minute"),
+        char.get("resonance_scan_until_minute") if isinstance(char, Mapping) else None,
+        session.get("resonance_scan_until_minute") if isinstance(session, Mapping) else None,
+        extra_map.get("resonance_scan_until_minute"),
+    )
     cur_day = max(1, int((session or {}).get("current_day") or 1))
     raw_min = (session or {}).get("current_minute")
     cur_min = int(480 if raw_min is None else raw_min)
     now_abs = (cur_day * 1440) + cur_min
-    if until_val >= 1440:
-        return until_val > now_abs
-    return cur_day <= 1 and until_val > cur_min
+    for raw_until in candidates:
+        if raw_until is None:
+            continue
+        try:
+            until_val = int(raw_until)
+        except (TypeError, ValueError):
+            continue
+        if until_val <= 0:
+            continue
+        if until_val >= 1440:
+            if until_val > now_abs:
+                return True
+        elif cur_day <= 1 and until_val > cur_min:
+            return True
+    return False
+
+
+def _extract_coating_element_from_text(label: str) -> str:
+    clean = re.sub(r"\s*\[.*?\]", "", str(label or "")).strip()
+    low = clean.lower()
+    if "weapon coating:" in low or "imbued:" in low:
+        return clean.split(":", 1)[1].strip()
+    m = re.match(r"^([A-Za-z_ -]+?)\s+(?:coating|imbue)\b", clean, flags=re.IGNORECASE)
+    if m:
+        return m.group(1).strip()
+    return ""
+
+
+def _resolve_imbue_element_from_actor(
+    char: Mapping[str, Any],
+    progress: Mapping[str, Any],
+    statuses: Sequence[str],
+    raw_status_objs: Sequence[Any],
+) -> str:
+    imbue_elem = str(char.get("catalyst_imbue_element") or "").strip()
+    if imbue_elem:
+        return imbue_elem
+
+    wc = char.get("weapon_coating")
+    if isinstance(wc, Mapping) and wc.get("element"):
+        rounds_raw = wc.get("rounds")
+        rounds_ok = True
+        if rounds_raw is not None:
+            try:
+                rounds_ok = int(rounds_raw) > 0
+            except (TypeError, ValueError):
+                rounds_ok = False
+        if rounds_ok:
+            return str(wc.get("element") or "").strip()
+
+    for st_obj in raw_status_objs:
+        if not isinstance(st_obj, Mapping):
+            continue
+        st_name = str(st_obj.get("name") or "").strip()
+        st_meta = st_obj.get("metadata") if isinstance(st_obj.get("metadata"), Mapping) else {}
+        is_coating = bool(
+            st_obj.get("is_weapon_coating")
+            or st_meta.get("is_weapon_coating")
+            or "imbue" in st_name.lower()
+            or "coating" in st_name.lower()
+        )
+        if not is_coating:
+            continue
+        el = str(st_obj.get("element") or st_meta.get("element") or "").strip()
+        if not el and st_name:
+            el = _extract_coating_element_from_text(st_name)
+        if el:
+            return el
+
+    for lbl in statuses:
+        el = _extract_coating_element_from_text(lbl)
+        if el:
+            return el
+
+    try:
+        ord_turns = int(progress.get("ordnance_imbue_turns") or char.get("ordnance_imbue_turns") or 0)
+    except (TypeError, ValueError):
+        ord_turns = 0
+    if ord_turns > 0 and char.get("attribute"):
+        return str(char.get("attribute") or "").strip()
+    return ""
+
+
+def _resolve_resonance_focus_level(
+    char: Mapping[str, Any],
+    progress: Mapping[str, Any],
+    session: Mapping[str, Any] | None,
+) -> int:
+    for raw_val in (char.get("resonance_focus"), progress.get("resonance_focus")):
+        if raw_val is None:
+            continue
+        try:
+            val = int(raw_val)
+            if val > 0:
+                return val
+        except (TypeError, ValueError):
+            continue
+
+    raw_sess_focus = session.get("_resonance_focus") if isinstance(session, Mapping) else None
+    if isinstance(raw_sess_focus, Mapping) and raw_sess_focus:
+        uid = char.get("user_id")
+        cname = str(char.get("name") or "").strip()
+        lookup_keys: list[Any] = []
+        if uid is not None:
+            lookup_keys.extend([str(uid), uid])
+        if cname:
+            lookup_keys.extend([cname, cname.lower()])
+        for k in lookup_keys:
+            if k in raw_sess_focus and raw_sess_focus[k] is not None:
+                try:
+                    return int(raw_sess_focus[k])
+                except (TypeError, ValueError):
+                    pass
+        if cname:
+            cname_low = cname.lower()
+            for k, v in raw_sess_focus.items():
+                if str(k).strip().lower() == cname_low and v is not None:
+                    try:
+                        return int(v)
+                    except (TypeError, ValueError):
+                        pass
+        if not uid and not cname and len(raw_sess_focus) == 1:
+            only_val = next(iter(raw_sess_focus.values()))
+            try:
+                return int(only_val or 0)
+            except (TypeError, ValueError):
+                return 0
+        return 0
+
+    if raw_sess_focus is not None:
+        try:
+            return int(raw_sess_focus)
+        except (TypeError, ValueError):
+            return 0
+    return 0
 
 
 def _resolve_equipped_catalyst_elements(
@@ -506,21 +660,7 @@ def _resolve_active_magic_mood_cues(
     raw_status_objs = char.get("status_effects") if isinstance(char.get("status_effects"), (list, tuple)) else ()
 
     # 1. Active weapon / catalyst imbue
-    imbue_elem = str(char.get("catalyst_imbue_element") or "").strip()
-    if not imbue_elem:
-        for st_obj in raw_status_objs:
-            if isinstance(st_obj, Mapping) and (st_obj.get("is_weapon_coating") or "imbue" in str(st_obj.get("name") or "").lower()):
-                imbue_elem = str(st_obj.get("element") or "").strip()
-                if imbue_elem:
-                    break
-    if not imbue_elem:
-        for lbl in statuses:
-            low_lbl = lbl.lower()
-            if "weapon coating:" in low_lbl or "imbued:" in low_lbl:
-                imbue_elem = lbl.split(":", 1)[1].split("[", 1)[0].strip()
-                break
-    if not imbue_elem and int(progress.get("ordnance_imbue_turns") or 0) > 0 and char.get("attribute"):
-        imbue_elem = str(char.get("attribute") or "").strip()
+    imbue_elem = _resolve_imbue_element_from_actor(char, progress, statuses, raw_status_objs)
     if imbue_elem:
         clean_imb = _sanitize_magic_cue_text(imbue_elem, max_len=24)
         canon_imb = resolve_canonical_element(clean_imb) if clean_imb else ""
@@ -529,14 +669,7 @@ def _resolve_active_magic_mood_cues(
             cues.append(f"weapon and focus imbued with {theme_imb}")
 
     # 2. Direct Manifestation Resonance Focus (zero numbers)
-    try:
-        focus_val = int(
-            progress.get("resonance_focus")
-            or ((session or {}).get("_resonance_focus") if isinstance(session, Mapping) else 0)
-            or 0
-        )
-    except (TypeError, ValueError):
-        focus_val = 0
+    focus_val = _resolve_resonance_focus_level(char, progress, session)
     if focus_val >= 3:
         cues.append("peaked resonant focus")
     elif focus_val == 2:
@@ -553,11 +686,15 @@ def _resolve_active_magic_mood_cues(
         cues.append("somatic overdrive stance active")
 
     # 4. Resonance Scan primed
-    if _is_resonance_scan_active(progress, session):
+    if _is_resonance_scan_active(char, progress, session):
         cues.append("heightened anomalous resonance scan active")
 
     # 5. Active protective ward / mirage decoy mood
-    has_ward = int(char.get("temp_hp") or 0) > 0 or any(
+    try:
+        temp_hp_val = int(char.get("temp_hp") or 0)
+    except (TypeError, ValueError):
+        temp_hp_val = 0
+    has_ward = temp_hp_val > 0 or any(
         any(tok in s.lower() for tok in ("aegis ward", "hume ward", "warded", "diamond shell", "bastion", "barrier"))
         for s in statuses
     )
