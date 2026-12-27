@@ -1152,18 +1152,57 @@ ACTIVITY_STATUS_TAGS = frozenset({
 
 _NON_CONDITION_STATUS_TAGS = ATTENDANCE_STATUS_TAGS | ACTIVITY_STATUS_TAGS
 
+_EXEMPT_STATUS_CATEGORIES: frozenset[str] = frozenset({
+    "meal", "drink", "social", "intimate", "weather",
+})
+_EXEMPT_CONSUMABLE_SLOTS: frozenset[str] = frozenset({
+    "meal", "drink", "elixir", "coating", "narrative",
+})
+_EXEMPT_STATUS_NAMES: frozenset[str] = frozenset({
+    "study fatigue", "mental burnout", "refreshed mind",
+    "well-fed", "refreshed", "focused", "tipsy", "drunk",
+    "drowsy", "loosened", "relaxed & warm", "scent-masked", "pheromone aura",
+})
+_COATING_STATUS_RE = re.compile(r"^[a-z]+\s+(?:coating|imbue)$", re.IGNORECASE)
+
+
+def _is_slot_exempt_status(eff: Any) -> bool:
+    """Return True if a status entry is exempt from sanitize_status_effects()'s `max_count` cap."""
+    if isinstance(eff, dict):
+        cat_low = str(eff.get("category") or "").strip().lower()
+        if cat_low in _EXEMPT_STATUS_CATEGORIES:
+            return True
+        if str(eff.get("duration_type") or "").strip().lower() == "minutes":
+            return True
+        meta = eff.get("metadata") if isinstance(eff.get("metadata"), dict) else {}
+        if meta.get("expires_at_minute") is not None:
+            return True
+        if str(meta.get("consumable_slot") or "").strip().lower() in _EXEMPT_CONSUMABLE_SLOTS:
+            return True
+        if bool(meta.get("is_weapon_coating")):
+            return True
+        clean_name = re.sub(r"\s*\[.*?\]", "", str(eff.get("name") or "")).strip().lower()
+        if "aroused" in clean_name or clean_name in _EXEMPT_STATUS_NAMES:
+            return True
+        if _COATING_STATUS_RE.match(clean_name):
+            return True
+        return False
+    if isinstance(eff, str):
+        clean_s = re.sub(r"\s*\[.*?\]", "", eff).strip().lower()
+        if "aroused" in clean_s or clean_s in _EXEMPT_STATUS_NAMES:
+            return True
+        if re.search(r"\[\d+\s*(?:min|m)\]", eff, re.IGNORECASE):
+            return True
+        if _COATING_STATUS_RE.match(clean_s):
+            return True
+    return False
+
+
 def sanitize_status_effects(effects: list, max_words: int = 3, max_count: int = 4) -> list:
-    """Filters out bloated narrative status-effect logs and caps the list length.
+    """Filters out bloated narrative status-effect logs and caps transient status length.
 
-    Supports both legacy string status tags (e.g. 'Bleeding [2 turns]') and structured
-    StatusEffectInstance dicts (e.g. {'name': 'Bleeding', 'remaining_duration': 2, ...}).
-    Valid status effects are short RPG condition tags of 1-3 words. Anything longer is treated
-    as a narrative action log and discarded.
-
-    Args:
-        effects:   Raw list returned by the LLM or combat pipeline.
-        max_words: Maximum number of words allowed in a single status tag (default 3).
-        max_count: Maximum number of active status effects to keep (default 4).
+    Slotted consumable, minute-timed, meal/drink/social/intimate/weather, weapon coating,
+    classroom effort, and Aroused statuses are exempt from `max_count`.
     """
     if not isinstance(effects, list):
         return []
@@ -1211,4 +1250,13 @@ def sanitize_status_effects(effects: list, max_words: int = 3, max_count: int = 
         ):
             continue
         cleaned.append(s)
-    return cleaned[:max_count]
+
+    result: list = []
+    regular_kept = 0
+    for entry in cleaned:
+        if _is_slot_exempt_status(entry):
+            result.append(entry)
+        elif regular_kept < max_count:
+            result.append(entry)
+            regular_kept += 1
+    return result

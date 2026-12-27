@@ -11,7 +11,11 @@ import random
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
-from mechanics.system.elements import matches_damage_type
+from mechanics.system.elements import (
+    GROUPED_WARD_CLUSTERS,
+    matches_damage_type,
+    resolve_canonical_element,
+)
 
 from .types import StatusEffectInstance
 
@@ -62,7 +66,7 @@ COMBAT_STATUS_CATEGORIES: frozenset[str] = frozenset({
     "combat", "buff", "debuff", "cc", "dot", "stance",
 })
 NON_COMBAT_STATUS_CATEGORIES: frozenset[str] = frozenset({
-    "social", "intimate", "weather", "composure", "hazard",
+    "social", "intimate", "weather", "composure", "hazard", "meal", "drink",
 })
 
 _NON_COMBAT_PRESERVE_KEYWORDS: Tuple[str, ...] = (
@@ -105,6 +109,7 @@ def _reg_entry(
     dot_type: str = "",
     hard_cc: bool = False,
     block_add: int = 0,
+    special_deltas: Optional[Dict[str, int]] = None,
 ) -> Dict[str, Any]:
     return {
         "atk_mult": atk_mult,
@@ -124,6 +129,7 @@ def _reg_entry(
         "category": category,
         "hard_cc": hard_cc,
         "block_add": block_add,
+        "special_deltas": dict(special_deltas) if special_deltas else {},
     }
 
 
@@ -197,6 +203,17 @@ STATUS_REGISTRY: Dict[str, Dict[str, Any]] = {
     "mental burnout": _reg_entry(category="social", acc_flat=-10, mp_cost_add=2),
     "refreshed mind": _reg_entry(category="social", eva_flat=10),
     "extracted / recovering": _reg_entry(category="social"),
+    # Consumable, Meal, Drink, Covert & Narrative conditions
+    "drowsy": _reg_entry(category="debuff", acc_flat=-15, init_flat=-20, special_deltas={"PER": -2}),
+    "loosened": _reg_entry(category="social"),
+    "well-fed": _reg_entry(category="meal"),
+    "refreshed": _reg_entry(category="drink"),
+    "focused": _reg_entry(category="drink"),
+    "tipsy": _reg_entry(category="drink"),
+    "drunk": _reg_entry(category="drink"),
+    "relaxed & warm": _reg_entry(category="intimate"),
+    "scent-masked": _reg_entry(category="buff"),
+    "pheromone aura": _reg_entry(category="social"),
 }
 
 
@@ -268,17 +285,66 @@ def _signed_number(sign: str, num_str: str) -> float:
     return -val if sign == "-" else val
 
 
+def _safe_status_int(val: Any, default: int = 0) -> int:
+    if val is None or isinstance(val, bool):
+        return int(val) if isinstance(val, bool) else default
+    if isinstance(val, str):
+        stripped = val.strip()
+        if not stripped:
+            return default
+        try:
+            return int(stripped)
+        except ValueError:
+            try:
+                return int(float(stripped))
+            except (TypeError, ValueError):
+                return default
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_status_float(val: Any, default: float = 0.0) -> float:
+    if val is None or isinstance(val, bool):
+        return float(val) if isinstance(val, bool) else default
+    if isinstance(val, str):
+        stripped = val.strip()
+        if not stripped:
+            return default
+        try:
+            return float(stripped)
+        except ValueError:
+            return default
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+_STATUS_MOD_SPECIAL_KEYS: Dict[str, str] = {
+    "str": "STR", "str_": "STR", "per": "PER", "per_": "PER",
+    "end": "END", "end_": "END", "cha": "CHA", "int": "INT",
+    "int_": "INT", "agi": "AGI", "luk": "LUK", "luck": "LUK",
+}
+
+
 def extract_status_effect_modifiers(effect: Any) -> Dict[str, Any]:
-    """Extract canonical STATUS_REGISTRY modifiers with explicit bracket-tag overrides (no double-counting)."""
+    """Extract canonical STATUS_REGISTRY modifiers, structured metadata.modifiers, and bracket fallback (no double-counting)."""
     if isinstance(effect, Mapping):
-        raw_tag = str((effect.get("metadata") or {}).get("raw_tag") or effect.get("name") or "").strip()
+        meta = effect.get("metadata") if isinstance(effect.get("metadata"), Mapping) else {}
+        raw_tag = str(meta.get("raw_tag") or effect.get("name") or "").strip()
         name_src = str(effect.get("name") or raw_tag).strip()
+        struct_mods = meta.get("modifiers") if isinstance(meta.get("modifiers"), Mapping) else {}
     else:
+        meta = {}
         raw_tag = str(effect or "").strip()
         name_src = raw_tag
+        struct_mods = {}
 
     clean_name = re.sub(r"\s*\[.*?\]", "", name_src).strip().lower()
     reg = lookup_status_registry_entry(clean_name or raw_tag)
+    reg_special = dict(reg.get("special_deltas") or {}) if reg else {}
     out: Dict[str, Any] = {
         "name": clean_name,
         "registry_matched": reg is not None,
@@ -289,6 +355,7 @@ def extract_status_effect_modifiers(effect: Any) -> Dict[str, Any]:
         "dr_add": float(reg["dr_add"]) if reg else 0.0,
         "eva_flat": int(reg["eva_flat"]) if reg else 0,
         "acc_flat": int(reg["acc_flat"]) if reg else 0,
+        "macc_flat": 0,
         "init_flat": int(reg["init_flat"]) if reg else 0,
         "crit_flat": float(reg["crit_flat"]) if reg else 0.0,
         "block_add": int(reg["block_add"]) if reg else 0,
@@ -297,80 +364,217 @@ def extract_status_effect_modifiers(effect: Any) -> Dict[str, Any]:
         "mp_cost_add": int(reg["mp_cost_add"]) if reg else 0,
         "skip_turn": bool(reg["skip_turn"]) if reg else False,
         "has_acc_bracket": False,
-        "special_deltas": {},
+        "special_deltas": reg_special,
+        "max_hp_bonus": 0,
+        "max_hp_bonus_pct": 0.0,
+        "max_mp_bonus": 0,
+        "max_mp_bonus_pct": 0.0,
+        "hp_regen": 0,
+        "mp_regen": 0,
+        "elem_dr": {},
+        "status_res": {},
+        "stealth_noise_delta": 0,
+        "stealth_conceal_bonus": 0,
+        "thermal_effect": str(meta.get("thermal_effect") or "").strip().lower() or None,
+        "morale_boost": False,
+        "study_fatigue_shield": False,
+        "social_dc_mod": 0,
+        "flirty_dc_mod": 0,
+        "interrogation_dc_mod": 0,
+        "vibe_bonus": 0,
+        "tactile_excitement_mult": 0.0,
     }
 
-    if raw_tag:
-        dt_pos = _TAG_DT_POS_RE.search(raw_tag)
-        dt_neg = _TAG_DT_NEG_RE.search(raw_tag)
-        if dt_pos or dt_neg:
-            out["dt_flat"] = (int(dt_pos.group(1)) if dt_pos else 0) - (int(dt_neg.group(1)) if dt_neg else 0)
+    structured_keys: Set[str] = set()
+    if struct_mods:
+        float_fields = (
+            ("atk_mult", ("atk_mult", "atk_pct")),
+            ("matk_mult", ("matk_mult", "matk_pct")),
+            ("dt_degrade_pct", ("dt_degrade_pct",)),
+            ("dr_add", ("dr_add", "dr")),
+            ("crit_flat", ("crit_flat", "crit")),
+            ("max_hp_bonus_pct", ("max_hp_bonus_pct",)),
+            ("max_mp_bonus_pct", ("max_mp_bonus_pct",)),
+            ("tactile_excitement_mult", ("tactile_excitement_mult",)),
+        )
+        for dest, aliases in float_fields:
+            for ak in aliases:
+                if ak in struct_mods:
+                    out[dest] = _safe_status_float(struct_mods.get(ak), 0.0)
+                    structured_keys.add(dest)
+                    break
 
-        dt_pct = _TAG_DT_PCT_NEG_RE.search(raw_tag)
-        if dt_pct:
-            out["dt_degrade_pct"] = int(dt_pct.group(1)) / 100.0
+        int_fields = (
+            ("dt_flat", ("dt_flat", "dt")),
+            ("eva_flat", ("eva_flat", "eva")),
+            ("acc_flat", ("acc_flat", "acc")),
+            ("macc_flat", ("macc_flat", "macc")),
+            ("init_flat", ("init_flat", "init_mod")),
+            ("block_add", ("block_add",)),
+            ("max_hp_bonus", ("max_hp_bonus",)),
+            ("max_mp_bonus", ("max_mp_bonus",)),
+            ("hp_regen", ("hp_regen",)),
+            ("mp_regen", ("mp_regen",)),
+            ("stealth_noise_delta", ("stealth_noise_delta",)),
+            ("stealth_conceal_bonus", ("stealth_conceal_bonus",)),
+            ("social_dc_mod", ("social_dc_mod",)),
+            ("flirty_dc_mod", ("flirty_dc_mod",)),
+            ("interrogation_dc_mod", ("interrogation_dc_mod",)),
+            ("vibe_bonus", ("vibe_bonus",)),
+        )
+        for dest, aliases in int_fields:
+            for ak in aliases:
+                if ak in struct_mods:
+                    out[dest] = _safe_status_int(struct_mods.get(ak), 0)
+                    structured_keys.add(dest)
+                    break
+
+        if "thermal_effect" in struct_mods:
+            te_val = str(struct_mods.get("thermal_effect") or "").strip().lower()
+            out["thermal_effect"] = te_val if te_val in ("warming", "cooling", "drying") else None
+        if "morale_boost" in struct_mods:
+            out["morale_boost"] = bool(struct_mods.get("morale_boost"))
+        if "study_fatigue_shield" in struct_mods:
+            out["study_fatigue_shield"] = bool(struct_mods.get("study_fatigue_shield"))
+
+        sp_struct = struct_mods.get("special_deltas")
+        flat_sp_found: Dict[str, int] = {}
+        if isinstance(sp_struct, Mapping):
+            for sp_k, sp_v in sp_struct.items():
+                mapped_k = _STATUS_MOD_SPECIAL_KEYS.get(str(sp_k or "").strip().lower())
+                if mapped_k:
+                    iv = _safe_status_int(sp_v, 0)
+                    if iv != 0:
+                        flat_sp_found[mapped_k] = flat_sp_found.get(mapped_k, 0) + iv
+            out["special_deltas"] = flat_sp_found
+            structured_keys.add("special_deltas")
+        else:
+            for sp_k, sp_v in struct_mods.items():
+                mapped_k = _STATUS_MOD_SPECIAL_KEYS.get(str(sp_k or "").strip().lower())
+                if mapped_k:
+                    iv = _safe_status_int(sp_v, 0)
+                    if iv != 0:
+                        flat_sp_found[mapped_k] = flat_sp_found.get(mapped_k, 0) + iv
+            if flat_sp_found:
+                out["special_deltas"] = flat_sp_found
+                structured_keys.add("special_deltas")
+
+        raw_elem_dr = struct_mods.get("elem_dr")
+        if isinstance(raw_elem_dr, Mapping):
+            expanded_elem_dr: Dict[str, float] = {}
+            for e_k, e_v in raw_elem_dr.items():
+                ek_low = str(e_k or "").strip().lower()
+                if not ek_low:
+                    continue
+                fv = _safe_status_float(e_v, 0.0)
+                if fv == 0.0:
+                    continue
+                if abs(fv) > 1.0:
+                    fv = fv / 100.0
+                if ek_low in GROUPED_WARD_CLUSTERS:
+                    for member_el in GROUPED_WARD_CLUSTERS[ek_low]:
+                        expanded_elem_dr[member_el] = round(expanded_elem_dr.get(member_el, 0.0) + fv, 4)
+                else:
+                    canon_el = resolve_canonical_element(ek_low)
+                    expanded_elem_dr[canon_el] = round(expanded_elem_dr.get(canon_el, 0.0) + fv, 4)
+            out["elem_dr"] = expanded_elem_dr
+
+        raw_sr = struct_mods.get("status_res")
+        if isinstance(raw_sr, Mapping):
+            parsed_sr: Dict[str, int] = {}
+            for sr_k, sr_v in raw_sr.items():
+                sk_low = str(sr_k or "").strip().lower()
+                sv_i = _safe_status_int(sr_v, 0)
+                if sk_low and sv_i > 0:
+                    parsed_sr[sk_low] = sv_i
+            out["status_res"] = parsed_sr
+
+    if raw_tag:
+        if "dt_flat" not in structured_keys:
+            dt_pos = _TAG_DT_POS_RE.search(raw_tag)
+            dt_neg = _TAG_DT_NEG_RE.search(raw_tag)
+            if dt_pos or dt_neg:
+                out["dt_flat"] = (int(dt_pos.group(1)) if dt_pos else 0) - (int(dt_neg.group(1)) if dt_neg else 0)
+
+        if "dt_degrade_pct" not in structured_keys:
+            dt_pct = _TAG_DT_PCT_NEG_RE.search(raw_tag)
+            if dt_pct:
+                out["dt_degrade_pct"] = int(dt_pct.group(1)) / 100.0
 
         dr_m = _TAG_DR_PCT_RE.search(raw_tag)
-        if dr_m:
+        if "dr_add" not in structured_keys and dr_m:
             out["dr_add"] = _signed_number(dr_m.group(1), dr_m.group(2)) / 100.0
 
         atk_m = _TAG_ATK_PCT_RE.search(raw_tag)
         matk_m = _TAG_MATK_PCT_RE.search(raw_tag)
-        if atk_m:
+        if "atk_mult" not in structured_keys and atk_m:
             atk_val = _signed_number(atk_m.group(1), atk_m.group(2)) / 100.0
             out["atk_mult"] = atk_val
             if atk_val < 0.0 and out["damage_dealt_mult"] < 1.0:
                 out["damage_dealt_mult"] = 1.0
-            if not matk_m and (atk_val < 0.0 or (reg is not None and float(reg.get("matk_mult", 0.0) or 0.0) != 0.0)):
+            if (
+                "matk_mult" not in structured_keys
+                and not matk_m
+                and (atk_val < 0.0 or (reg is not None and float(reg.get("matk_mult", 0.0) or 0.0) != 0.0))
+            ):
                 out["matk_mult"] = atk_val
 
-        if matk_m:
+        if "matk_mult" not in structured_keys and matk_m:
             out["matk_mult"] = _signed_number(matk_m.group(1), matk_m.group(2)) / 100.0
 
         dmg_m = _TAG_DMG_PCT_RE.search(raw_tag)
         if dmg_m:
             out["damage_dealt_mult"] = max(0.1, round(1.0 + (_signed_number(dmg_m.group(1), dmg_m.group(2)) / 100.0), 4))
-            if not atk_m:
+            if "atk_mult" not in structured_keys and not atk_m:
                 out["atk_mult"] = 0.0
-            if not matk_m:
+            if "matk_mult" not in structured_keys and not matk_m:
                 out["matk_mult"] = 0.0
 
         def_m = _TAG_DEF_PCT_RE.search(raw_tag)
-        if def_m and not dr_m and not dt_pos and not dt_neg:
-            def_val = _signed_number(def_m.group(1), def_m.group(2)) / 100.0
-            if def_val >= 0.0:
-                out["dr_add"] = round(def_val, 4)
-                out["dt_flat"] = 0
-                out["damage_taken_mult"] = 1.0
-            else:
-                out["damage_taken_mult"] = round(1.0 + abs(def_val), 4)
+        if def_m and not dr_m and "dr_add" not in structured_keys and "dt_flat" not in structured_keys:
+            dt_pos_chk = _TAG_DT_POS_RE.search(raw_tag)
+            dt_neg_chk = _TAG_DT_NEG_RE.search(raw_tag)
+            if not dt_pos_chk and not dt_neg_chk:
+                def_val = _signed_number(def_m.group(1), def_m.group(2)) / 100.0
+                if def_val >= 0.0:
+                    out["dr_add"] = round(def_val, 4)
+                    out["dt_flat"] = 0
+                    out["damage_taken_mult"] = 1.0
+                else:
+                    out["damage_taken_mult"] = round(1.0 + abs(def_val), 4)
 
-        eva_m = _TAG_EVA_RE.search(raw_tag)
-        if eva_m:
-            out["eva_flat"] = int(round(_signed_number(eva_m.group(1), eva_m.group(2))))
+        if "eva_flat" not in structured_keys:
+            eva_m = _TAG_EVA_RE.search(raw_tag)
+            if eva_m:
+                out["eva_flat"] = int(round(_signed_number(eva_m.group(1), eva_m.group(2))))
 
-        acc_m = _TAG_ACC_RE.search(raw_tag)
-        if acc_m:
-            out["acc_flat"] = int(round(_signed_number(acc_m.group(1), acc_m.group(2))))
-            out["has_acc_bracket"] = True
+        if "acc_flat" not in structured_keys:
+            acc_m = _TAG_ACC_RE.search(raw_tag)
+            if acc_m:
+                out["acc_flat"] = int(round(_signed_number(acc_m.group(1), acc_m.group(2))))
+                out["has_acc_bracket"] = True
 
-        init_m = _TAG_INIT_RE.search(raw_tag)
-        if init_m:
-            out["init_flat"] = int(round(_signed_number(init_m.group(1), init_m.group(2))))
+        if "init_flat" not in structured_keys:
+            init_m = _TAG_INIT_RE.search(raw_tag)
+            if init_m:
+                out["init_flat"] = int(round(_signed_number(init_m.group(1), init_m.group(2))))
 
-        crit_m = _TAG_CRIT_RE.search(raw_tag)
-        if crit_m:
-            out["crit_flat"] = _signed_number(crit_m.group(1), crit_m.group(2))
+        if "crit_flat" not in structured_keys:
+            crit_m = _TAG_CRIT_RE.search(raw_tag)
+            if crit_m:
+                out["crit_flat"] = _signed_number(crit_m.group(1), crit_m.group(2))
 
-        block_m = _TAG_BLOCK_RE.search(raw_tag)
-        if block_m:
-            out["block_add"] = int(round(_signed_number(block_m.group(1), block_m.group(2))))
+        if "block_add" not in structured_keys:
+            block_m = _TAG_BLOCK_RE.search(raw_tag)
+            if block_m:
+                out["block_add"] = int(round(_signed_number(block_m.group(1), block_m.group(2))))
 
-        special_deltas: Dict[str, int] = {}
-        for sp_match in _STATUS_SPECIAL_TAG_RE.finditer(raw_tag):
-            sp_key = str(sp_match.group(2) or "").upper()
-            special_deltas[sp_key] = special_deltas.get(sp_key, 0) + int(sp_match.group(1))
-        out["special_deltas"] = special_deltas
+        if "special_deltas" not in structured_keys:
+            special_deltas: Dict[str, int] = dict(out["special_deltas"])
+            for sp_match in _STATUS_SPECIAL_TAG_RE.finditer(raw_tag):
+                sp_key = str(sp_match.group(2) or "").upper()
+                special_deltas[sp_key] = special_deltas.get(sp_key, 0) + int(sp_match.group(1))
+            out["special_deltas"] = special_deltas
 
     return out
 
@@ -588,11 +792,42 @@ def normalize_status_list(effects: Any, source: str = "") -> List[StatusEffectIn
 MAX_ACTIVE_STATUS_EFFECTS = 6
 
 
+_PROTECTED_SLOTTED_CATEGORIES: frozenset[str] = frozenset({
+    "meal", "drink", "social", "intimate", "weather",
+})
+_PROTECTED_CONSUMABLE_SLOTS: frozenset[str] = frozenset({
+    "meal", "drink", "elixir", "coating", "narrative",
+})
+
+
+def _is_eviction_exempt_status(item: Any) -> bool:
+    """Return True if a status entry must never be evicted by combat debuff cap enforcement."""
+    if is_weapon_coating_status(item):
+        return True
+    inst = normalize_status_effect(item)
+    cat_low = str(inst.get("category") or "").strip().lower()
+    dur_type = str(inst.get("duration_type") or "").strip().lower()
+    nm_low = str(inst.get("name") or "").strip().lower()
+    if cat_low in _PROTECTED_SLOTTED_CATEGORIES or dur_type == "minutes":
+        return True
+    if "aroused" in nm_low or nm_low in CLASSROOM_EFFORT_STATUS_TAGS:
+        return True
+    if isinstance(item, Mapping):
+        meta = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
+        if meta.get("expires_at_minute") is not None:
+            return True
+        if str(meta.get("consumable_slot") or "").strip().lower() in _PROTECTED_CONSUMABLE_SLOTS:
+            return True
+    return False
+
+
 def _evict_oldest_status_if_full(effects_list: List[Any], max_count: int = MAX_ACTIVE_STATUS_EFFECTS) -> None:
-    """Keep active status effects bounded to `max_count` by evicting oldest expendable turn-based tags."""
+    """Keep transient active status effects bounded to `max_count` without evicting slotted/OOC/minute-timed/coating/aroused tags."""
     while len(effects_list) >= max_count:
         evict_idx = -1
         for i, item in enumerate(effects_list):
+            if _is_eviction_exempt_status(item):
+                continue
             inst = normalize_status_effect(item)
             nm_low = inst["name"].lower()
             if inst.get("duration_type") == "turns" and not any(
@@ -602,12 +837,19 @@ def _evict_oldest_status_if_full(effects_list: List[Any], max_count: int = MAX_A
                 break
         if evict_idx < 0:
             for i, item in enumerate(effects_list):
+                if _is_eviction_exempt_status(item):
+                    continue
                 inst = normalize_status_effect(item)
                 if inst.get("duration_type") == "turns" and "enraged" not in inst["name"].lower():
                     evict_idx = i
                     break
         if evict_idx < 0:
-            evict_idx = 0
+            for i, item in enumerate(effects_list):
+                if not _is_eviction_exempt_status(item):
+                    evict_idx = i
+                    break
+        if evict_idx < 0:
+            return
         effects_list.pop(evict_idx)
 
 
@@ -971,30 +1213,20 @@ def tick_dot_damage(
 
 
 _WEAPON_COATING_ELEMENT_ALIASES: Dict[str, str] = {
-    "fire": "fire",
-    "flame": "fire",
-    "flames": "fire",
-    "pyro": "fire",
-    "frost": "ice",
-    "ice": "ice",
-    "cryo": "ice",
-    "cold": "ice",
-    "shock": "shock",
-    "electric": "shock",
-    "lightning": "shock",
-    "volt": "shock",
-    "poison": "poison",
-    "venom": "poison",
-    "acid": "acid",
-    "corrosive": "acid",
-    "holy": "holy",
-    "radiant": "holy",
-    "dark": "dark",
-    "shadow": "dark",
-    "water": "water",
-    "earth": "earth",
-    "wind": "wind",
-    "aether": "aether",
+    alias: resolve_canonical_element(alias)
+    for alias in (
+        "fire", "flame", "flames", "pyro", "burn", "heat",
+        "water", "aqua", "hydro", "tidal",
+        "wind", "air", "gale", "tempest", "aero", "zephyr",
+        "earth", "stone", "rock", "terra",
+        "frost", "ice", "cryo", "cold", "chill",
+        "shock", "electric", "lightning", "electricity", "volt", "arc", "emp", "thunder",
+        "poison", "venom", "toxic", "acid", "corrosive", "bio", "spore",
+        "holy", "radiant", "divine", "sacred", "light",
+        "dark", "shadow", "necrotic", "void", "umbral",
+        "aether", "arcane", "magical", "hume", "rift",
+        "psychic", "psionic", "mental", "mind", "cognito", "neural",
+    )
 }
 
 _WEAPON_COATING_TAG_RE = re.compile(
@@ -1026,28 +1258,30 @@ def parse_weapon_coating_from_statuses(status_effects: Any) -> Optional[Dict[str
                 raw_elem = str(match.group(1) or "").strip().lower()
                 pct_raw = match.group(2)
                 turns_raw = match.group(3)
-        if not raw_elem and meta.get("is_weapon_coating") and meta.get("element"):
+        if not raw_elem and (meta.get("is_weapon_coating") or str(meta.get("consumable_slot") or "").lower() == "coating") and meta.get("element"):
             raw_elem = str(meta.get("element") or "").strip().lower()
         if not raw_elem:
             continue
-        canon_elem = _WEAPON_COATING_ELEMENT_ALIASES.get(raw_elem, raw_elem)
+        canon_elem = resolve_canonical_element(_WEAPON_COATING_ELEMENT_ALIASES.get(raw_elem, raw_elem))
         if fallback_rounds is not None:
-            try:
-                rounds = int(fallback_rounds)
-            except (TypeError, ValueError):
-                rounds = int(turns_raw) if turns_raw is not None else 3
+            rounds = _safe_status_int(fallback_rounds, _safe_status_int(turns_raw, 3))
         elif turns_raw is not None:
-            rounds = int(turns_raw)
+            rounds = _safe_status_int(turns_raw, 3)
         else:
-            rounds = 3
+            rounds = _safe_status_int(meta.get("rounds"), 3)
         if rounds <= 0:
             continue
-        pct = max(0.1, min(1.0, int(pct_raw) / 100.0)) if pct_raw is not None else 1.0
+        if pct_raw is not None:
+            pct = max(0.1, min(1.0, int(pct_raw) / 100.0))
+        else:
+            pct = max(0.1, min(1.0, _safe_status_float(meta.get("convert_pct"), 1.0)))
         out: Dict[str, Any] = {
             "element": canon_elem,
             "rounds": rounds,
             "convert_pct": pct,
         }
+        if meta.get("proc_chance") is not None:
+            out["proc_chance"] = max(0.0, min(1.0, _safe_status_float(meta.get("proc_chance"), 0.0)))
         if meta.get("expires_at_minute") is not None:
             out["expires_at_minute"] = meta.get("expires_at_minute")
         return out
@@ -1058,7 +1292,7 @@ def is_weapon_coating_status(entry: Any) -> bool:
     """Return True if a status entry represents an active elemental weapon coating or imbue tag."""
     if isinstance(entry, Mapping):
         meta = entry.get("metadata") if isinstance(entry.get("metadata"), Mapping) else {}
-        if meta.get("is_weapon_coating"):
+        if meta.get("is_weapon_coating") or str(meta.get("consumable_slot") or "").strip().lower() == "coating":
             return True
         raw_label = str(meta.get("raw_tag") or entry.get("name") or "").strip()
     else:
@@ -1084,6 +1318,48 @@ def hydrate_weapon_coating(actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return parsed
     actor.pop("weapon_coating", None)
     return None
+
+
+_HOSTILE_STATUS_CATEGORIES: frozenset[str] = frozenset({"debuff", "dot", "cc"})
+
+
+def clear_hostile_statuses(
+    entity: Dict[str, Any],
+    *,
+    targets: Optional[Sequence[str]] = None,
+) -> List[str]:
+    """Remove hostile statuses (debuff, dot, cc — or explicit `targets`) while preserving buffs, meals, drinks, coatings, and social/intimate tags."""
+    if not isinstance(entity, dict):
+        return []
+    entries = _coerce_status_entries(entity.get("status_effects"))
+    target_low = {str(t).strip().lower() for t in (targets or ()) if str(t).strip()}
+    clear_all_hostile = not target_low or "all" in target_low
+
+    kept: List[Any] = []
+    cleared: List[str] = []
+    for entry in entries:
+        inst = normalize_status_effect(entry)
+        name_clean = inst["name"]
+        name_lower = name_clean.lower()
+        cat_low = str(inst.get("category") or "").strip().lower()
+        is_coating = is_weapon_coating_status(entry)
+
+        if clear_all_hostile:
+            if not is_coating and cat_low in _HOSTILE_STATUS_CATEGORIES:
+                cleared.append(name_clean)
+                continue
+        else:
+            matched_target = any(
+                (t_key == name_lower or (len(t_key) >= 4 and t_key in name_lower and not _STATUS_FALLBACK_QUALIFIER_SUFFIX_RE.match(name_lower[name_lower.find(t_key) + len(t_key):])))
+                for t_key in target_low
+            )
+            if matched_target and not is_coating:
+                cleared.append(name_clean)
+                continue
+        kept.append(entry)
+
+    entity["status_effects"] = kept
+    return cleared
 
 
 def clear_combat_statuses(entity: Dict[str, Any]) -> List[str]:
@@ -1211,8 +1487,8 @@ def tick_status_instance_timers(
             new_effects.append(inst)
             continue
 
-        # Social / Intimate / Minute tags do not tick down on combat turns
-        if inst["category"] in ("social", "intimate") or inst["duration_type"] in ("minutes", "permanent"):
+        # Social / Intimate / Meal / Drink / Weather / Minute tags do not tick down on combat turns
+        if inst["category"] in ("social", "intimate", "meal", "drink", "weather") or inst["duration_type"] in ("minutes", "permanent"):
             new_effects.append(inst)
             continue
 

@@ -237,6 +237,20 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
             return a_nm == str(ch_dict["name"]).strip().lower()
         return ch_dict == party[0][0]
 
+    def _is_status_expired_against_clock(entry: dict, now_abs_0b: int, now_abs_1b: int) -> bool:
+        meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
+        exp_m = meta.get("expires_at_minute")
+        if exp_m is None:
+            return False
+        try:
+            exp_i = int(exp_m)
+        except (TypeError, ValueError):
+            return False
+        if meta.get("abs_minute_epoch") == "day0":
+            return exp_i <= now_abs_0b
+        cmp_now = now_abs_1b if exp_i >= 1440 else now_abs_0b
+        return exp_i <= cmp_now
+
     def _is_ward_status_expired(ch_dict: dict) -> bool:
         if not isinstance(ch_dict, dict):
             return False
@@ -252,7 +266,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
         else:
             st_list = []
         cur_day = max(1, int((session or {}).get("current_day") or 1)) if isinstance(session, dict) else 1
-        cur_min = int((session or {}).get("current_minute") or 0) if isinstance(session, dict) else 0
+        cur_min = int((session or {}).get("current_minute") or 0) % 1440 if isinstance(session, dict) else 0
         now_abs_w = (cur_day * 1440) + cur_min
         now_abs_alt = ((cur_day - 1) * 1440) + cur_min
         for st_entry in st_list:
@@ -266,15 +280,8 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
             )
             if not is_ward_tag:
                 continue
-            exp_m = meta.get("expires_at_minute")
-            if exp_m is not None:
-                try:
-                    exp_i = int(exp_m)
-                    cmp_now = now_abs_w if exp_i >= 1440 else now_abs_alt
-                    if exp_i <= cmp_now:
-                        return True
-                except (TypeError, ValueError):
-                    pass
+            if _is_status_expired_against_clock(st_entry, now_abs_alt, now_abs_w):
+                return True
         return False
 
     _time_op_turn = (
@@ -726,14 +733,28 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                   if not any(ooc_s.strip().lower() == _status_effect_text(s).strip().lower() for s in status_raw):
                       status_raw.append(ooc_s)
 
+      _persistent_ooc_cats = ("meal", "drink", "social", "intimate", "weather")
+      _persistent_slots = ("meal", "drink", "elixir", "coating", "narrative")
+      _had_meal_or_drink_before = False
       for cs in char_status:
-          if isinstance(cs, dict) and isinstance(cs.get("metadata"), dict) and cs["metadata"].get("expires_at_minute") is not None:
-              cs_nm = str(cs.get("name") or "").strip().lower()
-              if cs_nm and not any(
-                  (isinstance(s, dict) and str(s.get("name") or "").strip().lower() == cs_nm)
-                  for s in status_raw
+          if isinstance(cs, dict):
+              cs_meta = cs.get("metadata") if isinstance(cs.get("metadata"), dict) else {}
+              cs_cat = str(cs.get("category") or "").strip().lower()
+              cs_slot = str(cs_meta.get("consumable_slot") or "").strip().lower()
+              if cs_cat in ("meal", "drink") or cs_slot in ("meal", "drink"):
+                  _had_meal_or_drink_before = True
+              if (
+                  cs_meta.get("expires_at_minute") is not None
+                  or cs_cat in _persistent_ooc_cats
+                  or cs_slot in _persistent_slots
+                  or bool(cs_meta.get("is_weapon_coating"))
               ):
-                  status_raw.append(cs)
+                  cs_nm = str(cs.get("name") or "").strip().lower()
+                  if cs_nm and not any(
+                      (isinstance(s, dict) and str(s.get("name") or "").strip().lower() == cs_nm)
+                      for s in status_raw
+                  ):
+                      status_raw.append(cs)
           elif isinstance(cs, str) and cs.strip():
               if re.search(r"\[\d+\s*(?:turns?|min)\]", cs, re.IGNORECASE):
                   base_name = re.sub(r"\s*\[\d+\s*(?:turns?|min)\]", "", cs).strip().lower()
@@ -742,33 +763,92 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
 
       from content.character_data import sanitize_status_effects
       cleaned_status = sanitize_status_effects(status_raw)
+      _had_meal_or_drink_expired = False
       if isinstance(session, dict) and (session.get("current_day") is not None or session.get("current_minute") is not None):
           _st_day = max(1, int(session.get("current_day") or 1))
-          _st_min = int(session.get("current_minute") or 0)
+          _st_min = int(session.get("current_minute") or 0) % 1440
           _st_now_abs_1b = (_st_day * 1440) + _st_min
           _st_now_abs_0b = ((_st_day - 1) * 1440) + _st_min
           _non_expired: list[Any] = []
           for _cs_entry in cleaned_status:
-              if isinstance(_cs_entry, dict):
-                  _cs_meta = _cs_entry.get("metadata") if isinstance(_cs_entry.get("metadata"), dict) else {}
-                  _exp_v = _cs_meta.get("expires_at_minute")
-                  if _exp_v is not None:
-                      try:
-                          _exp_i = int(_exp_v)
-                          _cmp_now = _st_now_abs_1b if _exp_i >= 1440 else _st_now_abs_0b
-                          if _exp_i <= _cmp_now:
-                              continue
-                      except (TypeError, ValueError):
-                          pass
+              if isinstance(_cs_entry, dict) and _is_status_expired_against_clock(_cs_entry, _st_now_abs_0b, _st_now_abs_1b):
+                  _em = _cs_entry.get("metadata") if isinstance(_cs_entry.get("metadata"), dict) else {}
+                  _ec = str(_cs_entry.get("category") or "").strip().lower()
+                  _es = str(_em.get("consumable_slot") or "").strip().lower()
+                  if _ec in ("meal", "drink") or _es in ("meal", "drink"):
+                      _had_meal_or_drink_expired = True
+                  continue
               _non_expired.append(_cs_entry)
           cleaned_status = _non_expired
-      if not is_combat:
-          # Clear temporary combat turn buffs when transitioning outside combat
+
+      _explicit_sleep_mode = str(
+          _sleep_info_turn.get("sleep_mode")
+          or _sleep_info_turn.get("mode")
+          or _time_op_turn.get("sleep_mode")
+          or ""
+      ).strip().lower()
+      _action_sleep_modes = [
+          str(_a.get("sleep_mode") or "").strip().lower()
+          for _a in (actions or ())
+          if isinstance(_a, dict) and str(_a.get("sleep_mode") or "").strip()
+      ]
+      _is_full_sleep_turn = bool(
+          _explicit_sleep_mode == "sleep"
+          or (
+              not _explicit_sleep_mode
+              and (
+                  "sleep" in _action_sleep_modes
+                  or (not _action_sleep_modes and str(_time_op_turn.get("op") or "").strip().lower() == "sleep")
+              )
+          )
+      )
+      if _is_full_sleep_turn:
+          _full_sleep_clear_names = {"tipsy", "drunk", "drowsy", "study fatigue", "mental burnout", "aroused"}
           cleaned_status = [
-              s for s in cleaned_status
-              if not any(k in _status_effect_text(s) for k in ("Iron Skin", "Aegis Warding", "Combat Booster", "Quickstep", "DT]", "DR]", "% ATK]", "% EVA]"))
-              and not (re.search(r"\[\d+\s*(?:turns?|min|turn)\]", _status_effect_text(s), re.IGNORECASE) and "aroused" not in _status_effect_text(s).lower())
+              _s for _s in cleaned_status
+              if re.sub(r"\s*\[.*?\]", "", _status_effect_text(_s)).strip().lower() not in _full_sleep_clear_names
           ]
+
+      if not is_combat:
+          # Category- and expiry-aware OOC retention: preserve Meals, Drinks, social/intimate/weather,
+          # Aroused, and future-expiry statuses; purge turn-only combat buffs/stances.
+          _ooc_kept: list[Any] = []
+          for _s in cleaned_status:
+              if isinstance(_s, dict):
+                  _s_meta = _s.get("metadata") if isinstance(_s.get("metadata"), dict) else {}
+                  _s_cat = str(_s.get("category") or "").strip().lower()
+                  _s_name_low = str(_s.get("name") or "").strip().lower()
+                  _s_dur_type = str(_s.get("duration_type") or "").strip().lower()
+                  if _s_meta.get("expires_at_minute") is not None:
+                      _ooc_kept.append(_s)
+                      continue
+                  if _s_cat in _persistent_ooc_cats or "aroused" in _s_name_low:
+                      _ooc_kept.append(_s)
+                      continue
+                  if _s_dur_type == "turns" and _s_cat in ("buff", "stance", "combat", ""):
+                      continue
+                  _s_txt = _status_effect_text(_s)
+                  if any(k in _s_txt for k in ("Iron Skin", "Aegis Warding", "Combat Booster", "Quickstep", "DT]", "DR]", "% ATK]", "% EVA]")):
+                      continue
+                  _ooc_kept.append(_s)
+              else:
+                  _s_txt = _status_effect_text(_s)
+                  if (
+                      not any(k in _s_txt for k in ("Iron Skin", "Aegis Warding", "Combat Booster", "Quickstep", "DT]", "DR]", "% ATK]", "% EVA]"))
+                      and not (re.search(r"\[\d+\s*(?:turns?|min|turn)\]", _s_txt, re.IGNORECASE) and "aroused" not in _s_txt.lower())
+                  ):
+                      _ooc_kept.append(_s)
+          cleaned_status = _ooc_kept
+
+      _has_meal_or_drink_now = any(
+          isinstance(_s, dict)
+          and (
+              str(_s.get("category") or "").strip().lower() in ("meal", "drink")
+              or str((_s.get("metadata") or {}).get("consumable_slot") or "").strip().lower() in ("meal", "drink")
+          )
+          for _s in cleaned_status
+      )
+      _meal_or_drink_dropped = _had_meal_or_drink_expired or (_had_meal_or_drink_before and not _has_meal_or_drink_now)
 
       # Refractory & Climax Cleanse: If in refractory recovery or spent, purge lingering Aroused and Breathless
       try:
@@ -836,9 +916,40 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
               for _op in (_pre_soc_chk.get("epistemic_actions") or [])
           )
       )
+      _eff_cap_hp_clamp: int | None = None
+      _eff_cap_mp_clamp: int | None = None
+      if _meal_or_drink_dropped and isinstance(char, dict):
+          try:
+              from mechanics.combat.attributes import calculate_combat_attributes
+
+              _eq_for_clamp: list[dict] = []
+              if user_id and session_id:
+                  _eq_map = db.call_with_supported_kwargs(
+                      db.get_equipment,
+                      user_id,
+                      char=char,
+                      session_id=session_id,
+                  ) or {}
+                  _eq_for_clamp = [v for v in _eq_map.values() if isinstance(v, dict)]
+              _attrs_post = calculate_combat_attributes(
+                  {**char, "status_effects": list(cleaned_status)},
+                  _eq_for_clamp,
+                  scenario=scen_key,
+                  allow_non_combat=True,
+                  session_id=session_id,
+              )
+              _eff_cap_hp_clamp = max(1, int(_attrs_post.get("effective_max_hp") or char.get("max_hp") or 1))
+              _eff_cap_mp_clamp = max(0, int(_attrs_post.get("effective_max_mp") if _attrs_post.get("effective_max_mp") is not None else (char.get("max_mp") or 0)))
+          except (NameError, UnboundLocalError, ImportError):
+              raise
+          except Exception:
+              _eff_cap_hp_clamp = max(1, int(char.get("max_hp") or 1))
+              _eff_cap_mp_clamp = max(0, int(char.get("max_mp") or 0))
+
       _can_defer_vitals = (
           deferred_tail_writes is not None
           and not _combat_vitals_auth
+          and not _meal_or_drink_dropped
           and not scenario_data.is_anomalous_incursions_scenario(scen_key)
           and not _has_delayed_gold_deduct
           and not any(
@@ -916,6 +1027,8 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
               _temp_hp_delta_for_tail,
               character_id=char.get("id"),
               session_id=session_id,
+              effective_max_hp=_eff_cap_hp_clamp,
+              effective_max_mp=_eff_cap_mp_clamp,
           )
           if isinstance(char, dict) and isinstance(updated_vit_char, dict):
               _vit_sync_keys = ("gold",) if _combat_vitals_auth else ("hp", "mp", "gold", "temp_hp")

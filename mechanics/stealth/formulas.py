@@ -389,12 +389,73 @@ _NON_WEAPON_LOUD_RE = re.compile(
 )
 
 
+_STATUS_CONCEAL_CAP = 20
+
+
+def _coerce_statuses_for_stealth(raw: Any) -> List[Any]:
+    if not raw:
+        return []
+    if isinstance(raw, Mapping):
+        raw = raw.get("status_effects")
+    if isinstance(raw, str):
+        s_val = raw.strip()
+        if not s_val:
+            return []
+        if s_val.startswith("["):
+            try:
+                parsed = json.loads(s_val)
+                return list(parsed) if isinstance(parsed, list) else [parsed]
+            except (ValueError, TypeError):
+                return [s_val]
+        return [p.strip() for p in s_val.split(",") if p.strip()]
+    if isinstance(raw, (list, tuple, set)):
+        return list(raw)
+    return []
+
+
+def _aggregate_status_stealth_modifiers(actor_or_statuses: Any) -> Tuple[int, int]:
+    """Return `(noise_delta, capped_conceal_bonus)` from active status effects."""
+    from mechanics.combat.status_effects import extract_status_effect_modifiers
+
+    entries = _coerce_statuses_for_stealth(actor_or_statuses)
+    if not entries:
+        return (0, 0)
+    noise_delta = 0
+    conceal_bonus = 0
+    for eff in entries:
+        parsed = extract_status_effect_modifiers(eff)
+        noise_delta += int(parsed.get("stealth_noise_delta") or 0)
+        conceal_bonus += int(parsed.get("stealth_conceal_bonus") or 0)
+    return (noise_delta, max(0, min(_STATUS_CONCEAL_CAP, conceal_bonus)))
+
+
+def _has_active_status_name(entity_or_statuses: Any, *names: str) -> bool:
+    targets = {n.strip().lower() for n in names if n and n.strip()}
+    if not targets:
+        return False
+    for eff in _coerce_statuses_for_stealth(entity_or_statuses):
+        if isinstance(eff, Mapping):
+            raw_nm = str(eff.get("name") or (eff.get("metadata") or {}).get("raw_tag") or "").strip()
+        else:
+            raw_nm = str(eff or "").strip()
+        clean = re.sub(r"\s*\[.*?\]", "", raw_nm).strip().lower()
+        if clean in targets:
+            return True
+    return False
+
+
+def is_npc_asleep_for_witness(npc_or_statuses: Any) -> bool:
+    """Return True when an NPC bears `Asleep`/`Sleep` and skips passive witness detection."""
+    return _has_active_status_name(npc_or_statuses, "asleep", "sleep")
+
+
 def calculate_action_noise(
     action_type: str = "creep",
     custom_text: str = "",
     *,
     weather_modifiers: Optional[Mapping[str, Any]] = None,
     weapon_meta: Optional[Mapping[str, Any]] = None,
+    actor_statuses: Optional[Any] = None,
 ) -> int:
     """
     Returns acoustic sound footprint for the action being attempted.
@@ -404,6 +465,7 @@ def calculate_action_noise(
     act_type_low = str(action_type or "").strip().lower()
     act = (act_type_low + " " + str(custom_text or "")).lower()
     base_noise = 0
+    is_firearm_action = bool(re.search(r"\b(?:gunshot|gunfire|firearm|pistol|rifle|shotgun|gun|shoot(?:s|ing)?)\b", act))
     if _NOISE_50_RE.search(act):
         base_noise = 50
     elif act_type_low in ("magic", "spell") or _NOISE_25_RE.search(act) or _NOISE_25_MAGIC_RE.search(act):
@@ -415,6 +477,9 @@ def calculate_action_noise(
 
     if isinstance(weapon_meta, Mapping):
         w_parsed = _extract_item_stealth_meta(weapon_meta)
+        proj_probe = str(w_parsed.get("projectile_type") or weapon_meta.get("projectile_type") or "").strip().lower()
+        if proj_probe in ("pistol_round", "rifle_round", "scatter_shot", "high_caliber_round", "shell"):
+            is_firearm_action = True
         w_stealth = _resolve_stealth_profile(weapon_meta, w_parsed)
         if isinstance(w_stealth, Mapping):
             is_covert_only = (
@@ -461,6 +526,7 @@ def calculate_action_noise(
                         except (TypeError, ValueError):
                             pass
                     wpn_noise = max(4, snap_base + non_sup_delta)
+                    is_firearm_action = True
                 else:
                     try:
                         mod_noise_delta = int(mod_stealth.get("noise_delta", 0) or 0)
@@ -472,10 +538,15 @@ def calculate_action_noise(
                 else:
                     base_noise = wpn_noise
 
+    noise_floor = 4 if (is_firearm_action and base_noise > 0) else 0
+    if actor_statuses is not None:
+        status_noise_delta, _ = _aggregate_status_stealth_modifiers(actor_statuses)
+        base_noise = max(noise_floor, base_noise + status_noise_delta)
+
     if base_noise > 0 and isinstance(weather_modifiers, Mapping):
         ac_mult = min(1.0, max(0.5, float(weather_modifiers.get("acoustic_noise_mult", 1.0) or 1.0)))
-        return int(round(base_noise * ac_mult))
-    return base_noise
+        return max(noise_floor, int(round(base_noise * ac_mult)))
+    return max(noise_floor, base_noise)
 
 
 def _extract_actor_stat(actor_stats: Dict[str, Any], upper_key: str, lower_key: str, db_col: str, default: int) -> int:
@@ -512,6 +583,7 @@ def calculate_opposed_stealth_odds(
     *,
     weather_modifiers: Optional[Mapping[str, Any]] = None,
     season: Optional[str] = None,
+    target_statuses: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """
     Computes deterministic success chance for an opposed stealth contest.
@@ -594,11 +666,17 @@ def calculate_opposed_stealth_odds(
     env_capped = max(-STEALTH_ENV_SWING_CAP, min(STEALTH_ENV_SWING_CAP, env_raw))
     env_cap_adjust = env_capped - env_raw
 
+    # Status concealment bonus (capped at +20) and sentry Drowsy (-2) / Asleep witness skip
+    _, status_conceal_bonus = _aggregate_status_stealth_modifiers(actor_stats)
+    target_asleep = is_npc_asleep_for_witness(target_statuses)
+    drowsy_penalty = 2 if (not target_asleep and _has_active_status_name(target_statuses, "drowsy")) else 0
+
     # Net ratings
     stealth_rating = (
         (agi * 10)
         + (luk * 2)
         + gear_stealth_bonus
+        + status_conceal_bonus
         + cover_rating
         - armor_noise
         + optical_concealment
@@ -609,12 +687,16 @@ def calculate_opposed_stealth_odds(
         - dc_mod_penalty
         + env_cap_adjust
     )
-    perception_rating = (sentry_per * 10) + alert_vigilance
-
-    diff = stealth_rating - perception_rating
-    # Center at 50% for equal ratings; scale 2.5% per point of rating difference
-    raw_chance = 50 + int(round(diff * 2.5))
-    success_pct = max(5, min(95, raw_chance))
+    if target_asleep:
+        perception_rating = 0
+        diff = stealth_rating
+        success_pct = 95
+    else:
+        perception_rating = max(0, (sentry_per * 10) + alert_vigilance - drowsy_penalty)
+        diff = stealth_rating - perception_rating
+        # Center at 50% for equal ratings; scale 2.5% per point of rating difference
+        raw_chance = 50 + int(round(diff * 2.5))
+        success_pct = max(5, min(95, raw_chance))
 
     # Virtual DC equivalent (for compatibility with standard skill_check reporting)
     virtual_dc = max(4, int(round(10 - (diff / 10))))
@@ -626,6 +708,10 @@ def calculate_opposed_stealth_odds(
         "perception_rating": perception_rating,
         "armor_noise": armor_noise,
         "gear_stealth_bonus": gear_stealth_bonus,
+        "status_conceal_bonus": status_conceal_bonus,
+        "drowsy_detection_penalty": -drowsy_penalty if drowsy_penalty else 0,
+        "target_asleep": target_asleep,
+        "passive_witness_skipped": target_asleep,
         "cover_bonus": safe_cover_bonus,
         "cover_rating": cover_rating,
         "companion_penalty": companion_penalty,
@@ -667,6 +753,7 @@ def resolve_opposed_stealth_check(
     *,
     weather_modifiers: Optional[Mapping[str, Any]] = None,
     season: Optional[str] = None,
+    target_statuses: Optional[Any] = None,
 ) -> Tuple[CheckResult, Dict[str, Any]]:
     """
     Executes an opposed stealth roll and returns the canonical (CheckResult, odds_meta).
@@ -687,6 +774,7 @@ def resolve_opposed_stealth_check(
         cover_bonus=cover_bonus,
         weather_modifiers=weather_modifiers,
         season=season,
+        target_statuses=target_statuses,
     )
 
     chance = odds["success_chance"]

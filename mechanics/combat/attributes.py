@@ -581,16 +581,11 @@ def compute_effective_special_modifiers(
     if not isinstance(raw_effects, (list, tuple, set)):
         raw_effects = []
     for eff in raw_effects:
-        if isinstance(eff, Mapping):
-            eff_str = str((eff.get("metadata") or {}).get("raw_tag") or eff.get("name") or "").strip()
-        else:
-            eff_str = str(eff).strip()
-        if not eff_str:
-            continue
-        for match in _STATUS_SPECIAL_RE.finditer(eff_str):
-            stat_k = str(match.group(2) or "").upper()
-            if stat_k in status_deltas:
-                status_deltas[stat_k] += _safe_int_attr(match.group(1), 0)
+        parsed_sp = extract_status_effect_modifiers(eff).get("special_deltas") or {}
+        for stat_k, delta_v in parsed_sp.items():
+            key_u = str(stat_k or "").upper()
+            if key_u in status_deltas:
+                status_deltas[key_u] += _safe_int_attr(delta_v, 0)
 
     breakdown: Dict[str, List[Dict[str, Any]]] = {up_key: [] for up_key, _, _ in _SPECIAL_STAT_KEYS}
     total_deltas: Dict[str, int] = {up_key: 0 for up_key, _, _ in _SPECIAL_STAT_KEYS}
@@ -1283,6 +1278,14 @@ def calculate_combat_attributes(
     status_init_mod = 0
     status_crit_flat = 0.0
     status_block_add = 0
+    status_max_hp_bonus = 0
+    status_max_hp_bonus_pct = 0.0
+    status_max_mp_bonus = 0
+    status_max_mp_bonus_pct = 0.0
+    status_hp_regen = 0
+    status_mp_regen = 0
+    status_elem_dr: Dict[str, float] = {}
+    status_status_res: Dict[str, int] = {}
     status_effects = character.get("status_effects") or []
     if isinstance(status_effects, str):
         s_raw = status_effects.strip()
@@ -1321,6 +1324,7 @@ def calculate_combat_attributes(
                 flat_macc += int(parsed_eff["acc_flat"])
             flat_eva += int(parsed_eff["eva_flat"])
 
+        flat_macc += _safe_int_attr(parsed_eff.get("macc_flat", 0))
         buff_dt += int(parsed_eff["dt_flat"])
         dt_degrade_pct += float(parsed_eff["dt_degrade_pct"])
         buff_dr += float(parsed_eff["dr_add"])
@@ -1329,6 +1333,27 @@ def calculate_combat_attributes(
         status_init_mod += int(parsed_eff["init_flat"])
         status_crit_flat += float(parsed_eff["crit_flat"])
         status_block_add += int(parsed_eff["block_add"])
+        status_max_hp_bonus += _safe_int_attr(parsed_eff.get("max_hp_bonus", 0))
+        status_max_hp_bonus_pct += float(parsed_eff.get("max_hp_bonus_pct", 0.0) or 0.0)
+        status_max_mp_bonus += _safe_int_attr(parsed_eff.get("max_mp_bonus", 0))
+        status_max_mp_bonus_pct += float(parsed_eff.get("max_mp_bonus_pct", 0.0) or 0.0)
+        status_hp_regen += _safe_int_attr(parsed_eff.get("hp_regen", 0))
+        status_mp_regen += _safe_int_attr(parsed_eff.get("mp_regen", 0))
+
+        eff_edr = parsed_eff.get("elem_dr")
+        if isinstance(eff_edr, Mapping):
+            for e_ch, e_ratio in eff_edr.items():
+                ch_key = str(e_ch or "").strip().lower()
+                if ch_key:
+                    status_elem_dr[ch_key] = round(status_elem_dr.get(ch_key, 0.0) + float(e_ratio or 0.0), 4)
+
+        eff_sr = parsed_eff.get("status_res")
+        if isinstance(eff_sr, Mapping):
+            for sr_k, sr_v in eff_sr.items():
+                sk_low = str(sr_k or "").strip().lower()
+                sv_i = _safe_int_attr(sr_v, 0)
+                if sk_low and sv_i > 0:
+                    status_status_res[sk_low] = status_status_res.get(sk_low, 0) + sv_i
 
         sp_deltas = parsed_eff["special_deltas"]
         flat_cha += int(sp_deltas.get("CHA", 0))
@@ -1338,6 +1363,10 @@ def calculate_combat_attributes(
         flat_int += int(sp_deltas.get("INT", 0))
         flat_agi += int(sp_deltas.get("AGI", 0))
         flat_luk += int(sp_deltas.get("LUK", 0))
+
+    # Apply Spec §2.2 consumable regen caps before summing with gear regen
+    hp_regen += max(0, min(50, status_hp_regen))
+    mp_regen += max(0, min(25, status_mp_regen))
 
 
     # Check canonical combat hand slots and stance via Layer-2 slot engine
@@ -1617,6 +1646,12 @@ def calculate_combat_attributes(
     base_max_hp = int(raw_max_hp) if raw_max_hp is not None else cd.derive_hp(end_)
     raw_max_mp = eff_char.get("max_mp")
     base_max_mp = int(raw_max_mp) if raw_max_mp is not None else cd.derive_mp(end_, int_)
+    raw_status_hp_cap = status_max_hp_bonus + int(round(base_max_hp * status_max_hp_bonus_pct))
+    raw_status_mp_cap = status_max_mp_bonus + int(round(base_max_mp * status_max_mp_bonus_pct))
+    capped_status_hp_bonus = min(int(round(base_max_hp * 0.25)), max(0, raw_status_hp_cap))
+    capped_status_mp_bonus = min(int(round(base_max_mp * 0.25)), max(0, raw_status_mp_cap))
+    bonus_max_hp += capped_status_hp_bonus
+    bonus_max_mp += capped_status_mp_bonus
     effective_max_hp = max(1, base_max_hp + int(bonus_max_hp or 0))
     effective_max_mp = max(0, base_max_mp + int(bonus_max_mp or 0))
 
@@ -1801,6 +1836,28 @@ def calculate_combat_attributes(
         for ch in CANONICAL_ELEMENTS + ("physical", "energy", "aether", "magical", "shock", "poison", "acid", "heat"):
             gear_dr[ch] = max(-0.50, min(max_dr_cap, round(gear_dr.get(ch, 0.0) + buff_dr, 4)))
 
+    if status_elem_dr:
+        for ch_k, ratio_add in status_elem_dr.items():
+            merged_dr = max(-0.50, min(max_dr_cap, round(gear_dr.get(ch_k, 0.0) + ratio_add, 4)))
+            gear_dr[ch_k] = merged_dr
+            rk = f"{ch_k}_res"
+            if rk in elem_res:
+                elem_res[rk] = max(-50, min(max_elem_res_int, int(round(merged_dr * 100))))
+            if ch_k == "electric":
+                gear_dr["shock"] = merged_dr
+                elem_res["shock_res"] = elem_res["electric_res"]
+            elif ch_k == "bio":
+                gear_dr["poison"] = merged_dr
+                gear_dr["acid"] = merged_dr
+                elem_res["poison_res"] = elem_res["bio_res"]
+                elem_res["acid_res"] = elem_res["bio_res"]
+            elif ch_k == "fire":
+                gear_dr["heat"] = merged_dr
+                elem_res["heat_res"] = elem_res["fire_res"]
+            elif ch_k == "arcane":
+                gear_dr["magical"] = merged_dr
+                elem_res["magical_res"] = elem_res["arcane_res"]
+
     # Merge and cap cross-slot elemental_amp (<= 0.60 each)
     merged_elem_amp: Dict[str, float] = {}
     for amp_src in (anom_passives.get("elemental_amp") or {}, raw_elem_amp):
@@ -1815,19 +1872,20 @@ def calculate_combat_attributes(
     lifesteal = min(0.12, max(0.0, round(raw_lifesteal, 4)))
     ambush_bonus = min(0.50, max(0.0, round(raw_ambush_bonus, 4)))
     extra_status_res: Dict[str, int] = {}
-    for sr_k, sr_v in (sig_passives.get("status_res") or {}).items():
-        k_low = str(sr_k or "").strip().lower()
-        val_i = _safe_int_attr(sr_v)
-        if val_i <= 0:
-            continue
-        if k_low in ("stun", "stun_res"):
-            stun_res += val_i
-        elif k_low in ("knockdown", "knockdown_res"):
-            knockdown_res += val_i
-        elif k_low in ("hazard", "hazard_res"):
-            hazard_res += val_i
-        else:
-            extra_status_res[k_low] = min(80, max(0, extra_status_res.get(k_low, 0) + val_i))
+    for sr_map in (sig_passives.get("status_res") or {}, status_status_res):
+        for sr_k, sr_v in sr_map.items():
+            k_low = str(sr_k or "").strip().lower()
+            val_i = _safe_int_attr(sr_v)
+            if val_i <= 0:
+                continue
+            if k_low in ("stun", "stun_res"):
+                stun_res += val_i
+            elif k_low in ("knockdown", "knockdown_res"):
+                knockdown_res += val_i
+            elif k_low in ("hazard", "hazard_res"):
+                hazard_res += val_i
+            else:
+                extra_status_res[k_low] = min(80, max(0, extra_status_res.get(k_low, 0) + val_i))
 
     capped_stun_res = max(0, min(80, stun_res))
     capped_knockdown_res = max(0, min(80, knockdown_res))
