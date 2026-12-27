@@ -798,6 +798,9 @@ COMBAT_CLASSIFIER_KEYWORDS = {
     "magic": (
         "wirke", "zauber", "zaubere", "spruch", "magie", "feuerblitz",
         "schattenblitz", "eissplitter", "heilung", "fluch",
+        "schnellzauber", "kurzzauber", "sofortzauber", "blitzzauber",
+        "überladen", "überladung", "überzauber", "verstärkt wirken",
+        "gedankenstich", "strahlenfunken", "giftpfeil",
     ),
     "parley": (
         "verhandel", "rede", "beruhig", "aufgeb", "überred", "waffenstillstand",
@@ -1235,4 +1238,94 @@ REACTION_LABELS = {
     "steam_burst": "Dampfstoß",
     "volatile_ignite": "Flüchtige Entzündung",
     "shatter": "Zersplittern",
+}
+
+COMBAT_CAST_MODE_KEYWORDS = {
+    "snap": ("schnellzauber", "kurzzauber", "sofortzauber", "blitzzauber", "schnellimpuls"),
+    "standard": ("standardzauber", "standardtempo"),
+    "overcast": ("überladen", "überladung", "überzauber", "verstärkt wirken", "overdrive"),
+}
+
+ARCANE_ART_LABELS = {
+    "conduit": "Leitung",
+    "bastion": "Bastion",
+    "bane": "Fluch",
+    "noetics": "Noetik",
+    "calling": "Beschwörung",
+    "flux": "Flux",
+    "aetherics": "Ätherik",
+    "stabilizer": "Stabilisator",
+    "corrosive": "Korrosion",
+    "mesmerics": "Mesmerik",
+    "automata": "Automata",
+    "chrono_steam": "Chrono-Dampf",
+    "overload": "Überlast",
+    "firewall": "Firewall",
+    "malware": "Malware",
+    "neural": "Neural",
+    "proxies": "Proxies",
+    "overclock": "Übertaktung",
+}
+
+METAMAGIC_RUNE_LABELS = {
+    "vampiric": "Vampirberührung",
+    "sundering": "Rüstungsbruch",
+    "empowered": "Ermächtigt",
+    "quickened": "Beschleunigt",
+    "twinned": "Verdoppelt",
+    "cleansing": "Läuternd",
+    "lingering": "Nachwirkend",
+    "warded": "Geschützt",
+    "decoy": "Spiegelphantom",
+    "catalytic": "Katalytisch",
+    "seeking": "Zielsuchend",
+}
+
+CAST_MODE_LABELS = {
+    "snap": "Schnell",
+    "standard": "Standard",
+    "overcast": "Überladen",
+    "quick_pulse": "Schnellimpuls",
+    "overdrive": "Übersteuerung",
+    "cast_mode_label": "Zaubermodus",
+    "resonance_tempo_label": "Resonanztempo",
+    "locked_standard": "Auf Standard gesperrt",
+}
+
+OOC_MAGIC_MESSAGES = {
+    "not_found": "Zauberdefinition nicht gefunden.",
+    "not_learned": "Du hast diesen Zauber nicht erlernt.",
+    "ultimate_combat_only": "Signatur-Ultimates erfordern Kampfresonanz und können nicht außerhalb des Kampfes gewirkt werden.",
+    "pact_combat_only": "Entitätspakt-Anrufungen sind auf aktive Kampfbegegnungen beschränkt.",
+    "basic_combat_only": "Basis-Resonanzschläge sind reine Kampfaktionen.",
+    "mp_full": "Deine MP-Reserven sind bereits vollständig gefüllt.",
+    "meditation_cooldown": "Arkane Meditation erfordert Erholung vor erneutem Wirken.",
+    "scan_already_active": "Resonanz-Scan ist bereits vorbereitet und aktiv.",
+    "insufficient_mp": "Nicht genug MP, um diesen Zauber zu wirken.",
+    "cast_success": "{spell} gewirkt.",
+    "cast_blocked": "Kann derzeit nicht gewirkt werden.",
+}
+
+ANOMALOUS_MAGIC_LABELS = {
+    "attr_holy": "Geweiht",
+    "attr_dark": "Abgründig",
+    "attr_psychic": "Kognitiv",
+    "break_holy": "Geweihte Läuterung",
+    "break_dark": "Abgrund-Finsternis",
+    "break_psychic": "Kognitiver Bruch",
+    "keystone_holy": "Großes Exorzismus-Siegel",
+    "keystone_dark": "Schattenhunger",
+    "keystone_psychic": "Kognitiver Kollaps",
+    "medium_ordnance_imbued": "Geladen [{turns}R]",
+    "medium_somatic_overdrive": "Übersteuerung [{turns}R]",
+    "medium_resonance_focus": "Fokus [{stacks}/3]",
+    "medium_resonance_scan_active": "Resonanz-Scan Aktiv",
+    "scan_revealed": "Resonanz-Scan enthüllte verborgene Schwächen: {weaknesses}.",
+    "scan_primed": "Resonanz-Scan für die nächste Anomalie-Begegnung vorbereitet.",
+    "reattune_title": "Erweckungs-Neuabstimmung",
+    "reattune_button": "Erweckung neu abstimmen",
+    "reattune_confirm": "Neuabstimmung bestätigen",
+    "reattune_success": "Erweckung neu abgestimmt auf {attribute}.",
+    "boss_overcast_telegraph": "Angekündigte Überladung",
+    "overcast_interrupted": "Überladung unterbrochen!",
 }

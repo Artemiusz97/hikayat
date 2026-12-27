@@ -799,6 +799,9 @@ COMBAT_CLASSIFIER_KEYWORDS = {
     "magic": (
         "lontar sihir", "sihir", "jampi", "mantera", "seru", "bola api",
         "panah bayang", "serpihan ais", "sembuh", "sumpahan",
+        "jampi pantas", "lontar pantas", "sihir pantas", "cepat sihir",
+        "jampi lampau", "sihir lampau", "kuasa penuh", "terlampau",
+        "tusukan minda", "percikan suci", "damak bisa",
     ),
     "parley": (
         "pujuk", "runding", "bincang", "tenang", "menyerah", "rayu",
@@ -1236,4 +1239,94 @@ REACTION_LABELS = {
     "steam_burst": "Letusan Stim",
     "volatile_ignite": "Nyalaan Meruap",
     "shatter": "Berkecai",
+}
+
+COMBAT_CAST_MODE_KEYWORDS = {
+    "snap": ("jampi pantas", "lontar pantas", "sihir pantas", "cepat sihir", "denyut pantas"),
+    "standard": ("jampi piawai", "tempo piawai"),
+    "overcast": ("jampi lampau", "sihir lampau", "kuasa penuh", "terlampau", "lampau pacu"),
+}
+
+ARCANE_ART_LABELS = {
+    "conduit": "Penyalur",
+    "bastion": "Benteng",
+    "bane": "Sumpahan",
+    "noetics": "Noetik",
+    "calling": "Seruan",
+    "flux": "Fluks",
+    "aetherics": "Eterik",
+    "stabilizer": "Penstabil",
+    "corrosive": "Kakisan",
+    "mesmerics": "Mesmerik",
+    "automata": "Automata",
+    "chrono_steam": "Krono-Stim",
+    "overload": "Beban Lampau",
+    "firewall": "Tembok Api",
+    "malware": "Perisian Hasad",
+    "neural": "Neural",
+    "proxies": "Proksi",
+    "overclock": "Pacu Lampau",
+}
+
+METAMAGIC_RUNE_LABELS = {
+    "vampiric": "Sentuhan Pontianak",
+    "sundering": "Pemecah Perisai",
+    "empowered": "Diperkasakan",
+    "quickened": "Dipercepat",
+    "twinned": "Berganda",
+    "cleansing": "Penyucian",
+    "lingering": "Berpanjangan",
+    "warded": "Berperisai",
+    "decoy": "Bayangan Cermin",
+    "catalytic": "Pemangkin",
+    "seeking": "Penjejak",
+}
+
+CAST_MODE_LABELS = {
+    "snap": "Pantas",
+    "standard": "Piawai",
+    "overcast": "Lampau",
+    "quick_pulse": "Denyut Pantas",
+    "overdrive": "Pacu Lampau",
+    "cast_mode_label": "Mod Lontaran",
+    "resonance_tempo_label": "Tempo Resonans",
+    "locked_standard": "Dikunci ke Piawai",
+}
+
+OOC_MAGIC_MESSAGES = {
+    "not_found": "Definisi sihir tidak ditemui.",
+    "not_learned": "Anda belum mempelajari sihir ini.",
+    "ultimate_combat_only": "Kemahiran Muktamad memerlukan resonans pertempuran dan tidak boleh dilontar di luar pertarungan.",
+    "pact_combat_only": "Seruan Perjanjian Entiti terhad kepada pertempuran aktif.",
+    "basic_combat_only": "Serangan Resonans Asas hanya boleh digunakan dalam pertempuran.",
+    "mp_full": "Simpanan MP anda sudah berada pada tahap penuh.",
+    "meditation_cooldown": "Meditasi arkanum memerlukan masa pemulihan sebelum disalurkan semula.",
+    "scan_already_active": "Imbasan Resonans sudah tersedia dan aktif.",
+    "insufficient_mp": "MP tidak mencukupi untuk melontar sihir ini.",
+    "cast_success": "Melontar {spell}.",
+    "cast_blocked": "Tidak dapat melontar sihir buat masa ini.",
+}
+
+ANOMALOUS_MAGIC_LABELS = {
+    "attr_holy": "Suci",
+    "attr_dark": "Jurang Kelam",
+    "attr_psychic": "Kognito",
+    "break_holy": "Penyucian Kudus",
+    "break_dark": "Gerhana Jurang",
+    "break_psychic": "Retakan Kognito",
+    "keystone_holy": "Meterai Pengusiran Agung",
+    "keystone_dark": "Kelaparan Umbral",
+    "keystone_psychic": "Runtuhan Kognito",
+    "medium_ordnance_imbued": "Disalut [{turns}t]",
+    "medium_somatic_overdrive": "Pacu Lampau [{turns}t]",
+    "medium_resonance_focus": "Fokus [{stacks}/3]",
+    "medium_resonance_scan_active": "Imbasan Resonans Aktif",
+    "scan_revealed": "Imbasan Resonans mendedahkan kelemahan tersembunyi: {weaknesses}.",
+    "scan_primed": "Imbasan Resonans disiapkan untuk pertempuran anomali seterusnya.",
+    "reattune_title": "Penyelarasan Semula Kebangkitan Lama",
+    "reattune_button": "Selaraskan Semula Kebangkitan",
+    "reattune_confirm": "Sahkan Penyelarasan Semula",
+    "reattune_success": "Kebangkitan diselaraskan semula kepada {attribute}.",
+    "boss_overcast_telegraph": "Isyarat Lontaran Lampau",
+    "overcast_interrupted": "Lontaran Lampau Diganggu!",
 }

@@ -26,7 +26,8 @@
     "reload_page": "Reload",
     "on": "ON",
     "off": "OFF",
-    "character": "Character"
+    "character": "Character",
+    "hp": "HP"
   },
   "nav": {
     "title": "Hikayat",
@@ -260,6 +261,31 @@
       "steam_burst": "Steam Burst",
       "volatile_ignite": "Volatile Ignite",
       "shatter": "Shatter"
+    },
+    "catalyst_resonance": "Catalyst Resonance",
+    "catalyst_resonance_hint": "Matches equipped catalyst element (+12% power, +10% ailment)",
+    "relic_harmony": "Relic Harmony",
+    "relic_harmony_hint": "Matches Awakened Attribute (+12% power, +10% ailment)",
+    "weakness_coverage": "Weakness Coverage",
+    "weakness_coverage_hint": "Exploits a discovered enemy weakness",
+    "boss_overcast_telegraph": "Telegraphed Overcast",
+    "boss_overcast_hint": "Gathering heavy Overcast power ({{skill}}) — counter with Snap or interrupt via Disrupted, Break, or Hard CC!",
+    "overcast_interrupted": "Overcast Interrupted!",
+    "select_ally": "Target Ally",
+    "select_element": "Imbue Element",
+    "all_pinned_all": "All",
+    "all_pinned_pinned": "Pinned",
+    "pinned_empty": "No pinned spells yet. Pin favorites in your Grimoire.",
+    "silent_cast": "Silent",
+    "cast_modes": {
+      "label": "Cast Mode",
+      "snap": "Snap",
+      "standard": "Standard",
+      "overcast": "Overcast",
+      "snap_hint": "+20 INIT • 0.75x MP • 0.80x Power",
+      "standard_hint": "Baseline timing, MP & power",
+      "overcast_hint": "-25 INIT • 1.50x MP • 1.40x Power • +1t Status",
+      "locked_standard": "Locked to Standard"
     }
   },
   "inventory": {
@@ -1083,7 +1109,21 @@
     "active_passives_label": "Active Gear Passives",
     "cursed_warnings_label": "Cursed Relic Warnings",
     "no_wards_or_passives": "No active wards, resistances, or gear passives.",
-    "buildcraft_stats_label": "Buildcraft Combat Stats"
+    "buildcraft_stats_label": "Buildcraft Combat Stats",
+    "macc_pct": "MACC%",
+    "spell_crit_pct": "Spell Crit%",
+    "pin_spell": "Pin to Top",
+    "unpin_spell": "Unpin",
+    "pinned_badge": "Pinned",
+    "filter_all_arts": "All Arts",
+    "filter_all_elements": "All Elements",
+    "filter_pinned_only": "Pinned Only",
+    "all_spells": "All",
+    "pinned_spells": "Pinned",
+    "no_matching_spells": "No spells match the selected filters.",
+    "permanent_mastery_note": "Spell mastery is permanent.",
+    "ooc_target_self": "Self",
+    "ooc_cast_btn": "Cast"
   },
   "settings": {
     "title": "Game Settings",
@@ -2206,7 +2246,7 @@
   "awakened": {
     "section_title": "Awakened Resonance Attunement",
     "section_subtitle": "Lock your innate Attribute, Combat Archetype, and Ability Medium (5-Skill Kit)",
-    "attribute_label": "Resonance Attribute (9)",
+    "attribute_label": "Resonance Attribute (12)",
     "archetype_label": "Combat Archetype (4)",
     "medium_label": "Ability Medium (4)",
     "synergy_badge": "Medium Synergy",
@@ -2236,7 +2276,10 @@
       "electric": "Electric (Volt)",
       "bio": "Bio (Spore / Toxin)",
       "physical": "Physical (Kinetic)",
-      "aether": "Aether (Void / Rift)"
+      "aether": "Aether (Void / Rift)",
+      "holy": "Sacred (Radiant)",
+      "dark": "Abyssal (Umbral)",
+      "psychic": "Cognito (Psion)"
     },
     "archetypes": {
       "vanguard": "Vanguard — Breach DPS & Execution",
@@ -2249,6 +2292,48 @@
       "ordnance_imbuement": "Ordnance Imbuement (PER / STR / AGI)",
       "somatic_overdrive": "Somatic Overdrive (STR / AGI / END)",
       "autonomous_construct": "Autonomous Construct (INT / PER + END HP)"
+    },
+    "resonance_tempo": {
+      "label": "Resonance Tempo",
+      "snap": "Quick Pulse",
+      "standard": "Standard",
+      "overcast": "Overdrive",
+      "quick_pulse_hint": "Discreet swift release",
+      "standard_hint": "Controlled resonance",
+      "overdrive_hint": "Heavy surge (+35% Stability shred; loud in public)"
+    },
+    "break_payoffs": {
+      "holy": "Sanctified Purge",
+      "dark": "Abyssal Eclipse",
+      "psychic": "Cognito Fracture"
+    },
+    "keystones": {
+      "keystones_label": "Active Keystones",
+      "t5_attr_holy_exorcism": "Grand Exorcism Seal",
+      "t5_attr_dark_umbral": "Umbral Hunger",
+      "t5_attr_psychic_cognito": "Cognito Collapse"
+    },
+    "medium_loops": {
+      "ordnance_imbued": "Imbued [{{turns}}t]",
+      "somatic_overdrive": "Overdrive [{{turns}}t]",
+      "resonance_focus": "Focus [{{stacks}}/3]",
+      "resonance_scan_active": "Resonance Scan Active",
+      "construct_standby": "Construct Ready"
+    },
+    "resonance_scan": {
+      "action_label": "Resonance Scan",
+      "revealed": "Resonance Scan exposed hidden vulnerabilities: {{weaknesses}}.",
+      "primed": "Resonance Scan primed for the next anomalous encounter.",
+      "already_active": "Resonance Scan is already primed and active."
+    },
+    "reattune": {
+      "title": "Legacy Awakening Re-Attunement",
+      "desc": "One-time re-attunement for legacy Aether operatives: keep Aether or shift to Sacred, Abyssal, or Cognito.",
+      "button": "Re-Attune Awakening",
+      "select_attribute": "Choose Awakening Attribute",
+      "confirm": "Confirm Re-Attunement",
+      "success": "Awakening re-attuned to {{attribute}}.",
+      "already_used": "Legacy Awakening Re-Attunement has already been used."
     }
   },
   "timeskip": {
@@ -3830,7 +3915,9 @@
     "mod_slots": "Mods {{used}}/{{max}}",
     "installed_mods": "Installed Mods",
     "grouped_wards": "Grouped Wards",
-    "elemental_resistances": "Elemental Resistances"
+    "elemental_resistances": "Elemental Resistances",
+    "catalyst_resonance": "Catalyst Resonance",
+    "relic_harmony": "Relic Harmony"
   },
   "workshop": {
     "tab": "Workshop",
@@ -3927,6 +4014,37 @@
       "mods_will_be_stripped": "Awakening this item strips installed mods and credits 50% of paid mod cost.",
       "mod_refund_exceeds_fee": "Mod refund credit exceeds the awakening fee; upgrade cost is capped at 0.",
       "legacy_affixes_will_reroll": "Legacy enchantment affixes will be rerolled cleanly on re-attunement."
+    },
+    "tab_gear": "Gear",
+    "tab_spellcraft": "Spellcraft",
+    "spellcraft": {
+      "title": "Arcane Spellcraft",
+      "subtitle": "Inscribe Metamagic Runes, reforge existing runes, or commission bespoke grimoires.",
+      "inscribe_rune": "Inscribe Rune",
+      "reforge_rune": "Reforge Rune",
+      "commission_grimoire": "Commission Grimoire",
+      "choose_spell": "Choose Spell",
+      "choose_rune_slot": "Rune Slot",
+      "choose_offer": "Pick 1 of 3 Offers",
+      "rune_slots": "Runes {{used}}/{{max}}",
+      "runes_capped": "Rune capacity reached",
+      "no_eligible_spells": "No eligible spells for Spellcraft.",
+      "no_runes_to_reforge": "No inscribed runes to reforge on this spell.",
+      "commission_tier": "Tier",
+      "commission_art": "Art",
+      "commission_element": "Element",
+      "any_art": "Any Art",
+      "any_element": "Any Element",
+      "tier_3": "Novice (Tier 3)",
+      "tier_2": "Adept (Tier 2)",
+      "tier_1": "Master (Tier 1)",
+      "master_venue_required": "Master Tier 1 commissions require a Master magic venue.",
+      "disabled_mode": "Workshop Spellcraft is only available in arcane magic settings.",
+      "phone_disabled": "Spellcraft is unavailable via phone or online stores.",
+      "inscribed_success": "Inscribed {{rune}} rune onto {{spell}}!",
+      "reforged_success": "Reforged rune slot to {{rune}}!",
+      "commissioned_success": "Commissioned and learned {{spell}}!",
+      "insufficient_gold": "Not enough gold."
     }
   },
   "elements": {
@@ -4125,5 +4243,67 @@
     "steam_burst": "Steam Burst",
     "volatile_ignite": "Volatile Ignite",
     "shatter": "Shatter"
+  },
+  "arts": {
+    "conduit": "Conduit",
+    "bastion": "Bastion",
+    "bane": "Bane",
+    "noetics": "Noetics",
+    "calling": "Calling",
+    "flux": "Flux",
+    "aetherics": "Aetherics",
+    "stabilizer": "Stabilizer",
+    "corrosive": "Corrosive",
+    "mesmerics": "Mesmerics",
+    "automata": "Automata",
+    "chrono_steam": "Chrono-Steam",
+    "overload": "Overload",
+    "firewall": "Firewall",
+    "malware": "Malware",
+    "neural": "Neural",
+    "proxies": "Proxies",
+    "overclock": "Overclock",
+    "any": "Any Art"
+  },
+  "runes": {
+    "vampiric": "Vampiric Touch",
+    "sundering": "Sundering",
+    "empowered": "Empowered",
+    "quickened": "Quickened",
+    "twinned": "Twinned",
+    "cleansing": "Cleansing",
+    "lingering": "Lingering",
+    "warded": "Warded",
+    "decoy": "Mirror Phantasm",
+    "catalytic": "Catalytic",
+    "seeking": "Seeking",
+    "descriptions": {
+      "vampiric": "Restores caster HP equal to 25% of damage dealt by this cast.",
+      "sundering": "Ignores 35% of target DEF / MDEF (capped at 75% total sunder).",
+      "empowered": "+20% spell power, healing, barrier, or summon output.",
+      "quickened": "Reduces MP cost by 25% (minimum 1 MP when base cost > 0).",
+      "twinned": "Fires a 50% echo onto a secondary enemy, wounded ally, or second curse target.",
+      "cleansing": "Strips 1 negative status ailment from the caster or healed/warded ally.",
+      "lingering": "Extends inflicted ailments, buffs, wards, or summons by +1 turn.",
+      "warded": "Grants a tier-scaled temporary Ward barrier upon casting.",
+      "decoy": "Applies Mirage Decoy [2t] to evade or redirect incoming strikes.",
+      "catalytic": "Amplifies elemental reaction multiplier and signature ailment chance.",
+      "seeking": "Ignores partial cover and adds +10 accuracy without grazing crit-fails."
+    }
+  },
+  "magic": {
+    "ooc": {
+      "not_found": "Spell definition not found.",
+      "not_learned": "You have not learned this spell.",
+      "ultimate_combat_only": "Signature Ultimates require combat resonance and cannot be cast out of combat.",
+      "pact_combat_only": "Entity Pact invocations are restricted to active combat encounters.",
+      "basic_combat_only": "Basic Resonance strikes are combat-only actions.",
+      "mp_full": "Your MP reserves are already at full capacity.",
+      "meditation_cooldown": "Arcane meditation requires recovery before channeling again.",
+      "scan_already_active": "Resonance Scan is already primed and active.",
+      "insufficient_mp": "Not enough MP to cast this spell.",
+      "cast_success": "Cast {{spell}}.",
+      "cast_blocked": "Unable to cast right now."
+    }
   }
 }

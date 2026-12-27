@@ -1,6 +1,7 @@
 from __future__ import annotations
 import json
-from typing import Any
+import re
+from typing import Any, Mapping, Sequence
 import db
 from content import scenario_data
 import game_engine
@@ -343,6 +344,362 @@ def _format_equipped_item_sensory_cues(item: dict[str, Any], *, is_narrative: bo
     return cues[:2]
 
 
+_MAGIC_ELEMENT_THEMES: dict[str, str] = {
+    "fire": "fire-infused flame",
+    "water": "water-tided surge",
+    "ice": "frost-edged chill",
+    "electric": "electric arc charge",
+    "earth": "earthen tectonic weight",
+    "wind": "gale-swept wind",
+    "bio": "bio-toxic venom",
+    "arcane": "arcane aether",
+    "aether": "hume-rift aether",
+    "holy": "Sacred radiant light",
+    "dark": "Abyssal umbral shadow",
+    "psychic": "Cognito psychic resonance",
+    "physical": "kinetic force",
+    "energy": "plasma energy",
+}
+
+_RUNE_QUALITATIVE_MOODS: dict[str, str] = {
+    "vampiric": "life-draining",
+    "sundering": "armor-piercing",
+    "empowered": "amplified potency",
+    "quickened": "streamlined flow",
+    "twinned": "twin-echoing",
+    "cleansing": "purifying",
+    "lingering": "lingering aura",
+    "warded": "barrier-weaving",
+    "decoy": "mirage-veiled",
+    "catalytic": "volatile reactive",
+    "seeking": "unerring guidance",
+}
+
+_ART_FALLBACK_LABELS: dict[str, str] = {
+    "arts.conduit": "Conduit",
+    "arts.bastion": "Bastion",
+    "arts.bane": "Bane",
+    "arts.noetics": "Noetics",
+    "arts.calling": "Calling",
+    "arts.flux": "Flux",
+    "arts.aetherics": "Aetherics",
+    "arts.stabilizer": "Stabilizer",
+    "arts.corrosive": "Corrosive",
+    "arts.mesmerics": "Mesmerics",
+    "arts.automata": "Automata",
+    "arts.chrono_steam": "Chrono-Steam",
+    "arts.overload": "Overload",
+    "arts.firewall": "Firewall",
+    "arts.malware": "Malware",
+    "arts.neural": "Neural",
+    "arts.proxies": "Proxies",
+    "arts.overclock": "Overclock",
+}
+
+_MAGIC_LEAK_STRIP_RE = re.compile(
+    r"\[[A-Z_]*JSON\].*$|\b(?:DC|HP|MP)\b|\d+(?:\.\d+)?\s*[×x%]|[×x]\s*\d+(?:\.\d+)?|\d+|%",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _sanitize_magic_cue_text(raw: Any, max_len: int = 96) -> str:
+    """Strip digits, percentages, stat/DC tokens, multipliers, and internal JSON tags."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    text = re.sub(r"\[[A-Z_]*JSON\][^\n]*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\b(?:DC|HP|MP)\b", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\d+(?:\.\d+)?\s*[×x%]?|[×x]\s*\d+(?:\.\d+)?|%|×", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"[\[\]{}()]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" ,;:-")
+    if not text or _MAGIC_LEAK_STRIP_RE.search(text):
+        return ""
+    if len(text) > max_len:
+        text = text[:max_len].rstrip()
+    return text
+
+
+def _parse_char_skill_progress(char: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(char, Mapping):
+        return {}
+    raw = char.get("skill_progress")
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+    return {}
+
+
+def _is_resonance_scan_active(progress: Mapping[str, Any], session: Mapping[str, Any] | None) -> bool:
+    try:
+        until_val = int(progress.get("resonance_scan_until_minute") or 0)
+    except (TypeError, ValueError):
+        return False
+    if until_val <= 0:
+        return False
+    cur_day = max(1, int((session or {}).get("current_day") or 1))
+    raw_min = (session or {}).get("current_minute")
+    cur_min = int(480 if raw_min is None else raw_min)
+    now_abs = (cur_day * 1440) + cur_min
+    if until_val >= 1440:
+        return until_val > now_abs
+    return cur_day <= 1 and until_val > cur_min
+
+
+def _resolve_equipped_catalyst_elements(
+    char: Mapping[str, Any] | None,
+    inventory: Sequence[Any] | None,
+    *,
+    spell_mode: str,
+) -> set[str]:
+    if spell_mode in ("tech_protocol", "none"):
+        return set()
+    from mechanics.items.envelope import extract_item_envelope
+    from mechanics.system.elements import resolve_canonical_element
+
+    items: list[Any] = list(inventory) if inventory else []
+    if not items and isinstance(char, Mapping) and char.get("user_id"):
+        try:
+            eq_map = db.get_equipment(char.get("user_id", 0), char=dict(char))
+            if isinstance(eq_map, Mapping):
+                items = list(eq_map.values())
+        except Exception:
+            items = []
+
+    elems: set[str] = set()
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        if inventory and not item.get("equipped"):
+            continue
+        meta = extract_item_envelope(dict(item)) or item
+        model = str(meta.get("model") or item.get("model") or "").strip().lower()
+        arch = str(meta.get("archetype") or "").strip().lower()
+        if model != "catalyst" and arch not in ("staff", "wand", "grimoire", "tome", "focus", "orb", "rod", "scepter", "catalyst"):
+            continue
+        raw_el = meta.get("element") or meta.get("elem_convert_type") or item.get("element")
+        if raw_el:
+            canon = resolve_canonical_element(str(raw_el))
+            if canon:
+                elems.add(canon)
+    return elems
+
+
+def _resolve_active_magic_mood_cues(
+    char: Mapping[str, Any] | None,
+    *,
+    session: Mapping[str, Any] | None = None,
+) -> list[str]:
+    """Collect strictly zero-number qualitative cues for active imbues, focus, scans, and wards."""
+    if not isinstance(char, Mapping):
+        return []
+    from mechanics.system.elements import resolve_canonical_element
+
+    cues: list[str] = []
+    progress = _parse_char_skill_progress(char)
+    statuses = _coerce_status_labels(char.get("status_effects"))
+    raw_status_objs = char.get("status_effects") if isinstance(char.get("status_effects"), (list, tuple)) else ()
+
+    # 1. Active weapon / catalyst imbue
+    imbue_elem = str(char.get("catalyst_imbue_element") or "").strip()
+    if not imbue_elem:
+        for st_obj in raw_status_objs:
+            if isinstance(st_obj, Mapping) and (st_obj.get("is_weapon_coating") or "imbue" in str(st_obj.get("name") or "").lower()):
+                imbue_elem = str(st_obj.get("element") or "").strip()
+                if imbue_elem:
+                    break
+    if not imbue_elem:
+        for lbl in statuses:
+            low_lbl = lbl.lower()
+            if "weapon coating:" in low_lbl or "imbued:" in low_lbl:
+                imbue_elem = lbl.split(":", 1)[1].split("[", 1)[0].strip()
+                break
+    if not imbue_elem and int(progress.get("ordnance_imbue_turns") or 0) > 0 and char.get("attribute"):
+        imbue_elem = str(char.get("attribute") or "").strip()
+    if imbue_elem:
+        clean_imb = _sanitize_magic_cue_text(imbue_elem, max_len=24)
+        canon_imb = resolve_canonical_element(clean_imb) if clean_imb else ""
+        theme_imb = _MAGIC_ELEMENT_THEMES.get(canon_imb, clean_imb.lower())
+        if theme_imb:
+            cues.append(f"weapon and focus imbued with {theme_imb}")
+
+    # 2. Direct Manifestation Resonance Focus (zero numbers)
+    try:
+        focus_val = int(
+            progress.get("resonance_focus")
+            or ((session or {}).get("_resonance_focus") if isinstance(session, Mapping) else 0)
+            or 0
+        )
+    except (TypeError, ValueError):
+        focus_val = 0
+    if focus_val >= 3:
+        cues.append("peaked resonant focus")
+    elif focus_val == 2:
+        cues.append("keen resonant focus")
+    elif focus_val == 1:
+        cues.append("building resonant focus")
+
+    # 3. Somatic Overdrive stance
+    try:
+        som_turns = int(progress.get("somatic_buff_turns") or 0)
+    except (TypeError, ValueError):
+        som_turns = 0
+    if som_turns > 0 or any("somatic overdrive" in s.lower() for s in statuses):
+        cues.append("somatic overdrive stance active")
+
+    # 4. Resonance Scan primed
+    if _is_resonance_scan_active(progress, session):
+        cues.append("heightened anomalous resonance scan active")
+
+    # 5. Active protective ward / mirage decoy mood
+    has_ward = int(char.get("temp_hp") or 0) > 0 or any(
+        any(tok in s.lower() for tok in ("aegis ward", "hume ward", "warded", "diamond shell", "bastion", "barrier"))
+        for s in statuses
+    )
+    if has_ward:
+        cues.append("shimmering protective ward barrier active")
+    if any("mirage decoy" in s.lower() for s in statuses):
+        cues.append("mirage decoy shimmer active")
+
+    return [_sanitize_magic_cue_text(c) for c in cues if _sanitize_magic_cue_text(c)]
+
+
+def format_magic_context_cues(
+    char: Mapping[str, Any] | None,
+    *,
+    session: Mapping[str, Any] | None = None,
+    spell: Mapping[str, Any] | None = None,
+    cast_mode: str = "standard",
+    inventory: Sequence[Any] | None = None,
+    imbued_element: str | None = None,
+) -> str:
+    """Format strictly qualitative, zero-number Narrator cues for magic/Awakened context.
+
+    Returns a single prompt-ready string describing Art/genre skin, element theme,
+    Cast Mode / Resonance Tempo, silent vs audible delivery, qualitative runes,
+    and active imbue/focus/scan/ward mood without digits, ``%``, ``DC``,
+    multipliers, or ``[*_JSON]`` tags.
+    """
+    import localization
+    from mechanics.magic.spells.arts import (
+        canonicalize_art,
+        get_art_display_key,
+        resolve_spell_system_mode,
+    )
+    from mechanics.magic.spells.awakened_kits import (
+        ATTRIBUTE_META,
+        normalize_anomalous_attribute,
+    )
+    from mechanics.system.elements import resolve_canonical_element
+
+    eff_scen = (
+        session.get("scenario")
+        if isinstance(session, Mapping) and session.get("scenario") is not None
+        else (char.get("scenario") if isinstance(char, Mapping) else None)
+    ) or "fantasy"
+    spell_mode = resolve_spell_system_mode(eff_scen)
+    if spell_mode == "none":
+        return ""
+
+    parts: list[str] = []
+    progress = _parse_char_skill_progress(char)
+
+    if isinstance(spell, Mapping) and spell:
+        art_id = canonicalize_art(spell.get("art") or spell.get("school"))
+        art_key = get_art_display_key(art_id, eff_scen)
+        art_labels = getattr(localization.LOCALES["en"], "ARCANE_ART_LABELS", {})
+        art_short = art_key.split(".", 1)[1] if "." in art_key else art_key
+        art_label = art_labels.get(art_short) or _ART_FALLBACK_LABELS.get(art_key) or art_short.replace("_", " ").title()
+
+        raw_elem = str(
+            imbued_element
+            or spell.get("canonical_element")
+            or spell.get("element")
+            or spell.get("damage_type")
+            or "arcane"
+        ).strip().lower()
+        canon_elem = resolve_canonical_element(raw_elem) or raw_elem
+        if spell_mode == "anomalous":
+            anom_attr = normalize_anomalous_attribute(canon_elem, fallback="")
+            if anom_attr and anom_attr in ATTRIBUTE_META:
+                elem_theme = f"{ATTRIBUTE_META[anom_attr]['label']} ({_MAGIC_ELEMENT_THEMES.get(anom_attr, anom_attr)})"
+            else:
+                elem_theme = _MAGIC_ELEMENT_THEMES.get(canon_elem, canon_elem)
+        else:
+            elem_theme = _MAGIC_ELEMENT_THEMES.get(canon_elem, canon_elem)
+
+        mode_norm = str(cast_mode or "standard").strip().lower()
+        if mode_norm not in ("snap", "standard", "overcast"):
+            mode_norm = "standard"
+
+        if spell_mode == "anomalous":
+            tempo_desc = {
+                "snap": "Quick Pulse tempo (swift, discreet release)",
+                "standard": "Standard tempo (controlled resonance)",
+                "overcast": "Overdrive tempo (loud, surging manifestation)",
+            }[mode_norm]
+        elif spell_mode == "tech_protocol":
+            tempo_desc = {
+                "snap": "Snap execution (rapid low-latency burst)",
+                "standard": "Standard execution (steady protocol cadence)",
+                "overcast": "Overcast surge (high-load prolonged broadcast)",
+            }[mode_norm]
+        else:
+            tempo_desc = {
+                "snap": "Snap cast (rapid, clipped incantation)",
+                "standard": "Standard cast (measured incantation)",
+                "overcast": "Overcast (heavy, prolonged surge)",
+            }[mode_norm]
+
+        is_silent = bool(spell.get("is_silent", False))
+        if spell_mode == "anomalous" and mode_norm == "overcast":
+            is_silent = False
+        if spell_mode == "tech_protocol":
+            acoustics_desc = "silent covert signal" if is_silent else "visible telemetry spike"
+        else:
+            acoustics_desc = "silent, discreet channeling" if is_silent else "audible, overt discharge"
+
+        parts.append(f"Art: {art_label}")
+        parts.append(f"Element: {elem_theme}")
+        parts.append(f"Cadence: {tempo_desc}")
+        parts.append(f"Delivery: {acoustics_desc}")
+
+        # Catalyst resonance (arcane/steampunk only)
+        cat_elems = _resolve_equipped_catalyst_elements(char, inventory, spell_mode=spell_mode)
+        if cat_elems and canon_elem in cat_elems:
+            parts.append("catalyst-resonant harmony")
+
+        # Runes (qualitative only)
+        raw_sid = str(spell.get("id") or "").strip()
+        inscribed_map = progress.get("inscribed_spell_runes") if isinstance(progress.get("inscribed_spell_runes"), Mapping) else {}
+        rune_ids: Sequence[Any] = (
+            inscribed_map.get(raw_sid)
+            if raw_sid and isinstance(inscribed_map.get(raw_sid), (list, tuple, set))
+            else (spell.get("runes") or spell.get("affixes") or ())
+        )
+        rune_moods = [
+            _RUNE_QUALITATIVE_MOODS[str(r).strip().lower()]
+            for r in rune_ids
+            if str(r).strip().lower() in _RUNE_QUALITATIVE_MOODS
+        ]
+        if rune_moods:
+            parts.append(f"Runes: {', '.join(dict.fromkeys(rune_moods))}")
+
+    mood_cues = _resolve_active_magic_mood_cues(char, session=session)
+    parts.extend(mood_cues)
+
+    clean_parts = [_sanitize_magic_cue_text(p) for p in parts]
+    clean_parts = [p for p in clean_parts if p]
+    if not clean_parts:
+        return ""
+    return f"[Magic Context: {'; '.join(clean_parts)}]"
+
+
 def _character_sheet_text(
     char: dict,
     inventory: list | None = None,
@@ -634,9 +991,31 @@ def _character_sheet_text(
     if anatomy_line:
         lines.append(anatomy_line)
     if char.get("attribute") and char.get("combat_archetype") and char.get("ability_medium"):
-        attr_lbl = str(char["attribute"]).replace("_", " ").title()
-        arch_lbl = str(char["combat_archetype"]).replace("_", " ").title()
-        med_lbl = str(char["ability_medium"]).replace("_", " ").title()
+        from mechanics.magic.spells.awakened_kits import (
+            ARCHETYPE_META,
+            ATTRIBUTE_META,
+            MEDIUM_META,
+            normalize_anomalous_attribute,
+        )
+        raw_attr = str(char["attribute"]).strip().lower()
+        norm_attr = normalize_anomalous_attribute(raw_attr, fallback="")
+        raw_arch = str(char["combat_archetype"]).strip().lower()
+        raw_med = str(char["ability_medium"]).strip().lower()
+        attr_lbl = (
+            ATTRIBUTE_META[norm_attr]["label"]
+            if norm_attr in ATTRIBUTE_META
+            else raw_attr.replace("_", " ").title()
+        )
+        arch_lbl = (
+            ARCHETYPE_META[raw_arch]["label"]
+            if raw_arch in ARCHETYPE_META
+            else raw_arch.replace("_", " ").title()
+        )
+        med_lbl = (
+            MEDIUM_META[raw_med]["label"]
+            if raw_med in MEDIUM_META
+            else raw_med.replace("_", " ").title()
+        )
         lines.append(f"[Awakened Resonance: {attr_lbl} | {arch_lbl} | {med_lbl}]")
     if char.get("active_pacts"):
         try:
@@ -649,6 +1028,10 @@ def _character_sheet_text(
                 lines.append(pact_tell_line)
         except Exception:
             pass
+    if not static_only:
+        magic_ctx_line = format_magic_context_cues(char, session=eff_session_ctx, inventory=inventory_list)
+        if magic_ctx_line:
+            lines.append(magic_ctx_line)
     lines.append(
         f"STR {str_val} | PER {char.get('per_', 5)} | END {char.get('end_', 5)} | CHA {char.get('cha', 5)} | "
         f"INT {char.get('int_', 5)} | AGI {char.get('agi', 5)} | LUK {char.get('luk', 5)}"

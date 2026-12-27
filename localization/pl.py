@@ -800,6 +800,9 @@ COMBAT_CLASSIFIER_KEYWORDS = {
     "magic": (
         "rzuć czar", "rzucam czar", "czar", "zaklęcie", "magia", "ognista strzała",
         "ognista kula", "pocisk cienia", "lodowy odłamek", "uzdrowienie", "klątwa",
+        "szybkie rzucenie", "błyskawiczny czar", "rzut szybki", "natychmiastowy czar",
+        "przeciążenie", "przeładowanie", "wzmożony czar", "potężne rzucenie",
+        "kolec umysłu", "iskra blasku", "jadowita strzałka",
     ),
     "parley": (
         "rozmawiaj", "negocjuj", "uspokój", "pertraktuj", "poddaj",
@@ -1237,4 +1240,94 @@ REACTION_LABELS = {
     "steam_burst": "Wybuch pary",
     "volatile_ignite": "Lotny zapłon",
     "shatter": "Roztrzaskanie",
+}
+
+COMBAT_CAST_MODE_KEYWORDS = {
+    "snap": ("szybkie rzucenie", "błyskawiczny czar", "rzut szybki", "natychmiastowy czar", "szybki impuls"),
+    "standard": ("standardowe rzucenie", "standardowe tempo"),
+    "overcast": ("przeciążenie", "przeładowanie", "wzmożony czar", "potężne rzucenie"),
+}
+
+ARCANE_ART_LABELS = {
+    "conduit": "Przewód",
+    "bastion": "Bastion",
+    "bane": "Klątwa",
+    "noetics": "Noetyka",
+    "calling": "Przywołanie",
+    "flux": "Fluks",
+    "aetherics": "Eteryka",
+    "stabilizer": "Stabilizator",
+    "corrosive": "Korozja",
+    "mesmerics": "Mesmeryzm",
+    "automata": "Automatyka",
+    "chrono_steam": "Chrono-Para",
+    "overload": "Przeciążenie",
+    "firewall": "Zapora Sieciowa",
+    "malware": "Złośliwy Kod",
+    "neural": "Sieć Neuronowa",
+    "proxies": "Drony Proxy",
+    "overclock": "Podkręcenie",
+}
+
+METAMAGIC_RUNE_LABELS = {
+    "vampiric": "Wampiryczny Dotyk",
+    "sundering": "Rozbicie Pancerza",
+    "empowered": "Wzmocnienie",
+    "quickened": "Przyspieszenie",
+    "twinned": "Rozdwojenie",
+    "cleansing": "Oczyszczenie",
+    "lingering": "Przedłużenie",
+    "warded": "Ochronna Bariera",
+    "decoy": "Zwierciadlany Fantom",
+    "catalytic": "Katalizator",
+    "seeking": "Naprowadzenie",
+}
+
+CAST_MODE_LABELS = {
+    "snap": "Błysk",
+    "standard": "Standard",
+    "overcast": "Przeciążenie",
+    "quick_pulse": "Szybki Impuls",
+    "overdrive": "Przeciążenie Rezonansu",
+    "cast_mode_label": "Tryb Rzucania",
+    "resonance_tempo_label": "Tempo Rezonansu",
+    "locked_standard": "Zablokowano na Standard",
+}
+
+OOC_MAGIC_MESSAGES = {
+    "not_found": "Nie znaleziono definicji zaklęcia.",
+    "not_learned": "Nie opanowano jeszcze tego zaklęcia.",
+    "ultimate_combat_only": "Sygnaturowe Superumiejętności wymagają rezonansu bojowego i nie działają poza walką.",
+    "pact_combat_only": "Przywołania Paktu Bytu są ograniczone do aktywnych starć.",
+    "basic_combat_only": "Podstawowe uderzenia rezonansowe są dostępne wyłącznie w walce.",
+    "mp_full": "Twoje rezerwy PM są już w pełni naładowane.",
+    "meditation_cooldown": "Medytacja arkana wymaga chwili regeneracji przed kolejnym użyciem.",
+    "scan_already_active": "Skan Rezonansu jest już uzbrojony i aktywny.",
+    "insufficient_mp": "Za mało PM, aby rzucić to zaklęcie.",
+    "cast_success": "Rzucono: {spell}.",
+    "cast_blocked": "Nie można teraz rzucić zaklęcia.",
+}
+
+ANOMALOUS_MAGIC_LABELS = {
+    "attr_holy": "Święty",
+    "attr_dark": "Otchłanny",
+    "attr_psychic": "Kognitywny",
+    "break_holy": "Uświęcone Oczyszczenie",
+    "break_dark": "Zaćmienie Otchłani",
+    "break_psychic": "Pęknięcie Kognitywne",
+    "keystone_holy": "Wielka Pieczęć Egzorcyzmu",
+    "keystone_dark": "Głód Otchłani",
+    "keystone_psychic": "Kognitywny Zapaść",
+    "medium_ordnance_imbued": "Nasycono [{turns}t]",
+    "medium_somatic_overdrive": "Przeciążenie [{turns}t]",
+    "medium_resonance_focus": "Skupienie [{stacks}/3]",
+    "medium_resonance_scan_active": "Skan Rezonansu Aktywny",
+    "scan_revealed": "Skan Rezonansu ujawnił ukryte słabości: {weaknesses}.",
+    "scan_primed": "Skan Rezonansu uzbrojony na następne starcie z anomalią.",
+    "reattune_title": "Przenastrojenie Przebudzenia",
+    "reattune_button": "Przenastrój Przebudzenie",
+    "reattune_confirm": "Potwierdź przenastrojenie",
+    "reattune_success": "Przebudzenie przenastrojono na: {attribute}.",
+    "boss_overcast_telegraph": "Zapowiedziane Przeciążenie",
+    "overcast_interrupted": "Przerwano Przeciążenie!",
 }

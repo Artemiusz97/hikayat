@@ -786,6 +786,7 @@ COMBAT_CLASSIFIER_KEYWORDS = {
     ),
     "magic": (
         "cast", "snap cast", "snap-cast", "quick cast", "quick-cast",
+        "overcast", "overcharge", "over-cast", "empower cast",
         "spell", "cantrip", "incantation", "conjure", "channel",
         "firebolt", "shadow bolt", "ice shard", "lightning", "arcane",
         "spark jolt", "water jet", "stone spike", "gale blade", "mind spike",
@@ -1227,4 +1228,94 @@ REACTION_LABELS = {
     "steam_burst": "Steam Burst",
     "volatile_ignite": "Volatile Ignite",
     "shatter": "Shatter",
+}
+
+COMBAT_CAST_MODE_KEYWORDS = {
+    "snap": ("snap cast", "snap-cast", "quick cast", "quick-cast", "quick pulse"),
+    "standard": ("standard cast", "standard tempo"),
+    "overcast": ("overcast", "overcharge", "over-cast", "empower cast", "overdrive"),
+}
+
+ARCANE_ART_LABELS = {
+    "conduit": "Conduit",
+    "bastion": "Bastion",
+    "bane": "Bane",
+    "noetics": "Noetics",
+    "calling": "Calling",
+    "flux": "Flux",
+    "aetherics": "Aetherics",
+    "stabilizer": "Stabilizer",
+    "corrosive": "Corrosive",
+    "mesmerics": "Mesmerics",
+    "automata": "Automata",
+    "chrono_steam": "Chrono-Steam",
+    "overload": "Overload",
+    "firewall": "Firewall",
+    "malware": "Malware",
+    "neural": "Neural",
+    "proxies": "Proxies",
+    "overclock": "Overclock",
+}
+
+METAMAGIC_RUNE_LABELS = {
+    "vampiric": "Vampiric Touch",
+    "sundering": "Sundering",
+    "empowered": "Empowered",
+    "quickened": "Quickened",
+    "twinned": "Twinned",
+    "cleansing": "Cleansing",
+    "lingering": "Lingering",
+    "warded": "Warded",
+    "decoy": "Mirror Phantasm",
+    "catalytic": "Catalytic",
+    "seeking": "Seeking",
+}
+
+CAST_MODE_LABELS = {
+    "snap": "Snap",
+    "standard": "Standard",
+    "overcast": "Overcast",
+    "quick_pulse": "Quick Pulse",
+    "overdrive": "Overdrive",
+    "cast_mode_label": "Cast Mode",
+    "resonance_tempo_label": "Resonance Tempo",
+    "locked_standard": "Locked to Standard",
+}
+
+OOC_MAGIC_MESSAGES = {
+    "not_found": "Spell definition not found.",
+    "not_learned": "You have not learned this spell.",
+    "ultimate_combat_only": "Signature Ultimates require combat resonance and cannot be cast out of combat.",
+    "pact_combat_only": "Entity Pact invocations are restricted to active combat encounters.",
+    "basic_combat_only": "Basic Resonance strikes are combat-only actions.",
+    "mp_full": "Your MP reserves are already at full capacity.",
+    "meditation_cooldown": "Arcane meditation requires recovery before channeling again.",
+    "scan_already_active": "Resonance Scan is already primed and active.",
+    "insufficient_mp": "Not enough MP to cast this spell.",
+    "cast_success": "Cast {spell}.",
+    "cast_blocked": "Unable to cast right now.",
+}
+
+ANOMALOUS_MAGIC_LABELS = {
+    "attr_holy": "Sacred",
+    "attr_dark": "Abyssal",
+    "attr_psychic": "Cognito",
+    "break_holy": "Sanctified Purge",
+    "break_dark": "Abyssal Eclipse",
+    "break_psychic": "Cognito Fracture",
+    "keystone_holy": "Grand Exorcism Seal",
+    "keystone_dark": "Umbral Hunger",
+    "keystone_psychic": "Cognito Collapse",
+    "medium_ordnance_imbued": "Imbued [{turns}t]",
+    "medium_somatic_overdrive": "Overdrive [{turns}t]",
+    "medium_resonance_focus": "Focus [{stacks}/3]",
+    "medium_resonance_scan_active": "Resonance Scan Active",
+    "scan_revealed": "Resonance Scan exposed hidden vulnerabilities: {weaknesses}.",
+    "scan_primed": "Resonance Scan primed for the next anomalous encounter.",
+    "reattune_title": "Legacy Awakening Re-Attunement",
+    "reattune_button": "Re-Attune Awakening",
+    "reattune_confirm": "Confirm Re-Attunement",
+    "reattune_success": "Awakening re-attuned to {attribute}.",
+    "boss_overcast_telegraph": "Telegraphed Overcast",
+    "overcast_interrupted": "Overcast Interrupted!",
 }

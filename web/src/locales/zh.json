@@ -26,7 +26,8 @@
     "reload_page": "重新加载",
     "on": "开启",
     "off": "关闭",
-    "character": "角色"
+    "character": "角色",
+    "hp": "生命值"
   },
   "nav": {
     "title": "Hikayat",
@@ -260,6 +261,31 @@
       "steam_burst": "蒸汽爆发",
       "volatile_ignite": "挥发燃爆",
       "shatter": "碎裂"
+    },
+    "catalyst_resonance": "法器共振",
+    "catalyst_resonance_hint": "与已装备法器元素一致（+12%威力，+10%异常几率）",
+    "relic_harmony": "遗物谐振",
+    "relic_harmony_hint": "与觉醒属性一致（+12%威力，+10%异常几率）",
+    "weakness_coverage": "弱点覆盖",
+    "weakness_coverage_hint": "命中已揭露的敌人弱点",
+    "boss_overcast_telegraph": "过载施法蓄力中",
+    "boss_overcast_hint": "正在蓄力强效过载法术（{{skill}}）——用瞬发抢先出手，或通过扰乱、破韧或硬控打断！",
+    "overcast_interrupted": "过载施法被打断！",
+    "select_ally": "目标盟友",
+    "select_element": "附魔元素",
+    "all_pinned_all": "全部",
+    "all_pinned_pinned": "置顶",
+    "pinned_empty": "暂无置顶法术。请在法术书中置顶常用法术。",
+    "silent_cast": "静默",
+    "cast_modes": {
+      "label": "施法模式",
+      "snap": "瞬发",
+      "standard": "标准",
+      "overcast": "过载",
+      "snap_hint": "+20 先攻 • 0.75x 法力 • 0.80x 威力",
+      "standard_hint": "标准先攻、消耗与威力",
+      "overcast_hint": "-25 先攻 • 1.50x 法力 • 1.40x 威力 • +1回合状态",
+      "locked_standard": "锁定为标准模式"
     }
   },
   "inventory": {
@@ -1083,7 +1109,21 @@
     "active_passives_label": "生效装备被动",
     "cursed_warnings_label": "诅咒圣物警示",
     "no_wards_or_passives": "暂无生效的防护、抗性或装备被动。",
-    "buildcraft_stats_label": "构筑战斗属性"
+    "buildcraft_stats_label": "构筑战斗属性",
+    "macc_pct": "法术命中%",
+    "spell_crit_pct": "法术暴击%",
+    "pin_spell": "置顶",
+    "unpin_spell": "取消置顶",
+    "pinned_badge": "已置顶",
+    "filter_all_arts": "全部法脉",
+    "filter_all_elements": "全部元素",
+    "filter_pinned_only": "仅看置顶",
+    "all_spells": "全部",
+    "pinned_spells": "置顶",
+    "no_matching_spells": "没有符合当前筛选条件的法术。",
+    "permanent_mastery_note": "法术掌握后永久保留。",
+    "ooc_target_self": "自身",
+    "ooc_cast_btn": "施放"
   },
   "settings": {
     "title": "游戏设置",
@@ -2206,7 +2246,7 @@
   "awakened": {
     "section_title": "觉醒共鸣调律",
     "section_subtitle": "锁定你的先天属性、战斗职能与能力媒介（专属5技能组）",
-    "attribute_label": "共鸣属性 (9)",
+    "attribute_label": "共鸣属性 (12)",
     "archetype_label": "战斗职能 (4)",
     "medium_label": "能力媒介 (4)",
     "synergy_badge": "媒介契合",
@@ -2236,7 +2276,10 @@
       "electric": "雷 (电涌)",
       "bio": "生体 (孢子 / 毒蚀)",
       "physical": "物理 (动能)",
-      "aether": "以太 (虚空 / 裂隙)"
+      "aether": "以太 (虚空 / 裂隙)",
+      "holy": "圣洁（光耀）",
+      "dark": "深渊（暗影）",
+      "psychic": "认知（灵能）"
     },
     "archetypes": {
       "vanguard": "先锋 — 主力输出与破防处决",
@@ -2249,6 +2292,48 @@
       "ordnance_imbuement": "军械灌注 (感知 / 力量 / 敏捷)",
       "somatic_overdrive": "躯体超载 (力量 / 敏捷 / 耐力)",
       "autonomous_construct": "自律构装 (智力 / 感知 + 耐力生命)"
+    },
+    "resonance_tempo": {
+      "label": "共振节奏",
+      "snap": "速脉冲",
+      "standard": "标准",
+      "overcast": "超频共振",
+      "quick_pulse_hint": "隐蔽迅速的释放",
+      "standard_hint": "受控的平稳共振",
+      "overdrive_hint": "强力涌动（+35%稳态削减；在公共场合极易引人注目）"
+    },
+    "break_payoffs": {
+      "holy": "圣化净除",
+      "dark": "深渊蚀日",
+      "psychic": "认知裂解"
+    },
+    "keystones": {
+      "keystones_label": "已激活核心基石",
+      "t5_attr_holy_exorcism": "大驱魔封印",
+      "t5_attr_dark_umbral": "暗影饥渴",
+      "t5_attr_psychic_cognito": "认知崩塌"
+    },
+    "medium_loops": {
+      "ordnance_imbued": "附魔 [{{turns}}回合]",
+      "somatic_overdrive": "超频 [{{turns}}回合]",
+      "resonance_focus": "聚能 [{{stacks}}/3]",
+      "resonance_scan_active": "共振扫描激活",
+      "construct_standby": "构造体待命"
+    },
+    "resonance_scan": {
+      "action_label": "共振扫描",
+      "revealed": "共振扫描揭露了隐藏弱点：{{weaknesses}}。",
+      "primed": "共振扫描已预备，将在下次异常遭遇中生效。",
+      "already_active": "共振扫描已处于预备激活状态。"
+    },
+    "reattune": {
+      "title": "旧版觉醒重调谐",
+      "desc": "旧版以太特工专享一次重调谐：保留以太，或切换为圣洁、深渊或认知属性。",
+      "button": "重调谐觉醒属性",
+      "select_attribute": "选择觉醒属性",
+      "confirm": "确认重调谐",
+      "success": "觉醒属性已重调谐为 {{attribute}}。",
+      "already_used": "旧版觉醒重调谐已使用过。"
     }
   },
   "timeskip": {
@@ -3830,7 +3915,9 @@
     "mod_slots": "改装 {{used}}/{{max}}",
     "installed_mods": "已安装改装件",
     "grouped_wards": "复合防护",
-    "elemental_resistances": "元素抗性"
+    "elemental_resistances": "元素抗性",
+    "catalyst_resonance": "法器共振",
+    "relic_harmony": "遗物谐振"
   },
   "workshop": {
     "tab": "工坊",
@@ -3927,6 +4014,37 @@
       "mods_will_be_stripped": "觉醒该装备将卸下已安装的改装件，并折抵已付改装费用的 50%。",
       "mod_refund_exceeds_fee": "改装件退还额度超过觉醒费用，本次升级费用封底为 0。",
       "legacy_affixes_will_reroll": "重新调谐时，旧版附魔词条将被干净地重新随机生成。"
+    },
+    "tab_gear": "装备",
+    "tab_spellcraft": "法术工坊",
+    "spellcraft": {
+      "title": "奥术工坊",
+      "subtitle": "铭刻超魔符文、重铸已有符文，或定制专属法术书。",
+      "inscribe_rune": "铭刻符文",
+      "reforge_rune": "重铸符文",
+      "commission_grimoire": "定制法典",
+      "choose_spell": "选择法术",
+      "choose_rune_slot": "符文槽位",
+      "choose_offer": "三选一方案",
+      "rune_slots": "符文 {{used}}/{{max}}",
+      "runes_capped": "符文槽位已满",
+      "no_eligible_spells": "没有可用于法术工坊的法术。",
+      "no_runes_to_reforge": "该法术暂无可重铸的已铭刻符文。",
+      "commission_tier": "阶位",
+      "commission_art": "法脉",
+      "commission_element": "元素",
+      "any_art": "任意法脉",
+      "any_element": "任意元素",
+      "tier_3": "学徒（3阶）",
+      "tier_2": "精研（2阶）",
+      "tier_1": "大师（1阶）",
+      "master_venue_required": "定制大师1阶法典需要大师级魔法工坊。",
+      "disabled_mode": "法术工坊仅在奥术魔法设定下可用。",
+      "phone_disabled": "无法通过手机或线上商店使用法术工坊。",
+      "inscribed_success": "已将 {{rune}} 符文铭刻至 {{spell}}！",
+      "reforged_success": "已将符文槽重铸为 {{rune}}！",
+      "commissioned_success": "已定制并习得 {{spell}}！",
+      "insufficient_gold": "金币不足。"
     }
   },
   "elements": {
@@ -4125,5 +4243,67 @@
     "steam_burst": "蒸汽爆发",
     "volatile_ignite": "挥发燃爆",
     "shatter": "碎裂"
+  },
+  "arts": {
+    "conduit": "导流",
+    "bastion": "壁垒",
+    "bane": "灾厄",
+    "noetics": "灵能",
+    "calling": "唤灵",
+    "flux": "流变",
+    "aetherics": "以太力学",
+    "stabilizer": "稳压器",
+    "corrosive": "蚀刻术",
+    "mesmerics": "催眠术",
+    "automata": "机关术",
+    "chrono_steam": "时计蒸汽",
+    "overload": "过载协议",
+    "firewall": "防火墙",
+    "malware": "恶意程序",
+    "neural": "神经入侵",
+    "proxies": "代理集群",
+    "overclock": "超频协议",
+    "any": "任意法脉"
+  },
+  "runes": {
+    "vampiric": "吸血之触",
+    "sundering": "破甲",
+    "empowered": "强效",
+    "quickened": "迅捷",
+    "twinned": "孪生",
+    "cleansing": "净化",
+    "lingering": "延绵",
+    "warded": "护盾",
+    "decoy": "镜像幻影",
+    "catalytic": "催化",
+    "seeking": "寻踪",
+    "descriptions": {
+      "vampiric": "按本次施法造成伤害的25%恢复施法者生命值。",
+      "sundering": "无视目标35%物理/魔法防御（总破甲上限75%）。",
+      "empowered": "+20%法术威力、治疗、护盾或召唤强度。",
+      "quickened": "降低25%法力消耗（基础消耗>0时最低1点）。",
+      "twinned": "向第二名敌人、受伤盟友或第二个诅咒目标释放50%回响效果。",
+      "cleansing": "清除施法者或受治疗/护盾盟友身上的1项负面状态。",
+      "lingering": "使施加的异常状态、增益、护盾或召唤持续时间+1回合。",
+      "warded": "施法时提供随法术阶位提升的临时护盾。",
+      "decoy": "施加镜像幻影[2回合]，闪避或偏转来袭攻击。",
+      "catalytic": "放大元素反应倍率并提高专属异常触发几率。",
+      "seeking": "无视部分掩体并提供+10命中，不会触发擦伤大失败。"
+    }
+  },
+  "magic": {
+    "ooc": {
+      "not_found": "未找到法术定义。",
+      "not_learned": "你尚未习得该法术。",
+      "ultimate_combat_only": "招牌终结技需要战斗共振，无法在非战斗状态下施放。",
+      "pact_combat_only": "实体契约召唤仅限于战斗遭遇中使用。",
+      "basic_combat_only": "基础共振打击仅限战斗中使用。",
+      "mp_full": "你的法力储备已达上限。",
+      "meditation_cooldown": "奥术冥想需要一段恢复时间后才能再次引导。",
+      "scan_already_active": "共振扫描已处于预备激活状态。",
+      "insufficient_mp": "法力不足，无法施放该法术。",
+      "cast_success": "施放了 {{spell}}。",
+      "cast_blocked": "当前无法施放。"
+    }
   }
 }

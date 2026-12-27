@@ -26,7 +26,8 @@
     "reload_page": "Neu laden",
     "on": "AN",
     "off": "AUS",
-    "character": "Charakter"
+    "character": "Charakter",
+    "hp": "LP"
   },
   "nav": {
     "title": "Hikayat",
@@ -260,6 +261,31 @@
       "steam_burst": "Dampfstoß",
       "volatile_ignite": "Flüchtige Entzündung",
       "shatter": "Zersplittern"
+    },
+    "catalyst_resonance": "Katalysator-Resonanz",
+    "catalyst_resonance_hint": "Passt zum ausgerüsteten Katalysator (+12% Kraft, +10% Statuseffekt)",
+    "relic_harmony": "Relikt-Harmonie",
+    "relic_harmony_hint": "Passt zum Erweckungs-Attribut (+12% Kraft, +10% Statuseffekt)",
+    "weakness_coverage": "Schwächen-Abdeckung",
+    "weakness_coverage_hint": "Nutzt eine entdeckte Gegnerschwäche aus",
+    "boss_overcast_telegraph": "Angekündigte Überladung",
+    "boss_overcast_hint": "Sammelt schwere Überladungsmacht ({{skill}}) — kontere mit Schnell oder unterbrich durch Gestört, Bruch oder harte Kontrolle!",
+    "overcast_interrupted": "Überladung unterbrochen!",
+    "select_ally": "Zielverbündeter",
+    "select_element": "Element-Aufladung",
+    "all_pinned_all": "Alle",
+    "all_pinned_pinned": "Angeheftet",
+    "pinned_empty": "Noch keine angehefteten Zauber. Hefte Favoriten im Grimoire an.",
+    "silent_cast": "Lautlos",
+    "cast_modes": {
+      "label": "Zaubermodus",
+      "snap": "Schnell",
+      "standard": "Standard",
+      "overcast": "Überladen",
+      "snap_hint": "+20 INIT • 0.75x MP • 0.80x Kraft",
+      "standard_hint": "Basis-Timing, MP & Kraft",
+      "overcast_hint": "-25 INIT • 1.50x MP • 1.40x Kraft • +1R Status",
+      "locked_standard": "Auf Standard gesperrt"
     }
   },
   "inventory": {
@@ -1083,7 +1109,21 @@
     "active_passives_label": "Aktive Ausrüstungspassiva",
     "cursed_warnings_label": "Warnungen vor verfluchten Relikten",
     "no_wards_or_passives": "Keine aktiven Schutzzauber, Resistenzen oder Ausrüstungspassiva.",
-    "buildcraft_stats_label": "Buildcraft-Kampfwerte"
+    "buildcraft_stats_label": "Buildcraft-Kampfwerte",
+    "macc_pct": "MPRÄZ%",
+    "spell_crit_pct": "Zauberkrit%",
+    "pin_spell": "Oben anheften",
+    "unpin_spell": "Lösen",
+    "pinned_badge": "Angeheftet",
+    "filter_all_arts": "Alle Künste",
+    "filter_all_elements": "Alle Elemente",
+    "filter_pinned_only": "Nur Angeheftete",
+    "all_spells": "Alle",
+    "pinned_spells": "Angeheftet",
+    "no_matching_spells": "Keine Zauber entsprechen den gewählten Filtern.",
+    "permanent_mastery_note": "Zauberbeherrschung ist dauerhaft.",
+    "ooc_target_self": "Selbst",
+    "ooc_cast_btn": "Wirken"
   },
   "settings": {
     "title": "Spieleinstellungen",
@@ -2206,7 +2246,7 @@
   "awakened": {
     "section_title": "Erwachte Resonanz-Abstimmung",
     "section_subtitle": "Lege dein Attribut, deinen Kampfarchetyp und dein Fähigkeitsmedium fest (5-Skill-Kit)",
-    "attribute_label": "Resonanzattribut (9)",
+    "attribute_label": "Resonanzattribut (12)",
     "archetype_label": "Kampfarchetyp (4)",
     "medium_label": "Fähigkeitsmedium (4)",
     "synergy_badge": "Medium-Synergie",
@@ -2236,7 +2276,10 @@
       "electric": "Elektro (Volt)",
       "bio": "Bio (Sporen / Toxin)",
       "physical": "Physisch (Kinetisch)",
-      "aether": "Äther (Leere / Riss)"
+      "aether": "Äther (Leere / Riss)",
+      "holy": "Geweiht (Strahlend)",
+      "dark": "Abgründig (Schatten)",
+      "psychic": "Kognitiv (Psion)"
     },
     "archetypes": {
       "vanguard": "Vorhut — Haupt-DPS & Bruch-Exekution",
@@ -2249,6 +2292,48 @@
       "ordnance_imbuement": "Waffen-Imprägnierung (PER / STR / AGI)",
       "somatic_overdrive": "Somatischer Overdrive (STR / AGI / END)",
       "autonomous_construct": "Autonomes Konstrukt (INT / PER + END-LP)"
+    },
+    "resonance_tempo": {
+      "label": "Resonanztempo",
+      "snap": "Schnellimpuls",
+      "standard": "Standard",
+      "overcast": "Übersteuerung",
+      "quick_pulse_hint": "Diskrete, schnelle Freisetzung",
+      "standard_hint": "Kontrollierte Resonanz",
+      "overdrive_hint": "Starke Entladung (+35% Stabilitätsbruch; öffentlich laut)"
+    },
+    "break_payoffs": {
+      "holy": "Geweihte Läuterung",
+      "dark": "Abgrund-Finsternis",
+      "psychic": "Kognitiver Bruch"
+    },
+    "keystones": {
+      "keystones_label": "Aktive Schlüsselsteine",
+      "t5_attr_holy_exorcism": "Großes Exorzismus-Siegel",
+      "t5_attr_dark_umbral": "Schattenhunger",
+      "t5_attr_psychic_cognito": "Kognitiver Kollaps"
+    },
+    "medium_loops": {
+      "ordnance_imbued": "Geladen [{{turns}}R]",
+      "somatic_overdrive": "Übersteuerung [{{turns}}R]",
+      "resonance_focus": "Fokus [{{stacks}}/3]",
+      "resonance_scan_active": "Resonanz-Scan Aktiv",
+      "construct_standby": "Konstrukt Bereit"
+    },
+    "resonance_scan": {
+      "action_label": "Resonanz-Scan",
+      "revealed": "Resonanz-Scan enthüllte verborgene Schwächen: {{weaknesses}}.",
+      "primed": "Resonanz-Scan für die nächste Anomalie-Begegnung vorbereitet.",
+      "already_active": "Resonanz-Scan ist bereits vorbereitet und aktiv."
+    },
+    "reattune": {
+      "title": "Erweckungs-Neuabstimmung",
+      "desc": "Einmalige Neuabstimmung für ältere Äther-Agenten: Äther behalten oder zu Geweiht, Abgründig oder Kognitiv wechseln.",
+      "button": "Erweckung neu abstimmen",
+      "select_attribute": "Erweckungsattribut wählen",
+      "confirm": "Neuabstimmung bestätigen",
+      "success": "Erweckung neu abgestimmt auf {{attribute}}.",
+      "already_used": "Die einmalige Erweckungs-Neuabstimmung wurde bereits genutzt."
     }
   },
   "timeskip": {
@@ -3830,7 +3915,9 @@
     "mod_slots": "Mods {{used}}/{{max}}",
     "installed_mods": "Eingebaute Mods",
     "grouped_wards": "Gruppierte Schutzeffekte",
-    "elemental_resistances": "Elementarresistenzen"
+    "elemental_resistances": "Elementarresistenzen",
+    "catalyst_resonance": "Katalysator-Resonanz",
+    "relic_harmony": "Relikt-Harmonie"
   },
   "workshop": {
     "tab": "Werkstatt",
@@ -3927,6 +4014,37 @@
       "mods_will_be_stripped": "Beim Erwecken werden eingebaute Mods entfernt und 50 % der bezahlten Mod-Kosten angerechnet.",
       "mod_refund_exceeds_fee": "Die Mod-Gutschrift übersteigt die Gebühr; die Verbesserungskosten werden auf 0 begrenzt.",
       "legacy_affixes_will_reroll": "Ältere Verzauberungsaffixe werden beim Neuabstimmen sauber neu ausgewürfelt."
+    },
+    "tab_gear": "Ausrüstung",
+    "tab_spellcraft": "Zauberschmiede",
+    "spellcraft": {
+      "title": "Arkane Zauberschmiede",
+      "subtitle": "Präge Metamagie-Runen ein, schmiede bestehende Runen um oder gib maßgeschneiderte Zauberbücher in Auftrag.",
+      "inscribe_rune": "Rune einprägen",
+      "reforge_rune": "Rune umschmieden",
+      "commission_grimoire": "Grimoire beauftragen",
+      "choose_spell": "Zauber wählen",
+      "choose_rune_slot": "Runenplatz",
+      "choose_offer": "1 von 3 Angeboten wählen",
+      "rune_slots": "Runen {{used}}/{{max}}",
+      "runes_capped": "Runenkapazität erreicht",
+      "no_eligible_spells": "Keine geeigneten Zauber für die Zauberschmiede.",
+      "no_runes_to_reforge": "Keine eingeprägten Runen zum Umschmieden bei diesem Zauber.",
+      "commission_tier": "Grad",
+      "commission_art": "Kunst",
+      "commission_element": "Element",
+      "any_art": "Beliebige Kunst",
+      "any_element": "Beliebiges Element",
+      "tier_3": "Novize (Grad 3)",
+      "tier_2": "Adept (Grad 2)",
+      "tier_1": "Meister (Grad 1)",
+      "master_venue_required": "Meister-Grad-1-Aufträge erfordern eine Meister-Magiewerkstatt.",
+      "disabled_mode": "Werkstatt-Zauberschmiede ist nur in arkanen Magie-Szenarien verfügbar.",
+      "phone_disabled": "Zauberschmiede ist über Telefon oder Online-Shops nicht verfügbar.",
+      "inscribed_success": "Rune {{rune}} in {{spell}} eingeprägt!",
+      "reforged_success": "Runenplatz zu {{rune}} umgeschmiedet!",
+      "commissioned_success": "{{spell}} beauftragt und erlernt!",
+      "insufficient_gold": "Nicht genug Gold."
     }
   },
   "elements": {
@@ -4125,5 +4243,67 @@
     "steam_burst": "Dampfstoß",
     "volatile_ignite": "Flüchtige Entzündung",
     "shatter": "Zersplittern"
+  },
+  "arts": {
+    "conduit": "Leitung",
+    "bastion": "Bastion",
+    "bane": "Fluch",
+    "noetics": "Noetik",
+    "calling": "Beschwörung",
+    "flux": "Flux",
+    "aetherics": "Ätherik",
+    "stabilizer": "Stabilisator",
+    "corrosive": "Korrosion",
+    "mesmerics": "Mesmerik",
+    "automata": "Automata",
+    "chrono_steam": "Chrono-Dampf",
+    "overload": "Überlast",
+    "firewall": "Firewall",
+    "malware": "Malware",
+    "neural": "Neural",
+    "proxies": "Proxies",
+    "overclock": "Übertaktung",
+    "any": "Beliebige Kunst"
+  },
+  "runes": {
+    "vampiric": "Vampirberührung",
+    "sundering": "Rüstungsbruch",
+    "empowered": "Ermächtigt",
+    "quickened": "Beschleunigt",
+    "twinned": "Verdoppelt",
+    "cleansing": "Läuternd",
+    "lingering": "Nachwirkend",
+    "warded": "Geschützt",
+    "decoy": "Spiegelphantom",
+    "catalytic": "Katalytisch",
+    "seeking": "Zielsuchend",
+    "descriptions": {
+      "vampiric": "Stellt LP des Zauberwirkers in Höhe von 25% des verursachten Schadens wieder her.",
+      "sundering": "Ignoriert 35% der Ziel-VERT / MVERT (max. 75% gesamte Durchdringung).",
+      "empowered": "+20% Zauberkraft, Heilung, Barriere oder Beschwörungsstärke.",
+      "quickened": "Senkt MP-Kosten um 25% (mindestens 1 MP bei Grundkosten > 0).",
+      "twinned": "Löst ein 50%-Echo auf einen zweiten Gegner, verletzten Verbündeten oder ein zweites Fluchziel aus.",
+      "cleansing": "Entfernt 1 negativen Statuseffekt vom Wirker oder geschützten/geheilten Verbündeten.",
+      "lingering": "Verlängert Statuseffekte, Stärkungen, Schilde oder Beschwörungen um +1 Runde.",
+      "warded": "Gewährt beim Wirken eine rangskalierte temporäre Schutzbarriere.",
+      "decoy": "Verleiht Spiegelphantom [2R], um eingehende Treffer auszuweichen oder umzulenken.",
+      "catalytic": "Verstärkt Elementarreaktions-Multiplikator und Statuseffekt-Chance.",
+      "seeking": "Ignoriert Teildeckung und gewährt +10 Präzision ohne kritische Streiffehlschläge."
+    }
+  },
+  "magic": {
+    "ooc": {
+      "not_found": "Zauberdefinition nicht gefunden.",
+      "not_learned": "Du hast diesen Zauber nicht erlernt.",
+      "ultimate_combat_only": "Signatur-Ultimates erfordern Kampfresonanz und können nicht außerhalb des Kampfes gewirkt werden.",
+      "pact_combat_only": "Entitätspakt-Anrufungen sind auf aktive Kampfbegegnungen beschränkt.",
+      "basic_combat_only": "Basis-Resonanzschläge sind reine Kampfaktionen.",
+      "mp_full": "Deine MP-Reserven sind bereits vollständig gefüllt.",
+      "meditation_cooldown": "Arkane Meditation erfordert Erholung vor erneutem Wirken.",
+      "scan_already_active": "Resonanz-Scan ist bereits vorbereitet und aktiv.",
+      "insufficient_mp": "Nicht genug MP, um diesen Zauber zu wirken.",
+      "cast_success": "{{spell}} gewirkt.",
+      "cast_blocked": "Kann derzeit nicht gewirkt werden."
+    }
   }
 }

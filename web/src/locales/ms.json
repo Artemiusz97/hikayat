@@ -26,7 +26,8 @@
     "reload_page": "Muat Semula",
     "on": "HIDUP",
     "off": "MATI",
-    "character": "Watak"
+    "character": "Watak",
+    "hp": "HP"
   },
   "nav": {
     "title": "Hikayat",
@@ -260,6 +261,31 @@
       "steam_burst": "Letusan Stim",
       "volatile_ignite": "Nyalaan Meruap",
       "shatter": "Berkecai"
+    },
+    "catalyst_resonance": "Resonans Mangkin",
+    "catalyst_resonance_hint": "Sepadan dengan elemen mangkin (+12% kuasa, +10% status)",
+    "relic_harmony": "Harmoni Relik",
+    "relic_harmony_hint": "Sepadan dengan Atribut Kebangkitan (+12% kuasa, +10% status)",
+    "weakness_coverage": "Liputan Kelemahan",
+    "weakness_coverage_hint": "Menyerang kelemahan musuh yang telah ditemui",
+    "boss_overcast_telegraph": "Isyarat Lontaran Lampau",
+    "boss_overcast_hint": "Mengumpul kuasa Lampau ({{skill}}) — balas dengan Pantas atau ganggu melalui Terganggu, Pecah, atau CC Keras!",
+    "overcast_interrupted": "Lontaran Lampau Diganggu!",
+    "select_ally": "Sasarkan Sekutu",
+    "select_element": "Salut Elemen",
+    "all_pinned_all": "Semua",
+    "all_pinned_pinned": "Disemat",
+    "pinned_empty": "Belum ada sihir disemat. Sematkan sihir kegemaran dalam Kitab Sihir.",
+    "silent_cast": "Senyap",
+    "cast_modes": {
+      "label": "Mod Lontaran",
+      "snap": "Pantas",
+      "standard": "Piawai",
+      "overcast": "Lampau",
+      "snap_hint": "+20 INIT • 0.75x MP • 0.80x Kuasa",
+      "standard_hint": "Kelajuan, MP & kuasa asas",
+      "overcast_hint": "-25 INIT • 1.50x MP • 1.40x Kuasa • +1g Status",
+      "locked_standard": "Dikunci ke Piawai"
     }
   },
   "inventory": {
@@ -1083,7 +1109,21 @@
     "active_passives_label": "Pasif Peralatan Aktif",
     "cursed_warnings_label": "Amaran Relik Disumpah",
     "no_wards_or_passives": "Tiada perisai, ketahanan atau pasif peralatan aktif.",
-    "buildcraft_stats_label": "Statistik Tempur Binaan"
+    "buildcraft_stats_label": "Statistik Tempur Binaan",
+    "macc_pct": "KTP Sihir%",
+    "spell_crit_pct": "Krit Sihir%",
+    "pin_spell": "Semat di Atas",
+    "unpin_spell": "Nyahsemat",
+    "pinned_badge": "Disemat",
+    "filter_all_arts": "Semua Seni",
+    "filter_all_elements": "Semua Elemen",
+    "filter_pinned_only": "Disemat Sahaja",
+    "all_spells": "Semua",
+    "pinned_spells": "Disemat",
+    "no_matching_spells": "Tiada sihir sepadan dengan penapis dipilih.",
+    "permanent_mastery_note": "Penguasaan sihir adalah kekal.",
+    "ooc_target_self": "Diri Sendiri",
+    "ooc_cast_btn": "Lontar"
   },
   "settings": {
     "title": "Tetapan Permainan",
@@ -2206,7 +2246,7 @@
   "awakened": {
     "section_title": "Penalaan Resonans Terbangkit",
     "section_subtitle": "Kunci Atribut semula jadi, Arketip Tempur, dan Medium Kebolehan anda (Kit 5 Kemahiran)",
-    "attribute_label": "Atribut Resonans (9)",
+    "attribute_label": "Atribut Resonans (12)",
     "archetype_label": "Arketip Tempur (4)",
     "medium_label": "Medium Kebolehan (4)",
     "synergy_badge": "Sinergi Medium",
@@ -2236,7 +2276,10 @@
       "electric": "Elektrik (Volt)",
       "bio": "Bio (Spora / Toksin)",
       "physical": "Fizikal (Kinetik)",
-      "aether": "Aether (Lompang / Rekahan)"
+      "aether": "Aether (Lompang / Rekahan)",
+      "holy": "Suci (Sinar)",
+      "dark": "Jurang Kelam (Umbral)",
+      "psychic": "Kognito (Psion)"
     },
     "archetypes": {
       "vanguard": "Vanguard — DPS Utama & Pemusnah Tembusan",
@@ -2249,6 +2292,48 @@
       "ordnance_imbuement": "Penyerapan Senjata (PER / STR / AGI)",
       "somatic_overdrive": "Pecutan Somatik (STR / AGI / END)",
       "autonomous_construct": "Konstruk Autonomi (INT / PER + HP END)"
+    },
+    "resonance_tempo": {
+      "label": "Tempo Resonans",
+      "snap": "Denyut Pantas",
+      "standard": "Piawai",
+      "overcast": "Pacu Lampau",
+      "quick_pulse_hint": "Pelepasan pantas yang senyap",
+      "standard_hint": "Resonans terkawal",
+      "overdrive_hint": "Lonjakan kuat (+35% pemecahan kestabilan; ketara di khalayak)"
+    },
+    "break_payoffs": {
+      "holy": "Penyucian Kudus",
+      "dark": "Gerhana Jurang",
+      "psychic": "Retakan Kognito"
+    },
+    "keystones": {
+      "keystones_label": "Batu Kunci Aktif",
+      "t5_attr_holy_exorcism": "Meterai Pengusiran Agung",
+      "t5_attr_dark_umbral": "Kelaparan Umbral",
+      "t5_attr_psychic_cognito": "Runtuhan Kognito"
+    },
+    "medium_loops": {
+      "ordnance_imbued": "Disalut [{{turns}}g]",
+      "somatic_overdrive": "Pacu Lampau [{{turns}}g]",
+      "resonance_focus": "Fokus [{{stacks}}/3]",
+      "resonance_scan_active": "Imbasan Resonans Aktif",
+      "construct_standby": "Konstruk Sedia"
+    },
+    "resonance_scan": {
+      "action_label": "Imbasan Resonans",
+      "revealed": "Imbasan Resonans mendedahkan kelemahan tersembunyi: {{weaknesses}}.",
+      "primed": "Imbasan Resonans disiapkan untuk pertempuran anomali seterusnya.",
+      "already_active": "Imbasan Resonans sudah tersedia dan aktif."
+    },
+    "reattune": {
+      "title": "Penyelarasan Semula Kebangkitan Lama",
+      "desc": "Penyelarasan sekali sahaja untuk ejen Eter lama: kekalkan Eter atau tukar ke Suci, Jurang Kelam, atau Kognito.",
+      "button": "Selaraskan Semula Kebangkitan",
+      "select_attribute": "Pilih Atribut Kebangkitan",
+      "confirm": "Sahkan Penyelarasan Semula",
+      "success": "Kebangkitan diselaraskan semula kepada {{attribute}}.",
+      "already_used": "Penyelarasan Semula Kebangkitan Lama telah pun digunakan."
     }
   },
   "timeskip": {
@@ -3830,7 +3915,9 @@
     "mod_slots": "Mod {{used}}/{{max}}",
     "installed_mods": "Mod Dipasang",
     "grouped_wards": "Perisai Kumpulan",
-    "elemental_resistances": "Ketahanan Elemen"
+    "elemental_resistances": "Ketahanan Elemen",
+    "catalyst_resonance": "Resonans Mangkin",
+    "relic_harmony": "Harmoni Relik"
   },
   "workshop": {
     "tab": "Bengkel",
@@ -3927,6 +4014,37 @@
       "mods_will_be_stripped": "Membangkitkan item ini menanggalkan mod yang dipasang dan mengkreditkan 50% kos mod yang dibayar.",
       "mod_refund_exceeds_fee": "Kredit pulangan mod melebihi yuran kebangkitan; kos naik taraf dihadkan kepada 0.",
       "legacy_affixes_will_reroll": "Afiks sihir lama akan dijana semula sepenuhnya semasa penyelarasan semula."
+    },
+    "tab_gear": "Kelengkapan",
+    "tab_spellcraft": "Kraf Sihir",
+    "spellcraft": {
+      "title": "Kraf Sihir Arkanum",
+      "subtitle": "Ukir Runa Metasighir, tempa semula runa sedia ada, atau tempah kitab sihir khas.",
+      "inscribe_rune": "Ukir Runa",
+      "reforge_rune": "Tempa Semula Runa",
+      "commission_grimoire": "Tempah Kitab Sihir",
+      "choose_spell": "Pilih Sihir",
+      "choose_rune_slot": "Slot Runa",
+      "choose_offer": "Pilih 1 daripada 3 Tawaran",
+      "rune_slots": "Runa {{used}}/{{max}}",
+      "runes_capped": "Had runa dicapai",
+      "no_eligible_spells": "Tiada sihir yang layak untuk Kraf Sihir.",
+      "no_runes_to_reforge": "Tiada runa terukir untuk ditempa semula pada sihir ini.",
+      "commission_tier": "Peringkat",
+      "commission_art": "Seni",
+      "commission_element": "Elemen",
+      "any_art": "Mana-mana Seni",
+      "any_element": "Mana-mana Elemen",
+      "tier_3": "Novis (Peringkat 3)",
+      "tier_2": "Mahir (Peringkat 2)",
+      "tier_1": "Agung (Peringkat 1)",
+      "master_venue_required": "Tempahan Peringkat 1 Agung memerlukan bengkel sihir bertaraf Agung.",
+      "disabled_mode": "Kraf Sihir bengkel hanya tersedia dalam tetapan sihir arkanum.",
+      "phone_disabled": "Kraf Sihir tidak tersedia melalui telefon atau kedai dalam talian.",
+      "inscribed_success": "Runa {{rune}} diukir pada {{spell}}!",
+      "reforged_success": "Slot runa ditempa semula kepada {{rune}}!",
+      "commissioned_success": "Menempah dan mempelajari {{spell}}!",
+      "insufficient_gold": "Emas tidak mencukupi."
     }
   },
   "elements": {
@@ -4125,5 +4243,67 @@
     "steam_burst": "Letusan Stim",
     "volatile_ignite": "Nyalaan Meruap",
     "shatter": "Berkecai"
+  },
+  "arts": {
+    "conduit": "Penyalur",
+    "bastion": "Benteng",
+    "bane": "Sumpahan",
+    "noetics": "Noetik",
+    "calling": "Seruan",
+    "flux": "Fluks",
+    "aetherics": "Eterik",
+    "stabilizer": "Penstabil",
+    "corrosive": "Kakisan",
+    "mesmerics": "Mesmerik",
+    "automata": "Automata",
+    "chrono_steam": "Krono-Stim",
+    "overload": "Beban Lampau",
+    "firewall": "Tembok Api",
+    "malware": "Perisian Hasad",
+    "neural": "Neural",
+    "proxies": "Proksi",
+    "overclock": "Pacu Lampau",
+    "any": "Mana-mana Seni"
+  },
+  "runes": {
+    "vampiric": "Sentuhan Pontianak",
+    "sundering": "Pemecah Perisai",
+    "empowered": "Diperkasakan",
+    "quickened": "Dipercepat",
+    "twinned": "Berganda",
+    "cleansing": "Penyucian",
+    "lingering": "Berpanjangan",
+    "warded": "Berperisai",
+    "decoy": "Bayangan Cermin",
+    "catalytic": "Pemangkin",
+    "seeking": "Penjejak",
+    "descriptions": {
+      "vampiric": "Memulihkan HP pelontar bersamaan 25% daripada kerosakan lontaran ini.",
+      "sundering": "Mengabaikan 35% DEF / MDEF sasaran (dihadkan pada 75% jumlah pemecahan).",
+      "empowered": "+20% kuasa sihir, penyembuhan, perisai, atau hasil seruan.",
+      "quickened": "Mengurangkan kos MP sebanyak 25% (minimum 1 MP jika kos asas > 0).",
+      "twinned": "Melepaskan gema 50% kepada musuh kedua, sekutu cedera, atau sasaran sumpahan kedua.",
+      "cleansing": "Menanggalkan 1 status negatif daripada pelontar atau sekutu yang dirawat/diperisai.",
+      "lingering": "Memanjangkan kesan status, penggalak, perisai, atau seruan sebanyak +1 giliran.",
+      "warded": "Memberikan perisai Ward sementara mengikut peringkat apabila dilontar.",
+      "decoy": "Mengenakan Bayangan Cermin [2g] untuk mengelak atau mengalih serangan masuk.",
+      "catalytic": "Menggandakan reaksi elemen serta peluang mengenakan kesan elemen.",
+      "seeking": "Mengabaikan perlindungan separa dan menambah +10 ketepatan tanpa tersasar kritikal."
+    }
+  },
+  "magic": {
+    "ooc": {
+      "not_found": "Definisi sihir tidak ditemui.",
+      "not_learned": "Anda belum mempelajari sihir ini.",
+      "ultimate_combat_only": "Kemahiran Muktamad memerlukan resonans pertempuran dan tidak boleh dilontar di luar pertarungan.",
+      "pact_combat_only": "Seruan Perjanjian Entiti terhad kepada pertempuran aktif.",
+      "basic_combat_only": "Serangan Resonans Asas hanya boleh digunakan dalam pertempuran.",
+      "mp_full": "Simpanan MP anda sudah berada pada tahap penuh.",
+      "meditation_cooldown": "Meditasi arkanum memerlukan masa pemulihan sebelum disalurkan semula.",
+      "scan_already_active": "Imbasan Resonans sudah tersedia dan aktif.",
+      "insufficient_mp": "MP tidak mencukupi untuk melontar sihir ini.",
+      "cast_success": "Melontar {{spell}}.",
+      "cast_blocked": "Tidak dapat melontar sihir buat masa ini."
+    }
   }
 }

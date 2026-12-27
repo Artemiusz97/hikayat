@@ -26,7 +26,8 @@
     "reload_page": "Odśwież",
     "on": "WŁ.",
     "off": "WYŁ.",
-    "character": "Postać"
+    "character": "Postać",
+    "hp": "PŻ"
   },
   "nav": {
     "title": "Hikayat",
@@ -260,6 +261,31 @@
       "steam_burst": "Wybuch pary",
       "volatile_ignite": "Lotny zapłon",
       "shatter": "Roztrzaskanie"
+    },
+    "catalyst_resonance": "Rezonans Katalizatora",
+    "catalyst_resonance_hint": "Zgodny żywioł katalizatora (+12% mocy, +10% efektu)",
+    "relic_harmony": "Harmonia Reliktu",
+    "relic_harmony_hint": "Zgodny z Atrybutem Przebudzenia (+12% mocy, +10% efektu)",
+    "weakness_coverage": "Pokrycie Słabości",
+    "weakness_coverage_hint": "Wykorzystuje odkrytą słabość wroga",
+    "boss_overcast_telegraph": "Zapowiedziane Przeciążenie",
+    "boss_overcast_hint": "Kumuluje potężne Przeciążenie ({{skill}}) — kontruj Błyskiem albo przerwij Zakłóceniem, Przełamaniem lub twardą kontrolą!",
+    "overcast_interrupted": "Przerwano Przeciążenie!",
+    "select_ally": "Wybierz Sojusznika",
+    "select_element": "Nasyć Żywiołem",
+    "all_pinned_all": "Wszystkie",
+    "all_pinned_pinned": "Przypięte",
+    "pinned_empty": "Brak przypiętych zaklęć. Przypnij ulubione w swoim Grimuarze.",
+    "silent_cast": "Cichy",
+    "cast_modes": {
+      "label": "Tryb Rzucania",
+      "snap": "Błysk",
+      "standard": "Standard",
+      "overcast": "Przeciążenie",
+      "snap_hint": "+20 INIC • 0.75x PM • 0.80x Moc",
+      "standard_hint": "Bazowe tempo, PM i moc",
+      "overcast_hint": "-25 INIC • 1.50x PM • 1.40x Moc • +1t Efekt",
+      "locked_standard": "Zablokowano na Standard"
     }
   },
   "inventory": {
@@ -1083,7 +1109,21 @@
     "active_passives_label": "Aktywne pasywy ekwipunku",
     "cursed_warnings_label": "Ostrzeżenia o przeklętych reliktach",
     "no_wards_or_passives": "Brak aktywnych osłon, odporności ani pasywów ekwipunku.",
-    "buildcraft_stats_label": "Statystyki bojowe buildcraftu"
+    "buildcraft_stats_label": "Statystyki bojowe buildcraftu",
+    "macc_pct": "CEL Zakl.%",
+    "spell_crit_pct": "Kryt Zakl.%",
+    "pin_spell": "Przypnij u góry",
+    "unpin_spell": "Odepnij",
+    "pinned_badge": "Przypięte",
+    "filter_all_arts": "Wszystkie Sztuki",
+    "filter_all_elements": "Wszystkie Żywioły",
+    "filter_pinned_only": "Tylko przypięte",
+    "all_spells": "Wszystkie",
+    "pinned_spells": "Przypięte",
+    "no_matching_spells": "Brak zaklęć pasujących do wybranych filtrów.",
+    "permanent_mastery_note": "Znajomość zaklęć jest trwała.",
+    "ooc_target_self": "Na siebie",
+    "ooc_cast_btn": "Rzuć"
   },
   "settings": {
     "title": "Ustawienia Gry",
@@ -2206,7 +2246,7 @@
   "awakened": {
     "section_title": "Dostrajanie Przebudzonego Rezonansu",
     "section_subtitle": "Zablokuj swój wrodzony Atrybut, Archetyp Bojowy i Medium Zdolności (Zestaw 5 Umiejętności)",
-    "attribute_label": "Atrybut Rezonansu (9)",
+    "attribute_label": "Atrybut Rezonansu (12)",
     "archetype_label": "Archetyp Bojowy (4)",
     "medium_label": "Medium Zdolności (4)",
     "synergy_badge": "Synergia Medium",
@@ -2236,7 +2276,10 @@
       "electric": "Elektryczność (Volt)",
       "bio": "Bio (Zarodniki / Toksyna)",
       "physical": "Fizyczny (Kinetyczny)",
-      "aether": "Eter (Pustka / Szczelina)"
+      "aether": "Eter (Pustka / Szczelina)",
+      "holy": "Święty (Blask)",
+      "dark": "Otchłanny (Mrok)",
+      "psychic": "Kognitywny (Psion)"
     },
     "archetypes": {
       "vanguard": "Szpica — Główny DPS i Egzekucja Przełamania",
@@ -2249,6 +2292,48 @@
       "ordnance_imbuement": "Nasycenie Uzbrojenia (PER / STR / AGI)",
       "somatic_overdrive": "Przeciążenie Somatyczne (STR / AGI / END)",
       "autonomous_construct": "Autonomiczny Konstrukt (INT / PER + PW z END)"
+    },
+    "resonance_tempo": {
+      "label": "Tempo Rezonansu",
+      "snap": "Szybki Impuls",
+      "standard": "Standard",
+      "overcast": "Przeciążenie Rezonansu",
+      "quick_pulse_hint": "Dyskretne, szybkie wyzwolenie",
+      "standard_hint": "Kontrolowany rezonans",
+      "overdrive_hint": "Silny zryw (+35% rozbicia równowagi; głośny publicznie)"
+    },
+    "break_payoffs": {
+      "holy": "Uświęcone Oczyszczenie",
+      "dark": "Zaćmienie Otchłani",
+      "psychic": "Pęknięcie Kognitywne"
+    },
+    "keystones": {
+      "keystones_label": "Aktywne Kamienie Węgielne",
+      "t5_attr_holy_exorcism": "Wielka Pieczęć Egzorcyzmu",
+      "t5_attr_dark_umbral": "Głód Otchłani",
+      "t5_attr_psychic_cognito": "Kognitywny Zapaść"
+    },
+    "medium_loops": {
+      "ordnance_imbued": "Nasycono [{{turns}}t]",
+      "somatic_overdrive": "Przeciążenie [{{turns}}t]",
+      "resonance_focus": "Skupienie [{{stacks}}/3]",
+      "resonance_scan_active": "Skan Rezonansu Aktywny",
+      "construct_standby": "Konstrukt Gotowy"
+    },
+    "resonance_scan": {
+      "action_label": "Skan Rezonansu",
+      "revealed": "Skan Rezonansu ujawnił ukryte słabości: {{weaknesses}}.",
+      "primed": "Skan Rezonansu uzbrojony na następne starcie z anomalią.",
+      "already_active": "Skan Rezonansu jest już uzbrojony i aktywny."
+    },
+    "reattune": {
+      "title": "Przenastrojenie Przebudzenia",
+      "desc": "Jednorazowe przenastrojenie dla dawnych agentów Eteru: pozostań przy Eterze lub przejdź na Święty, Otchłanny albo Kognitywny.",
+      "button": "Przenastrój Przebudzenie",
+      "select_attribute": "Wybierz Atrybut Przebudzenia",
+      "confirm": "Potwierdź przenastrojenie",
+      "success": "Przebudzenie przenastrojono na: {{attribute}}.",
+      "already_used": "Jednorazowe przenastrojenie Przebudzenia zostało już wykorzystane."
     }
   },
   "timeskip": {
@@ -3830,7 +3915,9 @@
     "mod_slots": "Mody {{used}}/{{max}}",
     "installed_mods": "Zamontowane modyfikacje",
     "grouped_wards": "Osłony grupowe",
-    "elemental_resistances": "Odporności na żywioły"
+    "elemental_resistances": "Odporności na żywioły",
+    "catalyst_resonance": "Rezonans Katalizatora",
+    "relic_harmony": "Harmonia Reliktu"
   },
   "workshop": {
     "tab": "Warsztat",
@@ -3927,6 +4014,37 @@
       "mods_will_be_stripped": "Przebudzenie przedmiotu usuwa zamontowane modyfikacje i zalicza 50% zapłaconego kosztu.",
       "mod_refund_exceeds_fee": "Zwrot za modyfikacje przekracza opłatę; koszt ulepszenia jest ograniczony do 0.",
       "legacy_affixes_will_reroll": "Starsze afiksy zaklęcia zostaną ponownie wylosowane przy przenastrojeniu."
+    },
+    "tab_gear": "Ekwipunek",
+    "tab_spellcraft": "Zaklinanie",
+    "spellcraft": {
+      "title": "Zaklinanie Arkanów",
+      "subtitle": "Wpisuj Runy Metamagii, przekuwaj istniejące runy lub zlecaj spersonalizowane grimuary.",
+      "inscribe_rune": "Wpisz Runę",
+      "reforge_rune": "Przekuj Runę",
+      "commission_grimoire": "Zamów Grimuar",
+      "choose_spell": "Wybierz Zaklęcie",
+      "choose_rune_slot": "Gniazdo Runy",
+      "choose_offer": "Wybierz 1 z 3 ofert",
+      "rune_slots": "Runy {{used}}/{{max}}",
+      "runes_capped": "Osiągnięto limit run",
+      "no_eligible_spells": "Brak zaklęć kwalifikujących się do zaklinania.",
+      "no_runes_to_reforge": "Brak wpisanych run do przekucia w tym zaklęciu.",
+      "commission_tier": "Krąg",
+      "commission_art": "Sztuka",
+      "commission_element": "Żywioł",
+      "any_art": "Dowolna Sztuka",
+      "any_element": "Dowolny Żywioł",
+      "tier_3": "Nowicjusz (Krąg 3)",
+      "tier_2": "Adept (Krąg 2)",
+      "tier_1": "Mistrz (Krąg 1)",
+      "master_venue_required": "Zlecenia Mistrzowskiego Kręgu 1 wymagają mistrzowskiego warsztatu magii.",
+      "disabled_mode": "Warsztatowe zaklinanie działa wyłącznie w światach magii arkana.",
+      "phone_disabled": "Zaklinanie jest niedostępne przez telefon lub sklep sieciowy.",
+      "inscribed_success": "Wpisano runę {{rune}} w zaklęcie {{spell}}!",
+      "reforged_success": "Przekuto gniazdo runy na {{rune}}!",
+      "commissioned_success": "Zamówiono i opanowano {{spell}}!",
+      "insufficient_gold": "Za mało złota."
     }
   },
   "elements": {
@@ -4125,5 +4243,67 @@
     "steam_burst": "Wybuch pary",
     "volatile_ignite": "Lotny zapłon",
     "shatter": "Roztrzaskanie"
+  },
+  "arts": {
+    "conduit": "Przewód",
+    "bastion": "Bastion",
+    "bane": "Klątwa",
+    "noetics": "Noetyka",
+    "calling": "Przywołanie",
+    "flux": "Fluks",
+    "aetherics": "Eteryka",
+    "stabilizer": "Stabilizator",
+    "corrosive": "Korozja",
+    "mesmerics": "Mesmeryzm",
+    "automata": "Automatyka",
+    "chrono_steam": "Chrono-Para",
+    "overload": "Przeciążenie",
+    "firewall": "Zapora Sieciowa",
+    "malware": "Złośliwy Kod",
+    "neural": "Sieć Neuronowa",
+    "proxies": "Drony Proxy",
+    "overclock": "Podkręcenie",
+    "any": "Dowolna Sztuka"
+  },
+  "runes": {
+    "vampiric": "Wampiryczny Dotyk",
+    "sundering": "Rozbicie Pancerza",
+    "empowered": "Wzmocnienie",
+    "quickened": "Przyspieszenie",
+    "twinned": "Rozdwojenie",
+    "cleansing": "Oczyszczenie",
+    "lingering": "Przedłużenie",
+    "warded": "Ochronna Bariera",
+    "decoy": "Zwierciadlany Fantom",
+    "catalytic": "Katalizator",
+    "seeking": "Naprowadzenie",
+    "descriptions": {
+      "vampiric": "Przywraca PŻ rzucającego równe 25% obrażeń zadanych tym rzutem.",
+      "sundering": "Ignoruje 35% OBR / MOBR celu (maks. 75% łącznego rozbicia).",
+      "empowered": "+20% mocy zaklęcia, leczenia, bariery lub przywołania.",
+      "quickened": "Zmniejsza koszt PM o 25% (minimum 1 PM przy koszcie bazowym > 0).",
+      "twinned": "Wysyła 50% echa w drugiego wroga, rannego sojusznika lub drugi cel klątwy.",
+      "cleansing": "Usuwa 1 negatywny stan z rzucającego albo leczonego/chronionego sojusznika.",
+      "lingering": "Wydłuża nałożone stany, wzmocnienia, bariery lub przywołania o +1 turę.",
+      "warded": "Zapewnia tymczasową barierę skalowaną z kręgiem zaklęcia.",
+      "decoy": "Nakłada Zwierciadlany Fantom [2t], by unikać lub przekierować ciosy.",
+      "catalytic": "Wzmacnia mnożnik reakcji żywiołów oraz szansę na efekt żywiołu.",
+      "seeking": "Ignoruje częściową osłonę i dodaje +10 celności bez krytycznych pudeł."
+    }
+  },
+  "magic": {
+    "ooc": {
+      "not_found": "Nie znaleziono definicji zaklęcia.",
+      "not_learned": "Nie opanowano jeszcze tego zaklęcia.",
+      "ultimate_combat_only": "Sygnaturowe Superumiejętności wymagają rezonansu bojowego i nie działają poza walką.",
+      "pact_combat_only": "Przywołania Paktu Bytu są ograniczone do aktywnych starć.",
+      "basic_combat_only": "Podstawowe uderzenia rezonansowe są dostępne wyłącznie w walce.",
+      "mp_full": "Twoje rezerwy PM są już w pełni naładowane.",
+      "meditation_cooldown": "Medytacja arkana wymaga chwili regeneracji przed kolejnym użyciem.",
+      "scan_already_active": "Skan Rezonansu jest już uzbrojony i aktywny.",
+      "insufficient_mp": "Za mało PM, aby rzucić to zaklęcie.",
+      "cast_success": "Rzucono: {{spell}}.",
+      "cast_blocked": "Nie można teraz rzucić zaklęcia."
+    }
   }
 }

@@ -788,6 +788,8 @@ COMBAT_CLASSIFIER_KEYWORDS = {
     "magic": (
         "施法", "法术", "咒语", "火矢", "火球", "暗影箭",
         "冰锥", "闪电", "治疗", "诅咒", "召唤",
+        "瞬发", "速发", "快施", "过载", "超载", "强效施法",
+        "心灵尖刺", "圣光火花", "毒液飞镖",
     ),
     "parley": (
         "谈判", "说服", "安抚", "交涉", "投降", "劝说", "停战", "挑衅", "周旋",
@@ -1223,4 +1225,94 @@ REACTION_LABELS = {
     "steam_burst": "蒸汽爆发",
     "volatile_ignite": "挥发燃爆",
     "shatter": "碎裂",
+}
+
+COMBAT_CAST_MODE_KEYWORDS = {
+    "snap": ("瞬发", "速发", "快施", "速脉冲"),
+    "standard": ("标准施法", "标准节奏"),
+    "overcast": ("过载", "超载", "强效施法", "超频"),
+}
+
+ARCANE_ART_LABELS = {
+    "conduit": "导流",
+    "bastion": "壁垒",
+    "bane": "灾厄",
+    "noetics": "灵能",
+    "calling": "唤灵",
+    "flux": "流变",
+    "aetherics": "以太力学",
+    "stabilizer": "稳压器",
+    "corrosive": "蚀刻术",
+    "mesmerics": "催眠术",
+    "automata": "机关术",
+    "chrono_steam": "时计蒸汽",
+    "overload": "过载协议",
+    "firewall": "防火墙",
+    "malware": "恶意程序",
+    "neural": "神经入侵",
+    "proxies": "代理集群",
+    "overclock": "超频协议",
+}
+
+METAMAGIC_RUNE_LABELS = {
+    "vampiric": "吸血之触",
+    "sundering": "破甲",
+    "empowered": "强效",
+    "quickened": "迅捷",
+    "twinned": "孪生",
+    "cleansing": "净化",
+    "lingering": "延绵",
+    "warded": "护盾",
+    "decoy": "镜像幻影",
+    "catalytic": "催化",
+    "seeking": "寻踪",
+}
+
+CAST_MODE_LABELS = {
+    "snap": "瞬发",
+    "standard": "标准",
+    "overcast": "过载",
+    "quick_pulse": "速脉冲",
+    "overdrive": "超频共振",
+    "cast_mode_label": "施法模式",
+    "resonance_tempo_label": "共振节奏",
+    "locked_standard": "锁定为标准模式",
+}
+
+OOC_MAGIC_MESSAGES = {
+    "not_found": "未找到法术定义。",
+    "not_learned": "你尚未习得该法术。",
+    "ultimate_combat_only": "招牌终结技需要战斗共振，无法在非战斗状态下施放。",
+    "pact_combat_only": "实体契约召唤仅限于战斗遭遇中使用。",
+    "basic_combat_only": "基础共振打击仅限战斗中使用。",
+    "mp_full": "你的法力储备已达上限。",
+    "meditation_cooldown": "奥术冥想需要一段恢复时间后才能再次引导。",
+    "scan_already_active": "共振扫描已处于预备激活状态。",
+    "insufficient_mp": "法力不足，无法施放该法术。",
+    "cast_success": "施放了 {spell}。",
+    "cast_blocked": "当前无法施放。",
+}
+
+ANOMALOUS_MAGIC_LABELS = {
+    "attr_holy": "圣洁",
+    "attr_dark": "深渊",
+    "attr_psychic": "认知",
+    "break_holy": "圣化净除",
+    "break_dark": "深渊蚀日",
+    "break_psychic": "认知裂解",
+    "keystone_holy": "大驱魔封印",
+    "keystone_dark": "暗影饥渴",
+    "keystone_psychic": "认知崩塌",
+    "medium_ordnance_imbued": "附魔 [{turns}回合]",
+    "medium_somatic_overdrive": "超频体态 [{turns}回合]",
+    "medium_resonance_focus": "聚能 [{stacks}/3]",
+    "medium_resonance_scan_active": "共振扫描激活",
+    "scan_revealed": "共振扫描暴露了隐藏弱点：{weaknesses}。",
+    "scan_primed": "共振扫描已预备，将在下次异常遭遇中生效。",
+    "reattune_title": "旧版觉醒重调谐",
+    "reattune_button": "重调谐觉醒属性",
+    "reattune_confirm": "确认重调谐",
+    "reattune_success": "觉醒属性已重调谐为 {attribute}。",
+    "boss_overcast_telegraph": "过载施法蓄力中",
+    "overcast_interrupted": "过载施法被打断！",
 }
