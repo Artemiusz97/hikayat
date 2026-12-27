@@ -749,11 +749,21 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                   or cs_slot in _persistent_slots
                   or bool(cs_meta.get("is_weapon_coating"))
               ):
-                  cs_nm = str(cs.get("name") or "").strip().lower()
+                  cs_nm = re.sub(r"\s*\[.*?\]", "", str(cs.get("name") or "")).strip().lower()
                   if cs_nm and not any(
-                      (isinstance(s, dict) and str(s.get("name") or "").strip().lower() == cs_nm)
+                      (
+                          isinstance(s, dict)
+                          and re.sub(r"\s*\[.*?\]", "", str(s.get("name") or "")).strip().lower() == cs_nm
+                      )
                       for s in status_raw
                   ):
+                      status_raw = [
+                          s for s in status_raw
+                          if not (
+                              isinstance(s, str)
+                              and re.sub(r"\s*\[.*?\]", "", s).strip().lower() == cs_nm
+                          )
+                      ]
                       status_raw.append(cs)
           elif isinstance(cs, str) and cs.strip():
               if re.search(r"\[\d+\s*(?:turns?|min)\]", cs, re.IGNORECASE):
@@ -916,9 +926,21 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
               for _op in (_pre_soc_chk.get("epistemic_actions") or [])
           )
       )
+      def _status_has_max_cap_modifier(entry: Any) -> bool:
+          if not isinstance(entry, dict):
+              return False
+          meta_c = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
+          mods_c = meta_c.get("modifiers") if isinstance(meta_c.get("modifiers"), dict) else {}
+          return any(
+              mods_c.get(k) not in (None, 0, 0.0, "")
+              for k in ("max_hp_bonus", "max_hp_bonus_pct", "max_mp_bonus", "max_mp_bonus_pct")
+          )
+
+      _has_max_cap_modifier_now = any(_status_has_max_cap_modifier(_s) for _s in cleaned_status)
+      _needs_effective_cap = bool(_meal_or_drink_dropped or _has_meal_or_drink_now or _has_max_cap_modifier_now)
       _eff_cap_hp_clamp: int | None = None
       _eff_cap_mp_clamp: int | None = None
-      if _meal_or_drink_dropped and isinstance(char, dict):
+      if _needs_effective_cap and isinstance(char, dict):
           try:
               from mechanics.combat.attributes import calculate_combat_attributes
 
@@ -949,7 +971,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
       _can_defer_vitals = (
           deferred_tail_writes is not None
           and not _combat_vitals_auth
-          and not _meal_or_drink_dropped
+          and not _needs_effective_cap
           and not scenario_data.is_anomalous_incursions_scenario(scen_key)
           and not _has_delayed_gold_deduct
           and not any(
@@ -1039,7 +1061,23 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
               isinstance(updated_vit_char, dict) and int(updated_vit_char.get("hp", 0) or 0) > 0
           )
       if not is_combat and not _combat_vitals_auth and _char_alive_for_regen:
-          if deferred_regen_targets is not None:
+          if _needs_effective_cap:
+              from content import character_data as _cd_regen
+
+              _regen_char = db.apply_hp_mp_delta(
+                  user_id,
+                  hp_delta=_cd_regen.hp_regen(int(char.get("end_") or 1)),
+                  mp_delta=_cd_regen.mp_regen(int(char.get("end_") or 1), int(char.get("int_") or 1)),
+                  character_id=char.get("id"),
+                  session_id=session_id,
+                  effective_max_hp=_eff_cap_hp_clamp,
+                  effective_max_mp=_eff_cap_mp_clamp,
+              )
+              if isinstance(char, dict) and isinstance(_regen_char, dict):
+                  for _vk in ("hp", "mp", "gold", "temp_hp"):
+                      if _vk in _regen_char:
+                          char[_vk] = _regen_char[_vk]
+          elif deferred_regen_targets is not None:
               deferred_regen_targets.append((user_id, session_id, char.get("id")))
           else:
               db.apply_turn_regen(user_id, session_id=session_id, character_id=char.get("id"))
