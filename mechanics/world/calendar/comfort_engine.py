@@ -6,7 +6,6 @@ import re
 from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 from content.data_paths import load_seasonal_mechanics_catalog
-from mechanics.combat.status_effects import extract_status_effect_modifiers
 from mechanics.items.envelope import ENVELOPE_PREFIXES, extract_item_envelope
 from mechanics.items.mods import resolve_item_mod_bonuses
 
@@ -645,6 +644,8 @@ def _has_status_keyword(active_status_effects: Sequence[Any], keywords: Tuple[st
 
 def _extract_active_thermal_effects(active_status_effects: Sequence[Any]) -> set[str]:
     """Extract canonical thermal effects ('warming', 'cooling', 'drying') from active status entries."""
+    from mechanics.combat.status_effects import extract_status_effect_modifiers
+
     thermals: set[str] = set()
     for eff in active_status_effects or ():
         th_eff = extract_status_effect_modifiers(eff).get("thermal_effect")

@@ -523,13 +523,19 @@ def _apply_anomalous_shop_overlays(
             folklore_pool = None
 
         if folklore_pool:
+            from mechanics.items.consumables.metadata import (
+                normalize_consumable_metadata,
+                parse_consumable_metadata,
+                serialize_consumable_metadata,
+            )
+
             f_items = build_folklore_shop_stock_items(folklore_pool)
             existing_stock_names = {str(s.get("name", "")).lower() for s in stock if isinstance(s, dict)}
             formatted_f_items = []
             for f_spec in f_items:
                 if f_spec["name"].lower() in existing_stock_names:
                     continue
-                formatted_f_items.append({
+                f_entry: Dict[str, Any] = {
                     "name": f_spec["name"],
                     "type": "Consumable",
                     "item_type": "Consumable",
@@ -540,7 +546,15 @@ def _apply_anomalous_shop_overlays(
                     "tier": 3,
                     "effect": f_spec["effect"],
                     "appeasement_tags": list(f_spec.get("appeasement_tags") or []),
-                })
+                }
+                raw_f_meta = parse_consumable_metadata(f_entry) or {}
+                norm_f_meta = normalize_consumable_metadata(raw_f_meta, f_entry)
+                f_entry["metadata"] = norm_f_meta
+                f_entry["schema_version"] = int(norm_f_meta.get("schema_version") or 2)
+                if norm_f_meta.get("consumable_role"):
+                    f_entry["consumable_role"] = norm_f_meta["consumable_role"]
+                f_entry["effect"] = serialize_consumable_metadata(norm_f_meta)
+                formatted_f_items.append(f_entry)
             if shop_arch == "monastic_order" and (is_quartermaster or player_arch == "monastic_order") and formatted_f_items:
                 day_idx = int((session or {}).get("current_day") or (session or {}).get("in_game_day") or 1) % len(formatted_f_items)
                 stock = stock[:2] + [formatted_f_items[day_idx]]
