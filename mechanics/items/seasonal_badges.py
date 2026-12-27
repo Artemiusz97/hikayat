@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Mapping
 
 from mechanics.items.envelope import extract_item_envelope
 from mechanics.items.mods import (
+    MOD_CATALOG,
     get_mod_slot_capacity,
     is_moddable_item,
     resolve_item_mod_bonuses,
@@ -42,6 +43,7 @@ _STAT_LABELS: dict[str, str] = {
     "ablative_coating": "Ablative Coating",
     "thermal_ward": "Thermal Ward",
     "storm_ward": "Storm Ward",
+    "terra_ward": "Terra Ward",
     "hazard_ward": "Hazard Ward",
     "astral_ward": "Astral Ward",
     "physical_res": "Physical Res",
@@ -62,11 +64,28 @@ _STAT_LABELS: dict[str, str] = {
     "block": "Block",
     "crit": "Crit",
     "crit_bonus": "Crit",
+    "crit_damage": "Crit DMG",
+    "execute_bonus": "Execute Bonus",
+    "bleed_chance": "Bleed Chance",
+    "first_strike_crit": "First-Strike Crit",
     "spell_crit_bonus": "Spell Crit",
     "max_hp": "Max HP",
     "max_mp": "Max MP",
     "hp_regen": "HP Regen",
     "mp_regen": "MP Regen",
+    "hp_on_kill": "HP on Kill",
+    "mp_on_kill": "MP on Kill",
+    "mp_on_hit": "MP on Hit",
+    "counter_thorns": "Counter Thorns",
+    "riposte_chance": "Riposte Chance",
+    "guard_bonus": "Guard Bonus",
+    "status_duration": "Status Duration",
+    "blind_immune": "Blind Immunity",
+    "gas_immune": "Gas Immunity",
+    "hazard_seal": "Hazard Seal",
+    "breathability_delta": "Breathability",
+    "insulation_delta": "Insulation",
+    "suppressed": "Suppressed",
     "mp_discount": "MP Discount",
     "thermal_comfort": "Thermal Comfort",
     "carry_bonus": "Carry Cap",
@@ -125,6 +144,11 @@ _RATIO_PCT_KEYS: frozenset[str] = frozenset({
     "lifesteal",
     "ambush_bonus",
     "elemental_amp",
+    "crit_damage",
+    "execute_bonus",
+    "bleed_chance",
+    "counter_thorns",
+    "riposte_chance",
 })
 
 _INT_PCT_KEYS: frozenset[str] = frozenset({
@@ -133,7 +157,52 @@ _INT_PCT_KEYS: frozenset[str] = frozenset({
     "crit",
     "crit_bonus",
     "spell_crit_bonus",
+    "first_strike_crit",
 })
+
+_BOOLEAN_TRAIT_KEYS: frozenset[str] = frozenset({
+    "blind_immune",
+    "gas_immune",
+    "hazard_seal",
+    "suppressed",
+})
+
+_MOUNT_GROUP_LABELS: dict[str, str] = {
+    "muzzle": "Muzzle",
+    "optic": "Optic",
+    "underbarrel": "Underbarrel",
+    "internals": "Internals",
+    "emitter": "Emitter",
+    "limbs_string": "Limbs & String",
+    "edge_core": "Edge & Core",
+    "grip": "Grip",
+    "coating": "Coating",
+    "guard_hilt": "Guard & Hilt",
+    "plating": "Plating",
+    "lining": "Lining",
+    "system": "System",
+}
+
+_MOD_LABELS: dict[str, str] = {
+    mod_id: str(entry["name"])
+    for mod_id, entry in MOD_CATALOG.items()
+}
+
+
+def format_mount_group_label(mount_group: str) -> str:
+    """Return a clean human-readable English label for a weapon/armor mod mount group."""
+    low = str(mount_group or "").strip().lower()
+    if not low:
+        return ""
+    return _MOUNT_GROUP_LABELS.get(low, low.replace("_", " ").title())
+
+
+def format_mod_label(mod_id: str) -> str:
+    """Return a clean human-readable English label for a catalogued mod ID."""
+    low = str(mod_id or "").strip().lower()
+    if not low:
+        return ""
+    return _MOD_LABELS.get(low, low.replace("_", " ").title())
 
 _EMPTY_MOD_DELTA_SKIP: frozenset[str] = frozenset({
     "dt_bonus", "magic_dt", "init_mod", "crit", "block_chance", "armor_penetration", "mp_regen",
@@ -346,6 +415,8 @@ def format_stat_badge(stat_key: str, stat_val: Any, *, scenario: dict[str, Any] 
         pct = int(round(fv * 100)) if abs(fv) <= 1.0 else int(round(fv))
         return f"{pct}% {_format_element_label(raw_el, scenario)}"
     label = _format_stat_label(low)
+    if low in _BOOLEAN_TRAIT_KEYS:
+        return label if bool(stat_val) else ""
     if low.endswith("_res") or low.endswith("_ward"):
         return f"{int(round(_safe_float(stat_val))):+d}% {label}"
     if low in _RATIO_PCT_KEYS:
