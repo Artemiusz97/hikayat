@@ -6,7 +6,7 @@ Derives dynamic combat attributes from a character's SPECIAL stats:
 - Physical Attack (ATK):    10 + (STR * 10) + (AGI * 2)
 - Magic Attack (MATK):      10 + (INT * 10) + (PER * 2)
 - Physical Accuracy (ACC):  60% + (PER * 4%) + (AGI * 2%)
-- Magic Accuracy (MACC):    60% + (PER * 4%) + (AGI * 2%)
+- Magic Accuracy (MACC):    60% + (INT * 4%) + (PER * 2%)
 - Evasion (EVA):            5% + (AGI * 4%) + (LUK * 2%)
 
 Unified FNV DT + DR Defense System (Option A):
@@ -29,6 +29,7 @@ from mechanics.system.elements import (
     is_elemental_or_metaphysical,
     resolve_canonical_element,
 )
+from .buildcraft_hooks import aggregate_buildcraft_stats
 from .formulas import _resolve_base_weapon_ap, compute_crit_chance
 from .status_effects import extract_status_effect_modifiers
 
@@ -688,6 +689,7 @@ def aggregate_equipped_signature_passives(
     regen_hp_pct: float = 0.0
     regen_mp_pct: float = 0.0
     retaliation_wards: List[Dict[str, Any]] = []
+    status_res: Dict[str, int] = {}
     stability_shred_bonus: float = 0.0
     stability_shred_bonuses: List[Dict[str, Any]] = []
 
@@ -751,6 +753,12 @@ def aggregate_equipped_signature_passives(
                 if ch_key:
                     dr_bonus[ch_key] = dr_bonus.get(ch_key, 0) + _safe_int_attr(val)
 
+        if isinstance(payload.get("status_res"), Mapping):
+            for sr_k, sr_v in payload["status_res"].items():
+                sr_key = str(sr_k or "").strip().lower()
+                if sr_key:
+                    status_res[sr_key] = min(80, max(0, status_res.get(sr_key, 0) + _safe_int_attr(sr_v)))
+
         spell_mp_discount_extra += _safe_int_attr(payload.get("spell_mp_discount_extra", 0))
         spell_crit_bonus += float(payload.get("spell_crit_bonus", 0.0) or 0.0)
         armor_penetration += float(payload.get("armor_penetration", 0.0) or 0.0)
@@ -799,6 +807,7 @@ def aggregate_equipped_signature_passives(
             "mp": min(0.08, round(regen_mp_pct, 4)),
         },
         "retaliation_wards": retaliation_wards,
+        "status_res": status_res,
         "stability_shred_bonus": round(min(0.60, stability_shred_bonus), 4),
         "stability_shred_bonuses": stability_shred_bonuses,
     }
@@ -847,7 +856,13 @@ def calculate_combat_attributes(
             "phys_dt": 0, "magic_dt": 0, "base_dt": 0, "base_magic_dt": 0,
             "phys_dr": 0.0, "magic_dr": 0.0, "gear_dr": {},
             "def": 0, "defense": 0, "mdef": 0, "magic_defense": 0,
-            "crit_chance": 0, "crit_success": 0.0, "crit_fail": 0.0,
+            "crit_chance": 0, "spell_crit_chance": 0, "spell_crit_bonus": 0.0,
+            "crit_success": 0.0, "crit_fail": 0.0,
+            "crit_damage": 0.0, "execute_bonus": 0.0, "counter_thorns": 0.0,
+            "riposte_chance": 0.0, "hp_on_kill": 0, "mp_on_kill": 0,
+            "mp_on_hit": 0, "bleed_chance": 0.0, "guard_bonus": 0,
+            "status_duration": 0, "first_strike_crit": 0,
+            "low_light_mitigation": False,
             "initiative": 0, "gear_init_mod": 0,
             "effective_max_hp": 0, "effective_max_mp": 0,
             "base_atk": 0, "base_matk": 0,
@@ -928,7 +943,7 @@ def calculate_combat_attributes(
     base_atk = 10 + (str_ * 10) + (agi * 2)
     base_matk = 10 + (int_ * 10) + (per_ * 2)
     base_acc = 60 + (per_ * 4) + (agi * 2)
-    base_macc = 60 + (per_ * 4) + (agi * 2)
+    base_macc = 60 + (int_ * 4) + (per_ * 2)
     base_eva = 5 + (agi * 4) + (luk * 2)
 
     # Innate DT / DR from SPECIAL (Unified FNV Defense)
@@ -990,6 +1005,7 @@ def calculate_combat_attributes(
     anom_passives: Dict[str, Any] = {}
     sig_eligible_items: List[Dict[str, Any]] = []
     suppressed_sig_items: List[Dict[str, Any]] = []
+    suppressed_clothing_ids: List[int] = []
     inner_top_special_mods_attr: Dict[str, int] = {}
     outer_top_special_mods_attr: Dict[str, int] = {}
     if equipped_items:
@@ -1008,6 +1024,7 @@ def calculate_combat_attributes(
             if is_suppressed_clothing:
                 clothing_suppressed = True
                 suppressed_sig_items.append(item)
+                suppressed_clothing_ids.append(id(item))
                 raw_sup_mods = meta.get("stat_modifiers") if isinstance(meta.get("stat_modifiers"), dict) else {}
                 sup_mods = _normalize_item_stat_mods(meta, raw_sup_mods, is_weapon=False)
                 # Preserve magical wards, resistances, and MP regen while suppressing mundane EVA/social/physical stats
@@ -1076,7 +1093,7 @@ def calculate_combat_attributes(
                 gear_mdef_pct += float(mods.get("mdef_pct", 0.0) or 0.0)
                 flat_acc += mods.get("acc", 0) + _safe_int_attr(mod_sd.get("acc", 0))
                 flat_macc += mods.get("macc", 0) + _safe_int_attr(mod_sd.get("macc", 0))
-                gear_spell_crit += float(mods.get("spell_crit_bonus", 0.0) or 0.0)
+                gear_spell_crit += float(mods.get("spell_crit_bonus", 0.0) or 0.0) + float(mod_sd.get("spell_crit_bonus", 0.0) or 0.0)
                 stun_res += _safe_int_attr(mods.get("stun_res", 0)) + _safe_int_attr(mod_sd.get("stun_res", 0))
                 knockdown_res += _safe_int_attr(mods.get("knockdown_res", 0)) + _safe_int_attr(mod_sd.get("knockdown_res", 0))
                 hazard_res += _safe_int_attr(mods.get("hazard_res", 0)) + _safe_int_attr(mod_sd.get("hazard_res", 0))
@@ -1220,6 +1237,18 @@ def calculate_combat_attributes(
             sup_regen = float(sup_sig_passives.get("turn_regen_pct", 0.0) or 0.0)
             if sup_regen > 0.0:
                 sig_passives["turn_regen_pct"] = min(0.08, round(float(sig_passives.get("turn_regen_pct", 0.0) or 0.0) + sup_regen, 4))
+            sup_tr_by_res = sup_sig_passives.get("turn_regen_by_resource") or {}
+            if sup_tr_by_res:
+                cur_tr_by_res = dict(sig_passives.get("turn_regen_by_resource") or {})
+                cur_tr_by_res["hp"] = min(0.08, round(float(cur_tr_by_res.get("hp", 0.0) or 0.0) + float(sup_tr_by_res.get("hp", 0.0) or 0.0), 4))
+                cur_tr_by_res["mp"] = min(0.08, round(float(cur_tr_by_res.get("mp", 0.0) or 0.0) + float(sup_tr_by_res.get("mp", 0.0) or 0.0), 4))
+                sig_passives["turn_regen_by_resource"] = cur_tr_by_res
+            sup_sr_map = sup_sig_passives.get("status_res") or {}
+            if sup_sr_map:
+                cur_sr_map = dict(sig_passives.get("status_res") or {})
+                for sr_k, sr_v in sup_sr_map.items():
+                    cur_sr_map[sr_k] = min(80, max(0, _safe_int_attr(cur_sr_map.get(sr_k, 0)) + _safe_int_attr(sr_v)))
+                sig_passives["status_res"] = cur_sr_map
             for rw in (sup_sig_passives.get("retaliation_wards") or ()):
                 sig_passives.setdefault("retaliation_wards", []).append(rw)
         if sig_passives.get("dr_bonus"):
@@ -1439,7 +1468,7 @@ def calculate_combat_attributes(
 
     # Recalculate base accuracy, evasion, and attack power using effective SPECIAL
     base_acc_eff = 60 + (effective_per * 4) + (effective_agi * 2)
-    base_macc_eff = 60 + (effective_per * 4) + (effective_agi * 2)
+    base_macc_eff = 60 + (effective_int * 4) + (effective_per * 2)
     base_eva_eff = 5 + (effective_agi * 4) + (effective_luk * 2)
 
     level_bonus = max(0, (level - 1) * 2)
@@ -1530,6 +1559,11 @@ def calculate_combat_attributes(
     final_crit_chance = compute_crit_chance(
         effective_luk,
         weapon_crit_bonus=flat_crit + crit_bonus_from_weapon,
+        status_crit_bonus=status_crit_flat,
+    )
+    final_spell_crit_chance = compute_crit_chance(
+        effective_luk,
+        weapon_crit_bonus=spell_crit_bonus + flat_crit,
         status_crit_bonus=status_crit_flat,
     )
     final_initiative = (effective_agi * 8) + (effective_per * 2) + gear_init_mod + status_init_mod
@@ -1735,9 +1769,40 @@ def calculate_combat_attributes(
     poise_shred_stagger_chance = min(0.25, poise_shred)
     lifesteal = min(0.12, max(0.0, round(raw_lifesteal, 4)))
     ambush_bonus = min(0.50, max(0.0, round(raw_ambush_bonus, 4)))
+    extra_status_res: Dict[str, int] = {}
+    for sr_k, sr_v in (sig_passives.get("status_res") or {}).items():
+        k_low = str(sr_k or "").strip().lower()
+        val_i = _safe_int_attr(sr_v)
+        if val_i <= 0:
+            continue
+        if k_low in ("stun", "stun_res"):
+            stun_res += val_i
+        elif k_low in ("knockdown", "knockdown_res"):
+            knockdown_res += val_i
+        elif k_low in ("hazard", "hazard_res"):
+            hazard_res += val_i
+        else:
+            extra_status_res[k_low] = min(80, max(0, extra_status_res.get(k_low, 0) + val_i))
+
     capped_stun_res = max(0, min(80, stun_res))
     capped_knockdown_res = max(0, min(80, knockdown_res))
     capped_hazard_res = max(0, min(80, hazard_res))
+    merged_status_res: Dict[str, int] = {
+        "stun_res": capped_stun_res,
+        "knockdown_res": capped_knockdown_res,
+        "hazard_res": capped_hazard_res,
+    }
+    for sr_k, sr_v in extra_status_res.items():
+        merged_status_res[sr_k] = min(80, max(0, sr_v))
+
+    buildcraft_stats = aggregate_buildcraft_stats(
+        equipped_items or (),
+        sig_passives=None,
+        stance=combat_stance,
+        clothing_suppressed_ids=suppressed_clothing_ids,
+    )
+    if buildcraft_stats.get("low_light_mitigation"):
+        gear_tags.add("low_light_mitigation")
 
     # Innate DT / DR separated cleanly per baseline
     final_innate_phys_dt = innate_phys_dt
@@ -1768,6 +1833,7 @@ def calculate_combat_attributes(
         "spell_mp_discount_by_tier": spell_mp_discount_by_tier,
         "spell_mp_discount_extra": sig_mp_extra,
         "crit_chance": final_crit_chance,
+        "spell_crit_chance": final_spell_crit_chance,
         "crit_success": final_crit_success,
         "crit_fail": crit_fail,
         "initiative": final_initiative,
@@ -1813,11 +1879,7 @@ def calculate_combat_attributes(
         "stun_res": capped_stun_res,
         "knockdown_res": capped_knockdown_res,
         "hazard_res": capped_hazard_res,
-        "status_res": {
-            "stun_res": capped_stun_res,
-            "knockdown_res": capped_knockdown_res,
-            "hazard_res": capped_hazard_res,
-        },
+        "status_res": merged_status_res,
         "blind_immune": bool(blind_immune or ("blind_immune" in gear_tags)),
         "gas_immune": bool(gas_immune or ("gas_immune" in gear_tags)),
         "stealth_bonus": int(stealth_bonus),
@@ -1859,6 +1921,7 @@ def calculate_combat_attributes(
         "cursed_hp_drain_per_turn": int(anom_passives.get("cursed_hp_drain_per_turn", 0) or 0),
         "spirit_court_stat_bonuses": dict(spirit_bonuses),
     }
+    result.update(buildcraft_stats)
     result.update(elem_res)
     return result
 

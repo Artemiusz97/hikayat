@@ -610,6 +610,7 @@ def apply_status_effect(
     rng: Optional[random.Random] = None,
     *,
     status_res: Optional[Mapping[str, Any]] = None,
+    source_attrs: Optional[Mapping[str, Any]] = None,
 ) -> bool:
     """Applies a status effect to an entity with immunity checks and stacking rules.
 
@@ -643,8 +644,10 @@ def apply_status_effect(
         elif isinstance(existing, str):
             target_tags.update(existing.lower().split())
 
+    checked_res_keys: Set[str] = set()
     is_toxic = any(k in name_lower for k in ("poison", "toxic", "acid", "corros", "gas", "suffocat", "chemical", "radiation", "fallout"))
     if is_toxic:
+        checked_res_keys.add("hazard_res")
         hazmat_active = bool(attrs.get("gas_immune")) or any(
             t in target_tags for t in ("hazmat", "gas_mask", "gas_immune", "environmental_isolation", "sealed_environment")
         )
@@ -670,6 +673,7 @@ def apply_status_effect(
             return False
 
     if "stun" in name_lower or "paralyz" in name_lower:
+        checked_res_keys.add("stun_res")
         stun_resist = _resolve_status_resist_ratio(attrs, "stun_res", status_res=status_res, entity=entity)
         if stun_resist > 0.0:
             _rng = rng if rng is not None else random
@@ -680,6 +684,7 @@ def apply_status_effect(
                 return False
 
     if any(k in name_lower for k in ("prone", "knockdown", "crippl")):
+        checked_res_keys.add("knockdown_res")
         kd_resist = _resolve_status_resist_ratio(attrs, "knockdown_res", status_res=status_res, entity=entity)
         if kd_resist > 0.0:
             _rng = rng if rng is not None else random
@@ -687,6 +692,25 @@ def apply_status_effect(
                 target_name = entity.get("name", "The target")
                 if combat_log is not None:
                     combat_log.append(f"🛡️ **{target_name}**'s footing resisted the knockdown (*{instance['name']}*)!")
+                return False
+
+    # Generic named status resistance lookup (capped at _STATUS_RESIST_CAP = 0.80)
+    name_norm = re.sub(r"[^a-z0-9]+", "_", name_lower).strip("_")
+    generic_keys: List[str] = []
+    for cand in (name_lower, name_norm, f"{name_norm}_res"):
+        if cand and cand not in checked_res_keys and cand not in generic_keys:
+            generic_keys.append(cand)
+    if generic_keys:
+        named_resist = max(
+            _resolve_status_resist_ratio(attrs, k, status_res=status_res, entity=entity)
+            for k in generic_keys
+        )
+        if named_resist > 0.0:
+            _rng = rng if rng is not None else random
+            if _rng.random() < named_resist:
+                target_name = entity.get("name", "The target")
+                if combat_log is not None:
+                    combat_log.append(f"🛡️ **{target_name}**'s ward resisted (*{instance['name']}*)!")
                 return False
 
     # Heavy armor stagger resistance (-25% stagger chance by default)
@@ -699,6 +723,29 @@ def apply_status_effect(
                 if combat_log is not None:
                     combat_log.append(f"🛡️ **{target_name}**'s heavy armor resisted the stagger!")
                 return False
+
+    # Hostile-only status_duration extension (category in debuff/dot/cc; Hard CC max +1t; cap 5t)
+    reg_eff = lookup_status_registry_entry(name_lower)
+    is_hard_cc_eff = any(cc in name_lower for cc in HARD_CC_NAMES) or bool(reg_eff and reg_eff.get("hard_cc"))
+    if isinstance(source_attrs, Mapping):
+        try:
+            raw_sd = max(0, min(2, int(source_attrs.get("status_duration", 0) or 0)))
+        except (TypeError, ValueError):
+            raw_sd = 0
+        eff_cat = str((reg_eff.get("category") if reg_eff else None) or instance.get("category") or "").strip().lower()
+        if (
+            raw_sd > 0
+            and eff_cat in ("debuff", "dot", "cc")
+            and not is_weapon_coating_status(instance)
+            and instance.get("duration_type") == "turns"
+            and int(instance.get("max_duration", 0) or 0) > 0
+        ):
+            bonus_turns = min(1, raw_sd) if is_hard_cc_eff else min(2, raw_sd)
+            base_dur = max(1, int(instance["max_duration"]))
+            extended_dur = max(base_dur, min(5, base_dur + bonus_turns))
+            instance["remaining_duration"] = extended_dur
+            instance["duration"] = extended_dur
+            instance["max_duration"] = extended_dur
 
     # Ensure status_effects list exists
     effects_list = entity.get("status_effects")

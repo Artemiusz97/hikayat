@@ -458,7 +458,13 @@ def apply_domain_modifiers_to_combat_attrs(
     player_attrs["gear_dr"] = gear_dr
 
     if amb.get("crit_bonus"):
-        player_attrs["crit_chance"] = round(float(player_attrs.get("crit_chance", 0.05) or 0.05) + float(amb["crit_bonus"]), 3)
+        cb = float(amb["crit_bonus"])
+        cb_pct = cb * 100.0 if abs(cb) < 1.0 else cb
+        cur_cc = float(player_attrs.get("crit_chance", 12) or 12)
+        player_attrs["crit_chance"] = max(5, min(50, int(round(cur_cc + cb_pct))))
+        if "spell_crit_chance" in player_attrs:
+            cur_scc = float(player_attrs.get("spell_crit_chance", cur_cc) or cur_cc)
+            player_attrs["spell_crit_chance"] = max(5, min(50, int(round(cur_scc + cb_pct))))
 
     stat_bonuses = amb.get("stat_bonuses") if isinstance(amb.get("stat_bonuses"), Mapping) else {}
     if int(stat_bonuses.get("AGI", 0) or 0) > 0:
