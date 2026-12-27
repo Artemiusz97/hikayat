@@ -360,25 +360,104 @@ def _strip_elemental_properties(metadata: Dict[str, Any]) -> None:
         ]
 
 
-def _build_anomalous_weapon_signature_passive(elem: str) -> Dict[str, Any]:
-    """Build the Grade I (E3) Anomalous weapon Resonant Signature Passive."""
+def _resolve_anomalous_ailment(elem: str) -> str:
+    """Resolve the signature ailment for an Anomalous element."""
     canon_anom = elem if elem in ANOMALOUS_ELEMENTS else map_element_to_anomalous_domain(elem)
     if canon_anom == "physical":
-        ailment = ELEMENT_STATUS_AILMENTS["physical"]
-    else:
-        ailment = ELEMENT_SIGNATURE_AILMENTS.get(
-            resolve_canonical_element(canon_anom),
-            ELEMENT_STATUS_AILMENTS.get(canon_anom, "Staggered"),
-        )
-    return {
-        "id": f"sig_anomalous_{canon_anom}",
-        "name": f"{canon_anom.title()} Resonance",
-        "theme": canon_anom,
-        "element": canon_anom,
-        "on_hit_debuffs": [{"status": ailment, "chance": 0.20, "duration": 2}],
-        "stability_shred_bonus": 0.15,
-        "matching_weakness_only": True,
-    }
+        return ELEMENT_STATUS_AILMENTS["physical"]
+    return ELEMENT_SIGNATURE_AILMENTS.get(
+        resolve_canonical_element(canon_anom),
+        ELEMENT_STATUS_AILMENTS.get(canon_anom, "Staggered"),
+    )
+
+
+def _build_anomalous_grade1_passive_branches() -> Dict[str, Dict[str, Tuple[Dict[str, Any], Dict[str, Any]]]]:
+    """Build Grade I (E3) Branch A/B weapon & wearable/accessory passives for all 9 Anomalous elements."""
+    table: Dict[str, Dict[str, Tuple[Dict[str, Any], Dict[str, Any]]]] = {}
+    for elem in ANOMALOUS_ELEMENTS:
+        ailment = _resolve_anomalous_ailment(elem)
+        title = elem.title()
+        table[elem] = {
+            "weapon": (
+                {
+                    "id": f"sig_anomalous_{elem}",
+                    "name": f"{title} Resonance",
+                    "theme": elem,
+                    "element": elem,
+                    "on_hit_debuffs": [{"status": ailment, "chance": 0.20, "duration": 2}],
+                    "stability_shred_bonus": 0.15,
+                    "matching_weakness_only": True,
+                },
+                {
+                    "id": f"sig_anomalous_{elem}_overdrive",
+                    "name": f"{title} Overdrive",
+                    "theme": elem,
+                    "element": elem,
+                    "execute_bonus": 0.18,
+                    "mp_on_hit": 4,
+                    "stability_shred_bonus": 0.10,
+                    "matching_weakness_only": True,
+                },
+            ),
+            "wearable": (
+                {
+                    "id": f"sig_anomalous_{elem}_bastion",
+                    "name": f"{title} Bastion",
+                    "theme": elem,
+                    "element": elem,
+                    "dr_bonus": {elem: 12},
+                    "turn_regen_pct": {"hp": 0.02, "mp": 0.02},
+                },
+                {
+                    "id": f"sig_anomalous_{elem}_retaliate",
+                    "name": f"{title} Retaliation",
+                    "theme": elem,
+                    "element": elem,
+                    "counter_thorns": 0.12,
+                    "riposte_chance": 0.12,
+                    "first_strike_crit": 15,
+                },
+            ),
+        }
+    return table
+
+
+ANOMALOUS_GRADE1_PASSIVE_BRANCHES: Dict[str, Dict[str, Tuple[Dict[str, Any], Dict[str, Any]]]] = (
+    _build_anomalous_grade1_passive_branches()
+)
+
+
+def get_anomalous_grade1_passive_branches(
+    element: str | None,
+    *,
+    role: str = "weapon",
+) -> List[Dict[str, Any]]:
+    """Return deep copies of Grade I Branch A/B passives for ``element`` and ``role``."""
+    if not element:
+        return []
+    canon_anom = resolve_anomalous_element_key(element)
+    if not canon_anom or canon_anom not in ANOMALOUS_GRADE1_PASSIVE_BRANCHES:
+        return []
+    role_key = "weapon" if str(role or "weapon").strip().lower() == "weapon" else "wearable"
+    return [copy.deepcopy(b) for b in ANOMALOUS_GRADE1_PASSIVE_BRANCHES[canon_anom][role_key]]
+
+
+def _build_anomalous_weapon_signature_passive(
+    elem: str,
+    *,
+    passive_id: str | None = None,
+) -> Dict[str, Any]:
+    """Build the Grade I (E3) Anomalous weapon Resonant Signature Passive."""
+    canon_anom = elem if elem in ANOMALOUS_ELEMENTS else map_element_to_anomalous_domain(elem)
+    branches = get_anomalous_grade1_passive_branches(canon_anom, role="weapon")
+    if not branches:
+        branches = get_anomalous_grade1_passive_branches("aether", role="weapon")
+    if passive_id:
+        pid = str(passive_id).strip()
+        for candidate in branches:
+            if candidate.get("id") == pid:
+                return candidate
+    return branches[0]
 
 
 def _build_wearable_passive(

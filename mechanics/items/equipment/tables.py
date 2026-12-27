@@ -2,7 +2,8 @@ from __future__ import annotations
 """
 Equipment tier definitions, archetype mappings, affix pools, and scenario vocabulary.
 """
-from typing import Dict, Any, Tuple
+import copy
+from typing import Any, Dict, List, Tuple
 
 from content.scenario_data import (
     is_anomalous_incursions_scenario,
@@ -10,6 +11,7 @@ from content.scenario_data import (
     resolve_scenario_key,
     resolve_tag_keys,
 )
+from mechanics.items.equipment.affix_catalog import CURATED_AFFIX_POOL
 from mechanics.system.elements import THEME_SYNONYMS, resolve_theme_key
 
 # -----------------------------------------------------------------------------
@@ -283,170 +285,287 @@ def derive_legacy_tier(quality_tier: str = "standard", enchantment_tier: str = "
     return 3
 
 
-_DEFENSIVE_AFFIXES: frozenset[str] = frozenset({
-    "dt_bonus", "magic_dt", "def", "mdef", "eva",
-    "physical_res", "energy_res",
-    "thermal_ward", "storm_ward", "hazard_ward", "astral_ward",
-    "fire_res", "shock_res", "ice_res", "poison_res",
-    "holy_res", "dark_res", "earth_res", "water_res", "wind_res",
-    "electric_res", "bio_res", "arcane_res", "psychic_res",
-    "omni_res",
-    "ballistic_weave", "ceramic_insert", "anti_puncture", "ablative_coating",
-    "stun_res", "knockdown_res", "hazard_res",
-    "max_hp", "hp_regen",
-    "stealth", "thermal_comfort",
-})
-
-_WEAPON_AFFIXES: frozenset[str] = frozenset({
-    "atk_pct", "matk_pct", "acc", "macc", "crit", "armor_penetration",
-    "poise_shred", "lifesteal", "ambush_bonus", "elemental_amp", "init_mod", "stealth",
-    "fire_convert", "shock_convert", "electric_convert", "ice_convert",
-    "poison_convert", "bio_convert", "holy_convert", "dark_convert",
-    "earth_convert", "water_convert", "wind_convert", "arcane_convert",
-    "psychic_convert", "energy_convert",
-    "max_mp", "mp_regen",
-})
-
-_CLOTHING_AFFIXES: frozenset[str] = frozenset({
-    "thermal_ward", "storm_ward", "hazard_ward", "astral_ward",
-    "fire_res", "shock_res", "ice_res", "poison_res",
-    "holy_res", "dark_res", "earth_res", "water_res", "wind_res",
-    "electric_res", "bio_res", "arcane_res", "psychic_res",
-    "energy_res", "omni_res", "magic_dt", "stealth", "thermal_comfort",
-    "eva", "cha", "mp_regen",
-})
-
-_ACCESSORY_AFFIXES: frozenset[str] = frozenset({
-    "matk_pct", "macc", "acc", "eva", "crit", "cha", "per", "carry_bonus",
-    "thermal_ward", "storm_ward", "hazard_ward", "astral_ward",
-    "fire_res", "shock_res", "ice_res", "poison_res",
-    "holy_res", "dark_res", "earth_res", "water_res", "wind_res",
-    "electric_res", "bio_res", "arcane_res", "psychic_res",
-    "energy_res", "omni_res",
-    "max_hp", "max_mp", "hp_regen", "mp_regen",
-})
+_SLOT_ALLOWED_KEYS: Tuple[str, ...] = (
+    "weapon",
+    "off_hand_weapon",
+    "shield",
+    "armor",
+    "combat_wearable",
+    "head",
+    "face",
+    "gloves",
+    "shoes",
+    "clothing",
+    "outer_top",
+    "inner_top",
+    "bottom",
+    "accessory",
+    "undergarment",
+    "bra",
+    "underwear",
+)
 
 SLOT_ALLOWED_AFFIXES: Dict[str, frozenset[str]] = {
-    "weapon": _WEAPON_AFFIXES,
-    "off_hand_weapon": _WEAPON_AFFIXES,
-    "shield": _DEFENSIVE_AFFIXES | frozenset({"block_chance"}),
-    "armor": _DEFENSIVE_AFFIXES,
-    "combat_wearable": _DEFENSIVE_AFFIXES,
-    "head": _DEFENSIVE_AFFIXES,
-    "face": _DEFENSIVE_AFFIXES,
-    "gloves": _DEFENSIVE_AFFIXES,
-    "shoes": _DEFENSIVE_AFFIXES,
-    "clothing": _CLOTHING_AFFIXES,
-    "outer_top": _CLOTHING_AFFIXES,
-    "inner_top": _CLOTHING_AFFIXES,
-    "bottom": _CLOTHING_AFFIXES,
-    "accessory": _ACCESSORY_AFFIXES,
-    "undergarment": frozenset(),
-    "bra": frozenset(),
-    "underwear": frozenset(),
+    slot_k: frozenset(
+        affix_k
+        for affix_k, affix_def in CURATED_AFFIX_POOL.items()
+        if slot_k in affix_def.get("allowed_slots", ())
+    )
+    for slot_k in _SLOT_ALLOWED_KEYS
+}
+
+E3_SIGNATURE_PASSIVE_BRANCHES: Dict[str, Tuple[Dict[str, Any], Dict[str, Any]]] = {
+    "fire": (
+        {
+            "id": "sig_fire_brand",
+            "name": "Emberbrand",
+            "weapon": {
+                "on_hit_debuffs": [{"status": "Burned", "chance": 0.20, "duration": 2}],
+                "execute_bonus": 0.10,
+            },
+            "wearable": {"dr_bonus": {"fire": 12}, "thermal_comfort": 1},
+            "warding": {"dr_bonus": {"fire": 12}, "thermal_comfort": 1},
+        },
+        {
+            "id": "sig_fire_pyreburst",
+            "name": "Pyreburst",
+            "weapon": {
+                "crit_damage": 0.18,
+                "on_hit_debuffs": [{"status": "Burned", "chance": 0.10, "duration": 2}],
+            },
+            "wearable": {"counter_thorns": 0.10, "dr_bonus": {"fire": 8}},
+            "warding": {"counter_thorns": 0.10, "dr_bonus": {"fire": 8}},
+        },
+    ),
+    "ice": (
+        {
+            "id": "sig_ice_rime",
+            "name": "Rimebound",
+            "weapon": {"on_hit_debuffs": [{"status": "Chilled", "chance": 0.20, "duration": 2}]},
+            "wearable": {"dr_bonus": {"ice": 12}, "thermal_comfort": 1},
+            "warding": {"dr_bonus": {"ice": 12}, "thermal_comfort": 1},
+        },
+        {
+            "id": "sig_ice_glacier",
+            "name": "Glacierheart",
+            "weapon": {
+                "poise_shred": 0.12,
+                "on_hit_debuffs": [{"status": "Frozen", "chance": 0.10, "duration": 1}],
+            },
+            "wearable": {"guard_bonus": 6, "dr_bonus": {"ice": 12}},
+            "warding": {"guard_bonus": 6, "dr_bonus": {"ice": 12}},
+        },
+    ),
+    "electric": (
+        {
+            "id": "sig_electric_arc",
+            "name": "Arc-Capacitor",
+            "weapon": {
+                "on_hit_debuffs": [{"status": "Shocked", "chance": 0.20, "duration": 2}],
+                "init_mod": 3,
+            },
+            "wearable": {"dr_bonus": {"electric": 12}, "init_mod": 3},
+            "warding": {"dr_bonus": {"electric": 12}, "init_mod": 3},
+        },
+        {
+            "id": "sig_electric_surge",
+            "name": "Overclocked Surge",
+            "weapon": {"first_strike_crit": 15, "mp_on_hit": 4},
+            "wearable": {"counter_thorns": 0.12, "status_res": {"stun": 15}},
+            "warding": {"counter_thorns": 0.12, "status_res": {"stun": 15}},
+        },
+    ),
+    "bio": (
+        {
+            "id": "sig_bio_blight",
+            "name": "Viper-Etched",
+            "weapon": {"on_hit_debuffs": [{"status": "Poisoned", "chance": 0.20, "duration": 2}]},
+            "wearable": {"dr_bonus": {"bio": 12}, "status_res": {"hazard": 15}},
+            "warding": {"dr_bonus": {"bio": 12}, "status_res": {"hazard": 15}},
+        },
+        {
+            "id": "sig_bio_plagueleech",
+            "name": "Plagueleech",
+            "weapon": {"status_duration": 1, "hp_on_kill": 12},
+            "wearable": {"counter_thorns": 0.10, "turn_regen_pct": {"hp": 0.02}},
+            "warding": {"counter_thorns": 0.10, "turn_regen_pct": {"hp": 0.02}},
+        },
+    ),
+    "holy": (
+        {
+            "id": "sig_holy_radiance",
+            "name": "Dawnbrand",
+            "weapon": {"on_hit_debuffs": [{"status": "Exposed", "chance": 0.20, "duration": 2}]},
+            "wearable": {"dr_bonus": {"holy": 12}, "turn_regen_pct": {"hp": 0.02}},
+            "warding": {"dr_bonus": {"holy": 12}, "turn_regen_pct": {"hp": 0.02}},
+        },
+        {
+            "id": "sig_holy_sanctum",
+            "name": "Aegis Sanctum",
+            "weapon": {"hp_on_kill": 14, "execute_bonus": 0.08},
+            "wearable": {"guard_bonus": 6, "status_res": {"stun": 20}},
+            "warding": {"guard_bonus": 6, "status_res": {"stun": 20}},
+        },
+    ),
+    "dark": (
+        {
+            "id": "sig_dark_eclipse",
+            "name": "Umbral Siphon",
+            "weapon": {
+                "on_hit_debuffs": [{"status": "Weakened", "chance": 0.20, "duration": 2}],
+                "lifesteal": 0.04,
+            },
+            "wearable": {"dr_bonus": {"dark": 12}, "stealth": 6},
+            "warding": {"dr_bonus": {"dark": 12}, "stealth": 6},
+        },
+        {
+            "id": "sig_dark_reaper",
+            "name": "Reaper's Toll",
+            "weapon": {"execute_bonus": 0.20, "first_strike_crit": 15},
+            "wearable": {"hp_on_kill": 12, "ambush_bonus": 0.08},
+            "warding": {"hp_on_kill": 12, "ambush_bonus": 0.08},
+        },
+    ),
+    "earth": (
+        {
+            "id": "sig_earth_tremor",
+            "name": "Tectonic Weight",
+            "weapon": {
+                "on_hit_debuffs": [{"status": "Staggered", "chance": 0.20, "duration": 1}],
+                "poise_shred": 0.10,
+            },
+            "wearable": {"dr_bonus": {"earth": 12}, "status_res": {"knockdown": 15}},
+            "warding": {"dr_bonus": {"earth": 12}, "status_res": {"knockdown": 15}},
+        },
+        {
+            "id": "sig_earth_ironroot",
+            "name": "Ironroot Bulwark",
+            "weapon": {"bleed_chance": 0.15, "armor_penetration": 0.08},
+            "wearable": {"guard_bonus": 8, "counter_thorns": 0.12},
+            "warding": {"guard_bonus": 8, "counter_thorns": 0.12},
+        },
+    ),
+    "water": (
+        {
+            "id": "sig_water_surge",
+            "name": "Tidecaller",
+            "weapon": {"on_hit_debuffs": [{"status": "Soaked", "chance": 0.20, "duration": 2}]},
+            "wearable": {"dr_bonus": {"water": 12}, "turn_regen_pct": {"mp": 0.02}},
+            "warding": {"dr_bonus": {"water": 12}, "turn_regen_pct": {"mp": 0.02}},
+        },
+        {
+            "id": "sig_water_undertow",
+            "name": "Undertow",
+            "weapon": {"mp_on_kill": 10, "status_duration": 1},
+            "wearable": {"riposte_chance": 0.10, "dr_bonus": {"water": 10}},
+            "warding": {"riposte_chance": 0.10, "dr_bonus": {"water": 10}},
+        },
+    ),
+    "wind": (
+        {
+            "id": "sig_wind_squall",
+            "name": "Gale-Woven",
+            "weapon": {
+                "on_hit_debuffs": [{"status": "Disoriented", "chance": 0.20, "duration": 2}],
+                "init_mod": 4,
+            },
+            "wearable": {"dr_bonus": {"wind": 12}, "eva": 4},
+            "warding": {"dr_bonus": {"wind": 12}, "eva": 4},
+        },
+        {
+            "id": "sig_wind_slipstream",
+            "name": "Slipstream Edge",
+            "weapon": {"riposte_chance": 0.15, "first_strike_crit": 12},
+            "wearable": {"init_mod": 8, "eva": 6},
+            "warding": {"init_mod": 8, "eva": 6},
+        },
+    ),
+    "arcane": (
+        {
+            "id": "sig_arcane_conduit",
+            "name": "Leyline Conduit",
+            "weapon": {"spell_mp_discount_extra": 1, "spell_crit_bonus": 5},
+            "wearable": {"turn_regen_pct": {"mp": 0.04}},
+            "warding": {"turn_regen_pct": {"mp": 0.04}},
+        },
+        {
+            "id": "sig_arcane_echo",
+            "name": "Spellweaver's Echo",
+            "weapon": {"crit_damage": 0.20, "mp_on_kill": 10},
+            "wearable": {"spell_crit_bonus": 5, "turn_regen_pct": {"mp": 0.02}},
+            "warding": {"spell_crit_bonus": 5, "turn_regen_pct": {"mp": 0.02}},
+        },
+    ),
+    "psychic": (
+        {
+            "id": "sig_psychic_mind",
+            "name": "Mind-Piercer",
+            "weapon": {
+                "on_hit_debuffs": [{"status": "Confused", "chance": 0.20, "duration": 2}],
+                "armor_penetration": 0.05,
+            },
+            "wearable": {
+                "dr_bonus": {"psychic": 12},
+                "status_res": {"confused": 25, "shaken": 25},
+            },
+            "warding": {
+                "dr_bonus": {"psychic": 12},
+                "status_res": {"confused": 25, "shaken": 25},
+            },
+        },
+        {
+            "id": "sig_psychic_synapse",
+            "name": "Synapse Shatter",
+            "weapon": {"crit_damage": 0.18, "status_duration": 1},
+            "wearable": {
+                "mp_on_hit": 10,
+                "status_res": {"confused": 20, "shaken": 20},
+            },
+            "warding": {
+                "mp_on_hit": 10,
+                "status_res": {"confused": 20, "shaken": 20},
+            },
+        },
+    ),
+    "defense": (
+        {
+            "id": "sig_defense_bastion",
+            "name": "Bastion Ward",
+            "weapon": {"armor_penetration": 0.05},
+            "wearable": {
+                "retaliation_ward": {"chance": 0.15, "status": "Staggered", "duration": 1},
+                "turn_regen_pct": {"hp": 0.04},
+            },
+            "warding": {"dr_bonus": {"physical": 8}},
+        },
+        {
+            "id": "sig_defense_riposte",
+            "name": "Vanguard Riposte",
+            "weapon": {"riposte_chance": 0.15, "poise_shred": 0.10},
+            "wearable": {"counter_thorns": 0.15, "guard_bonus": 6},
+            "warding": {"guard_bonus": 6, "dr_bonus": {"physical": 6}},
+        },
+    ),
+    "agility": (
+        {
+            "id": "sig_agility_tempest",
+            "name": "Quicksilver Poise",
+            "weapon": {"init_mod": 6, "eva": 5, "armor_penetration": 0.05},
+            "wearable": {"init_mod": 6, "eva": 5},
+            "warding": {"init_mod": 6, "eva": 5},
+        },
+        {
+            "id": "sig_agility_phantom",
+            "name": "Phantom Execution",
+            "weapon": {"first_strike_crit": 18, "execute_bonus": 0.15},
+            "wearable": {"riposte_chance": 0.15, "stealth": 8},
+            "warding": {"riposte_chance": 0.15, "stealth": 8},
+        },
+    ),
 }
 
 E3_SIGNATURE_PASSIVES: Dict[str, Dict[str, Any]] = {
-    "fire": {
-        "id": "sig_fire_brand",
-        "name": "Emberbrand",
-        "weapon": {"on_hit_debuffs": [{"status": "Burned", "chance": 0.20, "duration": 2}]},
-        "wearable": {"dr_bonus": {"fire": 12}},
-        "warding": {"dr_bonus": {"fire": 12}},
-    },
-    "ice": {
-        "id": "sig_ice_rime",
-        "name": "Rimebound",
-        "weapon": {"on_hit_debuffs": [{"status": "Chilled", "chance": 0.20, "duration": 2}]},
-        "wearable": {"dr_bonus": {"ice": 12}},
-        "warding": {"dr_bonus": {"ice": 12}},
-    },
-    "electric": {
-        "id": "sig_electric_arc",
-        "name": "Arc-Capacitor",
-        "weapon": {"on_hit_debuffs": [{"status": "Shocked", "chance": 0.20, "duration": 2}]},
-        "wearable": {"dr_bonus": {"electric": 12}},
-        "warding": {"dr_bonus": {"electric": 12}},
-    },
-    "bio": {
-        "id": "sig_bio_blight",
-        "name": "Viper-Etched",
-        "weapon": {"on_hit_debuffs": [{"status": "Poisoned", "chance": 0.20, "duration": 2}]},
-        "wearable": {"dr_bonus": {"bio": 12}},
-        "warding": {"dr_bonus": {"bio": 12}},
-    },
-    "holy": {
-        "id": "sig_holy_radiance",
-        "name": "Dawnbrand",
-        "weapon": {"on_hit_debuffs": [{"status": "Exposed", "chance": 0.20, "duration": 2}]},
-        "wearable": {"dr_bonus": {"holy": 12}},
-        "warding": {"dr_bonus": {"holy": 12}},
-    },
-    "dark": {
-        "id": "sig_dark_eclipse",
-        "name": "Umbral Siphon",
-        "weapon": {"on_hit_debuffs": [{"status": "Weakened", "chance": 0.20, "duration": 2}]},
-        "wearable": {"dr_bonus": {"dark": 12}},
-        "warding": {"dr_bonus": {"dark": 12}},
-    },
-    "earth": {
-        "id": "sig_earth_tremor",
-        "name": "Tectonic Weight",
-        "weapon": {"on_hit_debuffs": [{"status": "Staggered", "chance": 0.20, "duration": 1}]},
-        "wearable": {"dr_bonus": {"earth": 12}},
-        "warding": {"dr_bonus": {"earth": 12}},
-    },
-    "water": {
-        "id": "sig_water_surge",
-        "name": "Tidecaller",
-        "weapon": {"on_hit_debuffs": [{"status": "Soaked", "chance": 0.20, "duration": 2}]},
-        "wearable": {"dr_bonus": {"water": 12}},
-        "warding": {"dr_bonus": {"water": 12}},
-    },
-    "wind": {
-        "id": "sig_wind_squall",
-        "name": "Gale-Woven",
-        "weapon": {"on_hit_debuffs": [{"status": "Disoriented", "chance": 0.20, "duration": 2}]},
-        "wearable": {"dr_bonus": {"wind": 12}},
-        "warding": {"dr_bonus": {"wind": 12}},
-    },
-    "arcane": {
-        "id": "sig_arcane_conduit",
-        "name": "Leyline Conduit",
-        "weapon": {"spell_mp_discount_extra": 1, "spell_crit_bonus": 5},
-        "wearable": {"turn_regen_pct": {"mp": 0.04}},
-        "warding": {"turn_regen_pct": {"mp": 0.04}},
-    },
-    "psychic": {
-        "id": "sig_psychic_mind",
-        "name": "Mind-Piercer",
-        "weapon": {
-            "on_hit_debuffs": [{"status": "Confused", "chance": 0.20, "duration": 2}],
-            "armor_penetration": 0.05,
-        },
-        "wearable": {
-            "dr_bonus": {"psychic": 12},
-            "status_res": {"confused": 25, "shaken": 25},
-        },
-        "warding": {
-            "dr_bonus": {"psychic": 12},
-            "status_res": {"confused": 25, "shaken": 25},
-        },
-    },
-    "defense": {
-        "id": "sig_defense_bastion",
-        "name": "Bastion Ward",
-        "weapon": {"armor_penetration": 0.05},
-        "wearable": {"retaliation_ward": {"chance": 0.15, "status": "Staggered", "duration": 1}, "turn_regen_pct": {"hp": 0.04}},
-        "warding": {"dr_bonus": {"physical": 8}},
-    },
-    "agility": {
-        "id": "sig_agility_tempest",
-        "name": "Quicksilver Poise",
-        "weapon": {"init_mod": 6, "eva": 5, "armor_penetration": 0.05},
-        "wearable": {"init_mod": 6, "eva": 5},
-        "warding": {"init_mod": 6, "eva": 5},
-    },
+    theme: branches[0] for theme, branches in E3_SIGNATURE_PASSIVE_BRANCHES.items()
 }
 
 E3_SIGNATURE_PASSIVE_ALIASES: Dict[str, str] = dict(THEME_SYNONYMS)
@@ -456,6 +575,42 @@ def get_e3_signature_passive(theme: str | None) -> Dict[str, Any] | None:
     """Lookup an E3 signature passive entry by canonical theme or legacy alias."""
     canon = resolve_theme_key(theme)
     return E3_SIGNATURE_PASSIVES.get(canon) if canon else None
+
+
+def get_e3_signature_passive_branches(theme: str | None) -> List[Dict[str, Any]]:
+    """Return deep copies of the Branch A and Branch B E3 passive definitions for ``theme``."""
+    canon = resolve_theme_key(theme)
+    branches = E3_SIGNATURE_PASSIVE_BRANCHES.get(canon) if canon else None
+    if not branches:
+        return []
+    return [copy.deepcopy(b) for b in branches]
+
+
+def build_signature_passive(
+    theme: str | None,
+    *,
+    role: str = "weapon",
+    passive_id: str | None = None,
+) -> Dict[str, Any] | None:
+    """Build a flattened E3 signature passive payload for ``theme``, ``role``, and optional ``passive_id``."""
+    canon = resolve_theme_key(theme)
+    branches = E3_SIGNATURE_PASSIVE_BRANCHES.get(canon) if canon else None
+    if not branches:
+        return None
+    chosen = branches[0]
+    if passive_id:
+        pid = str(passive_id).strip()
+        for candidate in branches:
+            if candidate.get("id") == pid:
+                chosen = candidate
+                break
+    payload = copy.deepcopy(chosen.get(role) or chosen.get("wearable") or {})
+    return {
+        "id": chosen["id"],
+        "name": chosen["name"],
+        "theme": canon,
+        **payload,
+    }
 
 TIER_NAMES = {
     3: "Standard",
@@ -476,226 +631,8 @@ TIER_EMOJIS = {
 }
 
 # -----------------------------------------------------------------------------
-# 3. PROCEDURAL AFFIX & MULTI-ATTRIBUTE GENERATION POOLS
+# 3. SCENARIO EQUIPMENT VOCABULARY (RANDOM_AFFIX_POOL retired — use CURATED_AFFIX_POOL)
 # -----------------------------------------------------------------------------
-
-RANDOM_AFFIX_POOL: Dict[str, Dict[str, Any]] = {
-    # Offensive Multiplier Affixes
-    "atk_pct": {
-        "type": "offensive", "stat": "atk_pct", "label": "ATK Power", "icon": "⚔️",
-        "t3_range": (4, 8), "t2_range": (9, 15), "t1_range": (16, 25), "is_pct": True,
-        "themes": ["defense", "agility", "arcane"]
-    },
-    "matk_pct": {
-        "type": "offensive", "stat": "matk_pct", "label": "MATK Power", "icon": "🔮",
-        "t3_range": (4, 8), "t2_range": (9, 15), "t1_range": (16, 25), "is_pct": True,
-        "themes": ["arcane", "holy", "dark"]
-    },
-    "acc": {
-        "type": "offensive", "stat": "acc", "label": "ACC", "icon": "🎯",
-        "t3_range": (3, 6), "t2_range": (6, 10), "t1_range": (10, 16), "is_pct": True,
-        "themes": ["agility", "arcane"]
-    },
-    "macc": {
-        "type": "offensive", "stat": "macc", "label": "MACC", "icon": "💫",
-        "t3_range": (3, 6), "t2_range": (6, 10), "t1_range": (10, 16), "is_pct": True,
-        "themes": ["arcane", "holy"]
-    },
-    "crit": {
-        "type": "offensive", "stat": "crit", "label": "CRIT", "icon": "🌟",
-        "t3_range": (3, 5), "t2_range": (5, 9), "t1_range": (9, 15), "is_pct": True,
-        "themes": ["agility", "dark"]
-    },
-    # Elemental Damage Conversion Affixes (converts % of player attack to element)
-    "fire_convert": {
-        "type": "offensive", "stat": "fire_convert", "label": "Fire Conversion", "icon": "🔥",
-        "t3_range": (15, 20), "t2_range": (25, 35), "t1_range": (40, 50), "is_pct": True,
-        "themes": ["fire"]
-    },
-    "shock_convert": {
-        "type": "offensive", "stat": "shock_convert", "label": "Shock Conversion", "icon": "⚡",
-        "t3_range": (15, 20), "t2_range": (25, 35), "t1_range": (40, 50), "is_pct": True,
-        "themes": ["shock"]
-    },
-    "ice_convert": {
-        "type": "offensive", "stat": "ice_convert", "label": "Frost Conversion", "icon": "❄️",
-        "t3_range": (15, 20), "t2_range": (25, 35), "t1_range": (40, 50), "is_pct": True,
-        "themes": ["ice"]
-    },
-    "poison_convert": {
-        "type": "offensive", "stat": "poison_convert", "label": "Poison Conversion", "icon": "🧪",
-        "t3_range": (15, 20), "t2_range": (25, 35), "t1_range": (40, 50), "is_pct": True,
-        "themes": ["poison"]
-    },
-    "holy_convert": {
-        "type": "offensive", "stat": "holy_convert", "label": "Holy Conversion", "icon": "✨",
-        "t3_range": (15, 20), "t2_range": (25, 35), "t1_range": (40, 50), "is_pct": True,
-        "themes": ["holy"]
-    },
-    "dark_convert": {
-        "type": "offensive", "stat": "dark_convert", "label": "Dark Conversion", "icon": "🌑",
-        "t3_range": (15, 20), "t2_range": (25, 35), "t1_range": (40, 50), "is_pct": True,
-        "themes": ["dark"]
-    },
-    "earth_convert": {
-        "type": "offensive", "stat": "earth_convert", "label": "Earth Conversion", "icon": "🪨",
-        "t3_range": (15, 20), "t2_range": (25, 35), "t1_range": (40, 50), "is_pct": True,
-        "themes": ["earth"]
-    },
-    "water_convert": {
-        "type": "offensive", "stat": "water_convert", "label": "Water Conversion", "icon": "🌊",
-        "t3_range": (15, 20), "t2_range": (25, 35), "t1_range": (40, 50), "is_pct": True,
-        "themes": ["water"]
-    },
-    "wind_convert": {
-        "type": "offensive", "stat": "wind_convert", "label": "Wind Conversion", "icon": "🌪️",
-        "t3_range": (15, 20), "t2_range": (25, 35), "t1_range": (40, 50), "is_pct": True,
-        "themes": ["wind"]
-    },
-    "energy_convert": {
-        "type": "offensive", "stat": "energy_convert", "label": "Energy Conversion", "icon": "⚡",
-        "t3_range": (15, 20), "t2_range": (25, 35), "t1_range": (40, 50), "is_pct": True,
-        "themes": ["arcane", "shock"]
-    },
-
-    # Defensive & Damage Threshold (DT) Affixes
-    "dt_bonus": {
-        "type": "defensive", "stat": "dt_bonus", "label": "Hardened Plating", "icon": "🛡️",
-        "t3_range": (2, 4), "t2_range": (5, 8), "t1_range": (9, 15), "is_pct": False,
-        "themes": ["defense"]
-    },
-    "magic_dt": {
-        "type": "defensive", "stat": "magic_dt", "label": "Arcane Warding", "icon": "🔮",
-        "t3_range": (3, 5), "t2_range": (6, 10), "t1_range": (11, 18), "is_pct": False,
-        "themes": ["arcane", "holy"]
-    },
-    "def": {
-        "type": "defensive", "stat": "def", "label": "Armor Rating (DEF & DT)", "icon": "🛡️",
-        "t3_range": (4, 8), "t2_range": (8, 14), "t1_range": (14, 22), "is_pct": False,
-        "themes": ["defense"]
-    },
-    "mdef": {
-        "type": "defensive", "stat": "mdef", "label": "Arcane Defense (MDEF & Magic DT)", "icon": "✨",
-        "t3_range": (4, 8), "t2_range": (8, 14), "t1_range": (14, 22), "is_pct": False,
-        "themes": ["arcane", "defense"]
-    },
-    "eva": {
-        "type": "defensive", "stat": "eva", "label": "EVA", "icon": "💨",
-        "t3_range": (3, 6), "t2_range": (6, 10), "t1_range": (10, 16), "is_pct": True,
-        "themes": ["agility"]
-    },
-    "block_chance": {
-        "type": "defensive", "stat": "block_chance", "label": "Block Rate", "icon": "🛡️",
-        "t3_range": (4, 8), "t2_range": (8, 14), "t1_range": (14, 20), "is_pct": True,
-        "themes": ["defense"]
-    },
-
-    # Damage Resistance (DR%) Affixes
-    "physical_res": {
-        "type": "resistance", "stat": "physical_res", "label": "Kinetic Dampening", "icon": "🪨",
-        "t3_range": (6, 10), "t2_range": (11, 18), "t1_range": (19, 28), "is_pct": True,
-        "themes": ["defense"]
-    },
-    "energy_res": {
-        "type": "resistance", "stat": "energy_res", "label": "Energy Dissipation", "icon": "⚡",
-        "t3_range": (10, 18), "t2_range": (18, 28), "t1_range": (28, 40), "is_pct": True,
-        "themes": ["arcane", "shock"]
-    },
-    "fire_res": {
-        "type": "resistance", "stat": "fire_res", "label": "Fire Res", "icon": "🔥",
-        "t3_range": (10, 18), "t2_range": (18, 28), "t1_range": (28, 40), "is_pct": True,
-        "themes": ["fire"]
-    },
-    "shock_res": {
-        "type": "resistance", "stat": "shock_res", "label": "Shock Res", "icon": "⚡",
-        "t3_range": (10, 18), "t2_range": (18, 28), "t1_range": (28, 40), "is_pct": True,
-        "themes": ["shock"]
-    },
-    "ice_res": {
-        "type": "resistance", "stat": "ice_res", "label": "Ice Res", "icon": "❄️",
-        "t3_range": (10, 18), "t2_range": (18, 28), "t1_range": (28, 40), "is_pct": True,
-        "themes": ["ice"]
-    },
-    "poison_res": {
-        "type": "resistance", "stat": "poison_res", "label": "Poison Res", "icon": "🧪",
-        "t3_range": (10, 18), "t2_range": (18, 28), "t1_range": (28, 40), "is_pct": True,
-        "themes": ["poison"]
-    },
-    "holy_res": {
-        "type": "resistance", "stat": "holy_res", "label": "Holy Res", "icon": "✨",
-        "t3_range": (10, 18), "t2_range": (18, 28), "t1_range": (28, 40), "is_pct": True,
-        "themes": ["holy"]
-    },
-    "dark_res": {
-        "type": "resistance", "stat": "dark_res", "label": "Dark Res", "icon": "🌑",
-        "t3_range": (10, 18), "t2_range": (18, 28), "t1_range": (28, 40), "is_pct": True,
-        "themes": ["dark"]
-    },
-    "earth_res": {
-        "type": "resistance", "stat": "earth_res", "label": "Earth Res", "icon": "🪨",
-        "t3_range": (10, 18), "t2_range": (18, 28), "t1_range": (28, 40), "is_pct": True,
-        "themes": ["earth", "defense"]
-    },
-    "water_res": {
-        "type": "resistance", "stat": "water_res", "label": "Water Res", "icon": "🌊",
-        "t3_range": (10, 18), "t2_range": (18, 28), "t1_range": (28, 40), "is_pct": True,
-        "themes": ["water"]
-    },
-    "wind_res": {
-        "type": "resistance", "stat": "wind_res", "label": "Wind Res", "icon": "🌪️",
-        "t3_range": (10, 18), "t2_range": (18, 28), "t1_range": (28, 40), "is_pct": True,
-        "themes": ["wind", "agility"]
-    },
-    "omni_res": {
-        "type": "resistance", "stat": "omni_res", "label": "Omni Res", "icon": "🌈",
-        "t3_range": (0, 0), "t2_range": (8, 14), "t1_range": (15, 25), "is_pct": True,
-        "themes": ["arcane", "holy"]
-    },
-
-    # Ballistic & Projectile Armor Defense Affixes
-    "ballistic_weave": {
-        "type": "resistance", "stat": "ballistic_weave", "label": "Ballistic Weave", "icon": "🛡️",
-        "t3_range": (6, 10), "t2_range": (10, 16), "t1_range": (16, 24), "is_pct": False,
-        "themes": ["defense"]
-    },
-    "ceramic_insert": {
-        "type": "resistance", "stat": "ceramic_insert", "label": "Ceramic Plating", "icon": "🪨",
-        "t3_range": (6, 10), "t2_range": (10, 16), "t1_range": (16, 24), "is_pct": False,
-        "themes": ["defense"]
-    },
-    "anti_puncture": {
-        "type": "resistance", "stat": "anti_puncture", "label": "Anti-Puncture", "icon": "🗡️",
-        "t3_range": (6, 10), "t2_range": (10, 14), "t1_range": (14, 20), "is_pct": False,
-        "themes": ["defense"]
-    },
-    "ablative_coating": {
-        "type": "resistance", "stat": "ablative_coating", "label": "Ablative Coating", "icon": "✨",
-        "t3_range": (6, 10), "t2_range": (10, 16), "t1_range": (16, 24), "is_pct": False,
-        "themes": ["arcane", "defense"]
-    },
-
-    # Vitals & Recovery Affixes
-    "max_hp": {
-        "type": "vitals", "stat": "max_hp", "label": "Max HP", "icon": "❤️",
-        "t3_range": (10, 20), "t2_range": (20, 40), "t1_range": (40, 75), "is_pct": False,
-        "themes": ["defense"]
-    },
-    "max_mp": {
-        "type": "vitals", "stat": "max_mp", "label": "Max MP", "icon": "💙",
-        "t3_range": (8, 15), "t2_range": (15, 30), "t1_range": (30, 60), "is_pct": False,
-        "themes": ["arcane"]
-    },
-    "hp_regen": {
-        "type": "vitals", "stat": "hp_regen", "label": "HP Regen", "icon": "💚",
-        "t3_range": (1, 2), "t2_range": (2, 4), "t1_range": (4, 8), "is_pct": False,
-        "themes": ["holy"]
-    },
-    "mp_regen": {
-        "type": "vitals", "stat": "mp_regen", "label": "MP Regen", "icon": "💙",
-        "t3_range": (1, 2), "t2_range": (2, 4), "t1_range": (4, 7), "is_pct": False,
-        "themes": ["arcane"]
-    }
-}
 
 def normalize_equipment_scenario(scenario: str) -> str:
     """Normalizes scenario input string to canonical equipment affix key."""
