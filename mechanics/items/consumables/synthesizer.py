@@ -26,6 +26,7 @@ from .catalog import (
 from .metadata import (
     POTION_SCALING,
     normalize_consumable_scenario,
+    parse_consumable_metadata,
     serialize_consumable_metadata,
 )
 
@@ -376,6 +377,8 @@ def synthesize_consumable(
         raise ValueError(f"NSFW consumable {archetype_id!r} requires is_nsfw=True and is_child=False.")
     if spec.get("is_alcohol") and is_child:
         raise ValueError(f"Alcoholic consumable {archetype_id!r} is strictly blocked when is_child=True.")
+    if spec.get("requires_adult") and is_child:
+        raise ValueError(f"Adult/covert consumable {archetype_id!r} is strictly blocked when is_child=True.")
 
     from content.scenario_data import is_magic_enabled_scenario
     from mechanics.economy.merchant.pricing_factions import calculate_balanced_price
@@ -857,6 +860,23 @@ def generate_procedural_potion(
     item = synthesize_consumable(arch_id, tier=clean_tier, genre=genre)
     if extra_buffs:
         item["buffs"].update(extra_buffs)
+        meta = parse_consumable_metadata(item) or {}
+        meta_buffs = dict(meta.get("buffs") or {})
+        meta_buffs.update(extra_buffs)
+        meta["buffs"] = meta_buffs
+        if not meta.get("duration_type"):
+            meta["duration_type"] = "turns"
+        if not meta.get("duration_value"):
+            meta["duration_value"] = 3
+        if not meta.get("buff_slot"):
+            meta["buff_slot"] = "elixir"
+            item["buff_slot"] = "elixir"
+        extra_desc = ", ".join(_format_buff_summary(extra_buffs))
+        if extra_desc:
+            base_desc = str(meta.get("effect_desc") or "").strip()
+            meta["effect_desc"] = f"{base_desc} • Grants {extra_desc}" if base_desc else f"Grants {extra_desc}"
+            item["description"] = f"{meta['effect_desc']}."
+        item["effect"] = serialize_consumable_metadata(meta)
     return item
 
 
