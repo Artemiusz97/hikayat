@@ -23,6 +23,9 @@ const WorkshopEnchantSection = ({
   passiveChoices,
   selectedPassiveId,
   onSelectPassiveId,
+  reattunePassiveChoices = [],
+  selectedReattunePassiveId = '',
+  onSelectReattunePassiveId = null,
   canShowEnchant,
   canShowReattune,
   canShowSwitchPassive,
@@ -41,16 +44,81 @@ const WorkshopEnchantSection = ({
   const showThemePicker =
     availableThemes.length > 0 && (canShowEnchant || canShowReattune);
   const showAffixChoices = canShowEnchant && Array.isArray(affixChoices) && affixChoices.length > 0;
-  const showPassiveSelector =
-    Array.isArray(passiveChoices) &&
-    passiveChoices.length > 0 &&
-    ((canShowEnchant && eAct?.target_enchantment_tier === 'mythic') ||
-      (canShowReattune && item?.enchantment_tier === 'mythic') ||
-      canShowSwitchPassive);
-
   const currentPassiveId = item?.signature_passive?.id || '';
   const activeAffixKey = selectedAffixKey || affixChoices?.[0]?.key || '';
   const activePassiveId = selectedPassiveId || passiveChoices?.[0]?.id || '';
+  const activeReattunePassiveId =
+    selectedReattunePassiveId || reattunePassiveChoices?.[0]?.id || '';
+
+  const showCurrentPassivePicker =
+    Array.isArray(passiveChoices) &&
+    passiveChoices.length > 0 &&
+    ((canShowEnchant && eAct?.target_enchantment_tier === 'mythic') || canShowSwitchPassive);
+
+  const currentIds = new Set((passiveChoices || []).map((b) => String(b?.id || '')));
+  const sameBranches =
+    showCurrentPassivePicker &&
+    Array.isArray(reattunePassiveChoices) &&
+    reattunePassiveChoices.length === passiveChoices.length &&
+    reattunePassiveChoices.every((b) => currentIds.has(String(b?.id || '')));
+
+  const showReattunePassivePicker =
+    Array.isArray(reattunePassiveChoices) &&
+    reattunePassiveChoices.length > 0 &&
+    canShowReattune &&
+    item?.enchantment_tier === 'mythic' &&
+    (!showCurrentPassivePicker || !sameBranches);
+
+  const effectiveReattunePassiveId = sameBranches ? activePassiveId : activeReattunePassiveId;
+
+  const renderBranchGrid = (branches, activeId, onPick, testId) => (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5" data-testid={testId}>
+      {branches.map((branch, idx) => {
+        const branchId = String(branch.id || '');
+        const isSelected = branchId === activeId;
+        const isCurrent = Boolean(currentPassiveId && branchId === currentPassiveId);
+        const resolvedPayload = resolveSignaturePassivePayload(branch, item);
+        const summary = formatSignaturePassiveSummary(resolvedPayload, t, scenario);
+        const branchLabel =
+          idx === 0
+            ? t('workshop.branch_a', 'Branch A')
+            : t('workshop.branch_b', 'Branch B');
+        return (
+          <button
+            key={branchId}
+            type="button"
+            aria-pressed={isSelected}
+            data-testid={`workshop-passive-branch-${branchId}`}
+            onClick={() => onPick?.(branchId)}
+            className={`text-left rounded-lg border p-2 space-y-1 transition-colors ${
+              isSelected
+                ? 'bg-indigo-500/20 text-indigo-100 border-indigo-400/70'
+                : 'bg-black/45 text-gray-300 border-fantasy-border/45 hover:text-gray-100 hover:border-indigo-500/45'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <span className="text-xs font-bold leading-snug">{branch.name}</span>
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-black/50 border border-fantasy-border/45 text-indigo-200 leading-snug">
+                  {branchLabel}
+                </span>
+                {isCurrent && (
+                  <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-emerald-950/65 border border-emerald-600/55 text-emerald-200 leading-snug">
+                    {t('workshop.current_branch', 'Current Branch')}
+                  </span>
+                )}
+              </div>
+            </div>
+            {summary && (
+              <p className="text-[10.5px] text-gray-300 leading-snug break-words">
+                {summary}
+              </p>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div className="space-y-2 min-w-0">
@@ -113,8 +181,8 @@ const WorkshopEnchantSection = ({
         </div>
       )}
 
-      {/* Branch A / Branch B Passive selector */}
-      {showPassiveSelector && (
+      {/* Branch A / Branch B Passive selector (current item theme: Upgrade E2->E3 & Switch Passive) */}
+      {showCurrentPassivePicker && (
         <div
           data-testid={`workshop-passive-picker-${item.item_id}`}
           className="rounded-lg bg-black/30 border border-indigo-700/40 p-2 space-y-1.5"
@@ -122,52 +190,30 @@ const WorkshopEnchantSection = ({
           <div className="text-[10.5px] font-bold uppercase tracking-wider text-indigo-300 leading-snug">
             {t('workshop.choose_passive', 'Choose Passive Branch')}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {passiveChoices.map((branch, idx) => {
-              const branchId = String(branch.id || '');
-              const isSelected = branchId === activePassiveId;
-              const isCurrent = Boolean(currentPassiveId && branchId === currentPassiveId);
-              const resolvedPayload = resolveSignaturePassivePayload(branch, item);
-              const summary = formatSignaturePassiveSummary(resolvedPayload, t, scenario);
-              const branchLabel =
-                idx === 0
-                  ? t('workshop.branch_a', 'Branch A')
-                  : t('workshop.branch_b', 'Branch B');
-              return (
-                <button
-                  key={branchId}
-                  type="button"
-                  aria-pressed={isSelected}
-                  data-testid={`workshop-passive-branch-${branchId}`}
-                  onClick={() => onSelectPassiveId(branchId)}
-                  className={`text-left rounded-lg border p-2 space-y-1 transition-colors ${
-                    isSelected
-                      ? 'bg-indigo-500/20 text-indigo-100 border-indigo-400/70'
-                      : 'bg-black/45 text-gray-300 border-fantasy-border/45 hover:text-gray-100 hover:border-indigo-500/45'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <span className="text-xs font-bold leading-snug">{branch.name}</span>
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-black/50 border border-fantasy-border/45 text-indigo-200 leading-snug">
-                        {branchLabel}
-                      </span>
-                      {isCurrent && (
-                        <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-emerald-950/65 border border-emerald-600/55 text-emerald-200 leading-snug">
-                          {t('workshop.current_branch', 'Current Branch')}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {summary && (
-                    <p className="text-[10.5px] text-gray-300 leading-snug break-words">
-                      {summary}
-                    </p>
-                  )}
-                </button>
-              );
-            })}
+          {renderBranchGrid(
+            passiveChoices,
+            activePassiveId,
+            onSelectPassiveId,
+            `workshop-passive-grid-${item.item_id}`
+          )}
+        </div>
+      )}
+
+      {/* Branch A / Branch B Re-Attune Target Theme selector (E3 Re-Attune) */}
+      {showReattunePassivePicker && (
+        <div
+          data-testid={`workshop-reattune-passive-picker-${item.item_id}`}
+          className="rounded-lg bg-black/30 border border-cyan-700/40 p-2 space-y-1.5"
+        >
+          <div className="text-[10.5px] font-bold uppercase tracking-wider text-cyan-300 leading-snug">
+            {t('workshop.actions.reattune', 'Re-Attune')} • {t('workshop.choose_passive', 'Choose Passive Branch')}
           </div>
+          {renderBranchGrid(
+            reattunePassiveChoices,
+            effectiveReattunePassiveId,
+            onSelectReattunePassiveId,
+            `workshop-reattune-passive-grid-${item.item_id}`
+          )}
         </div>
       )}
 
@@ -202,8 +248,8 @@ const WorkshopEnchantSection = ({
               onClick={() =>
                 onRunAction(item, 'reattune', {
                   ...(selectedTheme ? { theme: selectedTheme } : {}),
-                  ...(item?.enchantment_tier === 'mythic' && activePassiveId
-                    ? { passive_id: activePassiveId }
+                  ...(item?.enchantment_tier === 'mythic' && effectiveReattunePassiveId
+                    ? { passive_id: effectiveReattunePassiveId }
                     : {}),
                 })
               }

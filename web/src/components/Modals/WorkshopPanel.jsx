@@ -163,7 +163,8 @@ const WorkshopPanel = ({
   const [filter, setFilter] = useState('all'); // 'all' | 'equipped' | 'backpack'
   const [selectedThemes, setSelectedThemes] = useState({});
   const [selectedAffixChoices, setSelectedAffixChoices] = useState({});
-  const [selectedPassives, setSelectedPassives] = useState({});
+  const [selectedCurrentPassives, setSelectedCurrentPassives] = useState({});
+  const [selectedReattunePassives, setSelectedReattunePassives] = useState({});
   const [renameDrafts, setRenameDrafts] = useState({});
   const [busyKey, setBusyKey] = useState(null);
   const [feedback, setFeedback] = useState(null);
@@ -425,9 +426,18 @@ const WorkshopPanel = ({
             const canShowReattune = magicEnabled && Boolean(rAct?.available);
             const canShowSwitchPassive = magicEnabled && Boolean(spAct?.available);
             const canShowCleanse = magicEnabled && (Boolean(item.is_cursed) || Boolean(cAct?.available));
+            const inferredItemTheme = String(
+              item.enchantment_theme ||
+                item.element ||
+                item.signature_passive?.theme ||
+                item.signature_passive?.element ||
+                ''
+            )
+              .trim()
+              .toLowerCase();
             const defaultItemTheme =
-              item.enchantment_theme && availableThemes.includes(item.enchantment_theme)
-                ? item.enchantment_theme
+              inferredItemTheme && availableThemes.includes(inferredItemTheme)
+                ? inferredItemTheme
                 : availableThemes[0] ?? '';
             const selectedTheme = selectedThemes[item.item_id] ?? defaultItemTheme;
 
@@ -449,21 +459,23 @@ const WorkshopPanel = ({
               item.passive_choices_by_theme && typeof item.passive_choices_by_theme === 'object'
                 ? item.passive_choices_by_theme
                 : {};
-            const basePassiveChoices = Array.isArray(item.passive_choices) ? item.passive_choices : [];
-            const themePassiveChoices =
+            const currentPassiveChoices = Array.isArray(item.passive_choices) ? item.passive_choices : [];
+            const reattunePassiveChoices =
               selectedTheme && Array.isArray(passiveChoicesByTheme[selectedTheme])
                 ? passiveChoicesByTheme[selectedTheme]
-                : null;
-            const effectivePassiveChoices =
-              themePassiveChoices && (canShowReattune || canShowEnchant)
-                ? themePassiveChoices
-                : basePassiveChoices;
-            const rawSelectedPassive = selectedPassives[item.item_id];
-            const selectedPassiveId = effectivePassiveChoices.some(
-              (b) => String(b.id || '') === rawSelectedPassive
+                : currentPassiveChoices;
+            const rawCurrentPassive = selectedCurrentPassives[item.item_id];
+            const selectedCurrentPassiveId = currentPassiveChoices.some(
+              (b) => String(b.id || '') === rawCurrentPassive
             )
-              ? rawSelectedPassive
-              : String(effectivePassiveChoices[0]?.id || '');
+              ? rawCurrentPassive
+              : String(currentPassiveChoices[0]?.id || '');
+            const rawReattunePassive = selectedReattunePassives[item.item_id];
+            const selectedReattunePassiveId = reattunePassiveChoices.some(
+              (b) => String(b.id || '') === rawReattunePassive
+            )
+              ? rawReattunePassive
+              : String(reattunePassiveChoices[0]?.id || '');
 
             const qLabel = resolveQualityLabel(t, item, effectiveScenario);
             const eLabel =
@@ -500,7 +512,7 @@ const WorkshopPanel = ({
               const sigPreview = up.signature_passive_preview || null;
               const modsToStrip = liveOverrides
                 ? liveOverrides.modsToStrip
-                : isEnchant
+                : isEnchant || isReattune
                   ? (Array.isArray(actObj.mods_to_strip) && actObj.mods_to_strip.length > 0
                       ? actObj.mods_to_strip
                       : Array.isArray(up.mods_to_strip)
@@ -509,7 +521,7 @@ const WorkshopPanel = ({
                   : [];
               const modRefundCredit = liveOverrides
                 ? liveOverrides.modRefundCredit
-                : isEnchant
+                : isEnchant || isReattune
                   ? Number(actObj.mod_refund_credit ?? up.mod_refund_credit ?? 0)
                   : 0;
               const warnings = liveOverrides
@@ -867,10 +879,18 @@ const WorkshopPanel = ({
                       preview_affix_key: nextAffixKey,
                     });
                   }}
-                  passiveChoices={effectivePassiveChoices}
-                  selectedPassiveId={selectedPassiveId}
+                  passiveChoices={currentPassiveChoices}
+                  selectedPassiveId={selectedCurrentPassiveId}
                   onSelectPassiveId={(nextPassiveId) =>
-                    setSelectedPassives((prev) => ({
+                    setSelectedCurrentPassives((prev) => ({
+                      ...prev,
+                      [item.item_id]: nextPassiveId,
+                    }))
+                  }
+                  reattunePassiveChoices={reattunePassiveChoices}
+                  selectedReattunePassiveId={selectedReattunePassiveId}
+                  onSelectReattunePassiveId={(nextPassiveId) =>
+                    setSelectedReattunePassives((prev) => ({
                       ...prev,
                       [item.item_id]: nextPassiveId,
                     }))
