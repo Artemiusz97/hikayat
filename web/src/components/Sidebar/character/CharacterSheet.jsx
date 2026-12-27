@@ -291,8 +291,56 @@ export const StatusEffectBadge = ({ effect }) => {
 const WARD_CHIP_STYLES = {
   thermal_ward: 'bg-cyan-950/65 text-cyan-200 border-cyan-700/60',
   storm_ward: 'bg-amber-950/65 text-amber-200 border-amber-700/60',
+  terra_ward: 'bg-amber-950/65 text-amber-200 border-amber-700/60',
   hazard_ward: 'bg-emerald-950/65 text-emerald-200 border-emerald-700/60',
   astral_ward: 'bg-violet-950/65 text-violet-200 border-violet-700/60',
+};
+
+const BUILDCRAFT_STAT_SPECS = [
+  { key: 'crit_damage', labelKey: 'affixes.crit_damage', fallback: 'Crit Damage', kind: 'ratio' },
+  { key: 'execute_bonus', labelKey: 'affixes.execute_bonus', fallback: 'Execute Bonus', kind: 'ratio' },
+  { key: 'counter_thorns', labelKey: 'affixes.counter_thorns', fallback: 'Counter Thorns', kind: 'ratio' },
+  { key: 'riposte_chance', labelKey: 'affixes.riposte_chance', fallback: 'Riposte Chance', kind: 'ratio' },
+  { key: 'bleed_chance', labelKey: 'affixes.bleed_chance', fallback: 'Bleed Chance', kind: 'ratio' },
+  { key: 'hp_on_kill', labelKey: 'affixes.hp_on_kill', fallback: 'HP on Kill', kind: 'int' },
+  { key: 'mp_on_kill', labelKey: 'affixes.mp_on_kill', fallback: 'MP on Kill', kind: 'int' },
+  { key: 'mp_on_hit', labelKey: 'affixes.mp_on_hit', fallback: 'MP on Hit', kind: 'int' },
+  { key: 'guard_bonus', labelKey: 'affixes.guard_bonus', fallback: 'Guard Bonus', kind: 'int' },
+  { key: 'first_strike_crit', labelKey: 'affixes.first_strike_crit', fallback: 'First-Strike Crit', kind: 'int_pct' },
+  { key: 'status_duration', labelKey: 'affixes.status_duration', fallback: 'Status Duration', kind: 'turns' },
+];
+
+const buildBuildcraftStatsRows = (ca, t) => {
+  const safeCa = ca && typeof ca === 'object' ? ca : {};
+  const rows = [];
+  for (const spec of BUILDCRAFT_STAT_SPECS) {
+    const raw = Number(safeCa[spec.key] ?? 0);
+    if (!Number.isFinite(raw) || raw === 0) continue;
+    let display;
+    if (spec.kind === 'ratio') {
+      const pct = Math.abs(raw) <= 1 ? Math.round(raw * 100) : Math.round(raw);
+      if (pct === 0) continue;
+      display = pct > 0 ? `+${pct}%` : `${pct}%`;
+    } else if (spec.kind === 'int_pct') {
+      const rounded = Math.round(raw);
+      if (rounded === 0) continue;
+      display = rounded > 0 ? `+${rounded}%` : `${rounded}%`;
+    } else if (spec.kind === 'turns') {
+      const rounded = Math.round(raw);
+      if (rounded === 0) continue;
+      display = rounded > 0 ? `+${rounded}t` : `${rounded}t`;
+    } else {
+      const rounded = Math.round(raw);
+      if (rounded === 0) continue;
+      display = rounded > 0 ? `+${rounded}` : `${rounded}`;
+    }
+    rows.push({
+      key: spec.key,
+      label: t(spec.labelKey, spec.fallback),
+      display,
+    });
+  }
+  return rows;
 };
 
 const CANONICAL_RES_DISPLAY_ORDER = [
@@ -973,6 +1021,7 @@ const CharacterSheet = ({
   const SkillsIcon = skillsMeta.icon;
   const scenarioKey = scenario || character?.scenario;
   const wardsModel = buildWardsAndPassivesModel(character, ca, t, scenarioKey);
+  const buildcraftStatsRows = buildBuildcraftStatsRows(ca, t);
   const comfort = resolveWeatherComfortState(
     weatherComfort ? { weather_comfort: weatherComfort } : session,
     character
@@ -1429,6 +1478,24 @@ const CharacterSheet = ({
                 <div className="text-[13px] font-mono tabular-nums font-bold text-cyan-100 mt-0.5">
                   {mixedRangedPower}
                 </div>
+              </div>
+            </div>
+          )}
+          {buildcraftStatsRows.length > 0 && (
+            <div data-testid="character-buildcraft-stats" className="pt-2 space-y-1">
+              <div className="text-[10.5px] font-bold uppercase tracking-wider text-gray-400 leading-snug break-words">
+                {t('character.buildcraft_stats_label', 'Buildcraft Combat Stats')}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {buildcraftStatsRows.map((row) => (
+                  <span
+                    key={row.key}
+                    className="inline-flex flex-wrap max-w-full min-w-0 items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold leading-snug break-words bg-amber-950/40 text-amber-100 border-amber-700/50"
+                  >
+                    <span>{row.label}</span>
+                    <span className="font-mono tabular-nums text-amber-300">{row.display}</span>
+                  </span>
+                ))}
               </div>
             </div>
           )}

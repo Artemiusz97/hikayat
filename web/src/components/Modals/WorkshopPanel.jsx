@@ -7,7 +7,6 @@ import {
   Lock,
   Package,
   Pencil,
-  RefreshCw,
   ShieldCheck,
   Sparkles,
   Tag,
@@ -18,11 +17,11 @@ import {
 import { apiCall, createIdempotencyKey } from '../../api/client';
 import { formatScenarioCurrency } from '../../utils/currency';
 import {
+  RATIO_PCT_STAT_KEYS,
   formatModDeltaSummary,
   formatSignaturePassiveSummary,
   formatStatKeyHumanLabel,
   isMagicEnabledScenario,
-  resolveAffixLabel,
   resolveElementLabel,
   resolveEnchantmentLabel,
   resolveModLabel,
@@ -30,6 +29,13 @@ import {
   resolveQualityLabel,
 } from '../../utils/equipmentLabels';
 import { MotionButton } from '../Common/MotionPrimitives';
+import WorkshopEnchantSection from './workshop/WorkshopEnchantSection';
+import WorkshopReforgePanel from './workshop/WorkshopReforgePanel';
+import {
+  formatAffixChip,
+  formatWarningMessage,
+  resolveLiveActionFeeAndWarnings,
+} from './workshop/workshopUtils';
 
 const DELTA_LABELS = {
   base_dt: 'Physical DT',
@@ -44,71 +50,6 @@ const DELTA_LABELS = {
   element: 'Element',
   enchantment_theme: 'Theme',
 };
-
-const RATIO_PCT_DELTA_KEYS = new Set([
-  'armor_penetration',
-  'poise_shred',
-  'lifesteal',
-  'ambush_bonus',
-  'elemental_amp',
-  'atk_pct',
-  'matk_pct',
-]);
-
-function formatAffixChip(affix, t, scenario) {
-  if (!affix || typeof affix !== 'object') return '';
-  const key = String(affix.key || '').trim().toLowerCase();
-  if (!key) return '';
-  const rawVal = affix.value;
-  if (key.endsWith('_convert')) {
-    const elem = key.slice(0, -'_convert'.length);
-    const num = Number(rawVal);
-    if (!Number.isFinite(num)) return resolveAffixLabel(t, key, scenario);
-    const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
-    return `${pct}% ${resolveElementLabel(t, elem, scenario)}`;
-  }
-  const label = resolveAffixLabel(t, key, scenario);
-  if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
-    const isPct = Boolean(affix.is_pct) || RATIO_PCT_DELTA_KEYS.has(key) || key.endsWith('_ward') || key.endsWith('_res');
-    if (isPct) {
-      const pct = Math.abs(rawVal) <= 1 ? Math.round(rawVal * 100) : Math.round(rawVal);
-      return `${label} ${pct > 0 ? `+${pct}` : pct}%`;
-    }
-    return `${label} ${rawVal > 0 ? `+${rawVal}` : rawVal}`;
-  }
-  return label;
-}
-
-function formatWarningMessage(code, t, modsToStrip, refundCredit, scenario) {
-  if (code === 'mods_will_be_stripped') {
-    const base = t(
-      'workshop.warnings.mods_will_be_stripped',
-      'Awakening this item strips installed mods and credits 50% of paid mod cost.'
-    );
-    const names = (Array.isArray(modsToStrip) ? modsToStrip : [])
-      .map((m) => resolveModLabel(t, m))
-      .filter(Boolean)
-      .join(', ');
-    const creditText =
-      Number(refundCredit || 0) > 0
-        ? ` (+${formatScenarioCurrency(refundCredit, scenario)})`
-        : '';
-    return names ? `${base} [${names}]${creditText}` : `${base}${creditText}`;
-  }
-  if (code === 'mod_refund_exceeds_fee') {
-    return t(
-      'workshop.warnings.mod_refund_exceeds_fee',
-      'Mod refund credit exceeds the awakening fee; upgrade cost is capped at 0.'
-    );
-  }
-  if (code === 'legacy_affixes_will_reroll') {
-    return t(
-      'workshop.warnings.legacy_affixes_will_reroll',
-      'Legacy enchantment affixes will be rerolled cleanly on re-attunement.'
-    );
-  }
-  return String(code || '').replace(/_/g, ' ');
-}
 
 function formatDeltaEntries(deltas, item, scenario, t, magicEnabled) {
   if (!deltas || typeof deltas !== 'object') return [];
@@ -190,7 +131,7 @@ function formatDeltaEntries(deltas, item, scenario, t, magicEnabled) {
       let formatted = rawVal > 0 ? `+${rawVal}` : `${rawVal}`;
       if (keyLow === 'multiplier' || keyLow === 'magic_weapon_mult') {
         formatted = `${rawVal > 0 ? '+' : ''}${rawVal.toFixed(2)}x`;
-      } else if (RATIO_PCT_DELTA_KEYS.has(keyLow)) {
+      } else if (RATIO_PCT_STAT_KEYS.has(keyLow)) {
         const pct = Math.abs(rawVal) <= 1 ? Math.round(rawVal * 100) : Math.round(rawVal);
         formatted = `${pct > 0 ? '+' : ''}${pct}%`;
       } else if (keyLow === 'block_chance' || keyLow.endsWith('_ward') || keyLow.endsWith('_res')) {
@@ -221,6 +162,8 @@ const WorkshopPanel = ({
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState('all'); // 'all' | 'equipped' | 'backpack'
   const [selectedThemes, setSelectedThemes] = useState({});
+  const [selectedAffixChoices, setSelectedAffixChoices] = useState({});
+  const [selectedPassives, setSelectedPassives] = useState({});
   const [renameDrafts, setRenameDrafts] = useState({});
   const [busyKey, setBusyKey] = useState(null);
   const [feedback, setFeedback] = useState(null);
@@ -229,7 +172,7 @@ const WorkshopPanel = ({
 
   const effectiveScenario = scenarioKey || session?.scenario || 'fantasy';
 
-  const loadWorkshop = useCallback(async () => {
+  const loadWorkshop = useCallback(async (previewOverride = null) => {
     if (!session?.id || !user?.user_id) return;
     const seq = ++seqRef.current;
     abortRef.current?.abort();
@@ -238,9 +181,19 @@ const WorkshopPanel = ({
 
     setLoading(true);
     try {
-      const mParam = merchantType ? `&merchant_type=${encodeURIComponent(merchantType)}` : '';
+      const params = new URLSearchParams({ user_id: String(user.user_id) });
+      if (merchantType) params.set('merchant_type', merchantType);
+      if (previewOverride?.preview_theme) {
+        params.set('preview_theme', previewOverride.preview_theme);
+      }
+      if (previewOverride?.preview_item_id) {
+        params.set('preview_item_id', String(previewOverride.preview_item_id));
+      }
+      if (previewOverride?.preview_affix_key) {
+        params.set('preview_affix_key', previewOverride.preview_affix_key);
+      }
       const data = await apiCall(
-        `/api/merchant/${session.id}/workshop?user_id=${user.user_id}${mParam}`,
+        `/api/merchant/${session.id}/workshop?${params.toString()}`,
         { signal: controller.signal }
       );
       if (seq !== seqRef.current) return;
@@ -314,7 +267,11 @@ const WorkshopPanel = ({
             ? t('workshop.mod_installed', 'Mod installed!')
             : action === 'remove_mod'
               ? t('workshop.mod_removed', 'Mod removed!')
-              : t('workshop.success', 'Workshop upgrade applied!');
+              : action === 'reforge_affix'
+                ? t('workshop.affix_reforged', 'Affix reforged!')
+                : action === 'switch_passive'
+                  ? t('workshop.passive_switched', 'Signature passive switched!')
+                  : t('workshop.success', 'Workshop upgrade applied!');
       setFeedback({ type: 'success', text: successText });
       setWorkshop((prev) =>
         prev
@@ -462,15 +419,51 @@ const WorkshopPanel = ({
             const qAct = actions.upgrade_quality || null;
             const eAct = actions.upgrade_enchantment || null;
             const rAct = actions.reattune || null;
+            const spAct = actions.switch_passive || null;
             const cAct = actions.cleanse_curse || null;
             const canShowEnchant = magicEnabled && Boolean(eAct?.available);
             const canShowReattune = magicEnabled && Boolean(rAct?.available);
+            const canShowSwitchPassive = magicEnabled && Boolean(spAct?.available);
             const canShowCleanse = magicEnabled && (Boolean(item.is_cursed) || Boolean(cAct?.available));
-            const showThemePicker =
-              magicEnabled &&
-              availableThemes.length > 0 &&
-              (canShowEnchant || canShowReattune);
-            const selectedTheme = selectedThemes[item.item_id] ?? availableThemes[0] ?? '';
+            const defaultItemTheme =
+              item.enchantment_theme && availableThemes.includes(item.enchantment_theme)
+                ? item.enchantment_theme
+                : availableThemes[0] ?? '';
+            const selectedTheme = selectedThemes[item.item_id] ?? defaultItemTheme;
+
+            const affixChoices = Array.isArray(item.affix_choices) ? item.affix_choices : [];
+            const rawSelectedAffix = selectedAffixChoices[item.item_id];
+            const selectedAffixObj =
+              affixChoices.find((c) => String(c.key || '') === rawSelectedAffix) ||
+              affixChoices[0] ||
+              null;
+            const selectedAffixKey = selectedAffixObj ? String(selectedAffixObj.key || '') : '';
+            const liveEnchant = resolveLiveActionFeeAndWarnings(
+              eAct,
+              selectedAffixObj,
+              item,
+              workshop?.discount_pct || 0
+            );
+
+            const passiveChoicesByTheme =
+              item.passive_choices_by_theme && typeof item.passive_choices_by_theme === 'object'
+                ? item.passive_choices_by_theme
+                : {};
+            const basePassiveChoices = Array.isArray(item.passive_choices) ? item.passive_choices : [];
+            const themePassiveChoices =
+              selectedTheme && Array.isArray(passiveChoicesByTheme[selectedTheme])
+                ? passiveChoicesByTheme[selectedTheme]
+                : null;
+            const effectivePassiveChoices =
+              themePassiveChoices && (canShowReattune || canShowEnchant)
+                ? themePassiveChoices
+                : basePassiveChoices;
+            const rawSelectedPassive = selectedPassives[item.item_id];
+            const selectedPassiveId = effectivePassiveChoices.some(
+              (b) => String(b.id || '') === rawSelectedPassive
+            )
+              ? rawSelectedPassive
+              : String(effectivePassiveChoices[0]?.id || '');
 
             const qLabel = resolveQualityLabel(t, item, effectiveScenario);
             const eLabel =
@@ -478,7 +471,12 @@ const WorkshopPanel = ({
                 ? resolveEnchantmentLabel(t, item, effectiveScenario)
                 : null;
 
-            const buildActionPreview = (actionKey, title, actObj, { isEnchant = false, isReattune = false } = {}) => {
+            const buildActionPreview = (
+              actionKey,
+              title,
+              actObj,
+              { isEnchant = false, isReattune = false, liveOverrides = null } = {}
+            ) => {
               if (!actObj || !actObj.available) return null;
               const up =
                 actObj.upgrade_preview && typeof actObj.upgrade_preview === 'object'
@@ -500,22 +498,28 @@ const WorkshopPanel = ({
               const addedAffixes = Array.isArray(up.added_affixes) ? up.added_affixes : [];
               const removedAffixes = Array.isArray(up.removed_affixes) ? up.removed_affixes : [];
               const sigPreview = up.signature_passive_preview || null;
-              const modsToStrip = isEnchant
-                ? (Array.isArray(actObj.mods_to_strip) && actObj.mods_to_strip.length > 0
-                    ? actObj.mods_to_strip
-                    : Array.isArray(up.mods_to_strip)
-                      ? up.mods_to_strip
-                      : [])
-                : [];
-              const modRefundCredit = isEnchant
-                ? Number(actObj.mod_refund_credit ?? up.mod_refund_credit ?? 0)
-                : 0;
-              const warnings = Array.from(
-                new Set([
-                  ...(Array.isArray(actObj.warnings) ? actObj.warnings : []),
-                  ...(Array.isArray(up.warnings) ? up.warnings : []),
-                ])
-              );
+              const modsToStrip = liveOverrides
+                ? liveOverrides.modsToStrip
+                : isEnchant
+                  ? (Array.isArray(actObj.mods_to_strip) && actObj.mods_to_strip.length > 0
+                      ? actObj.mods_to_strip
+                      : Array.isArray(up.mods_to_strip)
+                        ? up.mods_to_strip
+                        : [])
+                  : [];
+              const modRefundCredit = liveOverrides
+                ? liveOverrides.modRefundCredit
+                : isEnchant
+                  ? Number(actObj.mod_refund_credit ?? up.mod_refund_credit ?? 0)
+                  : 0;
+              const warnings = liveOverrides
+                ? liveOverrides.warnings
+                : Array.from(
+                    new Set([
+                      ...(Array.isArray(actObj.warnings) ? actObj.warnings : []),
+                      ...(Array.isArray(up.warnings) ? up.warnings : []),
+                    ])
+                  );
               if (
                 deltaRows.length === 0 &&
                 addedAffixes.length === 0 &&
@@ -550,7 +554,7 @@ const WorkshopPanel = ({
                     'upgrade_enchantment',
                     t('workshop.actions.upgrade_enchantment', 'Upgrade Enchantment'),
                     eAct,
-                    { isEnchant: true }
+                    { isEnchant: true, liveOverrides: liveEnchant }
                   )
                 : null,
               canShowReattune
@@ -631,6 +635,15 @@ const WorkshopPanel = ({
                       {eLabel && (
                         <span className="text-[10px] px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-200 border border-violet-500/40 font-semibold leading-snug">
                           {eLabel}
+                        </span>
+                      )}
+                      {((modSlots.eligible && modSlots.max > 0) || modSlots.used > 0) && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-md bg-cyan-950/70 text-cyan-200 border border-cyan-700/55 font-semibold leading-snug">
+                          {t('equipment.mod_slots', {
+                            used: modSlots.used,
+                            max: modSlots.max,
+                            defaultValue: `Mods ${modSlots.used}/${modSlots.max}`,
+                          })}
                         </span>
                       )}
                       {item.is_folklore_relic && (
@@ -792,111 +805,98 @@ const WorkshopPanel = ({
                   </div>
                 )}
 
-                {/* Theme / Element selector (magic-enabled only) */}
-                {showThemePicker && (
+                {/* Quality Action */}
+                {(qAct?.available || (qAct && !qAct.available && !qAct.target_quality_tier)) && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <label
-                      htmlFor={`workshop-theme-${item.item_id}`}
-                      className="text-[11px] font-semibold text-gray-300 leading-snug"
-                    >
-                      {t('workshop.upgrade_enchantment', 'Upgrade Enchantment')}:
-                    </label>
-                    <select
-                      id={`workshop-theme-${item.item_id}`}
-                      value={selectedTheme}
-                      onChange={(e) =>
-                        setSelectedThemes((prev) => ({
-                          ...prev,
-                          [item.item_id]: e.target.value,
-                        }))
-                      }
-                      className="bg-black/60 border border-fantasy-border/60 rounded-lg px-2 py-1 text-xs text-gray-100 focus:border-fantasy-accent focus:outline-none"
-                    >
-                      {availableThemes.map((th) => (
-                        <option key={th} value={th}>
-                          {t(`workshop.themes.${th}`, th)}
-                        </option>
-                      ))}
-                    </select>
+                    {qAct && qAct.available && (
+                      <MotionButton
+                        disabled={isBusy || currentGold < Number(qAct.cost || 0)}
+                        onClick={() => runAction(item, 'upgrade_quality')}
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/50 text-xs font-bold flex items-center gap-1.5 leading-snug disabled:opacity-40 transition-colors"
+                      >
+                        <Hammer size={12} aria-hidden="true" />
+                        <span>
+                          {t('workshop.upgrade_quality', 'Upgrade Quality')} (
+                          {formatScenarioCurrency(qAct.cost || 0, effectiveScenario)})
+                        </span>
+                      </MotionButton>
+                    )}
+
+                    {qAct && !qAct.available && !qAct.target_quality_tier && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-black/40 border border-fantasy-border/40 text-gray-400 leading-snug">
+                        {t('workshop.max_reached', 'Max Reached')}
+                      </span>
+                    )}
                   </div>
                 )}
 
-                {/* Action buttons */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {qAct && qAct.available && (
-                    <MotionButton
-                      disabled={isBusy || currentGold < Number(qAct.cost || 0)}
-                      onClick={() => runAction(item, 'upgrade_quality')}
-                      className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/50 text-xs font-bold flex items-center gap-1.5 leading-snug disabled:opacity-40 transition-colors"
-                    >
-                      <Hammer size={12} aria-hidden="true" />
-                      <span>
-                        {t('workshop.upgrade_quality', 'Upgrade Quality')} (
-                        {formatScenarioCurrency(qAct.cost || 0, effectiveScenario)})
-                      </span>
-                    </MotionButton>
-                  )}
+                {/* Modular Enchantment, Pick-1-of-3 Affix, & Branch A/B Passive Controls */}
+                <WorkshopEnchantSection
+                  item={item}
+                  scenario={effectiveScenario}
+                  currentGold={currentGold}
+                  isBusy={isBusy}
+                  magicEnabled={magicEnabled}
+                  availableThemes={availableThemes}
+                  selectedTheme={selectedTheme}
+                  onSelectTheme={(nextTheme) => {
+                    setSelectedThemes((prev) => ({
+                      ...prev,
+                      [item.item_id]: nextTheme,
+                    }));
+                    setSelectedAffixChoices((prev) => {
+                      const next = { ...prev };
+                      delete next[item.item_id];
+                      return next;
+                    });
+                    loadWorkshop({
+                      preview_theme: nextTheme,
+                      preview_item_id: item.item_id,
+                    });
+                  }}
+                  affixChoices={affixChoices}
+                  selectedAffixKey={selectedAffixKey}
+                  onSelectAffixKey={(nextAffixKey) => {
+                    setSelectedAffixChoices((prev) => ({
+                      ...prev,
+                      [item.item_id]: nextAffixKey,
+                    }));
+                    loadWorkshop({
+                      preview_theme: selectedTheme,
+                      preview_item_id: item.item_id,
+                      preview_affix_key: nextAffixKey,
+                    });
+                  }}
+                  passiveChoices={effectivePassiveChoices}
+                  selectedPassiveId={selectedPassiveId}
+                  onSelectPassiveId={(nextPassiveId) =>
+                    setSelectedPassives((prev) => ({
+                      ...prev,
+                      [item.item_id]: nextPassiveId,
+                    }))
+                  }
+                  canShowEnchant={canShowEnchant}
+                  canShowReattune={canShowReattune}
+                  canShowSwitchPassive={canShowSwitchPassive}
+                  canShowCleanse={canShowCleanse}
+                  eAct={eAct}
+                  effectiveEnchantCost={liveEnchant.cost}
+                  rAct={rAct}
+                  spAct={spAct}
+                  cAct={cAct}
+                  onRunAction={runAction}
+                />
 
-                  {canShowEnchant && (
-                    <MotionButton
-                      disabled={isBusy || currentGold < Number(eAct.cost || 0)}
-                      onClick={() =>
-                        runAction(
-                          item,
-                          'upgrade_enchantment',
-                          selectedTheme ? { theme: selectedTheme } : {}
-                        )
-                      }
-                      className="px-2.5 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 border border-violet-500/50 text-xs font-bold flex items-center gap-1.5 leading-snug disabled:opacity-40 transition-colors"
-                    >
-                      <Sparkles size={12} aria-hidden="true" />
-                      <span>
-                        {t('workshop.upgrade_enchantment', 'Upgrade Enchantment')} (
-                        {formatScenarioCurrency(eAct.cost || 0, effectiveScenario)})
-                      </span>
-                    </MotionButton>
-                  )}
-
-                  {canShowReattune && (
-                    <MotionButton
-                      disabled={isBusy || currentGold < Number(rAct.cost || 0)}
-                      onClick={() =>
-                        runAction(
-                          item,
-                          'reattune',
-                          selectedTheme ? { theme: selectedTheme } : {}
-                        )
-                      }
-                      className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/45 text-xs font-bold flex items-center gap-1.5 leading-snug disabled:opacity-40 transition-colors"
-                    >
-                      <RefreshCw size={12} aria-hidden="true" />
-                      <span>
-                        {t('workshop.reattune', 'Re-Attune')} (
-                        {formatScenarioCurrency(rAct.cost || 0, effectiveScenario)})
-                      </span>
-                    </MotionButton>
-                  )}
-
-                  {canShowCleanse && cAct?.available && (
-                    <MotionButton
-                      disabled={isBusy || currentGold < Number(cAct.cost || 0)}
-                      onClick={() => runAction(item, 'cleanse_curse')}
-                      className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/45 text-xs font-bold flex items-center gap-1.5 leading-snug disabled:opacity-40 transition-colors"
-                    >
-                      <ShieldCheck size={12} aria-hidden="true" />
-                      <span>
-                        {t('workshop.cleanse_curse', 'Cleanse Curse')} (
-                        {formatScenarioCurrency(cAct.cost || 0, effectiveScenario)})
-                      </span>
-                    </MotionButton>
-                  )}
-
-                  {qAct && !qAct.available && !qAct.target_quality_tier && (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-black/40 border border-fantasy-border/40 text-gray-400 leading-snug">
-                      {t('workshop.max_reached', 'Max Reached')}
-                    </span>
-                  )}
-                </div>
+                {/* Reforge Affix Sub-Panel */}
+                <WorkshopReforgePanel
+                  item={item}
+                  scenario={effectiveScenario}
+                  currentGold={currentGold}
+                  isBusy={isBusy}
+                  magicEnabled={magicEnabled}
+                  discountPct={workshop?.discount_pct || 0}
+                  onRunAction={runAction}
+                />
 
                 {/* Mods & Attachments */}
                 {showModsSection && (
@@ -933,6 +933,15 @@ const WorkshopPanel = ({
                         </span>
                       </span>
                     </div>
+
+                    {magicEnabled && (modSlots.eligible || modSlots.used > 0) && (
+                      <p className="text-[10.5px] text-cyan-200/80 leading-snug">
+                        {t(
+                          'workshop.coexists_note',
+                          'Mods and enchantments coexist on this item (max 1 elemental conversion source).'
+                        )}
+                      </p>
+                    )}
 
                     {/* Installed Mods */}
                     {modSlots.installed.length === 0 ? (

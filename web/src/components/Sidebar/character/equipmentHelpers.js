@@ -15,6 +15,8 @@ import {
 
 import {
   GROUPED_WARD_CLUSTERS,
+  INT_PCT_STAT_KEYS,
+  RATIO_PCT_STAT_KEYS,
   formatStatKeyHumanLabel,
   isMagicEnabledScenario,
   resolveCanonicalElement,
@@ -930,28 +932,10 @@ export function canSwapWeaponHands(equipment = {}) {
 const WARD_BADGE_TONES = {
   thermal_ward: 'cyan',
   storm_ward: 'amber',
+  terra_ward: 'emerald',
   hazard_ward: 'emerald',
   astral_ward: 'violet',
 };
-
-const RATIO_PCT_BADGE_KEYS = new Set([
-  'armor_penetration',
-  'poise_shred',
-  'lifesteal',
-  'ambush_bonus',
-  'elemental_amp',
-  'atk_pct',
-  'matk_pct',
-]);
-
-const INT_PCT_BADGE_KEYS = new Set([
-  'physical_res',
-  'omni_res',
-  'energy_res',
-  'stun_res',
-  'knockdown_res',
-  'hazard_res',
-]);
 
 const QUALITY_MOD_SLOTS = {
   crude: 1,
@@ -1344,10 +1328,14 @@ export function extractEquipmentDetailBadges(item, t, scenario = null) {
     const num = Number(mv);
     if (!Number.isFinite(num) || num === 0) continue;
     const label = formatStatKeyHumanLabel(mkLow, t, scenario);
-    if (RATIO_PCT_BADGE_KEYS.has(mkLow)) {
+    if (mkLow === 'blind_immune' || mkLow === 'gas_immune') {
+      push(`stat_${mkLow}`, label, 'cyan');
+    } else if (mkLow === 'status_duration') {
+      push(`stat_${mkLow}`, `${num > 0 ? `+${Math.round(num)}` : Math.round(num)}t ${label}`, 'cyan');
+    } else if (RATIO_PCT_STAT_KEYS.has(mkLow)) {
       const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
       push(`stat_${mkLow}`, `${pct > 0 ? `+${pct}` : pct}% ${label}`, 'cyan');
-    } else if (INT_PCT_BADGE_KEYS.has(mkLow) || mkLow.endsWith('_res') || mkLow.endsWith('_ward')) {
+    } else if (INT_PCT_STAT_KEYS.has(mkLow) || mkLow.endsWith('_res') || mkLow.endsWith('_ward')) {
       const rounded = Math.round(num);
       push(`stat_${mkLow}`, `${rounded > 0 ? `+${rounded}` : rounded}% ${label}`, 'teal');
     } else {

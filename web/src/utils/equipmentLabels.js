@@ -364,6 +364,7 @@ export function resolveEnchantmentLabel(t, meta, scenario) {
 export const GROUPED_WARD_CLUSTERS = {
   thermal_ward: ['fire', 'ice'],
   storm_ward: ['wind', 'electric'],
+  terra_ward: ['earth', 'water'],
   hazard_ward: ['bio'],
   astral_ward: ['arcane', 'holy', 'dark', 'psychic'],
 };
@@ -481,6 +482,7 @@ const DEFAULT_ELEMENT_LABELS = {
 const DEFAULT_GROUPED_WARD_LABELS = {
   thermal_ward: 'Thermal Ward',
   storm_ward: 'Storm Ward',
+  terra_ward: 'Terra Ward',
   hazard_ward: 'Hazard Ward',
   astral_ward: 'Astral Ward',
 };
@@ -490,9 +492,12 @@ const DEFAULT_MOUNT_GROUP_LABELS = {
   optic: 'Optic',
   underbarrel: 'Underbarrel',
   internals: 'Internals',
+  emitter: 'Emitter',
+  limbs_string: 'Limbs & String',
   edge_core: 'Edge & Core',
   grip: 'Grip',
   coating: 'Coating',
+  guard_hilt: 'Guard & Hilt',
   plating: 'Plating',
   lining: 'Lining',
   system: 'System',
@@ -513,6 +518,7 @@ const DEFAULT_STAT_KEY_LABELS = {
   ablative_coating: 'Ablative Coating',
   thermal_ward: 'Thermal Ward',
   storm_ward: 'Storm Ward',
+  terra_ward: 'Terra Ward',
   hazard_ward: 'Hazard Ward',
   astral_ward: 'Astral Ward',
   physical_res: 'Physical Resist',
@@ -533,7 +539,21 @@ const DEFAULT_STAT_KEY_LABELS = {
   block: 'Block Chance',
   crit: 'Crit Chance',
   crit_bonus: 'Crit Chance',
+  crit_damage: 'Crit Damage',
+  execute_bonus: 'Execute Bonus',
+  bleed_chance: 'Bleed Chance',
+  first_strike_crit: 'First-Strike Crit',
   spell_crit_bonus: 'Spell Crit',
+  counter_thorns: 'Counter Thorns',
+  riposte_chance: 'Riposte Chance',
+  guard_bonus: 'Guard Bonus',
+  status_duration: 'Status Duration',
+  hp_on_kill: 'HP on Kill',
+  mp_on_kill: 'MP on Kill',
+  mp_on_hit: 'MP on Hit',
+  blind_immune: 'Blind Immunity',
+  gas_immune: 'Gas Immunity',
+  breathability_delta: 'Breathability',
   atk_pct: 'ATK %',
   matk_pct: 'MATK %',
   acc: 'Accuracy',
@@ -566,7 +586,7 @@ const DEFAULT_STAT_KEY_LABELS = {
   matk: 'MATK',
 };
 
-const RATIO_PCT_STAT_KEYS = new Set([
+export const RATIO_PCT_STAT_KEYS = new Set([
   'armor_penetration',
   'poise_shred',
   'lifesteal',
@@ -574,14 +594,20 @@ const RATIO_PCT_STAT_KEYS = new Set([
   'elemental_amp',
   'atk_pct',
   'matk_pct',
+  'crit_damage',
+  'execute_bonus',
+  'bleed_chance',
+  'counter_thorns',
+  'riposte_chance',
 ]);
 
-const INT_PCT_STAT_KEYS = new Set([
+export const INT_PCT_STAT_KEYS = new Set([
   'block_chance',
   'block',
   'crit',
   'crit_bonus',
   'spell_crit_bonus',
+  'first_strike_crit',
   'physical_res',
   'omni_res',
   'energy_res',
@@ -590,6 +616,7 @@ const INT_PCT_STAT_KEYS = new Set([
   'hazard_res',
   'thermal_ward',
   'storm_ward',
+  'terra_ward',
   'hazard_ward',
   'astral_ward',
 ]);
@@ -784,7 +811,11 @@ export function formatModDeltaSummary(deltas, t = null, scenario = null) {
     }
     if (typeof rawVal === 'number' && rawVal !== 0) {
       const label = formatStatKeyHumanLabel(key, t, scenario);
-      if (RATIO_PCT_STAT_KEYS.has(key)) {
+      if (key === 'blind_immune' || key === 'gas_immune') {
+        chips.push(label);
+      } else if (key === 'status_duration') {
+        chips.push(`${formatSignedNumber(Math.round(rawVal))}t ${label}`);
+      } else if (RATIO_PCT_STAT_KEYS.has(key)) {
         const pct = Math.abs(rawVal) <= 1 ? Math.round(rawVal * 100) : Math.round(rawVal);
         chips.push(`${formatSignedNumber(pct)}% ${label}`);
       } else if (INT_PCT_STAT_KEYS.has(key) || key.endsWith('_res') || key.endsWith('_ward')) {
@@ -795,6 +826,58 @@ export function formatModDeltaSummary(deltas, t = null, scenario = null) {
     }
   }
   return chips;
+}
+
+const PASSIVE_SCALAR_KEYS = [
+  'armor_penetration',
+  'crit_damage',
+  'execute_bonus',
+  'counter_thorns',
+  'riposte_chance',
+  'bleed_chance',
+  'lifesteal',
+  'ambush_bonus',
+  'poise_shred',
+  'spell_crit_bonus',
+  'first_strike_crit',
+  'init_mod',
+  'eva',
+  'hp_on_kill',
+  'mp_on_kill',
+  'mp_on_hit',
+  'guard_bonus',
+  'status_duration',
+  'thermal_comfort',
+  'stealth',
+];
+
+export function resolveSignaturePassivePayload(sig, item = null) {
+  if (!sig || typeof sig !== 'object') return null;
+  if (
+    !sig.weapon &&
+    !sig.wearable &&
+    !sig.warding
+  ) {
+    return sig;
+  }
+  const slotLow = String(item?.slot || '').trim().toLowerCase();
+  const typeLow = String(item?.item_type || '').trim().toLowerCase();
+  let subKey = 'wearable';
+  if (typeLow === 'weapon' || slotLow.includes('weapon')) {
+    subKey = 'weapon';
+  } else if (
+    ['inner top', 'outer top', 'bottom', 'top'].includes(slotLow) ||
+    slotLow.startsWith('accessory') ||
+    typeLow === 'clothing'
+  ) {
+    subKey = 'warding';
+  }
+  const sub = sig[subKey] || sig.wearable || sig.warding || sig.weapon || {};
+  const out = { ...sig, ...sub };
+  delete out.weapon;
+  delete out.wearable;
+  delete out.warding;
+  return out;
 }
 
 export function formatSignaturePassiveSummary(sig, t = null, scenario = null) {
@@ -811,10 +894,13 @@ export function formatSignaturePassiveSummary(sig, t = null, scenario = null) {
       parts.push(`${pct}${db.status}${dur}`);
     }
   }
-  if (sig.armor_penetration) {
-    const ap = Number(sig.armor_penetration);
-    const pct = Math.abs(ap) <= 1 ? Math.round(ap * 100) : Math.round(ap);
-    parts.push(`+${pct}% ${formatStatKeyHumanLabel('armor_penetration', t, scenario)}`);
+  if (sig.retaliation_ward && typeof sig.retaliation_ward === 'object') {
+    const rw = sig.retaliation_ward;
+    if (rw.status) {
+      const pct = rw.chance ? `${Math.round(Number(rw.chance) * 100)}% ` : '';
+      const dur = rw.duration ? ` (${rw.duration}t)` : '';
+      parts.push(`${pct}Retaliation ${rw.status}${dur}`);
+    }
   }
   if (sig.stability_shred_bonus) {
     const ss = Number(sig.stability_shred_bonus);
@@ -836,6 +922,46 @@ export function formatSignaturePassiveSummary(sig, t = null, scenario = null) {
       const num = Number(val);
       if (!Number.isFinite(num) || num === 0) continue;
       parts.push(`${formatSignedNumber(Math.round(num))}% ${humanizeToken(st)} Resist`);
+    }
+  }
+  if (sig.spell_mp_discount_extra) {
+    const disc = Math.round(Number(sig.spell_mp_discount_extra));
+    if (Number.isFinite(disc) && disc !== 0) {
+      parts.push(`-${Math.abs(disc)} Spell MP Cost`);
+    }
+  }
+  if (sig.turn_regen_pct !== undefined && sig.turn_regen_pct !== null) {
+    const tr = sig.turn_regen_pct;
+    if (typeof tr === 'object' && !Array.isArray(tr)) {
+      for (const [resKey, rawV] of Object.entries(tr)) {
+        const num = Number(rawV);
+        if (!Number.isFinite(num) || num === 0) continue;
+        const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+        parts.push(`${formatSignedNumber(pct)}% ${resKey.toUpperCase()}/turn`);
+      }
+    } else {
+      const num = Number(tr);
+      if (Number.isFinite(num) && num !== 0) {
+        const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+        parts.push(`${formatSignedNumber(pct)}% Regen/turn`);
+      }
+    }
+  }
+  for (const key of PASSIVE_SCALAR_KEYS) {
+    const rawV = sig[key];
+    if (rawV === undefined || rawV === null || rawV === false) continue;
+    const num = Number(rawV);
+    if (!Number.isFinite(num) || num === 0) continue;
+    const label = formatStatKeyHumanLabel(key, t, scenario);
+    if (key === 'status_duration') {
+      parts.push(`${formatSignedNumber(Math.round(num))}t ${label}`);
+    } else if (RATIO_PCT_STAT_KEYS.has(key)) {
+      const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+      parts.push(`${formatSignedNumber(pct)}% ${label}`);
+    } else if (INT_PCT_STAT_KEYS.has(key)) {
+      parts.push(`${formatSignedNumber(Math.round(num))}% ${label}`);
+    } else {
+      parts.push(`${formatSignedNumber(Math.round(num))} ${label}`);
     }
   }
   return parts.join(' • ');
